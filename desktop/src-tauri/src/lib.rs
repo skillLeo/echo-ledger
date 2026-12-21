@@ -593,6 +593,8 @@ pub fn run() {
                 }
                 return Ok(());
             }
+            // Get ready's voice notes a crash or a forced quit left behind are deleted (nothing of a note stays).
+            tauri::async_runtime::spawn_blocking(|| assist::voice_note::sweep_leftovers(&std::env::temp_dir()));
             let settings = app.state::<AppState>().settings();
             // Without a Developer ID macOS may forget permissions at an update: looked at every start (Phase 1B).
             app.state::<AppState>().permissions_now();
@@ -852,7 +854,6 @@ pub fn run() {
             commands::assist_send,
             commands::assist_practice,
             commands::assist_practice_voice,
-            commands::assist_practice_plan,
             commands::assist_practice_language,
             commands::assist_set,
             commands::assist_feedback,
@@ -1163,6 +1164,10 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         WindowEvent::Destroyed => {
             privacy::destroyed(window.app_handle(), window.label());
             lifecycle::on_destroyed(window.app_handle(), window.label());
+            // Get ready's voice note belongs to the main window's page: it stops (its file deleted) with that window.
+            if window.label() == lifecycle::MAIN {
+                assist::voice_note::cancel();
+            }
             // Live Translate's window went, however: its capture and its keys go with it (off the main thread).
             if window.label() == translate::WINDOW {
                 // Its number now, while no newer window can exist yet: a quick Start after Stop keeps its session.

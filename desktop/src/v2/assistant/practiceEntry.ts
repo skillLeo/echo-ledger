@@ -1,9 +1,10 @@
-// Practice's one way in: "Practice first", "Practice this" and the Practice choice's Start on the Assistant page, and
-// the practice card's "Practice these 2 again", all come here, and only here. The beginner practice (V23-23) asks the
-// relay's questions in its own order, from one prepared question on ("Practice this"), only chosen questions ("Practice
-// these again"), and in a client meeting rehearses the opening first. No call is recorded.
+// Practice's one way in: "Practice first", "Practice this", the Practice choice's Start and "End it and start this
+// one" after another session ran on the Assistant page, and the practice card's "Practice these 2 again", all come
+// here, and only here. The question asked for (or a client meeting's opening, or the chosen questions) goes to the
+// core, which tells the relay where the practice starts and what it asks. No call is recorded.
 import { markFirstDay } from "../home/firstDay";
 import { assist, type AssistStarted, type PracticeQuestionSpec } from "../assist/adapter";
+import type { PracticeFrom } from "../../lib/ipc";
 
 export type PracticeRequest = {
   /** The prep whose questions are practised; none: a practice with no prep. */
@@ -14,21 +15,24 @@ export type PracticeRequest = {
   opening?: boolean;
   /** "Practice these again": these questions only, in order. */
   questions?: PracticeQuestionSpec[] | null;
-  /** The practice card's own session, still running: it ends as this one starts. */
-  replacing?: string | null;
 };
 
+/** Where the request says the practice starts (pure): none from the beginning. */
+export function practiceFrom(request: PracticeRequest): PracticeFrom | null {
+  if (request.questions?.length) return { questions: request.questions };
+  if (typeof request.question === "number" && request.question >= 0) return { question: request.question };
+  return request.opening ? { opening: true } : null;
+}
+
 export async function startPractice(request: PracticeRequest): Promise<AssistStarted> {
-  // What this practice asks goes to the core just before its start, which takes it (a start that isn't a practice
-  // drops it).
-  await assist.practicePlan({
-    questions: request.questions?.length ? request.questions : null,
-    from: request.question ?? null,
-    opening: request.opening === true,
-  });
-  const started = request.replacing
-    ? await assist.startReplacing(request.replacing, request.prepId, null, true, null)
-    : await assist.start(request.prepId, null, null, true);
+  const started = await assist.start(request.prepId, null, null, true, practiceFrom(request));
+  markFirstDay("practice");
+  return started;
+}
+
+/** The same practice after the person ended the session that ran (409 session_active's "End it and start this one"). */
+export async function replacePractice(runningSessionId: string | null, request: PracticeRequest): Promise<AssistStarted> {
+  const started = await assist.startReplacing(runningSessionId, request.prepId, null, true, null, practiceFrom(request));
   markFirstDay("practice");
   return started;
 }

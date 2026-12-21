@@ -4106,20 +4106,21 @@ pub async fn assist_library_delete(app: AppHandle, id: String) -> AppResult<()> 
     crate::assist::prep::delete_saved(&app, &id).await
 }
 
-/// The answer language chosen under Get ready's boxes; none: English.
+/// The answer language chosen under this prep's boxes; none: English.
 #[tauri::command]
-pub fn assist_answer_language(app: AppHandle) -> Option<String> {
-    crate::assist::live::Remembered::of(&app.state::<AppState>().settings()).answer_language
+pub fn assist_answer_language(app: AppHandle, prep_id: String) -> Option<String> {
+    crate::assist::live::Remembered::of(&app.state::<AppState>().settings(), Some(&prep_id)).answer_language
 }
 
-/// Sets the answer language for the next calls (a language a relay doesn't take is refused); none: English.
+/// Sets this prep's answer language, for its calls only (a language a relay doesn't take is refused); none: English.
 #[tauri::command]
-pub fn assist_answer_language_set(app: AppHandle, language: Option<String>) -> AppResult<Option<String>> {
-    let language = language.filter(|l| !l.is_empty());
-    if language.as_deref().is_some_and(|l| !crate::assist::live::ANSWER_LANGUAGES.contains(&l)) {
-        return Err(AppError::msg("That language isn't offered."));
-    }
-    app.state::<AppState>().update_settings(|s| s.assist_answer_language = language).map(|s| s.assist_answer_language)
+pub fn assist_answer_language_set(app: AppHandle, prep_id: String, language: Option<String>) -> AppResult<Option<String>> {
+    // Refused before anything is kept; then kept within the settings' own change, so no other change is lost.
+    crate::assist::live::keep_answer_language(&mut Default::default(), &prep_id, language.as_deref())?;
+    let saved = app.state::<AppState>().update_settings(|s| {
+        let _ = crate::assist::live::keep_answer_language(&mut s.assist_answer_languages, &prep_id, language.as_deref());
+    })?;
+    Ok(saved.assist_answer_languages.get(&prep_id).cloned())
 }
 
 /// A voice note for a box starts: the microphone, its level as `voice_note:level`, and `voice_note:full` when it
@@ -4150,15 +4151,18 @@ pub async fn assist_schedule(app: AppHandle, prep_id: String, at: String) -> App
 /// Starts Live Assist, only while the server's `live_assist` flag is on: the recording first (Practice has none), then
 /// the server session linked to it, then the relay pinned with the config's `relay_pins` (none refuses the connection
 /// in plain words). The card opens and hears the session as `assist:message`. `client_ref`: the recording an offer was
-/// about; refused when another recording runs now.
+/// about; refused when another recording runs now. `practice_from`: where a practice starts (a prepared question, or
+/// a client meeting's opening).
 #[tauri::command]
-pub async fn assist_start(app: AppHandle, prep_id: Option<String>, mode: Option<String>, practice: Option<bool>, client_ref: Option<String>) -> AppResult<crate::assist::session::AssistStarted> {
+pub async fn assist_start(app: AppHandle, prep_id: Option<String>, mode: Option<String>, practice: Option<bool>, client_ref: Option<String>, practice_from: Option<crate::assist::live::PracticeFrom>) -> AppResult<crate::assist::session::AssistStarted> {
+    crate::assist::live::practice_from(practice_from);
     crate::assist::live::start(&app, prep_id, mode, practice.unwrap_or(false), client_ref).await
 }
 
 /// "End it and start this one" after a `session_active`: the named session ends, then this start is tried once more.
 #[tauri::command]
-pub async fn assist_start_replacing(app: AppHandle, session_id: String, prep_id: Option<String>, mode: Option<String>, practice: Option<bool>, client_ref: Option<String>) -> AppResult<crate::assist::session::AssistStarted> {
+pub async fn assist_start_replacing(app: AppHandle, session_id: String, prep_id: Option<String>, mode: Option<String>, practice: Option<bool>, client_ref: Option<String>, practice_from: Option<crate::assist::live::PracticeFrom>) -> AppResult<crate::assist::session::AssistStarted> {
+    crate::assist::live::practice_from(practice_from);
     crate::assist::live::start_replacing(&app, &session_id, prep_id, mode, practice.unwrap_or(false), client_ref).await
 }
 
@@ -4197,12 +4201,6 @@ pub fn assist_practice_voice(app: AppHandle, on: bool) {
 #[tauri::command]
 pub fn assist_practice_language(app: AppHandle, urdu: bool) {
     crate::assist::live::practice_language(&app, urdu);
-}
-
-/// What the next practice start asks (V23-23): chosen questions, the prepared question to start from, the opening first.
-#[tauri::command]
-pub fn assist_practice_plan(app: AppHandle, plan: crate::assist::PracticePlan) {
-    crate::assist::live::plan_practice(&app, plan);
 }
 
 /// The card's mode, hint level, pause or mute (`context_update.settings`); the card's state comes back.

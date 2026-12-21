@@ -49,21 +49,6 @@ pub struct Registry {
     armed: Mutex<Vec<live::Armed>>,
     /// A start answered `session_active`: what it turned on, waiting for "End it and start this one" or "Keep running".
     pending: Mutex<Option<live::Attempt>>,
-    /// What the next practice asks (V23-23), set just before its start and taken by the next start, whatever it is.
-    practice_plan: Mutex<Option<PracticePlan>>,
-}
-
-/// What a practice asks besides the relay's own order (V23-23), from the Practice buttons: Practice these again's
-/// chosen questions (only those), Practice this's prepared question to start from (its place in Get ready's list), and
-/// whether a client meeting's practice rehearses its opening first.
-#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
-pub struct PracticePlan {
-    #[serde(default)]
-    pub questions: Option<Vec<protocol::PreparedAnswer>>,
-    #[serde(default)]
-    pub from: Option<usize>,
-    #[serde(default)]
-    pub opening: bool,
 }
 
 /// One running session.
@@ -143,16 +128,6 @@ impl Registry {
     /// What a start answered `session_active` turned on, while the card asks.
     pub fn pending(&self) -> std::sync::MutexGuard<'_, Option<live::Attempt>> {
         self.pending.lock().unwrap_or_else(|p| p.into_inner())
-    }
-
-    /// What the next practice asks, set just before its start (none: the relay's own order).
-    pub fn set_practice_plan(&self, plan: Option<PracticePlan>) {
-        *self.practice_plan.lock().unwrap_or_else(|p| p.into_inner()) = plan;
-    }
-
-    /// Takes the plan set for the next start (once): a start that isn't a practice drops it.
-    pub fn take_practice_plan(&self) -> Option<PracticePlan> {
-        self.practice_plan.lock().unwrap_or_else(|p| p.into_inner()).take()
     }
 
     /// The preps armed for their meetings, one entry per prep.

@@ -3610,5 +3610,10 @@
   "Fastest. Good for most calls.": "سب سے تیز۔ زیادہ تر کالز کے لیے اچھا۔",
   "Smarter on 'why' and 'how' questions.": "'کیوں' اور 'کیسے' والے سوالوں پر زیادہ سمجھدار۔",
   "Strongest for hard technical rounds.": "مشکل تکنیکی راؤنڈز کے لیے سب سے مضبوط۔",
-  "Call Assistant on your plan": "آپ کے پلان میں کال اسسٹنٹ"
+  "Call Assistant on your plan": "آپ کے پلان میں کال اسسٹنٹ",
+  "Uses 1 correction. :count left.|Uses 1 correction. :count left.": "اس سے 1 درستی استعمال ہوگی۔ :count باقی ہے۔|اس سے 1 درستی استعمال ہوگی۔ :count باقی ہیں۔",
+  "Uses 1 correction.": "اس سے 1 درستی استعمال ہوگی۔",
+  "e.g. The payment page is done now.": "مثلاً ادائیگی کا صفحہ اب مکمل ہو گیا ہے۔",
+  "Reading your answer…": "آپ کا جواب پڑھا جا رہا ہے…",
+  "This is longer than one box takes (:count characters). Attach it as a file, or send it in parts.": "یہ ایک خانے کی حد (:count حروف) سے لمبا ہے۔ اسے فائل کے طور پر لگائیں، یا حصوں میں بھیجیں۔"
 }

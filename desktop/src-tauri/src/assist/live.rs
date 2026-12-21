@@ -282,19 +282,27 @@ pub fn practice_finished_here(limit: Option<u32>, count: u32) -> bool {
 /// What a practice sends as `context_update.prep` (pure): Get ready's preparation; with Practice these again its
 /// chosen questions only, in place of the prepared list (the relay asks them in order, with no model call); with
 /// Practice this, the prepared list from that question on, the ones before it after the rest.
-pub fn practice_prepared(prepared: Option<ContextUpdate>, chosen: Option<Vec<super::protocol::PreparedAnswer>>, from: Option<usize>) -> Option<ContextUpdate> {
+pub fn practice_prepared(prepared: Option<ContextUpdate>, chosen: Option<Vec<super::protocol::PreparedAnswer>>, first: Option<&str>) -> Option<ContextUpdate> {
     if let Some(questions) = chosen {
         let mut update = prepared.unwrap_or_default();
         update.prep = Some(super::protocol::PrepContext { questions, ..update.prep.unwrap_or_default() });
         return Some(update);
     }
     let mut update = prepared?;
-    if let (Some(from), Some(prep)) = (from, update.prep.as_mut())
-        && from < prep.questions.len()
+    if let (Some(first), Some(prep)) = (first, update.prep.as_mut())
+        && let Some(at) = prep.questions.iter().position(|q| q.q == first)
     {
-        prep.questions.rotate_left(from);
+        prep.questions.rotate_left(at);
     }
     Some(update)
+}
+
+/// Practice this's question (pure): the `n`th of Get ready's questions that have words, as the page lists them (and
+/// as [`practice_first_line`] counts them), cut as the prepared answers' questions are; none when it isn't there.
+pub fn prepared_question_at(prep: Option<&Prep>, n: usize) -> Option<String> {
+    let questions = prep.and_then(understood)?.get("questions")?.as_array()?;
+    let asked = questions.iter().filter_map(|q| q.get("q").and_then(|v| v.as_str()).map(str::trim).filter(|q| !q.is_empty())).nth(n)?;
+    Some(cut_chars(asked, MAX_PREPARED_Q_CHARS))
 }
 
 /// The opening a client or boss meeting's practice rehearses first (pure): Get ready's, for a meeting that isn't an
@@ -346,8 +354,8 @@ pub fn feedback_action(action: &str) -> Option<&'static str> {
     ["used", "dismissed", "regenerated", "shorter", "formal", "detailed", "humanized", "translated"].into_iter().find(|a| *a == action)
 }
 
-/// The answer style and thinking level last chosen on the card, and the answer language chosen under Get ready's boxes,
-/// kept in the app's settings for the next call.
+/// The answer style and thinking level last chosen on the card, kept in the app's settings for the next call, and the
+/// answer language chosen under this prep's boxes (kept for the prep).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Remembered {
     pub hint_level: Option<String>,
@@ -359,16 +367,41 @@ pub const HINT_LEVELS: [&str; 4] = ["keywords", "outline", "full", "natural"];
 pub const THINKING: [&str; 3] = ["less", "medium", "more"];
 /// The answer languages a relay takes (1.9.0-t); `english` is its default.
 pub const ANSWER_LANGUAGES: [&str; 4] = ["english", "roman_urdu", "urdu", "arabic"];
+/// How many preps' answer languages are kept on this computer (the oldest go first).
+pub const MAX_ANSWER_LANGUAGES: usize = 200;
 
 impl Remembered {
-    pub fn of(settings: &crate::settings::Settings) -> Self {
-        let known = |value: &Option<String>, all: &[&str]| value.clone().filter(|v| all.contains(&v.as_str()));
+    /// What is remembered for a start from `prep_id` (none: a call with no prep, which answers in English).
+    pub fn of(settings: &crate::settings::Settings, prep_id: Option<&str>) -> Self {
+        let known = |value: Option<&String>, all: &[&str]| value.cloned().filter(|v| all.contains(&v.as_str()));
         Remembered {
-            hint_level: known(&settings.assist_hint_level, &HINT_LEVELS),
-            thinking: known(&settings.assist_thinking, &THINKING),
-            answer_language: known(&settings.assist_answer_language, &ANSWER_LANGUAGES),
+            hint_level: known(settings.assist_hint_level.as_ref(), &HINT_LEVELS),
+            thinking: known(settings.assist_thinking.as_ref(), &THINKING),
+            answer_language: known(prep_id.and_then(|id| settings.assist_answer_languages.get(id)), &ANSWER_LANGUAGES),
         }
     }
+}
+
+/// Keeps a prep's answer language (pure): none or English forgets it (English is the default); past
+/// [`MAX_ANSWER_LANGUAGES`] the oldest preps go (a prep's id sorts by when it was made). A language a relay doesn't take
+/// is refused.
+pub fn keep_answer_language(kept: &mut std::collections::BTreeMap<String, String>, prep_id: &str, language: Option<&str>) -> AppResult<()> {
+    if !valid_id(prep_id) {
+        return Err(AppError::msg("That prep can't be found."));
+    }
+    match language.filter(|l| !l.is_empty()) {
+        Some(l) if !ANSWER_LANGUAGES.contains(&l) => return Err(AppError::msg("That language isn't offered.")),
+        None | Some("english") => {
+            kept.remove(prep_id);
+        }
+        Some(l) => {
+            kept.insert(prep_id.to_string(), l.to_string());
+        }
+    }
+    while kept.len() > MAX_ANSWER_LANGUAGES {
+        kept.pop_first();
+    }
+    Ok(())
 }
 
 /// The card's remembered style for a start (pure), and whether it is set back now: with card v2 the choices kept from
@@ -449,10 +482,8 @@ pub fn first_context(prep: Option<&Prep>, mode: &str, remembered: &Remembered) -
         ui_language: None,
         answer_language: remembered.answer_language.clone(),
     };
-    // The documents' extracted text (contract 1.9.0-m), within the relay's limits, after Your preparation.
-    let mut documents: Vec<Document> = prep.and_then(pack_document).into_iter().collect();
-    documents.extend(prep.map(|p| documents_within_limits(&p.documents)).unwrap_or_default());
-    documents.truncate(MAX_DOCUMENTS);
+    // The documents' extracted text (contract 1.9.0-m), after Your preparation, all within the relay's limits.
+    let documents = prep.map(|p| documents_after(pack_document(p), &p.documents)).unwrap_or_default();
     ContextUpdate { brief, settings: Some(settings), documents: (!documents.is_empty()).then_some(documents), ..ContextUpdate::default() }
 }
 
@@ -494,6 +525,40 @@ fn result_lines(result: &serde_json::Value, key: &str) -> String {
     };
     let lines: Vec<String> = result.get(key).and_then(|v| v.as_array()).map(|all| all.iter().map(line).filter(|l| !l.is_empty()).collect()).unwrap_or_default();
     cut_chars(&lines.join("\n"), MAX_PACK_CHARS)
+}
+
+/// Where a practice starts (V23-22): a prepared question ("Practice this", its place among Get ready's questions) or a
+/// client meeting's opening. Said to the relay in the brief, which its practice questions are written from.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PracticeFrom {
+    #[serde(default)]
+    pub question: Option<usize>,
+    #[serde(default)]
+    pub opening: bool,
+    /// Practice these again (V23-23): these questions only, in order, in place of the prepared list.
+    #[serde(default)]
+    pub questions: Option<Vec<super::protocol::PreparedAnswer>>,
+}
+
+/// Where the next practice starts: set by the start commands just before the start, which takes it (any start does,
+/// so it never waits for a later one).
+static PRACTICE_FROM: std::sync::Mutex<Option<PracticeFrom>> = std::sync::Mutex::new(None);
+
+/// The next start's [`PracticeFrom`] (none: from the beginning).
+pub fn practice_from(from: Option<PracticeFrom>) {
+    *PRACTICE_FROM.lock().unwrap_or_else(|p| p.into_inner()) = from;
+}
+
+/// The brief's line saying where a practice starts (pure): its prepared question first (counted among the questions
+/// that have words, as the page lists them), or the opening; none from the beginning, or for a question not there.
+pub fn practice_first_line(prep: Option<&Prep>, from: &PracticeFrom) -> Option<String> {
+    if let Some(n) = from.question {
+        let questions = prep.and_then(understood)?.get("questions")?.as_array()?;
+        let asked = questions.iter().filter_map(|q| q.get("q").and_then(|v| v.as_str()).map(str::trim).filter(|q| !q.is_empty())).nth(n)?;
+        return Some(format!("Start the practice with this question: {}", cut_chars(asked, MAX_PREPARED_Q_CHARS)));
+    }
+    from.opening.then(|| "Start the practice by asking me to give my opening.".to_string())
 }
 
 /// Your preparation as the first document (pure), for a relay without `prep`: none before Get ready.
@@ -571,6 +636,18 @@ pub fn takes_prep(features: Option<&[String]>) -> bool {
     features.is_some_and(|f| f.iter().any(|x| x == "prep"))
 }
 
+/// What a relay's `ready` gets of Get ready's preparation (pure): the prepared context once, to a relay whose
+/// `features` lists `prep`; nothing to one that doesn't (it reads Your preparation as a document), which leaves it.
+pub fn prepared_on_ready(features: Option<&[String]>, prepared: &mut Option<Box<ContextUpdate>>) -> Option<Box<ContextUpdate>> {
+    if takes_prep(features) { prepared.take() } else { None }
+}
+
+/// The project's memory a start waits for (F4): what the read gives within `wait`; none when it takes longer or fails,
+/// so a slow server never holds the call back.
+pub async fn memory_within(read: impl std::future::Future<Output = Option<String>>, wait: Duration) -> Option<String> {
+    tokio::time::timeout(wait, read).await.ok().flatten()
+}
+
 /// How long a start waits for its project's memory (read since the prep came) before it goes without.
 pub const PROJECT_READ_WAIT: Duration = Duration::from_secs(3);
 
@@ -588,8 +665,14 @@ pub const MAX_DOCUMENT_TOKENS: u64 = 60_000;
 /// [`MAX_DOCUMENT_CHARS`], and only while all together stay within about [`MAX_DOCUMENT_TOKENS`] (the server's count,
 /// else 4 characters a token), so `documents_too_large` is not met in the ordinary case.
 pub fn documents_within_limits(documents: &[crate::net::models::PrepDocument]) -> Vec<Document> {
-    let mut tokens = 0_u64;
-    let mut kept = Vec::new();
+    documents_after(None, documents)
+}
+
+/// [`documents_within_limits`] after a document that goes first (Your preparation, for a relay without `prep`): it is
+/// counted in the documents and in the tokens (about 4 characters a token) before any of the prep's.
+pub fn documents_after(first: Option<Document>, documents: &[crate::net::models::PrepDocument]) -> Vec<Document> {
+    let mut tokens = first.as_ref().map_or(0, |d| d.text.chars().count().div_ceil(4) as u64);
+    let mut kept: Vec<Document> = first.into_iter().collect();
     for document in documents {
         let Some(text) = document.text.as_deref().filter(|t| !t.trim().is_empty()) else { continue };
         if kept.len() == MAX_DOCUMENTS {
@@ -753,14 +836,16 @@ pub fn quiet_for_automatic(e: &AppError) -> bool {
 }
 
 async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>, practice: bool, client_ref: Option<String>, by: By) -> AppResult<AssistStarted> {
+    // Where a practice starts, set for this start only.
+    let from = PRACTICE_FROM.lock().unwrap_or_else(|p| p.into_inner()).take().unwrap_or_default();
     // One start at a time: a second (a double click, the pill's and the captions' buttons together) would find no
     // session yet and be refused by the server as `session_active`, its card offering to end its own session.
     let Some(starting) = STARTS.begin() else { return Err(still_starting()) };
     let state = app.state::<crate::AppState>();
     // Practice these again (V23-23): only the questions set for this start (taken now, whatever the start comes to).
     // What this practice asks (V23-23's Practice buttons); any other start drops a plan left from one that never began.
-    let asks = state.assist.take_practice_plan().filter(|_| practice).unwrap_or_default();
-    let chosen = asks.questions.map(practice_questions).filter(|q| !q.is_empty());
+    // Practice these again (V23-23): its chosen questions only.
+    let chosen = from.questions.clone().filter(|_| practice).map(practice_questions).filter(|q| !q.is_empty());
     let running = state.capture.info().map(|i| i.client_ref);
     if !offer_still_current(client_ref.as_deref(), running.as_deref()) {
         return Err(AppError::msg(OFFER_GONE));
@@ -951,7 +1036,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     let budget = Budget { left_at_start: plan.seconds_left, total: plan.seconds_total, started: Instant::now() };
     // Card v2 (CA-A2): Natural first; the choices kept from the old card go back to Natural once.
     let card_v2 = flags.is_on("ca_card_v2");
-    let (remembered, reset_now) = card_style(Remembered::of(&state.settings()), card_v2, state.settings().assist_style_reset);
+    let (remembered, reset_now) = card_style(Remembered::of(&state.settings(), prep_id.as_deref()), card_v2, state.settings().assist_style_reset);
     if reset_now {
         let saved = state.update_settings(|s| {
             s.assist_hint_level = remembered.hint_level.clone();
@@ -963,8 +1048,14 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
         }
     }
     let mut context = first_context(prep.as_ref(), &mode, &remembered);
+    // A practice from a prepared question or the opening: the brief says where it starts.
+    if practice
+        && let (Some(line), Some(brief)) = (practice_first_line(prep.as_ref(), &from), context.brief.as_mut())
+    {
+        brief.instructions = [brief.instructions.trim(), line.as_str()].into_iter().filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
+    }
     if let Some(read) = project_read {
-        context.memory = tokio::time::timeout(PROJECT_READ_WAIT, read).await.ok().and_then(Result::ok).flatten();
+        context.memory = memory_within(async move { read.await.ok().flatten() }, PROJECT_READ_WAIT).await;
     }
     let settings = context.settings.clone().unwrap_or_default();
     // The language a practice's Explain button names (the language help it turns on).
@@ -993,7 +1084,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
         practice_limit: chosen.as_ref().map(|questions| questions.len() as u32),
         practice_count: 0,
         started: Instant::now(),
-        prepared: practice_prepared(prepared_context(prep.as_ref()), chosen, asks.from).map(Box::new),
+        prepared: practice_prepared(prepared_context(prep.as_ref()), chosen, from.question.and_then(|n| prepared_question_at(prep.as_ref(), n)).as_deref()).map(Box::new),
         settings,
     });
     // A session started: this month's minutes are not used (a used month noted earlier was the plan before a change).
@@ -1017,7 +1108,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
         source_app: call.filter(|_| !practice).map(|i| i.source_app),
         started_at: Utc::now(),
         prep_id: prep.as_ref().map(|p| p.id.clone()),
-        opening: if practice && asks.opening { rehearsed_opening(prep.as_ref()) } else { None },
+        opening: if practice && from.opening { rehearsed_opening(prep.as_ref()) } else { None },
         language_help: explain_in,
     };
     for message in card::at_start(&started, meeting_type.as_deref(), &named, budget.message(Instant::now())) {
@@ -1579,8 +1670,9 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
                         r.handle.send(ClientMessage::ContextUpdate(Box::new(ContextUpdate { settings: Some(now), ..ContextUpdate::default() })));
                     }
                     // Get ready's preparation, to a relay that takes it (in place of Your preparation as a document),
-                    // before a practice's first question: Practice these again sends only its chosen questions.
-                    if takes_prep(ready.features.as_deref()) && let Some(prepared) = r.prepared.take() {
+                    // before a practice's first question, which is asked from it: Practice these again sends only its
+                    // chosen questions.
+                    if let Some(prepared) = prepared_on_ready(ready.features.as_deref(), &mut r.prepared) {
                         r.handle.send(ClientMessage::ContextUpdate(prepared));
                     }
                     // V23-08: a practice asks its first question as soon as the relay is ready (once a session).
@@ -1925,11 +2017,6 @@ pub fn practice_language(app: &AppHandle, urdu: bool) {
     if state.assist.practice() == Some(true) {
         state.stream.set_practice_language(app, urdu.then(|| crate::stt::shared::PRACTICE_URDU_LANGUAGE.to_string()));
     }
-}
-
-/// What the next practice start asks (V23-23's Practice buttons, just before their start): see [`super::PracticePlan`].
-pub fn plan_practice(app: &AppHandle, plan: super::PracticePlan) {
-    app.state::<crate::AppState>().assist.set_practice_plan(Some(plan));
 }
 
 /// Whether a card button's message goes to the relay now (pure), and whether a Help me now waits for the connection
@@ -2787,12 +2874,12 @@ mod tests {
         let got = practice_prepared(with(&pack), Some(vec![q("Q2", "A2", "likely")]), None).unwrap().prep.unwrap();
         assert_eq!((got.pack.as_str(), got.questions.len(), got.questions[0].q.as_str()), ("## Your preparation", 1, "Q2"));
         assert_eq!(practice_prepared(None, Some(vec![q("Q2", "", "likely")]), None).unwrap().prep.unwrap().questions.len(), 1);
-        assert!(practice_prepared(None, None, Some(1)).is_none(), "an ordinary practice sends Get ready's, if any");
+        assert!(practice_prepared(None, None, Some("Q2")).is_none(), "an ordinary practice sends Get ready's, if any");
         // Practice this: from that question on, the ones before it after the rest; a place past the list changes nothing.
         let three = super::super::protocol::PrepContext { questions: vec![q("Q1", "A1", "intro"), q("Q2", "A2", "likely"), q("Q3", "A3", "likely")], ..Default::default() };
-        let order = |from| practice_prepared(with(&three), None, from).unwrap().prep.unwrap().questions.iter().map(|q| q.q.clone()).collect::<Vec<_>>();
-        assert_eq!(order(Some(1)), ["Q2", "Q3", "Q1"]);
-        assert_eq!(order(Some(7)), ["Q1", "Q2", "Q3"]);
+        let order = |first| practice_prepared(with(&three), None, first).unwrap().prep.unwrap().questions.iter().map(|q| q.q.clone()).collect::<Vec<_>>();
+        assert_eq!(order(Some("Q2")), ["Q2", "Q3", "Q1"]);
+        assert_eq!(order(Some("Q7")), ["Q1", "Q2", "Q3"], "a question without a prepared answer isn't in the list");
         assert_eq!(order(None), ["Q1", "Q2", "Q3"]);
         // A client meeting's practice rehearses Get ready's opening first; an interview has none.
         let client = prepared("existing_client", "ready", json!({"opening": " Hi everyone, a quick update. "}));
@@ -2801,10 +2888,12 @@ mod tests {
         assert_eq!(rehearsed_opening(Some(&prepared("existing_client", "ready", json!({})))), None);
         assert_eq!(rehearsed_opening(Some(&prepared("existing_client", "building", json!({"opening": "Hi"})))), None);
         assert_eq!(rehearsed_opening(None), None);
-        // Only a practice asked to rehearse it; a start that isn't a practice drops the plan left for it.
+        // Only a practice asked to rehearse it, or to ask its chosen questions; Practice this's question by its words
+        // (the page counts the questions that have words, the prepared list those with an answer too).
         let start = &live[live.find("async fn start_as(").unwrap()..];
-        assert!(start.contains("let asks = state.assist.take_practice_plan().filter(|_| practice).unwrap_or_default();"));
-        assert!(start.contains("opening: if practice && asks.opening { rehearsed_opening(prep.as_ref()) } else { None },"));
+        assert!(start.contains("let chosen = from.questions.clone().filter(|_| practice).map(practice_questions).filter(|q| !q.is_empty());"));
+        assert!(start.contains("from.question.and_then(|n| prepared_question_at(prep.as_ref(), n))"));
+        assert!(start.contains("opening: if practice && from.opening { rehearsed_opening(prep.as_ref()) } else { None },"));
         // Next question after the last one ends the practice here.
         let send = &live[live.find("pub fn send(app: &AppHandle").unwrap()..];
         assert!(send[..send.find("\n}\n").unwrap()].contains("practice_finished_here(r.practice_limit, r.practice_count)"));
@@ -2864,14 +2953,14 @@ mod tests {
     fn the_style_and_thinking_level_last_chosen_on_the_card_start_the_next_call() {
         let prep = Prep { id: "p1".into(), meeting_type: "boss".into(), hint_level: "full".into(), ..Prep::default() }.completed();
         let mut kept = crate::settings::Settings { assist_hint_level: Some("natural".into()), assist_thinking: Some("more".into()), ..crate::settings::Settings::default() };
-        let remembered = Remembered::of(&kept);
+        let remembered = Remembered::of(&kept, None);
         assert_eq!(serde_json::to_value(first_context(Some(&prep), "balanced", &remembered)).unwrap()["settings"], json!({"mode": "balanced", "hint_level": "full", "language_help": "off", "assist": "on", "thinking": "more"}), "the prep's own style wins; the thinking level is the card's");
         assert_eq!(serde_json::to_value(first_context(None, "fast", &remembered)).unwrap()["settings"]["hint_level"], "natural", "Start now: the card's");
         let no_style = Prep { hint_level: String::new(), ..prep.clone() };
         assert_eq!(serde_json::to_value(first_context(Some(&no_style), "fast", &remembered)).unwrap()["settings"]["hint_level"], "natural", "a prep without a style: the card's");
         kept.assist_hint_level = Some("poetic".into());
         kept.assist_thinking = Some("max".into());
-        assert_eq!(Remembered::of(&kept), Remembered::default(), "a value this app doesn't know is not sent");
+        assert_eq!(Remembered::of(&kept, None), Remembered::default(), "a value this app doesn't know is not sent");
         // Switched during the call: from the next answer, with no new session.
         let current = first_context(Some(&prep), "balanced", &Remembered::default()).settings.unwrap();
         let switched = settings_update(&current, &CardSettings { thinking: Some("medium".into()), hint_level: Some("natural".into()), ..CardSettings::default() }, false);
@@ -3301,10 +3390,57 @@ mod tests {
         assert!(wire.get("brief").is_none() && wire.get("settings").is_none(), "only what changes");
         assert!(takes_prep(Some(&["go_deeper".to_string(), "prep".to_string()])));
         assert!(!takes_prep(Some(&["go_deeper".to_string()])) && !takes_prep(None));
-        // The ready handler sends it once, only to a relay that lists `prep`.
-        let source = include_str!("live.rs");
-        let ready = &source[source.find("if let ServerMessage::Ready(ready) = &message {").unwrap()..];
-        assert!(ready[..ready.find("card::relay_message").unwrap()].contains("if takes_prep(ready.features.as_deref()) && let Some(prepared) = r.prepared.take() {"));
+        // A relay's `ready` gets it once, only when it lists `prep`; one that doesn't leaves it.
+        let mut kept = prepared_context(Some(&prep)).map(Box::new);
+        let older = ["go_deeper".to_string()];
+        assert!(prepared_on_ready(Some(&older), &mut kept).is_none() && kept.is_some());
+        assert!(prepared_on_ready(None, &mut kept).is_none() && kept.is_some());
+        let takes = ["go_deeper".to_string(), "prep".to_string()];
+        assert!(prepared_on_ready(Some(&takes), &mut kept).is_some_and(|c| c.prep.is_some()));
+        assert!(prepared_on_ready(Some(&takes), &mut kept).is_none(), "once a session (a resumed `ready` sends nothing again)");
+    }
+
+    #[test]
+    fn your_preparation_counts_in_the_documents_token_budget() {
+        let doc = |id: &str, tokens: u64| crate::net::models::PrepDocument { file_id: id.into(), name: format!("{id}.pdf"), tokens: Some(tokens), text: Some("x".into()) };
+        let mut prep = prepared("interview", "ready", json!({}));
+        // Your preparation of about 20,000 tokens (80,000 characters) leaves 40,000 for the files.
+        prep.prep.as_mut().unwrap().pack = Some("p".repeat(80_000));
+        prep.documents = vec![doc("cv", 30_000), doc("job", 15_000), doc("note", 10_000)];
+        let sent = first_context(Some(&prep), "balanced", &Remembered::default()).documents.unwrap();
+        assert_eq!(sent.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["prep", "cv", "note"], "the job post would go past 60,000");
+        // Without Get ready the files have it all.
+        prep.prep = None;
+        let sent = first_context(Some(&prep), "balanced", &Remembered::default()).documents.unwrap();
+        assert_eq!(sent.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["cv", "job", "note"]);
+        // And it counts as one of the 20.
+        let mut many = prepared("interview", "ready", json!({}));
+        many.documents = (0..25).map(|n| doc(&format!("f{n}"), 10)).collect();
+        assert_eq!(first_context(Some(&many), "balanced", &Remembered::default()).documents.unwrap().len(), MAX_DOCUMENTS);
+    }
+
+    #[test]
+    fn a_practice_starts_from_the_question_or_the_opening_it_was_asked_for() {
+        let questions = json!({"questions": [{"q": "Tell me about yourself", "answer": "a"}, {"q": "  ", "answer": "b"}, {"q": "Why sales?", "answer": "c"}]});
+        let prep = prepared("interview", "ready", questions);
+        let from = |question: Option<usize>, opening: bool| PracticeFrom { question, opening, ..PracticeFrom::default() };
+        assert_eq!(practice_first_line(Some(&prep), &from(Some(1), false)).as_deref(), Some("Start the practice with this question: Why sales?"), "counted as the page lists them, the empty one left out");
+        assert_eq!(practice_first_line(Some(&prep), &from(Some(5), false)), None, "a question not there");
+        assert_eq!(practice_first_line(Some(&prep), &from(None, true)).as_deref(), Some("Start the practice by asking me to give my opening."));
+        assert_eq!(practice_first_line(Some(&prep), &PracticeFrom::default()), None, "from the beginning");
+        assert_eq!(practice_first_line(None, &from(Some(0), false)), None, "no prep");
+        // The prepared list starts from the same question, found by its words.
+        assert_eq!(prepared_question_at(Some(&prep), 1).as_deref(), Some("Why sales?"));
+        assert_eq!(prepared_question_at(Some(&prep), 5), None);
+        assert_eq!(prepared_question_at(None, 0), None);
+        // What the window sends.
+        let sent: PracticeFrom = serde_json::from_value(json!({"question": 2})).unwrap();
+        assert_eq!(sent, from(Some(2), false));
+        let sent: PracticeFrom = serde_json::from_value(json!({"opening": true})).unwrap();
+        assert_eq!(sent, from(None, true));
+        // Practice these again's questions (V23-23), as the card read them.
+        let sent: PracticeFrom = serde_json::from_value(json!({"questions": [{"q": "Why sales?", "answer": "c", "type": "likely"}]})).unwrap();
+        assert_eq!(sent.questions.unwrap()[0], super::super::protocol::PreparedAnswer { q: "Why sales?".into(), answer: "c".into(), kind: "likely".into() });
     }
 
     #[test]
@@ -3317,12 +3453,36 @@ mod tests {
         assert!(settings_after_ready(&settings, (false, false), (true, false)).is_some_and(|s| s.answer_language.as_deref() == Some("roman_urdu")));
         assert_eq!(settings_update(&settings, &CardSettings { hint_level: Some("keywords".into()), ..CardSettings::default() }, false).answer_language.as_deref(), Some("roman_urdu"), "the card's changes keep it");
         assert_eq!(first_context(None, "balanced", &Remembered::default()).settings.unwrap().answer_language, None, "none chosen: the relay's English");
-        let kept = crate::settings::Settings { assist_answer_language: Some("urdu".into()), ..crate::settings::Settings::default() };
-        assert_eq!(Remembered::of(&kept).answer_language.as_deref(), Some("urdu"));
-        let unknown = crate::settings::Settings { assist_answer_language: Some("klingon".into()), ..crate::settings::Settings::default() };
-        assert_eq!(Remembered::of(&unknown).answer_language, None);
+        // Kept per prep: another prep, or a call with no prep, answers in English.
+        let mut kept = crate::settings::Settings::default();
+        keep_answer_language(&mut kept.assist_answer_languages, "01JB8Q4C1D2E3F4G5H6J7K8M9P", Some("urdu")).unwrap();
+        assert_eq!(Remembered::of(&kept, Some("01JB8Q4C1D2E3F4G5H6J7K8M9P")).answer_language.as_deref(), Some("urdu"));
+        assert_eq!(Remembered::of(&kept, Some("01JB8Q4C1D2E3F4G5H6J7K8M9Q")).answer_language, None, "another prep");
+        assert_eq!(Remembered::of(&kept, None).answer_language, None, "no prep");
+        // English, or none, forgets it; a language a relay doesn't take, or an id that isn't one, is refused.
+        keep_answer_language(&mut kept.assist_answer_languages, "01JB8Q4C1D2E3F4G5H6J7K8M9P", Some("english")).unwrap();
+        assert!(kept.assist_answer_languages.is_empty());
+        assert!(keep_answer_language(&mut kept.assist_answer_languages, "01JB8Q4C1D2E3F4G5H6J7K8M9P", Some("klingon")).is_err());
+        assert!(keep_answer_language(&mut kept.assist_answer_languages, "../x", Some("urdu")).is_err());
+        assert!(kept.assist_answer_languages.is_empty());
+        let unknown = crate::settings::Settings { assist_answer_languages: [("p1".to_string(), "klingon".to_string())].into(), ..crate::settings::Settings::default() };
+        assert_eq!(Remembered::of(&unknown, Some("p1")).answer_language, None);
+        // The newest are kept: the oldest prep goes first.
+        for n in 0..=MAX_ANSWER_LANGUAGES {
+            keep_answer_language(&mut kept.assist_answer_languages, &format!("01JB{n:04}"), Some("urdu")).unwrap();
+        }
+        assert_eq!(kept.assist_answer_languages.len(), MAX_ANSWER_LANGUAGES);
+        assert!(!kept.assist_answer_languages.contains_key("01JB0000") && kept.assist_answer_languages.contains_key(&format!("01JB{MAX_ANSWER_LANGUAGES:04}")));
         // Card v2's one-time reset keeps it.
         assert_eq!(card_style(chosen, true, false).0.answer_language.as_deref(), Some("roman_urdu"));
+    }
+
+    #[tokio::test]
+    async fn a_start_waits_for_the_project_s_memory_only_so_long() {
+        assert_eq!(memory_within(async { Some("goal: An online shop".to_string()) }, PROJECT_READ_WAIT).await.as_deref(), Some("goal: An online shop"));
+        assert_eq!(memory_within(async { None }, PROJECT_READ_WAIT).await, None, "a read that failed");
+        let slow = memory_within(std::future::pending(), Duration::from_millis(20));
+        assert_eq!(tokio::time::timeout(Duration::from_secs(2), slow).await, Ok(None), "a slow server: the call starts without it");
     }
 
     #[test]
@@ -3349,9 +3509,5 @@ mod tests {
         prep.use_project = None;
         prep.project_id = Some("../x".into());
         assert_eq!(reads_project(&prep), None);
-        // The start fills `memory` from it before the first context goes.
-        let source = include_str!("live.rs");
-        let start = &source[source.find("let project_read = prep.as_ref().and_then(reads_project)").unwrap()..];
-        assert!(start.contains("context.memory = tokio::time::timeout(PROJECT_READ_WAIT, read)"));
     }
 }

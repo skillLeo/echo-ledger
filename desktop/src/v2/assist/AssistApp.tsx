@@ -22,7 +22,7 @@ import { ScreenHelpPanel } from "./screenHelp/ScreenHelpPanel";
 import { useScreenHelp } from "./screenHelp/useScreenHelp";
 import { AssistCardV2 } from "./AssistCardV2";
 import { PracticeCard } from "./PracticeCard";
-import { startPractice } from "../assistant/practiceEntry";
+import { replacePractice, startPractice } from "../assistant/practiceEntry";
 import { EMPTY_CARD, cardReducer, isSessionActive, practiceHolds, sessionActiveOf, shown, type CardState } from "./card";
 import type { SessionActive } from "./adapter";
 import "../components";
@@ -309,7 +309,9 @@ export default function AssistApp() {
             },
             onPracticeAgain: (questions) => {
               dispatch({ type: "starting", prepId: state.prepId, clientRef: null });
-              run(() => startPractice({ prepId: state.prepId, questions, replacing: state.ended ? null : state.sessionId }));
+              // This practice's own session, still running, ends as the new one starts.
+              const request = { prepId: state.prepId, questions };
+              run(() => (state.ended ? startPractice(request) : replacePractice(state.sessionId, request)));
             },
             // The prep waits for the call (armed now, as the Assistant page's Start without a call); the card says so.
             onStartCall: state.prepId ? async () => {

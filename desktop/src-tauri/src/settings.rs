@@ -380,9 +380,9 @@ pub struct Settings {
     /// The Live Assist card's thinking level (`less` | `medium` | `more`) last chosen during a call; the next call starts
     /// with it.
     pub assist_thinking: Option<String>,
-    /// The answer language chosen under Get ready's boxes (`english` | `roman_urdu` | `urdu` | `arabic`); none: the
-    /// relay's English.
-    pub assist_answer_language: Option<String>,
+    /// The answer language chosen under each prep's boxes (`english` | `roman_urdu` | `urdu` | `arabic`), by prep id;
+    /// a prep not here answers in the relay's English. The newest [`crate::assist::live::MAX_ANSWER_LANGUAGES`] are kept.
+    pub assist_answer_languages: std::collections::BTreeMap<String, String>,
     /// The prep's "Screen help" switch: screen help comes on as each call's Call Assistant starts (off by default; the
     /// card turns it on or off during a call).
     pub assist_screen_help: bool,
@@ -514,7 +514,7 @@ impl Default for Settings {
             assist_card_offset: None,
             assist_hint_level: None,
             assist_thinking: None,
-            assist_answer_language: None,
+            assist_answer_languages: std::collections::BTreeMap::new(),
             assist_screen_help: false,
             screen_help_target: "auto".into(),
             assist_style_reset: false,

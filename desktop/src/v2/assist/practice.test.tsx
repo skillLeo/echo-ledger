@@ -10,7 +10,7 @@ import {
   AFTER_VOICE_MS, againQuestions, endFillerWords, fillerRate, fillerWords, firstSentence, hintShown, hintText, keyWords, numbersLine, paceBand,
   practiceSummary, readAloud, rememberedLevel, voiceLimitMs,
 } from "./practice";
-import { startPractice } from "../assistant/practiceEntry";
+import { practiceFrom, replacePractice, startPractice } from "../assistant/practiceEntry";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import ur from "../../i18n/ur.json";
 import AssistApp, { reduce } from "./AssistApp";
@@ -503,6 +503,21 @@ describe("in the assist window", () => {
     expect(reduce(asking, { type: "local_error", text: "Offline" })).toMatchObject({ practiceAsking: false, practiceStuck: true, practiceWaiting: null });
   });
 
+  it("Practice these 2 again starts a practice of those two, with the start", async () => {
+    respond("assist_start", { session_id: "as-q", auto_saved: false, mode: "fast", allowed_modes: ["fast"], seconds_left: null, practice: true });
+    render(<AssistApp />);
+    await act(flushAsync);
+    for (const m of [STARTED, READY,
+      question(1, "Why this company?", { prepared: true }), mine("m-1", "Good products."), feedback({ question_id: "pq-1", good: "Clear.", fillers: 1, words: 40 }),
+      question(2, "Your weakness?"),
+      { type: "practice_done", asked: 2 }, { type: "ended", reason: "practice_done" } as AssistMessage]) await act(() => emitEvent("assist:message", m));
+    fireEvent.click(await screen.findByRole("button", { name: "Practice these 2 again" }));
+    await act(flushAsync);
+    expect(callsOf("assist_start")).toEqual([{ prepId: "pr1", mode: null, practice: true, clientRef: null,
+      practiceFrom: { questions: [{ q: "Why this company?", answer: "", type: "prepared" }, { q: "Your weakness?", answer: "", type: "likely" }] } }]);
+    expect(callsOf("assist_start_replacing"), "the practice had ended: nothing to end").toEqual([]);
+  });
+
   it("a relay before it keeps the card's practice area", async () => {
     render(<AssistApp />);
     await act(flushAsync);
@@ -518,19 +533,18 @@ describe("the one entry every Practice button calls", () => {
     respond("assist_start_replacing", { session_id: "as-r", auto_saved: false, mode: "fast", allowed_modes: ["fast"], seconds_left: null, practice: true });
   });
 
-  it("sets what the practice asks just before its start", async () => {
+  it("says with the start what the practice asks: a question to start from, the opening, or only the chosen questions", async () => {
+    const chosen = [{ q: "Why this company?", answer: "", type: "prepared" }];
     await startPractice({ prepId: "pr1", question: 3 });
     await startPractice({ prepId: "pr1", opening: true });
-    await startPractice({ prepId: "pr1", questions: [{ q: "Why this company?", answer: "", type: "prepared" }], replacing: "as-p" });
-    expect(callsOf("assist_practice_plan")).toEqual([
-      { plan: { questions: null, from: 3, opening: false } },
-      { plan: { questions: null, from: null, opening: true } },
-      { plan: { questions: [{ q: "Why this company?", answer: "", type: "prepared" }], from: null, opening: false } },
-    ]);
+    await startPractice({ prepId: "pr1", questions: chosen });
+    await replacePractice("as-p", { prepId: "pr1", questions: chosen });
     expect(callsOf("assist_start")).toEqual([
-      { prepId: "pr1", mode: null, practice: true, clientRef: null },
-      { prepId: "pr1", mode: null, practice: true, clientRef: null },
+      { prepId: "pr1", mode: null, practice: true, clientRef: null, practiceFrom: { question: 3 } },
+      { prepId: "pr1", mode: null, practice: true, clientRef: null, practiceFrom: { opening: true } },
+      { prepId: "pr1", mode: null, practice: true, clientRef: null, practiceFrom: { questions: chosen } },
     ]);
-    expect(callsOf("assist_start_replacing")).toEqual([{ sessionId: "as-p", prepId: "pr1", mode: null, practice: true, clientRef: null }]);
+    expect(callsOf("assist_start_replacing")).toEqual([{ sessionId: "as-p", prepId: "pr1", mode: null, practice: true, clientRef: null, practiceFrom: { questions: chosen } }]);
+    expect(practiceFrom({ prepId: "pr1", questions: [] }), "none chosen: from the beginning").toBeNull();
   });
 });

@@ -16,13 +16,18 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::audio::types::TARGET_RATE;
 use crate::error::{AppError, AppResult};
 
-/// A note's temporary file: deleted when dropped, however the note ends (sent, failed, cancelled, the app quitting).
+/// A note's temporary file: deleted when dropped, however the note ends (sent, failed, cancelled, the main window
+/// closed). A file left by a crash or a forced quit, when nothing is dropped, is deleted at the next start
+/// ([`sweep_leftovers`]).
 pub struct TempAudio(PathBuf);
+
+/// How a note's temporary file is named: `echoledger-voice-<uuid>.wav`.
+const FILE_PREFIX: &str = "echoledger-voice-";
 
 impl TempAudio {
     /// A new file name in `dir` (nothing is written yet).
     pub fn new_in(dir: &Path) -> Self {
-        TempAudio(dir.join(format!("echoledger-voice-{}.wav", uuid::Uuid::new_v4().simple())))
+        TempAudio(dir.join(format!("{FILE_PREFIX}{}.wav", uuid::Uuid::new_v4().simple())))
     }
 
     pub fn path(&self) -> &Path {
@@ -93,11 +98,29 @@ where
     upload(bytes?).await
 }
 
+/// Deletes the notes' temporary files a crash or a forced quit left in `dir` (at start, before any note records): only
+/// this app's own names, nothing else in the folder. Returns how many went.
+pub fn sweep_leftovers(dir: &Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    entries
+        .flatten()
+        .filter(|e| e.file_name().to_str().is_some_and(|n| n.starts_with(FILE_PREFIX) && n.ends_with(".wav")))
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter(|e| std::fs::remove_file(e.path()).is_ok())
+        .count()
+}
+
 /// The longest a note runs when the server named no length: only a guard for this computer's disk, never said; the
 /// server refuses a note longer than its own (`voice_too_long`).
 pub const GUARD: Duration = Duration::from_secs(600);
 
-/// A note the microphone is writing now.
+/// How long a note may run (pure): the server's `voice_seconds`, never past [`GUARD`]; [`GUARD`] when it named none.
+pub fn longest(longest_secs: Option<u64>) -> Duration {
+    longest_secs.filter(|s| *s > 0).map_or(GUARD, |s| Duration::from_secs(s).min(GUARD))
+}
+
+/// A note the microphone is writing now: one at a time, held until it is sent or cancelled, and cancelled when the main
+/// window that started it is destroyed (`lib.rs` `on_window_event`), so the microphone never stays on without its page.
 struct Recording {
     mic: crate::audio::MicStream,
     writer: tauri::async_runtime::JoinHandle<AppResult<TempAudio>>,
@@ -106,9 +129,9 @@ struct Recording {
 
 static CURRENT: Mutex<Option<Recording>> = Mutex::new(None);
 
-/// The level of the microphone (0-1) ten times a second while a note records, for its meter.
+/// The level of the microphone (0-1) ten times a second while a note records, for its meter (to the main window only).
 pub const LEVEL_EVENT: &str = "voice_note:level";
-/// The note reached its longest: the window sends it by itself.
+/// The note reached its longest: the main window sends it by itself.
 pub const FULL_EVENT: &str = "voice_note:full";
 
 /// Whether a note records now.
@@ -124,7 +147,7 @@ pub fn start(app: &AppHandle, longest_secs: Option<u64>) -> AppResult<()> {
         return Err(AppError::coded("microphone_off", serde_json::json!({"text": crate::words::tr(crate::permissions::NO_DICTATION)})));
     }
     cancel();
-    let longest = longest_secs.filter(|s| *s > 0).map_or(GUARD, |s| Duration::from_secs(s).min(GUARD));
+    let longest = longest(longest_secs);
     let mut writer = NoteWriter::create(TempAudio::new_in(&std::env::temp_dir()), longest)?;
     let (sink, mut pcm) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
     let level = Arc::new(AtomicU32::new(0));
@@ -137,7 +160,7 @@ pub fn start(app: &AppHandle, longest_secs: Option<u64>) -> AppResult<()> {
             if !writer.push(&bytes) && !told {
                 // At its longest: the window sends it (what the microphone says after is left out).
                 told = true;
-                let _ = full_app.emit(FULL_EVENT, writer.length().as_secs());
+                let _ = full_app.emit_to(crate::lifecycle::MAIN, FULL_EVENT, writer.length().as_secs());
             }
             if full_stop.load(Ordering::SeqCst) {
                 break;
@@ -149,7 +172,7 @@ pub fn start(app: &AppHandle, longest_secs: Option<u64>) -> AppResult<()> {
     tauri::async_runtime::spawn(async move {
         let since = Instant::now();
         while !meter_stop.load(Ordering::SeqCst) {
-            let _ = meter_app.emit(LEVEL_EVENT, serde_json::json!({"level": f32::from_bits(level.load(Ordering::Relaxed)), "seconds": since.elapsed().as_secs()}));
+            let _ = meter_app.emit_to(crate::lifecycle::MAIN, LEVEL_EVENT, serde_json::json!({"level": f32::from_bits(level.load(Ordering::Relaxed)), "seconds": since.elapsed().as_secs()}));
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     });
@@ -260,7 +283,27 @@ mod tests {
     #[test]
     fn with_no_length_from_the_server_a_note_keeps_to_the_disk_guard_only() {
         assert_eq!(GUARD, Duration::from_secs(600));
-        let src = include_str!("voice_note.rs");
-        assert!(src.contains("longest_secs.filter(|s| *s > 0).map_or(GUARD, |s| Duration::from_secs(s).min(GUARD))"));
+        assert_eq!(longest(None), GUARD);
+        assert_eq!(longest(Some(0)), GUARD, "a zero is no length");
+        assert_eq!(longest(Some(180)), Duration::from_secs(180), "the server's own");
+        assert_eq!(longest(Some(3_600)), GUARD, "never past the guard");
+    }
+
+    #[test]
+    fn a_start_deletes_the_notes_a_crash_left_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        // A note's file as a crash leaves it (nothing dropped it).
+        let left = dir.path().join(format!("{FILE_PREFIX}0123456789abcdef.wav"));
+        std::fs::write(&left, b"RIFF").unwrap();
+        for other in ["echoledger-voice-notes.txt", "my-voice-1.wav", "recording.wav"] {
+            std::fs::write(dir.path().join(other), b"x").unwrap();
+        }
+        std::fs::create_dir(dir.path().join("echoledger-voice-folder.wav")).unwrap();
+        assert_eq!(sweep_leftovers(dir.path()), 1);
+        assert!(!left.exists(), "the note's file is gone");
+        let mut kept: Vec<String> = std::fs::read_dir(dir.path()).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
+        kept.sort();
+        assert_eq!(kept, ["echoledger-voice-folder.wav", "echoledger-voice-notes.txt", "my-voice-1.wav", "recording.wav"]);
+        assert_eq!(sweep_leftovers(&dir.path().join("missing")), 0, "a folder that isn't there");
     }
 }

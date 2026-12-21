@@ -26,7 +26,7 @@
 //   assist_shown { suggestionId, renderMs }               → void            the first text of a suggestion was drawn
 //   A start refused because another session runs comes as an `assist:message` of type `session_active`, or as
 //   assist_start's rejection carrying the same fields with `code: "session_active"`.
-import { api, errorMessage, type ResizeEdge } from "../../lib/ipc";
+import { api, errorMessage, type PracticeFrom, type ResizeEdge } from "../../lib/ipc";
 import { listen } from "@tauri-apps/api/event";
 import { wordsIn, type Lang } from "../../i18n";
 
@@ -129,10 +129,7 @@ export type AssistMessage =
 export type PracticeLevel = "gentle" | "real" | "tough";
 
 /** A question a practice of chosen questions asks, with the answer the person may see after theirs. */
-export type PracticeQuestionSpec = { q: string; answer: string; type: string };
-
-/** What a practice asks besides the relay's own order: only `questions`; from the prepared question `from`; the opening first. */
-export type PracticePlan = { questions: PracticeQuestionSpec[] | null; from: number | null; opening: boolean };
+export type PracticeQuestionSpec = NonNullable<PracticeFrom["questions"]>[number];
 
 /** The running session a start ran into (409 session_active), as the core describes it. */
 /** A running session (409 session_active): the core's own words where it sends them, null for the app's (sessionActiveWords). */
@@ -173,18 +170,19 @@ export const assist = {
   addDocuments: (id: string, fileIds: string[]) => api.assistPrepDocumentsAdd(id, fileIds) as unknown as Promise<Prep>,
   removeDocument: (id: string, fileId: string) => api.assistPrepDocumentRemove(id, fileId) as unknown as Promise<Prep>,
   /** `clientRef`: the recording an offer was for (the call already running), so the session joins it. */
-  start: (prepId: string | null, mode: AssistMode | null = null, clientRef: string | null = null, practice = false) =>
-    api.assistStart(prepId, mode, practice, clientRef) as unknown as Promise<AssistStarted>,
+  /** `from`: where a practice starts (a prepared question, or the opening). */
+  start: (prepId: string | null, mode: AssistMode | null = null, clientRef: string | null = null, practice = false, from: PracticeFrom | null = null) =>
+    api.assistStart(prepId, mode, practice, clientRef, from) as unknown as Promise<AssistStarted>,
   schedule: (prepId: string, at: string) => api.assistSchedule(prepId, at) as unknown as Promise<Prep>,
   end: () => api.assistEnd(),
   /**
    * Ends the running session (409 session_active) and starts this one. Without its id the core is asked which session
    * runs here (assist_state); a session that isn't on this computer is never ended by a guess.
    */
-  startReplacing: async (sessionId: string | null, prepId: string | null, mode: AssistMode | null = null, practice = false, clientRef: string | null = null) => {
+  startReplacing: async (sessionId: string | null, prepId: string | null, mode: AssistMode | null = null, practice = false, clientRef: string | null = null, from: PracticeFrom | null = null) => {
     const id = sessionId ?? activeSessionId(await api.assistState().catch(() => null));
     if (!id) throw new Error(NOT_HERE);
-    return api.assistStartReplacing(id, prepId, mode, practice, clientRef) as unknown as Promise<AssistStarted>;
+    return api.assistStartReplacing(id, prepId, mode, practice, clientRef, from) as unknown as Promise<AssistStarted>;
   },
   /** The answer to 409 session_active that keeps the running session (also when the card is closed while it asks). */
   keepRunning: () => api.assistKeepRunning(),
@@ -196,8 +194,6 @@ export const assist = {
   practiceVoice: (on: boolean) => api.assistPracticeVoice(on),
   /** Say it in Urdu first is on or over: practice listens in Urdu with English meanwhile. */
   practiceLanguage: (urdu: boolean) => api.assistPracticeLanguage(urdu),
-  /** What the next practice start asks (practiceEntry's startPractice sets it just before the start). */
-  practicePlan: (plan: PracticePlan) => api.assistPracticePlan(plan),
   set: (settings: { mode?: AssistMode; hint_level?: HintLevel; thinking?: Thinking; paused?: boolean; muted_seconds?: number }) =>
     api.assistSet(settings) as unknown as Promise<AssistSnapshot>,
   feedback: (suggestionId: string, action: "used" | "dismissed") => api.assistFeedback(suggestionId, action),

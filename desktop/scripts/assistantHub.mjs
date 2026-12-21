@@ -1,8 +1,8 @@
 // V23-22: the Assistant page (ca_prep_v2, ca_tiers) in the main window, in the screens fixture with &assistant=1: the
 // page with How it works, the page during a Zoom call, a new Job interview (its boxes, the name, when, the answer
 // language and the tiers), the interview prep filled in (typed text, a CV, a voice note), a voice note recording,
-// a Client or boss meeting, Practice, "Here's what I understood" (top and end), and Call Assistant's rows on the Change
-// plan sheet. At 1280 × 800, 1024 × 700 and 800 × 600, English and Urdu, light and dark, window only, into
+// a Client or boss meeting, Practice, "Here's what I understood" (top and end), a quick question answered by voice (the
+// recording bar in its field's place), and Call Assistant's rows on the Change plan sheet. At 1280 × 800, 1024 × 700 and 800 × 600, English and Urdu, light and dark, window only, into
 // docs/design/screens/desktop/assistant-hub/<lang>-<theme>-<width>-<scene>.png (or the folder given). The run fails when
 // a scene doesn't show, the page runs wider than the window, the three choices are not the same size, an Urdu window
 // isn't right to left, or a banned word shows.
@@ -146,6 +146,14 @@ try {
           await page.locator('[data-testid="understood"]').waitFor();
           await scroll("top");
           await shot("understood", '[data-testid="understood"]');
+          if (wanted("quick-voice")) {
+            await page.locator(".el-understood__quick .el-understood__quick-input button").first().click();
+            await page.locator(".el-understood__quick .el-box__input--recording").waitFor();
+            await page.waitForTimeout(2600);
+            await page.evaluate(() => document.querySelector(".el-understood__quick")?.scrollIntoView({ block: "center" }));
+            await shot("quick-voice", ".el-understood__quick .el-box__input--recording");
+            await page.locator(".el-understood__quick .el-box__input--recording button").first().click();
+          }
           await scroll("end");
           await shot("understood-end", ".el-understood__go");
           await toHub();

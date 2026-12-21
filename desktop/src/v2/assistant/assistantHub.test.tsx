@@ -83,10 +83,11 @@ describe("the page", () => {
     await act(flushAsync);
     expect(screen.getByRole("heading", { level: 1, name: HUB_TITLE })).toBeInTheDocument();
     expect(screen.getByText(HUB_LINE)).toBeInTheDocument();
-    const choices = within(screen.getByRole("radiogroup", { name: "What kind of call?" })).getAllByRole("radio");
-    expect(choices.map((c) => c.querySelector(".el-hub-choice__name")?.textContent)).toEqual(["Job interview", "Client or boss meeting", "Practice"]);
+    // CA-B1's order: Client or boss meeting first. Plain buttons, none marked the first time.
+    const choices = within(screen.getByRole("group", { name: "What kind of call?" })).getAllByRole("button");
+    expect(choices.map((c) => c.querySelector(".el-hub-choice__name")?.textContent)).toEqual(["Client or boss meeting", "Job interview", "Practice"]);
     expect(choices.map((c) => c.className)).toEqual(Array(3).fill("el-hub-choice"));
-    expect(choices.every((c) => c.getAttribute("aria-checked") === "false")).toBe(true);
+    expect(choices.every((c) => !c.hasAttribute("aria-current") && !c.hasAttribute("role"))).toBe(true);
     expect(screen.getByRole("button", { name: "Prospective client" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Other meeting" })).toBeInTheDocument();
     // Empty lists are not shown; "On every call" stays.
@@ -95,22 +96,22 @@ describe("the page", () => {
     expect(document.body.textContent).not.toMatch(NEVER);
   });
 
-  it("the last choice is remembered and checked; the arrow keys move between the choices", async () => {
-    remember(KIND_KEY, "client");
+  it("the last choice is remembered and marked (aria-current); every tile is a button in the tab order", async () => {
+    remember(KIND_KEY, "interview");
     hub();
     await act(flushAsync);
-    const choices = within(screen.getByRole("radiogroup")).getAllByRole("radio");
-    expect(choices.map((c) => c.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
-    expect(choices[1]).toHaveAttribute("tabindex", "0");
-    choices[1].focus();
-    fireEvent.keyDown(choices[1], { key: "ArrowRight" });
-    expect(document.activeElement).toBe(choices[2]);
+    const choices = within(screen.getByRole("group", { name: "What kind of call?" })).getAllByRole("button");
+    expect(choices.map((c) => c.getAttribute("aria-current"))).toEqual([null, "true", null]);
+    expect(choices.every((c) => !c.hasAttribute("tabindex"))).toBe(true);
+    fireEvent.click(choices[0]);
+    expect(localStorage.getItem(KIND_KEY)).toBe("client");
+    expect(screen.getByRole("heading", { level: 1, name: "Client or boss meeting" })).toBeInTheDocument();
   });
 
   it("'Free' sits on Practice only on the Free plan", async () => {
     const { unmount } = hub();
     await act(flushAsync);
-    expect(within(screen.getByRole("radio", { name: /Practice/ })).getByText("Free")).toBeInTheDocument();
+    expect(within(within(screen.getByRole("group", { name: "What kind of call?" })).getByRole("button", { name: /Practice/ })).getByText("Free")).toBeInTheDocument();
     unmount();
     act(() => resetEntitlementsForTests(makeEntitlements({ plan: { key: "pro", name: "Pro", badge: "PRO", color: null, expires_at: null, trial_minutes_left: null } })));
     hub();
@@ -136,26 +137,54 @@ describe("the page", () => {
 
   it("during a call with no assistant: 'On a call · Zoom · m:ss' and Get help on this call, on that recording", async () => {
     respond("assist_start", { session_id: "s1" });
-    const startedAt = new Date(Date.now() - 135_000).toISOString();
-    hub({ call: { clientRef: "rec-7", sourceApp: "zoom", startedAt } });
+    // The recorded time is the core's (a paused minute not counted), not the time since the call started.
+    const startedAt = new Date(Date.now() - 600_000).toISOString();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const view = hub({ call: { clientRef: "rec-7", sourceApp: "zoom", startedAt, elapsedMs: 135_000, paused: false } });
     await act(flushAsync);
-    expect(screen.getByText(/^On a call · Zoom · 2:1\d$/)).toBeInTheDocument();
+    expect(screen.getByText("On a call · Zoom · 2:15")).toBeInTheDocument();
+    await act(async () => { vi.advanceTimersByTime(2_000); });
+    expect(screen.getByText("On a call · Zoom · 2:17")).toBeInTheDocument();
+    // Paused: it stands still.
+    view.rerender(<Hub projects={[]} call={{ clientRef: "rec-7", sourceApp: "zoom", startedAt, elapsedMs: 140_000, paused: true }} run={(fn) => fn()} tiersOn={false} />);
+    await act(async () => { vi.advanceTimersByTime(3_000); });
+    expect(screen.getByText("On a call · Zoom · 2:20")).toBeInTheDocument();
+    vi.useRealTimers();
     fireEvent.click(screen.getByRole("button", { name: "Get help on this call" }));
     await act(flushAsync);
     expect(callsOf("assist_start").at(-1)).toEqual({ prepId: null, mode: null, practice: false, clientRef: "rec-7" });
   });
 
-  it("Coming up lists the armed preps with Start; with no call, Start keeps it waiting for the call", async () => {
-    respondWith("assist_preps_list", ({ status }) => (status === "scheduled"
-      ? [{ ...prep({ id: "p9", title: "Acme catch-up", meeting_type: "existing_client", status: "armed" }) }] : []));
+  it("Coming up: the scheduled, the armed and the drafts with something in them; Start for the armed, Continue opens the prep", async () => {
+    // As the server lists them (AssistPrepController@index): every prep with no status, else only those in it.
+    const all = [
+      prep({ id: "p9", title: "Acme catch-up", meeting_type: "existing_client", status: "armed" }),
+      prep({ id: "p8", title: "Ali's review", meeting_type: "boss", status: "scheduled", scheduled_at: "2026-12-30T10:00:00Z" }),
+      prep({ id: "p7", meeting_type: "interview", status: "draft", goals: "A React job" }),
+      prep({ id: "p6", meeting_type: "interview", status: "draft" }),
+      prep({ id: "p5", title: "Old call", meeting_type: "general", status: "done" }),
+    ];
+    respondWith("assist_preps_list", ({ status }) => all.filter((p) => status == null || p.status === status));
     respond("assist_schedule", prep({ id: "p9", status: "armed" }));
+    respond("assist_prep_get", prep({ id: "p8", meeting_type: "boss", status: "scheduled" }));
     hub();
     await act(flushAsync);
     const coming = screen.getByRole("region", { name: "Coming up" });
+    expect(within(coming).getAllByRole("listitem").map((r) => r.textContent)).toEqual([
+      expect.stringContaining("Acme catch-up"), expect.stringContaining("Ali's review"), expect.stringContaining("Job interview"),
+    ]);
     expect(within(coming).getByText("Ready")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Past sessions" })).getByText("Old call")).toBeInTheDocument();
     fireEvent.click(within(coming).getByRole("button", { name: "Start" }));
     await act(flushAsync);
+    expect(callsOf("assist_schedule")).toHaveLength(1);
     expect(callsOf("assist_schedule").at(-1)).toMatchObject({ prepId: "p9" });
+    // Continue opens the prep and schedules nothing.
+    fireEvent.click(within(screen.getByRole("region", { name: "Coming up" })).getAllByRole("button", { name: "Continue" })[0]);
+    await act(flushAsync);
+    expect(callsOf("assist_prep_get").at(-1)).toEqual({ prepId: "p8" });
+    expect(callsOf("assist_schedule")).toHaveLength(1);
+    expect(screen.getByRole("heading", { level: 1, name: "Client or boss meeting" })).toBeInTheDocument();
   });
 
   it("the menus' Practice opens Practice", async () => {
@@ -264,13 +293,13 @@ describe("the boxes (CA-B2)", () => {
     expect(screen.getByRole("button", { name: "More for React developer, Lahore" })).toBeInTheDocument();
   });
 
-  it("the tier row shows only the plan's tiers, with ca_tiers; Best says what it counts as", async () => {
+  it("the tier row shows only the plan's tiers, with ca_tiers; no count of the app's own", async () => {
     const e: Entitlements = makeEntitlements({ call_assistant: { tiers: ["light", "standard", "best"], features: [], trial: null } });
     const { unmount } = form({ entitlements: e, tiersOn: true });
     await act(flushAsync);
     const tiers = screen.getByRole("group", { name: "Go deeper and Get ready use" });
     expect(within(tiers).getAllByRole("radio").map((r) => r.getAttribute("value"))).toEqual(["light", "standard", "best"]);
-    expect(tiers.textContent).toContain("Counts as 2.5 Get ready.");
+    expect(tiers.textContent).not.toMatch(/2\.5|Counts as/);
     unmount();
     form({ entitlements: makeEntitlements(), tiersOn: true });
     await act(flushAsync);
@@ -348,6 +377,210 @@ describe("Here's what I understood (CA-B3)", () => {
   });
 });
 
+describe("Get ready's details", () => {
+  const quickRow = (question: string) => screen.getByText(question, { selector: "label" }).closest("li") as HTMLElement;
+
+  it("a quick question answered by voice: the bar in its field's place, the words into the field, the bubble deleted", async () => {
+    respond("voice_note_start", null);
+    respond("voice_note_send", item({ id: "v9", kind: "voice", section: "job", text: "In two weeks" }));
+    respond("assist_prep_item_delete", null);
+    form({ prep: ready() });
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("button", { name: "Answer by speaking: When can you start?" }));
+    await act(flushAsync);
+    const row = quickRow("When can you start?");
+    expect(within(row).getByRole("button", { name: "Send the voice note" })).toBeInTheDocument();
+    expect(within(row).queryByRole("textbox")).toBeNull();
+    // The other questions' microphones wait.
+    expect(screen.getByRole("button", { name: "Answer by speaking: What salary do you expect?" })).toBeDisabled();
+    fireEvent.click(within(row).getByRole("button", { name: "Send the voice note" }));
+    await act(flushAsync);
+    // Into a box an interview shows (its first), never a hidden one; then deleted once its words are in the field.
+    expect(callsOf("voice_note_send").at(-1)).toEqual({ prepId: "p1", section: "job" });
+    expect(within(quickRow("When can you start?")).getByRole("textbox")).toHaveValue("In two weeks");
+    expect(callsOf("assist_prep_item_delete")).toEqual([{ prepId: "p1", item: "v9" }]);
+  });
+
+  it("a spoken answer whose words come later waits for them, then its bubble goes", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    respond("voice_note_start", null);
+    respond("voice_note_send", item({ id: "v9", kind: "voice", section: "client_asked", status: "reading", text: null }));
+    respond("assist_prep_item_delete", null);
+    const client = ready({ meeting_type: "existing_client", prep: { ...ready().prep!, result: { ...RESULT, opening: "Hello Bilal." } } });
+    respond("assist_prep_get", { ...client, items: [...client.items, item({ id: "v9", kind: "voice", section: "client_asked", text: "Friday" })] });
+    form({ kind: "client", prep: client });
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("button", { name: "Answer by speaking: When can you start?" }));
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("button", { name: "Send the voice note" }));
+    await act(flushAsync);
+    expect(callsOf("voice_note_send").at(-1)).toEqual({ prepId: "p1", section: "client_asked" });
+    expect(callsOf("assist_prep_item_delete")).toHaveLength(0);
+    await act(async () => { vi.advanceTimersByTime(2_100); });
+    await act(flushAsync);
+    expect(within(quickRow("When can you start?")).getByRole("textbox")).toHaveValue("Friday");
+    expect(callsOf("assist_prep_item_delete")).toEqual([{ prepId: "p1", item: "v9" }]);
+    vi.useRealTimers();
+  });
+
+  it("leaving the page while a voice note starts or records stops it", async () => {
+    let started: (v: null) => void = () => undefined;
+    respondWith("voice_note_start", () => new Promise((resolve) => { started = resolve; }));
+    respond("voice_note_cancel", null);
+    const starting = form({ prep: prep() });
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("button", { name: "Record a voice note for About you" }));
+    await act(flushAsync);
+    starting.unmount();
+    expect(callsOf("voice_note_cancel")).toHaveLength(1);
+    // The start finishes after the page went: cancelled again, so the microphone never stays on.
+    await act(async () => started(null));
+    await act(flushAsync);
+    expect(callsOf("voice_note_cancel")).toHaveLength(2);
+
+    respond("voice_note_start", null);
+    const recording = form({ prep: prep() });
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("button", { name: "Record a voice note for About you" }));
+    await act(flushAsync);
+    expect(screen.getByRole("button", { name: "Send the voice note" })).toBeInTheDocument();
+    recording.unmount();
+    expect(callsOf("voice_note_cancel")).toHaveLength(3);
+  });
+
+  it("a tier chosen for a saved prep saves its mode, and Start waits for that save", async () => {
+    let saved: (v: unknown) => void = () => undefined;
+    respondWith("assist_prep_save", () => new Promise((resolve) => { saved = resolve; }));
+    respond("assist_schedule", prep({ status: "armed" }));
+    const e: Entitlements = makeEntitlements({ call_assistant: { tiers: ["light", "standard"], features: [], trial: null } });
+    form({ prep: prep({ items: [item()] }), entitlements: e, tiersOn: true });
+    await act(flushAsync);
+    const other = within(screen.getByRole("group", { name: "Go deeper and Get ready use" })).getAllByRole("radio").find((r) => !(r as HTMLInputElement).checked) as HTMLInputElement;
+    fireEvent.click(other);
+    await act(flushAsync);
+    expect(callsOf("assist_prep_save").at(-1)).toMatchObject({ prep: { id: "p1", mode: other.value === "light" ? "fast" : "balanced" } });
+    fireEvent.click(screen.getByRole("button", { name: "Start the call" }));
+    await act(flushAsync);
+    expect(callsOf("assist_schedule")).toHaveLength(0);
+    await act(async () => saved(prep()));
+    await act(flushAsync);
+    expect(callsOf("assist_schedule")).toHaveLength(1);
+  });
+
+  it("corrections: each change says it uses one; a 429 corrections_used asks for Get ready again; the example fits the kind", async () => {
+    respondWith("assist_prep_correct", () => Promise.reject({ code: "corrections_used" }));
+    const view = form({ prep: ready() });
+    await act(flushAsync);
+    expect(within(quickRow("When can you start?").closest("section") as HTMLElement).getByText("Uses 1 correction. 3 left.")).toBeInTheDocument();
+    const tell = screen.getByLabelText("Something wrong? Tell me");
+    expect(tell).toHaveAttribute("placeholder", "e.g. I left that job in March.");
+    fireEvent.change(tell, { target: { value: "I left in May" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await act(flushAsync);
+    expect(screen.queryByLabelText("Something wrong? Tell me")).toBeNull();
+    expect(screen.getByRole("button", { name: "Get ready again" })).toBeInTheDocument();
+    view.unmount();
+
+    form({ kind: "client", prep: ready({ meeting_type: "existing_client", prep: { ...ready().prep!, result: { ...RESULT, opening: "Hello Bilal." } } }) });
+    await act(flushAsync);
+    expect(screen.getByLabelText("Something wrong? Tell me")).toHaveAttribute("placeholder", "e.g. The payment page is done now.");
+    const opening = screen.getByRole("region", { name: "Your opening" });
+    expect(within(opening).getByText("Uses 1 correction. 3 left.")).toBeInTheDocument();
+  });
+
+  it("a text longer than a box takes is refused here, in words, with the server's number", async () => {
+    form({ prep: prep({ limits: { item_chars: 10 } }) });
+    await act(flushAsync);
+    const job = screen.getByRole("textbox", { name: "The job (optional)" });
+    fireEvent.change(job, { target: { value: "React developer" } });
+    fireEvent.keyDown(job, { key: "Enter" });
+    await act(flushAsync);
+    expect(screen.getByRole("alert")).toHaveTextContent("This is longer than one box takes (10 characters). Attach it as a file, or send it in parts.");
+    expect(callsOf("assist_prep_add_text")).toHaveLength(0);
+    expect(job).toHaveValue("React developer");
+  });
+
+  it("a pasted picture is attached only when no text comes with it", async () => {
+    respond("assist_prep_add_data", item({ id: "ph", kind: "file", name: "Pasted picture.png" }));
+    form({ prep: prep() });
+    await act(flushAsync);
+    const job = screen.getByRole("textbox", { name: "The job (optional)" });
+    const picture = new File([new Uint8Array([137, 80, 78, 71])], "", { type: "image/png" });
+    fireEvent.paste(job, { clipboardData: { files: [picture], getData: (kind: string) => (kind === "text/plain" ? "React developer, Lahore" : "") } });
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    await act(flushAsync);
+    expect(callsOf("assist_prep_add_data")).toHaveLength(0);
+    fireEvent.paste(job, { clipboardData: { files: [picture], getData: () => "  " } });
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    await act(flushAsync);
+    expect(callsOf("assist_prep_add_data")).toHaveLength(1);
+    expect(callsOf("assist_prep_add_data").at(-1)).toMatchObject({ prepId: "p1", section: "job", name: "Pasted picture.png" });
+  });
+
+  it("Team is kept for the prep on this computer; a meeting type that changed elsewhere wins", async () => {
+    respond("assist_prep_save", prep({ id: "p3", meeting_type: "boss" }));
+    const first = form({ kind: "client", prep: prep({ id: "p3", meeting_type: "existing_client" }) });
+    await act(flushAsync);
+    const who = () => within(screen.getByRole("radiogroup", { name: "Who is it with?" })).getAllByRole("radio").map((r) => r.getAttribute("aria-checked"));
+    expect(who()).toEqual(["true", "false", "false"]);
+    fireEvent.click(screen.getByRole("radio", { name: "Team" }));
+    await act(flushAsync);
+    expect(callsOf("assist_prep_save").at(-1)).toMatchObject({ prep: { id: "p3", meeting_type: "boss" } });
+    first.unmount();
+    const again = form({ kind: "client", prep: prep({ id: "p3", meeting_type: "boss" }) });
+    await act(flushAsync);
+    expect(who()).toEqual(["false", "false", "true"]);
+    again.unmount();
+    form({ kind: "client", prep: prep({ id: "p3", meeting_type: "existing_client" }) });
+    await act(flushAsync);
+    expect(who()).toEqual(["true", "false", "false"]);
+  });
+
+  it("the answer language is kept with the prep: read and set for it, a new prep gets it when it is made", async () => {
+    respondWith("assist_answer_language", ({ prepId }) => (prepId === "p1" ? "urdu" : null));
+    respond("assist_answer_language_set", "roman_urdu");
+    const view = form({ prep: prep() });
+    await act(flushAsync);
+    expect(callsOf("assist_answer_language").at(-1)).toEqual({ prepId: "p1" });
+    const answers = screen.getByRole("combobox", { name: /Answers in/ });
+    expect(answers).toHaveTextContent("Urdu");
+    fireEvent.click(answers);
+    fireEvent.click(screen.getByRole("option", { name: "Roman Urdu" }));
+    await act(flushAsync);
+    expect(callsOf("assist_answer_language_set").at(-1)).toEqual({ prepId: "p1", language: "roman_urdu" });
+    view.unmount();
+
+    // A new page: nothing is made for a language alone; the prep gets it when it is made.
+    respond("assist_prep_add_text", item({ id: "t1" }));
+    form();
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("combobox", { name: /Answers in/ }));
+    fireEvent.click(screen.getByRole("option", { name: "Arabic" }));
+    await act(flushAsync);
+    expect(callsOf("assist_answer_language_set")).toHaveLength(1);
+    expect(callsOf("assist_prep_save")).toHaveLength(0);
+    const job = screen.getByRole("textbox", { name: "The job (optional)" });
+    fireEvent.change(job, { target: { value: "React developer" } });
+    fireEvent.keyDown(job, { key: "Enter" });
+    await act(flushAsync);
+    expect(callsOf("assist_answer_language_set").at(-1)).toEqual({ prepId: "p1", language: "arabic" });
+  });
+
+  it("Practice this says which question; End it and start this one goes through the same practice entry", async () => {
+    respondWith("assist_start", () => Promise.reject({ code: "session_active", session_id: "as-0", practice: false, text: null, action: null }));
+    respond("assist_start_replacing", { session_id: "s2", auto_saved: false, mode: "fast", allowed_modes: [], seconds_left: null, practice: true });
+    const p = form({ prep: ready() });
+    await act(flushAsync);
+    fireEvent.click(screen.getAllByRole("button", { name: "Practice this" })[0]);
+    await act(flushAsync);
+    expect(callsOf("assist_start").at(-1)).toEqual({ prepId: "p1", mode: null, practice: true, clientRef: null, practiceFrom: { question: 0 } });
+    fireEvent.click(screen.getByRole("button", { name: "End it and start this one" }));
+    await act(flushAsync);
+    expect(callsOf("assist_start_replacing").at(-1)).toEqual({ sessionId: "as-0", prepId: "p1", mode: null, practice: true, clientRef: null, practiceFrom: { question: 0 } });
+    expect(p.onStarted).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("in Urdu", () => {
   const urdu = () => act(() => setLanguage("ur", { root: false }));
   /** Latin letters but the names kept as they are (people's, files', CV, the consent line said in English). */
@@ -362,8 +595,8 @@ describe("in Urdu", () => {
     const { unmount } = hub();
     await act(flushAsync);
     expect(screen.getByRole("heading", { level: 1, name: "کال اسسٹنٹ" })).toBeInTheDocument();
-    expect(within(screen.getByRole("radiogroup")).getAllByRole("radio").map((c) => c.querySelector(".el-hub-choice__name")?.textContent))
-      .toEqual(["نوکری کا انٹرویو", "کلائنٹ یا باس سے میٹنگ", "مشق"]);
+    expect(within(screen.getByRole("group", { name: "کس قسم کی کال ہے؟" })).getAllByRole("button").map((c) => c.querySelector(".el-hub-choice__name")?.textContent))
+      .toEqual(["کلائنٹ یا باس سے میٹنگ", "نوکری کا انٹرویو", "مشق"]);
     expect(latinLines(["EchoLedger", "CV"])).toEqual([]);
     unmount();
 

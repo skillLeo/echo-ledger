@@ -3,12 +3,12 @@
 // the tiers the plan has, and Get ready's progress. Every number comes from the server (a prep's `limits`, the
 // entitlements' `limits.prep` and `call_assistant`); a line whose number is missing is left out, never guessed.
 import { api, errorMessage, type AssistPrep, type AssistPrepV2, type Entitlements, type PrepItem, type PrepLimits, type PrepSection, type PrepSizes } from "../../lib/ipc";
-import { t, tc } from "../../i18n";
+import { numberLocale, t, tc } from "../../i18n";
 import type { AssistMode, MeetingType, PrepDraft } from "../assist/adapter";
 
-/** The three equal choices on the page (CA-B1), and the two under "More types". */
+/** The three equal choices on the page, in CA-B1's order (Client or boss meeting first), and the two under "More types". */
 export type CallKind = "interview" | "client" | "practice" | "new_client" | "general";
-export const MAIN_KINDS: readonly CallKind[] = ["interview", "client", "practice"];
+export const MAIN_KINDS: readonly CallKind[] = ["client", "interview", "practice"];
 export const MORE_KINDS: readonly CallKind[] = ["new_client", "general"];
 
 /** Who a client or boss meeting is with (CA-B2): Client uses the existing_client template, Boss and Team the boss one. */
@@ -216,6 +216,16 @@ export function refusalWords(e: unknown, limits: PrepLimits | null = null, planN
   }
 }
 
+/**
+ * A text longer than one bubble takes (pure): the server's `item_chars` (counted in characters, as the server counts
+ * them), said in the window's language; none when it fits or the server named no length.
+ */
+export function tooLong(text: string, limits: PrepLimits | null): string | null {
+  const most = limits?.item_chars;
+  if (!isNumber(most) || most <= 0) return null;
+  return [...text].length > most ? t("This is longer than one box takes (:count characters). Attach it as a file, or send it in parts.", { count: most.toLocaleString(numberLocale()) }) : null;
+}
+
 /** A failed bubble's line (its `error` code). */
 export function itemErrorWords(code: string | null): string {
   switch (code) {
@@ -314,9 +324,6 @@ export const TIER_WORDS: Readonly<Record<Tier, { line: string; mode: AssistMode 
   best: { line: "Strongest for hard technical rounds.", mode: "deep" },
 };
 
-/** How many Get ready a Best one counts as (the server's count, V23-15 "Tiers and counts per person"). */
-export const BEST_COUNTS = "2.5";
-
 /**
  * The tiers this plan has, lightest first (pure): the prep's `limits.tiers`, else the entitlements' `call_assistant`;
  * none when neither says (the row is left out).
@@ -364,6 +371,43 @@ export function remember(key: string, value: string): void {
   } catch {
     // Kept for this time only.
   }
+}
+
+/** Where "Who is it with?" is kept for a prep on this computer (Team and Boss share the server's boss meeting). */
+const whoKey = (prepId: string) => `el.assistant.who.${prepId}`;
+
+/** Keeps a prep's "Who is it with?" on this computer. */
+export function rememberWho(prepId: string, who: Who): void {
+  remember(whoKey(prepId), who);
+}
+
+/**
+ * A prep's "Who is it with?" (pure on what is kept): the choice kept on this computer while it still fits the prep's
+ * meeting type (Team or Boss for a boss meeting, Client for a client's), else what the meeting type says.
+ */
+export function whoOf(prep: Pick<AssistPrep, "id" | "meeting_type"> | null | undefined): Who {
+  const fromType: Who = prep?.meeting_type === "boss" ? "boss" : "client";
+  const kept = prep ? remembered(whoKey(prep.id)) : null;
+  if (kept === "team" || kept === "boss") return fromType === "boss" ? kept : fromType;
+  return fromType;
+}
+
+/** A prep as the list gives it (the single read adds its items and Get ready's build). */
+type Listed = Pick<AssistPrep, "status" | "title" | "counterpart" | "company" | "goals" | "done" | "not_done" | "to_discuss" | "instructions">
+  & { documents?: readonly unknown[] | null; items?: readonly unknown[] | null; prep?: unknown };
+
+/** Whether a draft prep has anything in it (pure): a box's item, a document, Get ready's result or any field typed. */
+export function hasContent(prep: Listed): boolean {
+  const typed = [prep.title, prep.counterpart, prep.company, prep.goals, prep.done, prep.not_done, prep.to_discuss, prep.instructions].some((f) => (f ?? "").trim() !== "");
+  return typed || (prep.documents ?? []).length > 0 || (prep.items ?? []).length > 0 || !!prep.prep;
+}
+
+/**
+ * Coming up (pure), from every prep as the server lists them: the scheduled and the armed ones, and the drafts with
+ * something in them, in the server's order. Done and cancelled ones, and empty drafts, are left out.
+ */
+export function comingUp<P extends Listed>(preps: readonly P[]): P[] {
+  return preps.filter((p) => p.status === "scheduled" || p.status === "armed" || (p.status === "draft" && hasContent(p)));
 }
 
 /** The last choice (pure on its input): one of the page's kinds, else none (nothing chosen the first time). */

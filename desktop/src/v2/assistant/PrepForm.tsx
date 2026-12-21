@@ -18,10 +18,11 @@ import { Composer, RecordingBar, type BoxActions, type Recording } from "./Compo
 import { Understood, type UnderstoodActions } from "./Understood";
 import { ProjectRow, WhoChips } from "./PrepClient";
 import { SaveCvOffer } from "./PrepInterview";
-import { startPractice } from "./practiceEntry";
+import { replacePractice, startPractice } from "./practiceEntry";
 import {
-  ANSWER_LANGUAGES, BEST_COUNTS, boxesOf, draftOf, fileName, filesFull, firstTier, getReady, itemsOf, KIND_WORDS, limitsLine, limitsOf, needsPolling,
-  planTiers, POLL_MS, readyState, refusalWords, remember, remembered, sizesOf, TIER_KEY, TIER_WORDS, tierName, voiceFull, type CallKind, type Tier, type Who,
+  ANSWER_LANGUAGES, boxesOf, draftOf, fileName, filesFull, firstTier, getReady, itemsOf, KIND_WORDS, limitsLine, limitsOf, needsPolling,
+  planTiers, POLL_MS, readyState, refusalWords, remember, remembered, rememberWho, sizesOf, TIER_KEY, TIER_WORDS, tierName, tooLong, voiceFull, whoOf,
+  type CallKind, type Tier, type Who,
 } from "./prep";
 
 export type PrepFormProps = {
@@ -43,10 +44,6 @@ export type PrepFormProps = {
 
 const OLD_FIELDS = ["title", "counterpart", "company", "goals", "done", "not_done", "to_discuss", "instructions"] as const;
 type OldField = (typeof OLD_FIELDS)[number];
-
-function whoOf(prep: AssistPrepV2 | null | undefined): Who {
-  return prep?.meeting_type === "boss" ? "boss" : "client";
-}
 
 /** The page's point → the box under it (its data-prep-box), when there is one. */
 function boxAt(at: { x: number; y: number } | null): PrepSection | null {
@@ -87,6 +84,8 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
   const [when, setWhen] = useState<"now" | "later">(given?.scheduled_at ? "later" : "now");
   const [at, setAt] = useState(given?.scheduled_at?.slice(0, 16) ?? "");
   const [answerLanguage, setAnswerLanguage] = useState("english");
+  const languageRef = useRef(answerLanguage);
+  languageRef.current = answerLanguage;
   const [errors, setErrors] = useState<Record<string, string | null>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [recording, setRecording] = useState<(Recording & { quick?: string }) | null>(null);
@@ -99,7 +98,23 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
   const [armed, setArmed] = useState(given?.status === "armed");
   const [activeFor, setActiveFor] = useState<{ practice: boolean; question: number | null; running: SessionActive } | null>(null);
   const [spoken, setSpoken] = useState<Record<string, string>>({});
+  /** Spoken answers to the quick questions waiting for their words: the bubble's id → the question's key. */
+  const [quickItems, setQuickItems] = useState<Record<string, string>>({});
+  /** The server said this prep's corrections are used (429 corrections_used): Tell me asks for Get ready again. */
+  const [correctionsUsed, setCorrectionsUsed] = useState(false);
   const creating = useRef<Promise<AssistPrepV2> | null>(null);
+  /** The tier's mode being saved to the prep: Start waits for it, so the call starts with the tier chosen. */
+  const tierSave = useRef<Promise<unknown> | null>(null);
+  /** A voice note's start is on its way; and the page has gone (a start that finishes after it is cancelled). */
+  const voiceStarting = useRef(false);
+  const gone = useRef(false);
+  useEffect(() => {
+    // Set again on mount: a development build mounts twice.
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
 
   // Opened, and between the boxes and the result: the page starts at its top.
   const root = useRef<HTMLDivElement | null>(null);
@@ -128,6 +143,9 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
       creating.current = (async () => {
         const made = await getReady.create(draftOf(kind, who, mode ?? "balanced"));
         const named = name.trim() ? await getReady.fields(made.id, { myName: name.trim() }).catch(() => made) : made;
+        // What was chosen before the prep existed is kept with it: who it is with, and the answer language.
+        rememberWho(made.id, who);
+        if (languageRef.current !== "english") await api.assistAnswerLanguageSet(made.id, languageRef.current).catch(() => undefined);
         keep(named);
         return named;
       })();
@@ -149,11 +167,20 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
     return () => clearTimeout(timer);
   }, [polling, prep, keep]);
 
-  // The answer language kept on this computer; the saved CVs for an interview.
+  // The saved CVs for an interview.
   useEffect(() => {
-    api.assistAnswerLanguage().then((l) => l && setAnswerLanguage(l), () => undefined);
     if (kind === "interview") getReady.library().then((l) => setLibrary(Array.isArray(l) ? l : []), () => undefined);
   }, [kind]);
+  // This prep's answer language, kept on this computer with the prep (a new prep answers in English).
+  const prepId = prep?.id ?? null;
+  useEffect(() => {
+    if (!prepId) return;
+    let live = true;
+    api.assistAnswerLanguage(prepId).then((l) => live && setAnswerLanguage(l || "english"), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, [prepId]);
 
   // A voice note's level and time; at the plan's longest it is sent by itself.
   const voiceSendRef = useRef<() => Promise<void>>(async () => undefined);
@@ -164,10 +191,31 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
     ];
     return () => {
       offs.forEach((off) => void off.then((f) => f()).catch(() => undefined));
-      // Leaving the page drops a note still recording (its file goes too).
-      if (recordingRef.current) void api.voiceNoteCancel().catch(() => undefined);
+      // Leaving the page drops a note still recording or starting (its file goes too); a start still on its way is
+      // cancelled when it finishes (startVoice).
+      if (recordingRef.current || voiceStarting.current) void api.voiceNoteCancel().catch(() => undefined);
     };
   }, []);
+
+  // A quick question's spoken answer: once its words are read they go into the question's field, and its bubble is
+  // deleted (it was only the way to the words, never a note of the prep). One that couldn't be read goes too.
+  useEffect(() => {
+    if (!prep) return;
+    const id = prep.id;
+    for (const [itemId, key] of Object.entries(quickItems)) {
+      const item = prep.items.find((i) => i.id === itemId);
+      if (item && item.status !== "failed" && !item.text) continue;
+      setQuickItems((q) => Object.fromEntries(Object.entries(q).filter(([k]) => k !== itemId)));
+      if (item?.text) setSpoken((sp) => ({ ...sp, [key]: item.text as string }));
+      if (item?.status === "failed") setError("result", t("I couldn't hear this voice note. Try again."));
+      if (item) {
+        void api.assistPrepItemDelete(id, itemId).then(
+          () => keep((p) => (p && p.id === id ? { ...p, items: p.items.filter((i) => i.id !== itemId) } : p)),
+          () => undefined,
+        );
+      }
+    }
+  }, [prep, quickItems, keep]);
 
   const addPaths = async (section: PrepSection, paths: string[]) => {
     for (const path of paths) {
@@ -217,8 +265,15 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
     }
   };
 
+  /** A text past the server's `item_chars`, refused here in the window's language (the server would refuse it too). */
+  const refusedAsLong = (section: string, text: string): boolean => {
+    const line = tooLong(text, limits);
+    if (line) setError(section, line);
+    return !!line;
+  };
+
   const actions: BoxActions = {
-    text: async (section, text) => !!(await step(section, async () => {
+    text: async (section, text) => !refusedAsLong(section, text) && !!(await step(section, async () => {
       const item = await getReady.addText((await ensure()).id, section, text);
       putItem(item);
       return true;
@@ -237,7 +292,7 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
     saved: async (section, cv) => {
       await step(section, async () => putItem(await getReady.addSaved((await ensure()).id, section, cv.id)));
     },
-    edit: async (item, text) => !!(await step(item.section, async () => {
+    edit: async (item, text) => !refusedAsLong(item.section, text) && !!(await step(item.section, async () => {
       putItem(await getReady.change((await ensure()).id, item.id, { text }));
       return true;
     })),
@@ -263,7 +318,17 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
     if (full) return setError(quick ? "result" : section, full);
     await step(quick ? "result" : section, async () => {
       await ensure();
-      await api.voiceNoteStart(limits?.voice_seconds ?? null);
+      voiceStarting.current = true;
+      try {
+        await api.voiceNoteStart(limits?.voice_seconds ?? null);
+      } finally {
+        voiceStarting.current = false;
+      }
+      // The page went while the microphone was starting: nothing records without it.
+      if (gone.current) {
+        void api.voiceNoteCancel().catch(() => undefined);
+        return;
+      }
       setRecording({ section, seconds: 0, level: 0, quick });
     });
   };
@@ -275,7 +340,8 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
       try {
         const item = await api.voiceNoteSend(id, r.section);
         putItem(item);
-        if (r.quick && item.text) setSpoken((s) => ({ ...s, [r.quick as string]: item.text as string }));
+        // A quick question's answer: its words go to the question, then its bubble goes (the effect above).
+        if (r.quick) setQuickItems((q) => ({ ...q, [item.id]: r.quick as string }));
       } finally {
         setRecording(null);
       }
@@ -290,27 +356,33 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
   const chooseWho = (next: Who) => {
     setWho(next);
     const p = prepRef.current;
+    if (p) rememberWho(p.id, next);
     if (p) void step("who", async () => keep({ ...p, ...(await getReady.save({ ...draftFields(p), meeting_type: next === "client" ? "existing_client" : "boss" })), items: p.items, prep: p.prep, limits: p.limits }));
   };
-  const saveOld = (patch: Partial<PrepDraft>) => {
-    void step("more", async () => {
-      const p = await ensure();
-      const saved = await getReady.save({ ...draftFields(p), ...patch });
-      keep((cur) => (cur ? { ...cur, ...saved, items: cur.items, prep: cur.prep, limits: cur.limits, my_name: cur.my_name, use_project: cur.use_project, keep: cur.keep } : cur));
-    });
-  };
+  const saveDraft = (key: string, patch: Partial<PrepDraft>) => step(key, async () => {
+    const p = await ensure();
+    const saved = await getReady.save({ ...draftFields(p), ...patch });
+    keep((cur) => (cur ? { ...cur, ...saved, items: cur.items, prep: cur.prep, limits: cur.limits, my_name: cur.my_name, use_project: cur.use_project, keep: cur.keep } : cur));
+  });
+  const saveOld = (patch: Partial<PrepDraft>) => void saveDraft("more", patch);
+  // Kept with the prep (on this computer): its calls answer in it, never every later call. A prep not made yet gets it
+  // when it is made (ensure).
   const chooseLanguage = (value: string) => {
     setAnswerLanguage(value);
-    void api.assistAnswerLanguageSet(value === "english" ? null : value).catch(() => undefined);
+    const p = prepRef.current;
+    if (p) void step("language", async () => api.assistAnswerLanguageSet(p.id, value === "english" ? null : value));
   };
+  // The tier's mode is saved to a prep that exists (a new one is made with it), and Start waits for that save.
   const chooseTier = (value: Tier) => {
     setTier(value);
     remember(TIER_KEY, value);
+    if (prepRef.current) tierSave.current = saveDraft("tier", { mode: TIER_WORDS[value].mode });
   };
 
   const prepare = async () => {
     await step("go", async () => {
       const p = await ensure();
+      setCorrectionsUsed(false);
       try {
         keep(await getReady.prepare(p.id, tier));
       } catch (e) {
@@ -336,9 +408,11 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
     });
   };
 
-  // Start: a call running gets it now; otherwise the prep waits for the call (now, or at the time chosen).
+  // Start: a call running gets it now; otherwise the prep waits for the call (now, or at the time chosen). A tier's mode
+  // still being saved is saved first.
   const start = () => {
     void step("result", async () => {
+      await tierSave.current;
       if (callRef) {
         const id = prepRef.current?.id ?? null;
         try {
@@ -361,21 +435,28 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
     const { practice, running } = activeFor;
     setActiveFor(null);
     void step("result", async () => {
-      await assist.startReplacing(running.session_id, prepRef.current?.id ?? null, practice ? null : mode, practice, practice ? null : callRef);
+      const prepId = prepRef.current?.id ?? null;
+      if (practice) await replacePractice(running.session_id, { prepId, question: activeFor.question, opening: !interview && activeFor.question === null });
+      else await assist.startReplacing(running.session_id, prepId, mode, false, callRef);
       onStarted();
     });
   };
 
+  /** A correction the server refused as the prep's last (429 corrections_used): Tell me asks for Get ready again. */
+  const corrected = async (fn: () => Promise<AssistPrepV2>): Promise<boolean> => !!(await step("result", async () => {
+    try {
+      keep(await fn());
+    } catch (e) {
+      if ((e as { code?: string })?.code === "corrections_used") setCorrectionsUsed(true);
+      throw e;
+    }
+    return true;
+  }));
   const understoodActions: UnderstoodActions = {
-    correct: async (text) => !!(await step("result", async () => {
-      keep(await getReady.correct((await ensure()).id, text));
-      return true;
-    })),
-    ownAnswer: async (n, text) => !!(await step("result", async () => {
-      keep(await getReady.ownAnswer((await ensure()).id, n, text));
-      return true;
-    })),
-    speak: (key) => startVoice(interview ? "extra" : "notes", key),
+    correct: async (text) => corrected(async () => getReady.correct((await ensure()).id, text)),
+    ownAnswer: async (n, text) => corrected(async () => getReady.ownAnswer((await ensure()).id, n, text)),
+    // Into a box this kind shows (its first), so a bubble whose words never came can still be seen and deleted.
+    speak: (key) => startVoice(boxes[0].section, key),
     practise,
     start,
     prepare: () => void prepare(),
@@ -385,8 +466,9 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
   const startLabel = armed ? t("Ready for your call") : callRef ? t("Start on this call") : when === "later" ? t("Start at that time") : t("Start the call");
   const rtl = isRtl();
   const english = rtl ? { lang: "en", dir: "ltr" as const } : {};
-  const recordingBar = recording?.quick
-    ? <div className="el-box__input el-box__input--recording"><RecordingBar recording={recording} longest={limits?.voice_seconds ?? null} busy={busy === "result"} onCancel={actions.voiceCancel} onSend={() => void voiceSendRef.current()} /></div>
+  // A quick question's voice note: its recording bar in place of that question's field.
+  const quickRecording = recording?.quick
+    ? { key: recording.quick, bar: <RecordingBar recording={recording} longest={limits?.voice_seconds ?? null} busy={busy === "result"} onCancel={actions.voiceCancel} onSend={() => void voiceSendRef.current()} /> }
     : null;
   const sessionActive = activeFor && (
     <div className="el-consent" role="alert">
@@ -408,8 +490,8 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
 
       {view === "result" && prep ? (
         <>
-          <Understood prep={prep} kind={kind} actions={understoodActions} error={errors.result ?? null} spoken={spoken} startLabel={startLabel} ready={armed} />
-          {recordingBar}
+          <Understood prep={prep} kind={kind} actions={understoodActions} error={errors.result ?? null} spoken={spoken} startLabel={startLabel} ready={armed}
+            correctionsUsed={correctionsUsed} quickRecording={quickRecording} waiting={Object.values(quickItems)} />
           {armed && <p className="el-secondary el-prep__armed" role="status" dir="auto">{t("Ready for your call. When it starts, the card asks to help.")}</p>}
           {sessionActive}
         </>
@@ -456,10 +538,11 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
                 <RadioGroup legend={t("Go deeper and Get ready use")} name="assistant-tier" value={tier} onChange={chooseTier}
                   options={tiers.map((value) => ({
                     value, label: tierName(value),
-                    hint: value === "best" ? `${t(TIER_WORDS.best.line)} ${t("Counts as :count Get ready.", { count: BEST_COUNTS })}` : t(TIER_WORDS[value].line),
+                    hint: t(TIER_WORDS[value].line),
                   }))} />
               )}
               <ScreenHelpPrepSwitch />
+              {(errors.tier || errors.language) && <p className="el-field__error" role="alert" dir={lineDir(errors.tier ?? errors.language ?? "")}>{errors.tier ?? errors.language}</p>}
             </Card>
           )}
 
