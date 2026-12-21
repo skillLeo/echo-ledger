@@ -88,7 +88,7 @@
         @if ($stats['route_plans'] !== [])
             <div style="overflow-x:auto"><table style="width:100%;font-size:.85rem;border-collapse:collapse">
                 <thead><tr style="text-align:left;opacity:.7"><th scope="col" style="padding:.5rem .75rem">{{ __('Route') }}</th>
-                    @foreach ($planKeys as $plan)<th scope="col" style="{{ $head }}">{{ $plan === 'unknown' ? __('No plan recorded') : ($planNames[$plan] ?? $plan) }}</th>@endforeach</tr></thead>
+                    @foreach ($planKeys as $plan)<th scope="col" style="{{ $head }}">{{ match ($plan) { 'unknown' => __('No plan recorded'), \App\Services\Assist\AssistStats::SUPER_ADMIN => __('Super admin'), default => $planNames[$plan] ?? $plan } }}</th>@endforeach</tr></thead>
                 <tbody>
                 @foreach ($stats['route_plans'] as $r => $byPlan)
                     <tr><td style="{{ $cell }}">{{ $routeName($r) }}</td>
