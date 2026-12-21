@@ -100,6 +100,8 @@ pub const OVER_HTTP: &str = "Screen help can't look at your screen on this conne
 pub const NOTHING_TO_KEEP: &str = "There's no picture to keep.";
 /// Keep while no recording keeps screen moments.
 pub const KEEP_NEEDS_RECORDING: &str = "Keep works while a recording keeps screen moments.";
+/// Keep's picture couldn't be stored (screens paused or held, or the recording ended first).
+pub const KEEP_MISSED: &str = "The picture wasn't kept in screen moments.";
 /// Go deeper or a chip with no look to ask about again.
 pub const LOOK_FIRST: &str = "Press Look at screen first.";
 
@@ -149,6 +151,30 @@ pub fn names_assessment_host(text: &str) -> bool {
                 && (path.is_empty() || after.strip_prefix('/').is_some_and(|rest| rest.starts_with(path)))
         })
     })
+}
+
+/// Meeting apps, by their names (whole words): their windows may show the other side's screen.
+pub const MEETING_APPS: [&str; 15] = [
+    "zoom", "zoom.us", "zoom workplace", "microsoft teams", "teams", "ms-teams", "webex", "skype", "facetime", "gotomeeting", "bluejeans",
+    "amazon chime", "ringcentral", "whereby", "jitsi meet",
+];
+
+/// A meeting on the web, by its browser tab's title (whole words).
+pub const MEETING_TITLES: [&str; 6] = ["google meet", "zoom meeting", "zoom webinar", "microsoft teams", "webex", "jitsi meet"];
+
+/// Whether a window belongs to a meeting app (pure): its app's name ([`MEETING_APPS`]), or a meeting on the web by its
+/// tab's title ([`MEETING_TITLES`], or Google Meet's "Meet - abc-defg-hij").
+pub fn is_meeting_app(app: &str, title: &str) -> bool {
+    let names = |text: &str, list: &[&str]| {
+        let lower = text.to_lowercase();
+        let have: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric() && c != '.' && c != '-').filter(|w| !w.is_empty()).collect();
+        list.iter().any(|name| {
+            let wanted: Vec<&str> = name.split(' ').collect();
+            have.windows(wanted.len()).any(|w| w == wanted.as_slice())
+        })
+    };
+    let title = title.trim();
+    names(app, &MEETING_APPS) || names(title, &MEETING_TITLES) || title.starts_with("Meet - ") || title.starts_with("Meet \u{2013} ")
 }
 
 /// Whether a look would be at a test or exam (pure): the window's title ([`is_assessment`]), its app or title naming a
@@ -377,6 +403,8 @@ struct Waiting {
     at: Instant,
     /// Asked again about the last look ([`Again`]): the answer it rewrites, and how.
     again: Option<(String, Again)>,
+    /// The window its picture was of (none for a question alone): the list after the call says it with its answer.
+    window: Option<WindowView>,
 }
 
 /// Screen help in this call. Everything here is forgotten when the call ends ([`Helper::follow`]).
@@ -421,6 +449,8 @@ pub struct Helper {
     last: Option<LastLook>,
     /// The answers that rewrite an earlier one: (the new answer, the one it rewrites, how).
     rewrites: VecDeque<(String, String, Again)>,
+    /// What each answer of this call looked at (none: a question alone), as its request went.
+    sources: VecDeque<(String, Option<WindowView>)>,
     /// Screen answers this call: the card keeps them after the call until it closes.
     answered: u32,
 }
@@ -436,6 +466,10 @@ pub struct LastLook {
     pub at_ms: i64,
     pub thumb: Option<String>,
     pub kept: bool,
+    /// Keep was pressed: the recording's next sample stores it (or says it couldn't).
+    pub keeping: bool,
+    /// The answers about it (its own, Go deeper's and the chips'): only they can ask about it again.
+    pub answers: Vec<String>,
 }
 
 /// Its sizes only: never the picture or the question.
@@ -564,7 +598,7 @@ pub enum Looked {
 }
 
 /// The panel's state for the card.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize)]
 pub struct HelpState {
     pub session_id: Option<String>,
     pub on: bool,
@@ -598,17 +632,60 @@ pub struct HelpState {
     pub permission: bool,
     /// The last look, for its line on the card: the window, when, its small picture, and Keep.
     pub looked: Option<LookedView>,
+    /// The answers the chips and Go deeper can ask about again: those about the last request, while it is kept.
+    pub asks_again: Vec<String>,
 }
 
 /// The card's line about the last look: "Looked at: Zoom meeting window · 10:42 · Not kept [Keep] [Look closer]".
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize)]
 pub struct LookedView {
     pub window: Option<WindowView>,
     pub at_ms: i64,
     pub thumb: Option<String>,
     pub kept: bool,
+    /// Keep was pressed and the recording's next sample is storing it.
+    pub keeping: bool,
     /// Keep is offered: a recording keeps screen moments now.
     pub keep: bool,
+}
+
+/// What a log may say of the panel's state: whether things are there, never the picture, a window's title, a file or a
+/// notice.
+impl std::fmt::Debug for HelpState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HelpState")
+            .field("on", &self.on)
+            .field("supported", &self.supported)
+            .field("window", &self.window.as_ref().map(|w| w.kind))
+            .field("busy", &self.busy)
+            .field("folder", &self.folder.is_some())
+            .field("pinned", &self.pinned.len())
+            .field("applied", &self.applied.len())
+            .field("appliable", &self.appliable.len())
+            .field("looks_left", &self.looks_left)
+            .field("notice", &self.notice.is_some())
+            .field("nudge", &self.nudge)
+            .field("secret_pending", &self.secret_pending)
+            .field("unread", &self.unread)
+            .field("permission", &self.permission)
+            .field("looked", &self.looked)
+            .field("asks_again", &self.asks_again.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// Never the picture or the window's title.
+impl std::fmt::Debug for LookedView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LookedView")
+            .field("window", &self.window.as_ref().map(|w| w.kind))
+            .field("at_ms", &self.at_ms)
+            .field("thumb", &self.thumb.is_some())
+            .field("kept", &self.kept)
+            .field("keeping", &self.keeping)
+            .field("keep", &self.keep)
+            .finish()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -698,6 +775,8 @@ pub enum Route {
     /// A chip's answer (or its next sentence, numbered): the card shows it in place of answer `of`, keeping that
     /// answer's code and plan.
     Rewrite { n: Option<u64>, of: String, again: &'static str },
+    /// A screen answer for the card, with the window its own request looked at (none: a question alone).
+    Answer { looked_at: Option<WindowView> },
 }
 
 impl Helper {
@@ -728,9 +807,10 @@ impl Helper {
         }
     }
 
-    /// The look just sent, kept for Go deeper, the chips and Keep (with its small picture for the card).
+    /// The request just sent (a look, or a question alone), kept for Go deeper, the chips and Keep (with its small
+    /// picture for the card).
     pub fn remember(&mut self, message: ScreenHelp, window: Option<WindowView>, thumb: Option<String>, now: Instant) {
-        self.last = Some(LastLook { message, window, at: now, at_ms: chrono::Utc::now().timestamp_millis(), thumb, kept: false });
+        self.last = Some(LastLook { message, window, at: now, at_ms: chrono::Utc::now().timestamp_millis(), thumb, kept: false, keeping: false, answers: Vec::new() });
     }
 
     /// The last look, while it is kept ([`KEEP_LAST_FOR`]).
@@ -738,24 +818,54 @@ impl Helper {
         self.last.as_ref().filter(|l| now.duration_since(l.at) < KEEP_LAST_FOR)
     }
 
-    /// Forgets the last look once its time is up.
-    pub fn expire(&mut self, now: Instant) {
-        if self.last(now).is_none() {
+    /// Forgets the last look once its time is up: true when it went now (the card's line about it goes too).
+    pub fn expire(&mut self, now: Instant) -> bool {
+        let gone = self.last.is_some() && self.last(now).is_none();
+        if gone {
             self.last = None;
+        }
+        gone
+    }
+
+    /// Keep was pressed: the last look's picture for screen moments and the look's time (which [`Self::keep_done`]
+    /// names), or why there is none to keep. Kept, or being kept: nothing more.
+    pub fn begin_keep(&mut self, now: Instant) -> Result<(ScreenFrame, i64), &'static str> {
+        let last = self.last.as_mut().filter(|l| now.duration_since(l.at) < KEEP_LAST_FOR && !l.kept && !l.keeping);
+        let Some((last, frame)) = last.and_then(|l| l.message.frame.clone().map(|f| (l, f))) else { return Err(NOTHING_TO_KEEP) };
+        last.keeping = true;
+        Ok((frame, last.at_ms))
+    }
+
+    /// What became of the picture of the look at `at_ms` that Keep gave: stored (Kept), or not. False when that look
+    /// is no longer the last one (nothing to say on the card).
+    pub fn keep_done(&mut self, at_ms: i64, kept: bool) -> bool {
+        let Some(last) = self.last.as_mut().filter(|l| l.at_ms == at_ms && l.keeping) else { return false };
+        last.keeping = false;
+        last.kept = kept;
+        true
+    }
+
+    /// The window the request in flight looked at (none: a question alone).
+    pub fn source(&mut self, window: Option<WindowView>) {
+        if let Some(waiting) = self.busy.as_mut() {
+            waiting.window = window;
         }
     }
 
-    /// The last look was kept as a screen moment.
-    pub fn kept(&mut self) {
-        if let Some(last) = self.last.as_mut() {
-            last.kept = true;
+    /// Answer `id` is about the last look: the chips and Go deeper may ask about it again while it is kept.
+    fn about_last(&mut self, id: &str) {
+        if let Some(last) = self.last.as_mut()
+            && !last.answers.iter().any(|a| a == id)
+        {
+            last.answers.push(id.to_string());
         }
     }
 
     /// Asks again about the last look ([`Again`]) as a new request (one at a time, as [`Self::begin`]): the message to
-    /// send, or why none goes. `of`: the answer a chip rewrites.
+    /// send, or why none goes. `of`: the answer a chip rewrites, which must be about the last look (never another
+    /// look's question with this one's picture).
     pub fn begin_again(&mut self, again: Again, of: &str, now: Instant) -> Result<ScreenHelp, &'static str> {
-        let message = self.last(now).map(|l| again_message(&l.message, again)).ok_or(LOOK_FIRST)?;
+        let message = self.last(now).filter(|l| l.answers.iter().any(|a| a == of)).map(|l| again_message(&l.message, again)).ok_or(LOOK_FIRST)?;
         self.begin(now)?;
         if let Some(waiting) = self.busy.as_mut() {
             waiting.again = Some((of.to_string(), again));
@@ -830,7 +940,7 @@ impl Helper {
         if self.busy.as_ref().is_some_and(|w| now.duration_since(w.at) < ANSWER_WAIT) {
             return Err(BUSY);
         }
-        self.busy = Some(Waiting { suggestion_id: None, with_folder: false, seq: None, at: now, again: None });
+        self.busy = Some(Waiting { suggestion_id: None, with_folder: false, seq: None, at: now, again: None, window: None });
         self.held = None;
         self.notice = None;
         self.nudge_at = None;
@@ -890,14 +1000,24 @@ impl Helper {
                             self.rewrites.pop_front();
                         }
                     }
+                    self.sources.push_back((start.suggestion_id.clone(), waiting.window.clone()));
+                    while self.sources.len() > KEPT_ANSWERS {
+                        self.sources.pop_front();
+                    }
+                    // Every request in flight asks about the last one remembered (a look, or Go deeper and the chips).
+                    self.about_last(&start.suggestion_id);
                 }
                 Route::Swallow
             }
             ServerMessage::ScreenAnswer(answer) => {
+                // An answer with no start before it: the request in flight is its own.
+                if self.busy.as_ref().is_some_and(|w| w.suggestion_id.is_none()) {
+                    self.about_last(&answer.suggestion_id);
+                }
                 self.answered(answer);
                 match self.rewrite_of(&answer.suggestion_id) {
                     Some((of, again)) => Route::Rewrite { n: None, of, again: again.as_str() },
-                    None => Route::Card,
+                    None => Route::Answer { looked_at: self.sources.iter().find(|(id, _)| *id == answer.suggestion_id).and_then(|(_, w)| w.clone()) },
                 }
             }
             ServerMessage::SuggestionEnd(end) if self.ids.contains(&end.suggestion_id) => {
@@ -1036,7 +1156,15 @@ impl Helper {
             help_keys_taken: self.on && self.help_keys_taken,
             hotkey: self.hotkey.clone(),
             permission,
-            looked: self.last(Instant::now()).map(|l| LookedView { window: l.window.clone(), at_ms: l.at_ms, thumb: l.thumb.clone(), kept: l.kept, keep: false }),
+            looked: self.last(Instant::now()).filter(|l| l.message.frame.is_some()).map(|l| LookedView {
+                window: l.window.clone(),
+                at_ms: l.at_ms,
+                thumb: l.thumb.clone(),
+                kept: l.kept,
+                keeping: l.keeping,
+                keep: false,
+            }),
+            asks_again: self.last(Instant::now()).map(|l| l.answers.clone()).unwrap_or_default(),
         }
     }
 }
@@ -1141,13 +1269,14 @@ pub fn state(app: &AppHandle) -> HelpState {
         h.state(permission)
     };
     if let Some(looked) = state.looked.as_mut() {
-        looked.keep = !looked.kept && looked.window.is_some() && app.state::<crate::AppState>().screens.on();
+        looked.keep = !looked.kept && !looked.keeping && app.state::<crate::AppState>().screens.on();
     }
     state
 }
 
+/// The panel's state, to the card's window only (no other window hears what screen help looked at).
 fn emit_state(app: &AppHandle) {
-    let _ = app.emit(EVENT, state(app));
+    let _ = app.emit_to(super::live::WINDOW, EVENT, state(app));
 }
 
 fn note(app: &AppHandle, notice: &str) -> HelpState {
@@ -1324,8 +1453,8 @@ pub fn take_look(
             if at_assessment("", "", false, read.as_deref()) {
                 return Looked::Refused(ASSESSMENT_REFUSED);
             }
-            // The meeting window may show the other side's test page: unchecked, it never goes.
-            if read.is_none() && picked.kind == Kind::Meeting {
+            // The meeting window (or any meeting app's) may show the other side's test page: unchecked, it never goes.
+            if read.is_none() && (picked.kind == Kind::Meeting || is_meeting_app(&picked.app, &picked.title)) {
                 return Looked::Refused(UNREAD_MEETING);
             }
             text = Some(read);
@@ -1521,17 +1650,16 @@ fn send_look(app: &AppHandle, handle: &super::client::AssistHandle, ready: Ready
     if !current(app).connected {
         return fail(RECONNECTING);
     }
-    // A look with a picture is kept in memory for Go deeper, the chips and Keep (with its small picture for the card).
-    let kept = ready.message.frame.as_ref().map(|frame| (ready.message.clone(), thumbnail(frame)));
+    // The request is kept in memory for Go deeper and the chips, a look's with its small picture for the card and Keep.
+    let (message, thumb) = (ready.message.clone(), ready.message.frame.as_ref().and_then(thumbnail));
     if !handle.send(ClientMessage::ScreenHelp(Box::new(ready.message))) {
         return fail(NOT_RUNNING);
     }
     {
         let mut h = current(app);
         h.sent(ready.luma);
-        if let Some((message, thumb)) = kept {
-            h.remember(message, ready.window, thumb, Instant::now());
-        }
+        h.source(ready.window.clone());
+        h.remember(message, ready.window, thumb, Instant::now());
     }
     give_up_later(app);
     state(app)
@@ -1599,20 +1727,44 @@ fn send_again(app: &AppHandle, handle: &super::client::AssistHandle, ready: Read
         current(app).abandon();
         return note(app, RECONNECTING);
     }
+    current(app).source(ready.window);
     give_up_later(app);
     state(app)
 }
 
 /// Keep: the last look's picture becomes a screen moment of the running recording (only while it keeps screen moments).
+/// The card says Kept once the recording's next sample stored it, and [`KEEP_MISSED`] when it couldn't.
 pub fn keep(app: &AppHandle) -> AppResult<HelpState> {
-    let picture = current(app).last(Instant::now()).filter(|l| !l.kept).and_then(|l| l.message.frame.as_ref().and_then(picture_frame));
-    let Some(picture) = picture else { return Err(AppError::msg(NOTHING_TO_KEEP)) };
-    if !app.state::<crate::AppState>().screens.keep_frame(picture) {
+    let (frame, at_ms) = current(app).begin_keep(Instant::now()).map_err(AppError::msg)?;
+    let Some(picture) = picture_frame(&frame) else {
+        current(app).keep_done(at_ms, false);
+        return Err(AppError::msg(NOTHING_TO_KEEP));
+    };
+    let reply = {
+        let app = app.clone();
+        // On a worker: the reply may come from under the capture's own locks.
+        crate::screens::KeepReply::new(move |kept| {
+            std::thread::spawn(move || keep_done(&app, at_ms, kept));
+        })
+    };
+    if !app.state::<crate::AppState>().screens.keep_frame(picture, reply) {
+        current(app).keep_done(at_ms, false);
         return Err(AppError::msg(KEEP_NEEDS_RECORDING));
     }
-    current(app).kept();
     emit_state(app);
     Ok(state(app))
+}
+
+/// What became of Keep's picture: Kept on the card, or said it wasn't.
+fn keep_done(app: &AppHandle, at_ms: i64, kept: bool) {
+    if !current(app).keep_done(at_ms, kept) {
+        return;
+    }
+    if kept {
+        emit_state(app);
+    } else {
+        note(app, KEEP_MISSED);
+    }
 }
 
 /// A final line of the call: the other side's words pointing at the screen, with the window changed since the last
@@ -1824,7 +1976,7 @@ fn run(app: &AppHandle, session: Option<&str>) {
     loop {
         std::thread::sleep(SAMPLE_EVERY);
         let flag = flag_on(app, FLAG);
-        let picked = {
+        let (picked, expired) = {
             let mut h = current(app);
             if h.session() == session && h.is_on() && !flag {
                 h.set_on(false);
@@ -1839,8 +1991,12 @@ fn run(app: &AppHandle, session: Option<&str>) {
                 }
                 return;
             }
-            h.window().cloned()
+            // The last look's five minutes are up: it goes from memory and from the card now.
+            (h.window().cloned(), h.expire(Instant::now()))
         };
+        if expired {
+            emit_state(app);
+        }
         let Some(picked) = picked else { continue };
         let cached = resolved.as_ref().filter(|(p, _, _, at)| *p == picked && at.elapsed() < RELIST_EVERY).map(|(_, id, title, _)| (*id, title.clone()));
         let target = match cached.clone().map(Ok).unwrap_or_else(|| resolve(app, &picked, &listed(app)).and_then(|(t, now)| match t {
@@ -2514,13 +2670,15 @@ mod tests {
         // Keep reads the picture back as pixels.
         let pixels = picture_frame(look.frame.as_ref().unwrap()).unwrap();
         assert_eq!((pixels.width, pixels.height, pixels.bgra.len()), (look.frame.as_ref().unwrap().width, look.frame.as_ref().unwrap().height, pixels.stride * pixels.height as usize));
-        h.kept();
+        let (_, at_ms) = h.begin_keep(now).unwrap();
+        assert!(h.keep_done(at_ms, true));
         assert!(h.state(true).looked.unwrap().kept);
+        h.about_last("s-1");
         // Five minutes on: gone, and nothing to ask again about.
         let later = now + KEEP_LAST_FOR;
         assert!(h.last(later).is_none());
         assert_eq!(h.begin_again(Again::Shorter, "s-1", later).err(), Some(LOOK_FIRST));
-        h.expire(later);
+        assert!(h.expire(later));
         assert!(h.last.is_none());
         // Screen help off, or the call's end: forgotten.
         h.remember(look.clone(), Some(window.clone()), None, now);
@@ -2533,12 +2691,139 @@ mod tests {
     }
 
     #[test]
-    fn a_chip_s_answer_takes_the_place_of_the_one_it_rewrites_and_go_deeper_is_a_new_answer() {
+    fn the_last_look_goes_from_the_card_when_its_five_minutes_are_up() {
         let (look, window) = sent_look();
         let mut h = on_helper();
         let now = Instant::now();
         h.remember(look, Some(window), None, now);
+        h.about_last("s-1");
+        assert!(!h.expire(now + KEEP_LAST_FOR - Duration::from_secs(1)), "still kept");
+        assert!(h.state(true).looked.is_some());
+        let later = now + KEEP_LAST_FOR;
+        assert!(h.expire(later), "gone now: the card hears it");
+        assert!(!h.expire(later), "said once");
+        let state = h.state(true);
+        assert!(state.looked.is_none() && state.asks_again.is_empty(), "no line about it, and no chips that would do nothing");
+        // The sampling's every second drops it and tells the card, whether or not a window is picked.
+        let source = include_str!("screen_help.rs");
+        let run = &source[source.find("fn run(app: &AppHandle, session: Option<&str>)").unwrap()..];
+        let run = &run[..run.find("\n}\n").unwrap()];
+        let expire = run.find("h.expire(Instant::now())").expect("expired in the loop");
+        let emitted = run.find("if expired {\n            emit_state(app);").expect("and said");
+        assert!(expire < emitted && emitted < run.find("let Some(picked) = picked else { continue };").unwrap());
+    }
+
+    #[test]
+    fn a_question_alone_can_be_asked_again_but_has_no_picture_to_keep() {
+        let mut h = on_helper();
+        let now = Instant::now();
+        h.begin(now).unwrap();
+        h.source(None);
+        h.remember(request("Write a SQL query for active users", None, None, &[], None), None, None, now);
+        assert_eq!(h.route(&start("q-1", SuggestionKind::ScreenHelp)), Route::Swallow);
+        assert_eq!(h.route(&ServerMessage::ScreenAnswer(Box::new(change_answer("q-1")))), Route::Answer { looked_at: None }, "it looked at nothing");
+        let state = h.state(true);
+        assert!(state.looked.is_none(), "no Looked at line: there was no picture");
+        assert_eq!(state.asks_again, ["q-1"], "its chips work");
+        let shorter = h.begin_again(Again::Shorter, "q-1", now).unwrap();
+        assert!(shorter.frame.is_none() && shorter.question.unwrap().starts_with("Write a SQL query for active users"));
+        h.abandon();
+        assert!(h.begin_again(Again::Deeper, "q-1", now).unwrap().deeper);
+        assert_eq!(h.begin_keep(now).err(), Some(NOTHING_TO_KEEP));
+    }
+
+    #[test]
+    fn each_answer_says_the_window_its_own_request_looked_at() {
+        let (look, window) = sent_look();
+        let other = WindowView { kind: Kind::Meeting, title: "Zoom Meeting".into(), app: "zoom.us".into() };
+        let mut h = on_helper();
+        let now = Instant::now();
+        h.begin(now).unwrap();
+        h.source(Some(window.clone()));
+        h.remember(look.clone(), Some(window.clone()), None, now);
+        h.route(&start("s-1", SuggestionKind::ScreenHelp));
+        // The next look is of another window before the first answer comes: each answer keeps its own.
+        h.begin(now + ANSWER_WAIT).unwrap();
+        h.source(Some(other.clone()));
+        h.remember(look, Some(other.clone()), None, now);
+        h.route(&start("s-2", SuggestionKind::ScreenHelp));
+        assert_eq!(h.route(&ServerMessage::ScreenAnswer(Box::new(change_answer("s-1")))), Route::Answer { looked_at: Some(window) });
+        assert_eq!(h.route(&ServerMessage::ScreenAnswer(Box::new(change_answer("s-2")))), Route::Answer { looked_at: Some(other) });
+    }
+
+    #[test]
+    fn keep_says_kept_only_once_the_recording_stored_it() {
+        let (look, window) = sent_look();
+        let mut h = on_helper();
+        let now = Instant::now();
+        h.remember(look.clone(), Some(window.clone()), None, now);
+        let (frame, at_ms) = h.begin_keep(now).unwrap();
+        assert_eq!(Some(&frame), look.frame.as_ref());
+        let looked = h.state(true).looked.unwrap();
+        assert!(looked.keeping && !looked.kept, "keeping, not kept yet");
+        assert_eq!(h.begin_keep(now).err(), Some(NOTHING_TO_KEEP), "never twice");
+        assert!(!h.keep_done(at_ms + 1, true), "another look's reply changes nothing");
+        // The sample couldn't store it: not kept, and Keep is back.
+        assert!(h.keep_done(at_ms, false));
+        let looked = h.state(true).looked.unwrap();
+        assert!(!looked.keeping && !looked.kept);
+        let (_, at_ms) = h.begin_keep(now).unwrap();
+        assert!(h.keep_done(at_ms, true));
+        assert!(h.state(true).looked.unwrap().kept);
+        assert_eq!(h.begin_keep(now).err(), Some(NOTHING_TO_KEEP), "kept already");
+        // The app says the miss on the card, from a worker (the reply may come from under the capture's locks).
+        let source = include_str!("screen_help.rs");
+        let keep = &source[source.find("pub fn keep(app: &AppHandle)").unwrap()..];
+        let keep = &keep[..keep.find("\n}\n").unwrap()];
+        assert!(keep.contains("std::thread::spawn(move || keep_done(&app, at_ms, kept))") && !keep.contains(".kept()"));
+        assert!(source.contains("        note(app, KEEP_MISSED);"));
+    }
+
+    #[test]
+    fn the_panel_s_state_goes_to_the_card_only_and_its_debug_never_shows_the_picture() {
+        let (look, window) = sent_look();
+        let mut h = on_helper();
+        let thumb = thumbnail(look.frame.as_ref().unwrap());
+        h.pick(Picked { kind: Kind::Window, id: 7, title: "UserController.php - secret-project".into(), app: "Code".into() });
+        h.remember(look, Some(window), thumb.clone(), Instant::now());
+        h.note("Couldn't check UserController.php");
+        let state = h.state(true);
+        let thumb = thumb.unwrap();
+        let shown = format!("{state:?} {:?}", state.looked.as_ref().unwrap());
+        assert!(!shown.contains(&thumb[30..60]) && !shown.contains("base64"), "{shown}");
+        assert!(!shown.contains("UserController") && !shown.contains("secret-project"), "{shown}");
+        assert!(shown.contains("thumb: true"), "{shown}");
+        let source = include_str!("screen_help.rs");
+        let emit = &source[source.find("fn emit_state(app: &AppHandle)").unwrap()..];
+        assert!(emit[..emit.find("\n}\n").unwrap()].contains("app.emit_to(super::live::WINDOW, EVENT, state(app))"));
+    }
+
+    #[test]
+    fn any_meeting_app_s_window_is_refused_unread() {
+        for (app, title) in [("zoom.us", "Zoom"), ("Zoom", "Meeting"), ("Microsoft Teams", "Chat"), ("ms-teams", "Call"), ("Webex", "Meeting"), ("FaceTime", "FaceTime"), ("Google Chrome", "Meet - abc-defg-hij"), ("Google Chrome", "Google Meet"), ("Microsoft Edge", "Zoom Meeting - Zoom")] {
+            assert!(is_meeting_app(app, title), "{app} · {title}");
+        }
+        for (app, title) in [("Code", "UserController.php"), ("Google Chrome", "Meetup: Laravel Lahore"), ("Word", "Teamspeak notes"), ("Google Chrome", "zoomed photo.png")] {
+            assert!(!is_meeting_app(app, title), "{app} · {title}");
+        }
+        // Picked from the list as a plain window (no meeting detected), Zoom's window is still refused unread.
+        let system = Shows(640, 400);
+        let zoom = Picked { kind: Kind::Window, id: 1, title: "Zoom Meeting".into(), app: "zoom.us".into() };
+        let unread = |_: Pixels| -> Option<String> { None };
+        assert!(matches!(take_look(&system, Some((Target::Window(1), &zoom)), false, "", &[], None, false, &unread), Looked::Refused(UNREAD_MEETING)));
+        let editor = Picked { kind: Kind::Window, id: 1, title: "notes.txt".into(), app: "TextEdit".into() };
+        assert!(matches!(take_look(&system, Some((Target::Window(1), &editor)), false, "", &[], None, false, &unread), Looked::AskFirst(Ask::Unread, _)), "any other window asks first");
+    }
+
+    #[test]
+    fn a_chip_s_answer_takes_the_place_of_the_one_it_rewrites_and_go_deeper_is_a_new_answer() {
+        let (look, window) = sent_look();
+        let mut h = on_helper();
+        let now = Instant::now();
+        h.remember(look, Some(window.clone()), None, now);
+        h.about_last("s-1");
         h.answered(&change_answer("s-1"));
+        assert_eq!(h.begin_again(Again::Shorter, "s-0", now).err(), Some(LOOK_FIRST), "an answer about another look");
         assert!(h.begin_again(Again::Shorter, "s-1", now).is_ok());
         assert_eq!(h.begin_again(Again::Detailed, "s-1", now).err(), Some(BUSY), "one at a time");
         assert_eq!(h.route(&start("s-2", SuggestionKind::ScreenHelp)), Route::Swallow);
@@ -2548,9 +2833,11 @@ mod tests {
         assert!(!h.is_busy());
         // Go deeper: its own answer, as any look's.
         assert!(h.begin_again(Again::Deeper, "s-2", now).is_ok());
+        h.source(Some(window.clone()));
         h.route(&start("s-3", SuggestionKind::ScreenHelp));
-        assert_eq!(h.route(&ServerMessage::ScreenAnswer(Box::new(change_answer("s-3")))), Route::Card);
+        assert_eq!(h.route(&ServerMessage::ScreenAnswer(Box::new(change_answer("s-3")))), Route::Answer { looked_at: Some(window) });
         assert_eq!(h.answers(), 3);
+        assert_eq!(h.state(true).asks_again, ["s-1", "s-2", "s-3"], "every answer about the look can ask again");
     }
 
     #[test]
@@ -2563,6 +2850,7 @@ mod tests {
         let mut h = on_helper();
         let now = Instant::now();
         h.remember(look, Some(window), None, now);
+        h.about_last("s-1");
         // Free has no Go deeper: the relay says screen_help_unavailable for `deeper`, which is about Go deeper only.
         h.begin_again(Again::Deeper, "s-1", now).unwrap();
         h.sent_as(15);
@@ -2607,7 +2895,7 @@ mod tests {
         h.begin(Instant::now()).unwrap();
         assert_eq!(h.route(&start("s9", SuggestionKind::ScreenHelp)), Route::Swallow);
         assert_eq!(h.route(&start("s10", SuggestionKind::Answer)), Route::Card, "a suggestion of the call");
-        assert_eq!(h.route(&ServerMessage::ScreenAnswer(Box::new(change_answer("s9")))), Route::Card, "the card window keeps the answer for its panel");
+        assert_eq!(h.route(&ServerMessage::ScreenAnswer(Box::new(change_answer("s9")))), Route::Answer { looked_at: None }, "the card window keeps the answer for its panel");
         assert!(!h.is_busy(), "answered");
         assert_eq!(h.route(&end("s9", EndStatus::Done)), Route::Swallow);
         assert_eq!(h.route(&end("s10", EndStatus::Done)), Route::Card);

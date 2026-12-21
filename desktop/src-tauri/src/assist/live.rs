@@ -1308,6 +1308,16 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
                     }
                     return;
                 }
+                // A screen answer, with the window its own request looked at (the list after the call says it).
+                super::screen_help::Route::Answer { looked_at } => {
+                    if let Some(mut value) = card::relay_message(&message, meeting_type) {
+                        value["looked_at"] = serde_json::to_value(looked_at).unwrap_or_default();
+                        if state.assist.with(id, |r| r.card.record(&value)).is_some() {
+                            emit(app, &value);
+                        }
+                    }
+                    return;
+                }
             }
             // A relay that takes the answer controls (its `ready` has `thinking`) hears the person's style and thinking
             // level now; one that doesn't never gets them.
