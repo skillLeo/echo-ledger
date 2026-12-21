@@ -9,6 +9,7 @@ use App\Models\AssistSession;
 use App\Models\AssistUncharged;
 use App\Models\AssistUsage;
 use App\Models\Plan;
+use App\Models\UpgradeRequest;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\AuditLog;
@@ -338,14 +339,16 @@ final class AssistPlans
     }
 
     /**
-     * Go deeper units [$userId] took this month (V23-15): the `deeper_units` of the relay's usage records (1 a Standard
-     * answer, 2.5 a Best one) that showed words (`outcome` done or partial), in every workspace and session. A record
-     * without units (NULL: the relay sent none, or a bad value V23-31's parsing left out) counts 0.
+     * Go deeper units [$userId] took this month (V23-15): the `deeper_units` of every usage record in every workspace
+     * and session (1 a Standard answer, 2.5 a Best one), whatever its outcome. The relay sends units only once an
+     * answer's words were shown (PROTOCOL.md, Plan enforcement), and a card has no partial outcome, so a Go deeper
+     * cancelled after its first words counts too. A record without units (NULL: none sent, a Light answer, or a bad
+     * value V23-31's parsing left out) counts 0.
      */
     public function deeperUsed(int $userId, ?int $workspaceId = null): float
     {
         return round((float) AssistUsage::query()->where('user_id', $userId)->where('occurred_at', '>=', $this->countedFrom($workspaceId, $userId))
-            ->whereRaw('COALESCE(deeper_units, 0) > 0')->whereIn('outcome', self::SCREEN_LOOK_OUTCOMES)->sum(DB::raw('COALESCE(deeper_units, 0)')), 1);
+            ->whereRaw('COALESCE(deeper_units, 0) > 0')->sum(DB::raw('COALESCE(deeper_units, 0)')), 1);
     }
 
     /** Go deeper units [$userId] has left this month, never below 0; null for the super admin (not counted). */
@@ -586,18 +589,19 @@ final class AssistPlans
     }
 
     /**
-     * Since V23-15: the Go deeper units of an answer [$model] wrote off the relay (the relay's records carry their own):
-     * its tier's (config assist.tier_units), Best for Opus, Standard for Sonnet, Light for the rest.
+     * Since V23-15: the Go deeper units of an answer [$model] wrote off the relay, by the relay's rule (session.rs,
+     * internal.rs): Best (Opus) its tier's (config assist.tier_units), Standard (Sonnet) likewise, and 0 on Light (the
+     * fast model), which a Go deeper never counts. tier_units.light stays 1 for Get ready builds only.
      */
     public static function deeperUnits(string $model): float
     {
         $tier = match (true) {
             str_contains($model, 'opus') => 'best',
             str_contains($model, 'sonnet') => 'standard',
-            default => 'light',
+            default => null,
         };
 
-        return (float) config("assist.tier_units.{$tier}", 1.0);
+        return $tier === null ? 0.0 : (float) config("assist.tier_units.{$tier}", 1.0);
     }
 
     /**
@@ -618,19 +622,47 @@ final class AssistPlans
 
     /**
      * Where [$userId]'s counters (Go deeper, Get ready, screen looks) start on [$workspaceId] (since V23-15): the trial's
-     * start while the trial's own counts apply (counts()), so its counts are the trial's whatever the month; else the 1st
-     * of this month. Without a workspace, the month.
+     * start while the trial's own counts apply (counts()), so its counts are the trial's whatever the month; else the
+     * later of the 1st of this month and the trial's end (trialEnd()), so a trial that turns into a plan starts that
+     * plan's counts fresh. Without a workspace, the month.
      */
     private function countedFrom(?int $workspaceId, int $userId): Carbon
     {
-        if ($workspaceId !== null && $this->counts($workspaceId, $userId)['trial']) {
-            $started = Workspace::query()->whereKey($workspaceId)->value('trial_started_at');
-            if ($started !== null) {
-                return Carbon::parse((string) $started, 'UTC');
-            }
+        $month = $this->monthStart();
+        if ($workspaceId === null) {
+            return $month;
         }
+        if ($this->counts($workspaceId, $userId)['trial']) {
+            $started = Workspace::query()->whereKey($workspaceId)->value('trial_started_at');
 
-        return $this->monthStart();
+            return $started !== null ? Carbon::parse((string) $started, 'UTC') : $month;
+        }
+        $end = $this->trialEnd($workspaceId);
+
+        return $end !== null && $end->greaterThan($month) ? $end : $month;
+    }
+
+    /**
+     * When [$workspaceId]'s trial stopped counting as the trial: its end once past (`trial_ended_at`, the hourly run's
+     * close, or `trial_ends_at` when that came first or the run hasn't closed it yet); for a plan bought while the trial
+     * still runs by its dates, when that plan was switched on (its approved request's `started_at`). Null without a
+     * trial, or when neither is known.
+     */
+    private function trialEnd(int $workspaceId): ?Carbon
+    {
+        $workspace = Workspace::query()->whereKey($workspaceId)->first(['id', 'trial_started_at', 'trial_ends_at', 'trial_ended_at']);
+        if (! $workspace instanceof Workspace || $workspace->trial_started_at === null || $workspace->trial_ends_at === null) {
+            return null;
+        }
+        $ends = $workspace->trial_ends_at;
+        $end = $workspace->trial_ended_at !== null && $workspace->trial_ended_at->lessThan($ends) ? $workspace->trial_ended_at : $ends;
+        if (! $end->isFuture()) {
+            return $end->copy()->utc();
+        }
+        $switchedOn = UpgradeRequest::query()->where('workspace_id', $workspaceId)->where('kind', 'plan')->where('status', UpgradeRequest::APPROVED)
+            ->where('started_at', '>=', $workspace->trial_started_at)->max('started_at');
+
+        return $switchedOn !== null ? Carbon::parse((string) $switchedOn, 'UTC') : null;
     }
 
     private function monthStart(): Carbon

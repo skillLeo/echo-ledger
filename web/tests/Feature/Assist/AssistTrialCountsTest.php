@@ -9,6 +9,7 @@ use App\Models\AuditEvent;
 use App\Models\Device;
 use App\Models\Plan;
 use App\Models\StaffRole;
+use App\Models\UpgradeRequest;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Assist\AssistPlans;
@@ -87,7 +88,7 @@ function trialUse(Device $device, string $at, ?float $units = null): void
         'deeper_units' => $units, 'cost_usd' => 0.001, 'occurred_at' => $at]);
 }
 
-it('counts the trial\'s Go deeper and looks from the trial\'s start, across the month\'s turn, and the plan\'s from the 1st again after it', function () {
+it('counts the trial\'s Go deeper and looks from the trial\'s start, across the month\'s turn, and the plan\'s from the trial\'s end after it', function () {
     Carbon::setTestNow(Carbon::parse('2027-01-02 10:00:00', 'UTC'));
     $device = trialPerson();
     Workspace::query()->whereKey($device->workspace_id)->update(['trial_started_at' => '2026-12-30 09:00:00', 'trial_ends_at' => '2027-01-06 09:00:00']);
@@ -107,13 +108,50 @@ it('counts the trial\'s Go deeper and looks from the trial\'s start, across the 
         ->and($plans->screenMeter($workspace, $user)['used'])->toBe(2)
         ->and($plans->counterMeter($workspace, $user, 'deeper_units')['used'])->toBe(2.5);
 
-    // Once it ends, Free's counts from 1 January: one look, and Free has no Go deeper.
+    // Once it ends, Free's counts start fresh at the trial's end (6 January 09:00), not on the 1st: the trial's looks
+    // stay the trial's, before and after the hourly run closes it.
     Carbon::setTestNow(Carbon::parse('2027-01-07 10:00:00', 'UTC'));
+    trialUse($device, '2027-01-06 08:00:00');
+    trialUse($device, '2027-01-06 10:00:00');
+    $fresh = function (): AssistPlans {
+        app()->forgetInstance(Entitlements::class);
+        app()->forgetInstance(AssistPlans::class);
+
+        return app(AssistPlans::class);
+    };
+    $plans = $fresh();
+    expect($plans->counts($workspace, $user))->toMatchArray(['trial' => false, 'screen_looks' => 5])
+        ->and($plans->screenLooksLeft($workspace, $user))->toBe(4);
+    Workspace::query()->whereKey($workspace)->update(['trial_ended_at' => '2027-01-06 09:40:00']);
+    expect($fresh()->screenLooksLeft($workspace, $user))->toBe(4);
+
+    // A trial that ended last month leaves this month's counts from the 1st.
+    Carbon::setTestNow(Carbon::parse('2027-02-03 10:00:00', 'UTC'));
+    trialUse($device, '2027-02-01 12:00:00');
+    expect($fresh()->screenLooksLeft($workspace, $user))->toBe(4);
+});
+
+it('starts a plan bought during the trial fresh: Pro\'s counts from when it was switched on, not the trial\'s use', function () {
+    Carbon::setTestNow(Carbon::parse('2027-01-04 10:00:00', 'UTC'));
+    $device = trialPerson();
+    $workspace = (int) $device->workspace_id;
+    $user = (int) $device->user_id;
+    Workspace::query()->whereKey($workspace)->update(['trial_started_at' => '2027-01-01 09:00:00', 'trial_ends_at' => '2027-01-08 09:00:00']);
+    trialUse($device, '2027-01-02 12:00:00', 2.5);
+    trialUse($device, '2027-01-02 13:00:00');
+    // Pro is bought on the 3rd at 15:00, while the trial still runs by its dates.
+    Workspace::query()->whereKey($workspace)->update(['plan_id' => Plan::query()->where('key', 'pro')->value('id')]);
+    UpgradeRequest::query()->create(['user_id' => $user, 'workspace_id' => $workspace, 'plan' => 'pro', 'status' => UpgradeRequest::APPROVED,
+        'approved_plan' => 'pro', 'decided_at' => '2027-01-03 15:00:00', 'started_at' => '2027-01-03 15:00:00']);
+    trialUse($device, '2027-01-03 16:00:00', 1.0);
     app()->forgetInstance(Entitlements::class);
     app()->forgetInstance(AssistPlans::class);
     $plans = app(AssistPlans::class);
-    expect($plans->counts($workspace, $user))->toMatchArray(['trial' => false, 'screen_looks' => 5])
-        ->and($plans->screenLooksLeft($workspace, $user))->toBe(4);
+
+    // Pro's 30 Go deeper and 60 looks, less only what was used on Pro.
+    expect($plans->counts($workspace, $user))->toMatchArray(['trial' => false, 'deeper_units' => 30, 'screen_looks' => 60])
+        ->and($plans->deeperLeft($workspace, $user))->toBe(29.0)
+        ->and($plans->screenLooksLeft($workspace, $user))->toBe(60);
 });
 
 it('lets only staff who may change plans set the trial\'s counts', function () {

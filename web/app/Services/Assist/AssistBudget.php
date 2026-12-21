@@ -101,9 +101,8 @@ final class AssistBudget
                 'estimated' => $estimated, 'fallback' => $fallback, 'latency' => $latency !== null ? array_filter($latency, 'is_numeric') : null,
                 'input_tokens' => $tokens['input'], 'cached_tokens' => $tokens['cached'], 'written_tokens' => $tokens['written'], 'output_tokens' => $tokens['output'],
                 'cost_usd' => round($costUsd, 6),
-                // Since V23-15: a Go deeper answered here counts its units as the relay's records do (1, Best 2.5).
-                'deeper_units' => $reservation->kind === 'deeper' && in_array($outcome, AssistPlans::SCREEN_LOOK_OUTCOMES, true)
-                    ? AssistPlans::deeperUnits($model) : $reservation->deeper_units,
+                // No Go deeper units here: V23-07's marks() counts a Go deeper answered off the relay (with
+                // AssistPlans::deeperUnits), so this leaves the reservation's as they are.
             ])->save();
             $session = AssistSession::query()->withoutGlobalScopes()->withTrashed()->findOrFail($reservation->assist_session_id);
             InternalAssistController::ledger($session, [

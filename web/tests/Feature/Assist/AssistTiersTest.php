@@ -94,7 +94,7 @@ describe('the relay token', function () {
         'business' => ['business', ['light', 'standard', 'best'], ['screen_help', 'project_folder'], 100.0],
     ]);
 
-    it('counts Go deeper units from the relay\'s records, a Best one as 2.5, only once words were shown, each person their own', function () {
+    it('counts Go deeper units from the relay\'s records, a Best one as 2.5, whatever the outcome, each person their own', function () {
         $alice = assistPerson('business');
         $bob = assistPerson('free');
         app(Workspaces::class)->addMember(Workspace::query()->findOrFail($alice->workspace_id), $bob->user);
@@ -102,17 +102,20 @@ describe('the relay token', function () {
         $session = tierSession($alice);
         tierUsage($session, ['deeper_units' => 1]);
         tierUsage($session, ['deeper_units' => 2.5, 'mode' => 'max', 'outcome' => 'partial']);
-        tierUsage($session, ['deeper_units' => 1, 'outcome' => 'error']);
+        // A card has no partial outcome: a Go deeper cancelled after its first words carries its units and counts.
         tierUsage($session, ['deeper_units' => 1, 'outcome' => 'cancelled']);
+        // The relay sends no units for an answer whose words were never shown, nor for a Light one: those count 0.
+        tierUsage($session, ['deeper_units' => null, 'outcome' => 'error']);
+        tierUsage($session, ['deeper_units' => null, 'model' => 'claude-haiku-5-5']);
         tierUsage($session, ['deeper_units' => 2.5, 'occurred_at' => now()->subMonthNoOverflow()->startOfMonth()]);
         tierUsage(tierSession($bob), ['deeper_units' => 1]);
 
         $plans = app(AssistPlans::class);
-        expect($plans->deeperUsed((int) $alice->user_id))->toBe(3.5)
-            ->and((float) tierClaims($this, $alice)['deeper_left'])->toBe(96.5)
+        expect($plans->deeperUsed((int) $alice->user_id))->toBe(4.5)
+            ->and((float) tierClaims($this, $alice)['deeper_left'])->toBe(95.5)
             ->and((float) tierClaims($this, $bob)['deeper_left'])->toBe(99.0);
         $this->api(Fx::token($alice))->getJson('/api/me/entitlements')->assertOk()
-            ->assertJsonPath('limits.go_deeper.limit', 100)->assertJsonPath('limits.go_deeper.used', 3.5);
+            ->assertJsonPath('limits.go_deeper.limit', 100)->assertJsonPath('limits.go_deeper.used', 4.5);
     });
 
     it('gives the super admin every tier and feature and no counts, and shows no limit', function () {
@@ -219,7 +222,7 @@ describe('the console\'s plan comparison (the ca_tiers flag, contract 2.0.0-aw)'
 });
 
 describe('Go deeper off the relay (settleCall)', function () {
-    it('writes the units of a Go deeper answered here, Best as 2.5, only once it is shown, and counts them', function () {
+    it('leaves the units to V23-07\'s marks(): settleCall writes none, whatever the model or outcome', function () {
         $device = assistPerson('pro');
         $session = tierSession($device);
         $budget = app(AssistBudget::class);
@@ -231,14 +234,18 @@ describe('Go deeper off the relay (settleCall)', function () {
             return AssistUsage::query()->where('suggestion_id', $id)->sole()->deeper_units;
         };
 
-        expect($settle('deeper', 'claude-sonnet-5-5', 'done', 'http-1'))->toBe(1.0)
-            ->and($settle('deeper', 'claude-opus-5-5', 'done', 'http-2'))->toBe(2.5)
-            ->and($settle('deeper', 'claude-haiku-5-5', 'done', 'http-3'))->toBe(1.0)
-            // Not shown, or not a Go deeper: no units.
-            ->and($settle('deeper', 'claude-opus-5-5', 'error', 'http-4'))->toBeNull()
-            ->and($settle('deeper', 'claude-opus-5-5', 'cancelled', 'http-5'))->toBeNull()
-            ->and($settle('shorter', 'claude-opus-5-5', 'done', 'http-6'))->toBeNull()
-            ->and(app(AssistPlans::class)->deeperLeft((int) $device->workspace_id, (int) $device->user_id))->toBe(25.5);
+        expect($settle('deeper', 'claude-sonnet-5-5', 'done', 'http-1'))->toBeNull()
+            ->and($settle('deeper', 'claude-opus-5-5', 'done', 'http-2'))->toBeNull()
+            ->and($settle('deeper', 'claude-haiku-5-5', 'done', 'http-3'))->toBeNull()
+            ->and($settle('deeper', 'claude-opus-5-5', 'cancelled', 'http-4'))->toBeNull()
+            ->and(app(AssistPlans::class)->deeperLeft((int) $device->workspace_id, (int) $device->user_id))->toBe(30.0);
+    });
+
+    it('prices a Go deeper by the relay\'s rule: Standard 1, Best 2.5, Light 0 (Get ready keeps Light at 1)', function () {
+        expect(AssistPlans::deeperUnits('claude-sonnet-5-5'))->toBe(1.0)
+            ->and(AssistPlans::deeperUnits('claude-opus-5-5'))->toBe(2.5)
+            ->and(AssistPlans::deeperUnits('claude-haiku-5-5'))->toBe(0.0)
+            ->and((float) config('assist.tier_units.light'))->toBe(1.0);
     });
 });
 

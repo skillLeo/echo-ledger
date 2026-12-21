@@ -267,8 +267,8 @@ reports.
   Go deeper 5 and screen looks 10 by default. A change goes in the activity log.
 - **View as** (since 2.3, you only, in the console under **Settings › Plan › Call Assistant**): try the Assistant as
   Free, Pro or Business, with that plan's models, counts and minutes, in every app you sign in to. Your use is
-  counted as anyone's while it is on, but kept out of the plans' numbers in Call Assistant stats (in a **Super admin**
-  row of its own) and never sends the 80% budget alert. Each switch goes in the activity log. Choose **Super admin, no
+  counted as anyone's while it is on, but kept out of every figure in Call Assistant stats (it shows only in a **Super
+  admin** row and column of its own) and never sends the 80% budget alert. Each switch goes in the activity log. Choose **Super admin, no
   limits** to go back.
 - **The counts in the plan comparisons** (since 2.3): **Interface flags › Call Assistant: Get ready, Go deeper, screen
   looks and models in the plan comparisons** (`ca_tiers`) is off until you turn it on. While it is off, Settings ›
@@ -482,7 +482,8 @@ instructions** text is shown instead, as before.
     for every route together. The times come from the newest 50,000 calls; when a period has more, a note under the
     table names the day from which they may be incomplete.
   - **Cost by route and plan**, and what each budget paid: **Live calls**, **Practice** and **Get ready**. A super
-    admin's own use (View as too) is in a **Super admin** column and row, never a plan's.
+    admin's own use (View as too) is only in a **Super admin** column and row: never a plan's, and left out of the
+    totals, the models, the modes, the routes, the counters, Get ready and the times.
   - **Counted this period**: Go deeper, on a card or in screen help (one on Best counts 2.5), screen looks (answered
     ones) and Get ready (a build on Best counts 2.5), with the part used on a free trial beside them (a trial ends at
     its planned end, or earlier when it was ended).

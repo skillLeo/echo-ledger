@@ -21,8 +21,10 @@ return [
     // Pro 30, Business 100; a Best build counts 2.5); `grace_seconds`, the grace after the month's live minutes run out
     // during a call (the token's `grace_left_secs`); and `features`, of `screen_help` and `project_folder` (the token's
     // `features`), for a plan with no row. The Go deeper tiers follow `live_modes`: Light always, Standard with balanced,
-    // Best with deep. Admin › Plans' own counts and features win over these (AssistPlans::config); at 90% of a month's
-    // money the deep jobs fall back to Light, whatever is left of the counts.
+    // Best with deep. Admin › Plans' own counts and features win over these (AssistPlans::config). The owner's rule
+    // (CA-A10): at 90% of the month's budget the deep jobs switch to Light, whatever is left of the counts, live Go
+    // deeper included. Get ready switches here (assist_prep.light_from); the relay gets live Go deeper's switch in
+    // V23-21 and the HTTP answers in V23-07.
     'plans' => [
         // Since the owner's decision of 2026-12-16: 15 live minutes a month in Fast (one call or several), $0.25 of model
         // budget, as Admin › Plans has it on the server.

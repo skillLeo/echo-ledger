@@ -160,7 +160,9 @@ lost to our own failures (`POST /api/internal/assist/uncharged`, at most 30 minu
 Go deeper answers on a tier the plan gives: Light (the fast model) on every plan, Standard (Sonnet) with `balanced`,
 Best (Opus) with `deep`. The super admin has every tier and no counts (their usage is still recorded). The counts are a
 month's, per person (two people on one Business team each have their own), editable in Admin › Plans (empty: the
-default), and the 7-day Pro trial has its own (Admin › Plans › Trial) in place of Pro's while it runs:
+default), and the 7-day Pro trial has its own (Admin › Plans › Trial) in place of Pro's while it runs, counted from
+its start. After it, the plan's month counts from the later of the 1st and the trial's end (or, for a plan bought
+during the trial, when that plan was switched on), so a trial that turns into a plan starts it fresh:
 
 | | Free | Pro | Business | Personal | Trial |
 |---|---|---|---|---|---|
@@ -174,7 +176,9 @@ default), and the 7-day Pro trial has its own (Admin › Plans › Trial) in pla
 The features are switches per plan in Admin › Plans (the Call Assistant section; a plan that never set one has the
 default above). A plan without screen help has no looks (`screen_looks_left` 0, `limits.screen_looks.limit` 0).
 
-A Go deeper unit counts when the relay's usage record has `deeper_units` and `outcome` `done` or `partial`. A Get ready
+A Go deeper counts the `deeper_units` of the relay's usage record, whatever its `outcome`: the relay sends them once
+the answer's words were shown (1 on Standard, 2.5 on Best, none on Light), and a card has no partial outcome, so one
+cancelled after its first words counts. A Get ready
 build counts when it is written (`prep_build`, outcome `done`); at the month's builds a new one answers `403
 limit_reached` (`limit: prep_builds`, `value`, `lowest_plan`), and a Best one takes Standard when only that fits. The
 grace is the live time past the month's minutes in a month the relay answered in it (`grace: true`), at most the plan's.
@@ -619,8 +623,8 @@ The full shape is `services/assist-relay/PROTOCOL.md`, sections `screen_help`, `
 - Edits: the app refuses an empty-`find` edit for a file that exists and never writes outside the connected folder.
 - Claims: `screen_looks_left` (the month's looks left; without it no picture is taken) and `deeper_left`. Usage
   records: `trigger` `screen_look` | `screen_repeat` | `screen_text`, `deeper: true` for a Go deeper; a look is a
-  `screen_look` with `outcome` `done` or `partial`, and only `deeper` records with `outcome` `done` or `partial`
-  count as a Go deeper.
+  `screen_look` with `outcome` `done` or `partial`, and a Go deeper counts the `deeper_units` its record carries
+  (sent once shown), whatever the `outcome`.
 - Errors (codes; the apps hold the sentences): `frame_invalid`, `frame_skipped`, `screen_help_limit`,
   `screen_help_unavailable`, `nothing_to_answer`, `project_too_large`, `deeper_used_up`.
 - Pictures, project files, questions and `screen_answer` text are never stored, logged or posted to the server.

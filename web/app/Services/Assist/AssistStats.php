@@ -64,7 +64,8 @@ final class AssistStats
 
     /**
      * Since V23-15: the super admins' own use (theirs has no limit, and with View as it is a test of a plan) is kept out
-     * of the sold plans' numbers, in a row of its own.
+     * of every figure (the totals, per model, per mode and per route, the counters, Get ready and the latency), and
+     * shows only in a row of its own per plan and a column of its own per route and plan.
      */
     public const SUPER_ADMIN = 'super_admin';
 
@@ -87,7 +88,10 @@ final class AssistStats
      */
     public function between(Carbon $from, Carbon $to): array
     {
-        $usage = fn () => AssistUsage::query()->where('occurred_at', '>=', $from->copy()->utc())->where('occurred_at', '<', $to->copy()->utc());
+        // Everyone's use ($all), for the super admins' own row and column; every other figure leaves theirs out ($usage).
+        $admins = User::query()->where('is_super_admin', true)->pluck('id')->map(fn (mixed $id): int => (int) $id)->all();
+        $all = fn () => AssistUsage::query()->where('occurred_at', '>=', $from->copy()->utc())->where('occurred_at', '<', $to->copy()->utc());
+        $usage = fn () => $all()->when($admins !== [], fn (Builder $q) => $q->whereNotIn('assist_usage.user_id', $admins));
         $tokens = 'SUM(input_tokens) AS input, SUM(cached_tokens) AS cached, SUM(written_tokens) AS written, SUM(output_tokens) AS output, SUM(cost_usd) AS cost, COUNT(*) AS calls';
 
         $models = $usage()->selectRaw("model, provider, {$tokens}")->groupBy('model', 'provider')->toBase()->get()
@@ -95,22 +99,25 @@ final class AssistStats
             ->sortByDesc('cost_usd')->values()->all();
 
         // Assist time per plan and per mode: the sessions that started in the period, Practice apart from calls. The
-        // super admins' in their own row (SUPER_ADMIN).
-        $admins = User::query()->where('is_super_admin', true)->pluck('id')->map(fn (mixed $id): int => (int) $id)->all();
+        // super admins' in their own row (SUPER_ADMIN), and in no mode.
         $planSql = self::planSql($admins);
         $hours = [];
         AssistSession::query()->withoutGlobalScopes()->withTrashed()->where('started_at', '>=', $from->copy()->utc())->where('started_at', '<', $to->copy()->utc())
             ->select(['id', 'user_id', 'plan', 'mode', 'practice', 'started_at', 'ended_at', 'seconds_used'])
             ->each(function (AssistSession $s) use (&$hours, $admins): void {
-                $plan = in_array((int) $s->user_id, $admins, true) ? self::SUPER_ADMIN : ($s->plan ?? 'unknown');
-                foreach (['plan' => $plan, 'mode' => $s->practice ? 'practice' : $s->mode] as $by => $key) {
+                $admin = in_array((int) $s->user_id, $admins, true);
+                $plan = $admin ? self::SUPER_ADMIN : ($s->plan ?? 'unknown');
+                foreach (['plan' => $plan, 'mode' => $admin ? null : ($s->practice ? 'practice' : $s->mode)] as $by => $key) {
+                    if ($key === null) {
+                        continue;
+                    }
                     $hours[$by][$key]['sessions'] = ($hours[$by][$key]['sessions'] ?? 0) + 1;
                     $hours[$by][$key]['seconds'] = ($hours[$by][$key]['seconds'] ?? 0) + $s->seconds();
                 }
             });
 
         $plans = [];
-        foreach ($usage()->selectRaw("{$planSql} AS plan_key, {$tokens}")->groupBy('plan_key')->toBase()->get() as $row) {
+        foreach ($all()->selectRaw("{$planSql} AS plan_key, {$tokens}")->groupBy('plan_key')->toBase()->get() as $row) {
             $plans[(string) $row->plan_key] = self::sums($row);
         }
         // By the sold plan (Business and Personal apart), with the Live Assist tier it gives (free, pro, ultra).
@@ -148,11 +155,12 @@ final class AssistStats
         $timed = array_sum($outcomes);
 
         $totals = self::sums($usage()->selectRaw($tokens)->toBase()->first());
+        $sold = array_diff_key($hours['plan'] ?? [], [self::SUPER_ADMIN => true]);
 
         return [
             'totals' => $totals + [
-                'sessions' => (int) array_sum(array_column($hours['plan'] ?? [], 'sessions')),
-                'hours' => round(array_sum(array_column($hours['plan'] ?? [], 'seconds')) / 3600, 2),
+                'sessions' => (int) array_sum(array_column($sold, 'sessions')),
+                'hours' => round(array_sum(array_column($sold, 'seconds')) / 3600, 2),
             ],
             'models' => $models,
             'plans' => $byPlan,
@@ -160,7 +168,7 @@ final class AssistStats
             'outcomes' => $outcomes,
             'error_share' => $timed > 0 ? round(($outcomes['error'] ?? 0) * 100 / $timed, 1) : null,
             'latency' => $this->latency($usage()),
-            ...$this->routes($usage, $from, $to, $planSql),
+            ...$this->routes($usage, $all, $from, $to, $planSql, $admins),
         ];
     }
 
@@ -186,12 +194,15 @@ final class AssistStats
     }
 
     /**
-     * Speed, cost and counters per route (V23-31).
+     * Speed, cost and counters per route (V23-31), [$usage] without the super admins' ([$admins]); [$all] with them,
+     * for their own column per route and plan.
      *
      * @param  callable(): Builder<AssistUsage>  $usage
+     * @param  callable(): Builder<AssistUsage>  $all
+     * @param  list<int>  $admins
      * @return array<string, mixed>
      */
-    private function routes(callable $usage, Carbon $from, Carbon $to, string $planSql): array
+    private function routes(callable $usage, callable $all, Carbon $from, Carbon $to, string $planSql, array $admins): array
     {
         $route = self::routeSql();
         $order = array_flip(array_keys(self::ROUTES));
@@ -200,14 +211,17 @@ final class AssistStats
         // Calls and cost per route, and per route and plan.
         $routes = [];
         $routePlans = [];
-        foreach ($usage()->selectRaw("{$route} AS r, {$planSql} AS p, COUNT(*) AS calls, SUM(cost_usd) AS cost")->groupBy('r', 'p')->toBase()->get() as $row) {
+        foreach ($all()->selectRaw("{$route} AS r, {$planSql} AS p, COUNT(*) AS calls, SUM(cost_usd) AS cost")->groupBy('r', 'p')->toBase()->get() as $row) {
             $r = (string) $row->r;
             if (isset(self::SHOWN_ROUTES[$r])) {
                 continue;
             }
+            $routePlans[$r][(string) $row->p] = round((float) $row->cost, 4);
+            if ((string) $row->p === self::SUPER_ADMIN) {
+                continue;
+            }
             $routes[$r]['calls'] = ($routes[$r]['calls'] ?? 0) + (int) $row->calls;
             $routes[$r]['cost'] = ($routes[$r]['cost'] ?? 0.0) + (float) $row->cost;
-            $routePlans[$r][(string) $row->p] = round((float) $row->cost, 4);
         }
         foreach ($routePlans as $r => $plans) {
             ksort($plans);
@@ -248,7 +262,9 @@ final class AssistStats
         }
         // The prepared answers and the openings shown in the period: all counted, the newest timed on screen only.
         $shown = fn () => AssistSuggestion::query()->where('model', SuggestionEngine::PREPARED)->whereIn('kind', array_keys(self::SHOWN_ROUTES))
-            ->whereRaw('COALESCE(shown_at, created_at) >= ? AND COALESCE(shown_at, created_at) < ?', [$from->copy()->utc(), $to->copy()->utc()]);
+            ->whereRaw('COALESCE(shown_at, created_at) >= ? AND COALESCE(shown_at, created_at) < ?', [$from->copy()->utc(), $to->copy()->utc()])
+            ->when($admins !== [], fn (Builder $q) => $q->whereNotIn('assist_session_id',
+                AssistSession::query()->withoutGlobalScopes()->withTrashed()->whereIn('user_id', $admins)->select('id')));
         foreach ($shown()->toBase()->selectRaw('kind, COUNT(*) AS calls')->groupBy('kind')->get() as $row) {
             $routes[self::SHOWN_ROUTES[(string) $row->kind]] = ['calls' => (int) $row->calls, 'cost' => 0.0];
         }
@@ -290,7 +306,7 @@ final class AssistStats
             'route_plans' => $sort($routePlans),
             'budgets' => $this->budgets($usage),
             'counts' => $this->counts($usage, $route),
-            'prep' => $this->prep($usage, $from, $to),
+            'prep' => $this->prep($usage, $from, $to, $admins),
             'refusals' => self::tally($usage()->whereNotNull('refusal'), 'refusal'),
             'errors' => self::tally($usage()->whereNotNull('error'), 'error'),
             'upgrades' => $this->upgrades($usage, $route),
@@ -357,9 +373,10 @@ final class AssistStats
      * period), and p50 / p90 of the wait on the assist-prep queue.
      *
      * @param  callable(): Builder<AssistUsage>  $usage
+     * @param  list<int>  $admins  the super admins, whose preps are left out too
      * @return array{builds: int, failed_calls: int, failures: array<string, int>, queue: array{p50: float|null, p90: float|null, n: int}}
      */
-    private function prep(callable $usage, Carbon $from, Carbon $to): array
+    private function prep(callable $usage, Carbon $from, Carbon $to, array $admins): array
     {
         $waits = [];
         $usage()->whereIn('kind', ['prep_build', 'prep_update'])->whereNotNull('latency')->orderByDesc('occurred_at')->limit($this->timedRows)
@@ -375,7 +392,8 @@ final class AssistStats
             'failed_calls' => $usage()->whereIn('kind', ['prep_build', 'prep_update'])->where('outcome', 'error')->count(),
             // Every workspace's (the scope is the person's own); a prep deleted since is not counted.
             'failures' => self::tally(AssistPrep::query()->withoutGlobalScope(WorkspaceScope::class)->where('prep_status', 'failed')->whereNotNull('prep_error')
-                ->where('updated_at', '>=', $from->copy()->utc())->where('updated_at', '<', $to->copy()->utc()), 'prep_error'),
+                ->where('updated_at', '>=', $from->copy()->utc())->where('updated_at', '<', $to->copy()->utc())
+                ->when($admins !== [], fn (Builder $q) => $q->whereNotIn('user_id', $admins)), 'prep_error'),
             'queue' => self::quantiles($waits),
         ];
     }

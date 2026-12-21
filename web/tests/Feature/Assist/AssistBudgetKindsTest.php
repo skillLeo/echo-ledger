@@ -15,7 +15,9 @@ require_once __DIR__.'/Support/assist_helpers.php';
 /*
  * V23-15: every usage kind draws from one named budget (config/assist.php `budgets`): the plan's live cents, Practice's,
  * Get ready's money (prep_usd), or the session it belongs to (the report and Ask). And each plan's live time fits its
- * budget, with its counts at full strength until the 90% switch to Light (docs/API_ASSIST.md "Worst case per person").
+ * budget, with its counts at full strength until 90% of the budget (docs/API_ASSIST.md "Worst case per person"). The
+ * owner's rule (CA-A10): at 90% the deep jobs switch to Light, live Go deeper included. Get ready switches on the
+ * server (assist_prep.light_from); the relay gets live Go deeper's switch in V23-21 and the HTTP answers in V23-07.
  */
 
 it('puts every usage kind in exactly one budget', function () {
@@ -63,8 +65,9 @@ it('fits every plan\'s live time, grace and looks in 90% of its budget, and coun
     $worst = (array) config('assist.worst_usd');
     $settings = app(SettingsRepository::class);
     // Plan CA-A10's counts may cost more than a month's money at their worst unit cost (Business: 100 Go deeper on
-    // Standard is US$3.50 of US$3.00). The 90% switch is the safety net: up to 90% of the budget they run at full
-    // strength, after it on Light, and nothing passes the budget (402 for Get ready, captions only for live help).
+    // Standard is US$3.50 of US$3.00; the owner set those numbers). The owner's rule is the safety net: up to 90% of
+    // the budget the deep jobs (Get ready, and live Go deeper) run at full strength, from 90% on Light, and nothing
+    // passes the budget (402 for Get ready, captions only for live help).
     $fullStrength = [];
     foreach (['free', 'pro', 'business', 'personal'] as $key) {
         $row = Plan::query()->where('key', $key)->first();
@@ -88,6 +91,8 @@ it('fits every plan\'s live time, grace and looks in 90% of its budget, and coun
         'business' => ['go_deeper' => [60, 100], 'get_ready' => [40, 100, 'standard']],
         'personal' => ['go_deeper' => [100, 100], 'get_ready' => [100, 100, 'standard']],
     ]);
+    // Get ready's switch to Light is at 90% here; live Go deeper's is the same 90%, in the relay (V23-21) and the HTTP
+    // answers (V23-07).
     expect((float) config('assist_prep.light_from'))->toBe(0.9);
 
     // The trial: Pro's live time with its own counts, all at full strength.
