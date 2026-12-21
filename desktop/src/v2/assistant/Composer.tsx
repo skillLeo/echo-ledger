@@ -178,9 +178,11 @@ export function Composer({ spec, items, boxes, actions, recording, otherRecordin
       void send();
     }
   };
+  // A pasted picture is attached only when the clipboard has no text with it (a copy from a web page or a document
+  // carries both, and then its words are what was meant).
   const paste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
     const picture = Array.from(e.clipboardData?.files ?? []).find((f) => f.type.startsWith("image/"));
-    if (!picture) return;
+    if (!picture || (e.clipboardData?.getData("text/plain") ?? "").trim() !== "") return;
     e.preventDefault();
     const ext = picture.type === "image/png" ? "png" : "jpg";
     void readAsBase64(picture).then((data) => actions.photo(spec.section, picture.name && /\.\w+$/.test(picture.name) ? picture.name : `Pasted picture.${ext}`, data));

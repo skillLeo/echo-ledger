@@ -27,6 +27,20 @@ describe("Call Assistant on your plan", () => {
     expect(rows.find((r) => r.id === "go_deeper")?.sub).toBeNull();
   });
 
+  it("another plan looked at: Screen help, Best model and Project folder say that plan's, from its card, or are left out", () => {
+    const base = makeEntitlements();
+    const e = makeEntitlements({ call_assistant: CA });
+    const current = { ...base.plans[0], key: e.plan?.key ?? "free" };
+    // The plan in use: its own.
+    expect(assistantPlanRows(e, current).map((r) => [r.id, r.value])).toEqual([["screen_help", "Included"], ["best", "Not included"], ["project_folder", "Not included"]]);
+    // Another plan whose card says nothing: none of the plan in use's are shown for it.
+    const other = { ...base.plans[0], key: "business" };
+    expect(assistantPlanRows(e, other)).toEqual([]);
+    // Another plan whose card carries them: its own.
+    const carried = { ...other, call_assistant: { tiers: ["light", "standard", "best"], features: ["screen_help", "project_folder"] } };
+    expect(assistantPlanRows(e, carried).map((r) => [r.id, r.value])).toEqual([["screen_help", "Included"], ["best", "Included"], ["project_folder", "Included"]]);
+  });
+
   it("an older server: no rows at all, never a number of the app's own", () => {
     expect(assistantPlanRows(makeEntitlements())).toEqual([]);
     const half = makeEntitlements({ limits: { ...makeEntitlements().limits, get_ready: { limit: 5, used: null } } });

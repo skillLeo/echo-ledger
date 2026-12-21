@@ -2,10 +2,11 @@
 // then a summary in the window's language (with the other language a switch away), up to 3 quick questions answered by
 // typing or speaking, the likely questions with their answers (Edit keeps them as "Your words", Practice this), the
 // stories, the questions to ask, and for a client or boss call what they asked for, what is done and left, and the
-// opening (Edit, Shorter). "Something wrong? Tell me" fixes it on the spot; after the prep's corrections the server
-// says corrections_used and the page asks for Get ready again. Then Practice first or Start the call.
-import { useEffect, useId, useState } from "react";
-import { isRtl, lineDir, t } from "../../i18n";
+// opening (Edit, Shorter). "Something wrong? Tell me" fixes it on the spot; the opening's Edit and Shorter and the quick
+// answers are corrections too, and say so. After the prep's corrections (corrections_left 0, or the server's 429
+// corrections_used) the page asks for Get ready again. Then Practice first or Start the call.
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { isRtl, lineDir, t, tc } from "../../i18n";
 import type { AssistPrepV2, PrepResult } from "../../lib/ipc";
 import { Badge, Button, Card, Icon, Icons, Loading, Skeleton } from "../components";
 import { progressLine, readyState, tierName, type CallKind } from "./prep";
@@ -43,7 +44,21 @@ function Section({ title, children, count }: { title: string; children: React.Re
   );
 }
 
-function QuickQuestions({ questions, actions, spoken }: { questions: { key: string; question: string }[]; actions: UnderstoodActions; spoken: Record<string, string> }) {
+/** What a change here costs (pure): one of the prep's corrections, with how many are left when the server said. */
+export function correctionLine(left: number | null): string {
+  return typeof left === "number" && left >= 0 ? tc("Uses 1 correction. :count left.|Uses 1 correction. :count left.", left) : t("Uses 1 correction.");
+}
+
+function QuickQuestions({ questions, actions, spoken, recording, waiting, left }: {
+  questions: { key: string; question: string }[];
+  actions: UnderstoodActions;
+  spoken: Record<string, string>;
+  /** A question answered by voice now: its recording bar stands in place of its field. */
+  recording: { key: string; bar: ReactNode } | null;
+  /** The questions whose spoken answers are being read. */
+  waiting: string[];
+  left: number | null;
+}) {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   // A spoken answer's words come into its field.
@@ -67,15 +82,21 @@ function QuickQuestions({ questions, actions, spoken }: { questions: { key: stri
         {questions.map((q) => (
           <li key={q.key} className="el-understood__quick-row">
             <label className="el-field__label" htmlFor={`quick-${q.key}`} dir="auto">{q.question}</label>
-            <span className="el-understood__quick-input">
-              <input id={`quick-${q.key}`} className="el-input el-understood__quick-field" dir="auto" value={answers[q.key] ?? ""}
-                onChange={(e) => setAnswers((a) => ({ ...a, [q.key]: e.target.value }))} />
-              <Button variant="quiet" icon={Icons.MicIcon} aria-label={t("Answer by speaking: :question", { question: q.question })} onClick={() => void actions.speak(q.key)} />
-            </span>
+            {recording?.key === q.key ? (
+              <div className="el-box__input el-box__input--recording">{recording.bar}</div>
+            ) : (
+              <span className="el-understood__quick-input">
+                <input id={`quick-${q.key}`} className="el-input el-understood__quick-field" dir="auto" value={answers[q.key] ?? ""}
+                  onChange={(e) => setAnswers((a) => ({ ...a, [q.key]: e.target.value }))} />
+                <Button variant="quiet" icon={Icons.MicIcon} aria-label={t("Answer by speaking: :question", { question: q.question })}
+                  loading={waiting.includes(q.key)} loadingLabel={t("Reading your answer…")} disabled={!!recording} onClick={() => void actions.speak(q.key)} />
+              </span>
+            )}
           </li>
         ))}
       </ul>
       <Button size="sm" variant="secondary" disabled={given.length === 0} loading={busy} loadingLabel={t("Updating…")} onClick={() => void send()}>{t("Update my preparation")}</Button>
+      <p className="el-caption" dir="auto">{correctionLine(left)}</p>
     </Section>
   );
 }
@@ -127,7 +148,7 @@ function LikelyQuestion({ n, q, actions }: { n: number; q: NonNullable<PrepResul
   );
 }
 
-function Opening({ text, actions }: { text: string; actions: UnderstoodActions }) {
+function Opening({ text, actions, left }: { text: string; actions: UnderstoodActions; left: number | null }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(text);
   const [busy, setBusy] = useState<"save" | "shorter" | null>(null);
@@ -160,11 +181,12 @@ function Opening({ text, actions }: { text: string; actions: UnderstoodActions }
           </span>
         </>
       )}
+      <p className="el-caption" dir="auto">{correctionLine(left)}</p>
     </Section>
   );
 }
 
-function TellMe({ actions, correctionsLeft }: { actions: UnderstoodActions; correctionsLeft: number | null }) {
+function TellMe({ actions, correctionsLeft, used: refused, interview }: { actions: UnderstoodActions; correctionsLeft: number | null; used: boolean; interview: boolean }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const send = async () => {
@@ -175,7 +197,7 @@ function TellMe({ actions, correctionsLeft }: { actions: UnderstoodActions; corr
       setBusy(false);
     }
   };
-  const used = correctionsLeft === 0;
+  const used = correctionsLeft === 0 || refused;
   return (
     <div className="el-understood__tell">
       <label className="el-field__label" htmlFor="understood-tell" dir="auto">{t("Something wrong? Tell me")}</label>
@@ -186,7 +208,7 @@ function TellMe({ actions, correctionsLeft }: { actions: UnderstoodActions; corr
         </span>
       ) : (
         <span className="el-understood__quick-input">
-          <input id="understood-tell" className="el-input el-understood__quick-field" dir="auto" value={text} placeholder={t("e.g. I left that job in March.")}
+          <input id="understood-tell" className="el-input el-understood__quick-field" dir="auto" value={text} placeholder={interview ? t("e.g. I left that job in March.") : t("e.g. The payment page is done now.")}
             onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && text.trim()) void send(); }} />
           <Button size="sm" variant="secondary" loading={busy} disabled={!text.trim()} onClick={() => void send()}>{t("Send")}</Button>
         </span>
@@ -195,7 +217,7 @@ function TellMe({ actions, correctionsLeft }: { actions: UnderstoodActions; corr
   );
 }
 
-export function Understood({ prep, kind, actions, error, spoken, startLabel, ready }: {
+export function Understood({ prep, kind, actions, error, spoken, startLabel, ready, correctionsUsed = false, quickRecording = null, waiting = [] }: {
   prep: AssistPrepV2;
   kind: CallKind;
   actions: UnderstoodActions;
@@ -206,6 +228,12 @@ export function Understood({ prep, kind, actions, error, spoken, startLabel, rea
   startLabel: string;
   /** Armed: the start button is done. */
   ready: boolean;
+  /** The server refused a correction as the prep's last (429 corrections_used). */
+  correctionsUsed?: boolean;
+  /** A quick question answered by voice now, and its recording bar. */
+  quickRecording?: { key: string; bar: ReactNode } | null;
+  /** The quick questions whose spoken answers are being read. */
+  waiting?: string[];
 }) {
   const state = readyState(prep);
   const [since] = useState(() => Date.now());
@@ -285,12 +313,12 @@ export function Understood({ prep, kind, actions, error, spoken, startLabel, rea
         {interview && list(result.gaps).length > 0 && (
           <Section title={t("Be ready to talk about")}><ul className="el-understood__list">{list(result.gaps).map((a) => <li key={a}><span dir="auto">{a}</span></li>)}</ul></Section>
         )}
-        <TellMe actions={actions} correctionsLeft={build?.corrections_left ?? null} />
+        <TellMe actions={actions} correctionsLeft={build?.corrections_left ?? null} used={correctionsUsed} interview={interview} />
       </Card>
 
-      {quick.length > 0 && <Card className="el-understood__card"><QuickQuestions questions={quick} actions={actions} spoken={spoken} /></Card>}
+      {quick.length > 0 && <Card className="el-understood__card"><QuickQuestions questions={quick} actions={actions} spoken={spoken} recording={quickRecording} waiting={waiting} left={build?.corrections_left ?? null} /></Card>}
 
-      {!interview && result.opening?.trim() && <Card className="el-understood__card"><Opening text={result.opening.trim()} actions={actions} /></Card>}
+      {!interview && result.opening?.trim() && <Card className="el-understood__card"><Opening text={result.opening.trim()} actions={actions} left={build?.corrections_left ?? null} /></Card>}
       {interview && result.intro?.trim() && (
         <Card className="el-understood__card">
           <Section title={t("Your 60-second intro")}><p className="el-understood__answer" dir="auto">{result.intro.trim()}</p></Section>

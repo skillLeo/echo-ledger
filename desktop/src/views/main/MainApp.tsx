@@ -1707,7 +1707,7 @@ export default function MainApp() {
                 {/* V23-22: the Assistant page (three choices, Get ready) while ca_prep_v2 is on; Coach otherwise. */}
                 {ui.flags.ca_prep_v2
                   ? <AssistantHub projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))}
-                    call={status.recording?.mode === "call" ? status.recording : null} run={run} practiceRequest={coachPractice} tiersOn={ui.flags.ca_tiers} />
+                    call={status.recording?.mode === "call" ? { ...status.recording, elapsedMs: status.elapsedMs, paused: status.paused } : null} run={run} practiceRequest={coachPractice} tiersOn={ui.flags.ca_tiers} />
                   : <CoachV2 projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))}
                     recordingRef={status.recording?.mode === "call" ? status.recording.clientRef : null} run={run} practiceRequest={coachPractice} />}
               </div></Suspense>

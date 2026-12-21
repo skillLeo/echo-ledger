@@ -908,11 +908,13 @@ if (params.get("assistant") === "1") {
       },
     },
     "p-done": { ...base, id: "p-done", meeting_type: "interview", title: "Mock interview", status: "done", scheduled_at: iso(-2 * 86_400_000), items: [] },
+    "p-draft": { ...base, id: "p-draft", meeting_type: "general", title: "Landlord about the deposit", status: "draft", items: [] },
     "p-new": { ...base, id: "p-new", meeting_type: "interview", status: "draft", items: [] },
   };
   const read = (id: string) => PREPS[id] ?? PREPS["p-new"];
   const strip = (p: Record<string, unknown>) => ({ ...p, items: undefined, prep: undefined, limits: undefined });
-  commands.assist_preps_list = ({ status }) => (status === "done" ? [strip(PREPS["p-done"])] : [strip(PREPS["p-int"]), strip(PREPS["p-client"])]);
+  // As the server lists them (AssistPrepController@index): every prep with no status, else only those in it.
+  commands.assist_preps_list = ({ status }) => Object.values(PREPS).filter((p) => status == null || p.status === status).map(strip);
   commands.assist_prep_get = ({ prepId }) => read(String(prepId));
   commands.assist_prep_save = () => strip(PREPS["p-new"]);
   commands.assist_prep_set_fields = ({ prepId }) => read(String(prepId));
@@ -942,13 +944,17 @@ if (params.get("assistant") === "1") {
     e.limits.go_deeper = { limit: free ? 10 : null, used: 12 };
     e.call_assistant = { tiers, features: free ? [] : pro ? ["screen_help"] : ["screen_help", "project_folder"], trial: null };
     e.prep_limits = { files: free ? 3 : 10, files_per_box: 5, voice_notes: free ? 3 : 10, voice_seconds: 180, file_mb: 20, photo_mb: 10, tiers, default_tier: "light" };
-    e.plans = e.plans.map((p) => ({ ...p, limits: { ...p.limits, get_ready: p.key === "free" ? 3 : p.key === "pro" ? 30 : 100 } }));
+    // Each plan's card carries its own Call Assistant tiers and features, for the plan being looked at.
+    e.plans = e.plans.map((p) => ({
+      ...p, limits: { ...p.limits, get_ready: p.key === "free" ? 3 : p.key === "pro" ? 30 : 100 },
+      call_assistant: p.key === "free" ? { tiers: ["light"], features: [] } : p.key === "pro" ? { tiers: ["light", "standard"], features: ["screen_help"] } : { tiers: ["light", "standard", "best"], features: ["screen_help", "project_folder"] },
+    }));
     return e;
   };
   const statusBefore = commands.app_status;
   commands.app_status = (args) => {
     const st = statusBefore(args) as { recording: { startedAt: string } | null };
-    return st.recording ? { ...st, recording: { ...st.recording, startedAt: iso(-135_000) } } : st;
+    return st.recording ? { ...st, elapsedMs: 135_000, paused: false, recording: { ...st.recording, startedAt: iso(-135_000) } } : st;
   };
 }
 
@@ -1048,6 +1054,43 @@ async function render() {
         }
         messages.push({ type: "turn", turn_id: "t1", channel: "other", text: "Why is the payment page still not done? You said last week.", final: true },
           ...answer("s1", "t1", "You're right, I said last week. The payment company changed their API, so I rebuilt the ⟦checkout⟧ part. It's about 70% done. It'll be ready by ⟦Thursday⟧ once I get the ⟦API keys⟧ from you."));
+        for (const m of messages) await emit("assist:message", m);
+      })();
+    }, 600);
+    return;
+  }
+  if (screen === "controls-assist-practice") {
+    // V23-08: a practice on the card (card v2 with ca_card_v2 in uiflags, the card before it without): "Your turn ·
+    // Question 2 of 8" with Next question at its end, the question, and its hint held back while the person is still
+    // answering; "&answered=1": they have said their answer, so the hint shows; "&done=1": Practice done with Practice
+    // again and Close.
+    // "&lang=ur": the main window keeps Urdu (the question is the relay's, in the prep's language).
+    const urdu = params.get("lang") === "ur";
+    if (urdu) localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
+    const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
+    const { emit } = await import("@tauri-apps/api/event");
+    document.documentElement.dataset.window = "assist";
+    document.body.style.background = "#3b4250";
+    root.render(<AssistApp />);
+    window.setTimeout(() => {
+      void (async () => {
+        await emit("assist:visibility", true);
+        const messages: unknown[] = [
+          { type: "started", session_id: "as-p", practice: true, mode: "fast", allowed_modes: ["fast"], meeting_type: "interview", prep_id: "pr1",
+            title: "Backend developer interview", source_app: null, started_at: new Date(Date.now() - 245_000).toISOString() },
+          { type: "ready", session_id: "as-p", mode: "fast", requested_mode: "fast", allowed_modes: ["fast"], resumed: false, practice: true, meeting_type: "interview",
+            thinking: { level: "less", model: "claude-haiku-5-5", first_words_ms: { less: 800, medium: 1500, more: 3000, measured: false } }, rewrites: ["regenerate", "shorter", "detailed", "translate"] },
+          { type: "budget", seconds_left: 1_500, seconds_total: 1_800 },
+          { type: "practice_question", question_id: "pq-2", turn_id: "q-2", index: 2, total: 8,
+            text: urdu ? "آپ نے پچھلی نوکری میں سب سے مشکل مسئلہ کون سا حل کیا؟" : "Tell me about the hardest bug you fixed in your last job. What did you do?" },
+          { type: "suggestion_start", suggestion_id: "h2", turn_id: "q-2", kind: "answer", speculative: false, replaces: null, mode: "fast", model: "claude-haiku-5-5", draft: false },
+          { type: "token", suggestion_id: "h2", text: urdu
+            ? "ایک ⟦ادائیگی⟧ کا مسئلہ بتائیں: کیا ہوا، آپ نے وجہ کیسے ڈھونڈی، اور ⟦نتیجہ⟧ کیا نکلا۔"
+            : "Pick one real bug: what broke, how you found the ⟦cause⟧, and the ⟦result⟧. Keep it to a minute." },
+          { type: "suggestion_end", suggestion_id: "h2", status: "done" },
+          { type: "turn", turn_id: "m-4", channel: "me", text: urdu ? "میری پچھلی کمپنی میں ادائیگیاں دو بار کٹ رہی تھیں…" : "At my last company, payments were charged twice…", final: params.get("answered") === "1" },
+        ];
+        if (params.get("done") === "1") messages.push({ type: "practice_done", asked: 8 }, { type: "ended", reason: "practice_done", message: null });
         for (const m of messages) await emit("assist:message", m);
       })();
     }, 600);

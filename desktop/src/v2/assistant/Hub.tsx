@@ -1,14 +1,15 @@
 // The Assistant page (V23-22, CA-B1), in place of Coach while `ca_prep_v2` is on: "Call Assistant" and its line;
 // during a call with no assistant on it, "On a call · WhatsApp · 2:15 [Get help on this call]"; on the first visit,
-// how it works; three equal choices (Job interview, Client or boss meeting, Practice), none chosen the first time and
-// the last one remembered, "Free" on Practice only on the Free plan; More types; Coming up, Past sessions, and the
-// "On every call" switch. A choice opens its Get ready (PrepForm) with one click.
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+// how it works; three equal choices (Client or boss meeting, Job interview, Practice), none marked the first time and
+// the last one marked after, "Free" on Practice only on the Free plan; More types; Coming up (the scheduled, the armed
+// and the drafts with something in them), Past sessions, and the "On every call" switch. A choice opens its Get ready
+// (PrepForm) with one click.
+import { useEffect, useId, useRef, useState } from "react";
 import { newNames } from "../../i18n/names";
 import { isolate, isRtl, lineDir, t, useLanguage } from "../../i18n";
 import { api, type AssistPrepV2, type Settings } from "../../lib/ipc";
 import { formatWhen } from "../../lib/format";
-import { sourceLabel } from "../../lib/controls";
+import { elapsedAt, sourceLabel, type TimerAnchor } from "../../lib/controls";
 import { useEntitlements } from "../../lib/entitlements";
 import { unlessStarting } from "../../lib/assistButton";
 import { useAccount } from "../../views/main/AccountSettings";
@@ -20,7 +21,7 @@ import { RENAME_NOTICE } from "../../i18n/names";
 import { useRenameNotice } from "../live/CoachV2";
 import { HowItWorks } from "./HowItWorks";
 import { PrepForm } from "./PrepForm";
-import { clock, getReady, HOW_IT_WORKS_KEY, KIND_KEY, KIND_WORDS, kindOf, lastKind, MAIN_KINDS, MORE_KINDS, remember, remembered, type CallKind } from "./prep";
+import { clock, comingUp, getReady, HOW_IT_WORKS_KEY, KIND_KEY, KIND_WORDS, kindOf, lastKind, MAIN_KINDS, MORE_KINDS, remember, remembered, type CallKind } from "./prep";
 import "./assistant.css";
 
 export const HUB_TITLE = "Call Assistant";
@@ -36,8 +37,9 @@ const KIND_ICONS: Record<CallKind, typeof Icons.MicIcon> = {
 
 export type HubProps = {
   projects: { id: string; name: string }[];
-  /** The call being recorded now, for "Get help on this call" and Start; null when none is. */
-  call: { clientRef: string; sourceApp: string; startedAt: string } | null;
+  /** The call being recorded now, for "Get help on this call" and Start, with its recorded time (the core's, which stands
+   * still while paused); null when none is. */
+  call: { clientRef: string; sourceApp: string; startedAt: string; elapsedMs?: number; paused?: boolean } | null;
   run: <T>(fn: () => Promise<T>, ok?: string) => Promise<T | undefined>;
   /** Counts the menus' Practice picks: each opens Practice. */
   practiceRequest?: number;
@@ -45,38 +47,35 @@ export type HubProps = {
   tiersOn: boolean;
 };
 
-/** The call's time so far (m:ss), from when it started; ticks each second. */
-function useCallTime(startedAt: string | null): string | null {
+/**
+ * The call's recorded time (m:ss), from the core's elapsed time and the moment it was read: it ticks each second while
+ * the call records and stands still while it is paused, as the pill's timer does. A core that sent no elapsed time:
+ * from when the call started.
+ */
+export function useCallTime(elapsedMs: number | null | undefined, paused: boolean, startedAt: string | null): string | null {
+  const [anchor, setAnchor] = useState<TimerAnchor | null>(null);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    if (!startedAt) return;
+    const at = Date.now();
+    const started = startedAt ? Date.parse(startedAt) : NaN;
+    const elapsed = typeof elapsedMs === "number" ? elapsedMs : Number.isFinite(started) ? Math.max(0, at - started) : null;
+    setAnchor(elapsed === null ? null : { elapsedMs: elapsed, at, running: !paused });
+    setNow(at);
+    if (elapsed === null || paused) return;
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [startedAt]);
-  const started = startedAt ? Date.parse(startedAt) : NaN;
-  return Number.isFinite(started) ? clock((now - started) / 1000) : null;
+  }, [elapsedMs, paused, startedAt]);
+  return anchor ? clock(elapsedAt(anchor, now) / 1000) : null;
 }
 
-/** The three equal choices: a radio group (arrow keys move), each opening its Get ready. */
+/** The three equal choices: plain buttons, each opening its Get ready; the last one chosen is marked (aria-current). */
 function Choices({ chosen, free, onChoose }: { chosen: CallKind | null; free: boolean; onChoose: (kind: CallKind) => void }) {
   const id = useId();
-  const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  const focusAt = chosen ? Math.max(0, MAIN_KINDS.indexOf(chosen)) : 0;
-  const keyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const forward = isRtl() ? "ArrowLeft" : "ArrowRight";
-    const back = isRtl() ? "ArrowRight" : "ArrowLeft";
-    const at = refs.current.findIndex((b) => b === document.activeElement);
-    if (at < 0) return;
-    const next = e.key === forward || e.key === "ArrowDown" ? (at + 1) % MAIN_KINDS.length : e.key === back || e.key === "ArrowUp" ? (at + MAIN_KINDS.length - 1) % MAIN_KINDS.length : null;
-    if (next === null) return;
-    e.preventDefault();
-    refs.current[next]?.focus();
-  };
   return (
-    <div className="el-hub-choices" role="radiogroup" aria-labelledby={id} onKeyDown={keyDown}>
+    <div className="el-hub-choices" role="group" aria-labelledby={id}>
       <h2 className="el-visually-hidden" id={id}>{t("What kind of call?")}</h2>
-      {MAIN_KINDS.map((kind, i) => (
-        <button key={kind} ref={(el) => { refs.current[i] = el; }} type="button" role="radio" aria-checked={chosen === kind} tabIndex={i === focusAt ? 0 : -1}
+      {MAIN_KINDS.map((kind) => (
+        <button key={kind} type="button" aria-current={chosen === kind ? "true" : undefined}
           className={`el-hub-choice${chosen === kind ? " el-hub-choice--chosen" : ""}`} data-kind={kind} onClick={() => onChoose(kind)}>
           <span className="el-hub-choice__top">
             <span className="el-hub-choice__icon" aria-hidden="true"><Icon icon={KIND_ICONS[kind]} size="lg" /></span>
@@ -91,11 +90,16 @@ function Choices({ chosen, free, onChoose }: { chosen: CallKind | null; free: bo
   );
 }
 
-/** Coming up (scheduled and waiting) or Past sessions: a row opens its prep; Coming up's rows have Start. */
+/**
+ * Coming up or Past sessions: a row opens its prep. Coming up reads every prep (the server's list with no status) and
+ * keeps the scheduled, the armed and the drafts with something in them; an armed row has Start, the others Continue,
+ * which opens the prep and never schedules it.
+ */
 function Sessions({ title, status, onOpen, onStart, attempt, onRetry }: {
   title: string;
-  status: "scheduled" | "done";
+  status: "coming" | "done";
   onOpen: (p: Prep) => void;
+  /** Start for an armed prep (Coming up only). */
   onStart?: (p: Prep) => void;
   attempt: number;
   onRetry: () => void;
@@ -105,7 +109,8 @@ function Sessions({ title, status, onOpen, onStart, attempt, onRetry }: {
   useEffect(() => {
     let live = true;
     setFailed(false);
-    assist.preps(status).then((p) => live && setRows(Array.isArray(p) ? p.slice(0, status === "done" ? 5 : 20) : []), () => live && setFailed(true));
+    const read = status === "done" ? assist.preps("done") : assist.preps(null).then((all) => (Array.isArray(all) ? comingUp(all) : []));
+    read.then((p) => live && setRows(Array.isArray(p) ? p.slice(0, status === "done" ? 5 : 20) : []), () => live && setFailed(true));
     return () => {
       live = false;
     };
@@ -130,7 +135,9 @@ function Sessions({ title, status, onOpen, onStart, attempt, onRetry }: {
                 <ListRow key={p.id} compact icon={status === "done" ? Icons.HeadsetIcon : Icons.ClockIcon} iconStyle="plain" title={p.title || kind}
                   meta={[kind, p.counterpart ? named(p.counterpart) : null, p.scheduled_at ? formatWhen(p.scheduled_at) : null].filter(Boolean).join(" · ")}
                   badge={p.status === "armed" ? <Badge tone="success">{t("Ready")}</Badge> : undefined} chevron={!onStart} onClick={() => onOpen(p)}
-                  actions={onStart ? <Button size="sm" variant="secondary" onClick={() => onStart(p)}>{p.status === "armed" ? t("Start") : t("Continue")}</Button> : undefined}
+                  actions={onStart ? (p.status === "armed"
+                    ? <Button size="sm" variant="secondary" onClick={() => onStart(p)}>{t("Start")}</Button>
+                    : <Button size="sm" variant="secondary" onClick={() => onOpen(p)}>{t("Continue")}</Button>) : undefined}
                   actionsShown="always" />
               );
             })}
@@ -154,7 +161,7 @@ export function Hub({ projects, call, run, practiceRequest = 0, tiersOn }: HubPr
   const [problem, setProblem] = useState<string | null>(null);
   const seq = useRef(0);
   const helpOffered = useAssistHelp(call?.clientRef ?? null);
-  const callTime = useCallTime(call?.startedAt ?? null);
+  const callTime = useCallTime(call?.elapsedMs, !!call?.paused, call?.startedAt ?? null);
   const named = newNames();
   const renamed = useRenameNotice(named, !!settings && (settings.assistHintLevel != null || settings.assistThinking != null || settings.assistEveryCall));
   useEffect(() => {
@@ -242,7 +249,7 @@ export function Hub({ projects, call, run, practiceRequest = 0, tiersOn }: HubPr
       </p>
       {problem && <p className="el-field__error" role="alert" dir={lineDir(problem)}>{problem}</p>}
 
-      <Sessions title={t("Coming up")} status="scheduled" onOpen={(p) => void openPrep(p)} onStart={startPrep} attempt={attempt} onRetry={() => setAttempt((n) => n + 1)} />
+      <Sessions title={t("Coming up")} status="coming" onOpen={(p) => void openPrep(p)} onStart={startPrep} attempt={attempt} onRetry={() => setAttempt((n) => n + 1)} />
       <Sessions title={t("Past sessions")} status="done" onOpen={(p) => void openPrep(p)} attempt={attempt} onRetry={() => setAttempt((n) => n + 1)} />
 
       <section className="el-group" aria-label={t("On every call")}>

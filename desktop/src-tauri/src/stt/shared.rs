@@ -22,6 +22,9 @@ pub const TARGETS: &[&str] = &[crate::overlay::OVERLAY, "main"];
 /// An open whose run the stream has moved on from, or whose recording has ended (never shown).
 pub const STALE_RUN: &str = "This caption run has ended.";
 
+/// The run a practice's words belong to (V23-08): no recording, so its turns go to Live Assist only (`on_caption`).
+pub const PRACTICE_RUN: &str = "practice";
+
 /// How long the language chip rests before the stream reopens in the new language (a few clicks through the
 /// languages reopen it once).
 pub const LANGUAGE_SETTLE: Duration = Duration::from_millis(1_500);
@@ -88,6 +91,11 @@ pub struct SharedStream {
     /// stops) opens nothing.
     ended_for: Mutex<Option<String>>,
     language_changes: AtomicU64,
+    /// Practice's microphone (V23-08, `audio::mic_only`): open while its run is, stopped with it.
+    practice_mic: Mutex<Option<crate::audio::MicStream>>,
+    /// Practice's microphone is held back (its card muted or paused): the run stays open and only KeepAlive goes, so
+    /// nothing is heard while the person isn't answering.
+    practice_held: AtomicBool,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -134,16 +142,74 @@ impl SharedStream {
     }
 
     /// `feature` needs the stream: the session that runs (or lingers) is used, else one opens. Nothing opens for a
-    /// recording that has ended (or with none).
+    /// recording that has ended (or with none). Practice is the other way round: only while no recording runs, on the
+    /// microphone alone; a recording's feature that comes meanwhile ends the practice's run first (its own opens then).
     pub fn want(&self, app: &impl Carrier, feature: Feature) {
         let recording = app.recording();
+        if feature == Feature::Practice {
+            // A new practice starts heard.
+            self.practice_held.store(false, Ordering::SeqCst);
+        }
+        self.change(app, |plan| want_steps(plan, feature, recording.as_deref(), lock(&self.ended_for).as_deref(), Instant::now()).inspect(|_| self.forget_note()).unwrap_or_default());
+    }
+
+    /// Practice no longer listens (it ended, its card closed): with nothing else on the stream, the run ends at once,
+    /// so the microphone is never on longer than the practice.
+    pub fn end_practice(&self, app: &impl Carrier) {
         self.change(app, |plan| {
-            if recording.is_none() || *lock(&self.ended_for) == recording {
+            if !plan.wants(Feature::Practice) {
                 return Vec::new();
             }
-            self.forget_note();
-            plan.want(feature, Instant::now())
+            let steps = plan.release(Feature::Practice, Instant::now());
+            if plan.listening() { steps } else { plan.stop() }
         });
+        self.practice_held.store(false, Ordering::SeqCst);
+    }
+
+    /// Practice wants the stream now (its run opens on the microphone alone).
+    pub fn practicing(&self) -> bool {
+        self.plan().wants(Feature::Practice)
+    }
+
+    /// A recording's feature (captions, a call's Live Assist) wants the stream.
+    pub fn call_wants(&self) -> bool {
+        let plan = self.plan();
+        plan.wants(Feature::Captions) || plan.wants(Feature::Assist)
+    }
+
+    /// Holds practice's microphone back (`held`) or lets it through again: its run stays open, so the next answer is
+    /// heard at once. Nothing changes for a call's stream.
+    pub fn hold_practice(&self, held: bool) {
+        let _order = lock(&self.order);
+        self.practice_held.store(held, Ordering::SeqCst);
+        let listening = self.plan().listening();
+        let open = self.audio_open(listening);
+        lock(&self.audio).store(open, Ordering::SeqCst);
+    }
+
+    /// Practice's microphone is held back now.
+    pub fn practice_held(&self) -> bool {
+        self.practice_held.load(Ordering::SeqCst) && self.practicing()
+    }
+
+    /// Whether the audio goes to the provider while the plan is `listening`: not while practice's microphone is held.
+    fn audio_open(&self, listening: bool) -> bool {
+        listening && !self.practice_held()
+    }
+
+    /// Keeps practice's microphone with its run.
+    pub fn keep_practice_mic(&self, mic: crate::audio::MicStream) {
+        if let Some(earlier) = lock(&self.practice_mic).replace(mic) {
+            earlier.stop();
+        }
+    }
+
+    /// Stops practice's microphone (its run ended).
+    pub fn stop_practice_mic(&self) {
+        let mic = lock(&self.practice_mic).take();
+        if let Some(mic) = mic {
+            mic.stop();
+        }
     }
 
     /// `feature` no longer needs the stream: the last one keeps the audio back and the session ends a minute later
@@ -281,11 +347,15 @@ impl SharedStream {
                 Step::Terminate => app.terminate(&|| self.generation.fetch_add(1, Ordering::SeqCst)),
                 Step::Open => {
                     let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
-                    let gate = Arc::new(AtomicBool::new(self.plan().listening()));
+                    let listening = self.plan().listening();
+                    let gate = Arc::new(AtomicBool::new(self.audio_open(listening)));
                     *lock(&self.audio) = gate.clone();
                     app.open(generation, gate);
                 }
-                Step::Audio(on) => lock(&self.audio).store(on, Ordering::SeqCst),
+                Step::Audio(on) => {
+                    let open = self.audio_open(on);
+                    lock(&self.audio).store(open, Ordering::SeqCst);
+                }
             }
         }
         let shown = self.plan().shown(Feature::Captions);
@@ -294,7 +364,9 @@ impl SharedStream {
             other => message(other).map(str::to_string),
         };
         app.announce(shown, line);
-        match self.plan().shown(Feature::Assist) {
+        // A practice's card hears of trouble as a call's does.
+        let assist = if self.plan().wants(Feature::Practice) { Feature::Practice } else { Feature::Assist };
+        match self.plan().shown(assist) {
             Shown::Unavailable => {
                 // Given up: a later "Starting…" (Retry) is told again.
                 self.assist_starting_told.store(false, Ordering::SeqCst);
@@ -332,12 +404,13 @@ impl Carrier for AppHandle {
         state.live.stop_through(end);
         state.capture.set_live_sink(Channel::Mic, None);
         state.capture.set_live_sink(Channel::System, None);
+        state.stream.stop_practice_mic();
     }
 
     fn open(&self, generation: u64, gate: Arc<AtomicBool>) {
         let app = self.clone();
         tauri::async_runtime::spawn(async move {
-            if let Err(e) = open_run(&app, RunHooks { generation, audio: gate }).await {
+            if let Err(e) = open_run(&app, RunHooks { generation, audio: gate, usage: None }).await {
                 app.state::<crate::AppState>().stream.open_failed(&app, generation, e);
             }
         });
@@ -442,13 +515,103 @@ pub fn open_failure(e: &AppError) -> OpenFailure {
     }
 }
 
+/// The token practice hears with: dictation's. Live captions' token needs an open recording session, and a practice
+/// records nothing; dictation's is the microphone alone, as practice is.
+pub const PRACTICE_USE_CASE: &str = "dictation";
+
+/// What a practice's speech is reported as (`POST /api/usage`), with its Live Assist session: the practice minutes,
+/// never dictation's.
+pub const PRACTICE_USAGE: &str = "practice";
+
+/// Practice's run (V23-08): dictation's token ([`PRACTICE_USE_CASE`]) and one socket for the microphone, which opens
+/// alone (`audio::mic_only`: no recording, no file). Its words go to Live Assist as the person's turns
+/// ([`PRACTICE_RUN`]); its usage goes as [`PRACTICE_USAGE`] with the practice's session.
+async fn open_practice_run(app: &AppHandle, hooks: RunHooks) -> Result<(), AppError> {
+    let state = app.state::<crate::AppState>();
+    let generation = hooks.generation;
+    let language = state.settings().transcription_language;
+    // Its words are timed from the practice's start, as its questions are (the report puts each answer after its own).
+    let since_start = state.assist.practice_ms().unwrap_or(0);
+    let hooks = RunHooks { usage: Some(super::UsageAs { use_case: PRACTICE_USAGE.to_string(), session_id: state.assist.session_id() }), ..hooks };
+    let senders = state.live.start_shared(app, PRACTICE_USE_CASE, &[Channel::Mic], &[], since_start, None, language, hooks, PRACTICE_RUN.to_string()).await?;
+    if !state.stream.is_current(generation) {
+        return Ok(());
+    }
+    // A recording started while the run opened: the practice ends, and its microphone never opens beside the call's.
+    if state.capture.info().is_some() {
+        crate::assist::live::end_practice(app);
+        return Ok(());
+    }
+    for (channel, sink) in senders {
+        if channel == Channel::Mic {
+            state.stream.keep_practice_mic(crate::audio::mic_only::open(sink, None)?);
+        }
+    }
+    Ok(())
+}
+
+/// What an open of the stream is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunKind {
+    /// The recording's run: its captions or its call's Live Assist.
+    Recording,
+    /// A practice's run on the microphone alone (nothing records).
+    Practice,
+    /// Only practice wants the stream but a recording runs now: the practice ends and nothing opens (its run never
+    /// hears the call).
+    EndPractice,
+    /// Nothing to open for.
+    Stale,
+}
+
+/// What an open does (pure): `recording` runs, `practicing` wants the stream, `call_wants` a recording's feature does.
+pub fn run_kind(recording: bool, practicing: bool, call_wants: bool) -> RunKind {
+    match (recording, practicing) {
+        (true, true) if !call_wants => RunKind::EndPractice,
+        (true, _) => RunKind::Recording,
+        (false, true) => RunKind::Practice,
+        (false, false) => RunKind::Stale,
+    }
+}
+
+/// What a want does to the plan (pure): none when it may not open (a recording's feature with no recording, or one
+/// that ended; practice during a recording), else its steps, a practice's run ended first for a recording's feature.
+pub fn want_steps(plan: &mut StreamPlan, feature: Feature, recording: Option<&str>, ended_for: Option<&str>, now: Instant) -> Option<Vec<Step>> {
+    if feature == Feature::Practice {
+        if recording.is_some() {
+            return None;
+        }
+        return Some(plan.want(feature, now));
+    }
+    if recording.is_none() || ended_for == recording {
+        return None;
+    }
+    let mut steps = Vec::new();
+    if plan.wants(Feature::Practice) {
+        steps.extend(plan.stop());
+    }
+    steps.extend(plan.want(feature, now));
+    Some(steps)
+}
+
 /// Opens run `hooks.generation` for the running recording: its server session (a v1.1 server gives tokens only for an
 /// open one), a token and one socket per channel, attached to the capture.
 async fn open_run(app: &AppHandle, hooks: RunHooks) -> Result<(), AppError> {
     let state = app.state::<crate::AppState>();
-    let Some(info) = state.capture.info() else {
-        return Err(AppError::msg(STALE_RUN));
-    };
+    let info = state.capture.info();
+    match run_kind(info.is_some(), state.stream.practicing(), state.stream.call_wants()) {
+        // No recording: a practice's run, on the microphone alone.
+        RunKind::Practice => return open_practice_run(app, hooks).await,
+        // Never the recording's two-sided stream for a practice.
+        RunKind::EndPractice => {
+            crate::assist::live::end_practice(app);
+            state.stream.end_practice(app);
+            return Ok(());
+        }
+        RunKind::Stale => return Err(AppError::msg(STALE_RUN)),
+        RunKind::Recording => {}
+    }
+    let Some(info) = info else { return Err(AppError::msg(STALE_RUN)) };
     let channels = match state.server_caption_channels().as_str() {
         "client_only" => vec![Channel::System],
         _ => vec![Channel::Mic, Channel::System],
@@ -457,7 +620,7 @@ async fn open_run(app: &AppHandle, hooks: RunHooks) -> Result<(), AppError> {
     let language = state.recording_language(&info.client_ref);
     let base_offset_ms = state.capture.elapsed_ms();
     let generation = hooks.generation;
-    let senders = state.live.start_shared(app, &channels, TARGETS, base_offset_ms, session_id, language, hooks, info.client_ref.clone()).await?;
+    let senders = state.live.start_shared(app, "live_captions", &channels, TARGETS, base_offset_ms, session_id, language, hooks, info.client_ref.clone()).await?;
     // Attached only while this run is still the stream's (its Terminate detaches them).
     if state.stream.is_current(generation) {
         for (channel, sink) in senders {
