@@ -33,7 +33,7 @@ fun V2AssistHost(
     /** Card v2 (`ca_card_v2`, V23-10): the open card is [V2AssistCardV2]; the small dot stays as it is. */
     cardV2: Boolean = false
 ) {
-    var state by remember(adapter) { mutableStateOf(CardState(meetingType = adapter.meetingType)) }
+    var state by remember(adapter) { mutableStateOf(CardState(meetingType = adapter.meetingType, oneClick = adapter.oneClick)) }
     var expanded by remember(adapter) { mutableStateOf(startExpanded) }
     LaunchedEffect(adapter) {
         state = AssistCard.reduce(adapter.snapshot(), state)
@@ -67,7 +67,15 @@ fun V2AssistHost(
             closeReport = closeReport,
             share = share,
             firstUse = !helpSeen,
-            onHelpSeen = { prefs.edit().putBoolean(CardV2.HELP_SEEN, true).apply() }
+            onHelpSeen = { prefs.edit().putBoolean(CardV2.HELP_SEEN, true).apply() },
+            // The kind of call goes to the relay and is kept: the next one-click start begins with it.
+            onMeetingType = { type ->
+                adapter.setMeetingType(type)
+                prefs.edit().putString(CardV2.LAST_TYPE, type.wire).apply()
+            },
+            onShowWaiting = { state = AssistCard.reduce(state, AssistMessage.ShowWaiting) },
+            onHintSeen = { state = AssistCard.reduce(state, AssistMessage.HintSeen) },
+            onSeePlans = { openPlan(context) }
         )
         return
     }
@@ -89,4 +97,12 @@ fun V2AssistHost(
         closeReport = closeReport,
         share = share
     )
+}
+
+/** See plans on card v2's plan line: the app's Plan page (in Settings), over the call. */
+internal fun openPlan(context: Context) {
+    val open = android.content.Intent(context, com.echoledger.mobile.MainActivity::class.java)
+        .putExtra(com.echoledger.mobile.MainActivity.EXTRA_OPEN, com.echoledger.mobile.MainActivity.OPEN_SETTINGS_PREFIX + "plan")
+        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
+    runCatching { context.startActivity(open) }
 }

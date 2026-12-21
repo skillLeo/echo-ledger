@@ -558,9 +558,16 @@ class PhoneAssist(
     /** Card v2 (`ca_card_v2`) tints key words: ask a relay that marks them for the marks. */
     private val markKeyWords: Boolean = false,
     /** The speed rules' numbers (V23-26): real silence, the early start, `me_speaking`. */
-    private val speechConfig: SpeechConfig = SpeechConfig()
+    private val speechConfig: SpeechConfig = SpeechConfig(),
+    /** Started in one step without a prep (V23-10): the card asks what kind of call it is. */
+    override val oneClick: Boolean = false,
+    /** At a one-click start, the kind of call last picked on the card: sent at once, and changed from the card. */
+    startType: MeetingType? = null
 ) : AssistAdapter {
     private val lock = Any()
+
+    /** The kind of call picked for a one-click start (sent as the brief's `meeting_type`). */
+    private var chosenType: MeetingType? = startType.takeIf { oneClick && meetingType == null }
 
     /** The rewrites the relay takes (its `ready.rewrites`); null from a relay before 1.9.0-t. */
     private var rewrites: List<String>? = null
@@ -626,6 +633,10 @@ class PhoneAssist(
     fun start() {
         // The settings first (paused for a mono recording, so nothing is suggested from the mixed channel).
         relay.send(synchronized(lock) { settings.forRelay(controls) })
+        synchronized(lock) { chosenType }?.let { type ->
+            relay.send(ClientMessage.ContextUpdate(meetingTypeUpdate(type)))
+            emit(AssistMessage.MeetingChosen(type))
+        }
         if (!autoSuggestions) emit(AssistMessage.AutoPaused)
         relay.start()
         if (http) return
@@ -680,6 +691,17 @@ class PhoneAssist(
     }
 
     override fun setHintLevel(level: HintLevel) = choose { it.copy(hintLevel = level) }
+
+    /** The kind of call picked on the card: from the next answer on (a prep's own type is never replaced). */
+    override fun setMeetingType(type: MeetingType) {
+        if (ended || meetingType != null) return
+        synchronized(lock) {
+            if (chosenType == type) return
+            chosenType = type
+        }
+        relay.send(ClientMessage.ContextUpdate(meetingTypeUpdate(type)))
+        emit(AssistMessage.MeetingChosen(type))
+    }
 
     override fun setThinking(level: ThinkingLevel) = choose { it.copy(thinking = level) }
 
