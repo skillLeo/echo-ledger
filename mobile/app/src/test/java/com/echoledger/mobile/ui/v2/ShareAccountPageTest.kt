@@ -1,8 +1,10 @@
 package com.echoledger.mobile.ui.v2
 
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -21,6 +23,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.LiveWindow
 import com.echoledger.mobile.core.ShareGuard
@@ -102,7 +105,7 @@ class ShareAccountPageTest : ScreenTest() {
         compose.onAllNodesWithText(set + "\u00A0· " + words(R.string.share_row_closed)).assertCountEquals(2)
         compose.onAllNodesWithText(words(R.string.share_private), substring = true).assertCountEquals(0)
         compose.onNode(row(LiveWindow.ASSIST)).assertIsNotEnabled()
-        val captions = app.getString(R.string.share_switch_named, words(R.string.share_row_captions))
+        val captions = "Hide captions from screen shares"
         compose.onNode(row(LiveWindow.CAPTIONS)).assertContentDescriptionEquals(captions).assertIsOn().performClick()
         compose.waitForIdle()
         assertEquals(false, ShareGuard.hides(LiveWindow.CAPTIONS))
@@ -252,5 +255,49 @@ class ShareAccountPageTest : ScreenTest() {
         compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(words(R.string.v2_close))))
             .performClick()
         assertEquals(1 to 1, privacy to closed)
+    }
+
+    @Test
+    fun `classic Library shows the one-time notice too - Settings opens Privacy at its switch, and x puts it away`() {
+        vm.updateSettings { it.copy(accountPrivateCalls = true, privateCallsMigrated = true, privateCallsNotice = true) }
+        pumpUntil("stored") { vm.settings.value.privateCallsNotice }
+        var privacy = 0
+        show {
+            com.echoledger.mobile.ui.LibraryScreen(
+                vm,
+                readiness = com.echoledger.mobile.testsupport.ReadinessFixtures.READY,
+                onReady = {},
+                onPrivacy = { privacy++ },
+                onOpen = {}
+            )
+        }
+        compose.onNodeWithText(words(R.string.share_now_on_home)).assertExists()
+        compose.onNodeWithText(words(R.string.v2_settings)).performClick()
+        assertEquals(1, privacy)
+        compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Dismiss"))).performClick()
+        pumpUntil("put away for good") { !vm.settings.value.privateCallsNotice }
+        pumpUntil("gone") { compose.onAllNodesWithText(words(R.string.share_now_on_home)).fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun `a line that wraps leaves its action in a column of its own, with no dot trailing the words`() {
+        ShareGuard.setAccountDefault(private = true, kept = true)
+        var room by androidx.compose.runtime.mutableStateOf(600.dp)
+        show {
+            EchoV2Theme {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.width(room)) {
+                    ShareCaptureLine(hidden = true, window = LiveWindow.PILL)
+                }
+            }
+        }
+        val set = words(R.string.share_set_for_account)
+        fun said() = compose.onNodeWithText(set, substring = true).fetchSemanticsNode()
+            .config[SemanticsProperties.Text].joinToString("") { it.text }
+        assertTrue("on one line, the dot leads to the action: ${said()}", said().endsWith("$set · "))
+        // Real fonts (native graphics), narrow enough to wrap; the action keeps its 48 dp.
+        room = 120.dp
+        compose.waitForIdle()
+        assertTrue("wrapped, the words end with them: ${said()}", said().endsWith(set))
     }
 }

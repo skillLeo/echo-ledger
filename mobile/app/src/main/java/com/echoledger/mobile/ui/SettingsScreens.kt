@@ -1007,7 +1007,7 @@ private fun ClassicShareAccount(vm: MainViewModel, settings: AppSettings, on: Bo
                     enabled = window in open,
                     privateColor = Brand.Success,
                     visibleColor = Brand.Warning,
-                    name = words(com.echoledger.mobile.R.string.share_switch_named, name)
+                    name = words(com.echoledger.mobile.R.string.share_switch_named, com.echoledger.mobile.ui.v2.settings.midSentence(name))
                 )
             }
         }

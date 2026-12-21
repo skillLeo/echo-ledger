@@ -111,7 +111,7 @@ private fun ShareWindowRow(title: String, window: LiveWindow, hidden: Boolean, o
             enabled = open,
             privateColor = c.success,
             visibleColor = c.warning,
-            name = stringResource(R.string.share_switch_named, title)
+            name = stringResource(R.string.share_switch_named, midSentence(title))
         )
     }
 }
@@ -148,6 +148,9 @@ private fun ShareNote(words: String, modifier: Modifier = Modifier) {
         modifier = modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s4)
     )
 }
+
+/** A window's name inside a sentence ("Hide captions from screen shares"); Urdu has no capitals, so it is unchanged. */
+internal fun midSentence(title: String): String = title.lowercase()
 
 /** Between a row's reason and "Not open": the dot stays with the words before it when the line wraps. */
 internal const val SHARE_ROW_GAP = "\u00A0· "

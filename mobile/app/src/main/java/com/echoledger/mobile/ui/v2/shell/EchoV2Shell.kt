@@ -513,6 +513,12 @@ private fun ShellBody(
                 tab = V2Tab.Library
                 searchAsked++
             }
+
+            // A settings page, or a setting on its page ("settings:privacy.share": a floating window's Change).
+            else ->
+                openShortcut.target
+                    ?.takeIf { openShortcut.serial > 0 && it.startsWith(com.echoledger.mobile.MainActivity.OPEN_SETTINGS_PREFIX) }
+                    ?.let { route = V2Route.SettingsPage(it.removePrefix(com.echoledger.mobile.MainActivity.OPEN_SETTINGS_PREFIX)) }
         }
     }
     val guard = remember { RecordTapGuard(clock) }
