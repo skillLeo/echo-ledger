@@ -1,7 +1,7 @@
 // The golden queries of the shared settings search rules, as they come out on the desktop's registry (no phone-only
 // rows), plus normalising, folding, the fuzzy pass, pins, availability and the limits.
 import { describe, expect, it } from "vitest";
-import { closeEnough, distance, firstSentence, fold, normalise, searchSettings } from "./settingsIndex";
+import { closeEnough, closerFirst, distance, firstSentence, fold, normalise, searchSettings } from "./settingsIndex";
 import { breadcrumbOf, depthOf, pathOf, setting, SETTINGS, type SettingEntry } from "./settingsRegistry";
 
 const ids = (q: string, available?: Parameters<typeof searchSettings>[1]) => searchSettings(q, available).settings.map((r) => r.entry.id);
@@ -166,6 +166,21 @@ describe("golden queries", () => {
     expect(answer.settings).toEqual([]);
     expect(answer.closest.map((e) => e.id)).not.toContain("appearance.theme");
     expect(answer.closest.map((e) => e.id)).toContain("calls");
+  });
+
+  it("at the same distance a main page comes before its subpage, and pages before settings, whatever their titles' length", () => {
+    const main = setting("calls")!;
+    const sub = setting("calls.sites")!;
+    const row = SETTINGS.find((e) => e.kind !== "page" && e.kind !== "help" && e.title.length < sub.title.length)!;
+    expect(main.page).toBeNull();
+    expect(sub.page).toBe("calls");
+    // "Call sites" is the shorter title: only the page rule puts Calls & meetings first.
+    expect(sub.title.length).toBeLessThan(main.title.length);
+    const order = (...list: SettingEntry[]) => list.map((entry) => ({ entry, d: 2 })).sort(closerFirst).map((s) => s.entry.id);
+    expect(order(sub, main)).toEqual(["calls", "calls.sites"]);
+    expect(order(row, sub, main)).toEqual(["calls", "calls.sites", row.id]);
+    // A nearer word still wins over the page rule.
+    expect([{ entry: main, d: 2 }, { entry: sub, d: 1 }].sort(closerFirst).map((s) => s.entry.id)).toEqual(["calls.sites", "calls"]);
   });
 
   it("suggests only genuine misspellings: never unrelated pages for a word three edits away (the owner's \"recovered recording\")", () => {
