@@ -12,7 +12,7 @@ const css = readFileSync(join(__dirname, "../styles/v2.css"), "utf8");
 
 describe("the avatar (DES-08)", () => {
   it("initials: the first letters of the first and last name, one letter for one word, else the email's", () => {
-    expect(initials("Saif Hassam", "s@x.com")).toBe("SH");
+    expect(initials("Saif Raza", "s@x.com")).toBe("SR");
     expect(initials("Saif", "s@x.com")).toBe("S");
     expect(initials("", "zara@x.com")).toBe("Z");
   });

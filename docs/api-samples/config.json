@@ -261,7 +261,8 @@
         "v21_urdu": false,
         "call_rules": false,
         "ca_screen_help": false,
-        "ca_names": false
+        "ca_names": false,
+        "ca_tiers": false
     },
     "ui_classic": false,
     "ui_design": {

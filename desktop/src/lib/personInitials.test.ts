@@ -10,7 +10,7 @@ import { initialsOf } from "../v2/library/model";
 describe("a person's initials (the phone's PersonInitialsTest vectors)", () => {
   it("the first and the last word's first letter, in upper case", () => {
     expect(personInitials("Farah Khan")).toBe("FK");
-    expect(personInitials("Saif Ali Hassam")).toBe("SH");
+    expect(personInitials("Saif Ali Raza")).toBe("SR");
     expect(personInitials("ali")).toBe("A");
     expect(personInitials("  Asad   Shah  ")).toBe("AS");
     // Any space between words, also a no-break space and a tab.
@@ -63,7 +63,7 @@ describe("a person's initials (the phone's PersonInitialsTest vectors)", () => {
   });
 
   it("the account, an Activity person, the classic avatar and a Library caller use the same rule", () => {
-    for (const name of ["Farah Khan", "Saif Ali Hassam", "[Ops] Farah", "عائشہ خان", ""]) {
+    for (const name of ["Farah Khan", "Saif Ali Raza", "[Ops] Farah", "عائشہ خان", ""]) {
       expect(initials(name, null), name).toBe(personInitials(name));
       expect(classicInitials(name), name).toBe(personInitials(name));
       expect(initialsOf(name), name).toBe(personInitials(name) || null);

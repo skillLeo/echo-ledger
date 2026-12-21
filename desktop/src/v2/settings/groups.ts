@@ -14,7 +14,7 @@ export type GoalGroup = { title: string; icon: IconType; description: string; id
 export const GOAL_GROUPS: readonly GoalGroup[] = [
   { title: "Recording", icon: Icons.RecordIcon, description: "Which calls are recorded, and the microphone, screen and voice used.", ids: ["calls", "mic", "screen", "voice"] },
   { title: "Transcription & language", icon: Icons.TranscriptIcon, description: "The languages your calls are in, your own words, and your transcription key.", ids: ["transcription.language", "words", "key"] },
-  { title: "Live & overlays", icon: Icons.CaptionsIcon, description: "Captions during calls, and what others see when you share your screen.", ids: ["captions", "share_privacy"] },
+  { title: "Live & overlays", icon: Icons.CaptionsIcon, description: "Captions during calls, and what others see when you share your screen.", ids: ["captions", "assistant", "share_privacy"] },
   { title: "Privacy & data", icon: Icons.PrivacyIcon, description: "Recording consent, your data, and the app lock.", ids: ["privacy", "lock"] },
   // Its own row, as phones have "Storage and data": the panel says what is used and how long recordings are kept.
   { title: "Storage", icon: Icons.StorageIcon, description: "What is using space, your plan, and how long recordings are kept.", ids: ["storage"] },

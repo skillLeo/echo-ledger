@@ -18,6 +18,11 @@ export {
   LucideHeadsetIcon as HeadsetIcon,
   LucideWrenchIcon as ToolsIcon,
   LucideBriefcaseBusinessIcon as BriefcaseIcon,
+  // V23-22: Get ready's composer and the Assistant page's choices.
+  LucidePaperclipIcon as AttachIcon,
+  LucideImageIcon as PhotoIcon,
+  LucideHandshakeIcon as MeetingIcon,
+  LucideGraduationCapIcon as PracticeIcon,
   // The pill's short statuses: the other side not heard, the microphone to check.
   LucideVolumeXIcon as SoundOffIcon,
   LucideMicOffIcon as MicOffIcon,
