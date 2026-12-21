@@ -11,7 +11,7 @@ fn map(entries: &[(Action, &str)]) -> HashMap<Action, String> {
 #[test]
 fn the_defaults_are_the_documented_chords() {
     let defaults = default_map();
-    assert_eq!(defaults.len(), 8);
+    assert_eq!(defaults.len(), 10);
     assert_eq!(defaults[&Action::RecordNow], "CommandOrControl+Alt+R");
     // Capture screen now: ⌃⌥⌘M on a Mac, Ctrl + Alt + Shift + M elsewhere (PILL-04; Ctrl / ⌘ + Alt + S before).
     let capture = if cfg!(target_os = "macos") { "Control+Alt+Super+M" } else { "CommandOrControl+Alt+Shift+M" };
@@ -27,6 +27,11 @@ fn the_defaults_are_the_documented_chords() {
     assert_eq!(defaults[&Action::CopyLast2Min], "CommandOrControl+Alt+Shift+C");
     assert_eq!(defaults[&Action::Dictation], "CommandOrControl+Shift+D");
     assert_eq!(defaults[&Action::Mark], "CommandOrControl+Shift+B");
+    // Held only during a call with screen help on (V2.3 plan, item 16): Help me now ⌃⌥H on a Mac and
+    // Ctrl + Alt + H elsewhere (not ⌥⌘H, Hide Others); Look at screen ⌃⌥⌘L on a Mac, Ctrl + Alt + Shift + L elsewhere.
+    assert_eq!(defaults[&Action::HelpNow], "Control+Alt+H");
+    let look = if cfg!(target_os = "macos") { "Control+Alt+Super+L" } else { "CommandOrControl+Alt+Shift+L" };
+    assert_eq!(defaults[&Action::LookAtScreen], look);
     assert!(
         !defaults.contains_key(&Action::VoiceNote),
         "voice-note capture ships without a default chord"
