@@ -85,14 +85,23 @@ impl PracticeRelay {
     }
 
     /// The new run's socket: the kept audio first, in order, then the microphone as it comes. False when nothing was
-    /// parked (this relay's run ended some other way: a new microphone opens).
+    /// parked (this relay's run ended some other way: a new microphone opens), and when that socket has closed already:
+    /// then what is left of the kept audio stays parked, and so does the microphone (its cap still covers it).
     pub fn resume(&self, target: UnboundedSender<Vec<u8>>) -> bool {
         let mut state = self.relay_state();
-        let Some(parked) = state.parked.take() else { return false };
-        for chunk in parked.audio {
-            if target.send(chunk).is_err() {
-                return true;
+        if target.is_closed() {
+            return false;
+        }
+        let Some(mut parked) = state.parked.take() else { return false };
+        while let Some(chunk) = parked.audio.pop_front() {
+            let len = chunk.len();
+            if let Err(unsent) = target.send(chunk) {
+                parked.audio.push_front(unsent.0);
+                state.parked = Some(parked);
+                return false;
             }
+            parked.bytes -= len;
+            parked.from_ms += (len / BYTES_PER_MS) as u64;
         }
         state.target = Some(target);
         true
@@ -127,6 +136,21 @@ mod tests {
         relay.push(vec![4; 32], false);
         assert_eq!(drain(&mut heard), [vec![2; 32], vec![3; 32], vec![4; 32]]);
         assert_eq!(relay.parked_since(), None);
+    }
+
+    #[test]
+    fn a_new_run_whose_socket_closed_already_leaves_the_audio_parked() {
+        let relay = PracticeRelay::new(unbounded_channel().0);
+        relay.park(2_000);
+        let (closed, gone) = unbounded_channel();
+        drop(gone);
+        assert!(!relay.resume(closed.clone()), "nothing kept yet, and still not resumed");
+        relay.push(vec![5; 32], false);
+        assert!(!relay.resume(closed), "not resumed");
+        assert_eq!(relay.parked_since(), Some(2_000), "still parked: the cap covers it");
+        let (new, mut heard) = unbounded_channel();
+        assert!(relay.resume(new));
+        assert_eq!(drain(&mut heard), [vec![5; 32]], "nothing of it lost");
     }
 
     #[test]

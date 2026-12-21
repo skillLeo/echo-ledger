@@ -139,6 +139,17 @@ struct HeldMic {
     parked_at: Option<Instant>,
 }
 
+/// What a practice run's socket gets of the microphone ([`SharedStream::resume_practice_mic`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Resume {
+    /// The microphone parked through a change of language, its gap's audio first.
+    Resumed,
+    /// None parked: a new one opens.
+    OpenNew,
+    /// Nothing: the run is no longer the stream's, practice ended, or its socket closed already.
+    Gone,
+}
+
 /// Why practice's microphone is held back; it hears again once no reason is left.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PracticeHold {
@@ -253,7 +264,11 @@ impl SharedStream {
             if steps.is_empty() {
                 return;
             }
-            self.practice_keep_mic.store(true, Ordering::SeqCst);
+            // Kept through the gap only when a run ends here: a restart that ends none (nothing open yet) leaves no flag
+            // for a later, unrelated end to keep the microphone by.
+            if steps.contains(&Step::Terminate) {
+                self.practice_keep_mic.store(true, Ordering::SeqCst);
+            }
             if !self.assist_starting_told.swap(true, Ordering::SeqCst) {
                 app.assist_starting();
             }
@@ -303,11 +318,13 @@ impl SharedStream {
         listening && !self.practice_held()
     }
 
-    /// Practice's microphone into `sink`, its run's socket: the one kept through a change of language gives the gap's
-    /// audio first; else a new one opens (any earlier one stops).
-    pub fn practice_mic_into(&self, app: &AppHandle, sink: tokio::sync::mpsc::UnboundedSender<Vec<u8>>) -> Result<(), AppError> {
-        if self.resume_practice_mic(sink.clone()) {
-            return Ok(());
+    /// Practice's microphone into `sink`, the socket of run `generation`: the one kept through a change of language gives
+    /// the gap's audio first; else a new one opens, outside the stream's lock (the device may take its time), and is put
+    /// in place only while that run is still the stream's ([`Self::place_practice_mic`]).
+    pub fn practice_mic_into(&self, app: &AppHandle, generation: u64, sink: tokio::sync::mpsc::UnboundedSender<Vec<u8>>) -> Result<(), AppError> {
+        match self.resume_practice_mic(generation, sink.clone()) {
+            Resume::Resumed | Resume::Gone => return Ok(()),
+            Resume::OpenNew => {}
         }
         let relay = Arc::new(PracticeRelay::new(sink));
         let (chunks, mut from_mic) = tokio::sync::mpsc::unbounded_channel();
@@ -319,28 +336,52 @@ impl SharedStream {
                 to.push(chunk, app.state::<crate::AppState>().stream.practice_held());
             }
         });
-        self.keep_practice_mic(Box::new(mic), relay);
+        self.place_practice_mic(generation, Box::new(mic), relay);
         Ok(())
     }
 
-    /// Keeps `mic` with its run, its audio through `relay` (any earlier microphone stops).
-    pub fn keep_practice_mic(&self, mic: Box<dyn PracticeMic>, relay: Arc<PracticeRelay>) {
-        let earlier = lock(&self.practice_mic).replace(HeldMic { mic, relay, parked_at: None });
-        if let Some(earlier) = earlier {
-            earlier.mic.stop();
-        }
+    /// Run `generation` is the stream's and practice wants it (asked under the order lock, so neither changes meanwhile).
+    fn runs_practice(&self, generation: u64) -> bool {
+        self.is_current(generation) && self.plan().wants(Feature::Practice)
     }
 
-    /// The new run's socket for the microphone parked through a change of language: the gap's audio first, then the
-    /// microphone as it comes. False when none waits parked.
-    pub fn resume_practice_mic(&self, sink: tokio::sync::mpsc::UnboundedSender<Vec<u8>>) -> bool {
+    /// Puts `mic` (its audio through `relay`) in place for run `generation`, under the stream's order lock: only while
+    /// that run is the stream's and practice still wants it, any earlier microphone stopping. Else it stops at once (the
+    /// practice ended, or a newer run took over, while it opened: what that has stays as it is). True when put in place.
+    pub fn place_practice_mic(&self, generation: u64, mic: Box<dyn PracticeMic>, relay: Arc<PracticeRelay>) -> bool {
+        let placed = {
+            let _order = lock(&self.order);
+            if self.runs_practice(generation) {
+                let earlier = lock(&self.practice_mic).replace(HeldMic { mic, relay, parked_at: None });
+                if let Some(earlier) = earlier {
+                    lock(&self.retired).push(earlier.mic);
+                }
+                true
+            } else {
+                lock(&self.retired).push(mic);
+                false
+            }
+        };
+        self.stop_retired();
+        placed
+    }
+
+    /// Run `generation`'s socket gets the microphone parked through a change of language, under the stream's order lock:
+    /// the gap's audio first, then the microphone as it comes.
+    pub fn resume_practice_mic(&self, generation: u64, sink: tokio::sync::mpsc::UnboundedSender<Vec<u8>>) -> Resume {
+        let _order = lock(&self.order);
+        if !self.runs_practice(generation) {
+            return Resume::Gone;
+        }
         let mut held = lock(&self.practice_mic);
-        let Some(held) = held.as_mut().filter(|h| h.parked_at.is_some()) else { return false };
+        let Some(held) = held.as_mut().filter(|h| h.parked_at.is_some()) else { return Resume::OpenNew };
+        // Its socket closed already: the microphone stays parked, under the cap ([`PRACTICE_PARK_MAX`]), until the run's
+        // end stops it.
         if !held.relay.resume(sink) {
-            return false;
+            return Resume::Gone;
         }
         held.parked_at = None;
-        true
+        Resume::Resumed
     }
 
     /// Practice's run ends for one in another language (`now_ms` since the practice started, at `at`): its microphone
@@ -765,7 +806,7 @@ async fn open_practice_run(app: &AppHandle, hooks: RunHooks) -> Result<(), AppEr
     }
     for (channel, sink) in senders {
         if channel == Channel::Mic {
-            state.stream.practice_mic_into(app, sink)?;
+            state.stream.practice_mic_into(app, generation, sink)?;
         }
     }
     Ok(())

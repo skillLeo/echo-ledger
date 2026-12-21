@@ -12,7 +12,7 @@ use desktop_lib::stt::one_stream::{
     Phase, STARTING, Shown, Step, StreamPlan, UNAVAILABLE, classify, message, plain_end, refusal_kind,
 };
 use desktop_lib::stt::practice_mic::PracticeRelay;
-use desktop_lib::stt::shared::{Carrier, PRACTICE_PARK_MAX, PRACTICE_URDU_LANGUAGE, PracticeHold, PracticeMic, SharedStream};
+use desktop_lib::stt::shared::{Carrier, PRACTICE_PARK_MAX, PRACTICE_URDU_LANGUAGE, PracticeHold, PracticeMic, Resume, SharedStream};
 
 /// The provider of a run: AssemblyAI, the one whose refusals the server counts.
 const AAI: Option<&str> = Some("assemblyai");
@@ -975,7 +975,7 @@ fn say_it_in_urdu_first_reopens_practice_s_run_in_urdu_and_a_new_practice_starts
     stream.want(&app, Feature::Practice);
     stream.started(&app, app.last_open());
     assert_eq!(app.opens(), 1);
-    let (stopped, _heard) = fake_mic(&stream);
+    let (stopped, _heard) = fake_mic(&stream, app.last_open());
     stream.set_practice_language(&app, Some(PRACTICE_URDU_LANGUAGE.into()));
     assert_eq!(stream.practice_language().as_deref(), Some("ur"));
     assert_eq!(app.opens(), 2, "its run reopens in it at once");
@@ -984,7 +984,7 @@ fn say_it_in_urdu_first_reopens_practice_s_run_in_urdu_and_a_new_practice_starts
     assert_eq!(*app.assist.lock().unwrap(), vec!["starting"]);
     assert!(!stopped.load(Ordering::SeqCst) && stream.practice_parked_since().is_some(), "parked for the new run");
     let (to_new, _new) = tokio::sync::mpsc::unbounded_channel();
-    assert!(stream.resume_practice_mic(to_new), "the new run gets it");
+    assert_eq!(stream.resume_practice_mic(app.last_open(), to_new), Resume::Resumed, "the new run gets it");
     assert_eq!(stream.practice_parked_since(), None);
     stream.started(&app, app.last_open());
     assert_eq!(*app.assist.lock().unwrap(), vec!["starting", "hearing"]);
@@ -1008,7 +1008,7 @@ fn say_it_in_urdu_first_reopens_practice_s_run_in_urdu_and_a_new_practice_starts
     assert!(shared.contains("let language = state.stream.practice_language().or(state.settings().transcription_language);"));
     // The new run gets the gap's audio first, its words timed from where that audio starts.
     assert!(shared.contains("let since_start = state.stream.practice_parked_since().unwrap_or_else(|| state.assist.practice_ms().unwrap_or(0));"));
-    assert!(shared.contains("state.stream.practice_mic_into(app, sink)?;"));
+    assert!(shared.contains("state.stream.practice_mic_into(app, generation, sink)?;"));
 }
 
 /// A test's practice microphone: says when it was stopped.
@@ -1020,11 +1020,12 @@ impl PracticeMic for FakeMic {
     }
 }
 
-/// Gives `stream` a practice microphone into a test's socket: whether it stopped, and what the socket heard.
-fn fake_mic(stream: &SharedStream) -> (Arc<AtomicBool>, tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>) {
+/// Gives run `generation` of `stream` a practice microphone into a test's socket, as its open does once the device is
+/// open: whether it stopped, and what the socket heard.
+fn fake_mic(stream: &SharedStream, generation: u64) -> (Arc<AtomicBool>, tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>) {
     let stopped = Arc::new(AtomicBool::new(false));
     let (socket, heard) = tokio::sync::mpsc::unbounded_channel();
-    stream.keep_practice_mic(Box::new(FakeMic(stopped.clone())), Arc::new(PracticeRelay::new(socket)));
+    stream.place_practice_mic(generation, Box::new(FakeMic(stopped.clone())), Arc::new(PracticeRelay::new(socket)));
     (stopped, heard)
 }
 
@@ -1034,7 +1035,7 @@ fn live_practice() -> (Recorder, SharedStream, Arc<AtomicBool>) {
     let stream = SharedStream::default();
     stream.want(&app, Feature::Practice);
     stream.started(&app, app.last_open());
-    let (stopped, _heard) = fake_mic(&stream);
+    let (stopped, _heard) = fake_mic(&stream, app.last_open());
     (app, stream, stopped)
 }
 
@@ -1056,7 +1057,7 @@ fn practice_s_microphone_fails_closed_whenever_nothing_listens() {
     stream.set_practice_language(&app, Some(PRACTICE_URDU_LANGUAGE.into()));
     stream.started(&app, app.last_open());
     let (to_new, _new) = tokio::sync::mpsc::unbounded_channel();
-    assert!(stream.resume_practice_mic(to_new));
+    assert_eq!(stream.resume_practice_mic(app.last_open(), to_new), Resume::Resumed);
     stream.set_practice_language(&app, None);
     assert_eq!(app.opens(), 2, "the third start waits for the start window");
     assert!(!stopped.load(Ordering::SeqCst));
@@ -1067,7 +1068,7 @@ fn practice_s_microphone_fails_closed_whenever_nothing_listens() {
     stream.set_practice_language(&app, Some(PRACTICE_URDU_LANGUAGE.into()));
     stream.started(&app, app.last_open());
     let (to_new, _new) = tokio::sync::mpsc::unbounded_channel();
-    assert!(stream.resume_practice_mic(to_new));
+    assert_eq!(stream.resume_practice_mic(app.last_open(), to_new), Resume::Resumed);
     stream.set_practice_language(&app, None);
     let parked = Instant::now();
     stream.tick(&app, parked + PRACTICE_PARK_MAX / 2, false);
@@ -1098,7 +1099,59 @@ fn practice_s_microphone_fails_closed_whenever_nothing_listens() {
     let terminate = &shared[shared.find("Step::Terminate => {").unwrap()..];
     assert!(terminate.contains("if self.practice_keep_mic.swap(false, Ordering::SeqCst) {\n                        self.park_practice_mic(app.practice_ms(), Instant::now());\n                    } else {\n                        self.retire_practice_mic();"));
     // A microphone taken off under the stream's lock stops once it is let go: every change, and each tick, stops them.
-    assert_eq!(shared.matches("self.stop_retired();").count(), 5, "change, change_for, the change of language, tick and stop_practice_mic");
+    assert_eq!(shared.matches("self.stop_retired();").count(), 6, "change, change_for, the change of language, tick, stop_practice_mic and place_practice_mic");
+}
+
+#[test]
+fn a_late_run_never_leaves_its_microphone_on_nor_takes_the_place_of_the_stream_s() {
+    let on = |stopped: &AtomicBool| !stopped.load(Ordering::SeqCst);
+    // The practice ends while its run's microphone opens: that microphone stops as it comes, nothing stays on.
+    let app = Recorder::default();
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Practice);
+    let late = app.last_open();
+    stream.started(&app, late);
+    stream.end_practice(&app);
+    let (stopped, _heard) = fake_mic(&stream, late);
+    assert!(!on(&stopped) && !stream.practice_mic_on(), "a stale run after the practice's end");
+    assert_eq!(stream.resume_practice_mic(late, tokio::sync::mpsc::unbounded_channel().0), Resume::Gone);
+    // A newer run (a change of language) puts its microphone in place before the older run's opens: the older one stops,
+    // the newer one stays on, and the older run resumes nothing.
+    let app = Recorder::default();
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Practice);
+    let older = app.last_open();
+    stream.started(&app, older);
+    stream.set_practice_language(&app, Some(PRACTICE_URDU_LANGUAGE.into()));
+    let newer = app.last_open();
+    assert_ne!(older, newer);
+    let (newer_stopped, mut newer_heard) = fake_mic(&stream, newer);
+    let (older_stopped, _older_heard) = fake_mic(&stream, older);
+    assert!(!on(&older_stopped), "the stale run's microphone stops");
+    assert!(on(&newer_stopped) && stream.practice_mic_on(), "the current run keeps hearing");
+    assert_eq!(stream.resume_practice_mic(older, tokio::sync::mpsc::unbounded_channel().0), Resume::Gone);
+    assert!(newer_heard.try_recv().is_err());
+    // A new run whose socket closed before it took the parked microphone: it stays parked, so the cap still stops it.
+    let (app, stream, stopped) = live_practice();
+    stream.set_practice_language(&app, Some(PRACTICE_URDU_LANGUAGE.into()));
+    let (closed, gone) = tokio::sync::mpsc::unbounded_channel();
+    drop(gone);
+    assert_eq!(stream.resume_practice_mic(app.last_open(), closed), Resume::Gone);
+    assert!(stream.practice_parked_since().is_some() && on(&stopped));
+    stream.tick(&app, Instant::now() + PRACTICE_PARK_MAX + Duration::from_secs(1), false);
+    assert!(!on(&stopped) && !stream.practice_mic_on(), "the cap covers it");
+    // A change of language before anything opened ends no run: no flag is left for a later end to keep the microphone by.
+    let shared = include_str!("../src/stt/shared.rs");
+    assert!(shared.contains("if steps.contains(&Step::Terminate) {\n                self.practice_keep_mic.store(true, Ordering::SeqCst);"));
+    // The device opens outside the stream's lock; the check and the placing are under it.
+    let into = &shared[shared.find("pub fn practice_mic_into(").unwrap()..];
+    let into = &into[..into.find("\n    }\n").unwrap()];
+    assert!(!into.contains("lock(&self.order)") && into.contains("self.place_practice_mic(generation, Box::new(mic), relay);"));
+    for function in ["pub fn place_practice_mic(", "pub fn resume_practice_mic("] {
+        let body = &shared[shared.find(function).unwrap()..];
+        let body = &body[..body.find("\n    }\n").unwrap()];
+        assert!(body.find("let _order = lock(&self.order);").unwrap() < body.find("self.runs_practice(generation)").unwrap(), "{function}");
+    }
 }
 
 #[test]
