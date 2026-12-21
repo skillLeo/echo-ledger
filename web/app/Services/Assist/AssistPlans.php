@@ -433,7 +433,7 @@ final class AssistPlans
     /**
      * The month's Light line for [$userId]'s live calls (CA-A10), in US cents left: once what is left of the live budget
      * is at or below it (`assist.light_from` of it spent, 90%), the deep jobs run on Light (the relay token's
-     * `budget.light_at_cents`; HTTP mode follows the same rule from V23-07). Null when there is nothing to switch: Practice,
+     * `budget.light_at_cents`; HTTP mode switches at the same point). Null when there is nothing to switch: Practice,
      * a plan with no tier above Light (Free), and the super admin.
      */
     public function lightAtCents(int $workspaceId, int $userId, bool $practice): ?int

@@ -88,15 +88,14 @@ Plan claims (since 1.10.1, all optional; absent, the relay behaves as before):
   server before 1.10.1). A token with `tiers` and no `deeper_left` is the super admin's: no session cap applies to
   it either (Go deeper's `deeper_per_session`, screen help's `looks_per_session`).
 - `budget.light_at_cents`: the month's Light line (CA-A10: 90 % of the month's budget spent), in US cents left. The
-  server works it out from its one setting (config/assist.php `light_from`); HTTP mode follows the same rule from
-  V23-07. Once
-  what the token has left, less what the session spent since, is at or below it, the deep jobs run on Light: the
-  mode steps down to `fast` (`mode_changed`, `reason: "budget"`), the card's Go deeper and screen help's run on the
-  fast model (quietly: no `upgrade_hint`, no unit counted, their usage records without `deeper`), plain looks on
-  `light_models`, and the app gets `notice` `budget_light` once (also when the mode was `fast` already, and right
-  after `ready` for a session that starts past the line; not again on a reconnect; never on Free or in Practice,
-  which have nothing above Light). Fast answers go on. A newer token above the line brings the mode asked for back
-  (`reason: "budget_restored"`). Absent: no such switch (the super admin).
+  server works it out from its one setting (config/assist.php `light_from`), which HTTP mode reads too (1.10.0), so
+  both switch at the same point. Once what the token has left, less what the session spent since, is at or below it,
+  the deep jobs run on Light: the mode steps down to `fast` (`mode_changed`, `reason: "budget"`), the card's Go deeper
+  and screen help's run on the fast model (quietly: no `upgrade_hint`, no unit counted, their usage records without
+  `deeper`), plain looks on `light_models`, and the app gets `notice` `budget_light` once (also when the mode was
+  `fast` already, and right after `ready` for a session that starts past the line; not again on a reconnect; never on
+  Free or in Practice, which have nothing above Light). Fast answers go on. A newer token above the line brings the
+  mode asked for back (`reason: "budget_restored"`). Absent: no such switch (the super admin).
 - `grace_left_secs`: grace seconds left this month after the live minutes ran out (below). Absent: the relay's
   `grace_minutes`, once per session.
 - `features`: the plan's features, of `screen_help` and `project_folder`. Absent: all of them. Without

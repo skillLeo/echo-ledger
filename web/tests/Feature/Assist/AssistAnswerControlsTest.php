@@ -234,10 +234,11 @@ it('shows a natural answer as plain sentences on every tier, even when the model
         ->and(AssistSuggestion::query()->withoutGlobalScopes()->latest('id')->firstOrFail()->text)->toBe(PLAIN_MADE);
     expect($models->requests[0]->prompt->text())->toContain('Style: natural.')->toContain('2 to 4 key words in ⟦ ⟧');
 })->with([
+    // Answers run on the answer route whatever the tier: the heavier models are Go deeper's.
     'fast' => ['fast', 'claude-haiku-5-5'],
     'balanced' => ['balanced', 'claude-haiku-5-5'],
-    'deep' => ['deep', 'claude-sonnet-5-5'],
-    'max' => ['max', 'claude-opus-5-5'],
+    'deep' => ['deep', 'claude-haiku-5-5'],
+    'max' => ['max', 'claude-haiku-5-5'],
 ]);
 
 it('shows a natural answer that followed the instruction as it is, and keeps the other levels\' bullets', function (string $hint, array $chunks, string $shown) {

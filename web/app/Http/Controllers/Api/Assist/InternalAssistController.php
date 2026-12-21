@@ -13,6 +13,7 @@ use App\Models\AssistUsage;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\UsageLedgerEntry;
 use App\Services\Assist\AssistPlans;
+use App\Services\Assist\AssistRoutes;
 use App\Services\CredentialVault;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
@@ -29,7 +30,11 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  */
 final class InternalAssistController extends Controller
 {
-    /** GET /api/internal/assist/providers: the provider keys (memory only on the relay), the models and the mode map. */
+    /**
+     * GET /api/internal/assist/providers: the provider keys (memory only on the relay), the models and the mode map, and
+     * since V23-07 the routes (AssistRoutes::forRelay): the relay takes them in place of its own, so Go deeper streams
+     * as the server says, with its fallback settings, and a route can be changed without an app update.
+     */
     public function providers(CredentialVault $vault): JsonResponse
     {
         $keys = [];
@@ -50,7 +55,8 @@ final class InternalAssistController extends Controller
         }
 
         // The usage kinds this server takes (1.9.0-s): a relay bills a kind it would refuse as `regenerate`.
-        return response()->json(['keys' => (object) $keys, 'models' => $models, 'modes' => $modes, 'usage_kinds' => array_values((array) config('assist.usage_kinds'))])->header('Cache-Control', 'no-store');
+        return response()->json(['keys' => (object) $keys, 'models' => $models, 'modes' => $modes, 'usage_kinds' => array_values((array) config('assist.usage_kinds')),
+            'routes' => AssistRoutes::forRelay()])->header('Cache-Control', 'no-store');
     }
 
     /**

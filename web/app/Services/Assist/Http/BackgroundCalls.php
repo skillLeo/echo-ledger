@@ -61,7 +61,7 @@ class BackgroundCalls
                     }
                     if ($event->usage !== null) {
                         $usage = $event->usage;
-                    } else {
+                    } elseif ($event->isText()) {
                         $text .= (string) $event->text;
                     }
                 }
