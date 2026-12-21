@@ -9,7 +9,9 @@ use App\Models\AssistSession;
 use App\Models\AssistUncharged;
 use App\Models\AssistUsage;
 use App\Models\Plan;
+use App\Models\Scopes\WorkspaceScope;
 use App\Models\UpgradeRequest;
+use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\AuditLog;
@@ -236,13 +238,18 @@ final class AssistPlans
     /**
      * US dollars this month's usage of [$userId]'s live sessions, or Practice's, cost. [$withPending] false leaves out
      * the reservations of calls still in flight (HTTP mode's mode choice follows what is spent, so it never moves for a
-     * call in flight; the gate that takes a reservation counts them).
+     * call in flight; the gate that takes a reservation counts them). Practice's include the speech its answers were
+     * heard with (PracticeSpeech, since 2.0.0-aw), from the usage ledger.
      */
     public function spent(int $userId, bool $practice, bool $withPending = true): float
     {
-        return (float) AssistUsage::query()->where('user_id', $userId)->where('occurred_at', '>=', $this->monthStart())
+        $models = (float) AssistUsage::query()->where('user_id', $userId)->where('occurred_at', '>=', $this->monthStart())
             ->when(! $withPending, fn ($q) => $q->where(fn ($w) => $w->whereNull('outcome')->orWhere('outcome', '!=', AssistBudget::PENDING)))
             ->whereIn('assist_session_id', $this->sessionsOf($userId, $practice)->select('id'))->sum('cost_usd');
+        $speech = $practice ? (float) UsageLedgerEntry::query()->withoutGlobalScope(WorkspaceScope::class)->where('user_id', $userId)
+            ->where('use_case', PracticeSpeech::USE_CASE)->where('billable', true)->where('occurred_at', '>=', $this->monthStart())->sum('cost_usd') : 0.0;
+
+        return $models + $speech;
     }
 
     /**
@@ -517,11 +524,15 @@ final class AssistPlans
         return $held;
     }
 
-    /** `402 budget_exhausted` when the month's assist time or model budget (live, or Practice's) is used up. */
-    public function assertLeft(int $workspaceId, int $userId, bool $practice): void
+    /**
+     * `402 budget_exhausted` when the month's assist time or model budget (live, or Practice's) is used up, or fewer
+     * than [$cents] US cents of the budget are left (a practice's speech token asks for a few minutes of speech); what
+     * [$exceptClaimOf]'s own relay token holds is left out (that session asking for more of its own).
+     */
+    public function assertLeft(int $workspaceId, int $userId, bool $practice, ?string $exceptClaimOf = null, int $cents = 1): void
     {
-        $left = $this->left($workspaceId, $userId, $practice);
-        if ($left['seconds_left'] <= 0 || $left['cents_left'] <= 0) {
+        $left = $this->left($workspaceId, $userId, $practice, $exceptClaimOf);
+        if ($left['seconds_left'] <= 0 || $left['cents_left'] < max(1, $cents)) {
             throw new ApiError(402, 'budget_exhausted', $practice
                 ? 'This month\'s Practice time is used up. It starts again next month.'
                 : 'This month\'s Live Assist time is used up. Captions keep working.', ['fallback' => $practice ? 'none' : 'captions_only']);

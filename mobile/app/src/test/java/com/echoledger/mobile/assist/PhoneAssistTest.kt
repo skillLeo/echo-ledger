@@ -3,6 +3,7 @@ package com.echoledger.mobile.assist
 import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.ui.v2.assist.AssistMessage
 import com.echoledger.mobile.ui.v2.assist.HintLevel
+import com.echoledger.mobile.ui.v2.assist.MeetingType
 import com.echoledger.mobile.ui.v2.assist.SendKind
 import com.echoledger.mobile.ui.v2.assist.ThinkingLevel
 import java.util.concurrent.CopyOnWriteArrayList
@@ -12,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -266,6 +268,67 @@ class PhoneAssistTest {
         older.send(SendKind.HelpNow)
         assertEquals("no second settings frame", "help_now", next().s("type"))
         older.end()
+    }
+
+    /** A one-click start (V23-10): the card asks what kind of call it is, beginning with the one last picked. */
+    @Test
+    fun `a one-click start sends the kind of call last picked, and a pick on the card goes once, never over a prep's own`() = runBlocking {
+        accept()
+        val assist = PhoneAssist(
+            "s1",
+            RelayGrant(wsUrl, "t1", null, emptyList()),
+            null,
+            Server(),
+            scope,
+            3600,
+            elapsed = { 0 },
+            oneClick = true,
+            startType = MeetingType.Interview
+        )
+        assertTrue(assist.oneClick)
+        assist.start()
+        // Queued before the relay is ready, it goes with the session's settings, in their frame.
+        val first = next()
+        assertEquals("context_update", first.s("type"))
+        assertTrue(first.containsKey("settings"))
+        assertEquals("interview", first["brief"]!!.jsonObject.s("meeting_type"))
+        assertTrue(AssistMessage.MeetingChosen(MeetingType.Interview) in assist.snapshot())
+        pumpReady(assist)
+
+        assist.setMeetingType(MeetingType.ExistingClient)
+        assist.setMeetingType(MeetingType.ExistingClient)
+        assist.send(SendKind.HelpNow)
+        val changed = next()
+        assertEquals("existing_client", changed["brief"]!!.jsonObject.s("meeting_type"))
+        assertEquals("the same pick again sends nothing", "help_now", next().s("type"))
+        assertEquals(
+            AssistMessage.MeetingChosen(MeetingType.ExistingClient),
+            assist.snapshot().last {
+                it is AssistMessage.MeetingChosen
+            }
+        )
+        assist.end()
+
+        // A session with a prep has its own type: nothing is sent at the start or from the card.
+        accept()
+        val prepared = PhoneAssist(
+            "s1",
+            RelayGrant(wsUrl, "t1", null, emptyList()),
+            MeetingType.Boss,
+            Server(),
+            scope,
+            3600,
+            elapsed = { 0 },
+            oneClick = false,
+            startType = MeetingType.Interview
+        )
+        prepared.start()
+        assertNull(next()["brief"])
+        prepared.setMeetingType(MeetingType.Interview)
+        prepared.send(SendKind.HelpNow)
+        assertEquals("help_now", next().s("type"))
+        assertFalse(prepared.snapshot().any { it is AssistMessage.MeetingChosen })
+        prepared.end()
     }
 
     /** Waits until [assist] has heard its relay's ready. */
@@ -968,6 +1031,32 @@ class PhoneAssistTest {
         assertEquals(listOf("true", "true", "false"), said.map { it.s("on") })
         assertEquals("no words: type, seq and on only", setOf("type", "seq", "on"), said[0].keys)
         assertNull(frames.poll(200, TimeUnit.MILLISECONDS))
+        // The card hears the stop once: a new question's answer waiting off the card takes it then.
+        val heard = runBlocking { assist.snapshot() }
+        assertEquals(1, heard.count { it == AssistMessage.MeStopped })
+        assist.end()
+    }
+
+    /** The card's own steps go into the history a card opened later replays, never back to the card that took them. */
+    @Test
+    fun `the card's own steps are kept for a card opened later`() = runBlocking {
+        accept()
+        val assist = session()
+        val heard = mutableListOf<AssistMessage>()
+        val listening = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { assist.messages.collect { heard += it } }
+        assist.recordLocal(AssistMessage.ShowWaiting)
+        assist.recordLocal(AssistMessage.HintSeen)
+        val history = assist.snapshot()
+        assertEquals(
+            listOf(AssistMessage.ShowWaiting, AssistMessage.HintSeen),
+            history.filter {
+                it == AssistMessage.ShowWaiting ||
+                    it == AssistMessage.HintSeen
+            }
+        )
+        kotlinx.coroutines.delay(100)
+        assertTrue("never sent to the card again: $heard", heard.none { it == AssistMessage.ShowWaiting || it == AssistMessage.HintSeen })
+        listening.cancel()
         assist.end()
     }
 

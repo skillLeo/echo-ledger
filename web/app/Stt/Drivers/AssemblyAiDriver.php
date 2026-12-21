@@ -74,6 +74,13 @@ final class AssemblyAiDriver implements SttProvider
      */
     public const FASTEST_MIN_SILENCE_DEFAULT = 80;
 
+    /**
+     * Since V23-32: while the Call Assistant listens, a line is checked for its end after at least this much silence
+     * (ms), instead of Fastest's 80, so fewer questions are split in two (docs: streaming/turn-detection,
+     * `min_turn_silence`). A slower setting of the admin's stays; plain captions keep theirs.
+     */
+    public const ASSIST_MIN_TURN_SILENCE = 128;
+
     /** The streaming model; the only one offered in Admin › Settings since the Universal-Streaming ones left AssemblyAI's docs. */
     public const STREAMING_MODEL = 'universal-3-6-pro';
 
@@ -150,7 +157,7 @@ final class AssemblyAiDriver implements SttProvider
             'encoding' => 'pcm_s16le',
             'sample_rate' => $request->sampleRate,
             'inactivity_timeout' => 120,
-            ...$this->turnSettings($model),
+            ...$this->turnSettings($model, $request->assist),
             'token' => $token,
         ], '', '&', PHP_QUERY_RFC3986);
         $wsUrl = 'wss://'.self::STREAM_HOST.'/v3/ws?'.$query;
@@ -273,11 +280,12 @@ final class AssemblyAiDriver implements SttProvider
 
     /**
      * The turn settings for the stream: `mode` on Universal-3.6 Pro (the model with the presets), and the preset's turn silences on every model (the budget Universal-Streaming models take
-     * those too). An unknown stored mode falls back to min_latency.
+     * those too). An unknown stored mode falls back to min_latency. [$assist]: captions the Call Assistant listens to,
+     * whose min_turn_silence is at least ASSIST_MIN_TURN_SILENCE (since V23-32).
      *
      * @return array<string, string|int>
      */
-    public function turnSettings(string $model): array
+    public function turnSettings(string $model, bool $assist = false): array
     {
         $mode = (string) $this->settings->get('assemblyai.streaming_mode', self::STREAMING_MODE_DEFAULT);
         if (! array_key_exists($mode, self::STREAMING_MODES)) {
@@ -287,6 +295,9 @@ final class AssemblyAiDriver implements SttProvider
         $silences = self::STREAMING_MODES[$mode];
         if ($mode === 'min_latency') {
             $silences['min_turn_silence'] = self::fastestMinSilence($this->settings->get('assemblyai.fastest_min_silence_ms'));
+        }
+        if ($assist) {
+            $silences['min_turn_silence'] = max(self::ASSIST_MIN_TURN_SILENCE, (int) $silences['min_turn_silence']);
         }
 
         if ($model === self::FAST_ENGLISH_MODEL) {

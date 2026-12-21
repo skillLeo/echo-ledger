@@ -35,4 +35,29 @@
     <string name="cv2_show_help">Show what it does</string>
     <string name="cv2_open">Open</string>
     <string name="cv2_closed">Closed</string>
+    <!-- V23-10 part 2. The plan's one line under the chips (HintCodes: the relay sends codes, the card holds the words). -->
+    <string name="cv2_hint_standard_locked">Go deeper uses the Standard model, which comes with Pro.</string>
+    <string name="cv2_hint_best_locked">Go deeper uses the Best model, which comes with Business.</string>
+    <string name="cv2_hint_screen_help_locked">Screen help isn\'t in your plan.</string>
+    <string name="cv2_hint_project_locked">Project folders aren\'t in your plan.</string>
+    <string name="cv2_hint_deeper_used_up">This month\'s Go deeper is used up. Fast answers continue.</string>
+    <string name="cv2_hint_deeper_grace">Go deeper is off for the rest of this call. Fast answers continue.</string>
+    <string name="cv2_hint_budget_light">Using fast answers to save your hours this month.</string>
+    <string name="cv2_hint_live_minutes_used">Your live minutes for this month are used. Your notes stay here.</string>
+    <string name="cv2_see_plans">See plans</string>
+    <!-- Go deeper's upgrade line also offers to go on with fast answers (it puts the line away). -->
+    <string name="cv2_keep_fast">Keep fast answers</string>
+    <!-- Never swap the text being read: a better answer or a new question waits behind its bar until Show. -->
+    <string name="cv2_better_ready">Better answer ready</string>
+    <string name="cv2_new_question">New question: %1$s</string>
+    <string name="cv2_new_question_plain">New question</string>
+    <string name="cv2_show">Show</string>
+    <!-- A one-click start (no prep): what kind of call it is, the last one used chosen. -->
+    <string name="cv2_type_label">Type of call</string>
+    <string name="cv2_type_interview">Job interview</string>
+    <string name="cv2_type_client">Client or boss meeting</string>
+    <string name="cv2_new_answer_said">New answer: %1$s</string>
+    <!-- The recording notification's one action, by the Call Assistant's state. -->
+    <string name="cv2_notify_get_help">Get help on this call</string>
+    <string name="cv2_notify_show_card">Show assistant card</string>
 </resources>
