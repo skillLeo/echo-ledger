@@ -616,11 +616,12 @@ takes about 20 seconds. Nothing is recorded and no minutes are used.
 
 **During the call**, the Call Assistant card can show these lines (never in Practice):
 
-- **I can't hear the other person yet.** The call has run 10 seconds and nothing has come from the other side. Press
-  **Fix it**: on a Mac it opens **System Audio Recording**, where you turn on EchoLedger; on Windows it opens the sound
-  output, where you choose the speakers or headphones the call plays through. When you come back to the card,
-  EchoLedger listens to the other side again by itself; if the line stays, press **Try again**. The line goes away once
-  the other person is heard, and doesn't show while the card is paused.
+- **I can't hear the other person yet.** The call has run 10 seconds and nothing has come from the other side. The
+  line goes away once the other person is heard, and doesn't show while the card is paused.
+  - On a Mac, **Fix it** opens **System Audio Recording**. Turn on EchoLedger there, then press **Try again** on the
+    card. If that doesn't help, quit and reopen EchoLedger.
+  - On Windows, the line says to choose the speakers or headset the call plays through, and **Fix it** opens the sound
+    output, where you choose them. There is no **Try again** on Windows.
 - **Reconnecting. Your notes work offline.** The connection has been gone for 5 seconds. Press **Your notes** to see
   your opening (or your introduction), your stories and your questions to ask, from your prep. They are kept on this
   computer, so they work without the internet. **Hide your notes** closes them; **Connected again.** says the
@@ -1243,8 +1244,9 @@ nothing is recorded or kept unless you switch saving on.
 - A muted call or a sound that is turned all the way down also gives silence.
 
 **The Call Assistant says "I can't hear the other person yet"**
-- Press **Fix it** on the card. On a Mac, turn on EchoLedger in System Audio Recording; on Windows, choose the speakers
-  or headphones the call plays through. Then go back to the card, or press **Try again**.
+- On a Mac, press **Fix it** on the card and turn on EchoLedger in System Audio Recording, then press **Try again** on
+  the card. If that doesn't help, quit and reopen EchoLedger.
+- On Windows, press **Fix it** and choose the speakers or headset the call plays through.
 - Before your next call, run **Check my setup** on the Call Assistant page (section 6c).
 
 **My call was not recorded**
