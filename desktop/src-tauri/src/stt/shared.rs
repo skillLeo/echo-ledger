@@ -62,6 +62,9 @@ pub trait Carrier {
     fn assist_starting(&self) {}
     /// Starts the stream's once-a-second ticker: [`SharedStream::tick`] until it answers false.
     fn start_ticking(&self);
+    /// The server refused practice's speech token for good ([`PracticeStop`]): the practice stops or is parked, with
+    /// its own line on the card. The stream has stopped already and never asks for another token.
+    fn practice_stopped(&self, _stop: PracticeStop) {}
 }
 
 #[derive(Default)]
@@ -324,11 +327,19 @@ impl SharedStream {
     /// connection backs off, and a refusal with plain words of the server's own shows them. A run that found its
     /// recording gone ends the stream.
     pub fn open_failed(&self, app: &impl Carrier, generation: u64, e: AppError) {
+        let mut practice_stop = None;
         self.change_for(app, generation, |plan| {
             eprintln!("[echoledger] live stream: run {generation} did not open ({})", e.code().unwrap_or("error"));
             let now = Instant::now();
             if e.to_string() == STALE_RUN {
                 return plan.stop();
+            }
+            // Practice's own run refused for good (API 2.0.0-ax): it stops, never asking for a second token.
+            if plan.wants(Feature::Practice) && !plan.wants(Feature::Captions) && !plan.wants(Feature::Assist) {
+                practice_stop = PracticeStop::of(&e);
+                if practice_stop.is_some() {
+                    return plan.stop();
+                }
             }
             match open_failure(&e) {
                 OpenFailure::Queued(wait) => plan.queued(now, wait),
@@ -341,6 +352,10 @@ impl SharedStream {
                 }
             }
         });
+        // Outside the stream's order: stopping the practice ends its part of the plan too.
+        if let Some(stop) = practice_stop {
+            app.practice_stopped(stop);
+        }
     }
 
     /// One second of the ticker (`now`; `slept`: the computer slept since the last one): lingers, waits and opens that
@@ -491,6 +506,10 @@ impl Carrier for AppHandle {
         crate::assist::live::stream_starting(self);
     }
 
+    fn practice_stopped(&self, stop: PracticeStop) {
+        crate::assist::live::stop_practice(self, stop);
+    }
+
     fn start_ticking(&self) {
         let app = self.clone();
         tauri::async_runtime::spawn(async move {
@@ -559,17 +578,47 @@ pub fn open_failure(e: &AppError) -> OpenFailure {
     }
 }
 
-/// The token practice hears with: dictation's. Live captions' token needs an open recording session, and a practice
-/// records nothing; dictation's is the microphone alone, as practice is.
+/// How practice's run hears: as dictation does (its engine and tuning, the microphone alone). Live captions' token needs
+/// an open recording session, and a practice records nothing.
 pub const PRACTICE_USE_CASE: &str = "dictation";
 
-/// What a practice's speech is reported as (`POST /api/usage`), with its Live Assist session: the practice minutes,
-/// never dictation's.
+/// What a practice's speech token is asked for as (`POST /api/stt/token`, API 2.0.0-ax) and its speech reported as
+/// (`POST /api/usage`), with its Live Assist practice session: Practice's budget, never the person's minutes.
 pub const PRACTICE_USAGE: &str = "practice";
 
-/// Practice's run (V23-08): dictation's token ([`PRACTICE_USE_CASE`]) and one socket for the microphone, which opens
-/// alone (`audio::mic_only`: no recording, no file). Its words go to Live Assist as the person's turns
-/// ([`PRACTICE_RUN`]); its usage goes as [`PRACTICE_USAGE`] with the practice's session.
+/// Why the server refused practice's speech token for good (API 2.0.0-ax), so it never asks for another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PracticeStop {
+    /// `402 budget_exhausted`: this month's Practice time is used up. The practice stops, saying so.
+    Budget,
+    /// `409` (`session_ended`): the practice ended on the server (deleted, ended, left too long, too old). It is parked
+    /// on the card as it was.
+    Ended,
+}
+
+impl PracticeStop {
+    /// Reads a refused token (pure): none for anything else (the stream's own handling: a wait, a retry, a note).
+    pub fn of(e: &AppError) -> Option<Self> {
+        match e.status() {
+            Some(402) => Some(Self::Budget),
+            Some(409) => Some(Self::Ended),
+            _ => None,
+        }
+    }
+
+    /// How the card hears of it (`ended`'s reason).
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::Budget => "practice_budget",
+            Self::Ended => "practice_parked",
+        }
+    }
+}
+
+/// Practice's run (V23-08): heard as dictation ([`PRACTICE_USE_CASE`]) on one socket for the microphone, which opens
+/// alone (`audio::mic_only`: no recording, no file), with a token asked for as [`PRACTICE_USAGE`] for the practice's
+/// session (refused for good: [`PracticeStop`]). Its words go to Live Assist as the person's turns ([`PRACTICE_RUN`]);
+/// its usage goes as [`PRACTICE_USAGE`] with the practice's session.
 async fn open_practice_run(app: &AppHandle, hooks: RunHooks) -> Result<(), AppError> {
     let state = app.state::<crate::AppState>();
     let generation = hooks.generation;
@@ -577,7 +626,7 @@ async fn open_practice_run(app: &AppHandle, hooks: RunHooks) -> Result<(), AppEr
     let language = state.stream.practice_language().or(state.settings().transcription_language);
     // Its words are timed from the practice's start, as its questions are (the report puts each answer after its own).
     let since_start = state.assist.practice_ms().unwrap_or(0);
-    let hooks = RunHooks { usage: Some(super::UsageAs { use_case: PRACTICE_USAGE.to_string(), session_id: state.assist.session_id() }), ..hooks };
+    let hooks = RunHooks { usage: Some(super::UsageAs { use_case: PRACTICE_USAGE.to_string(), session_id: state.assist.practice_id() }), ..hooks };
     let senders = state.live.start_shared(app, PRACTICE_USE_CASE, &[Channel::Mic], &[], since_start, None, language, hooks, PRACTICE_RUN.to_string()).await?;
     if !state.stream.is_current(generation) {
         return Ok(());

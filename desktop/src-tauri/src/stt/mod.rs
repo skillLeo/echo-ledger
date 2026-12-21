@@ -114,7 +114,7 @@ struct Live {
 pub type Senders = Vec<(Channel, UnboundedSender<Vec<u8>>)>;
 
 /// What a run of the one stream (PILL-05) adds to its sockets: its number, so a late end or Begin of an older run is
-/// ignored, its audio gate, and what its usage is reported as when that isn't its token's use case.
+/// ignored, its audio gate, and what its token is asked for and its usage reported as when that isn't its use case.
 #[derive(Clone)]
 pub struct RunHooks {
     pub generation: u64,
@@ -122,8 +122,9 @@ pub struct RunHooks {
     pub usage: Option<UsageAs>,
 }
 
-/// What a run's usage report says it was (a practice: `practice` and its Live Assist session, so the server counts it
-/// against the practice minutes, never as dictation).
+/// What a run's token is asked for as and its usage report says it was (a practice: `practice` and its Live Assist
+/// session, API 2.0.0-ax, so the server grants it against Practice's budget and counts it there, never as dictation).
+/// The run itself still hears as its use case does (a practice: as dictation, the microphone alone).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UsageAs {
     pub use_case: String,
@@ -255,7 +256,9 @@ impl LiveCaptions {
         hooks: RunHooks,
         recording: String,
     ) -> AppResult<Senders> {
-        let granted = grants_for(app, use_case, channels, session_id.as_deref(), language).await?;
+        // The token is asked for as the run is reported (a practice's: `practice` with its session); a call's as its own.
+        let (token_use_case, token_session) = reported_as(use_case, session_id.clone(), hooks.usage.as_ref());
+        let granted = grants_for(app, &token_use_case, channels, token_session.as_deref(), language).await?;
         let stream = &app.state::<crate::AppState>().stream;
         let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
         // Checked under the lock the stream's Terminate also takes: a run ended meanwhile never registers.
