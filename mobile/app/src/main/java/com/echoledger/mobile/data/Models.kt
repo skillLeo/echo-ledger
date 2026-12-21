@@ -76,8 +76,14 @@ data class ServerConfig(
     /** Since 2.0.0-g: the person's design (classic or the new one) and which switch to offer; null on an older server. */
     @SerialName("ui_design") val uiDesign: UiDesignDto? = null,
     /** Since 2.1: how to reach support outside the app; null on an older server. */
-    val support: SupportDto? = null
+    val support: SupportDto? = null,
+    /** Since 2.0.0-x, behind `call_rules`: the choices kept for the account (only `preferences` is read here). */
+    @SerialName("call_rules") val callRules: CallRulesConfigDto? = null
 )
+
+/** `call_rules` of `GET /api/config`: [preferences] (`hide_live_words`, `private_calls_migrated`…), read leniently. */
+@Serializable
+data class CallRulesConfigDto(val preferences: kotlinx.serialization.json.JsonObject? = null)
 
 /**
  * `GET /api/config` `support` (since 2.1): the WhatsApp number to show ([whatsapp], "+92 310 1111571") and the link that
