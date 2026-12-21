@@ -1,4 +1,5 @@
-// V23-27 on the card, both looks: "I can't hear the other person yet" with Fix it only while the other side is silent,
+// V23-27 on the card, both looks: "I can't hear the other person yet" with Fix it only while the other side is silent
+// (then a Mac's Try again and what came of it, or Windows's speakers, kept in the card's state across hide and show),
 // Your notes from the prep held on this computer while the connection is down (nothing asked of the network), and
 // headphones suggested once; never in a practice; English and Urdu.
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,12 +11,12 @@ import type { AssistMessage, YourNotes } from "./adapter";
 import AssistApp from "./AssistApp";
 import { AssistCard } from "./AssistCard";
 import { AssistCardV2 } from "./AssistCardV2";
-import { EMPTY_CARD, cardReducer, type CardState } from "./card";
+import { EMPTY_CARD, cardReducer, type CallLineAction, type CardState } from "./card";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
-const play = (messages: readonly AssistMessage[], from: CardState = EMPTY_CARD) => messages.reduce(cardReducer, from);
+const play = (messages: readonly (AssistMessage | CallLineAction)[], from: CardState = EMPTY_CARD) => messages.reduce(cardReducer, from);
 const STARTED = { type: "started", session_id: "as-1", practice: false, mode: "balanced", allowed_modes: ["balanced"], meeting_type: "existing_client",
   title: "Mehran Foods call", source_app: "zoom", started_at: new Date().toISOString() } as unknown as AssistMessage;
 const READY: AssistMessage = { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced"], resumed: false, practice: false, meeting_type: "existing_client" };
@@ -26,9 +27,16 @@ const NOTES: YourNotes = {
   ask: ["Can your team send the API keys by Wednesday?", "Who signs off phase two?"],
 };
 const notes: AssistMessage = { type: "notes", ...NOTES };
+/** The other side unheard, on a Mac (its system side can be opened again) or on Windows. */
+const SILENT_MAC: AssistMessage = { type: "other_silent", on: true, can_retry: true };
+const SILENT_WINDOWS: AssistMessage = { type: "other_silent", on: true, can_retry: false };
+const MAC_ALLOW = "I can't hear the other person yet. Once you've allowed it, press Try again.";
+const MAC_RETRIED = "Listening again. If they're still quiet, quit and reopen EchoLedger.";
+const MAC_FAILED = "That didn't help. Quit and reopen EchoLedger to use the new setting.";
+const WINDOWS_SPEAKERS = "I can't hear the other person yet. Choose the speakers or headset your call plays through.";
 const actions = () => ({ onSend: vi.fn(), onMode: vi.fn(), onHint: vi.fn(), onThinking: vi.fn(), onMute: vi.fn(), onHide: vi.fn(), onCopyConsent: vi.fn(),
   onStartOffer: vi.fn(), onDismissOffer: vi.fn(), onEndAndStart: vi.fn(), onKeepRunning: vi.fn(), onCopy: vi.fn(), onFixAudio: vi.fn(), onRetryAudio: vi.fn(),
-  onHeadphonesShown: vi.fn() });
+  onHeadphonesShown: vi.fn(), onHeadphonesOk: vi.fn() });
 type Look = "classic" | "v2";
 const card = (look: Look, state: CardState, a: ReturnType<typeof actions>, paused = false) =>
   look === "v2"
@@ -59,10 +67,27 @@ describe("the card's state for the other side, the connection, the notes and hea
     const next = play([{ ...STARTED, session_id: "as-2" } as AssistMessage], ended);
     expect([next.notes, next.headphones]).toEqual([null, false]);
   });
+
+  it("keeps how far Fix it got while the other side stays unheard, starting over with a new silence; OK takes headphones away", () => {
+    const s = play([STARTED, READY]);
+    expect(play([{ type: "audio_fix", step: "opened" }], s).audioFix, "nothing to fix while they are heard").toBe("none");
+    const mac = play([SILENT_MAC, { type: "audio_fix", step: "opened" }], s);
+    expect([mac.canRetry, mac.audioFix]).toEqual([true, "opened"]);
+    expect(play([{ type: "audio_fix", step: "failed" }], mac).audioFix).toBe("failed");
+    // Said again while still unheard (a window reading the snapshot): the step stays.
+    expect(play([SILENT_MAC], mac).audioFix).toBe("opened");
+    const heard = play([{ type: "other_silent", on: false }], mac);
+    expect(heard.audioFix).toBe("none");
+    expect(play([SILENT_MAC], heard).audioFix, "a new silence starts at Fix it").toBe("none");
+    expect(play([{ type: "ended" }], mac).audioFix).toBe("none");
+    // A core that doesn't say it can retry (Windows): no Try again.
+    expect(play([{ type: "other_silent", on: true }], s).canRetry).toBe(false);
+    expect(play([{ type: "headphones" }, { type: "headphones_ok" }], s).headphones).toBe(false);
+  });
 });
 
 describe.each<Look>(["classic", "v2"])("the %s card's lines (V23-27)", (look) => {
-  it("says it can't hear the other person only while the other side is silent; Fix it opens the call's audio setting, then Try again", () => {
+  it("says it can't hear the other person only while the other side is silent; on a Mac, Fix it, then Try again in its place, then what came of it", () => {
     const a = actions();
     const { rerender } = draw(look, play([STARTED, READY]), a);
     expect(screen.queryByText("I can't hear the other person yet.")).toBeNull();
@@ -70,23 +95,53 @@ describe.each<Look>(["classic", "v2"])("the %s card's lines (V23-27)", (look) =>
     const region = said();
     expect(region).toHaveAttribute("role", "status");
     expect(region).toBeEmptyDOMElement();
-    const silent = play([STARTED, READY, { type: "other_silent", on: true }]);
+    const silent = play([STARTED, READY, SILENT_MAC]);
     rerender(card(look, silent, a));
     expect(said()).toBe(region);
     expect(region).toHaveTextContent("I can't hear the other person yet.");
     const line = screen.getByTestId("assist-other-silent");
     expect(line).toHaveTextContent("I can't hear the other person yet.");
-    const fix = within(line).getByRole("button", { name: "Fix it" });
-    fireEvent.click(fix);
+    fireEvent.click(within(line).getByRole("button", { name: "Fix it" }));
     expect(a.onFixAudio).toHaveBeenCalledTimes(1);
-    // The same button, in the same place, now opens the call's sound again.
-    expect(line).toHaveTextContent("I can't hear the other person yet. Once you've allowed it, press Try again.");
+    // Fix it's step is the card's state (its window's reducer), not the line's own.
+    const opened = play([{ type: "audio_fix", step: "opened" }], silent);
+    rerender(card(look, opened, a));
+    expect(line).toHaveTextContent(MAC_ALLOW);
+    expect(region).toHaveTextContent(MAC_ALLOW);
+    // One button, in Fix it's place.
+    expect(within(line).getAllByRole("button").map((b) => b.textContent)).toEqual(["Try again"]);
     fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
     expect(a.onRetryAudio).toHaveBeenCalledTimes(1);
+    rerender(card(look, play([{ type: "audio_fix", step: "retried" }], opened), a));
+    expect(line).toHaveTextContent(MAC_RETRIED);
+    expect(within(line).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    // The retry couldn't be: said, with nothing left to press.
+    rerender(card(look, play([{ type: "audio_fix", step: "failed" }], opened), a));
+    expect(line).toHaveTextContent(MAC_FAILED);
+    expect(region).toHaveTextContent(MAC_FAILED);
+    expect(within(line).queryByRole("button")).toBeNull();
     const heard = play([{ type: "other_silent", on: false }], silent);
     rerender(card(look, heard, a));
     expect(screen.queryByTestId("assist-other-silent")).toBeNull();
     expect(region).toBeEmptyDOMElement();
+  });
+
+  it("on Windows, Fix it stays and says to choose the call's speakers or headset; never Try again", () => {
+    const a = actions();
+    const silent = play([STARTED, READY, SILENT_WINDOWS]);
+    const { rerender } = draw(look, silent, a);
+    const line = screen.getByTestId("assist-other-silent");
+    expect(line).toHaveTextContent("I can't hear the other person yet.");
+    fireEvent.click(within(line).getByRole("button", { name: "Fix it" }));
+    expect(a.onFixAudio).toHaveBeenCalledTimes(1);
+    rerender(card(look, play([{ type: "audio_fix", step: "opened" }], silent), a));
+    expect(line).toHaveTextContent(WINDOWS_SPEAKERS);
+    expect(line).not.toHaveTextContent("allowed");
+    expect(said()).toHaveTextContent(WINDOWS_SPEAKERS);
+    expect(within(line).getAllByRole("button").map((b) => b.textContent)).toEqual(["Fix it"]);
+    fireEvent.click(within(line).getByRole("button", { name: "Fix it" }));
+    expect(a.onFixAudio).toHaveBeenCalledTimes(2);
+    expect(a.onRetryAudio).not.toHaveBeenCalled();
   });
 
   it("hides the line while the card is paused", () => {
@@ -146,7 +201,7 @@ describe.each<Look>(["classic", "v2"])("the %s card's lines (V23-27)", (look) =>
     expect(said()).toHaveTextContent("Your microphone hears the other person through your speakers. Headphones stop that.");
     expect(a.onHeadphonesShown).toHaveBeenCalledTimes(1);
     fireEvent.click(within(tip).getByRole("button", { name: "OK" }));
-    expect(screen.queryByTestId("assist-headphones")).toBeNull();
+    expect(a.onHeadphonesOk).toHaveBeenCalledTimes(1);
     unmount();
     const practice = play([{ ...STARTED, practice: true } as AssistMessage, notes, { ...READY, practice: true }, { type: "other_silent", on: true }, { type: "offline", on: true }, { type: "headphones" }]);
     draw(look, practice);
@@ -156,11 +211,22 @@ describe.each<Look>(["classic", "v2"])("the %s card's lines (V23-27)", (look) =>
   it("in Urdu", async () => {
     resetLanguageForTests(ur as Record<string, string>);
     await act(() => setLanguage("ur", { root: false }));
-    draw(look, play([STARTED, notes, READY, { type: "other_silent", on: true }, { type: "offline", on: true }]));
-    expect(stripIsolates(screen.getByTestId("assist-other-silent").textContent ?? "")).toContain("مجھے ابھی دوسرے شخص کی آواز نہیں آ رہی۔");
+    const silent = play([STARTED, notes, READY, SILENT_MAC, { type: "offline", on: true }]);
+    const { rerender } = draw(look, silent);
+    const line = () => stripIsolates(screen.getByTestId("assist-other-silent").textContent ?? "");
+    expect(line()).toContain("مجھے ابھی دوسرے شخص کی آواز نہیں آ رہی۔");
     expect(screen.getByRole("button", { name: "ٹھیک کریں" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "آپ کے نوٹس" }));
     expect(screen.getByRole("heading", { name: "پوچھنے کے سوالات" })).toBeInTheDocument();
+    const words = ur as Record<string, string>;
+    rerender(card(look, play([{ type: "audio_fix", step: "opened" }], silent), actions()));
+    expect(line()).toContain(words[MAC_ALLOW]);
+    expect(screen.getByRole("button", { name: "دوبارہ کوشش کریں" })).toBeInTheDocument();
+    rerender(card(look, play([{ type: "audio_fix", step: "failed" }], silent), actions()));
+    expect(line()).toContain(words[MAC_FAILED]);
+    rerender(card(look, play([SILENT_WINDOWS, { type: "audio_fix", step: "opened" }], silent), actions()));
+    expect(line()).toContain(words[WINDOWS_SPEAKERS]);
+    for (const key of [MAC_ALLOW, MAC_RETRIED, MAC_FAILED, WINDOWS_SPEAKERS]) expect(words[key], key).toBeTruthy();
   });
 });
 
@@ -174,21 +240,61 @@ describe("the card window's Fix it and headphones", () => {
     respond("assist_headphones_shown", null);
   });
 
-  it("opens a Mac's System Audio Recording or Windows's sound output (the core's call_audio), and opens the call's sound again once the window is back", async () => {
+  const silentCard = async (silent: AssistMessage) => {
     render(<AssistApp />);
     await act(flushAsync);
-    for (const m of [STARTED, READY, { type: "other_silent", on: true } as AssistMessage]) await act(() => emitEvent("assist:message", m));
-    await act(() => { window.dispatchEvent(new Event("focus")); });
-    expect(callsOf("capture_retry_system"), "nothing to retry before Fix it").toEqual([]);
-    fireEvent.click(await screen.findByRole("button", { name: "Fix it" }));
+    for (const m of [STARTED, READY, silent]) await act(() => emitEvent("assist:message", m));
+    return within(await screen.findByTestId("assist-other-silent"));
+  };
+
+  it("on a Mac, Fix it opens System Audio Recording (the core's call_audio), then Try again opens the call's sound again and says so", async () => {
+    const line = await silentCard(SILENT_MAC);
+    fireEvent.click(line.getByRole("button", { name: "Fix it" }));
     await act(flushAsync);
     expect(callsOf("open_privacy_settings")).toEqual([{ kind: "call_audio" }]);
-    await act(async () => { window.dispatchEvent(new Event("focus")); await flushAsync(); });
-    await act(async () => { window.dispatchEvent(new Event("focus")); await flushAsync(); });
-    expect(callsOf("capture_retry_system"), "once, as the person comes back").toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(callsOf("capture_retry_system"), "nothing retried until Try again").toEqual([]);
+    expect(screen.getByTestId("assist-other-silent")).toHaveTextContent(MAC_ALLOW);
+    fireEvent.click(line.getByRole("button", { name: "Try again" }));
     await act(flushAsync);
-    expect(callsOf("capture_retry_system")).toHaveLength(2);
+    expect(callsOf("capture_retry_system")).toHaveLength(1);
+    expect(screen.getByTestId("assist-other-silent")).toHaveTextContent(MAC_RETRIED);
+  });
+
+  it("says so when Try again couldn't open the call's sound again (capture_retry_system false), with nothing left to press", async () => {
+    respond("capture_retry_system", false);
+    const line = await silentCard(SILENT_MAC);
+    fireEvent.click(line.getByRole("button", { name: "Fix it" }));
+    await act(flushAsync);
+    fireEvent.click(line.getByRole("button", { name: "Try again" }));
+    await act(flushAsync);
+    expect(callsOf("capture_retry_system")).toHaveLength(1);
+    expect(screen.getByTestId("assist-other-silent")).toHaveTextContent(MAC_FAILED);
+    expect(screen.getByTestId("assist-call-lines-said")).toHaveTextContent(MAC_FAILED);
+    expect(line.queryByRole("button")).toBeNull();
+  });
+
+  it("on Windows, Fix it opens the sound output and says to choose the call's speakers; nothing is retried", async () => {
+    const line = await silentCard(SILENT_WINDOWS);
+    fireEvent.click(line.getByRole("button", { name: "Fix it" }));
+    await act(flushAsync);
+    expect(callsOf("open_privacy_settings")).toEqual([{ kind: "call_audio" }]);
+    expect(screen.getByTestId("assist-other-silent")).toHaveTextContent(WINDOWS_SPEAKERS);
+    expect(line.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(callsOf("capture_retry_system")).toEqual([]);
+  });
+
+  it("keeps Fix it's step and a headphones OK while the card is hidden and shown again", async () => {
+    await silentCard(SILENT_MAC);
+    await act(() => emitEvent("assist:message", { type: "headphones" } as AssistMessage));
+    fireEvent.click(screen.getByRole("button", { name: "Fix it" }));
+    fireEvent.click(within(screen.getByTestId("assist-headphones")).getByRole("button", { name: "OK" }));
+    await act(flushAsync);
+    await act(() => emitEvent("assist:visibility", false));
+    expect(screen.queryByTestId("assist-other-silent")).toBeNull();
+    await act(() => emitEvent("assist:visibility", true));
+    expect(screen.getByTestId("assist-other-silent")).toHaveTextContent(MAC_ALLOW);
+    expect(within(screen.getByTestId("assist-other-silent")).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.queryByTestId("assist-headphones")).toBeNull();
   });
 
   it("saves headphones as shown once the card drew them, never before", async () => {

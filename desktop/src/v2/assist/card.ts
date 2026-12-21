@@ -137,13 +137,30 @@ export type CardState = {
   prepId: string | null;
   /** V23-27: the call has recorded a while with nothing from the other side: "I can't hear the other person yet." */
   otherSilent: boolean;
+  /** V23-27: this computer opens the call's system side again without a restart (a Mac's Try again). */
+  canRetry: boolean;
+  /** V23-27: how far Fix it got while the other side is unheard (kept while the card is hidden; a new silence starts over). */
+  audioFix: AudioFix;
   /** V23-27: the connection has been down a while: the card says so and offers Your notes. */
   offline: boolean;
   /** V23-27: the prep's notes, held on this computer for when the connection is down; null without a prep's. */
   notes: YourNotes | null;
-  /** V23-27: the microphone hears the other side through the speakers: the card suggests headphones (once). */
+  /** V23-27: the microphone hears the other side through the speakers: the card suggests headphones (once, until OK). */
   headphones: boolean;
 };
+
+/**
+ * Fix it's steps for "I can't hear the other person yet" (V23-27): `opened` the system's settings, `retried` the call's
+ * system side opened again (Try again), `failed` it couldn't be.
+ */
+export type AudioFix = "none" | "opened" | "retried" | "failed";
+
+/** The card's own actions on its call lines (V23-27), kept in its state so they survive the card being hidden. */
+export type CallLineAction =
+  /** Fix it was pressed, or Try again answered. */
+  | { type: "audio_fix"; step: Exclude<AudioFix, "none"> }
+  /** The headphones line's OK. */
+  | { type: "headphones_ok" };
 
 export const EMPTY_CARD: CardState = {
   sessionId: null, rewrites: null, title: null, sourceApp: null, startedAt: null, model: null, connected: false, practice: false, meetingType: null, mode: "balanced", requestedMode: null, allowedModes: [], suggestions: [], shownId: null, turns: {},
@@ -152,7 +169,7 @@ export const EMPTY_CARD: CardState = {
   practiceAsking: false, practiceStuck: false, practiceSpoke: false, practiceEarlier: [], prepId: null,
   practiceKinds: false, practiceAttempt: 1, practicePrepared: false, practiceFeedback: null, practiceEnglish: null, practiceWaiting: null, practiceLog: [],
   practiceBefore: [], practiceOpening: null, practiceEnglishAttempt: 0, practiceLanguage: null,
-  otherSilent: false, offline: false, notes: null, headphones: false,
+  otherSilent: false, canRetry: false, audioFix: "none", offline: false, notes: null, headphones: false,
 };
 
 /** A thinking level's name, in the window's language. */
@@ -272,7 +289,7 @@ export function streamTrouble(state: CardState): boolean {
   return !!state.error?.code && STREAM_TROUBLE.includes(state.error.code);
 }
 
-export function cardReducer(state: CardState, m: AssistMessage): CardState {
+export function cardReducer(state: CardState, m: AssistMessage | CallLineAction): CardState {
   switch (m.type) {
     // The session is registered on this computer: the card is on from now, a new session on a fresh card (one that ended
     // before leaves nothing on it); the same session told again (a window reading the snapshot) changes nothing.
@@ -378,7 +395,7 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
     case "budget":
       return { ...state, budget: { left: m.seconds_left, total: m.seconds_total } };
     case "ended":
-      return { ...state, ended: true, starting: false, practiceAsking: false, otherSilent: false, offline: false };
+      return { ...state, ended: true, starting: false, practiceAsking: false, otherSilent: false, audioFix: "none", offline: false };
     // Practice (V23-08): the question takes the card's practice area (and is Them's turn, for the answer's question line).
     case "practice_question": {
       const same = state.practiceQuestion?.id === m.question_id;
@@ -417,13 +434,17 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       return { ...state, practiceQuestion: null, practiceDone: { asked: m.asked }, practiceAsking: false, practiceStuck: false, practiceWaiting: null };
     // V23-27, the core's measured lines: the other side unheard, the connection down (with Your notes), headphones.
     case "other_silent":
-      return { ...state, otherSilent: m.on };
+      return { ...state, otherSilent: m.on, canRetry: m.can_retry === true, audioFix: m.on ? state.audioFix : "none" };
+    case "audio_fix":
+      return state.otherSilent ? { ...state, audioFix: m.step } : state;
     case "offline":
       return { ...state, offline: m.on };
     case "notes":
       return { ...state, notes: { opening: m.opening, intro: m.intro, stories: m.stories ?? [], ask: m.ask ?? [] } };
     case "headphones":
       return { ...state, headphones: true };
+    case "headphones_ok":
+      return { ...state, headphones: false };
     // Screen help's (screenHelp/): its own panel reads them.
     case "screen_answer":
     case "say_delta":

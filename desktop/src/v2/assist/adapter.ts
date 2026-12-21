@@ -124,8 +124,9 @@ export type AssistMessage =
   /** Practice: the answer said in Urdu, as simple first-person English. */
   | { type: "practice_english"; question_id: string; text: string }
   | { type: "screen_error"; code: string; message: string; retry: boolean; suggestion_id: string | null }
-  /** The core's (V23-27): a call recorded 10 s with nothing from the other side (`on`), or now they are heard. */
-  | { type: "other_silent"; on: boolean }
+  /** The core's (V23-27): a call recorded 10 s with nothing from the other side (`on`), or now they are heard.
+   * `can_retry`: this computer opens the call's system side again without a restart (a Mac's Try again). */
+  | { type: "other_silent"; on: boolean; can_retry?: boolean }
   /** The core's (V23-27): the connection has been down 5 s (`on`: Your notes are offered), or is back. */
   | { type: "offline"; on: boolean }
   /** The core's (V23-27): the prep's notes for when the connection is down, held on this computer. */

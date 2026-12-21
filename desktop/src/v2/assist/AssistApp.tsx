@@ -23,12 +23,13 @@ import { useScreenHelp } from "./screenHelp/useScreenHelp";
 import { AssistCardV2 } from "./AssistCardV2";
 import { PracticeCard } from "./PracticeCard";
 import { replacePractice, startPractice } from "../assistant/practiceEntry";
-import { EMPTY_CARD, cardReducer, isSessionActive, practiceHolds, sessionActiveOf, shown, type CardState } from "./card";
+import { EMPTY_CARD, cardReducer, isSessionActive, practiceHolds, sessionActiveOf, shown, type CallLineAction, type CardState } from "./card";
 import type { SessionActive } from "./adapter";
 import "../components";
 
 type Action =
   | AssistMessage
+  | CallLineAction
   | { type: "local_error"; text: string }
   | { type: "reset"; messages: AssistMessage[] }
   | { type: "starting"; prepId: string | null; clientRef: string | null }
@@ -236,18 +237,6 @@ export default function AssistApp() {
     else if (!privacyNow?.hiddenForShare) wasAway.current = false;
   }, [away, privacyNow?.hiddenForShare]);
   const tip = tipFor !== null && tipFor === state.sessionId && !afterShare;
-  // After Fix it (V23-27), the person comes back from the system's settings: the call's system side is opened again
-  // once, so a permission just given is used without a restart.
-  const retryAudioOnFocus = useRef(false);
-  useEffect(() => {
-    const back = () => {
-      if (!retryAudioOnFocus.current) return;
-      retryAudioOnFocus.current = false;
-      void api.captureRetrySystem().catch(() => undefined);
-    };
-    window.addEventListener("focus", back);
-    return () => window.removeEventListener("focus", back);
-  }, []);
   const shareNote = afterShare ? (
     <div className="el-assist__note" role="status" data-testid="assist-after-share">
       {/* CA-A5: the line the card comes back with after a whole-screen share took it off the screen. */}
@@ -380,14 +369,19 @@ export default function AssistApp() {
           onResize: (edge) => void assist.resizeCard(edge).catch(() => undefined),
           onResetPlace: () => void assist.resetPlace().catch(() => undefined),
           onCopyConsent: () => run(() => navigator.clipboard.writeText(CONSENT_LINE)),
-          // "I can't hear the other person yet" (V23-27): a Mac's System Audio Recording, Windows's sound output; the call's
-          // system side is opened again as the card's window comes back (and by its Try again).
+          // "I can't hear the other person yet" (V23-27): a Mac's System Audio Recording, Windows's sound output. A Mac's Try
+          // again opens the call's system side again (a permission just given is used without a restart), and says when
+          // that couldn't be.
           onFixAudio: () => {
-            retryAudioOnFocus.current = true;
+            dispatch({ type: "audio_fix", step: "opened" });
             run(() => api.openPrivacySettings("call_audio"));
           },
-          onRetryAudio: () => run(() => api.captureRetrySystem()),
+          onRetryAudio: () => void api.captureRetrySystem().then(
+            (tried) => dispatch({ type: "audio_fix", step: tried ? "retried" : "failed" }),
+            () => dispatch({ type: "audio_fix", step: "failed" }),
+          ),
           onHeadphonesShown: () => void api.assistHeadphonesShown().catch(() => undefined),
+          onHeadphonesOk: () => dispatch({ type: "headphones_ok" }),
           onStartOffer: () => state.offer && start(state.offer.prepId, state.offer.clientRef),
           onDismissOffer: () => dispatch({ type: "offer_dismissed" }),
           onEndAndStart: () => {

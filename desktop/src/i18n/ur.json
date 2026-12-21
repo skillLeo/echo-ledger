@@ -3655,5 +3655,8 @@
   "Tip: wear headphones": "ٹپ: ہیڈ فون لگائیں",
   "Your microphone hears your speakers, so the other person may hear themselves.": "آپ کا مائیکروفون آپ کے اسپیکرز کی آواز سن رہا ہے، اس لیے دوسرے شخص کو اپنی ہی آواز سنائی دے سکتی ہے۔",
   "I can't hear the other person yet. Once you've allowed it, press Try again.": "مجھے ابھی دوسرے شخص کی آواز نہیں آ رہی۔ اجازت دینے کے بعد «دوبارہ کوشش کریں» دبائیں۔",
-  "You can check your setup once this call ends.": "یہ کال ختم ہونے کے بعد آپ اپنا سیٹ اپ جانچ سکتے ہیں۔"
+  "You can check your setup once this call ends.": "یہ کال ختم ہونے کے بعد آپ اپنا سیٹ اپ جانچ سکتے ہیں۔",
+  "I can't hear the other person yet. Choose the speakers or headset your call plays through.": "مجھے ابھی دوسرے شخص کی آواز نہیں آ رہی۔ وہ اسپیکر یا ہیڈسیٹ چنیں جس پر آپ کی کال چلتی ہے۔",
+  "Listening again. If they're still quiet, quit and reopen EchoLedger.": "دوبارہ سن رہا ہوں۔ اگر پھر بھی آواز نہ آئے تو EchoLedger بند کر کے دوبارہ کھولیں۔",
+  "That didn't help. Quit and reopen EchoLedger to use the new setting.": "اس سے فرق نہیں پڑا۔ نئی سیٹنگ استعمال کرنے کے لیے EchoLedger بند کر کے دوبارہ کھولیں۔"
 }

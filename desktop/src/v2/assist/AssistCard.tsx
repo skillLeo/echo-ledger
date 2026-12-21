@@ -87,10 +87,12 @@ export type AssistCardActions = {
   onUnmute?: () => void;
   /** "I can't hear the other person yet" › Fix it (V23-27): a Mac's System Audio Recording, Windows's sound output. */
   onFixAudio?: () => void;
-  /** Its Try again, once Fix it was pressed: the call's system side opened again. */
+  /** A Mac's Try again, once Fix it was pressed: the call's system side opened again. */
   onRetryAudio?: () => void;
   /** The card drew "Headphones stop that": never suggested again on this computer. */
   onHeadphonesShown?: () => void;
+  /** The headphones line's OK. */
+  onHeadphonesOk?: () => void;
 };
 
 /** Your notes (V23-27), from the prep held on this computer: the opening or introduction, the stories, the questions to
@@ -124,26 +126,26 @@ function NotesView({ notes }: { notes: YourNotes }) {
 /**
  * The card's measured lines under its bar (V23-27), one card or the other:
  * - "I can't hear the other person yet." with Fix it, while a call has recorded a while with nothing from them (not
- *   while paused); once Fix it was pressed, the same button says Try again (the call's system side opened again);
+ *   while paused). On a Mac (`canRetry`), once Fix it was pressed the same place says Try again (the call's system side
+ *   opened again, no restart), then what came of it; on Windows, Fix it stays, saying to choose the call's speakers;
  * - while the connection is down, that it reconnects, with Your notes when the prep has them (they are on this
  *   computer, so they work offline); notes opened stay until hidden, the line keeping its place meanwhile, so its
  *   button never moves under the pointer;
  * - headphones, suggested once, until OK (saved as shown once drawn).
  * One live region stays mounted for all of them, so each line is announced as it comes.
  */
-export function CallLines({ state, paused = false, onFix, onRetry, onHeadphonesShown }: {
+export function CallLines({ state, paused = false, onFix, onRetry, onHeadphonesShown, onHeadphonesOk }: {
   state: CardState;
   paused?: boolean;
   onFix?: () => void;
   onRetry?: () => void;
   onHeadphonesShown?: () => void;
+  onHeadphonesOk?: () => void;
 }) {
   const [notesOpen, setNotesOpen] = useState(false);
-  const [headphonesSeen, setHeadphonesSeen] = useState(false);
-  const [fixing, setFixing] = useState(false);
   const off = state.ended || state.practice;
   const silent = !off && state.otherSilent && !paused;
-  const headphones = !off && state.headphones && !headphonesSeen;
+  const headphones = !off && state.headphones;
   const shownHeadphones = useRef(onHeadphonesShown);
   shownHeadphones.current = onHeadphonesShown;
   useEffect(() => {
@@ -152,7 +154,11 @@ export function CallLines({ state, paused = false, onFix, onRetry, onHeadphonesS
   const notes = off ? null : state.notes;
   const reconnectLine = !off && (state.offline || (notesOpen && !!notes));
   const line = state.offline ? (notes ? t("Reconnecting. Your notes work offline.") : t("Reconnecting…")) : t("Connected again.");
-  const silentLine = fixing ? t("I can't hear the other person yet. Once you've allowed it, press Try again.") : t("I can't hear the other person yet.");
+  const silentLine = silentWords(state);
+  // Mac: after Fix it, Try again (in Fix it's place); after a retry that couldn't be, no button. Windows: Fix it stays.
+  const fixButton = state.canRetry && state.audioFix === "failed" ? null
+    : state.canRetry && state.audioFix !== "none" ? onRetry && <Button size="sm" variant="quiet" onClick={onRetry}>{t("Try again")}</Button>
+    : onFix && <Button size="sm" variant="quiet" onClick={onFix}>{t("Fix it")}</Button>;
   const headphonesLine = t("Your microphone hears the other person through your speakers. Headphones stop that.");
   return (
     <>
@@ -164,11 +170,7 @@ export function CallLines({ state, paused = false, onFix, onRetry, onHeadphonesS
       {silent && (
         <div className="el-assist__note" data-testid="assist-other-silent">
           <span dir="auto">{silentLine}</span>
-          {fixing && onRetry ? (
-            <Button size="sm" variant="quiet" onClick={onRetry}>{t("Try again")}</Button>
-          ) : onFix && (
-            <Button size="sm" variant="quiet" onClick={() => { setFixing(true); onFix(); }}>{t("Fix it")}</Button>
-          )}
+          {fixButton}
         </div>
       )}
       {reconnectLine && (
@@ -185,11 +187,24 @@ export function CallLines({ state, paused = false, onFix, onRetry, onHeadphonesS
       {headphones && (
         <div className="el-assist__note" data-testid="assist-headphones">
           <span dir="auto">{headphonesLine}</span>
-          <Button size="sm" variant="quiet" onClick={() => setHeadphonesSeen(true)}>{t("OK")}</Button>
+          <Button size="sm" variant="quiet" onClick={onHeadphonesOk}>{t("OK")}</Button>
         </div>
       )}
     </>
   );
+}
+
+/** "I can't hear the other person yet", as far as Fix it got: a Mac's Try again and what came of it, Windows's speakers. */
+function silentWords(state: CardState): string {
+  if (!state.canRetry) {
+    return state.audioFix === "none" ? t("I can't hear the other person yet.") : t("I can't hear the other person yet. Choose the speakers or headset your call plays through.");
+  }
+  switch (state.audioFix) {
+    case "none": return t("I can't hear the other person yet.");
+    case "opened": return t("I can't hear the other person yet. Once you've allowed it, press Try again.");
+    case "retried": return t("Listening again. If they're still quiet, quit and reopen EchoLedger.");
+    case "failed": return t("That didn't help. Quit and reopen EchoLedger to use the new setting.");
+  }
 }
 
 /**
@@ -403,7 +418,7 @@ export function AssistCard({ state, hint, muted, paused = false, badge, offerBad
         </div>
       )}
       {note && <p className="el-assist__mode el-caption" role="status">{note}</p>}
-      <CallLines key={state.sessionId ?? ""} state={state} paused={paused} onFix={actions.onFixAudio} onRetry={actions.onRetryAudio} onHeadphonesShown={actions.onHeadphonesShown} />
+      <CallLines key={state.sessionId ?? ""} state={state} paused={paused} onFix={actions.onFixAudio} onRetry={actions.onRetryAudio} onHeadphonesShown={actions.onHeadphonesShown} onHeadphonesOk={actions.onHeadphonesOk} />
       {sessionActive}
       <PracticeArea state={state} actions={{ onNext: () => actions.onPracticeNext?.(), onAgain: () => actions.onPracticeAgain?.(), onClose: actions.onHide }} />
 
