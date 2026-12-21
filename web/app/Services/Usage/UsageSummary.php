@@ -6,7 +6,6 @@ namespace App\Services\Usage;
 
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\UsageLedgerEntry;
-use App\Services\Assist\PracticeSpeech;
 use App\Services\LiveTranslate\LiveTranslateBudget;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\PlanLimits;
@@ -71,9 +70,10 @@ final class UsageSummary
         $totals = UsageLedgerEntry::query()->withoutGlobalScope(WorkspaceScope::class)
             ->when($workspaceId !== null, fn ($q) => $q->where('workspace_id', $workspaceId))
             ->where('billable', true)
-            // Live Translate has its own monthly budget (LiveTranslateBudget): a game night never stops call transcripts. So
-            // has a practice's speech (Practice's budget, since 2.0.0-aw).
-            ->whereNotIn('use_case', [...LiveTranslateBudget::useCases(), PracticeSpeech::USE_CASE])
+            // Live Translate has its own monthly budget (LiveTranslateBudget): a game night never stops call transcripts. A
+            // practice's speech (since 2.0.0-aw) counts in the spend with no billed minutes: Practice's budget is its own,
+            // the server's spending stop still sees what it cost.
+            ->whereNotIn('use_case', LiveTranslateBudget::useCases())
             ->where('occurred_at', '>=', $period['start'])
             ->where('occurred_at', '<', $period['end'])
             ->toBase()

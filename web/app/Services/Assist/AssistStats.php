@@ -10,6 +10,7 @@ use App\Models\AssistSuggestion;
 use App\Models\AssistUsage;
 use App\Models\Plan;
 use App\Models\Scopes\WorkspaceScope;
+use App\Models\UsageLedgerEntry;
 use App\Services\Assist\Http\SuggestionEngine;
 use App\Services\SettingsRepository;
 use Illuminate\Database\Eloquent\Builder;
@@ -260,7 +261,7 @@ final class AssistStats
             // The newest of the days each read stopped at: from it back, the times may be incomplete.
             'timed_cut' => $cuts === [] ? null : max($cuts),
             'route_plans' => $sort($routePlans),
-            'budgets' => $this->budgets($usage),
+            'budgets' => $this->budgets($usage, $from, $to),
             'counts' => $this->counts($usage, $route),
             'prep' => $this->prep($usage, $from, $to),
             'refusals' => self::tally($usage()->whereNotNull('refusal'), 'refusal'),
@@ -270,12 +271,13 @@ final class AssistStats
     }
 
     /**
-     * Cost per budget: a live call's, a Practice session's, and Get ready's (no session).
+     * Cost per budget: a live call's, a Practice session's (with the speech its answers were heard with, from the usage
+     * ledger, PracticeSpeech), and Get ready's (no session).
      *
      * @param  callable(): Builder<AssistUsage>  $usage
      * @return array{live: float, practice: float, prep: float}
      */
-    private function budgets(callable $usage): array
+    private function budgets(callable $usage, Carbon $from, Carbon $to): array
     {
         $out = ['live' => 0.0, 'practice' => 0.0, 'prep' => 0.0];
         $rows = $usage()->leftJoin('assist_sessions', 'assist_sessions.id', '=', 'assist_usage.assist_session_id')
@@ -284,6 +286,9 @@ final class AssistStats
         foreach ($rows as $row) {
             $out[(string) $row->budget] = round((float) $row->cost, 4);
         }
+        $speech = (float) UsageLedgerEntry::query()->withoutGlobalScopes()->where('use_case', PracticeSpeech::USE_CASE)->where('billable', true)
+            ->where('occurred_at', '>=', $from->copy()->utc())->where('occurred_at', '<', $to->copy()->utc())->sum('cost_usd');
+        $out['practice'] = round($out['practice'] + $speech, 4);
 
         return $out;
     }

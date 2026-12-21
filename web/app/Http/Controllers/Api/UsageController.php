@@ -20,8 +20,9 @@ use Illuminate\Validation\Rule;
  * POST /api/usage — idempotent streaming usage report (docs/API.md). Accepted even while the monthly limit is
  * reached: the spend already happened and the ledger must know about it. Since v1.5 a report counts only for streaming
  * this device was granted, and a viewer's device has none (403 not_allowed). Since 2.0.0-aw use case `practice` with the
- * person's practice session is a practice's speech (PracticeSpeech): billed to the Practice budget; with a session of
- * theirs that is not a practice, or none, as dictation; someone else's session answers 404.
+ * person's practice session is a practice's speech, one channel: billed to the Practice budget when it counts against
+ * one of this device's practice grants (PracticeSpeech::report), else as dictation, as is a report with a session of
+ * theirs that is not a practice, or none; someone else's session answers 404.
  */
 final class UsageController extends Controller
 {
@@ -47,10 +48,13 @@ final class UsageController extends Controller
         $practice = null;
         if ($data['use_case'] === PracticeSpeech::USE_CASE) {
             $practice = $practices->session($device, $data['session_id'] ?? null);
-            $data['use_case'] = $practice !== null ? PracticeSpeech::USE_CASE : SttUseCase::Dictation->value;
+            // A practice's token streams the microphone alone, whatever the report says.
+            $data['channels'] = 1;
         }
 
-        ['entry' => $entry, 'duplicate' => $duplicate] = $ledger->recordStreaming($device, $data, $practice);
+        ['entry' => $entry, 'duplicate' => $duplicate] = $practice !== null
+            ? $practices->report($device, $practice, $data, $ledger)
+            : $ledger->recordStreaming($device, [...$data, 'use_case' => $data['use_case'] === PracticeSpeech::USE_CASE ? SttUseCase::Dictation->value : $data['use_case']]);
 
         return response()->json([
             'report' => [

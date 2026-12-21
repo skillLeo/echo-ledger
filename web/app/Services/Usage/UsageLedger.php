@@ -62,9 +62,9 @@ final class UsageLedger
      * Stores one streaming report, idempotent on (owner, report_id): a repeat returns the stored row unchanged. Since v1.5
      * it counts only for streaming the device was granted (StreamingGrants): past that, with what was left, down to 0.
      *
-     * A [$practice]'s speech (PracticeSpeech, since 2.0.0-aw) is priced as dictation and kept as use case `practice` in
-     * the practice's workspace, with its time but no billed minutes: its cost comes off the Practice budget, never the
-     * person's transcription minutes.
+     * A [$practice]'s speech (PracticeSpeech::report, since 2.0.0-aw) is priced as dictation on one channel and kept as
+     * use case `practice` in the practice's workspace, with its time but no billed minutes: its cost comes off the
+     * Practice budget (and counts in the server's monthly spend), never the person's transcription minutes.
      *
      * @param  array{report_id: string, use_case: string, provider: string, session_id?: string|null, streamed_ms: int|string, channels: int|string, ended_at?: string|null}  $data  validated body
      * @return array{entry: UsageLedgerEntry, duplicate: bool}
@@ -74,7 +74,7 @@ final class UsageLedger
         $provider = SttProviderKey::from($data['provider']);
         $useCase = $practice !== null || $data['use_case'] === PracticeSpeech::USE_CASE ? SttUseCase::Dictation : SttUseCase::from($data['use_case']);
         $streamed = (int) $data['streamed_ms'];
-        $channels = (int) $data['channels'];
+        $channels = $practice !== null ? 1 : (int) $data['channels'];
         $sessionId = empty($data['session_id']) || $practice !== null ? null
             : CaptureSession::withTrashed()->where('workspace_id', $device->workspace_id)->where('user_id', $device->user_id)->find($data['session_id'])?->id;
 

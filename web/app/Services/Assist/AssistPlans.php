@@ -261,13 +261,14 @@ final class AssistPlans
     }
 
     /**
-     * `402 budget_exhausted` when the month's assist time or model budget (live, or Practice's) is used up; what
+     * `402 budget_exhausted` when the month's assist time or model budget (live, or Practice's) is used up, or fewer
+     * than [$cents] US cents of the budget are left (a practice's speech token asks for a few minutes of speech); what
      * [$exceptClaimOf]'s own relay token holds is left out (that session asking for more of its own).
      */
-    public function assertLeft(int $workspaceId, int $userId, bool $practice, ?string $exceptClaimOf = null): void
+    public function assertLeft(int $workspaceId, int $userId, bool $practice, ?string $exceptClaimOf = null, int $cents = 1): void
     {
         $left = $this->left($workspaceId, $userId, $practice, $exceptClaimOf);
-        if ($left['seconds_left'] <= 0 || $left['cents_left'] <= 0) {
+        if ($left['seconds_left'] <= 0 || $left['cents_left'] < max(1, $cents)) {
             throw new ApiError(402, 'budget_exhausted', $practice
                 ? 'This month\'s Practice time is used up. It starts again next month.'
                 : 'This month\'s Live Assist time is used up. Captions keep working.', ['fallback' => $practice ? 'none' : 'captions_only']);

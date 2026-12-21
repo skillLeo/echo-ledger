@@ -12,7 +12,6 @@ use App\Http\Controllers\Controller;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Device;
-use App\Services\Assist\AssistPlans;
 use App\Services\Assist\PracticeSpeech;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AdmittedStart;
@@ -41,9 +40,11 @@ use Throwable;
  * minute → provider.
  *
  * Since 2.0.0-aw use case `practice` with the person's practice session hears a practice's answers: dictation's engine
- * and one channel, checked against the Practice budget instead of the monthly transcription limit (PracticeSpeech), so
- * someone with no minutes left can still practise. A session of theirs that is not a practice gets dictation's token
- * and checks; someone else's answers 404, an ended practice 409.
+ * and one channel, checked against the server's monthly limit and the Practice budget instead of the person's own
+ * transcription minutes (PracticeSpeech), so someone with no minutes left can still practise; each such token is noted
+ * as the practice's grant, which its usage reports count against. A session of theirs that is not a practice gets
+ * dictation's token and checks; someone else's, or a practice another device started, answers 404; a practice that is
+ * deleted, ended, abandoned or older than 4 hours 409.
  */
 final class SttTokenController extends Controller
 {
@@ -59,7 +60,7 @@ final class SttTokenController extends Controller
     /** `429 streaming_busy`: the account's new live sessions for this minute are used; the app asks again after Retry-After. */
     public const BUSY = 'Many live sessions started this minute. Try again in a moment.';
 
-    public function __invoke(Request $request, SttManager $stt, SettingsRepository $settings, BudgetGuard $budget, PlanLimits $limits, LanguageRouter $router, StreamingGrants $grants, StreamingStarts $starts, SttRefusals $refusals, PracticeSpeech $practices, AssistPlans $plans): JsonResponse
+    public function __invoke(Request $request, SttManager $stt, SettingsRepository $settings, BudgetGuard $budget, PlanLimits $limits, LanguageRouter $router, StreamingGrants $grants, StreamingStarts $starts, SttRefusals $refusals, PracticeSpeech $practices): JsonResponse
     {
         /** @var Device $device */
         $device = $request->user();
@@ -73,13 +74,7 @@ final class SttTokenController extends Controller
             'language' => ['nullable', 'string', 'max:16'],
         ]);
 
-        $practice = null;
-        if ($data['use_case'] === PracticeSpeech::USE_CASE) {
-            $practice = $practices->session($device, $data['session_id'] ?? null);
-            if ($practice !== null && ($practice->ended() || $practice->trashed())) {
-                throw new ApiError(409, 'session_ended', 'This practice has ended.');
-            }
-        }
+        $practice = $data['use_case'] === PracticeSpeech::USE_CASE ? $practices->forToken($device, $data['session_id'] ?? null) : null;
         // A practice streams with dictation's engine: one channel, the person's microphone.
         $useCase = $data['use_case'] === PracticeSpeech::USE_CASE ? SttUseCase::Dictation : SttUseCase::from($data['use_case']);
         if ($useCase === SttUseCase::LiveCaptions) {
@@ -103,13 +98,14 @@ final class SttTokenController extends Controller
             return response()->json(['provider' => null, 'mode' => 'off', 'expires_at' => null, 'keyterms' => [], 'grants' => []]);
         }
 
+        // The server's own monthly limit stops a practice's speech too (it counts what that speech cost).
+        if ($budget->limitReached()) {
+            throw new ApiError(403, 'budget_exceeded', 'Monthly transcription limit reached');
+        }
         if ($practice !== null) {
-            // The practice's own budget, as its relay token is checked (402 budget_exhausted when used up).
-            $plans->assertLeft($practice->workspace_id, $practice->user_id, true, $practice->id);
+            // The practice's own budget, with room for a few minutes of speech (402 budget_exhausted otherwise).
+            $practices->assertRoom($practice, $settings->providerFor(SttUseCase::Dictation));
         } else {
-            if ($budget->limitReached()) {
-                throw new ApiError(403, 'budget_exceeded', 'Monthly transcription limit reached');
-            }
             $limits->assertMinutes($device->workspace_id, $device->user_id);
         }
 
@@ -169,14 +165,17 @@ final class SttTokenController extends Controller
             throw $e;
         }
 
-        // What this device reports with POST /api/usage counts from here on.
+        // What this device reports with POST /api/usage counts from here on; a practice's reports, under this grant.
         $grants->note($device);
+        if ($practice !== null) {
+            $practices->grant($device, $practice, $grant);
+        }
         // ADM-01: only an AssemblyAI token lets the device report a refused live session for the admin's alert.
         if ($grant->provider === SttProviderKey::AssemblyAi->value) {
             $refusals->noteGrant($device);
         }
         // The model this recording's captions run on (Fast English can differ from the stored one), for the usage ledger.
-        if (is_string($data['session_id'] ?? null) && $data['session_id'] !== '') {
+        if ($practice === null && is_string($data['session_id'] ?? null) && $data['session_id'] !== '') {
             UsageLedger::rememberStreamingModel($grant->provider, (string) $data['session_id'], $grant->grants[0]['ws_url'] ?? null);
         }
 
