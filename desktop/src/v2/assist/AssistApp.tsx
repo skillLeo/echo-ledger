@@ -37,7 +37,9 @@ type Action =
   /** Practice's Next question was pressed: it waits for the relay's answer. */
   | { type: "practice_asked" }
   /** No question came for a long while (a lost connection): Next question may be pressed again. */
-  | { type: "practice_wait_over" };
+  | { type: "practice_wait_over" }
+  /** I'm done or Make it English was pressed (V23-23): it waits for the relay's answer. */
+  | { type: "practice_waiting"; what: "feedback" | "english" };
 
 /** How long Next question waits for a question before it may be pressed again (the relay's answer usually comes in seconds). */
 export const PRACTICE_WAIT_MS = 30_000;
@@ -55,7 +57,9 @@ export function reduce(state: CardState, a: Action): CardState {
     // Chosen on the card: shown at once; the relay's `thinking` confirms it from its next answer on.
     case "thinking_chosen": return { ...state, thinking: { ...state.thinking, level: a.level } };
     case "practice_asked": return { ...state, practiceAsking: true, practiceStuck: false, error: null };
-    case "practice_wait_over": return state.practiceAsking ? { ...state, practiceAsking: false, practiceStuck: true } : state;
+    case "practice_wait_over":
+      return state.practiceAsking || state.practiceWaiting ? { ...state, practiceAsking: false, practiceStuck: state.practiceAsking || state.practiceStuck, practiceWaiting: null } : state;
+    case "practice_waiting": return { ...state, practiceWaiting: a.what, error: null };
     default: return cardReducer(state, a);
   }
 }
@@ -140,10 +144,10 @@ export default function AssistApp() {
   useHitRegions([on, state.shownId, state.captions.length, state.modeChange, concealed, hidden, state.practiceQuestion?.id, state.practiceDone, state.ended, state.practiceSpoke, state.practiceStuck]);
   // Next question waits for the relay's answer; one that never comes (a lost connection) lets it be pressed again.
   useEffect(() => {
-    if (!state.practiceAsking) return;
+    if (!state.practiceAsking && !state.practiceWaiting) return;
     const timer = setTimeout(() => dispatch({ type: "practice_wait_over" }), PRACTICE_WAIT_MS);
     return () => clearTimeout(timer);
-  }, [state.practiceAsking, dispatch]);
+  }, [state.practiceAsking, state.practiceWaiting, dispatch]);
   useEffect(() => {
     if (local.mutedUntil <= now) return;
     const t = window.setTimeout(() => setNow(Date.now()), local.mutedUntil - now);

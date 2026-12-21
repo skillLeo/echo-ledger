@@ -2873,6 +2873,14 @@ export const api = {
   /** Ends the running session and stops the recording (nothing runs: nothing happens). */
   assistEnd: () => invoke<void>("assist_end"),
   assistSend: (kind: AssistSendKind) => invoke<void>("assist_send", { kind }),
+  /** A practice card's action (V23-23): `begin` with its `level`, `answered`, `retry` or `in_english` for `questionId`. */
+  assistPractice: (kind: "begin" | "answered" | "retry" | "in_english", questionId: string | null = null, level: string | null = null) =>
+    invoke<void>("assist_practice", { kind, questionId, level }),
+  /** The practice card reads its question aloud (`on`) or stopped: the practice's microphone is held back meanwhile. */
+  assistPracticeVoice: (on: boolean) => invoke<void>("assist_practice_voice", { on }),
+  /** Practice these again (V23-23): a practice that asks only `questions`, from the prep `prepId`. */
+  assistPracticeAgain: (prepId: string | null, questions: { q: string; answer: string; type: string }[]) =>
+    invoke<AssistStarted>("assist_practice_again", { prepId, questions }),
   assistSet: (settings: AssistCardSettings) => invoke<AssistSnapshot>("assist_set", { settings }),
   assistFeedback: (suggestionId: string, action: "used" | "dismissed") => invoke<void>("assist_feedback", { suggestionId, action }),
   /** The card drew a suggestion's first text `renderMs` after its `suggestion_start` (contract 1.9.0-n "shown"). */

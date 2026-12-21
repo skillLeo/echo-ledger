@@ -84,7 +84,9 @@ export type AssistMessage =
       prep_id?: string | null }
   | { type: "ready"; session_id: string; mode: LiveMode; requested_mode: AssistMode; allowed_modes: AssistMode[]; resumed: boolean; practice: boolean; meeting_type?: MeetingType; hint_level?: HintLevel; thinking?: ThinkingInfo | null;
       /** The rewrites the relay takes (1.9.0-t); none from an older relay. Card v2 shows only the chips it names. */
-      rewrites?: string[] | null }
+      rewrites?: string[] | null;
+      /** What the relay takes beyond the protocol (`prep` and `practice_feedback`: the beginner practice, V23-23). */
+      features?: string[] | null }
   /** The thinking level and each level's wait, after a change of level or mode (1.9.0-s). */
   | ({ type: "thinking" } & ThinkingInfo)
   | { type: "suggestion_start"; suggestion_id: string; turn_id: string | null; kind: SuggestionKind; speculative: boolean; replaces: string | null; mode: LiveMode; model: string; draft: boolean }
@@ -113,7 +115,19 @@ export type AssistMessage =
   | { type: "practice_question"; question_id: string; turn_id: string; index: number; total: number; text: string; prepared?: boolean; follow_up?: boolean; attempt?: number }
   /** Practice: every question was asked. */
   | { type: "practice_done"; asked: number }
+  /** Practice (V23-23): gentle feedback on the answer, never a score. `good` and `tip` in the window's language,
+   * `better_answer` and `english_fix` in English; the numbers counted by the relay; the prepared answer only now. */
+  | { type: "practice_feedback"; question_id: string; attempt: number; good: string; tip: string; better_answer: string; english_fix: string | null;
+      words: number; wpm: number | null; fillers: number; prepared_answer?: string | null }
+  /** Practice: the answer said in Urdu, as simple first-person English. */
+  | { type: "practice_english"; question_id: string; text: string }
   | { type: "screen_error"; code: string; message: string; retry: boolean; suggestion_id: string | null };
+
+/** How the relay asks in a practice (V23-23). */
+export type PracticeLevel = "gentle" | "real" | "tough";
+
+/** A question a practice of chosen questions asks, with the answer the person may see after theirs. */
+export type PracticeQuestionSpec = { q: string; answer: string; type: string };
 
 /** The running session a start ran into (409 session_active), as the core describes it. */
 /** A running session (409 session_active): the core's own words where it sends them, null for the app's (sessionActiveWords). */
@@ -170,6 +184,13 @@ export const assist = {
   /** The answer to 409 session_active that keeps the running session (also when the card is closed while it asks). */
   keepRunning: () => api.assistKeepRunning(),
   send: (kind: SendKind) => api.assistSend(kind),
+  /** A practice's action (V23-23): `begin` with its level, `answered`, `retry` or `in_english` for a question. */
+  practice: (kind: "begin" | "answered" | "retry" | "in_english", questionId: string | null = null, level: PracticeLevel | null = null) =>
+    api.assistPractice(kind, questionId, level),
+  /** The practice card reads the question aloud (`on`) or stopped: the microphone is held back meanwhile. */
+  practiceVoice: (on: boolean) => api.assistPracticeVoice(on),
+  /** Practice these again: a practice that asks only `questions`, from the prep `prepId`. */
+  practiceAgain: (prepId: string | null, questions: PracticeQuestionSpec[]) => api.assistPracticeAgain(prepId, questions) as unknown as Promise<AssistStarted>,
   set: (settings: { mode?: AssistMode; hint_level?: HintLevel; thinking?: Thinking; paused?: boolean; muted_seconds?: number }) =>
     api.assistSet(settings) as unknown as Promise<AssistSnapshot>,
   feedback: (suggestionId: string, action: "used" | "dismissed") => api.assistFeedback(suggestionId, action),

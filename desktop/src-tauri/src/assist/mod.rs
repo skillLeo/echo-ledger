@@ -47,6 +47,8 @@ pub struct Registry {
     armed: Mutex<Vec<live::Armed>>,
     /// A start answered `session_active`: what it turned on, waiting for "End it and start this one" or "Keep running".
     pending: Mutex<Option<live::Attempt>>,
+    /// The questions the next practice asks, and only those (V23-23's "Practice these 2 again"): taken by its start.
+    practice_with: Mutex<Option<Vec<protocol::PrepQuestion>>>,
 }
 
 /// One running session.
@@ -82,6 +84,15 @@ pub struct Running {
     /// The `seq` of the practice's `practice_next` still waiting for its question (none once it came, or before it
     /// left): an error that answers it lets the card ask again.
     pub practice_asked: Option<u64>,
+    /// The relay takes the beginner practice (V23-23: its `ready.features` has `prep` and `practice_feedback`): the card
+    /// picks the level and asks the first question, and Me's answers get feedback.
+    pub practice_kinds: bool,
+    /// The questions this practice asks (Practice these again), sent as `context_update.prep` once the relay takes it.
+    pub practice_prep: Option<protocol::PrepBlock>,
+    /// How many questions this practice asks at most (Practice these again); none: as many as the relay has.
+    pub practice_limit: Option<u32>,
+    /// The new questions asked so far (a Try again is the same question).
+    pub practice_count: u32,
     /// When the session started on this computer: a practice's answers and questions are timed from it, so the report
     /// puts each answer after its question (its run opens a moment later).
     pub started: std::time::Instant,
@@ -116,6 +127,16 @@ impl Registry {
     /// What a start answered `session_active` turned on, while the card asks.
     pub fn pending(&self) -> std::sync::MutexGuard<'_, Option<live::Attempt>> {
         self.pending.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// The questions the next practice asks, set just before its start (none: the relay's own).
+    pub fn set_practice_with(&self, questions: Option<Vec<protocol::PrepQuestion>>) {
+        *self.practice_with.lock().unwrap_or_else(|p| p.into_inner()) = questions;
+    }
+
+    /// Takes the questions set for this practice's start (once).
+    pub fn take_practice_with(&self) -> Option<Vec<protocol::PrepQuestion>> {
+        self.practice_with.lock().unwrap_or_else(|p| p.into_inner()).take()
     }
 
     /// The preps armed for their meetings, one entry per prep.

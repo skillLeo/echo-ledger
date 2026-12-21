@@ -11,7 +11,7 @@ use desktop_lib::stt::one_stream::{
     BACKOFF, CAPACITY_WAITS, CAPACITY_WINDOW, CONNECTING, DICTATION_BUSY, DICTATION_DROPPED, DICTATION_UNAVAILABLE, Ended, Feature, LINGER, OPEN_TIMEOUT, RECONNECTING, STARTS_PER_WINDOW, START_WINDOW,
     Phase, STARTING, Shown, Step, StreamPlan, UNAVAILABLE, classify, message, plain_end, refusal_kind,
 };
-use desktop_lib::stt::shared::{Carrier, SharedStream};
+use desktop_lib::stt::shared::{Carrier, PracticeHold, SharedStream};
 
 /// The provider of a run: AssemblyAI, the one whose refusals the server counts.
 const AAI: Option<&str> = Some("assemblyai");
@@ -941,15 +941,22 @@ fn a_held_practice_hears_nothing_and_its_run_stays_open() {
     stream.want(&app, Feature::Practice);
     stream.started(&app, app.last_open());
     assert!(app.hearing());
-    stream.hold_practice(true);
+    stream.hold_practice(PracticeHold::Quiet, true);
     assert!(!app.hearing(), "nothing goes while held");
     assert!(stream.practice_held());
     assert_eq!(stream.shown(Feature::Practice), Shown::Live, "the run stays open");
     assert_eq!(app.opens(), 1);
-    stream.hold_practice(false);
+    stream.hold_practice(PracticeHold::Quiet, false);
     assert!(app.hearing(), "heard again");
+    // Two reasons (muted while the question is read aloud): heard again only once both are gone.
+    stream.hold_practice(PracticeHold::Voice, true);
+    stream.hold_practice(PracticeHold::Quiet, true);
+    stream.hold_practice(PracticeHold::Voice, false);
+    assert!(!app.hearing(), "still muted");
+    stream.hold_practice(PracticeHold::Quiet, false);
+    assert!(app.hearing());
     // Held when its run (re)opens: the new run starts held.
-    stream.hold_practice(true);
+    stream.hold_practice(PracticeHold::Quiet, true);
     stream.session_ended(&app, app.last_open(), AAI, Ok(()));
     let reopen = Instant::now() + BACKOFF[0] + secs(1);
     stream.tick(&app, reopen, false);
@@ -967,7 +974,7 @@ fn a_held_practice_hears_nothing_and_its_run_stays_open() {
     let app = Recorder::recording("rec-1");
     let stream = SharedStream::default();
     stream.want(&app, Feature::Captions);
-    stream.hold_practice(true);
+    stream.hold_practice(PracticeHold::Quiet, true);
     assert!(app.hearing());
 }
 

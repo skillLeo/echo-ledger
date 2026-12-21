@@ -4023,6 +4023,24 @@ pub fn assist_send(app: AppHandle, kind: String) -> AppResult<()> {
     crate::assist::live::send(&app, &kind)
 }
 
+/// A practice card's action (V23-23): `begin` with its `level`, `answered`, `retry` or `in_english` for `question_id`.
+#[tauri::command]
+pub fn assist_practice(app: AppHandle, kind: String, question_id: Option<String>, level: Option<String>) -> AppResult<()> {
+    crate::assist::live::practice(&app, &kind, question_id, level)
+}
+
+/// The practice card reads its question aloud (`on`) or stopped: the practice's microphone is held back meanwhile.
+#[tauri::command]
+pub fn assist_practice_voice(app: AppHandle, on: bool) {
+    crate::assist::live::practice_voice(&app, on);
+}
+
+/// Practice these again (V23-23): a practice that asks only `questions`, from the prep `prep_id`.
+#[tauri::command]
+pub async fn assist_practice_again(app: AppHandle, prep_id: Option<String>, questions: Vec<crate::assist::protocol::PrepQuestion>) -> AppResult<crate::assist::session::AssistStarted> {
+    crate::assist::live::start_practice_with(&app, prep_id, questions).await
+}
+
 /// The card's mode, hint level, pause or mute (`context_update.settings`); the card's state comes back.
 #[tauri::command]
 pub fn assist_set(app: AppHandle, settings: crate::assist::live::CardSettings) -> AppResult<crate::assist::card::Snapshot> {

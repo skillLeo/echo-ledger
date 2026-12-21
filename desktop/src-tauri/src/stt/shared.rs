@@ -3,7 +3,7 @@
 //! words. Captions and Live Assist subscribe with [`SharedStream::want`] and [`SharedStream::release`]; the recording's
 //! end ends it ([`SharedStream::end`]). The recording itself never depends on it.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -93,9 +93,18 @@ pub struct SharedStream {
     language_changes: AtomicU64,
     /// Practice's microphone (V23-08, `audio::mic_only`): open while its run is, stopped with it.
     practice_mic: Mutex<Option<crate::audio::MicStream>>,
-    /// Practice's microphone is held back (its card muted or paused): the run stays open and only KeepAlive goes, so
-    /// nothing is heard while the person isn't answering.
-    practice_held: AtomicBool,
+    /// Why practice's microphone is held back ([`PracticeHold`] bits: its card muted or paused, the question read
+    /// aloud): the run stays open and only KeepAlive goes, so nothing is heard while the person isn't answering.
+    practice_held: AtomicU8,
+}
+
+/// Why practice's microphone is held back; it hears again once no reason is left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PracticeHold {
+    /// The card is muted or paused.
+    Quiet = 1,
+    /// The question is being read aloud (V23-23): the voice is never heard as the person's answer.
+    Voice = 2,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -148,7 +157,7 @@ impl SharedStream {
         let recording = app.recording();
         if feature == Feature::Practice {
             // A new practice starts heard.
-            self.practice_held.store(false, Ordering::SeqCst);
+            self.practice_held.store(0, Ordering::SeqCst);
         }
         self.change(app, |plan| want_steps(plan, feature, recording.as_deref(), lock(&self.ended_for).as_deref(), Instant::now()).inspect(|_| self.forget_note()).unwrap_or_default());
     }
@@ -163,7 +172,7 @@ impl SharedStream {
             let steps = plan.release(Feature::Practice, Instant::now());
             if plan.listening() { steps } else { plan.stop() }
         });
-        self.practice_held.store(false, Ordering::SeqCst);
+        self.practice_held.store(0, Ordering::SeqCst);
     }
 
     /// Practice wants the stream now (its run opens on the microphone alone).
@@ -177,11 +186,16 @@ impl SharedStream {
         plan.wants(Feature::Captions) || plan.wants(Feature::Assist)
     }
 
-    /// Holds practice's microphone back (`held`) or lets it through again: its run stays open, so the next answer is
-    /// heard at once. Nothing changes for a call's stream.
-    pub fn hold_practice(&self, held: bool) {
+    /// Holds practice's microphone back for `reason` (`held`), or lets that reason go: it hears again once none is
+    /// left, and its run stays open, so the next answer is heard at once. Nothing changes for a call's stream.
+    pub fn hold_practice(&self, reason: PracticeHold, held: bool) {
         let _order = lock(&self.order);
-        self.practice_held.store(held, Ordering::SeqCst);
+        let bit = reason as u8;
+        if held {
+            self.practice_held.fetch_or(bit, Ordering::SeqCst);
+        } else {
+            self.practice_held.fetch_and(!bit, Ordering::SeqCst);
+        }
         let listening = self.plan().listening();
         let open = self.audio_open(listening);
         lock(&self.audio).store(open, Ordering::SeqCst);
@@ -189,7 +203,7 @@ impl SharedStream {
 
     /// Practice's microphone is held back now.
     pub fn practice_held(&self) -> bool {
-        self.practice_held.load(Ordering::SeqCst) && self.practicing()
+        self.practice_held.load(Ordering::SeqCst) != 0 && self.practicing()
     }
 
     /// Whether the audio goes to the provider while the plan is `listening`: not while practice's microphone is held.

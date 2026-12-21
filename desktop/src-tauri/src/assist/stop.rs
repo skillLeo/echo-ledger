@@ -397,6 +397,10 @@ mod tests {
             practice: false,
             practice_begun: false,
             practice_asked: None,
+            practice_kinds: false,
+            practice_prep: None,
+            practice_limit: None,
+            practice_count: 0,
             started: std::time::Instant::now(),
             settings: Default::default(),
         });

@@ -127,11 +127,14 @@ pub struct PrepBlock {
     pub intro: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+/// One prepared question (`q`, at most 300 characters) and Me's answer (`answer`, at most 1,500; may be empty);
+/// `type`: what kind of question it is (`intro`, `out_of_scope`, or another kind the relay asks in order).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PrepQuestion {
     pub q: String,
+    #[serde(default)]
     pub answer: String,
-    #[serde(rename = "type")]
+    #[serde(rename = "type", default)]
     pub kind: String,
 }
 
@@ -958,6 +961,33 @@ mod tests {
         assert_eq!(parse(r#"{"type":"practice_done","seq":90,"asked":8}"#).unwrap().1, ServerMessage::PracticeDone(PracticeDone { asked: 8 }));
         // A relay that leaves a field out: its default, never a dropped message.
         assert!(matches!(parse(r#"{"type":"practice_done"}"#).unwrap().1, ServerMessage::PracticeDone(PracticeDone { asked: 0 })));
+    }
+
+    #[test]
+    fn the_beginner_practice_reads_feedback_and_english_and_sends_its_kinds_and_prep() {
+        // V23-23: PROTOCOL.md "practice_answered", "practice_feedback", "practice_english".
+        let (_, feedback) = parse(r#"{"type":"practice_feedback","seq":52,"question_id":"pq-1f3a-9","attempt":1,"good":"Clear reason.","tip":"End with a result.","better_answer":"I led the move…","english_fix":"I am working there since 2024 -> I've worked there since 2024","words":84,"wpm":126,"fillers":2,"prepared_answer":null}"#).unwrap();
+        let ServerMessage::PracticeFeedback(feedback) = feedback else { panic!("feedback") };
+        assert_eq!((feedback.question_id.as_str(), feedback.attempt, feedback.words, feedback.wpm, feedback.fillers), ("pq-1f3a-9", 1, 84, Some(126), 2));
+        assert!(!format!("{feedback:?}").contains("Clear"), "its words never in a log");
+        let card = serde_json::to_value(&feedback).unwrap();
+        assert_eq!((card["good"].clone(), card["english_fix"].as_str().is_some(), card.get("score")), (json!("Clear reason."), true, None));
+        // A relay without the pace (no times on the turns): none, never a made-up number.
+        let ServerMessage::PracticeFeedback(bare) = parse(r#"{"type":"practice_feedback","question_id":"pq-1","good":"g","tip":"t","better_answer":"b","words":10,"wpm":null,"fillers":0}"#).unwrap().1 else { panic!() };
+        assert_eq!((bare.wpm, bare.english_fix, bare.prepared_answer), (None, None, None));
+        let ServerMessage::PracticeEnglish(english) = parse(r#"{"type":"practice_english","seq":60,"question_id":"pq-1f3a-9","text":"I did sales for two years."}"#).unwrap().1 else { panic!("english") };
+        assert_eq!(english.text, "I did sales for two years.");
+        assert!(!format!("{english:?}").contains("sales"));
+        assert_eq!(sent(&ClientMessage::PracticeRetry, 3), json!({"type": "practice_retry", "seq": 3}));
+        // The level and the feedback's language are settings; Practice these again sends its questions as the prep.
+        let settings = Settings { practice_level: Some("gentle".into()), ui_language: Some("ur".into()), ..Settings::default() };
+        let prep = PrepBlock { questions: vec![PrepQuestion { q: "Why this company?".into(), answer: String::new(), kind: "prepared".into() }], ..PrepBlock::default() };
+        let update = sent(&ClientMessage::ContextUpdate(Box::new(ContextUpdate { settings: Some(settings), prep: Some(prep), ..ContextUpdate::default() })), 5);
+        assert_eq!(update["settings"], json!({"practice_level": "gentle", "ui_language": "ur"}));
+        assert_eq!(update["prep"], json!({"pack": "", "questions": [{"q": "Why this company?", "answer": "", "type": "prepared"}], "opening": "", "intro": ""}));
+        // What the card sends for them reads back.
+        let question: PrepQuestion = serde_json::from_value(json!({"q": "Your weakness?"})).unwrap();
+        assert_eq!((question.answer.as_str(), question.kind.as_str()), ("", ""));
     }
 
     #[test]

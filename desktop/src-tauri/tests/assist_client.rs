@@ -708,6 +708,10 @@ fn running(handle: client::AssistHandle) -> desktop_lib::assist::Running {
         practice: false,
         practice_begun: false,
         practice_asked: None,
+        practice_kinds: false,
+        practice_prep: None,
+        practice_limit: None,
+        practice_count: 0,
         started: std::time::Instant::now(),
         settings: Default::default(),
     }
@@ -976,7 +980,7 @@ async fn a_practice_asks_hears_the_answers_as_me_turns_and_ends_with_practice_do
     // The relay's `ready`: a practice that hasn't asked yet asks for question 1 (once).
     let ready_at = std::time::Instant::now();
     let first = registry.with_current(|r| {
-        let ask = practice_asks_first(r.practice, r.practice_begun);
+        let ask = practice_asks_first(r.practice, r.practice_begun, r.practice_kinds);
         r.practice_begun = true;
         ask
     });
@@ -989,7 +993,7 @@ async fn a_practice_asks_hears_the_answers_as_me_turns_and_ends_with_practice_do
     let AssistEvent::Message(ServerMessage::PracticeQuestion(one)) = events.wait_for_within("question 1", Duration::from_secs(2), question(1)).await else { unreachable!() };
     assert!(ready_at.elapsed() < Duration::from_secs(2), "question 1 within 2 s of ready");
     assert_eq!((one.text.as_str(), one.total), (QUESTIONS[0], 2));
-    assert_eq!(registry.with_current(|r| practice_asks_first(r.practice, r.practice_begun)), Some(false), "never asked again on a reconnect");
+    assert_eq!(registry.with_current(|r| practice_asks_first(r.practice, r.practice_begun, r.practice_kinds)), Some(false), "never asked again on a reconnect");
     // Each question goes to the server with the turns (the report pairs it with the answers after it).
     let row = TurnRow::practice_question(&one, registry.practice_ms().unwrap());
     assert_eq!((row.client_ref.as_str(), row.channel, row.is_question), ("pq-1", "other", Some(true)));
