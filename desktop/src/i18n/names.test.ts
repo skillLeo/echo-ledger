@@ -12,6 +12,7 @@ import ur from "./ur.json";
 import { OLD_NAME_ALIAS, RENAMED, RENAME_NOTICE, newNames, setNewNames } from "./names";
 import { keyedPlaces, placeKey, placeName, placeSpokenName, railPlaces } from "../v2/shell/NavRail";
 import { renameNoticeShows } from "../v2/live/CoachV2";
+import { setting, titleOf } from "../lib/settingsRegistry";
 
 const src = join(dirname(fileURLToPath(import.meta.url)), "..");
 const catalogue = ur as Record<string, string>;
@@ -69,6 +70,15 @@ describe("the Call Assistant's names (ca_names)", () => {
     expect(stripIsolates(placeName("live"))).toBe("ٹولز");
     setNewNames(false);
     expect(t("Live Assist")).toBe("لائیو اسسٹ");
+  });
+
+  it("a setting's title says the new name in English too: the registry's own entry only while the flag is off", () => {
+    const card = setting("share_privacy.card");
+    expect(card.title).toBe("Live Assist card");
+    expect(setting("share_privacy.card")).toBe(card);
+    setNewNames(true);
+    expect(titleOf("share_privacy.card")).toBe("Call Assistant card");
+    expect(titleOf("share_privacy.main")).toBe("Main window");
   });
 
   it("the rail: Library, Projects, Assistant, Ask, Tools, Activity, Settings; the Assistant on ⌘3", () => {
