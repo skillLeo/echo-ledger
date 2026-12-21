@@ -1,12 +1,16 @@
 // Screen help on the Call Assistant card's window (CA-C1, CA-C2, CA-C4; wireframe 7.7), for screenshots: the real card
 // (AssistCard) with a client call's answer and the real screen help panel (ScreenHelpPanel) under it, drawn from sample
 // data. scripts/screenHelpShots.mjs takes the pictures.
-//   screenHelp.html?scene=say|code|change|intro|upgrade|folder&theme=light|dark&lang=en|ur
+//   screenHelp.html?scene=say|code|change|intro|upgrade|folder|reconnecting&theme=light|dark&lang=en|ur[&names=on]
+// "reconnecting": the core's notice while the relay reconnects (screen_help::RECONNECTING, through words::named: the
+// Call Assistant's name with "&names=on", ca_names, else "Live Assist"), as the panel says it (t()).
 import React from "react";
 import ReactDOM from "react-dom/client";
 import "../../src/styles.css";
 import "../../src/views/controls.css";
 import { setLanguage } from "../../src/i18n";
+import { setNewNames } from "../../src/i18n/names";
+import { assistantName } from "../../src/lib/assistantName";
 import { AssistCard } from "../../src/v2/assist/AssistCard";
 import { EMPTY_CARD, cardReducer } from "../../src/v2/assist/card";
 import type { AssistMessage } from "../../src/v2/assist/adapter";
@@ -17,6 +21,8 @@ const params = new URLSearchParams(location.search);
 const scene = params.get("scene") ?? "say";
 const theme = params.get("theme") === "dark" ? "dark" : "light";
 const urdu = params.get("lang") === "ur";
+const names = params.get("names") === "on";
+setNewNames(names);
 localStorage.setItem("echoledger-theme", theme);
 document.documentElement.dataset.theme = theme;
 document.documentElement.style.colorScheme = theme;
@@ -69,6 +75,8 @@ function Panel() {
   switch (scene) {
     case "intro":
       return <ScreenHelpPanel state={{ ...OFF_STATE, session_id: "as-1" }} answers={NO_ANSWERS} locked={null} folderShown={false} folderLocked={null} intro windows={null} checks={{}} hits={null} actions={actions} />;
+    case "reconnecting":
+      return <ScreenHelpPanel state={{ ...ON, notice: assistantName("Call Assistant is reconnecting. Try again in a moment.", names) }} answers={NO_ANSWERS} locked={null} folderShown={false} folderLocked={null} intro={false} windows={null} checks={{}} hits={null} actions={actions} />;
     case "upgrade":
       return <ScreenHelpPanel state={{ ...OFF_STATE, session_id: "as-1" }} answers={NO_ANSWERS} locked={{ plan: "Pro" }} folderShown={false} folderLocked={null} intro={false} windows={null} checks={{}} hits={null} actions={actions} />;
     case "change":

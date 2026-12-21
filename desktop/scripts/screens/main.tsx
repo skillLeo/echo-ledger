@@ -998,17 +998,23 @@ async function render() {
   if (screen === "controls-assist-active") {
     // The card's window when a start made elsewhere (the pill's Assist now) is refused because a practice still runs:
     // the core's words and "End it and start this one", which starts that call's session again. "&lang=ur": the main
-    // window keeps Urdu, so the card speaks it.
-    if (params.get("lang") === "ur") localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
+    // window keeps Urdu, so the card speaks it. The core's words as it says them (V23-34): written with the new name,
+    // "Live Assist" without ca_names (words::named), then in the window's language (words::tr).
+    const urdu = params.get("lang") === "ur";
+    if (urdu) localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
     const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
     const { emit } = await import("@tauri-apps/api/event");
+    const { assistantName } = await import("../../src/lib/assistantName");
+    const { default: ur } = await import("../../src/i18n/ur.json");
+    const names = (params.get("uiflags") ?? "").split(",").includes("ca_names");
+    const core = (line: string) => { const said = assistantName(line, names); return urdu ? (ur as Record<string, string>)[said] ?? said : said; };
     document.documentElement.dataset.window = "assist";
     document.body.style.background = "#3b4250";
     root.render(<AssistApp />);
     window.setTimeout(() => {
       void emit("assist:visibility", true);
-      void emit("assist:message", { type: "session_active", session_id: "as-practice", practice: true, text: "A Live Assist practice is already running for you on this computer.",
-        action: "End it and start this one", again: { prep_id: null, client_ref: "rec-1", mode: "balanced", practice: false } });
+      void emit("assist:message", { type: "session_active", session_id: "as-practice", practice: true, text: core("A Call Assistant practice is already running for you on this computer."),
+        action: core("End it and start this one"), again: { prep_id: null, client_ref: "rec-1", mode: "balanced", practice: false } });
     }, 600);
     return;
   }
