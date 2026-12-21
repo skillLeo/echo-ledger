@@ -108,16 +108,23 @@ describe("card v2's row and header", () => {
     expect(body.textContent).not.toMatch(/fail/i);
   });
 
-  it("a start the server holds back before any session: Starting… with only Hide, no Help me now or modes yet (CA-A9)", () => {
-    const a = actions();
-    card(play([{ type: "stream_starting" }]), a);
-    const view = screen.getByTestId("assist-card");
-    expect(within(view).getByText("Starting…").closest("[role=status]")).not.toBeNull();
-    expect(within(view).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Hide the card"]);
-    expect(view.querySelector(".el-assist__chips")).toBeNull();
-    expect(view.textContent).not.toMatch(/fail|didn't start|Help me now/i);
-    fireEvent.click(within(view).getByRole("button", { name: "Hide the card" }));
+  it("a start the server holds back before any session: Starting…, Stop and Hide; no Help me now or modes yet (CA-A9)", () => {
+    const a = { ...actions(), onStopStart: vi.fn() };
+    const view = render(<AssistCardV2 state={play([{ type: "stream_starting" }])} hint="natural" muted={false} actions={a} names />);
+    const shown = screen.getByTestId("assist-card");
+    expect(within(shown).getByText("Starting…").closest("[role=status]")).not.toBeNull();
+    expect(within(shown).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Stop Call Assistant", "Hide the card"]);
+    expect(shown.querySelector(".el-assist__chips")).toBeNull();
+    expect(shown.textContent).not.toMatch(/fail|didn't start|Help me now/i);
+    // Stop ends the start; × only hides the card.
+    fireEvent.click(within(shown).getByRole("button", { name: "Stop Call Assistant" }));
+    expect(a.onStopStart).toHaveBeenCalledOnce();
+    expect(a.onHide).not.toHaveBeenCalled();
+    fireEvent.click(within(shown).getByRole("button", { name: "Hide the card" }));
     expect(a.onHide).toHaveBeenCalledOnce();
+    // Without ca_names, the menus' old word.
+    view.rerender(<AssistCardV2 state={play([{ type: "stream_starting" }])} hint="natural" muted={false} actions={a} />);
+    expect(within(screen.getByTestId("assist-card")).getByRole("button", { name: "Stop Live Assist" })).toBeInTheDocument();
   });
 
   it("Tab goes from the header to the answer, then the chips and Help me now", () => {

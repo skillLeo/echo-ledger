@@ -1,8 +1,9 @@
-// The Live Assist card while the server holds a start back (CA-A9), before any session exists: "Starting…" with only
-// Hide (no Help me now, no modes: nothing runs yet), then the same card when another session turns out to be running
+// The Live Assist card while the server holds a start back (CA-A9), before any session exists: "Starting…" with Stop
+// (the menus' word: Stop Call Assistant, or Stop Live Assist without ca_names) and Hide, no Help me now or modes (nothing
+// runs yet); then the same card when another session turns out to be running
 // ("End it and start this one"). English and Urdu (right to left), light and dark, card v2 and the card before it, into
 // docs/design/screens/desktop/assist-starting/<card>-<lang>-<theme>-<view>.png. The run fails when the starting card
-// shows anything to press but Hide, or the question's button is missing.
+// shows anything to press but Stop and Hide, or the question's button is missing.
 //   node scripts/assistStarting.mjs
 import { createServer } from "vite";
 import { chromium } from "playwright";
@@ -42,7 +43,8 @@ try {
           const buttons = await card.getByRole("button").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim()));
           if (view === "starting") {
             if (!(await card.getByText(say("Starting…")).count())) problems.push(`${name}: no Starting…`);
-            if (JSON.stringify(buttons) !== JSON.stringify([say("Hide the card")])) problems.push(`${name}: buttons ${JSON.stringify(buttons)}`);
+            const stop = say(cardName === "v2" ? "Stop Call Assistant" : "Stop Live Assist");
+            if (JSON.stringify(buttons) !== JSON.stringify([stop, say("Hide the card")])) problems.push(`${name}: buttons ${JSON.stringify(buttons)}`);
           } else {
             if (!buttons.includes(say("End it and start this one"))) problems.push(`${name}: no End it and start this one in ${JSON.stringify(buttons)}`);
             if (await card.getByText(say("Starting…")).count()) problems.push(`${name}: still says Starting…`);

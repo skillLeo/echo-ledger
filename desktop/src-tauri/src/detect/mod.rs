@@ -1181,6 +1181,34 @@ mod tests {
     }
 
     #[test]
+    fn a_chromium_window_whose_name_read_timed_out_has_no_address_bar_read() {
+        // Windows, as observe_trees does it: the windows' accessible names are read; the read ran out of time.
+        let open = vec![(101_isize, 20_u32, "Meet - abc - Google Chrome".to_string()), (102, 20, "Docs - Google Chrome".to_string())];
+        let mut privacy = names::WindowPrivacy::default();
+        let asked = privacy.to_read(&open);
+        privacy.read(&asked, None);
+        let titles: Vec<String> = open.iter().map(|(hwnd, pid, title)| names::judged_title(title.clone(), privacy.private(*hwnd, *pid))).collect();
+        let mut trees = vec![TreeAudio { root_pid: 20, urls: Vec::new(), titles, ..browser("chrome.exe", &[], &[]) }];
+        let mut reads = 0;
+        fill_address_hosts(&mut trees, &mut HashMap::new(), |_| {
+            reads += 1;
+            Some(vec!["https://meet.google.com/abc".to_string()])
+        });
+        assert_eq!(reads, 0, "fail closed: no address bar is read");
+        assert!(trees[0].urls.is_empty());
+        // The second read answers, both windows normal: the address bars are read then.
+        let asked = privacy.to_read(&open);
+        privacy.read(&asked, Some(&open.iter().map(|(hwnd, _, title)| (*hwnd, title.clone())).collect::<Vec<_>>()));
+        let titles: Vec<String> = open.iter().map(|(hwnd, pid, title)| names::judged_title(title.clone(), privacy.private(*hwnd, *pid))).collect();
+        let mut trees = vec![TreeAudio { root_pid: 20, urls: Vec::new(), titles, ..browser("chrome.exe", &[], &[]) }];
+        fill_address_hosts(&mut trees, &mut HashMap::new(), |_| {
+            reads += 1;
+            Some(vec!["https://meet.google.com/abc".to_string()])
+        });
+        assert_eq!((reads, trees[0].urls.clone()), (1, vec!["meet.google.com".to_string()]));
+    }
+
+    #[test]
     fn undo_puts_the_rules_back_as_they_were() {
         let rule = |id: &str, host: &str, app: &str| SiteRule { id: id.into(), app: app.into(), host: Some(host.into()), title_prefix: None, title_contains: None, title_equals: None, priority: 100, enabled: true, label: None };
         let before = vec![rule("a", "slack.com", "other")];

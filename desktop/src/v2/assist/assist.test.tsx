@@ -602,12 +602,16 @@ describe("contract 1.9.0-n on the card", () => {
   });
 
   it("a start the server holds back before any session: the card says Starting…, with nothing to help with or change yet (CA-A9)", () => {
-    const actions = { onSend: vi.fn(), onMode: vi.fn(), onHint: vi.fn(), onThinking: vi.fn(), onMute: vi.fn(), onHide: vi.fn(), onCopyConsent: vi.fn(), onStartOffer: vi.fn(), onDismissOffer: vi.fn(), onEndAndStart: vi.fn(), onKeepRunning: vi.fn() };
+    const actions = { onSend: vi.fn(), onMode: vi.fn(), onHint: vi.fn(), onThinking: vi.fn(), onMute: vi.fn(), onHide: vi.fn(), onCopyConsent: vi.fn(), onStartOffer: vi.fn(), onDismissOffer: vi.fn(), onEndAndStart: vi.fn(), onKeepRunning: vi.fn(), onStopStart: vi.fn() };
     render(<AssistCard state={play([{ type: "stream_starting" }])} hint="outline" muted={false} actions={actions} />);
     const card = screen.getByTestId("assist-card");
     expect(within(card).getByText("Starting…").closest("[role=status]")).not.toBeNull();
-    // No session yet: Help me now and the modes would only say Live Assist isn't running. The pill's End stops it.
-    expect(within(card).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Hide the card"]);
+    // No session yet: Help me now and the modes would only say Live Assist isn't running. Stop ends the start (the
+    // menus' word, the old name without ca_names); × only hides the card.
+    expect(within(card).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Stop Live Assist", "Hide the card"]);
+    fireEvent.click(within(card).getByRole("button", { name: "Stop Live Assist" }));
+    expect(actions.onStopStart).toHaveBeenCalledOnce();
+    expect(actions.onHide).not.toHaveBeenCalled();
     expect(card.textContent).not.toMatch(/fail|didn't start/i);
   });
 
@@ -733,6 +737,19 @@ describe("session_active for a start made elsewhere (the pill, the Live page)", 
       again: { prep_id: null, client_ref: "rec-9", mode: null, practice: false } }));
     expect(screen.getByRole("button", { name: "End it and start this one" })).toBeInTheDocument();
     expect(screen.queryByText("Starting…")).toBeNull();
+  });
+
+  it("the Starting… card's Stop ends the start as the pill's End does, and the card goes with it", async () => {
+    respond("assist_end", null);
+    render(<AssistApp />);
+    await act(flushAsync);
+    await act(() => emitEvent("assist:message", { type: "stream_starting" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop Live Assist" }));
+    await act(flushAsync);
+    expect(callsOf("assist_end")).toHaveLength(1);
+    // The core says it is over (StartingCard::hide): nothing is left on the card.
+    await act(() => emitEvent("assist:message", { type: "ended", reason: "closed" }));
+    expect(screen.queryByTestId("assist-card")).toBeNull();
   });
 });
 

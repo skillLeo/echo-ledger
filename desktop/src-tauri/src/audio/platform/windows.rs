@@ -524,11 +524,12 @@ pub fn observe_trees(need_titles: impl Fn(&str) -> bool) -> Vec<crate::detect::d
                 found.push((root, hwnd, pid, title));
             }
         }
-        // Chrome's and Brave's private windows say so only in their accessible name: their titles get the marker.
-        let hiding = |root: u32| trees.iter().any(|t| t.root_pid == root && crate::detect::names::hides_private_in_title(&t.name));
-        let private = private_windows(found.iter().filter(|f| hiding(f.0)).map(|(_, hwnd, pid, title)| (*hwnd, *pid, title.clone())).collect());
+        // Chrome's and Brave's private windows say so only in their accessible name: the titles of every Chromium
+        // browser's private windows, and of those whose name isn't known, get the marker (fail closed).
+        let by_name = |root: u32| trees.iter().any(|t| t.root_pid == root && crate::detect::names::private_told_by_name(&t.name));
+        let private = private_windows(found.iter().filter(|f| by_name(f.0)).map(|(_, hwnd, pid, title)| (*hwnd, *pid, title.clone())).collect());
         for (root, hwnd, _, title) in found {
-            let title = if private.contains(&hwnd) { crate::detect::names::marked_private(&title) } else { title };
+            let title = crate::detect::names::judged_title(title, private.contains(&hwnd));
             if let Some(tree) = trees.iter_mut().find(|t| t.root_pid == root)
                 && !tree.titles.contains(&title)
             {
@@ -585,35 +586,22 @@ fn visible_window_titles() -> Vec<(u32, isize, String)> {
     ctx.out
 }
 
-/// Which of Chrome's and Brave's windows (handle, owning pid, title) are private: their accessible name says so where
-/// their title doesn't ([`crate::detect::names::private_by_accessible_name`]). Each window's name is read once by UI
-/// Automation (a window never stops being private), on a worker with [`ADDRESS_BAR_DEADLINE`]; one not read in time is
-/// read again on a later look, twice at most, and counts as not private meanwhile. NOT VERIFIED ON HARDWARE:
-/// docs/MANUAL_QA.md lists the check.
+/// Which of a Chromium browser's windows (handle, owning pid, title) count as private: their accessible name says so
+/// where their title doesn't, or it isn't known ([`crate::detect::names::WindowPrivacy`], fail closed). Each window's
+/// name is read once by UI Automation (a window never stops being private), on a worker with [`ADDRESS_BAR_DEADLINE`],
+/// eight windows a look at most; one not read in time is read once more on a later look, and counts as private until
+/// it is read. NOT VERIFIED ON HARDWARE: docs/MANUAL_QA.md lists the check.
 fn private_windows(windows: Vec<(isize, u32, String)>) -> Vec<isize> {
-    use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
-    // (handle, pid) → private once read, and how many reads ran.
-    type Kept = HashMap<(isize, u32), (Option<bool>, u8)>;
-    static KEPT: OnceLock<Mutex<Kept>> = OnceLock::new();
+    static KEPT: OnceLock<Mutex<crate::detect::names::WindowPrivacy>> = OnceLock::new();
     let kept = KEPT.get_or_init(Default::default);
-    let to_read: Vec<(isize, u32, String)> = {
-        let mut kept = kept.lock().unwrap_or_else(|p| p.into_inner());
-        // Closed windows are forgotten: a handle used again is read again.
-        kept.retain(|key, _| windows.iter().any(|(hwnd, pid, _)| (*hwnd, *pid) == *key));
-        windows.iter().filter(|(hwnd, pid, _)| matches!(kept.get(&(*hwnd, *pid)), None | Some((None, 1)))).cloned().collect()
-    };
+    let to_read = kept.lock().unwrap_or_else(|p| p.into_inner()).to_read(&windows);
     if !to_read.is_empty() {
         let names = window_names(to_read.iter().map(|(hwnd, _, _)| *hwnd).collect());
-        let mut kept = kept.lock().unwrap_or_else(|p| p.into_inner());
-        for (hwnd, pid, title) in &to_read {
-            let private = names.as_ref().and_then(|names| names.iter().find(|(h, _)| h == hwnd)).map(|(_, name)| crate::detect::names::private_by_accessible_name(title, name));
-            let tries = kept.get(&(*hwnd, *pid)).map_or(0, |(_, tries)| *tries);
-            kept.insert((*hwnd, *pid), (private, tries + 1));
-        }
+        kept.lock().unwrap_or_else(|p| p.into_inner()).read(&to_read, names.as_deref());
     }
     let kept = kept.lock().unwrap_or_else(|p| p.into_inner());
-    windows.iter().filter(|(hwnd, pid, _)| matches!(kept.get(&(*hwnd, *pid)), Some((Some(true), _)))).map(|(hwnd, _, _)| *hwnd).collect()
+    windows.iter().filter(|(hwnd, pid, _)| kept.private(*hwnd, *pid)).map(|(hwnd, _, _)| *hwnd).collect()
 }
 
 /// The accessible names (UI Automation's Name) of top-level windows, on a worker of its own (COM's multithreaded
@@ -645,7 +633,7 @@ fn read_window_names(handles: &[isize]) -> Vec<(isize, String)> {
             let _ = unsafe { timed.SetTransactionTimeout(300) };
         }
         let mut out = Vec::new();
-        for handle in handles {
+        for handle in handles.iter().take(crate::detect::names::NAMES_PER_LOOK) {
             let Ok(window) = (unsafe { automation.ElementFromHandle(HWND(*handle as *mut core::ffi::c_void)) }) else { continue };
             if let Ok(name) = unsafe { window.CurrentName() } {
                 out.push((*handle, name.to_string()));

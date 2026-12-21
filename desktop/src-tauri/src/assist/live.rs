@@ -574,6 +574,13 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
             return Err(if matches!(asked, Asked::Stopped) { start_stopped() } else { AppError::msg(OFFER_GONE) });
         }
     };
+    // Stopped as the answer came (the card's Stop, End, Live Assist turned off): no question comes back, and what it
+    // turned on goes with the card. A session it made after all is ended below.
+    if !matches!(first, Ok(Ok(_))) && starting.cancelled() {
+        undo(app, &attempt).await;
+        card_starting.hide(app);
+        return Err(start_stopped());
+    }
     // Another session is active: the "Starting…" card makes way for its question, on the same card. Refused for good
     // after the busy minute: the card goes (a session's own card comes with its `started`).
     match &first {
@@ -2024,6 +2031,9 @@ mod tests {
         let start = &live[live.find("async fn start_as(app: &AppHandle").unwrap()..];
         let start = &start[..start.find("\n}\n").unwrap()];
         assert!(start.contains("Ok(Err(_)) => card_starting.make_way(),\n        Err(_) => card_starting.hide(app),"));
+        // Stopped as the answer came: the question never comes back after the card's Stop.
+        let stopped = start.find("if !matches!(first, Ok(Ok(_))) && starting.cancelled() {").expect("checked");
+        assert!(stopped < start.find("card_starting.make_way()").unwrap() && stopped < start.find("*state.assist.pending() = Some(attempt);\n            show_window(app);").unwrap());
         // And the pill and the captions' buttons stop saying "Starting…" with the question.
         assert!(start.contains("emit(app, &message);\n            // The pill's and the captions' buttons stop saying \"Starting…\" at once.\n            drop(starting);\n            crate::actions::emit_status(app);"));
     }

@@ -145,7 +145,7 @@ export type AssistCardV2Actions = AssistCardActions & {
   registerEscape?: (first: (() => boolean) | null) => void;
 };
 
-export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, shareLine, shareNote, frame = null, screenHelp, screenHelpMenu = null, actions, reveal = 0, helpWaiting = false, name }: {
+export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, shareLine, shareNote, frame = null, screenHelp, screenHelpMenu = null, actions, reveal = 0, helpWaiting = false, name, names = false }: {
   state: CardState;
   hint: HintLevel;
   muted: boolean;
@@ -164,6 +164,8 @@ export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, sh
   helpWaiting?: boolean;
   /** The feature's name as the window says it (`ca_names`: Call Assistant; before it, Live Assist). */
   name?: string;
+  /** The assistant's new name (`ca_names`): its Stop says "Stop Call Assistant", else "Stop Live Assist". */
+  names?: boolean;
   /** Screen help's panel (screenHelp/ScreenHelpPanel): its row under the chips. */
   screenHelp?: ReactNode;
   /** Screen help on or off for this call, in the menu (shown while screen help may be used). */
@@ -255,8 +257,8 @@ export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, sh
   );
 
   // Before a session: the core's offer for a prepared meeting's call, as on the card before; or, while the server holds
-  // a start back (CA-A9), that it is starting. Nothing to help with or to change yet: no Help me now, no modes (the
-  // pill's End stops the start).
+  // a start back (CA-A9), that it is starting. Nothing to help with or to change yet: no Help me now, no modes; Stop
+  // ends the start (the menus' word for it), × only hides the card.
   if (!state.sessionId) {
     const offer = state.offer ? offerQuestion(state.offer) : null;
     const startingOnly = state.starting && !offer && !sessionActive;
@@ -268,6 +270,7 @@ export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, sh
             {startingOnly && <span className="el-assist__listening" role="status"><span className="el-assist__listening-dot" aria-hidden="true" />{t("Starting…")}</span>}
           </span>
           {offerBadge && badge}
+          {startingOnly && actions.onStopStart && <Button size="sm" variant="quiet" onClick={actions.onStopStart}>{names ? t("Stop Call Assistant") : t("Stop Live Assist")}</Button>}
           <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Hide the card")} onClick={actions.onHide} />
         </div>
         {offer && (
