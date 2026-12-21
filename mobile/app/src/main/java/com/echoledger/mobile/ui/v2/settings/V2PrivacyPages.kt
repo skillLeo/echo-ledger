@@ -186,7 +186,9 @@ fun PrivacyPage(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     /** Settings' Privacy & data (UX-11): Your data (Export, Delete my account) in the page, as on the computer. */
-    yourData: (@Composable () -> Unit)? = null
+    yourData: (@Composable () -> Unit)? = null,
+    /** "During calls, keep EchoLedger windows private" turned (V23-12): kept here and sent to the account. */
+    onPrivateCalls: (Boolean) -> Unit = { v -> update { com.echoledger.mobile.core.PrivateCalls.chosen(it, v) } }
 ) {
     SettingsPageFrame(stringResource(R.string.v2_set_page_privacy), onBack, modifier, id = "privacy") {
         Column(Modifier.highlightedIf(highlight == "privacy.consent")) {
@@ -218,10 +220,15 @@ fun PrivacyPage(
                 modifier = Modifier.highlightedIf(highlight == "privacy.block")
             )
         }
-        // Each window's own switch, in its header, decides for that window until it closes or the call ends (CA-A4).
+        // Each window's own switch, in its header, decides for that window until it closes or the call ends (CA-A4); with
+        // ca_privacy_v2 the account's switch decides how each new call's windows start (V23-12).
         Column(Modifier.highlightedIf(highlight == "privacy.share")) {
             EchoSectionHeader(stringResource(R.string.share_settings_title))
-            Note(stringResource(shareSettingsNote()))
+            if (settings.accountPrivateCalls != null) {
+                ShareAccountSection(settings, update, onPrivateCalls)
+            } else {
+                Note(stringResource(shareSettingsNote()))
+            }
         }
         if (yourData != null) {
             yourData()

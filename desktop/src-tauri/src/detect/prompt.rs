@@ -35,6 +35,8 @@ pub struct ChipSubject {
     /// Whether a rule can be kept for it ("Always record", "Never for"): a site that can be told, or an app with an
     /// identity of its own.
     pub can_rule: bool,
+    /// A browser showing a test or exam page in any window, a private one's too ([`is_test_page`]): recording only.
+    pub test_page: bool,
 }
 
 /// What the prompt says of a tree (pure). `system` is the name the system gives its app (a Mac's localizedName, a
@@ -43,17 +45,34 @@ pub struct ChipSubject {
 pub fn chip_subject(t: &TreeAudio, system: Option<&str>, sites: &CallSites) -> ChipSubject {
     if names::is_shared_web_process(&t.name) {
         let app = system.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
-        return ChipSubject { app, browser: false, site: None, mark: None, can_rule: false };
+        return ChipSubject { app, browser: false, site: None, mark: None, can_rule: false, test_page: false };
     }
     let app = names::display_name(&t.name, system);
     if is_browser_tree(t) {
-        let site = tab_site(sites, &t.urls, &t.titles);
+        // A private window open (its title says so on Windows): which tab uses the microphone can't be told.
+        let site = if names::private_window(&t.titles) { None } else { tab_site(sites, &t.urls, &t.titles) };
         let mark = site.as_ref().and_then(|s| s.source_app.clone());
-        return ChipSubject { app, browser: true, mark, can_rule: site.is_some(), site };
+        let test_page = is_test_page(t, sites);
+        return ChipSubject { app, browser: true, mark, can_rule: site.is_some(), site, test_page };
     }
     let name = t.name.trim();
     let mark = names::known_app(name).and_then(|a| a.mark).map(str::to_string);
-    ChipSubject { app, browser: false, site: None, mark, can_rule: !name.is_empty() && name != PROTECTED }
+    ChipSubject { app, browser: false, site: None, mark, can_rule: !name.is_empty() && name != PROTECTED, test_page: false }
+}
+
+/// Whether a browser tree shows a test or exam page in any of its windows (pure, yes or no only): the browser's own
+/// count says so (a Mac's, private windows included, their addresses never read), a tab's host is a test site's, or a
+/// window's title names one, a private window's too, its marker taken off ("Task 1 - Codility - Google Chrome
+/// (Incognito)"). Then the prompt offers recording only and the Assistant stays off.
+pub fn is_test_page(t: &TreeAudio, sites: &CallSites) -> bool {
+    if !is_browser_tree(t) {
+        return false;
+    }
+    if t.test_page {
+        return true;
+    }
+    let titles: Vec<String> = t.titles.iter().map(|s| names::without_private_marker(s)).collect();
+    tab_site(sites, &hosts_only(&t.urls), &titles).is_some_and(|s| s.assessment)
 }
 
 /// The first look (`ca_mic_prompt_v2` off): as before but for names. A browser's site is its tab's host, else its page's
@@ -66,7 +85,8 @@ pub fn first_look(t: &TreeAudio, system: Option<&str>) -> (ChipSubject, Option<S
     let name = t.name.trim();
     let can_rule = if browser { site.is_some() } else { !name.is_empty() && name != PROTECTED };
     let app = if names::is_shared_web_process(&t.name) { None } else { names::display_name(&t.name, system) };
-    (ChipSubject { app, browser, site: None, mark: None, can_rule }, site)
+    let test_page = is_test_page(t, &super::web_calls::now());
+    (ChipSubject { app, browser, site: None, mark: None, can_rule, test_page }, site)
 }
 
 /// The rule the first look's "Always ignore" keeps, as it always did: a browser's tab by its host, else its page's
@@ -226,6 +246,104 @@ impl AskClock {
     }
 }
 
+/// How often a browser holding the microphone has its tab addresses read again (macOS, Apple Events, the prompt's
+/// second look): never every second, as `osascript` starts a process each time.
+pub const TAB_READ_EVERY_MS: u64 = 15_000;
+
+/// One read of a browser's tabs: the hosts of the tab in front of each window (never more of an address), whether a
+/// private window is open (then which tab uses the microphone can't be told, and no site is named), and whether any
+/// window, a private one's too, shows a test or exam page (the browser counts them: only the number comes back).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TabRead {
+    pub hosts: Vec<String>,
+    pub private_open: bool,
+    pub test_open: bool,
+}
+
+impl TabRead {
+    /// The hosts to judge the browser by: none while a private window is open.
+    pub fn hosts_to_use(&self) -> Vec<String> {
+        if self.private_open { Vec::new() } else { self.hosts.clone() }
+    }
+
+    /// What a tree is judged by after this read: its hosts to use, and whether a test page is open.
+    pub fn apply(&self, tree: &mut TreeAudio) {
+        tree.urls = self.hosts_to_use();
+        tree.test_page = self.test_open;
+    }
+}
+
+/// What the tab script answered (pure): with `counts_private` its first item is the number of private windows, its
+/// second the number of windows (private ones too) on a test or exam page, then the other windows' addresses; else the
+/// addresses alone, a test page told by their hosts. Reduced to hosts here, so nothing more is ever kept. None when the
+/// answer doesn't read.
+pub fn tab_read_from(output: &str, counts_private: bool) -> Option<TabRead> {
+    let items = sites::parse_osascript_list(output);
+    if !counts_private {
+        let hosts = hosts_only(&items);
+        let test_open = hosts.iter().any(|h| sites::is_assessment(h));
+        return Some(TabRead { hosts, private_open: false, test_open });
+    }
+    let [private, tests, urls @ ..] = items.as_slice() else { return None };
+    let private = private.trim().parse::<u32>().ok()?;
+    let tests = tests.trim().parse::<u32>().ok()?;
+    Some(TabRead { hosts: hosts_only(urls), private_open: private > 0, test_open: tests > 0 })
+}
+
+/// The test and exam pages' words a tab script looks for in each window's address (pure): `://site/` or `.site/` for a
+/// site, `://site/path` or `.site/path` for one on a path, from the list's own domains.
+pub fn test_page_patterns(sites: &CallSites) -> Vec<String> {
+    let mut out = Vec::new();
+    for domain in sites.assessment_domains() {
+        let domain: String = domain.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '/')).collect();
+        if domain.is_empty() {
+            continue;
+        }
+        let end = if domain.contains('/') { "" } else { "/" };
+        out.push(format!("://{domain}{end}"));
+        out.push(format!(".{domain}{end}"));
+    }
+    out
+}
+
+/// The tabs last read for each browser holding the microphone, and when (pure but for `read`).
+#[derive(Clone, Debug, Default)]
+pub struct TabReads {
+    kept: std::collections::HashMap<String, (u64, TabRead)>,
+}
+
+impl TabReads {
+    /// `bundle`'s tabs at `now`: read again when none were read in time or they are older than [`TAB_READ_EVERY_MS`]. A
+    /// read that failed (`None`) is never kept: the next look tries again, and nothing is known meanwhile.
+    pub fn get(&mut self, bundle: &str, now: u64, read: impl FnOnce() -> Option<TabRead>) -> TabRead {
+        if let Some((at, kept)) = self.kept.get(bundle)
+            && now.saturating_sub(*at) < TAB_READ_EVERY_MS
+        {
+            return kept.clone();
+        }
+        match read() {
+            Some(fresh) => {
+                self.kept.insert(bundle.to_string(), (now, fresh.clone()));
+                fresh
+            }
+            None => {
+                self.kept.remove(bundle);
+                TabRead::default()
+            }
+        }
+    }
+
+    /// Forgets the browsers no longer holding the microphone: one that takes it again is read again.
+    pub fn keep_only(&mut self, holding: &[&str]) {
+        self.kept.retain(|bundle, _| holding.contains(&bundle.as_str()));
+    }
+
+    /// Forgets everything (nothing holds the microphone).
+    pub fn clear(&mut self) {
+        self.kept.clear();
+    }
+}
+
 /// The sites of tab addresses (pure): the host of each web page, never the rest of its address; other pages (a new
 /// tab, settings, a file) are left out.
 pub fn hosts_only(urls: &[String]) -> Vec<String> {
@@ -235,7 +353,8 @@ pub fn hosts_only(urls: &[String]) -> Vec<String> {
             // An address bar shows a page without its scheme ("claude.ai/new"); a typed search has a space.
             matches!(scheme.as_deref(), Some("http" | "https")) || (scheme.is_none() && !u.trim().contains(' ') && u.contains('.'))
         })
-        .filter_map(|u| sites::url_host(u))
+        // A test or exam page on a site's path keeps the group's own entry ("leetcode.com/assessment"), never the rest.
+        .filter_map(|u| super::web_calls::now().assessment_entry(u).or_else(|| sites::url_host(u)))
         .collect()
 }
 
@@ -258,6 +377,7 @@ pub fn name_web_processes(trees: Vec<TreeAudio>, owner: impl Fn(u32) -> Option<S
                 o.render_active |= t.render_active;
                 o.titles.extend(t.titles);
                 o.urls.extend(t.urls);
+                o.test_page |= t.test_page;
             }
             None => out.push(t),
         }
@@ -280,6 +400,7 @@ mod tests {
             render_active: true,
             titles: titles.iter().map(|t| t.to_string()).collect(),
             urls: hosts_only(&urls.iter().map(|u| u.to_string()).collect::<Vec<_>>()),
+            test_page: false,
         }
     }
 
@@ -436,6 +557,87 @@ mod tests {
         let mut plain = AskClock::new(0, ASK_SECONDS);
         plain.set(2_000, Hold::Menu, false);
         assert_eq!(plain.left(2_000), Some(6_000));
+    }
+
+    #[test]
+    fn a_browser_s_tabs_are_read_at_most_every_15_s_while_it_holds_the_microphone() {
+        let meet = || Some(TabRead { hosts: vec!["meet.google.com".into()], ..TabRead::default() });
+        let mut reads = TabReads::default();
+        let mut count = 0;
+        for second in 0..30u64 {
+            reads.get("com.google.Chrome", second * 1_000, || {
+                count += 1;
+                meet()
+            });
+        }
+        assert_eq!(count, 2, "at 0 s and 15 s, not 30 times");
+        // It lets go (or nothing holds the microphone) and takes it again at once: read again, never the old site.
+        reads.keep_only(&[]);
+        let now = reads.get("com.google.Chrome", 31_000, || Some(TabRead { hosts: vec!["claude.ai".into()], ..TabRead::default() }));
+        assert_eq!(now.hosts_to_use(), ["claude.ai"]);
+        reads.clear();
+        assert_eq!(reads.get("com.google.Chrome", 32_000, || None), TabRead::default());
+    }
+
+    #[test]
+    fn a_failed_read_is_not_kept_and_the_next_look_reads_again() {
+        let mut reads = TabReads::default();
+        assert_eq!(reads.get("com.google.Chrome", 0, || None), TabRead::default(), "not allowed or too slow");
+        let mut asked = false;
+        let read = reads.get("com.google.Chrome", 1_000, || {
+            asked = true;
+            Some(TabRead { hosts: vec!["meet.google.com".into()], ..TabRead::default() })
+        });
+        assert!(asked, "tried again at once");
+        assert_eq!(read.hosts_to_use(), ["meet.google.com"]);
+    }
+
+    #[test]
+    fn a_private_window_open_names_no_site_and_only_hosts_are_kept() {
+        // An unrelated private window: one private, no test page.
+        let read = tab_read_from("1, 0, https://meet.google.com/abc-defg?authuser=x, https://docs.example.com/d/1", true).unwrap();
+        assert_eq!(read, TabRead { hosts: vec!["meet.google.com".into(), "docs.example.com".into()], private_open: true, test_open: false });
+        assert!(read.hosts_to_use().is_empty(), "which tab uses the microphone can't be told");
+        let normal = tab_read_from("0, 0, https://meet.google.com/abc", true).unwrap();
+        assert_eq!(normal.hosts_to_use(), ["meet.google.com"]);
+        assert_eq!(tab_read_from("0, 0", true).unwrap(), TabRead::default());
+        // Safari and Arc can't say: their addresses alone, hosts only, a test page by its host.
+        assert_eq!(tab_read_from("https://claude.ai/chat/1?x=2, missing value", false).unwrap().hosts, ["claude.ai"]);
+        assert!(tab_read_from("https://www.hackerrank.com/test/1", false).unwrap().test_open);
+        assert_eq!(tab_read_from("not a count, 0, https://a.example", true), None);
+        assert_eq!(tab_read_from("1", true), None, "both counts or nothing");
+        // The chip then says "A website in Google Chrome", with no rule, and the Assistant stays offered.
+        let mut tab = tree("com.google.Chrome", &[], &[]);
+        read.apply(&mut tab);
+        let chip = subject(&tab, None);
+        assert_eq!((chip.site, chip.can_rule, chip.test_page), (None, false, false));
+    }
+
+    #[test]
+    fn a_test_page_in_a_private_window_is_told_by_a_count_and_keeps_the_assistant_off() {
+        // A Mac read: one private window, one window (that one) on a test site; nothing of its address comes back.
+        let read = tab_read_from("1, 1, https://meet.google.com/abc", true).unwrap();
+        assert_eq!(read, TabRead { hosts: vec!["meet.google.com".into()], private_open: true, test_open: true });
+        let mut tab = tree("com.google.Chrome", &[], &[]);
+        read.apply(&mut tab);
+        let chip = subject(&tab, None);
+        assert_eq!((chip.site, chip.can_rule, chip.test_page), (None, false, true), "a website, recording only");
+        // A normal window on a test site while another window is private: the same.
+        let beside = tab_read_from("1, 1", true).unwrap();
+        assert!(beside.test_open && beside.hosts_to_use().is_empty());
+        // Windows: a test page's title in an Incognito window, as a yes or no.
+        let titled = tree("chrome.exe", &[], &["Task 1 - Codility - Google Chrome (Incognito)"]);
+        let chip = subject(&titled, None);
+        assert_eq!((chip.site, chip.can_rule, chip.test_page), (None, false, true));
+        assert!(is_test_page(&titled, &CallSites::fallback()));
+        // An unrelated Incognito window: no test page, the Assistant allowed.
+        let other = tree("chrome.exe", &[], &["Meet - abc - Google Chrome (Incognito)"]);
+        let chip = subject(&other, None);
+        assert_eq!((chip.site, chip.test_page), (None, false));
+        // The words the script looks for: each test site's own, from the list.
+        let patterns = test_page_patterns(&CallSites::fallback());
+        assert!(patterns.contains(&"://hackerrank.com/".to_string()) && patterns.contains(&".hackerrank.com/".to_string()));
+        assert!(patterns.contains(&"://leetcode.com/assessment".to_string()) && !patterns.iter().any(|p| p.contains("meet.google.com")));
     }
 
     #[test]

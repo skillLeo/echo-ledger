@@ -77,7 +77,7 @@ it('rewrites the latest finished suggestion in the way asked, as a new suggestio
         ->and($events[2]['data']['status'])->toBe('done');
     $prompt = $models->requests[1]->prompt->text();
     // The words it rewrites, the earlier suggestion as material in its own tag, and what was asked.
-    expect($prompt)->toContain("What is your notice period?\n</question")->toContain("<previous_answer id=")->toContain("\nOne month. Flexible.\n</previous_answer")
+    expect($prompt)->toContain("What is your notice period?\n</question")->toContain('<previous_answer id=')->toContain("\nOne month. Flexible.\n</previous_answer")
         ->toContain($needle)->toContain('This is a rewrite: do not output SKIP.')->not->toContain('Likely question type');
     expect(AssistUsage::query()->where('assist_session_id', $id)->where('kind', $type)->sole()->outcome)->toBe('done');
     $kept = AssistSuggestion::query()->where('suggestion_id', $events[0]['data']['suggestion_id'])->sole();
@@ -128,6 +128,22 @@ it('says there is nothing to rewrite before a suggestion finished, and a skipped
     expect(assistNames(assistLive($api, $id, ['type' => 'regenerate'])))->toBe(['error', 'end'])
         ->and(assistLive($api, $id, ['type' => 'formal', 'suggestion_id' => 'no-such-one'])[0]['data']['code'])->toBe('nothing_to_rewrite')
         ->and($models->asked())->toBe(['claude-haiku-5-5']);
+});
+
+it('never rewrites a card that was only shown: one cancelled before its words were kept is nothing to rewrite', function () {
+    $models = fakeAssistModels();
+    [$api, $id] = httpSession($this);
+
+    // The app draws the card, then it is cancelled: the server keeps the timing in a row that has no words.
+    $api->postJson("/api/assist/sessions/{$id}/suggestions/sg-drawn/action", ['action' => 'shown', 'render_ms' => 40, 'e2e_ms' => 900])->assertNoContent();
+    assistLive($api, $id, ['type' => 'cancel']);
+
+    expect(AssistSuggestion::query()->where('assist_session_id', $id)->where('suggestion_id', 'sg-drawn')->value('e2e_ms'))->toBe(900);
+    foreach ([['type' => 'shorter'], ['type' => 'shorter', 'suggestion_id' => 'sg-drawn']] as $press) {
+        $events = assistLive($api, $id, $press);
+        expect(assistNames($events))->toBe(['error', 'end'])->and($events[0]['data']['code'])->toBe('nothing_to_rewrite');
+    }
+    expect($models->asked())->toBe([])->and(AssistUsage::query()->where('assist_session_id', $id)->count())->toBe(0);
 });
 
 it('translates only into a language that has words, and does nothing for off', function () {

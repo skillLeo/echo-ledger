@@ -200,6 +200,77 @@ describe("the Record? prompt's own window (CA-A6)", () => {
     expect(callsOf("ask_hold")).toEqual([{ id: "ask-m", over: true }, { id: "ask-m", over: false }]);
   });
 
+  it("a test or exam page: recording only, never the Assistant, even with a prep ready", async () => {
+    await renderPrompt();
+    await emitEvent("ask:show", v2({ site: "hackerrank.com", assessment: true, prep: { id: "p9", title: "Mehran Foods call" } }));
+    expect(title()).toHaveTextContent("hackerrank.com is using your microphone");
+    expect(buttons()).toEqual(["Record", "Not now", "More choices"]);
+    fireEvent.click(more());
+    expect(items()).toEqual(["Always record hackerrank.com", "Never for hackerrank.com", "Settings…"]);
+  });
+
+  it("after Never for a site: its line with Undo, until the core takes it away; Undo puts it back", async () => {
+    respond("ask_undo", undefined);
+    await renderPrompt();
+    await emitEvent("ask:show", v2({ id: "ask-n", site: "claude.ai", ai: true }));
+    fireEvent.click(button("Never for claude.ai"));
+    const line = await screen.findByTestId("mic-chip-never");
+    expect(line).toHaveTextContent("claude.ai won't be asked about again.");
+    expect(prompt()).toBeNull();
+    fireEvent.click(within(line).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(callsOf("ask_undo")).toEqual([{ id: "ask-n" }]));
+    // The core brings the prompt back for that call, its time from the start.
+    await emitEvent("ask:show", v2({ id: "ask-n2", site: "claude.ai", ai: true }));
+    expect(screen.queryByTestId("mic-chip-never")).toBeNull();
+    expect(title()).toHaveTextContent("claude.ai is using your microphone");
+    expect(buttons()[0]).toBe("Never for claude.ai");
+    // Without Undo, the core's ask:hide takes the line away.
+    await emitEvent("ask:show", v2({ id: "ask-o", name: "net.whatsapp.WhatsApp", app: "WhatsApp", browser: false, site: null }));
+    fireEvent.click(more());
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Never for WhatsApp" }));
+    expect(await screen.findByTestId("mic-chip-never")).toHaveTextContent("WhatsApp won't be asked about again.");
+    await emitEvent("ask:hide", null);
+    expect(screen.queryByTestId("mic-chip-never")).toBeNull();
+  });
+
+  it("Never for … not saved: it says so, without Undo, until the core takes it away", async () => {
+    fail("ask_answer", "Couldn't write the settings file.");
+    await renderPrompt();
+    await emitEvent("ask:show", v2({ id: "ask-x", site: "claude.ai", ai: true }));
+    fireEvent.click(button("Never for claude.ai"));
+    const line = await screen.findByTestId("mic-chip-never");
+    expect(line).toHaveTextContent("Couldn't save that. claude.ai may be asked about again.");
+    expect(within(line).queryByRole("button", { name: "Undo" })).toBeNull();
+    await emitEvent("ask:hide", null);
+    expect(screen.queryByTestId("mic-chip-never")).toBeNull();
+  });
+
+  it("the keyboard's focus in it holds its time, as the pointer does", async () => {
+    await renderPrompt();
+    await emitEvent("ask:show", v2({ id: "ask-f" }));
+    act(() => button("Not now").focus());
+    expect(prompt()).toHaveClass("el-mic-chip--held");
+    expect(callsOf("ask_hold")).toEqual([{ id: "ask-f", over: true }]);
+    act(() => button("Not now").blur());
+    expect(prompt()).not.toHaveClass("el-mic-chip--held");
+    expect(callsOf("ask_hold")).toEqual([{ id: "ask-f", over: true }, { id: "ask-f", over: false }]);
+  });
+
+  it("a focus while its window hasn't the keyboard (it never takes it) doesn't hold it", async () => {
+    await renderPrompt();
+    await emitEvent("ask:show", v2({ id: "ask-g" }));
+    const noKeyboard = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    fireEvent.focus(button("Not now"));
+    expect(prompt()).not.toHaveClass("el-mic-chip--held");
+    // Its menu's first item takes the focus as it opens: the menu holds it, the focus doesn't once it closes.
+    fireEvent.click(more());
+    expect(callsOf("ask_hold")).toEqual([{ id: "ask-g", over: true }]);
+    fireEvent.click(more());
+    expect(prompt()).not.toHaveClass("el-mic-chip--held");
+    expect(callsOf("ask_hold")).toEqual([{ id: "ask-g", over: true }, { id: "ask-g", over: false }]);
+    noKeyboard.mockRestore();
+  });
+
   it("names it again in place when the core learns its site (the Automation permission given)", async () => {
     await renderPrompt();
     await emitEvent("ask:show", v2({ id: "ask-a", site: null, canRule: false }));

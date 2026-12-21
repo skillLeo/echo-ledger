@@ -67,6 +67,32 @@ pub fn builtin_rules() -> Vec<SiteRule> {
     ]
 }
 
+/// The assessment group (V23-13): test and exam pages, where the "Record?" prompt offers recording only and screen help
+/// is refused. The same list as web/resources/data/call-sites.json's group "assessment" (a test compares them); this
+/// copy holds where the file can't be read. A path names only those pages of a site.
+pub const ASSESSMENT: [&str; 14] = [
+    "hackerrank.com",
+    "codility.com",
+    "coderpad.io",
+    "codesignal.com",
+    "testgorilla.com",
+    "hirevue.com",
+    "leetcode.com/assessment",
+    "hackerearth.com",
+    "mettl.com",
+    "karat.com",
+    "imocha.io",
+    "examity.com",
+    "proctoru.com",
+    "honorlock.com",
+];
+
+/// Whether an address or a host is a test or exam page: the known sites' assessment group (the list in use always has
+/// one: `web_calls::current` adds the built-in one to a list without).
+pub fn is_assessment(url_or_host: &str) -> bool {
+    super::web_calls::now().is_assessment(url_or_host)
+}
+
 /// Window-title suffixes browsers append (Edge puts a zero-width space inside "Microsoft Edge").
 const BROWSER_SUFFIXES: [&str; 8] = [
     " - Google Chrome",

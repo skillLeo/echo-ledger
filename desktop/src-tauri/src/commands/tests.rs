@@ -696,3 +696,38 @@ fn the_pill_reminds_to_tell_them_only_for_a_call_while_the_reminder_is_on() {
     }
     assert!(!consent_reminder(None, true), "nothing records");
 }
+
+#[test]
+fn screen_help_s_looks_at_takes_only_its_four_choices() {
+    for choice in crate::settings::SCREEN_HELP_TARGETS {
+        let p = patch(json!({"screenHelpTarget": choice}));
+        assert_eq!(p.problem(), None);
+        let mut s = Settings::default();
+        p.apply(&mut s);
+        assert_eq!(s.screen_help_target, choice);
+    }
+    for wrong in ["whole_screen", "", "MINE", "meeting window"] {
+        let p = patch(json!({"screenHelpTarget": wrong}));
+        assert!(p.problem().is_some(), "{wrong}");
+        let mut s = Settings::default();
+        p.apply(&mut s);
+        assert_eq!(s.screen_help_target, "auto", "{wrong}: never applied");
+    }
+    assert_eq!(patch(json!({"autoMode": true})).problem(), None);
+}
+
+#[test]
+fn screen_help_s_settings_never_leave_in_an_export_or_come_in_from_one() {
+    let s = Settings { assist_screen_help: true, screen_help_target: "mine".into(), ..Settings::default() };
+    let doc = portable_settings(&s);
+    for key in crate::call_prefs::DEVICE_ONLY {
+        assert!(NOT_PORTABLE.contains(&key), "{key}");
+        assert!(!doc["settings"].as_object().unwrap().contains_key(key), "{key}: exported");
+    }
+    let text = json!({"format": SETTINGS_FORMAT, "version": 1, "settings": {"assistScreenHelp": true, "screenHelpTarget": "mine", "captionLines": 3}}).to_string();
+    let (patch, _) = read_portable(&text).unwrap();
+    let mut s = Settings::default();
+    patch.apply(&mut s);
+    assert!(!s.assist_screen_help && s.screen_help_target == "auto", "an imported file never turns screen help on");
+    assert_eq!(s.caption_lines, 3);
+}

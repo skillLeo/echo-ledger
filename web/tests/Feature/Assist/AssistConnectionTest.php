@@ -149,21 +149,21 @@ describe('Admin › Settings › Live Assist connection', function () {
     });
 
     it('defaults to Dedicated relay, warns under Shared hosting, and saves the choice with an activity entry', function () {
-        Livewire::test(Settings::class)->assertSee('Live Assist connection')
+        Livewire::test(Settings::class)->assertSee('Call Assistant connection')
             ->assertSet('data.assist_connection', 'relay')->assertSet('data.relay_url', 'relay.example.com')
             ->set('data.assist_connection', 'shared')->assertSee('Emergency only — live answers run through this website')
             ->call('save')->assertHasNoErrors();
 
         expect(app(SettingsRepository::class)->get('assist.connection'))->toBe('shared');
         $entry = AuditEvent::query()->where('event', 'assist_connection_changed')->sole();
-        expect($entry->summary)->toBe('Live Assist connection: Dedicated relay (VPS) (relay.example.com) → Shared hosting (emergency only) (relay.example.com)')
+        expect($entry->summary)->toBe('Call Assistant connection: Dedicated relay (VPS) (relay.example.com) → Shared hosting (emergency only) (relay.example.com)')
             ->and($entry->meta)->toMatchArray(['from' => ['connection' => 'relay', 'relay' => 'relay.example.com'], 'to' => ['connection' => 'shared', 'relay' => 'relay.example.com']]);
     });
 
     it('logs a relay address change too, and nothing when neither changed', function () {
         Livewire::test(Settings::class)->set('data.relay_url', '')->call('save')->assertHasNoErrors();
         expect(AuditEvent::query()->where('event', 'assist_connection_changed')->sole()->summary)
-            ->toBe('Live Assist connection: Dedicated relay (VPS) (relay.example.com) → Dedicated relay (VPS) (no relay)');
+            ->toBe('Call Assistant connection: Dedicated relay (VPS) (relay.example.com) → Dedicated relay (VPS) (no relay)');
 
         Livewire::test(Settings::class)->call('save')->assertHasNoErrors();
         expect(AuditEvent::query()->where('event', 'assist_connection_changed')->count())->toBe(1);

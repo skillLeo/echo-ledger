@@ -65,6 +65,10 @@ own toggle; replaces I-02.
   is turned on once (`private_calls_migrated`, never again) and the main window says once "Private during calls is now
   on for all EchoLedger windows. Turn it off in Settings." (coordinator's decision, 2026-12-20).
 - In a call, Settings says "Applies from your next call." under the switch.
+- **On the phone (V23-12)** "in a call" is a call or meeting recording under way (`RecordingService` →
+  `ShareGuard.setCall`), not a window being open: a voice note doesn't count, and neither does an Assistant session
+  without a recording (unlike the desktop, where a Live Assist session alone counts). A sync of the switch outside a
+  call applies at once to the windows that are neither open nor chosen; an open one takes it when it closes.
 
 **Decision record:** 2026-12-20: a per-window choice made on this computer wins until that call ends; the account's
 default applies only when a new call starts, and only during calls; outside calls nothing is hidden by it. The window
@@ -87,7 +91,7 @@ Each window with a toggle says one line at its foot (Settings beside its row), f
 | The last Share Check here saw the test window in the capture | "Whole-screen shares may show this · share one window or a tab" | warning |
 | Windows before 10 version 2004 (`WDA_MONITOR`) | "Others see a black box here" | warning |
 | A Remote Desktop session | "Visible in Remote Desktop" | warning |
-| It should be private and its flag did not hold | "Couldn't hide this from screen shares" | red |
+| It should be private and its flag did not hold | "Couldn't keep this window private. It may show in screen shares." | red |
 
 There is no blanket caution by system version: macOS 15 and later is "Private" like any other system until the Share
 Check on that Mac measures otherwise (Reach `NotChecked` / `MeasuredVisible`, from `check::last_check_passed`). The

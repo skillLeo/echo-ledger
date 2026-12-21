@@ -485,7 +485,7 @@ pub fn observe_trees(need_titles: impl Fn(&str) -> bool) -> Vec<crate::detect::d
         }
         let (image, pfn) = identity(root);
         let name = if image.is_empty() { "a protected process".to_string() } else { image };
-        trees.push(TreeAudio { root_pid: root, name, pfn, capture_active: true, render_active: false, titles: Vec::new(), urls: Vec::new() });
+        trees.push(TreeAudio { root_pid: root, name, pfn, capture_active: true, render_active: false, titles: Vec::new(), urls: Vec::new(), test_page: false });
     }
     for pid in render {
         if descends_from(pid, own, &parents) {

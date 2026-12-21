@@ -13,6 +13,7 @@ import { CONSENT_LINE } from "./AssistCard";
 import { errorWords, isSessionActive, sessionActiveOf, sessionActiveWords } from "./card";
 import type { SessionActive } from "./adapter";
 import { ScreenHelpPrepSwitch } from "./screenHelp/PrepSwitch";
+import { quietStart } from "../../lib/assistButton";
 
 /** The kinds of meeting and their names in `lang` (the window's when left out, "en" on classic's English page). */
 export function meetingTypes(lang?: Lang): { value: MeetingType; label: string }[] {
@@ -170,6 +171,8 @@ export function PrepScreen({ prep = null, projects, onBack, onStarted, lang, pra
       if (practice) markFirstDay("practice");
       onStarted();
     } catch (e) {
+      // Stopped while it waited for the server, or another start's card comes: nothing to say.
+      if (quietStart(e)) return;
       if (!isSessionActive(e)) throw e;
       setActiveFor({ prepId, running: sessionActiveOf(e) });
     }

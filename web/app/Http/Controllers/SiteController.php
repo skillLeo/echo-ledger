@@ -64,7 +64,7 @@ final class SiteController
     }
 
     /**
-     * `/interview-coach` (since PR-H01): Live Assist, the interview and meeting coach: prepare, practise, get help live,
+     * `/interview-coach` (since PR-H01): Call Assistant, the interview and meeting coach: prepare, practise, get help live,
      * the honest-use note, and what each plan on offer gives (Admin › Plans).
      */
     public function interviewCoach(Entitlements $entitlements): View

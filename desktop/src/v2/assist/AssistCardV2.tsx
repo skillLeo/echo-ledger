@@ -16,7 +16,8 @@ import { AnswerFeedback } from "../ask/AnswerFeedback";
 import type { HintLevel, SendKind } from "./adapter";
 import type { AssistCardActions } from "./AssistCard";
 import { fitWholeLines } from "./AssistCard";
-import { errorText, modeNote, offerQuestion, sessionActiveWords, shown, type CardState, type Suggestion } from "./card";
+import { PracticeArea, PracticeHold } from "./practice";
+import { errorText, modeNote, offerQuestion, practiceHolds, sessionActiveWords, shown, type CardState, type Suggestion } from "./card";
 
 /** The marks a key word comes in (⟦ ⟧, CA-A3) or, from an older relay, bold (`**`). */
 const KEY = /(⟦[^⟦⟧]+⟧|\*\*[^*]+\*\*)/;
@@ -145,10 +146,12 @@ export type AssistCardV2Actions = AssistCardActions & {
   registerEscape?: (first: (() => boolean) | null) => void;
 };
 
-export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, shareLine, shareNote, frame = null, screenHelp, screenHelpMenu = null, actions, reveal = 0, helpWaiting = false, name }: {
+export function AssistCardV2({ state, hint, muted, paused = false, badge, offerBadge = false, shareLine, shareNote, frame = null, screenHelp, screenHelpMenu = null, actions, reveal = 0, helpWaiting = false, name }: {
   state: CardState;
   hint: HintLevel;
   muted: boolean;
+  /** Live Assist is paused (the core's settings): a practice's microphone is held as when muted. */
+  paused?: boolean;
   /** The window's privacy in screen shares: its toggle (ca_privacy_v2), else its badge. */
   badge?: ReactNode;
   /** The offer before a session shows the toggle too (CA-A4). */
@@ -236,14 +239,22 @@ export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, sh
     return () => resized?.disconnect();
   });
 
-  const s = shown(state);
+  // A practice's answer to its question waits until the person has said theirs (V23-08): nothing of it shows before.
+  const held = practiceHolds(state);
+  const s = held ? null : shown(state);
   const controls = state.thinking.waits !== null;
   const writing = s?.status === "streaming";
-  const question = s?.turnId ? state.turns[s.turnId] : null;
+  // In a practice the question is in its own area above: the hint never says it twice.
+  const turnText = s?.turnId ? state.turns[s.turnId] : null;
+  const question = turnText && turnText !== state.practiceQuestion?.text ? turnText : null;
+  // A practice that asked every question shows Practice done alone.
+  const done = state.practice && !!state.practiceDone;
   const captionsOnly = state.mode === "captions_only";
-  const older: Suggestion[] = state.suggestions.filter((x) => x.id !== state.shownId && x.text && x.status === "done").reverse();
+  const older: Suggestion[] = state.suggestions
+    .filter((x) => x.id !== state.shownId && x.text && x.status === "done" && !(held && x.turnId && x.turnId === state.practiceQuestion?.turnId))
+    .reverse();
   const note = state.modeChange ? modeNote(state.modeChange.mode, state.modeChange.reason) : null;
-  const errorLine = state.error ? errorText(state.error) : "";
+  const errorLine = state.error ? errorText(state.error, undefined, state.practice) : "";
   const error = state.error && <p className="el-field__error" role="alert" dir={lineDir(errorLine)}>{errorLine}</p>;
   const activeWords = state.sessionActive ? sessionActiveWords(state.sessionActive) : null;
   const sessionActive = state.sessionActive && state.pendingStart && (
@@ -321,7 +332,7 @@ export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, sh
               <button type="button" role="menuitem" className="el-assist__item" aria-haspopup="menu" disabled={captionsOnly} onClick={() => setMenu("style")}>
                 {t("Style")}<span className="el-assist__more" aria-hidden="true"> ›</span>
               </button>
-              <button type="button" role="menuitem" className="el-assist__item" aria-haspopup="menu" disabled={!asked || captionsOnly} onClick={() => setMenu("explain")}>
+              <button type="button" role="menuitem" className="el-assist__item" aria-haspopup="menu" disabled={!asked || captionsOnly || held} onClick={() => setMenu("explain")}>
                 {t("Explain the question in")}<span className="el-assist__more" aria-hidden="true"> ›</span>
               </button>
               <button type="button" role="menuitem" className="el-assist__item" disabled={!hasAnswer} onClick={pick(() => s && actions.onCopy(plainAnswer(s.text)))}>{t("Copy answer")}</button>
@@ -372,19 +383,22 @@ export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, sh
           {shareNote}
           {note && <p className="el-assist__mode el-caption" role="status">{note}</p>}
           {sessionActive}
-          <div className="el-assist__body" ref={body} data-below={below || undefined} tabIndex={0} aria-label={t("Answer")} data-testid="assist-answer">
+          <PracticeArea state={state} actions={{ onNext: () => actions.onPracticeNext?.(), onAgain: () => actions.onPracticeAgain?.(), onClose: actions.onHide }} />
+          {!done && <div className="el-assist__body" ref={body} data-below={below || undefined} tabIndex={0} aria-label={t("Answer")} data-testid="assist-answer">
             <div className="el-assist__said" aria-live="polite" aria-busy={writing}>
               {question && <p className="el-assist__question el-caption" dir="auto" lang={scriptLang(question)}>{question}</p>}
               {captionsOnly ? null : s?.text ? (
                 <Answer text={s.text} rtlWindow={rtlWindow} />
               ) : writing ? (
                 <p className="el-caption">{t("Writing a suggestion")}</p>
+              ) : held ? (
+                <PracticeHold starting={state.starting} muted={muted || paused} onUnmute={actions.onUnmute} />
               ) : state.skipped ? (
                 <p className="el-caption">{t("No reply needed")}</p>
               ) : !state.error ? (
                 <>
-                  {state.captions.length === 0 && Object.keys(state.turns).length === 0 && (
-                    <p className="el-assist__listening" role="status"><span className="el-assist__listening-dot" aria-hidden="true" />{t("Listening…")}</p>
+                  {(state.starting || (state.captions.length === 0 && Object.keys(state.turns).length === 0)) && (
+                    <p className="el-assist__listening" role="status"><span className="el-assist__listening-dot" aria-hidden="true" />{state.starting ? t("Starting…") : t("Listening…")}</p>
                   )}
                   <p className="el-caption" role={helpWaiting ? "status" : undefined}>
                     {state.connected ? t("Suggestions appear here when they ask you something.") : helpWaiting ? t("Will ask once connected") : t("Connecting to :name…", { name: featureName })}
@@ -426,15 +440,15 @@ export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, sh
                 ))}
               </ol>
             )}
-          </div>
+          </div>}
         </div>
-        {!captionsOnly && (
+        {!captionsOnly && !done && (
           <div className="el-assist__actions el-assist__chips">
             {/* Only the rewrites this relay takes (its ready.rewrites); each waits for an answer. */}
             {chips.shorter && <Button size="sm" disabled={!hasAnswer} onClick={() => send("shorter")}>{t("Shorter")}</Button>}
             {chips.detailed && <Button size="sm" disabled={!hasAnswer} onClick={() => send("detailed")}>{t("More detail")}</Button>}
             {chips.deeper && <Button size="sm" disabled={!hasAnswer} onClick={() => send("deeper")}>{t("Go deeper")}</Button>}
-            <Button size="sm" variant="primary" className="el-assist__help" disabled={helpWaiting} onClick={() => send("help_now")}>{t("Help me now")}</Button>
+            <Button size="sm" variant="primary" className="el-assist__help" disabled={helpWaiting || held} onClick={() => send("help_now")}>{t("Help me now")}</Button>
           </div>
         )}
         {screenHelp}

@@ -110,7 +110,7 @@ internal object AssistCardWindow {
                             keyboard(open)
                         },
                         closeReport = closeReport.collectAsState().value,
-                        share = ShareCapture(hidden) { ShareGuard.toggleCapture(LiveWindow.ASSIST) },
+                        share = ShareCapture(hidden, LiveWindow.ASSIST) { ShareGuard.toggleCapture(LiveWindow.ASSIST) },
                         cardV2 = (app as? com.echoledger.mobile.EchoLedgerApp)?.graph?.liveSettings?.value
                             ?.uiFlags?.get(com.echoledger.mobile.ui.v2.shell.UiFlags.CARD_V2) == true
                     )

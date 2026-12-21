@@ -31,6 +31,9 @@ pub const HIDE_LIVE_WORDS: &str = "hide_live_words";
 /// V23-11: "Private during calls" was turned on once for this account (`privacy::share::migrate_private_calls`): no
 /// other device of it does it again.
 pub const PRIVATE_CALLS_MIGRATED: &str = "private_calls_migrated";
+/// Settings that stay on this computer and are never part of the account's preferences (the R2 lesson): screen help's
+/// switch and what it looks at.
+pub const DEVICE_ONLY: [&str; 2] = ["assistScreenHelp", "screenHelpTarget"];
 
 /// The most contacts and apps whose choices are counted for the offer (the oldest goes first).
 pub const OFFER_COUNTS: usize = 100;
@@ -726,6 +729,27 @@ mod tests {
     use crate::net::models::CallRule;
 
     #[test]
+    fn screen_help_s_settings_stay_on_this_computer() {
+        for key in DEVICE_ONLY {
+            assert!(!sendable(key, &Value::Bool(true)), "{key}");
+            assert!(!sendable(key, &Value::String("meeting".into())), "{key}");
+        }
+        assert_eq!(DEVICE_ONLY, ["assistScreenHelp", "screenHelpTarget"]);
+        // Nor in a settings file (export and import).
+        for key in DEVICE_ONLY {
+            assert!(crate::commands::NOT_PORTABLE.contains(&key), "{key}");
+        }
+        // An account's prefs that name them are read as if they didn't, and nothing of them is ever sent.
+        let named = read(Some(&serde_json::json!({"assistScreenHelp": true, "screenHelpTarget": "mine"})));
+        assert_eq!(named, read(Some(&serde_json::json!({}))));
+        let local = Settings { assist_screen_help: true, screen_help_target: "mine".into(), ..Settings::default() };
+        if let Some(account) = named {
+            let merged = merge(&local, &account, &Outbox::default());
+            assert!(merged.send.iter().all(|(key, _)| !DEVICE_ONLY.contains(key)));
+        }
+    }
+
+    #[test]
     fn the_streak_reads_and_writes_the_contract_s_names_and_counts() {
         let s = |choice, count| Some(CardStreak { choice, count });
         assert_eq!(streak_to_wire(s(CallChoice::Audio, 3)), json!({"choice": "always_audio", "count": 3}));
@@ -759,6 +783,32 @@ mod tests {
         // Missing keys take the contract's defaults.
         assert_eq!(read(Some(&json!({}))), Some(AccountPrefs { hint_seen: false, always_offered: false, streak: None, hide_live_words: true, private_calls_migrated: false }));
         assert_eq!(read(None), None);
+    }
+
+    #[test]
+    fn a_server_that_refuses_private_calls_migrated_drops_it_once_and_the_local_marker_holds() {
+        use crate::privacy::share::migrate_private_calls;
+        use crate::settings::{Settings, ShareHiding};
+        // A server that doesn't take the key yet answers 422: it leaves what waits, with no wait and no retry.
+        let refused: AppResult<()> = Err(AppError::Server { status: 422, message: String::new(), code: Some("validation_failed".into()), retry_after_secs: None });
+        assert_eq!(sent_of(&refused), Sent::Drop);
+        assert_eq!(back_off(&refused), None);
+        let code = include_str!("call_prefs.rs");
+        let send = &code[code.find("pub async fn send_waiting(").unwrap()..];
+        let send = &send[..send.find("\n}\n").unwrap()];
+        assert!(send.contains("let answer = api.patch_call_preferences(&json!({ key.clone(): value.clone() })).await;"), "one key a request: the others still go");
+        assert!(send.contains("if o.keys.get(&key) == Some(&value) {\n                        o.keys.remove(&key);"), "dropped from what waits");
+        // The syncs after: the account never says it was done and nothing waits, yet this computer's marker keeps it done,
+        // so it never turns the switch on again nor queues the key again.
+        let mut s = Settings { hide_from_sharing: ShareHiding::Off, ..Settings::default() };
+        assert!(migrate_private_calls(&mut s, Some(false)));
+        s.hide_from_sharing = ShareHiding::Off;
+        for _ in 0..3 {
+            assert!(!migrate_private_calls(&mut s, Some(false)));
+        }
+        assert!(s.private_calls_migrated && s.hide_from_sharing == ShareHiding::Off);
+        let follow = &code[code.find("let account_did = account.private_calls_migrated || held;").unwrap()..];
+        assert!(follow.contains("&& turned_on\n        {\n            merged.send.push((HIDE_LIVE_WORDS, Value::Bool(true)));"), "queued only when it turned on");
     }
 
     #[test]

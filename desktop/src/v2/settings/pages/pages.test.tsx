@@ -22,7 +22,7 @@ import { CallSitesPage, CallsPage, CaptionStylePage, CaptionsPage, MicrophonePag
 import { MacCheckCard } from "../../../views/main/MacCheck";
 import type { CheckItem, CheckReport } from "../../../lib/ipc";
 import { ExcludedAppsPage, MONTHLY_NOTE, ScreenMomentsPage, TARGET_HINT, WINDOWS_WHOLE_SCREEN, screensBlocked } from "../../../views/main/ScreenSettings";
-import { setting } from "../../../lib/settingsRegistry";
+import { setting, type SettingEntry } from "../../../lib/settingsRegistry";
 import { HistoryPage, ReplacementsPage, SnippetsPage, VoicePage } from "../../../views/main/DictationSettings";
 import { SettingsPagesV2 } from "./SettingsPagesV2";
 import { hasV2Page, sectionTarget } from "./route";
@@ -790,6 +790,28 @@ describe("Keyboard shortcuts v2", () => {
     expect(screen.getByText("⌘K")).toBeInTheDocument();
     expect(screen.getByText("⌘Q")).toBeInTheDocument();
     expect(screen.getByText("Quit EchoLedger; a running recording is saved first")).toBeInTheDocument();
+  });
+
+  it("Help me now and Look at screen: chosen here like the others, working during calls only, shown only with screen help", async () => {
+    respondWith("set_shortcut", ({ action, accelerator }) => ({ ...SETTINGS, shortcuts: { ...SETTINGS.shortcuts, [action as string]: accelerator } }));
+    const withScreenHelp = (on: boolean) => (entry: SettingEntry) => !entry.requires?.screenHelp || on;
+    render(<div className="el-root"><SettingsPagesV2 section={{ id: "shortcuts", seq: 1 }} onHome={vi.fn()} run={run}
+      status={makeStatus({ platform: "windows" })} onUnpaired={vi.fn()} available={withScreenHelp(true)} /></div>);
+    await act(flushAsync);
+    for (const action of ["help_now", "look_at_screen"]) {
+      const row = document.querySelector(`[data-setting="shortcuts.global.${action}"]`) as HTMLElement;
+      expect(within(row).getByText("Works during calls only")).toBeInTheDocument();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Change Help me now" }));
+    await key({ key: "j", code: "KeyJ", ctrlKey: true, altKey: true });
+    expect(callsOf("set_shortcut")).toEqual([{ action: "help_now", accelerator: "CommandOrControl+Alt+J" }]);
+    cleanup();
+    render(<div className="el-root"><SettingsPagesV2 section={{ id: "shortcuts", seq: 1 }} onHome={vi.fn()} run={run}
+      status={makeStatus({ platform: "windows" })} onUnpaired={vi.fn()} available={withScreenHelp(false)} /></div>);
+    await act(flushAsync);
+    expect(screen.queryByRole("button", { name: "Change Help me now" })).toBeNull();
+    expect(screen.queryByText("Works during calls only")).toBeNull();
+    expect(screen.getByRole("button", { name: "Change Record now" })).toBeInTheDocument();
   });
 
   it("warns when a shortcut is one browsers use", async () => {

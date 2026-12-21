@@ -195,5 +195,7 @@
   "This Live Assist mode is not in your workspace's plan. The workspace owner can change the plan in the console.",
   "This month's Live Assist time is used up. Captions go on.",
   "Live Assist is starting.",
-  "This Live Assist session has ended."
+  "This Live Assist session has ended.",
+  "Practice starts when nothing is recording. Stop the recording first.",
+  "The microphone is off for EchoLedger, so practice can't hear you. Allow it in your computer's privacy settings."
 ]
