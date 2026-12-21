@@ -608,6 +608,8 @@ const commands: Record<string, (args: Args) => unknown> = {
   client_ask: () => ({ data: ANSWER }),
   // Helpful, Not helpful and Report this answer (PR-H08): the server keeps it.
   ai_feedback: () => ({ id: "fb_1" }),
+  // `&mic=never_failed`: Never for … couldn't be saved (the settings file not written): the prompt's line says so.
+  ...(params.get("mic") === "never_failed" ? { ask_answer: ({ answer }: Args) => (answer === "never" ? Promise.reject(new Error("Couldn't save your settings.")) : null) } : {}),
   // `&pagemenus=1`: no system menus here, so a menu is drawn by the page (Record's, to see its items).
   ...(params.get("pagemenus") === "1" ? { native_menu_popup: () => Promise.reject(new Error("No system menus in the fixture")) } : {}),
   // A noise filter holds the microphone all the time, beside the Meet tab and an editor (D-014).
@@ -855,6 +857,109 @@ if (params.get("audiotrash") === "1") {
   commands.session_audio_restore = () => ({ ...(listBefore({}) as { id: string }[]).find((i) => i.id === opened), audio_deleted_at: null });
 }
 
+// "&assistant=1" (V23-22): the Assistant page with Get ready. Coming up holds an interview prep with its boxes filled
+// (a typed job post, a CV of 2 pages, a voice note) and a client meeting already prepared ("Here's what I understood");
+// the plan has its Get ready limits and tiers; the mic sends a voice note's level every half second. With "&rec=1" the
+// Zoom call is 2:15 in. "&prepstate=building" shows Get ready still running.
+if (params.get("assistant") === "1") {
+  const urdu = accountLanguage === "ur";
+  const now = Date.now();
+  const iso = (ms: number) => new Date(now + ms).toISOString();
+  const base = {
+    title: "", counterpart: "", company: "", project_id: null, goals: "", done: "", not_done: "", to_discuss: "", instructions: "", hint_level: "natural",
+    mode: "balanced", language_help: "off", scheduled_at: null, status: "scheduled", documents: [], my_name: "Sara", use_project: true, keep: null, prep: null,
+    limits: null,
+  };
+  const item = (over: Record<string, unknown>) => ({
+    id: "i", section: "job", kind: "text", name: null, mime: null, size_bytes: null, pages: null, duration_ms: null, library_file_id: null, language: null,
+    status: "ready", error: null, edited: null, position: 0, text: null, ...over,
+  });
+  const english = "Weekly call with Bilal at Mehran Foods. Guest checkout is due Friday; payments wait for the API keys.";
+  const result = { summary: urdu ? "مہران فوڈز کے بلال کے ساتھ ہفتہ وار کال۔ گیسٹ چیک آؤٹ جمعہ تک دینا ہے؛ پیمنٹس API کیز کے انتظار میں ہیں۔" : english, summary_en: english };
+  const PREPS: Record<string, Record<string, unknown>> = {
+    "p-int": {
+      ...base, id: "p-int", meeting_type: "interview", title: "Frontend developer", company: "Systems Ltd", scheduled_at: iso(26 * 3600_000), status: "armed",
+      items: [
+        item({ id: "a1", section: "job", text: "Frontend developer (React). 2+ years. Lahore, on site. Testing with Jest. Good English." }),
+        item({ id: "a2", section: "cv", kind: "file", name: "Sara Khan CV.pdf", mime: "application/pdf", pages: 2, library_file_id: "cv1" }),
+        item({ id: "a3", section: "cv", kind: "voice", duration_ms: 42_000, position: 1, text: "Main ne do online shops banayi hain, ek Next.js mein. Payments JazzCash se." }),
+      ],
+    },
+    "p-client": {
+      ...base, id: "p-client", meeting_type: "existing_client", title: "Mehran Foods weekly", counterpart: "Bilal Qureshi", scheduled_at: iso(3 * 3600_000),
+      items: [
+        item({ id: "b1", section: "client_asked", text: "Guest checkout by Friday, and the estimate for phase two." }),
+        item({ id: "b2", section: "my_work", text: "Login done. Payments 70%. Waiting for the API keys." }),
+      ],
+      prep: {
+        status: params.get("prepstate") === "building" ? "building" : "ready", tier: "standard", model: null, built_at: iso(-600_000), error: null, notice: null,
+        corrections_used: 1, corrections_left: 2,
+        result: {
+          ...result,
+          asked: ["Guest checkout by Friday", "Estimate for phase two"],
+          done: ["Login", "Product pages"],
+          not_done: [{ item: "Payments", status: "70%", reason: "Waiting for the API keys", date: "Friday" }],
+          opening: "Hi Bilal. Quick update: login is done and payments are at 70%. Guest checkout is on track for Friday once the API keys come.",
+          questions: [
+            { q: "When will payments be live?", answer: "Two days after the API keys arrive. I will test on staging the same day." },
+            { q: "Can we add guest checkout?", answer: "Yes, by Friday. It needs one more screen and a test order." },
+          ],
+          ask_them: ["Can you send the API keys today?"],
+          missing_info: [{ key: "price", question: "What price did you give for phase two?" }],
+        },
+      },
+    },
+    "p-done": { ...base, id: "p-done", meeting_type: "interview", title: "Mock interview", status: "done", scheduled_at: iso(-2 * 86_400_000), items: [] },
+    "p-draft": { ...base, id: "p-draft", meeting_type: "general", title: "Landlord about the deposit", status: "draft", items: [] },
+    "p-new": { ...base, id: "p-new", meeting_type: "interview", status: "draft", items: [] },
+  };
+  const read = (id: string) => PREPS[id] ?? PREPS["p-new"];
+  const strip = (p: Record<string, unknown>) => ({ ...p, items: undefined, prep: undefined, limits: undefined });
+  // As the server lists them (AssistPrepController@index): every prep with no status, else only those in it.
+  commands.assist_preps_list = ({ status }) => Object.values(PREPS).filter((p) => status == null || p.status === status).map(strip);
+  commands.assist_prep_get = ({ prepId }) => read(String(prepId));
+  commands.assist_prep_save = () => strip(PREPS["p-new"]);
+  commands.assist_prep_set_fields = ({ prepId }) => read(String(prepId));
+  commands.assist_prep_prepare = ({ prepId }) => ({ ...read(String(prepId)), prep: { ...(PREPS["p-client"].prep as object), status: "building", result: null } });
+  commands.assist_schedule = ({ prepId }) => ({ ...strip(read(String(prepId))), status: "armed" });
+  commands.assist_answer_language = () => null;
+  commands.assist_library_list = () => [{ id: "cv1", kind: "cv", name: "Sara Khan CV.pdf", mime: "application/pdf", size_bytes: 182_000, pages: 2, language: "en", status: "ready", error: null, created_at: iso(-30 * 86_400_000) }];
+  let ticking: number | null = null;
+  commands.voice_note_start = () => {
+    let seconds = 0;
+    ticking = window.setInterval(async () => {
+      seconds += 0.5;
+      const { emit } = await import("@tauri-apps/api/event");
+      void emit("voice_note:level", { level: 0.35 + 0.3 * Math.abs(Math.sin(seconds)), seconds: Math.floor(seconds) });
+    }, 500);
+    return null;
+  };
+  commands.voice_note_cancel = () => {
+    if (ticking !== null) window.clearInterval(ticking);
+    return null;
+  };
+  const tiers = free ? ["light"] : pro ? ["light", "standard"] : ["light", "standard", "best"];
+  commands.entitlements_get = () => {
+    const e = entitlementsHere();
+    if (!e) return e;
+    e.limits.get_ready = { limit: free ? 3 : pro ? 30 : 100, used: free ? 1 : 4 };
+    e.limits.go_deeper = { limit: free ? 10 : null, used: 12 };
+    e.call_assistant = { tiers, features: free ? [] : pro ? ["screen_help"] : ["screen_help", "project_folder"], trial: null };
+    e.prep_limits = { files: free ? 3 : 10, files_per_box: 5, voice_notes: free ? 3 : 10, voice_seconds: 180, file_mb: 20, photo_mb: 10, tiers, default_tier: "light" };
+    // Each plan's card carries its own Call Assistant tiers and features, for the plan being looked at.
+    e.plans = e.plans.map((p) => ({
+      ...p, limits: { ...p.limits, get_ready: p.key === "free" ? 3 : p.key === "pro" ? 30 : 100 },
+      call_assistant: p.key === "free" ? { tiers: ["light"], features: [] } : p.key === "pro" ? { tiers: ["light", "standard"], features: ["screen_help"] } : { tiers: ["light", "standard", "best"], features: ["screen_help", "project_folder"] },
+    }));
+    return e;
+  };
+  const statusBefore = commands.app_status;
+  commands.app_status = (args) => {
+    const st = statusBefore(args) as { recording: { startedAt: string } | null };
+    return st.recording ? { ...st, elapsedMs: 135_000, paused: false, recording: { ...st.recording, startedAt: iso(-135_000) } } : st;
+  };
+}
+
 mockWindows("main");
 mockIPC((cmd, args) => (commands[cmd] ?? (() => null))((args ?? {}) as Args), { shouldMockEvents: true });
 window.addEventListener("beforeunload", () => clearMocks());
@@ -956,6 +1061,102 @@ async function render() {
     }, 600);
     return;
   }
+  if (screen === "controls-assist-practice") {
+    // V23-08: a practice on the card (card v2 with ca_card_v2 in uiflags, the card before it without): "Your turn ·
+    // Question 2 of 8" with Next question at its end, the question, and its hint held back while the person is still
+    // answering; "&answered=1": they have said their answer, so the hint shows; "&done=1": Practice done with Practice
+    // again and Close.
+    // "&lang=ur": the main window keeps Urdu (the question is the relay's, in the prep's language).
+    const urdu = params.get("lang") === "ur";
+    if (urdu) localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
+    const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
+    const { emit } = await import("@tauri-apps/api/event");
+    document.documentElement.dataset.window = "assist";
+    document.body.style.background = "#3b4250";
+    root.render(<AssistApp />);
+    window.setTimeout(() => {
+      void (async () => {
+        await emit("assist:visibility", true);
+        const messages: unknown[] = [
+          { type: "started", session_id: "as-p", practice: true, mode: "fast", allowed_modes: ["fast"], meeting_type: "interview", prep_id: "pr1",
+            title: "Backend developer interview", source_app: null, started_at: new Date(Date.now() - 245_000).toISOString() },
+          { type: "ready", session_id: "as-p", mode: "fast", requested_mode: "fast", allowed_modes: ["fast"], resumed: false, practice: true, meeting_type: "interview",
+            thinking: { level: "less", model: "claude-haiku-5-5", first_words_ms: { less: 800, medium: 1500, more: 3000, measured: false } }, rewrites: ["regenerate", "shorter", "detailed", "translate"] },
+          { type: "budget", seconds_left: 1_500, seconds_total: 1_800 },
+          { type: "practice_question", question_id: "pq-2", turn_id: "q-2", index: 2, total: 8,
+            text: urdu ? "آپ نے پچھلی نوکری میں سب سے مشکل مسئلہ کون سا حل کیا؟" : "Tell me about the hardest bug you fixed in your last job. What did you do?" },
+          { type: "suggestion_start", suggestion_id: "h2", turn_id: "q-2", kind: "answer", speculative: false, replaces: null, mode: "fast", model: "claude-haiku-5-5", draft: false },
+          { type: "token", suggestion_id: "h2", text: urdu
+            ? "ایک ⟦ادائیگی⟧ کا مسئلہ بتائیں: کیا ہوا، آپ نے وجہ کیسے ڈھونڈی، اور ⟦نتیجہ⟧ کیا نکلا۔"
+            : "Pick one real bug: what broke, how you found the ⟦cause⟧, and the ⟦result⟧. Keep it to a minute." },
+          { type: "suggestion_end", suggestion_id: "h2", status: "done" },
+          { type: "turn", turn_id: "m-4", channel: "me", text: urdu ? "میری پچھلی کمپنی میں ادائیگیاں دو بار کٹ رہی تھیں…" : "At my last company, payments were charged twice…", final: params.get("answered") === "1" },
+        ];
+        if (params.get("done") === "1") messages.push({ type: "practice_done", asked: 8 }, { type: "ended", reason: "practice_done", message: null });
+        for (const m of messages) await emit("assist:message", m);
+      })();
+    }, 600);
+    return;
+  }
+  if (screen === "controls-practice-card") {
+    // V23-23: the practice card, for a relay that takes the beginner practice. "&state=levels": how they should ask;
+    // "question": the question with Explain in Urdu and the hint's key words open (the script presses them);
+    // "listening": listening with its time and the line that a pause is fine; "feedback": Good, Try, the pace and one
+    // English fix, the better answer open; "end": Practice done. The voice here ends at once (no sound in pictures).
+    const urdu = params.get("lang") === "ur";
+    if (urdu) localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
+    localStorage.removeItem("echoledger-practice-level");
+    localStorage.setItem("echoledger-practice-fillers", JSON.stringify({ pr1: 9 }));
+    Object.defineProperty(window, "speechSynthesis", {
+      configurable: true,
+      value: { speak: (u: SpeechSynthesisUtterance) => window.setTimeout(() => u.onend?.(new Event("end") as SpeechSynthesisEvent), 30), cancel: () => undefined, getVoices: () => [] },
+    });
+    const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
+    const { emit } = await import("@tauri-apps/api/event");
+    document.documentElement.dataset.window = "assist";
+    document.body.style.background = "#3b4250";
+    root.render(<AssistApp />);
+    const state = params.get("state") ?? "question";
+    const q = (n: number, text: string, prepared = false) => ({ type: "practice_question", question_id: `pq-${n}`, turn_id: `q-${n}`, index: n, total: 8, text, prepared, follow_up: false, attempt: 1 });
+    const me = (id: string, text: string) => ({ type: "turn", turn_id: id, channel: "me", text, final: true });
+    const feedback = (n: number, over: Record<string, unknown>) => ({
+      type: "practice_feedback", question_id: `pq-${n}`, attempt: 1, words: 96, wpm: 128, fillers: 2, english_fix: null, prepared_answer: null,
+      good: urdu ? "آپ نے ایک اصل مثال دی اور بات واضح رکھی۔" : "You gave a real example and kept it clear.",
+      tip: urdu ? "آخر میں ایک جملے میں نتیجہ بتائیں۔" : "End with the result in one sentence.",
+      better_answer: "At my last job, payments were charged twice. I traced it to a retry with no idempotency key, added the key, and double charges stopped within a day.", ...over,
+    });
+    window.setTimeout(() => {
+      void (async () => {
+        await emit("assist:visibility", true);
+        const messages: unknown[] = [
+          { type: "started", session_id: "as-p", practice: true, mode: "fast", allowed_modes: ["fast"], meeting_type: "interview", prep_id: "pr1",
+            title: "Backend developer interview", source_app: null, started_at: new Date(Date.now() - (state === "end" ? 14 * 60_000 : 245_000)).toISOString() },
+          { type: "ready", session_id: "as-p", mode: "fast", requested_mode: "fast", allowed_modes: ["fast"], resumed: false, practice: true, meeting_type: "interview",
+            features: ["prep", "prepared", "practice_feedback"], rewrites: ["regenerate", "shorter", "detailed", "translate"] },
+        ];
+        const bug = "Tell me about the hardest bug you fixed in your last job. What did you do?";
+        if (state === "question" || state === "listening") {
+          messages.push(q(2, bug),
+            { type: "suggestion_start", suggestion_id: "h2", turn_id: "q-2", kind: "answer", speculative: false, replaces: null, mode: "fast", model: "claude-haiku-5-5", draft: false },
+            { type: "token", suggestion_id: "h2", text: "Payments were charged twice. I found a ⟦retry⟧ with no ⟦idempotency key⟧, added it, and the ⟦double charges⟧ stopped.\nUrdu: وہ پوچھ رہے ہیں کہ پچھلی نوکری میں آپ نے سب سے مشکل خرابی کون سی ٹھیک کی، اور کیسے۔" },
+            { type: "suggestion_end", suggestion_id: "h2", status: "done" });
+        }
+        if (state === "feedback") {
+          messages.push(q(2, bug), me("m-1", "At my last company payments were charged twice…"),
+            feedback(2, { english_fix: urdu ? "\"I am working there since 2024\" → \"I've worked there since 2024\"" : "\"I am working there since 2024\" → \"I've worked there since 2024\"" }));
+        }
+        if (state === "end") {
+          messages.push(
+            q(1, "Tell me about yourself.", true), me("m-1", "I'm Ayesha…"), feedback(1, { good: urdu ? "پُرسکون اور گرمجوش شروعات۔" : "A calm, warm start.", fillers: 3, words: 90 }),
+            q(2, bug), me("m-2", "Payments were charged twice…"), feedback(2, { good: urdu ? "آپ نے نتیجہ صاف بتایا۔" : "You said the result clearly.", fillers: 6, words: 70, english_fix: "x" }),
+            q(3, "Why do you want to leave your current job?", true),
+            { type: "practice_done", asked: 8 }, { type: "ended", reason: "practice_done", message: null });
+        }
+        for (const m of messages) await emit("assist:message", m);
+      })();
+    }, 600);
+    return;
+  }
   if (screen === "controls-assist-active") {
     // The card's window when a start made elsewhere (the pill's Assist now) is refused because a practice still runs:
     // the core's words and "End it and start this one", which starts that call's session again. "&lang=ur": the main
@@ -970,6 +1171,28 @@ async function render() {
       void emit("assist:visibility", true);
       void emit("assist:message", { type: "session_active", session_id: "as-practice", practice: true, text: "A Live Assist practice is already running for you on this computer.",
         action: "End it and start this one", again: { prep_id: null, client_ref: "rec-1", mode: "balanced", practice: false } });
+    }, 600);
+    return;
+  }
+  if (screen === "controls-assist-starting") {
+    // The card's window while the server holds a start the person asked for back (CA-A9), before any session exists:
+    // it says it is starting, with nothing to help with yet. "&then=active": another session was running after all, so
+    // the same card asks to end it. "&lang=ur": the main window keeps Urdu, so the card speaks it.
+    if (params.get("lang") === "ur") localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
+    const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
+    const { emit } = await import("@tauri-apps/api/event");
+    document.documentElement.dataset.window = "assist";
+    document.body.style.background = "#3b4250";
+    root.render(<AssistApp />);
+    window.setTimeout(() => {
+      void (async () => {
+        await emit("assist:visibility", true);
+        await emit("assist:message", { type: "stream_starting" });
+        if (params.get("then") === "active") {
+          await emit("assist:message", { type: "session_active", session_id: "as-other", practice: false, text: "Another Live Assist session is running.",
+            action: "End it and start this one", again: { prep_id: null, client_ref: "rec-1", mode: null, practice: false } });
+        }
+      })();
     }, 600);
     return;
   }
@@ -1025,24 +1248,35 @@ async function render() {
   const { emit } = await import("@tauri-apps/api/event");
   // What the core would send later (a kept screen…), for a screenshot script: `window.fixtureEmit(event, payload)`.
   (window as unknown as { fixtureEmit: typeof emit }).fixtureEmit = emit;
-  root.render(
+  // "&mic=…": the prompt's window alone, its own page as in the app (it sets its own direction, right to left in Urdu).
+  if (params.get("mic")) {
+    root.render(
+      <div className="screens-canvas">
+        <div className="screens-window" style={{ width: 352, height: 372, visibility: "hidden" }} />
+        <div className="screens-window" data-screens-review="" style={{ width: 360, height: 320 }}><MicPromptApp /></div>
+      </div>,
+    );
+  } else root.render(
     <div className="screens-canvas">
       <div className="screens-window" style={{ width: 352, height: 372 }}><PillApp /></div>
-      <div className="screens-window" data-screens-review="" style={params.get("mic") ? { width: 360, height: 320 } : ux12 === "1" ? { width: 344, height: screen === "controls-group" ? 168 : screen === "controls-always" ? 140 : 96 } : { width: 360, height: 340 }}>{params.get("mic") ? <MicPromptApp /> : <ReviewApp />}</div>
+      <div className="screens-window" data-screens-review="" style={ux12 === "1" ? { width: 344, height: screen === "controls-group" ? 168 : screen === "controls-always" ? 140 : 96 } : { width: 360, height: 340 }}><ReviewApp /></div>
       {/* With ca_privacy_v2 ("&share=…") the captions are 18 px taller for their screen-share line. */}
       <div className="screens-window" style={{ width: 560, height: params.get("share") ? 168 : 150 }}><OverlayApp /></div>
     </div>,
   );
-  // "&mic=app|meet|site|tab|prep" (CA-A6): the "Record?" prompt's second look as the core sends it for Slack, Google
-  // Meet in Chrome, claude.ai in Chrome (an AI site), a Chrome tab whose site can't be told, and Meet with a prep ready.
+  // "&mic=app|meet|site|tab|prep|exam|never|never_failed" (CA-A6, V23-13): the "Record?" prompt's second look as the core
+  // sends it for Slack, Google Meet in Chrome, claude.ai in Chrome (an AI site; "never": after Never for it;
+  // "never_failed": Never for it not saved), a Chrome tab whose site can't be told, Meet with a prep ready, and a test
+  // page (hackerrank.com).
   const mic = params.get("mic");
   if (mic) {
     const base = { id: `mic-${mic}`, name: "com.google.Chrome", app: "Google Chrome", browser: true, site: null as string | null, product: null as string | null, mark: null as string | null,
-      canRule: true, ai: false, v2: true, assist: true, prep: null as { id: string; title: string } | null, seconds: 600 };
+      canRule: true, ai: false, assessment: false, v2: true, assist: true, prep: null as { id: string; title: string } | null, seconds: 600 };
     const payload = mic === "app" ? { ...base, name: "com.tinyspeck.slackmacgap", app: "Slack", browser: false, mark: "slack" }
       : mic === "meet" ? { ...base, site: "meet.google.com", product: "Google Meet", mark: "google_meet" }
         : mic === "prep" ? { ...base, site: "meet.google.com", product: "Google Meet", mark: "google_meet", prep: { id: "p1", title: "Mehran Foods call" } }
-          : mic === "site" ? { ...base, site: "claude.ai", ai: true }
+          : mic === "site" || mic === "never" || mic === "never_failed" ? { ...base, site: "claude.ai", ai: true }
+            : mic === "exam" ? { ...base, site: "hackerrank.com", assessment: true }
             : { ...base, canRule: false };
     window.setTimeout(() => void emit("ask:show", payload), 600);
   }

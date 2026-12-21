@@ -593,6 +593,8 @@ pub fn run() {
                 }
                 return Ok(());
             }
+            // Get ready's voice notes a crash or a forced quit left behind are deleted (nothing of a note stays).
+            tauri::async_runtime::spawn_blocking(|| assist::voice_note::sweep_leftovers(&std::env::temp_dir()));
             let settings = app.state::<AppState>().settings();
             // Without a Developer ID macOS may forget permissions at an update: looked at every start (Phase 1B).
             app.state::<AppState>().permissions_now();
@@ -824,12 +826,35 @@ pub fn run() {
             commands::assist_prep_delete,
             commands::assist_prep_documents_add,
             commands::assist_prep_document_remove,
+            commands::assist_prep_get,
+            commands::assist_prep_add_text,
+            commands::assist_prep_add_file,
+            commands::assist_prep_add_data,
+            commands::assist_prep_add_saved,
+            commands::assist_prep_item_change,
+            commands::assist_prep_item_delete,
+            commands::assist_prep_prepare,
+            commands::assist_prep_correct,
+            commands::assist_prep_own_answer,
+            commands::assist_prep_set_fields,
+            commands::assist_prep_pick_files,
+            commands::assist_library_list,
+            commands::assist_library_save,
+            commands::assist_library_delete,
+            commands::assist_answer_language,
+            commands::assist_answer_language_set,
+            commands::voice_note_start,
+            commands::voice_note_send,
+            commands::voice_note_cancel,
             commands::assist_schedule,
             commands::assist_start,
             commands::assist_start_replacing,
             commands::assist_keep_running,
             commands::assist_end,
             commands::assist_send,
+            commands::assist_practice,
+            commands::assist_practice_voice,
+            commands::assist_practice_language,
             commands::assist_set,
             commands::assist_feedback,
             commands::assist_shown,
@@ -841,6 +866,7 @@ pub fn run() {
             commands::screen_help_pick,
             commands::screen_help_pick_system,
             commands::screen_help_look,
+            commands::screen_help_drop_look,
             commands::screen_help_default,
             commands::screen_help_default_set,
             commands::screen_help_folder_connect,
@@ -855,6 +881,7 @@ pub fn run() {
             commands::assist_state,
             commands::ask_answer,
             commands::ask_hold,
+            commands::ask_undo,
             commands::import_voice_notes,
             commands::import_pick,
             commands::save_audio,
@@ -1137,6 +1164,10 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         WindowEvent::Destroyed => {
             privacy::destroyed(window.app_handle(), window.label());
             lifecycle::on_destroyed(window.app_handle(), window.label());
+            // Get ready's voice note belongs to the main window's page: it stops (its file deleted) with that window.
+            if window.label() == lifecycle::MAIN {
+                assist::voice_note::cancel();
+            }
             // Live Translate's window went, however: its capture and its keys go with it (off the main thread).
             if window.label() == translate::WINDOW {
                 // Its number now, while no newer window can exist yet: a quick Start after Stop keeps its session.

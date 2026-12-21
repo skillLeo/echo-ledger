@@ -8,10 +8,10 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
 use desktop_lib::stt::one_stream::{
-    BACKOFF, CONNECTING, DICTATION_BUSY, DICTATION_DROPPED, DICTATION_UNAVAILABLE, Ended, Feature, LINGER, OPEN_TIMEOUT, RECONNECTING, STARTS_PER_WINDOW, START_WINDOW,
-    Shown, Step, StreamPlan, UNAVAILABLE, classify, message, plain_end, refusal_kind,
+    BACKOFF, CAPACITY_WAITS, CAPACITY_WINDOW, CONNECTING, DICTATION_BUSY, DICTATION_DROPPED, DICTATION_UNAVAILABLE, Ended, Feature, LINGER, OPEN_TIMEOUT, RECONNECTING, STARTS_PER_WINDOW, START_WINDOW,
+    Phase, STARTING, Shown, Step, StreamPlan, UNAVAILABLE, classify, message, plain_end, refusal_kind,
 };
-use desktop_lib::stt::shared::{Carrier, SharedStream};
+use desktop_lib::stt::shared::{Carrier, PRACTICE_URDU_LANGUAGE, PracticeHold, SharedStream};
 
 /// The provider of a run: AssemblyAI, the one whose refusals the server counts.
 const AAI: Option<&str> = Some("assemblyai");
@@ -108,20 +108,68 @@ fn the_end_of_the_recording_terminates_at_once_and_forgets_every_feature() {
 }
 
 #[test]
-fn too_many_sessions_backs_off_5_15_30_60_seconds_then_stops() {
+fn a_busy_minute_at_the_start_says_starting_and_keeps_trying_for_about_60_seconds_then_gives_up_calmly() {
+    // CA-A9: launch-day traffic meets the provider's limit on new sessions (1008, "Too many concurrent sessions"). Until
+    // the stream has started once, that is no failure: the windows say "Starting…" (never Reconnecting or Failed) and it
+    // tries again, sooner at first, for about a minute; only then does it give up, calmly.
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Assist, t0);
+    plan.want(Feature::Captions, t0);
+    let mut now = t0;
+    let mut tries = vec![0];
+    loop {
+        assert_eq!(plan.ended(Ended::TooManySessions, now), vec![Step::Terminate]);
+        if plan.phase() == Phase::GaveUp {
+            break;
+        }
+        for feature in [Feature::Captions, Feature::Assist] {
+            assert_eq!(plan.shown(feature), Shown::Starting, "{:?} at {:?}", feature, now - t0);
+        }
+        loop {
+            now += secs(1);
+            if plan.tick(now).contains(&Step::Open) {
+                break;
+            }
+            assert!(now - t0 <= secs(61), "never reopened");
+        }
+        assert_eq!(plan.shown(Feature::Captions), Shown::Starting, "while it opens again too");
+        tries.push((now - t0).as_secs());
+    }
+    assert_eq!(tries, [0, 2, 6, 14, 29, 44, 59, 60], "sooner at first, then every 15 s, the last try at a minute");
+    assert_eq!(CAPACITY_WAITS.map(|w| w.as_secs()), [2, 4, 8, 15]);
+    assert_eq!(CAPACITY_WINDOW, secs(60));
+    // Then a calm line, and no more tries until the person asks.
+    assert_eq!(plan.shown(Feature::Captions), Shown::Unavailable);
+    assert_eq!(message(Shown::Unavailable), Some(UNAVAILABLE));
+    assert!(run_until(&mut plan, now, now + secs(600)).is_empty());
+    assert_eq!(message(Shown::Starting), Some(STARTING));
+    assert_eq!(STARTING, "Starting…");
+    // The person's Retry starts a new minute of tries.
+    assert_eq!(plan.retry(now + secs(700)), vec![Step::Open]);
+    plan.ended(Ended::TooManySessions, now + secs(700));
+    assert_eq!(plan.shown(Feature::Captions), Shown::Starting);
+}
+
+#[test]
+fn a_session_that_starts_after_busy_minutes_is_live_and_a_later_busy_minute_reconnects_as_before() {
     let t0 = Instant::now();
     let mut plan = StreamPlan::default();
     plan.want(Feature::Captions, t0);
-    let mut now = t0;
+    plan.ended(Ended::TooManySessions, t0);
+    assert_eq!(plan.tick(t0 + secs(2)), vec![Step::Open]);
+    plan.started(t0 + secs(3));
+    assert_eq!(plan.shown(Feature::Captions), Shown::Live);
+    // It went live once: a refusal later is a reconnect, 5, 15, 30 and 60 s apart, said as reconnecting.
+    let mut now = t0 + secs(100);
     let mut waits = Vec::new();
     for _ in 0..BACKOFF.len() {
         assert_eq!(plan.ended(Ended::TooManySessions, now), vec![Step::Terminate]);
+        assert_ne!(plan.shown(Feature::Captions), Shown::Starting);
         let failed_at = now;
-        // Nothing opens before the wait is over.
         loop {
             now += secs(1);
-            let steps = plan.tick(now);
-            if steps.contains(&Step::Open) {
+            if plan.tick(now).contains(&Step::Open) {
                 break;
             }
             assert!(now - failed_at <= secs(61), "never reopened");
@@ -129,12 +177,15 @@ fn too_many_sessions_backs_off_5_15_30_60_seconds_then_stops() {
         waits.push((now - failed_at).as_secs());
     }
     assert_eq!(waits, [5, 15, 30, 60]);
-    assert_eq!(BACKOFF.map(|b| b.as_secs()), [5, 15, 30, 60]);
-    // The fifth refusal: no more tries.
     assert_eq!(plan.ended(Ended::TooManySessions, now), vec![Step::Terminate]);
     assert!(run_until(&mut plan, now, now + secs(600)).is_empty());
     assert_eq!(plan.shown(Feature::Captions), Shown::Unavailable);
-    assert_eq!(plan.opened_total(), 1 + BACKOFF.len() as u32);
+    // A dropped connection before the first start is not the provider's limit: as before (reconnecting).
+    let mut dropped = StreamPlan::default();
+    dropped.want(Feature::Captions, t0);
+    dropped.ended(Ended::Dropped, t0);
+    assert_eq!(dropped.shown(Feature::Captions), Shown::Reconnecting);
+    assert_eq!(dropped.due(), Some(t0 + BACKOFF[0]));
 }
 
 #[test]
@@ -357,14 +408,101 @@ fn the_servers_throttle_reads_as_reconnecting_with_a_back_off_of_at_least_its_re
     let t0 = Instant::now();
     let mut plan = StreamPlan::default();
     plan.want(Feature::Captions, t0);
-    assert_eq!(plan.throttled(t0, secs(20)), vec![Step::Terminate]);
+    plan.started(t0);
+    plan.ended(Ended::Dropped, t0 + secs(1));
+    assert_eq!(plan.tick(t0 + secs(1) + BACKOFF[0]), vec![Step::Open]);
+    let t1 = t0 + secs(10);
+    assert_eq!(plan.throttled(t1, secs(20)), vec![Step::Terminate]);
     assert_eq!(plan.shown(Feature::Captions), Shown::Reconnecting, "never an error");
-    assert!(run_until(&mut plan, t0, t0 + secs(19)).is_empty(), "not before Retry-After");
-    assert_eq!(plan.tick(t0 + secs(20)), vec![Step::Open]);
+    assert!(run_until(&mut plan, t1, t1 + secs(19)).is_empty(), "not before Retry-After");
+    assert_eq!(plan.tick(t1 + secs(20)), vec![Step::Open]);
     // A short Retry-After never brings the next try before the back-off.
+    plan.throttled(t1 + secs(21), secs(1));
+    assert!(run_until(&mut plan, t1 + secs(21), t1 + secs(21) + BACKOFF[2] - secs(1)).is_empty());
+    assert_eq!(plan.tick(t1 + secs(21) + BACKOFF[2]), vec![Step::Open]);
+}
+
+#[test]
+fn the_servers_throttle_on_the_first_start_is_its_busy_minute_starting_never_reconnecting() {
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Assist, t0);
+    assert_eq!(plan.throttled(t0, secs(20)), vec![Step::Terminate]);
+    assert_eq!(plan.shown(Feature::Assist), Shown::Starting, "the busy minute at the start (CA-A9)");
+    assert!(run_until(&mut plan, t0, t0 + secs(19)).is_empty(), "never before its Retry-After");
+    assert_eq!(plan.tick(t0 + secs(20)), vec![Step::Open]);
+    // A short Retry-After keeps to the minute's own waits.
     plan.throttled(t0 + secs(21), secs(1));
-    assert!(run_until(&mut plan, t0 + secs(21), t0 + secs(21) + BACKOFF[1] - secs(1)).is_empty());
-    assert_eq!(plan.tick(t0 + secs(21) + BACKOFF[1]), vec![Step::Open]);
+    assert_eq!(plan.shown(Feature::Assist), Shown::Starting);
+    assert!(run_until(&mut plan, t0 + secs(21), t0 + secs(21) + CAPACITY_WAITS[1] - secs(1)).is_empty());
+    assert_eq!(plan.tick(t0 + secs(21) + CAPACITY_WAITS[1]), vec![Step::Open]);
+}
+
+#[test]
+fn a_long_retry_after_on_the_first_start_never_waits_past_its_busy_minute() {
+    // The server's throttle asks for two minutes; a first start's busy minute is one. The last try is at the minute's
+    // end, then the calm line: never two minutes of "Starting…".
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Assist, t0);
+    plan.throttled(t0, secs(20));
+    assert_eq!(plan.tick(t0 + secs(20)), vec![Step::Open]);
+    plan.throttled(t0 + secs(21), secs(120));
+    assert_eq!(plan.shown(Feature::Assist), Shown::Starting);
+    assert!(run_until(&mut plan, t0 + secs(21), t0 + CAPACITY_WINDOW - secs(1)).is_empty());
+    assert_eq!(plan.tick(t0 + CAPACITY_WINDOW), vec![Step::Open], "its last try at the minute, not at 141 s");
+    plan.throttled(t0 + CAPACITY_WINDOW, secs(120));
+    assert_eq!(plan.phase(), Phase::GaveUp);
+    assert_eq!(plan.shown(Feature::Assist), Shown::Unavailable);
+    // A throttle on the very first ask is the minute's start: its wait holds to that minute too.
+    let mut first = StreamPlan::default();
+    first.want(Feature::Captions, t0);
+    first.throttled(t0, secs(300));
+    assert!(run_until(&mut first, t0, t0 + CAPACITY_WINDOW - secs(1)).is_empty());
+    assert_eq!(first.tick(t0 + CAPACITY_WINDOW), vec![Step::Open]);
+    // Once the stream has been live, the throttle's Retry-After is kept in full (a reconnect, not a busy minute).
+    let mut live = StreamPlan::default();
+    live.want(Feature::Assist, t0);
+    live.started(t0 + secs(1));
+    live.throttled(t0 + secs(2), secs(120));
+    assert!(run_until(&mut live, t0 + secs(2), t0 + secs(121)).is_empty());
+    assert_eq!(live.tick(t0 + secs(122)), vec![Step::Open]);
+}
+
+#[test]
+fn a_stream_that_was_live_and_ended_starts_its_next_first_start_afresh() {
+    let busy_first_start = |plan: &mut StreamPlan, at: Instant| {
+        plan.want(Feature::Captions, at);
+        plan.ended(Ended::TooManySessions, at);
+        plan.shown(Feature::Captions)
+    };
+    let t0 = Instant::now();
+    // The linger ran out.
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Captions, t0);
+    plan.started(t0);
+    plan.release(Feature::Captions, t0 + secs(1));
+    assert_eq!(plan.tick(t0 + secs(1) + LINGER), vec![Step::Terminate]);
+    assert_eq!(busy_first_start(&mut plan, t0 + secs(200)), Shown::Starting, "a new first start: its busy minute");
+    // Sleep or a network change while nothing wanted it.
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Captions, t0);
+    plan.started(t0);
+    plan.release(Feature::Captions, t0 + secs(1));
+    assert_eq!(plan.interrupt(t0 + secs(2)), vec![Step::Terminate]);
+    assert_eq!(busy_first_start(&mut plan, t0 + secs(200)), Shown::Starting);
+    // Queued, or a language change, while opening again with nothing wanted.
+    for queued in [true, false] {
+        let mut plan = StreamPlan::default();
+        plan.want(Feature::Captions, t0);
+        plan.started(t0);
+        plan.ended(Ended::Dropped, t0 + secs(1));
+        assert_eq!(plan.tick(t0 + secs(1) + BACKOFF[0]), vec![Step::Open]);
+        plan.release(Feature::Captions, t0 + secs(7));
+        let at = t0 + secs(8);
+        assert_eq!(if queued { plan.queued(at, secs(5)) } else { plan.restart(at) }, vec![Step::Terminate]);
+        assert_eq!(busy_first_start(&mut plan, t0 + secs(200)), Shown::Starting, "queued: {queued}");
+    }
 }
 
 #[test]
@@ -431,6 +569,8 @@ struct Recorder {
     refusals: Mutex<Vec<(&'static str, &'static str)>>,
     assist: Mutex<Vec<&'static str>>,
     pause_terminate: Mutex<Option<mpsc::Sender<()>>>,
+    /// The last run's audio gate.
+    gate: Mutex<Option<Arc<AtomicBool>>>,
 }
 
 impl Recorder {
@@ -451,6 +591,11 @@ impl Recorder {
     }
 
     /// The next Terminate tells `begun` it has begun, then takes a while.
+    /// Whether the last run's audio goes to the provider now.
+    fn hearing(&self) -> bool {
+        self.gate.lock().unwrap().as_ref().expect("a run opened").load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     fn pause_next_terminate(&self) -> mpsc::Receiver<()> {
         let (tx, rx) = mpsc::channel();
         *self.pause_terminate.lock().unwrap() = Some(tx);
@@ -472,8 +617,9 @@ impl Carrier for Recorder {
         self.log.lock().unwrap().push(format!("terminate {ended}"));
     }
 
-    fn open(&self, generation: u64, _gate: Arc<AtomicBool>) {
+    fn open(&self, generation: u64, gate: Arc<AtomicBool>) {
         self.log.lock().unwrap().push(format!("open {generation}"));
+        *self.gate.lock().unwrap() = Some(gate);
     }
 
     fn announce(&self, shown: Shown, _line: Option<String>) {
@@ -490,6 +636,10 @@ impl Carrier for Recorder {
 
     fn assist_hearing(&self) {
         self.assist.lock().unwrap().push("hearing");
+    }
+
+    fn assist_starting(&self) {
+        self.assist.lock().unwrap().push("starting");
     }
 
     fn start_ticking(&self) {}
@@ -678,6 +828,33 @@ fn live_assist_hears_when_the_server_refuses_the_streams_token() {
     stream.started(&app, app.last_open());
     stream.release(&app, Feature::Captions);
     assert_eq!(*app.assist.lock().unwrap(), vec!["captions_unavailable", "hearing"]);
+    // CA-A9: the provider's busy minute at the start: the card says it is starting (once), then hears the call.
+    let busy = "provider closed the session (1008): Unauthorized Connection: Too many concurrent sessions";
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Assist);
+    stream.session_ended(&app, app.last_open(), AAI, Err(busy.into()));
+    stream.tick(&app, Instant::now() + secs(3), false);
+    stream.session_ended(&app, app.last_open(), AAI, Err(busy.into()));
+    assert_eq!(*app.assist.lock().unwrap(), vec!["starting"], "never captions_unavailable while it keeps trying");
+    stream.tick(&app, Instant::now() + secs(9), false);
+    stream.started(&app, app.last_open());
+    assert_eq!(*app.assist.lock().unwrap(), vec!["starting", "hearing"]);
+    // Given up after it said it was starting: a Retry that meets the busy minute again says so again.
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Assist);
+    stream.session_ended(&app, app.last_open(), AAI, Err(busy.into()));
+    stream.tick(&app, Instant::now() + secs(3), false);
+    stream.open_failed(&app, app.last_open(), AppError::NotPaired);
+    assert_eq!(*app.assist.lock().unwrap(), vec!["starting", "captions_unavailable"]);
+    stream.retry(&app);
+    // Held to the starts a minute allows, it opens at a later second.
+    stream.tick(&app, Instant::now() + START_WINDOW, false);
+    let opens = app.opens();
+    assert!(opens >= 3, "the Retry opened: {opens}");
+    stream.session_ended(&app, app.last_open(), AAI, Err(busy.into()));
+    assert_eq!(*app.assist.lock().unwrap(), vec!["starting", "captions_unavailable", "starting"]);
     // Captions alone: the card has nothing to hear.
     let app = Recorder::recording("rec-1");
     let stream = SharedStream::default();
@@ -714,4 +891,160 @@ fn live_assist_turned_off_on_the_warning_and_on_again_is_told_of_the_next_refusa
     assert_eq!(*app.assist.lock().unwrap(), vec!["captions_unavailable"], "nothing said while it connects again");
     stream.session_ended(&app, app.last_open(), AAI, Err(KEY_REFUSED.into()));
     assert_eq!(*app.assist.lock().unwrap(), vec!["captions_unavailable", "captions_unavailable"]);
+}
+
+#[test]
+fn practice_hears_on_the_microphone_alone_only_while_nothing_records() {
+    // V23-08: with no recording, practice opens a run of its own (the microphone alone).
+    let app = Recorder::default();
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Captions);
+    assert_eq!(app.opens(), 0, "captions need a recording");
+    stream.want(&app, Feature::Practice);
+    assert_eq!(app.opens(), 1, "practice opens with nothing recording");
+    assert!(stream.practicing());
+    assert_eq!(stream.shown(Feature::Practice), Shown::Connecting);
+    stream.started(&app, app.last_open());
+    assert_eq!(stream.shown(Feature::Practice), Shown::Live);
+    // Its end ends the run at once: the microphone is never on longer than the practice (no linger).
+    stream.end_practice(&app);
+    assert!(app.log().last().is_some_and(|l| l.starts_with("terminate")), "{:?}", app.log());
+    assert!(!stream.practicing());
+    assert_eq!(stream.shown(Feature::Practice), Shown::Off);
+
+    // A recording runs: practice never opens on it (it would hear the call).
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Practice);
+    assert_eq!(app.opens(), 0);
+    assert!(!stream.practicing());
+}
+
+#[test]
+fn a_recording_s_captions_take_the_stream_from_a_practice() {
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    // Practising, nothing records.
+    assert_eq!(desktop_lib::stt::shared::want_steps(&mut plan, Feature::Practice, None, None, t0), Some(vec![Step::Open]));
+    plan.started(t0);
+    // A recording starts and its captions want the stream: the practice's run ends first, then the recording's opens.
+    let steps = desktop_lib::stt::shared::want_steps(&mut plan, Feature::Captions, Some("rec-1"), None, t0 + secs(5)).unwrap();
+    assert_eq!(steps, vec![Step::Terminate, Step::Open]);
+    assert!(!plan.wants(Feature::Practice) && plan.wants(Feature::Captions));
+    // Practice while it records: nothing.
+    assert_eq!(desktop_lib::stt::shared::want_steps(&mut plan, Feature::Practice, Some("rec-1"), None, t0 + secs(6)), None);
+    // A recording that ended opens nothing for its features.
+    let mut plan = StreamPlan::default();
+    assert_eq!(desktop_lib::stt::shared::want_steps(&mut plan, Feature::Assist, Some("rec-2"), Some("rec-2"), t0), None);
+}
+
+#[test]
+fn practice_never_opens_the_recording_s_two_sided_stream() {
+    use desktop_lib::stt::shared::{RunKind, run_kind};
+    // Nothing records: practice's own run on the microphone alone.
+    assert_eq!(run_kind(false, true, false), RunKind::Practice);
+    // A recording started while practice's run was opening, and nothing of the recording wants the stream: the
+    // practice ends, nothing opens.
+    assert_eq!(run_kind(true, true, false), RunKind::EndPractice);
+    // The recording's own captions or Live Assist: its run (practice was ended by their want).
+    assert_eq!(run_kind(true, false, true), RunKind::Recording);
+    assert_eq!(run_kind(true, true, true), RunKind::Recording);
+    assert_eq!(run_kind(true, false, false), RunKind::Recording);
+    assert_eq!(run_kind(false, false, false), RunKind::Stale);
+    // The open carries it out, ending the practice before anything of the recording opens.
+    let shared = include_str!("../src/stt/shared.rs");
+    let open = &shared[shared.find("async fn open_run(").unwrap()..];
+    let open = &open[..open.find("\n}\n").unwrap()];
+    let ends = open.find("RunKind::EndPractice => {\n            crate::assist::live::end_practice(app);\n            state.stream.end_practice(app);\n            return Ok(());").expect("ends the practice");
+    assert!(ends < open.find("start_shared(").unwrap());
+    assert!(open.contains("match run_kind(info.is_some(), state.stream.practicing(), state.stream.call_wants())"));
+    // Practice's run checks for a recording again right before its microphone opens.
+    let practice = &shared[shared.find("async fn open_practice_run(").unwrap()..];
+    let practice = &practice[..practice.find("\n}\n").unwrap()];
+    assert!(practice.find("if state.capture.info().is_some() {\n        crate::assist::live::end_practice(app);").unwrap() < practice.find("mic_only::open(").unwrap());
+}
+
+#[test]
+fn say_it_in_urdu_first_reopens_practice_s_run_in_urdu_and_a_new_practice_starts_in_its_own_language() {
+    // V23-23: the answer in Urdu is heard as Urdu (with English), not garbled by an English-only run.
+    let app = Recorder::default();
+    let stream = SharedStream::default();
+    stream.set_practice_language(&app, Some(PRACTICE_URDU_LANGUAGE.into()));
+    assert_eq!((stream.practice_language(), app.opens()), (None, 0), "nothing without a practice");
+    stream.want(&app, Feature::Practice);
+    stream.started(&app, app.last_open());
+    assert_eq!(app.opens(), 1);
+    stream.set_practice_language(&app, Some(PRACTICE_URDU_LANGUAGE.into()));
+    assert_eq!(stream.practice_language().as_deref(), Some("ur"));
+    assert_eq!(app.opens(), 2, "its run reopens in it at once");
+    stream.set_practice_language(&app, Some(PRACTICE_URDU_LANGUAGE.into()));
+    assert_eq!(app.opens(), 2, "the same language: nothing reopens");
+    stream.end_practice(&app);
+    assert_eq!(stream.practice_language(), None, "a practice's end forgets it");
+    stream.want(&app, Feature::Practice);
+    assert_eq!(stream.practice_language(), None);
+    let shared = include_str!("../src/stt/shared.rs");
+    assert!(shared.contains("let language = state.stream.practice_language().or(state.settings().transcription_language);"));
+}
+
+#[test]
+fn a_held_practice_hears_nothing_and_its_run_stays_open() {
+    // V23-08: the card muted or paused holds practice's microphone back; the run stays, so the next answer is heard.
+    let app = Recorder::default();
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Practice);
+    stream.started(&app, app.last_open());
+    assert!(app.hearing());
+    stream.hold_practice(PracticeHold::Quiet, true);
+    assert!(!app.hearing(), "nothing goes while held");
+    assert!(stream.practice_held());
+    assert_eq!(stream.shown(Feature::Practice), Shown::Live, "the run stays open");
+    assert_eq!(app.opens(), 1);
+    stream.hold_practice(PracticeHold::Quiet, false);
+    assert!(app.hearing(), "heard again");
+    // Two reasons (muted while the question is read aloud): heard again only once both are gone.
+    stream.hold_practice(PracticeHold::Voice, true);
+    stream.hold_practice(PracticeHold::Quiet, true);
+    stream.hold_practice(PracticeHold::Voice, false);
+    assert!(!app.hearing(), "still muted");
+    stream.hold_practice(PracticeHold::Quiet, false);
+    assert!(app.hearing());
+    // Held when its run (re)opens: the new run starts held.
+    stream.hold_practice(PracticeHold::Quiet, true);
+    stream.session_ended(&app, app.last_open(), AAI, Ok(()));
+    let reopen = Instant::now() + BACKOFF[0] + secs(1);
+    stream.tick(&app, reopen, false);
+    assert_eq!(app.opens(), 2, "{:?}", app.log());
+    assert!(!app.hearing());
+    // The practice's end forgets the hold: the next one is heard from the start.
+    stream.end_practice(&app);
+    stream.want(&app, Feature::Practice);
+    assert!(!stream.practice_held());
+    // Two starts a minute: the third opens a minute on.
+    stream.tick(&app, Instant::now() + START_WINDOW + secs(1), false);
+    assert_eq!(app.opens(), 3, "{:?}", app.log());
+    assert!(app.hearing());
+    // A call's stream is never held by it.
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Captions);
+    stream.hold_practice(PracticeHold::Quiet, true);
+    assert!(app.hearing());
+}
+
+#[test]
+fn practice_speech_is_reported_as_practice_with_its_session_never_as_dictation() {
+    use desktop_lib::stt::{UsageAs, reported_as};
+    // A practice's run hears with dictation's token, and its usage report names the practice and its session, so the
+    // server counts it against the practice minutes.
+    let practice = UsageAs { use_case: desktop_lib::stt::shared::PRACTICE_USAGE.into(), session_id: Some("01JASSISTSESSION0000000001".into()) };
+    assert_eq!(reported_as("dictation", None, Some(&practice)), ("practice".to_string(), Some("01JASSISTSESSION0000000001".to_string())));
+    // Every other run reports as its token's use case, with its recording's session.
+    assert_eq!(reported_as("live_captions", Some("01JREC".into()), None), ("live_captions".to_string(), Some("01JREC".to_string())));
+    assert_eq!(reported_as("dictation", None, None), ("dictation".to_string(), None));
+    let shared = include_str!("../src/stt/shared.rs");
+    let practice = &shared[shared.find("async fn open_practice_run(").unwrap()..];
+    assert!(practice.contains("usage: Some(super::UsageAs { use_case: PRACTICE_USAGE.to_string(), session_id: state.assist.session_id() })"));
+    let stt = include_str!("../src/stt/mod.rs");
+    assert!(stt.contains("reported_as(use_case, session_id, hooks.as_ref().and_then(|h| h.usage.as_ref()))"));
 }

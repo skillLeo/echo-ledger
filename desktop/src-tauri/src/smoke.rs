@@ -77,8 +77,9 @@ pub fn mac_app_problem(answers_quits: bool, main: &crate::mac_check::WindowFacts
     if let Some(w) = windows.iter().find(|w| w.seen_before_drawn) {
         return Some(format!("the {} window was on the screen before its page drew ({})", w.label, w.line()));
     }
-    // The after-call window comes on only with a card drawn in it (overlay::regions_drawn), and a smoke run has none.
-    let empty = |w: &crate::mac_check::WindowFacts| w.label == overlay::REVIEW;
+    // The after-call window and the Record? prompt's come on only with something drawn in them (a card, a prompt:
+    // overlay::regions_drawn), and a smoke run has neither: see-through is right for them, on the screen is wrong.
+    let empty = |w: &crate::mac_check::WindowFacts| !overlay::comes_on_when_ready(w.label);
     if let Some(w) = windows.iter().find(|w| !w.shown && !empty(w)) {
         return Some(format!("the {} window is still see-through after its page drew ({})", w.label, w.line()));
     }
@@ -631,6 +632,17 @@ mod tests {
         assert_eq!(mac_app_problem(true, &main, &[pill.clone(), review.clone()]), None);
         let empty = crate::mac_check::WindowFacts { shown: true, ..review };
         assert!(mac_app_problem(true, &main, &[empty]).unwrap().starts_with("the review window is on the screen with nothing drawn in it (EchoLedgerFloatingPanel"));
+        // The Record? prompt's window the same: it comes on only with a prompt drawn in it, and a smoke run asks none
+        // (the run on 6d7c9b6de failed here). On the screen with no prompt in it fails.
+        // Hidden from screen shares, as the captions are.
+        let prompt = crate::mac_check::WindowFacts { label: overlay::MIC_PROMPT, shown: false, sharing: 0, server_sharing: Some(0), ..pill.clone() };
+        assert_eq!(mac_app_problem(true, &main, &[pill.clone(), prompt.clone()]), None);
+        let empty = crate::mac_check::WindowFacts { shown: true, ..prompt };
+        assert!(mac_app_problem(true, &main, &[empty]).unwrap().starts_with("the mic-prompt window is on the screen with nothing drawn in it (EchoLedgerFloatingPanel"));
+        // Every window that comes on only with something drawn in it is one of these two.
+        for label in overlay::WINDOWS {
+            assert_eq!(!overlay::comes_on_when_ready(label), [overlay::REVIEW, overlay::MIC_PROMPT].contains(&label), "{label}");
+        }
         // Shown by the 10 s fallback, not when its page said it drew: the page never said so in time.
         let late = crate::mac_check::WindowFacts { shown_by_fallback: true, ..pill };
         assert!(mac_app_problem(true, &main, &[late]).unwrap().starts_with("the pill window came on by the 10 s fallback, not when its page drew"));

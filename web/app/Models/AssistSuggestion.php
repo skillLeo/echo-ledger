@@ -23,16 +23,18 @@ use Illuminate\Support\Carbon;
  * @property string|null $action
  * @property Carbon|null $action_at
  * @property Carbon|null $shown_at
+ * @property int|null $render_ms the relay's suggestion_start to the first text on screen (the app's `shown`)
+ * @property int|null $e2e_ms the other side's last voiced sound to the first word painted (the app's `shown`)
  */
 final class AssistSuggestion extends Model
 {
     public const ACTIONS = ['used', 'dismissed', 'regenerated', 'shorter', 'formal', 'detailed', 'humanized', 'translated'];
 
-    protected $fillable = ['assist_session_id', 'suggestion_id', 'turn_id', 'kind', 'mode', 'model', 'replaces', 'text', 'action', 'action_at', 'shown_at'];
+    protected $fillable = ['assist_session_id', 'suggestion_id', 'turn_id', 'kind', 'mode', 'model', 'replaces', 'text', 'action', 'action_at', 'shown_at', 'render_ms', 'e2e_ms'];
 
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['text' => 'encrypted', 'action_at' => 'datetime', 'shown_at' => 'datetime'];
+        return ['text' => 'encrypted', 'action_at' => 'datetime', 'shown_at' => 'datetime', 'render_ms' => 'integer', 'e2e_ms' => 'integer'];
     }
 }

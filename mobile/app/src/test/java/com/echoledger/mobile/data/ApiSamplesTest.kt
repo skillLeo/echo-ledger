@@ -258,7 +258,11 @@ class ApiSamplesTest {
         // counter: the phone reads only the named counters (monthly_minutes, …), so its counter fields never come.
         "entitlements.limits.prep.limit",
         "entitlements.limits.prep.used",
-        "entitlements.limits.prep.resets_at"
+        "entitlements.limits.prep.resets_at",
+        // call_rules in GET /api/config comes only while the account's call_rules flag is on (docs/API.md "Call rules");
+        // the samples' account has it off. The phone reads its preferences there (V23-12).
+        "config.call_rules",
+        "auth_password.config.call_rules"
     )
 
     @Test

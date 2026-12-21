@@ -8,7 +8,7 @@ import { acceleratorFromEvent, prettyShortcut } from "../../../lib/format";
 import { changePreferences, DEFAULT_PREFERENCES, loadPreferences, PREFERENCES_EVENT, type Preferences } from "../../../lib/shell";
 import { applyTheme, getThemeChoice, saveThemeChoice, type ThemeChoice } from "../../../lib/theme";
 import { conflictOwner } from "../../../lib/shortcutConflicts";
-import { SHORTCUT_ACTIONS, setting } from "../../../lib/settingsRegistry";
+import { DURING_CALLS, DURING_CALLS_LINE, SHORTCUT_ACTIONS, setting, type SettingEntry } from "../../../lib/settingsRegistry";
 import { appKeys } from "../../../views/main/AppSettings";
 import { Button, ListRow } from "../../components";
 import { Group, ResetDefaults, SegmentedSetting, SliderSetting, SwitchSetting, type Run } from "./rows";
@@ -98,10 +98,12 @@ function Keys({ children }: { children: string }) {
   return <kbd className="el-kbd" dir="ltr">{children}</kbd>;
 }
 
-export function ShortcutsPageV2({ settings, status, run, onSettings, threeLevels = false }: {
+export function ShortcutsPageV2({ settings, status, run, onSettings, threeLevels = false, available = () => true }: {
   settings: Settings; status: AppStatus; run: Run; onSettings: (s: Settings) => void;
   /** The rail · panel · page layout: its keys in place of the sidebar's "[". */
   threeLevels?: boolean;
+  /** What this computer, account and plan offer: the call's keys only with screen help. */
+  available?: (entry: SettingEntry) => boolean;
 }) {
   const [listening, setListening] = useState<ShortcutAction | null>(null);
   const platform = status.platform;
@@ -138,15 +140,17 @@ export function ShortcutsPageV2({ settings, status, run, onSettings, threeLevels
     <>
       <div className="el-shortcuts">
       <Group title={t("Global shortcuts")} footer={<p>{t("They work while another app is in front. A shortcut another EchoLedger action uses is refused.")}</p>}>
-        {SHORTCUT_ACTIONS.map(([action]) => {
+        {SHORTCUT_ACTIONS.filter(([action]) => available(setting(`shortcuts.global.${action}`))).map(([action]) => {
           const a = action as ShortcutAction;
           const id = `shortcuts.global.${a}`;
           const title = setting(id).title;
           const keys = settings.shortcuts[a];
           const note = noteFor(a);
+          // The call's keys say when they work.
+          const during = DURING_CALLS.has(a) ? t(DURING_CALLS_LINE) : null;
           return (
             <ListRow key={a} compact anchor={id} title={title}
-              meta={note ? <span className="el-shortcut-note" role="status">{note}</span> : undefined}
+              meta={note || during ? <>{during && <span className="el-shortcut-note">{during}</span>}{note && <span className="el-shortcut-note" role="status">{note}</span>}</> : undefined}
               value={listening === a ? <span aria-live="polite">{t("Press keys… (Esc cancels)")}</span> : keys ? <Keys>{prettyShortcut(keys, platform)}</Keys> : t("None")}
               control={<span className="el-setting__actions">
                 {keys && <Button variant="quiet" size="sm" aria-label={t("Clear :title", { title })} onClick={() => void clear(a)}>{t("Clear")}</Button>}

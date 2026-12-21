@@ -1040,6 +1040,19 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         com.echoledger.mobile.data.SavedViewAnswer.serializer()
     )!!
 
+    /**
+     * `PATCH /api/call-rules/preferences`: one choice kept for the account (docs/API.md "Choices that follow the account"),
+     * e.g. `hide_live_words`; the others keep their value.
+     */
+    suspend fun setCallPreference(key: String, value: Boolean) {
+        val body = kotlinx.serialization.json.buildJsonObject { put(key, kotlinx.serialization.json.JsonPrimitive(value)) }
+        call(
+            request("call-rules/preferences").patch(body.toString().toRequestBody(jsonType)).build(),
+            null as KSerializer<Unit>?,
+            allowEmpty = true
+        )
+    }
+
     /** `PATCH /api/views/{id}`: the fields in [body] change, the others stay. */
     suspend fun updateView(id: String, body: kotlinx.serialization.json.JsonObject): com.echoledger.mobile.data.SavedViewAnswer = call(
         request("views/" + java.net.URLEncoder.encode(id, "UTF-8")).patch(body.toString().toRequestBody(jsonType)).build(),
@@ -1480,11 +1493,15 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         call(request("assist/sessions/$id/turns").post(body).build(), null as KSerializer<Unit>?)
     }
 
-    /** `POST /api/assist/sessions/{id}/suggestions/{suggestionId}/action`: shown (with its render time), used, dismissed. */
-    suspend fun assistAction(id: String, suggestionId: String, action: String, renderMs: Long?) {
+    /**
+     * `POST /api/assist/sessions/{id}/suggestions/{suggestionId}/action`: shown (with its render time and, when known,
+     * `e2e_ms`: the other side's last voiced moment to the first word painted), used, dismissed.
+     */
+    suspend fun assistAction(id: String, suggestionId: String, action: String, renderMs: Long?, e2eMs: Long? = null) {
         val body = buildJsonObject {
             put("action", action)
             renderMs?.let { put("render_ms", it) }
+            e2eMs?.let { put("e2e_ms", it) }
         }.toString().toRequestBody(jsonType)
         call(request("assist/sessions/$id/suggestions/$suggestionId/action").post(body).build(), null as KSerializer<Unit>?)
     }

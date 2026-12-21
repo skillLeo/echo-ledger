@@ -17,8 +17,9 @@ final class PrepUsage
 {
     /**
      * @param  array{model: string, tokens: array{input: int, cached: int, written: int, output: int}}  $usage
+     * @param  array<string, int>|null  $latency  a build's wait on the prep queue (`queue_ms`, V23-31)
      */
-    public static function record(int $workspaceId, int $userId, ?string $prepId, string $kind, string $tier, array $usage, string $outcome = 'done'): AssistUsage
+    public static function record(int $workspaceId, int $userId, ?string $prepId, string $kind, string $tier, array $usage, string $outcome = 'done', ?array $latency = null): AssistUsage
     {
         $tokens = $usage['tokens'];
         $cost = Pricing::cost($usage['model'], $tokens) / 1_000_000;
@@ -32,7 +33,11 @@ final class PrepUsage
             'provider' => 'anthropic',
             'model' => mb_substr($usage['model'], 0, 128),
             'mode' => $tier,
+            // The sold plan it ran on, as a session's rows carry it (the admin page's cost per plan, V23-31).
+            'plan' => app(AssistPlans::class)->for($workspaceId)['key'],
             'kind' => $kind,
+            'route' => 'prep',
+            'latency' => $latency,
             'outcome' => $outcome,
             'input_tokens' => $tokens['input'],
             'cached_tokens' => $tokens['cached'],

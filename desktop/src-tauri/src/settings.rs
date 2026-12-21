@@ -380,9 +380,15 @@ pub struct Settings {
     /// The Live Assist card's thinking level (`less` | `medium` | `more`) last chosen during a call; the next call starts
     /// with it.
     pub assist_thinking: Option<String>,
+    /// The answer language chosen under each prep's boxes (`english` | `roman_urdu` | `urdu` | `arabic`), by prep id;
+    /// a prep not here answers in the relay's English. The newest [`crate::assist::live::MAX_ANSWER_LANGUAGES`] are kept.
+    pub assist_answer_languages: std::collections::BTreeMap<String, String>,
     /// The prep's "Screen help" switch: screen help comes on as each call's Call Assistant starts (off by default; the
     /// card turns it on or off during a call).
     pub assist_screen_help: bool,
+    /// What screen help looks at first: `auto` (the window being shared, else the meeting window), `meeting`, `mine`
+    /// (the window in front) or `ask` (the person picks each call). On this computer only (`call_prefs::DEVICE_ONLY`).
+    pub screen_help_target: String,
     /// The card's saved choices were set back to Natural once, with the new card (CA-A2): never again after that.
     pub assist_style_reset: bool,
     /// The same for the captions; none: in the pill's stack (with no pill, `overlay_corner`).
@@ -508,7 +514,9 @@ impl Default for Settings {
             assist_card_offset: None,
             assist_hint_level: None,
             assist_thinking: None,
+            assist_answer_languages: std::collections::BTreeMap::new(),
             assist_screen_help: false,
+            screen_help_target: "auto".into(),
             assist_style_reset: false,
             caption_offset: None,
             caption_place: None,
@@ -545,6 +553,9 @@ impl Default for Settings {
         }
     }
 }
+
+/// Screen help's "Looks at" choices (`Settings::screen_help_target`).
+pub const SCREEN_HELP_TARGETS: [&str; 4] = ["auto", "meeting", "mine", "ask"];
 
 /// `screenTarget` from a stored or requested value: `whole_screen`, anything else the meeting window.
 pub fn screen_target_or_default(value: Option<&str>) -> &'static str {

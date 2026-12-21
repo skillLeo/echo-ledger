@@ -706,7 +706,14 @@ fn running(handle: client::AssistHandle) -> desktop_lib::assist::Running {
         started_recording: None,
         captions_were_on: true,
         practice: false,
+        practice_begun: false,
+        practice_asked: None,
+        practice_kinds: false,
+        practice_limit: None,
+        practice_count: 0,
+        started: std::time::Instant::now(),
         settings: Default::default(),
+        prepared: None,
     }
 }
 
@@ -921,4 +928,97 @@ async fn me_speaking_goes_on_and_off_from_the_levels_with_no_words() {
         assert_eq!(m.as_object().unwrap().keys().cloned().collect::<std::collections::BTreeSet<_>>(), ["on", "seq", "type"].map(String::from).into(), "no words, ever");
     }
     assert!(speaking[0]["seq"].as_u64() < speaking[1]["seq"].as_u64());
+}
+
+/// V23-08: a practice against a mock relay that plays Them: question 1 within 2 s of `ready`, the person's answers as
+/// `me` turns, Next question moves on, and `practice_done` once every question was asked. The app's side is what
+/// `assist::live` does with each message (the first `practice_next` after `ready`, the card's Next question).
+#[tokio::test]
+async fn a_practice_asks_hears_the_answers_as_me_turns_and_ends_with_practice_done() {
+    use desktop_lib::assist::card::TurnRow;
+    use desktop_lib::assist::live::{practice_asks_first, send_message};
+    use desktop_lib::audio::types::Channel as Audio;
+    const QUESTIONS: [&str; 2] = ["Tell me about yourself?", "Why this role?"];
+    let got: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let log = got.clone();
+    let relay = Relay::start(never, move |_, mut ws: Ws| {
+        let log = log.clone();
+        async move {
+            let ready = json!({"type": "ready", "seq": 1, "protocol": 1, "session_id": "01JS", "mode": "fast", "requested_mode": "fast", "allowed_modes": ["fast"], "resumed": false, "practice": true});
+            let _ = ws.send(Message::Text(ready.to_string().into())).await;
+            let mut asked = 0;
+            let mut seq = 1;
+            loop {
+                let frame = match ws.next().await {
+                    Some(Ok(Message::Text(text))) => serde_json::from_str::<Value>(text.as_str()).unwrap(),
+                    Some(Ok(_)) => continue,
+                    _ => break,
+                };
+                let next = frame["type"] == "practice_next";
+                log.lock().unwrap().push(frame);
+                if !next {
+                    continue;
+                }
+                seq += 1;
+                let reply = match QUESTIONS.get(asked) {
+                    Some(text) => {
+                        asked += 1;
+                        json!({"type": "practice_question", "seq": seq, "question_id": format!("pq-{asked}"), "turn_id": format!("q-{asked}"), "index": asked, "total": QUESTIONS.len(), "text": text})
+                    }
+                    None => json!({"type": "practice_done", "seq": seq, "asked": asked}),
+                };
+                let _ = ws.send(Message::Text(reply.to_string().into())).await;
+            }
+        }
+    })
+    .await;
+    let (refresh, _) = refresher(&relay.url);
+    let events = Events::default();
+    let registry = desktop_lib::assist::Registry::default();
+    registry.begin(desktop_lib::assist::Running { practice: true, ..running(client::spawn(grant(&relay.url, "t1", chrono::Duration::minutes(15)), refresh, quick(), events.sink())) });
+    events.wait_for("ready", |e| matches!(e, AssistEvent::Connected { .. })).await;
+    // The relay's `ready`: a practice that hasn't asked yet asks for question 1 (once).
+    let ready_at = std::time::Instant::now();
+    let first = registry.with_current(|r| {
+        let ask = practice_asks_first(r.practice, r.practice_begun, r.practice_kinds);
+        r.practice_begun = true;
+        ask
+    });
+    assert_eq!(first, Some(true));
+    let (_, handle) = registry.current().unwrap();
+    handle.send(send_message("practice_next", false).unwrap());
+    let question = |n: u32| {
+        move |e: &AssistEvent| matches!(e, AssistEvent::Message(ServerMessage::PracticeQuestion(q)) if q.index == n)
+    };
+    let AssistEvent::Message(ServerMessage::PracticeQuestion(one)) = events.wait_for_within("question 1", Duration::from_secs(2), question(1)).await else { unreachable!() };
+    assert!(ready_at.elapsed() < Duration::from_secs(2), "question 1 within 2 s of ready");
+    assert_eq!((one.text.as_str(), one.total), (QUESTIONS[0], 2));
+    assert_eq!(registry.with_current(|r| practice_asks_first(r.practice, r.practice_begun, r.practice_kinds)), Some(false), "never asked again on a reconnect");
+    // Each question goes to the server with the turns (the report pairs it with the answers after it).
+    let row = TurnRow::practice_question(&one, registry.practice_ms().unwrap());
+    assert_eq!((row.client_ref.as_str(), row.channel, row.is_question), ("pq-1", "other", Some(true)));
+    // The person answers out loud: the microphone's words go as `me` turns.
+    assert!(registry.heard_partial(Audio::Mic, "I build").card.is_some());
+    registry.heard_final(Audio::Mic, "I build payment systems.", 3_000, 5_000);
+    // Next question moves on; after the last, practice is done.
+    handle.send(send_message("practice_next", false).unwrap());
+    events.wait_for("question 2", question(2)).await;
+    registry.heard_final(Audio::Mic, "Because it ships every week.", 9_000, 11_000);
+    handle.send(send_message("practice_next", false).unwrap());
+    let done = events.wait_for("practice_done", |e| matches!(e, AssistEvent::Message(ServerMessage::PracticeDone(_)))).await;
+    assert!(matches!(done, AssistEvent::Message(ServerMessage::PracticeDone(ref d)) if d.asked == 2));
+    // What the relay heard, in order: a question asked, an answer, the next, an answer, the next.
+    let heard: Vec<(String, String)> = got
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|m| m["type"] != "turn_partial")
+        .map(|m| (m["type"].as_str().unwrap().to_string(), m["channel"].as_str().unwrap_or("").to_string()))
+        .collect();
+    let want = [("practice_next", ""), ("turn_final", "me"), ("practice_next", ""), ("turn_final", "me"), ("practice_next", "")];
+    assert_eq!(heard, want.map(|(a, b)| (a.to_string(), b.to_string())));
+    // The practice ends with its turns (the answers waiting for the server).
+    let taken = registry.take_practice().expect("the practice");
+    assert_eq!(taken.rows.iter().filter(|r| r.channel == "me").count(), 2);
+    events.wait_for("the end", |e| *e == AssistEvent::Ended(EndReason::Closed)).await;
 }

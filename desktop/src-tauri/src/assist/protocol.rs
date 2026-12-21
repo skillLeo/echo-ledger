@@ -87,6 +87,12 @@ pub struct Brief {
     pub to_discuss: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub instructions: String,
+    /// Me's name, for the opening update's hello (1.9.0-u); an older relay leaves it out.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub me_name: String,
+    /// What the client asked for: the scope and the dates (1.9.0-u).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub client_expects: String,
 }
 
 /// `context_update.settings`: `mode` `fast` | `balanced` | `deep` | `max`; `hint_level` `keywords` | `outline` |
@@ -108,6 +114,16 @@ pub struct Settings {
     /// says `key_words: true`, and only for card v2 (which tints them).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key_words: Option<String>,
+    /// Practice (V23-23, 1.9.0-t): `gentle` | `real` | `tough`, how the relay asks (see `practice_next`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub practice_level: Option<String>,
+    /// Practice: `en` | `ur`, the language of practice feedback's own words (the window's).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ui_language: Option<String>,
+    /// `english` (the relay's default) | `roman_urdu` | `urdu` | `arabic` (1.9.0-t): the language of the whole answer;
+    /// sent with the answer controls only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answer_language: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize)]
@@ -115,6 +131,31 @@ pub struct Document {
     pub id: String,
     pub title: String,
     pub text: String,
+    /// `job_description` | `cv` | `client_requirements` | `work_status` | `other` (1.9.0-u); none: `other`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+}
+
+/// `context_update.prep` (1.9.0-t, to a relay whose `ready.features` has `prep`): what Get ready prepared. `pack` is
+/// Your preparation; `questions` Me's prepared answers; `opening` a client or boss meeting's opening; `intro` an
+/// interview's introduction.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct PrepContext {
+    pub pack: String,
+    pub questions: Vec<PreparedAnswer>,
+    pub opening: String,
+    pub intro: String,
+}
+
+/// One prepared answer: the question (at most 300 characters), Me's answer (1,500) and its type. Practice these again
+/// (V23-23) reads them back from the card, so they also read.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PreparedAnswer {
+    pub q: String,
+    #[serde(default)]
+    pub answer: String,
+    #[serde(rename = "type", default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize)]
@@ -139,6 +180,9 @@ pub struct ContextUpdate {
     pub facts: Option<Vec<Fact>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
+    /// Get ready's preparation (1.9.0-t), only to a relay that lists `prep` in its `ready.features`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prep: Option<PrepContext>,
 }
 
 impl ContextUpdate {
@@ -161,6 +205,9 @@ impl ContextUpdate {
         }
         if later.summary.is_some() {
             self.summary.clone_from(&later.summary);
+        }
+        if later.prep.is_some() {
+            self.prep.clone_from(&later.prep);
         }
     }
 }
@@ -225,6 +272,22 @@ pub enum ClientMessage {
     Cancel {
         #[serde(skip_serializing_if = "Option::is_none")]
         suggestion_id: Option<String>,
+    },
+    /// Practice (V23-08): the next question (the first after `ready`, then the card's Next question). Only in a practice
+    /// session; the relay answers `practice_question`, or `practice_done` once every question was asked.
+    PracticeNext,
+    /// Practice (V23-23): Me finished answering ("I'm done", or a pause after speaking); the relay answers
+    /// `practice_feedback`. No `question_id`: the latest question. Only to a relay that lists `practice_feedback`.
+    PracticeAnswered {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        question_id: Option<String>,
+    },
+    /// Practice: the same question again (`practice_question` with the next `attempt`, no model call).
+    PracticeRetry,
+    /// Practice: Me answered in Urdu or Roman Urdu; the relay answers `practice_english`, simple first-person English.
+    PracticeInEnglish {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        question_id: Option<String>,
     },
     /// The person is speaking (`on`) or stopped (V23-25): no words, only while `ready.features` lists `me_speaking`. The
     /// relay never swaps the card's text meanwhile; an `on` holds a few seconds unless refreshed.
@@ -307,6 +370,10 @@ impl ClientMessage {
             Self::Deeper { .. } => "deeper",
             Self::Translate { .. } => "translate",
             Self::Cancel { .. } => "cancel",
+            Self::PracticeNext => "practice_next",
+            Self::PracticeAnswered { .. } => "practice_answered",
+            Self::PracticeRetry => "practice_retry",
+            Self::PracticeInEnglish { .. } => "practice_in_english",
             Self::MeSpeaking { .. } => "me_speaking",
             Self::TokenRefresh { .. } => "token_refresh",
             Self::ScreenHelp(_) => "screen_help",
@@ -503,8 +570,101 @@ pub enum ServerMessage {
     ScreenAnswer(Box<ScreenAnswer>),
     /// The first words of a screen answer's Say, before its `screen_answer` (append them; the answer replaces them).
     SayDelta(SayDelta),
+    /// Practice (V23-08): the question to answer now, as Them's turn.
+    PracticeQuestion(PracticeQuestion),
+    /// Practice: every question was asked (or practice stopped).
+    PracticeDone(PracticeDone),
+    /// Practice (V23-23): gentle feedback on Me's answer; no score, ever.
+    PracticeFeedback(PracticeFeedback),
+    /// Practice: Me's answer, said in Urdu, as simple first-person English.
+    PracticeEnglish(PracticeEnglish),
     #[serde(other)]
     Unknown,
+}
+
+/// `practice_question`: the question the person answers now (1-based `index` of `total`); `turn_id` is its Them turn.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PracticeQuestion {
+    #[serde(default)]
+    pub question_id: String,
+    #[serde(default)]
+    pub turn_id: String,
+    #[serde(default)]
+    pub index: u32,
+    #[serde(default)]
+    pub total: u32,
+    #[serde(default)]
+    pub text: String,
+    /// One of the person's prepared questions; a follow-up on their last answer; the same question again (2 or more).
+    #[serde(default)]
+    pub prepared: bool,
+    #[serde(default)]
+    pub follow_up: bool,
+    #[serde(default)]
+    pub attempt: u32,
+}
+
+/// The words stay out of logs.
+impl fmt::Debug for PracticeQuestion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "PracticeQuestion({}, {} of {}, <{} chars>)", self.question_id, self.index, self.total, self.text.chars().count())
+    }
+}
+
+/// `practice_feedback`: one true good thing and one kind tip (in `settings.ui_language`), a better answer and one English
+/// fix (in English), and the numbers the relay counted (words, words a minute, filler words); Me's prepared answer for
+/// a prepared question, only now that Me has answered. There is no score.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PracticeFeedback {
+    #[serde(default)]
+    pub question_id: String,
+    #[serde(default)]
+    pub attempt: u32,
+    #[serde(default)]
+    pub good: String,
+    #[serde(default)]
+    pub tip: String,
+    #[serde(default)]
+    pub better_answer: String,
+    #[serde(default)]
+    pub english_fix: Option<String>,
+    #[serde(default)]
+    pub words: u32,
+    #[serde(default)]
+    pub wpm: Option<u32>,
+    #[serde(default)]
+    pub fillers: u32,
+    #[serde(default)]
+    pub prepared_answer: Option<String>,
+}
+
+/// The words stay out of logs.
+impl fmt::Debug for PracticeFeedback {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "PracticeFeedback({}, attempt {}, {} words)", self.question_id, self.attempt, self.words)
+    }
+}
+
+/// `practice_english`: Me's Urdu answer as simple first-person English.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PracticeEnglish {
+    #[serde(default)]
+    pub question_id: String,
+    #[serde(default)]
+    pub text: String,
+}
+
+impl fmt::Debug for PracticeEnglish {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "PracticeEnglish({}, <{} chars>)", self.question_id, self.text.chars().count())
+    }
+}
+
+/// `practice_done`: how many questions were asked.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PracticeDone {
+    #[serde(default)]
+    pub asked: u32,
 }
 
 /// The next words of a screen answer's Say; `reset`: the words so far are dropped (a new attempt) and these replace them.
@@ -797,6 +957,51 @@ mod tests {
         assert_eq!(held.brief.as_ref().map(|b| b.meeting_type.as_str()), Some("boss"), "kept");
         assert_eq!(held.settings.as_ref().and_then(|s| s.mode.as_deref()), Some("fast"), "added");
         assert_eq!(held.memory.as_deref(), Some(""), "an empty field clears it, as on the relay");
+    }
+
+    #[test]
+    fn practice_asks_with_practice_next_and_reads_its_question_and_done() {
+        // V23-08: the relay's contract (services/assist-relay/PROTOCOL.md "practice_next", "practice_question").
+        assert_eq!(sent(&ClientMessage::PracticeNext, 14), json!({"type": "practice_next", "seq": 14}));
+        let (seq, question) = parse(r#"{"type":"practice_question","seq":40,"question_id":"pq-1f3a-9","turn_id":"q-1","index":1,"total":8,"text":"Tell me about a project you are proud of, and what your part in it was?"}"#).unwrap();
+        assert_eq!(seq, Some(40));
+        let ServerMessage::PracticeQuestion(question) = question else { panic!("a practice question") };
+        assert_eq!((question.question_id.as_str(), question.turn_id.as_str(), question.index, question.total), ("pq-1f3a-9", "q-1", 1, 8));
+        assert!(question.text.starts_with("Tell me about a project"));
+        assert!(!format!("{question:?}").contains("project"), "its words never in a log");
+        // Round trip: what the card hears is what the relay said.
+        let back: serde_json::Value = serde_json::to_value(&question).unwrap();
+        assert_eq!((back["question_id"].clone(), back["index"].clone(), back["total"].clone()), (json!("pq-1f3a-9"), json!(1), json!(8)));
+        assert_eq!(parse(r#"{"type":"practice_done","seq":90,"asked":8}"#).unwrap().1, ServerMessage::PracticeDone(PracticeDone { asked: 8 }));
+        // A relay that leaves a field out: its default, never a dropped message.
+        assert!(matches!(parse(r#"{"type":"practice_done"}"#).unwrap().1, ServerMessage::PracticeDone(PracticeDone { asked: 0 })));
+    }
+
+    #[test]
+    fn the_beginner_practice_reads_feedback_and_english_and_sends_its_kinds_and_prep() {
+        // V23-23: PROTOCOL.md "practice_answered", "practice_feedback", "practice_english".
+        let (_, feedback) = parse(r#"{"type":"practice_feedback","seq":52,"question_id":"pq-1f3a-9","attempt":1,"good":"Clear reason.","tip":"End with a result.","better_answer":"I led the move…","english_fix":"I am working there since 2024 -> I've worked there since 2024","words":84,"wpm":126,"fillers":2,"prepared_answer":null}"#).unwrap();
+        let ServerMessage::PracticeFeedback(feedback) = feedback else { panic!("feedback") };
+        assert_eq!((feedback.question_id.as_str(), feedback.attempt, feedback.words, feedback.wpm, feedback.fillers), ("pq-1f3a-9", 1, 84, Some(126), 2));
+        assert!(!format!("{feedback:?}").contains("Clear"), "its words never in a log");
+        let card = serde_json::to_value(&feedback).unwrap();
+        assert_eq!((card["good"].clone(), card["english_fix"].as_str().is_some(), card.get("score")), (json!("Clear reason."), true, None));
+        // A relay without the pace (no times on the turns): none, never a made-up number.
+        let ServerMessage::PracticeFeedback(bare) = parse(r#"{"type":"practice_feedback","question_id":"pq-1","good":"g","tip":"t","better_answer":"b","words":10,"wpm":null,"fillers":0}"#).unwrap().1 else { panic!() };
+        assert_eq!((bare.wpm, bare.english_fix, bare.prepared_answer), (None, None, None));
+        let ServerMessage::PracticeEnglish(english) = parse(r#"{"type":"practice_english","seq":60,"question_id":"pq-1f3a-9","text":"I did sales for two years."}"#).unwrap().1 else { panic!("english") };
+        assert_eq!(english.text, "I did sales for two years.");
+        assert!(!format!("{english:?}").contains("sales"));
+        assert_eq!(sent(&ClientMessage::PracticeRetry, 3), json!({"type": "practice_retry", "seq": 3}));
+        // The level and the feedback's language are settings; Practice these again sends its questions as the prep.
+        let settings = Settings { practice_level: Some("gentle".into()), ui_language: Some("ur".into()), ..Settings::default() };
+        let prep = PrepContext { questions: vec![PreparedAnswer { q: "Why this company?".into(), answer: String::new(), kind: "prepared".into() }], ..PrepContext::default() };
+        let update = sent(&ClientMessage::ContextUpdate(Box::new(ContextUpdate { settings: Some(settings), prep: Some(prep), ..ContextUpdate::default() })), 5);
+        assert_eq!(update["settings"], json!({"practice_level": "gentle", "ui_language": "ur"}));
+        assert_eq!(update["prep"], json!({"pack": "", "questions": [{"q": "Why this company?", "answer": "", "type": "prepared"}], "opening": "", "intro": ""}));
+        // What the card sends for them reads back.
+        let question: PreparedAnswer = serde_json::from_value(json!({"q": "Your weakness?"})).unwrap();
+        assert_eq!((question.answer.as_str(), question.kind.as_str()), ("", ""));
     }
 
     #[test]

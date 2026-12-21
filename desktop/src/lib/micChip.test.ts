@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { makeAskPayload } from "../test/fixtures";
 import type { AskPayload } from "./ipc";
-import { chipChoices, chipIcon, chipSeconds, chipSecondLine, chipTitle } from "./micChip";
+import { chipChoices, chipIcon, chipSeconds, chipSecondLine, chipTitle, neverLine } from "./micChip";
 
 const ask = (o: Partial<AskPayload> = {}) => makeAskPayload({ v2: true, assist: true, seconds: 12, ...o });
 const labels = (a: AskPayload) => ({ buttons: chipChoices(a).buttons.map((c) => c.label), menu: chipChoices(a).menu.map((c) => c.label) });
@@ -84,5 +84,19 @@ describe("the prompt's choices", () => {
     expect(chipSeconds({ seconds: 12, v2: true })).toBe(12);
     expect(chipSeconds({ seconds: 0, v2: true })).toBe(12);
     expect(chipSeconds({ seconds: Number.NaN, v2: false })).toBe(8);
+  });
+});
+
+describe("V23-13", () => {
+  it("a test or exam page offers recording only", () => {
+    const exam = ask({ site: "codility.com", assessment: true, prep: { id: "p1", title: "Interview" } });
+    expect(labels(exam)).toEqual({ buttons: ["Record", "Not now"], menu: ["Always record codility.com", "Never for codility.com", "Settings…"] });
+    expect(chipSecondLine(exam)).toBe("in Google Chrome · Record this call?");
+  });
+
+  it("says what Never for kept, by the site's host or the app's name", () => {
+    expect(neverLine(ask({ site: "claude.ai" }))).toBe("claude.ai won't be asked about again.");
+    expect(neverLine(ask({ site: "meet.google.com", product: "Google Meet" }))).toBe("meet.google.com won't be asked about again.");
+    expect(neverLine(ask({ name: "net.whatsapp.WhatsApp", app: "WhatsApp", browser: false, site: null }))).toBe("WhatsApp won't be asked about again.");
   });
 });

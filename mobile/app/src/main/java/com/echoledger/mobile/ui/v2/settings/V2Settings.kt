@@ -141,7 +141,9 @@ fun V2SettingsScreen(
 ) {
     val settings by vm.settings.collectAsState()
     // A page asked for from elsewhere (a recording's Check your key): Back from it leaves Settings for where it was asked.
-    val asked = remember(initialPage) { initialPage?.let { routeFor(it) } }
+    val asked = remember(initialPage) {
+        initialPage?.let { com.echoledger.mobile.core.SettingsIndex.opening(it) }?.let { (page, setting) -> routeFor(page, setting) }
+    }
     var route by remember(initialPage) { mutableStateOf(asked ?: SettingsRoute.Root) }
     var profile by remember { mutableStateOf<ProfileState>(ProfileState.Loading) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -301,7 +303,8 @@ fun V2SettingsScreen(
                     { if (settings.serverUrl != null) YourDataPage(data, settings.serverUrl, highlight, onBack = back, everywhere = false) }
                 } else {
                     null
-                }
+                },
+                onPrivateCalls = vm::setPrivateCalls
             )
 
             "storage" -> {

@@ -11,12 +11,14 @@ pub mod client;
 pub mod http;
 pub mod live;
 pub mod outbox;
+pub mod prep;
 pub mod project;
 pub mod protocol;
 pub mod screen_help;
 pub mod session;
 pub mod stop;
 pub mod turns;
+pub mod voice_note;
 
 /// The relay host's pins from the last config (`relay_pins`, contract 1.9.0-g), never the server's own `pins`; empty
 /// before the first config or from a server without them, which refuses the connection.
@@ -76,9 +78,28 @@ pub struct Running {
     pub captions_were_on: bool,
     /// A practice (no call, no recording): it ends when its card closes.
     pub practice: bool,
+    /// Practice asked the relay for its first question (`practice_next` after the first `ready`, V23-08): a resumed
+    /// connection never asks again.
+    pub practice_begun: bool,
+    /// The `seq` of the practice's `practice_next` still waiting for its question (none once it came, or before it
+    /// left): an error that answers it lets the card ask again.
+    pub practice_asked: Option<u64>,
+    /// The relay takes the beginner practice (V23-23: its `ready.features` has `prep` and `practice_feedback`): the card
+    /// picks the level and asks the first question, and Me's answers get feedback.
+    pub practice_kinds: bool,
+    /// How many questions this practice asks at most (Practice these again); none: as many as the relay has.
+    pub practice_limit: Option<u32>,
+    /// The new questions asked so far (a Try again is the same question).
+    pub practice_count: u32,
+    /// When the session started on this computer: a practice's answers and questions are timed from it, so the report
+    /// puts each answer after its question (its run opens a moment later).
+    pub started: std::time::Instant,
     /// The settings as the person chose them, whole: every change sends all of them (`context_update` replaces), as
     /// the relay takes them ([`live::for_relay`]).
     pub settings: protocol::Settings,
+    /// Get ready's preparation as `context_update.prep`, sent once the relay's `ready` says it takes it; none without a
+    /// ready prep, or once sent.
+    pub prepared: Option<Box<protocol::ContextUpdate>>,
 }
 
 /// What is left of a session that was taken out: its id and the turns that still wait for the server.
@@ -88,6 +109,8 @@ pub struct Taken {
     pub rows: Vec<card::TurnRow>,
     pub started_recording: Option<String>,
     pub captions_were_on: bool,
+    /// It was a practice: its end leaves recordings and captions alone (one that started meanwhile is the person's).
+    pub practice: bool,
 }
 
 /// What one caption line gives the app: the card's message, and whether a batch of turns should go now.
@@ -122,6 +145,11 @@ impl Registry {
     /// The running session's id and connection.
     pub fn current(&self) -> Option<(String, client::AssistHandle)> {
         self.lock().as_ref().filter(|r| r.handle.is_running()).map(|r| (r.id.clone(), r.handle.clone()))
+    }
+
+    /// How long the running practice has run (ms); none when no practice runs. Its words are timed from its start.
+    pub fn practice_ms(&self) -> Option<u64> {
+        self.lock().as_ref().filter(|r| r.practice).map(|r| r.started.elapsed().as_millis() as u64)
     }
 
     /// Whether the running session is a practice; none when none runs.
@@ -176,7 +204,7 @@ impl Registry {
             while !running.batch.is_empty() {
                 rows.extend(running.batch.take(std::time::Instant::now()));
             }
-            Taken { id: running.id, rows, started_recording: running.started_recording, captions_were_on: running.captions_were_on }
+            Taken { id: running.id, rows, started_recording: running.started_recording, captions_were_on: running.captions_were_on, practice: running.practice }
         })
     }
 

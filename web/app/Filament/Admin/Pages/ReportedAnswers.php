@@ -25,7 +25,7 @@ use Illuminate\Support\Str;
 use UnitEnum;
 
 /**
- * Reported answers (PR-H08): AI answers people reported from Ask, Live Assist or a practice interview, with what they
+ * Reported answers (PR-H08): AI answers people reported from Ask, Call Assistant or a practice interview, with what they
  * said was wrong, their note and the answer's text they sent, newest first. Staff read them and mark them reviewed.
  * Only what the person chose to send: never the recording or the conversation around it. Each report goes 90 days
  * after it was sent, and with its person.
@@ -73,7 +73,7 @@ class ReportedAnswers extends Page implements HasTable
         $up = AiFeedback::query()->where('rating', 'up')->where('created_at', '>=', $since)->count();
         $down = AiFeedback::query()->where('rating', 'down')->where('created_at', '>=', $since)->count();
 
-        return "AI answers people reported from Ask, Live Assist and practice, with the answer they sent. Each report is deleted 90 days after it arrives. Last 30 days: {$up} thumbs up, {$down} thumbs down.";
+        return "AI answers people reported from Ask, Call Assistant and practice, with the answer they sent. Each report is deleted 90 days after it arrives. Last 30 days: {$up} thumbs up, {$down} thumbs down.";
     }
 
     public function content(Schema $schema): Schema
@@ -89,7 +89,7 @@ class ReportedAnswers extends Page implements HasTable
             ->stackedOnMobile()
             ->emptyStateIcon(Heroicon::OutlinedFlag)
             ->emptyStateHeading('No reported answers')
-            ->emptyStateDescription('When someone taps Report this answer in Ask, Live Assist or practice, it shows here.')
+            ->emptyStateDescription('When someone taps Report this answer in Ask, Call Assistant or practice, it shows here.')
             ->columns([
                 TextColumn::make('created_at')->label('Reported')->since()->dateTimeTooltip()->sortable(),
                 TextColumn::make('user.email')->label('Person')->searchable()

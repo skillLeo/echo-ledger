@@ -105,6 +105,10 @@ pub fn relay_message(message: &ServerMessage, meeting_type: Option<&str>) -> Opt
         ServerMessage::Thinking(thinking) => tagged("thinking", thinking),
         ServerMessage::ScreenAnswer(answer) => tagged("screen_answer", answer),
         ServerMessage::SayDelta(delta) => tagged("say_delta", delta),
+        ServerMessage::PracticeQuestion(question) => tagged("practice_question", question),
+        ServerMessage::PracticeDone(done) => tagged("practice_done", done),
+        ServerMessage::PracticeFeedback(feedback) => tagged("practice_feedback", feedback),
+        ServerMessage::PracticeEnglish(english) => tagged("practice_english", english),
         ServerMessage::TokenRefreshed { .. } | ServerMessage::Unknown => return None,
     })
 }
@@ -122,6 +126,12 @@ pub fn stream_trouble_message(code: &str) -> Value {
     json!({"type": "error", "code": code, "message": error_sentence(code, false), "retry": false, "suggestion_id": null, "in_reply_to": null, "fatal": false})
 }
 
+/// The words of the call are still on their way (CA-A9: the provider's limit held the first start back): the card says
+/// "Starting…" until [`hearing_message`].
+pub fn starting_message() -> Value {
+    json!({"type": "stream_starting"})
+}
+
 /// The words of the call reach Live Assist again: the card drops its [`stream_trouble_message`].
 pub fn hearing_message() -> Value {
     json!({"type": "hearing"})
@@ -131,10 +141,19 @@ pub fn hearing_message() -> Value {
 /// waits for the relay connection, however long that takes), and says it listens until the call says something. The
 /// relay's `ready` for the same session fills in the rest (its modes, its thinking waits).
 pub fn started_message(started: &super::session::AssistStarted, meeting_type: Option<&str>, named: &Named) -> Value {
-    json!({
+    let mut message = json!({
         "type": "started", "session_id": started.session_id, "practice": started.practice, "mode": started.mode, "allowed_modes": started.allowed_modes,
         "meeting_type": meeting_type, "title": named.title, "source_app": named.source_app, "started_at": named.started_at.to_rfc3339(),
-    })
+        "prep_id": named.prep_id,
+    });
+    // A client meeting's practice rehearses its opening first (V23-23); its Explain button names the language help.
+    if let Some(opening) = &named.opening {
+        message["opening"] = json!(opening);
+    }
+    if let Some(language) = &named.language_help {
+        message["language_help"] = json!(language);
+    }
+    message
 }
 
 /// What card v2's header says of the session: its name (the prep's title, else who the call is with), the call's app,
@@ -144,6 +163,12 @@ pub struct Named {
     pub title: Option<String>,
     pub source_app: Option<String>,
     pub started_at: DateTime<Utc>,
+    /// The prep the session started from: a practice's Practice again starts the same one (V23-08).
+    pub prep_id: Option<String>,
+    /// The opening a practice rehearses first (V23-23); none for a call.
+    pub opening: Option<String>,
+    /// A practice's language help (`urdu`, `roman_urdu` or `arabic`), which its Explain button names; none for a call.
+    pub language_help: Option<String>,
 }
 
 /// What the card hears the moment its session is registered, in order: that it started (with the mode the server chose,
@@ -296,6 +321,9 @@ pub struct TurnRow {
     pub text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    /// A practice's question (V23-08): the report pairs it with the answers after it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_question: Option<bool>,
 }
 
 /// The words stay out of logs.
@@ -321,7 +349,22 @@ impl TurnRow {
             end_ms: turn.end_ms.unwrap_or(0),
             text: turn.text.clone(),
             language: None,
+            is_question: None,
         })
+    }
+
+    /// A practice's question (`practice_question`), as the relay asked it `at_ms` into the session: Them's turn, named by
+    /// its `question_id` (contract 1.9.0-h), so the report pairs it with the answers after it.
+    pub fn practice_question(question: &super::protocol::PracticeQuestion, at_ms: u64) -> Self {
+        TurnRow {
+            client_ref: question.question_id.clone(),
+            channel: "other",
+            start_ms: at_ms,
+            end_ms: at_ms,
+            text: question.text.clone(),
+            language: None,
+            is_question: Some(true),
+        }
     }
 }
 
@@ -536,13 +579,20 @@ mod tests {
         // Free asked for Balanced and got Fast: the card says the mode the server chose.
         let free = super::super::session::AssistStarted { session_id: "as-1".into(), auto_saved: false, mode: "fast".into(), allowed_modes: vec!["fast".into()], seconds_left: Some(900), practice: false };
         let at = DateTime::parse_from_rfc3339("2026-12-19T10:00:00Z").unwrap().with_timezone(&Utc);
-        let named = Named { title: Some("Mehran Foods call".into()), source_app: Some("whatsapp".into()), started_at: at };
+        let named = Named { title: Some("Mehran Foods call".into()), source_app: Some("whatsapp".into()), started_at: at, prep_id: Some("01JPREP".into()), opening: None, language_help: None };
         let [started, budget] = at_start(&free, Some("interview"), &named, budget_message(Some(900), Some(900)));
         assert_eq!(started, json!({"type": "started", "session_id": "as-1", "practice": false, "mode": "fast", "allowed_modes": ["fast"], "meeting_type": "interview",
-            "title": "Mehran Foods call", "source_app": "whatsapp", "started_at": "2026-12-19T10:00:00+00:00"}));
+            "title": "Mehran Foods call", "source_app": "whatsapp", "started_at": "2026-12-19T10:00:00+00:00", "prep_id": "01JPREP"}));
         assert_eq!(budget["type"], "budget", "the card is on first, then the time left");
         let used_up = super::super::session::AssistStarted { mode: "captions_only".into(), allowed_modes: vec![], ..free };
-        let unnamed = Named { title: None, source_app: None, started_at: at };
+        let unnamed = Named { title: None, source_app: None, started_at: at, prep_id: None, opening: None, language_help: None };
+        // A practice that rehearses its opening first carries it (V23-23); a call's never does.
+        let rehearsing = Named { opening: Some("Hi everyone, a quick update.".into()), ..unnamed.clone() };
+        assert_eq!(started_message(&used_up, None, &rehearsing)["opening"], "Hi everyone, a quick update.");
+        assert!(started_message(&used_up, None, &unnamed).get("opening").is_none());
+        let roman = Named { language_help: Some("roman_urdu".into()), ..unnamed.clone() };
+        assert_eq!(started_message(&used_up, None, &roman)["language_help"], "roman_urdu");
+        assert!(started_message(&used_up, None, &unnamed).get("language_help").is_none());
         assert_eq!(started_message(&used_up, None, &unnamed)["mode"], "captions_only");
         assert_eq!(started_message(&used_up, None, &unnamed)["meeting_type"], Value::Null);
         assert_eq!(started_message(&used_up, None, &unnamed)["title"], Value::Null);
@@ -550,6 +600,28 @@ mod tests {
         let mut card = Card::new(None, None);
         card.record(&started);
         assert_eq!(card.snapshot(Utc::now()).messages, vec![started]);
+    }
+
+    #[test]
+    fn a_practice_question_and_its_done_reach_the_card_and_the_question_goes_with_the_turns() {
+        // V23-08: the card shows the question to answer, then Practice done.
+        let question: ServerMessage = serde_json::from_value(json!({"type": "practice_question", "question_id": "pq-1", "turn_id": "q-1", "index": 2, "total": 8, "text": "Why this role?"})).unwrap();
+        let shown = relay_message(&question, Some("interview")).unwrap();
+        assert_eq!((shown["type"].clone(), shown["index"].clone(), shown["total"].clone(), shown["text"].clone()), (json!("practice_question"), json!(2), json!(8), json!("Why this role?")));
+        let done: ServerMessage = serde_json::from_value(json!({"type": "practice_done", "asked": 8})).unwrap();
+        assert_eq!(relay_message(&done, None).unwrap(), json!({"type": "practice_done", "asked": 8}));
+        // The server's turns (contract 1.9.0-h): Them's, named by its question_id, marked as a question.
+        let ServerMessage::PracticeQuestion(question) = question else { unreachable!() };
+        let row = TurnRow::practice_question(&question, 12_500);
+        assert_eq!(serde_json::to_value(&row).unwrap(), json!({"client_ref": "pq-1", "channel": "other", "start_ms": 12500, "end_ms": 12500, "text": "Why this role?", "is_question": true}));
+        // A caption's turn says nothing of questions.
+        let said = TurnRow::of("as-1", &turn("m-1", Channel::Me, "Because I like it.", true)).unwrap();
+        assert!(serde_json::to_value(&said).unwrap().get("is_question").is_none());
+        // Sent once, however often the relay repeats it.
+        let mut batch = TurnBatch::new(Instant::now());
+        batch.push(row.clone());
+        batch.push(row);
+        assert_eq!(batch.take(Instant::now()).len(), 1);
     }
 
     #[test]

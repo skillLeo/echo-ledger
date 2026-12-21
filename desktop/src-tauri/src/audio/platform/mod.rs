@@ -87,14 +87,58 @@ pub fn sort_devices(devices: &mut [InputDevice]) {
     devices.sort_by_key(|d| (!d.is_default, d.name.to_lowercase()));
 }
 
-/// The device the sound plays on now (V23-25): its name, and whether the system says it is Bluetooth.
+/// The device the sound plays on now (V23-25): its name, whether it is Bluetooth, and what the system says it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutputDevice {
     pub name: String,
     pub bluetooth: bool,
+    pub form: OutputForm,
 }
 
-/// The default output device; none where it can't be read.
+/// What the system says an output device is, before any word of its name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutputForm {
+    /// Worn: headphones, a headset, earbuds. The microphone hears only the person.
+    Headphones,
+    /// Plays to the room: speakers, a line out, a display or TV.
+    Speakers,
+    /// The system doesn't say (a Bluetooth or USB device on a Mac, an unknown endpoint): its name decides.
+    Unknown,
+}
+
+/// Windows: an endpoint's form factor (`PKEY_AudioEndpoint_FormFactor`, an `EndpointFormFactor`) (pure). Headphones (3),
+/// Headset (5) and Handset (6) are worn; Speakers (1), LineLevel (2), SPDIF (8) and DigitalAudioDisplayDevice (9) play
+/// to the room; RemoteNetworkDevice (0), UnknownDigitalPassthrough (7), UnknownFormFactor (10) or none say nothing.
+pub fn form_of_endpoint(form_factor: Option<u32>) -> OutputForm {
+    match form_factor {
+        Some(3 | 5 | 6) => OutputForm::Headphones,
+        Some(1 | 2 | 8 | 9) => OutputForm::Speakers,
+        _ => OutputForm::Unknown,
+    }
+}
+
+/// A Mac output's transport type (`kAudioDevicePropertyTransportType`) and, for the built-in output, its data source
+/// (`kAudioDevicePropertyDataSource`: 'hdpn' the headphone jack, 'ispk' the speakers) (pure). A display, HDMI or AirPlay
+/// plays to the room; Bluetooth, USB and the rest don't say what they are.
+pub fn form_of_mac_output(transport: Option<u32>, data_source: Option<u32>) -> OutputForm {
+    const BUILT_IN: u32 = u32::from_be_bytes(*b"bltn");
+    const HDMI: u32 = u32::from_be_bytes(*b"hdmi");
+    const DISPLAY_PORT: u32 = u32::from_be_bytes(*b"dprt");
+    const AIRPLAY: u32 = u32::from_be_bytes(*b"airp");
+    const HEADPHONE_JACK: u32 = u32::from_be_bytes(*b"hdpn");
+    match transport {
+        Some(BUILT_IN) => match data_source {
+            Some(HEADPHONE_JACK) => OutputForm::Headphones,
+            Some(_) => OutputForm::Speakers,
+            None => OutputForm::Unknown,
+        },
+        Some(HDMI | DISPLAY_PORT | AIRPLAY) => OutputForm::Speakers,
+        _ => OutputForm::Unknown,
+    }
+}
+
+/// The system's default output device; none where it can't be read. It is the device the system plays to: a call app
+/// set to its own speaker or headset (Zoom's or Teams' own audio settings) can play elsewhere, which this can't see.
 pub fn output_device() -> Option<OutputDevice> {
     #[cfg(windows)]
     return windows::output_device();
