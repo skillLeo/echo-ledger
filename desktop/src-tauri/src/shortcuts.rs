@@ -105,22 +105,57 @@ pub const HELP_KEYS: &str = "Control+Alt+H";
 /// Look at screen: ⌃⌥⌘L on a Mac, Ctrl + Alt + Shift + L elsewhere (three modifiers, clear of every other default).
 pub const LOOK_KEYS: &str = if cfg!(target_os = "macos") { "Control+Alt+Super+L" } else { "CommandOrControl+Alt+Shift+L" };
 
-/// Registers a shortcut held only while its feature runs (Look at screen): its keys as people read them, or none when
-/// another app holds them.
-pub fn register_live_only(app: &AppHandle, action: Action) -> Option<String> {
-    let map = app.state::<crate::AppState>().settings().shortcuts;
-    let running: Vec<String> = {
-        let state = app.state::<crate::AppState>();
-        state.screens.system().windows(None).into_iter().map(|w| w.facts.process).collect()
-    };
-    let accelerator = live_accelerator(&map, action, &running)?;
-    let shortcut = parse(&accelerator).ok()?;
-    if app.state::<Bindings>().0.lock().unwrap_or_else(|p| p.into_inner()).get(&action) == Some(&shortcut) {
-        return Some(label(&accelerator, cfg!(target_os = "macos")));
+/// What became of a live-only shortcut.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Held {
+    /// Held, with its keys as people read them.
+    Keys(String),
+    /// The person cleared its keys in Settings.
+    Cleared,
+    /// Another action, an open app or the system has its keys.
+    Taken,
+}
+
+impl Held {
+    pub fn label(&self) -> Option<String> {
+        match self {
+            Held::Keys(label) => Some(label.clone()),
+            Held::Cleared | Held::Taken => None,
+        }
     }
-    app.global_shortcut().register(shortcut).ok()?;
+}
+
+/// The apps running now, by name (and on a Mac by bundle id too), for the clash check: from the system's list of
+/// running apps on a Mac (no Screen Recording needed), from the windows' processes elsewhere.
+fn running_apps(app: &AppHandle) -> Vec<String> {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app;
+        crate::audio::platform::macos::running_app_names()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        app.state::<crate::AppState>().screens.system().windows(None).into_iter().map(|w| w.facts.process).collect()
+    }
+}
+
+/// Registers a shortcut held only while its feature runs (Help me now and Look at screen during a call).
+pub fn register_live_only(app: &AppHandle, action: Action) -> Held {
+    let map = app.state::<crate::AppState>().settings().shortcuts;
+    if map.get(&action).is_some_and(|own| own.trim().is_empty()) {
+        return Held::Cleared;
+    }
+    let Some(accelerator) = live_accelerator(&map, action, &running_apps(app)) else { return Held::Taken };
+    let Ok(shortcut) = parse(&accelerator) else { return Held::Taken };
+    let held = Held::Keys(label(&accelerator, cfg!(target_os = "macos")));
+    if app.state::<Bindings>().0.lock().unwrap_or_else(|p| p.into_inner()).get(&action) == Some(&shortcut) {
+        return held;
+    }
+    if app.global_shortcut().register(shortcut).is_err() {
+        return Held::Taken;
+    }
     app.state::<Bindings>().0.lock().unwrap_or_else(|p| p.into_inner()).insert(action, shortcut);
-    Some(label(&accelerator, cfg!(target_os = "macos")))
+    held
 }
 
 /// Open apps' own shortcuts a live key would take from them (the clash check): the apps (by a word of their name) and
@@ -403,6 +438,11 @@ mod tests {
         assert_eq!(live_accelerator(&default_map(), Action::HelpNow, &["PhpStorm".to_string()]), None);
         assert_eq!(live_accelerator(&default_map(), Action::HelpNow, &["Code".to_string(), "Microsoft Word".to_string(), "WINWORD".to_string()]), Some("Control+Alt+H".to_string()));
         assert_eq!(live_accelerator(&default_map(), Action::LookAtScreen, &["PhpStorm".to_string()]), Some(LOOK_KEYS.to_string()));
+        // A Mac lists running apps by bundle id too (no Screen Recording needed).
+        assert_eq!(live_accelerator(&default_map(), Action::HelpNow, &["com.jetbrains.intellij".to_string()]), None);
+        assert_eq!(Held::Keys("⌃⌥H".into()).label().as_deref(), Some("⌃⌥H"));
+        assert_eq!(Held::Taken.label(), None);
+        assert_eq!(Held::Cleared.label(), None);
     }
 
     #[test]

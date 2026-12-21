@@ -4,7 +4,8 @@
 use std::path::{Path, PathBuf};
 
 use desktop_lib::assist::protocol::ClientMessage;
-use desktop_lib::assist::screen_help::{self, Kind, Picked, capture, encode, request};
+use desktop_lib::assist::screen_help::{self, Kind, Looked, Picked, encode, request, take_look};
+use desktop_lib::screens::ocr::read_picture_whole;
 use desktop_lib::screens::platform::{Frame, Grab, ScreenSystem, Target, Wanted};
 use desktop_lib::screens::privacy::HoldReason;
 
@@ -75,12 +76,25 @@ fn files_under(dir: &Path) -> Vec<PathBuf> {
 fn twenty_looks_leave_no_picture_anywhere() {
     let temp = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
-    // Anything the pipeline wrote to the temp folder would land here.
-    unsafe { std::env::set_var(if cfg!(windows) { "TMP" } else { "TMPDIR" }, temp.path()) };
+    // Anything the pipeline wrote to the temp folder or the app's data folder would land in these two.
+    unsafe {
+        std::env::set_var(if cfg!(windows) { "TMP" } else { "TMPDIR" }, temp.path());
+        std::env::set_var("TEMP", temp.path());
+        for home in ["HOME", "APPDATA", "LOCALAPPDATA", "XDG_DATA_HOME"] {
+            std::env::set_var(home, data.path());
+        }
+    }
+    let window = window();
     for n in 0..20 {
-        let frame = capture(&System, Target::Window(1), std::time::Duration::from_secs(1)).unwrap();
-        let encoded = encode(&frame, screen_help::MAX_IMAGE).unwrap();
-        let message = ClientMessage::ScreenHelp(Box::new(request("What does this do?", Some(encoded), Some(&window()), &[], None)));
+        // Every look the way a press takes it (the fake window captured, its text read on this computer, checked,
+        // encoded), Look closer every fifth time; one that asks first is sent anyway, as the person's Send anyway does.
+        let looked = take_look(&System, Some((Target::Window(1), &window)), &[], "What does this do?", &[], None, n % 5 == 4, &read_picture_whole);
+        let ready = match looked {
+            Looked::Ready(ready) | Looked::AskFirst(_, ready) => ready,
+            Looked::Refused(why) => panic!("{why}"),
+        };
+        assert!(ready.message.frame.is_some());
+        let message = ClientMessage::ScreenHelp(Box::new(ready.message));
         assert!(message.frame(n + 1).len() < 2 * 1024 * 1024);
     }
     assert_eq!(files_under(temp.path()), Vec::<PathBuf>::new(), "nothing in the temp folder");

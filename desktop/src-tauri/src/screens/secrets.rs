@@ -24,17 +24,33 @@ static PATTERNS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}",
         // Google API keys.
         r"\bAIza[0-9A-Za-z_-]{35}\b",
-        // A password given its value on the line (password=…, "password": "…", DB_PASSWORD=…).
-        r#"(?i)(?:password|passwd|pwd)["']?\s*[:=]\s*["']?[^\s"'*•]{4,}"#,
     ]
     .iter()
     .filter_map(|p| Regex::new(p).ok())
     .collect()
 });
 
+/// A password given its value on the line (`password=…`, `"password": "…"`, `DB_PASSWORD=…`): the value quoted, or
+/// written out as it is.
+static PASSWORD: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r#"(?i)(?:password|passwd|pwd)["']?\s*[:=]\s*(?:"([^"\s*•]{4,})"|'([^'\s*•]{4,})'|([^\s"'*•,;]{4,}))"#).ok()
+});
+
+/// Whether an unquoted value after `password =` is code that reads one (pure): a call, a field or a variable
+/// (`$request->input(…)`, `req.body.password`, `$pass`) or a word such as `null`.
+fn reads_a_value(value: &str) -> bool {
+    value.contains(['(', '.', '[']) || value.contains("->") || value.starts_with(['$', '@', '&', '{', '<']) || ["null", "none", "true", "false", "undefined", "nil"].contains(&value.to_lowercase().as_str())
+}
+
+fn shows_password(text: &str) -> bool {
+    PASSWORD.as_ref().is_some_and(|re| {
+        re.captures_iter(text).any(|c| c.get(1).or_else(|| c.get(2)).is_some() || c.get(3).is_some_and(|v| !reads_a_value(v.as_str())))
+    })
+}
+
 /// Whether `text` shows something with a secret's strong shape.
 pub fn looks_secret(text: &str) -> bool {
-    !text.is_empty() && PATTERNS.iter().any(|p| p.is_match(text))
+    !text.is_empty() && (PATTERNS.iter().any(|p| p.is_match(text)) || shows_password(text))
 }
 
 #[cfg(test)]
@@ -56,6 +72,8 @@ mod tests {
             format!("key={}{}", ["AI", "za"].concat(), &format!("Sy{body}x")[..35]),
             "DB_PASSWORD=hunter2!".to_string(),
             "\"password\": \"s3cret-value\"".to_string(),
+            "$password = 'hunter2!';".to_string(),
+            "DB_PASSWORD=\"pa.ss(word)\"".to_string(),
         ]
     }
 
@@ -76,6 +94,12 @@ mod tests {
             "public function index() { return view('orders'); }",
             "sk-short",
             "Route::get('/login', [AuthController::class, 'show']);",
+            // A password variable read from the request or another value: code, not a secret.
+            "$password = $request->input('password');",
+            "const password = req.body.password;",
+            "password = getenv(\"DB_PASSWORD\")",
+            "$user->password = $password;",
+            "password: null",
         ] {
             assert!(!looks_secret(text), "{text}");
         }

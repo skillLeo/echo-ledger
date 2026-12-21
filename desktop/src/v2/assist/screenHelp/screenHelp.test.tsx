@@ -10,7 +10,7 @@ import { AssistCardV2 } from "../AssistCardV2";
 import type { AssistMessage } from "../adapter";
 import { ScreenHelpPanel, type ScreenHelpActions, type ScreenHelpPanelProps } from "./ScreenHelpPanel";
 import {
-  CONFIRM_LINE, NO_ANSWERS, OFF_STATE, SECRET_QUESTION, SWITCH_LINE, answersReducer, blockTitle, changeWords, keyWordParts, stripMarks,
+  CONFIRM_LINE, HELP_KEYS_TAKEN, NO_ANSWERS, OFF_STATE, SECRET_QUESTION, SWITCH_LINE, UNREAD_QUESTION, answersReducer, blockTitle, changeWords, keyWordParts, stripMarks,
   type ScreenAnswer, type ScreenHelpState,
 } from "./screenHelp";
 
@@ -44,7 +44,7 @@ function actions(): ScreenHelpActions {
   return {
     onTurnOn: vi.fn(), onTurnOff: vi.fn(), onIntroDone: vi.fn(), onOpenWindows: vi.fn(), onPick: vi.fn(), onPickSystem: vi.fn(), onLook: vi.fn(),
     onAllowCapture: vi.fn(), onConnectFolder: vi.fn(), onForgetFolder: vi.fn(), onSearch: vi.fn(), onPin: vi.fn(), onCopy: vi.fn(), onApply: vi.fn(),
-    onUndo: vi.fn(), onPlans: vi.fn(), onSendAnyway: vi.fn(),
+    onUndo: vi.fn(), onPlans: vi.fn(), onSendAnyway: vi.fn(), onDropLook: vi.fn(),
   };
 }
 
@@ -235,11 +235,27 @@ describe("the screen help panel", () => {
     expect(a.onLook).not.toHaveBeenCalled();
   });
 
-  it("a screen that seems to show a secret: the question and Send anyway", () => {
+  it("a screen that seems to show a secret: the question, Send anyway and Don't send", () => {
     const a = panel({ state: { ...ON, secret_pending: true } });
     expect(screen.getByRole("alert")).toHaveTextContent(SECRET_QUESTION);
     fireEvent.click(screen.getByRole("button", { name: "Send anyway" }));
     expect(a.onSendAnyway).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Don't send" }));
+    expect(a.onDropLook).toHaveBeenCalled();
+  });
+
+  it("a screen whose text couldn't be read to check it asks first too", () => {
+    panel({ state: { ...ON, secret_pending: true, unread: true } });
+    expect(screen.getByRole("alert")).toHaveTextContent(UNREAD_QUESTION);
+    expect(screen.getByRole("alert")).not.toHaveTextContent(SECRET_QUESTION);
+  });
+
+  it("Help me now's keys taken: one plain line, pointing at Settings", () => {
+    panel({ state: { ...ON, help_keys_taken: true } });
+    expect(screen.getByText(HELP_KEYS_TAKEN)).toBeInTheDocument();
+    cleanup();
+    panel({ state: ON });
+    expect(screen.queryByText(HELP_KEYS_TAKEN)).not.toBeInTheDocument();
   });
 
   it("few screen looks left: said quietly", () => {
@@ -334,7 +350,7 @@ describe("the screen help panel", () => {
       "No screen looks are left on your plan. Questions without the screen still work.", "Ask a question or pick a window first.",
       "The code may be cut off: ask again for the rest", CONFIRM_LINE, "Apply anyway", "They asked about the screen. Press Look at screen (:keys).",
       "They asked about the screen. Press Look at screen.", "Live Assist is reconnecting. Try again in a moment.", "A file can't be read, so nothing was written.", "You've used this call's Go deeper looks. Plain looks still work.",
-      "The pinned files are too large. Unpin some, then try again.", "Goes with your next question and uses one Go deeper", SECRET_QUESTION, "Send anyway",
+      "The pinned files are too large. Unpin some, then try again.", "Goes with your next question and uses one Go deeper", SECRET_QUESTION, "Send anyway", UNREAD_QUESTION, HELP_KEYS_TAKEN, "Don't send",
       "Screen help is off on test and exam pages.", "The change differs from the one shown. Look at it again, then apply.", "A new file already exists, so nothing was written.",
       "A file has changed since, so nothing was undone.", "Allow screen capture for EchoLedger in System Settings.", SWITCH_LINE,
     ];

@@ -10,7 +10,7 @@ import { lineDir, t, tc } from "../../../i18n";
 import { LucideFolderInputIcon, LucideMonitorIcon } from "../../../components/Icons";
 import { Button, Icons, Segmented } from "../../components";
 import {
-  CONFIRM_LINE, SECRET_QUESTION, SWITCH_LINE, blockTitle, changeWords, keyWordParts, stripMarks,
+  CONFIRM_LINE, HELP_KEYS_TAKEN, SECRET_QUESTION, SWITCH_LINE, UNREAD_QUESTION, blockTitle, changeWords, keyWordParts, stripMarks,
   type Answers, type CodeBlock, type Edit, type FileHit, type Pickable, type ScreenAnswer, type ScreenHelpState,
 } from "./screenHelp";
 import "./screenHelp.css";
@@ -29,6 +29,8 @@ export type ScreenHelpActions = {
   onLook: (question: string) => void;
   /** After the secrets question: the same look, sent as it is. */
   onSendAnyway: () => void;
+  /** Don't send: the look asked about is forgotten. */
+  onDropLook: () => void;
   onAllowCapture: () => void;
   onConnectFolder: () => void;
   onForgetFolder: () => void;
@@ -358,10 +360,12 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
       )}
       {state.secret_pending && !state.busy && (
         <div className="el-assist__note el-sh__apply" role="alert">
-          <span>{t(SECRET_QUESTION)}</span>
+          <span>{t(state.unread ? UNREAD_QUESTION : SECRET_QUESTION)}</span>
           <Button size="sm" variant="primary" onClick={actions.onSendAnyway}>{t("Send anyway")}</Button>
+          <Button size="sm" variant="quiet" onClick={actions.onDropLook}>{t("Don't send")}</Button>
         </div>
       )}
+      {state.help_keys_taken && <p className="el-caption" role="status">{t(HELP_KEYS_TAKEN)}</p>}
       {state.notice && <p className="el-caption" role="status" dir={lineDir(state.notice)}>{t(state.notice)}</p>}
       {errorLine && <p className="el-field__error" role="alert" dir={lineDir(errorLine)}>{errorLine}</p>}
       {!unavailable && (

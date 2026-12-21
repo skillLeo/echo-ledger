@@ -550,6 +550,9 @@ impl Default for Settings {
     }
 }
 
+/// Screen help's "Looks at" choices (`Settings::screen_help_target`).
+pub const SCREEN_HELP_TARGETS: [&str; 4] = ["auto", "meeting", "mine", "ask"];
+
 /// `screenTarget` from a stored or requested value: `whole_screen`, anything else the meeting window.
 pub fn screen_target_or_default(value: Option<&str>) -> &'static str {
     match value {

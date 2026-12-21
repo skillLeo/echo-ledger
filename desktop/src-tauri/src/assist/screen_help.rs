@@ -7,11 +7,12 @@
 //! - The window: the system's picker where there is one (macOS 14 `SCContentSharingPicker`, the Windows.Graphics.Capture
 //!   picker), else the app's own list ([`crate::screens::platform::pickable`]); never an app the person keeps out of
 //!   screens. A smart default: the window in front when the person shares, the meeting window when someone else does.
-//! - While on, the window is sampled once a second, small, in memory only ([`run`]), to know whether it changed. A frame
-//!   goes to the relay only on Look at screen, its shortcut or Help me now, or when the other side's words point at
-//!   the screen ([`refers_to_screen`]) and the window changed since the last frame sent ([`CHANGE_SHARE`]). It is
-//!   cropped to its content, scaled to 1280 px wide at most and compressed ([`encode`]). Frames are never written to
-//!   disk and never logged (`protocol`'s `Debug` prints none).
+//! - While on, the window is sampled once a second, small, in memory only ([`run`]), to know whether it changed (never a
+//!   test or exam page). A frame goes to the relay only on a press: Look at screen, its shortcut or Help me now. The
+//!   other side's words that point at the screen ([`refers_to_screen`]) only ask for a press. Before it goes, a test or
+//!   exam page is refused and the whole text on it is checked for a secret ([`take_look`]); it is cropped to its
+//!   content, scaled to 1280 px wide at most and compressed ([`encode`]). Frames are never written to disk and never
+//!   logged (`protocol`'s `Debug` prints none).
 //! - The relay keeps the call's screen memory (the files and functions seen) and forgets it when the call ends.
 //! - The relay's answer is a suggestion of kind `screen_help` with one `screen_answer`: it never takes the place of the
 //!   suggestion on the card ([`route`]).
@@ -67,6 +68,10 @@ pub const PICK_FIRST: &str = "Pick a window first.";
 pub const BUSY: &str = "Still looking at the last one.";
 /// The card's question when the window seems to show a secret.
 pub const SECRET_QUESTION: &str = "This screen seems to show a password or key. Send it anyway?";
+/// The card's question when the window's text couldn't be read to check it.
+pub const UNREAD_QUESTION: &str = "Couldn't check this screen for passwords or keys. Send it anyway?";
+/// The panel's line when Help me now's keys couldn't be held.
+pub const HELP_KEYS_TAKEN: &str = "Help me now keys are taken. Pick others in Settings.";
 pub const RECONNECTING: &str = "Live Assist is reconnecting. Try again in a moment.";
 pub const WINDOW_GONE: &str = "That window closed. Pick it again.";
 pub const CAPTURE_FAILED: &str = "Couldn't capture that window. Try again.";
@@ -95,6 +100,45 @@ pub fn is_assessment(title: &str) -> bool {
         let named = lower.contains(host) || words.contains(&name);
         named && (path.is_empty() || words.contains(&path))
     })
+}
+
+/// Lockdown browsers and proctoring apps, by their names (whole words): screen help never looks at them.
+pub const PROCTORING_APPS: [&str; 16] = [
+    "lockdown browser", "respondus", "safe exam browser", "safeexambrowser", "examplify", "examsoft", "proctorio", "proctoru", "proctortrack",
+    "honorlock", "examity", "talview", "inspera", "onvue", "guardian browser", "proctorexam",
+];
+
+/// Whether an app's name (or a window's title) names a lockdown browser or a proctoring app, as whole words (pure).
+pub fn is_proctoring(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    PROCTORING_APPS.iter().any(|app| {
+        let wanted: Vec<&str> = app.split(' ').collect();
+        words.windows(wanted.len()).any(|w| w == wanted.as_slice())
+    })
+}
+
+/// Whether a text names a test site's host (pure): an address, or a host read on the screen ("www.hackerrank.com/tests"),
+/// never the site's name alone, so code that mentions "HackerRank" never trips it. LeetCode only at /assessment.
+pub fn names_assessment_host(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    let part = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
+    ASSESSMENT_SITES.iter().any(|site| {
+        let (host, path) = site.split_once('/').unwrap_or((site, ""));
+        lower.match_indices(host).any(|(at, _)| {
+            let after = &lower[at + host.len()..];
+            lower[..at].chars().next_back().is_none_or(|c| !part(c))
+                && after.chars().next().is_none_or(|c| !part(c))
+                && (path.is_empty() || after.strip_prefix('/').is_some_and(|rest| rest.starts_with(path)))
+        })
+    })
+}
+
+/// Whether a look would be at a test or exam (pure): the window's title ([`is_assessment`]), its app or title naming a
+/// lockdown browser or a proctoring app ([`is_proctoring`]), the browser's active tab addresses (on a Mac, once the
+/// person let EchoLedger read them), or a test site's host in the text read on the picture.
+pub fn at_assessment(title: &str, app: &str, tabs: &[String], text: Option<&str>) -> bool {
+    is_assessment(title) || is_proctoring(app) || is_proctoring(title) || tabs.iter().any(|url| names_assessment_host(url)) || text.is_some_and(names_assessment_host)
 }
 
 // ---- What the other side's words point at --------------------------------------------------------------------
@@ -295,8 +339,52 @@ pub struct Helper {
     connected: bool,
     /// Numbers the Say's sentences in arrival order ([`Route::Numbered`]).
     deltas: u64,
-    /// The last look stopped to ask about a secret on the screen ([`SECRET_QUESTION`]).
-    secret_pending: bool,
+    /// The last look stopped to ask about a secret on the screen ([`SECRET_QUESTION`]), or because its text couldn't
+    /// be read to check it ([`UNREAD_QUESTION`]): exactly that look, held in memory until Send anyway sends it, the
+    /// person drops it, another look starts or the call ends.
+    held: Option<Held>,
+    /// Help me now's keys couldn't be held ([`HELP_KEYS_TAKEN`]).
+    help_keys_taken: bool,
+}
+
+/// A look ready to go: its message (the picture in it), the window's sample and whether the folder went with it.
+pub struct Ready {
+    pub message: ScreenHelp,
+    pub luma: Option<Luma>,
+    pub with_folder: bool,
+}
+
+/// The size only: never the picture or the question.
+impl std::fmt::Debug for Ready {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Ready(picture: {}, folder: {})", self.message.frame.is_some(), self.with_folder)
+    }
+}
+
+/// Why a look waits for the person's Send anyway.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ask {
+    /// The screen, the question or a pinned file seems to show a password or a key.
+    Secret,
+    /// The picture's text couldn't be read, so it couldn't be checked.
+    Unread,
+}
+
+/// A look held for Send anyway.
+#[derive(Debug)]
+pub struct Held {
+    pub ask: Ask,
+    pub ready: Ready,
+}
+
+/// What came of a look before anything goes ([`take_look`]).
+#[derive(Debug)]
+pub enum Looked {
+    Ready(Box<Ready>),
+    /// Nothing goes: the reason, said on the panel.
+    Refused(&'static str),
+    /// It waits for Send anyway.
+    AskFirst(Ask, Box<Ready>),
 }
 
 /// The panel's state for the card.
@@ -322,8 +410,12 @@ pub struct HelpState {
     pub nudge: bool,
     /// The system's own window picker is offered (macOS); Windows offers the app's list only.
     pub system_picker: bool,
-    /// The last look stopped to ask: the screen seems to show a password or key (Send anyway sends it).
+    /// The last look stopped to ask before it goes (Send anyway sends exactly that look): a password or key on the
+    /// screen, or ([`Self::unread`]) text that couldn't be read to check.
     pub secret_pending: bool,
+    pub unread: bool,
+    /// Help me now's keys couldn't be held: another app or action has them ([`HELP_KEYS_TAKEN`]).
+    pub help_keys_taken: bool,
     /// The Look at screen shortcut as people read it, while it is held.
     pub hotkey: Option<String>,
     /// macOS lets EchoLedger capture the screen.
@@ -436,7 +528,23 @@ impl Helper {
         if !on {
             self.latest = None;
             self.busy = None;
+            self.held = None;
         }
+    }
+
+    /// A look waits for Send anyway.
+    pub fn hold(&mut self, ask: Ask, ready: Ready) {
+        self.held = Some(Held { ask, ready });
+    }
+
+    /// The look held for Send anyway, taken (none when the person dropped it or another one started).
+    pub fn take_held(&mut self) -> Option<Held> {
+        self.held.take()
+    }
+
+    /// The person dropped the look held for Send anyway.
+    pub fn drop_held(&mut self) {
+        self.held = None;
     }
 
     /// The relay's `ready`: a request in flight on a dropped connection gets no answer.
@@ -463,6 +571,7 @@ impl Helper {
     }
 
     pub fn pick(&mut self, picked: Picked) {
+        self.held = None;
         self.window = Some(picked);
         self.nudge_at = None;
         self.latest = None;
@@ -486,7 +595,7 @@ impl Helper {
             return Err(BUSY);
         }
         self.busy = Some(Waiting { suggestion_id: None, with_folder: false, seq: None, at: now });
-        self.secret_pending = false;
+        self.held = None;
         self.notice = None;
         self.nudge_at = None;
         Ok(())
@@ -659,7 +768,9 @@ impl Helper {
             notice: self.notice.clone(),
             nudge: self.nudge_at.is_some_and(|at| at.elapsed() < NUDGE_FOR),
             system_picker: cfg!(target_os = "macos"),
-            secret_pending: self.secret_pending,
+            secret_pending: self.held.is_some(),
+            unread: self.held.as_ref().is_some_and(|h| h.ask == Ask::Unread),
+            help_keys_taken: self.on && self.help_keys_taken,
             hotkey: self.hotkey.clone(),
             permission,
         }
@@ -826,15 +937,9 @@ pub fn set_on(app: &AppHandle, on: bool) -> AppResult<HelpState> {
     Ok(state(app))
 }
 
-/// A session started: screen help comes on when the prep's switch asked for it (Settings `assist_screen_help`).
+/// A session started: screen help comes on when the prep's switch asked for it (Settings `assist_screen_help`), and with
+/// it the call's keys ([`hold_hotkey`]); a call without screen help holds none.
 pub fn session_started(app: &AppHandle) {
-    // Help me now from anywhere while the call runs (registered on a worker: it waits for the main thread).
-    let keys = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        for action in live_keys(true, false) {
-            let _ = crate::shortcuts::register_live_only(&keys, action);
-        }
-    });
     if app.state::<crate::AppState>().settings().assist_screen_help && flag_on(app, FLAG) {
         let app = app.clone();
         tauri::async_runtime::spawn_blocking(move || {
@@ -906,17 +1011,92 @@ fn resolve(app: &AppHandle, picked: &Picked) -> Result<(Target, Picked), &'stati
     }
 }
 
-/// Whether what a look would send shows a secret's strong shape ([`crate::screens::secrets`]): the text read on the
-/// picture (on this computer, in memory), the question, the pinned files.
-fn shows_secret(frame: Option<&Encoded>, question: &str, project: Option<&ScreenProject>) -> bool {
+/// The content area of a frame at its full size as a JPEG (in memory), for the text on it to be read before the picture
+/// is made smaller; none when it can't be encoded.
+fn full_size_jpeg(frame: &Frame) -> Option<Vec<u8>> {
+    let (x, y, w, h) = content_area(frame);
+    let area = frame.bgra.get(y as usize * frame.stride + x as usize * 4..)?;
+    let rgb = crate::screens::encode::bgra_to_rgb(area, w, h, frame.stride, w, h);
+    let mut jpeg = Vec::new();
+    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90);
+    image::ImageEncoder::write_image(encoder, &rgb, w, h, image::ExtendedColorType::Rgb8).ok()?;
+    Some(jpeg)
+}
+
+/// One look up to the moment it would go (blocking: captures, reads and encodes; never writes anything anywhere):
+/// a test or exam page is refused (the window's title and app, the browser's active `tabs`, then the text read on the
+/// full-size picture); the text, the question and the pinned files are checked for a secret's strong shape; the picture
+/// goes out at most 1,280 px wide (Look closer: 1,920). `window` is the window found again now with its target; none for
+/// a question without a picture. `read_text` reads the whole text on a picture (none: it couldn't be read).
+#[allow(clippy::too_many_arguments)]
+pub fn take_look(
+    system: &dyn ScreenSystem,
+    window: Option<(Target, &Picked)>,
+    tabs: &[String],
+    question: &str,
+    names: &[String],
+    project: Option<ScreenProject>,
+    closer: bool,
+    read_text: &dyn Fn(&[u8]) -> Option<String>,
+) -> Looked {
     use crate::screens::secrets::looks_secret;
-    if looks_secret(question) || project.is_some_and(|p| p.files.iter().any(|f| looks_secret(&f.text))) {
-        return true;
+    let mut luma = None;
+    let mut text: Option<Option<String>> = None;
+    let frame = match window {
+        None => None,
+        Some((target, picked)) => {
+            if at_assessment(&picked.title, &picked.app, tabs, None) {
+                return Looked::Refused(ASSESSMENT_REFUSED);
+            }
+            let Ok(frame) = capture(system, target, Duration::from_secs(3)) else { return Looked::Refused(CAPTURE_FAILED) };
+            luma = Luma::from_bgra(&frame.bgra, frame.width as usize, frame.height as usize, frame.stride);
+            // Read from the full-size picture, before it is made smaller (small text stays readable).
+            let read = full_size_jpeg(&frame).and_then(|jpeg| read_text(&jpeg));
+            if at_assessment("", "", &[], read.as_deref()) {
+                return Looked::Refused(ASSESSMENT_REFUSED);
+            }
+            text = Some(read);
+            match encode_at(&frame, MAX_IMAGE, if closer { CLOSER_WIDTH } else { MAX_WIDTH }) {
+                Ok(encoded) => Some(encoded),
+                Err(why) => return Looked::Refused(why),
+            }
+        }
+    };
+    let secret = looks_secret(question)
+        || project.as_ref().is_some_and(|p| p.files.iter().any(|f| looks_secret(&f.text)))
+        || text.as_ref().is_some_and(|t| t.as_deref().is_some_and(looks_secret));
+    let unread = matches!(text, Some(None));
+    let with_folder = project.is_some();
+    let ready = Box::new(Ready { message: request(question, frame, window.map(|(_, p)| p), names, project), luma, with_folder });
+    if secret {
+        Looked::AskFirst(Ask::Secret, ready)
+    } else if unread {
+        Looked::AskFirst(Ask::Unread, ready)
+    } else {
+        Looked::Ready(ready)
     }
-    frame
-        .and_then(|f| base64::engine::general_purpose::STANDARD.decode(&f.data).ok())
-        .and_then(|jpeg| crate::screens::ocr::read_picture(&jpeg))
-        .is_some_and(|text| looks_secret(&text))
+}
+
+/// The active tabs' addresses of a picked browser window (on a Mac, only once the person let EchoLedger read them);
+/// none elsewhere (Windows has the title only).
+fn active_tabs(app: &AppHandle, windows: &[SysWindow], picked: &Picked) -> Vec<String> {
+    #[cfg(target_os = "macos")]
+    {
+        if !app.state::<crate::AppState>().settings().browser_automation {
+            return Vec::new();
+        }
+        windows
+            .iter()
+            .find(|w| w.id == picked.id)
+            .and_then(|w| w.bundle.as_deref())
+            .map(crate::audio::platform::macos::active_tab_urls)
+            .unwrap_or_default()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, windows, picked);
+        Vec::new()
+    }
 }
 
 /// What starts a look: always one of the person's presses. The other side's words never send a picture ([`heard`]).
@@ -960,8 +1140,11 @@ pub struct Look {
     pub send_anyway: bool,
 }
 
-/// [`look`] with its options.
+/// [`look`] with its options. Send anyway sends exactly the look held for it ([`send_held`]).
 pub fn look_with(app: &AppHandle, _trigger: Trigger, question: &str, how: Look) -> HelpState {
+    if how.send_anyway {
+        return send_held(app);
+    }
     let Some((_, handle)) = app.state::<crate::AppState>().assist.current() else { return note(app, NOT_RUNNING) };
     let (picked, folder, pinned) = {
         let h = current(app);
@@ -982,10 +1165,8 @@ pub fn look_with(app: &AppHandle, _trigger: Trigger, question: &str, how: Look) 
         current(app).abandon();
         note(app, why)
     };
-    let mut luma = None;
-    let mut seen = picked.clone();
-    let frame = match &picked {
-        None => None,
+    let (found, tabs) = match &picked {
+        None => (None, Vec::new()),
         Some(picked) => {
             if !permission(app) {
                 return fail(ALLOW_CAPTURE);
@@ -994,47 +1175,49 @@ pub fn look_with(app: &AppHandle, _trigger: Trigger, question: &str, how: Look) 
                 Ok(found) => found,
                 Err(why) => return fail(why),
             };
-            // Test and exam pages: never looked at.
-            if is_assessment(&now.title) {
-                return fail(ASSESSMENT_REFUSED);
-            }
-            seen = Some(now);
-            let app_state = app.state::<crate::AppState>();
-            let system = app_state.screens.system();
-            let frame = match capture(system, target, Duration::from_secs(3)) {
-                Ok(frame) => frame,
-                Err(_) => return fail(CAPTURE_FAILED),
-            };
-            luma = Luma::from_bgra(&frame.bgra, frame.width as usize, frame.height as usize, frame.stride);
-            match encode_at(&frame, MAX_IMAGE, if how.closer { CLOSER_WIDTH } else { MAX_WIDTH }) {
-                Ok(encoded) => Some(encoded),
-                Err(why) => return fail(why),
-            }
+            let tabs = active_tabs(app, &listed(app).0, &now);
+            (Some((target, now)), tabs)
         }
     };
-    let title = seen.as_ref().map(|p| p.title.clone()).unwrap_or_default();
+    let title = found.as_ref().map(|(_, p)| p.title.clone()).unwrap_or_default();
     // Names only from the folder's list (no file is read for them); the pinned files go whole.
     let names = folder.as_ref().map(|f| f.names_for(question, &title, &pinned)).unwrap_or_default();
     let project = folder.as_ref().map(|f| ScreenProject { connected: true, files: pinned_files(f.read_all(&pinned)) });
-    // A password or a key on the screen, in the question or in a pinned file: the card asks before anything goes.
-    if !how.send_anyway && shows_secret(frame.as_ref(), question, project.as_ref()) {
-        current(app).abandon();
-        current(app).secret_pending = true;
-        emit_state(app);
-        return state(app);
+    let app_state = app.state::<crate::AppState>();
+    let looked = take_look(app_state.screens.system(), found.as_ref().map(|(t, p)| (*t, p)), &tabs, question, &names, project, how.closer, &crate::screens::ocr::read_picture_whole);
+    match looked {
+        Looked::Refused(why) => fail(why),
+        // A password or a key, or text that couldn't be checked: the card asks before anything goes.
+        Looked::AskFirst(ask, ready) => {
+            {
+                let mut h = current(app);
+                h.abandon();
+                h.hold(ask, *ready);
+            }
+            emit_state(app);
+            state(app)
+        }
+        Looked::Ready(ready) => send_look(app, &handle, *ready),
     }
-    if project.is_some() {
+}
+
+/// Sends a look that is ready (the request already begun), and gives it up when no answer comes in time.
+fn send_look(app: &AppHandle, handle: &super::client::AssistHandle, ready: Ready) -> HelpState {
+    let fail = |why: &str| {
+        current(app).abandon();
+        note(app, why)
+    };
+    if ready.with_folder {
         current(app).with_folder();
     }
-    let message = request(question, frame, seen.as_ref(), &names, project);
     // The connection may have dropped while the window was captured: nothing waits for the next one.
     if !current(app).connected {
         return fail(RECONNECTING);
     }
-    if !handle.send(ClientMessage::ScreenHelp(Box::new(message))) {
+    if !handle.send(ClientMessage::ScreenHelp(Box::new(ready.message))) {
         return fail(NOT_RUNNING);
     }
-    current(app).sent(luma);
+    current(app).sent(ready.luma);
     // Given up when no answer came in time.
     let waiting = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -1051,6 +1234,25 @@ pub fn look_with(app: &AppHandle, _trigger: Trigger, question: &str, how: Look) 
             note(&waiting, NO_ANSWER);
         }
     });
+    state(app)
+}
+
+/// Send anyway: exactly the look held for it (its picture, question and size), never a new capture. Nothing held (it
+/// was dropped, or the call ended): nothing goes.
+pub fn send_held(app: &AppHandle) -> HelpState {
+    let Some((_, handle)) = app.state::<crate::AppState>().assist.current() else { return note(app, NOT_RUNNING) };
+    let Some(held) = current(app).take_held() else { return state(app) };
+    if let Err(why) = current(app).begin(Instant::now()) {
+        return note(app, why);
+    }
+    emit_state(app);
+    send_look(app, &handle, held.ready)
+}
+
+/// The person dropped the look held for Send anyway: it is forgotten.
+pub fn drop_held(app: &AppHandle) -> HelpState {
+    current(app).drop_held();
+    emit_state(app);
     state(app)
 }
 
@@ -1105,37 +1307,93 @@ pub fn sent_as(app: &AppHandle, id: &str, seq: u64) {
     }
 }
 
-/// The shortcuts a call holds (pure): Help me now while a session runs, Look at screen too while screen help is on.
+/// The shortcuts a call holds (pure): Help me now and Look at screen while a session runs with screen help on; none
+/// otherwise (a global key held all the time would take it from every other app).
 pub fn live_keys(session: bool, screen_help_on: bool) -> Vec<crate::shortcuts::Action> {
     use crate::shortcuts::Action;
-    match (session, screen_help_on) {
-        (false, _) => Vec::new(),
-        (true, false) => vec![Action::HelpNow],
-        (true, true) => vec![Action::HelpNow, Action::LookAtScreen],
+    if session && screen_help_on { vec![Action::HelpNow, Action::LookAtScreen] } else { Vec::new() }
+}
+
+/// What holds and lets go of the call's global keys: the app's shortcuts ([`AppKeys`]), a fake in the tests.
+pub trait LiveKeys {
+    fn register_key(&self, action: crate::shortcuts::Action) -> crate::shortcuts::Held;
+    fn unregister_key(&self, action: crate::shortcuts::Action);
+}
+
+/// The app's global shortcuts.
+pub struct AppKeys<'a>(pub &'a AppHandle);
+
+impl LiveKeys for AppKeys<'_> {
+    fn register_key(&self, action: crate::shortcuts::Action) -> crate::shortcuts::Held {
+        crate::shortcuts::register_live_only(self.0, action)
+    }
+    fn unregister_key(&self, action: crate::shortcuts::Action) {
+        crate::shortcuts::unregister_live_only(self.0, action);
     }
 }
 
-/// Session `id` ended: everything of its screen help is forgotten, and its shortcut let go (only when it holds it).
+/// The call's keys as they were held: Look at screen's as people read them, and whether Help me now's are taken.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HeldKeys {
+    pub look: Option<String>,
+    pub help_now_taken: bool,
+}
+
+/// Holds the call's keys while `running` says the call (with screen help on) goes on: checked before registering and
+/// again right after, so a call that ended meanwhile leaves nothing held.
+pub fn hold_keys(keys: &dyn LiveKeys, running: &dyn Fn() -> bool) -> HeldKeys {
+    use crate::shortcuts::{Action, Held};
+    let mut held = HeldKeys::default();
+    if !running() {
+        return held;
+    }
+    for action in live_keys(true, true) {
+        match (action, keys.register_key(action)) {
+            (Action::LookAtScreen, got) => held.look = got.label(),
+            (Action::HelpNow, got) => held.help_now_taken = got == Held::Taken,
+            _ => {}
+        }
+    }
+    if !running() {
+        let_go_keys(keys);
+        return HeldKeys::default();
+    }
+    held
+}
+
+/// Lets go of the call's keys.
+pub fn let_go_keys(keys: &dyn LiveKeys) {
+    for action in live_keys(true, true) {
+        keys.unregister_key(action);
+    }
+}
+
+/// Whether the end of session `ended` lets go of the call's keys (pure): always, unless screen help now follows another
+/// call that holds them (a newer session already took over).
+pub fn lets_go_at_end(following: Option<&str>, ended: &str, held_by_following: bool) -> bool {
+    following.is_none_or(|id| id == ended) || !held_by_following
+}
+
+/// Session `id` ended: everything of its screen help is forgotten (a look held for Send anyway too), and the call's keys
+/// let go, also when screen help never followed this session.
 pub fn session_ended(app: &AppHandle, id: &str) {
-    let owned = {
+    let (followed, let_go) = {
         let mut h = helper();
-        if h.session() != Some(id) {
-            return;
+        let let_go = lets_go_at_end(h.session(), id, h.hotkey.is_some() || h.is_on());
+        let followed = h.session() == Some(id);
+        if followed {
+            h.follow(None);
         }
-        let owned = h.hotkey.is_some();
-        h.follow(None);
-        owned
+        (followed, let_go)
     };
-    // Let go on a worker: unregistering waits for the main thread, and the caller may hold the session's lock. Help
-    // me now goes with the call; Look at screen only when this call's screen help held it.
-    let app_for_keys = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::shortcuts::unregister_live_only(&app_for_keys, crate::shortcuts::Action::HelpNow);
-        if owned {
-            crate::shortcuts::unregister_live_only(&app_for_keys, crate::shortcuts::Action::LookAtScreen);
-        }
-    });
-    emit_state(app);
+    // Let go on a worker: unregistering waits for the main thread, and the caller may hold the session's lock.
+    if let_go {
+        let app_for_keys = app.clone();
+        tauri::async_runtime::spawn_blocking(move || let_go_keys(&AppKeys(&app_for_keys)));
+    }
+    if followed {
+        emit_state(app);
+    }
 }
 
 /// What the relay of session `id` said, for screen help first ([`Helper::route`]); the panel hears its state when it
@@ -1192,7 +1450,7 @@ fn run(app: &AppHandle, session: Option<&str>) {
     let system = app_state.screens.system();
     system.thread_init();
     let mut open: Option<(isize, Box<dyn crate::screens::platform::Grab>)> = None;
-    let mut resolved: Option<(Picked, isize, Instant)> = None;
+    let mut resolved: Option<(Picked, isize, String, Instant)> = None;
     let mut misses = 0;
     loop {
         std::thread::sleep(SAMPLE_EVERY);
@@ -1215,14 +1473,19 @@ fn run(app: &AppHandle, session: Option<&str>) {
             h.window().cloned()
         };
         let Some(picked) = picked else { continue };
-        let cached = resolved.as_ref().filter(|(p, _, at)| *p == picked && at.elapsed() < RELIST_EVERY).map(|(_, id, _)| *id);
-        let target = match cached.map(Ok).unwrap_or_else(|| resolve(app, &picked).map(|(t, _)| t).and_then(|t| match t {
-            Target::Window(id) => Ok(id),
+        let cached = resolved.as_ref().filter(|(p, _, _, at)| *p == picked && at.elapsed() < RELIST_EVERY).map(|(_, id, title, _)| (*id, title.clone()));
+        let target = match cached.clone().map(Ok).unwrap_or_else(|| resolve(app, &picked).and_then(|(t, now)| match t {
+            Target::Window(id) => Ok((id, now.title)),
             Target::Display(_) => Err(WINDOW_GONE),
         })) {
-            Ok(id) => {
+            Ok((id, title)) => {
                 if cached.is_none() {
-                    resolved = Some((picked.clone(), id, Instant::now()));
+                    resolved = Some((picked.clone(), id, title.clone(), Instant::now()));
+                }
+                // A test or exam page (its title now) or a proctoring app: not even sampled.
+                if at_assessment(&title, &picked.app, &[], None) {
+                    open = None;
+                    continue;
                 }
                 id
             }
@@ -1251,16 +1514,37 @@ fn run(app: &AppHandle, session: Option<&str>) {
 
 // ---- The shortcut ------------------------------------------------------------------------------------------------
 
-/// Look at screen's shortcut, held only while screen help is on (a global key held all the time would take it from
-/// every other app).
+/// The call's keys (Help me now and Look at screen), held only while screen help is on in this call: on a worker (it
+/// waits for the main thread), the call checked before and right after registering ([`hold_keys`]).
 fn hold_hotkey(app: &AppHandle) {
-    let label = crate::shortcuts::register_live_only(app, crate::shortcuts::Action::LookAtScreen);
-    current(app).hotkey = label;
+    let session = current(app).session().map(str::to_string);
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let running = || {
+            let now = app.state::<crate::AppState>().assist.session_id();
+            let h = helper();
+            now.is_some() && now == session && h.session() == session.as_deref() && h.is_on()
+        };
+        let held = hold_keys(&AppKeys(&app), &running);
+        {
+            let mut h = helper();
+            if h.session() == session.as_deref() {
+                h.hotkey = held.look;
+                h.help_keys_taken = held.help_now_taken;
+            }
+        }
+        emit_state(&app);
+    });
 }
 
 fn let_go_hotkey(app: &AppHandle) {
-    crate::shortcuts::unregister_live_only(app, crate::shortcuts::Action::LookAtScreen);
-    helper().hotkey = None;
+    {
+        let mut h = helper();
+        h.hotkey = None;
+        h.help_keys_taken = false;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || let_go_keys(&AppKeys(&app)));
 }
 
 /// The shortcut was pressed.
@@ -1466,14 +1750,210 @@ mod tests {
         for title in ["UserController.php - shop-admin - Visual Studio Code", "Zoom Meeting", "LeetCode - Two Sum", "Karate class schedule", "Google Meet"] {
             assert!(!is_assessment(title), "{title}");
         }
+        // A plain title, with the test in the browser's active tab or read on the picture: still refused.
+        let plain = "Untitled - Google Chrome";
+        assert!(!at_assessment(plain, "Google Chrome", &[], None));
+        assert!(at_assessment(plain, "Google Chrome", &["https://www.hackerrank.com/tests/abc123/questions/1".into()], None), "the tab's address");
+        assert!(at_assessment(plain, "Google Chrome", &["https://app.codility.com/c/run/x".into()], None));
+        assert!(at_assessment(plain, "Google Chrome", &[], Some("Question 2 of 5\nhackerrank.com/tests/abc/questions\nTime left 42:10")), "the host on the picture");
+        assert!(at_assessment(plain, "Safari", &[], Some("https://leetcode.com/assessment/7f3/")), "LeetCode's assessments");
+        // Hosts only on the picture and in tabs: code or a page that names a site is not a test.
+        for text in [
+            "// Solved on HackerRank, now in our codebase",
+            "$client = new CoderPadClient();",
+            "leetcode.com/problems/two-sum",
+            "nothackerrank.com",
+            "See the HireVue docs",
+        ] {
+            assert!(!at_assessment(plain, "Code", &[], Some(text)), "{text}");
+            assert!(!at_assessment(plain, "Code", &[text.into()], None), "{text}");
+        }
+        // Lockdown browsers and proctoring apps, by their names.
+        for app in ["LockDown Browser", "Respondus LockDown Browser", "Safe Exam Browser", "SafeExamBrowser", "Examplify", "Proctorio", "Honorlock", "Pearson OnVUE"] {
+            assert!(at_assessment("Exam", app, &[], None), "{app}");
+        }
+        assert!(at_assessment("Safe Exam Browser - Quiz 3", "SEB", &[], None), "or its window's title");
+        for app in ["Visual Studio Code", "Google Chrome", "Exam Prep Notes", "Zoom"] {
+            assert!(!is_proctoring(app), "{app}");
+        }
+    }
+
+    /// A code window of this size, the same at every grab.
+    struct Showing(u32, u32);
+    impl Grab for Showing {
+        fn target(&self) -> Target {
+            Target::Window(1)
+        }
+        fn grab(&mut self) -> Result<Option<Frame>, String> {
+            Ok(Some(code_window(self.0, self.1)))
+        }
+    }
+    struct Shows(u32, u32);
+    impl ScreenSystem for Shows {
+        fn supported(&self) -> bool {
+            true
+        }
+        fn borderless(&self) -> bool {
+            true
+        }
+        fn permission(&self) -> bool {
+            true
+        }
+        fn request_permission(&self) -> bool {
+            true
+        }
+        fn find_target(&self, _: &Wanted<'_>) -> Result<Target, HoldReason> {
+            Ok(Target::Window(1))
+        }
+        fn open(&self, _: Target) -> Result<Box<dyn Grab>, String> {
+            Ok(Box::new(Showing(self.0, self.1)))
+        }
+    }
+
+    fn editor_window() -> Picked {
+        Picked { kind: Kind::Window, id: 1, title: "orders.php - shop - Visual Studio Code".into(), app: "Code".into() }
+    }
+
+    #[test]
+    fn a_look_is_checked_on_the_whole_full_size_screen_before_anything_goes() {
+        let system = Shows(2880, 1800);
+        let window = editor_window();
+        let look = |text: Option<&str>, question: &str, closer: bool| {
+            let text = text.map(str::to_string);
+            let sizes = std::cell::RefCell::new(Vec::new());
+            let read = |jpeg: &[u8]| {
+                let image = image::load_from_memory(jpeg).unwrap();
+                sizes.borrow_mut().push(image.width());
+                text.clone()
+            };
+            let looked = take_look(&system, Some((Target::Window(1), &window)), &[], question, &[], None, closer, &read);
+            (looked, sizes.into_inner())
+        };
+        // Read from the full-size picture (the content area, 2,160 px wide), not the one that goes (1,280 px).
+        let (looked, read_at) = look(Some("fn main() {}"), "What does this do?", false);
+        assert!(read_at.iter().all(|w| *w > MAX_WIDTH), "{read_at:?}");
+        let Looked::Ready(ready) = looked else { panic!("{looked:?}") };
+        assert!(ready.message.frame.as_ref().is_some_and(|f| f.width <= MAX_WIDTH));
+        let (looked, _) = look(Some("fn main() {}"), "", true);
+        let Looked::Ready(ready) = looked else { panic!("{looked:?}") };
+        assert!(ready.message.frame.as_ref().is_some_and(|f| f.width > MAX_WIDTH && f.width <= CLOSER_WIDTH), "Look closer");
+        // A key far down the screen (past the 4,000 characters a kept screen's text stops at) asks first.
+        let long = format!("{}\nDB_PASSWORD={}", "let x = 1;\n".repeat(600), "hunter2!");
+        assert!(matches!(look(Some(&long), "", false).0, Looked::AskFirst(Ask::Secret, _)));
+        // Text that couldn't be read is never sent unchecked.
+        assert!(matches!(look(None, "", false).0, Looked::AskFirst(Ask::Unread, _)));
+        // A test site's host on the picture: refused, nothing held.
+        assert!(matches!(look(Some("www.hackerrank.com/tests/x"), "", false).0, Looked::Refused(ASSESSMENT_REFUSED)));
+        // The window's title, before anything is captured.
+        let exam = Picked { title: "CoderPad Interview".into(), ..editor_window() };
+        let never = |_: &[u8]| -> Option<String> { panic!("never captured") };
+        assert!(matches!(take_look(&system, Some((Target::Window(1), &exam)), &[], "", &[], None, false, &never), Looked::Refused(ASSESSMENT_REFUSED)));
+        // A typed question alone: no picture, no text to read.
+        assert!(matches!(take_look(&system, None, &[], "Write a query for unpaid orders", &[], None, false, &never), Looked::Ready(_)));
+    }
+
+    #[test]
+    fn send_anyway_sends_exactly_the_held_look_and_nothing_once_it_is_dropped() {
+        let system = Shows(640, 400);
+        let window = editor_window();
+        let read = |_: &[u8]| Some(format!("{}_{}_{}", "sk", "live", "0123456789abcdefghij"));
+        let Looked::AskFirst(ask, ready) = take_look(&system, Some((Target::Window(1), &window)), &[], "Why does this fail?", &[], None, true, &read) else { panic!() };
+        let sent = ClientMessage::ScreenHelp(Box::new(request("Why does this fail?", None, None, &[], None))).frame(1);
+        let mut h = on_helper();
+        let picture = ready.message.frame.as_ref().map(|f| f.data.clone());
+        h.hold(ask, *ready);
+        assert!(h.state(true).secret_pending && !h.state(true).unread);
+        let held = h.take_held().expect("held for Send anyway");
+        assert_eq!(held.ready.message.frame.as_ref().map(|f| f.data.clone()), picture, "the same picture, not a new one");
+        assert_eq!(held.ready.message.question.as_deref(), Some("Why does this fail?"));
+        assert_ne!(ClientMessage::ScreenHelp(Box::new(held.ready.message)).frame(1), sent);
+        assert!(h.take_held().is_none(), "sent once");
+        // Dropped, another window picked, another look started or screen help off: nothing is held.
+        let again = || match take_look(&system, Some((Target::Window(1), &window)), &[], "", &[], None, false, &read) {
+            Looked::AskFirst(ask, ready) => (ask, *ready),
+            other => panic!("{other:?}"),
+        };
+        for end in 0..4 {
+            let (ask, ready) = again();
+            h.hold(ask, ready);
+            match end {
+                0 => h.drop_held(),
+                1 => h.pick(editor_window()),
+                2 => h.begin(Instant::now()).map(|_| h.abandon()).unwrap(),
+                _ => h.set_on(false),
+            }
+            assert!(h.take_held().is_none() && !h.state(true).secret_pending, "{end}");
+            h.set_on(true);
+        }
+        // The call ends: forgotten with everything else.
+        let (ask, ready) = again();
+        h.hold(ask, ready);
+        h.follow(Some("next"));
+        assert!(h.take_held().is_none());
+    }
+
+    /// The keys a fake holds, in order: what was held and let go.
+    #[derive(Default)]
+    struct FakeKeys {
+        calls: std::cell::RefCell<Vec<String>>,
+        taken: Vec<crate::shortcuts::Action>,
+    }
+    impl LiveKeys for FakeKeys {
+        fn register_key(&self, action: crate::shortcuts::Action) -> crate::shortcuts::Held {
+            self.calls.borrow_mut().push(format!("hold {action:?}"));
+            if self.taken.contains(&action) { crate::shortcuts::Held::Taken } else { crate::shortcuts::Held::Keys(format!("{action:?} keys")) }
+        }
+        fn unregister_key(&self, action: crate::shortcuts::Action) {
+            self.calls.borrow_mut().push(format!("let go {action:?}"));
+        }
+    }
+
+    #[test]
+    fn the_call_s_keys_are_held_only_while_it_runs_and_let_go_when_it_ends() {
+        use crate::shortcuts::Action;
+        // The call runs with screen help on: both held, Look at screen's keys shown.
+        let keys = FakeKeys::default();
+        let held = hold_keys(&keys, &|| true);
+        assert_eq!(keys.calls.borrow().as_slice(), ["hold HelpNow", "hold LookAtScreen"]);
+        assert_eq!(held, HeldKeys { look: Some("LookAtScreen keys".into()), help_now_taken: false });
+        // Ended before the worker ran: nothing held.
+        let keys = FakeKeys::default();
+        assert_eq!(hold_keys(&keys, &|| false), HeldKeys::default());
+        assert!(keys.calls.borrow().is_empty());
+        // Ended while the keys were registered: let go again at once.
+        let keys = FakeKeys::default();
+        let checks = std::cell::Cell::new(0);
+        let running = || {
+            checks.set(checks.get() + 1);
+            checks.get() == 1
+        };
+        assert_eq!(hold_keys(&keys, &running), HeldKeys::default());
+        assert_eq!(keys.calls.borrow().as_slice(), ["hold HelpNow", "hold LookAtScreen", "let go HelpNow", "let go LookAtScreen"]);
+        // Help me now's keys taken by another app: said on the panel.
+        let keys = FakeKeys { taken: vec![Action::HelpNow], ..FakeKeys::default() };
+        assert!(hold_keys(&keys, &|| true).help_now_taken);
+        let mut h = on_helper();
+        h.help_keys_taken = true;
+        assert!(h.state(true).help_keys_taken);
+        h.set_on(false);
+        assert!(!h.state(true).help_keys_taken, "only while screen help is on");
+        // Let go: both.
+        let keys = FakeKeys::default();
+        let_go_keys(&keys);
+        assert_eq!(keys.calls.borrow().as_slice(), ["let go HelpNow", "let go LookAtScreen"]);
+        // A call's end lets them go, also when screen help never followed it; never a newer call's that holds them.
+        assert!(lets_go_at_end(None, "a", false), "never followed");
+        assert!(lets_go_at_end(Some("a"), "a", true));
+        assert!(lets_go_at_end(Some("old"), "a", false));
+        assert!(!lets_go_at_end(Some("b"), "a", true), "a newer call holds them");
     }
 
     #[test]
     fn the_live_shortcuts_follow_the_call_and_the_switch() {
         use crate::shortcuts::Action;
         assert_eq!(live_keys(false, false), Vec::<Action>::new(), "no call: none held");
-        assert_eq!(live_keys(true, false), [Action::HelpNow], "a call: Help me now only");
-        assert_eq!(live_keys(true, true), [Action::HelpNow, Action::LookAtScreen], "screen help on: Look at screen too");
+        assert_eq!(live_keys(true, false), Vec::<Action>::new(), "a call without screen help: none held");
+        assert_eq!(live_keys(true, true), [Action::HelpNow, Action::LookAtScreen], "screen help on: Help me now and Look at screen");
         assert_eq!(live_keys(false, true), Vec::<Action>::new(), "the switch alone holds nothing");
     }
 
@@ -1814,5 +2294,7 @@ mod tests {
         for never in ["fs::write", "File::create", "eprintln!", "println!", "log::"] {
             assert!(!code.contains(never), "{never}");
         }
+        // The checks read the whole text, never the 4,000 characters a kept screen's text is cut to.
+        assert!(code.contains("ocr::read_picture_whole") && !code.contains("ocr::read_picture)") && !code.contains("ocr::read_picture("));
     }
 }

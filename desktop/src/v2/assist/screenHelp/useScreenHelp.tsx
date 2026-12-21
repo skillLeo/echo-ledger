@@ -86,8 +86,6 @@ export function useScreenHelp(sessionId: string | null, flags: Record<string, bo
     else setIntro(true);
   };
   const searchTimer = useRef<number | undefined>(undefined);
-  // The question of the look the secrets question stopped, sent again as it is by Send anyway.
-  const lastQuestion = useRef("");
   const lockedPlan = (feature: string) => (isLocked(entitlements, feature) ? { plan: planName(lowestPlan(entitlements, feature)) } : null);
 
   const props: ScreenHelpPanelProps = {
@@ -122,11 +120,10 @@ export function useScreenHelp(sessionId: string | null, flags: Record<string, bo
       onPickSystem: () => run(() => screenHelp.pickWithSystem().catch(() => {
         throw new Error(t("Choose a window from the list."));
       })),
-      onLook: (question) => {
-        lastQuestion.current = question;
-        run(() => screenHelp.look(question));
-      },
-      onSendAnyway: () => run(() => screenHelp.look(lastQuestion.current, "button", { sendAnyway: true })),
+      onLook: (question) => run(() => screenHelp.look(question)),
+      // The core holds the look it asked about (its picture, question and size): Send anyway sends exactly that one.
+      onSendAnyway: () => run(() => screenHelp.look("", "button", { sendAnyway: true })),
+      onDropLook: () => run(() => screenHelp.dropLook()),
       onAllowCapture: () => void api.openPrivacySettings("screen").catch(() => undefined),
       onConnectFolder: () => run(() => screenHelp.connectFolder()),
       onForgetFolder: () => {

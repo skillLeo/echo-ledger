@@ -857,6 +857,7 @@ export interface SettingsPatch {
   screenTarget?: ScreenTarget;
   screenExcludedApps?: string[];
   screensDuring?: ScreensDuring;
+  screenHelpTarget?: Settings["screenHelpTarget"];
 }
 
 /** A bookmark just made on the current recording (`recording:marked`); `count` is how many it has now. */
@@ -2891,6 +2892,7 @@ export const api = {
   screenHelpPickSystem: () => invoke<unknown>("screen_help_pick_system"),
   /** `closer`: Look closer (a larger picture, one more look); `sendAnyway`: after the secrets question. */
   screenHelpLook: (question: string, trigger: "button" | "hotkey", closer = false, sendAnyway = false) => invoke<unknown>("screen_help_look", { question, trigger, closer, sendAnyway }),
+  screenHelpDropLook: () => invoke<unknown>("screen_help_drop_look"),
   screenHelpDefault: () => invoke<boolean>("screen_help_default"),
   screenHelpDefaultSet: (on: boolean) => invoke<boolean>("screen_help_default_set", { on }),
   screenHelpFolderConnect: () => invoke<unknown>("screen_help_folder_connect"),

@@ -792,6 +792,29 @@ pub fn app_display_name(bundle: &str) -> Option<String> {
     running.iter().find_map(|app| app.localizedName()).map(|name| name.to_string()).filter(|name| !name.trim().is_empty())
 }
 
+/// The apps running now, each by its name and its bundle id (the clash check of the call's keys): from the system's list
+/// of running apps, which needs no Screen Recording permission.
+pub fn running_app_names() -> Vec<String> {
+    use objc2_app_kit::NSWorkspace;
+    let mut names = Vec::new();
+    for app in NSWorkspace::sharedWorkspace().runningApplications().iter() {
+        if let Some(name) = app.localizedName() {
+            names.push(name.to_string());
+        }
+        if let Some(bundle) = app.bundleIdentifier() {
+            names.push(bundle.to_string());
+        }
+    }
+    names
+}
+
+/// The active tabs' addresses of a browser that runs (by its bundle id), within a second; none for an app that isn't a
+/// browser EchoLedger can ask. Only called once the person allowed EchoLedger to read them (Settings' browser
+/// automation), so it never brings up macOS's question.
+pub fn active_tab_urls(bundle_id: &str) -> Vec<String> {
+    crate::detect::classify::browser_script(bundle_id).map(|(application, safari)| tab_urls(application, safari)).unwrap_or_default()
+}
+
 /// The app a process works for, as macOS says it (the process responsible for it: Safari for the WebKit process that
 /// holds its tab's microphone), by its bundle id and name; none when the system doesn't say.
 pub fn responsible_app(pid: u32) -> Option<(String, String)> {

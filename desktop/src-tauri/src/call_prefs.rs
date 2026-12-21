@@ -735,6 +735,10 @@ mod tests {
             assert!(!sendable(key, &Value::String("meeting".into())), "{key}");
         }
         assert_eq!(DEVICE_ONLY, ["assistScreenHelp", "screenHelpTarget"]);
+        // Nor in a settings file (export and import).
+        for key in DEVICE_ONLY {
+            assert!(crate::commands::NOT_PORTABLE.contains(&key), "{key}");
+        }
         // An account's prefs that name them are read as if they didn't, and nothing of them is ever sent.
         let named = read(Some(&serde_json::json!({"assistScreenHelp": true, "screenHelpTarget": "mine"})));
         assert_eq!(named, read(Some(&serde_json::json!({}))));
