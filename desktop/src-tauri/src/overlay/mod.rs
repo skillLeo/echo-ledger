@@ -551,7 +551,9 @@ pub fn comes_on_when_ready(label: &str) -> bool {
 /// the screen ([`lifecycle::on_screen`]). The dictation capsule is kept built while a dictation shortcut is bound
 /// (`lifecycle::WARM`) but seen only while a dictation asks for it: never at launch, never once it ended.
 pub fn seen_now(label: &str, asked: bool) -> bool {
-    comes_on_when_ready(label) && (label != DICTATION || asked)
+    // The Live Assist card is kept built for its whole session too (V23-25, `lifecycle::keep_card_warm`): seen only
+    // while something asks for it, never because its hidden page drew.
+    comes_on_when_ready(label) && ((label != DICTATION && label != ASSIST) || asked)
 }
 
 /// What the after-call window does with what its page draws now (pure): on the screen with a card (a hit region),
@@ -1762,9 +1764,11 @@ mod tests {
         // with dictation off: its page drawing brought it on.
         assert!(!seen_now(DICTATION, false), "kept built while idle: see-through, never on the screen at launch");
         assert!(seen_now(DICTATION, true), "a dictation asks for it");
-        for label in [OVERLAY, PILL, ASSIST] {
+        for label in [OVERLAY, PILL] {
             assert!(seen_now(label, false) && seen_now(label, true), "{label}: as before, once its page drew");
         }
+        // The card, kept built for its session (V23-25), only while something asks for it.
+        assert!(!seen_now(ASSIST, false) && seen_now(ASSIST, true));
         assert!(!seen_now(REVIEW, true), "the after-call window keeps its own way");
         let code = include_str!("mod.rs");
         let body = |at: &str| {

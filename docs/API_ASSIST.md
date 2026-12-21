@@ -358,7 +358,8 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   budget_exhausted`, `503 provider_not_configured`, `502` when the call fails, `422` for a question over the limit or a
   session with nothing said.
 - `POST /api/assist/sessions/{id}/suggestions/{suggestionId}/action` `{"action": "shown" | "used" | "dismissed" |
-  "regenerated" | "shorter" | "formal" | "detailed" | "humanized" | "translated"}` → `204`.
+  "regenerated" | "shorter" | "formal" | "detailed" | "humanized" | "translated"}` → `204` (`shown` with `render_ms` and
+  `e2e_ms`, below).
 
 ### Internal (relay → server)
 Signed with HMAC-SHA256 over `timestamp + "\n" + method + "\n" + path + "\n" + body` in `X-Assist-Signature`, with
@@ -366,7 +367,10 @@ Signed with HMAC-SHA256 over `timestamp + "\n" + method + "\n" + path + "\n" + b
 at deploy time. Never reachable with a device token.
 - `GET /api/internal/assist/providers` → models, mode → model map, prices, provider keys (memory only on the relay).
 - `POST /api/internal/assist/usage` — per suggestion: session, model, tokens (input / cached / written / output),
-  cost, latency stages; idempotent per `suggestion_id`.
+  cost, latency stages; idempotent per `suggestion_id`. Since V23-31 also `route`, `error`, `refusal` (codes: lower
+  case letters, digits, `_`, `-`, `.`; at most 24, 40 and 32 characters) and `deeper_units` (0 to 10), stored for the
+  admin page's speed and cost per route (services/assist-relay/PROTOCOL.md "Speed and cost per route"); a malformed one
+  is left out and the record (its cost) is kept.
 - `POST /api/internal/assist/suggestions` — the final text of each suggestion (for the report).
 - `POST /api/internal/assist/facts` · `POST /api/internal/assist/summary` — the facts ledger and the running summary.
 
@@ -487,7 +491,13 @@ downgrade: `max → deep → balanced → fast → captions_only`, with `reason`
 - One relay connection per session: a second connection for the same session replaces the first (`4409`). There is
   no viewer role; a phone shows Live Assist only for its own sessions.
 - The app reports when a suggestion was first drawn with `POST /api/assist/sessions/{id}/suggestions/{suggestionId}/action`
-  `{"action": "shown", "render_ms": 412}` (time from the relay's `suggestion_start` to the first text on screen).
+  `{"action": "shown", "render_ms": 412, "e2e_ms": 1480}`: `render_ms` from the relay's `suggestion_start` to the first
+  text on screen, `e2e_ms` (since V23-25 / V23-31) from the other side's last voiced sound to the first word painted;
+  whole ms, 0 to 600,000, each optional. The desktop app (V23-25) adds `e2e_ms` when it knows it: from the other side's
+  last voiced moment (their audio above about -36 dBFS) to the first word painted, numbers only. It is left out when
+  either moment is unknown or the gap is over a minute; a server that does not read it ignores it (unknown fields are
+  dropped). The first ones sent stay, and `shown` never changes what the person did with the suggestion (before V23-31
+  the server answered `shown` with 422).
 
 Rules: a suggestion is never triggered from the `me` channel; a speculative start on an `other` partial that looks
 like a question (≥ 128 ms of silence) is cancelled and restarted if they keep talking within 700 ms; a balanced draft

@@ -69,6 +69,12 @@ final class InternalAssistController extends Controller
             'kind' => ['required', Rule::in((array) config('assist.usage_kinds'))],
             'trigger' => ['sometimes', 'nullable', 'string', 'max:20'],
             'outcome' => ['sometimes', 'nullable', 'string', 'max:20'],
+            // Since V23-31 (PROTOCOL.md "Speed and cost per route"): codes and a number; a malformed one is left out
+            // (code()), never the record.
+            'route' => ['nullable'],
+            'error' => ['nullable'],
+            'refusal' => ['nullable'],
+            'deeper_units' => ['nullable'],
             'fallback' => ['sometimes', 'boolean'],
             'tokens' => ['required', 'array'],
             'tokens.input' => ['required', 'integer', 'min:0'],
@@ -116,8 +122,12 @@ final class InternalAssistController extends Controller
                 // admin panel's cost per plan counts.
                 'plan' => $session->plan ?? app(AssistPlans::class)->for($session->workspace_id)['key'],
                 'kind' => $data['kind'],
+                'route' => self::code($data['route'] ?? null, 24),
                 'trigger' => $data['trigger'] ?? null,
                 'outcome' => $data['outcome'] ?? null,
+                'error' => self::code($data['error'] ?? null, 40),
+                'refusal' => self::code($data['refusal'] ?? null, 32),
+                'deeper_units' => is_numeric($data['deeper_units'] ?? null) && $data['deeper_units'] >= 0 && $data['deeper_units'] <= 10 ? round((float) $data['deeper_units'], 1) : null,
                 'fallback' => (bool) ($data['fallback'] ?? false),
                 'input_tokens' => (int) $data['tokens']['input'],
                 'cached_tokens' => (int) $data['tokens']['cached'],
@@ -130,6 +140,17 @@ final class InternalAssistController extends Controller
             ]);
             self::ledger($session, $data, $at);
         });
+    }
+
+    /**
+     * A code of a usage record (V23-31: route, error, refusal): lower case, letters, digits, `_`, `-` and `.`, at most
+     * [$max]; anything else is left out, and the record still counts (its cost is never lost to a code).
+     */
+    private static function code(mixed $value, int $max): ?string
+    {
+        $code = is_string($value) ? mb_strtolower(trim($value)) : '';
+
+        return $code !== '' && strlen($code) <= $max && preg_match('/^[a-z0-9_.-]+$/', $code) === 1 ? $code : null;
     }
 
     /**
