@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use assist_relay::config::{RelayConfig, RoutesConfig};
 use assist_relay::domain::{Mode, Plan, ProviderKind};
+use assist_relay::internal::Report;
 use assist_relay::provider::{MockBehavior, MockStats, Purpose};
 use common::*;
 use serde_json::{Value, json};
@@ -105,19 +106,42 @@ async fn go_deeper_on_a_plan_without_it_is_the_upgrade_line_and_pro_asking_for_b
     assert_eq!(h.mock(ProviderKind::Anthropic).requests().len(), asked, "no model is asked");
 
     // An older app, which shows no upgrade line, keeps the Light answer it always had (the code comes too; it ignores
-    // it), so the press is never silent. No unit is counted.
+    // it), so the press is never silent: Light only, whatever it asks for (the plan is the signed token's), no unit
+    // counted, and charged to the live budget like any fast answer.
     let h = harness(RelayConfig::built_in());
     free.sid = "s-deeper-free-old".into();
     let mut s = h.connect(free);
     ready(&mut s).await;
+    s.send(json!({"type": "context_update", "settings": {"deeper": "best", "mode": "max", "app_features": []}})).await;
     s.send(final_turn("o-1", "other", QUESTION)).await;
     s.until("suggestion_end").await;
-    s.send(json!({"type": "go_deeper"})).await;
-    assert_eq!(s.next().await, json!({"type": "upgrade_hint", "code": "tier_locked", "tier": "standard"}));
-    let start = s.next().await;
-    assert_eq!((start["kind"].as_str(), start["model"].as_str()), (Some("deeper"), Some("claude-haiku-5-5")), "{start}");
-    let end = s.until("suggestion_end").await.pop().unwrap();
-    assert_eq!(end["status"], "done", "{end}");
+    for turn in 0..2 {
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        s.send(json!({"type": "go_deeper"})).await;
+        assert_eq!(s.next().await, json!({"type": "upgrade_hint", "code": "tier_locked", "tier": "standard"}));
+        let start = s.next().await;
+        assert_eq!((start["kind"].as_str(), start["model"].as_str()), (Some("deeper"), Some("claude-haiku-5-5")), "{turn}: {start}");
+        let end = s.until("suggestion_end").await.pop().unwrap();
+        assert_eq!(end["status"], "done", "{end}");
+        assert!(end["usage"]["cost_usd"].as_f64().unwrap() > 0.0, "{end}");
+    }
+    let deepers: Vec<_> = h
+        .reports
+        .reports()
+        .into_iter()
+        .filter_map(|r| match r {
+            Report::Usage(u) if u.route == "go_deeper" => Some(u),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(deepers.len(), 2);
+    for record in &deepers {
+        assert_eq!((record.model.as_str(), record.deeper, record.deeper_units), ("claude-haiku-5-5", false, 0.0), "Light, no unit: {record:?}");
+        // A live kind the server books to the live budget (`deeper`, or `regenerate` for a server that predates it).
+        assert!(record.cost_usd > 0.0 && !record.grace && matches!(record.kind.as_str(), "deeper" | "regenerate"), "on the live budget: {record:?}");
+    }
+    let asked: Vec<_> = h.mock(ProviderKind::Anthropic).requests().into_iter().filter(|(_, p)| *p == Purpose::Deeper).map(|(model, _)| model).collect();
+    assert_eq!(asked, ["claude-haiku-5-5", "claude-haiku-5-5"], "never Standard or Best");
 
     // Pro asking for Best gets Standard, and the hint says so.
     let h = harness(RelayConfig::built_in());

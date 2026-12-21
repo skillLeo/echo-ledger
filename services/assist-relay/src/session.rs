@@ -1508,11 +1508,15 @@ impl Engine {
         };
         let mut tier = if !self.plan_has_deeper() {
             // Free has no Go deeper (CA-A10): the upgrade line's code. An app that shows it gets only that, and nothing
-            // starts; an older app keeps the Light answer it always had (it ignores the code). Fast answers go on.
+            // starts. Fast answers go on.
             self.emit(ServerMessage::UpgradeHint(UpgradeHint::tier("tier_locked", DeeperTier::Standard.as_str())));
             if self.shows_upgrade_hint {
                 return;
             }
+            // Legacy Light Go deeper for apps without upgrade_hint; remove once desktop and Android both declare it
+            // (planned after the next release). The plan comes from the signed token alone (plan_has_deeper), so
+            // whatever the app sends (`deeper`, `app_features`) this is Light: the fast model, no unit, and nothing
+            // below raises a tier. It is charged to the live budget like any fast answer (charge, kind `deeper`).
             DeeperTier::Light
         } else if self.light_zone() {
             // Past the month's 90 % line Go deeper runs on Light, quietly: no upgrade line (whatever tier was asked

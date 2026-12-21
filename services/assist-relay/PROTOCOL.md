@@ -71,7 +71,10 @@ Plan claims (since 1.9.0-x, all optional; absent, the relay behaves as before):
   it always had (the fast model, no unit counted), so its press is never silent. Screen help with `deeper: true` or
   project files gets the same hint and then `error tier_locked`, in every app (screen help is newer than the code).
   Fast answers and plain looks go on. **Deploy order:** the relay first (with no app declaring `upgrade_hint` nothing
-  changes for anyone), then the apps that show the line and declare it.
+  changes for anyone), then the apps that show the line and declare it. Legacy Light Go deeper for apps without
+  upgrade_hint; remove once desktop and Android both declare it (planned after the next release). It is decided by
+  the signed token alone: never Standard or Best, whatever the app sends, no unit counted, and charged to the live
+  budget like any fast answer.
 - `deeper_left`: Go deeper units left this month, shared by the card's Go deeper, the `deeper` rewrite, screen help
   with `deeper: true` and screen help with project files: a Standard answer is 1 unit, a Best one 2.5, one on the fast
   model none. The relay counts an answer once its first words reach the card and keeps the count in the session's
