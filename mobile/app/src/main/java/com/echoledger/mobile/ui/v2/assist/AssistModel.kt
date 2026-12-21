@@ -614,10 +614,11 @@ object AssistCard {
         if (id != null && id == waitingId) copy(waitingId = null, waitingTurn = null) else this
 
     /**
-     * Show: the better answer on offer takes the card (the one it betters goes to the earlier answers), else the new
-     * question's answer waiting off the card.
+     * Show: the new question's answer waiting off the card (its bar is the one shown when both wait), else the better
+     * answer on offer takes the card (the one it betters goes to the earlier answers).
      */
     private fun CardState.showWaiting(): CardState {
+        newQuestion?.let { return copy(shownId = it.id, waitingId = null, waitingTurn = null, better = null) }
         betterOffer?.let { b ->
             val fitted =
                 Suggestion(b.suggestionId, shown?.turnId, SuggestionKind.Answer, b.forSuggestion, false, b.text, SuggestionStatus.Done)
@@ -629,8 +630,7 @@ object AssistCard {
                 better = null
             )
         }
-        val waiting = newQuestion ?: return copy(waitingId = null, waitingTurn = null)
-        return copy(shownId = waiting.id, waitingId = null, waitingTurn = null)
+        return copy(waitingId = null, waitingTurn = null)
     }
 
     /** Suggestions still streaming whose writer is gone: emptied; only such a suggestion leaves the card (a finished one stays). */

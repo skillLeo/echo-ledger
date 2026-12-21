@@ -510,6 +510,14 @@ class AssistCardTest {
         val empty = play(ready, AssistMessage.NewQuestion("s-1", "t-1"), start("s-1"))
         assertEquals("s-1", empty.shownId)
         assertNull(empty.newQuestion)
+        // A better answer for the one being read and a new question both wait: the card shows the new question's bar,
+        // so Show opens the new question, and the better answer of the old one goes with it.
+        val both = AssistCard.reduce(asked, AssistMessage.BetterReady("s-3", "s-1", "We ship every Monday."))
+        assertEquals("s-3", both.betterOffer?.suggestionId)
+        val opened = AssistCard.reduce(both, AssistMessage.ShowWaiting)
+        assertEquals("s-2", opened.shownId)
+        assertNull(opened.betterOffer)
+        assertNull(opened.better)
     }
 
     @Test
