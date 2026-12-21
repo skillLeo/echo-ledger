@@ -83,9 +83,21 @@ class LiveState
         Cache::increment($key);
     }
 
+    /** Whether the app has had `budget_light` for the deep jobs running on Light now (it comes once, ModeChoice). */
+    public function lightNoticed(AssistSession $session): bool
+    {
+        return (bool) Cache::get('assist.live.light.'.$session->id, false);
+    }
+
+    public function setLightNoticed(AssistSession $session, bool $noticed): void
+    {
+        Cache::put('assist.live.light.'.$session->id, $noticed, self::TTL_SECONDS);
+    }
+
     public function forget(AssistSession $session): void
     {
         Cache::forget('assist.live.mode.'.$session->id);
+        Cache::forget('assist.live.light.'.$session->id);
         Cache::forget('assist.live.other.'.$session->id);
         Cache::forget('assist.live.speaking.'.$session->id);
     }

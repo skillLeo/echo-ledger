@@ -11,15 +11,25 @@ token's `models` are those of the plan's tiers. New messages, the same on the re
   fuller on the plan's heavier model, **streamed** as a replacement (`kind: "deeper"`, `replaces` the card's answer):
   Standard (Claude Sonnet 5.5, plans with `balanced`) or Best (Claude Opus 5.5, plans with `deep`), chosen by
   `context_update.settings.deeper` (`light` | `standard` default | `best`), with adaptive thinking (never shown), the
-  provider's server-side fallback for refusals and an hour-long cache. A plan without the tier asked for gets the one it
-  has and **`upgrade_hint`** `{"code": "tier_locked", "tier": "standard" | "best"}`; a budget that stepped the mode down
-  lowers the tier quietly. Heavier Go deepers per session: Free 0, Pro 10, Ultra 20; past it, `upgrade_hint`
-  `{"code": "deeper_used_up", "tier"}` and nothing starts (answers go on). One at a time and at least 5 s from the last
-  start, else `error rate_limited` (`retry: true`); no finished answer: `error nothing_to_rewrite`; with no
-  `suggestion_id` while a newer answer is still being written: `nothing_to_rewrite` with `retry: true`. An answer only
-  offered as `better_ready` is never its target. A refusal with no fallback left ends it `superseded` and the card keeps
-  the answer it replaces. Usage kind `deeper`, `route: "go_deeper"`, `deeper_units` 1 (Standard) or 2.5 (Best) once its
-  first words were shown; action `deepened` for a used one.
+  provider's server-side fallback for refusals and an hour-long cache. A plan with no Go deeper (Free) gets
+  **`upgrade_hint`** `{"code": "tier_locked", "tier": "standard"}` and nothing starts (answers go on), for `go_deeper`
+  and the `deeper` rewrite alike. A plan without the tier asked for gets the one it has and `upgrade_hint`
+  `{"code": "tier_locked", "tier": "best"}`; a budget that stepped the mode down lowers the tier quietly, and past the
+  month's Light line (CA-A10: 90% of the live budget spent, `assist.light_from`; none on Free, in Practice or for the
+  super admin) Go deeper runs on Light quietly and counts nothing. The month's Go deeper units (Pro 30, Business 100,
+  the plan's own in Admin › Plans; Standard 1, Best 2.5): Best steps to Standard when fewer than 2.5 are left, and
+  with fewer than the tier's, `upgrade_hint` `{"code": "deeper_used_up", "tier"}` and nothing starts. Heavier Go
+  deepers per session: Free 0, Pro 10, Business 20; past it, `deeper_used_up` too. One at a time and at least 5 s
+  from the last start, else `error rate_limited` (`retry: true`); while one is being written a rewrite (Shorter,
+  Formal, …) answers `rate_limited` "One change at a time: try again in a moment." too, so nothing cuts it short; no
+  finished answer: `error nothing_to_rewrite`; with no `suggestion_id` while a newer answer is still being written:
+  `nothing_to_rewrite` with `retry: true`. An answer only offered as `better_ready` is never its target. A refusal with
+  no fallback left ends it `superseded` and the card keeps the answer it replaces. Usage kind `deeper`,
+  `route: "go_deeper"`, `deeper_units` 1 (Standard) or 2.5 (Best) once its first words were shown, whatever the
+  outcome (0 on Light); action `deepened` for a used one.
+- **`notice`** `{"code": "budget_light"}` (HTTP mode too): once while the deep jobs run on Light, past the month's
+  Light line or because the budget stepped the mode down to Fast; past the line the mode asked for steps down to Fast
+  (`mode_changed` reason `budget`). It may come again once the money is back.
 - **`me_speaking`** `{"on": true | false}` (refreshed every 2 s or so; lapses 4 s after the last): while on, nothing
   carries `replaces`. A new question's answer is announced with **`new_question`** `{"suggestion_id", "turn_id"}` and
   starts with `replaces: null`, and the answer on the card is let finish; Go deeper and rewrites start with
@@ -31,8 +41,14 @@ token's `models` are those of the plan's tiers. New messages, the same on the re
   `plan_limits`, `prep`, `prepared`, `opening`, `practice_feedback`); an app sends `go_deeper` and `me_speaking` only
   where they are listed. HTTP mode's `http.ready` has `features` (all but `plan_limits`) and `rewrites` too.
 - Costs: a cancelled answer is charged the input side the provider counted when the stream opened, plus the words so
-  far as an estimate; with server-side fallback each attempt is billed at its own model's price (one the catalog
-  doesn't know at the dearest it knows), and a refusal on the way is kept as the usage record's `refusal` category.
+  far as an estimate, and on Go deeper's heavier tiers the route's whole thinking room (never seen, so billed as used);
+  with server-side fallback every attempt the provider opened is billed at its own model's price (one the catalog
+  doesn't know, or a handoff that names none, at the dearest it knows), also when the answer is cut short after a
+  handoff or the last attempt refuses too, and a refusal on the way is kept as the usage record's `refusal` category.
+  A mode is priced from its routes as the relay prices it: an answer on the answer route and a share of one on the
+  mode's Go deeper model (the automatic upgrade's share only while it is on), and at worst an answer with its
+  fallback and a Go deeper with its thinking room. A tech check's instant reply is kept for neither the report nor
+  the rewrites.
 
 The card's sequences for these are `deeper_sequences` in docs/v2/assist-card-sequences.json. An app that knows none of
 this loses nothing: it gets answers as before, and no `new_question` or `better_ready` unless it sends `me_speaking`
@@ -187,7 +203,7 @@ body, another workspace's ids answer `404`, errors as `{"message", "code"}`.
 |---|---|---|---|
 | Free | `fast` | yes | 15 live minutes, AI budget $0.25; 30 minutes of Practice, AI budget $1 |
 | Pro (Rs 2,999) | `fast`, `balanced` | yes | 5 assist-hours, AI budget $3; Practice AI budget $1 |
-| Ultra (Rs 12,499) | `fast`, `balanced`, `deep`, `max` | yes | 10 assist-hours, AI budget $60 |
+| Business (Rs 12,499) | `fast`, `balanced`, `deep`, `max` | yes | 10 assist-hours, AI budget $60 |
 
 Every LLM and STT call goes through the per-user budget and usage ledger (feature `live_assist`). An assist-hour is
 wall-clock session time while the session is on, whichever transport carries it, less the seconds the relay reports as

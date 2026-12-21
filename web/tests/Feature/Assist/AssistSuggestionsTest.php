@@ -6,6 +6,7 @@ use App\Models\AssistSuggestion;
 use App\Models\AssistUsage;
 use App\Models\UsageLedgerEntry;
 use App\Services\Assist\AssistBudget;
+use App\Services\Assist\AssistPlans;
 use App\Services\Assist\AssistTransport;
 use App\Services\Assist\Http\LiveContext;
 use App\Services\Assist\Http\LiveState;
@@ -279,9 +280,12 @@ it('drops the upgrade when it does not fit beside the draft, and the draft still
     config(['assist.upgrade.automatic' => true]);
     $models = fakeAssistModels();
     [$api, $id] = httpSession($this);
-    // A long document: the upgrade model's worst case is about six cents, the draft's one; five cents are left.
+    // A long document: the upgrade model's worst case is about six cents, the draft's one. Balanced still has what its
+    // mode needs (the mode follows what is spent), but calls in flight hold all but five cents of it.
     assistLive($api, $id, ['type' => 'context_update', 'documents' => [['id' => 'cv', 'title' => 'CV', 'text' => str_repeat('Payments platform engineer. ', 2200)]]]);
-    assistSpend($id, 14.95);
+    $session = assistSessionOf($id);
+    $left = app(AssistPlans::class)->left($session->workspace_id, $session->user_id, false)['cents_left'];
+    app(AssistBudget::class)->reserve($session, 'answer', 'claude-haiku-5-5', $left - 5, 'in-flight-'.uniqid());
 
     $events = assistLive($api, $id, ASSIST_HARD);
 
@@ -434,18 +438,22 @@ it('does not hold what the person asked for: help now hears that there is no bud
 
 it('answers on the answer route in the mode asked while its worst case fits, with no mode_changed before it starts', function () {
     $models = fakeAssistModels();
+    // No Light line (CA-A10) here: the budget's last cents are the mode's to decide.
+    config(['assist.light_from' => 1.0]);
     [$api, $id] = httpSession($this, 'business', ['mode' => 'deep']);
-    // A document of about 15,000 tokens: an answer's worst case on Haiku is about a cent; three cents are left, enough
-    // for it in Deep (answers run on the answer route whatever the mode), not for the mode's usual reserve after it.
+    // A document of about 15,000 tokens: an answer's worst case on Haiku is about a cent. Nine cents are left: just
+    // what Deep needs (one answer and a Go deeper at their worst, as the relay prices a mode), not after the answer.
     assistLive($api, $id, ['type' => 'context_update', 'documents' => [['id' => 'cv', 'title' => 'CV', 'text' => str_repeat('Payments platform engineer. ', 2200)]]]);
-    assistSpend($id, 59.97);
+    assistSpend($id, 59.91);
 
     $events = assistLive($api, $id, ASSIST_QUESTION);
 
-    // No mode_changed before it starts; the cost of the answer then moves the budget's mode, which the stream says.
-    expect(assistNames($events))->toBe(['suggestion_start', 'token', 'token', 'suggestion_end', 'mode_changed', 'end'])
+    // No mode_changed before it starts; the cost of the answer then moves the budget's mode, which the stream says,
+    // and the deep jobs are on Light (`budget_light`, once).
+    expect(assistNames($events))->toBe(['suggestion_start', 'token', 'token', 'suggestion_end', 'mode_changed', 'notice', 'end'])
         ->and($events[0]['data'])->toMatchArray(['mode' => 'deep', 'model' => 'claude-haiku-5-5'])
-        ->and($events[4]['data'])->toMatchArray(['from' => 'deep', 'to' => 'balanced', 'reason' => 'budget'])
+        ->and($events[4]['data'])->toMatchArray(['from' => 'deep', 'to' => 'fast', 'reason' => 'budget'])
+        ->and($events[5]['data'])->toMatchArray(['code' => 'budget_light'])
         ->and($models->asked())->toBe(['claude-haiku-5-5']);
 });
 
@@ -457,11 +465,13 @@ it('tells the app when the budget moves the mode, once, and answers in the mode 
 
     $events = assistLive($api, $id, ASSIST_QUESTION);
 
-    // The suggestion's own cost takes the last of the cent: captions only, which the same stream says.
-    expect(assistNames($events))->toBe(['mode_changed', 'suggestion_start', 'token', 'token', 'suggestion_end', 'mode_changed', 'end'])
+    // The deep jobs on Light now, said once (`budget_light`, as the relay); the suggestion's own cost takes the last of
+    // the cent: captions only, which the same stream says.
+    expect(assistNames($events))->toBe(['mode_changed', 'notice', 'suggestion_start', 'token', 'token', 'suggestion_end', 'mode_changed', 'end'])
         ->and($events[0]['data'])->toMatchArray(['type' => 'mode_changed', 'seq' => 1, 'from' => 'balanced', 'to' => 'fast', 'reason' => 'budget'])
-        ->and($events[1]['data'])->toMatchArray(['mode' => 'fast'])
-        ->and($events[5]['data'])->toMatchArray(['from' => 'fast', 'to' => 'captions_only', 'reason' => 'budget']);
+        ->and($events[1]['data'])->toMatchArray(['type' => 'notice', 'code' => 'budget_light'])
+        ->and($events[2]['data'])->toMatchArray(['mode' => 'fast'])
+        ->and($events[6]['data'])->toMatchArray(['from' => 'fast', 'to' => 'captions_only', 'reason' => 'budget']);
 
     // It is said once: the next question finds the app told.
     expect(assistNames(assistLive($api, $id, [...ASSIST_QUESTION, 'turn_id' => 'o-2'])))->toBe(['end']);

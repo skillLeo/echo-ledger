@@ -7,8 +7,11 @@ namespace App\Services\Assist\Http\Ai;
 /**
  * One thing a model stream gives: the next piece of the answer; the input side the provider counted when the stream
  * opened (`opened`: what a cancelled answer is charged); a refusal the provider's server-side fallback answered on
- * (`refusal`: its category); or (once, usually at the end) the token counts as the provider reports them, with each
- * attempt's model and counts when its server-side fallback answered (`attempts`). `input` is the uncached rest only.
+ * (`refusal`: its category); the handoff to the fallback's model (`handoff`: the next attempt's model, '' when the
+ * provider names none, billed at its own price even when the answer is cut short); that the model is still working
+ * where nothing shows (`working`: thinking); or (once, usually at the end) the token counts as the provider reports
+ * them, with each attempt's model and counts when its server-side fallback answered (`attempts`). `input` is the
+ * uncached rest only.
  */
 final readonly class ModelEvent
 {
@@ -23,6 +26,8 @@ final readonly class ModelEvent
         public ?array $opened = null,
         public ?array $attempts = null,
         public ?string $refusal = null,
+        public ?string $handoff = null,
+        public bool $working = false,
     ) {}
 
     public static function text(string $text): self
@@ -49,6 +54,18 @@ final readonly class ModelEvent
     public static function refused(string $category): self
     {
         return new self(null, null, refusal: $category);
+    }
+
+    /** The provider's server-side fallback handed the answer over to [$model] ('' when it names none). */
+    public static function handoff(string $model): self
+    {
+        return new self(null, null, handoff: $model);
+    }
+
+    /** The model is working where nothing shows (its thinking). */
+    public static function working(): self
+    {
+        return new self(null, null, working: true);
     }
 
     /** A piece of the answer (not counts or a note about the stream). */

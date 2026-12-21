@@ -143,13 +143,15 @@ it('sends the prompt as system blocks and one user message with cache breakpoint
         ->and(AnthropicModels::params(assistModelRequest('claude-opus-5-5')))->not->toHaveKey('thinking');
 });
 
-it('fails the attempt at a refusal, found one event before the end', function () {
+it('fails the attempt at a refusal, found one event before the end, with its counts first', function () {
     $transport = assistTransport([assistSse(assistAnthropicStream(assistAnthropicAnswer(['I will ', 'tell you '], 'refusal')))]);
     $stream = (new AnthropicModels(app(CredentialVault::class), $transport))->stream(assistModelRequest('claude-sonnet-5-5'));
 
     $seen = [];
+    $last = null;
     try {
         foreach ($stream as $event) {
+            $last = $event;
             if ($event->isText()) {
                 $seen[] = $event->text;
             }
@@ -157,6 +159,8 @@ it('fails the attempt at a refusal, found one event before the end', function ()
         $this->fail('a refusal must fail the attempt');
     } catch (ModelFailure $e) {
         expect($e->reason)->toBe(ModelFailure::DECLINED)->and($e->code())->toBe('model_declined')->and($e->retryable())->toBeFalse()->and($seen)->toBe(['I will ', 'tell you ']);
+        // The refused attempt is billed: its counts come before the failure.
+        expect($last?->usage)->not->toBeNull();
     }
 });
 
@@ -204,7 +208,11 @@ it('reads a server-side fallback in the stream: thinking is never shown, the han
 
     expect(implode('', array_map(fn (ModelEvent $e): string => (string) $e->text, $seen)))->toBe('The design keeps one queue.')
         ->and(json_encode(array_map(fn (ModelEvent $e): array => (array) $e, $seen)))->not->toContain('private reasoning')
-        ->and(array_values(array_filter(array_map(fn (ModelEvent $e): ?string => $e->refusal, $seen))))->toBe(['cyber']);
+        ->and(array_values(array_filter(array_map(fn (ModelEvent $e): ?string => $e->refusal, $seen))))->toBe(['cyber'])
+        // The handoff names the next attempt's model (a cut-short answer bills it at that price), and the thinking
+        // only says the model is working.
+        ->and(array_values(array_filter(array_map(fn (ModelEvent $e): ?string => $e->handoff, $seen), 'is_string')))->toBe(['claude-sonnet-5-5'])
+        ->and(count(array_filter($seen, fn (ModelEvent $e): bool => $e->working)))->toBe(1);
     $last = end($seen);
     expect($last->usage)->toBe(['input' => 110, 'cached' => 10000, 'written' => 0, 'output' => 420])
         ->and(array_column($last->attempts, 'model'))->toBe([null, 'claude-sonnet-5-5']);

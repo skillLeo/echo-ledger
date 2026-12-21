@@ -2,9 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Models\AssistSession;
 use App\Models\AssistSuggestion;
 use App\Models\AssistUsage;
+use App\Services\Assist\AssistPlans;
 use App\Services\Assist\AssistTransport;
+use App\Services\Assist\Http\Pricing;
 use App\Services\Assist\Http\SmallTalk;
 use App\Services\SettingsRepository;
 use Illuminate\Support\Facades\Cache;
@@ -41,6 +44,16 @@ function deeperAnswered(object $test, string $plan = 'pro', array $deeper = []):
     $answer = assistLive($api, $id, DEEPER_Q)[0]['data']['suggestion_id'];
 
     return [$api, $id, $answer, $models];
+}
+
+/** [$units] Go deeper units [$session]'s person took this month in another call. */
+function deeperSpent(AssistSession $session, float $units): void
+{
+    $other = AssistSession::query()->create(['workspace_id' => $session->workspace_id, 'user_id' => $session->user_id, 'mode' => 'balanced', 'practice' => false,
+        'platform' => 'desktop', 'status' => 'ended', 'started_at' => now()->subHour(), 'ended_at' => now()->subMinutes(30)]);
+    AssistUsage::query()->create(['assist_session_id' => $other->id, 'workspace_id' => $session->workspace_id, 'user_id' => $session->user_id, 'suggestion_id' => 'deeper-'.uniqid(),
+        'provider' => 'anthropic', 'model' => 'claude-sonnet-5-5', 'mode' => 'balanced', 'kind' => 'deeper', 'route' => 'go_deeper', 'outcome' => 'done', 'cost_usd' => 0,
+        'deeper_units' => $units, 'occurred_at' => now()->subMinutes(40)]);
 }
 
 describe('Go deeper', function () {
@@ -98,33 +111,105 @@ describe('Go deeper', function () {
             ->and($pro[1]['data']['model'])->toBe('claude-sonnet-5-5');
     });
 
-    it('answers Free on the fast model with the Go deeper task and tells the app Standard is a plan away', function () {
-        [$api, $id, , $models] = deeperAnswered($this, 'free');
-        $models->on('claude-haiku-5-5', ['A fuller answer.', ['usage' => [300, 0, 0, 20]]]);
+    it('starts nothing for Free and tells the app Standard is a plan away, for go_deeper and the deeper rewrite alike', function () {
+        [$api, $id, $answer, $models] = deeperAnswered($this, 'free');
 
-        $events = assistLive($api, $id, ['type' => 'go_deeper']);
-
-        expect(assistNames($events))->toBe(['upgrade_hint', 'suggestion_start', 'token', 'suggestion_end', 'end'])
-            ->and($events[0]['data'])->toMatchArray(['code' => 'tier_locked', 'tier' => 'standard'])
-            ->and($events[1]['data'])->toMatchArray(['kind' => 'deeper', 'model' => 'claude-haiku-5-5']);
-        // The fast model's own settings: no thinking, no server-side fallback; the answer route's fallback stands by.
-        $request = $models->requests[1];
-        expect($request->maxOutputTokens)->toBe(900)->and($request->betas)->toBe([])->and($request->options)->not->toHaveKey('fallbacks')
-            ->and(AssistUsage::query()->where('assist_session_id', $id)->where('kind', 'deeper')->value('deeper_units'))->toBe(0.0);
+        foreach ([['type' => 'go_deeper'], ['type' => 'deeper', 'suggestion_id' => $answer]] as $press) {
+            $events = assistLive($api, $id, $press);
+            expect(assistNames($events))->toBe(['upgrade_hint', 'end'])->and($events[0]['data'])->toMatchArray(['code' => 'tier_locked', 'tier' => 'standard']);
+        }
+        // No model asked and nothing billed; the answers go on.
+        expect($models->asked())->toBe(['claude-haiku-5-5'])
+            ->and(AssistUsage::query()->where('assist_session_id', $id)->where('kind', 'deeper')->count())->toBe(0);
+        $models->on('claude-haiku-5-5', ['Two weeks.', ['usage' => [300, 0, 0, 5]]]);
+        expect(assistNames(assistLive($api, $id, [...DEEPER_Q, 'turn_id' => 'o-2'])))->toBe(['suggestion_start', 'token', 'suggestion_end', 'end']);
     });
 
     it('lowers the tier quietly when the budget stepped the mode down', function () {
+        // No Light line (CA-A10) here: the budget alone steps the mode down.
+        config(['assist.light_from' => 1.0]);
         [$api, $id, , $models] = deeperAnswered($this);
-        // Two cents left: the budget takes Pro's Balanced down to Fast, and Go deeper to the fast model with it.
-        assistSpend($id, 14.98);
+        // Five cents left: Balanced (an answer and a Go deeper at their worst) no longer fits, Fast does, and Go deeper
+        // goes to the fast model with it; the step to Light is said once.
+        assistSpend($id, 14.95);
         $models->on('claude-haiku-5-5', ['A fuller answer.', ['usage' => [300, 0, 0, 20]]]);
 
         $events = assistLive($api, $id, ['type' => 'go_deeper']);
 
-        expect(assistNames($events))->toBe(['mode_changed', 'suggestion_start', 'token', 'suggestion_end', 'end'])
+        expect(assistNames($events))->toBe(['mode_changed', 'notice', 'suggestion_start', 'token', 'suggestion_end', 'end'])
             ->and($events[0]['data'])->toMatchArray(['from' => 'balanced', 'to' => 'fast', 'reason' => 'budget'])
-            ->and($events[1]['data'])->toMatchArray(['kind' => 'deeper', 'model' => 'claude-haiku-5-5'])
+            ->and($events[1]['data'])->toMatchArray(['code' => 'budget_light'])
+            ->and($events[2]['data'])->toMatchArray(['kind' => 'deeper', 'model' => 'claude-haiku-5-5'])
             ->and($models->asked())->toBe(['claude-haiku-5-5', 'claude-haiku-5-5']);
+    });
+
+    it('runs Go deeper on Light past the month\'s Light line, counts no unit, and says budget_light once', function () {
+        [$api, $id, , $models] = deeperAnswered($this, 'business', ['deeper' => 'best']);
+        $session = assistSessionOf($id);
+        $plans = app(AssistPlans::class);
+        $line = $plans->lightAtCents($session->workspace_id, $session->user_id, false);
+        // A tenth of the month's live budget left: the line (assist.light_from, 0.9).
+        expect($line)->toBe((int) round($plans->allowance($session->workspace_id, false, $session->user_id)['cents'] * 0.1));
+        assistSpend($id, ($plans->left($session->workspace_id, $session->user_id, false)['cents_left'] - $line) / 100);
+        $models->on('claude-haiku-5-5', ['A fuller answer.', ['usage' => [300, 0, 0, 20]]])->on('claude-haiku-5-5', ['Fuller again.', ['usage' => [300, 0, 0, 20]]]);
+
+        $first = assistLive($api, $id, ['type' => 'go_deeper']);
+        $this->travel(6)->seconds();
+        $second = assistLive($api, $id, ['type' => 'go_deeper']);
+
+        // Quietly: no upgrade line; Deep steps to Fast for the budget, and the line is said once.
+        expect(assistNames($first))->toBe(['mode_changed', 'notice', 'suggestion_start', 'token', 'suggestion_end', 'end'])
+            ->and($first[1]['data'])->toMatchArray(['code' => 'budget_light'])
+            ->and($first[2]['data'])->toMatchArray(['kind' => 'deeper', 'model' => 'claude-haiku-5-5'])
+            ->and(assistNames($second))->toBe(['suggestion_start', 'token', 'suggestion_end', 'end'])
+            ->and(AssistUsage::query()->where('assist_session_id', $id)->where('kind', 'deeper')->pluck('deeper_units')->all())->toBe([0.0, 0.0])
+            ->and($plans->deeperUsed($session->user_id, $session->workspace_id))->toBe(0.0);
+    });
+
+    it('draws no Light line on Free, in Practice or for the super admin', function () {
+        $plans = app(AssistPlans::class);
+        $free = assistPerson('free');
+        $pro = assistPerson('pro');
+        $admin = assistPerson('business');
+        $admin->user->forceFill(['is_super_admin' => true])->save();
+
+        expect($plans->lightAtCents($free->workspace_id, $free->user_id, false))->toBeNull()
+            ->and($plans->lightAtCents($pro->workspace_id, $pro->user_id, true))->toBeNull()
+            ->and($plans->lightAtCents($admin->workspace_id, $admin->user_id, false))->toBeNull()
+            ->and($plans->lightAtCents($pro->workspace_id, $pro->user_id, false))->toBeGreaterThan(0);
+    });
+
+    it('stops at the month\'s Go deeper units: Pro can\'t pass 30, and Best steps to Standard when fewer than 2.5 are left', function () {
+        [$api, $id, , $models] = deeperAnswered($this);
+        $session = assistSessionOf($id);
+        // 29 of Pro's 30 units taken this month, in another call.
+        deeperSpent($session, 29.0);
+        $models->on('claude-sonnet-5-5', ['Fuller.', ['usage' => [900, 0, 0, 5]]]);
+        expect(assistNames(assistLive($api, $id, ['type' => 'go_deeper'])))->toBe(['suggestion_start', 'token', 'suggestion_end', 'end']);
+        $this->travel(6)->seconds();
+
+        $used = assistLive($api, $id, ['type' => 'go_deeper']);
+
+        expect(assistNames($used))->toBe(['upgrade_hint', 'end'])->and($used[0]['data'])->toMatchArray(['code' => 'deeper_used_up', 'tier' => 'standard'])
+            ->and(app(AssistPlans::class)->deeperUsed($session->user_id, $session->workspace_id))->toBe(30.0)
+            ->and($models->asked())->toBe(['claude-haiku-5-5', 'claude-sonnet-5-5']);
+
+        // Business asking for Best with two units left: Standard's one, then none (the same models' script).
+        $models->on('claude-haiku-5-5', ['One queue per merchant.', ['usage' => [300, 0, 0, 10]]]);
+        [$api, $id] = httpSession($this, 'business');
+        assistLive($api, $id, ['type' => 'context_update', 'settings' => ['deeper' => 'best']]);
+        assistLive($api, $id, DEEPER_Q);
+        $business = assistSessionOf($id);
+        deeperSpent($business, 98.0);
+        $models->on('claude-sonnet-5-5', ['Fuller.', ['usage' => [900, 0, 0, 5]]])->on('claude-sonnet-5-5', ['Fuller still.', ['usage' => [900, 0, 0, 5]]]);
+        foreach ([1, 2] as $press) {
+            $events = assistLive($api, $id, ['type' => 'go_deeper']);
+            expect(assistNames($events))->toBe(['suggestion_start', 'token', 'suggestion_end', 'end'])->and($events[0]['data']['model'])->toBe('claude-sonnet-5-5');
+            $this->travel(6)->seconds();
+        }
+        $none = assistLive($api, $id, ['type' => 'go_deeper']);
+        expect($none[0]['data'])->toMatchArray(['code' => 'deeper_used_up', 'tier' => 'standard'])
+            ->and(app(AssistPlans::class)->deeperUsed($business->user_id, $business->workspace_id))->toBe(100.0);
     });
 
     it('stops a session\'s heavier Go deepers at the plan\'s count, once each was shown, and the fast answers go on', function () {
@@ -159,6 +244,49 @@ describe('Go deeper', function () {
         expect(assistNames($inner))->toBe(['error', 'end'])->and($inner[0]['data'])->toMatchArray($busy)
             ->and(assistNames($soon))->toBe(['error', 'end'])->and($soon[0]['data'])->toMatchArray($busy);
         $this->travel(5)->seconds();
+        expect(assistNames(assistLive($api, $id, ['type' => 'go_deeper'])))->toContain('suggestion_start');
+    });
+
+    it('refuses a rewrite while a Go deeper is being written, so Shorter never cuts it short', function () {
+        [$api, $id, , $models] = deeperAnswered($this);
+        $inner = [];
+        $models->on('claude-sonnet-5-5', ['Fuller ', ['do' => function () use (&$inner, &$api, &$id) {
+            $inner = assistLive($api, $id, ['type' => 'shorter']);
+        }], 'answer.', ['usage' => [900, 0, 0, 5]]])->on('claude-haiku-5-5', ['Shorter.', ['usage' => [300, 0, 0, 5]]]);
+
+        $deeper = assistLive($api, $id, ['type' => 'go_deeper']);
+
+        expect(assistNames($inner))->toBe(['error', 'end'])
+            ->and($inner[0]['data'])->toMatchArray(['code' => 'rate_limited', 'retry' => true, 'message' => 'One change at a time: try again in a moment.'])
+            ->and(assistNames($deeper))->toBe(['suggestion_start', 'token', 'token', 'suggestion_end', 'end'])
+            ->and($deeper[3]['data'])->toMatchArray(['status' => 'done']);
+        // Once it is written, Shorter takes it.
+        $this->travel(2)->seconds();
+        expect(assistLive($api, $id, ['type' => 'shorter'])[0]['data'])->toMatchArray(['kind' => 'shorter', 'replaces' => $deeper[0]['data']['suggestion_id']])
+            ->and($models->asked())->toBe(['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']);
+    });
+
+    it('holds Go deeper\'s one-at-a-time lock for seconds, renewed while its answer streams or its model thinks', function () {
+        [$api, $id, , $models] = deeperAnswered($this);
+        $key = 'assist:deeper:'.$id.':writing';
+        $held = null;
+        $models->on('claude-sonnet-5-5', ['Fuller ', ['do' => fn () => $this->travel(10)->seconds()], ['working' => true], ['do' => fn () => $this->travel(10)->seconds()],
+            'answer.', ['do' => function () use (&$held, $key) {
+                $held = Cache::lock($key)->isLocked();
+            }], ['usage' => [900, 0, 0, 5]]]);
+
+        assistLive($api, $id, ['type' => 'go_deeper']);
+
+        // Twenty seconds in, past the lock's own fifteen: still held, renewed on the way; let go at the end.
+        expect($held)->toBeTrue()->and(Cache::lock($key)->isLocked())->toBeFalse();
+
+        // A request that died leaves it for fifteen seconds at most.
+        $this->travel(10)->seconds();
+        Cache::lock($key, 15)->get();
+        $this->travel(14)->seconds();
+        expect(assistLive($api, $id, ['type' => 'go_deeper'])[0]['data'])->toMatchArray(['code' => 'rate_limited']);
+        $this->travel(2)->seconds();
+        $models->on('claude-sonnet-5-5', ['Fuller.', ['usage' => [900, 0, 0, 5]]]);
         expect(assistNames(assistLive($api, $id, ['type' => 'go_deeper'])))->toContain('suggestion_start');
     });
 
@@ -281,7 +409,9 @@ describe('tech checks', function () {
 
         $events = assistLive($api, $id, [...DEEPER_Q, 'text' => $said]);
 
-        expect($models->asked())->toBe([])->and(AssistUsage::query()->where('assist_session_id', $id)->count())->toBe(0);
+        // No model call, no cost, and nothing kept: the relay keeps no tech check's reply for the report or the rewrites.
+        expect($models->asked())->toBe([])->and(AssistUsage::query()->where('assist_session_id', $id)->count())->toBe(0)
+            ->and(AssistSuggestion::query()->where('assist_session_id', $id)->count())->toBe(0);
         if ($reply === null) {
             expect(assistNames($events))->toBe(['end']);
 
@@ -323,5 +453,82 @@ describe('what a call costs', function () {
         expect($usage->outcome)->toBe('cancelled')->and($usage->estimated)->toBeTrue()
             ->and($usage->only(['input_tokens', 'cached_tokens', 'written_tokens']))->toBe(['input_tokens' => 1200, 'cached_tokens' => 3000, 'written_tokens' => 0])
             ->and($usage->output_tokens)->toBeGreaterThan(0)->toBeLessThan(10);
+    });
+
+    it('bills a Go deeper cut short after a handoff at each attempt\'s own model, with its whole thinking room', function () {
+        [$api, $id, , $models] = deeperAnswered($this, 'business', ['deeper' => 'best']);
+        $models->on('claude-opus-5-5', [['opened' => [50, 5000, 0]], 'The design ', ['refusal' => 'cyber'], ['handoff' => 'claude-sonnet-5-5'], 'keeps one queue.',
+            ['do' => function () use (&$api, &$id) {
+                assistLive($api, $id, ['type' => 'cancel']);
+            }], ' More', ['usage' => [110, 10000, 0, 420]]]);
+
+        assistLive($api, $id, ['type' => 'go_deeper']);
+
+        $usage = AssistUsage::query()->where('assist_session_id', $id)->where('kind', 'deeper')->firstOrFail();
+        // Opus: the input side it counted, its words before the handoff and 2,048 thinking tokens; Sonnet: the prompt
+        // uncached, its own words and the same thinking room.
+        $prompt = $usage->input_tokens - 50;
+        $opus = ['input' => 50, 'cached' => 5000, 'written' => 0, 'output' => Pricing::estimateTokens('The design ') + 2048];
+        $sonnet = ['input' => $prompt, 'cached' => 0, 'written' => 0, 'output' => Pricing::estimateTokens('keeps one queue. More') + 2048];
+        expect($usage->outcome)->toBe('cancelled')->and($usage->estimated)->toBeTrue()->and($usage->refusal)->toBe('cyber')->and($prompt)->toBeGreaterThan(0)
+            ->and($usage->output_tokens)->toBe($opus['output'] + $sonnet['output'])
+            ->and((float) $usage->cost_usd)->toBe(round((Pricing::cost('claude-opus-5-5', $opus) + Pricing::cost('claude-sonnet-5-5', $sonnet)) / 1_000_000, 6));
+    });
+
+    it('bills every attempt at its own model when the last one refuses too', function () {
+        [$api, $id, , $models] = deeperAnswered($this, 'business', ['deeper' => 'best']);
+        $models->on('claude-opus-5-5', ['Fuller ', ['refusal' => 'cyber'], ['handoff' => 'claude-sonnet-5-5'], ['usage' => [110, 10000, 0, 420],
+            'attempts' => [[null, [50, 5000, 0, 400]], ['claude-sonnet-5-5', [60, 5000, 0, 20]]]], ['fail' => 'declined']]);
+
+        $events = assistLive($api, $id, ['type' => 'go_deeper']);
+
+        $usage = AssistUsage::query()->where('assist_session_id', $id)->where('kind', 'deeper')->firstOrFail();
+        // Opus 50 x $4 + 5,000 x $0.20 + 400 x $20, then Sonnet 60 x $2 + 5,000 x $0.10 + 20 x $10, per million.
+        expect(collect($events)->firstWhere('event', 'suggestion_end')['data'])->toMatchArray(['status' => 'superseded'])
+            ->and($usage->outcome)->toBe('superseded')->and($usage->estimated)->toBeFalse()->and((float) $usage->cost_usd)->toBe(0.01002);
+    });
+
+    it('holds an answer from a model marked hold_until_complete until it is whole, and shows nothing of one refused on the way', function () {
+        config(['assist.models.claude-haiku-5-5.hold_until_complete' => true]);
+        $models = fakeAssistModels()->on('claude-haiku-5-5', ['One queue ', 'per merchant.', ['usage' => [300, 0, 0, 10]]])
+            ->on('claude-haiku-5-5', ['I will ', 'tell you ', ['fail' => 'declined']])
+            ->on('openai/gpt-oss-120b', ['Two weeks.', ['usage' => [300, 0, 0, 5]]]);
+        [$api, $id] = httpSession($this);
+
+        $whole = assistLive($api, $id, DEEPER_Q);
+        $refused = assistLive($api, $id, [...DEEPER_Q, 'turn_id' => 'o-2', 'text' => 'And the notice period?']);
+
+        expect(assistNames($whole))->toBe(['suggestion_start', 'token', 'suggestion_end', 'end'])->and($whole[1]['data']['text'])->toBe('One queue per merchant.')
+            ->and(assistNames($refused))->toBe(['suggestion_start', 'token', 'suggestion_end', 'end'])->and($refused[1]['data']['text'])->toBe('Two weeks.')
+            ->and($refused[2]['data'])->toMatchArray(['status' => 'done', 'model' => 'openai/gpt-oss-120b'])
+            ->and(json_encode($refused))->not->toContain('I will');
+        // Go deeper's route streams even a held model.
+        $models->on('claude-sonnet-5-5', ['Fuller ', 'answer.', ['usage' => [900, 0, 0, 5]]]);
+        expect(config('assist.models.claude-sonnet-5-5.hold_until_complete'))->toBeTrue()
+            ->and(assistNames(assistLive($api, $id, ['type' => 'go_deeper'])))->toBe(['suggestion_start', 'token', 'token', 'suggestion_end', 'end']);
+    });
+
+    it('prices a mode from its routes as the relay does, with no upgrade share while the automatic upgrade is off', function () {
+        $pricing = app(Pricing::class);
+        $one = function (string $model): int {
+            $price = Pricing::price($model, Pricing::TYPICAL_CONTEXT_TOKENS);
+
+            return (int) ceil(Pricing::TYPICAL_CONTEXT_TOKENS * $price['input'] + Pricing::EXPECTED_OUTPUT_TOKENS * $price['output']);
+        };
+        $share = (float) config('assist.http.upgrade_share');
+        // Every answer on the answer route, and a share asked again on the mode's Go deeper model (none in Fast).
+        expect($pricing->modeEstimate('fast'))->toBe($one('claude-haiku-5-5'))
+            ->and($pricing->modeEstimate('balanced'))->toBe($one('claude-haiku-5-5') + (int) ceil($one('claude-sonnet-5-5') * $share))
+            ->and($pricing->modeEstimate('deep'))->toBe($one('claude-haiku-5-5') + (int) ceil($one('claude-opus-5-5') * $share));
+        config(['assist.upgrade.automatic' => true]);
+        expect($pricing->modeEstimate('balanced'))->toBe($one('claude-haiku-5-5') + 2 * (int) ceil($one('claude-sonnet-5-5') * $share));
+
+        // The worst: one answer (its model and its fallback) at its longest with the call's settings, and the mode's Go
+        // deeper with its thinking room, at the dearest model on a route with server-side fallback.
+        $tokens = Pricing::TYPICAL_CONTEXT_TOKENS;
+        $answer = Pricing::bound('claude-haiku-5-5', $tokens, $tokens, 120) + Pricing::bound('openai/gpt-oss-120b', $tokens, $tokens, 120);
+        expect($pricing->modeWorst('fast', null, []))->toBe($answer)
+            ->and($pricing->modeWorst('balanced', null, []))->toBe($answer + Pricing::boundWithFallback('claude-sonnet-5-5', $tokens, $tokens, 900 + 2048))
+            ->and($pricing->modeWorst('fast', null, ['answer_language' => 'urdu']))->toBe(Pricing::bound('claude-haiku-5-5', $tokens, $tokens, 270) + Pricing::bound('openai/gpt-oss-120b', $tokens, $tokens, 270));
     });
 });

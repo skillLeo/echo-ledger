@@ -18,6 +18,8 @@ use App\Services\Assist\Http\Ai\ModelRequest;
  * - `['usage' => [input, cached, written, output]]`: the provider's counts, with `'attempts' => [[model|null, [input,
  *   cached, written, output]], …]` when a server-side fallback made more than one;
  * - `['refusal' => category]`: the model refused and the provider handed the request to its fallback;
+ * - `['handoff' => model]`: the provider's fallback model goes on from here ('' when the provider names none);
+ * - `['working' => true]`: the model is thinking (nothing shows);
  * - `['fail' => 'timeout'|'unavailable'|'declined'|'not_configured'|'rate_limited'|'protocol']`: the call fails here;
  * - `['do' => Closure]`: something else happens at this point of the stream (another request of the session, say);
  * - `['wait' => seconds]`.
@@ -58,6 +60,10 @@ final class FakeModels implements ModelGateway
                 yield ModelEvent::opened(['input' => $input, 'cached' => $cached, 'written' => $written, 'output' => 0]);
             } elseif (isset($step['refusal'])) {
                 yield ModelEvent::refused((string) $step['refusal']);
+            } elseif (isset($step['handoff'])) {
+                yield ModelEvent::handoff((string) $step['handoff']);
+            } elseif (isset($step['working'])) {
+                yield ModelEvent::working();
             } elseif (isset($step['usage'])) {
                 [$input, $cached, $written, $output] = array_values($step['usage']);
                 $attempts = isset($step['attempts']) ? array_map(fn (array $a): array => ['model' => $a[0],

@@ -34,6 +34,9 @@ class AnthropicModels
     /** The pause before each quick try again of a busy provider (429, 5xx, 529), and only when its retry-after fits. */
     private const RETRY_MS = [100, 200];
 
+    /** Seconds between two `working` events while the model thinks (they keep Go deeper's one-at-a-time lock). */
+    private const WORKING_EVERY = 2.0;
+
     /** @param  ClientInterface|null  $transport  replaces the real transport (tests send no request) */
     public function __construct(private readonly CredentialVault $vault, private readonly ?ClientInterface $transport = null) {}
 
@@ -64,6 +67,17 @@ class AnthropicModels
         $usage = ['input' => null, 'cached' => null, 'written' => null, 'output' => null];
         try {
             $attempts = null;
+            // Thinking shows nothing: the engine hears it is still working at most every WORKING_EVERY seconds.
+            $workingAt = 0.0;
+            $working = function () use (&$workingAt): bool {
+                $now = microtime(true);
+                if ($now - $workingAt < self::WORKING_EVERY) {
+                    return false;
+                }
+                $workingAt = $now;
+
+                return true;
+            };
             foreach ($stream as $event) {
                 switch ($event->type) {
                     case 'message_start':
@@ -75,11 +89,18 @@ class AnthropicModels
                         $type = $event->contentBlock->type ?? null;
                         if ($type === 'thinking' || $type === 'redacted_thinking') {
                             $deadline->working();
+                            if ($working()) {
+                                yield ModelEvent::working();
+                            }
                         } elseif ($type === 'fallback') {
-                            // Declined, and the provider's fallback model goes on from the words so far.
+                            // Declined, and the provider's fallback model goes on from the words so far: the next attempt,
+                            // billed at its own model's price even when the answer is cut short.
                             $deadline->working();
 
                             yield ModelEvent::refused(self::category($event->contentBlock->trigger->category ?? null));
+                            $to = $event->contentBlock->to->model ?? null;
+
+                            yield ModelEvent::handoff(is_string($to) ? $to : '');
                         }
                         break;
                     case 'content_block_delta':
@@ -90,27 +111,24 @@ class AnthropicModels
                             yield ModelEvent::text($event->delta->text);
                         } elseif ($delta === 'thinking_delta' || $delta === 'signature_delta') {
                             $deadline->working();
+                            if ($working()) {
+                                yield ModelEvent::working();
+                            }
                         }
                         break;
                     case 'message_delta':
                         $usage = self::merge($usage, $event->usage);
                         $attempts = self::attempts($event->usage->iterations ?? null) ?? $attempts;
-                        // The refusal is known here, one event before the end: fail the attempt now.
+                        // The refusal is known here, one event before the end: fail the attempt now, with its counts (every
+                        // attempt the provider made is billed, each at its own model).
                         if ($event->delta->stopReason === 'refusal') {
+                            yield ModelEvent::usage(self::total(array_map(fn (?int $n): int => $n ?? 0, $usage), $attempts), $attempts);
+
                             throw new ModelFailure(ModelFailure::DECLINED);
                         }
                         break;
                     case 'message_stop':
-                        $counts = array_map(fn (?int $n): int => $n ?? 0, $usage);
-                        if ($attempts !== null) {
-                            // Every attempt is billed: their counts added up, each priced by its own model.
-                            $counts = array_reduce(array_column($attempts, 'tokens'), fn (array $sum, array $t): array => [
-                                'input' => $sum['input'] + $t['input'], 'cached' => $sum['cached'] + $t['cached'],
-                                'written' => $sum['written'] + $t['written'], 'output' => $sum['output'] + $t['output'],
-                            ], ['input' => 0, 'cached' => 0, 'written' => 0, 'output' => 0]);
-                        }
-
-                        yield ModelEvent::usage($counts, $attempts);
+                        yield ModelEvent::usage(self::total(array_map(fn (?int $n): int => $n ?? 0, $usage), $attempts), $attempts);
 
                         return;
                 }
@@ -192,6 +210,26 @@ class AnthropicModels
         }
 
         return $blocks;
+    }
+
+    /**
+     * The counts to bill: the provider's, or with server-side fallback every attempt's added up (each priced by its own
+     * model from `attempts`).
+     *
+     * @param  array{input: int, cached: int, written: int, output: int}  $counts
+     * @param  list<array{model: string|null, tokens: array{input: int, cached: int, written: int, output: int}}>|null  $attempts
+     * @return array{input: int, cached: int, written: int, output: int}
+     */
+    private static function total(array $counts, ?array $attempts): array
+    {
+        if ($attempts === null) {
+            return $counts;
+        }
+
+        return array_reduce(array_column($attempts, 'tokens'), fn (array $sum, array $t): array => [
+            'input' => $sum['input'] + $t['input'], 'cached' => $sum['cached'] + $t['cached'],
+            'written' => $sum['written'] + $t['written'], 'output' => $sum['output'] + $t['output'],
+        ], ['input' => 0, 'cached' => 0, 'written' => 0, 'output' => 0]);
     }
 
     /**

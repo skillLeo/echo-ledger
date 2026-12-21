@@ -16,6 +16,7 @@ use App\Services\Assist\Http\Ai\ModelRequest;
 use App\Services\Assist\Http\Prompt\Prompt;
 use App\Services\Assist\Http\Prompt\PromptBuilder;
 use App\Services\Assist\Http\Prompt\Transcript;
+use Illuminate\Cache\Lock;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -56,6 +57,19 @@ class SuggestionEngine
     private const REWRITE_GAP = 1.5;
 
     private const NO_TOKENS = ['input' => 0, 'cached' => 0, 'written' => 0, 'output' => 0];
+
+    /**
+     * Go deeper's one-at-a-time lock lasts this long, and is renewed every DEEPER_RENEW_SECONDS while its answer streams
+     * (or its model thinks): a request that dies lets the next Go deeper in soon.
+     */
+    private const DEEPER_LOCK_SECONDS = 15;
+
+    private const DEEPER_RENEW_SECONDS = 3;
+
+    /** The Go deeper lock this request holds while its answer is written (renewed by attempt()). */
+    private ?Lock $deeperLock = null;
+
+    private float $deeperRenewedAt = 0.0;
 
     /** The model name of a suggestion shown with no model call (Me's prepared answer, introduction or opening). */
     public const PREPARED = 'prepared';
@@ -184,13 +198,14 @@ class SuggestionEngine
         if ($kind === 'translate' && ($language === null || $language === 'off')) {
             return;
         }
-        // One rewrite at a time, at least REWRITE_GAP after the last (as the relay): sooner, or while one is still being
-        // written, the press is answered rate_limited and nothing is asked of a model.
+        // One change at a time, at least REWRITE_GAP after the last (as the relay): sooner, or while a rewrite or a Go
+        // deeper is still being written (Shorter must not cut a Go deeper short), the press is answered rate_limited and
+        // nothing is asked of a model.
         $key = 'assist:rewrite:'.$session->id;
         $writing = Cache::lock($key.':writing', 120);
         $last = Cache::get($key.':at');
         $now = (float) now()->format('U.u');
-        if (! $writing->get()) {
+        if ($this->deeperRunning($session) || ! $writing->get()) {
             $stream->error('rate_limited', 'One change at a time: try again in a moment.', retry: true);
 
             return;
@@ -221,12 +236,15 @@ class SuggestionEngine
     public function goDeeper(AssistSession $session, ?string $turnId, ?string $suggestionId, EventStream $stream): void
     {
         $key = 'assist:deeper:'.$session->id;
-        $writing = Cache::lock($key.':writing', 120);
+        $writing = Cache::lock($key.':writing', self::DEEPER_LOCK_SECONDS);
         if (! $writing->get()) {
             $stream->error('rate_limited', 'One Go deeper at a time: try again in a moment.', retry: true);
 
             return;
         }
+        // Every store's lock in the framework extends Lock; one that doesn't is kept to DEEPER_LOCK_SECONDS.
+        $this->deeperLock = $writing instanceof Lock ? $writing : null;
+        $this->deeperRenewedAt = (float) now()->format('U.u');
         try {
             $last = Cache::get($key.':at');
             $gap = (int) config('assist.route_timing.deeper_gap_ms', 5000) / 1000;
@@ -259,20 +277,59 @@ class SuggestionEngine
             $turn = $target->turn_id !== null ? $this->transcripts->of($session)->find($target->turn_id) : null;
             $this->start($session, Origin::rewrite(Origin::DEEPER, $target->turn_id, $turn['text'] ?? '', (string) $target->text), $stream, microtime(true), 0, $target->suggestion_id, tier: $tier);
         } finally {
+            $this->deeperLock = null;
             $writing->release();
         }
     }
 
+    /** Whether a Go deeper of [$session] is being written now: its lock is held, or the card is still writing one. */
+    private function deeperRunning(AssistSession $session): bool
+    {
+        $lock = Cache::lock('assist:deeper:'.$session->id.':writing');
+
+        return ($lock instanceof Lock && $lock->isLocked())
+            || ($this->card->busy($session) && ($this->card->current($session)['kind'] ?? null) === Origin::DEEPER);
+    }
+
+    /** Keeps this request's Go deeper lock while its answer streams (a store that can't renew keeps it to its end). */
+    private function renewDeeper(): void
+    {
+        $now = (float) now()->format('U.u');
+        if ($this->deeperLock === null || $now - $this->deeperRenewedAt < self::DEEPER_RENEW_SECONDS) {
+            return;
+        }
+        $this->deeperRenewedAt = $now;
+        try {
+            $this->deeperLock->refresh();
+        } catch (\RuntimeException) {
+            // Not renewable on this store: it lasts DEEPER_LOCK_SECONDS from its start.
+        }
+    }
+
     /**
-     * The tier the next Go deeper runs on, telling the app when it is lighter than asked (`upgrade_hint`); null when the
-     * session's heavier Go deepers are used up (`upgrade_hint` `deeper_used_up` sent).
+     * The tier the next Go deeper runs on, as the relay's on_go_deeper chooses it, telling the app when it is lighter
+     * than asked (`upgrade_hint` `tier_locked`); null when nothing starts: a plan with no Go deeper (Free: `tier_locked`
+     * Standard), or the month's units or the session's heavier Go deepers used up (`deeper_used_up`).
+     *
+     * Me's choice within the plan's tiers and the models the session's modes allow; a mode the budget stepped down
+     * lowers it quietly, and past the month's Light line (CA-A10, ModeChoice::lightZone) it is Light, quietly, and
+     * counts nothing. The month's units (AssistPlans::deeperLeft: Standard 1, Best 2.5): Best steps to Standard when
+     * only Standard's are left; fewer than the tier's, refused. The super admin counts nothing.
      */
     private function deeperTier(AssistSession $session, EventStream $stream): ?string
     {
+        $plan = $this->plans->tiers($session->workspace_id, $session->user_id);
+        if (! in_array('standard', $plan, true) && ! in_array('best', $plan, true)) {
+            // Free has no Go deeper (CA-A10): the upgrade line's code, and nothing starts. Answers go on.
+            $stream->send('upgrade_hint', ['code' => 'tier_locked', 'tier' => 'standard']);
+
+            return null;
+        }
         $asked = $this->context->get($session)['settings']['deeper'] ?? null;
         $choice = in_array($asked, AssistRoutes::TIERS, true) ? $asked : 'standard';
-        $tiers = AssistRoutes::tiers($this->plans->modes($session->workspace_id, $session->practice));
-        $has = fn (string $tier): bool => $tier === 'light' || (in_array($tier, $tiers, true) && $this->enabled(AssistRoutes::model('deeper', $tier)));
+        $allowed = AssistRoutes::tiers($this->plans->modes($session->workspace_id, $session->practice, $session->user_id));
+        $has = fn (string $tier): bool => $tier === 'light'
+            || (in_array($tier, $plan, true) && in_array($tier, $allowed, true) && $this->enabled(AssistRoutes::model('deeper', $tier)));
         if ($choice === 'best' && $has('best')) {
             $tier = 'best';
         } elseif ($choice !== 'light' && $has('standard')) {
@@ -292,6 +349,21 @@ class SuggestionEngine
             $cap = (int) array_search(AssistRoutes::modeTier($mode['mode']), AssistRoutes::TIERS, true);
             $tier = AssistRoutes::TIERS[min($cap, (int) array_search($tier, AssistRoutes::TIERS, true))];
         }
+        if ($this->modes->lightZone($session)) {
+            // Past the month's Light line Go deeper runs on Light, quietly: no upgrade line, no unit.
+            $tier = 'light';
+        }
+        $left = $this->plans->deeperLeft($session->workspace_id, $session->user_id);
+        if ($left !== null) {
+            if ($tier === 'best' && $left < self::deeperUnits('best') && $has('standard')) {
+                $tier = 'standard';
+            }
+            if ($left < self::deeperUnits($tier)) {
+                $stream->send('upgrade_hint', ['code' => 'deeper_used_up', 'tier' => $tier]);
+
+                return null;
+            }
+        }
         if ($tier !== 'light' && ! $this->plans->hasNoLimit($session->user_id)) {
             $claim = AssistPlans::config((string) ($session->plan ?? $this->plans->for($session->workspace_id)['key']))['claim'];
             if ($this->state->deepers($session) >= (int) config("assist.deeper.per_session.{$claim}", PHP_INT_MAX)) {
@@ -302,6 +374,12 @@ class SuggestionEngine
         }
 
         return $tier;
+    }
+
+    /** A Go deeper tier's units (config assist.tier_units: Standard 1, Best 2.5); Light counts none. */
+    private static function deeperUnits(string $tier): float
+    {
+        return $tier === 'light' ? 0.0 : (float) config("assist.tier_units.{$tier}", 1.0);
     }
 
     /** The card's thinking level for [$session]'s next request: less (default), medium or more. */
@@ -607,9 +685,19 @@ class SuggestionEngine
             if ($stream->expired()) {
                 throw new ModelFailure(ModelFailure::TIMEOUT);
             }
+            $this->renewDeeper();
             if ($event->opened !== null) {
                 // What a cancel is charged: the input side as the provider counted it.
                 $run->opened = $event->opened;
+
+                continue;
+            }
+            if ($event->working) {
+                continue;
+            }
+            if ($event->handoff !== null) {
+                // The next attempt, on the fallback's model: a cut-short answer bills its words at that model's price.
+                $run->handoffs[] = ['model' => $event->handoff, 'at' => strlen($run->text)];
 
                 continue;
             }
@@ -932,7 +1020,8 @@ class SuggestionEngine
         }
         [$tokens] = $run->tokens();
         $before = $run->abandoned ?? ['tokens' => self::NO_TOKENS, 'micros' => 0];
-        $run->abandoned = ['tokens' => self::sum($before['tokens'], $tokens), 'micros' => $before['micros'] + Pricing::cost($run->model, $tokens)];
+        // Every attempt it opened, each at its own model's price.
+        $run->abandoned = ['tokens' => self::sum($before['tokens'], $tokens), 'micros' => $before['micros'] + $run->cost($tokens)];
     }
 
     /**
@@ -1001,9 +1090,10 @@ class SuggestionEngine
     // ---------------------------------------------------------------------------------------------------------------
 
     /**
-     * A suggestion with no model call, no cost and no usage (Me's prepared answer, introduction or opening): it takes the
-     * card (a suggestion still being written there ends `superseded`), its start, its words and its end at once, and it
-     * is kept for the report and the rewrites. Its id, or null with suggestions off.
+     * A suggestion with no model call, no cost and no usage (Me's prepared answer, introduction or opening, or a tech
+     * check's reply): it takes the card (a suggestion still being written there ends `superseded`), its start, its words
+     * and its end at once, and it is kept for the report and the rewrites, except a tech check's reply (the relay keeps
+     * none). Its id, or null with suggestions off.
      */
     private function showPrepared(AssistSession $session, string $kind, ?string $turnId, string $text, bool $draft, EventStream $stream, float $t0, string $model = self::PREPARED): ?string
     {
@@ -1029,6 +1119,9 @@ class SuggestionEngine
         $stream->send('suggestion_end', ['suggestion_id' => $id, 'status' => 'done', 'model' => $model,
             'latency' => ['end_of_turn_to_request_ms' => 0.0, 'request_to_first_token_ms' => null, 'end_of_turn_to_first_token_ms' => $shown, 'relay_overhead_ms' => $shown, 'total_ms' => $shown],
             'usage' => $this->report(self::NO_TOKENS, 0, false)]);
+        if ($model === SmallTalk::INSTANT) {
+            return $id;
+        }
         try {
             AssistSuggestion::query()->updateOrCreate(
                 ['assist_session_id' => $session->id, 'suggestion_id' => $id],
@@ -1204,11 +1297,7 @@ class SuggestionEngine
         if ($run->origin->isDeeper()) {
             $marks['route'] = 'go_deeper';
             if ($run->firstSentAt !== null && ! $run->better) {
-                $marks['deeper_units'] = match ($run->tier) {
-                    'best' => 2.5,
-                    'standard' => 1.0,
-                    default => 0.0,
-                };
+                $marks['deeper_units'] = self::deeperUnits((string) ($run->tier ?? 'light'));
             }
         }
         if ($run->refusal !== null) {

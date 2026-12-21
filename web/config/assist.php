@@ -23,8 +23,8 @@ return [
     // `features`), for a plan with no row. The Go deeper tiers follow `live_modes`: Light always, Standard with balanced,
     // Best with deep. Admin › Plans' own counts and features win over these (AssistPlans::config). The owner's rule
     // (CA-A10): at 90% of the month's budget the deep jobs switch to Light, whatever is left of the counts, live Go
-    // deeper included. Get ready switches here (assist_prep.light_from); the relay gets live Go deeper's switch in
-    // V23-21 and the HTTP answers in V23-07.
+    // deeper included. Get ready switches at assist_prep.light_from; live calls at `light_from` below, which the relay
+    // reads from its token (`budget.light_at_cents`, AssistPlans::lightAtCents) and the HTTP answers read directly.
     'plans' => [
         // Since the owner's decision of 2026-12-16: 15 live minutes a month in Fast (one call or several), $0.25 of model
         // budget, as Admin › Plans has it on the server.
@@ -40,6 +40,10 @@ return [
         'personal' => ['claim' => 'ultra', 'live_modes' => ['fast', 'balanced', 'deep', 'max'], 'seconds' => 40 * 3600, 'cents' => 6000, 'practice' => ['seconds' => 10 * 3600, 'cents' => 1000], 'screen_looks' => 200,
             'deeper_units' => 100, 'prep_builds' => 100, 'grace_seconds' => 600, 'features' => ['screen_help', 'project_folder']],
     ],
+
+    // The share of the month's live budget after which the deep jobs run on Light (CA-A10): the relay token's
+    // `budget.light_at_cents` (AssistPlans::lightAtCents), and HTTP mode's switch. One value for both.
+    'light_from' => 0.9,
 
     // The model budget, in US cents, a super admin's relay token carries: they have no Live Assist or Practice limit
     // (AssistPlans::hasNoLimit), and a finite sum keeps the token's budget a plain number. Their usage is still recorded.
