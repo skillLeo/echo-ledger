@@ -1120,6 +1120,38 @@ pub struct Entitlements {
     pub upgrade_request: Option<UpgradeRequest>,
     #[serde(default, deserialize_with = "lenient_list")]
     pub plans: Vec<OfferedPlan>,
+    /// Since 1.9.0-v (V23-15): Call Assistant's tiers and features on this plan, as the relay token has them; none from
+    /// an older server (the rows that need it are left out).
+    #[serde(default, deserialize_with = "lenient")]
+    pub call_assistant: Option<CallAssistantPlan>,
+    /// Since 1.9.0-t (V23-14): Get ready's limits (`limits.prep`, the same as every prep's `limits`), never a meter;
+    /// read by [`Entitlements::from_answer`].
+    #[serde(default, skip_deserializing)]
+    pub prep_limits: Option<PrepLimits>,
+}
+
+/// `call_assistant` in the entitlements (1.9.0-v): the tiers Go deeper and Get ready may use (`light`, `standard`,
+/// `best`), the plan's features (`screen_help`, `project_folder`), and whether the 7-day trial's own counts apply.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallAssistantPlan {
+    #[serde(default, deserialize_with = "lenient_list")]
+    pub tiers: Vec<String>,
+    #[serde(default, deserialize_with = "lenient_list")]
+    pub features: Vec<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub trial: Option<bool>,
+}
+
+impl Entitlements {
+    /// The entitlements from the server's answer: `limits.prep` (Get ready's limits, an object of numbers and tiers) is
+    /// read on its own and is not a meter of `limits`.
+    pub fn from_answer(answer: serde_json::Value) -> crate::error::AppResult<Self> {
+        let prep = answer.pointer("/limits/prep").cloned();
+        let mut entitlements: Entitlements = serde_json::from_value(answer)?;
+        entitlements.limits.remove("prep");
+        entitlements.prep_limits = prep.and_then(|p| serde_json::from_value(p).ok());
+        Ok(entitlements)
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -1935,6 +1967,194 @@ pub struct Prep {
     pub status: String,
     #[serde(default, deserialize_with = "lenient_list")]
     pub documents: Vec<PrepDocument>,
+    /// Get ready (1.9.0-t): how Me introduces themself (the opening's hello).
+    #[serde(default, deserialize_with = "text")]
+    pub my_name: String,
+    /// A client meeting reads its project's brief and memory (the server's default: yes).
+    #[serde(default, deserialize_with = "lenient")]
+    pub use_project: Option<bool>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub keep: Option<bool>,
+    /// The composer's bubbles, in their boxes.
+    #[serde(default, deserialize_with = "lenient_list")]
+    pub items: Vec<PrepItem>,
+    /// What Get ready made of them.
+    #[serde(default, deserialize_with = "lenient")]
+    pub prep: Option<PrepBuild>,
+    /// The plan's limits for preps: the composer shows and keeps to them, never a number of its own.
+    #[serde(default, deserialize_with = "lenient")]
+    pub limits: Option<PrepLimits>,
+}
+
+/// One bubble of a prep's composer (`items[]`, 1.9.0-t): typed text, a file, a photo, a voice note or the saved CV, in its
+/// box (`section`: `job` | `cv` | `extra` | `client_asked` | `my_work` | `notes`). Its words (`text`) come on the single
+/// read and an item's own answers; they are the person's own, shown in the bubble.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrepItem {
+    #[serde(default, deserialize_with = "text")]
+    pub id: String,
+    #[serde(default, deserialize_with = "text")]
+    pub section: String,
+    /// `text` | `file` | `voice` | `saved_cv` | `project`.
+    #[serde(default, deserialize_with = "text")]
+    pub kind: String,
+    #[serde(default, deserialize_with = "lenient")]
+    pub name: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub mime: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub size_bytes: Option<u64>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub pages: Option<u64>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub duration_ms: Option<u64>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub library_file_id: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub language: Option<String>,
+    /// `ready` | `reading` | `failed`.
+    #[serde(default, deserialize_with = "text")]
+    pub status: String,
+    #[serde(default, deserialize_with = "lenient")]
+    pub error: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub edited: Option<bool>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub position: Option<i64>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub text: Option<String>,
+}
+
+impl PrepItem {
+    /// One bubble from an answer: the object itself or under `data`.
+    pub fn from_answer(answer: serde_json::Value) -> crate::error::AppResult<Self> {
+        let object = match answer {
+            serde_json::Value::Object(mut map) if map.get("data").is_some_and(serde_json::Value::is_object) => map.remove("data").unwrap_or_default(),
+            other => other,
+        };
+        serde_json::from_value::<PrepItem>(object).ok().filter(|i| !i.id.is_empty()).ok_or_else(|| crate::error::AppError::msg("The server sent a prep this app can't read."))
+    }
+}
+
+/// What people wrote and said stays out of logs.
+impl std::fmt::Debug for PrepItem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PrepItem").field("id", &self.id).field("section", &self.section).field("kind", &self.kind).field("status", &self.status).finish_non_exhaustive()
+    }
+}
+
+/// `prep` of a prep (1.9.0-t): Get ready's state (`none` | `building` | `ready` | `stale` | `failed`) and, on the single
+/// read, its `result` (what the window shows as "Here's what I understood"). The `pack` is what the live assistant reads:
+/// it goes to the relay, never to a window.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrepBuild {
+    #[serde(default, deserialize_with = "text")]
+    pub status: String,
+    #[serde(default, deserialize_with = "lenient")]
+    pub tier: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub model: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub built_at: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub error: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub notice: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub corrections_used: Option<u64>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub corrections_left: Option<u64>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub result: Option<serde_json::Value>,
+    #[serde(default, skip_serializing, deserialize_with = "lenient")]
+    pub pack: Option<String>,
+}
+
+impl std::fmt::Debug for PrepBuild {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PrepBuild").field("status", &self.status).field("tier", &self.tier).finish_non_exhaustive()
+    }
+}
+
+/// A plan's limits for preps (`limits` of a prep and `limits.prep` of the entitlements, 1.9.0-t): each one only when the
+/// server sent it, so a row it would fill is left out rather than guessed.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrepLimits {
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub files: Option<u64>,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub files_per_box: Option<u64>,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub pages: Option<u64>,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub voice_notes: Option<u64>,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub saved_cvs: Option<u64>,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub voice_notes_month: Option<u64>,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub corrections: Option<u64>,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub file_mb: Option<u64>,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub photo_mb: Option<u64>,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub voice_seconds: Option<u64>,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub item_chars: Option<u64>,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub tiers: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub default_tier: Option<String>,
+}
+
+/// A saved CV ("My documents", `GET /api/assist/library`, 1.9.0-t): reused by later preps.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LibraryFile {
+    #[serde(default, deserialize_with = "text")]
+    pub id: String,
+    #[serde(default, deserialize_with = "text")]
+    pub kind: String,
+    #[serde(default, deserialize_with = "text")]
+    pub name: String,
+    #[serde(default, deserialize_with = "lenient")]
+    pub mime: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub size_bytes: Option<u64>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub pages: Option<u64>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub language: Option<String>,
+    #[serde(default, deserialize_with = "text")]
+    pub status: String,
+    #[serde(default, deserialize_with = "lenient")]
+    pub error: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub created_at: Option<String>,
+}
+
+impl LibraryFile {
+    /// The saved CVs from an answer: a bare array or under `data`; entries that can't be read are left out.
+    pub fn list_from_answer(answer: serde_json::Value) -> Vec<Self> {
+        let items = match answer {
+            serde_json::Value::Array(items) => items,
+            serde_json::Value::Object(mut map) => match map.remove("data") {
+                Some(serde_json::Value::Array(items)) => items,
+                _ => Vec::new(),
+            },
+            _ => Vec::new(),
+        };
+        items.into_iter().filter_map(|i| serde_json::from_value::<LibraryFile>(i).ok()).filter(|f| !f.id.is_empty()).collect()
+    }
+
+    /// One saved CV from an answer: the object itself or under `data`.
+    pub fn from_answer(answer: serde_json::Value) -> crate::error::AppResult<Self> {
+        let object = match answer {
+            serde_json::Value::Object(mut map) if map.get("data").is_some_and(serde_json::Value::is_object) => map.remove("data").unwrap_or_default(),
+            other => other,
+        };
+        serde_json::from_value::<LibraryFile>(object).ok().filter(|f| !f.id.is_empty()).ok_or_else(|| crate::error::AppError::msg("The server sent a document this app can't read."))
+    }
 }
 
 impl Prep {
