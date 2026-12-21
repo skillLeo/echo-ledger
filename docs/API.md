@@ -777,7 +777,10 @@ computer (docs/research/screen-share-privacy.md, docs/SCREEN_SHARE_MATRIX.md). T
   "call", "name": "Google Meet", "domains": ["meet.google.com"], "titles": ["Google Meet", "Meet"], "source_app":
   "google_meet"}]}`, served as share-bars is: a strong `ETag` of the file's bytes, `Cache-Control: private,
   max-age=300`, `304` to a matching `If-None-Match`. `kind`: `call` (named by `name`) | `ai` (`name` null: named by its
-  host). A host matches a site when it is one of its `domains` or under one; `titles` are whole parts of a tab's title,
+  host) | `assessment` (since V23-13: a test or exam page, `name` null; the prompt offers recording only, the Call
+  Assistant never starts there and screen help is refused; one entry per site, so each title names its own domain; a
+  domain may carry a path, `leetcode.com/assessment`, matched on that path only; a list without any gets the app's
+  built-in ones; an app ignores a `kind` it doesn't know). A host matches a site when it is one of its `domains` or under one; `titles` are whole parts of a tab's title,
   at its start or end, any case; `source_app` is the source it records as, or null. The file is
   web/resources/data/call-sites.json, the same list the desktop app ships as its fallback; the app uses the newer one.
 

@@ -1025,24 +1025,34 @@ async function render() {
   const { emit } = await import("@tauri-apps/api/event");
   // What the core would send later (a kept screen…), for a screenshot script: `window.fixtureEmit(event, payload)`.
   (window as unknown as { fixtureEmit: typeof emit }).fixtureEmit = emit;
-  root.render(
+  // "&mic=…": the prompt's window alone, its own page as in the app (it sets its own direction, right to left in Urdu).
+  if (params.get("mic")) {
+    root.render(
+      <div className="screens-canvas">
+        <div className="screens-window" style={{ width: 352, height: 372, visibility: "hidden" }} />
+        <div className="screens-window" data-screens-review="" style={{ width: 360, height: 320 }}><MicPromptApp /></div>
+      </div>,
+    );
+  } else root.render(
     <div className="screens-canvas">
       <div className="screens-window" style={{ width: 352, height: 372 }}><PillApp /></div>
-      <div className="screens-window" data-screens-review="" style={params.get("mic") ? { width: 360, height: 320 } : ux12 === "1" ? { width: 344, height: screen === "controls-group" ? 168 : screen === "controls-always" ? 140 : 96 } : { width: 360, height: 340 }}>{params.get("mic") ? <MicPromptApp /> : <ReviewApp />}</div>
+      <div className="screens-window" data-screens-review="" style={ux12 === "1" ? { width: 344, height: screen === "controls-group" ? 168 : screen === "controls-always" ? 140 : 96 } : { width: 360, height: 340 }}><ReviewApp /></div>
       {/* With ca_privacy_v2 ("&share=…") the captions are 18 px taller for their screen-share line. */}
       <div className="screens-window" style={{ width: 560, height: params.get("share") ? 168 : 150 }}><OverlayApp /></div>
     </div>,
   );
-  // "&mic=app|meet|site|tab|prep" (CA-A6): the "Record?" prompt's second look as the core sends it for Slack, Google
-  // Meet in Chrome, claude.ai in Chrome (an AI site), a Chrome tab whose site can't be told, and Meet with a prep ready.
+  // "&mic=app|meet|site|tab|prep|exam|never" (CA-A6, V23-13): the "Record?" prompt's second look as the core sends it for
+  // Slack, Google Meet in Chrome, claude.ai in Chrome (an AI site; "never": after Never for it), a Chrome tab whose site
+  // can't be told, Meet with a prep ready, and a test page (hackerrank.com).
   const mic = params.get("mic");
   if (mic) {
     const base = { id: `mic-${mic}`, name: "com.google.Chrome", app: "Google Chrome", browser: true, site: null as string | null, product: null as string | null, mark: null as string | null,
-      canRule: true, ai: false, v2: true, assist: true, prep: null as { id: string; title: string } | null, seconds: 600 };
+      canRule: true, ai: false, assessment: false, v2: true, assist: true, prep: null as { id: string; title: string } | null, seconds: 600 };
     const payload = mic === "app" ? { ...base, name: "com.tinyspeck.slackmacgap", app: "Slack", browser: false, mark: "slack" }
       : mic === "meet" ? { ...base, site: "meet.google.com", product: "Google Meet", mark: "google_meet" }
         : mic === "prep" ? { ...base, site: "meet.google.com", product: "Google Meet", mark: "google_meet", prep: { id: "p1", title: "Mehran Foods call" } }
-          : mic === "site" ? { ...base, site: "claude.ai", ai: true }
+          : mic === "site" || mic === "never" ? { ...base, site: "claude.ai", ai: true }
+            : mic === "exam" ? { ...base, site: "hackerrank.com", assessment: true }
             : { ...base, canRule: false };
     window.setTimeout(() => void emit("ask:show", payload), 600);
   }

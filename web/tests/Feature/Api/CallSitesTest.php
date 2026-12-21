@@ -12,7 +12,7 @@ uses(ApiClient::class);
 /*
 | GET /api/config/call-sites (CA-A6): the web calling sites the desktop's "Record?" prompt names, served from
 | resources/data/call-sites.json as GET /api/config/share-bars serves its file. The desktop ships the same list
-| (desktop/src-tauri/data/call-sites.json) and reads the server's with src/detect/web_calls.rs.
+| (built from this file) and reads the server's with src/detect/web_calls.rs.
 */
 
 /** @return array<string, mixed> */
@@ -60,14 +60,16 @@ it('keeps the file in the shape the desktop reads, every site whole', function (
         $where = 'site '.($site['id'] ?? $i);
         expect(array_keys($site))->toBe(['id', 'kind', 'name', 'domains', 'titles', 'source_app'], $where)
             ->and($site['id'])->toBeString()->toMatch('/^[a-z0-9_]+$/', $where)
-            ->and($site['kind'])->toBeIn(['call', 'ai'], $where)
+            ->and($site['kind'])->toBeIn(['call', 'ai', 'assessment'], $where)
             ->and($site['name'] === null || (is_string($site['name']) && $site['name'] !== ''))->toBeTrue($where.': name')
             ->and($site['source_app'] === null || (is_string($site['source_app']) && preg_match('/^[a-z0-9_]+$/', $site['source_app']) === 1))->toBeTrue($where.': source_app')
             ->and($site['domains'])->toBeArray()->not->toBeEmpty($where)
             ->and($site['titles'])->toBeArray($where);
-        // The desktop leaves out a site with a domain it can't read: every one has a dot, no capitals and no path.
+        // The desktop leaves out a site with a domain it can't read: every one has a dot and no capitals; only the
+        // assessment group may name a path (leetcode.com/assessment).
         foreach ($site['domains'] as $domain) {
-            expect($domain)->toBeString()->toMatch('/^([a-z0-9-]+\.)+[a-z]{2,}$/', $where);
+            $pattern = $site['kind'] === 'assessment' ? '/^([a-z0-9-]+\.)+[a-z]{2,}(\/[a-z0-9-]+)*$/' : '/^([a-z0-9-]+\.)+[a-z]{2,}$/';
+            expect($domain)->toBeString()->toMatch($pattern, $where);
             $domains[] = $domain;
         }
         foreach ($site['titles'] as $title) {
