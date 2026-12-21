@@ -81,8 +81,8 @@ pub struct BudgetClaim {
     pub cents_left: u64,
     /// The month's Light line, in US cents left: once what is left (less what this session spent since) is at or below
     /// it, the deep jobs run on Light (CA-A10: 90 % of the month's budget spent). The server works it out from its one
-    /// setting, which its HTTP mode reads too, so both switch at the same point. Absent: no such switch (the super
-    /// admin, or a server before it).
+    /// setting (HTTP mode follows the same rule from V23-07). Absent: no such switch (the super admin, or a server
+    /// before it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub light_at_cents: Option<u64>,
 }

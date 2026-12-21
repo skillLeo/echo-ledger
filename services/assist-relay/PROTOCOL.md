@@ -60,14 +60,18 @@ Ultra every mode; a Practice session, `practice: true`, gets `fast` on every pla
 arrival), `practice`, `screen_looks_left` (optional: screen-help pictures left this month), `iat`, `exp`
 (`exp − iat` at most 900 s, 30 s of clock leeway), `jti`.
 
-Plan claims (since V23-21, all optional; absent, the relay behaves as before):
+Plan claims (since 1.9.0-w, all optional; absent, the relay behaves as before):
 
 - `tiers`: the Go deeper tiers the plan gives, from `light`, `standard`, `best`. Absent: the plan's modes decide
   (Standard with `balanced`, Best with `deep`). A tier not listed is never used, for the card's Go deeper and for
   screen help's alike; the app gets `upgrade_hint` `tier_locked`. A plan with neither `standard` nor `best` (Free)
   has no Go deeper (CA-A10): the card's Go deeper and the `deeper` rewrite get `upgrade_hint` (`code:
-  "tier_locked"`, `tier: "standard"`) and nothing starts; screen help with `deeper: true` or project files gets the
-  same hint and then `error tier_locked`. Fast answers and plain looks go on.
+  "tier_locked"`, `tier: "standard"`). In an app that shows that line itself (`settings.app_features` has
+  `upgrade_hint`, below) nothing starts; an older app, which shows no line for the code, still gets the Light answer
+  it always had (the fast model, no unit counted), so its press is never silent. Screen help with `deeper: true` or
+  project files gets the same hint and then `error tier_locked`, in every app (screen help is newer than the code).
+  Fast answers and plain looks go on. **Deploy order:** the relay first (with no app declaring `upgrade_hint` nothing
+  changes for anyone), then the apps that show the line and declare it.
 - `deeper_left`: Go deeper units left this month, shared by the card's Go deeper, the `deeper` rewrite, screen help
   with `deeper: true` and screen help with project files: a Standard answer is 1 unit, a Best one 2.5, one on the fast
   model none. The relay counts an answer once its first words reach the card and keeps the count in the session's
@@ -78,10 +82,11 @@ Plan claims (since V23-21, all optional; absent, the relay behaves as before):
   with screen help's Go deeper, kept across reconnects); at the cap, `upgrade_hint` `deeper_used_up`. Best steps to Standard when only Standard's unit is
   left; with not even that, refused at once: `upgrade_hint` `deeper_used_up` for the card's Go deeper, `error
   deeper_used_up` for screen help. Fast answers and plain looks go on. Absent: not counted (the super admin, or a
-  server before V23-21). A token with `tiers` and no `deeper_left` is the super admin's: no session cap applies to
+  server before 1.9.0-w). A token with `tiers` and no `deeper_left` is the super admin's: no session cap applies to
   it either (Go deeper's `deeper_per_session`, screen help's `looks_per_session`).
 - `budget.light_at_cents`: the month's Light line (CA-A10: 90 % of the month's budget spent), in US cents left. The
-  server works it out from its one setting, which its HTTP mode reads too, so both switch at the same point. Once
+  server works it out from its one setting (config/assist.php `light_from`); HTTP mode follows the same rule from
+  V23-07. Once
   what the token has left, less what the session spent since, is at or below it, the deep jobs run on Light: the
   mode steps down to `fast` (`mode_changed`, `reason: "budget"`), the card's Go deeper and screen help's run on the
   fast model (quietly: no `upgrade_hint`, no unit counted, their usage records without `deeper`), plain looks on
@@ -187,6 +192,10 @@ relay had (an empty string or list clears it). Send it once after `ready` and ag
   takes the marks out as the words stream, so an older card reads plain sentences. `suggestion_end` lists the key
   words either way. `practice_level` (since 1.9.0-t): `gentle` (default) | `real` | `tough` (see `practice_next`).
   `ui_language` (since 1.9.0-t): `en` (default) | `ur`, the language of practice feedback's own words.
+  `app_features` (since 1.9.0-w): a list of what the app shows itself; each one sent replaces the list before, and
+  names this relay doesn't know are ignored. `upgrade_hint`: the app shows `upgrade_hint` as its one line, so a Go
+  deeper the plan doesn't give starts nothing (see "Plan claims"). Send it in the first `context_update` (and again
+  after a reconnect to a new relay process: the relay keeps it for the session).
 - Every setting changes from the next suggestion on, during the call, without a new session; a suggestion already
   running keeps its settings. The app remembers the style and thinking level for the next call (a prep's own style
   wins).
@@ -537,7 +546,8 @@ back while they could still be `SKIP`), and a draft's upgrade is dropped.
 ### `upgrade_hint`
 
 `{"type": "upgrade_hint", "seq": 33, "code": "tier_locked", "tier": "standard"}`: Go deeper ran on a lighter model
-than asked because the plan doesn't have `tier`, or (a plan without Go deeper, Free) nothing ran. A code; the app
+than asked because the plan doesn't have `tier`, or (a plan without Go deeper, Free, in an app that declares
+`settings.app_features: ["upgrade_hint"]`) nothing ran; an older app gets the Light answer with it. A code; the app
 holds the sentence ("Go deeper is in Pro.") and shows it as one line, never a pop-up.
 
 - `code: "deeper_used_up"` (since V23-21): this month's Go deeper is used up (`deeper_left`); `tier` is the one

@@ -102,8 +102,8 @@ final class RelayToken
             $claims['deeper_left'] = (float) $this->plans->deeperLeft($session->workspace_id, $session->user_id);
             $claims['grace_left_secs'] = $this->plans->graceLeft($session->workspace_id, $session->user_id, $session->practice);
         }
-        // Since V23-21: the month's Light line (CA-A10, 90% of the live budget spent), from the one setting HTTP mode
-        // reads too; none where nothing switches (Practice, Free, the super admin).
+        // Since 1.9.0-w: the month's Light line (CA-A10, 90% of the live budget spent), from the one setting (HTTP mode
+        // follows the same rule from V23-07); none where nothing switches (Practice, Free, the super admin).
         $line = $this->plans->lightAtCents($session->workspace_id, $session->user_id, $session->practice);
         if ($line !== null) {
             $claims['budget']['light_at_cents'] = $line;

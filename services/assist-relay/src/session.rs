@@ -601,6 +601,9 @@ pub(crate) struct Engine {
     /// The model Go deeper uses, as I chose it (`settings.deeper`), and the tier the next one runs on.
     deeper_choice: DeeperTier,
     deeper_tier: DeeperTier,
+    /// The app shows the upgrade line (`settings.app_features` has `upgrade_hint`): a Go deeper the plan doesn't give
+    /// gets only `upgrade_hint` and nothing starts. An older app gets the Light answer it always had, with the code.
+    shows_upgrade_hint: bool,
     /// The last Go deeper (`deeper_gap_ms` apart).
     last_deeper_at: Option<Instant>,
     /// The month's live minutes ran out during the call: Light answers go on until this moment (`grace_minutes`).
@@ -721,6 +724,7 @@ impl Engine {
             me_speaking_until: None,
             deeper_choice: DeeperTier::default(),
             deeper_tier: DeeperTier::default(),
+            shows_upgrade_hint: false,
             last_deeper_at: None,
             last_answer_at: Instant::now(),
             grace_until: None,
@@ -1090,6 +1094,9 @@ impl Engine {
             }
             if let Some(tier) = settings.deeper {
                 self.deeper_choice = tier;
+            }
+            if let Some(features) = settings.app_features {
+                self.shows_upgrade_hint = features.upgrade_hint;
             }
             if let Some(level) = settings.thinking {
                 // Older apps still send it: kept and told back, and it changes nothing in a request (live answers
@@ -1493,39 +1500,45 @@ impl Engine {
             self.error(ErrorMessage::new("nothing_to_rewrite", "There is no finished suggestion to go deeper on yet."));
             return;
         };
-        if !self.plan_has_deeper() {
-            // Free has no Go deeper (CA-A10): the upgrade line's code, and nothing starts. Fast answers go on.
-            self.emit(ServerMessage::UpgradeHint(UpgradeHint::tier("tier_locked", DeeperTier::Standard.as_str())));
-            return;
-        }
         let (has_best, has_standard) = (self.has_tier(DeeperTier::Best), self.has_tier(DeeperTier::Standard));
         let has = |tier: DeeperTier| match tier {
             DeeperTier::Best => has_best,
             DeeperTier::Standard => has_standard,
             DeeperTier::Light => true,
         };
-        // The budget ladder steps the deep jobs down first: a mode stepped down for budget lowers the tier quietly.
-        let budget_cap = self.effective.mode().map_or(DeeperTier::Light, mode_tier);
-        let tier = match self.deeper_choice {
-            DeeperTier::Best if has(DeeperTier::Best) => DeeperTier::Best,
-            DeeperTier::Best | DeeperTier::Standard if has(DeeperTier::Standard) => {
-                if self.deeper_choice == DeeperTier::Best {
-                    self.emit(ServerMessage::UpgradeHint(UpgradeHint::tier("tier_locked", "best")));
-                }
-                DeeperTier::Standard
+        let mut tier = if !self.plan_has_deeper() {
+            // Free has no Go deeper (CA-A10): the upgrade line's code. An app that shows it gets only that, and nothing
+            // starts; an older app keeps the Light answer it always had (it ignores the code). Fast answers go on.
+            self.emit(ServerMessage::UpgradeHint(UpgradeHint::tier("tier_locked", DeeperTier::Standard.as_str())));
+            if self.shows_upgrade_hint {
+                return;
             }
-            choice => {
-                if choice != DeeperTier::Light {
-                    self.emit(ServerMessage::UpgradeHint(UpgradeHint::tier("tier_locked", "standard")));
+            DeeperTier::Light
+        } else if self.light_zone() {
+            // Past the month's 90 % line Go deeper runs on Light, quietly: no upgrade line (whatever tier was asked
+            // for), no unit.
+            DeeperTier::Light
+        } else {
+            let tier = match self.deeper_choice {
+                DeeperTier::Best if has(DeeperTier::Best) => DeeperTier::Best,
+                DeeperTier::Best | DeeperTier::Standard if has(DeeperTier::Standard) => {
+                    if self.deeper_choice == DeeperTier::Best {
+                        self.emit(ServerMessage::UpgradeHint(UpgradeHint::tier("tier_locked", "best")));
+                    }
+                    DeeperTier::Standard
                 }
-                DeeperTier::Light
-            }
+                choice => {
+                    if choice != DeeperTier::Light {
+                        self.emit(ServerMessage::UpgradeHint(UpgradeHint::tier("tier_locked", "standard")));
+                    }
+                    DeeperTier::Light
+                }
+            };
+            // The budget ladder steps the deep jobs down first: a mode stepped down for budget lowers the tier
+            // quietly.
+            let budget_cap = self.effective.mode().map_or(DeeperTier::Light, mode_tier);
+            if self.budget_limited { tier.min(budget_cap) } else { tier }
         };
-        let mut tier = if self.budget_limited { tier.min(budget_cap) } else { tier };
-        if self.light_zone() {
-            // Past the month's 90 % line Go deeper runs on Light, quietly: no upgrade line, no unit.
-            tier = DeeperTier::Light;
-        }
         // The month's Go deeper (Standard 1 unit, Best 2.5): Best steps to Standard when only Standard's unit is
         // left; nothing left, refused at once. Fast answers go on.
         if let Some(left) = self.deeper_units_left() {
@@ -2441,13 +2454,16 @@ impl Engine {
             // first (its estimate when the provider sent no counts), unless the provider turned the request away
             // unprocessed (rate limited, or no key): that bills nothing.
             let config = self.config();
-            let abandoned = match error {
-                ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected => None,
-                _ => {
-                    let spent = active.estimate(&config);
-                    Some(spent.iter().fold((Usage::default(), 0u64), |(usage, cost), (_, one, micros)| (add_usage(usage, *one), cost.saturating_add(*micros))))
-                }
+            let spent = match error {
+                ProviderError::NotConfigured(_) | ProviderError::RateLimited | ProviderError::Invalid | ProviderError::ImageRejected => Vec::new(),
+                _ => active
+                    .estimate(&config)
+                    .into_iter()
+                    .map(|(model, usage, micros)| (if model.is_empty() { active.model.clone() } else { model }, usage, micros))
+                    .collect(),
             };
+            let abandoned = (!spent.is_empty())
+                .then(|| spent.iter().fold((Usage::default(), 0u64), |(usage, cost), (_, one, micros)| (add_usage(usage, *one), cost.saturating_add(*micros))));
             let attempt = active.attempt + 1;
             // The fallback answers on the same route, within what was held back for it.
             let lane = self.lane(active.lane.route, &fallback, active.mode, &active.origin);
@@ -2478,9 +2494,9 @@ impl Engine {
                     active.abandoned = Some((add_usage(before, usage), before_cost.saturating_add(cost)));
                 }
             }
-            if let Some((_, cost)) = abandoned {
-                let model = self.active.get(id).map(|a| a.model.clone()).unwrap_or_default();
-                self.add_spend(cost, &model);
+            // Each abandoned attempt is spent on its own model (the one it ran on, not the fallback taking over).
+            for (model, _, micros) in spent {
+                self.add_spend(micros, &model);
             }
             return;
         }
@@ -2960,8 +2976,20 @@ impl Engine {
             }
             _ if active.usage_complete && active.usage.is_some() => {
                 let usage = active.usage.unwrap_or_default();
-                let cost = config.model(&active.model).map_or(0, |spec| cost_micros(spec, &usage));
-                self.add_spend(cost, &active.model);
+                // Handed over (the provider's server-side fallback) without each attempt's counts: the whole answer
+                // at the dearest model involved, so a handover never bills less than it cost.
+                // A model the provider didn't name, or this relay doesn't price, counts as the dearest one it knows.
+                let (model, cost) = if active.handoffs.is_empty() {
+                    (active.model.clone(), config.model(&active.model).map_or(0, |spec| cost_micros(spec, &usage)))
+                } else {
+                    std::iter::once(&active.model)
+                        .chain(active.handoffs.iter().map(|(model, _)| model))
+                        .map(|model| (model, priced(&config, model, &usage)))
+                        .fold((active.model.clone(), 0u64), |dearest, (model, cost)| {
+                            if cost > dearest.1 { (if model.is_empty() { active.model.clone() } else { model.clone() }, cost) } else { dearest }
+                        })
+                };
+                self.add_spend(cost, &model);
                 (usage, cost, false)
             }
             // No final counts (a cancel, a failure, a provider that sends none): every opened attempt's estimate, each
@@ -3103,7 +3131,7 @@ impl Engine {
     }
 
     /// Whether the month's money is past its Light line (90 % spent): what is left on the token, less what this session
-    /// spent since, is at most the token's `budget.light_at_cents` (the server's one setting, which HTTP mode reads too).
+    /// spent since, is at most the token's `budget.light_at_cents` (from the server's one setting).
     /// Never without the claim.
     fn light_zone(&self) -> bool {
         self.claims.budget.light_at_cents.is_some_and(|line| self.budget_left() <= line.saturating_mul(10_000))

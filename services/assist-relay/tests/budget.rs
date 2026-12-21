@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use assist_relay::auth::{BudgetClaim, Claims};
 use assist_relay::config::RelayConfig;
-use assist_relay::domain::ProviderKind;
+use assist_relay::budget::{cost_micros, micros_to_usd};
+use assist_relay::domain::{Mode, Plan, ProviderKind};
 use assist_relay::internal::Report;
 use assist_relay::provider::{MockBehavior, ProviderError};
 use common::*;
@@ -131,13 +132,14 @@ async fn a_screen_go_deeper_draws_on_the_same_month_s_count() {
 
 #[tokio::test(start_paused = true)]
 async fn tiers_and_features_come_from_the_token_and_refusals_are_codes() {
-    // An Ultra token whose tiers say Light only (Free's): Go deeper is the upgrade line and nothing starts, on the card
-    // and on the screen; fast answers and plain looks go on.
+    // An Ultra token whose tiers say Light only (Free's), in an app that shows the upgrade line: Go deeper is that line
+    // and nothing starts, on the card and on the screen; fast answers and plain looks go on.
     let h = harness(quiet_config());
     let mut token = claims("s-tiers");
     token.tiers = Some(vec!["light".into()]);
     let mut s = h.connect(token);
     ready(&mut s).await;
+    s.send(json!({"type": "context_update", "settings": {"app_features": ["upgrade_hint"]}})).await;
     s.send(final_turn("o-1", "other", QUESTION)).await;
     s.until("suggestion_end").await;
     s.send(json!({"type": "go_deeper"})).await;
@@ -585,6 +587,26 @@ async fn at_ninety_percent_of_the_month_s_money_the_deep_jobs_run_light_with_one
         let seen = s.drain(Duration::from_secs(1)).await;
         assert!(of_type(&seen, "notice").is_empty(), "{session}: {seen:?}");
     }
+
+    // Pro asking for Best past the line: Light, and no upgrade line for the tier it doesn't have (the line decides
+    // first).
+    let (config, mut token) = month_of_100_usd("s-light-pro", 1_000);
+    token.plan = Plan::Pro;
+    token.modes = vec![Mode::Fast, Mode::Balanced];
+    token.tiers = Some(vec!["light".into(), "standard".into()]);
+    let h = harness(config);
+    let mut s = h.connect(token);
+    ready(&mut s).await;
+    s.send(json!({"type": "context_update", "settings": {"deeper": "best", "app_features": ["upgrade_hint"]}})).await;
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+    s.send(json!({"type": "go_deeper"})).await;
+    let deeper = s.until("suggestion_end").await;
+    assert!(of_type(&deeper, "upgrade_hint").is_empty(), "{deeper:?}");
+    let start = deeper.iter().find(|m| m["kind"] == "deeper").expect("a Go deeper starts");
+    assert_eq!(start["model"], "claude-haiku-5-5", "{deeper:?}");
+    assert_eq!(deeper.last().unwrap()["status"], "done");
+    assert!(units(&h).is_empty(), "{:?}", units(&h));
 }
 
 #[tokio::test(start_paused = true)]
@@ -659,4 +681,32 @@ async fn a_cancelled_go_deeper_bills_its_thinking_room_and_every_attempt_at_its_
         })
         .expect("its usage record");
     assert_eq!(record.cost_usd, end["usage"]["cost_usd"].as_f64().unwrap(), "the server is told the same");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_handed_over_answer_with_only_the_total_counts_is_billed_at_the_dearest_model_involved() {
+    // Sonnet hands over to Opus and the answer completes with the whole answer's counts but not each attempt's: the
+    // whole of it at Opus's price, never at Sonnet's.
+    let config = quiet_config();
+    let opus = config.models["claude-opus-5-5"].clone();
+    let sonnet = config.models["claude-sonnet-5-5"].clone();
+    let h = harness(config);
+    let mut s = h.connect(claims("s-handoff-total"));
+    ready(&mut s).await;
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+    h.mock(ProviderKind::Anthropic).push(MockBehavior::HandoffThenDone(4, "claude-opus-5-5".into()));
+    s.send(json!({"type": "go_deeper"})).await;
+    let start = s.next().await;
+    assert_eq!(start["model"], "claude-sonnet-5-5");
+    let end = s.until("suggestion_end").await.pop().unwrap();
+    assert_eq!((end["status"].as_str(), end["usage"]["estimated"].as_bool()), (Some("done"), Some(false)), "{end}");
+    let usage = assist_relay::provider::Usage {
+        input_tokens: end["usage"]["input_tokens"].as_u64().unwrap() as u32,
+        cached_input_tokens: end["usage"]["cached_input_tokens"].as_u64().unwrap() as u32,
+        cache_write_tokens: end["usage"]["cache_write_tokens"].as_u64().unwrap() as u32,
+        output_tokens: end["usage"]["output_tokens"].as_u64().unwrap() as u32,
+    };
+    assert!(cost_micros(&opus, &usage) > cost_micros(&sonnet, &usage), "Opus is the dearer one here");
+    assert_eq!(end["usage"]["cost_usd"].as_f64().unwrap(), micros_to_usd(cost_micros(&opus, &usage)), "{end}");
 }

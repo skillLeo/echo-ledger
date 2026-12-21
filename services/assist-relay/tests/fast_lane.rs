@@ -86,13 +86,15 @@ async fn go_deeper_streams_on_the_plan_s_heavier_model_and_best_uses_opus() {
 
 #[tokio::test(start_paused = true)]
 async fn go_deeper_on_a_plan_without_it_is_the_upgrade_line_and_pro_asking_for_best_gets_standard() {
-    // Free has no Go deeper (CA-A10): the upgrade line's code, and nothing starts.
+    // Free has no Go deeper (CA-A10): an app that shows the upgrade line (`app_features`) gets its code, and nothing
+    // starts.
     let h = harness(RelayConfig::built_in());
     let mut free = claims("s-deeper-free");
     free.plan = Plan::Free;
     free.modes = vec![Mode::Fast];
-    let mut s = h.connect(free);
+    let mut s = h.connect(free.clone());
     ready(&mut s).await;
+    s.send(json!({"type": "context_update", "settings": {"app_features": ["upgrade_hint", "something_newer"]}})).await;
     s.send(final_turn("o-1", "other", QUESTION)).await;
     s.until("suggestion_end").await;
     let asked = h.mock(ProviderKind::Anthropic).requests().len();
@@ -101,6 +103,21 @@ async fn go_deeper_on_a_plan_without_it_is_the_upgrade_line_and_pro_asking_for_b
     assert_eq!(hint, json!({"type": "upgrade_hint", "code": "tier_locked", "tier": "standard"}), "a code, never a sentence");
     assert!(s.drain(Duration::from_secs(1)).await.is_empty(), "no Go deeper starts");
     assert_eq!(h.mock(ProviderKind::Anthropic).requests().len(), asked, "no model is asked");
+
+    // An older app, which shows no upgrade line, keeps the Light answer it always had (the code comes too; it ignores
+    // it), so the press is never silent. No unit is counted.
+    let h = harness(RelayConfig::built_in());
+    free.sid = "s-deeper-free-old".into();
+    let mut s = h.connect(free);
+    ready(&mut s).await;
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+    s.send(json!({"type": "go_deeper"})).await;
+    assert_eq!(s.next().await, json!({"type": "upgrade_hint", "code": "tier_locked", "tier": "standard"}));
+    let start = s.next().await;
+    assert_eq!((start["kind"].as_str(), start["model"].as_str()), (Some("deeper"), Some("claude-haiku-5-5")), "{start}");
+    let end = s.until("suggestion_end").await.pop().unwrap();
+    assert_eq!(end["status"], "done", "{end}");
 
     // Pro asking for Best gets Standard, and the hint says so.
     let h = harness(RelayConfig::built_in());

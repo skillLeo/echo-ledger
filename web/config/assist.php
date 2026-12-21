@@ -24,7 +24,8 @@ return [
     // Best with deep. Admin › Plans' own counts and features win over these (AssistPlans::config). The owner's rule
     // (CA-A10): at 90% of the month's budget the deep jobs switch to Light, whatever is left of the counts, live Go
     // deeper included. Get ready switches at assist_prep.light_from; live calls at `light_from` below, which the relay
-    // reads from its token (`budget.light_at_cents`, AssistPlans::lightAtCents) and the HTTP answers read directly.
+    // reads from its token (`budget.light_at_cents`, AssistPlans::lightAtCents). HTTP mode follows the same rule from
+    // V23-07.
     'plans' => [
         // Since the owner's decision of 2026-12-16: 15 live minutes a month in Fast (one call or several), $0.25 of model
         // budget, as Admin › Plans has it on the server.
