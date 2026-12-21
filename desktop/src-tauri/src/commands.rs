@@ -1443,6 +1443,8 @@ pub struct AskPayload {
     pub can_rule: bool,
     /// An AI chat or voice site: "Never for" comes first.
     pub ai: bool,
+    /// A test or exam page (the assessment group): recording only, never the Assistant.
+    pub assessment: bool,
     /// The second look (`ca_mic_prompt_v2`): at the top right, Record + Assistant, 12 s that count as Not now.
     pub v2: bool,
     /// Whether the Assistant can start with it (Live Assist on).
@@ -1467,10 +1469,16 @@ pub async fn ask_answer(app: AppHandle, id: String, answer: String) -> AppResult
     Ok(())
 }
 
-/// The pointer over the unknown-app chip or its menu (`over`), or gone from it: the chip stays while it is there.
+/// The "Record?" prompt's menu open, or its keys' focus in it (`over`), or neither: the prompt stays while it is.
 #[tauri::command]
 pub fn ask_hold(app: AppHandle, id: String, over: bool) {
     crate::detect::hold_ask(&app, &id, over);
+}
+
+/// Undo on "… won't be asked about again" (V23-13): the rules as they were before Never for …, and the prompt goes.
+#[tauri::command]
+pub fn ask_undo(app: AppHandle, id: String) -> AppResult<()> {
+    crate::detect::undo_never(&app, &id)
 }
 
 /// The caption window's Retry: captions were reconnecting or unavailable; one more try (within the start window).

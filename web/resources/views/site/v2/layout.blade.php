@@ -34,7 +34,7 @@
     <div class="s-wrap s-header-row">
         <a class="s-brand" href="{{ route('site.home', $keep) }}">@brand</a>
         <nav class="s-nav" aria-label="{{ __('Site') }}">
-            <a href="{{ route('site.interview-coach') }}" @if ($here('site.interview-coach')) aria-current="page" @endif>{{ __('Interview coach') }}</a>
+            <a href="{{ route('site.interview-coach') }}" @if ($here('site.interview-coach')) aria-current="page" @endif>{{ \App\Support\AssistName::site('Call Assistant', 'Interview coach') }}</a>
             <a href="{{ route('site.pricing', $keep) }}" @if ($here('site.pricing')) aria-current="page" @endif>{{ __('Pricing') }}</a>
             <a href="{{ route('downloads', $keep) }}" @if ($here('downloads')) aria-current="page" @endif>{{ __('Download') }}</a>
             <a href="{{ url('/app') }}">{{ __('Sign in') }}</a>
@@ -48,7 +48,7 @@
 <footer class="s-footer">
     <div class="s-wrap">
         <nav class="s-footer-row" aria-label="{{ __('More about :name', ['name' => \App\Support\Brand::name()]) }}">
-            <a href="{{ route('site.interview-coach') }}">{{ __('Interview coach') }}</a>
+            <a href="{{ route('site.interview-coach') }}">{{ \App\Support\AssistName::site('Call Assistant', 'Interview coach') }}</a>
             <a href="{{ route('site.pricing', $keep) }}">{{ __('Pricing') }}</a>
             <a href="{{ route('downloads', $keep) }}">{{ __('Download') }}</a>
             <a href="{{ route('site.about') }}">{{ __('About') }}</a>

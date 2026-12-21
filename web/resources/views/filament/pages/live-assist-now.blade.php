@@ -1,4 +1,4 @@
-{{-- Live Assist right now, for the super admin (App\Services\Assist\AssistMonitor, plan B4). States, times and numbers only. --}}
+{{-- Call Assistant right now, for the super admin (App\Services\Assist\AssistMonitor, plan B4). States, times and numbers only. --}}
 @php
     $r = $now['relay'];
     $s = $now['sessions'];
@@ -30,7 +30,7 @@
                         <div style="font-size:.75rem;margin-top:.25rem">{{ $r['latest']['error'] }}</div>
                     @endif
                 @elseif ($r['status'] === 'not_set')
-                    <div style="font-size:.75rem;opacity:.7;margin-top:.25rem">{{-- Escaped but for quotes, so the English stays byte for byte as it was. --}}{!! htmlspecialchars(__("Set the relay's address in Settings → Live Assist."), ENT_NOQUOTES) !!}</div>
+                    <div style="font-size:.75rem;opacity:.7;margin-top:.25rem">{{-- Escaped but for quotes, so the English stays byte for byte as it was. --}}{!! htmlspecialchars(__("Set the relay's address in Settings → Call Assistant."), ENT_NOQUOTES) !!}</div>
                 @endif
             </div>
             <div>

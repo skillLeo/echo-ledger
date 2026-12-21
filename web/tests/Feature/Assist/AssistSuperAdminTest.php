@@ -110,7 +110,7 @@ it('gives a super admin\'s HTTP-mode session the mode asked for, never captions 
 
 it('sends no 80% alert about a super admin, and still alerts about a customer', function () {
     $boss = Fx::superAdmin(['email' => 'boss@example.test']);
-    $alerts = fn (): int => $boss->notifications()->get()->filter(fn (DatabaseNotification $n): bool => str_contains((string) json_encode($n->data), 'Live Assist at 80%'))->count();
+    $alerts = fn (): int => $boss->notifications()->get()->filter(fn (DatabaseNotification $n): bool => str_contains((string) json_encode($n->data), 'Call Assistant at 80%'))->count();
     foreach (['super' => true, 'customer' => false] as $key => $super) {
         $device = assistPerson('business');
         if ($super) {

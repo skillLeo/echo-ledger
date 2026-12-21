@@ -140,6 +140,7 @@ fn the_explainer_built_by_the_core_uses_the_decision_and_reason_names_the_ui_dec
         render_active: render,
         titles: vec![title.into()],
         urls: vec![],
+        test_page: false,
     };
     let meet = chrome(true, "Meet - abc-defg-hij - Google Chrome");
     let unknown = chrome(false, "Some page - Google Chrome");
@@ -225,6 +226,7 @@ fn the_record_prompt_s_payload_has_exactly_the_members_the_ui_declares() {
         render_active: true,
         titles: Vec::new(),
         urls: hosts_only(&["https://meet.google.com/abc".to_string()]),
+        test_page: false,
     };
     let chip = chip_subject(&tab, None, &CallSites::fallback());
     let prep = ("p1".to_string(), "Mehran Foods call".to_string());

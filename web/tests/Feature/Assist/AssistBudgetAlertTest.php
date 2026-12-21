@@ -89,7 +89,7 @@ it('tells the staff who see usage once a month when a person passes 80% of their
     expect(budgetAlerts($blind))->toHaveCount(0)->and(budgetAlerts($person))->toHaveCount(0)
         ->and($person->notifications()->get()->map(fn (DatabaseNotification $n): ?string => ActivityFeed::kindOf($n))->all())->toBe(['device_paired']);
     $item = ActivityFeed::payload(budgetAlerts($boss)->sole());
-    expect($item)->toMatchArray(['title' => 'Live Assist at 80% of a monthly budget', 'body' => 'Sara Khan (sara@example.test) used $12.00 of $15.00 on live calls this month.', 'read' => false]);
+    expect($item)->toMatchArray(['title' => 'Call Assistant at 80% of a monthly budget', 'body' => 'Sara Khan (sara@example.test) used $12.00 of $15.00 on live calls this month.', 'read' => false]);
     // It opens the person's page for staff who see customers, Server usage for the others.
     expect(NoticeTargets::forNotification(budgetAlerts($boss)->sole(), $boss))->toEndWith('/admin/customers/'.$person->id)
         ->and(NoticeTargets::forNotification(budgetAlerts($counter)->sole(), $counter))->toBe(ServerUsage::getUrl(panel: 'admin'));
@@ -97,14 +97,14 @@ it('tells the staff who see usage once a month when a person passes 80% of their
     app()->setLocale('ur');
     $isolated = fn (string $words): string => "\u{2068}{$words}\u{2069}";
     expect(ActivityFeed::localized(budgetAlerts($boss)->sole()))->toBe([
-        'title' => 'لائیو اسسٹ ماہانہ بجٹ کے '.$isolated('80').'% پر',
+        'title' => 'کال اسسٹنٹ ماہانہ بجٹ کے '.$isolated('80').'% پر',
         'body' => 'اس مہینے '.$isolated('Sara Khan').' ('.$isolated('sara@example.test').') نے لائیو کالز پر '.$isolated('$15.00').' میں سے '.$isolated('$12.00').' استعمال کیے۔',
     ]);
     app()->setLocale('en');
     // On Activity it reads as the other 80% warnings: an amber tile, not the person's face.
     $this->actingAs($boss, 'web');
-    $html = (string) $this->get('/app/activity')->assertOk()->assertSee('Live Assist at 80% of a monthly budget')->getContent();
-    expect($html)->toMatch('#<span class="el-tile el-tile-amber">(?:(?!</span>).)*</span>\s*(?:(?!el-tile).)*?Live Assist at 80% of a monthly budget#s');
+    $html = (string) $this->get('/app/activity')->assertOk()->assertSee('Call Assistant at 80% of a monthly budget')->getContent();
+    expect($html)->toMatch('#<span class="el-tile el-tile-amber">(?:(?!</span>).)*</span>\s*(?:(?!el-tile).)*?Call Assistant at 80% of a monthly budget#s');
     auth()->logout();
 
     // More spending, and Practice past 80% of its own $5 the same month: still the one alert.

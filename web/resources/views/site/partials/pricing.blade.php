@@ -23,7 +23,7 @@
 <div class="pr" data-pricing data-currency="{{ $currency }}" data-period="{{ $period }}" @if ($guessed) data-guess="1" @endif>
     <header class="pr-head">
         <h1 class="pr-title">{{ __('Pricing') }}</h1>
-        <p class="pr-lead">{{ __('Start free. Move up when your calls need more minutes, Live Assist or a team.') }}</p>
+        <p class="pr-lead">{{ \App\Support\AssistName::site('Start free. Move up when your calls need more minutes, Call Assistant or a team.') }}</p>
         <div class="pr-switches">
             <div class="pr-seg" role="group" aria-label="{{ __('Billing period') }}">
                 <a class="pr-seg-opt" href="{{ request()->fullUrlWithQuery(['period' => 'month']) }}" data-set-period="month" @if ($period === 'month') aria-current="true" @endif>{{ __('Monthly') }}</a>
@@ -182,12 +182,12 @@
                 </p>
             </details>
             <details class="pr-faq-item">
-                <summary>{{ __('What is Live Assist?') }}</summary>
-                <p>{{ __('Your interview and meeting coach. It follows the call with you and suggests what to say, live during a call or in a practice interview. Some interviews don\'t allow AI help: check the rules first.') }}</p>
+                <summary>{{ \App\Support\AssistName::site('What is Call Assistant?') }}</summary>
+                <p>{{ __('Help in interviews and client calls. It follows the call with you and suggests what to say, live during a call or in a practice interview.') }}</p>
             </details>
             <details class="pr-faq-item">
                 <summary>{{ __('How does a team share Business?') }}</summary>
-                <p>{{ __('One Business plan is for a team. Its transcription minutes are shared by everyone in it; Live Assist time is each person\'s own. Every recording stays private to the person who made it until they share it.') }}</p>
+                <p>{{ \App\Support\AssistName::site('One Business plan is for a team. Its transcription minutes are shared by everyone in it; Call Assistant time is each person\'s own. Every recording stays private to the person who made it until they share it.') }}</p>
             </details>
             <details class="pr-faq-item">
                 <summary>{{ __('Which currency do I pay in?') }}</summary>
