@@ -30,11 +30,19 @@ final class AssistBudgetAlerts
     public function __construct(private readonly AssistPlans $plans, private readonly ActivityFeed $feed) {}
 
     /**
-     * After a Call Assistant call's cost reached the usage ledger: checks the person once the call's transaction is in
-     * (the spend it measures is committed, and a rollback takes no alert with it). Never throws.
+     * After a Call Assistant call's cost, or a practice's speech (PracticeSpeech), reached the usage ledger: checks the
+     * person once the transaction is in (the spend it measures is committed, and a rollback takes no alert with it).
+     * Never throws.
      */
     public function check(UsageLedgerEntry $entry): void
     {
+        if ($entry->use_case === PracticeSpeech::USE_CASE) {
+            $workspaceId = (int) $entry->workspace_id;
+            $userId = (int) $entry->user_id;
+            DB::afterCommit(fn () => $this->checkPerson($workspaceId, $userId, true));
+
+            return;
+        }
         if ($entry->use_case !== 'live_assist' || ! str_starts_with((string) $entry->report_id, 'assist/')) {
             return;
         }
@@ -48,27 +56,37 @@ final class AssistBudgetAlerts
         try {
             $sessionId = AssistUsage::query()->where('suggestion_id', $suggestionId)->value('assist_session_id');
             $session = $sessionId === null ? null : AssistSession::query()->withoutGlobalScopes()->withTrashed()->find($sessionId);
-            if (! $session instanceof AssistSession) {
-                return;
+            if ($session instanceof AssistSession) {
+                $this->checkPerson($session->workspace_id, $session->user_id, $session->practice);
             }
+        } catch (Throwable $e) {
+            report($e);
+        }
+    }
+
+    /** Checks [$userId] against this month's allowance of the kind (live, or Practice's) in [$workspaceId]. Never throws. */
+    public function checkPerson(int $workspaceId, int $userId, bool $practice): void
+    {
+        try {
             $month = $this->plans->month();
             // Told already this month (remembered until it ends; without the cache, each item's own key still holds).
-            $told = 'assist-budget-alert:'.$session->user_id.':'.$month;
+            $told = 'assist-budget-alert:'.$userId.':'.$month;
             if (Cache::has($told)) {
                 return;
             }
-            $budget = $this->plans->allowance($session->workspace_id, $session->practice)['cents'];
-            // The super admin has no limit, so there is no 80% of one to tell about.
-            if ($budget <= 0 || $this->plans->hasNoLimit($session->user_id)) {
+            $budget = $this->plans->allowance($workspaceId, $practice, $userId)['cents'];
+            // The super admin has no limit, so there is no 80% of one to tell about; while they view it as a plan
+            // (since V23-15) it is a test, not a customer's spend.
+            if ($budget <= 0 || $this->plans->isSuperAdmin($userId)) {
                 return;
             }
-            $spent = $this->plans->spent($session->user_id, $session->practice, withPending: false);
+            $spent = $this->plans->spent($userId, $practice, withPending: false);
             if (round($spent * 100 / $budget * 100, 4) < self::PERCENT) {
                 return;
             }
-            $person = User::query()->find($session->user_id);
+            $person = User::query()->find($userId);
             if ($person instanceof User) {
-                $this->tell($person, $session->practice, $spent, $budget / 100, $month);
+                $this->tell($person, $practice, $spent, $budget / 100, $month);
                 Cache::put($told, true, now()->endOfMonth()->addDay());
             }
         } catch (Throwable $e) {

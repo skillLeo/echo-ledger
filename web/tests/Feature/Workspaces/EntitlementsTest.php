@@ -73,7 +73,7 @@ describe('GET /api/me/entitlements', function () {
 
         $body = $this->api(Fx::token($device))->getJson('/api/me/entitlements')->assertOk()->json();
 
-        expect(array_keys($body))->toBe(['plan', 'features', 'limits', 'engines', 'transcription_key', 'upgrade_request', 'student_offer', 'plans'])
+        expect(array_keys($body))->toBe(['plan', 'features', 'limits', 'call_assistant', 'engines', 'transcription_key', 'upgrade_request', 'student_offer', 'plans'])
             ->and($body['plan'])->toBe(['key' => 'free_test', 'name' => 'Free Test', 'badge' => 'FREE_TEST', 'color' => '#64748b', 'expires_at' => null, 'trial_minutes_left' => 0,
                 // Since PR-H06: the free trial while it runs.
                 'trial' => null,
@@ -95,7 +95,12 @@ describe('GET /api/me/entitlements', function () {
                 'screen_looks' => ['limit' => 5, 'used' => 0, 'resets_at' => now('UTC')->startOfMonth()->addMonthNoOverflow()->toAtomString()],
                 // Since 1.9.0-t: Get ready's limits (a plan config/assist_prep.php does not name has the paid defaults).
                 'prep' => app(PrepLimits::class)->for($device->workspace_id, $device->user_id),
+                // Since V23-15: Go deeper units and Get ready builds this month per person (Free's 0 and 3).
+                'go_deeper' => ['limit' => 0, 'used' => 0, 'resets_at' => now('UTC')->startOfMonth()->addMonthNoOverflow()->toAtomString()],
+                'get_ready' => ['limit' => 3, 'used' => 0, 'resets_at' => now('UTC')->startOfMonth()->addMonthNoOverflow()->toAtomString()],
             ])
+            // Since V23-15: Call Assistant's tiers and features, as the relay token has them.
+            ->and($body['call_assistant'])->toBe(['tiers' => ['light'], 'features' => ['screen_help'], 'trial' => false, 'view_as' => null])
             ->and($body['engines'])->toBe(['own_groq', 'on_device'])
             ->and($body['transcription_key'])->toBe(['provider' => 'groq', 'set' => false, 'last4' => null])
             ->and($body['upgrade_request'])->toBeNull()

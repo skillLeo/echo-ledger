@@ -38,6 +38,12 @@ class HintCodesTest : AppTest() {
         }
         assertEquals("See plans", en.getString(R.string.cv2_see_plans))
         assertEquals("پلان دیکھیں", ur.getString(R.string.cv2_see_plans))
+        // The owner's words for Best (CA-A10, 7.8), with its button; Best is بہترین in Urdu, as the plan rows say it.
+        assertEquals("Go deeper uses the Best model, which comes with Business.", en.getString(R.string.cv2_hint_best_locked))
+        assertTrue(ur.getString(R.string.cv2_hint_best_locked).contains("بہترین ماڈل"))
+        assertFalse(ur.getString(R.string.cv2_hint_best_locked).contains("بیسٹ"))
+        assertEquals("Keep fast answers", en.getString(R.string.cv2_keep_fast))
+        assertEquals("تیز جوابات رکھیں", ur.getString(R.string.cv2_keep_fast))
     }
 
     @Test
@@ -54,6 +60,12 @@ class HintCodesTest : AppTest() {
         assertTrue(HintCodes.seePlans(CardHint("live_minutes_used")))
         assertFalse(HintCodes.seePlans(CardHint("budget_light")))
         assertFalse(HintCodes.seePlans(CardHint("deeper_unavailable_in_grace")))
+        // Keep fast answers only on Go deeper's upgrade line.
+        assertTrue(HintCodes.keepFast(CardHint("tier_locked", tier = "best")))
+        assertTrue(HintCodes.keepFast(CardHint("tier_locked", tier = "standard")))
+        assertFalse(HintCodes.keepFast(CardHint("tier_locked", "standard", "screen_help")))
+        assertFalse(HintCodes.keepFast(CardHint("deeper_used_up", tier = "standard")))
+        assertFalse(HintCodes.keepFast(CardHint("live_minutes_used")))
         assertTrue(HintCodes.coversModeChange(CardHint("budget_light")))
         assertFalse(HintCodes.coversModeChange(CardHint("tier_locked")))
         assertEquals(8_000L, HintCodes.LINE_MS)

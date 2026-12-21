@@ -110,13 +110,47 @@ class CardV2PartTwoTest : ScreenTest() {
         val state = AssistCard.reduce(listOf(ready, AssistMessage.MeetingChosen(MeetingType.Interview)), CardState(oneClick = true))
         card(state, picked = picked)
         compose.onNodeWithText("Type of call").assertExists()
-        compose.onNodeWithText("Interview").assertIsSelected()
-        compose.onNodeWithText("Client meeting").assertIsNotSelected()
+        // The owner's D4 names, in the Assistant page's order.
+        compose.onNodeWithText("Job interview").assertIsSelected()
+        compose.onNodeWithText("Client or boss meeting").assertIsNotSelected()
+        val client = compose.onNodeWithText("Client or boss meeting").fetchSemanticsNode().boundsInRoot
+        val interview = compose.onNodeWithText("Job interview").fetchSemanticsNode().boundsInRoot
+        assertTrue("$client before $interview", client.left < interview.left)
         // D9: no interview reminder, and the notice to say is for a client.
         compose.onAllNodesWithText("interview", substring = true, ignoreCase = true).assertCountEquals(1)
         compose.onAllNodesWithTag(CARD_V2_CONSENT_TAG).assertCountEquals(0)
-        compose.onNodeWithText("Client meeting").performClick()
+        compose.onNodeWithText("Client or boss meeting").performClick()
         assertEquals(listOf(MeetingType.ExistingClient), picked)
+    }
+
+    /** TalkBack hears "Type of call" once: the group of choices has no second name of its own. */
+    @Test
+    fun `the kind of call is named once for talkback`() {
+        card(AssistCard.reduce(listOf(ready), CardState(oneClick = true)))
+        val named = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ContentDescription), useUnmergedTree = true)
+            .fetchSemanticsNodes()
+            .filter { node -> node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { "Type of call" in it } }
+        assertEquals(emptyList<Any>(), named.map { it.config })
+        compose.onAllNodesWithText("Type of call", useUnmergedTree = true).assertCountEquals(1)
+    }
+
+    /** The question goes with the first answer, and the chips under it stay where they were (its room is kept). */
+    @Test
+    fun `the chips keep their place when the kind of call goes`() {
+        var state by androidx.compose.runtime.mutableStateOf(
+            AssistCard.reduce(listOf(ready, AssistMessage.MeetingChosen(MeetingType.ExistingClient)), CardState(oneClick = true))
+        )
+        show { V2AssistCardV2(state, {}, {}, {}, {}, {}) }
+        val before = compose.onNodeWithTag(com.echoledger.mobile.ui.v2.assist.CARD_V2_HELP_TAG).fetchSemanticsNode().boundsInRoot.top
+        state = AssistCard.reduce(state, listOf(question) + answer("g1", "t1", "Yes."))
+        compose.waitForIdle()
+        compose.onAllNodesWithTag(CARD_V2_TYPE_TAG).assertCountEquals(0)
+        val after = compose.onNodeWithTag(com.echoledger.mobile.ui.v2.assist.CARD_V2_HELP_TAG).fetchSemanticsNode().boundsInRoot.top
+        assertEquals(before, after, 0.5f)
+        // An answer that leaves the card never brings the question back.
+        state = AssistCard.reduce(state, AssistMessage.Skip("g1", "t1"))
+        compose.waitForIdle()
+        compose.onAllNodesWithTag(CARD_V2_TYPE_TAG).assertCountEquals(0)
     }
 
     @Test
@@ -124,7 +158,7 @@ class CardV2PartTwoTest : ScreenTest() {
         val copied = IntArray(1)
         val state = AssistCard.reduce(listOf(ready, AssistMessage.MeetingChosen(MeetingType.ExistingClient)), CardState(oneClick = true))
         card(state, copied = copied)
-        compose.onNodeWithText("Client meeting").assertIsSelected()
+        compose.onNodeWithText("Client or boss meeting").assertIsSelected()
         compose.onNodeWithText("Say this before you start:").assertExists()
         compose.onNodeWithTag(CARD_V2_CONSENT_TAG).assertExists()
         compose.onNodeWithText("Copy").performClick()
@@ -139,8 +173,8 @@ class CardV2PartTwoTest : ScreenTest() {
         compose.onAllNodesWithTag(CARD_V2_TYPE_TAG).assertCountEquals(0)
         compose.onNodeWithContentDescription("More").performClick()
         compose.onNodeWithText("Type of call").performClick()
-        compose.onNodeWithText("Interview").assertIsSelected()
-        compose.onNodeWithText("Client meeting").performClick()
+        compose.onNodeWithText("Job interview").assertIsSelected()
+        compose.onNodeWithText("Client or boss meeting").performClick()
         assertEquals(listOf(MeetingType.ExistingClient), picked)
     }
 
@@ -151,9 +185,12 @@ class CardV2PartTwoTest : ScreenTest() {
         compose.onAllNodesWithText("Type of call").assertCountEquals(0)
     }
 
-    /** Free presses Go deeper: the relay refuses with `upgrade_hint` and the card says what it needs, with See plans. */
+    /**
+     * Free presses Go deeper: the relay refuses with `upgrade_hint` and the card says what it needs, with See plans and
+     * Keep fast answers (CA-A10, 7.8), which puts it away. Its time is the host's ([CardV2HostTest]).
+     */
     @Test
-    fun `go deeper on free shows the upgrade line with see plans, for its time, in the quiet colour`() {
+    fun `go deeper on free shows the upgrade line with see plans and keep fast answers, in the quiet colour`() {
         val sent = mutableListOf<SendKind>()
         val seen = IntArray(1)
         val plans = IntArray(1)
@@ -188,12 +225,54 @@ class CardV2PartTwoTest : ScreenTest() {
         assertEquals(1, plans[0])
         // The chips are open again for the answer on the card.
         compose.onNodeWithText("Shorter").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Disabled))
-        compose.mainClock.advanceTimeBy(7_000)
+        // The card alone never times it out (the host does, from when it came).
+        compose.mainClock.advanceTimeBy(9_000)
         compose.onNodeWithText(line).assertExists()
-        compose.mainClock.advanceTimeBy(1_500)
+        assertEquals(0, seen[0])
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithText("Keep fast answers").performClick()
         assertEquals(1, seen[0])
         compose.onAllNodesWithText(line).assertCountEquals(0)
-        compose.mainClock.autoAdvance = true
+    }
+
+    @Test
+    fun `the best model's line says what it needs, in the owner's words`() {
+        card(AssistCard.reduce(answered(), AssistMessage.UpgradeHint("tier_locked", "best", null)))
+        compose.onNodeWithText("Go deeper uses the Best model, which comes with Business.").assertExists()
+        compose.onNodeWithText("See plans").assertExists()
+        compose.onNodeWithText("Keep fast answers").assertExists()
+        // Only Go deeper's upgrade line offers it: a used-up month or saving hours doesn't.
+        listOf(AssistMessage.UpgradeHint("deeper_used_up", "standard", null), AssistMessage.Notice("budget_light")).forEach {
+            assertTrue(!com.echoledger.mobile.ui.v2.assist.HintCodes.keepFast(AssistCard.reduce(answered(), it).hint!!))
+        }
+    }
+
+    /**
+     * The minutes line comes just before captions only (the relay sends it first): it shows there too, and is the card's
+     * reason; the captions-only note waits until it goes.
+     */
+    @Test
+    fun `the minutes line shows in captions only, then the note says why`() {
+        val minutes = AssistCard.reduce(
+            answered(),
+            listOf(
+                AssistMessage.Notice("live_minutes_used"),
+                AssistMessage.ModeChanged(LiveMode.CaptionsOnly, com.echoledger.mobile.ui.v2.assist.ModeReason.AssistTime)
+            )
+        )
+        var state by androidx.compose.runtime.mutableStateOf(minutes)
+        val plans = IntArray(1)
+        show { V2AssistCardV2(state, {}, {}, {}, {}, {}, onSeePlans = { plans[0]++ }) }
+        compose.onNodeWithText("Your live minutes for this month are used. Your notes stay here.").assertExists()
+        compose.onNodeWithTag(CARD_V2_PLAN_TAG).assert(polite)
+        compose.onNodeWithText("See plans").performClick()
+        assertEquals(1, plans[0])
+        val note = "This month's Call Assistant hours are used. Call Assistant is paused; captions go on."
+        compose.onAllNodesWithText(note).assertCountEquals(0)
+        state = AssistCard.reduce(state, AssistMessage.HintSeen)
+        compose.waitForIdle()
+        compose.onAllNodesWithTag(CARD_V2_PLAN_TAG).assertCountEquals(0)
+        compose.onNodeWithText(note).assertExists()
     }
 
     @Test
@@ -248,25 +327,63 @@ class CardV2PartTwoTest : ScreenTest() {
         compose.onAllNodesWithTag(CARD_V2_WAITING_TAG).assertCountEquals(0)
     }
 
-    /** TalkBack says a finished answer once ("New answer: …"), never each word as it comes. */
+    /**
+     * TalkBack says a finished answer once ("New answer: …"), never each word as it comes; focus on the answer reads the
+     * answer alone, and a card opened on a finished answer doesn't say it again.
+     */
     @Test
     fun `talkback hears the new answer once it is finished, never word by word`() {
-        var state by androidx.compose.runtime.mutableStateOf(
-            AssistCard.reduce(listOf(ready, question, start("g1", "t1"), AssistMessage.Token("g1", "Yes, ⟦4,200⟧ holds")))
-        )
-        show { V2AssistCardV2(state, {}, {}, {}, {}, {}) }
-        val said = compose.onNodeWithTag(CARD_V2_SAID_TAG).fetchSemanticsNode().config
-        assertNull("no live region while it is written", said.getOrNull(SemanticsProperties.LiveRegion))
-        state =
-            AssistCard.reduce(state, listOf(AssistMessage.Token("g1", " for sixty."), AssistMessage.SuggestionEnd("g1", EndStatus.Done)))
-        compose.waitForIdle()
-        val done = compose.onNodeWithTag(CARD_V2_SAID_TAG).fetchSemanticsNode().config
-        assertEquals(LiveRegionMode.Polite, done.getOrNull(SemanticsProperties.LiveRegion))
-        assertEquals(listOf("New answer: Yes, 4,200 holds for sixty."), done.getOrNull(SemanticsProperties.ContentDescription))
+        val heard = mutableListOf<String>()
+        val speech = com.echoledger.mobile.ui.v2.assist.CardV2Speech.say
+        com.echoledger.mobile.ui.v2.assist.CardV2Speech.say = { _, words -> heard += words }
+        try {
+            var state by androidx.compose.runtime.mutableStateOf(
+                AssistCard.reduce(listOf(ready, question, start("g1", "t1"), AssistMessage.Token("g1", "Yes, ⟦4,200⟧ holds")))
+            )
+            show { V2AssistCardV2(state, {}, {}, {}, {}, {}) }
+            assertEquals("nothing while it is written", emptyList<String>(), heard)
+            state =
+                AssistCard.reduce(
+                    state,
+                    listOf(AssistMessage.Token("g1", " for sixty."), AssistMessage.SuggestionEnd("g1", EndStatus.Done))
+                )
+            compose.waitForIdle()
+            assertEquals(listOf("New answer: Yes, 4,200 holds for sixty."), heard)
+            val done = compose.onNodeWithTag(CARD_V2_SAID_TAG).fetchSemanticsNode().config
+            assertNull("focus reads the answer alone", done.getOrNull(SemanticsProperties.ContentDescription))
+            assertNull(done.getOrNull(SemanticsProperties.LiveRegion))
+            compose.onNodeWithTag(CARD_V2_SAID_TAG).assert(hasText("Yes, 4,200 holds for sixty."))
+            // The same answer again (the card drawn again for a line) is not said twice.
+            state = AssistCard.reduce(state, AssistMessage.Notice("budget_light"))
+            compose.waitForIdle()
+            assertEquals(1, heard.size)
+        } finally {
+            com.echoledger.mobile.ui.v2.assist.CardV2Speech.say = speech
+        }
+    }
+
+    @Test
+    fun `a card opened on a finished answer does not say it again`() {
+        val heard = mutableListOf<String>()
+        val speech = com.echoledger.mobile.ui.v2.assist.CardV2Speech.say
+        com.echoledger.mobile.ui.v2.assist.CardV2Speech.say = { _, words -> heard += words }
+        try {
+            card(answered())
+            compose.waitForIdle()
+            assertEquals(emptyList<String>(), heard)
+        } finally {
+            com.echoledger.mobile.ui.v2.assist.CardV2Speech.say = speech
+        }
+    }
+
+    @Test
+    fun `no live region on the card but its lines`() {
+        card(answered())
         // Nothing else on the card is a live region but its lines (the chips' and the plan's, empty here).
         val live = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion), useUnmergedTree = true)
             .fetchSemanticsNodes()
         assertTrue(live.none { hasText("Can you hold", substring = true).matches(it) })
+        assertTrue(live.none { hasText("holds if payment", substring = true).matches(it) })
     }
 
     @Test

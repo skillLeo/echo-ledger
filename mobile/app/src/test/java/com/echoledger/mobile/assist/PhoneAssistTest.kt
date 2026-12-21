@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -1030,6 +1031,32 @@ class PhoneAssistTest {
         assertEquals(listOf("true", "true", "false"), said.map { it.s("on") })
         assertEquals("no words: type, seq and on only", setOf("type", "seq", "on"), said[0].keys)
         assertNull(frames.poll(200, TimeUnit.MILLISECONDS))
+        // The card hears the stop once: a new question's answer waiting off the card takes it then.
+        val heard = runBlocking { assist.snapshot() }
+        assertEquals(1, heard.count { it == AssistMessage.MeStopped })
+        assist.end()
+    }
+
+    /** The card's own steps go into the history a card opened later replays, never back to the card that took them. */
+    @Test
+    fun `the card's own steps are kept for a card opened later`() = runBlocking {
+        accept()
+        val assist = session()
+        val heard = mutableListOf<AssistMessage>()
+        val listening = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { assist.messages.collect { heard += it } }
+        assist.recordLocal(AssistMessage.ShowWaiting)
+        assist.recordLocal(AssistMessage.HintSeen)
+        val history = assist.snapshot()
+        assertEquals(
+            listOf(AssistMessage.ShowWaiting, AssistMessage.HintSeen),
+            history.filter {
+                it == AssistMessage.ShowWaiting ||
+                    it == AssistMessage.HintSeen
+            }
+        )
+        kotlinx.coroutines.delay(100)
+        assertTrue("never sent to the card again: $heard", heard.none { it == AssistMessage.ShowWaiting || it == AssistMessage.HintSeen })
+        listening.cancel()
         assist.end()
     }
 

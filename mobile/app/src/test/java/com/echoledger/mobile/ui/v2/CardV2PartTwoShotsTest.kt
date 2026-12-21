@@ -38,9 +38,10 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Card v2's part 2 in pictures (docs/design/screens/phone/v23-10), at the S25's size over a light and a dark app, in
- * English and Urdu: a one-click start's kind of call (Client meeting with its notice), Go deeper on Free with the plan's
- * line, "Better answer ready" and "New question", and a small phone at large text. The three chips share one row beside
- * Help me now.
+ * English and Urdu: a one-click start's kind of call (Client or boss meeting with its notice, and at 130% text, where
+ * the names wrap rather than shorten), Go deeper on Free and on Best with the plan's line (See plans, Keep fast answers),
+ * the minutes line in captions only, "Better answer ready" and "New question", and a small phone at large text. The
+ * three chips share one row beside Help me now.
  */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-420dpi")
@@ -120,6 +121,46 @@ class CardV2PartTwoShotsTest : ScreenTest() {
     @Test
     @Config(qualifiers = "ur-ldrtl-w411dp-h891dp-420dpi")
     fun typeOfCallUrdu() = shots("type-of-call", chooser(), urdu = true)
+
+    /** The S25 at 130% text: D4's names wrap to two lines, never cut. */
+    @Test
+    fun typeOfCallLargeText() {
+        RuntimeEnvironment.setFontScale(1.3f)
+        shots("type-of-call-large-text", chooser(), urdu = false)
+        compose.onNodeWithText("Client or boss meeting").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "ur-ldrtl-w411dp-h891dp-420dpi")
+    fun typeOfCallLargeTextUrdu() {
+        RuntimeEnvironment.setFontScale(1.3f)
+        shots("type-of-call-large-text", chooser(), urdu = true)
+        compose.onNodeWithText("کلائنٹ یا باس سے میٹنگ").assertExists()
+    }
+
+    @Test
+    fun goDeeperOnBest() =
+        shots("go-deeper-best", AssistCard.reduce(en(), AssistMessage.UpgradeHint("tier_locked", "best", null)), urdu = false)
+
+    @Test
+    @Config(qualifiers = "ur-ldrtl-w411dp-h891dp-420dpi")
+    fun goDeeperOnBestUrdu() =
+        shots("go-deeper-best", AssistCard.reduce(ur(), AssistMessage.UpgradeHint("tier_locked", "best", null)), urdu = true)
+
+    private fun minutesUsed(state: CardState) = AssistCard.reduce(
+        listOf(
+            AssistMessage.Notice("live_minutes_used"),
+            AssistMessage.ModeChanged(LiveMode.CaptionsOnly, com.echoledger.mobile.ui.v2.assist.ModeReason.AssistTime)
+        ),
+        state
+    )
+
+    @Test
+    fun minutesUsedInCaptionsOnly() = shots("minutes-used", minutesUsed(en()), urdu = false)
+
+    @Test
+    @Config(qualifiers = "ur-ldrtl-w411dp-h891dp-420dpi")
+    fun minutesUsedInCaptionsOnlyUrdu() = shots("minutes-used", minutesUsed(ur()), urdu = true)
 
     @Test
     fun goDeeperOnFree() =

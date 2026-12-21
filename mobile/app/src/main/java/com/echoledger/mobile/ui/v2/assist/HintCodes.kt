@@ -9,8 +9,14 @@ import com.echoledger.mobile.R
  * (D9); an unknown code shows nothing. A line about the plan offers See plans.
  */
 object HintCodes {
-    /** How long the line stays. */
+    /** How long the line stays, from when it came (the host times it, shown or not). */
     const val LINE_MS = 8_000L
+
+    /** Saving hours (`notice`): sent with the mode change it explains. */
+    const val BUDGET_LIGHT = "budget_light"
+
+    /** The month's live minutes are used (`notice`): sent just before captions only. */
+    const val LIVE_MINUTES_USED = "live_minutes_used"
 
     /** Errors that are the plan's answer to a Go deeper (PROTOCOL.md): a line, not a problem. */
     private val PLAN_ERRORS = setOf("deeper_used_up", "deeper_unavailable_in_grace")
@@ -30,18 +36,28 @@ object HintCodes {
 
         "deeper_unavailable_in_grace" -> R.string.cv2_hint_deeper_grace
 
-        "budget_light" -> R.string.cv2_hint_budget_light
+        BUDGET_LIGHT -> R.string.cv2_hint_budget_light
 
-        "live_minutes_used" -> R.string.cv2_hint_live_minutes_used
+        LIVE_MINUTES_USED -> R.string.cv2_hint_live_minutes_used
 
         else -> null
     }
 
     /** The line is about what a bigger plan gives: it offers See plans. Saving hours and the grace need nothing. */
-    fun seePlans(hint: CardHint): Boolean = hint.code in setOf("tier_locked", "deeper_used_up", "live_minutes_used")
+    fun seePlans(hint: CardHint): Boolean = hint.code in setOf("tier_locked", "deeper_used_up", LIVE_MINUTES_USED)
 
-    /** The line says what a mode change also says (a V23-21 relay sends both): the mode's own note stays away. */
-    fun coversModeChange(hint: CardHint?): Boolean = hint?.code == "budget_light" || hint?.code == "live_minutes_used"
+    /**
+     * The upgrade line for Go deeper (the owner's plan CA-A10, 7.8) also offers Keep fast answers, which puts it away:
+     * "Go deeper uses the Best model, which comes with Business. [See plans] [Keep fast answers]".
+     */
+    fun keepFast(hint: CardHint): Boolean = hint.code == "tier_locked" && hint.feature == null
+
+    /**
+     * The line says what a mode change also says (a V23-21 relay sends both): the mode's own note stays away while the
+     * line is on the card. Saving hours' change is covered for good ([AssistCard]); the captions-only note comes once
+     * the minutes line has gone, so the card still says why suggestions stopped.
+     */
+    fun coversModeChange(hint: CardHint?): Boolean = hint?.code == BUDGET_LIGHT || hint?.code == LIVE_MINUTES_USED
 
     /** Every line the card knows, one of each (the catalogue the tests check in both languages). */
     val ALL: List<CardHint> = listOf(

@@ -9,6 +9,7 @@ use App\Models\Plan;
 use App\Services\Assist\AssistPlans;
 use App\Services\Entitlements\Features;
 use App\Services\Entitlements\StudentOffer;
+use App\Services\InterfaceFlags;
 use Illuminate\Http\Request;
 
 /**
@@ -138,6 +139,13 @@ final class SitePricing
             return self::shared($plan) ? __(':time per person', ['time' => self::duration($assist['live'])]) : self::duration($assist['live']);
         });
         $row(__('Interview practice'), fn (Plan $plan): string => self::assist($plan)['practice'] > 0 ? self::duration(self::assist($plan)['practice']) : $none);
+        // Since V23-15: Call Assistant's counts and tiers, where "See plans" leads, once ca_tiers is on for everyone
+        // (contract 2.0.0-aw); the table is as before until then.
+        if (app(InterfaceFlags::class)->forEveryone(InterfaceFlags::CA_TIERS)) {
+            foreach (self::callAssistantRows($plans) as $assistRow) {
+                $rows[] = $assistRow;
+            }
+        }
         $row(__('People'), fn (Plan $plan): string => self::count($plan->limit('seats')));
         $row(__('Devices'), fn (Plan $plan): string => self::count($plan->limit('devices')));
         $row(__('Storage'), fn (Plan $plan): string => $plan->limit('storage_bytes') === null ? __('No limit') : Formats::size((int) $plan->limit('storage_bytes')));
@@ -147,6 +155,39 @@ final class SitePricing
         foreach (array_keys(Features::ALL) as $key) {
             $row(self::featureName($key), fn (Plan $plan): bool => $plan->allows($key));
         }
+
+        return $rows;
+    }
+
+    /**
+     * Since V23-15: Call Assistant's rows for the pricing table and the plan page's matrix, from each plan's own counts
+     * (Admin › Plans, else config/assist.php): Get ready and Go deeper a month, screen help's looks, the Best model and the
+     * project folder. A plan shared by a team says "per person": each person has their own counts.
+     *
+     * @param  list<Plan>  $plans
+     * @return list<array{label: string, values: list<string|bool>}>
+     */
+    public static function callAssistantRows(array $plans): array
+    {
+        // None is `false`, as the table's other rows have it: no mark, and "Not included" for screen readers.
+        $count = function (Plan $plan, string $key): string|false {
+            $value = AssistPlans::config($plan->key, $plan)[$key];
+            if ($value <= 0) {
+                return false;
+            }
+
+            return self::shared($plan) ? __(':count per person', ['count' => number_format($value)]) : number_format($value);
+        };
+        $rows = [];
+        foreach ([
+            'prep_builds' => __('Get ready (prepare from your files and voice notes)'),
+            'deeper_units' => __('Go deeper (fuller answers from a stronger model)'),
+            'screen_looks' => __('Screen help (looks a month)'),
+        ] as $key => $label) {
+            $rows[] = ['label' => $label, 'values' => array_map(fn (Plan $plan): string|false => $count($plan, $key), $plans)];
+        }
+        $rows[] = ['label' => __('Best model'), 'values' => array_map(fn (Plan $plan): bool => in_array('best', AssistPlans::config($plan->key, $plan)['tiers'], true), $plans)];
+        $rows[] = ['label' => __('Project folder'), 'values' => array_map(fn (Plan $plan): bool => in_array('project_folder', AssistPlans::config($plan->key, $plan)['features'], true), $plans)];
 
         return $rows;
     }

@@ -71,17 +71,35 @@ object AssistQuickStart {
         }
     }
 
+    /** One start at a time from a button that can be pressed again while it runs: a press meanwhile does nothing. */
+    class OneAtATime {
+        private val busy = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        /** Runs [block] in [scope] unless one is running; false when this press was ignored. */
+        fun run(scope: kotlinx.coroutines.CoroutineScope, block: suspend () -> Unit): Boolean {
+            if (!busy.compareAndSet(false, true)) return false
+            scope.launch {
+                try {
+                    block()
+                } finally {
+                    busy.set(false)
+                }
+            }
+            return true
+        }
+    }
+
     /** The recording notification's one Call Assistant action (V23-10). */
     enum class NoticeAction { GetHelp, ShowCard }
 
     /**
      * Which action the recording notification offers, by the state: Show assistant card while a session runs, Get help
-     * on this call while none does; nothing without card v2 or the Assistant, for a voice note, or while practising.
+     * on this call while none does; nothing without card v2 or the Assistant, or for a voice note.
      */
-    fun noticeAction(settings: AppSettings, voiceNote: Boolean, running: Boolean, practising: Boolean = false): NoticeAction? {
+    fun noticeAction(settings: AppSettings, voiceNote: Boolean, running: Boolean): NoticeAction? {
         val flags = settings.uiFlags
         if (flags[UiFlags.CARD_V2] != true || flags[UiFlags.LIVE_ASSIST] != true) return null
-        if (voiceNote || practising) return null
+        if (voiceNote) return null
         return if (running) NoticeAction.ShowCard else NoticeAction.GetHelp
     }
 }

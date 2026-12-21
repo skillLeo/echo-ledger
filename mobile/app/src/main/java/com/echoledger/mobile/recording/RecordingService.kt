@@ -548,7 +548,8 @@ class RecordingService : LifecycleService() {
             com.echoledger.mobile.overlay.AssistCardWindow.show(this, running)
             return
         }
-        lifecycleScope.launch {
+        // A second tap while a start is on its way does nothing (the server would refuse a second start as busy).
+        assistStart.run(lifecycleScope) {
             val result = com.echoledger.mobile.assist.AssistQuickStart.start(application as com.echoledger.mobile.EchoLedgerApp)
             CaptureLog.add(this@RecordingService, "assist", "notification start: ${result::class.simpleName}")
             if (result is AssistHub.Start.Started) {
@@ -561,6 +562,9 @@ class RecordingService : LifecycleService() {
             }
         }
     }
+
+    /** Get help on this call's start, one at a time. */
+    private val assistStart = com.echoledger.mobile.assist.AssistQuickStart.OneAtATime()
 
     /** "Recording call with Omar" once the call app's notification named the caller (since v1.3), else [title]. */
     private fun callTitle(title: String): String {
