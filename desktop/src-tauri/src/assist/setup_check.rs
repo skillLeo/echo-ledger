@@ -123,7 +123,8 @@ impl Tally {
 
 /// The run that holds the one check's place (0: none). Each run is named by the window (a number it never used before).
 static CURRENT: AtomicU64 = AtomicU64::new(0);
-/// The last run asked to stop: one asked before it began never begins, one running ends at its next look.
+/// The newest run asked to stop: it and every run before it (runs only grow) are stopped. One asked before it began
+/// never begins, one running ends at its next look.
 static STOPPED: AtomicU64 = AtomicU64::new(0);
 
 /// What [`begin`] found.
@@ -139,7 +140,7 @@ pub enum Begin {
 
 /// Takes the one check's place for `run` (never 0).
 pub fn begin(run: u64) -> Begin {
-    if STOPPED.load(Ordering::SeqCst) == run {
+    if stopped(run) {
         return Begin::Stopped;
     }
     match CURRENT.compare_exchange(0, run, Ordering::SeqCst, Ordering::SeqCst) {
@@ -155,7 +156,7 @@ pub async fn begin_after_stop(run: u64, wait: Duration) -> Begin {
     loop {
         let begun = begin(run);
         let current = CURRENT.load(Ordering::SeqCst);
-        let stopping = current != 0 && STOPPED.load(Ordering::SeqCst) == current;
+        let stopping = current != 0 && stopped(current);
         if begun != Begin::Busy || !stopping || Instant::now() >= until {
             return begun;
         }
@@ -166,12 +167,12 @@ pub async fn begin_after_stop(run: u64, wait: Duration) -> Begin {
 /// How long a new check waits for one that is stopping.
 pub const STOPPING_WAIT: Duration = Duration::from_secs(2);
 
-/// Run `run` stops now, or never begins (its page closed, Stop, or run again). None: whichever runs (the main window
-/// went).
+/// Run `run` stops now, or never begins (its page closed, Stop, or run again), and so does every run before it. None:
+/// whichever runs (the main window went or was hidden). A stop for an older run never lets a newer one go on.
 pub fn stop(run: Option<u64>) {
     let run = run.unwrap_or_else(|| CURRENT.load(Ordering::SeqCst));
     if run != 0 {
-        STOPPED.store(run, Ordering::SeqCst);
+        STOPPED.fetch_max(run, Ordering::SeqCst);
     }
 }
 
@@ -180,9 +181,9 @@ pub fn running() -> bool {
     CURRENT.load(Ordering::SeqCst) != 0
 }
 
-/// Whether run `run` was asked to stop.
+/// Whether run `run` was asked to stop (it, or a newer one).
 fn stopped(run: u64) -> bool {
-    STOPPED.load(Ordering::SeqCst) == run
+    STOPPED.load(Ordering::SeqCst) >= run
 }
 
 /// What a run stopped before it began found: nothing heard.
@@ -324,6 +325,13 @@ mod tests {
         assert_eq!(begin(0x5e70_0003), Begin::Stopped);
         assert!(!running());
         assert_eq!(begin(0x5e70_0004), Begin::Started);
+        CURRENT.store(0, Ordering::SeqCst);
+        // Two pages' stops in any order: the newest stopped run holds, an older one never lets it go on.
+        stop(Some(0x5e70_0006));
+        stop(Some(0x5e70_0005));
+        assert!(stopped(0x5e70_0006) && stopped(0x5e70_0005) && !stopped(0x5e70_0007));
+        assert_eq!(begin(0x5e70_0006), Begin::Stopped);
+        assert_eq!(begin(0x5e70_0007), Begin::Started);
         CURRENT.store(0, Ordering::SeqCst);
         let nothing = not_run();
         assert!(nothing.stopped && nothing.me == Side::Nothing);

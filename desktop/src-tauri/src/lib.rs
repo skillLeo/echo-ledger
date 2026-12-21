@@ -846,6 +846,7 @@ pub fn run() {
             commands::voice_note_start,
             commands::assist_setup_check,
             commands::assist_setup_check_stop,
+            commands::assist_headphones_shown,
             commands::voice_note_send,
             commands::voice_note_cancel,
             commands::assist_schedule,

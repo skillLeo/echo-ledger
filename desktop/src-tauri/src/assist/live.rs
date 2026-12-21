@@ -1642,11 +1642,13 @@ pub const NOTES_AFTER: Duration = Duration::from_secs(5);
 const MOST_LOOK: Duration = Duration::from_secs(2);
 
 /// Whether the card's "I can't hear the other person yet" changes (pure): on once the call has listened
-/// [`NO_AUDIO_AFTER`] without the other side heard, off once they are; none otherwise.
-pub fn other_silent_change(listened: Duration, heard: bool, shown: bool) -> Option<bool> {
+/// [`NO_AUDIO_AFTER`] without the other side heard, while it listens; off once they are heard, or while it doesn't
+/// listen (paused); none otherwise.
+pub fn other_silent_change(listened: Duration, listening: bool, heard: bool, shown: bool) -> Option<bool> {
     match (heard, shown) {
         (true, true) => Some(false),
-        (false, false) if listened >= NO_AUDIO_AFTER => Some(true),
+        (false, true) if !listening => Some(false),
+        (false, false) if listening && listened >= NO_AUDIO_AFTER => Some(true),
         _ => None,
     }
 }
@@ -1683,8 +1685,9 @@ impl Watch {
         };
     }
 
-    /// One look (about every second): `listening` while the call's recording runs and is not paused (a practice never
-    /// listens for the other side), `heard` once the other side was voiced. The card's messages that changed.
+    /// One look (about every second): `listening` while the call's recording runs and neither it nor the card is paused
+    /// (a practice never listens for the other side), `heard` once the other side was voiced. The card's messages that
+    /// changed.
     pub fn look(&mut self, now: Instant, listening: bool, heard: bool) -> Vec<serde_json::Value> {
         let step = self.last.map_or(Duration::ZERO, |at| now.saturating_duration_since(at).min(MOST_LOOK));
         self.last = Some(now);
@@ -1692,7 +1695,7 @@ impl Watch {
             self.listened += step;
         }
         let mut changed = Vec::new();
-        if let Some(on) = other_silent_change(self.listened, heard, self.other_silent) {
+        if let Some(on) = other_silent_change(self.listened, listening, heard, self.other_silent) {
             self.other_silent = on;
             changed.push(card::other_silent_message(on));
         }
@@ -1705,7 +1708,7 @@ impl Watch {
 
     /// Headphones are suggested now (pure): the speech rule heard the other side in the microphone long enough
     /// ([`super::turns::Speech::suggests_headphones`]), never in this session before, and never on this computer before
-    /// (`shown_before`, the setting). Noted as said.
+    /// (`shown_before`, the setting the card saves once it has drawn the line). Noted as said.
     pub fn headphones_due(&mut self, suggested: bool, shown_before: bool) -> bool {
         let due = suggested && !shown_before && !self.headphones_said;
         self.headphones_said |= due;
@@ -1745,28 +1748,26 @@ fn spawn_upkeep(app: &AppHandle, id: String) {
 /// headphones suggested once on this computer.
 fn watch(app: &AppHandle, id: &str) {
     let state = app.state::<crate::AppState>();
-    // A call's recording that runs (a practice's microphone never counts); paused time is not listening.
-    let listening = state.capture.info().is_some_and(|i| i.mode == crate::audio::RecordingMode::Call) && !state.capture.is_paused();
+    // A call's recording that runs (a practice's microphone never counts); paused time is not listening, nor is time
+    // the card is paused.
+    let recording = state.capture.info().is_some_and(|i| i.mode == crate::audio::RecordingMode::Call) && !state.capture.is_paused();
     let shown_before = state.settings_with(|s| s.assist_headphones_tip);
-    let Some((changed, headphones)) = state.assist.with(id, |r| {
-        let changed = r.watch.look(Instant::now(), listening && !r.practice, r.turns.speech.other_heard());
-        let headphones = r.watch.headphones_due(!r.practice && r.turns.speech.suggests_headphones(), shown_before);
-        let mut changed = changed;
-        if headphones {
+    let Some(changed) = state.assist.with(id, |r| {
+        let listening = recording && !r.practice && !r.card.paused;
+        let mut changed = r.watch.look(Instant::now(), listening, r.turns.speech.other_heard());
+        // Said once a session; the card saves it as shown once it has drawn it (never again on this computer).
+        if r.watch.headphones_due(!r.practice && r.turns.speech.suggests_headphones(), shown_before) {
             changed.push(card::headphones_message());
         }
         for message in &changed {
             r.card.record(message);
         }
-        (changed, headphones)
+        changed
     }) else {
         return;
     };
     for message in &changed {
         emit(app, message);
-    }
-    if headphones {
-        let _ = state.update_settings(|s| s.assist_headphones_tip = true);
     }
 }
 
@@ -3210,10 +3211,39 @@ mod tests {
         // A look after a long sleep counts at most 2 s.
         let mut late = Watch::default();
         assert!(late.look(at(0), true, false).is_empty() && late.look(at(60), true, false).is_empty());
-        assert_eq!(other_silent_change(Duration::from_secs(9), false, false), None);
-        assert_eq!(other_silent_change(NO_AUDIO_AFTER, false, false), Some(true));
-        assert_eq!(other_silent_change(Duration::ZERO, true, true), Some(false));
-        assert_eq!(other_silent_change(Duration::from_secs(60), false, true), None);
+        // Said, then the recording or the card paused: the line goes meanwhile, and comes back as it listens again.
+        let mut pausing = Watch::default();
+        let mut said = Vec::new();
+        for s in 0..=14 {
+            let listening = !(12..14).contains(&s);
+            said.extend(pausing.look(at(s), listening, false).into_iter().map(|m| (s, m)));
+        }
+        assert_eq!(said, [(10, card::other_silent_message(true)), (12, card::other_silent_message(false)), (14, card::other_silent_message(true))]);
+        assert_eq!(other_silent_change(Duration::from_secs(9), true, false, false), None);
+        assert_eq!(other_silent_change(NO_AUDIO_AFTER, true, false, false), Some(true));
+        assert_eq!(other_silent_change(NO_AUDIO_AFTER, false, false, false), None, "never said while paused");
+        assert_eq!(other_silent_change(Duration::ZERO, true, true, true), Some(false));
+        assert_eq!(other_silent_change(Duration::from_secs(60), false, false, true), Some(false), "paused: hidden");
+        assert_eq!(other_silent_change(Duration::from_secs(60), true, false, true), None);
+    }
+
+    #[test]
+    fn the_card_s_lines_are_wired_to_a_call_that_records_unpaused_and_never_to_a_practice() {
+        let live = include_str!("live.rs");
+        let body = |head: &str| {
+            let at = live.find(head).unwrap_or_else(|| panic!("{head}"));
+            &live[at..at + live[at..].find("\n}\n").unwrap()]
+        };
+        let watch = body("fn watch(app: &AppHandle, id: &str) {");
+        assert!(watch.contains("state.capture.info().is_some_and(|i| i.mode == crate::audio::RecordingMode::Call)"), "a call's recording, never a dictation or a practice's microphone");
+        assert!(watch.contains("&& !state.capture.is_paused();"), "paused time is not listening");
+        assert!(watch.contains("let listening = recording && !r.practice && !r.card.paused;"), "nor a practice, nor the card's own Pause");
+        assert!(watch.contains("r.watch.headphones_due(!r.practice && r.turns.speech.suggests_headphones(), shown_before)"));
+        assert!(!watch.contains("update_settings"), "headphones are saved as shown by the card once drawn, never by the core as it sends them");
+        let start = body("async fn start_as(app: &AppHandle");
+        assert!(start.contains("let notes = prep.as_ref().filter(|_| !practice).and_then(understood).and_then(card::notes_message);"), "never Your notes for a practice");
+        let upkeep = body("fn spawn_upkeep(app: &AppHandle, id: String) {");
+        assert!(upkeep.contains("flush_turns(&app, false).await;\n            watch(&app, &id);"), "each second");
     }
 
     #[test]

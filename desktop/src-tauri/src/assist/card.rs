@@ -298,8 +298,10 @@ impl Card {
         }
         self.messages.push_back(message.clone());
         while self.messages.len() > MAX_KEPT {
-            // The first `ready` stays, and Your notes (V23-27: a window opened while offline still offers them).
-            let kept = |at: usize, m: &Value| (at == 0 && m["type"] == "ready") || m["type"] == "notes";
+            // The first `ready` stays wherever it sits (a reopened window finds the session by it; with a prep, Your notes
+            // come before it), and Your notes (V23-27: a window opened while offline still offers them).
+            let first_ready = self.messages.iter().position(|m| m["type"] == "ready");
+            let kept = |at: usize, m: &Value| Some(at) == first_ready || m["type"] == "notes";
             let Some(at) = self.messages.iter().enumerate().position(|(at, m)| !kept(at, m)) else { break };
             self.messages.remove(at);
         }
@@ -718,6 +720,23 @@ mod tests {
         assert_eq!(snap.messages.len(), MAX_KEPT);
         assert_eq!(snap.messages[0]["type"], "notes", "the notes stay; the oldest others go");
         assert_eq!(snap.messages.last(), Some(&json!({"type": "offline", "on": true})));
+    }
+
+    #[test]
+    fn the_first_ready_stays_after_your_notes_on_a_long_card() {
+        let mut card = Card::new(Some("interview".into()), None);
+        card.record(&json!({"type": "started", "session_id": "s1"}));
+        card.record(&json!({"type": "notes", "opening": "Hi Bilal.", "intro": null, "stories": [], "ask": []}));
+        card.record(&json!({"type": "ready", "session_id": "s1", "resumed": false}));
+        for i in 0..(MAX_KEPT + 5) {
+            card.record(&json!({"type": "turn", "turn_id": format!("o-{i}"), "channel": "other", "text": "x", "final": true}));
+        }
+        let snap = card.snapshot(Utc::now());
+        assert_eq!(snap.messages.len(), MAX_KEPT);
+        let kinds: Vec<&str> = snap.messages.iter().take(3).filter_map(|m| m["type"].as_str()).collect();
+        assert_eq!(kinds, ["notes", "ready", "turn"], "a reopened card still finds its session; the oldest turns went");
+        assert_eq!(snap.messages[1]["session_id"], "s1");
+        assert_eq!(snap.messages.last().unwrap()["turn_id"], format!("o-{}", MAX_KEPT + 4));
     }
 
     #[test]

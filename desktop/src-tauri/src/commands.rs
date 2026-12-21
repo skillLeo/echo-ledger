@@ -4140,18 +4140,41 @@ pub async fn assist_setup_check(app: AppHandle, run: u64) -> AppResult<crate::as
     match begun {
         Begin::Started => {}
         Begin::Stopped => return Ok(check::not_run()),
-        Begin::Busy => return Err(AppError::coded("setup_check_busy", serde_json::json!({"text": "Finish the call or recording first, then check your setup."}))),
+        Begin::Busy => return Err(AppError::coded("setup_check_busy", serde_json::json!({"text": SETUP_BUSY}))),
     }
     let emitter = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let headphones = crate::audio::devices::headphones_now();
+        let looks = std::cell::Cell::new(0u32);
         check::run(run, headphones, |levels| {
             let _ = emitter.emit_to(crate::lifecycle::MAIN, check::EVENT, levels);
+            // The main window hidden (minimised, put away, or EchoLedger hidden) stops the check, as closing it does; one
+            // only covered by another window (the video playing) does not.
+            looks.set(looks.get() + 1);
+            if looks.get() % SETUP_HIDDEN_LOOKS == 0 && main_hidden(&emitter) {
+                check::stop(Some(run));
+            }
         })
     })
     .await
     .map_err(|e| AppError::msg(e.to_string()))?
     .map_err(AppError::Audio)
+}
+
+/// The card has drawn "Headphones stop that" (V23-27): it is never suggested again on this computer.
+#[tauri::command]
+pub fn assist_headphones_shown(state: State<'_, AppState>) -> AppResult<()> {
+    state.update_settings(|s| s.assist_headphones_tip = true).map(|_| ())
+}
+
+/// Why Check my setup can't start now.
+pub const SETUP_BUSY: &str = "Finish the call, recording, dictation or voice note first, then check your setup.";
+/// Every this many of the check's level looks (100 ms each), whether the main window is still shown.
+const SETUP_HIDDEN_LOOKS: u32 = 5;
+
+/// The main window is gone, hidden or minimised.
+fn main_hidden(app: &AppHandle) -> bool {
+    app.get_webview_window(crate::lifecycle::MAIN).is_none_or(|w| w.is_minimized().unwrap_or(false) || !w.is_visible().unwrap_or(true))
 }
 
 /// Stops "Check my setup" run `run` now (its page closed, Stop, or run again), or keeps it from beginning: it answers
