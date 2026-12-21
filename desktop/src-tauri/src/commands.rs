@@ -4151,7 +4151,7 @@ pub async fn assist_setup_check(app: AppHandle, run: u64) -> AppResult<crate::as
             // The main window hidden (minimised, put away, or EchoLedger hidden) stops the check, as closing it does; one
             // only covered by another window (the video playing) does not.
             looks.set(looks.get() + 1);
-            if looks.get() % SETUP_HIDDEN_LOOKS == 0 && main_hidden(&emitter) {
+            if looks.get().is_multiple_of(SETUP_HIDDEN_LOOKS) && main_hidden(&emitter) {
                 check::stop(Some(run));
             }
         })
