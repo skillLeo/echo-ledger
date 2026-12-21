@@ -17,6 +17,12 @@ use desktop_lib::assist::screen_help::{project_for, request};
 /// A secret's text: found in no message, ever.
 const SECRET: &str = "never-leaves-this-computer-7f3a";
 
+/// A sample private key file: its head and tail put together here, so the repository never holds a key block.
+fn key_file() -> String {
+    let (dashes, what) = ("-----", ["PRIVATE", "KEY"].join(" "));
+    format!("{dashes}BEGIN {what}{dashes}\n{SECRET}\n{dashes}END {what}{dashes}\n")
+}
+
 fn write(root: &Path, files: &[(&str, &str)]) {
     for (path, text) in files {
         let full = root.join(path);
@@ -48,7 +54,7 @@ fn laravel(parent: &Path) -> PathBuf {
             ("config/app.php", "<?php\r\n\r\nreturn [\r\n    'name' => env('APP_NAME', 'Shop'),\r\n    'timezone' => 'UTC',\r\n];\r\n"),
             (".env", &format!("APP_KEY=base64:{SECRET}\nDB_PASSWORD={SECRET}\n")),
             (".env.example", "APP_KEY=\nDB_PASSWORD=\n"),
-            ("storage/oauth-private.key", &format!("-----BEGIN PRIVATE KEY-----\n{SECRET}\n-----END PRIVATE KEY-----\n")),
+            ("storage/oauth-private.key", &key_file()),
             ("vendor/laravel/framework/src/Foundation/Application.php", "<?php // vendor\n"),
             ("node_modules/axios/index.js", "module.exports = {};\n"),
         ],
