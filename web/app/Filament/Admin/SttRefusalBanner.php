@@ -76,7 +76,7 @@ final class SttRefusalBanner
     {
         $lines = [];
         if (isset($kinds['no_credit'])) {
-            $lines[] = 'No credit: live captions, dictation and Live Assist can\'t start until credit is added, in the AssemblyAI dashboard under Workspace › Settings › Billing. '
+            $lines[] = 'No credit: live captions, dictation and Call Assistant can\'t start until credit is added, in the AssemblyAI dashboard under Workspace › Settings › Billing. '
                 .(in_array('no_credit', $server, true) ? 'The server\'s own request to AssemblyAI was refused too.'
                     : 'The server can\'t see this refusal itself: AssemblyAI tells only the app, when it closes the live session (code 1008).');
         }

@@ -13,7 +13,6 @@ use enigo::{Direction, Enigo, Key, Keyboard, Settings};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
-use crate::audio::MicStream;
 use crate::audio::types::Channel;
 use crate::error::AppResult;
 use crate::overlay::{DICTATION, set_overlay_visible};
@@ -198,7 +197,7 @@ pub async fn start(app: &AppHandle) -> AppResult<()> {
         &state.dictation,
         state.dictation_live.start(app, "dictation", &[Channel::Mic], TARGETS, None, 0, None, state.settings().transcription_language),
         || state.dictation_live.stop(),
-        |senders| senders.into_iter().next().map(|(_, sink)| MicStream::start_with_level(sink, level.clone())).transpose(),
+        |senders| senders.into_iter().next().map(|(_, sink)| crate::audio::mic_only::open(sink, Some(level.clone()))).transpose(),
         |mic| mic.stop(),
     )
     .await;

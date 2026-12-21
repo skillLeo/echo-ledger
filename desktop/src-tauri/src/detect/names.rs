@@ -156,6 +156,137 @@ pub fn version_string_tables(translations: &[u16]) -> Vec<String> {
     tables
 }
 
+/// Whether a browser's window titles show a private window (Windows: Edge's "[InPrivate]", Firefox's "Private
+/// Browsing", Chrome's and Brave's "(Incognito)" or "(Private)" at the title's end, put there from their accessible
+/// name, [`marked_private`]). macOS reads no titles.
+pub fn private_window(titles: &[String]) -> bool {
+    titles.iter().any(|t| {
+        let t = t.trim();
+        t.contains("[InPrivate]")
+            || t.ends_with("Mozilla Firefox Private Browsing")
+            || t.ends_with("(Incognito)")
+            || t.ends_with("(Private)")
+            || t.ends_with("- Incognito")
+            || t.ends_with("- Private")
+    })
+}
+
+/// Whether a Windows browser's private windows are told by their accessible name (pure): every Chromium-based one
+/// (Chrome, Edge, Brave, Opera, Vivaldi, Chromium, Arc). Chrome and Brave keep the marker out of their titles and say it
+/// only in the name screen readers read ([`private_by_accessible_name`]); Firefox says it in its title ("Private
+/// Browsing").
+pub fn private_told_by_name(image: &str) -> bool {
+    super::classify::is_browser_image(image) && !image.trim().eq_ignore_ascii_case("firefox.exe")
+}
+
+/// Whether a window's accessible name says it is private where its title doesn't (pure). Chrome's and Brave's is the
+/// title, then "(Incognito)" or "(Private)" in the person's own language: so a name that ends in words in brackets its
+/// title doesn't end in, or that has a marker [`private_window`] knows; a named profile's " - Work" is not. Direction
+/// marks are left out of both first (a right-to-left language's name has them). A guest window ("(Guest)") reads as
+/// private too: no site is named for it.
+pub fn private_by_accessible_name(title: &str, accessible: &str) -> bool {
+    let plain = |s: &str| -> String { s.chars().filter(|c| !matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')).collect::<String>().trim().to_string() };
+    let (title, accessible) = (plain(title), plain(accessible));
+    if accessible.is_empty() {
+        return false;
+    }
+    if private_window(std::slice::from_ref(&accessible)) && !private_window(std::slice::from_ref(&title)) {
+        return true;
+    }
+    match bracketed_end(&accessible) {
+        Some(group) => !title.ends_with(group),
+        None => false,
+    }
+}
+
+/// The words in brackets a line ends in, brackets and all ("(Incognito)", "\u{FF08}…\u{FF09}"): none when it ends in
+/// none, or in empty ones.
+fn bracketed_end(line: &str) -> Option<&str> {
+    for (open, close) in [('(', ')'), ('\u{FF08}', '\u{FF09}')] {
+        if let Some(body) = line.strip_suffix(close)
+            && let Some(at) = body.rfind(open)
+            && !body[at + open.len_utf8()..].trim().is_empty()
+        {
+            return Some(&line[at..]);
+        }
+    }
+    None
+}
+
+/// What is known of each Chromium window's privacy (Windows, by its handle and process), read from its accessible name
+/// (pure but for the read it is given). Fail closed: a window whose name isn't known, because its read ran out of time
+/// or failed, counts as private, so its browser names no site and no address bar of it is read.
+#[derive(Clone, Debug, Default)]
+pub struct WindowPrivacy {
+    /// Private once read, and how many reads ran.
+    kept: std::collections::HashMap<(isize, u32), (Option<bool>, u8)>,
+}
+
+/// How many windows' names one look reads at most (the rest on the next look), as the address bars.
+pub const NAMES_PER_LOOK: usize = 8;
+/// How many reads a window's name gets; after them it stays private.
+pub const NAME_TRIES: u8 = 2;
+
+impl WindowPrivacy {
+    /// The windows (handle, pid, title) open now: the closed ones are forgotten (a handle used again is read again),
+    /// and the ones to read on this look are returned, [`NAMES_PER_LOOK`] at most.
+    pub fn to_read(&mut self, windows: &[(isize, u32, String)]) -> Vec<(isize, u32, String)> {
+        self.kept.retain(|key, _| windows.iter().any(|(hwnd, pid, _)| (*hwnd, *pid) == *key));
+        windows
+            .iter()
+            .filter(|(hwnd, pid, _)| match self.kept.get(&(*hwnd, *pid)) {
+                None => true,
+                Some((None, tries)) => *tries < NAME_TRIES,
+                Some((Some(_), _)) => false,
+            })
+            .take(NAMES_PER_LOOK)
+            .cloned()
+            .collect()
+    }
+
+    /// What a read of `asked` gave: each window's accessible name, or none when the read ran out of time or failed.
+    pub fn read(&mut self, asked: &[(isize, u32, String)], names: Option<&[(isize, String)]>) {
+        for (hwnd, pid, title) in asked {
+            let private = names.and_then(|names| names.iter().find(|(h, _)| h == hwnd)).map(|(_, name)| private_by_accessible_name(title, name));
+            let tries = self.kept.get(&(*hwnd, *pid)).map_or(0, |(_, tries)| *tries);
+            self.kept.insert((*hwnd, *pid), (private, tries.saturating_add(1)));
+        }
+    }
+
+    /// Whether this window counts as private: its name says so, or it isn't known (not read yet, or its reads failed).
+    pub fn private(&self, hwnd: isize, pid: u32) -> bool {
+        !matches!(self.kept.get(&(hwnd, pid)), Some((Some(false), _)))
+    }
+}
+
+/// A window's title as it is judged (pure): with the private marker when the window counts as private
+/// ([`WindowPrivacy::private`]).
+pub fn judged_title(title: String, private: bool) -> String {
+    if private { marked_private(&title) } else { title }
+}
+
+/// A private window's title as every browser's is read ([`private_window`], [`without_private_marker`]): its own, with
+/// the marker Chrome's accessible name has in English.
+pub fn marked_private(title: &str) -> String {
+    format!("{} (Incognito)", title.trim())
+}
+
+/// A window's title without its private-window marker (pure), so a test page in a private window is known by its title
+/// as in any other: "Task 1 - Codility - Google Chrome (Incognito)" reads "Task 1 - Codility - Google Chrome". Used only
+/// to say yes or no to a test page, never to name a site.
+pub fn without_private_marker(title: &str) -> String {
+    let mut t = title.trim().to_string();
+    for marker in [" - [InPrivate]", "[InPrivate] - ", "[InPrivate]"] {
+        t = t.replace(marker, "");
+    }
+    for marker in [" \u{2014} Mozilla Firefox Private Browsing", " - Mozilla Firefox Private Browsing", " (Incognito)", " (Private)", " - Incognito", " - Private"] {
+        if let Some(rest) = t.strip_suffix(marker) {
+            t = rest.to_string();
+        }
+    }
+    t.trim().to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -222,6 +353,91 @@ mod tests {
         assert_eq!(version_string_tables(&[0x0409, 0x04B0]), ["040904b0", "040904e4"]);
         assert_eq!(version_string_tables(&[]), ["040904b0", "040904e4"]);
         assert_eq!(version_string_tables(&[0x0409]), ["040904b0", "040904e4"], "half a pair is no table");
+    }
+
+    #[test]
+    fn a_private_window_is_told_by_its_title() {
+        let t = |s: &str| vec![s.to_string()];
+        assert!(private_window(&t("New tab and 1 more page - [InPrivate] - Microsoft\u{200b} Edge")));
+        assert!(private_window(&t("Meet \u{2014} Mozilla Firefox Private Browsing")));
+        assert!(private_window(&t("Meet - abc - Google Chrome (Incognito)")));
+        assert!(!private_window(&t("How private browsing works - Google Chrome")));
+        assert!(!private_window(&t("Meet - abc - Google Chrome")));
+        // Without the marker, for a test page's yes or no.
+        assert_eq!(without_private_marker("Task 1 - Codility - Google Chrome (Incognito)"), "Task 1 - Codility - Google Chrome");
+        assert_eq!(without_private_marker("Task 1 - Codility and 1 more page - [InPrivate] - Microsoft\u{200b} Edge"), "Task 1 - Codility and 1 more page - Microsoft\u{200b} Edge");
+        assert_eq!(without_private_marker("HackerRank \u{2014} Mozilla Firefox Private Browsing"), "HackerRank");
+        assert_eq!(without_private_marker("Meet - abc - Google Chrome"), "Meet - abc - Google Chrome");
+    }
+
+    #[test]
+    fn chromium_private_windows_are_told_by_the_name_screen_readers_read() {
+        // Windows: Chrome's title is "$1 - Google Chrome" whatever the window; only its accessible name adds the marker
+        // (IDS_ACCESSIBLE_INCOGNITO_WINDOW_TITLE_FORMAT, "$1 (Incognito)"), in the person's language.
+        for image in ["chrome.exe", "Brave.exe", "msedge.exe", "opera.exe", "vivaldi.exe", "chromium.exe", "arc.exe"] {
+            assert!(private_told_by_name(image), "{image}");
+        }
+        assert!(!private_told_by_name("firefox.exe") && !private_told_by_name("Zoom.exe"), "Firefox's title says it");
+        let title = "Meet - abc - Google Chrome";
+        assert!(private_by_accessible_name(title, "Meet - abc - Google Chrome (Incognito)"));
+        assert!(private_by_accessible_name(title, "Meet - abc - Google Chrome (Inkognito)"), "in German");
+        assert!(private_by_accessible_name(title, "Meet - abc - Google Chrome\u{FF08}\u{30B7}\u{30FC}\u{30AF}\u{30EC}\u{30C3}\u{30C8}\u{FF09}"), "in Japanese");
+        assert!(private_by_accessible_name("Meet - abc - Brave", "Meet - abc - Brave (Private)"));
+        // Urdu or Arabic: direction marks around the words, and a name that need not start with the title as it is.
+        assert!(private_by_accessible_name("\u{200F}Meet - abc - Google Chrome", "\u{2067}Meet - abc - Google Chrome\u{2069} (\u{0627}\u{0644}\u{062A}\u{0635}\u{0641}\u{062D} \u{0627}\u{0644}\u{0645}\u{062A}\u{062E}\u{0641}\u{064A})\u{200F}"));
+        assert!(private_by_accessible_name(title, "\u{202B}Meet - abc - Google Chrome (\u{0627}\u{0646}\u{06A9}\u{0627}\u{06AF}\u{0646}\u{06CC}\u{0679}\u{0648})\u{202C}"));
+        assert!(private_by_accessible_name(title, "Meet - abc - Google Chrome - Work (Incognito)"), "a profile's name before the marker");
+        assert!(!private_by_accessible_name(title, title), "a normal window");
+        assert!(!private_by_accessible_name(title, "\u{200E}Meet - abc - Google Chrome\u{200E}"), "the same, with direction marks");
+        assert!(!private_by_accessible_name(title, "Meet - abc - Google Chrome - Work"), "a named profile");
+        assert!(!private_by_accessible_name("Inbox (3) - Google Chrome", "Inbox (3) - Google Chrome"), "brackets inside the title");
+        assert!(!private_by_accessible_name("Inbox (3)", "Inbox (3)"), "a title that ends in them itself");
+        assert!(!private_by_accessible_name(title, "Meet - abc - Google Chrome ()"));
+        assert!(!private_by_accessible_name(title, ""));
+        // Edge's title says it itself: the title alone makes it private.
+        let edge = "New tab - [InPrivate] - Microsoft\u{200b} Edge";
+        assert!(private_window(&[edge.to_string()]) && !private_by_accessible_name(edge, edge));
+        // Marked, it reads as private everywhere a title is read, and without the marker as the title again.
+        let marked = marked_private(title);
+        assert!(private_window(std::slice::from_ref(&marked)));
+        assert_eq!(without_private_marker(&marked), title);
+    }
+
+    #[test]
+    fn a_window_whose_name_isn_t_known_counts_as_private_and_is_read_twice_at_most() {
+        let windows = |n: isize| (1..=n).map(|h| (h, 7_u32, format!("Page {h} - Google Chrome"))).collect::<Vec<_>>();
+        let mut privacy = WindowPrivacy::default();
+        let open = windows(2);
+        // Not read yet: private.
+        assert!(privacy.private(1, 7) && privacy.private(2, 7));
+        let asked = privacy.to_read(&open);
+        assert_eq!(asked.len(), 2);
+        // The read ran out of time: still private, read once more.
+        privacy.read(&asked, None);
+        assert!(privacy.private(1, 7) && privacy.private(2, 7));
+        let again = privacy.to_read(&open);
+        assert_eq!(again.len(), 2);
+        // One answers (window 1 normal); window 2's name is missing from the answer: it stays private, and is never read
+        // a third time.
+        privacy.read(&again, Some(&[(1, "Page 1 - Google Chrome".to_string())]));
+        assert!(!privacy.private(1, 7));
+        assert!(privacy.private(2, 7));
+        assert!(privacy.to_read(&open).is_empty(), "two tries each, then it stays private");
+        // A private window's name.
+        let mut other = WindowPrivacy::default();
+        let asked = other.to_read(&windows(1));
+        other.read(&asked, Some(&[(1, "Page 1 - Google Chrome (Incognito)".to_string())]));
+        assert!(other.private(1, 7));
+        // Closed: forgotten; another process's window with the same handle is read afresh.
+        assert_eq!(privacy.to_read(&[(2, 9, "x".into())]).len(), 1);
+        // Eight a look at most; the rest on the next look.
+        let mut many = WindowPrivacy::default();
+        let open = windows(11);
+        let first = many.to_read(&open);
+        assert_eq!(first.len(), NAMES_PER_LOOK);
+        many.read(&first, Some(&first.iter().map(|(h, _, t)| (*h, t.clone())).collect::<Vec<_>>()));
+        assert_eq!(many.to_read(&open).iter().map(|(h, _, _)| *h).collect::<Vec<_>>(), [9, 10, 11]);
+        assert!(many.private(11, 7), "not read yet");
     }
 
     #[test]

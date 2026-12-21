@@ -59,7 +59,7 @@ describe('the flag', function () {
             ->and($this->getJson('/api/config')->json('ui_flags.call_rules'))->toBeTrue()
             ->and($this->getJson('/api/config')->json('call_rules'))->toBe(['after_call' => null, 'ask_when' => 'after_call',
                 'short_calls' => 'dont_keep', 'short_call_seconds' => 30, 'version' => 0,
-                'preferences' => ['hide_live_words' => true, 'block_screenshots' => false, 'hint_seen' => false, 'always_offered' => false, 'streak' => null]]);
+                'preferences' => ['hide_live_words' => true, 'block_screenshots' => false, 'hint_seen' => false, 'always_offered' => false, 'streak' => null, 'private_calls_migrated' => false]]);
     });
 });
 
@@ -349,11 +349,32 @@ describe('choices that follow the account (2.0.0-x, CC5)', function () {
 
         $this->asToken($this->token);
         expect($this->getJson('/api/config')->json('call_rules.preferences'))->toBe(['hide_live_words' => true, 'block_screenshots' => true,
-            'hint_seen' => true, 'always_offered' => false, 'streak' => ['choice' => 'always_audio', 'count' => 2]])
+            'hint_seen' => true, 'always_offered' => false, 'streak' => ['choice' => 'always_audio', 'count' => 2], 'private_calls_migrated' => false])
             ->and($this->getJson('/api/call-rules')->json('version'))->toBe(2);
 
         $this->patchJson('/api/call-rules/preferences', ['streak' => null, 'always_offered' => true])->assertOk()
             ->assertJsonPath('preferences.streak', null)->assertJsonPath('preferences.always_offered', true)->assertJsonPath('preferences.hint_seen', true);
+    });
+
+    it('keeps the account\'s one-time "Private during calls" turn-on, so no other device turns it on again', function () {
+        expect($this->getJson('/api/config')->json('call_rules.preferences.private_calls_migrated'))->toBeFalse()
+            ->and($this->getJson('/api/call-rules')->json('preferences.private_calls_migrated'))->toBeFalse();
+
+        $this->patchJson('/api/call-rules/preferences', ['hide_live_words' => true, 'private_calls_migrated' => true])->assertOk()
+            ->assertJsonPath('preferences.private_calls_migrated', true)->assertJsonPath('preferences.hint_seen', false);
+
+        // A new device of the same account reads it in its config.
+        $other = Fx::device($this->person);
+        app('auth')->forgetGuards();
+        expect($this->withToken(Fx::token($other))->getJson('/api/config')->json('call_rules.preferences.private_calls_migrated'))->toBeTrue();
+
+        // Only a yes or no.
+        $this->asToken($this->token);
+        $this->patchJson('/api/call-rules/preferences', ['private_calls_migrated' => 'yes'])->assertStatus(422)
+            ->assertJsonPath('error_codes', fn (array $codes): bool => isset($codes['private_calls_migrated']));
+        $this->patchJson('/api/call-rules/preferences', ['private_calls_migrated' => null])->assertStatus(422);
+        $this->patchJson('/api/call-rules/preferences', ['private_calls_migrated' => ['on']])->assertStatus(422);
+        expect($this->getJson('/api/call-rules')->json('preferences.private_calls_migrated'))->toBeTrue();
     });
 
     it('refuses a key or a value that is not one of the preferences, with codes', function () {

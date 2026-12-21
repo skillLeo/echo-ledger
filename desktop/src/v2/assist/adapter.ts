@@ -67,6 +67,8 @@ export type AssistStarted = { session_id: string; auto_saved: boolean; mode: Ass
 
 export type SuggestionKind = "answer" | "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "upgrade";
 export type SendKind = "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "cancel"
+  /** Practice's Next question (V23-08). */
+  | "practice_next"
   /** Card v2: Go deeper (more detail, thought through more), Explain the question in Roman Urdu or Arabic. */
   | "deeper" | "translate_roman_urdu" | "translate_arabic";
 export type LiveMode = AssistMode | "captions_only";
@@ -77,7 +79,9 @@ export type AssistMessage =
    * (which waits for the relay connection), and says it listens until the call says something. */
   | { type: "started"; session_id: string; practice: boolean; mode: LiveMode; allowed_modes?: AssistMode[]; meeting_type?: MeetingType | null;
       /** Card v2's header: the session's name (the prep's title, or who the call is with), the call's app, its start. */
-      title?: string | null; source_app?: string | null; started_at?: string | null }
+      title?: string | null; source_app?: string | null; started_at?: string | null;
+      /** The prep it started from: a practice's Practice again starts the same one (V23-08). */
+      prep_id?: string | null }
   | { type: "ready"; session_id: string; mode: LiveMode; requested_mode: AssistMode; allowed_modes: AssistMode[]; resumed: boolean; practice: boolean; meeting_type?: MeetingType; hint_level?: HintLevel; thinking?: ThinkingInfo | null;
       /** The rewrites the relay takes (1.9.0-t); none from an older relay. Card v2 shows only the chips it names. */
       rewrites?: string[] | null }
@@ -88,9 +92,12 @@ export type AssistMessage =
   | { type: "suggestion_end"; suggestion_id: string; status: "done" | "cancelled" | "superseded" }
   | { type: "skip"; suggestion_id?: string | null; turn_id?: string | null }
   | { type: "mode_changed"; from?: LiveMode; to: LiveMode; reason: "budget" | "budget_restored" | "plan" | "assist_time" | "requested"; requested?: AssistMode | null }
-  | { type: "error"; code: string; message: string; retry: boolean; suggestion_id: string | null; in_reply_to: number | null; fatal: boolean }
+  /** `answers`: the core's `practice_next` when the error answers a practice's Next question (V23-08). */
+  | { type: "error"; code: string; message: string; retry: boolean; suggestion_id: string | null; in_reply_to: number | null; fatal: boolean; answers?: string }
   /** The core's: the words of the call reach Live Assist again (PILL-05), after an error with a `captions_*` code. */
   | { type: "hearing" }
+  /** The core's: the speech engine is at its limit for new sessions and is asked again for about a minute (CA-A9). */
+  | { type: "stream_starting" }
   | { type: "turn"; turn_id: string; channel: "me" | "other"; text: string; final: boolean }
   | { type: "budget"; seconds_left: number | null; seconds_total: number | null }
   | { type: "ended"; reason?: string; message?: string | null }
@@ -102,6 +109,10 @@ export type AssistMessage =
   /** Screen help's answer and its errors (services/assist-relay/PROTOCOL.md "Screen help"), read by screenHelp/. */
   | ({ type: "screen_answer" } & import("./screenHelp/screenHelp").ScreenAnswer)
   | { type: "say_delta"; suggestion_id: string; text: string; reset?: boolean; n?: number }
+  /** Practice (V23-08): the question to answer now (1-based `index` of `total`), as Them's turn `turn_id`. */
+  | { type: "practice_question"; question_id: string; turn_id: string; index: number; total: number; text: string; prepared?: boolean; follow_up?: boolean; attempt?: number }
+  /** Practice: every question was asked. */
+  | { type: "practice_done"; asked: number }
   | { type: "screen_error"; code: string; message: string; retry: boolean; suggestion_id: string | null };
 
 /** The running session a start ran into (409 session_active), as the core describes it. */

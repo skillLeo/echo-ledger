@@ -1026,7 +1026,9 @@ export interface AssistStarted {
   practice: boolean;
 }
 export type AssistSendKind = "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "cancel"
-  | "deeper" | "translate_roman_urdu" | "translate_arabic";
+  | "deeper" | "translate_roman_urdu" | "translate_arabic"
+  /** Practice's Next question (V23-08). */
+  | "practice_next";
 export interface AssistCardSettings {
   mode?: AssistMode;
   hint_level?: AssistHintLevel;
@@ -1881,6 +1883,8 @@ export interface RecordingState {
   assistRunning?: boolean;
   /** A Live Assist start is under way: both buttons say they are busy, and a click shows the card when it comes. */
   assistStarting?: boolean;
+  /** The running session's words of the call wait for the speech engine's busy minute (CA-A9): the tip says "Starting…". */
+  assistStreamStarting?: boolean;
   /** What happens when it ends if nothing is chosen on the pill: "After a call", or transcribed for a voice note. */
   defaultChoice?: CallChoice | null;
 }
@@ -2078,6 +2082,8 @@ export interface AskPayload {
   canRule: boolean;
   /** An AI chat or voice site: "Never for" comes first. */
   ai: boolean;
+  /** A test or exam page (the assessment group): recording only, never the Assistant. */
+  assessment: boolean;
   /** The second look (ca_mic_prompt_v2): at the top right, Record + Assistant, 12 s that count as Not now. */
   v2: boolean;
   /** Whether the Assistant can start with it (Live Assist on). */
@@ -2807,6 +2813,8 @@ export const api = {
   askAnswer: (id: string, answer: AskAnswer) => invoke<void>("ask_answer", { id, answer }),
   /** The pointer over the "Record?" chip or its menu (`over`), or gone from it: the chip stays while it is there. */
   askHold: (id: string, over: boolean) => invoke<void>("ask_hold", { id, over }),
+  /** Undo on "… won't be asked about again": the rules as they were before Never for …. */
+  askUndo: (id: string) => invoke<void>("ask_undo", { id }),
   markMoment: (tag: string | null = null, note: string | null = null) => invoke<MarkPayload>("mark_moment", { tag, note }),
   tagLastMark: (tag: string | null, note: string | null = null) => invoke<void>("tag_last_mark", { tag, note }),
   undoMark: () => invoke<void>("undo_mark"),

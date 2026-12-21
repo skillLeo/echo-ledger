@@ -65,6 +65,8 @@ pub enum AssistEvent {
     Ended(EndReason),
     /// A screen help request left with this `seq`: the relay's errors about it name it in `in_reply_to`.
     Sent { seq: u64 },
+    /// A practice's `practice_next` left with this `seq` (V23-08): an error naming it answers it.
+    PracticeAsked { seq: u64 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -508,6 +510,7 @@ impl Session {
                     let Some(message) = self.outbox.pop() else { continue };
                     seq += 1;
                     let screen_help = matches!(message, ClientMessage::ScreenHelp(_));
+                    let practice_next = matches!(message, ClientMessage::PracticeNext);
                     if sink.send(Message::Text(message.frame(seq).into())).await.is_err() {
                         // Not sent: first in line on the next connection.
                         self.outbox.unpop(message);
@@ -515,6 +518,9 @@ impl Session {
                     }
                     if screen_help {
                         (self.on_event)(AssistEvent::Sent { seq });
+                    }
+                    if practice_next {
+                        (self.on_event)(AssistEvent::PracticeAsked { seq });
                     }
                     next_send = Instant::now() + pace;
                 }

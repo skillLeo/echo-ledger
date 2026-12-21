@@ -119,6 +119,8 @@ fun LibraryScreen(
     onSelecting: (Boolean) -> Unit = {},
     scrollToTop: Int = 0,
     today: LocalDate = LocalDate.now(),
+    /** Privacy & data at the account's switch (the one-time "Private during calls is now on" notice's Settings). */
+    onPrivacy: () -> Unit = {},
     onOpen: (LibraryItem) -> Unit
 ) {
     val items by vm.library.collectAsState()
@@ -379,6 +381,19 @@ fun LibraryScreen(
                                     }
                                 },
                                 onDismiss = banner.key?.let { key -> { vm.closeAnnouncement(key) } }
+                            )
+                        }
+                    }
+                    // V23-12: once, after the account's switch was turned on for someone whose live words were shown.
+                    if (appSettings.privateCallsNotice && appSettings.accountPrivateCalls != null && !searching) {
+                        item(key = "private-calls") {
+                            InlineBanner(
+                                androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.share_now_on_home),
+                                Modifier.padding(horizontal = Space.screen, vertical = Space.s2),
+                                kind = BannerKind.Info,
+                                action = androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_settings),
+                                onAction = onPrivacy,
+                                onDismiss = { vm.updateSettings { it.copy(privateCallsNotice = false) } }
                             )
                         }
                     }

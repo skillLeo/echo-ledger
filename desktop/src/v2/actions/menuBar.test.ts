@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ACTIONS, CONDITIONS, actionLabel, registerAction, shortcutClashes, type ActionContext } from "./registry";
+import { ACTIONS, CONDITIONS, actionLabel, registerAction, runAction, shortcutClashes, shortcutOf, type ActionContext } from "./registry";
+import { NAMED_KEYED_PLACES } from "../shell/NavRail";
 import { CORE_RUNS, MENU_BAR, menuBarModel, menuBarProblems, type NativeEntry } from "./menuBar";
 import { assistantMenuState, shareMenuState, type AssistantNow } from "./menuState";
 
@@ -94,8 +95,9 @@ describe("the Mac menu bar (FIX-05)", () => {
       if (e.kind === "native") ids.add(e.action);
       if (e.kind === "submenu") walk(e.items);
     });
-    // Each side of ca_privacy_v2 (the timed hide before it, Show in screen shares › with it).
-    for (const ctx of [mac, { ...mac, state: { privacyV2: true } }]) {
+    // Each side of ca_privacy_v2 (the timed hide before it, Show in screen shares › with it) and of ca_names (Go ›
+    // Assistant with it).
+    for (const ctx of [mac, { ...mac, state: { privacyV2: true } }, { ...mac, state: { assistantNames: true } }]) {
       for (const m of menuBarModel(ctx, { "file.openRecent": [{ value: "r1", label: "Bilal Qureshi" }] }).menus) walk(m.items);
     }
     for (const id of ids) expect(ACTIONS.some((a) => a.id === id), id).toBe(true);
@@ -104,6 +106,33 @@ describe("the Mac menu bar (FIX-05)", () => {
     // The layout names only actions that exist, and every one that has a menu.
     expect(MENU_BAR.length).toBe(9);
     expect(menuBarProblems()).toEqual([]);
+  });
+
+  it("the Go menu follows the assistant's names: Library ⌘1, Projects ⌘2, Assistant ⌘3, Ask ⌘4, Tools ⌘5, Activity ⌘6 with ca_names", () => {
+    const go = (ctx: ActionContext) => menu("Go", ctx).items
+      .filter((e): e is Extract<NativeEntry, { kind: "item" }> => e.kind === "item" && /^go\.(library|projects|coach|live|ask|activity)$/.test(e.action))
+      .map((e) => `${e.label} ${e.accelerator}`);
+    expect(go(mac), "before the new names, as it was").toEqual(["Library CmdOrCtrl+1", "Projects CmdOrCtrl+2", "Live CmdOrCtrl+3", "Ask CmdOrCtrl+4", "Activity CmdOrCtrl+5"]);
+    expect(go({ ...mac, state: { assistantNames: true } })).toEqual([
+      "Library CmdOrCtrl+1", "Projects CmdOrCtrl+2", "Assistant CmdOrCtrl+3", "Ask CmdOrCtrl+4", "Tools CmdOrCtrl+5", "Activity CmdOrCtrl+6",
+    ]);
+    expect(shortcutClashes(ACTIONS, true)).toEqual([]);
+    // The rail's own keys say the same: each place's key is its place in NavRail's NAMED_KEYED_PLACES.
+    NAMED_KEYED_PLACES.forEach((place, i) => {
+      expect(shortcutOf(`go.${place}`, "macos", true), place).toBe(`⌘${i + 1}`);
+      expect(shortcutOf(`go.${place}`, "windows", true), place).toBe(`Ctrl+${i + 1}`);
+    });
+    // Picked, each goes to its place.
+    const went: string[] = [];
+    for (const p of ["coach", "live", "activity"]) offs.push(registerAction(`go.${p}`, () => void went.push(p)));
+    const named = { ...mac, state: { assistantNames: true } };
+    for (const id of ["go.coach", "go.live", "go.activity"]) expect(runAction(id, named), id).toBe(true);
+    expect(went).toEqual(["coach", "live", "activity"]);
+  });
+
+  it("the web's copy of the action list is the same file", () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    expect(readFileSync(join(here, "../../../../web/resources/js/actions.json"), "utf8")).toBe(readFileSync(join(here, "actions.json"), "utf8"));
   });
 
   it("an item that can't run now is greyed, never hidden; it runs once something here can", () => {

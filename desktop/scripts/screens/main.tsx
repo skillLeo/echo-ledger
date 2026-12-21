@@ -608,6 +608,8 @@ const commands: Record<string, (args: Args) => unknown> = {
   client_ask: () => ({ data: ANSWER }),
   // Helpful, Not helpful and Report this answer (PR-H08): the server keeps it.
   ai_feedback: () => ({ id: "fb_1" }),
+  // `&mic=never_failed`: Never for … couldn't be saved (the settings file not written): the prompt's line says so.
+  ...(params.get("mic") === "never_failed" ? { ask_answer: ({ answer }: Args) => (answer === "never" ? Promise.reject(new Error("Couldn't save your settings.")) : null) } : {}),
   // `&pagemenus=1`: no system menus here, so a menu is drawn by the page (Record's, to see its items).
   ...(params.get("pagemenus") === "1" ? { native_menu_popup: () => Promise.reject(new Error("No system menus in the fixture")) } : {}),
   // A noise filter holds the microphone all the time, beside the Meet tab and an editor (D-014).
@@ -956,6 +958,43 @@ async function render() {
     }, 600);
     return;
   }
+  if (screen === "controls-assist-practice") {
+    // V23-08: a practice on the card (card v2 with ca_card_v2 in uiflags, the card before it without): "Your turn ·
+    // Question 2 of 8" with Next question at its end, the question, and its hint held back while the person is still
+    // answering; "&answered=1": they have said their answer, so the hint shows; "&done=1": Practice done with Practice
+    // again and Close.
+    // "&lang=ur": the main window keeps Urdu (the question is the relay's, in the prep's language).
+    const urdu = params.get("lang") === "ur";
+    if (urdu) localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
+    const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
+    const { emit } = await import("@tauri-apps/api/event");
+    document.documentElement.dataset.window = "assist";
+    document.body.style.background = "#3b4250";
+    root.render(<AssistApp />);
+    window.setTimeout(() => {
+      void (async () => {
+        await emit("assist:visibility", true);
+        const messages: unknown[] = [
+          { type: "started", session_id: "as-p", practice: true, mode: "fast", allowed_modes: ["fast"], meeting_type: "interview", prep_id: "pr1",
+            title: "Backend developer interview", source_app: null, started_at: new Date(Date.now() - 245_000).toISOString() },
+          { type: "ready", session_id: "as-p", mode: "fast", requested_mode: "fast", allowed_modes: ["fast"], resumed: false, practice: true, meeting_type: "interview",
+            thinking: { level: "less", model: "claude-haiku-5-5", first_words_ms: { less: 800, medium: 1500, more: 3000, measured: false } }, rewrites: ["regenerate", "shorter", "detailed", "translate"] },
+          { type: "budget", seconds_left: 1_500, seconds_total: 1_800 },
+          { type: "practice_question", question_id: "pq-2", turn_id: "q-2", index: 2, total: 8,
+            text: urdu ? "آپ نے پچھلی نوکری میں سب سے مشکل مسئلہ کون سا حل کیا؟" : "Tell me about the hardest bug you fixed in your last job. What did you do?" },
+          { type: "suggestion_start", suggestion_id: "h2", turn_id: "q-2", kind: "answer", speculative: false, replaces: null, mode: "fast", model: "claude-haiku-5-5", draft: false },
+          { type: "token", suggestion_id: "h2", text: urdu
+            ? "ایک ⟦ادائیگی⟧ کا مسئلہ بتائیں: کیا ہوا، آپ نے وجہ کیسے ڈھونڈی، اور ⟦نتیجہ⟧ کیا نکلا۔"
+            : "Pick one real bug: what broke, how you found the ⟦cause⟧, and the ⟦result⟧. Keep it to a minute." },
+          { type: "suggestion_end", suggestion_id: "h2", status: "done" },
+          { type: "turn", turn_id: "m-4", channel: "me", text: urdu ? "میری پچھلی کمپنی میں ادائیگیاں دو بار کٹ رہی تھیں…" : "At my last company, payments were charged twice…", final: params.get("answered") === "1" },
+        ];
+        if (params.get("done") === "1") messages.push({ type: "practice_done", asked: 8 }, { type: "ended", reason: "practice_done", message: null });
+        for (const m of messages) await emit("assist:message", m);
+      })();
+    }, 600);
+    return;
+  }
   if (screen === "controls-assist-active") {
     // The card's window when a start made elsewhere (the pill's Assist now) is refused because a practice still runs:
     // the core's words and "End it and start this one", which starts that call's session again. "&lang=ur": the main
@@ -970,6 +1009,28 @@ async function render() {
       void emit("assist:visibility", true);
       void emit("assist:message", { type: "session_active", session_id: "as-practice", practice: true, text: "A Live Assist practice is already running for you on this computer.",
         action: "End it and start this one", again: { prep_id: null, client_ref: "rec-1", mode: "balanced", practice: false } });
+    }, 600);
+    return;
+  }
+  if (screen === "controls-assist-starting") {
+    // The card's window while the server holds a start the person asked for back (CA-A9), before any session exists:
+    // it says it is starting, with nothing to help with yet. "&then=active": another session was running after all, so
+    // the same card asks to end it. "&lang=ur": the main window keeps Urdu, so the card speaks it.
+    if (params.get("lang") === "ur") localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
+    const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
+    const { emit } = await import("@tauri-apps/api/event");
+    document.documentElement.dataset.window = "assist";
+    document.body.style.background = "#3b4250";
+    root.render(<AssistApp />);
+    window.setTimeout(() => {
+      void (async () => {
+        await emit("assist:visibility", true);
+        await emit("assist:message", { type: "stream_starting" });
+        if (params.get("then") === "active") {
+          await emit("assist:message", { type: "session_active", session_id: "as-other", practice: false, text: "Another Live Assist session is running.",
+            action: "End it and start this one", again: { prep_id: null, client_ref: "rec-1", mode: null, practice: false } });
+        }
+      })();
     }, 600);
     return;
   }
@@ -1025,24 +1086,35 @@ async function render() {
   const { emit } = await import("@tauri-apps/api/event");
   // What the core would send later (a kept screen…), for a screenshot script: `window.fixtureEmit(event, payload)`.
   (window as unknown as { fixtureEmit: typeof emit }).fixtureEmit = emit;
-  root.render(
+  // "&mic=…": the prompt's window alone, its own page as in the app (it sets its own direction, right to left in Urdu).
+  if (params.get("mic")) {
+    root.render(
+      <div className="screens-canvas">
+        <div className="screens-window" style={{ width: 352, height: 372, visibility: "hidden" }} />
+        <div className="screens-window" data-screens-review="" style={{ width: 360, height: 320 }}><MicPromptApp /></div>
+      </div>,
+    );
+  } else root.render(
     <div className="screens-canvas">
       <div className="screens-window" style={{ width: 352, height: 372 }}><PillApp /></div>
-      <div className="screens-window" data-screens-review="" style={params.get("mic") ? { width: 360, height: 320 } : ux12 === "1" ? { width: 344, height: screen === "controls-group" ? 168 : screen === "controls-always" ? 140 : 96 } : { width: 360, height: 340 }}>{params.get("mic") ? <MicPromptApp /> : <ReviewApp />}</div>
+      <div className="screens-window" data-screens-review="" style={ux12 === "1" ? { width: 344, height: screen === "controls-group" ? 168 : screen === "controls-always" ? 140 : 96 } : { width: 360, height: 340 }}><ReviewApp /></div>
       {/* With ca_privacy_v2 ("&share=…") the captions are 18 px taller for their screen-share line. */}
       <div className="screens-window" style={{ width: 560, height: params.get("share") ? 168 : 150 }}><OverlayApp /></div>
     </div>,
   );
-  // "&mic=app|meet|site|tab|prep" (CA-A6): the "Record?" prompt's second look as the core sends it for Slack, Google
-  // Meet in Chrome, claude.ai in Chrome (an AI site), a Chrome tab whose site can't be told, and Meet with a prep ready.
+  // "&mic=app|meet|site|tab|prep|exam|never|never_failed" (CA-A6, V23-13): the "Record?" prompt's second look as the core
+  // sends it for Slack, Google Meet in Chrome, claude.ai in Chrome (an AI site; "never": after Never for it;
+  // "never_failed": Never for it not saved), a Chrome tab whose site can't be told, Meet with a prep ready, and a test
+  // page (hackerrank.com).
   const mic = params.get("mic");
   if (mic) {
     const base = { id: `mic-${mic}`, name: "com.google.Chrome", app: "Google Chrome", browser: true, site: null as string | null, product: null as string | null, mark: null as string | null,
-      canRule: true, ai: false, v2: true, assist: true, prep: null as { id: string; title: string } | null, seconds: 600 };
+      canRule: true, ai: false, assessment: false, v2: true, assist: true, prep: null as { id: string; title: string } | null, seconds: 600 };
     const payload = mic === "app" ? { ...base, name: "com.tinyspeck.slackmacgap", app: "Slack", browser: false, mark: "slack" }
       : mic === "meet" ? { ...base, site: "meet.google.com", product: "Google Meet", mark: "google_meet" }
         : mic === "prep" ? { ...base, site: "meet.google.com", product: "Google Meet", mark: "google_meet", prep: { id: "p1", title: "Mehran Foods call" } }
-          : mic === "site" ? { ...base, site: "claude.ai", ai: true }
+          : mic === "site" || mic === "never" || mic === "never_failed" ? { ...base, site: "claude.ai", ai: true }
+            : mic === "exam" ? { ...base, site: "hackerrank.com", assessment: true }
             : { ...base, canRule: false };
     window.setTimeout(() => void emit("ask:show", payload), 600);
   }

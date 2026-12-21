@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-/* Live Assist's words in their context (lang/en/assist_context.php). */
+/* Call Assistant's words in their context (lang/en/assist_context.php). */
 return [
     'col_platform' => 'کس پر',
     'relay_up' => 'چل رہا ہے',

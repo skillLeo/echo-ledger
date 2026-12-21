@@ -145,7 +145,14 @@ it('compares the plans in a table and answers the common questions', function ()
         ->toContain('Transcription minutes a month')->toContain('Live Assist during calls')->toContain('Interview practice')
         ->toContain('Storage')->toContain('Recordings kept')
         ->and(substr_count($html, '<details class="pr-faq-item"'))->toBeGreaterThanOrEqual(6)
-        ->and($html)->toContain('href="'.route('site.refund').'"');
+        ->and($html)->toContain('href="'.route('site.refund').'"')
+        ->and($html)->toContain('What is Live Assist?')->not->toContain('Call Assistant');
+
+    // The assistant's new name once ca_names is on for everyone (V23-04): the row, the plans' lines and the FAQ.
+    app(InterfaceFlags::class)->set(InterfaceFlags::CA_NAMES, true, 0, [], []);
+    $html = html_entity_decode((string) $this->get('/pricing')->getContent(), ENT_QUOTES);
+    expect($html)->toContain('Call Assistant during calls')->toContain('What is Call Assistant?')
+        ->toContain('more minutes, Call Assistant or a team')->not->toContain('Live Assist');
 });
 
 it('names no provider and uses none of the banned words', function () {

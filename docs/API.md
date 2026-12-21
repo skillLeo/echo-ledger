@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-au (2026-12-19; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-av (2026-12-21; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-av (proposed 2026-12-21, accepted when merged; plan CA-A1 and D1, built on 2.0.0-au): the assistant's new name. `ui_flags` (`GET /api/config`, `GET /api/account/ui`) gains `ca_names` (off, or everyone; the admin's lists, no `opt_in`, like the v2.1 flags): while it is `true` for the person, the apps and the console call the assistant "Call Assistant"; while it is `false`, "Live Assist" as before. The public website says "Call Assistant" only once the flag is on for everyone. Only the words change: no route, field, claim, kind or error code is renamed (`live_assist`, `/api/assist/*` and the relay's names stay). `false` from an older server, so an app keeps the old name there. Additions only: older apps ignore it.
 2.0.0-au (proposed 2026-12-19, accepted when merged; plan CA-A10 and CA-C6, built on 2.0.0-at): screen help's looks. `GET /api/me/entitlements` gains `limits.screen_looks` `{"limit", "used", "resets_at"}`: the pictures of a window a person may send to the Live Assist model this month (Admin › Plans, defaults Free 5, Pro 60, Business 200 per person), how many they sent (never above `limit`) and when the count starts again (the same moment as `limits.assist_seconds.resets_at`); `limit: null` for the server's super admin (no limit, `used` the looks really sent), `limit: 0` = no screen help in the plan. The relay token (docs/API_ASSIST.md, services/assist-relay/PROTOCOL.md) gains the claim `screen_looks_left` (the month's looks left, never below 0; the relay takes no picture without it, so the super admin's carries a large number, `assist.super_admin_screen_looks`, 100,000). The server counts a look from each usage record of `kind` `screen_help` with `trigger` `screen_look` and `outcome` `done` or `partial`; `screen_text`, `screen_repeat`, and an `error`, `cancelled` or `superseded` look are not looks. `ui_flags` gains `ca_screen_help` (off, or everyone; the admin's lists): the console shows the looks on its meter only while it is on, and the apps show screen help only while it is on. `GET /api/config/call-sites` (CA-A6) serves the web calling sites, as `GET /api/config/share-bars` serves its patterns. Words for the apps: "Screen help: 3 of 5 looks left", "Screen help: No limit". Additions only: older apps ignore them.
 2.0.0-at (proposed 2026-12-18, accepted when merged; built on 2.0.0-as): `limits.assist_seconds` in `GET /api/me/entitlements` has `limit: null` for the server's super admin (no Live Assist limit), with `used` the seconds really used this month; the apps and the console say "Live Assist: No time limit" with no bar. Customers unchanged.
 2.0.0-as (proposed 2026-12-18, accepted when merged; built on 2.0.0-ar): `limits.monthly_minutes.resets_at` in `GET /api/me/entitlements` is the end of the month the minutes are counted in, the 1st of next month in the console's time zone (Admin › Settings › display time zone), the same moment as `limits.assist_seconds.resets_at`; it was the 1st in Asia/Karachi whatever the console's zone.
@@ -776,7 +777,10 @@ computer (docs/research/screen-share-privacy.md, docs/SCREEN_SHARE_MATRIX.md). T
   "call", "name": "Google Meet", "domains": ["meet.google.com"], "titles": ["Google Meet", "Meet"], "source_app":
   "google_meet"}]}`, served as share-bars is: a strong `ETag` of the file's bytes, `Cache-Control: private,
   max-age=300`, `304` to a matching `If-None-Match`. `kind`: `call` (named by `name`) | `ai` (`name` null: named by its
-  host). A host matches a site when it is one of its `domains` or under one; `titles` are whole parts of a tab's title,
+  host) | `assessment` (since V23-13: a test or exam page, `name` null; the prompt offers recording only and the Call
+  Assistant never starts there; one entry per site, so each title names its own domain; a
+  domain may carry a path, `leetcode.com/assessment`, matched on that path only; a list without any gets the app's
+  built-in ones; an app ignores a `kind` it doesn't know). A host matches a site when it is one of its `domains` or under one; `titles` are whole parts of a tab's title,
   at its start or end, any case; `source_app` is the source it records as, or null. The file is
   web/resources/data/call-sites.json, the same list the desktop app ships as its fallback; the app uses the newer one.
 
@@ -3204,7 +3208,8 @@ the same `call_rules` flag; while it is off, each app keeps these on the device 
 `GET /api/call-rules` gains, and `call_rules` in `GET /api/config` gains the same object:
 ```json
 "preferences": {"hide_live_words": true, "block_screenshots": false, "hint_seen": false,
-                "always_offered": false, "streak": {"choice": "always_audio", "count": 2}}
+                "always_offered": false, "streak": {"choice": "always_audio", "count": 2},
+                "private_calls_migrated": false}
 ```
 
 | Key | Default | What it is |
@@ -3214,6 +3219,7 @@ the same `call_rules` flag; while it is off, each app keeps these on the device 
 | `hint_seen` | `false` | The card's first-time line "You can change this in Settings › After each call" has been shown. |
 | `always_offered` | `false` | The card has offered "Always do this?" once; it never offers it again. |
 | `streak` | `null` | The last choice made on the card (`always_transcribe`, `always_audio` or `delete`) and how many times in a row (1 to 99). |
+| `private_calls_migrated` | `false` | Since V23-11: "Private during calls" was turned on once for the account by one of its devices (the computer and phone apps send it then); no other device of the account turns it on again. Only `true` or `false`. Before, the server answered it with `422`, so each new device turned the switch on again. |
 
 `GET /api/call-rules` also gains `"declined": [{"kind": "contact", "number": "+923001234567", "name": "Ahmed Khan"},
 {"kind": "source", "source_app": "zoom"}]`: the contacts and Sources whose "Always … for Ahmed?" offer (PLAN_CALL_RULES

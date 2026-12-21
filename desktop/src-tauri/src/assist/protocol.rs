@@ -226,6 +226,9 @@ pub enum ClientMessage {
         #[serde(skip_serializing_if = "Option::is_none")]
         suggestion_id: Option<String>,
     },
+    /// Practice (V23-08): the next question (the first after `ready`, then the card's Next question). Only in a practice
+    /// session; the relay answers `practice_question`, or `practice_done` once every question was asked.
+    PracticeNext,
     /// The person is speaking (`on`) or stopped (V23-25): no words, only while `ready.features` lists `me_speaking`. The
     /// relay never swaps the card's text meanwhile; an `on` holds a few seconds unless refreshed.
     MeSpeaking {
@@ -311,6 +314,7 @@ impl ClientMessage {
             Self::Deeper { .. } => "deeper",
             Self::Translate { .. } => "translate",
             Self::Cancel { .. } => "cancel",
+            Self::PracticeNext => "practice_next",
             Self::MeSpeaking { .. } => "me_speaking",
             Self::TokenRefresh { .. } => "token_refresh",
             Self::ScreenHelp(_) => "screen_help",
@@ -507,8 +511,48 @@ pub enum ServerMessage {
     ScreenAnswer(Box<ScreenAnswer>),
     /// The first words of a screen answer's Say, before its `screen_answer` (append them; the answer replaces them).
     SayDelta(SayDelta),
+    /// Practice (V23-08): the question to answer now, as Them's turn.
+    PracticeQuestion(PracticeQuestion),
+    /// Practice: every question was asked (or practice stopped).
+    PracticeDone(PracticeDone),
     #[serde(other)]
     Unknown,
+}
+
+/// `practice_question`: the question the person answers now (1-based `index` of `total`); `turn_id` is its Them turn.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PracticeQuestion {
+    #[serde(default)]
+    pub question_id: String,
+    #[serde(default)]
+    pub turn_id: String,
+    #[serde(default)]
+    pub index: u32,
+    #[serde(default)]
+    pub total: u32,
+    #[serde(default)]
+    pub text: String,
+    /// One of the person's prepared questions; a follow-up on their last answer; the same question again (2 or more).
+    #[serde(default)]
+    pub prepared: bool,
+    #[serde(default)]
+    pub follow_up: bool,
+    #[serde(default)]
+    pub attempt: u32,
+}
+
+/// The words stay out of logs.
+impl fmt::Debug for PracticeQuestion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "PracticeQuestion({}, {} of {}, <{} chars>)", self.question_id, self.index, self.total, self.text.chars().count())
+    }
+}
+
+/// `practice_done`: how many questions were asked.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PracticeDone {
+    #[serde(default)]
+    pub asked: u32,
 }
 
 /// The next words of a screen answer's Say; `reset`: the words so far are dropped (a new attempt) and these replace them.
@@ -805,6 +849,24 @@ mod tests {
         assert_eq!(held.brief.as_ref().map(|b| b.meeting_type.as_str()), Some("boss"), "kept");
         assert_eq!(held.settings.as_ref().and_then(|s| s.mode.as_deref()), Some("fast"), "added");
         assert_eq!(held.memory.as_deref(), Some(""), "an empty field clears it, as on the relay");
+    }
+
+    #[test]
+    fn practice_asks_with_practice_next_and_reads_its_question_and_done() {
+        // V23-08: the relay's contract (services/assist-relay/PROTOCOL.md "practice_next", "practice_question").
+        assert_eq!(sent(&ClientMessage::PracticeNext, 14), json!({"type": "practice_next", "seq": 14}));
+        let (seq, question) = parse(r#"{"type":"practice_question","seq":40,"question_id":"pq-1f3a-9","turn_id":"q-1","index":1,"total":8,"text":"Tell me about a project you are proud of, and what your part in it was?"}"#).unwrap();
+        assert_eq!(seq, Some(40));
+        let ServerMessage::PracticeQuestion(question) = question else { panic!("a practice question") };
+        assert_eq!((question.question_id.as_str(), question.turn_id.as_str(), question.index, question.total), ("pq-1f3a-9", "q-1", 1, 8));
+        assert!(question.text.starts_with("Tell me about a project"));
+        assert!(!format!("{question:?}").contains("project"), "its words never in a log");
+        // Round trip: what the card hears is what the relay said.
+        let back: serde_json::Value = serde_json::to_value(&question).unwrap();
+        assert_eq!((back["question_id"].clone(), back["index"].clone(), back["total"].clone()), (json!("pq-1f3a-9"), json!(1), json!(8)));
+        assert_eq!(parse(r#"{"type":"practice_done","seq":90,"asked":8}"#).unwrap().1, ServerMessage::PracticeDone(PracticeDone { asked: 8 }));
+        // A relay that leaves a field out: its default, never a dropped message.
+        assert!(matches!(parse(r#"{"type":"practice_done"}"#).unwrap().1, ServerMessage::PracticeDone(PracticeDone { asked: 0 })));
     }
 
     #[test]

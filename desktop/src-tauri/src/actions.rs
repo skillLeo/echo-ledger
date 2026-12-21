@@ -235,6 +235,10 @@ async fn start_captions_or_on_resume(app: &AppHandle) -> AppResult<CaptionsStart
         return Ok(CaptionsStart::OnResume);
     }
     set_overlay_visible(app, OVERLAY, true);
+    // A practice hears on the microphone alone (V23-08): a recording's captions take the stream, and the practice ends.
+    if state.stream.practicing() {
+        crate::assist::live::end_practice(app);
+    }
     state.stream.want(app, Feature::Captions);
     emit_status(app);
     emit_recording_state(app);
@@ -337,6 +341,9 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
             return Err(e);
         }
     };
+    // A practice hears on the microphone alone (V23-08): a recording's start ends it. After the capture has started,
+    // so a practice starting meanwhile either finds the recording (and refuses) or is ended here.
+    crate::assist::live::end_practice(app);
     *state.recording_missing.lock().unwrap_or_else(|p| p.into_inner()) = missing;
     *state.system_watch.lock().unwrap_or_else(|p| p.into_inner()) = Default::default();
     *state.recording_started_at.lock().unwrap() = Some(Instant::now());
@@ -573,6 +580,8 @@ fn start_microphone_or_sound(app: &AppHandle, mode: RecordingMode, source_app: &
     let missing = checked_permissions(&state, mode)?;
     clear_captions(app);
     let info = state.capture.start(&paths::recordings(&state.data_dir), mode, source_app, state.settings().client_id.clone())?;
+    // A recording's start ends a practice (as a call's does).
+    crate::assist::live::end_practice(app);
     *state.recording_missing.lock().unwrap_or_else(|p| p.into_inner()) = missing;
     *state.recording_started_at.lock().unwrap() = Some(Instant::now());
     state.auto_started.store(false, Ordering::SeqCst);
@@ -791,6 +800,10 @@ fn help_on_every_call(app: &AppHandle, auto: bool, client_ref: &str) {
         }
         let still_this_call = state.capture.info().is_some_and(|i| i.client_ref == client_ref);
         if !still_this_call || !wants_auto_help(call_choice_of(&state, &client_ref)) {
+            return;
+        }
+        // Never on a test or exam page (V23-13): recording only there.
+        if !crate::detect::helps_on_every_call(true, crate::detect::assistant_held_off(&app, &client_ref)) {
             return;
         }
         let month = chrono::Utc::now().format("%Y-%m").to_string();
@@ -3858,6 +3871,21 @@ mod pill_tests {
         assert!(!end[stop..close].contains("?;") && !end[stop..close].contains("return "), "nothing returns between the stop and the close");
         let over = body(code(), "fn recording_over(");
         assert!(over.contains("if pill == PillAfter::Close {\n        crate::overlay::set_pill_visible(app, false);"), "the pill closes here");
+    }
+
+    #[test]
+    fn every_recording_start_ends_a_practice_once_its_capture_runs() {
+        // V23-08: practice hears the microphone alone; a call's start and Record now's both end it, right after the
+        // capture started (a practice starting meanwhile then finds the recording and refuses).
+        for name in ["pub async fn start_call_recording_with(", "fn start_microphone_or_sound("] {
+            let start = body(code(), name);
+            let capture = start.find("state.capture.start(").unwrap_or_else(|| panic!("{name}"));
+            let ends = start.find("crate::assist::live::end_practice(app);").unwrap_or_else(|| panic!("{name} ends a practice"));
+            assert!(capture < ends, "{name}: after the capture started");
+            assert!(ends < start.find("*state.recording_missing.lock()").unwrap(), "{name}: before anything else of the recording");
+        }
+        // Its end leaves the recording that ended it alone (assist::live::at_end_of).
+        assert!(include_str!("assist/live.rs").contains("let plan = at_end_of(&taken, running.as_deref());"));
     }
 
     #[test]

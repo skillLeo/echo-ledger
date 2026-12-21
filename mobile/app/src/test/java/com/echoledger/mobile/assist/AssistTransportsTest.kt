@@ -69,7 +69,7 @@ class AssistTransportsTest {
             return true
         }
 
-        override suspend fun action(sessionId: String, suggestionId: String, action: String, renderMs: Long?) = Unit
+        override suspend fun action(sessionId: String, suggestionId: String, action: String, renderMs: Long?, e2eMs: Long?) = Unit
 
         override suspend fun end(sessionId: String) {
             calls += "end $sessionId"

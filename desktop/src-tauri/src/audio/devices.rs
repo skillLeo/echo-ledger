@@ -43,13 +43,28 @@ pub const NO_COMPUTER_SOUND: &str = "No computer sound: recording your voice onl
 /// The few words the closed pill has room for (its name's place); the whole line on hover and for screen readers.
 pub const NO_SOUND_SHORT: &str = "No sound coming in";
 
-/// Words in a device's name that mean a headset or earbuds (the sound goes to the ears, not the room).
-const HEADSET_NAMES: [&str; 8] = ["headset", "headphone", "earphone", "earbud", "airpods", "buds", "hands-free", "beats"];
+/// Words in a device's name that mean a headset or earbuds (the sound goes to the ears, not the room). Never "beats"
+/// alone: Beats makes speakers too (the Beats Pill); its headphones by their lines' names.
+const HEADSET_NAMES: [&str; 13] =
+    ["headset", "headphone", "earphone", "earbud", "airpods", "buds", "hands-free", "powerbeats", "beats fit", "beats solo", "beats studio", "beats flex", "beatsx"];
 
-/// Whether headphones are in use (pure, V23-25): the sound plays on a Bluetooth device, or one whose name says headset
-/// or headphones. Then the microphone hears only the person, not the other side through speakers.
+/// Words in a device's name that mean a speaker, whatever its connection (a Bluetooth speaker is no headset).
+const SPEAKER_NAMES: [&str; 11] = ["speaker", "pill", "soundlink", "homepod", "soundbar", "sonos", "megaboom", "wonderboom", "jbl flip", "jbl charge", "jbl go"];
+
+/// Whether headphones are in use (pure, V23-25): what the system says the output device is (Windows its form factor, a
+/// Mac its transport and data source), else its name: one that says headset or headphones, or a Bluetooth device whose
+/// name says no speaker. Then the microphone hears only the person, not the other side through speakers.
 pub fn headphones_in_use(output: Option<&crate::audio::platform::OutputDevice>) -> bool {
-    output.is_some_and(|o| o.bluetooth || HEADSET_NAMES.iter().any(|w| o.name.to_lowercase().contains(w)))
+    use crate::audio::platform::OutputForm;
+    let Some(o) = output else { return false };
+    match o.form {
+        OutputForm::Headphones => true,
+        OutputForm::Speakers => false,
+        OutputForm::Unknown => {
+            let name = o.name.to_lowercase();
+            !SPEAKER_NAMES.iter().any(|w| name.contains(w)) && (o.bluetooth || HEADSET_NAMES.iter().any(|w| name.contains(w)))
+        }
+    }
 }
 
 /// [`headphones_in_use`] for the output now (the device listing can take a moment: called off the async runtime).
@@ -527,6 +542,38 @@ fn moved_sentence(channel: Channel, name: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn headphones_come_from_the_device_s_type_and_from_its_name_only_when_the_system_says_nothing() {
+        use crate::audio::platform::{OutputDevice, OutputForm, form_of_endpoint, form_of_mac_output};
+        let out = |name: &str, bluetooth: bool, form: OutputForm| OutputDevice { name: name.into(), bluetooth, form };
+        // Windows: the endpoint's form factor. Headphones (3), a headset (5), a handset (6) are worn; speakers (1), line
+        // out (2), S/PDIF (8) and a display (9) play to the room; anything else says nothing.
+        assert_eq!([3, 5, 6].map(|f| form_of_endpoint(Some(f))), [OutputForm::Headphones; 3]);
+        assert_eq!([1, 2, 8, 9].map(|f| form_of_endpoint(Some(f))), [OutputForm::Speakers; 4]);
+        assert_eq!([Some(0), Some(7), Some(10), None].map(form_of_endpoint), [OutputForm::Unknown; 4]);
+        // Mac: the built-in output by its data source (the jack's headphones or the speakers); a display, HDMI or AirPlay
+        // plays to the room; Bluetooth, USB and the rest say nothing of their type.
+        let (built_in, hdmi, airplay, bluetooth, usb) = (0x626c_746e, 0x6864_6d69, 0x6169_7270, 0x626c_7565, 0x7573_6220);
+        assert_eq!(form_of_mac_output(Some(built_in), Some(u32::from_be_bytes(*b"hdpn"))), OutputForm::Headphones);
+        assert_eq!(form_of_mac_output(Some(built_in), Some(u32::from_be_bytes(*b"ispk"))), OutputForm::Speakers);
+        assert_eq!(form_of_mac_output(Some(built_in), None), OutputForm::Unknown);
+        assert_eq!([hdmi, airplay].map(|t| form_of_mac_output(Some(t), None)), [OutputForm::Speakers; 2]);
+        assert_eq!([Some(bluetooth), Some(usb), None].map(|t| form_of_mac_output(t, None)), [OutputForm::Unknown; 3]);
+        // The type wins over the name, both ways.
+        assert!(!headphones_in_use(Some(&out("Beats Pill+", true, OutputForm::Speakers))));
+        assert!(headphones_in_use(Some(&out("Speakers (USB Audio)", false, OutputForm::Headphones))));
+        // The name only when the type says nothing: "beats" alone never means headphones (the Beats Pill is a speaker).
+        assert!(!headphones_in_use(Some(&out("Beats Pill", true, OutputForm::Unknown))));
+        assert!(!headphones_in_use(Some(&out("Beats Pill", false, OutputForm::Unknown))));
+        assert!(headphones_in_use(Some(&out("Powerbeats Pro", true, OutputForm::Unknown))));
+        assert!(headphones_in_use(Some(&out("Beats Studio Buds", false, OutputForm::Unknown))));
+        assert!(headphones_in_use(Some(&out("WH-1000XM4", true, OutputForm::Unknown))), "Bluetooth, nothing named");
+        assert!(!headphones_in_use(Some(&out("JBL Flip 6", true, OutputForm::Unknown))));
+        assert!(!headphones_in_use(Some(&out("Living Room HomePod", false, OutputForm::Unknown))));
+        assert!(headphones_in_use(Some(&out("External Headphones", false, OutputForm::Unknown))));
+        assert!(!headphones_in_use(Some(&out("MacBook Pro Speakers", false, OutputForm::Unknown))));
+    }
 
     /// A Mac recorded 0 bytes for 40 s (the device opened and never delivered) and the pill said only "No microphone:
     /// recording the other side only." after about 20 s, on a note that records nothing else.

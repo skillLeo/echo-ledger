@@ -33,8 +33,8 @@ class ApiAssistServer(
         (e as? com.echoledger.mobile.net.ApiException)?.code == "session_ended"
     }
 
-    override suspend fun action(sessionId: String, suggestionId: String, action: String, renderMs: Long?) {
-        runCatching { api()?.assistAction(sessionId, suggestionId, action, renderMs) }
+    override suspend fun action(sessionId: String, suggestionId: String, action: String, renderMs: Long?, e2eMs: Long?) {
+        runCatching { api()?.assistAction(sessionId, suggestionId, action, renderMs, e2eMs) }
     }
 
     override suspend fun end(sessionId: String) {

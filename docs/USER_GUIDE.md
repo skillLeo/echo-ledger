@@ -235,7 +235,7 @@ side by side. **Request upgrade** (a message is optional) shows how to pay; we s
 confirmed, and you get an email and a notification.
 
 **Free Pro trial (since 2.2).** A new account gets Pro free for 7 days, with no payment details: transcription
-without a key, Live Assist and everything else in Pro. **Account → Plan & billing** says how many days are left. When
+without a key, Call Assistant and everything else in Pro. **Account → Plan & billing** says how many days are left. When
 it ends you are on Free again, with every recording kept; there is nothing to cancel. To stay on Pro, press
 **Upgrade to Pro** there. The trial is once per person.
 
@@ -451,8 +451,8 @@ Captions show what you and the other person say, while you talk.
 
 ### Private notes (since v1.8.1)
 
-**Private in calls (2.1, as it reaches your account).** During a call, a recording or Live Assist, EchoLedger's windows
-are private: the Live Assist card, the captions, the recording controls and the main window are left out of screen
+**Private in calls (2.1, as it reaches your account).** During a call, a recording or Call Assistant, EchoLedger's windows
+are private: the Call Assistant card, the captions, the recording controls and the main window are left out of screen
 shares, screenshots and recordings. You still see them as usual.
 
 - Each of those windows has its own **Private** switch: in the card's and the captions' header, a small lock on the
@@ -466,7 +466,7 @@ shares, screenshots and recordings. You still see them as usual.
 - On a Mac, if the Share Check has not run yet the line says "Not checked on this Mac" with **Run Share Check**; if it
   saw EchoLedger in a capture, the line says "Whole-screen shares may show this · share one window or a tab". When you
   share your whole screen in a meeting app EchoLedger hasn't confirmed, the private windows step off your screen until
-  the share ends, and EchoLedger's notifications wait until it is over; the Live Assist card says so when it comes back.
+  the share ends, and EchoLedger's notifications wait until it is over; the Call Assistant card says so when it comes back.
   During a call that includes the main window: to keep it on your screen while you share your whole screen, make it
   **Visible** first (or share one window or a tab).
 - On Windows 10 before version 2004 the line says "Others see a black box here".
@@ -501,7 +501,7 @@ last check saw.
 
 **On the phone:** Settings → Privacy & data has two switches:
 
-- **Hide EchoLedger's live words in screen shares**: captions, Live Assist and Live Translate show as a black box to
+- **Hide EchoLedger's live words in screen shares**: captions, Call Assistant and Live Translate show as a black box to
   people watching a screen share or a screen recording. You see them as usual. The recording pill and the after-call
   card always show.
   - **Android 15 and later** (on by default): Android tells EchoLedger when the phone's screen is shared or recorded,
@@ -556,8 +556,8 @@ one is in use. Use the phone's or the laptop's own microphone for important call
 
 ## 6b. Call Assistant: get ready on the web, and leave with a follow-up
 
-The web console can prepare a call too (the console's menu still says **Live Assist → Preps** until the new name
-reaches it). It is the same prep the computer and phone apps use.
+The web console can prepare a call too, under **Call Assistant → Preps** (Live Assist until the new name reaches your
+account). It is the same prep the computer and phone apps use.
 
 - **New prep**: pick the kind of call, give it a title, and save. The page that opens has two boxes:
   - a job interview: **The job (optional)** and **About you**;
@@ -577,7 +577,7 @@ reaches it). It is the same prep the computer and phone apps use.
   times per Get ready.
 - Start the call from the computer or phone app; the assistant uses this preparation.
 
-**After the call**, the report (Live Assist → Sessions, then the call) adds:
+**After the call**, the report (Call Assistant → Sessions, then the call) adds:
 
 - a client or boss call: a short **Follow-up message** written from what was said in the call (what you showed, what
   you agreed, the next date and what you need from them), with **Copy**, **Open WhatsApp** and **Open email**. Read it
@@ -1111,7 +1111,7 @@ the transcript) know what "this page" or "click here" meant.
   tap. Screens pause by themselves while the meeting window is minimised or hidden, and whenever an app on your excluded
   list is on the screen (password managers are on it from the start). EchoLedger's own window is never in a screen. On
   Windows, choosing **Capture → The whole screen** leaves EchoLedger out by hiding its windows (the pill, captions and
-  Live Assist too) from your own screen shares as well, for the whole recording. A project can turn screens off for its
+  Call Assistant too) from your own screen shares as well, for the whole recording. A project can turn screens off for its
   meetings. Screens are encrypted on your computer until they are sent, and on your
   server after that; they are deleted with their recording.
 - **In the transcript:** each screen sits under the line it was shown at ("Screen 7 · 14:32"). Click it to see it

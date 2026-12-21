@@ -81,6 +81,8 @@ export type PillModel = {
   assistRunning?: boolean;
   /** Live Assist is starting (this click, or the captions' button): the button says it is busy and a click does nothing. */
   assistBusy?: boolean;
+  /** The session runs and its words of the call are on their way (CA-A9): the tip says "Starting…"; a click works. */
+  assistStreamStarting?: boolean;
   /** What the system keeps out of this recording (2.0.6): the short line, its full sentence, and whether the other side
    * isn't being recorded (Open System Settings and Try again, never dismissed) or only not heard (dismissable). */
   warning?: { text: string; sentence: string; notRecorded: boolean } | null;
@@ -475,7 +477,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
   const keys = model.shortcuts ?? {};
   // The Live Assist button: the same words for the whole call, so it never changes width; its tip says what a click does.
   const assistWord = t("Live Assist");
-  const assistTip = model.assistRunning ? t("Show Live Assist card") : t("Get help on this call");
+  const assistTip = model.assistBusy || model.assistStreamStarting ? t("Starting…") : model.assistRunning ? t("Show Live Assist card") : t("Get help on this call");
   const assistTipProps = tipFor(assistTip);
   /** A menu item runs and the pill closes. */
   const pick = (run: () => void) => () => {

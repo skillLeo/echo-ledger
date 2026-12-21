@@ -18,6 +18,7 @@ use App\Services\Assist\AssistRecords;
 use App\Services\Assist\PrepLimits;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\CurrentWorkspace;
+use App\Support\AssistName;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
@@ -127,7 +128,7 @@ class AssistPrepPage extends Page
 
     public function getBreadcrumbs(): array
     {
-        return [AssistPreps::getUrl() => __('Live Assist preps'), __('Get ready')];
+        return [AssistPreps::getUrl() => AssistName::t('Call Assistant preps'), __('Get ready')];
     }
 
     protected function getHeaderActions(): array

@@ -73,7 +73,7 @@ it('puts the company\'s identity, refunds and recording consent in the Terms', f
     expect((string) $this->get('/terms')->getContent())->not->toContain('Business has no yearly price yet');
 });
 
-it('names the company and every AI processor in the Privacy Policy, Live Assist included', function () {
+it('names the company and every AI processor in the Privacy Policy, Live Assist included (Call Assistant with ca_names)', function () {
     $html = (string) $this->get('/privacy')->getContent();
 
     expect($html)->toContain('SKILLLEO (SMC-PRIVATE) LIMITED')->toContain('Istaqlalabad Colony')

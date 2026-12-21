@@ -7,13 +7,15 @@
     $email = \App\Support\Company::supportEmail();
     $freeDays = \App\Models\Plan::free()->limit('retention_days');
     $businessMonthlyOnly = ! is_numeric(config('echoledger.site.prices.business.pkr.year')) && ! is_numeric(config('echoledger.site.prices.business.usd.year'));
+    // The assistant's name: the new one once the ca_names flag is on for everyone (AssistName::onSite), the old one until then.
+    $assist = \App\Support\AssistName::onSite() ? 'Call Assistant' : 'Live Assist';
 @endphp
 
 @section('content')
     <div class="legal">
         @include('legal.draft')
         <h1>Terms of Service</h1>
-        <p class="muted">Last changed {{ \Illuminate\Support\Carbon::parse('2026-12-16')->format('F j, Y') }}</p>
+        <p class="muted">Last changed {{ \Illuminate\Support\Carbon::parse('2026-12-21')->format('F j, Y') }}</p>
 
         <h2>What @brand is</h2>
         <p>@brand keeps a complete record of the conversations that matter in your work: meetings with clients, with your manager or your team, interviews, consultations and voice notes. It records them on your phone or computer, with both sides of the conversation, and turns each one into a written record you can search, share and rely on: a transcript of who said what, readable versions in Roman Urdu, Urdu and English, notes and summaries, next to the recording itself.</p>
@@ -31,7 +33,7 @@
         <ul>
             <li>In some places everyone on a call must agree to be recorded, for example in several states of the United States (among them California, Florida, Illinois, Pennsylvania and Washington). In the European Union and the United Kingdom, data-protection law requires that people are told.</li>
             <li>Before you record, tell the other people on the call. A short message is enough, for example: "I'm recording this call to take notes. Tell me if you'd rather I didn't." If someone objects, stop recording, or delete the recording.</li>
-            <li>Some interviews, exams and workplaces do not allow recording or AI help such as Live Assist. Check their rules before you use @brand there.</li>
+            <li>You are responsible for following the rules of every call, meeting and interview you use @brand in, and the law where you and the other people are.</li>
         </ul>
 
         <h2>Your recordings are yours</h2>
@@ -49,7 +51,7 @@
         <ul>
             <li><strong>Free</strong> costs nothing. <strong>Pro</strong> and <strong>Business</strong> are paid for a month or a year at a time, at the prices on the <a href="{{ route('site.pricing') }}">Pricing</a> page and in the app, in Pakistani rupees, or in US dollars where the Pricing page offers them. Business is one plan for a team: its transcription minutes are shared by the team.@if ($businessMonthlyOnly) Business has no yearly price yet: it is paid a month at a time.@endif</li>
             <li>You request a plan in the app and pay as the app explains (in Pakistan by bank transfer or a mobile wallet). The plan starts once we have confirmed your payment and runs until the date shown under Plan &amp; usage. A plan does not renew by itself: when it ends without a new payment, your account returns to Free.</li>
-            <li>Each plan has limits (transcription minutes and Live Assist time a month, devices, storage, people, and how long recordings are kept), shown on the Pricing page and under Plan &amp; usage. If you reach one, the app says so and what you can do. Extra storage can be bought as an add-on where your plan allows it, for the period shown when you buy it.</li>
+            <li>Each plan has limits (transcription minutes and {{ $assist }} time a month, devices, storage, people, and how long recordings are kept), shown on the Pricing page and under Plan &amp; usage. If you reach one, the app says so and what you can do. Extra storage can be bought as an add-on where your plan allows it, for the period shown when you buy it.</li>
             <li>When your account returns to Free, nothing is deleted at that moment, and Free's limits apply from then on.@if ($freeDays !== null) On Free, recordings older than {{ number_format((int) $freeDays) }} days move to Trash; we tell you by email 3 days before, and recordings and projects you keep forever are never moved. Recordings in Trash can be restored until Trash is emptied.@endif</li>
             <li>For anything about a payment, write to <a href="mailto:{{ $email }}">{{ $email }}</a>.</li>
         </ul>

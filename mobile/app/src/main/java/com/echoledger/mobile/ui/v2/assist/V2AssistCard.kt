@@ -547,7 +547,9 @@ private fun AssistExpanded(
                     Modifier.padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s4),
                     style = EchoV2.type.meta,
                     privateColor = c.success,
-                    visibleColor = c.warning
+                    visibleColor = c.warning,
+                    window = share.window,
+                    failedColor = c.danger
                 )
             }
         }

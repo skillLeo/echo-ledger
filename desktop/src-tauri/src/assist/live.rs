@@ -20,7 +20,7 @@ use super::session::{self, AssistStarted};
 use super::turns::TurnFeeder;
 use super::{Running, Taken};
 use crate::error::{AppError, AppResult};
-use crate::net::models::{AssistStartRequest, Prep};
+use crate::net::models::{AssistStartAnswer, AssistStartRequest, Prep};
 
 /// The card window (built like the other floating panels, hidden from screen sharing by the privacy service).
 pub const WINDOW: &str = crate::privacy::ASSIST;
@@ -179,9 +179,53 @@ fn checked(id: &str) -> AppResult<&str> {
     if valid_id(id) { Ok(id) } else { Err(AppError::msg("That Live Assist item can't be found.")) }
 }
 
+/// Live Assist lets the words go: a call's session releases the recording's stream (it lingers for captions); a
+/// practice's run ends at once, its microphone with it.
+fn release_stream(app: &AppHandle) {
+    let state = app.state::<crate::AppState>();
+    state.stream.release(app, crate::stt::one_stream::Feature::Assist);
+    state.stream.end_practice(app);
+}
+
+/// Practice can't start while a call records (it hears the microphone alone) or without the microphone.
+pub const PRACTICE_DURING_RECORDING: &str = "Practice starts when nothing is recording. Stop the recording first.";
+pub const PRACTICE_NO_MICROPHONE: &str = "The microphone is off for EchoLedger, so practice can't hear you. Allow it in your computer's privacy settings.";
+
+/// Why a practice can't start now (pure); none for a call's session.
+pub fn practice_refusal(practice: bool, recording: bool, microphone_denied: bool) -> Option<&'static str> {
+    if !practice {
+        None
+    } else if recording {
+        Some(PRACTICE_DURING_RECORDING)
+    } else if microphone_denied {
+        Some(PRACTICE_NO_MICROPHONE)
+    } else {
+        None
+    }
+}
+
+/// Whether a relay error answers the practice's `practice_next` that waits (`asked`, its `seq`) (pure): a question
+/// already on its way (`practice_busy`), one naming its `seq`, or one naming nothing and no suggestion while a question
+/// is awaited (the relay couldn't write it). A suggestion's error never does.
+pub fn answers_practice_next(error: &super::protocol::RelayError, asked: Option<u64>) -> bool {
+    if error.code == "practice_busy" {
+        return true;
+    }
+    let Some(asked) = asked else { return false };
+    match error.in_reply_to {
+        Some(seq) => seq == asked,
+        None => error.suggestion_id.is_none(),
+    }
+}
+
+/// Whether the relay's `ready` asks a practice's first question now (pure): a practice that hasn't asked yet.
+pub fn practice_asks_first(practice: bool, begun: bool) -> bool {
+    practice && !begun
+}
+
 /// The relay message for a button on the card (pure): `help_now`, `regenerate`, `shorter`, `formal`, `detailed` and
 /// `humanize` (only to a relay that takes them, `controls`), `translate` (the latest suggestion, explained in Urdu,
-/// whatever the prep's or the app's language) or `cancel` (every shown one).
+/// whatever the prep's or the app's language), `cancel` (every shown one) or practice's `practice_next`.
 pub fn send_message(kind: &str, controls: bool) -> Option<ClientMessage> {
     Some(match kind {
         "help_now" => ClientMessage::HelpNow { turn_id: None },
@@ -196,6 +240,8 @@ pub fn send_message(kind: &str, controls: bool) -> Option<ClientMessage> {
         "translate_roman_urdu" => ClientMessage::Translate { suggestion_id: None, language: "roman_urdu".into() },
         "translate_arabic" => ClientMessage::Translate { suggestion_id: None, language: "arabic".into() },
         "cancel" => ClientMessage::Cancel { suggestion_id: None },
+        // Practice's Next question (V23-08).
+        "practice_next" => ClientMessage::PracticeNext,
         _ => return None,
     })
 }
@@ -360,6 +406,16 @@ pub fn stream_trouble(app: &AppHandle, code: &'static str) {
     }
 }
 
+/// The provider's limit on new sessions holds the first start back (CA-A9): the card says "Starting…" until the words
+/// of the call reach it, never a failure.
+pub fn stream_starting(app: &AppHandle) {
+    let message = card::starting_message();
+    let state = app.state::<crate::AppState>();
+    if state.assist.with_current(|r| r.card.record(&message)).is_some() {
+        emit(app, &message);
+    }
+}
+
 /// The words of the call reach Live Assist again: the card drops what [`stream_trouble`] said.
 pub fn stream_back(app: &AppHandle) {
     let message = card::hearing_message();
@@ -445,14 +501,15 @@ pub fn quiet_for_automatic(e: &AppError) -> bool {
         AppError::Coded { code, detail } if code == "session_active" => detail["here"] == true,
         // The call ended before the start could begin: nothing to say about a call that is over.
         AppError::Message(text) if text == OFFER_GONE => true,
-        other => other.code() == Some(STILL_STARTING),
+        // Another start under way, or this one stopped while it waited: nothing to say.
+        other => matches!(other.code(), Some(STILL_STARTING | START_STOPPED)),
     }
 }
 
 async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>, practice: bool, client_ref: Option<String>, by: By) -> AppResult<AssistStarted> {
     // One start at a time: a second (a double click, the pill's and the captions' buttons together) would find no
     // session yet and be refused by the server as `session_active`, its card offering to end its own session.
-    let Some(_starting) = STARTS.begin() else { return Err(still_starting()) };
+    let Some(starting) = STARTS.begin() else { return Err(still_starting()) };
     let state = app.state::<crate::AppState>();
     let running = state.capture.info().map(|i| i.client_ref);
     if !offer_still_current(client_ref.as_deref(), running.as_deref()) {
@@ -461,6 +518,12 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     let flags = crate::ui_flags::cached(&state);
     if !super::enabled(&flags) {
         return Err(AppError::msg("Live Assist isn't on for you yet."));
+    }
+    // V23-08: practice hears the person on the microphone alone, so never during a recording, and never without the
+    // microphone.
+    if let Some(refusal) = practice_refusal(practice, running.is_some(), state.permissions_now().microphone == crate::permissions::Access::Denied) {
+        // In the window's language (src/i18n/coreWords.json).
+        return Err(AppError::msg(crate::words::tr(refusal)));
     }
     // This computer's own session (a practice whose card is still open, or a call's): the same offer as the server's.
     if let Some(running) = state.assist.session_id() {
@@ -521,7 +584,63 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
             emit(&plan_app, &message);
         }
     });
-    let answer = match api.assist_start_or_active(&request).await {
+    // CA-A9: a server or a speech engine at its limit for new sessions holds the start back for a moment: asked again
+    // with growing waits for about a minute while the buttons say it is starting, never a failure meanwhile.
+    // The card says "Starting…" from the first busy answer to a start the person asked for, before any session exists.
+    let mut card_starting = StartingCard::default();
+    let this_device = state.settings().device_id.clone();
+    let (held, api_ref, request_ref, state_ref, asked_for) = (&starting, &api, &request, &state, client_ref.as_deref());
+    let asked = ask_until_answered(
+        // Each ask runs until the start is stopped (Stop, End, Live Assist turned off), even while it is on its way.
+        || Box::pin(ask_unless_stopped(held, api_ref, request_ref)),
+        // This start's own session from an ask whose answer was lost: ended, quietly (the next ask meets it again if not).
+        |id: String| {
+            Box::pin(async move {
+                let _ = api_ref.assist_end(&id).await;
+            })
+        },
+        |pause: Duration| {
+            if by == By::Person {
+                card_starting.show(app);
+            }
+            Box::pin(async move {
+                if !held.wait(pause).await {
+                    return Waited::Stopped;
+                }
+                // The call it was for ended or another took its place: nothing more to start, nothing to say.
+                let running_now = state_ref.capture.info().map(|i| i.client_ref);
+                let call_gone = gone_meanwhile(asked_for, running_now.as_deref()) || (!practice && !state_ref.capture.is_recording());
+                if call_gone { Waited::CallGone } else { Waited::Again }
+            })
+        },
+        this_device.as_deref(),
+        practice,
+        Instant::now(),
+    )
+    .await;
+    let first = match asked {
+        Asked::Answer(answer) => answer,
+        Asked::Stopped | Asked::CallGone => {
+            undo(app, &attempt).await;
+            card_starting.hide(app);
+            return Err(if matches!(asked, Asked::Stopped) { start_stopped() } else { AppError::msg(OFFER_GONE) });
+        }
+    };
+    // Stopped as the answer came (the card's Stop, End, Live Assist turned off): no question comes back, and what it
+    // turned on goes with the card. A session it made after all is ended below.
+    if !matches!(first, Ok(Ok(_))) && starting.cancelled() {
+        undo(app, &attempt).await;
+        card_starting.hide(app);
+        return Err(start_stopped());
+    }
+    // Another session is active: the "Starting…" card makes way for its question, on the same card. Refused for good
+    // after the busy minute: the card goes (a session's own card comes with its `started`).
+    match &first {
+        Ok(Ok(_)) => {}
+        Ok(Err(_)) => card_starting.make_way(),
+        Err(_) => card_starting.hide(app),
+    }
+    let answer = match first {
         Ok(Ok(answer)) => answer,
         Ok(Err(active)) => {
             let this_device = state.settings().device_id.clone();
@@ -537,6 +656,9 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
             *state.assist.pending() = Some(attempt);
             show_window(app);
             emit(app, &message);
+            // The pill's and the captions' buttons stop saying "Starting…" at once.
+            drop(starting);
+            crate::actions::emit_status(app);
             // With its code: the window that started it (the Prep screen) offers "End it and start this one" too.
             return Err(AppError::coded("session_active", message));
         }
@@ -549,15 +671,18 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     // The call it was for ended (or another took its place) while the server answered: that session ends at once, and
     // what this start turned on goes; nothing connects.
     let running_now = state.capture.info().map(|i| i.client_ref);
-    if gone_meanwhile(client_ref.as_deref(), running_now.as_deref()) {
+    // Or it was stopped (Stop, End, Live Assist turned off) while the server answered: the same, quietly.
+    let stopped = starting.cancelled();
+    if stopped || gone_meanwhile(client_ref.as_deref(), running_now.as_deref()) {
         undo(app, &attempt).await;
+        card_starting.hide(app);
         let (api, id) = (api.clone(), answer.session.id.clone());
         tauri::async_runtime::spawn(async move {
             if let Err(e) = end_on_server(|| { let (api, id) = (api.clone(), id.clone()); async move { api.assist_end(&id).await } }, END_AGAIN_AFTER).await {
                 eprintln!("[echoledger] ending a Live Assist session whose call ended as it started: {e}");
             }
         });
-        return Err(AppError::msg(OFFER_GONE));
+        return Err(if stopped { start_stopped() } else { AppError::msg(OFFER_GONE) });
     }
     let handle = session::connect(api, &answer, pins, on_plan, move |event| {
         let mut early = events.lock().unwrap_or_else(|p| p.into_inner());
@@ -602,13 +727,19 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
         started_recording,
         captions_were_on,
         practice,
+        practice_begun: false,
+        practice_asked: None,
+        started: Instant::now(),
         settings,
     });
     // A session started: this month's minutes are not used (a used month noted earlier was the plan before a change).
     state.auto_help_budget.lock().unwrap_or_else(|p| p.into_inner()).minutes_left();
-    // Live Assist listens to the recording's one stream: captions turned off meanwhile keep it going (PILL-05). After
-    // the session is registered, so a stream that can't open says so on its card.
-    state.stream.want(app, crate::stt::one_stream::Feature::Assist);
+    // A practice listens on the microphone alone (V23-08: no recording, no file). A recording that started while the
+    // server answered ends it here, before its microphone is asked for (a recording's start ends a practice it finds).
+    if practice && state.capture.info().is_some() {
+        end_practice(app);
+        return Err(AppError::msg(crate::words::tr(PRACTICE_DURING_RECORDING)));
+    }
     // From a prep: the call is saved without the after-call card.
     if started.auto_saved && let Some(info) = state.capture.info() {
         *state.assist_auto_saved.lock().unwrap_or_else(|p| p.into_inner()) = Some(info.client_ref);
@@ -621,11 +752,17 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
         title: prep.as_ref().map(|p| p.title.trim().to_string()).filter(|t| !t.is_empty()).or(caller),
         source_app: call.filter(|_| !practice).map(|i| i.source_app),
         started_at: Utc::now(),
+        prep_id: prep.as_ref().map(|p| p.id.clone()),
     };
     for message in card::at_start(&started, meeting_type.as_deref(), &named, budget.message(Instant::now())) {
         state.assist.with(&started.session_id, |r| r.card.record(&message));
         emit(app, &message);
     }
+    // Live Assist listens to the recording's one stream: captions turned off meanwhile keep it going (PILL-05). After
+    // the session is registered, so a stream that can't open says so on its card; after the card's `started`, which
+    // sets the card afresh, so what the stream says now ("Starting…" in its busy minute, or that it can't hear the
+    // call) stays on it. A practice's run is on the microphone alone.
+    state.stream.want(app, if practice { crate::stt::one_stream::Feature::Practice } else { crate::stt::one_stream::Feature::Assist });
     {
         let mut early = early.lock().unwrap_or_else(|p| p.into_inner());
         early.id = Some(started.session_id.clone());
@@ -642,24 +779,75 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
 /// Starts on this computer, one at a time.
 static STARTS: OneAtATime = OneAtATime::new();
 
-/// One at a time (pure but for its flag): [`OneAtATime::begin`] holds it until what it gives is dropped.
-pub struct OneAtATime(AtomicBool);
+/// One at a time (pure but for its flags): [`OneAtATime::begin`] holds it until what it gives is dropped, and
+/// [`OneAtATime::cancel`] stops the start that holds it (its waits end at once, and it starts nothing).
+pub struct OneAtATime {
+    held: AtomicBool,
+    /// Counted up by every cancel: a hold taken before the count changed is cancelled.
+    cancels: std::sync::atomic::AtomicU64,
+    cancelled: tokio::sync::Notify,
+}
 
 /// The hold [`OneAtATime::begin`] gave: let go when dropped, however the start ends (an error, a cancelled task).
-pub struct Held(&'static OneAtATime);
+pub struct Held(&'static OneAtATime, u64);
 
 impl OneAtATime {
     pub const fn new() -> Self {
-        OneAtATime(AtomicBool::new(false))
+        OneAtATime { held: AtomicBool::new(false), cancels: std::sync::atomic::AtomicU64::new(0), cancelled: tokio::sync::Notify::const_new() }
     }
 
     /// Held now, or none while something else holds it.
     pub fn begin(&'static self) -> Option<Held> {
-        self.0.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).ok().map(|_| Held(self))
+        self.held.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).ok().map(|_| Held(self, self.cancels.load(Ordering::SeqCst)))
     }
 
     pub fn held(&self) -> bool {
-        self.0.load(Ordering::SeqCst)
+        self.held.load(Ordering::SeqCst)
+    }
+
+    /// Stop, end, or Live Assist turned off: the start under way (if any) stops waiting and starts nothing. Whether one
+    /// was under way.
+    pub fn cancel(&self) -> bool {
+        let was = self.held();
+        self.cancels.fetch_add(1, Ordering::SeqCst);
+        self.cancelled.notify_waiters();
+        was
+    }
+}
+
+impl Held {
+    /// Stopped since it began ([`OneAtATime::cancel`]).
+    pub fn cancelled(&self) -> bool {
+        self.0.cancels.load(Ordering::SeqCst) != self.1
+    }
+
+    /// Runs `work` until the start is stopped: its output, or none once stopped (`work` is left where it is).
+    pub async fn unless_cancelled<F: std::future::Future + Unpin>(&self, work: &mut F) -> Option<F::Output> {
+        let notified = self.0.cancelled.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        if self.cancelled() {
+            return None;
+        }
+        tokio::select! {
+            out = work => Some(out),
+            _ = &mut notified => None,
+        }
+    }
+
+    /// Waits `wait`, less when the start is stopped meanwhile: whether it is still wanted.
+    pub async fn wait(&self, wait: Duration) -> bool {
+        let notified = self.0.cancelled.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        if self.cancelled() {
+            return false;
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(wait) => {}
+            _ = &mut notified => {}
+        }
+        !self.cancelled()
     }
 }
 
@@ -671,7 +859,7 @@ impl Default for OneAtATime {
 
 impl Drop for Held {
     fn drop(&mut self) {
-        self.0.0.store(false, Ordering::SeqCst);
+        self.0.held.store(false, Ordering::SeqCst);
     }
 }
 
@@ -775,6 +963,169 @@ pub async fn start_replacing(app: &AppHandle, active_id: &str, prep_id: Option<S
 
 /// An offer's call has ended (or another one runs).
 pub const OFFER_GONE: &str = "That call has ended, so Live Assist didn't start.";
+
+/// How long a start refused for capacity waits before it asks again (pure), none when it is not asked again: a server
+/// or engine at its limit for new sessions (`429`, or `503` busy or unavailable for a moment) or no connection for a
+/// moment, within [`START_AGAIN_WITHIN`] of the first ask; its own `Retry-After` when it sent one, else 2, 4, 8 then
+/// 15 s; never past the minute.
+pub fn start_again_after(e: &AppError, tries: u32, elapsed: Duration) -> Option<Duration> {
+    let busy = match e {
+        AppError::Server { status: 429, .. } => true,
+        AppError::Server { status: 503, code, .. } => !matches!(code.as_deref(), Some("maintenance" | "provider_not_configured")),
+        AppError::Network(_) => true,
+        _ => false,
+    };
+    if !busy || elapsed >= START_AGAIN_WITHIN {
+        return None;
+    }
+    let own = match e {
+        AppError::Server { retry_after_secs: Some(secs), .. } => Some(Duration::from_secs(*secs)),
+        _ => None,
+    };
+    let wait = own.unwrap_or(crate::stt::one_stream::CAPACITY_WAITS[(tries as usize).min(crate::stt::one_stream::CAPACITY_WAITS.len() - 1)]);
+    // Never past the minute, and never at once (a `Retry-After: 0` too).
+    Some(wait.min(START_AGAIN_WITHIN - elapsed).max(START_AGAIN_AT_LEAST))
+}
+
+/// The least a start refused for capacity waits before it asks again.
+pub const START_AGAIN_AT_LEAST: Duration = Duration::from_secs(1);
+
+/// The `session_active` a start meets after its previous ask failed on the network (pure): this computer's own session of
+/// the same kind, which the server made for that ask before its answer was lost. This start's own, not one to end and
+/// replace.
+pub fn own_orphan(active: &crate::net::models::ActiveAssist, this_device: Option<&str>, practice: bool, after_network: bool) -> bool {
+    after_network && active.practice == practice && this_device.is_some() && active.device_id.as_deref() == this_device
+}
+
+/// The code of a start stopped while it waited (Stop, End, Live Assist turned off): nothing failed, nothing is said.
+pub const START_STOPPED: &str = "assist_start_stopped";
+
+fn start_stopped() -> AppError {
+    AppError::coded(START_STOPPED, serde_json::json!({"text": crate::words::tr("Live Assist is starting.")}))
+}
+
+/// The card's "Starting…" while the server holds a start the person asked for back (CA-A9), before any session exists:
+/// shown at the first busy answer, and the card let go again if no session follows.
+#[derive(Default)]
+struct StartingCard(bool);
+
+impl StartingCard {
+    fn show(&mut self, app: &AppHandle) {
+        if std::mem::replace(&mut self.0, true) {
+            return;
+        }
+        STARTING_CARD.store(true, Ordering::SeqCst);
+        emit(app, &card::starting_message());
+        reveal_card(app);
+    }
+
+    /// No session follows: the card says it is over and its window goes, as a session's end does.
+    fn hide(&mut self, app: &AppHandle) {
+        if std::mem::take(&mut self.0) {
+            STARTING_CARD.store(false, Ordering::SeqCst);
+            emit(app, &card::ended_message("closed", None));
+            crate::lifecycle::hide(app, WINDOW, "assist");
+        }
+    }
+
+    /// Another session is active: the card stays for its question ("End it and start this one"), nothing ended.
+    fn make_way(&mut self) {
+        if std::mem::take(&mut self.0) {
+            STARTING_CARD.store(false, Ordering::SeqCst);
+        }
+    }
+}
+
+/// What a start's asks came to ([`ask_until_answered`]).
+pub enum Asked<T> {
+    /// The answer the start goes on with: started, another session active, or refused for good.
+    Answer(AppResult<Result<T, crate::net::models::ActiveAssist>>),
+    /// Stopped (Stop, End, Live Assist turned off) while it asked or waited.
+    Stopped,
+    /// The call it was for ended, or another took its place, while it waited.
+    CallGone,
+}
+
+/// One of a start's asks, ends or waits, on its way ([`ask_until_answered`]).
+pub type Boxed<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
+
+/// What a wait between two asks came to.
+pub enum Waited {
+    Again,
+    Stopped,
+    CallGone,
+}
+
+/// A start's asks (CA-A9; pure but for what it is given). `ask` asks the server (none: stopped meanwhile); a busy or
+/// lost answer is asked again after `wait` ([`start_again_after`]); a `session_active` that is this computer's own
+/// session, made for an ask whose answer was lost on the network ([`own_orphan`]), is ended (`end_own`) and the start
+/// asks once more.
+pub async fn ask_until_answered<'a, T>(
+    mut ask: impl FnMut() -> Boxed<'a, Option<AppResult<Result<T, crate::net::models::ActiveAssist>>>>,
+    mut end_own: impl FnMut(String) -> Boxed<'a, ()>,
+    mut wait: impl FnMut(Duration) -> Boxed<'a, Waited>,
+    this_device: Option<&str>,
+    practice: bool,
+    asked_at: Instant,
+) -> Asked<T> {
+    let mut tries = 0;
+    let mut after_network = false;
+    loop {
+        let Some(answer) = ask().await else { return Asked::Stopped };
+        match &answer {
+            Ok(Err(active)) if own_orphan(active, this_device, practice, after_network) => {
+                after_network = false;
+                end_own(active.session_id.clone()).await;
+            }
+            Err(e) => {
+                let Some(pause) = start_again_after(e, tries, asked_at.elapsed()) else { return Asked::Answer(answer) };
+                after_network = matches!(e, AppError::Network(_));
+                tries += 1;
+                match wait(pause).await {
+                    Waited::Again => {}
+                    Waited::Stopped => return Asked::Stopped,
+                    Waited::CallGone => return Asked::CallGone,
+                }
+            }
+            Ok(_) => return Asked::Answer(answer),
+        }
+    }
+}
+
+/// One ask for a session, raced against the start being stopped: its answer, or none once stopped. The ask goes on by
+/// itself then, and a session the server makes for it after all is ended at once, quietly.
+async fn ask_unless_stopped(starting: &Held, api: &Arc<crate::net::api::ApiClient>, request: &AssistStartRequest) -> Option<AppResult<Result<AssistStartAnswer, crate::net::models::ActiveAssist>>> {
+    let mut ask = {
+        let (api, request) = (api.clone(), request.clone());
+        tauri::async_runtime::spawn(async move { api.assist_start_or_active(&request).await })
+    };
+    match starting.unless_cancelled(&mut ask).await {
+        Some(joined) => Some(joined.unwrap_or_else(|e| Err(AppError::msg(e.to_string())))),
+        None => {
+            let api = api.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Ok(Ok(Ok(made))) = ask.await {
+                    let _ = end_on_server(|| { let (api, id) = (api.clone(), made.session.id.clone()); async move { api.assist_end(&id).await } }, END_AGAIN_AFTER).await;
+                }
+            });
+            None
+        }
+    }
+}
+
+impl Drop for StartingCard {
+    fn drop(&mut self) {
+        if self.0 {
+            STARTING_CARD.store(false, Ordering::SeqCst);
+        }
+    }
+}
+
+/// The card says "Starting…" with no session yet ([`StartingCard`]): a card window built meanwhile reads it.
+static STARTING_CARD: AtomicBool = AtomicBool::new(false);
+
+/// How long a start refused for capacity is asked again (CA-A9): about a minute, then it says it didn't start.
+pub const START_AGAIN_WITHIN: Duration = Duration::from_secs(60);
 
 /// The call a start named is no longer the one recording once the server answered (pure): its session must not run.
 pub fn gone_meanwhile(asked: Option<&str>, running: Option<&str>) -> bool {
@@ -909,6 +1260,15 @@ pub fn hides_at_end(screen_answers: bool) -> bool {
     !screen_answers
 }
 
+/// [`at_end`] for a session taken out (pure): a practice started nothing, so a recording running now (one whose start
+/// ended it) is the person's, its captions too.
+pub fn at_end_of(taken: &super::Taken, running: Option<&str>) -> AtEnd {
+    if taken.practice {
+        return AtEnd { stop_recording: false, captions_off: false };
+    }
+    at_end(taken.started_recording.as_deref(), running, taken.captions_were_on)
+}
+
 /// What the relay connection of session `id` heard.
 fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: AssistEvent) {
     let state = app.state::<crate::AppState>();
@@ -967,9 +1327,48 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
                     if let Some(settings) = settings_after_ready(&r.settings, before, (controls, marked)) {
                         r.handle.send(ClientMessage::ContextUpdate(Box::new(ContextUpdate { settings: Some(settings), ..ContextUpdate::default() })));
                     }
+                    // V23-08: a practice asks its first question as soon as the relay is ready (once a session).
+                    if practice_asks_first(r.practice, r.practice_begun) {
+                        r.practice_begun = true;
+                        r.handle.send(ClientMessage::PracticeNext);
+                    }
                 });
             }
+            // Practice (V23-08): each question goes to the server with the turns (the report pairs it with the answers
+            // after it); once every one was asked, the session ends and the card stays on Practice done.
+            match &message {
+                ServerMessage::PracticeQuestion(question) => {
+                    let due = state.assist.with(id, |r| {
+                        r.practice_asked = None;
+                        let at = r.started.elapsed().as_millis() as u64;
+                        r.batch.push(card::TurnRow::practice_question(question, at))
+                    });
+                    if due == Some(true) {
+                        let app = app.clone();
+                        tauri::async_runtime::spawn(async move { flush_turns(&app, false).await });
+                    }
+                }
+                ServerMessage::PracticeDone(_) => {
+                    state.assist.with(id, |r| r.practice_asked = None);
+                    let (app, id) = (app.clone(), id.to_string());
+                    tauri::async_runtime::spawn(async move { practice_done(&app, &id).await });
+                }
+                _ => {}
+            }
             let Some(mut value) = card::relay_message(&message, meeting_type) else { return };
+            // An error that answers the practice's Next question: the card may ask again (no other error re-enables it).
+            if let ServerMessage::Error(error) = &message {
+                let answers = state.assist.with(id, |r| {
+                    let answers = answers_practice_next(error, r.practice_asked);
+                    if answers {
+                        r.practice_asked = None;
+                    }
+                    answers
+                });
+                if answers == Some(true) {
+                    value["answers"] = "practice_next".into();
+                }
+            }
             // The card's style for this session (the prep's, or the one last used on the card), with its `ready`.
             if value["type"] == "ready" && let Some(level) = state.assist.with(id, |r| r.card.hint_level.clone()) {
                 value["hint_level"] = level.into();
@@ -983,6 +1382,10 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
         AssistEvent::Reconnecting { .. } => super::stop::note_connection(id, true),
         // The relay's `seq` of a screen help request: its errors name it in `in_reply_to`.
         AssistEvent::Sent { seq } => super::screen_help::sent_as(app, id, seq),
+        // A practice's Next question left: the error that answers it names this `seq`.
+        AssistEvent::PracticeAsked { seq } => {
+            state.assist.with(id, |r| r.practice_asked = Some(seq));
+        }
         // Stopped by the app: `end` tells the card.
         AssistEvent::Ended(EndReason::Closed) => {}
         AssistEvent::Ended(reason) => {
@@ -990,7 +1393,7 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
             let Some(taken) = state.assist.take_session(id) else { return };
             // The card stays (it says how the session ended), with this call's screen answers if any.
             super::screen_help::session_ended(app, &taken.id);
-            state.stream.release(app, crate::stt::one_stream::Feature::Assist);
+            release_stream(app);
             emit(app, &card::ended_message(session::end_word(&reason), session::end_sentence(&reason)));
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
@@ -1034,6 +1437,8 @@ fn spawn_upkeep(app: &AppHandle, id: String) {
 /// session started stops; one the person started before goes on, with captions as they were before the session.
 /// Nothing runs: nothing to do.
 pub async fn end(app: &AppHandle) -> AppResult<()> {
+    // A start still waiting for the server (its busy minute) starts nothing now.
+    STARTS.cancel();
     let Some(taken) = app.state::<crate::AppState>().assist.take() else { return Ok(()) };
     finish_end(app, taken).await
 }
@@ -1042,7 +1447,7 @@ pub async fn end(app: &AppHandle) -> AppResult<()> {
 async fn finish_end(app: &AppHandle, taken: super::Taken) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
     let screen_answers = super::screen_help::session_ended(app, &taken.id);
-    state.stream.release(app, crate::stt::one_stream::Feature::Assist);
+    release_stream(app);
     send_last_turns(app, &taken).await;
     let ended = match state.api()?.assist_end(&taken.id).await {
         // Already ended on the server (from another device, or by its time): what was wanted.
@@ -1054,13 +1459,47 @@ async fn finish_end(app: &AppHandle, taken: super::Taken) -> AppResult<()> {
         crate::lifecycle::hide(app, WINDOW, "assist");
     }
     let running = state.capture.info().map(|i| i.client_ref);
-    let plan = at_end(taken.started_recording.as_deref(), running.as_deref(), taken.captions_were_on);
+    let plan = at_end_of(&taken, running.as_deref());
     if plan.stop_recording {
         crate::actions::stop_recording(app, false).await?;
     } else if plan.captions_off && state.stream.captions_on() {
         crate::actions::stop_captions(app);
     }
     ended
+}
+
+/// A practice asked its every question (`practice_done`, V23-08): it ends as the person's own end does (its microphone,
+/// its last turns, the server's report), but its card stays on Practice done (Practice again, Close) until closed.
+async fn practice_done(app: &AppHandle, id: &str) {
+    let state = app.state::<crate::AppState>();
+    // This practice only: a session started meanwhile is never ended for it.
+    let Some(taken) = state.assist.take_session(id) else { return };
+    super::screen_help::session_ended(app, &taken.id);
+    release_stream(app);
+    send_last_turns(app, &taken).await;
+    if let Ok(api) = state.api()
+        && let Err(e) = api.assist_end(&taken.id).await
+        && e.code() != Some("session_ended")
+    {
+        eprintln!("[echoledger] ending a finished Live Assist practice: {e}");
+    }
+    emit(app, &card::ended_message("practice_done", None));
+}
+
+/// A practice that runs ends (its card closed, or a recording's captions need the stream): taken now, so a second
+/// call ends nothing more, and a call's session is never ended for it.
+pub fn end_practice(app: &AppHandle) {
+    let state = app.state::<crate::AppState>();
+    if let Some(taken) = state.assist.take_practice() {
+        // Its microphone stops now, before a recording that ends it opens its own.
+        state.stream.end_practice(app);
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = finish_end(&app, taken).await {
+                eprintln!("[echoledger] ending a Live Assist practice: {e}");
+            }
+        });
+    }
 }
 
 /// Ends a call's Live Assist at once without sending the turns it hasn't sent yet: a call a contact's Don't record
@@ -1076,10 +1515,9 @@ pub fn end_without_last_turns(app: &AppHandle) {
 
 /// [`end_without_last_turns`] for a session already taken.
 fn end_taken_without_last_turns(app: &AppHandle, taken: super::Taken) {
-    let state = app.state::<crate::AppState>();
     // Nothing of this call stays on the card, screen answers included.
     super::screen_help::session_ended(app, &taken.id);
-    state.stream.release(app, crate::stt::one_stream::Feature::Assist);
+    release_stream(app);
     emit(app, &card::ended_message("closed", None));
     crate::lifecycle::hide(app, WINDOW, "assist");
     let (app, id) = (app.clone(), taken.id);
@@ -1163,7 +1601,7 @@ pub fn set(app: &AppHandle, change: CardSettings) -> AppResult<Snapshot> {
     if change.hint_level.as_deref().is_some_and(|l| !HINT_LEVELS.contains(&l)) || change.thinking.as_deref().is_some_and(|t| !THINKING.contains(&t)) {
         return Err(AppError::msg("That isn't something Live Assist can do."));
     }
-    let (id, snapshot) = state
+    let (id, snapshot, practice_quiet) = state
         .assist
         .with_current(|r| {
             if let Some(level) = &change.hint_level {
@@ -1181,9 +1619,13 @@ pub fn set(app: &AppHandle, change: CardSettings) -> AppResult<Snapshot> {
             let settings = settings_update(&r.settings, &change, r.card.quiet(now));
             r.settings = settings.clone();
             r.handle.send(ClientMessage::ContextUpdate(Box::new(ContextUpdate { settings: Some(for_relay(&settings, r.controls, r.marked)), ..ContextUpdate::default() })));
-            (r.id.clone(), r.card.snapshot(now))
+            (r.id.clone(), r.card.snapshot(now), r.practice.then(|| r.card.quiet(now)))
         })
         .ok_or_else(|| AppError::msg("Live Assist isn't running."))?;
+    // A practice's card muted or paused: its microphone is held back meanwhile (nothing said then is heard).
+    if let Some(quiet) = practice_quiet {
+        state.stream.hold_practice(quiet);
+    }
     if change.hint_level.is_some() || change.thinking.is_some() {
         state.update_settings(|s| {
             if change.hint_level.is_some() {
@@ -1199,13 +1641,20 @@ pub fn set(app: &AppHandle, change: CardSettings) -> AppResult<Snapshot> {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(Duration::from_secs(seconds.min(24 * 3600)) + Duration::from_millis(50)).await;
-            app.state::<crate::AppState>().assist.with(&id, |r| {
-                if !r.card.quiet(Utc::now()) {
+            let state = app.state::<crate::AppState>();
+            let practice_quiet = state.assist.with(&id, |r| {
+                let quiet = r.card.quiet(Utc::now());
+                if !quiet {
                     let settings = Settings { assist: Some("on".into()), ..r.settings.clone() };
                     r.settings = settings.clone();
                     r.handle.send(ClientMessage::ContextUpdate(Box::new(ContextUpdate { settings: Some(for_relay(&settings, r.controls, r.marked)), ..ContextUpdate::default() })));
                 }
+                r.practice.then_some(quiet)
             });
+            // A practice's microphone hears again once its mute is over (unless it was paused meanwhile).
+            if let Some(Some(quiet)) = practice_quiet {
+                state.stream.hold_practice(quiet);
+            }
         });
     }
     Ok(snapshot)
@@ -1230,7 +1679,15 @@ pub async fn shown(app: &AppHandle, suggestion_id: &str, render_ms: u64, painted
 
 /// The card's state for a window opened mid-session; none when no session runs.
 pub fn snapshot(app: &AppHandle) -> Option<Snapshot> {
-    app.state::<crate::AppState>().assist.with_current(|r| r.card.snapshot(Utc::now()))
+    let state = app.state::<crate::AppState>();
+    state.assist.with_current(|r| r.card.snapshot(Utc::now())).or_else(|| STARTING_CARD.load(Ordering::SeqCst).then(starting_snapshot))
+}
+
+/// What a card window built during a start's busy minute reads (no session yet): that it is starting.
+fn starting_snapshot() -> Snapshot {
+    let mut card = Card::new(None, None);
+    card.record(&card::starting_message());
+    card.snapshot(Utc::now())
 }
 
 /// The pill's More › Show Live Assist card (PILL-06), the Live page's: the card of the session that runs comes back on
@@ -1295,6 +1752,8 @@ pub async fn open_for_call(app: &AppHandle) -> AppResult<()> {
                 reveal_card(app);
                 Ok(())
             }
+            // Stopped while it waited for the server: nothing failed.
+            Err(e) if e.code() == Some(START_STOPPED) => Ok(()),
             Err(e) if plan_refusal(&e) => Err(AppError::coded("assist_plan", serde_json::json!({"text": e.to_string()}))),
             Err(e) => Err(e),
         },
@@ -1331,16 +1790,8 @@ pub fn hide_card(app: &AppHandle) {
     crate::overlay::make_click_through(app, WINDOW);
     crate::lifecycle::hide(app, WINDOW, "assist");
     let state = app.state::<crate::AppState>();
-    // A practice's card closed: it ends (nothing would bring it back, and it would refuse every start meanwhile). Taken
-    // now, so a second close ends nothing more, and a call's session that started meanwhile is never ended for it.
-    if let Some(taken) = state.assist.take_practice() {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            if let Err(e) = finish_end(&app, taken).await {
-                eprintln!("[echoledger] ending a Live Assist practice: {e}");
-            }
-        });
-    }
+    // A practice's card closed: it ends (nothing would bring it back, and it would refuse every start meanwhile).
+    end_practice(app);
     // Closing the card while it asked about another session is "Keep running".
     if state.assist.pending().is_some() {
         let app = app.clone();
@@ -1356,6 +1807,10 @@ pub fn ends_with_flags(flags: &crate::ui_flags::UiFlags, running: bool) -> bool 
 /// `live_assist` turned off for this person: a session that runs ends.
 pub fn stop_unless_enabled(app: &AppHandle, flags: &crate::ui_flags::UiFlags) {
     let state = app.state::<crate::AppState>();
+    // A start still waiting for the server starts nothing once Live Assist is off.
+    if !super::enabled(flags) && starting() {
+        STARTS.cancel();
+    }
     if !ends_with_flags(flags, state.assist.session_id().is_some()) {
         return;
     }
@@ -1597,6 +2052,191 @@ mod tests {
     }
 
     #[test]
+    fn a_start_refused_for_capacity_is_asked_again_for_about_a_minute() {
+        let server = |status: u16, code: Option<&str>, after: Option<u64>| AppError::Server { status, message: "x".into(), code: code.map(String::from), retry_after_secs: after };
+        let s = Duration::from_secs;
+        // Busy: the engine's or the server's limit on new sessions, or no connection for a moment.
+        assert_eq!(start_again_after(&server(429, Some("rate_limited"), None), 0, s(0)), Some(s(2)));
+        assert_eq!(start_again_after(&server(503, Some("provider_unavailable"), None), 2, s(6)), Some(s(8)));
+        assert_eq!(start_again_after(&AppError::Network("offline".into()), 9, s(20)), Some(s(15)), "15 s apart after the first few");
+        assert_eq!(start_again_after(&server(429, None, Some(7)), 0, s(0)), Some(s(7)), "its own Retry-After");
+        assert_eq!(start_again_after(&server(429, None, None), 5, s(55)), Some(s(5)), "never past the minute");
+        assert_eq!(start_again_after(&server(429, None, None), 6, s(60)), None, "then it didn't start");
+        // Not busy: said at once.
+        for e in [server(403, Some("feature_not_in_plan"), None), server(402, Some("budget_exhausted"), None), server(503, Some("maintenance"), None), server(503, Some("provider_not_configured"), None), AppError::msg("x")] {
+            assert_eq!(start_again_after(&e, 0, s(0)), None, "{e:?}");
+        }
+        assert_eq!(START_AGAIN_WITHIN, s(60));
+        // Never at once: a Retry-After of 0, or the minute's last moment, still waits a second.
+        assert_eq!(start_again_after(&server(429, None, Some(0)), 0, s(0)), Some(START_AGAIN_AT_LEAST));
+        assert_eq!(start_again_after(&server(503, Some("provider_unavailable"), None), 7, Duration::from_millis(59_700)), Some(START_AGAIN_AT_LEAST));
+        assert_eq!(START_AGAIN_AT_LEAST, s(1));
+    }
+
+    #[test]
+    fn a_session_active_after_a_lost_answer_is_this_start_s_own_and_is_never_offered_to_end() {
+        let active = |device: Option<&str>, practice: bool| crate::net::models::ActiveAssist { session_id: "as-1".into(), practice, device_id: device.map(String::from) };
+        assert!(own_orphan(&active(Some("d1"), false), Some("d1"), false, true), "the ask before timed out on the network");
+        assert!(!own_orphan(&active(Some("d1"), false), Some("d1"), false, false), "no lost answer: a session already running");
+        assert!(!own_orphan(&active(Some("d2"), false), Some("d1"), false, true), "another device's");
+        assert!(!own_orphan(&active(Some("d1"), true), Some("d1"), false, true), "a practice is not this call's start");
+        assert!(!own_orphan(&active(None, false), None, false, true), "a device unknown is never taken for this one");
+    }
+
+    /// A start's asks, scripted: each answer in turn, what was ended and how long each wait was.
+    async fn asks(answers: Vec<AppResult<Result<&'static str, crate::net::models::ActiveAssist>>>, waited: Waited, this_device: Option<&str>) -> (Asked<&'static str>, usize, Vec<String>, Vec<Duration>) {
+        let answers = std::sync::Mutex::new(std::collections::VecDeque::from(answers));
+        let (asked, ended, waits) = (std::sync::Mutex::new(0), std::sync::Mutex::new(Vec::new()), std::sync::Mutex::new(Vec::new()));
+        let waited = std::sync::Mutex::new(Some(waited));
+        let out = ask_until_answered(
+            || {
+                *asked.lock().unwrap() += 1;
+                let answer = answers.lock().unwrap().pop_front();
+                Box::pin(async move { answer })
+            },
+            |id| {
+                ended.lock().unwrap().push(id);
+                Box::pin(async {})
+            },
+            |pause| {
+                waits.lock().unwrap().push(pause);
+                let next = waited.lock().unwrap().take().unwrap_or(Waited::Again);
+                Box::pin(async move { next })
+            },
+            this_device,
+            false,
+            Instant::now(),
+        )
+        .await;
+        (out, asked.into_inner().unwrap(), ended.into_inner().unwrap(), waits.into_inner().unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_lost_answer_s_own_session_is_ended_and_the_start_asks_again_once() {
+        let active = |device: &str| crate::net::models::ActiveAssist { session_id: "as-lost".into(), practice: false, device_id: Some(device.into()) };
+        let lost = || AppError::Network("the connection timed out".into());
+        // The ask's answer is lost on the network; the next meets this computer's own session the server made for it:
+        // that one is ended, quietly, and the start asks again and starts.
+        let (out, asked, ended, waits) = asks(vec![Err(lost()), Ok(Err(active("dev-1"))), Ok(Ok("started"))], Waited::Again, Some("dev-1")).await;
+        assert!(matches!(out, Asked::Answer(Ok(Ok("started")))));
+        assert_eq!((asked, ended, waits), (3, vec!["as-lost".to_string()], vec![crate::stt::one_stream::CAPACITY_WAITS[0]]));
+        // Another device's session after the lost answer: the person is asked ("End it and start this one"), nothing ended.
+        let (out, asked, ended, _) = asks(vec![Err(lost()), Ok(Err(active("dev-2")))], Waited::Again, Some("dev-1")).await;
+        assert!(matches!(out, Asked::Answer(Ok(Err(ref a))) if a.session_id == "as-lost"));
+        assert_eq!((asked, ended.len()), (2, 0));
+        // This computer's session with no lost answer before it: one already running, offered to end, never ended here.
+        let (out, asked, ended, waits) = asks(vec![Ok(Err(active("dev-1")))], Waited::Again, Some("dev-1")).await;
+        assert!(matches!(out, Asked::Answer(Ok(Err(_)))));
+        assert_eq!((asked, ended.len(), waits.len()), (1, 0, 0));
+        // An own session ended once: the ask after it meets it again only as one to offer (no loop of ends).
+        let (out, asked, ended, _) = asks(vec![Err(lost()), Ok(Err(active("dev-1"))), Ok(Err(active("dev-1")))], Waited::Again, Some("dev-1")).await;
+        assert!(matches!(out, Asked::Answer(Ok(Err(_)))));
+        assert_eq!((asked, ended.len()), (3, 1));
+        // Stopped, or the call gone, while it waits: no more asks.
+        let (out, asked, _, _) = asks(vec![Err(lost()), Ok(Ok("started"))], Waited::Stopped, Some("dev-1")).await;
+        assert!(matches!(out, Asked::Stopped) && asked == 1);
+        let (out, asked, _, _) = asks(vec![Err(lost()), Ok(Ok("started"))], Waited::CallGone, Some("dev-1")).await;
+        assert!(matches!(out, Asked::CallGone) && asked == 1);
+        // Stopped while an ask is on its way: nothing more.
+        let (out, asked, _, _) = asks(vec![], Waited::Again, Some("dev-1")).await;
+        assert!(matches!(out, Asked::Stopped) && asked == 1);
+        // Refused for good: the answer as it came, at once.
+        let (out, asked, _, waits) = asks(vec![Err(AppError::msg("no"))], Waited::Again, Some("dev-1")).await;
+        assert!(matches!(out, Asked::Answer(Err(_))) && asked == 1 && waits.is_empty());
+    }
+
+    #[tokio::test]
+    async fn stop_ends_a_start_s_wait_at_once_and_it_starts_nothing() {
+        static ONE: OneAtATime = OneAtATime::new();
+        // Not stopped: the wait runs out and the start goes on.
+        let held = ONE.begin().unwrap();
+        assert!(held.wait(Duration::from_millis(20)).await);
+        drop(held);
+        // Stopped while it waits a minute: it ends at once, not wanted any more.
+        let held = ONE.begin().unwrap();
+        let waited = Instant::now();
+        let stop = async {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            assert!(ONE.cancel(), "a start was under way");
+        };
+        let (still_wanted, ()) = tokio::join!(held.wait(Duration::from_secs(60)), stop);
+        assert!(!still_wanted);
+        assert!(waited.elapsed() < Duration::from_secs(5), "at once, not after the minute");
+        assert!(held.cancelled() && !held.wait(Duration::from_secs(60)).await, "and stays stopped");
+        drop(held);
+        // A stop with nothing under way changes nothing for the next start.
+        assert!(!ONE.cancel());
+        let next = ONE.begin().unwrap();
+        assert!(!next.cancelled() && next.wait(Duration::from_millis(5)).await);
+    }
+
+    #[test]
+    fn stop_end_and_live_assist_off_stop_a_start_under_way_quietly() {
+        let live = include_str!("live.rs");
+        let body = |head: &str| {
+            let at = live.find(head).unwrap_or_else(|| panic!("{head}"));
+            &live[at..at + live[at..].find("\n}\n").unwrap()]
+        };
+        let start = body("async fn start_as(app: &AppHandle");
+        assert!(start.contains("if !held.wait(pause).await {\n                    return Waited::Stopped;") && !start.contains("tokio::time::sleep("), "the wait races the stop");
+        assert!(start.contains("|| Box::pin(ask_unless_stopped(held, api_ref, request_ref))"), "and so does each ask on its way");
+        assert!(body("async fn ask_unless_stopped(").contains("starting.unless_cancelled(&mut ask).await"));
+        assert!(start.contains("(!practice && !state_ref.capture.is_recording())"), "a call's start stops with its recording");
+        assert!(start.contains("Asked::Stopped | Asked::CallGone => {\n            undo(app, &attempt).await;\n            card_starting.hide(app);\n            return Err(if matches!(asked, Asked::Stopped) { start_stopped() } else { AppError::msg(OFFER_GONE) });"));
+        assert!(body("pub async fn end(app: &AppHandle)").contains("STARTS.cancel();"), "End and the menus' Stop");
+        assert!(body("pub fn stop_unless_enabled(").contains("STARTS.cancel();"), "Live Assist turned off");
+        assert!(quiet_for_automatic(&start_stopped()), "nothing to say");
+        assert_eq!(start_stopped().code(), Some(START_STOPPED));
+    }
+
+    #[test]
+    fn the_stream_is_wanted_after_the_card_s_started_so_starting_stays_on_the_card() {
+        // `started` sets the card afresh: what the stream says as it is wanted ("Starting…" in its busy minute, or that it
+        // can't hear the call) must come after it, or the card would never say it.
+        let live = include_str!("live.rs");
+        let start = &live[live.find("async fn start_as(app: &AppHandle").unwrap()..];
+        let start = &start[..start.find("\n}\n").unwrap()];
+        let at_start = start.find("card::at_start(&started").unwrap();
+        let want = start.find("state.stream.want(app, if practice { crate::stt::one_stream::Feature::Practice } else { crate::stt::one_stream::Feature::Assist });").unwrap();
+        assert!(at_start < want);
+        assert_eq!(start.matches("state.stream.want(").count(), 1);
+    }
+
+    #[test]
+    fn a_card_built_in_a_start_s_busy_minute_reads_that_it_is_starting() {
+        let snap = starting_snapshot();
+        assert_eq!(snap.messages, vec![card::starting_message()]);
+        let live = include_str!("live.rs");
+        let show = &live[live.find("    fn show(&mut self, app: &AppHandle) {").unwrap()..];
+        let show = &show[..show.find("\n    }\n").unwrap()];
+        assert!(show.contains("emit(app, &card::starting_message());") && show.contains("reveal_card(app);"), "the card comes, saying it starts");
+        let start = &live[live.find("async fn start_as(app: &AppHandle").unwrap()..];
+        assert!(start.contains("if by == By::Person {\n                card_starting.show(app);"), "only for a start the person asked for");
+    }
+
+    #[test]
+    fn starting_makes_way_for_another_session_s_question_and_otherwise_goes_with_its_window() {
+        let live = include_str!("live.rs");
+        let body = |head: &str| {
+            let at = live.find(head).unwrap_or_else(|| panic!("{head}"));
+            &live[at..at + live[at..].find("\n    }\n").unwrap()]
+        };
+        // No session follows: the card's window goes as a session's end takes it.
+        assert!(body("    fn hide(&mut self, app: &AppHandle) {").contains("crate::lifecycle::hide(app, WINDOW, \"assist\");"));
+        // Another session is active: nothing ended, no window hidden; its question comes on the same card.
+        let make_way = body("    fn make_way(&mut self) {");
+        assert!(!make_way.contains("emit(") && !make_way.contains("lifecycle::hide"));
+        let start = &live[live.find("async fn start_as(app: &AppHandle").unwrap()..];
+        let start = &start[..start.find("\n}\n").unwrap()];
+        assert!(start.contains("Ok(Err(_)) => card_starting.make_way(),\n        Err(_) => card_starting.hide(app),"));
+        // Stopped as the answer came: the question never comes back after the card's Stop.
+        let stopped = start.find("if !matches!(first, Ok(Ok(_))) && starting.cancelled() {").expect("checked");
+        assert!(stopped < start.find("card_starting.make_way()").unwrap() && stopped < start.find("*state.assist.pending() = Some(attempt);\n            show_window(app);").unwrap());
+        // And the pill and the captions' buttons stop saying "Starting…" with the question.
+        assert!(start.contains("emit(app, &message);\n            // The pill's and the captions' buttons stop saying \"Starting…\" at once.\n            drop(starting);\n            crate::actions::emit_status(app);"));
+    }
+
+    #[test]
     fn a_session_whose_call_ended_while_the_server_answered_never_runs() {
         assert!(!gone_meanwhile(Some("r1"), Some("r1")));
         assert!(gone_meanwhile(Some("r1"), None), "the call ended");
@@ -1693,6 +2333,60 @@ mod tests {
         assert_eq!(feedback_action("detailed"), Some("detailed"));
         assert_eq!(feedback_action("humanized"), Some("humanized"));
         assert_eq!(feedback_action("deleted"), None);
+    }
+
+    #[test]
+    fn practice_asks_its_first_question_once_and_starts_only_when_it_can_hear() {
+        // V23-08: after the relay's first `ready` the practice asks for question 1; a resumed connection never again.
+        assert!(practice_asks_first(true, false));
+        assert!(!practice_asks_first(true, true), "a reconnect never asks again");
+        assert!(!practice_asks_first(false, false), "a call's session never asks");
+        // Next question is the card's practice_next, in a live session too (the relay answers not_practice there).
+        assert_eq!(frame(send_message("practice_next", false).unwrap()), json!({"type": "practice_next", "seq": 1}));
+        // It hears the microphone alone: never during a recording, never without the microphone.
+        assert_eq!(practice_refusal(true, true, false), Some(PRACTICE_DURING_RECORDING));
+        assert_eq!(practice_refusal(true, false, true), Some(PRACTICE_NO_MICROPHONE));
+        assert_eq!(practice_refusal(true, false, false), None);
+        assert_eq!(practice_refusal(false, true, true), None, "a call's session has its own checks");
+        // Both refusals are said in Urdu too.
+        let ur: serde_json::Value = serde_json::from_str(include_str!("../../../src/i18n/ur.json")).unwrap();
+        for line in [PRACTICE_DURING_RECORDING, PRACTICE_NO_MICROPHONE] {
+            assert!(ur[line].as_str().is_some_and(|u| !u.is_empty()), "{line}");
+        }
+        // The relay's ready asks the first question in the same lock that marks it asked.
+        let live = include_str!("live.rs");
+        let ready = &live[live.find("if practice_asks_first(r.practice, r.practice_begun) {").unwrap()..];
+        assert!(ready[..200].contains("r.practice_begun = true;\n                        r.handle.send(ClientMessage::PracticeNext);"));
+        // A recording that started while the server answered: checked again right before the microphone is asked for.
+        let start = &live[live.find("async fn start_as(").unwrap()..];
+        let start = &start[..start.find("\n}\n").unwrap()];
+        let check = start.find("if practice && state.capture.info().is_some() {\n        end_practice(app);").expect("checked again");
+        assert!(check < start.find("state.stream.want(app, if practice").unwrap());
+        assert!(start.find("state.assist.begin(Running {").unwrap() < check, "registered first: a recording's start meanwhile finds it");
+    }
+
+    #[test]
+    fn only_an_error_that_answers_next_question_lets_the_card_ask_again() {
+        use super::super::protocol::RelayError;
+        let error = |code: &str, in_reply_to: Option<u64>, suggestion: Option<&str>| RelayError {
+            code: code.into(),
+            message: String::new(),
+            retry: true,
+            suggestion_id: suggestion.map(str::to_string),
+            in_reply_to,
+            fatal: false,
+        };
+        // A question already on its way.
+        assert!(answers_practice_next(&error("practice_busy", Some(3), None), None));
+        // The error naming practice_next's seq; another message's never.
+        assert!(answers_practice_next(&error("rate_limited", Some(7), None), Some(7)));
+        assert!(!answers_practice_next(&error("rate_limited", Some(6), None), Some(7)), "a turn's error");
+        // The relay couldn't write the question (its error names nothing) while one is awaited.
+        assert!(answers_practice_next(&error("provider_unavailable", None, None), Some(7)));
+        // A suggestion's error, or anything while no question is awaited: Next stays as it is.
+        assert!(!answers_practice_next(&error("provider_timeout", None, Some("s2")), Some(7)));
+        assert!(!answers_practice_next(&error("provider_unavailable", None, None), None));
+        assert!(!answers_practice_next(&error("rate_limited", Some(7), None), None));
     }
 
     #[test]
@@ -1874,6 +2568,11 @@ mod tests {
         assert_eq!(at_end(None, Some("rec-0"), false), AtEnd { stop_recording: false, captions_off: true }, "the person's recording goes on; captions go back off");
         assert!(!at_end(Some("rec-1"), Some("rec-2"), true).stop_recording, "a later recording is not the session's");
         assert_eq!(at_end(Some("rec-1"), None, false), AtEnd { stop_recording: false, captions_off: false }, "nothing runs");
+        // A practice ended by a recording's start leaves that recording and its captions alone.
+        let practice = super::super::Taken { id: "s".into(), rows: Vec::new(), started_recording: None, captions_were_on: false, practice: true };
+        assert_eq!(at_end_of(&practice, Some("rec-3")), AtEnd { stop_recording: false, captions_off: false });
+        let call = super::super::Taken { practice: false, ..practice };
+        assert_eq!(at_end_of(&call, Some("rec-3")), AtEnd { stop_recording: false, captions_off: true });
     }
 
     #[test]
@@ -1975,7 +2674,10 @@ mod tests {
         // closing_a_practice_s_card_takes_the_practice_once_and_leaves_a_call_s_session.
         let live = include_str!("live.rs");
         let hide = &live[live.find("pub fn hide_card(").unwrap()..];
-        assert!(hide[..hide.find("\n}\n").unwrap()].contains("if let Some(taken) = state.assist.take_practice()"));
+        assert!(hide[..hide.find("\n}\n").unwrap()].contains("end_practice(app);"));
+        let ends = &live[live.find("pub fn end_practice(").unwrap()..];
+        let ends = &ends[..ends.find("\n}\n").unwrap()];
+        assert!(ends.contains("if let Some(taken) = state.assist.take_practice() {\n        // Its microphone stops now, before a recording that ends it opens its own.\n        state.stream.end_practice(app);"), "{ends}");
         let actions = include_str!("../actions.rs");
         let body = |name: &str| {
             let at = &actions[actions.find(name).unwrap_or_else(|| panic!("{name}"))..];
