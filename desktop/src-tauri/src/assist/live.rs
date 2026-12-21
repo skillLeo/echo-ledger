@@ -1110,7 +1110,10 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
             // level now; one that doesn't never gets them.
             if let ServerMessage::Ready(ready) = &message {
                 let controls = ready.thinking.is_some();
+                // V23-25: `me_speaking` only to a relay that takes it.
+                let me_speaking = ready.features.as_ref().is_some_and(|f| f.iter().any(|x| x == "me_speaking"));
                 state.assist.with(id, |r| {
+                    r.turns.me_speaking = me_speaking;
                     r.ready = true;
                     r.rewrites = ready.rewrites.clone();
                     r.help_queued = false;
@@ -1372,10 +1375,12 @@ pub async fn feedback(app: &AppHandle, suggestion_id: &str, action: &str) -> App
 }
 
 /// The card drew a suggestion's first text `render_ms` after its `suggestion_start` (the "shown" report).
-pub async fn shown(app: &AppHandle, suggestion_id: &str, render_ms: u64) -> AppResult<()> {
+pub async fn shown(app: &AppHandle, suggestion_id: &str, render_ms: u64, painted_at_ms: Option<u64>) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
     let id = state.assist.session_id().ok_or_else(|| AppError::msg("Live Assist isn't running."))?;
-    state.api()?.assist_suggestion_shown(&id, checked(suggestion_id)?, render_ms.min(600_000)).await
+    // V23-25: from the other side's last voiced moment to the first word painted (numbers only).
+    let e2e = super::turns::e2e_ms(state.assist.other_voiced_wall_ms(), painted_at_ms);
+    state.api()?.assist_suggestion_shown(&id, checked(suggestion_id)?, render_ms.min(600_000), e2e).await
 }
 
 /// The card's state for a window opened mid-session; none when no session runs.

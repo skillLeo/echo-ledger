@@ -142,7 +142,8 @@ export default function AssistApp() {
     reported.current.add(onCard.id);
     const since = startedAt.current.get(onCard.id);
     const renderMs = since === undefined ? 0 : Math.max(0, Math.round(performance.now() - since));
-    assist.shown(onCard.id, renderMs).catch(() => undefined);
+    // With the paint's wall-clock moment: the core counts end to end from the other side's last voiced moment (V23-25).
+    assist.shown(onCard.id, renderMs, Date.now()).catch(() => undefined);
   }, [fixture, onCard?.id, onCard?.text]);
 
   const run = useCallback((fn: () => Promise<unknown>) => {
