@@ -148,11 +148,9 @@ pub fn observe(browser_automation: bool, v2: bool) -> Vec<TreeAudio> {
     #[cfg(target_os = "macos")]
     {
         let mut trees = crate::audio::platform::macos::observe_trees(browser_automation, v2);
-        if v2 {
-            // Only the site of each tab is kept: a page's full address never leaves this look.
-            for t in trees.iter_mut() {
-                t.urls = hosts_only(&t.urls);
-            }
+        // Only the site of each tab is kept, whatever the flag: a page's full address never leaves this look.
+        for t in trees.iter_mut() {
+            t.urls = hosts_only(&t.urls);
         }
         trees
     }

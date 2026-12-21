@@ -797,10 +797,16 @@ pub fn responsible_app(pid: u32) -> Option<(String, String)> {
     Some((bundle, name))
 }
 
-/// Active-tab URLs of a running browser through Apple Events (`osascript`, 1 s timeout). Needs the Automation
-/// permission (`NSAppleEventsUsageDescription` in Info.plist); without it the script fails and the list is empty.
+/// The first look's read of a running browser's tabs through Apple Events (`osascript`, 1 s timeout): their hosts only,
+/// never a private window's where the browser can tell. Needs the Automation permission (`NSAppleEventsUsageDescription`
+/// in Info.plist); without it the script fails and the list is empty.
 fn tab_urls(application: &str, safari: bool) -> Vec<String> {
-    run_tab_script(&plain_tab_script(application, safari), std::time::Duration::from_secs(1)).map(|out| crate::detect::sites::parse_osascript_list(&out)).unwrap_or_default()
+    run_tab_script(&first_look_tab_script(application, safari), std::time::Duration::from_secs(1)).map(|out| first_look_hosts(&out)).unwrap_or_default()
+}
+
+/// What the first look keeps of a tab read (pure): each tab's host, never its full address.
+pub fn first_look_hosts(output: &str) -> Vec<String> {
+    crate::detect::hosts_only(&crate::detect::sites::parse_osascript_list(output))
 }
 
 /// The prompt's second look: one read of a browser's tabs, hosts only, and whether a private window is open; none when
@@ -838,17 +844,19 @@ pub fn counts_private(application: &str, safari: bool) -> bool {
 /// private windows first, then the tab in front of each other window (never a private one's); else every window's.
 pub fn tab_script(application: &str, safari: bool) -> String {
     if !counts_private(application, safari) {
-        return plain_tab_script(application, safari);
+        return first_look_tab_script(application, safari);
     }
     format!(
         "tell application \"{application}\" to return {{count of (every window whose mode is \"incognito\")}} & (URL of active tab of (every window whose mode is not \"incognito\"))"
     )
 }
 
-/// The script as before (the first look): the tab in front of every window.
-pub fn plain_tab_script(application: &str, safari: bool) -> String {
+/// The script the first look reads a browser's tabs with (pure): the tab in front of each window, never a private
+/// window's where the browser can tell them apart (Chrome, Edge and Brave); Safari's and Arc's every window's.
+pub fn first_look_tab_script(application: &str, safari: bool) -> String {
     let tab = if safari { "current tab" } else { "active tab" };
-    format!("tell application \"{application}\" to get URL of {tab} of every window")
+    let windows = if counts_private(application, safari) { "(every window whose mode is not \"incognito\")" } else { "every window" };
+    format!("tell application \"{application}\" to get URL of {tab} of {windows}")
 }
 
 /// Runs a tab script: its output, or none when it failed (not allowed) or took longer than `wait`.
@@ -1024,8 +1032,14 @@ mod tests {
         assert_eq!(tab_script("Safari", true), r#"tell application "Safari" to get URL of current tab of every window"#);
         assert_eq!(tab_script("Arc", false), r#"tell application "Arc" to get URL of active tab of every window"#);
         assert!(counts_private("Microsoft Edge", false) && counts_private("Brave Browser", false));
-        // The first look (ca_mic_prompt_v2 off) reads as before.
-        assert_eq!(plain_tab_script("Google Chrome", false), r#"tell application "Google Chrome" to get URL of active tab of every window"#);
+        // The first look (ca_mic_prompt_v2 off) never reads a private window either, where the browser can tell.
+        for browser in ["Google Chrome", "Microsoft Edge", "Brave Browser"] {
+            assert_eq!(first_look_tab_script(browser, false), format!(r#"tell application "{browser}" to get URL of active tab of (every window whose mode is not "incognito")"#));
+        }
+        // Safari and Arc can't tell: every window's, as before, and only hosts are kept of it.
+        assert_eq!(first_look_tab_script("Safari", true), r#"tell application "Safari" to get URL of current tab of every window"#);
+        assert_eq!(first_look_tab_script("Arc", false), r#"tell application "Arc" to get URL of active tab of every window"#);
+        assert_eq!(first_look_hosts("https://meet.google.com/abc-defg?authuser=a@b.c, missing value, https://claude.ai/chat/1"), ["meet.google.com", "claude.ai"]);
         // The second look reads at most every 15 s (never each second, the detection loop's), forgets every read once
         // nothing holds the microphone, and the first look keeps nothing.
         let code = include_str!("macos.rs");
@@ -1034,6 +1048,8 @@ mod tests {
         assert!(second.contains("if read_urls && name_web_pages") && second.contains("reads.get(&tree.name, now, || tab_read(application, safari))"));
         assert!(second.find("tab_reads().clear();\n        return Vec::new();").is_some(), "cleared before the early return");
         assert!(first.trim_start().starts_with("tab_reads().clear();") && first.contains("tree.urls = tab_urls(application, safari);"));
+        let urls = &code[code.find("fn tab_urls(").unwrap()..];
+        assert!(urls[..urls.find("\n}\n").unwrap()].contains(".map(|out| first_look_hosts(&out))"), "hosts only, never a full address");
     }
 
     #[test]
