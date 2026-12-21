@@ -875,6 +875,7 @@ pub fn run() {
             commands::assist_state,
             commands::ask_answer,
             commands::ask_hold,
+            commands::ask_undo,
             commands::import_voice_notes,
             commands::import_pick,
             commands::save_audio,

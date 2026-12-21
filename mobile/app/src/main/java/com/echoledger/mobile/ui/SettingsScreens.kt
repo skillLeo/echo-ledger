@@ -63,7 +63,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedButton
@@ -92,6 +91,7 @@ import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -199,8 +199,12 @@ fun SettingsScreen(vm: MainViewModel, onSetup: () -> Unit, home: Int = 0, openPa
     var upgrade by remember { mutableStateOf<FlowStart?>(null) }
     // Another screen asked for a page (since v1.8: a missed recording's See plans opens Plan & usage).
     LaunchedEffect(openPage) {
-        if (openPage != null && SettingsIndex.page(openPage) != null) {
-            page = openPage
+        // A page, or one of its settings (a window's Change opens Privacy & data at its switch, lit).
+        val (asked, setting) = openPage?.let { SettingsIndex.opening(it) } ?: (null to null)
+        if (asked != null && SettingsIndex.page(asked) != null) {
+            page = asked
+            // Classic pages light a setting by its card (the entry), as a search result does.
+            highlight = SettingsIndex.items.firstOrNull { it.id == setting }?.entry
             searching = false
         }
         if (openPage != null) onPageOpened()
@@ -938,12 +942,83 @@ private fun ScreenShareSection(vm: MainViewModel, settings: AppSettings) {
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(top = 8.dp)
     )
+    // With ca_privacy_v2 (V23-12): the account's switch decides how each new call's windows start.
+    val account = settings.accountPrivateCalls
+    if (account != null) {
+        ClassicShareAccount(vm, settings, account)
+        return
+    }
     Text(
         androidx.compose.ui.res.stringResource(com.echoledger.mobile.ui.v2.settings.shareSettingsNote()),
         color = Brand.Muted,
         fontSize = 12.sp
     )
 }
+
+/**
+ * Privacy & data's account switch on the classic design (V23-12, as the new one): the one-time notice, "During calls,
+ * keep EchoLedger windows private" with its line, "Applies from your next call." during a call, each window's row (its
+ * switch, in the state's colour, works while it is open) and, on Android 14 and older, the line that the switch decides.
+ */
+@Composable
+private fun ClassicShareAccount(vm: MainViewModel, settings: AppSettings, on: Boolean) {
+    if (settings.privateCallsNotice) {
+        SectionCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    words(com.echoledger.mobile.R.string.share_now_on),
+                    fontSize = 13.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                val close = words(com.echoledger.mobile.R.string.v2_close)
+                val putAway: () -> Unit = { vm.updateSettings { it.copy(privateCallsNotice = false) } }
+                com.echoledger.mobile.ui.design.BarIcon(Icons.Rounded.Close, close, putAway)
+            }
+        }
+    }
+    ScreenSwitch(
+        words(com.echoledger.mobile.R.string.share_account_switch),
+        words(if (on) com.echoledger.mobile.R.string.share_account_line else com.echoledger.mobile.R.string.share_account_off),
+        on
+    ) { v -> vm.setPrivateCalls(v) }
+    val inCall by com.echoledger.mobile.core.ShareGuard.inCall.collectAsState()
+    if (inCall) Text(words(com.echoledger.mobile.R.string.share_next_call), color = Brand.Muted, fontSize = 12.sp)
+    val hidden by com.echoledger.mobile.core.ShareGuard.captureHidden.collectAsState()
+    val open by com.echoledger.mobile.core.ShareGuard.openWindows.collectAsState()
+    val fromAccount by com.echoledger.mobile.core.ShareGuard.fromAccount.collectAsState()
+    SectionCard {
+        com.echoledger.mobile.ui.v2.settings.SHARE_ROWS.forEach { (window, title) ->
+            val name = words(title)
+            val line = listOfNotNull(
+                words(com.echoledger.mobile.R.string.share_set_for_account).takeIf { window in hidden && window in fromAccount },
+                words(com.echoledger.mobile.R.string.share_row_closed).takeIf { window !in open }
+            ).joinToString(com.echoledger.mobile.ui.v2.settings.SHARE_ROW_GAP)
+            com.echoledger.mobile.ui.v2.settings.ShareRowLayout(
+                Modifier.testTag(com.echoledger.mobile.ui.v2.settings.shareRowTag(window)),
+                text = {
+                    Text(name)
+                    if (line.isNotEmpty()) Text(line, color = Brand.Muted, fontSize = 12.sp)
+                }
+            ) {
+                com.echoledger.mobile.ui.v2.components.ShareCaptureButton(
+                    com.echoledger.mobile.ui.v2.components.ShareCapture(window in hidden, window) {
+                        com.echoledger.mobile.core.ShareGuard.toggleCapture(window)
+                    },
+                    enabled = window in open,
+                    privateColor = Brand.Success,
+                    visibleColor = Brand.Warning,
+                    name = words(com.echoledger.mobile.R.string.share_switch_named, com.echoledger.mobile.ui.v2.settings.midSentence(name))
+                )
+            }
+        }
+    }
+    if (!com.echoledger.mobile.core.ShareGuard.detectsShares()) {
+        Text(words(com.echoledger.mobile.R.string.share_switch_decides), color = Brand.Muted, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun words(id: Int, vararg args: Any): String = androidx.compose.ui.res.stringResource(id, *args)
 
 /** One switch of Privacy & data with its words and line; TalkBack reads the words. */
 @Composable

@@ -186,9 +186,10 @@ pub enum Stopping {
     Waiting,
 }
 
-/// The menus' Stop (pure but for the preps it lets go): the session that runs, or with none the preps that wait.
-pub fn stop_in(registry: &super::Registry) -> Stopping {
-    if registry.session_id().is_some() {
+/// The menus' Stop (pure but for the preps it lets go): the session that runs or the start under way (it starts
+/// nothing then), or with neither the preps that wait.
+pub fn stop_in(registry: &super::Registry, starting: bool) -> Stopping {
+    if registry.session_id().is_some() || starting {
         Stopping::Session
     } else {
         stop_waiting_in(registry);
@@ -198,7 +199,7 @@ pub fn stop_in(registry: &super::Registry) -> Stopping {
 
 /// The menus' Stop: the session that runs ([`stop_assistant`]), or with none a prep that waits for its meeting.
 pub fn stop(app: &AppHandle) {
-    match stop_in(&app.state::<crate::AppState>().assist) {
+    match stop_in(&app.state::<crate::AppState>().assist, super::live::starting()) {
         Stopping::Session => stop_assistant(app),
         Stopping::Waiting => refresh(app),
     }
@@ -362,7 +363,9 @@ mod tests {
     fn stop_with_no_session_lets_the_waiting_preps_go_for_good() {
         let registry = crate::assist::Registry::default();
         registry.armed().extend([armed("prep-stop-1"), armed("prep-stop-2")]);
-        assert_eq!(stop_in(&registry), Stopping::Waiting);
+        assert_eq!(stop_in(&registry, true), Stopping::Session, "a start under way is stopped, the preps stay");
+        assert_eq!(registry.armed().len(), 2);
+        assert_eq!(stop_in(&registry, false), Stopping::Waiting);
         assert!(registry.armed().is_empty(), "only the waiting preps");
         assert!(dismissed("prep-stop-1") && dismissed("prep-stop-2") && !dismissed("prep-stop-3"));
         // Arming them again leaves them be.
@@ -396,7 +399,7 @@ mod tests {
             prepared: None,
         });
         registry.armed().push(armed("prep-stop-kept"));
-        assert_eq!(stop_in(&registry), Stopping::Session);
+        assert_eq!(stop_in(&registry, false), Stopping::Session);
         assert_eq!(registry.armed().len(), 1, "the prep waiting is left alone");
         assert!(!dismissed("prep-stop-kept"));
         assert_eq!(registry.session_id().as_deref(), Some("s-stop"), "stop_assistant ends it, as the card does");

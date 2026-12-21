@@ -258,7 +258,7 @@ reports.
   what to write as the reference), followed by "We'll activate it once confirmed".
 
 ### The website's Pricing and company pages (since 2.1)
-`/pricing` is public: Free, Pro and Business as they are on offer here, with each plan's limits (minutes, Live Assist,
+`/pricing` is public: Free, Pro and Business as they are on offer here, with each plan's limits (minutes, Call Assistant,
 storage, devices, people, retention, longest recording, features) read from this page, so a change here shows on the
 website at once. The rupee price a month is the plan's own **Price a month**; the yearly prices, the US dollar prices
 and the offers are in the server's `config/echoledger.php` under `site` (the plans table has no column for them). A
@@ -288,9 +288,16 @@ Server settings (`.env`):
   `ECHOLEDGER_TRIAL_LIVE=false` turns one off: Pricing then marks it "Coming soon" (the trial's switch on **Sign-up**
   wins over its setting). While on, Pro's card shows the student price under each price and "Try it free for 7 days",
   and the questions explain both.
-- `/interview-coach` (since 2.2) presents Live Assist, the interview and meeting coach: prepare, practise, get help
-  live, the note that some interviews don't allow AI help, and what each plan gives, read from **Plans**. The home
-  page has a section on it, and every site page links it in its header and footer.
+- `/interview-coach` (since 2.2) presents the assistant, help in interviews and client calls: prepare, practise, get
+  help live, what each plan gives, read from **Plans**, and the question "Can I use it in a job interview?" (you
+  decide where; follow each company's rules). The home page has a section on it, and every site page links it in its
+  header and footer. The Terms say that people are responsible for following the rules of every call, meeting and
+  interview they use it in.
+- **The assistant's name** (since 2.3): **Interface flags › Call Assistant: the new name** (`ca_names`) is off until
+  you turn it on. While it is off for a person, their apps and the console call it **Live Assist**; on their list (or
+  on for everyone), **Call Assistant**. The website, `/pricing`, the Terms and the Privacy Policy say **Call
+  Assistant** (and the header's link) only once it is on for everyone; until then **Live Assist**, with the header's
+  link **Interview coach**. Admin pages say Call Assistant either way.
 
 ### Student offer (since 2.2)
 A person adds a university email in **Settings › Plan & billing › Student offer**; we email a link there (it works 24
@@ -428,10 +435,29 @@ instructions** text is shown instead, as before.
 - **Budget alert** (since v1.6): a monthly budget in US$. Staff who see usage get a notice in the bell and an email when
   this month's estimated cost passes 80% of it, and again at 100%, once each a month. It only warns; the monthly limit
   in Settings is what stops transcription.
-- **Live Assist budget alert:** when one person's Live Assist spend this month passes 80% of their plan's budget (live
+- **Call Assistant budget alert:** when one person's Call Assistant spend this month passes 80% of their plan's budget (live
   calls, or Practice, each against its own), staff who see usage get a notice in the bell: who it is and how much of
   the budget they used. Once per person a month, whichever passed first. It only warns; the plan's allowance is what
-  stops Live Assist. The notice opens the person's page (or Server usage for staff who don't see customers).
+  stops Call Assistant. The notice opens the person's page (or Server usage for staff who don't see customers).
+- **Admin panel → Usage → Call Assistant stats** (super admin only; numbers and codes, never anything said): since 2.3 also
+  - **Speed and cost by route**: for each route (Answer, Shorter, Go deeper, Other rewrites, Automatic upgrade, Screen
+    help, Screen help Go deeper, Opening, Prepared answer, Practice, and the background calls), p50 / p90 of the first
+    word as the relay times it (end of their question to the first word) and as the apps time it (to the first word
+    on screen, from the computer and phone apps that send it), how many were measured by each, the calls and the
+    cost. Opening and Prepared answer make no model call: they are counted from the suggestions shown, cost nothing
+    and have only the apps' time. **First word by day** has the relay's times per day and route, and the apps' times
+    for every route together. The times come from the newest 50,000 calls; when a period has more, a note under the
+    table names the day from which they may be incomplete.
+  - **Cost by route and plan**, and what each budget paid: **Live calls**, **Practice** and **Get ready**.
+  - **Counted this period**: Go deeper, on a card or in screen help (one on Best counts 2.5), screen looks (answered
+    ones) and Get ready (a build on Best counts 2.5), with the part used on a free trial beside them (a trial ends at
+    its planned end, or earlier when it was ended).
+  - **Get ready**: builds, model calls that failed, the wait on the prep queue (p50 / p90; a wait of minutes means the
+    queue's worker is behind), and the preps that stand failed, by reason code (deleted ones are left out).
+  - **Refusals and errors**: the share of automatic upgrades thrown away, the models' refusals by category (`cyber`,
+    `unspecified`, …) and the error codes the apps got.
+  Rows from a relay before 2.3 have no route: the page reads it from their kind (a screen help answer counts as Screen
+  help then).
 - **Usage** (owners and admins): their workspace per person. A member sees only their own. Since v1.8.1 it shows the
   totals of every engine together and its CSV one line per use: which provider did what is only here, in **Server
   usage** (choose the workspace).
@@ -456,7 +482,7 @@ AssemblyAI account may start in a minute, from 2 to 10,000, 200 by default (a pa
 
 ### When AssemblyAI refuses live sessions (since 2.1)
 
-Live captions, dictation, Live Assist and the phone's live sessions all run on the AssemblyAI account. When it has no
+Live captions, dictation, Call Assistant and the phone's live sessions all run on the AssemblyAI account. When it has no
 credit left, or does not accept the server's key, every new live session is refused. So you hear of it before people
 complain:
 
@@ -788,10 +814,10 @@ and the app shows them the fix.
 ## 9c2. Reported answers
 
 **Admin panel → Diagnostics → Reported answers** (staff with the device-reports permission) lists the AI answers people
-reported with **Report this answer** in Ask, Live Assist or a practice interview, on the phone, the computer or the web
+reported with **Report this answer** in Ask, Call Assistant or a practice interview, on the phone, the computer or the web
 console. Google Play requires apps that make AI content to offer this.
 
-- **Each row:** when it was reported, the person, where (Ask, Live Assist or Practice, and which app), the reason
+- **Each row:** when it was reported, the person, where (Ask, Call Assistant or Practice, and which app), the reason
   (*Wrong*, *Harmful*, *Offensive* or *Other*), the start of the answer they sent with their note under it, and whether
   it was reviewed and by whom. Newest first. The menu badge counts the reports not reviewed yet.
 - **Read** opens one report in full. **Mark reviewed** records you as the reviewer (**Not reviewed** undoes it).

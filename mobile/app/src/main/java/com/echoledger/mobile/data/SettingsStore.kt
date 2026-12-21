@@ -76,6 +76,18 @@ data class AppSettings(
      * until the person puts the line away or changes the switch.
      */
     val liveWordsTurnedOff: Boolean = false,
+    /**
+     * "During calls, keep EchoLedger windows private" (V23-12, behind `ca_privacy_v2`): the account's `hide_live_words`
+     * as this phone last read it, the default each new call's windows start with ([com.echoledger.mobile.core.PrivateCalls]);
+     * null while the account keeps no choices (the flag off, or an older server): every window starts Private (CA-A4).
+     */
+    val accountPrivateCalls: Boolean? = null,
+    /** The person turned that switch here and the server doesn't have it yet: it wins over the account's until sent. */
+    val privateCallsPending: Boolean? = null,
+    /** This phone did the one-time turn-on (`private_calls_migrated`), or the account said another device did. */
+    val privateCallsMigrated: Boolean = false,
+    /** The one-time line that the turn-on happened, until the person puts it away or turns the switch. */
+    val privateCallsNotice: Boolean = false,
     /** Absent in settings stored before v1.1.1, which also reset the old default "hide content" (on) to off. */
     val settingsVersion: Int = 2,
     /** What happens to a recording nobody decided on within 60 s: "keep", "discard" or "wait" (same as the desktop). */

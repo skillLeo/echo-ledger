@@ -141,8 +141,8 @@ class ApiCredentials extends Page
                 'gemini' => 'Google Gemini (optional, an Urdu challenger)',
                 'google' => 'Google sign-in (optional)',
                 'turnstile' => 'Turnstile (optional, the web sign-up\'s check against robots)',
-                'moonshot' => 'Moonshot (Kimi, optional, for Live Assist later)',
-                'assist_relay' => 'Live Assist relay',
+                'moonshot' => 'Moonshot (Kimi, optional, for Call Assistant later)',
+                'assist_relay' => 'Call Assistant relay',
             })->columns(2)->collapsible()->schema($inputs);
             if ($provider === 'groq') {
                 $section->description(fn (): ?string => self::groqUse());
@@ -156,7 +156,7 @@ class ApiCredentials extends Page
             if ($provider === 'assist_relay') {
                 // The relay's address and the connection choice are on Admin › Settings › General (since 1.9.0-q).
                 $section->schema([
-                    // Since 1.9.0-g: the relay host's pins, sent to the apps while Live Assist is on for them.
+                    // Since 1.9.0-g: the relay host's pins, sent to the apps while Call Assistant is on for them.
                     TagsInput::make('relay_pins')->label('Relay certificate pins (SPKI SHA-256)')->placeholder('sha256/…')
                         ->nestedRecursiveRules([new CertificatePin])
                         ->helperText('The relay host\'s current and backup key pins. Empty: the apps cannot connect to the relay.'),

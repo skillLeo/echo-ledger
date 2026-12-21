@@ -23,6 +23,7 @@ use App\Services\Library\LibraryFacets;
 use App\Services\OnboardingChecklist;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
+use App\Support\AssistName;
 
 /**
  * The console's three levels of navigation (docs/PLAN_NAV_3_LEVELS.md, the desktop's layout on the web): the rail of
@@ -104,7 +105,7 @@ final class NavFrame
         if ($route === null) {
             return null;
         }
-        // Live Assist's settings are Live & overlays in Settings.
+        // Call Assistant's settings are Live & overlays in Settings.
         if (request()->routeIs('filament.app.pages.live-assist.settings')) {
             return 'settings';
         }
@@ -349,7 +350,7 @@ final class NavFrame
             } else {
                 foreach ($pages as $page) {
                     $item = match ($page) {
-                        '@assist-settings' => AssistSettings::canAccess() ? ['label' => __('Live Assist'), 'url' => AssistSettings::getUrl(),
+                        '@assist-settings' => AssistSettings::canAccess() ? ['label' => AssistName::t('Call Assistant'), 'url' => AssistSettings::getUrl(),
                             'active' => $routes && request()->routeIs('filament.app.pages.live-assist.settings')] : null,
                         default => self::settingsPage($context, $page, $subpage),
                     };
@@ -385,7 +386,7 @@ final class NavFrame
     /**
      * The settings group a page of Settings is in, with the group's pages this person has, in the group's order: the
      * group's page shows each as a section (two levels, UX-11). Null for a page in no such group: Setup & health's
-     * (Devices) keep their own pages, with its tabs. Live Assist's settings are a page of their own, not a section.
+     * (Devices) keep their own pages, with its tabs. Call Assistant's settings are a page of their own, not a section.
      *
      * @return array{key: string, name: string, label: string, pages: list<string>}|null
      */
@@ -440,7 +441,7 @@ final class NavFrame
     }
 
     /**
-     * Live's panel: recording calls (in the apps), Live Assist (Upcoming, Past reports, Practice) where the person has
+     * Live's panel: recording calls (in the apps), Call Assistant (Upcoming, Past reports, Practice) where the person has
      * it, and the apps' live tools (Live Translate, Dictation, Captions), each on the Live page.
      *
      * @return list<array{title: string, items: list<array<string, mixed>>}>
@@ -461,7 +462,7 @@ final class NavFrame
             $filters = $routes && request()->routeIs('filament.app.pages.live-assist.sessions') ? request()->query('filters') : null;
             $value = is_array($filters) && is_array($filters['kind'] ?? null) ? ($filters['kind']['value'] ?? null) : null;
             $kind = is_string($value) ? $value : null;
-            $groups[] = ['title' => __('Live Assist'), 'items' => [
+            $groups[] = ['title' => AssistName::t('Call Assistant'), 'items' => [
                 ['key' => 'upcoming', 'label' => __('Upcoming'), 'icon' => 'clock', 'url' => AssistPreps::getUrl(), 'active' => $routes && request()->routeIs('filament.app.pages.live-assist.preps')],
                 ['key' => 'reports', 'label' => __('Past reports'), 'icon' => 'transcript', 'url' => self::assistSessionsUrl('call'), 'active' => $kind === 'call'],
                 ['key' => 'practice', 'label' => __('Practice'), 'icon' => 'mic', 'url' => self::assistSessionsUrl('practice'), 'active' => $kind === 'practice'],
@@ -477,7 +478,7 @@ final class NavFrame
     }
 
     /**
-     * Live Assist's page tabs (section 4): Upcoming (the preps), Past reports (the calls) and Practice, from the page
+     * Call Assistant's page tabs (section 4): Upcoming (the preps), Past reports (the calls) and Practice, from the page
      * being drawn (its table's Show filter on the sessions page).
      *
      * @return list<array{key: string, label: string, url: string, active: bool}>
@@ -495,7 +496,7 @@ final class NavFrame
         ];
     }
 
-    /** Live Assist's sessions with one kind shown: past reports of calls, or Practice. */
+    /** Call Assistant's sessions with one kind shown: past reports of calls, or Practice. */
     public static function assistSessionsUrl(string $kind): string
     {
         return AssistSessions::getUrl().'?'.http_build_query(['filters' => ['kind' => ['value' => $kind]]]);

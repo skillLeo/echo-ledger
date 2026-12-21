@@ -1443,6 +1443,8 @@ pub struct AskPayload {
     pub can_rule: bool,
     /// An AI chat or voice site: "Never for" comes first.
     pub ai: bool,
+    /// A test or exam page (the assessment group): recording only, never the Assistant.
+    pub assessment: bool,
     /// The second look (`ca_mic_prompt_v2`): at the top right, Record + Assistant, 12 s that count as Not now.
     pub v2: bool,
     /// Whether the Assistant can start with it (Live Assist on).
@@ -1467,10 +1469,16 @@ pub async fn ask_answer(app: AppHandle, id: String, answer: String) -> AppResult
     Ok(())
 }
 
-/// The pointer over the unknown-app chip or its menu (`over`), or gone from it: the chip stays while it is there.
+/// The "Record?" prompt's menu open, or its keys' focus in it (`over`), or neither: the prompt stays while it is.
 #[tauri::command]
 pub fn ask_hold(app: AppHandle, id: String, over: bool) {
     crate::detect::hold_ask(&app, &id, over);
+}
+
+/// Undo on "… won't be asked about again" (V23-13): the rules as they were before Never for …, and the prompt goes.
+#[tauri::command]
+pub fn ask_undo(app: AppHandle, id: String) -> AppResult<()> {
+    crate::detect::undo_never(&app, &id)
 }
 
 /// The caption window's Retry: captions were reconnecting or unavailable; one more try (within the start window).
@@ -1745,6 +1753,9 @@ pub struct RecordingState {
     pub assist_running: bool,
     /// A Live Assist start is under way: both buttons say they are busy, and a click shows the card when it comes.
     pub assist_starting: bool,
+    /// The running session's words of the call are on their way: the speech engine's limit on new sessions holds them
+    /// back for up to about a minute (CA-A9). The Live Assist buttons' tip says "Starting…"; they still show the card.
+    pub assist_stream_starting: bool,
     /// The person's storage while a recording runs (contract 2.0.0-al): "urgent" (almost full) or "full", which the
     /// pill says; none otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1808,6 +1819,8 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
         assist_button: crate::assist::live::button_shown(info.as_ref().map(|i| i.mode), crate::ui_flags::cached(&state).is_on("live_assist")),
         assist_running: info.is_some() && state.assist.practice() == Some(false),
         assist_starting: info.is_some() && crate::assist::live::starting(),
+        // The speech engine's busy minute at the start (CA-A9): the buttons say "Starting…" and still work.
+        assist_stream_starting: info.is_some() && state.stream.shown(crate::stt::one_stream::Feature::Assist) == crate::stt::one_stream::Shown::Starting,
     }
 }
 

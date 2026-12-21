@@ -39,6 +39,7 @@ use App\Services\Staff\StaffAccess;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Stt\LanguageChoice;
+use App\Support\AssistName;
 use Filament\Facades\Filament;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -323,7 +324,7 @@ final class Shell
     }
 
     /**
-     * Live Assist's pages (since v1.9, L8), for a person the live_assist flag is on for: the sessions and the preps.
+     * Call Assistant's pages (since v1.9, L8), for a person the live_assist flag is on for: the sessions and the preps.
      *
      * @return list<array{key: string, label: string, icon: string, url: string, route: string}>
      */
@@ -334,7 +335,7 @@ final class Shell
         }
 
         return [
-            ['key' => 'sessions', 'label' => 'Sessions', 'icon' => 'sparkles', 'url' => AssistSessions::getUrl(), 'route' => 'filament.app.pages.live-assist.sessions'],
+            ['key' => 'sessions', 'label' => 'Sessions', 'icon' => 'document-text', 'url' => AssistSessions::getUrl(), 'route' => 'filament.app.pages.live-assist.sessions'],
             ['key' => 'preps', 'label' => 'Preps', 'icon' => 'clipboard-document-list', 'url' => AssistPreps::getUrl(), 'route' => 'filament.app.pages.live-assist.preps'],
             ['key' => 'settings', 'label' => 'Settings', 'icon' => 'adjustments-horizontal', 'url' => AssistSettings::getUrl(), 'route' => 'filament.app.pages.live-assist.settings'],
         ];
@@ -361,9 +362,10 @@ final class Shell
             ['links', 'My links', 'Shared', Shares::getUrl(panel: 'app'), 'share links public', Shares::canAccess()],
             ['request-links', 'Request links', 'Shared', RequestLinksPage::getUrl(panel: 'app'), 'ask files upload link', RequestLinksPage::canAccess()],
             ['recently-deleted', 'Recently deleted', 'Library', RecentlyDeleted::getUrl(panel: 'app'), 'trash restore bin', RecentlyDeleted::canAccess()],
-            ['assist-sessions', 'Sessions', 'Live Assist', AssistSessions::getUrl(panel: 'app'), 'live assist practice reports coach interview', AssistSessions::canAccess()],
-            ['assist-preps', 'Preps', 'Live Assist', AssistPreps::getUrl(panel: 'app'), 'live assist prepare meeting interview schedule', AssistPreps::canAccess()],
-            ['assist-settings', 'Live Assist settings', 'Live Assist', AssistSettings::getUrl(panel: 'app'), 'live assist defaults mode hints language', AssistSettings::canAccess()],
+            // The assistant's name as the ca_names flag says for the person; both names find it.
+            ['assist-sessions', 'Sessions', AssistName::key('Call Assistant'), AssistSessions::getUrl(panel: 'app'), 'call assistant live assist practice reports coach interview', AssistSessions::canAccess()],
+            ['assist-preps', 'Preps', AssistName::key('Call Assistant'), AssistPreps::getUrl(panel: 'app'), 'call assistant live assist prepare meeting interview schedule', AssistPreps::canAccess()],
+            ['assist-settings', AssistName::key('Call Assistant settings'), AssistName::key('Call Assistant'), AssistSettings::getUrl(panel: 'app'), 'call assistant live assist defaults mode hints language', AssistSettings::canAccess()],
             ['help', 'Help', '', Help::getUrl(panel: 'app'), 'guide support contact whats new questions', Help::canAccess()],
             // In the new frame Get the apps is a tab of Settings' Setup & health (DES-07), found by its name too.
             ['get-the-apps', 'Get the apps', '', GetTheApps::getUrl(panel: 'app'), 'download install phone computer record'.(ConsoleV2::frame() ? ' setup health' : ''), true],
@@ -439,7 +441,7 @@ final class Shell
             SharedWithMe::class, SentByMe::class, Shares::class, RequestLinksPage::class => $shared !== null ? [$shared => 'Shared'] : [],
             ListDevices::class, Usage::class, WorkspaceSettings::class => [$profile => 'Settings'],
             GetTheApps::class => [Dashboard::getUrl(panel: 'app') => 'Home'],
-            AssistSessions::class, AssistPreps::class, AssistSettings::class => [AssistSessions::getUrl(panel: 'app') => 'Live Assist'],
+            AssistSessions::class, AssistPreps::class, AssistSettings::class => [AssistSessions::getUrl(panel: 'app') => AssistName::key('Call Assistant')],
             default => null,
         };
         if ($section === null) {

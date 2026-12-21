@@ -326,9 +326,9 @@ class Settings extends Page
                                 ->helperText('Applied to every new final transcript; the original stays in the transcript history and can be restored.'),
                         ]),
                     $this->section('assist_connection')
-                        ->description('How the apps reach Live Assist during a call. A dedicated relay runs on a VPS (its secret and certificate pins are on API Credentials). Shared hosting (emergency only) needs nothing more. Each session keeps the connection it started with.')
+                        ->description('How the apps reach Call Assistant during a call. A dedicated relay runs on a VPS (its secret and certificate pins are on API Credentials). Shared hosting (emergency only) needs nothing more. Each session keeps the connection it started with.')
                         ->columns(2)->schema([
-                            Select::make('assist_connection')->label('Live Assist connection')->options(AssistTransport::CHOICES)->selectablePlaceholder(false)->required()->live()
+                            Select::make('assist_connection')->label('Call Assistant connection')->options(AssistTransport::CHOICES)->selectablePlaceholder(false)->required()->live()
                                 ->helperText(fn (Get $get): string => $get('assist_connection') === AssistTransport::SHARED ? AssistTransport::SHARED_HELP
                                     : 'Dedicated relay (the default) always uses the relay on the VPS and says so when it is down, so the apps can try again. Automatic does the same whenever a relay is set up, and uses this server only while none is. Shared hosting is for emergencies only.'),
                             TextInput::make('relay_url')->label('Relay address')->placeholder('relay.example.com')->maxLength(253)
@@ -832,7 +832,7 @@ class Settings extends Page
         if ($result['ok']) {
             Notification::make()->title('The relay is up')->body("{$host} answered in {$result['ms']} ms".($result['version'] !== null ? " (version {$result['version']})." : '.'))->success()->send();
         } else {
-            Notification::make()->title('The relay is down')->body("{$host}: ".($result['error'] ?? 'no answer.').' Live Assist sessions are refused until it answers again (the apps say so); Shared hosting is for emergencies only.')->danger()->send();
+            Notification::make()->title('The relay is down')->body("{$host}: ".($result['error'] ?? 'no answer.').' Call Assistant sessions are refused until it answers again (the apps say so); Shared hosting is for emergencies only.')->danger()->send();
         }
     }
 
@@ -963,11 +963,11 @@ class Settings extends Page
             return (string) json_encode($value);
         };
         $changed = array_values(array_filter(array_keys($after), fn (string $key): bool => $same($before[$key] ?? null) !== $same($after[$key])));
-        // Live Assist's connection gets its own entry, naming the choice and the relay before and after.
+        // Call Assistant's connection gets its own entry, naming the choice and the relay before and after.
         if (array_intersect($changed, ['assist.connection', 'relay.url']) !== []) {
             $describe = fn (array $all): string => (AssistTransport::CHOICES[$all['assist.connection'] ?? ''] ?? AssistTransport::CHOICES[AssistTransport::DEFAULT])
                 .' ('.(is_string($all['relay.url'] ?? null) ? $all['relay.url'] : 'no relay').')';
-            app(AuditLog::class)->record('assist_connection_changed', (int) auth()->id(), null, Str::limit('Live Assist connection: '.$describe($before).' → '.$describe($after), 250, '…'), [
+            app(AuditLog::class)->record('assist_connection_changed', (int) auth()->id(), null, Str::limit('Call Assistant connection: '.$describe($before).' → '.$describe($after), 250, '…'), [
                 'from' => ['connection' => $before['assist.connection'] ?? null, 'relay' => $before['relay.url'] ?? null],
                 'to' => ['connection' => $after['assist.connection'], 'relay' => $after['relay.url']],
             ]);

@@ -20,7 +20,7 @@
         </details>
         <details class="pr-faq-item">
             <summary>{{ __('Is it free?') }}</summary>
-            <p>{{ __('The Free plan costs nothing and needs no card. Paid plans add more minutes, more Live Assist time and team features.') }}@if ($pricingOn) {!! $link('site.pricing', __('See the prices')) !!}@endif</p>
+            <p>{{ \App\Support\AssistName::site('The Free plan costs nothing and needs no card. Paid plans add more minutes, more Call Assistant time and team features.') }}@if ($pricingOn) {!! $link('site.pricing', __('See the prices')) !!}@endif</p>
         </details>
         <details class="pr-faq-item">
             <summary>{{ __('Who can see my recordings?') }}</summary>
