@@ -1,7 +1,7 @@
 // Screen help on the Call Assistant card's window (CA-C1, CA-C2, CA-C4; wireframe 7.7; V23-18), for screenshots: the
 // real card v2 (AssistCardV2) with a client call's answer and the real screen help panel (ScreenHelpPanel) under its
 // chips, drawn from sample data. scripts/screenHelpShots.mjs takes the pictures.
-//   screenHelp.html?scene=explain|looking|change|sql|error|secrets|limits|sheet|after|folder|upgrade&theme=light|dark&lang=en|ur
+//   screenHelp.html?scene=explain|kept|looking|change|sql|error|secrets|limits|sheet|after|folder|upgrade&theme=light|dark&lang=en|ur
 import React from "react";
 import ReactDOM from "react-dom/client";
 import "../../src/styles.css";
@@ -85,7 +85,7 @@ const ZOOM = { kind: "meeting" as const, title: "Zoom Meeting", app: "Zoom" };
 
 const noop = () => undefined;
 const actions = new Proxy({}, { get: () => noop }) as ScreenHelpActions;
-const ON: ScreenHelpState = { ...OFF_STATE, session_id: "as-1", on: true, supported: true, window: VSCODE, hotkey: "⌃⌥⌘L" };
+const ON: ScreenHelpState = { ...OFF_STATE, session_id: "as-1", on: true, supported: true, window: VSCODE, hotkey: "⌃⌥⌘L", asks_again: ["sh-1", "sh-2", "sh-3"] };
 const LOOKED = { window: VSCODE, at_ms: AT, thumb: THUMB, kept: false, keep: true };
 const folder = { name: "shop", files: 214, capped: false };
 const answered = (...list: ScreenAnswer[]): Answers => list.reduce((s, a) => answersReducer(s, { type: "screen_answer", ...a } as never), NO_ANSWERS);
@@ -95,6 +95,8 @@ function props(): ScreenHelpPanelProps {
   switch (scene) {
     case "looking":
       return { ...base, state: { ...ON, busy: true, looked: { ...LOOKED, window: ZOOM }, window: ZOOM } };
+    case "kept":
+      return { ...base, state: { ...ON, looked: { ...LOOKED, kept: true, keep: false } }, answers: answered(EXPLAIN) };
     case "change":
       return { ...base, state: { ...ON, looked: LOOKED }, answers: answered(CHANGE) };
     case "sql":
