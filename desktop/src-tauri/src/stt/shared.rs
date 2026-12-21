@@ -295,7 +295,13 @@ impl SharedStream {
         };
         app.announce(shown, line);
         match self.plan().shown(Feature::Assist) {
-            Shown::Unavailable if !self.assist_told.swap(true, Ordering::SeqCst) => app.assist_trouble(lock(&self.trouble).unwrap_or(ASSIST_UNAVAILABLE)),
+            Shown::Unavailable => {
+                // Given up: a later "Starting…" (Retry) is told again.
+                self.assist_starting_told.store(false, Ordering::SeqCst);
+                if !self.assist_told.swap(true, Ordering::SeqCst) {
+                    app.assist_trouble(lock(&self.trouble).unwrap_or(ASSIST_UNAVAILABLE));
+                }
+            }
             Shown::Starting if !self.assist_starting_told.swap(true, Ordering::SeqCst) => app.assist_starting(),
             Shown::Live => {
                 let told = self.assist_told.swap(false, Ordering::SeqCst);

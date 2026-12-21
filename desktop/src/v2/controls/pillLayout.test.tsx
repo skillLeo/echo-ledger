@@ -733,6 +733,15 @@ describe("the Live Assist button on a call's pill", () => {
     expect(a.onAssist).not.toHaveBeenCalled();
   });
 
+  it("a running session whose words of the call are still on their way says Starting…, and a click still shows its card (CA-A9)", () => {
+    const a = { ...actions(), onAssist: vi.fn() };
+    render(<RecordingPill model={{ ...LIVE, assistRunning: true, assistStreamStarting: true }} actions={a} />);
+    expect(assist()).toHaveAttribute("aria-description", "Starting…");
+    expect(assist()).not.toHaveAttribute("aria-busy");
+    fireEvent.click(assist());
+    expect(a.onAssist).toHaveBeenCalledTimes(1);
+  });
+
   it("the same words whether Live Assist runs or not (its tip says what a click does), and a warning never comes beside it", () => {
     const { rerender } = render(<RecordingPill model={LIVE} actions={actions()} />);
     const width = assist().textContent;

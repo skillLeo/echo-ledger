@@ -408,14 +408,70 @@ fn the_servers_throttle_reads_as_reconnecting_with_a_back_off_of_at_least_its_re
     let t0 = Instant::now();
     let mut plan = StreamPlan::default();
     plan.want(Feature::Captions, t0);
-    assert_eq!(plan.throttled(t0, secs(20)), vec![Step::Terminate]);
+    plan.started(t0);
+    plan.ended(Ended::Dropped, t0 + secs(1));
+    assert_eq!(plan.tick(t0 + secs(1) + BACKOFF[0]), vec![Step::Open]);
+    let t1 = t0 + secs(10);
+    assert_eq!(plan.throttled(t1, secs(20)), vec![Step::Terminate]);
     assert_eq!(plan.shown(Feature::Captions), Shown::Reconnecting, "never an error");
-    assert!(run_until(&mut plan, t0, t0 + secs(19)).is_empty(), "not before Retry-After");
-    assert_eq!(plan.tick(t0 + secs(20)), vec![Step::Open]);
+    assert!(run_until(&mut plan, t1, t1 + secs(19)).is_empty(), "not before Retry-After");
+    assert_eq!(plan.tick(t1 + secs(20)), vec![Step::Open]);
     // A short Retry-After never brings the next try before the back-off.
+    plan.throttled(t1 + secs(21), secs(1));
+    assert!(run_until(&mut plan, t1 + secs(21), t1 + secs(21) + BACKOFF[2] - secs(1)).is_empty());
+    assert_eq!(plan.tick(t1 + secs(21) + BACKOFF[2]), vec![Step::Open]);
+}
+
+#[test]
+fn the_servers_throttle_on_the_first_start_is_its_busy_minute_starting_never_reconnecting() {
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Assist, t0);
+    assert_eq!(plan.throttled(t0, secs(20)), vec![Step::Terminate]);
+    assert_eq!(plan.shown(Feature::Assist), Shown::Starting, "the busy minute at the start (CA-A9)");
+    assert!(run_until(&mut plan, t0, t0 + secs(19)).is_empty(), "never before its Retry-After");
+    assert_eq!(plan.tick(t0 + secs(20)), vec![Step::Open]);
+    // A short Retry-After keeps to the minute's own waits.
     plan.throttled(t0 + secs(21), secs(1));
-    assert!(run_until(&mut plan, t0 + secs(21), t0 + secs(21) + BACKOFF[1] - secs(1)).is_empty());
-    assert_eq!(plan.tick(t0 + secs(21) + BACKOFF[1]), vec![Step::Open]);
+    assert_eq!(plan.shown(Feature::Assist), Shown::Starting);
+    assert!(run_until(&mut plan, t0 + secs(21), t0 + secs(21) + CAPACITY_WAITS[1] - secs(1)).is_empty());
+    assert_eq!(plan.tick(t0 + secs(21) + CAPACITY_WAITS[1]), vec![Step::Open]);
+}
+
+#[test]
+fn a_stream_that_was_live_and_ended_starts_its_next_first_start_afresh() {
+    let busy_first_start = |plan: &mut StreamPlan, at: Instant| {
+        plan.want(Feature::Captions, at);
+        plan.ended(Ended::TooManySessions, at);
+        plan.shown(Feature::Captions)
+    };
+    let t0 = Instant::now();
+    // The linger ran out.
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Captions, t0);
+    plan.started(t0);
+    plan.release(Feature::Captions, t0 + secs(1));
+    assert_eq!(plan.tick(t0 + secs(1) + LINGER), vec![Step::Terminate]);
+    assert_eq!(busy_first_start(&mut plan, t0 + secs(200)), Shown::Starting, "a new first start: its busy minute");
+    // Sleep or a network change while nothing wanted it.
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Captions, t0);
+    plan.started(t0);
+    plan.release(Feature::Captions, t0 + secs(1));
+    assert_eq!(plan.interrupt(t0 + secs(2)), vec![Step::Terminate]);
+    assert_eq!(busy_first_start(&mut plan, t0 + secs(200)), Shown::Starting);
+    // Queued, or a language change, while opening again with nothing wanted.
+    for queued in [true, false] {
+        let mut plan = StreamPlan::default();
+        plan.want(Feature::Captions, t0);
+        plan.started(t0);
+        plan.ended(Ended::Dropped, t0 + secs(1));
+        assert_eq!(plan.tick(t0 + secs(1) + BACKOFF[0]), vec![Step::Open]);
+        plan.release(Feature::Captions, t0 + secs(7));
+        let at = t0 + secs(8);
+        assert_eq!(if queued { plan.queued(at, secs(5)) } else { plan.restart(at) }, vec![Step::Terminate]);
+        assert_eq!(busy_first_start(&mut plan, t0 + secs(200)), Shown::Starting, "queued: {queued}");
+    }
 }
 
 #[test]
@@ -745,6 +801,21 @@ fn live_assist_hears_when_the_server_refuses_the_streams_token() {
     stream.tick(&app, Instant::now() + secs(9), false);
     stream.started(&app, app.last_open());
     assert_eq!(*app.assist.lock().unwrap(), vec!["starting", "hearing"]);
+    // Given up after it said it was starting: a Retry that meets the busy minute again says so again.
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Assist);
+    stream.session_ended(&app, app.last_open(), AAI, Err(busy.into()));
+    stream.tick(&app, Instant::now() + secs(3), false);
+    stream.open_failed(&app, app.last_open(), AppError::NotPaired);
+    assert_eq!(*app.assist.lock().unwrap(), vec!["starting", "captions_unavailable"]);
+    stream.retry(&app);
+    // Held to the starts a minute allows, it opens at a later second.
+    stream.tick(&app, Instant::now() + START_WINDOW, false);
+    let opens = app.opens();
+    assert!(opens >= 3, "the Retry opened: {opens}");
+    stream.session_ended(&app, app.last_open(), AAI, Err(busy.into()));
+    assert_eq!(*app.assist.lock().unwrap(), vec!["starting", "captions_unavailable", "starting"]);
     // Captions alone: the card has nothing to hear.
     let app = Recorder::recording("rec-1");
     let stream = SharedStream::default();

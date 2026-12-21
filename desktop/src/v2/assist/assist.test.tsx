@@ -581,6 +581,26 @@ describe("contract 1.9.0-n on the card", () => {
     expect(within(card).queryByText("Starting…")).toBeNull();
   });
 
+  it("Starting… stays when the stream is busy as the session starts, and comes before any session or after one ended (CA-A9)", () => {
+    const starting: AssistMessage = { type: "stream_starting" };
+    const budget: AssistMessage = { type: "budget", seconds_left: 300, seconds_total: 900 };
+    // The core sends the card's started first, then what the stream says as it is wanted: it stays.
+    expect(play([STARTED, starting, budget]).starting).toBe(true);
+    // The other way round `started` would set the card afresh: why the core never sends it so.
+    expect(play([starting, STARTED]).starting).toBe(false);
+    // The server's busy minute before any session: a card that says it is starting.
+    const before = play([starting]);
+    expect(before.sessionId).toBeNull();
+    expect(before.starting && !before.ended).toBe(true);
+    // After a session ended, a new start's busy minute: a fresh card, starting, not ended.
+    const after = play([STARTED, READY, { type: "ended" }, starting]);
+    expect(after.ended).toBe(false);
+    expect(after.starting).toBe(true);
+    expect(after.sessionId).toBeNull();
+    // Then its session's card.
+    expect(play([STARTED, READY, { type: "ended" }, starting, { ...STARTED, session_id: "as-2" } as AssistMessage]).sessionId).toBe("as-2");
+  });
+
   it("the core's offer asks for the prepared meeting, with the caller when known", () => {
     const offer: AssistMessage = { type: "offer", prep_id: "pr1", title: "Interview at Mehran Foods", client_ref: "rec-7", caller: "Ayesha Siddiqui" };
     const s = play([offer]);

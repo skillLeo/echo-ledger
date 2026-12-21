@@ -1022,7 +1022,7 @@ describe("the Live Assist button on the captions", () => {
     // The pill's click under way: the core says so, and this one waits too.
     await emitEvent("recording:state", { ...onCall, assistStarting: true });
     expect(button).toHaveAttribute("aria-busy", "true");
-    // Its start asked again while the speech engine is busy (CA-A9): it says it starts, never that it failed.
+    // Its start asked again while the server is busy (CA-A9): it says it starts, never that it failed.
     expect(button).toHaveAttribute("aria-description", "Starting…");
     fireEvent.click(button);
     expect(callsOf("assist_open")).toHaveLength(1);
@@ -1032,6 +1032,12 @@ describe("the Live Assist button on the captions", () => {
     fireEvent.click(button);
     await waitFor(() => expect(button).not.toHaveAttribute("aria-busy"));
     expect(screen.queryByTestId("caption-assist")).toBeNull();
+    // A running session whose words of the call wait for the speech engine's busy minute: Starting…, never busy.
+    await emitEvent("recording:state", { ...onCall, assistRunning: true, assistStreamStarting: true });
+    expect(button).toHaveAttribute("aria-description", "Starting…");
+    expect(button).not.toHaveAttribute("aria-busy");
+    await emitEvent("recording:state", { ...onCall, assistRunning: true });
+    expect(button).toHaveAttribute("aria-description", "Show Live Assist card");
   });
 
   it("a refusal is said in Urdu in an Urdu window: the core's plan sentence as it comes, and the app's own line", async () => {

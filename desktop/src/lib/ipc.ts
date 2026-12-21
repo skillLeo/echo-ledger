@@ -1879,6 +1879,8 @@ export interface RecordingState {
   assistRunning?: boolean;
   /** A Live Assist start is under way: both buttons say they are busy, and a click shows the card when it comes. */
   assistStarting?: boolean;
+  /** The running session's words of the call wait for the speech engine's busy minute (CA-A9): the tip says "Starting…". */
+  assistStreamStarting?: boolean;
   /** What happens when it ends if nothing is chosen on the pill: "After a call", or transcribed for a voice note. */
   defaultChoice?: CallChoice | null;
 }

@@ -266,9 +266,11 @@ impl StreamPlan {
     }
 
     /// The server's limit on asking (its throttle, `429` with Retry-After) refused the start: a failure as a dropped
-    /// connection is (the window says reconnecting), its wait at least what the server asked for.
+    /// connection is (the window says reconnecting), its wait at least what the server asked for. Before the stream has
+    /// started once it is the busy minute of a first start (CA-A9: "Starting…"), never a failure.
     pub fn throttled(&mut self, now: Instant, wait: Duration) -> Vec<Step> {
-        let steps = self.ended(Ended::Dropped, now);
+        let how = if self.went_live { Ended::Dropped } else { Ended::TooManySessions };
+        let steps = self.ended(how, now);
         if let Phase::Waiting { until } = self.phase {
             self.phase = Phase::Waiting { until: until.max(now + wait) };
         }
@@ -282,6 +284,7 @@ impl StreamPlan {
         }
         if self.wanted.is_empty() {
             self.phase = Phase::Idle;
+            self.forget();
             return vec![Step::Terminate];
         }
         self.phase = Phase::Waiting { until: now + wait };
@@ -301,6 +304,7 @@ impl StreamPlan {
             Phase::Opening { since } if now.saturating_duration_since(since) >= OPEN_TIMEOUT => self.ended(Ended::Dropped, now),
             Phase::Lingering { until } if now >= until => {
                 self.phase = Phase::Idle;
+                self.forget();
                 vec![Step::Terminate]
             }
             Phase::Waiting { until } if now >= until => {
@@ -337,6 +341,7 @@ impl StreamPlan {
         }
         if self.wanted.is_empty() {
             self.phase = Phase::Idle;
+            self.forget();
             return vec![Step::Terminate];
         }
         let mut steps = vec![Step::Terminate];
@@ -349,7 +354,12 @@ impl StreamPlan {
         if !self.running() {
             return Vec::new();
         }
-        self.phase = if self.wanted.is_empty() { Phase::Idle } else { Phase::Waiting { until: now } };
+        if self.wanted.is_empty() {
+            self.phase = Phase::Idle;
+            self.forget();
+        } else {
+            self.phase = Phase::Waiting { until: now };
+        }
         vec![Step::Terminate]
     }
 

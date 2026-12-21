@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ACTIONS, CONDITIONS, actionLabel, registerAction, shortcutClashes, type ActionContext } from "./registry";
+import { ACTIONS, CONDITIONS, actionLabel, registerAction, runAction, shortcutClashes, shortcutOf, type ActionContext } from "./registry";
+import { NAMED_KEYED_PLACES } from "../shell/NavRail";
 import { CORE_RUNS, MENU_BAR, menuBarModel, menuBarProblems, type NativeEntry } from "./menuBar";
 import { assistantMenuState, shareMenuState, type AssistantNow } from "./menuState";
 
@@ -115,12 +116,18 @@ describe("the Mac menu bar (FIX-05)", () => {
     expect(go({ ...mac, state: { assistantNames: true } })).toEqual([
       "Library CmdOrCtrl+1", "Projects CmdOrCtrl+2", "Assistant CmdOrCtrl+3", "Ask CmdOrCtrl+4", "Tools CmdOrCtrl+5", "Activity CmdOrCtrl+6",
     ]);
-    // The rail's own keys say the same (NavRail's keyedPlaces).
     expect(shortcutClashes(ACTIONS, true)).toEqual([]);
+    // The rail's own keys say the same: each place's key is its place in NavRail's NAMED_KEYED_PLACES.
+    NAMED_KEYED_PLACES.forEach((place, i) => {
+      expect(shortcutOf(`go.${place}`, "macos", true), place).toBe(`⌘${i + 1}`);
+      expect(shortcutOf(`go.${place}`, "windows", true), place).toBe(`Ctrl+${i + 1}`);
+    });
     // Picked, each goes to its place.
     const went: string[] = [];
     for (const p of ["coach", "live", "activity"]) offs.push(registerAction(`go.${p}`, () => void went.push(p)));
-    expect(went).toEqual([]);
+    const named = { ...mac, state: { assistantNames: true } };
+    for (const id of ["go.coach", "go.live", "go.activity"]) expect(runAction(id, named), id).toBe(true);
+    expect(went).toEqual(["coach", "live", "activity"]);
   });
 
   it("the web's copy of the action list is the same file", () => {

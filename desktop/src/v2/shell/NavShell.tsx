@@ -486,6 +486,8 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
   }, []);
   // The menu bar's share of the shell (FIX-05): Back and Forward, the places, the sidebar, Find and Search Everything,
   // with the state their words and greying follow.
+  // The names this window follows now (ca_names): Go › Assistant is registered with them.
+  const named = newNames();
   const shellLive = useRef({ walk, press, togglePanel, onSearch, find: () => setFindSeq((n) => n + 1), hasSearch: !!title?.search });
   shellLive.current = { walk, press, togglePanel, onSearch, find: () => setFindSeq((n) => n + 1), hasSearch: !!title?.search };
   useEffect(() => {
@@ -493,7 +495,9 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
     const offs = [
       registerAction("go.back", () => r.current.walk("back")),
       registerAction("go.forward", () => r.current.walk("forward")),
-      ...(["library", "projects", "coach", "live", "ask", "activity"] as const).map((p) => registerAction(`go.${p}`, () => r.current.press(p))),
+      ...(["library", "projects", "live", "ask", "activity"] as const).map((p) => registerAction(`go.${p}`, () => r.current.press(p))),
+      // The Assistant's own Go item (⌘3) only with its names (ca_names): before them the rail's Coach has no key.
+      ...(named ? [registerAction("go.coach", () => r.current.press("coach"))] : []),
       registerAction("view.sidebar", () => r.current.togglePanel()),
       registerAction("edit.find", () => (r.current.hasSearch ? r.current.find() : r.current.onSearch?.())),
       registerAction("edit.searchEverything", () => r.current.onSearch?.()),
@@ -501,7 +505,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
       registerAction("view.compactRail", () => changePreferences({ compactRail: !loadPreferences().compactRail })),
     ];
     return () => offs.forEach((off) => off());
-  }, []);
+  }, [named]);
   // Record's menu is the system's on a Mac: its picks come back through the window's one listener (MainApp's,
   // menuState.ts) to the actions registered here.
   useMenuPart({ state: {

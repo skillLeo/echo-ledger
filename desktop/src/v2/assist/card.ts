@@ -271,8 +271,9 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
     case "hearing":
       return { ...state, starting: false, error: state.error?.code && STREAM_TROUBLE.includes(state.error.code) ? null : state.error };
     // The speech engine is busy for a moment: asked again for about a minute, the card says it starts (CA-A9).
+    // After a session ended, a new start's busy minute (before its session exists): a fresh card that is starting.
     case "stream_starting":
-      return { ...state, starting: true };
+      return state.ended ? { ...EMPTY_CARD, thinking: state.thinking, starting: true } : { ...state, starting: true };
     case "turn": {
       const turns = m.channel === "other" ? { ...state.turns, [m.turn_id]: m.text } : state.turns;
       const rest = state.captions.filter((c) => c.turnId !== m.turn_id);
