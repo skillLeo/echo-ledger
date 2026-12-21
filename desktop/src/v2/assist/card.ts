@@ -12,7 +12,7 @@
 // session and start this one; the core's `offer` asks whether to start Live Assist for the call.
 // The app's words are in the window's language (D-264), or in English where a caller asks for it (classic's prep).
 import { PDI, isRtl, language, numberLocale, wordsIn, type Lang } from "../../i18n";
-import type { AssistMessage, AssistMode, FirstWords, LiveMode, MeetingType, SessionActive, SuggestionKind, Thinking } from "./adapter";
+import type { AssistMessage, AssistMode, FirstWords, LiveMode, MeetingType, SessionActive, SuggestionKind, Thinking, YourNotes } from "./adapter";
 
 export type Suggestion = {
   id: string;
@@ -95,6 +95,14 @@ export type CardState = {
   practiceEarlier: string[];
   /** The prep the session started from (the core's `started`): Practice again starts it again. */
   prepId: string | null;
+  /** V23-27: the call has recorded a while with nothing from the other side: "I can't hear the other person yet." */
+  otherSilent: boolean;
+  /** V23-27: the connection has been down a while: the card says so and offers Your notes. */
+  offline: boolean;
+  /** V23-27: the prep's notes, held on this computer for when the connection is down; null without a prep's. */
+  notes: YourNotes | null;
+  /** V23-27: the microphone hears the other side through the speakers: the card suggests headphones (once). */
+  headphones: boolean;
 };
 
 export const EMPTY_CARD: CardState = {
@@ -102,6 +110,7 @@ export const EMPTY_CARD: CardState = {
   captions: [], modeChange: null, error: null, skipped: false, budget: { left: null, total: null }, ended: false, starting: false,
   offer: null, sessionActive: null, pendingStart: null, thinking: { level: "less", waits: null }, practiceQuestion: null, practiceDone: null,
   practiceAsking: false, practiceStuck: false, practiceSpoke: false, practiceEarlier: [], prepId: null,
+  otherSilent: false, offline: false, notes: null, headphones: false,
 };
 
 /** A thinking level's name, in the window's language. */
@@ -239,7 +248,7 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       return {
         ...state, suggestions, shownId: shownGone ? null : state.shownId,
         sessionId: m.session_id, connected: true, rewrites: Array.isArray(m.rewrites) ? m.rewrites : null, practice: m.practice === true, mode: m.mode, requestedMode: m.requested_mode, allowedModes: m.allowed_modes,
-        meetingType: m.meeting_type ?? state.meetingType, ended: false, offer: null, sessionActive: null, pendingStart: null,
+        meetingType: m.meeting_type ?? state.meetingType, ended: false, offer: null, sessionActive: null, pendingStart: null, offline: false,
         error: state.error?.fatal ? null : state.error,
         thinking: m.thinking ? { level: m.thinking.level, waits: m.thinking.first_words_ms } : state.thinking,
         model: m.thinking?.model || state.model,
@@ -321,7 +330,7 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
     case "budget":
       return { ...state, budget: { left: m.seconds_left, total: m.seconds_total } };
     case "ended":
-      return { ...state, ended: true, starting: false, practiceAsking: false };
+      return { ...state, ended: true, starting: false, practiceAsking: false, otherSilent: false, offline: false };
     // Practice (V23-08): the question takes the card's practice area (and is Them's turn, for the answer's question line).
     case "practice_question":
       return {
@@ -333,6 +342,15 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       };
     case "practice_done":
       return { ...state, practiceQuestion: null, practiceDone: { asked: m.asked }, practiceAsking: false, practiceStuck: false };
+    // V23-27, the core's measured lines: the other side unheard, the connection down (with Your notes), headphones.
+    case "other_silent":
+      return { ...state, otherSilent: m.on };
+    case "offline":
+      return { ...state, offline: m.on };
+    case "notes":
+      return { ...state, notes: { opening: m.opening, intro: m.intro, stories: m.stories ?? [], ask: m.ask ?? [] } };
+    case "headphones":
+      return { ...state, headphones: true };
     // Screen help's (screenHelp/): its own panel reads them.
     case "screen_answer":
     case "say_delta":

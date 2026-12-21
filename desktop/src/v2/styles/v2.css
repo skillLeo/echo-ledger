@@ -1412,6 +1412,10 @@ button.el-step__head { cursor: pointer; }
 .el-assist__budget { flex: 1 1 var(--el-space-64); min-inline-size: var(--el-space-48); padding-inline: var(--el-space-8); }
 .el-assist__note { display: flex; align-items: center; gap: var(--el-space-8); padding: var(--el-space-8); border-radius: var(--el-radius-sm); background: var(--el-role-bg-subtle); border: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-assist__note > span { flex: 1; }
+/* Your notes (V23-27): the prep held on this computer, shown while the connection is down. */
+.el-assist__notes { display: flex; flex-direction: column; gap: var(--el-space-8); padding: var(--el-space-8) var(--el-space-12); border-radius: var(--el-radius-sm); border: var(--el-border-hairline) solid var(--el-role-border-default); }
+.el-assist__notes h3, .el-assist__notes p { margin: 0; }
+.el-assist__notes ul { margin: 0; padding-inline-start: var(--el-space-16); display: flex; flex-direction: column; gap: var(--el-space-4); }
 /* Everything under the bar: it scrolls when the card is small. The answer gives way first, down to its question and
    one line, then the rest scrolls; overlay/place.rs's CARD_MIN is what the bar, one answer line, the actions and Thinking need. */
 .el-assist__scroll { display: flex; flex-direction: column; gap: var(--el-space-8); flex: 1 1 auto; min-block-size: 0; overflow-y: auto; }

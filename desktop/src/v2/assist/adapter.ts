@@ -113,7 +113,19 @@ export type AssistMessage =
   | { type: "practice_question"; question_id: string; turn_id: string; index: number; total: number; text: string; prepared?: boolean; follow_up?: boolean; attempt?: number }
   /** Practice: every question was asked. */
   | { type: "practice_done"; asked: number }
-  | { type: "screen_error"; code: string; message: string; retry: boolean; suggestion_id: string | null };
+  | { type: "screen_error"; code: string; message: string; retry: boolean; suggestion_id: string | null }
+  /** The core's (V23-27): a call recorded 10 s with nothing from the other side (`on`), or now they are heard. */
+  | { type: "other_silent"; on: boolean }
+  /** The core's (V23-27): the connection has been down 5 s (`on`: Your notes are offered), or is back. */
+  | { type: "offline"; on: boolean }
+  /** The core's (V23-27): the prep's notes for when the connection is down, held on this computer. */
+  | ({ type: "notes" } & YourNotes)
+  /** The core's (V23-27): the microphone hears the other side through the speakers; said once on this computer. */
+  | { type: "headphones" };
+
+/** Your notes (V23-27): the opening (a client meeting's) or the introduction (an interview's), up to 3 stories with one
+ * line each, and up to 5 questions to ask them. */
+export type YourNotes = { opening: string | null; intro: string | null; stories: { title: string; line: string | null }[]; ask: string[] };
 
 /** The running session a start ran into (409 session_active), as the core describes it. */
 /** A running session (409 session_active): the core's own words where it sends them, null for the app's (sessionActiveWords). */

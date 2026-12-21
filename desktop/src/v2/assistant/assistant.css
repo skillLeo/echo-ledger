@@ -9,6 +9,20 @@
   padding: var(--el-space-12) var(--el-space-16); margin-block-end: var(--el-space-16);
 }
 .el-hub-now__line { display: inline-flex; align-items: center; gap: var(--el-space-8); color: var(--el-role-text-primary); }
+/* Check my setup's row (V23-27): its name over its line, the button at the end. */
+.el-hub-check { margin-block-end: var(--el-space-12); }
+.el-hub-check__text { display: flex; flex-direction: column; gap: var(--el-space-2); flex: 1 1 var(--el-space-64); min-inline-size: 0; }
+
+/* Check my setup (V23-27): You and Them with their meters, then the result's lines and their fixes. */
+.el-setup-check { display: flex; flex-direction: column; gap: var(--el-space-16); }
+.el-setup-check > p { margin: 0; }
+/* A fix under its words, where they start: the words keep the row's width. */
+.el-setup-check__lines .el-health { flex-wrap: wrap; row-gap: var(--el-space-8); }
+.el-setup-check__lines .el-health__action { flex-basis: 100%; padding-inline-start: calc(var(--el-icon-md) + var(--el-space-12)); }
+.el-setup-check__meters { display: flex; flex-direction: column; gap: var(--el-space-12); }
+.el-setup-check__side { display: grid; grid-template-columns: var(--el-space-64) minmax(0, 1fr); align-items: center; gap: var(--el-space-12); }
+.el-setup-check__side > .el-meter { margin-block-start: 0; max-inline-size: none; }
+.el-setup-check__lines { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--el-space-8); }
 
 .el-how {
   display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--el-space-16); align-items: start;

@@ -293,6 +293,8 @@ export default function AssistApp() {
           onResize: (edge) => void assist.resizeCard(edge).catch(() => undefined),
           onResetPlace: () => void assist.resetPlace().catch(() => undefined),
           onCopyConsent: () => run(() => navigator.clipboard.writeText(CONSENT_LINE)),
+          // "I can't hear the other person yet" (V23-27): a Mac's System Audio Recording, Windows's sound output.
+          onFixAudio: () => run(() => api.openPrivacySettings("call_audio")),
           onStartOffer: () => state.offer && start(state.offer.prepId, state.offer.clientRef),
           onDismissOffer: () => dispatch({ type: "offer_dismissed" }),
           onEndAndStart: () => {

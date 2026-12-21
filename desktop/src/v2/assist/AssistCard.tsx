@@ -13,7 +13,7 @@ import type { ResizeEdge } from "../../lib/ipc";
 import { isRtl, lineDir, t, tc, useLanguage } from "../../i18n";
 import { Button, Icons, Progress, Segmented } from "../components";
 import { AnswerFeedback } from "../ask/AnswerFeedback";
-import { CONSENT_LINE, THINKING_LEVELS, type AssistMode, type HintLevel, type SendKind, type Thinking } from "./adapter";
+import { CONSENT_LINE, THINKING_LEVELS, type AssistMode, type HintLevel, type SendKind, type Thinking, type YourNotes } from "./adapter";
 import { PracticeArea, PracticeHold } from "./practice";
 import { boldParts, errorText, modeLabel, modeNote, offerQuestion, parseSuggestion, practiceHolds, sessionActiveWords, shown, thinkingWords, waitWords, type CardState, type ParsedSuggestion } from "./card";
 
@@ -85,7 +85,81 @@ export type AssistCardActions = {
   onPracticeAgain?: () => void;
   /** A practice's mute or pause ends (its microphone hears again). */
   onUnmute?: () => void;
+  /** "I can't hear the other person yet" › Fix it (V23-27): a Mac's System Audio Recording, Windows's sound output. */
+  onFixAudio?: () => void;
 };
+
+/** Your notes (V23-27), from the prep held on this computer: the opening or introduction, the stories, the questions to
+ * ask. Words of the prep are shown as they are; the headings are the window's. */
+function NotesView({ notes }: { notes: YourNotes }) {
+  const first = notes.opening ?? notes.intro;
+  return (
+    <section className="el-assist__notes" aria-label={t("Your notes")} data-testid="assist-notes">
+      {first && (
+        <div>
+          <h3 className="el-caption el-body-strong">{notes.opening ? t("Your opening") : t("Your introduction")}</h3>
+          <p dir="auto">{first}</p>
+        </div>
+      )}
+      {notes.stories.length > 0 && (
+        <div>
+          <h3 className="el-caption el-body-strong">{t("Your stories")}</h3>
+          <ul>{notes.stories.map((story, i) => <li key={i} dir="auto"><strong>{story.title}</strong>{story.line ? <span className="el-secondary"> · {story.line}</span> : null}</li>)}</ul>
+        </div>
+      )}
+      {notes.ask.length > 0 && (
+        <div>
+          <h3 className="el-caption el-body-strong">{t("Questions to ask")}</h3>
+          <ul>{notes.ask.map((q, i) => <li key={i} dir="auto">{q}</li>)}</ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * The card's measured lines under its bar (V23-27), one card or the other:
+ * - "I can't hear the other person yet." with Fix it, while a call has recorded a while with nothing from them;
+ * - while the connection is down, that it reconnects, with Your notes when the prep has them (they are on this
+ *   computer, so they work offline); notes opened stay until hidden, the line keeping its place meanwhile, so its
+ *   button never moves under the pointer;
+ * - headphones, suggested once, until OK.
+ */
+export function CallLines({ state, onFix }: { state: CardState; onFix?: () => void }) {
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [headphonesSeen, setHeadphonesSeen] = useState(false);
+  if (state.ended || state.practice) return null;
+  const notes = state.notes;
+  const reconnectLine = state.offline || (notesOpen && !!notes);
+  const line = state.offline ? (notes ? t("Reconnecting. Your notes work offline.") : t("Reconnecting…")) : t("Connected again.");
+  return (
+    <>
+      {state.otherSilent && (
+        <div className="el-assist__note" role="status" data-testid="assist-other-silent">
+          <span dir="auto">{t("I can't hear the other person yet.")}</span>
+          {onFix && <Button size="sm" variant="quiet" onClick={onFix}>{t("Fix it")}</Button>}
+        </div>
+      )}
+      {reconnectLine && (
+        <div className="el-assist__note" role="status" data-testid="assist-offline">
+          <span dir="auto">{line}</span>
+          {notes && (
+            <Button size="sm" variant="quiet" aria-expanded={notesOpen} onClick={() => setNotesOpen((open) => !open)}>
+              {notesOpen ? t("Hide your notes") : t("Your notes")}
+            </Button>
+          )}
+        </div>
+      )}
+      {notes && notesOpen && <NotesView notes={notes} />}
+      {state.headphones && !headphonesSeen && (
+        <div className="el-assist__note" role="note" data-testid="assist-headphones">
+          <span dir="auto">{t("Your microphone hears the other person through your speakers. Headphones stop that.")}</span>
+          <Button size="sm" variant="quiet" onClick={() => setHeadphonesSeen(true)}>{t("OK")}</Button>
+        </div>
+      )}
+    </>
+  );
+}
 
 /**
  * Lets the answer take the room the card gives it, and when it doesn't all fit there, ends the visible part at the
@@ -298,6 +372,7 @@ export function AssistCard({ state, hint, muted, paused = false, badge, offerBad
         </div>
       )}
       {note && <p className="el-assist__mode el-caption" role="status">{note}</p>}
+      <CallLines key={state.sessionId ?? ""} state={state} onFix={actions.onFixAudio} />
       {sessionActive}
       <PracticeArea state={state} actions={{ onNext: () => actions.onPracticeNext?.(), onAgain: () => actions.onPracticeAgain?.(), onClose: actions.onHide }} />
 

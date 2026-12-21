@@ -1,0 +1,138 @@
+// V23-27: Check my setup in the main window (the Assistant page's Your setup row, the check running with both meters,
+// passing, failing with its fixes, and passing with the speakers heard in the microphone), at 1024 × 700; and the Call Assistant card during a call with "I can't hear the
+// other person yet" (Fix it), Your notes while the connection is down, and headphones suggested, card v2 and the card
+// before it, 560 × 440. English and Urdu, light and dark, window only, into
+// docs/design/screens/desktop/setup-check/<lang>-<theme>-<scene>.png (or the folder given). The run fails when a scene
+// doesn't show, an Urdu window isn't right to left, a banned word shows, or the check's buttons move between running
+// and done.
+//   node scripts/setupCheck.mjs [out-dir]        (ONLY=pass,notes takes those scenes; LANGS=ur)
+import { createServer } from "vite";
+import { chromium } from "playwright";
+import { mkdir } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
+import { FLAGS } from "../src/v2/gallery/cases.mjs";
+
+const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
+const out = process.argv[2] ? resolve(process.argv[2]) : join(desktop, "..", "docs", "design", "screens", "desktop", "setup-check");
+const UR = JSON.parse(readFileSync(join(desktop, "src", "i18n", "ur.json"), "utf8"));
+process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
+const LANGS = process.env.LANGS ? process.env.LANGS.split(",") : ["en", "ur"];
+const ONLY = process.env.ONLY ? process.env.ONLY.split(",") : null;
+const wanted = (scene) => !ONLY || ONLY.includes(scene);
+const BANNED = /undetectable|stealth|invisible to|cheat|bypass/i;
+
+const server = await createServer({ root: desktop, logLevel: "error", server: { port: 5291, strictPort: false, fs: { allow: [join(desktop, "..")] } } });
+await server.listen();
+const base = server.resolvedUrls.local[0];
+const browser = await chromium.launch();
+await mkdir(out, { recursive: true });
+const problems = [];
+
+/** The dialog's buttons at its foot (Stop or Check again, then Done): their places. */
+const actionPlaces = (page) => page.evaluate(() => [...document.querySelectorAll('[role="dialog"] .el-dialog__actions button')]
+  .map((b) => { const r = b.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; }));
+/** Done stays where it was, and Check again covers the whole of Stop's place: nothing moves under the pointer. */
+const stayed = (before, after) => before.length === 2 && after.length === 2
+  && ["left", "right", "top", "bottom"].every((k) => Math.abs(before[1][k] - after[1][k]) < 1)
+  && after[0].left <= before[0].left + 1 && after[0].right >= before[0].right - 1 && Math.abs(after[0].top - before[0].top) < 1;
+
+try {
+  for (const lang of LANGS) {
+    const say = (words) => (lang === "ur" ? UR[words] ?? words : words);
+    for (const theme of ["light", "dark"]) {
+      const label = (scene) => `${lang}-${theme}-${scene}`;
+      const facts = async (page, scene) => {
+        const seen = await page.evaluate(() => ({ text: document.body.innerText, dir: document.documentElement.dir || "ltr" }));
+        if (BANNED.test(seen.text)) problems.push(`${label(scene)}: a banned word shows`);
+        if (lang === "ur" && seen.dir !== "rtl") problems.push(`${label(scene)}: not right to left`);
+      };
+
+      // The main window: the Assistant page's row, then the check running, passing and failing.
+      for (const setup of ["run", "pass", "fail", "echo"]) {
+        const scenes = setup === "run" ? ["row", "running"] : [setup];
+        if (!scenes.some(wanted)) continue;
+        const page = await browser.newPage({ viewport: { width: 1024, height: 700 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
+        page.setDefaultTimeout(60_000);
+        await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel", configurable: true }));
+        const urdu = lang === "ur" ? ",v21_urdu&applang=ur&lang=ur" : "";
+        await page.goto(`${base}scripts/screens/index.html?screen=library&plan=pro&assistant=1&setup=${setup}&theme=${theme}&uiflags=${FLAGS},ca_names,ca_prep_v2,ca_tiers${urdu}&platform=macos&lights=1&computer=macos`);
+        if (lang === "ur") await page.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 30_000 }).catch(() => undefined);
+        const rail = page.locator('nav[data-nav="main"]');
+        await rail.waitFor();
+        await page.waitForTimeout(800);
+        await rail.locator(".el-rail__item", { hasText: say("Assistant") }).first().click();
+        await page.locator('[data-v2="assistant"]').waitFor();
+        const row = page.locator(".el-hub-check");
+        await row.waitFor();
+        await page.evaluate(() => document.fonts.ready);
+        if (setup === "run" && wanted("row")) {
+          await row.scrollIntoViewIfNeeded();
+          await page.mouse.move(0, 0);
+          await page.waitForTimeout(500);
+          await facts(page, "row");
+          await page.screenshot({ path: join(out, `${label("row")}.png`) });
+        }
+        await row.getByRole("button", { name: say("Check") }).click();
+        const dialog = page.locator('[role="dialog"]');
+        await dialog.waitFor();
+        await page.mouse.move(0, 0);
+        if (setup === "run") {
+          await page.waitForTimeout(1200);
+          if ((await dialog.locator('[role="meter"]').count()) !== 2) problems.push(`${label("running")}: two meters didn't show`);
+          await facts(page, "running");
+          await page.screenshot({ path: join(out, `${label("running")}.png`) });
+        } else {
+          const before = await actionPlaces(page);
+          await dialog.locator('[role="status"]').waitFor({ timeout: 10_000 });
+          await page.waitForTimeout(500);
+          const after = await actionPlaces(page);
+          if (!stayed(before, after)) problems.push(`${label(setup)}: the buttons moved ${JSON.stringify(before)} → ${JSON.stringify(after)}`);
+          const fixes = await dialog.getByRole("button", { name: say("Open System Audio Recording") }).count();
+          if (setup === "fail" && !fixes) problems.push(`${label(setup)}: no System Audio Recording fix`);
+          if (setup !== "fail" && fixes) problems.push(`${label(setup)}: a fix on a pass`);
+          if ((await dialog.locator(".el-health").count()) !== (setup === "echo" ? 3 : 2)) problems.push(`${label(setup)}: the wrong number of lines`);
+          await facts(page, setup);
+          await page.screenshot({ path: join(out, `${label(setup)}.png`) });
+        }
+        await page.close();
+      }
+
+      // The card during a call.
+      for (const cardName of ["v2", "v1"]) {
+        for (const view of ["silent", "notes", "headphones"]) {
+          const scene = `card-${cardName}-${view}`;
+          if (!wanted(view) && !wanted(scene)) continue;
+          const page = await browser.newPage({ viewport: { width: 560, height: 440 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
+          const urdu = lang === "ur" ? ",v21_urdu&lang=ur&applang=ur" : "";
+          const flags = `${FLAGS}${cardName === "v2" ? ",ca_card_v2,ca_names" : ""}${urdu}`;
+          await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-lines&view=${view}&theme=${theme}&uiflags=${flags}`);
+          const card = page.locator("[data-testid=assist-card]").first();
+          await card.waitFor({ timeout: 60_000 });
+          await page.evaluate(() => document.fonts.ready);
+          const must = { silent: "assist-other-silent", notes: "assist-offline", headphones: "assist-headphones" }[view];
+          await page.locator(`[data-testid=${must}]`).waitFor({ timeout: 10_000 }).catch(() => problems.push(`${label(scene)}: ${must} didn't show`));
+          if (view === "notes") {
+            await card.getByRole("button", { name: say("Your notes") }).click();
+            await page.locator("[data-testid=assist-notes]").waitFor({ timeout: 5_000 }).catch(() => problems.push(`${label(scene)}: the notes didn't open`));
+          }
+          await page.mouse.move(0, 0);
+          await page.waitForTimeout(400);
+          await facts(page, scene);
+          await page.screenshot({ path: join(out, `${label(scene)}.png`) });
+          await page.close();
+        }
+      }
+      console.log(`${label("")}done`);
+    }
+  }
+} finally {
+  await browser.close();
+  await server.close();
+}
+if (problems.length) {
+  console.error(problems.join("\n"));
+  process.exit(1);
+}
+console.log(`Pictures in ${out}`);
