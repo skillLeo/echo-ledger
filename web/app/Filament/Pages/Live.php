@@ -7,6 +7,7 @@ namespace App\Filament\Pages;
 use App\Filament\Pages\LiveAssist\AssistPreps;
 use App\Filament\Pages\LiveAssist\AssistSessions;
 use App\Filament\Support\ConsoleV2;
+use App\Support\AssistName;
 use Filament\Pages\Page;
 use Illuminate\Contracts\Support\Htmlable;
 
@@ -53,7 +54,7 @@ class Live extends Page
                 ...(AssistSessions::canAccess() ? [[
                     'title' => __('During a call'),
                     'rows' => [
-                        ['icon' => 'sparkle', 'title' => __('Call Assistant sessions'), 'help' => __('Past sessions, reports and practice'), 'url' => AssistSessions::getUrl(), 'reason' => null],
+                        ['icon' => 'headset', 'title' => AssistName::t('Call Assistant sessions'), 'help' => __('Past sessions, reports and practice'), 'url' => AssistSessions::getUrl(), 'reason' => null],
                         ['icon' => 'file', 'title' => __('Preps'), 'help' => __('Get ready for a meeting or an interview'), 'url' => AssistPreps::canAccess() ? AssistPreps::getUrl() : null, 'reason' => null],
                     ],
                 ]] : []),

@@ -141,12 +141,14 @@
                     @endif
 
                     @if ($assist !== [])
+                        {{-- The assistant's name as the ca_names flag says for the person (AssistName). --}}
+                        @php($assistName = \App\Support\AssistName::key('Call Assistant'))
                         <div class="el-sb-group">
                             <div class="el-sb-row">
-                                @include('filament.shell.sidebar-item', ['label' => __('Call Assistant'), 'url' => $assist[0]['url'], 'elIcon' => 'headset', 'active' => $assistActive])
-                                @include('filament.shell.sidebar-expander', ['group' => 'assist', 'label' => 'Call Assistant'])
+                                @include('filament.shell.sidebar-item', ['label' => __($assistName), 'url' => $assist[0]['url'], 'elIcon' => 'headset', 'active' => $assistActive])
+                                @include('filament.shell.sidebar-expander', ['group' => 'assist', 'label' => $assistName])
                             </div>
-                            <ul class="el-sb-sub" x-show="isOpen('assist') && ! rail()" aria-label="{{ __('Call Assistant') }}" x-cloak>
+                            <ul class="el-sb-sub" x-show="isOpen('assist') && ! rail()" aria-label="{{ __($assistName) }}" x-cloak>
                                 @foreach ($assist as $a)
                                     @php($here = request()->routeIs($a['route']))
                                     <li>

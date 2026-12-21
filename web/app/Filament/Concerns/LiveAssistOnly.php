@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\InterfaceFlags;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
+use App\Support\AssistName;
 
 /**
  * A Call Assistant page of the console (v1.9 L8): only for a person the `live_assist` flag is on for in this workspace,
@@ -22,6 +23,12 @@ trait LiveAssistOnly
 
         return $user instanceof User && ConsoleAccess::open()
             && app(InterfaceFlags::class)->active(InterfaceFlags::LIVE_ASSIST, $user, CurrentWorkspace::id());
+    }
+
+    /** The menu's group in the name the ca_names flag gives this person, as AppPanelProvider's group says it. */
+    public static function getNavigationGroup(): string
+    {
+        return AssistName::key('Call Assistant');
     }
 
     /** Whether this person may change things here (not in the small read-only console). */

@@ -73,16 +73,16 @@ it('puts the company\'s identity, refunds and recording consent in the Terms', f
     expect((string) $this->get('/terms')->getContent())->not->toContain('Business has no yearly price yet');
 });
 
-it('names the company and every AI processor in the Privacy Policy, Call Assistant included', function () {
+it('names the company and every AI processor in the Privacy Policy, Live Assist included (Call Assistant with ca_names)', function () {
     $html = (string) $this->get('/privacy')->getContent();
 
     expect($html)->toContain('SKILLLEO (SMC-PRIVATE) LIMITED')->toContain('Istaqlalabad Colony')
-        ->toContain('Call Assistant')->toContain('Cloudflare Turnstile')->toContain('Hostinger')
+        ->toContain('Live Assist')->toContain('Cloudflare Turnstile')->toContain('Hostinger')
         ->toContain('Your rights')->toContain('outside Pakistan')->toContain('Cookies')->toContain('Children')->toContain('Backups')
         ->toContain('everyone on a call must agree to be recorded');
     preg_match('/<tr><td>Anthropic.*?<\/tr>/s', $html, $anthropic);
     preg_match('/<tr><td>Groq<\/td>.*?<\/tr>/s', $html, $groq);
-    expect($anthropic[0])->toContain('Call Assistant')->and($groq[0])->toContain('Call Assistant');
+    expect($anthropic[0])->toContain('Live Assist')->and($groq[0])->toContain('Live Assist');
 });
 
 it('never uses the banned words on the new pages', function () {

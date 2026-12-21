@@ -3,10 +3,12 @@
 declare(strict_types=1);
 
 use App\Enums\WorkspaceRole;
+use App\Filament\Pages\Live;
 use App\Filament\Pages\LiveAssist\AssistPrepPage;
 use App\Filament\Pages\LiveAssist\AssistPreps;
 use App\Filament\Pages\LiveAssist\AssistReportPage;
 use App\Filament\Pages\LiveAssist\AssistSessions;
+use App\Filament\Pages\LiveAssist\AssistSettings;
 use App\Http\Controllers\Api\Assist\AssistSessionController;
 use App\Jobs\MakeAssistReportJob;
 use App\Models\AssistLibraryFile;
@@ -37,7 +39,8 @@ uses(ApiClient::class);
 
 /*
  * Live Assist in the console (v1.9 L8): Preps, Sessions and a session's report, only for a person the live_assist
- * flag is on for, each person's own only; the small read-only console reads them and changes nothing.
+ * flag is on for, each person's own only; the small read-only console reads them and changes nothing. Since V23-04 it
+ * is "Call Assistant" for the people the ca_names flag is on for (AssistName), "Live Assist" for everyone else.
  */
 
 beforeEach(function () {
@@ -69,30 +72,71 @@ function reportedSession(Device $device, bool $practice = false): AssistSession
 }
 
 describe('who sees it', function () {
-    it('is not there for a person the flag is off for: no pages, no sidebar item', function () {
+    it('is not there for a person the flag is off for: no pages, no sidebar item, in neither name', function () {
         consoleAs(assistPerson('pro', flag: false));
 
         $this->get(AssistSessions::getUrl())->assertForbidden();
         $this->get(AssistPreps::getUrl())->assertForbidden();
-        expect((string) $this->get('/app')->getContent())->not->toContain('Call Assistant');
+        expect((string) $this->get('/app')->getContent())->not->toContain('Call Assistant')->not->toContain('Live Assist');
+        // Nor once the new name is on for everyone: ca_names names it, live_assist decides whether it is there.
+        app(InterfaceFlags::class)->set(InterfaceFlags::CA_NAMES, true, 0, [], []);
+        expect((string) $this->get('/app')->getContent())->not->toContain('Call Assistant')->not->toContain('Live Assist');
     });
 
-    it('is in the sidebar and opens for a person the flag is on for', function () {
+    it('is in the sidebar and opens for a person the flag is on for, as Live Assist while ca_names is off for them', function () {
         consoleAs(assistPerson('pro'));
 
-        $html = (string) $this->get(AssistSessions::getUrl())->assertOk()->assertSee('Practice: 5 h 0 min left')->assertSee('Call Assistant: 5 h 0 min left')->getContent();
-        expect($html)->toContain('Call Assistant')->toContain(AssistPreps::getUrl());
-        $this->get(AssistPreps::getUrl())->assertOk()->assertSee('No preps yet');
+        $html = (string) $this->get(AssistSessions::getUrl())->assertOk()->assertSee('Practice: 5 h 0 min left')->assertSee('Live Assist: 5 h 0 min left')->getContent();
+        expect($html)->toContain('Live Assist sessions')->toContain(AssistPreps::getUrl())->not->toContain('Call Assistant');
+        $this->get(AssistPreps::getUrl())->assertOk()->assertSee('No preps yet')->assertSee('Live Assist preps')->assertDontSee('Call Assistant');
+    });
+
+    it('says Call Assistant on each of its pages to the people ca_names is on for, and Live Assist nowhere', function () {
+        $device = assistPerson('pro');
+        $user = consoleAs($device);
+        $other = assistPerson('pro');
+        app(InterfaceFlags::class)->set(InterfaceFlags::CA_NAMES, false, 0, [], [$user->id]);
+        $session = reportedSession($device);
+
+        $pages = fn (): array => [
+            AssistSessions::getUrl() => ['Call Assistant sessions', 'This month · Call Assistant: '],
+            AssistPreps::getUrl() => ['Call Assistant preps'],
+            AssistSettings::getUrl() => ['Call Assistant settings'],
+            AssistReportPage::getUrl(['session' => $session->id]) => ['Call Assistant sessions'],
+            '/app' => ['Call Assistant'],
+        ];
+        $check = function (array $pages): void {
+            foreach ($pages as $url => $words) {
+                $response = $this->get($url);
+                expect($response->status())->toBe(200, $url);
+                expect(html_entity_decode((string) $response->getContent(), ENT_QUOTES))->toContain(...$words)->not->toContain('Live Assist', $url);
+            }
+        };
+        // The classic frame's sidebar and pages, then the new frame's Live page and panel.
+        $check($pages());
+        foreach (InterfaceFlags::UI_V2 as $flag) {
+            app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
+        }
+        $check([...$pages(), Live::getUrl() => ['Call Assistant sessions', 'Call Assistant']]);
+
+        // Someone else on the same server, not on the list, keeps the old name.
+        consoleAs($other);
+        $html = html_entity_decode((string) $this->get(AssistSessions::getUrl())->assertOk()->getContent(), ENT_QUOTES);
+        expect($html)->toContain('Live Assist sessions')->toContain('Live Assist: 5 h 0 min left')->not->toContain('Call Assistant');
     });
 
     it('says Free\'s 15 live minutes beside Practice\'s 30, and a plan without live modes that calls are not in it', function () {
         consoleAs(assistPerson('free'));
 
-        $this->get(AssistSessions::getUrl())->assertOk()->assertSee('Call Assistant: 15 min left')->assertSee('Practice: 30 min left')
-            ->assertDontSee('Call Assistant in calls is not in your plan');
+        $this->get(AssistSessions::getUrl())->assertOk()->assertSee('Live Assist: 15 min left')->assertSee('Practice: 30 min left')
+            ->assertDontSee('Live Assist in calls is not in your plan');
 
         config(['assist.plans.free.live_modes' => []]);
-        $this->get(AssistSessions::getUrl())->assertOk()->assertSee('Call Assistant in calls is not in your plan')->assertSee('Practice: 30 min left');
+        $this->get(AssistSessions::getUrl())->assertOk()->assertSee('Live Assist in calls is not in your plan')->assertSee('Practice: 30 min left');
+
+        // The same words in the new name, once it is on for everyone.
+        app(InterfaceFlags::class)->set(InterfaceFlags::CA_NAMES, true, 0, [], []);
+        $this->get(AssistSessions::getUrl())->assertOk()->assertSee('Call Assistant in calls is not in your plan')->assertDontSee('Live Assist');
     });
 });
 
@@ -182,7 +226,7 @@ describe('sessions and reports', function () {
 
         Livewire::test(AssistSessions::class)->assertCanSeeTableRecords([$mine])->assertCanNotSeeTableRecords([$other]);
         $this->get(AssistReportPage::getUrl(['session' => $mine->id]))->assertOk()
-            ->assertSee('Call Assistant report')->assertSee('They asked about your notice period and salary.')
+            ->assertSee('Live Assist report')->assertSee('They asked about your notice period and salary.')
             ->assertSee('Why this job?')->assertSee('Um I like Laravel.')->assertSee('Good')
             ->assertSee('Words per minute')->assertSee('Thank you for your time today.')->assertSee('Send my portfolio by Friday');
         // Anyone else's session is the same 404 as an unknown one.

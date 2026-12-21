@@ -32,6 +32,7 @@ use App\Livewire\ActivityBell;
 use App\Livewire\Shell\Sidebar;
 use App\Livewire\Shell\Topbar;
 use App\Services\Staff\StaffAccess;
+use App\Support\AssistName;
 use App\Support\Brand;
 use Closure;
 use Filament\Actions\Action;
@@ -242,8 +243,8 @@ class AppPanelProvider extends PanelProvider
             ->collapsedSidebarWidth(Shell::RAIL_WIDTH.'px')
             // The everyday pages sit ungrouped at the top, like the phone's tabs; the rest below.
             ->navigationGroups([
-                // Since v1.9 (L8): for the people the live_assist flag is on for.
-                NavigationGroup::make('Call Assistant'),
+                // Since v1.9 (L8): for the people the live_assist flag is on for; its name as ca_names says for them.
+                NavigationGroup::make(fn (): string => AssistName::key('Call Assistant')),
                 NavigationGroup::make('More'),
                 NavigationGroup::make('System'),
             ])

@@ -23,6 +23,7 @@ use App\Services\Library\LibraryFacets;
 use App\Services\OnboardingChecklist;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
+use App\Support\AssistName;
 
 /**
  * The console's three levels of navigation (docs/PLAN_NAV_3_LEVELS.md, the desktop's layout on the web): the rail of
@@ -349,7 +350,7 @@ final class NavFrame
             } else {
                 foreach ($pages as $page) {
                     $item = match ($page) {
-                        '@assist-settings' => AssistSettings::canAccess() ? ['label' => __('Call Assistant'), 'url' => AssistSettings::getUrl(),
+                        '@assist-settings' => AssistSettings::canAccess() ? ['label' => AssistName::t('Call Assistant'), 'url' => AssistSettings::getUrl(),
                             'active' => $routes && request()->routeIs('filament.app.pages.live-assist.settings')] : null,
                         default => self::settingsPage($context, $page, $subpage),
                     };
@@ -461,7 +462,7 @@ final class NavFrame
             $filters = $routes && request()->routeIs('filament.app.pages.live-assist.sessions') ? request()->query('filters') : null;
             $value = is_array($filters) && is_array($filters['kind'] ?? null) ? ($filters['kind']['value'] ?? null) : null;
             $kind = is_string($value) ? $value : null;
-            $groups[] = ['title' => __('Call Assistant'), 'items' => [
+            $groups[] = ['title' => AssistName::t('Call Assistant'), 'items' => [
                 ['key' => 'upcoming', 'label' => __('Upcoming'), 'icon' => 'clock', 'url' => AssistPreps::getUrl(), 'active' => $routes && request()->routeIs('filament.app.pages.live-assist.preps')],
                 ['key' => 'reports', 'label' => __('Past reports'), 'icon' => 'transcript', 'url' => self::assistSessionsUrl('call'), 'active' => $kind === 'call'],
                 ['key' => 'practice', 'label' => __('Practice'), 'icon' => 'mic', 'url' => self::assistSessionsUrl('practice'), 'active' => $kind === 'practice'],

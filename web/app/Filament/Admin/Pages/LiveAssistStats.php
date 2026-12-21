@@ -34,9 +34,9 @@ use UnitEnum;
  */
 class LiveAssistStats extends Page
 {
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedSparkles;
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedChartBar;
 
-    protected static string|BackedEnum|null $activeNavigationIcon = Heroicon::Sparkles;
+    protected static string|BackedEnum|null $activeNavigationIcon = Heroicon::ChartBar;
 
     protected static string|UnitEnum|null $navigationGroup = 'Usage';
 

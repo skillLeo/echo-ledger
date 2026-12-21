@@ -41,10 +41,8 @@
         <style>
             .home-coach { display: grid; gap: 20px; margin-top: 32px; padding: 24px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
             @media (min-width: 760px) { .home-coach { grid-template-columns: 1.1fr 1fr; align-items: center; } }
-            .home-coach .eyebrow { margin: 0 0 4px; color: var(--accent); font-size: 15px; font-weight: 600; }
             .home-coach h2 { margin: 0 0 8px; font-size: 24px; line-height: 1.25; }
             .home-coach p { margin: 0 0 12px; }
-            .home-coach .rules { margin: 0 0 16px; padding-inline-start: 12px; border-inline-start: 3px solid #F5A623; color: var(--muted); font-size: 15px; }
             .home-coach ol { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; counter-reset: coach; }
             .home-coach li { display: flex; gap: 12px; align-items: baseline; padding: 12px 14px; border-radius: 12px; background: var(--accent-soft); }
             .home-coach li::before { counter-increment: coach; content: counter(coach); flex: none; width: 24px; height: 24px; border-radius: 999px; background: var(--card); color: var(--accent); font-size: 13px; font-weight: 600; line-height: 24px; text-align: center; }
@@ -54,7 +52,7 @@
     @endpush
     <section class="home-coach" aria-labelledby="home-coach-title" data-home-coach>
         <div>
-            <h2 id="home-coach-title">{{ __('Call Assistant: help in interviews and client calls') }}</h2>
+            <h2 id="home-coach-title">{{ \App\Support\AssistName::site('Call Assistant: help in interviews and client calls') }}</h2>
             <p class="muted">{{ __('Prepare for an interview or a client call, practise out loud, and get short suggestions on your screen while you talk.') }}</p>
             <a class="button" href="{{ route('site.interview-coach') }}">{{ __('See how it works') }}</a>
         </div>

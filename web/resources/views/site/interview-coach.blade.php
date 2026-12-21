@@ -5,7 +5,7 @@
 --}}
 @extends('site.layout')
 
-@section('title', __('Call Assistant: help in interviews and client calls').' · '.\App\Support\Brand::name())
+@section('title', \App\Support\AssistName::site('Call Assistant: help in interviews and client calls').' · '.\App\Support\Brand::name())
 @section('languages', 'en ur')
 
 @php
@@ -16,14 +16,9 @@
     @include('site.partials.page-style')
     @push('head')
         <style>
-            .coach .eyebrow { margin: 24px 0 0; color: var(--accent); font-size: 15px; font-weight: 600; }
             .coach h1 { margin-top: 6px; }
             .coach .lead { max-width: 640px; }
             .coach .actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 28px; }
-            .coach .rules { display: flex; gap: 12px; align-items: flex-start; margin: 0 0 8px; padding: 16px 18px; border: 1px solid var(--line); border-inline-start: 4px solid #F5A623; border-radius: 14px; background: var(--card); }
-            .coach .rules strong { display: block; color: var(--text); }
-            .coach .rules span { color: var(--muted); font-size: 15px; }
-            .coach .rules svg { flex: none; width: 20px; height: 20px; margin-top: 3px; color: #B7791F; }
             .coach .three { display: grid; gap: 12px; grid-template-columns: 1fr; margin: 0; padding: 0; list-style: none; counter-reset: step; }
             @media (min-width: 760px) { .coach .three { grid-template-columns: repeat(3, 1fr); } }
             .coach .three li { position: relative; margin: 0; padding: 18px 18px 18px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
@@ -44,7 +39,7 @@
         </style>
     @endpush
     <div class="page coach">
-        <h1>{{ __('Call Assistant: help in interviews and client calls') }}</h1>
+        <h1>{{ \App\Support\AssistName::site('Call Assistant: help in interviews and client calls') }}</h1>
         <p class="lead">{{ __('Prepare for an interview or a client call, practise out loud, and get short suggestions on your screen while you talk.') }}</p>
         <p class="actions">
             <a class="button" href="{{ $signUp }}">{{ __('Practise an interview free') }}</a>
@@ -56,7 +51,7 @@
         <ol class="three">
             <li>
                 <h3>{{ __('Prepare') }}</h3>
-                <p>{{ __('Add the job description, your CV or your notes for the call. Call Assistant reads them first, so its suggestions fit you.') }}</p>
+                <p>{{ \App\Support\AssistName::site('Add the job description, your CV or your notes for the call. Call Assistant reads them first, so its suggestions fit you.') }}</p>
             </li>
             <li>
                 <h3>{{ __('Practise') }}</h3>
@@ -100,7 +95,7 @@
                     </tbody>
                 </table>
             </div>
-            <p class="note" style="margin-top: 12px;">{{ __('Interview copilots on their own often cost US$50 or more a month. Here Call Assistant is part of the plan, with your calls recorded and written down too.') }}</p>
+            <p class="note" style="margin-top: 12px;">{{ \App\Support\AssistName::site('Interview copilots on their own often cost US$50 or more a month. Here Call Assistant is part of the plan, with your calls recorded and written down too.') }}</p>
         @endif
 
         <h2>{{ __('Questions') }}</h2>

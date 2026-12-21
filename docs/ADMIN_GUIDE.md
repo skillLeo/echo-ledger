@@ -288,11 +288,16 @@ Server settings (`.env`):
   `ECHOLEDGER_TRIAL_LIVE=false` turns one off: Pricing then marks it "Coming soon" (the trial's switch on **Sign-up**
   wins over its setting). While on, Pro's card shows the student price under each price and "Try it free for 7 days",
   and the questions explain both.
-- `/interview-coach` (since 2.2) presents Call Assistant, help in interviews and client calls: prepare, practise, get
+- `/interview-coach` (since 2.2) presents the assistant, help in interviews and client calls: prepare, practise, get
   help live, what each plan gives, read from **Plans**, and the question "Can I use it in a job interview?" (you
   decide where; follow each company's rules). The home page has a section on it, and every site page links it in its
-  header and footer as **Call Assistant**. The Terms say that people are responsible for following the rules of every
-  call, meeting and interview they use it in.
+  header and footer. The Terms say that people are responsible for following the rules of every call, meeting and
+  interview they use it in.
+- **The assistant's name** (since 2.3): **Interface flags › Call Assistant: the new name** (`ca_names`) is off until
+  you turn it on. While it is off for a person, their apps and the console call it **Live Assist**; on their list (or
+  on for everyone), **Call Assistant**. The website, `/pricing`, the Terms and the Privacy Policy say **Call
+  Assistant** (and the header's link) only once it is on for everyone; until then **Live Assist**, with the header's
+  link **Interview coach**. Admin pages say Call Assistant either way.
 
 ### Student offer (since 2.2)
 A person adds a university email in **Settings › Plan & billing › Student offer**; we email a link there (it works 24
