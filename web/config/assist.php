@@ -47,6 +47,63 @@ return [
         'max' => ['primary' => 'claude-opus-5-5', 'fallback' => 'claude-sonnet-5-5', 'transcript' => 'full', 'max_output_tokens' => 600],
     ],
 
+    // Routes, not modes (V23-06/V23-07; relay.toml [routes]): which model each kind of request runs on, per Go deeper
+    // tier (`light`, `standard`, `best`), with its effort and thinking pinned. The plan's tiers come from its modes
+    // (AssistRoutes::tiers): `balanced` gives Standard, `deep` Best. The relay gets `answer` and `deeper` from the
+    // providers endpoint (AssistRoutes::forRelay), which replaces its own: the kill switch without an app update.
+    //
+    // - answer: every answer, help now and the rewrites, on one fast model whatever the tier (the open point "live
+    //   answers always Light" is a change here). Its effort and thinking are the model's own pinned `options` (Haiku:
+    //   effort low, thinking disabled), never per-route ones: they would also go to the Groq fallback. Streamed; a
+    //   refusal after words ends that answer and the fallback replaces it.
+    // - rewrite: the card's rewrites, on the answer route.
+    // - deeper: Go deeper, streamed (`hold_until_complete` false), with the provider's server-side fallback for refusals
+    //   (`fallbacks` "default" and the `beta` header), adaptive thinking at effort medium and its prefix cached an hour.
+    //   `thinking_tokens` is room for the thinking on top of the visible cap. Light runs the answer model and its
+    //   fallback with the Go deeper task.
+    // - screen and screen_deeper: screen help's plain looks (Sonnet on Standard and Best, Haiku on Light; the lead's
+    //   decision of 19 Dec, plan CA-C2) and its Go deeper (Opus only on Best), each with Haiku as its fallback and
+    //   streamed sentence by sentence even from a held model (relay.toml [screen_help] `stream_held_models`, which
+    //   replaces a refusal at the end with a calm line). The relay reads relay.toml's lists, which match these; the
+    //   catalog never changes them, and the token's models allow them.
+    'routes' => [
+        'answer' => [
+            'models' => ['light' => 'claude-haiku-5-5', 'standard' => 'claude-haiku-5-5', 'best' => 'claude-haiku-5-5'],
+            'fallback' => 'openai/gpt-oss-120b',
+            'options' => [],
+            'max_output_tokens' => 300,
+        ],
+        'rewrite' => [
+            'models' => ['light' => 'claude-haiku-5-5', 'standard' => 'claude-haiku-5-5', 'best' => 'claude-haiku-5-5'],
+            'fallback' => 'openai/gpt-oss-120b',
+            'options' => [],
+            'max_output_tokens' => 300,
+        ],
+        'deeper' => [
+            'models' => ['light' => 'claude-haiku-5-5', 'standard' => 'claude-sonnet-5-5', 'best' => 'claude-opus-5-5'],
+            'hold_until_complete' => false,
+            'options' => ['effort' => 'medium', 'thinking' => 'adaptive', 'fallbacks' => 'default', 'cache_ttl' => '1h'],
+            'beta' => 'server-side-fallback-2026-07-01',
+            'max_output_tokens' => 1500,
+            'thinking_tokens' => 2048,
+            'first_token_timeout_ms' => 6000,
+        ],
+        'screen' => [
+            'models' => ['light' => 'claude-haiku-5-5', 'standard' => 'claude-sonnet-5-5', 'best' => 'claude-sonnet-5-5'],
+            'fallback' => 'claude-haiku-5-5',
+        ],
+        'screen_deeper' => [
+            'models' => ['light' => 'claude-haiku-5-5', 'standard' => 'claude-sonnet-5-5', 'best' => 'claude-opus-5-5'],
+            'fallback' => 'claude-haiku-5-5',
+            'hold_until_complete' => false,
+        ],
+    ],
+
+    // The routes' timing (relay.toml [routes]): ask the answer's fallback too when the model has sent nothing after
+    // `hedge_after_ms` (0: never); Go deeper at most every `deeper_gap_ms`; refresh the answer model's cached prefix after
+    // `idle_refresh_secs` of quiet, and Go deeper's (cached an hour) after `deeper_refresh_secs`.
+    'route_timing' => ['hedge_after_ms' => 1200, 'deeper_gap_ms' => 5000, 'idle_refresh_secs' => 270, 'deeper_refresh_secs' => 3000],
+
     'models' => [
         'claude-haiku-5-5' => [
             'provider' => 'anthropic', 'first_token_timeout_ms' => 2500,

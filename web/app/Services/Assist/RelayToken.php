@@ -97,7 +97,8 @@ final class RelayToken
     }
 
     /**
-     * Every model the relay may use for [$modes]: each one's primary, fallback and upgrade.
+     * Every model the relay may use for [$modes]: each one's primary, fallback and upgrade, and (V23-07) the routes'
+     * models on the Go deeper tiers the modes give (Free: Light only).
      *
      * @param  list<string>  $modes
      * @return list<string>
@@ -114,7 +115,7 @@ final class RelayToken
             }
         }
 
-        return array_values(array_unique($models));
+        return array_values(array_unique([...$models, ...AssistRoutes::models(AssistRoutes::tiers($modes))]));
     }
 
     /**
