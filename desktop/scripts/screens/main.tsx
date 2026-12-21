@@ -1065,7 +1065,8 @@ async function render() {
     // V23-08: a practice on the card (card v2 with ca_card_v2 in uiflags, the card before it without): "Your turn ·
     // Question 2 of 8" with Next question at its end, the question, and its hint held back while the person is still
     // answering; "&answered=1": they have said their answer, so the hint shows; "&done=1": Practice done with Practice
-    // again and Close.
+    // again and Close; "&stopped=budget": stopped, this month's Practice time used up (Close only); "&stopped=parked":
+    // the server ended it, parked (Practice again and Close).
     // "&lang=ur": the main window keeps Urdu (the question is the relay's, in the prep's language).
     const urdu = params.get("lang") === "ur";
     if (urdu) localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
@@ -1093,6 +1094,8 @@ async function render() {
           { type: "turn", turn_id: "m-4", channel: "me", text: urdu ? "میری پچھلی کمپنی میں ادائیگیاں دو بار کٹ رہی تھیں…" : "At my last company, payments were charged twice…", final: params.get("answered") === "1" },
         ];
         if (params.get("done") === "1") messages.push({ type: "practice_done", asked: 8 }, { type: "ended", reason: "practice_done", message: null });
+        const stopped = params.get("stopped");
+        if (stopped) messages.push({ type: "ended", reason: stopped === "budget" ? "practice_budget" : "practice_parked", message: null });
         for (const m of messages) await emit("assist:message", m);
       })();
     }, 600);
@@ -1102,7 +1105,8 @@ async function render() {
     // V23-23: the practice card, for a relay that takes the beginner practice. "&state=levels": how they should ask;
     // "question": the question with Explain in Urdu and the hint's key words open (the script presses them);
     // "listening": listening with its time and the line that a pause is fine; "feedback": Good, Try, the pace and one
-    // English fix, the better answer open; "end": Practice done. The voice here ends at once (no sound in pictures).
+    // English fix, the better answer open; "end": Practice done; "stopped": stopped part-way, this month's Practice time
+    // used up (API 2.0.0-ax). The voice here ends at once (no sound in pictures).
     const urdu = params.get("lang") === "ur";
     if (urdu) localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
     localStorage.removeItem("echoledger-practice-level");
@@ -1151,6 +1155,11 @@ async function render() {
             q(2, bug), me("m-2", "Payments were charged twice…"), feedback(2, { good: urdu ? "آپ نے نتیجہ صاف بتایا۔" : "You said the result clearly.", fillers: 6, words: 70, english_fix: "x" }),
             q(3, "Why do you want to leave your current job?", true),
             { type: "practice_done", asked: 8 }, { type: "ended", reason: "practice_done", message: null });
+        }
+        if (state === "stopped") {
+          messages.push(
+            q(1, "Tell me about yourself.", true), me("m-1", "I'm Ayesha…"), feedback(1, { good: urdu ? "پُرسکون اور گرمجوش شروعات۔" : "A calm, warm start.", fillers: 3, words: 90 }),
+            q(2, bug), { type: "ended", reason: "practice_budget", message: null });
         }
         for (const m of messages) await emit("assist:message", m);
       })();
