@@ -7,9 +7,9 @@ import { api, errorMessage } from "../../../lib/ipc";
 import { isLocked, lowestPlan, planName, refreshEntitlements, useEntitlements } from "../../../lib/entitlements";
 import { t } from "../../../i18n";
 import { Button } from "../../components";
-import { assist, type AssistMessage } from "../adapter";
+import { assist } from "../adapter";
 import {
-  CONFIRM_LINE, FEATURE, FLAG, FOLDER_FEATURE, FOLDER_FLAG, NO_ANSWERS, OFF_STATE, ONE_LINE, answersReducer, screenHelp, windowWords,
+  CONFIRM_LINE, FEATURE, FLAG, FOLDER_FEATURE, FOLDER_FLAG, NO_ANSWERS, OFF_STATE, ONE_LINE, answersReducer, screenHelp, stamped,
   type FileHit, type Pickable, type ScreenHelpState,
 } from "./screenHelp";
 import type { ScreenHelpPanelProps } from "./ScreenHelpPanel";
@@ -44,25 +44,19 @@ export function useScreenHelp(sessionId: string | null, flags: Record<string, bo
   const [confirming, setConfirming] = useState<string | null>(null);
   const entitlements = useEntitlements();
   const shown = !!flags[FLAG] && !!sessionId && !ended;
-  // What each answer looked at, as it came (the list after the call says it).
-  const looking = useRef(state);
-  looking.current = state;
 
   useEffect(() => {
     if (!shown) return;
     void refreshEntitlements();
     let alive = true;
     screenHelp.state().then((s) => alive && setState(s), () => undefined);
-    // Answers already given in this call (a card opened mid-session).
+    // Answers already given in this call (a card opened mid-session), each with what its own request looked at.
     assist.state().then((snap) => {
-      if (alive) for (const m of snap?.messages ?? []) dispatch(m);
+      if (alive) for (const m of snap?.messages ?? []) dispatch(stamped(m, null, t));
     }, () => undefined);
     const offState = screenHelp.onState((s) => alive && setState(s));
     const offMessages = assist.listen((m) => {
-      if (!alive) return;
-      if (m.type !== "screen_answer") return dispatch(m);
-      const now = looking.current;
-      dispatch({ ...m, at: Date.now(), source: windowWords(now.looked?.window ?? now.window, t) } as AssistMessage);
+      if (alive) dispatch(stamped(m, Date.now(), t));
     });
     return () => {
       alive = false;

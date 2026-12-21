@@ -10,7 +10,7 @@ import { useId, useRef, useState, type FormEvent } from "react";
 import { lineDir, t, tc } from "../../../i18n";
 import { formatTime } from "../../../lib/format";
 import { LucideFolderInputIcon } from "../../../components/Icons";
-import { Button, Icons, Segmented } from "../../components";
+import { Button, Icon, Icons, Segmented } from "../../components";
 import { screenCode } from "../hintCodes";
 import { ScreenHelpSheet } from "./ScreenHelpSheet";
 import {
@@ -188,7 +188,7 @@ const CHIPS: readonly { kind: Again; words: () => string }[] = [
   { kind: "deeper", words: () => t("Go deeper") },
 ];
 
-function AnswerView({ answer, state, checks, confirming, actions, onAgain }: { answer: ScreenAnswer; state: ScreenHelpState; checks: Record<string, string | null>; confirming: string | null; actions: ScreenHelpActions; onAgain: (kind: Again) => void }) {
+function AnswerView({ answer, state, checks, confirming, actions, onAgain, working }: { answer: ScreenAnswer; state: ScreenHelpState; checks: Record<string, string | null>; confirming: string | null; actions: ScreenHelpActions; onAgain: (kind: Again) => void; working: boolean }) {
   const hasCode = answer.code.length > 0 || answer.plan.length > 0;
   const [view, setView] = useState<"say" | "code">("say");
   const stepsId = useId();
@@ -242,11 +242,16 @@ function AnswerView({ answer, state, checks, confirming, actions, onAgain }: { a
           {cut}
         </>
       )}
-      <div className="el-sh__chips" role="group" aria-label={t("Change this answer")}>
-        {CHIPS.map((chip) => (
-          <Button key={chip.kind} size="sm" disabled={!!answer.partial || state.busy} onClick={() => onAgain(chip.kind)}>{chip.words()}</Button>
-        ))}
-      </div>
+      {/* Only while the look it answered is still held (five minutes): the chips ask about exactly that one. */}
+      {(state.asks_again ?? []).includes(answer.suggestion_id) && (
+        <div className="el-sh__chips" role="group" aria-label={t("Change this answer")}>
+          {CHIPS.map((chip) => (
+            <Button key={chip.kind} size="sm" disabled={!!answer.partial || state.busy} onClick={() => onAgain(chip.kind)}>{chip.words()}</Button>
+          ))}
+        </div>
+      )}
+      {/* Under the chips, so nothing above them moves while a chip's answer is coming. */}
+      {working && <p className="el-caption el-sh__working" role="status">{t("Working on a better answer…")}</p>}
     </div>
   );
 }
@@ -266,10 +271,16 @@ function LookedLine({ state, actions }: { state: ScreenHelpState; actions: Scree
           </button>
         )}
         <span className="el-caption el-sh__looked-words">
-          <bdi>{words}</bdi> · <bdi dir="auto">{formatTime(new Date(looked.at_ms))}</bdi> · {looked.kept ? t("Kept in screen moments") : t("Not kept")}
+          <bdi>{words}</bdi> · <bdi dir="auto">{formatTime(new Date(looked.at_ms))}</bdi>{!looked.kept && <> · {t("Not kept")}</>}
         </span>
-        {looked.keep && <Button size="sm" variant="quiet" onClick={actions.onKeep}>{t("Keep")}</Button>}
-        {state.window && !state.busy && <Button size="sm" variant="quiet" onClick={actions.onLookCloser}>{t("Look closer")}</Button>}
+        {/* Keep's place at the row's end: Keep, busy while the recording stores it, then Kept in its place. Look closer
+            stays last, greyed while a look runs, so a second click never lands on something else. */}
+        {looked.kept ? (
+          <span className="el-caption el-sh__kept" role="status"><Icon icon={Icons.CheckIcon} />{t("Kept in screen moments")}</span>
+        ) : (looked.keep || looked.keeping) && (
+          <Button size="sm" variant="quiet" loading={!!looked.keeping} onClick={actions.onKeep}>{t("Keep")}</Button>
+        )}
+        {state.window && <Button size="sm" variant="quiet" disabled={state.busy} onClick={actions.onLookCloser}>{t("Look closer")}</Button>}
       </div>
       {large && looked.thumb && <img className="el-sh__picture" src={looked.thumb} alt={words} />}
     </div>
@@ -415,14 +426,19 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
   const errorLine = error && !error.hide ? t(error.line) : null;
   // A new look: the line to say until its own answer's first words come.
   const lookingNow = running?.kind === "look" && (latest?.suggestion_id ?? null) === running.before;
-  const lookLabel = state.window ? t("Look at screen") : t("Ask");
+  const shownLabel = state.busy ? t("Looking") : state.window ? t("Look at screen") : t("Ask");
   return (
     <section className="el-sh" aria-label={t("Screen help")}>
       {!hidden && state.permission && (
         <div className="el-sh__row">
           <Button size="sm" variant="primary" className={`el-sh__look${state.nudge && !state.busy ? " el-sh__look--nudge" : ""}`} loading={state.busy}
-            loadingLabel={t("Looking")} disabled={state.busy} onClick={() => look()} title={state.hotkey ? `${oneLine} (${state.hotkey})` : oneLine}>
-            {lookLabel}
+            disabled={state.busy} onClick={() => look()} title={state.hotkey ? `${oneLine} (${state.hotkey})` : oneLine}>
+            {/* Every label it can show, in one place: it keeps the width of the widest, so it never moves under the pointer. */}
+            <span className="el-sh__look-label">
+              {[t("Look at screen"), t("Ask"), t("Looking")].map((words) => (
+                <span key={words} aria-hidden={words === shownLabel ? undefined : true} data-shown={words === shownLabel || undefined}>{words}</span>
+              ))}
+            </span>
           </Button>
           {state.hotkey && <kbd className="el-sh__key-hint" dir="ltr">{state.hotkey}</kbd>}
           <span className="el-caption el-sh__looks">
@@ -490,8 +506,7 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
         <div aria-live="polite"><Say text={QUICK_LOOK} /></div>
       ) : (
         <>
-          {running?.kind === "again" && <p className="el-caption" role="status">{t("Working on a better answer…")}</p>}
-          {latest && <AnswerView key={latest.suggestion_id} answer={latest} state={state} checks={checks} confirming={confirming} actions={actions} onAgain={again} />}
+          {latest && <AnswerView key={latest.suggestion_id} answer={latest} state={state} checks={checks} confirming={confirming} actions={actions} onAgain={again} working={running?.kind === "again"} />}
         </>
       )}
       {folderShown && <Folder state={state} locked={folderLocked} hits={hits} actions={actions} />}

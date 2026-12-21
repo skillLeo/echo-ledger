@@ -40,9 +40,11 @@ export type ScreenHelpState = {
   permission: boolean;
   /** The last look (memory only, five minutes): its window, when, its small picture, and Keep. */
   looked?: Looked | null;
+  /** The answers the chips and Go deeper can ask about again: those about the last request, while it is held. */
+  asks_again?: string[];
 };
 /** The card's line about the last look: "Looked at: Zoom meeting window · 10:42 · Not kept [Keep] [Look closer]". */
-export type Looked = { window: ScreenWindow | null; at_ms: number; thumb: string | null; kept: boolean; keep: boolean };
+export type Looked = { window: ScreenWindow | null; at_ms: number; thumb: string | null; kept: boolean; keep: boolean; /** Keep was pressed; the recording stores it at its next look. */ keeping?: boolean };
 /** Asking again about the last look: Go deeper, or a chip that changes only what is said. */
 export type Again = "deeper" | "shorter" | "detailed" | "urdu";
 /** One block of the Code view, with Copy: its file (`file_hint`) and a short note when the relay gives them. */
@@ -77,7 +79,7 @@ export type FileHit = { path: string; line: number | null; text: string | null }
 
 /** What the card hears about screen help on `assist:message`. */
 export type ScreenMessage =
-  | ({ type: "screen_answer"; rewrite_of?: string } & ScreenAnswer)
+  | ({ type: "screen_answer"; rewrite_of?: string; /** The window its own request looked at (none: a question alone). */ looked_at?: ScreenWindow | null } & ScreenAnswer)
   | { type: "forget" }
   | { type: "say_delta"; suggestion_id: string; text: string; reset?: boolean; n?: number; rewrite_of?: string; rewrite?: Again }
   | { type: "screen_error"; code: string; message: string; retry: boolean; suggestion_id: string | null };
@@ -137,6 +139,17 @@ export function codeLines(code: string, all: boolean): { shown: string; total: n
 export function windowWords(w: ScreenWindow | null, t: (key: string, args?: Record<string, string | number>) => string): string {
   if (!w) return t("the screen");
   return w.kind === "meeting" ? t(":app meeting window", { app: w.app }) : (w.app || w.title);
+}
+
+/**
+ * A screen answer as the card keeps it (pure): when it came (`at`, for the list after the call) and what its own request
+ * looked at, from the core (`looked_at`); a question alone looked at nothing, so it names no window. Anything else as
+ * it is.
+ */
+export function stamped<M extends { type: string }>(m: M, at: number | null, words: (key: string, args?: Record<string, string | number>) => string): M {
+  if (m.type !== "screen_answer") return m;
+  const looked = (m as { looked_at?: ScreenWindow | null }).looked_at;
+  return { ...m, ...(at != null ? { at } : {}), ...(looked ? { source: windowWords(looked, words) } : {}) };
 }
 
 /** Copy all: every screen answer of the call, what to say and its code, as plain text (pure). */

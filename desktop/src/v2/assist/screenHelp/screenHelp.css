@@ -4,14 +4,19 @@
    Urdu follow the card. */
 .el-sh { display: flex; flex-direction: column; gap: var(--el-space-8); padding-block-start: var(--el-space-8); border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-sh > * { flex-shrink: 0; }
-/* In the card it shares the card's height with the answer and scrolls when the card is small (never cut off): it gives
-   way first, so the card's own answer stays whole. A little room at its sides keeps the button's ring and the focus
-   rings whole inside the scroll. */
-.el-assist > .el-sh { flex: 0 8 auto; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; padding-inline: var(--el-space-4); margin-inline: calc(var(--el-space-4) * -1); }
+/* In the card it takes the height the card's own answer leaves and scrolls when the card is small (never cut off). The
+   card's answer keeps its whole height while the panel shows (only a very long one, past half the card, scrolls in its
+   own place). A little room at its sides keeps the button's ring and the focus rings whole inside the scroll. */
+.el-assist:has(> .el-sh) > .el-assist__scroll { flex: 0 0 auto; max-block-size: 50%; }
+.el-assist > .el-sh { flex: 1 1 auto; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; padding-inline: var(--el-space-4); margin-inline: calc(var(--el-space-4) * -1); }
 .el-sh__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4) var(--el-space-8); }
 .el-sh__spacer { flex: 1 1 0; }
-/* Look at screen keeps its place (first in the row); what it looks at follows, Change a quiet link-like button. */
+/* Look at screen keeps its place (first in the row) and its width: its labels share one cell, the one shown visible, so
+   Looking never makes it narrower. What it looks at follows, Change a quiet link-like button. */
 .el-sh__look { flex: none; }
+.el-sh__look-label { display: inline-grid; }
+.el-sh__look-label > * { grid-area: 1 / 1; text-align: center; }
+.el-sh__look-label > :not([data-shown]) { visibility: hidden; }
 /* They asked about the screen: a soft ring of the accent around the button, never a picture taken. */
 .el-sh__look--nudge { box-shadow: 0 0 0 var(--el-space-4) var(--el-role-accent-soft); }
 .el-sh__looks { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-2) var(--el-space-4); min-inline-size: 0; }
@@ -31,7 +36,9 @@
 .el-sh__sheet-actions { display: flex; justify-content: flex-end; gap: var(--el-space-8); }
 /* The last look: a small picture (larger on a press), what and when, Keep and Look closer. */
 .el-sh__looked-block { display: flex; flex-direction: column; gap: var(--el-space-8); }
-.el-sh__looked-words { min-inline-size: 0; }
+.el-sh__looked-words { flex: 1 1 0; min-inline-size: 0; }
+/* Kept, in Keep's place. */
+.el-sh__kept { flex: none; display: inline-flex; align-items: center; gap: var(--el-space-4); color: var(--el-role-text-secondary); }
 .el-sh__thumb { flex: none; padding: 0; border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-sm); background: none; cursor: zoom-in; overflow: hidden; display: inline-flex; }
 .el-sh__thumb[aria-expanded="true"] { cursor: zoom-out; }
 .el-sh__thumb > img { display: block; inline-size: calc(var(--el-space-64) * 0.75); block-size: auto; }
@@ -54,6 +61,7 @@
 .el-sh__steps-label { margin: 0; }
 /* The chips under an answer, as the card's own. */
 .el-sh__chips { display: flex; flex-wrap: wrap; gap: var(--el-space-8); }
+.el-sh__working { margin: 0; }
 /* ⟦Key words⟧: tinted, never only by colour (they are bold too). */
 .el-sh__key {
   background: var(--el-role-accent-soft); color: inherit; font-weight: var(--el-text-body-strong-weight); border-radius: var(--el-radius-sm); padding-inline: var(--el-space-2);
@@ -78,7 +86,8 @@
   font-family: var(--el-text-mono-font, var(--el-font-family-mono)); font-size: var(--el-text-mono-size, var(--el-text-caption-size)); line-height: var(--el-text-mono-line, var(--el-text-caption-line));
   color: var(--el-role-text-primary); text-align: left; tab-size: 4; white-space: pre-wrap; overflow-wrap: anywhere;
 }
-.el-sh__code--nowrap { white-space: pre; overflow-wrap: normal; overflow-x: auto; }
+/* An answer's code: its first lines, then Show all shows every line (the panel scrolls, never the block). */
+.el-sh__code--nowrap { white-space: pre; overflow-wrap: normal; overflow-x: auto; max-block-size: none; }
 .el-sh__more { margin-inline: var(--el-space-4); align-self: flex-start; }
 /* Check it before running it: grey, and amber (with its words, never the colour alone) for code that changes data. */
 .el-sh__check { margin: 0; padding: var(--el-space-4) var(--el-space-8); color: var(--el-role-text-secondary); border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }

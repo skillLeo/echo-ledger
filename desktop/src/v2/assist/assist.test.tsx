@@ -908,6 +908,8 @@ describe("screen help on the card's window (V23-18)", () => {
   const ANSWER = {
     type: "screen_answer", suggestion_id: "sh-1", intent: "explain", say: "This is the ⟦order page⟧.", where: null, plan: [],
     code: [{ language: "sql", code: "SELECT * FROM orders;", file_hint: null, note: null }], open_next: null, scroll_down: false, estimate: null, looks_left: null,
+    // What its own request looked at, as the core adds it (the window picked now may be another).
+    looked_at: { kind: "meeting", title: "Zoom Meeting", app: "Zoom" },
   } as unknown as AssistMessage;
   let writeText: ReturnType<typeof vi.fn>;
   beforeEach(() => {
