@@ -513,13 +513,23 @@ pub fn observe_trees(need_titles: impl Fn(&str) -> bool) -> Vec<crate::detect::d
     }
     let wanted: Vec<u32> = trees.iter().filter(|t| need_titles(&t.name)).map(|t| t.root_pid).collect();
     if !wanted.is_empty() {
-        for (pid, title) in visible_window_titles() {
+        let mut found: Vec<(u32, isize, u32, String)> = Vec::new();
+        for (pid, hwnd, title) in visible_window_titles() {
             // Cheap filter first (the parent walk), then the exact root (a Zoom window launched by Chrome is Zoom's).
             if !wanted.iter().any(|root| descends_from(pid, *root, &parents)) {
                 continue;
             }
             let root = resolve_root_with(pid, &parents, identity);
-            if let Some(tree) = trees.iter_mut().find(|t| t.root_pid == root && wanted.contains(&root))
+            if wanted.contains(&root) {
+                found.push((root, hwnd, pid, title));
+            }
+        }
+        // Chrome's and Brave's private windows say so only in their accessible name: their titles get the marker.
+        let hiding = |root: u32| trees.iter().any(|t| t.root_pid == root && crate::detect::names::hides_private_in_title(&t.name));
+        let private = private_windows(found.iter().filter(|f| hiding(f.0)).map(|(_, hwnd, pid, title)| (*hwnd, *pid, title.clone())).collect());
+        for (root, hwnd, _, title) in found {
+            let title = if private.contains(&hwnd) { crate::detect::names::marked_private(&title) } else { title };
+            if let Some(tree) = trees.iter_mut().find(|t| t.root_pid == root)
                 && !tree.titles.contains(&title)
             {
                 tree.titles.push(title);
@@ -530,14 +540,14 @@ pub fn observe_trees(need_titles: impl Fn(&str) -> bool) -> Vec<crate::detect::d
     trees
 }
 
-/// (owning pid, title) of every visible top-level window of another process with a non-empty title. `EnumWindows`,
+/// (owning pid, window handle, title) of every visible top-level window of another process with a non-empty title. `EnumWindows`,
 /// `IsWindowVisible`, `GetWindowThreadProcessId`, `InternalGetWindowText` (windows-0.62.2
 /// `Win32/UI/WindowsAndMessaging/mod.rs`). One UTF-16 buffer is reused.
 ///
 /// Never sends a window message: `GetWindowTextW` sends WM_GETTEXT to windows of this process and waits for the UI
 /// thread, so reading titles from the auto-mode thread during a call (since v1.2, for caller names) could freeze the
 /// app. EchoLedger's own windows are skipped and `InternalGetWindowText` reads the stored caption.
-fn visible_window_titles() -> Vec<(u32, String)> {
+fn visible_window_titles() -> Vec<(u32, isize, String)> {
     use windows::Win32::Foundation::{HWND, LPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, InternalGetWindowText, IsWindowVisible};
     use windows::core::BOOL;
@@ -545,7 +555,7 @@ fn visible_window_titles() -> Vec<(u32, String)> {
     struct Collect {
         own: u32,
         buf: Vec<u16>,
-        out: Vec<(u32, String)>,
+        out: Vec<(u32, isize, String)>,
     }
 
     unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
@@ -565,7 +575,7 @@ fn visible_window_titles() -> Vec<(u32, String)> {
         }
         let title = String::from_utf16_lossy(&ctx.buf[..copied as usize]);
         if !title.trim().is_empty() {
-            ctx.out.push((pid, title));
+            ctx.out.push((pid, hwnd.0 as isize, title));
         }
         BOOL::from(true)
     }
@@ -573,6 +583,79 @@ fn visible_window_titles() -> Vec<(u32, String)> {
     let mut ctx = Collect { own: std::process::id(), buf: vec![0u16; 512], out: Vec::new() };
     let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut ctx as *mut Collect as isize)) };
     ctx.out
+}
+
+/// Which of Chrome's and Brave's windows (handle, owning pid, title) are private: their accessible name says so where
+/// their title doesn't ([`crate::detect::names::private_by_accessible_name`]). Each window's name is read once by UI
+/// Automation (a window never stops being private), on a worker with [`ADDRESS_BAR_DEADLINE`]; one not read in time is
+/// read again on a later look, twice at most, and counts as not private meanwhile. NOT VERIFIED ON HARDWARE:
+/// docs/MANUAL_QA.md lists the check.
+fn private_windows(windows: Vec<(isize, u32, String)>) -> Vec<isize> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    // (handle, pid) → private once read, and how many reads ran.
+    type Kept = HashMap<(isize, u32), (Option<bool>, u8)>;
+    static KEPT: OnceLock<Mutex<Kept>> = OnceLock::new();
+    let kept = KEPT.get_or_init(Default::default);
+    let to_read: Vec<(isize, u32, String)> = {
+        let mut kept = kept.lock().unwrap_or_else(|p| p.into_inner());
+        // Closed windows are forgotten: a handle used again is read again.
+        kept.retain(|key, _| windows.iter().any(|(hwnd, pid, _)| (*hwnd, *pid) == *key));
+        windows.iter().filter(|(hwnd, pid, _)| matches!(kept.get(&(*hwnd, *pid)), None | Some((None, 1)))).cloned().collect()
+    };
+    if !to_read.is_empty() {
+        let names = window_names(to_read.iter().map(|(hwnd, _, _)| *hwnd).collect());
+        let mut kept = kept.lock().unwrap_or_else(|p| p.into_inner());
+        for (hwnd, pid, title) in &to_read {
+            let private = names.as_ref().and_then(|names| names.iter().find(|(h, _)| h == hwnd)).map(|(_, name)| crate::detect::names::private_by_accessible_name(title, name));
+            let tries = kept.get(&(*hwnd, *pid)).map_or(0, |(_, tries)| *tries);
+            kept.insert((*hwnd, *pid), (private, tries + 1));
+        }
+    }
+    let kept = kept.lock().unwrap_or_else(|p| p.into_inner());
+    windows.iter().filter(|(hwnd, pid, _)| matches!(kept.get(&(*hwnd, *pid)), Some((Some(true), _)))).map(|(hwnd, _, _)| *hwnd).collect()
+}
+
+/// The accessible names (UI Automation's Name) of top-level windows, on a worker of its own (COM's multithreaded
+/// apartment) with UI Automation's own timeouts; none when it ran out of time ([`ADDRESS_BAR_DEADLINE`]).
+fn window_names(handles: Vec<isize>) -> Option<Vec<(isize, String)>> {
+    let (send, answer) = std::sync::mpsc::channel();
+    let started = std::thread::Builder::new().name("el-window-names".into()).spawn(move || {
+        let _ = send.send(read_window_names(&handles));
+    });
+    if started.is_err() {
+        return None;
+    }
+    answer.recv_timeout(ADDRESS_BAR_DEADLINE).ok()
+}
+
+fn read_window_names(handles: &[isize]) -> Vec<(isize, String)> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize};
+    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomation2};
+    use windows::core::Interface;
+
+    if unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_err() {
+        return Vec::new();
+    }
+    let read = || -> Vec<(isize, String)> {
+        let Ok(automation) = (unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }) else { return Vec::new() };
+        if let Ok(timed) = automation.cast::<IUIAutomation2>() {
+            let _ = unsafe { timed.SetConnectionTimeout(300) };
+            let _ = unsafe { timed.SetTransactionTimeout(300) };
+        }
+        let mut out = Vec::new();
+        for handle in handles {
+            let Ok(window) = (unsafe { automation.ElementFromHandle(HWND(*handle as *mut core::ffi::c_void)) }) else { continue };
+            if let Ok(name) = unsafe { window.CurrentName() } {
+                out.push((*handle, name.to_string()));
+            }
+        }
+        out
+    };
+    let out = read();
+    unsafe { CoUninitialize() };
+    out
 }
 
 /// The visible top-level windows (with a title) of the process tree `root`, its own processes' only.

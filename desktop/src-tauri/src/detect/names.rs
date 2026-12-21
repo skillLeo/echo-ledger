@@ -157,7 +157,8 @@ pub fn version_string_tables(translations: &[u16]) -> Vec<String> {
 }
 
 /// Whether a browser's window titles show a private window (Windows: Edge's "[InPrivate]", Firefox's "Private
-/// Browsing", Chrome's and Brave's "Incognito" or "Private" at the title's end). macOS reads no titles.
+/// Browsing", Chrome's and Brave's "(Incognito)" or "(Private)" at the title's end, put there from their accessible
+/// name, [`marked_private`]). macOS reads no titles.
 pub fn private_window(titles: &[String]) -> bool {
     titles.iter().any(|t| {
         let t = t.trim();
@@ -168,6 +169,36 @@ pub fn private_window(titles: &[String]) -> bool {
             || t.ends_with("- Incognito")
             || t.ends_with("- Private")
     })
+}
+
+/// Whether a browser keeps its private windows' marker out of their titles on Windows (pure): Chrome and Brave say it
+/// only in the name screen readers read ([`private_by_accessible_name`]); Edge ("[InPrivate]") and Firefox ("Private
+/// Browsing") say it in the title itself.
+pub fn hides_private_in_title(image: &str) -> bool {
+    ["chrome.exe", "brave.exe"].iter().any(|b| image.eq_ignore_ascii_case(b))
+}
+
+/// Whether a window's accessible name says it is private where its title doesn't (pure). Chrome's and Brave's is the
+/// title, then "(Incognito)" or "(Private)" in the person's own language: so the title followed by words in brackets
+/// alone; a named profile's " - Work" is not. A guest window ("(Guest)") reads as private too: no site is named for it.
+pub fn private_by_accessible_name(title: &str, accessible: &str) -> bool {
+    let (title, accessible) = (title.trim(), accessible.trim());
+    if title.is_empty() {
+        return false;
+    }
+    if private_window(&[accessible.to_string()]) && !private_window(&[title.to_string()]) {
+        return true;
+    }
+    let Some(rest) = accessible.strip_prefix(title) else { return false };
+    let rest = rest.trim();
+    let bracketed = |open: char, close: char| rest.starts_with(open) && rest.ends_with(close) && rest.chars().count() > 2;
+    bracketed('(', ')') || bracketed('\u{FF08}', '\u{FF09}')
+}
+
+/// A private window's title as every browser's is read ([`private_window`], [`without_private_marker`]): its own, with
+/// the marker Chrome's accessible name has in English.
+pub fn marked_private(title: &str) -> String {
+    format!("{} (Incognito)", title.trim())
 }
 
 /// A window's title without its private-window marker (pure), so a test page in a private window is known by its title
@@ -267,6 +298,28 @@ mod tests {
         assert_eq!(without_private_marker("Task 1 - Codility and 1 more page - [InPrivate] - Microsoft\u{200b} Edge"), "Task 1 - Codility and 1 more page - Microsoft\u{200b} Edge");
         assert_eq!(without_private_marker("HackerRank \u{2014} Mozilla Firefox Private Browsing"), "HackerRank");
         assert_eq!(without_private_marker("Meet - abc - Google Chrome"), "Meet - abc - Google Chrome");
+    }
+
+    #[test]
+    fn chrome_s_and_brave_s_private_windows_are_told_by_the_name_screen_readers_read() {
+        // Windows: Chrome's title is "$1 - Google Chrome" whatever the window; only its accessible name adds the marker
+        // (IDS_ACCESSIBLE_INCOGNITO_WINDOW_TITLE_FORMAT, "$1 (Incognito)"), in the person's language.
+        assert!(hides_private_in_title("chrome.exe") && hides_private_in_title("Brave.exe"));
+        assert!(!hides_private_in_title("msedge.exe") && !hides_private_in_title("firefox.exe"), "their titles say it");
+        let title = "Meet - abc - Google Chrome";
+        assert!(private_by_accessible_name(title, "Meet - abc - Google Chrome (Incognito)"));
+        assert!(private_by_accessible_name(title, "Meet - abc - Google Chrome (Inkognito)"), "in German");
+        assert!(private_by_accessible_name(title, "Meet - abc - Google Chrome\u{FF08}\u{30B7}\u{30FC}\u{30AF}\u{30EC}\u{30C3}\u{30C8}\u{FF09}"), "in Japanese");
+        assert!(private_by_accessible_name("Meet - abc - Brave", "Meet - abc - Brave (Private)"));
+        assert!(!private_by_accessible_name(title, title), "a normal window");
+        assert!(!private_by_accessible_name(title, "Meet - abc - Google Chrome - Work"), "a named profile");
+        assert!(!private_by_accessible_name(title, "Something else"), "a name that isn't the title's");
+        assert!(!private_by_accessible_name(title, "Meet - abc - Google Chrome ()"));
+        assert!(!private_by_accessible_name("", "(Incognito)"));
+        // Marked, it reads as private everywhere a title is read, and without the marker as the title again.
+        let marked = marked_private(title);
+        assert!(private_window(std::slice::from_ref(&marked)));
+        assert_eq!(without_private_marker(&marked), title);
     }
 
     #[test]
