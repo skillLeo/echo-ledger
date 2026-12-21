@@ -270,20 +270,20 @@ export function Understood({ prep, kind, actions, error, spoken, startLabel, rea
         {sum.shown && <p className="el-body el-understood__summary" dir="auto">{other && sum.other ? sum.other : sum.shown}</p>}
         {sum.other && <Button size="sm" variant="quiet" onClick={() => setOther((o) => !o)}>{other ? (isRtl() ? t("Show in my language") : t("Show in English")) : sum.otherLabel}</Button>}
         {!interview && list(result.asked).length > 0 && (
-          <Section title={t("They asked for")}><ul className="el-understood__list">{list(result.asked).map((a) => <li key={a} dir="auto">{a}</li>)}</ul></Section>
+          <Section title={t("They asked for")}><ul className="el-understood__list">{list(result.asked).map((a) => <li key={a}><span dir="auto">{a}</span></li>)}</ul></Section>
         )}
         {!interview && list(result.done).length > 0 && (
-          <Section title={t("Done")}><ul className="el-understood__list">{list(result.done).map((a) => <li key={a} dir="auto">{a}</li>)}</ul></Section>
+          <Section title={t("Done")}><ul className="el-understood__list">{list(result.done).map((a) => <li key={a}><span dir="auto">{a}</span></li>)}</ul></Section>
         )}
         {!interview && notDone.length > 0 && (
           <Section title={t("Not done yet")}>
             <ul className="el-understood__list">
-              {notDone.map((n) => <li key={n.item} dir="auto">{[n.item, n.status, n.reason, n.date].filter((p) => p && p.trim()).join(" · ")}</li>)}
+              {notDone.map((n) => <li key={n.item}><span dir="auto">{[n.item, n.status, n.reason, n.date].filter((p) => p && p.trim()).join(" · ")}</span></li>)}
             </ul>
           </Section>
         )}
         {interview && list(result.gaps).length > 0 && (
-          <Section title={t("Be ready to talk about")}><ul className="el-understood__list">{list(result.gaps).map((a) => <li key={a} dir="auto">{a}</li>)}</ul></Section>
+          <Section title={t("Be ready to talk about")}><ul className="el-understood__list">{list(result.gaps).map((a) => <li key={a}><span dir="auto">{a}</span></li>)}</ul></Section>
         )}
         <TellMe actions={actions} correctionsLeft={build?.corrections_left ?? null} />
       </Card>
@@ -322,7 +322,7 @@ export function Understood({ prep, kind, actions, error, spoken, startLabel, rea
 
       {list(result.ask_them).length > 0 && (
         <Card className="el-understood__card">
-          <Section title={t("Questions to ask them")}><ul className="el-understood__list">{list(result.ask_them).map((a) => <li key={a} dir="auto">{a}</li>)}</ul></Section>
+          <Section title={t("Questions to ask them")}><ul className="el-understood__list">{list(result.ask_them).map((a) => <li key={a}><span dir="auto">{a}</span></li>)}</ul></Section>
         </Card>
       )}
 

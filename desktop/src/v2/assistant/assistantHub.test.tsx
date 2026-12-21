@@ -21,7 +21,8 @@ import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
-const NEVER = /undetectable|stealth|cheat|bypass|invisible/i;
+// The three banned words are checked in every source file (wording.test.ts); the page also never says these.
+const NEVER = /cheat|invisible/i;
 const ACCOUNT = { name: "Sara Khan", email: "sara@example.com", email_verified: true, two_factor: false, google: false, created_at: null, workspace: null, deletes_at: null };
 
 const prep = (over: Partial<AssistPrepV2> = {}): AssistPrepV2 => ({

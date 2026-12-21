@@ -124,6 +124,14 @@ impl ApiClient {
         Err(Self::error(resp).await)
     }
 
+    /// A successful answer's body as it came (to read it in the server's own order), else the error.
+    async fn parse_text(resp: reqwest::Response) -> AppResult<String> {
+        if resp.status().is_success() {
+            return Ok(resp.text().await?);
+        }
+        Err(Self::error(resp).await)
+    }
+
     async fn ok_empty(resp: reqwest::Response) -> AppResult<()> {
         if resp.status().is_success() {
             return Ok(());
@@ -344,7 +352,7 @@ impl ApiClient {
     /// `GET /api/me/entitlements` (since v1.6): what this person may use; none from an older server (everything on).
     pub async fn entitlements(&self) -> AppResult<Option<Entitlements>> {
         let resp = self.authed(self.http.get(self.url("me/entitlements")))?.send().await?;
-        match Self::parse::<serde_json::Value>(resp).await.and_then(Entitlements::from_answer) {
+        match Self::parse_text(resp).await.and_then(|text| Entitlements::from_answer(&text)) {
             Ok(e) => Ok(Some(e.checked())),
             Err(e) if e.is_missing_route() => Ok(None),
             Err(e) => Err(e),

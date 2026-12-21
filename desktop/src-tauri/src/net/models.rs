@@ -1146,13 +1146,16 @@ pub struct CallAssistantPlan {
 }
 
 impl Entitlements {
-    /// The entitlements from the server's answer: `limits.prep` (Get ready's limits, an object of numbers and tiers) is
-    /// read on its own and is not a meter of `limits`.
-    pub fn from_answer(answer: serde_json::Value) -> crate::error::AppResult<Self> {
-        let prep = answer.pointer("/limits/prep").cloned();
-        let mut entitlements: Entitlements = serde_json::from_value(answer)?;
+    /// The entitlements from the server's answer, read from its text so the features keep the server's order (a
+    /// `serde_json::Value` would sort them): `limits.prep` (Get ready's limits, an object of numbers and tiers) is read
+    /// on its own and is not a meter of `limits`.
+    pub fn from_answer(text: &str) -> crate::error::AppResult<Self> {
+        let mut entitlements: Entitlements = serde_json::from_str(text)?;
         entitlements.limits.remove("prep");
-        entitlements.prep_limits = prep.and_then(|p| serde_json::from_value(p).ok());
+        entitlements.prep_limits = serde_json::from_str::<serde_json::Value>(text)
+            .ok()
+            .and_then(|answer| answer.pointer("/limits/prep").cloned())
+            .and_then(|p| serde_json::from_value(p).ok());
         Ok(entitlements)
     }
 }
