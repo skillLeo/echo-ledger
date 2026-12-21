@@ -13,6 +13,7 @@ use App\Services\Assist\AssistPlans;
 use App\Services\Assist\AssistRecords;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\CurrentWorkspace;
+use App\Support\AssistName;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Pages\Page;
@@ -28,8 +29,8 @@ use Illuminate\Database\Eloquent\Builder;
 use UnitEnum;
 
 /**
- * Live Assist sessions (v1.9 L8): every call with Live Assist and every Practice, newest first, with how long it ran
- * and its report; what is left of this month's Live Assist and Practice time on top. A row opens its report.
+ * Call Assistant sessions (v1.9 L8): every call with Call Assistant and every Practice, newest first, with how long it ran
+ * and its report; what is left of this month's Call Assistant and Practice time on top. A row opens its report.
  */
 class AssistSessions extends Page implements HasTable
 {
@@ -37,7 +38,7 @@ class AssistSessions extends Page implements HasTable
     use LiveAssistOnly;
 
     /**
-     * Since docs/PLAN_NAV_3_LEVELS.md (Live's panel and Live Assist's tabs), with the three levels only: the Show filter
+     * Since docs/PLAN_NAV_3_LEVELS.md (Live's panel and Call Assistant's tabs), with the three levels only: the Show filter
      * in the address, as a list page keeps it, so Past reports (calls) and Practice are links of their own and Back keeps
      * them. Without them the page's address stays as it was.
      *
@@ -48,17 +49,17 @@ class AssistSessions extends Page implements HasTable
         return ConsoleV2::frame() ? ['tableFilters' => ['as' => 'filters']] : [];
     }
 
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedSparkles;
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedDocumentText;
 
-    protected static string|BackedEnum|null $activeNavigationIcon = Heroicon::Sparkles;
+    protected static string|BackedEnum|null $activeNavigationIcon = Heroicon::DocumentText;
 
-    protected static string|UnitEnum|null $navigationGroup = 'Live Assist';
+    protected static string|UnitEnum|null $navigationGroup = 'Call Assistant';
 
     protected static ?string $navigationLabel = 'Sessions';
 
     protected static ?int $navigationSort = 2;
 
-    protected static ?string $title = 'Live Assist sessions';
+    protected static ?string $title = 'Call Assistant sessions';
 
     protected static ?string $slug = 'live-assist/sessions';
 
@@ -67,7 +68,7 @@ class AssistSessions extends Page implements HasTable
     /** In the console's language (the new frame in Urdu); English reads as before. */
     public function getTitle(): string
     {
-        return __('Live Assist sessions');
+        return AssistName::t('Call Assistant sessions');
     }
 
     public static function getNavigationLabel(): string
@@ -83,9 +84,9 @@ class AssistSessions extends Page implements HasTable
         // The super admin has no time limit; a plan without live modes still has no live calls, for them too.
         $noLimit = $plans->hasNoLimit(self::personId());
         $live = match (true) {
-            $plan['live_modes'] === [] => __('Live Assist in calls is not in your plan'),
-            $noLimit => __('Live Assist: No time limit'),
-            default => __('Live Assist: :time left', ['time' => self::left($plans->left($workspace, self::personId(), false)['seconds_left'])]),
+            $plan['live_modes'] === [] => AssistName::t('Call Assistant in calls is not in your plan'),
+            $noLimit => AssistName::t('Call Assistant: No time limit'),
+            default => AssistName::t('Call Assistant: :time left', ['time' => self::left($plans->left($workspace, self::personId(), false)['seconds_left'])]),
         };
 
         return $noLimit ? __('This month · :live · Practice: No time limit', ['live' => $live])
@@ -134,9 +135,9 @@ class AssistSessions extends Page implements HasTable
                         Notification::make()->title(__('Session deleted'))->success()->send();
                     }),
             ])
-            ->emptyStateIcon(Heroicon::OutlinedSparkles)
+            ->emptyStateIcon(Heroicon::OutlinedDocumentText)
             ->emptyStateHeading(__('No sessions yet'))
-            ->emptyStateDescription(__('Start Live Assist in a call, or Practice, from the desktop or phone app. Its report shows here.'));
+            ->emptyStateDescription(AssistName::t('Start Call Assistant in a call, or Practice, from the desktop or phone app. Its report shows here.'));
     }
 
     private static function left(int $seconds): string

@@ -46,7 +46,7 @@ it('lists the reports newest first with the answer, the person and the date, nev
 
     $this->get('/admin/reported-answers')->assertOk()->assertSee('Reported answers')->assertSee('sana@example.test')
         ->assertSee('The meeting is on Friday.')->assertSee('Say you finished your degree in 2020.')->assertSee('It told me to lie about my degree.')
-        ->assertSee('Harmful')->assertSee('Live Assist')->assertSee('1 thumbs up, 1 thumbs down');
+        ->assertSee('Harmful')->assertSee('Call Assistant')->assertSee('1 thumbs up, 1 thumbs down');
     Livewire::test(ReportedAnswers::class)
         ->assertCanSeeTableRecords([$this->new, $this->old], inOrder: true)
         ->assertCanNotSeeTableRecords([$this->rating]);

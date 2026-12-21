@@ -12,6 +12,7 @@ pub mod platform;
 pub mod privacy;
 pub mod repeat;
 pub mod sampler;
+pub mod secrets;
 pub mod store;
 pub mod upload;
 pub mod words;

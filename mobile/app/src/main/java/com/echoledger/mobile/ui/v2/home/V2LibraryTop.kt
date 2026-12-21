@@ -58,7 +58,11 @@ class LibraryTopActions(
     /** A server banner's Update: the update check (the website build) or the store page. */
     val onUpdate: () -> Unit = {},
     /** A server announcement's ×: closed on this phone until the text changes. */
-    val onCloseAnnouncement: (String) -> Unit = {}
+    val onCloseAnnouncement: (String) -> Unit = {},
+    /** The one-time "Private during calls is now on" notice (V23-12): Settings opens Privacy & data at its switch. */
+    val onPrivacy: () -> Unit = {},
+    /** Its ×: put away for good (here and on Privacy & data). */
+    val onClosePrivateCalls: () -> Unit = {}
 )
 
 /** The one thing the Needs action banner says, and how many more there are. */
@@ -115,7 +119,9 @@ fun V2LibraryTop(
     /** The free Pro trial's days left (plan.trial), or null without a trial. */
     trialDays: Int? = null,
     /** Plan & usage, from the trial's line. */
-    onPlans: () -> Unit = {}
+    onPlans: () -> Unit = {},
+    /** The account's switch was turned on once for this person (V23-12): its notice, until put away. */
+    privateCallsNotice: Boolean = false
 ) {
     var sampleOpen by remember { mutableStateOf(false) }
     // As classic (v1.6.1): every banner has ×. An announcement stays closed on this phone; the others close for now and
@@ -127,6 +133,17 @@ fun V2LibraryTop(
             if (key !in closed) {
                 ServerLine(b, actions) { b.key?.let(actions.onCloseAnnouncement) ?: run { closed = closed + key } }
             }
+        }
+        if (privateCallsNotice) {
+            EchoBanner(
+                stringResource(R.string.share_now_on_home),
+                EchoBannerKind.Info,
+                Modifier.padding(horizontal = LocalPageMargin.current, vertical = EchoTokens.Space.s8),
+                actionLabel = stringResource(R.string.v2_settings),
+                onAction = actions.onPrivacy,
+                onClose = actions.onClosePrivateCalls,
+                closeLabel = stringResource(R.string.v2_close)
+            )
         }
         trialDays?.let { TrialLine(it, onPlans) }
         if (checklist.isNotEmpty() && !setupHidden) SetupCard(checklist, actions, firstDay) { sampleOpen = true }

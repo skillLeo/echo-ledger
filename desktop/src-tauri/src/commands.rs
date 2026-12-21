@@ -1102,6 +1102,8 @@ pub struct SettingsPatch {
     screen_excluded_apps: Option<Vec<String>>,
     /// `calls` or `all_meetings` (SCR-01): which recordings start with screens on.
     screens_during: Option<crate::settings::ScreensDuring>,
+    /// Screen help's "Looks at": `auto`, `meeting`, `mine` or `ask`; anything else is refused.
+    screen_help_target: Option<String>,
 }
 
 /// A present key becomes `Some(value)`, so an explicit `null` reads as `Some(None)` and a missing key (via
@@ -1163,6 +1165,15 @@ impl SettingsPatch {
         if let Some(v) = &self.screen_target { s.screen_target = crate::settings::screen_target_or_default(Some(v)).to_string(); }
         if let Some(v) = &self.screen_excluded_apps && let Ok(clean) = crate::screens::privacy::clean_excluded(v) { s.screen_excluded_apps = clean; }
         if let Some(v) = self.screens_during { s.screens_during = v; }
+        if let Some(v) = &self.screen_help_target && crate::settings::SCREEN_HELP_TARGETS.contains(&v.as_str()) { s.screen_help_target = v.clone(); }
+    }
+
+    /// Why the patch is refused, before anything changes (pure): for now screen help's "Looks at".
+    fn problem(&self) -> Option<&'static str> {
+        if self.screen_help_target.as_deref().is_some_and(|v| !crate::settings::SCREEN_HELP_TARGETS.contains(&v)) {
+            return Some("Choose the meeting window, my screen, ask me each call or automatic.");
+        }
+        None
     }
 }
 
@@ -1220,6 +1231,9 @@ pub fn update_settings(app: AppHandle, patch: SettingsPatch) -> AppResult<Settin
     if let Some(Err(problem)) = patch.screen_excluded_apps.as_deref().map(crate::screens::privacy::clean_excluded) {
         return Err(AppError::msg(problem));
     }
+    if let Some(problem) = patch.problem() {
+        return Err(AppError::msg(problem));
+    }
     let state = app.state::<AppState>();
     let before = state.settings();
     let hiding_before = before.hide_from_sharing;
@@ -1273,6 +1287,10 @@ pub fn set_shortcut(app: AppHandle, action: Action, accelerator: String) -> AppR
         s.shortcuts.insert(action, accelerator.trim().to_string());
     })?;
     let _ = app.emit("settings:changed", &settings);
+    // The call's keys: held again with the new ones when a call with screen help on holds them now.
+    if Action::DURING_CALLS.contains(&action) {
+        crate::assist::screen_help::keys_changed(&app);
+    }
     Ok(settings)
 }
 
@@ -1282,6 +1300,7 @@ pub fn reset_shortcuts(app: AppHandle) -> AppResult<Settings> {
     let settings = state.update_settings(|s| s.shortcuts = shortcuts::default_map())?;
     *state.shortcut_errors.lock().unwrap() = shortcuts::register_all(&app, &settings.shortcuts);
     let _ = app.emit("settings:changed", &settings);
+    crate::assist::screen_help::keys_changed(&app);
     Ok(settings)
 }
 
@@ -1443,6 +1462,8 @@ pub struct AskPayload {
     pub can_rule: bool,
     /// An AI chat or voice site: "Never for" comes first.
     pub ai: bool,
+    /// A test or exam page (the assessment group): recording only, never the Assistant.
+    pub assessment: bool,
     /// The second look (`ca_mic_prompt_v2`): at the top right, Record + Assistant, 12 s that count as Not now.
     pub v2: bool,
     /// Whether the Assistant can start with it (Live Assist on).
@@ -1467,10 +1488,16 @@ pub async fn ask_answer(app: AppHandle, id: String, answer: String) -> AppResult
     Ok(())
 }
 
-/// The pointer over the unknown-app chip or its menu (`over`), or gone from it: the chip stays while it is there.
+/// The "Record?" prompt's menu open, or its keys' focus in it (`over`), or neither: the prompt stays while it is.
 #[tauri::command]
 pub fn ask_hold(app: AppHandle, id: String, over: bool) {
     crate::detect::hold_ask(&app, &id, over);
+}
+
+/// Undo on "… won't be asked about again" (V23-13): the rules as they were before Never for …, and the prompt goes.
+#[tauri::command]
+pub fn ask_undo(app: AppHandle, id: String) -> AppResult<()> {
+    crate::detect::undo_never(&app, &id)
 }
 
 /// The caption window's Retry: captions were reconnecting or unavailable; one more try (within the start window).
@@ -1745,6 +1772,9 @@ pub struct RecordingState {
     pub assist_running: bool,
     /// A Live Assist start is under way: both buttons say they are busy, and a click shows the card when it comes.
     pub assist_starting: bool,
+    /// The running session's words of the call are on their way: the speech engine's limit on new sessions holds them
+    /// back for up to about a minute (CA-A9). The Live Assist buttons' tip says "Starting…"; they still show the card.
+    pub assist_stream_starting: bool,
     /// The person's storage while a recording runs (contract 2.0.0-al): "urgent" (almost full) or "full", which the
     /// pill says; none otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1808,6 +1838,8 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
         assist_button: crate::assist::live::button_shown(info.as_ref().map(|i| i.mode), crate::ui_flags::cached(&state).is_on("live_assist")),
         assist_running: info.is_some() && state.assist.practice() == Some(false),
         assist_starting: info.is_some() && crate::assist::live::starting(),
+        // The speech engine's busy minute at the start (CA-A9): the buttons say "Starting…" and still work.
+        assist_stream_starting: info.is_some() && state.stream.shown(crate::stt::one_stream::Feature::Assist) == crate::stt::one_stream::Shown::Starting,
     }
 }
 
@@ -2150,7 +2182,11 @@ pub async fn whatsapp_share_voice(app: AppHandle, id: String, text: String, shar
 /// `consentAcknowledged` stays out too: the recording-laws notice is acknowledged by the person using this install, never by a file.
 /// `installId` (v1.6) is this install's own: another computer that imported it would sign in as this one. `signInId`
 /// (2.0.0-p) is this sign-in's: imported, the window would read what it kept for another sign-in as this one's.
-pub const NOT_PORTABLE: [&str; 9] = ["serverUrl", "pins", "deviceId", "deviceName", "installId", "signInId", "clientId", "onboardingDone", "consentAcknowledged"];
+/// Screen help's switch and window (`call_prefs::DEVICE_ONLY`) stay on this computer: never in a file either.
+pub const NOT_PORTABLE: [&str; 11] = [
+    "serverUrl", "pins", "deviceId", "deviceName", "installId", "signInId", "clientId", "onboardingDone", "consentAcknowledged", "assistScreenHelp",
+    "screenHelpTarget",
+];
 /// The `format` marker of an exported settings file.
 pub const SETTINGS_FORMAT: &str = "echoledger-settings";
 
@@ -4074,13 +4110,19 @@ pub async fn screen_help_pick_system(app: AppHandle) -> AppResult<crate::assist:
 
 /// Look at screen (`trigger` `button` or `hotkey`), with the person's question if they typed one.
 #[tauri::command]
-pub async fn screen_help_look(app: AppHandle, question: Option<String>, trigger: Option<String>) -> crate::assist::screen_help::HelpState {
+pub async fn screen_help_look(app: AppHandle, question: Option<String>, trigger: Option<String>, closer: Option<bool>, send_anyway: Option<bool>) -> crate::assist::screen_help::HelpState {
     let trigger = trigger.as_deref().and_then(crate::assist::screen_help::Trigger::parse);
     let trigger = trigger.unwrap_or(crate::assist::screen_help::Trigger::Button);
     let handle = app.clone();
-    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::look(&handle, trigger, question.as_deref().unwrap_or("")))
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::look_with(&handle, trigger, question.as_deref().unwrap_or(""), crate::assist::screen_help::Look { closer: closer.unwrap_or(false), send_anyway: send_anyway.unwrap_or(false) }))
         .await
         .unwrap_or_else(|_| crate::assist::screen_help::state(&app))
+}
+
+/// The person dropped the look the card asked about (Don't send): it is forgotten.
+#[tauri::command]
+pub fn screen_help_drop_look(app: AppHandle) -> crate::assist::screen_help::HelpState {
+    crate::assist::screen_help::drop_held(&app)
 }
 
 /// The prep's switch: screen help on as each call starts (off by default).

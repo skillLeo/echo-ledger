@@ -65,7 +65,7 @@ final class ActivityFeed
     /**
      * Since v1.6 also the person's upgrade request decided, the super admin's new request and unusual use; since v1.7
      * staff asking the person for another payment receipt; since v1.8 a call an app saw but did not record; since STO-D a
-     * storage add-on asked for, approved or declined; since PR-C02 a person past 80% of a Live Assist budget, for staff;
+     * storage add-on asked for, approved or declined; since PR-C02 a person past 80% of a Call Assistant budget, for staff;
      * since PR-H06 the free trial started or ended.
      */
     public const KINDS = ['transcript_ready', 'transcript_failed', 'upload_failed', 'device_paired', 'budget_warn', 'budget_reached', 'shared_with_you',
@@ -130,7 +130,7 @@ final class ActivityFeed
         UsageLedgerEntry::created(fn (UsageLedgerEntry $e) => $feed()->budgetChanged($e));
         // Since v1.6 (P2.6): the server's monthly budget alert for staff.
         UsageLedgerEntry::created(fn () => app(CostAlerts::class)->check());
-        // Since PR-C02: a person's Live Assist spend past 80% of their month's budget, for staff.
+        // Since PR-C02: a person's Call Assistant spend past 80% of their month's budget, for staff.
         UsageLedgerEntry::created(fn (UsageLedgerEntry $e) => app(AssistBudgetAlerts::class)->check($e));
         // Since v1.8 (P0 0.2): an app found a call it did not record. A repeated event is no new row, so no new item.
         MissedRecording::created(fn (MissedRecording $m) => $feed()->missedRecording($m));
@@ -436,7 +436,7 @@ final class ActivityFeed
 
     /**
      * An item made once for [$key] (contract 2.0.0-r's `dedupe_key`, unique per person): while [$user] has one with that
-     * key, nothing changes, and two requests at once still make one. Since PR-C02 the Live Assist budget alert's, one
+     * key, nothing changes, and two requests at once still make one. Since PR-C02 the Call Assistant budget alert's, one
      * per member of staff, person and month. [$actor]: the person it is about (the console shows their avatar beside
      * it). True when it was made now.
      *

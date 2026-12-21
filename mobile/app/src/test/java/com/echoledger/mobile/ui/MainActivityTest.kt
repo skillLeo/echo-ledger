@@ -613,6 +613,49 @@ class MainActivityTest : AppTest() {
     }
 
     @Test
+    fun `in the v2 shell a floating window's Change (open=settings privacy share) opens Privacy and data at the switch`() {
+        serve()
+        server.on("GET", "/api/activity.*", FakeServer.json(200, """{"data":[],"unread_count":0}"""))
+        runBlocking {
+            app.pairLocally(server)
+            app.graph.settings.update {
+                it.copy(
+                    uiFlags = mapOf("ui_v2.shell" to true, "ui_v2.library" to true, "ui_v2.settings" to true),
+                    accountPrivateCalls = true,
+                    privateCallsMigrated = true
+                )
+            }
+            app.graph.library.refresh()
+        }
+        val change = Intent(app, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_OPEN, MainActivity.OPEN_SETTINGS_PREFIX + com.echoledger.mobile.ui.v2.components.SHARE_SETTING)
+        val lit = androidx.compose.ui.test.SemanticsMatcher.expectValue(com.echoledger.mobile.ui.v2.settings.Highlighted, true)
+        val atSwitch =
+            lit and androidx.compose.ui.test.hasAnyDescendant(hasText(app.getString(com.echoledger.mobile.R.string.share_settings_title)))
+        val controller = buildActivity(MainActivity::class.java, change).create()
+        controller.get().simulateBiometrics(false)
+        controller.start().postCreate(null).resume().visible()
+        // Opened cold: Privacy & data, its share section lit and in view.
+        pumpUntil("Privacy & data at the switch") {
+            compose.waitForIdle()
+            compose.onAllNodes(atSwitch).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNode(atSwitch).assertIsDisplayed()
+        // Opened again while the app is open (the usual case: a call is on): the same page again.
+        controller.get().onBackPressedDispatcher.onBackPressed()
+        pumpUntil("Privacy & data closed") {
+            compose.waitForIdle()
+            compose.onAllNodes(atSwitch).fetchSemanticsNodes().isEmpty()
+        }
+        controller.newIntent(change)
+        pumpUntil("Privacy & data at the switch again") {
+            compose.waitForIdle()
+            compose.onAllNodes(atSwitch).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNode(atSwitch).assertIsDisplayed()
+    }
+
+    @Test
     fun `in the v2 shell open=pending (the after-call card's title) opens Activity with the call waiting, not the classic list`() {
         serve()
         server.on("GET", "/api/activity.*", FakeServer.json(200, """{"data":[],"unread_count":0}"""))

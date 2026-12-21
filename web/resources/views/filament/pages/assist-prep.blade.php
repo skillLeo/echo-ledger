@@ -163,7 +163,7 @@
                         @if ($state === 'building')
                             <span class="el-spinner" aria-hidden="true"></span>{{ __('Getting ready…') }}
                         @else
-                            @svg('heroicon-s-sparkles', ['aria-hidden' => 'true', 'style' => 'width:18px;height:18px'])
+                            @svg('heroicon-s-clipboard-document-check', ['aria-hidden' => 'true', 'style' => 'width:18px;height:18px'])
                             {{ in_array($state, ['ready', 'stale', 'failed'], true) ? __('Get ready again') : __('Get ready') }}
                         @endif
                     </button>

@@ -354,7 +354,7 @@ final class AccountExporter
 
         $sessions = [];
         AssistSession::query()->withoutGlobalScopes()->withTrashed()->where('user_id', $user->id)->orderBy('started_at')
-            ->chunkById(50, function (Collection $chunk) use (&$sessions, $json): void {
+            ->chunkById(50, function (Collection $chunk) use (&$sessions, $json, $user): void {
                 foreach ($chunk as $session) {
                     /** @var AssistSession $session */
                     $folder = $this->uniqueName('live-assist/sessions/'.$session->started_at->format('Y-m-d His').' '.($session->practice ? 'Practice' : 'Call'));
@@ -383,7 +383,7 @@ final class AccountExporter
                     $this->addText("{$folder}/session.json", $json($data));
                     $files = ["{$folder}/session.json"];
                     if (is_array($session->report)) {
-                        $this->addText("{$folder}/report.md", AssistRecords::markdown(['session_id' => $session->id, ...$session->report], $this->settings->displayTimezone()));
+                        $this->addText("{$folder}/report.md", AssistRecords::markdown(['session_id' => $session->id, ...$session->report], $this->settings->displayTimezone(), $user));
                         $files[] = "{$folder}/report.md";
                     }
                     $sessions[] = ['id' => $session->id, 'folder' => $folder, 'files' => $files];

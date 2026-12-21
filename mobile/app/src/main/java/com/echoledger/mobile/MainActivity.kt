@@ -429,12 +429,14 @@ class MainActivity : FragmentActivity() {
                 tab = TAB_YOU
                 shellShortcut = ShellOpen(open, shellShortcut.serial + 1)
             }
-            // Since v1.8 (0.3): a settings page (the Phone app's recordings waiting for the person).
+            // Since v1.8 (0.3): a settings page (the Phone app's recordings waiting for the person); since V23-12 also a
+            // setting on its page ("settings:privacy.share", a floating window's Change). The new design opens it too.
             open?.takeIf { it.startsWith(OPEN_SETTINGS_PREFIX) }?.let {
                 showItem(null)
                 showSetup = false
                 settingsPage = it.removePrefix(OPEN_SETTINGS_PREFIX)
                 tab = TAB_YOU
+                shellShortcut = ShellOpen(it, shellShortcut.serial + 1)
             }
             if (open == OPEN_READY) {
                 showReady = true
@@ -644,7 +646,11 @@ class MainActivity : FragmentActivity() {
                 waiting = pending.filter { it.state == "pending_decision" },
                 onOpenWaiting = { showWaiting = true },
                 onSelecting = { librarySelecting = it },
-                scrollToTop = reselected
+                scrollToTop = reselected,
+                onPrivacy = {
+                    settingsPage = com.echoledger.mobile.ui.v2.components.SHARE_SETTING
+                    tab = TAB_YOU
+                }
             ) { showItem(it) }
         }
         val recordTab: @Composable () -> Unit = {

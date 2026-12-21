@@ -58,6 +58,8 @@ export interface SettingsContext {
   callRules?: boolean;
   /** Every window private in calls with its own switch (CA-A4, the ca_privacy_v2 flag). */
   privacyV2?: boolean;
+  /** The Call Assistant's screen help (the ca_screen_help flag): its keys during calls. */
+  screenHelp?: boolean;
 }
 
 /** Whether an entry is offered here and now (Settings' search, the list and the window's search use the same). */
@@ -75,6 +77,7 @@ export function settingsAvailability(ctx: SettingsContext): (entry: SettingEntry
     if (r?.urdu && !ctx.urdu) return false;
     if (r?.callRules && !ctx.callRules) return false;
     if (r?.privacyV2 && !ctx.privacyV2) return false;
+    if (r?.screenHelp && !ctx.screenHelp) return false;
     switch (entry.id) {
       case "key":
       case "key.saved":

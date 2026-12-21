@@ -146,6 +146,7 @@ export function makeSettings(overrides: Partial<Settings> = {}): Settings {
     assistHintLevel: null,
     assistThinking: null,
     assistScreenHelp: false,
+    screenHelpTarget: "auto",
     assistStyleReset: false,
     captionOffset: null,
     captionPlace: null,
@@ -298,7 +299,7 @@ export function makeAfterCallState(overrides: Partial<AfterCallState> = {}): Aft
 
 export function makeAskPayload(overrides: Partial<AskPayload> = {}): AskPayload {
   return {
-    id: "ask-1", name: "chrome.exe", app: "Google Chrome", browser: true, site: "call.example.test", product: null, mark: null, canRule: true, ai: false,
+    id: "ask-1", name: "chrome.exe", app: "Google Chrome", browser: true, site: "call.example.test", product: null, mark: null, canRule: true, ai: false, assessment: false,
     v2: false, assist: false, prep: null, seconds: 8, ...overrides,
   };
 }

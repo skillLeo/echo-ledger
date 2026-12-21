@@ -15,9 +15,14 @@ pub fn tidy(lines: Vec<String>) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
-/// The text on a stored screen (`picture`: its WebP, or any PNG or JPEG); none when there is none, or the system
-/// can't read it. Slow (a few hundred milliseconds): called off the async threads.
-pub fn read_picture(picture: &[u8]) -> Option<String> {
+/// Every line read, trimmed and joined as [`tidy`] does but never cut (pure): screen help's checks read the whole
+/// screen. Empty when nothing readable was found.
+pub fn tidy_whole(lines: Vec<String>) -> String {
+    lines.iter().map(|l| l.trim()).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n")
+}
+
+/// The system's lines on a picture; none when it can't read it.
+fn read_lines(picture: &[u8]) -> Option<Vec<String>> {
     #[cfg(target_os = "macos")]
     let lines = macos::read(picture);
     #[cfg(windows)]
@@ -27,7 +32,19 @@ pub fn read_picture(picture: &[u8]) -> Option<String> {
         let _ = picture;
         None
     };
-    lines.and_then(tidy)
+    lines
+}
+
+/// The text on a stored screen (`picture`: its WebP, or any PNG or JPEG); none when there is none, or the system
+/// can't read it. Slow (a few hundred milliseconds): called off the async threads.
+pub fn read_picture(picture: &[u8]) -> Option<String> {
+    read_lines(picture).and_then(tidy)
+}
+
+/// The whole text on a picture, never cut (screen help's checks before a picture goes): none when the system couldn't
+/// read it, empty when it found nothing to read. Slow: called off the async threads.
+pub fn read_picture_whole(picture: &[u8]) -> Option<String> {
+    read_lines(picture).map(tidy_whole)
 }
 
 #[cfg(target_os = "macos")]
@@ -164,6 +181,19 @@ mod tests {
     fn what_is_not_a_picture_has_no_text() {
         assert_eq!(read_picture(&[]), None);
         assert_eq!(read_picture(b"not a picture at all"), None);
+        assert_eq!(read_picture_whole(&[]), None, "not read: never the same as nothing to read");
+    }
+
+    #[test]
+    fn screen_help_s_checks_read_the_whole_screen() {
+        // A key below 4,000 characters of other text: the kept screens' text stops before it, the checks' never does.
+        let mut lines: Vec<String> = (0..100).map(|n| format!("filler line {n} {}", "x".repeat(40))).collect();
+        lines.push(format!("DB_PASSWORD={}", "hunter2!"));
+        assert!(!crate::screens::secrets::looks_secret(&tidy(lines.clone()).unwrap()), "cut at {MAX_CHARS}");
+        let whole = tidy_whole(lines);
+        assert!(whole.chars().count() > MAX_CHARS);
+        assert!(crate::screens::secrets::looks_secret(&whole));
+        assert_eq!(tidy_whole(vec![" ".into()]), "", "nothing to read");
     }
 
     /// A real slide read by the system on this computer: the words come back as text (Apple Vision on a Mac, Windows OCR

@@ -420,7 +420,7 @@ pub enum ShareLine {
     BlackBox,
     /// Amber: "Visible in Remote Desktop".
     RemoteDesktop,
-    /// Red: "Couldn't hide this from screen shares".
+    /// Red: "Couldn't keep this window private. It may show in screen shares." (the phone's words).
     CouldNotHide,
     /// The warning colour: "Visible · others can see this in screen shares and recordings".
     Visible,
@@ -434,7 +434,7 @@ impl ShareLine {
             ShareLine::MayShow => "Whole-screen shares may show this · share one window or a tab",
             ShareLine::BlackBox => "Others see a black box here",
             ShareLine::RemoteDesktop => "Visible in Remote Desktop",
-            ShareLine::CouldNotHide => "Couldn't hide this from screen shares",
+            ShareLine::CouldNotHide => "Couldn't keep this window private. It may show in screen shares.",
             ShareLine::Visible => "Visible · others can see this in screen shares and recordings",
         }
     }
@@ -480,7 +480,7 @@ impl WindowShare {
             WindowShare::Hidden | WindowShare::NotOpen => "Hidden from screen shares",
             WindowShare::Shown => "Shown in screen shares",
             WindowShare::BlackBox => "Shows as a black box",
-            WindowShare::CouldNotHide => "Couldn't hide this from screen shares",
+            WindowShare::CouldNotHide => "Couldn't keep this window private. It may show in screen shares.",
         }
     }
 }
@@ -691,7 +691,9 @@ mod tests {
         let silent = FakeFlag { keeps: true, read_fails: true, ..FakeFlag::default() };
         assert_eq!(apply(&silent, "assist", true), WindowShare::CouldNotHide);
         assert_eq!(apply(&silent, "assist", false), WindowShare::Shown, "shown on purpose: nothing to hide");
-        assert_eq!(WindowShare::CouldNotHide.badge(), "Couldn't hide this from screen shares");
+        // The phone's words: what failed, then what it means.
+        assert_eq!(WindowShare::CouldNotHide.badge(), "Couldn't keep this window private. It may show in screen shares.");
+        assert_eq!(ShareLine::CouldNotHide.words(), WindowShare::CouldNotHide.badge());
         assert_eq!(WindowShare::Hidden.badge(), "Hidden from screen shares");
         assert_eq!(WindowShare::Shown.badge(), "Shown in screen shares");
         // Older Windows: a black box, said as such.

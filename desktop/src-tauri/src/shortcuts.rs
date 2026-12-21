@@ -30,6 +30,8 @@ pub enum Action {
     TranslateHide,
     /// Screen help's Look at screen: registered only while screen help is on in a call (never in [`Action::ALL`]).
     LookAtScreen,
+    /// The Call Assistant's Help me now: registered only while a session runs (never in [`Action::ALL`]).
+    HelpNow,
 }
 
 impl Action {
@@ -44,6 +46,15 @@ impl Action {
         Action::HideAll,
         Action::CaptureScreen,
     ];
+
+    /// The Call Assistant's keys: chosen in Settings like the others ("Works during calls only"), held only during a call
+    /// with screen help on (`register_live_only`), never with the always-held ones.
+    pub const DURING_CALLS: [Action; 2] = [Action::HelpNow, Action::LookAtScreen];
+
+    /// Held only while its feature runs, never by [`register_all`].
+    pub fn live_only(self) -> bool {
+        matches!(self, Action::TranslateLock | Action::TranslateHide | Action::LookAtScreen | Action::HelpNow)
+    }
 
     /// Defaults (Cmd on macOS). Copying uses Alt+Shift: Ctrl+Shift+C opens DevTools in every browser (B19). Record now
     /// is Ctrl / ⌘ + Alt + R (Phase 1C, chosen by the owner over Ctrl+Shift+R, the browsers' hard reload); on a Mac Safari
@@ -68,6 +79,7 @@ impl Action {
             Action::TranslateLock => "Lock or move Live Translate",
             Action::TranslateHide => "Hide Live Translate",
             Action::LookAtScreen => "Look at screen",
+            Action::HelpNow => "Help me now",
         }
     }
 
@@ -85,6 +97,7 @@ impl Action {
             Action::TranslateLock => Some("CommandOrControl+Shift+T"),
             Action::TranslateHide => Some("CommandOrControl+Shift+H"),
             Action::LookAtScreen => Some(LOOK_KEYS),
+            Action::HelpNow => Some(HELP_KEYS),
         }
     }
 }
@@ -95,20 +108,92 @@ pub const STOP_KEYS: &str = if cfg!(target_os = "macos") { "Control+Alt+Super+R"
 /// Capture screen now: ⌃⌥⌘M on a Mac, Ctrl + Alt + Shift + M elsewhere (three modifiers, like Stop and save).
 pub const CAPTURE_KEYS: &str = if cfg!(target_os = "macos") { "Control+Alt+Super+M" } else { "CommandOrControl+Alt+Shift+M" };
 
+/// Help me now: ⌃⌥H on a Mac (not ⌥⌘H, Hide Others), Ctrl + Alt + H elsewhere.
+pub const HELP_KEYS: &str = "Control+Alt+H";
+
 /// Look at screen: ⌃⌥⌘L on a Mac, Ctrl + Alt + Shift + L elsewhere (three modifiers, clear of every other default).
 pub const LOOK_KEYS: &str = if cfg!(target_os = "macos") { "Control+Alt+Super+L" } else { "CommandOrControl+Alt+Shift+L" };
 
-/// Registers a shortcut held only while its feature runs (Look at screen): its keys as people read them, or none when
-/// another app holds them.
-pub fn register_live_only(app: &AppHandle, action: Action) -> Option<String> {
-    let accelerator = action.default_accelerator()?;
-    let shortcut = parse(accelerator).ok()?;
-    if app.state::<Bindings>().0.lock().unwrap_or_else(|p| p.into_inner()).get(&action) == Some(&shortcut) {
-        return Some(label(accelerator, cfg!(target_os = "macos")));
+/// What became of a live-only shortcut.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Held {
+    /// Held, with its keys as people read them.
+    Keys(String),
+    /// The person cleared its keys in Settings.
+    Cleared,
+    /// Another action, an open app or the system has its keys.
+    Taken,
+}
+
+impl Held {
+    pub fn label(&self) -> Option<String> {
+        match self {
+            Held::Keys(label) => Some(label.clone()),
+            Held::Cleared | Held::Taken => None,
+        }
     }
-    app.global_shortcut().register(shortcut).ok()?;
+}
+
+/// The apps running now, by name (and on a Mac by bundle id too), for the clash check: from the system's list of
+/// running apps on a Mac (no Screen Recording needed), from the windows' processes elsewhere.
+fn running_apps(app: &AppHandle) -> Vec<String> {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app;
+        crate::audio::platform::macos::running_app_names()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        app.state::<crate::AppState>().screens.system().windows(None).into_iter().map(|w| w.facts.process).collect()
+    }
+}
+
+/// Registers a shortcut held only while its feature runs (Help me now and Look at screen during a call).
+pub fn register_live_only(app: &AppHandle, action: Action) -> Held {
+    let map = app.state::<crate::AppState>().settings().shortcuts;
+    if map.get(&action).is_some_and(|own| own.trim().is_empty()) {
+        return Held::Cleared;
+    }
+    let Some(accelerator) = live_accelerator(&map, action, &running_apps(app)) else { return Held::Taken };
+    let Ok(shortcut) = parse(&accelerator) else { return Held::Taken };
+    let held = Held::Keys(label(&accelerator, cfg!(target_os = "macos")));
+    if app.state::<Bindings>().0.lock().unwrap_or_else(|p| p.into_inner()).get(&action) == Some(&shortcut) {
+        return held;
+    }
+    if app.global_shortcut().register(shortcut).is_err() {
+        return Held::Taken;
+    }
     app.state::<Bindings>().0.lock().unwrap_or_else(|p| p.into_inner()).insert(action, shortcut);
-    Some(label(accelerator, cfg!(target_os = "macos")))
+    held
+}
+
+/// Open apps' own shortcuts a live key would take from them (the clash check): the apps (by a word of their name) and
+/// the keys. A JetBrains IDE's Call Hierarchy is ⌃⌥H on a Mac and Ctrl+Alt+H elsewhere; VS Code and Office don't use
+/// Help me now's or Look at screen's keys.
+pub const KNOWN_APP_KEYS: [(&[&str], &str); 1] = [(
+    &["idea", "intellij", "pycharm", "webstorm", "phpstorm", "rider", "goland", "clion", "rubymine", "datagrip", "android studio", "studio64", "fleet"],
+    "Control+Alt+H",
+)];
+
+/// The keys a live-only action is held with (pure): the person's own from Settings (empty: cleared), else its
+/// default; none when another action of theirs has the same keys, or an open app uses them ([`KNOWN_APP_KEYS`]).
+pub fn live_accelerator(map: &HashMap<Action, String>, action: Action, running_apps: &[String]) -> Option<String> {
+    let accelerator = match map.get(&action) {
+        Some(own) => own.trim().to_string(),
+        None => action.default_accelerator()?.to_string(),
+    };
+    if accelerator.is_empty() {
+        return None;
+    }
+    let keys = parse(&accelerator).ok()?;
+    if map.iter().any(|(other, k)| *other != action && parse(k).is_ok_and(|o| o == keys)) {
+        return None;
+    }
+    let running: Vec<String> = running_apps.iter().map(|a| a.to_lowercase()).collect();
+    let app_uses = KNOWN_APP_KEYS.iter().any(|(apps, taken)| {
+        parse(taken).is_ok_and(|t| t == keys) && running.iter().any(|r| apps.iter().any(|a| r.contains(a)))
+    });
+    (!app_uses).then_some(accelerator)
 }
 
 /// Lets go of a shortcut [`register_live_only`] holds: out of the table first, then unregistered with no lock held.
@@ -153,12 +238,27 @@ fn same_keys(a: &str, b: &str) -> bool {
 }
 
 pub fn default_map() -> HashMap<Action, String> {
-    Action::ALL.iter().filter_map(|a| a.default_accelerator().map(|s| (*a, s.to_string()))).collect()
+    Action::ALL.iter().chain(&Action::DURING_CALLS).filter_map(|a| a.default_accelerator().map(|s| (*a, s.to_string()))).collect()
 }
 
 /// Shortcuts added after the first version: a settings file from before one gets its default (a cleared one is kept
 /// as an empty accelerator, so it stays cleared).
-pub const ADDED_LATER: [Action; 3] = [Action::RecordNow, Action::HideAll, Action::CaptureScreen];
+pub const ADDED_LATER: [Action; 5] = [Action::RecordNow, Action::HideAll, Action::CaptureScreen, Action::HelpNow, Action::LookAtScreen];
+
+/// Why keys chosen in Settings for `action` are refused (pure): another EchoLedger action of the person's has the same
+/// keys (the always-held ones and the call's alike). None for keys that are free, or none at all (cleared).
+pub fn chosen_keys_problem(map: &HashMap<Action, String>, action: Action, accelerator: &str) -> Option<String> {
+    if accelerator.trim().is_empty() {
+        return None;
+    }
+    let keys = match parse(accelerator) {
+        Ok(keys) => keys,
+        Err(e) => return Some(e),
+    };
+    map.iter()
+        .any(|(other, k)| *other != action && parse(k).is_ok_and(|o| o == keys))
+        .then(|| "That shortcut is already used by another EchoLedger action.".to_string())
+}
 
 /// Parses an accelerator ("Ctrl+Shift+Space"); pure wrapper around the plugin's FromStr.
 pub fn parse(accelerator: &str) -> Result<Shortcut, String> {
@@ -194,7 +294,7 @@ pub fn label(accelerator: &str, macos: bool) -> String {
 pub fn duplicates(map: &HashMap<Action, String>) -> Vec<Action> {
     let mut seen: HashMap<Shortcut, Action> = HashMap::new();
     let mut dupes = Vec::new();
-    for action in Action::ALL {
+    for action in Action::ALL.into_iter().chain(Action::DURING_CALLS) {
         if let Some(Ok(shortcut)) = map.get(&action).map(|s| parse(s))
             && seen.insert(shortcut, action).is_some()
         {
@@ -265,6 +365,15 @@ pub fn register_all(app: &AppHandle, map: &HashMap<Action, String>) -> Vec<(Acti
 
 /// Rebinds one action: registers the new accelerator before dropping the old one (old survives failures).
 pub fn rebind(app: &AppHandle, action: Action, accelerator: &str) -> Result<(), String> {
+    if let Some(problem) = chosen_keys_problem(&app.state::<crate::AppState>().settings().shortcuts, action, accelerator) {
+        return Err(problem);
+    }
+    // The call's keys are only kept here; held during a call, they are let go now and held again with the new keys
+    // once they are saved (`commands::set_shortcut`).
+    if action.live_only() {
+        unregister_live_only(app, action);
+        return Ok(());
+    }
     let gs = app.global_shortcut();
     let old = app.state::<Bindings>().0.lock().unwrap().get(&action).copied();
     if accelerator.trim().is_empty() {
@@ -331,6 +440,65 @@ mod tests {
         // Every unregister goes through `take`: never the plugin's `unregister_all` (it holds its table while it waits).
         let source = include_str!("shortcuts.rs").split("#[cfg(test)]").next().unwrap().to_string() + include_str!("translate/mod.rs");
         assert!(!source.contains(".unregister_all("));
+    }
+
+    #[test]
+    fn help_now_and_look_at_screen_clash_with_no_editor_office_or_action_default() {
+        assert_eq!(Action::HelpNow.default_accelerator(), Some("Control+Alt+H"));
+        assert_eq!(label("Control+Alt+H", true), "⌃⌥H");
+        assert_eq!(label("Control+Alt+H", false), "Ctrl + Alt + H");
+        for action in [Action::HelpNow, Action::LookAtScreen] {
+            let keys = parse(action.default_accelerator().unwrap()).unwrap();
+            assert!(!Action::ALL.contains(&action), "live only: never in Settings' always-held list");
+            let _ = keys;
+            for other in Action::ALL.iter().chain(&[Action::TranslateLock, Action::TranslateHide]) {
+                assert_ne!(Some(keys), other.default_accelerator().map(|k| parse(k).unwrap()), "{action:?} and {other:?}");
+            }
+        }
+        // The person's own keys win, unless they clash with another action of theirs.
+        let none: Vec<String> = Vec::new();
+        let mut map = default_map();
+        map.insert(Action::HelpNow, "Control+Alt+J".into());
+        assert_eq!(live_accelerator(&map, Action::HelpNow, &none), Some("Control+Alt+J".to_string()));
+        map.insert(Action::HelpNow, map[&Action::Mark].clone());
+        assert_eq!(live_accelerator(&map, Action::HelpNow, &none), None, "the same keys as Bookmark: not held");
+        map.insert(Action::HelpNow, String::new());
+        assert_eq!(live_accelerator(&map, Action::HelpNow, &none), None, "cleared: not held");
+        assert_eq!(live_accelerator(&default_map(), Action::LookAtScreen, &none), Some(LOOK_KEYS.to_string()));
+        assert_eq!(live_accelerator(&default_map(), Action::HelpNow, &none), Some("Control+Alt+H".to_string()));
+        // The clash check: an open app that uses the same keys (a JetBrains IDE's Call Hierarchy is ⌃⌥H / Ctrl+Alt+H) keeps
+        // them; Help me now isn't held then (Settings can give it others). VS Code and Office don't use them.
+        assert_eq!(live_accelerator(&default_map(), Action::HelpNow, &["PhpStorm".to_string()]), None);
+        assert_eq!(live_accelerator(&default_map(), Action::HelpNow, &["Code".to_string(), "Microsoft Word".to_string(), "WINWORD".to_string()]), Some("Control+Alt+H".to_string()));
+        assert_eq!(live_accelerator(&default_map(), Action::LookAtScreen, &["PhpStorm".to_string()]), Some(LOOK_KEYS.to_string()));
+        // A Mac lists running apps by bundle id too (no Screen Recording needed).
+        assert_eq!(live_accelerator(&default_map(), Action::HelpNow, &["com.jetbrains.intellij".to_string()]), None);
+        assert_eq!(Held::Keys("⌃⌥H".into()).label().as_deref(), Some("⌃⌥H"));
+        assert_eq!(Held::Taken.label(), None);
+        assert_eq!(Held::Cleared.label(), None);
+    }
+
+    #[test]
+    fn keys_chosen_in_settings_for_the_call_are_the_ones_held_during_it() {
+        // Settings' rows for Help me now and Look at screen: the keys chosen there are what the call holds.
+        let mut map = default_map();
+        assert_eq!(map[&Action::HelpNow], HELP_KEYS);
+        assert_eq!(map[&Action::LookAtScreen], LOOK_KEYS);
+        for action in Action::DURING_CALLS {
+            assert!(action.live_only() && !Action::ALL.contains(&action));
+            assert!(ADDED_LATER.contains(&action), "a settings file from before gets its keys");
+            assert_eq!(chosen_keys_problem(&map, action, "Control+Alt+J"), None);
+            map.insert(action, "Control+Alt+J".into());
+            assert_eq!(live_accelerator(&map, action, &[]).as_deref(), Some("Control+Alt+J"), "{action:?}");
+            map.insert(action, action.default_accelerator().unwrap().into());
+        }
+        // The same conflict check as the other rows: another action's keys are refused, both ways.
+        assert!(chosen_keys_problem(&map, Action::HelpNow, &map[&Action::Mark].clone()).is_some());
+        assert!(chosen_keys_problem(&map, Action::Mark, HELP_KEYS).is_some(), "an always-held action can't take the call's keys");
+        assert!(chosen_keys_problem(&map, Action::HelpNow, "").is_none(), "cleared");
+        assert!(duplicates(&default_map()).is_empty());
+        map.insert(Action::LookAtScreen, HELP_KEYS.into());
+        assert_eq!(duplicates(&map), vec![Action::LookAtScreen]);
     }
 
     #[test]
