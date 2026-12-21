@@ -214,6 +214,19 @@ pub async fn pick_client_files(app: &AppHandle) -> Vec<PathBuf> {
     chosen.flatten().unwrap_or_default().iter().map(|f| f.path().to_path_buf()).collect()
 }
 
+/// Get ready's 📎 (V23-22): several files at once, of the types a box takes (`assist::prep::FILE_EXTENSIONS`). Empty
+/// when cancelled.
+#[cfg(any(windows, target_os = "macos"))]
+pub async fn pick_prep_files(app: &AppHandle) -> Vec<PathBuf> {
+    let chosen = file_dialog(app, |dialog| dialog.set_title("Attach").add_filter("PDF, Word, photos and text", &crate::assist::prep::FILE_EXTENSIONS).pick_files()).await;
+    chosen.flatten().unwrap_or_default().iter().map(|f| f.path().to_path_buf()).collect()
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+pub async fn pick_prep_files(_app: &AppHandle) -> Vec<PathBuf> {
+    Vec::new()
+}
+
 /// The profile picture picker (2.0.0-l): one photo; `None` when cancelled.
 #[cfg(any(windows, target_os = "macos"))]
 pub async fn pick_avatar(app: &AppHandle) -> Option<PathBuf> {

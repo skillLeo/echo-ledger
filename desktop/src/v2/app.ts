@@ -11,6 +11,7 @@ export { SettingsPagesV2 } from "./settings/pages/SettingsPagesV2";
 export { HomeV2 } from "./home/HomeV2";
 export { LiveV2 } from "./live/LiveV2";
 export { CoachV2 } from "./live/CoachV2";
+export { Hub as AssistantHub } from "./assistant/Hub";
 export { LiveAssistClassic } from "./live/LiveAssistSection";
 export { AskV2 } from "./ask/AskV2";
 export { WorkspaceV2 } from "./workspace/WorkspaceV2";
