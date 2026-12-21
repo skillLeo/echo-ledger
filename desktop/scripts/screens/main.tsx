@@ -608,6 +608,8 @@ const commands: Record<string, (args: Args) => unknown> = {
   client_ask: () => ({ data: ANSWER }),
   // Helpful, Not helpful and Report this answer (PR-H08): the server keeps it.
   ai_feedback: () => ({ id: "fb_1" }),
+  // `&mic=never_failed`: Never for … couldn't be saved (the settings file not written): the prompt's line says so.
+  ...(params.get("mic") === "never_failed" ? { ask_answer: ({ answer }: Args) => (answer === "never" ? Promise.reject(new Error("Couldn't save your settings.")) : null) } : {}),
   // `&pagemenus=1`: no system menus here, so a menu is drawn by the page (Record's, to see its items).
   ...(params.get("pagemenus") === "1" ? { native_menu_popup: () => Promise.reject(new Error("No system menus in the fixture")) } : {}),
   // A noise filter holds the microphone all the time, beside the Meet tab and an editor (D-014).
@@ -1063,9 +1065,10 @@ async function render() {
       <div className="screens-window" style={{ width: 560, height: params.get("share") ? 168 : 150 }}><OverlayApp /></div>
     </div>,
   );
-  // "&mic=app|meet|site|tab|prep|exam|never" (CA-A6, V23-13): the "Record?" prompt's second look as the core sends it for
-  // Slack, Google Meet in Chrome, claude.ai in Chrome (an AI site; "never": after Never for it), a Chrome tab whose site
-  // can't be told, Meet with a prep ready, and a test page (hackerrank.com).
+  // "&mic=app|meet|site|tab|prep|exam|never|never_failed" (CA-A6, V23-13): the "Record?" prompt's second look as the core
+  // sends it for Slack, Google Meet in Chrome, claude.ai in Chrome (an AI site; "never": after Never for it;
+  // "never_failed": Never for it not saved), a Chrome tab whose site can't be told, Meet with a prep ready, and a test
+  // page (hackerrank.com).
   const mic = params.get("mic");
   if (mic) {
     const base = { id: `mic-${mic}`, name: "com.google.Chrome", app: "Google Chrome", browser: true, site: null as string | null, product: null as string | null, mark: null as string | null,
@@ -1073,7 +1076,7 @@ async function render() {
     const payload = mic === "app" ? { ...base, name: "com.tinyspeck.slackmacgap", app: "Slack", browser: false, mark: "slack" }
       : mic === "meet" ? { ...base, site: "meet.google.com", product: "Google Meet", mark: "google_meet" }
         : mic === "prep" ? { ...base, site: "meet.google.com", product: "Google Meet", mark: "google_meet", prep: { id: "p1", title: "Mehran Foods call" } }
-          : mic === "site" || mic === "never" ? { ...base, site: "claude.ai", ai: true }
+          : mic === "site" || mic === "never" || mic === "never_failed" ? { ...base, site: "claude.ai", ai: true }
             : mic === "exam" ? { ...base, site: "hackerrank.com", assessment: true }
             : { ...base, canRule: false };
     window.setTimeout(() => void emit("ask:show", payload), 600);
