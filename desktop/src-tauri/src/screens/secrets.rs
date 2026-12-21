@@ -68,13 +68,14 @@ fn is_name(text: &str) -> bool {
     text.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// A value that only stands for one kept elsewhere (pure): `${SECRET}`, `$DB_PASS`, `{{ secrets.TOKEN }}`, `%s`,
-/// `<password>`, or one masked (`***`, `••••`).
+/// A value that only stands for one kept elsewhere (pure): `${SECRET}`, `$DB_PASS`, `{{ secrets.TOKEN }}`, a format
+/// string's `{password}`, `%s`, `<password>`, or one masked (`***`, `••••`).
 fn placeholder(value: &str) -> bool {
     let v = value.trim_matches(['"', '\'']);
     v.is_empty()
         || v.starts_with("${")
         || v.starts_with("{{")
+        || v.strip_prefix('{').and_then(|v| v.strip_suffix('}')).is_some_and(is_name)
         || v.starts_with('%')
         || (v.starts_with('$') && is_name(&v[1..]))
         || (v.starts_with('<') && v.ends_with('>'))
@@ -82,9 +83,14 @@ fn placeholder(value: &str) -> bool {
 }
 
 /// A variable named after the password (`hashedPassword`, `new_password`, `passwordHash`): letters and underscores
-/// only, the key word in it and more besides. A password with digits or symbols is never one.
+/// only, the key word in it, joined to more as names are (a lower-case letter then an upper-case one, or an underscore
+/// between letters). `rootpassword` or `secretpassword` has no joint: a value. A password with digits or symbols is
+/// never one.
 fn named_after(value: &str, word: &str) -> bool {
-    value.len() > word.len() && value.chars().all(|c| c.is_ascii_alphabetic() || c == '_') && value.to_lowercase().contains(&word.to_lowercase())
+    let chars: Vec<char> = value.chars().collect();
+    let joint = chars.windows(2).any(|w| w[0].is_ascii_lowercase() && w[1].is_ascii_uppercase())
+        || chars.windows(3).any(|w| w[0].is_ascii_alphabetic() && w[1] == '_' && w[2].is_ascii_alphabetic());
+    value.len() > word.len() && joint && value.chars().all(|c| c.is_ascii_alphabetic() || c == '_') && value.to_lowercase().contains(&word.to_lowercase())
 }
 
 /// Whether the unquoted value after a password key is one (pure). Only clear code shapes are not:
@@ -93,8 +99,9 @@ fn named_after(value: &str, word: &str) -> bool {
 /// - a name closing a parameter list (`check(password=pw)`);
 /// - a call, an index, a method or a field (`getenv(…)`, `os.environ[…]`, `$request->input(…)`, `req.body.password`),
 ///   a variable (`$password`, `${SECRET}`) or a word such as `null`;
-/// - a variable named after it (`password: hashedPassword`, `user.password = newPassword;`), but for an environment
-///   file's own upper-case key.
+/// - a variable named after it ([`named_after`]: `password: hashedPassword`, `user.password = newPassword;`), only for
+///   a key with a lower-case letter: an all-caps key (`MYSQL_ROOT_PASSWORD: …`, `- POSTGRES_PASSWORD=…`) always holds
+///   a value, whatever comes before it or separates it.
 ///
 /// A connection string's password (`Server=x;Pwd=abc;`, `?user=a&password=b`) and anything on an environment file's
 /// line that isn't a call, an index or a variable are always values, as is every other word, with digits or symbols
@@ -132,11 +139,13 @@ fn unquoted_is_secret(text: &str, word: &regex::Match, separator: &str, value: &
     if v.contains(['(', '[']) || v.contains("->") || v.starts_with("${") || (v.starts_with('$') && is_name(&v[1..])) {
         return false;
     }
+    // A variable named after it is code, but never for an all-caps key (`DB_PASSWORD=MyPasswordValue`).
+    let lower_key = text[key_start..word.end()].chars().any(|c| c.is_ascii_lowercase());
+    if lower_key && named_after(bare.trim_end_matches(';'), word.as_str()) {
+        return false;
+    }
     let env_line = separator == "=" && ENV_LINE.as_ref().is_some_and(|re| re.is_match(&text[line_start..key_start]));
-    // A variable named after it is code, but for an environment file's own key (`DB_PASSWORD=MyPasswordValue`).
-    let named = named_after(bare.trim_end_matches(';'), word.as_str());
-    let env_key = !text[key_start..word.end()].chars().any(|c| c.is_ascii_lowercase());
-    (env_line && (env_key || !named)) || !(FIELD.as_ref().is_some_and(|re| re.is_match(v)) || named)
+    env_line || !FIELD.as_ref().is_some_and(|re| re.is_match(v))
 }
 
 /// An address that carries its password (`scheme://user:password@host`), never one standing for it elsewhere.
@@ -228,6 +237,17 @@ mod tests {
             // holds a value whatever it reads like.
             "password = MyPassword1".to_string(),
             "DB_PASSWORD=MyPasswordValue".to_string(),
+            // A word with the key word in it but no name's joint is a value, whatever the file: YAML, a compose list,
+            // Java properties, an ini file, an environment file, a connection string.
+            "MYSQL_ROOT_PASSWORD: rootpassword".to_string(),
+            "      - POSTGRES_PASSWORD=mypassword".to_string(),
+            "spring.datasource.password=adminpassword".to_string(),
+            "password=secretpassword".to_string(),
+            "DB_PASSWORD=secretpassword".to_string(),
+            "MYSQL_PWD=adminpassword".to_string(),
+            "Server=x;Pwd=mypassword;".to_string(),
+            // An all-caps key holds a value even when it reads like a name.
+            "MYSQL_ROOT_PASSWORD: rootPassword".to_string(),
         ]
     }
 
@@ -282,6 +302,7 @@ mod tests {
             "https://example.com:8080/login",
             "postgres://%s:%s@%s/%s",
             "amqp://guest:<password>@queue:5672/",
+            "url = f\"postgresql://{user}:{password}@{host}/{db}\"",
             // Secret and token lines with no value, a placeholder, or code reading it.
             "JWT_SECRET=",
             "GITHUB_TOKEN=${{ secrets.GITHUB_TOKEN }}",
