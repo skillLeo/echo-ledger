@@ -3371,5 +3371,13 @@
   "Captions are hidden from screen shares unless you show them from their badge, until they close.": "کیپشنز اسکرین شیئرز سے چھپے رہتے ہیں، سوائے اس کے کہ آپ انہیں ان کے بیج سے دکھائیں، اور یہ ان کے بند ہونے تک رہتا ہے۔",
   "Captions are private: hidden from screen shares and recordings unless you make them visible with their switch, until they close or the call ends.": "کیپشنز نجی ہیں: اسکرین شیئرز اور ریکارڈنگز سے چھپے رہتے ہیں، جب تک آپ انہیں ان کے سوئچ سے نظر آنے والا نہ بنائیں، ان کے بند ہونے یا کال ختم ہونے تک۔",
   "If you share your whole screen in Zoom, Meet, Teams, Slack or WhatsApp and it isn't confirmed on this Mac, private windows step off the screen until the share ends.": "اگر آپ Zoom، Meet، Teams، Slack یا WhatsApp میں پوری اسکرین شیئر کریں اور اس Mac پر اس کی تصدیق نہ ہوئی ہو، تو نجی ونڈوز شیئر ختم ہونے تک اسکرین سے ہٹ جاتی ہیں۔",
-  "On Windows, EchoLedger's windows (the pill, captions and Call Assistant too) are also hidden from your own screen shares for the whole recording.": "Windows پر EchoLedger کی ونڈوز (پِل، کیپشنز اور کال اسسٹنٹ بھی) پوری ریکارڈنگ کے دوران آپ کی اپنی اسکرین شیئرنگ سے بھی چھپی رہتی ہیں۔"
+  "On Windows, EchoLedger's windows (the pill, captions and Call Assistant too) are also hidden from your own screen shares for the whole recording.": "Windows پر EchoLedger کی ونڈوز (پِل، کیپشنز اور کال اسسٹنٹ بھی) پوری ریکارڈنگ کے دوران آپ کی اپنی اسکرین شیئرنگ سے بھی چھپی رہتی ہیں۔",
+  "Your turn · Question :index of :total": "آپ کی باری · سوال :index از :total",
+  "Next question": "اگلا سوال",
+  "Getting your first question…": "آپ کا پہلا سوال آ رہا ہے…",
+  "Practice done": "مشق مکمل",
+  "Questions asked: :count": "پوچھے گئے سوال: :count",
+  "Practice again": "دوبارہ مشق کریں",
+  "Practice starts when nothing is recording. Stop the recording first.": "مشق تب شروع ہوتی ہے جب کچھ ریکارڈ نہ ہو رہا ہو۔ پہلے ریکارڈنگ روکیں۔",
+  "The microphone is off for EchoLedger, so practice can't hear you. Allow it in your computer's privacy settings.": "EchoLedger کے لیے مائیکروفون بند ہے، اس لیے مشق آپ کو سن نہیں سکتی۔ اپنے کمپیوٹر کی پرائیویسی کی ترتیبات میں اس کی اجازت دیں۔"
 }

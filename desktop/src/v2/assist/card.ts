@@ -80,12 +80,17 @@ export type CardState = {
   /** Practice (V23-08): the question to answer now, and once every one was asked, how many. */
   practiceQuestion: { id: string; index: number; total: number; text: string } | null;
   practiceDone: { asked: number } | null;
+  /** Next question was pressed: its button waits for the relay's answer (a question, done, or an error). */
+  practiceAsking: boolean;
+  /** The prep the session started from (the core's `started`): Practice again starts it again. */
+  prepId: string | null;
 };
 
 export const EMPTY_CARD: CardState = {
   sessionId: null, rewrites: null, title: null, sourceApp: null, startedAt: null, model: null, connected: false, practice: false, meetingType: null, mode: "balanced", requestedMode: null, allowedModes: [], suggestions: [], shownId: null, turns: {},
   captions: [], modeChange: null, error: null, skipped: false, budget: { left: null, total: null }, ended: false,
   offer: null, sessionActive: null, pendingStart: null, thinking: { level: "less", waits: null }, practiceQuestion: null, practiceDone: null,
+  practiceAsking: false, prepId: null,
 };
 
 /** A thinking level's name, in the window's language. */
@@ -199,6 +204,7 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
         ...EMPTY_CARD, thinking: state.thinking,
         sessionId: m.session_id, practice: m.practice === true, mode: m.mode, allowedModes: m.allowed_modes ?? [], meetingType: m.meeting_type ?? null,
         title: m.title?.trim() || null, sourceApp: m.source_app || null, startedAt: m.started_at ? Date.parse(m.started_at) || null : null,
+        prepId: m.prep_id || null,
       };
     case "ready": {
       // Resumed: a suggestion that was streaming when the connection dropped gets no end; it leaves the card.
@@ -264,7 +270,9 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       const next = m.suggestion_id ? patch(state, m.suggestion_id, (x) => ({ ...x, text: "", status: "failed" })) : state;
       if (m.code === "session_active") return { ...next, sessionActive: sessionActiveOf(m), error: null };
       // Whether the card says anything doesn't depend on the language; its words are found when it is drawn.
-      return errorWords(m.code, m.retry) === null ? next : { ...next, error: { code: m.code, retry: m.retry, fatal: m.fatal, suggestionId: m.suggestion_id } };
+      // Next question may be pressed again after any error (practice_busy, a question that couldn't be written).
+      const asked = { ...next, practiceAsking: false };
+      return errorWords(m.code, m.retry) === null ? asked : { ...asked, error: { code: m.code, retry: m.retry, fatal: m.fatal, suggestionId: m.suggestion_id } };
     }
     // The stream is live again: what it said about not hearing the call goes; any other error stays.
     case "hearing":
@@ -277,16 +285,16 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
     case "budget":
       return { ...state, budget: { left: m.seconds_left, total: m.seconds_total } };
     case "ended":
-      return { ...state, ended: true };
+      return { ...state, ended: true, practiceAsking: false };
     // Practice (V23-08): the question takes the card's practice area (and is Them's turn, for the answer's question line).
     case "practice_question":
       return {
-        ...state, practiceDone: null,
+        ...state, practiceDone: null, practiceAsking: false,
         practiceQuestion: { id: m.question_id, index: m.index, total: m.total, text: m.text },
         turns: m.turn_id ? { ...state.turns, [m.turn_id]: m.text } : state.turns,
       };
     case "practice_done":
-      return { ...state, practiceQuestion: null, practiceDone: { asked: m.asked } };
+      return { ...state, practiceQuestion: null, practiceDone: { asked: m.asked }, practiceAsking: false };
     // Screen help's (screenHelp/): its own panel reads them.
     case "screen_answer":
     case "say_delta":

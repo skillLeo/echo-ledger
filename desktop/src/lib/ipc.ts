@@ -1024,7 +1024,9 @@ export interface AssistStarted {
   practice: boolean;
 }
 export type AssistSendKind = "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "cancel"
-  | "deeper" | "translate_roman_urdu" | "translate_arabic";
+  | "deeper" | "translate_roman_urdu" | "translate_arabic"
+  /** Practice's Next question (V23-08). */
+  | "practice_next";
 export interface AssistCardSettings {
   mode?: AssistMode;
   hint_level?: AssistHintLevel;

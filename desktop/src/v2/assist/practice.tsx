@@ -24,18 +24,28 @@ export function PracticeArea({ state, actions }: { state: CardState; actions: Pr
   }
   const q = state.practiceQuestion;
   if (!q) {
+    // Before question 1: it says it is coming; an error meanwhile (said in the answer area) lets the person ask again.
+    const again = state.connected && !!state.error && !state.practiceAsking;
     return (
       <div className="el-assist__practice" data-testid="practice-waiting" role="status">
-        <p className="el-caption">{state.connected ? t("Getting your first question…") : t("Connecting…")}</p>
+        {again ? (
+          <div className="el-assist__practice-actions">
+            <Button size="sm" onClick={actions.onNext}>{t("Next question")}</Button>
+          </div>
+        ) : (
+          <p className="el-caption">{state.connected ? t("Getting your first question…") : t("Connecting…")}</p>
+        )}
       </div>
     );
   }
   return (
-    <div className="el-assist__practice" data-testid="practice-question" aria-live="polite">
+    <div className="el-assist__practice" data-testid="practice-question">
       <p className="el-caption el-assist__practice-turn">{t("Your turn · Question :index of :total", { index: q.index, total: q.total })}</p>
-      <p className="el-assist__practice-question" dir="auto">{q.text}</p>
+      {/* Read out as each one comes. */}
+      <p className="el-assist__practice-question" dir="auto" aria-live="polite">{q.text}</p>
       <div className="el-assist__practice-actions">
-        <Button size="sm" onClick={actions.onNext}>{t("Next question")}</Button>
+        {/* Waits for the next question once pressed (in place: nothing moves under the pointer). */}
+        <Button size="sm" loading={state.practiceAsking} onClick={actions.onNext}>{t("Next question")}</Button>
       </div>
     </div>
   );

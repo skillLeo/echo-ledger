@@ -16,6 +16,7 @@ import { AnswerFeedback } from "../ask/AnswerFeedback";
 import type { HintLevel, SendKind } from "./adapter";
 import type { AssistCardActions } from "./AssistCard";
 import { fitWholeLines } from "./AssistCard";
+import { PracticeArea } from "./practice";
 import { errorText, modeNote, offerQuestion, sessionActiveWords, shown, type CardState, type Suggestion } from "./card";
 
 /** The marks a key word comes in (⟦ ⟧, CA-A3) or, from an older relay, bold (`**`). */
@@ -239,7 +240,11 @@ export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, sh
   const s = shown(state);
   const controls = state.thinking.waits !== null;
   const writing = s?.status === "streaming";
-  const question = s?.turnId ? state.turns[s.turnId] : null;
+  // In a practice the question is in its own area above: the hint never says it twice.
+  const turnText = s?.turnId ? state.turns[s.turnId] : null;
+  const question = turnText && turnText !== state.practiceQuestion?.text ? turnText : null;
+  // A practice that asked every question shows Practice done alone.
+  const done = state.practice && !!state.practiceDone;
   const captionsOnly = state.mode === "captions_only";
   const older: Suggestion[] = state.suggestions.filter((x) => x.id !== state.shownId && x.text && x.status === "done").reverse();
   const note = state.modeChange ? modeNote(state.modeChange.mode, state.modeChange.reason) : null;
@@ -372,7 +377,8 @@ export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, sh
           {shareNote}
           {note && <p className="el-assist__mode el-caption" role="status">{note}</p>}
           {sessionActive}
-          <div className="el-assist__body" ref={body} data-below={below || undefined} tabIndex={0} aria-label={t("Answer")} data-testid="assist-answer">
+          <PracticeArea state={state} actions={{ onNext: () => actions.onPracticeNext?.(), onAgain: () => actions.onPracticeAgain?.(), onClose: actions.onHide }} />
+          {!done && <div className="el-assist__body" ref={body} data-below={below || undefined} tabIndex={0} aria-label={t("Answer")} data-testid="assist-answer">
             <div className="el-assist__said" aria-live="polite" aria-busy={writing}>
               {question && <p className="el-assist__question el-caption" dir="auto" lang={scriptLang(question)}>{question}</p>}
               {captionsOnly ? null : s?.text ? (
@@ -426,9 +432,9 @@ export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, sh
                 ))}
               </ol>
             )}
-          </div>
+          </div>}
         </div>
-        {!captionsOnly && (
+        {!captionsOnly && !done && (
           <div className="el-assist__actions el-assist__chips">
             {/* Only the rewrites this relay takes (its ready.rewrites); each waits for an answer. */}
             {chips.shorter && <Button size="sm" disabled={!hasAnswer} onClick={() => send("shorter")}>{t("Shorter")}</Button>}

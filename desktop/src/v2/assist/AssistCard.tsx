@@ -14,6 +14,7 @@ import { isRtl, lineDir, t, tc, useLanguage } from "../../i18n";
 import { Button, Icons, Progress, Segmented } from "../components";
 import { AnswerFeedback } from "../ask/AnswerFeedback";
 import { CONSENT_LINE, THINKING_LEVELS, type AssistMode, type HintLevel, type SendKind, type Thinking } from "./adapter";
+import { PracticeArea } from "./practice";
 import { boldParts, errorText, modeLabel, modeNote, offerQuestion, parseSuggestion, sessionActiveWords, shown, thinkingWords, waitWords, type CardState, type ParsedSuggestion } from "./card";
 
 export { CONSENT_LINE } from "./adapter";
@@ -77,6 +78,9 @@ export type AssistCardActions = {
   /** 409 session_active: end the running session and start this one; or keep it running (closing the card too). */
   onEndAndStart: () => void;
   onKeepRunning: () => void;
+  /** Practice (V23-08): Next question, and Practice again once it is done (its Close is the card's ×). */
+  onPracticeNext?: () => void;
+  onPracticeAgain?: () => void;
 };
 
 /**
@@ -169,7 +173,11 @@ export function AssistCard({ state, hint, muted, badge, offerBadge = false, shar
   // One rewrite at a time: none while the card's suggestion is still being written.
   const writing = s?.status === "streaming";
   const parsed = s?.text ? parseSuggestion(s.text) : null;
-  const question = s?.turnId ? state.turns[s.turnId] : null;
+  // In a practice the question is in its own area above: the hint never says it twice.
+  const turnText = s?.turnId ? state.turns[s.turnId] : null;
+  const question = turnText && turnText !== state.practiceQuestion?.text ? turnText : null;
+  // A practice that asked every question shows Practice done alone.
+  const done = state.practice && !!state.practiceDone;
   const captionsOnly = state.mode === "captions_only";
   const heardNothing = state.captions.length === 0 && Object.keys(state.turns).length === 0;
   const modes = state.allowedModes;
@@ -269,8 +277,9 @@ export function AssistCard({ state, hint, muted, badge, offerBadge = false, shar
       )}
       {note && <p className="el-assist__mode el-caption" role="status">{note}</p>}
       {sessionActive}
+      <PracticeArea state={state} actions={{ onNext: () => actions.onPracticeNext?.(), onAgain: () => actions.onPracticeAgain?.(), onClose: actions.onHide }} />
 
-      <div className="el-assist__body" ref={body} data-below={below || undefined} tabIndex={below ? 0 : undefined}>
+      {!done && <div className="el-assist__body" ref={body} data-below={below || undefined} tabIndex={below ? 0 : undefined}>
       {/* What is said is read out as it comes; the feedback row after it is not part of that. */}
       <div className="el-assist__said" aria-live="polite" aria-busy={s?.status === "streaming"}>
         {question && <p className="el-assist__question el-caption" dir="auto" title={question}>{question}</p>}
@@ -310,9 +319,9 @@ export function AssistCard({ state, hint, muted, badge, offerBadge = false, shar
       {!captionsOnly && parsed?.first && s?.status === "done" && (
         <AnswerFeedback key={s.id} compact surface={state.practice ? "practice" : "live_assist"} answer={s.text} />
       )}
-      </div>
+      </div>}
 
-      {!captionsOnly && (
+      {!captionsOnly && !done && (
         <div className="el-assist__actions">
           <Button size="sm" variant="primary" disabled={helpWaiting} onClick={() => actions.onSend("help_now")}>{t("Help me now")}</Button>
           {(controls && !moreRewrites ? rewrites.slice(0, IN_ROW) : rewrites).map((r) => (
@@ -325,7 +334,7 @@ export function AssistCard({ state, hint, muted, badge, offerBadge = false, shar
           )}
         </div>
       )}
-      {!captionsOnly && state.thinking.waits && (
+      {!captionsOnly && !done && state.thinking.waits && (
         <div className="el-assist__thinking">
           <span className="el-caption" aria-hidden>{t("Thinking")}</span>
           <Segmented label={t("Thinking")} value={state.thinking.level} onChange={actions.onThinking}
@@ -334,7 +343,7 @@ export function AssistCard({ state, hint, muted, badge, offerBadge = false, shar
       )}
 
       {screenHelp}
-      {state.captions.length > 0 && (
+      {state.captions.length > 0 && !done && (
         <ol className="el-assist__captions" aria-label={t("Captions")}>
           {state.captions.map((c) => (
             <li key={c.turnId} className={c.final ? undefined : "el-assist__partial"}>

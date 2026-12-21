@@ -32,20 +32,23 @@ type Action =
   | { type: "session_active_refused"; active: SessionActive }
   | { type: "offer_dismissed" }
   | { type: "session_active_dismissed" }
-  | { type: "thinking_chosen"; level: Thinking };
+  | { type: "thinking_chosen"; level: Thinking }
+  /** Practice's Next question was pressed: it waits for the relay's answer. */
+  | { type: "practice_asked" };
 
 export function reduce(state: CardState, a: Action): CardState {
   switch (a.type) {
     case "reset": return a.messages.reduce(cardReducer, EMPTY_CARD);
     // A failure the app met itself (a command refused): its words as said then (failureText), the core's text or the app's.
     // A start that failed is not one to start again.
-    case "local_error": return { ...state, error: { text: a.text, fatal: false, suggestionId: null }, pendingStart: null };
+    case "local_error": return { ...state, error: { text: a.text, fatal: false, suggestionId: null }, pendingStart: null, practiceAsking: false };
     case "starting": return { ...state, pendingStart: { prepId: a.prepId, clientRef: a.clientRef }, offer: null, error: null };
     case "session_active_refused": return { ...state, sessionActive: a.active };
     case "offer_dismissed": return { ...state, offer: null };
     case "session_active_dismissed": return { ...state, sessionActive: null, pendingStart: null };
     // Chosen on the card: shown at once; the relay's `thinking` confirms it from its next answer on.
     case "thinking_chosen": return { ...state, thinking: { ...state.thinking, level: a.level } };
+    case "practice_asked": return { ...state, practiceAsking: true, error: null };
     default: return cardReducer(state, a);
   }
 }
@@ -122,7 +125,7 @@ export default function AssistApp() {
   }, []);
   // live_assist alone: the card is the same in classic and the new design (classic reaches it from its Record page).
   const on = fixture || ui.flags.live_assist;
-  useHitRegions([on, state.shownId, state.captions.length, state.modeChange, concealed, hidden]);
+  useHitRegions([on, state.shownId, state.captions.length, state.modeChange, concealed, hidden, state.practiceQuestion?.id, state.practiceDone, state.ended]);
   useEffect(() => {
     if (local.mutedUntil <= now) return;
     const t = window.setTimeout(() => setNow(Date.now()), local.mutedUntil - now);
@@ -169,7 +172,8 @@ export default function AssistApp() {
   useEffect(() => {
     if (state.connected) setHelpWaiting(false);
   }, [state.connected]);
-  const showing = !(hidden || concealed || (!fixture && readFor === null) || !on || (state.ended && !state.offer));
+  // A practice that asked every question ended its session but stays on Practice done until closed (V23-08).
+  const showing = !(hidden || concealed || (!fixture && readFor === null) || !on || (state.ended && !state.offer && !state.practiceDone));
   // The card's own screen-share toggle (in its header), its line (at its foot) and its frame: dashed while hidden.
   const share = useShareToggle(null);
   // CA-A5 on a Mac that failed the Share Check or never ran it: a tip once per session before a whole-screen share, and
@@ -271,6 +275,18 @@ export default function AssistApp() {
           onKeepRunning: () => {
             dispatch({ type: "session_active_dismissed" });
             run(() => assist.keepRunning());
+          },
+          // Practice (V23-08): the next question; once done, the same practice again (from the same prep).
+          onPracticeNext: () => {
+            if (state.practiceAsking) return;
+            dispatch({ type: "practice_asked" });
+            run(() => assist.send("practice_next"));
+          },
+          onPracticeAgain: () => {
+            dispatch({ type: "starting", prepId: state.prepId, clientRef: null });
+            run(() => state.ended || !state.sessionId
+              ? assist.start(state.prepId, null, null, true)
+              : assist.startReplacing(state.sessionId, state.prepId, null, true, null));
           },
         }} />
     </div>
