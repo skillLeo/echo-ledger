@@ -338,6 +338,8 @@ export interface OfferedPlan {
   limits: Record<string, number | null>;
   /** Since 2.0.0-ap: against the plan in use; none from an older server, where the window ranks the plans itself. */
   change?: "current" | "higher" | "lower" | null;
+  /** Call Assistant's tiers and features on this plan, when the card carries them (the Change plan sheet's rows). */
+  call_assistant?: { tiers: string[]; features: string[] } | null;
 }
 
 /** `GET /api/v1/plan-change?plan=` (since 2.0.0-ap): what moving to a plan would do; a part the core could not read is none. */
@@ -627,7 +629,7 @@ export interface Settings {
   assistCardPosition: PillPosition | null;
   assistCardOffset: PillPosition | null; // where the person left the Live Assist card relative to the pill (logical px; PILL-06)
   assistHintLevel: AssistHintLevel | null; // the card's answer style last chosen during a call; the next call starts with it
-  assistAnswerLanguage: string | null; // since V23-22: the language the card answers in (english, roman_urdu, urdu, arabic); none: English
+  assistAnswerLanguages: Record<string, string>; // since V23-22: the language the card answers in for each prep, by prep id (english, roman_urdu, urdu, arabic); none: English
   assistThinking: AssistThinking | null; // the card's thinking level last chosen during a call; the next call starts with it
   assistScreenHelp: boolean; // the prep's Screen help switch: on as each call's Call Assistant starts (off by default)
   assistStyleReset: boolean; // the card's saved choices went back to Natural once, with card v2 (CA-A2)
@@ -1123,6 +1125,11 @@ export interface AssistStarted {
   allowed_modes: AssistMode[];
   seconds_left: number | null;
   practice: boolean;
+}
+/** Where a practice starts (V23-22): a prepared question (its place among Get ready's questions), or the opening. */
+export interface PracticeFrom {
+  question?: number | null;
+  opening?: boolean;
 }
 export type AssistSendKind = "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "cancel"
   | "deeper" | "translate_roman_urdu" | "translate_arabic"
@@ -2996,8 +3003,8 @@ export const api = {
   assistLibrarySave: (path: string, sizes: PrepSizes | null = null) => invoke<LibraryFile>("assist_library_save", { path, sizes }),
   assistLibraryDelete: (id: string) => invoke<void>("assist_library_delete", { id }),
   /** The answer language chosen under the boxes (`english` | `roman_urdu` | `urdu` | `arabic`); none: English. */
-  assistAnswerLanguage: () => invoke<string | null>("assist_answer_language"),
-  assistAnswerLanguageSet: (language: string | null) => invoke<string | null>("assist_answer_language_set", { language }),
+  assistAnswerLanguage: (prepId: string) => invoke<string | null>("assist_answer_language", { prepId }),
+  assistAnswerLanguageSet: (prepId: string, language: string | null) => invoke<string | null>("assist_answer_language_set", { prepId, language }),
   /** A voice note for a box: the microphone until Send or Cancel (`voice_note:level`, `voice_note:full`). */
   voiceNoteStart: (longestSecs: number | null = null) => invoke<void>("voice_note_start", { longestSecs }),
   voiceNoteSend: (prepId: string, section: PrepSection) => invoke<PrepItem>("voice_note_send", { prepId, section }),
@@ -3005,11 +3012,11 @@ export const api = {
   /** Schedules a prep for `at` (RFC 3339): armed 2 minutes before, it waits up to 10 minutes for the meeting. */
   assistSchedule: (prepId: string, at: string) => invoke<AssistPrep>("assist_schedule", { prepId, at }),
   /** Starts the recording, the session and the relay while `live_assist` is on; the card hears `assist:message`. */
-  assistStart: (prepId: string | null, mode: AssistMode | null = null, practice = false, clientRef: string | null = null) =>
-    invoke<AssistStarted>("assist_start", { prepId, mode, practice, clientRef }),
+  assistStart: (prepId: string | null, mode: AssistMode | null = null, practice = false, clientRef: string | null = null, practiceFrom: PracticeFrom | null = null) =>
+    invoke<AssistStarted>("assist_start", { prepId, mode, practice, clientRef, practiceFrom: practiceFrom ?? undefined }),
   /** "End it and start this one" after `session_active`: that session ends, then this start is tried once more. */
-  assistStartReplacing: (sessionId: string, prepId: string | null, mode: AssistMode | null = null, practice = false, clientRef: string | null = null) =>
-    invoke<AssistStarted>("assist_start_replacing", { sessionId, prepId, mode, practice, clientRef }),
+  assistStartReplacing: (sessionId: string, prepId: string | null, mode: AssistMode | null = null, practice = false, clientRef: string | null = null, practiceFrom: PracticeFrom | null = null) =>
+    invoke<AssistStarted>("assist_start_replacing", { sessionId, prepId, mode, practice, clientRef, practiceFrom: practiceFrom ?? undefined }),
   /** "Keep running" after `session_active`: the other session goes on; what this start turned on is undone. */
   assistKeepRunning: () => invoke<void>("assist_keep_running"),
   /** Ends the running session and stops the recording (nothing runs: nothing happens). */

@@ -13,7 +13,8 @@ const COUNTED: readonly (readonly [string, string])[] = [
   ["go_deeper", "Go deeper"],
 ];
 
-const INCLUDED: readonly (readonly [string, string, (ca: NonNullable<Entitlements["call_assistant"]>) => boolean])[] = [
+type Included = { tiers: string[]; features: string[] };
+const INCLUDED: readonly (readonly [string, string, (ca: Included) => boolean])[] = [
   ["screen_help", "Screen help", (ca) => ca.features.includes("screen_help")],
   ["best", "Best model", (ca) => ca.tiers.includes("best")],
   ["project_folder", "Project folder", (ca) => ca.features.includes("project_folder")],
@@ -29,7 +30,11 @@ function counted(limit: LimitEntitlement | undefined): string | null {
   return t(":used of :limit used", { used: String(count(limit.used) ? limit.used : 0), limit: String(limit.limit) });
 }
 
-/** The rows (pure): the plan in use's, with `chosen`'s own count under a counted row when its card has one. */
+/**
+ * The rows (pure): the plan in use's, with `chosen`'s own count under a counted row when its card has one. Screen
+ * help, Best model and Project folder say the plan being looked at: the plan in use's own (`call_assistant`), or, for
+ * another plan, its card's when the card carries them; left out when it doesn't (never the plan in use's for it).
+ */
 export function assistantPlanRows(e: Entitlements, chosen: OfferedPlan | null = null): AssistantPlanRow[] {
   const rows: AssistantPlanRow[] = [];
   for (const [id, title] of COUNTED) {
@@ -39,7 +44,8 @@ export function assistantPlanRows(e: Entitlements, chosen: OfferedPlan | null = 
     const sub = chosen && count(other) ? t("On :plan: :count a month", { plan: planName(chosen), count: String(other) }) : null;
     rows.push({ id, title: t(title), value, sub });
   }
-  const ca = e.call_assistant;
+  const another = !!chosen && !!e.plan && chosen.key !== e.plan.key;
+  const ca = another ? chosen?.call_assistant : e.call_assistant;
   if (ca && Array.isArray(ca.features) && Array.isArray(ca.tiers)) {
     for (const [id, title, has] of INCLUDED) rows.push({ id, title: t(title), value: has(ca) ? t("Included") : t("Not included"), sub: null });
   }

@@ -908,11 +908,13 @@ if (params.get("assistant") === "1") {
       },
     },
     "p-done": { ...base, id: "p-done", meeting_type: "interview", title: "Mock interview", status: "done", scheduled_at: iso(-2 * 86_400_000), items: [] },
+    "p-draft": { ...base, id: "p-draft", meeting_type: "general", title: "Landlord about the deposit", status: "draft", items: [] },
     "p-new": { ...base, id: "p-new", meeting_type: "interview", status: "draft", items: [] },
   };
   const read = (id: string) => PREPS[id] ?? PREPS["p-new"];
   const strip = (p: Record<string, unknown>) => ({ ...p, items: undefined, prep: undefined, limits: undefined });
-  commands.assist_preps_list = ({ status }) => (status === "done" ? [strip(PREPS["p-done"])] : [strip(PREPS["p-int"]), strip(PREPS["p-client"])]);
+  // As the server lists them (AssistPrepController@index): every prep with no status, else only those in it.
+  commands.assist_preps_list = ({ status }) => Object.values(PREPS).filter((p) => status == null || p.status === status).map(strip);
   commands.assist_prep_get = ({ prepId }) => read(String(prepId));
   commands.assist_prep_save = () => strip(PREPS["p-new"]);
   commands.assist_prep_set_fields = ({ prepId }) => read(String(prepId));
@@ -942,13 +944,17 @@ if (params.get("assistant") === "1") {
     e.limits.go_deeper = { limit: free ? 10 : null, used: 12 };
     e.call_assistant = { tiers, features: free ? [] : pro ? ["screen_help"] : ["screen_help", "project_folder"], trial: null };
     e.prep_limits = { files: free ? 3 : 10, files_per_box: 5, voice_notes: free ? 3 : 10, voice_seconds: 180, file_mb: 20, photo_mb: 10, tiers, default_tier: "light" };
-    e.plans = e.plans.map((p) => ({ ...p, limits: { ...p.limits, get_ready: p.key === "free" ? 3 : p.key === "pro" ? 30 : 100 } }));
+    // Each plan's card carries its own Call Assistant tiers and features, for the plan being looked at.
+    e.plans = e.plans.map((p) => ({
+      ...p, limits: { ...p.limits, get_ready: p.key === "free" ? 3 : p.key === "pro" ? 30 : 100 },
+      call_assistant: p.key === "free" ? { tiers: ["light"], features: [] } : p.key === "pro" ? { tiers: ["light", "standard"], features: ["screen_help"] } : { tiers: ["light", "standard", "best"], features: ["screen_help", "project_folder"] },
+    }));
     return e;
   };
   const statusBefore = commands.app_status;
   commands.app_status = (args) => {
     const st = statusBefore(args) as { recording: { startedAt: string } | null };
-    return st.recording ? { ...st, recording: { ...st.recording, startedAt: iso(-135_000) } } : st;
+    return st.recording ? { ...st, elapsedMs: 135_000, paused: false, recording: { ...st.recording, startedAt: iso(-135_000) } } : st;
   };
 }
 
