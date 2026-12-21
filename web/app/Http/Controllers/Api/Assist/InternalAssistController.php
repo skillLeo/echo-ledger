@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Jobs\MakeAssistReportJob;
 use App\Models\AssistSession;
 use App\Models\AssistSuggestion;
+use App\Models\AssistUncharged;
 use App\Models\AssistUsage;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\UsageLedgerEntry;
@@ -91,6 +92,11 @@ final class InternalAssistController extends Controller
             'estimated' => ['sometimes', 'boolean'],
             'latency' => ['sometimes', 'nullable', 'array'],
             'at' => ['sometimes', 'nullable', 'date'],
+            // Since V23-15 (PROTOCOL.md 9, 10): whether it was a Go deeper answer, and whether it ran in the grace after
+            // the month's live minutes. Lenient like V23-31's: anything but a true or false is left out (flag()), never
+            // the record.
+            'deeper' => ['nullable'],
+            'grace' => ['nullable'],
         ]);
         // A session deleted since is still charged: deleting it never undoes what it spent.
         $session = $this->session((string) $data['session_id'], withTrashed: true);
@@ -126,7 +132,7 @@ final class InternalAssistController extends Controller
                 'mode' => $data['mode'],
                 // The plan the session started on (the workspace's plan now for a session from before it was kept): what the
                 // admin panel's cost per plan counts.
-                'plan' => $session->plan ?? app(AssistPlans::class)->for($session->workspace_id)['key'],
+                'plan' => $session->plan ?? app(AssistPlans::class)->for($session->workspace_id, $session->user_id)['key'],
                 'kind' => $data['kind'],
                 'route' => self::code($data['route'] ?? null, 24),
                 'trigger' => $data['trigger'] ?? null,
@@ -142,10 +148,17 @@ final class InternalAssistController extends Controller
                 'cost_usd' => round((float) $data['cost_usd'], 6),
                 'estimated' => (bool) ($data['estimated'] ?? false),
                 'latency' => is_array($data['latency'] ?? null) ? array_filter($data['latency'], 'is_numeric') : null,
+                'grace' => self::flag($data['grace'] ?? null) === true,
                 'occurred_at' => $at,
             ]);
             self::ledger($session, $data, $at);
         });
+    }
+
+    /** A yes or no of a usage record (V23-15: grace, deeper): true or false, also as 1, 0, "true" or "false"; else null. */
+    private static function flag(mixed $value): ?bool
+    {
+        return is_bool($value) || is_int($value) || is_string($value) ? filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) : null;
     }
 
     /**
@@ -245,6 +258,40 @@ final class InternalAssistController extends Controller
         ]);
 
         return $this->replace((string) $data['session_id'], 'summary', $data['summary'], $data['at'] ?? null);
+    }
+
+    /**
+     * POST /api/internal/assist/uncharged (V23-15, PROTOCOL.md 9) `{id, session_id, seconds, reason, at}`: seconds of a
+     * session lost to our own failures (a provider outage or a relay restart), which the month's time leaves out. Once
+     * per id (a retry changes nothing); a session gives back at most AssistUncharged::PER_SESSION_SECONDS in all, a
+     * session the server does not know answers 404.
+     */
+    public function uncharged(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'id' => ['required', 'string', 'max:128'],
+            'session_id' => ['required', 'string', 'max:26'],
+            'seconds' => ['required', 'integer', 'min:0', 'max:'.AssistUncharged::PER_SESSION_SECONDS],
+            'reason' => ['required', Rule::in(AssistUncharged::REASONS)],
+            'at' => ['sometimes', 'nullable', 'date'],
+        ]);
+        $session = $this->session((string) $data['session_id'], withTrashed: true);
+        $stored = DB::transaction(function () use ($data, $session): bool {
+            AssistSession::query()->withoutGlobalScopes()->withTrashed()->whereKey($session->id)->lockForUpdate()->first();
+            if (AssistUncharged::query()->whereKey($data['id'])->exists()) {
+                return false;
+            }
+            $given = (int) AssistUncharged::query()->where('assist_session_id', $session->id)->sum('seconds');
+            AssistUncharged::query()->create([
+                'id' => $data['id'], 'assist_session_id' => $session->id, 'workspace_id' => $session->workspace_id, 'user_id' => $session->user_id,
+                'seconds' => max(0, min((int) $data['seconds'], AssistUncharged::PER_SESSION_SECONDS - $given)), 'reason' => $data['reason'],
+                'occurred_at' => isset($data['at']) ? Carbon::parse((string) $data['at'])->utc() : now(),
+            ]);
+
+            return true;
+        });
+
+        return response()->json(['stored' => $stored]);
     }
 
     /** Stores [$value] as the session's [$field] (facts or summary) written at [$at], unless what is stored is newer. */

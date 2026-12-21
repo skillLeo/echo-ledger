@@ -80,6 +80,9 @@ final class AuditLog
         'workspace_renamed' => 'Workspace renamed',
         'settings_changed' => 'Settings changed',
         'assist_connection_changed' => 'Call Assistant connection changed',
+        // Since V23-15.
+        'trial_counts_changed' => 'Trial counts changed',
+        'assist_view_as_changed' => 'Call Assistant View as changed',
         'test_email_sent' => 'Test email sent',
         // Since v1.6: plans and a person's own features and limits.
         'entitlements_changed' => 'Features and limits changed for a person',

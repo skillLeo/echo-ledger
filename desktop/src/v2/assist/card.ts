@@ -27,6 +27,26 @@ export type Suggestion = {
 
 export type CaptionLine = { turnId: string; channel: "me" | "other"; text: string; final: boolean };
 
+/** Gentle feedback on one answer (V23-23): never a score. */
+export type PracticeFeedback = {
+  attempt: number;
+  good: string;
+  tip: string;
+  betterAnswer: string;
+  englishFix: string | null;
+  words: number;
+  wpm: number | null;
+  fillers: number;
+  /** The person's prepared answer for a prepared question: only once they have answered. */
+  preparedAnswer: string | null;
+};
+
+/**
+ * A question asked in this practice and the feedback on its last answer (the end screen reads them); `earlierFillers`:
+ * the filler words of the try before it (Try again), for "last time".
+ */
+export type PracticeRecord = { id: string; text: string; prepared: boolean; feedback: PracticeFeedback | null; earlierFillers: number | null };
+
 export type CardState = {
   sessionId: string | null;
   /** Card v2's header: the session's name, the call's app and when it started (ms); null when not said. */
@@ -93,6 +113,26 @@ export type CardState = {
   practiceSpoke: boolean;
   /** The turns already under way when the question came: their end is not an answer to it. */
   practiceEarlier: string[];
+  /** The relay takes the beginner practice (V23-23: its `ready` lists `prep` and `practice_feedback`). */
+  practiceKinds: boolean;
+  /** The current question's attempt (Try again: 2, 3…), and whether it is one of the person's prepared ones. */
+  practiceAttempt: number;
+  practicePrepared: boolean;
+  /** The feedback on the current question's last answer, and that answer in English (Say it in Urdu first). */
+  practiceFeedback: PracticeFeedback | null;
+  practiceEnglish: string | null;
+  /** I'm done or Make it English was pressed: it waits for the relay's answer. */
+  practiceWaiting: "feedback" | "english" | null;
+  /** Every question asked in this practice, in order. */
+  practiceLog: PracticeRecord[];
+  /** The suggestions already on the card when the current question came: a hint for it is one that came after. */
+  practiceBefore: string[];
+  /** The opening a client meeting's practice rehearses first (the core's `started`). */
+  practiceOpening: string | null;
+  /** The attempt the English of an Urdu answer was made for: Try again in English belongs to it alone. */
+  practiceEnglishAttempt: number;
+  /** A practice's language help (`urdu`, `roman_urdu`, `arabic`): its Explain button names that language. */
+  practiceLanguage: string | null;
   /** The prep the session started from (the core's `started`): Practice again starts it again. */
   prepId: string | null;
 };
@@ -102,6 +142,8 @@ export const EMPTY_CARD: CardState = {
   captions: [], modeChange: null, error: null, skipped: false, budget: { left: null, total: null }, ended: false, starting: false,
   offer: null, sessionActive: null, pendingStart: null, thinking: { level: "less", waits: null }, practiceQuestion: null, practiceDone: null,
   practiceAsking: false, practiceStuck: false, practiceSpoke: false, practiceEarlier: [], prepId: null,
+  practiceKinds: false, practiceAttempt: 1, practicePrepared: false, practiceFeedback: null, practiceEnglish: null, practiceWaiting: null, practiceLog: [],
+  practiceBefore: [], practiceOpening: null, practiceEnglishAttempt: 0, practiceLanguage: null,
 };
 
 /** A thinking level's name, in the window's language. */
@@ -188,6 +230,9 @@ export function errorWords(code: string, retry: boolean, _message = "", lang?: L
       case "captions_budget": return t("This month's speaking time is used up, so practice can't hear you.");
       case "captions_off": return t("Speech isn't set up on this server, so practice can't hear you.");
       case "captions_unavailable": return t("Can't hear you right now. Try again in a moment.");
+      // The beginner practice (V23-23): I'm done before a word was heard, and a question that is no longer the one asked.
+      case "no_answer": return t("Answer out loud first, then press I'm done.");
+      case "not_practice": return t("That question has moved on. Go to the next one.");
     }
   }
   switch (code) {
@@ -228,7 +273,7 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
         ...EMPTY_CARD, thinking: state.thinking,
         sessionId: m.session_id, practice: m.practice === true, mode: m.mode, allowedModes: m.allowed_modes ?? [], meetingType: m.meeting_type ?? null,
         title: m.title?.trim() || null, sourceApp: m.source_app || null, startedAt: m.started_at ? Date.parse(m.started_at) || null : null,
-        prepId: m.prep_id || null,
+        prepId: m.prep_id || null, practiceOpening: m.opening?.trim() || null, practiceLanguage: m.language_help || null,
       };
     case "ready": {
       // Resumed: a suggestion that was streaming when the connection dropped gets no end; it leaves the card.
@@ -243,6 +288,7 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
         error: state.error?.fatal ? null : state.error,
         thinking: m.thinking ? { level: m.thinking.level, waits: m.thinking.first_words_ms } : state.thinking,
         model: m.thinking?.model || state.model,
+        practiceKinds: m.practice === true && !!m.features?.includes("prep") && !!m.features.includes("practice_feedback"),
       };
     }
     case "thinking":
@@ -299,7 +345,9 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       const stopped = STREAM_TROUBLE.includes(m.code) ? { ...next, starting: false } : next;
       // Next question may be pressed again only after an error that answers it (the core's `answers`: practice_busy, its
       // seq, a question the relay couldn't write); a suggestion's error leaves it waiting.
-      const asked = m.answers === "practice_next" ? { ...stopped, practiceAsking: false, practiceStuck: true } : stopped;
+      const asked0 = m.answers === "practice_next" ? { ...stopped, practiceAsking: false, practiceStuck: true } : stopped;
+      // I'm done or Make it English that the relay couldn't answer (nothing said yet, busy, a model failure): asked again.
+      const asked = asked0.practiceWaiting && !m.suggestion_id ? { ...asked0, practiceWaiting: null } : asked0;
       return errorWords(m.code, m.retry) === null ? asked : { ...asked, error: { code: m.code, retry: m.retry, fatal: m.fatal, suggestionId: m.suggestion_id } };
     }
     // The stream is live again: what it said about not hearing the call goes; any other error stays.
@@ -323,16 +371,41 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
     case "ended":
       return { ...state, ended: true, starting: false, practiceAsking: false };
     // Practice (V23-08): the question takes the card's practice area (and is Them's turn, for the answer's question line).
-    case "practice_question":
+    case "practice_question": {
+      const same = state.practiceQuestion?.id === m.question_id;
+      const attempt = m.attempt ?? 1;
+      // A new question, or the same one again (Try again): its answer waits for the person's own first, begun after it.
+      const fresh = !same || attempt !== state.practiceAttempt;
       return {
-        ...state, practiceDone: null, practiceAsking: false, practiceStuck: false,
-        // A new question: its answer waits for the person's own first, begun after it.
-        ...(state.practiceQuestion?.id === m.question_id ? {} : { practiceSpoke: false, practiceEarlier: state.captions.filter((c) => !c.final).map((c) => c.turnId) }),
+        ...state, practiceDone: null, practiceAsking: false, practiceStuck: false, practiceWaiting: null,
+        ...(fresh ? { practiceSpoke: false, practiceEarlier: state.captions.filter((c) => !c.final).map((c) => c.turnId), practiceFeedback: null } : {}),
+        // A hint for a new question is one that comes after it (Try again keeps the one it had).
+        ...(same ? {} : { practiceBefore: state.suggestions.map((s) => s.id) }),
+        // The English of an Urdu answer stays for the try in English; a new question starts without it.
+        practiceEnglish: same ? state.practiceEnglish : null,
+        practiceAttempt: attempt, practicePrepared: m.prepared === true,
         practiceQuestion: { id: m.question_id, turnId: m.turn_id || null, index: m.index, total: m.total, text: m.text },
+        practiceLog: same ? state.practiceLog : [...state.practiceLog, { id: m.question_id, text: m.text, prepared: m.prepared === true, feedback: null, earlierFillers: null }],
         turns: m.turn_id ? { ...state.turns, [m.turn_id]: m.text } : state.turns,
       };
+    }
+    case "practice_feedback": {
+      if (m.question_id && state.practiceQuestion && m.question_id !== state.practiceQuestion.id) return state;
+      const feedback: PracticeFeedback = {
+        attempt: m.attempt || state.practiceAttempt, good: m.good ?? "", tip: m.tip ?? "", betterAnswer: m.better_answer ?? "", englishFix: m.english_fix || null,
+        words: m.words ?? 0, wpm: typeof m.wpm === "number" && m.wpm > 0 ? m.wpm : null, fillers: m.fillers ?? 0, preparedAnswer: m.prepared_answer || null,
+      };
+      const id = m.question_id || state.practiceQuestion?.id;
+      return {
+        ...state, practiceFeedback: feedback, practiceWaiting: null, practiceSpoke: true,
+        practiceLog: state.practiceLog.map((r) => (r.id === id ? { ...r, feedback, earlierFillers: r.feedback && r.feedback.attempt !== feedback.attempt ? r.feedback.fillers : r.earlierFillers } : r)),
+      };
+    }
+    case "practice_english":
+      if (m.question_id && state.practiceQuestion && m.question_id !== state.practiceQuestion.id) return state;
+      return { ...state, practiceEnglish: m.text, practiceEnglishAttempt: state.practiceAttempt, practiceWaiting: null };
     case "practice_done":
-      return { ...state, practiceQuestion: null, practiceDone: { asked: m.asked }, practiceAsking: false, practiceStuck: false };
+      return { ...state, practiceQuestion: null, practiceDone: { asked: m.asked }, practiceAsking: false, practiceStuck: false, practiceWaiting: null };
     // Screen help's (screenHelp/): its own panel reads them.
     case "screen_answer":
     case "say_delta":
@@ -344,6 +417,16 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
 /** The suggestion on the card, if any. */
 export function shown(state: CardState): Suggestion | null {
   return state.suggestions.find((s) => s.id === state.shownId) ?? null;
+}
+
+/**
+ * The hint for a practice's current question (V23-23): the latest suggestion that came after it (the relay's own hint
+ * for a question it wrote, or one asked for with Show a hint or Explain in Urdu), while it is written or once done.
+ */
+export function practiceHint(state: CardState): Suggestion | null {
+  if (!state.practiceQuestion) return null;
+  const hints = state.suggestions.filter((s) => !state.practiceBefore.includes(s.id) && (s.status === "streaming" || s.status === "done"));
+  return hints[hints.length - 1] ?? null;
 }
 
 /**

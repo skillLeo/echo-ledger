@@ -66,6 +66,7 @@ const ISO_API_BYPASS = [
     'api.internal.assist.suggestions' => 'the relay: a suggestion\'s words, found by the session id of its signed token',
     'api.internal.assist.facts' => 'the relay: the facts ledger, found by the session id of its signed token',
     'api.internal.assist.summary' => 'the relay: the running summary, found by the session id of its signed token',
+    'api.internal.assist.uncharged' => 'the relay: seconds a session lost to our own failures, found by the session id of its signed token',
 ];
 
 /** Named web routes outside Filament, each with the reason it is safe without a workspace. */

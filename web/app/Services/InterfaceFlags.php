@@ -52,6 +52,14 @@ final class InterfaceFlags
      */
     public const CA_NAMES = 'ca_names';
 
+    /**
+     * Since 2.0.0-aw (plan CA-A10, V23-15): the Call Assistant's counts in the plan comparisons (Get ready, Go deeper,
+     * screen looks, Best model, project folder). Off (the admin's lists) or everyone, like V21: the console's plan
+     * page shows them to the people it is on for; /pricing only once it is on for everyone. The counts themselves
+     * apply either way.
+     */
+    public const CA_TIERS = 'ca_tiers';
+
     /** The nine console flags: "the new design" a person can try, and what `ui_design.current` reads. */
     public const CONSOLE = [
         'ui_v2.shell', 'ui_v2.home', 'ui_v2.library', 'ui_v2.recording_controls', 'ui_v2.after_call', 'ui_v2.live',
@@ -93,6 +101,8 @@ final class InterfaceFlags
         'ca_screen_help' => 'Call Assistant: screen help (pictures of one window), and its looks on the meter',
         // Since 2.0.0-av.
         'ca_names' => 'Call Assistant: the new name in the apps and the console (the website once it is on for everyone)',
+        // Since 2.0.0-aw.
+        'ca_tiers' => 'Call Assistant: Get ready, Go deeper, screen looks and models in the plan comparisons (Pricing once it is on for everyone)',
     ];
 
     /** @var array<string, InterfaceFlag>|null */
@@ -101,7 +111,7 @@ final class InterfaceFlags
     /** @return list<string> every flag, in the contract's order */
     public static function names(): array
     {
-        return [...self::UI_V2, self::LIVE_ASSIST, ...self::V21, self::CALL_RULES, self::CA_SCREEN_HELP, self::CA_NAMES];
+        return [...self::UI_V2, self::LIVE_ASSIST, ...self::V21, self::CALL_RULES, self::CA_SCREEN_HELP, self::CA_NAMES, self::CA_TIERS];
     }
 
     /** Whether [$flag] can be opt-in: only the design's ui_v2.* flags; live_assist and the v21 flags are off or everyone. */
