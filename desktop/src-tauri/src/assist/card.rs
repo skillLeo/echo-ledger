@@ -126,6 +126,12 @@ pub fn stream_trouble_message(code: &str) -> Value {
     json!({"type": "error", "code": code, "message": error_sentence(code, false), "retry": false, "suggestion_id": null, "in_reply_to": null, "fatal": false})
 }
 
+/// The words of the call are still on their way (CA-A9: the provider's limit held the first start back): the card says
+/// "Starting…" until [`hearing_message`].
+pub fn starting_message() -> Value {
+    json!({"type": "stream_starting"})
+}
+
 /// The words of the call reach Live Assist again: the card drops its [`stream_trouble_message`].
 pub fn hearing_message() -> Value {
     json!({"type": "hearing"})

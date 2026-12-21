@@ -120,7 +120,7 @@ describe("PrivacyToggle (CA-A4): one switch on every window and in Settings", ()
       ["visible", "Visible · others can see this in screen shares and recordings", "share-line--visible"],
       ["may_show", "Whole-screen shares may show this · share one window or a tab", "share-line--caution"],
       ["black_box", "Others see a black box here", "share-line--caution"],
-      ["could_not_hide", "Couldn't hide this from screen shares", "share-line--failed"],
+      ["could_not_hide", "Couldn't keep this window private. It may show in screen shares.", "share-line--failed"],
     ];
     for (const [line, words, tone] of tones) {
       const { unmount } = render(<ShareLine view={view({ line, lineWords: words })} />);

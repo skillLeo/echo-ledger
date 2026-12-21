@@ -92,9 +92,12 @@ export type AssistMessage =
   | { type: "suggestion_end"; suggestion_id: string; status: "done" | "cancelled" | "superseded" }
   | { type: "skip"; suggestion_id?: string | null; turn_id?: string | null }
   | { type: "mode_changed"; from?: LiveMode; to: LiveMode; reason: "budget" | "budget_restored" | "plan" | "assist_time" | "requested"; requested?: AssistMode | null }
-  | { type: "error"; code: string; message: string; retry: boolean; suggestion_id: string | null; in_reply_to: number | null; fatal: boolean }
+  /** `answers`: the core's `practice_next` when the error answers a practice's Next question (V23-08). */
+  | { type: "error"; code: string; message: string; retry: boolean; suggestion_id: string | null; in_reply_to: number | null; fatal: boolean; answers?: string }
   /** The core's: the words of the call reach Live Assist again (PILL-05), after an error with a `captions_*` code. */
   | { type: "hearing" }
+  /** The core's: the speech engine is at its limit for new sessions and is asked again for about a minute (CA-A9). */
+  | { type: "stream_starting" }
   | { type: "turn"; turn_id: string; channel: "me" | "other"; text: string; final: boolean }
   | { type: "budget"; seconds_left: number | null; seconds_total: number | null }
   | { type: "ended"; reason?: string; message?: string | null }

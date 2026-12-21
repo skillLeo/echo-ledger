@@ -1745,6 +1745,9 @@ pub struct RecordingState {
     pub assist_running: bool,
     /// A Live Assist start is under way: both buttons say they are busy, and a click shows the card when it comes.
     pub assist_starting: bool,
+    /// The running session's words of the call are on their way: the speech engine's limit on new sessions holds them
+    /// back for up to about a minute (CA-A9). The Live Assist buttons' tip says "Starting…"; they still show the card.
+    pub assist_stream_starting: bool,
     /// The person's storage while a recording runs (contract 2.0.0-al): "urgent" (almost full) or "full", which the
     /// pill says; none otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1808,6 +1811,8 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
         assist_button: crate::assist::live::button_shown(info.as_ref().map(|i| i.mode), crate::ui_flags::cached(&state).is_on("live_assist")),
         assist_running: info.is_some() && state.assist.practice() == Some(false),
         assist_starting: info.is_some() && crate::assist::live::starting(),
+        // The speech engine's busy minute at the start (CA-A9): the buttons say "Starting…" and still work.
+        assist_stream_starting: info.is_some() && state.stream.shown(crate::stt::one_stream::Feature::Assist) == crate::stt::one_stream::Shown::Starting,
     }
 }
 

@@ -1609,7 +1609,8 @@ describe("the Live Assist button on a call's pill", () => {
     expect(screen.queryByRole("button", { name: "Retry" }), "a press again won't change the plan").toBeNull();
     // Its short row fits the closed window: the window never grows, so the captions and the card never move.
     expect(callsOf("pill_expanded").filter((c) => c.warning === true)).toEqual([]);
-    for (const code of ["session_active", "assist_starting"]) {
+    // Another start under way, or this one stopped while it waited for the server's busy minute: nothing failed.
+    for (const code of ["session_active", "assist_starting", "assist_start_stopped"]) {
       respondWith("assist_open", () => Promise.reject({ code, text: "x", message: "x" }));
       fireEvent.click(screen.getByRole("button", { name: "Live Assist" }));
       await flushAsync();

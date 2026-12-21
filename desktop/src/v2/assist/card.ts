@@ -72,25 +72,34 @@ export type CardState = {
   skipped: boolean;
   budget: { left: number | null; total: number | null };
   ended: boolean;
+  /** The speech engine is at its limit for new sessions and is asked again (CA-A9): the card says "Starting…". */
+  starting: boolean;
   /**
    * How long the model thinks (1.9.0-s): the level the relay answers at (or the one just chosen here, until it says so)
    * and each level's time to the first words; null waits until a relay tells them.
    */
   thinking: { level: Thinking; waits: FirstWords | null };
   /** Practice (V23-08): the question to answer now, and once every one was asked, how many. */
-  practiceQuestion: { id: string; index: number; total: number; text: string } | null;
+  practiceQuestion: { id: string; turnId: string | null; index: number; total: number; text: string } | null;
   practiceDone: { asked: number } | null;
-  /** Next question was pressed: its button waits for the relay's answer (a question, done, or an error). */
+  /** Next question was pressed: its button waits for the relay's answer (a question, done, or an error that answers it). */
   practiceAsking: boolean;
+  /** The question didn't come (an error that answers Next question): before question 1, Next question is offered. */
+  practiceStuck: boolean;
+  /**
+   * The person answered the current question out loud (a final turn of theirs after it). Until then the card holds back
+   * any answer to it, so they try in their own words first.
+   */
+  practiceSpoke: boolean;
   /** The prep the session started from (the core's `started`): Practice again starts it again. */
   prepId: string | null;
 };
 
 export const EMPTY_CARD: CardState = {
   sessionId: null, rewrites: null, title: null, sourceApp: null, startedAt: null, model: null, connected: false, practice: false, meetingType: null, mode: "balanced", requestedMode: null, allowedModes: [], suggestions: [], shownId: null, turns: {},
-  captions: [], modeChange: null, error: null, skipped: false, budget: { left: null, total: null }, ended: false,
+  captions: [], modeChange: null, error: null, skipped: false, budget: { left: null, total: null }, ended: false, starting: false,
   offer: null, sessionActive: null, pendingStart: null, thinking: { level: "less", waits: null }, practiceQuestion: null, practiceDone: null,
-  practiceAsking: false, prepId: null,
+  practiceAsking: false, practiceStuck: false, practiceSpoke: false, prepId: null,
 };
 
 /** A thinking level's name, in the window's language. */
@@ -270,31 +279,42 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       const next = m.suggestion_id ? patch(state, m.suggestion_id, (x) => ({ ...x, text: "", status: "failed" })) : state;
       if (m.code === "session_active") return { ...next, sessionActive: sessionActiveOf(m), error: null };
       // Whether the card says anything doesn't depend on the language; its words are found when it is drawn.
-      // Next question may be pressed again after any error (practice_busy, a question that couldn't be written).
-      const asked = { ...next, practiceAsking: false };
+      // The stream gave up after its minute of tries: it says that, no longer that it starts.
+      const stopped = STREAM_TROUBLE.includes(m.code) ? { ...next, starting: false } : next;
+      // Next question may be pressed again only after an error that answers it (the core's `answers`: practice_busy, its
+      // seq, a question the relay couldn't write); a suggestion's error leaves it waiting.
+      const asked = m.answers === "practice_next" ? { ...stopped, practiceAsking: false, practiceStuck: true } : stopped;
       return errorWords(m.code, m.retry) === null ? asked : { ...asked, error: { code: m.code, retry: m.retry, fatal: m.fatal, suggestionId: m.suggestion_id } };
     }
     // The stream is live again: what it said about not hearing the call goes; any other error stays.
     case "hearing":
-      return state.error?.code && STREAM_TROUBLE.includes(state.error.code) ? { ...state, error: null } : state;
+      return { ...state, starting: false, error: state.error?.code && STREAM_TROUBLE.includes(state.error.code) ? null : state.error };
+    // The speech engine is busy for a moment: asked again for about a minute, the card says it starts (CA-A9).
+    // After a session ended, a new start's busy minute (before its session exists): a fresh card that is starting.
+    case "stream_starting":
+      return state.ended ? { ...EMPTY_CARD, thinking: state.thinking, starting: true } : { ...state, starting: true };
     case "turn": {
       const turns = m.channel === "other" ? { ...state.turns, [m.turn_id]: m.text } : state.turns;
       const rest = state.captions.filter((c) => c.turnId !== m.turn_id);
-      return { ...state, turns, captions: [...rest, { turnId: m.turn_id, channel: m.channel, text: m.text, final: m.final }].slice(-2) };
+      // The person's own final words after the practice's question: its answer may show now.
+      const spoke = state.practiceSpoke || (state.practice && !!state.practiceQuestion && m.channel === "me" && m.final && m.text.trim() !== "");
+      return { ...state, starting: false, turns, practiceSpoke: spoke, captions: [...rest, { turnId: m.turn_id, channel: m.channel, text: m.text, final: m.final }].slice(-2) };
     }
     case "budget":
       return { ...state, budget: { left: m.seconds_left, total: m.seconds_total } };
     case "ended":
-      return { ...state, ended: true, practiceAsking: false };
+      return { ...state, ended: true, starting: false, practiceAsking: false };
     // Practice (V23-08): the question takes the card's practice area (and is Them's turn, for the answer's question line).
     case "practice_question":
       return {
-        ...state, practiceDone: null, practiceAsking: false,
-        practiceQuestion: { id: m.question_id, index: m.index, total: m.total, text: m.text },
+        ...state, practiceDone: null, practiceAsking: false, practiceStuck: false,
+        // A new question: its answer waits for the person's own first.
+        practiceSpoke: state.practiceQuestion?.id === m.question_id ? state.practiceSpoke : false,
+        practiceQuestion: { id: m.question_id, turnId: m.turn_id || null, index: m.index, total: m.total, text: m.text },
         turns: m.turn_id ? { ...state.turns, [m.turn_id]: m.text } : state.turns,
       };
     case "practice_done":
-      return { ...state, practiceQuestion: null, practiceDone: { asked: m.asked }, practiceAsking: false };
+      return { ...state, practiceQuestion: null, practiceDone: { asked: m.asked }, practiceAsking: false, practiceStuck: false };
     // Screen help's (screenHelp/): its own panel reads them.
     case "screen_answer":
     case "say_delta":
@@ -306,6 +326,14 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
 /** The suggestion on the card, if any. */
 export function shown(state: CardState): Suggestion | null {
   return state.suggestions.find((s) => s.id === state.shownId) ?? null;
+}
+
+/**
+ * A practice holds back any answer to its current question until the person has said theirs (V23-08): the card shows no
+ * suggestion, rewrite or Help me now for it meanwhile.
+ */
+export function practiceHolds(state: CardState): boolean {
+  return state.practice && !!state.practiceQuestion && !state.practiceDone && !state.practiceSpoke;
 }
 
 export type ParsedSuggestion = {

@@ -24,29 +24,28 @@ export function PracticeArea({ state, actions }: { state: CardState; actions: Pr
   }
   const q = state.practiceQuestion;
   if (!q) {
-    // Before question 1: it says it is coming; an error meanwhile (said in the answer area) lets the person ask again.
-    const again = state.connected && !!state.error && !state.practiceAsking;
+    // Before question 1: it says it is coming; an error that answers it (said in the answer area) lets the person ask
+    // again, in the place Next question always has.
+    const again = state.connected && state.practiceStuck && !state.practiceAsking;
     return (
       <div className="el-assist__practice" data-testid="practice-waiting" role="status">
-        {again ? (
-          <div className="el-assist__practice-actions">
-            <Button size="sm" onClick={actions.onNext}>{t("Next question")}</Button>
-          </div>
-        ) : (
-          <p className="el-caption">{state.connected ? t("Getting your first question…") : t("Connecting…")}</p>
-        )}
+        <div className="el-assist__practice-head">
+          <p className="el-caption el-assist__practice-turn">{state.connected ? t("Getting your first question…") : t("Connecting…")}</p>
+          {again && <Button size="sm" onClick={actions.onNext}>{t("Next question")}</Button>}
+        </div>
       </div>
     );
   }
   return (
     <div className="el-assist__practice" data-testid="practice-question">
-      <p className="el-caption el-assist__practice-turn">{t("Your turn · Question :index of :total", { index: q.index, total: q.total })}</p>
-      {/* Read out as each one comes. */}
-      <p className="el-assist__practice-question" dir="auto" aria-live="polite">{q.text}</p>
-      <div className="el-assist__practice-actions">
-        {/* Waits for the next question once pressed (in place: nothing moves under the pointer). */}
+      {/* Next question at the end of the "Your turn" line: in the same place whatever the question's length, and it waits
+          in place once pressed (nothing moves under the pointer). */}
+      <div className="el-assist__practice-head">
+        <p className="el-caption el-assist__practice-turn">{t("Your turn · Question :index of :total", { index: q.index, total: q.total })}</p>
         <Button size="sm" loading={state.practiceAsking} onClick={actions.onNext}>{t("Next question")}</Button>
       </div>
+      {/* Read out as each one comes. */}
+      <p className="el-assist__practice-question" dir="auto" aria-live="polite">{q.text}</p>
     </div>
   );
 }

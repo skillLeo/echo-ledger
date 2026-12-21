@@ -1,5 +1,6 @@
 // V23-08: a practice on the card, in its own window (560 x 440): the question to answer now ("Your turn · Question 2 of
-// 8", the question, its hint, Next question) and Practice done (Practice again, Close); card v2 and the card before it,
+// 8" with Next question at its end, the question, its hint held back until the person has answered), the same once they
+// have ("answered": the hint shows) and Practice done (Practice again, Close); card v2 and the card before it,
 // English and Urdu (right to left), light and dark, into the folder given (default
 // docs/design/screens/desktop/assist-practice/<name>.png). The run fails when a state's words or buttons are missing.
 //   node scripts/assistPractice.mjs [out-dir]
@@ -27,23 +28,28 @@ try {
   for (const card of ["v2", "v1"]) {
     for (const lang of ["en", "ur"]) {
       for (const theme of ["light", "dark"]) {
-        for (const state of ["question", "done"]) {
+        for (const state of ["question", "answered", "done"]) {
           const name = `practice-${card}-${lang}-${theme}-${state}`;
           const page = await browser.newPage({ viewport: { width: 560, height: 440 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
           const urdu = lang === "ur" ? ",v21_urdu&lang=ur&applang=ur" : "";
           const flags = `${FLAGS},ca_names${card === "v2" ? ",ca_card_v2" : ""}`;
-          await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-practice&theme=${theme}&uiflags=${flags}${urdu}${state === "done" ? "&done=1" : ""}`);
-          const area = page.locator(`[data-testid=practice-${state}]`).first();
+          await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-practice&theme=${theme}&uiflags=${flags}${urdu}${state === "done" ? "&done=1" : state === "answered" ? "&answered=1" : ""}`);
+          const area = page.locator(`[data-testid=practice-${state === "done" ? "done" : "question"}]`).first();
           await area.waitFor({ timeout: 60_000 });
           await page.evaluate(() => document.fonts.ready);
           await page.waitForTimeout(400);
           const text = (await area.innerText()).replace(/[\u2066-\u2069]/g, "");
-          const buttons = state === "question" ? ["Next question"] : ["Practice again", "Close"];
+          const buttons = state === "done" ? ["Practice again", "Close"] : ["Next question"];
           for (const button of buttons) {
             if (!(await area.getByRole("button", { name: say(lang, button) }).count())) problems.push(`${name}: ${button} missing`);
           }
-          const words = state === "question" ? say(lang, "Your turn · Question :index of :total").replace(":index", "2").replace(":total", "8") : say(lang, "Practice done");
+          const words = state === "done" ? say(lang, "Practice done") : say(lang, "Your turn · Question :index of :total").replace(":index", "2").replace(":total", "8");
           if (!text.includes(words)) problems.push(`${name}: "${words}" missing in ${JSON.stringify(text)}`);
+          // Before the person's answer the card holds the hint back and says why; after it, the hint shows.
+          const hold = say(lang, "Answer out loud first. A suggestion shows after you've answered.");
+          const cardText = (await page.locator("[data-testid=assist-card]").first().innerText()).replace(/[\u2066-\u2069]/g, "");
+          if (state === "question" && !cardText.includes(hold)) problems.push(`${name}: the hold line is missing`);
+          if (state === "answered" && cardText.includes(hold)) problems.push(`${name}: the hint is still held back`);
           await page.screenshot({ path: join(out, `${name}.png`) });
           console.log(`${name}: ${text.replace(/\s+/g, " ").trim()}`);
           await page.close();

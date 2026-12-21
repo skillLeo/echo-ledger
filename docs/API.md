@@ -3204,7 +3204,8 @@ the same `call_rules` flag; while it is off, each app keeps these on the device 
 `GET /api/call-rules` gains, and `call_rules` in `GET /api/config` gains the same object:
 ```json
 "preferences": {"hide_live_words": true, "block_screenshots": false, "hint_seen": false,
-                "always_offered": false, "streak": {"choice": "always_audio", "count": 2}}
+                "always_offered": false, "streak": {"choice": "always_audio", "count": 2},
+                "private_calls_migrated": false}
 ```
 
 | Key | Default | What it is |
@@ -3214,6 +3215,7 @@ the same `call_rules` flag; while it is off, each app keeps these on the device 
 | `hint_seen` | `false` | The card's first-time line "You can change this in Settings › After each call" has been shown. |
 | `always_offered` | `false` | The card has offered "Always do this?" once; it never offers it again. |
 | `streak` | `null` | The last choice made on the card (`always_transcribe`, `always_audio` or `delete`) and how many times in a row (1 to 99). |
+| `private_calls_migrated` | `false` | Since V23-11: "Private during calls" was turned on once for the account by one of its devices (the computer and phone apps send it then); no other device of the account turns it on again. Only `true` or `false`. Before, the server answered it with `422`, so each new device turned the switch on again. |
 
 `GET /api/call-rules` also gains `"declined": [{"kind": "contact", "number": "+923001234567", "name": "Ahmed Khan"},
 {"kind": "source", "source_app": "zoom"}]`: the contacts and Sources whose "Always … for Ahmed?" offer (PLAN_CALL_RULES

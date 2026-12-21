@@ -707,6 +707,7 @@ fn running(handle: client::AssistHandle) -> desktop_lib::assist::Running {
         captions_were_on: true,
         practice: false,
         practice_begun: false,
+        practice_asked: None,
         started: std::time::Instant::now(),
         settings: Default::default(),
     }
