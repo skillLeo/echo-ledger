@@ -1,12 +1,18 @@
-# Live Assist contract — revision 1.9.0-w (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22)
+# Live Assist contract — revision 1.9.0-x (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.9.0-x 2026-12-22)
 
-1.9.0-w (V23-21, the plan rules on the relay): the relay token gains `budget.light_at_cents`, the month's Light line
-(see "Relay token"). Past it the relay runs the card's Go deeper and screen help's on Light, quietly, and sends `notice
-budget_light` once; a session that starts past the line gets it right after `ready` (whose mode is `fast` already),
-with no `mode_changed`. A plan with no Go deeper (Free): Go deeper answers `upgrade_hint` (`tier_locked`); an app that
+1.9.0-x (V23-21, the plan rules on the relay; built on 1.9.0-w): the relay token gains `budget.light_at_cents`, the
+month's Light line (see "Relay token"). Past it the relay runs the card's Go deeper and screen help's on Light,
+quietly, and sends `notice budget_light` once; a session that starts past the line gets it right after `ready` (whose
+mode is `fast` already), with no `mode_changed`. A plan with no Go deeper (Free): Go deeper answers `upgrade_hint` (`tier_locked`); an app that
 declares `context_update.settings.app_features: ["upgrade_hint"]` then starts nothing, an older app still gets its
 Light answer. Screen help's Go deeper on Free: `upgrade_hint`, then `error tier_locked`. HTTP mode follows the same
 rule from V23-07. Deploy the relay before the apps that declare `upgrade_hint`. Additions only.
+
+1.9.0-w (V23-32, names heard right; built on 1.9.0-v): the session's start and token refresh gain `captions` (see
+"Captions that hear the prep's names"), and the session's own `stt` block gains `keyterms`: the prep's names and terms,
+merged with its project's and the server's own key terms, at most 100. `POST /api/stt/token` for the recording a
+running Call Assistant session sits beside carries them too, and on AssemblyAI ends a line after at least 128 ms of
+silence instead of 80. Additions only: an app that ignores them loses nothing.
 
 1.9.0-v (V23-15, plans and tiers): the relay token gains the plan claims of services/assist-relay/PROTOCOL.md "Plan
 claims": `tiers`, `features`, `deeper_left` and `grace_left_secs` (see "Relay token"). The relay's usage records may
@@ -370,7 +376,9 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
    "transport": "relay",
    "relay": {"url": "wss://relay.example/v1/assist", "token": "…", "expires_at": "…"},
    "http": null,
-   "stt": {"provider": "soniox", "ws_url": "…", "token": "…", "expires_at": "…", "translate_other": true},
+   "stt": {"provider": "soniox", "ws_url": "…", "token": "…", "expires_at": "…", "translate_other": true,
+           "keyterms": ["Mehran Foods", "Sara Khan", "Laravel"]},
+   "captions": null,
    "plan": {"modes": ["fast", "balanced"], "seconds_left": 31200, "seconds_total": 36000}}
   ```
   `plan`: the session's modes and its allowance, live or Practice's: `seconds_left` this month (this session's time so
@@ -400,9 +408,33 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   `auto_saved` is true when the session started from a prep: that call gets no after-call card. `recording_session_id`
   links the recording made at the same time (a session in status `recording` of this device). Practice:
   `"practice": true` without `recording_session_id`; the AI asks the questions.
+  **Captions that hear the prep's names (since 1.9.0-w, V23-32).** Names, company names and tool words are the words
+  most often misheard. The server takes up to 100 key terms from the prep: its names first (the company, the
+  interviewer or client, how the person introduces themself; only the people are split on "and", "&", "or", a company
+  stays whole), then its project's and the server's own key terms, then the names and terms its typed fields,
+  preparation and files use most (Laravel, React, AWS, Node.js, Karachi), each once (case aside), each at most 50
+  characters and 5 words. Never a sentence or any other words of the person's files: from the files only tool words
+  and the words alone on a line or in a list (a skills list, "Karachi, Pakistan"); any other name there, of one word
+  or several (a referee or a colleague on a CV, "I worked with Bilal"), only when the person typed it in the prep too.
+  In the files' text no word with a digit but a short tool form of at most 2 digits (S3, EC2, Vue3, Java17), and no
+  word over 20 characters; the names the person typed keep theirs ("10Pearls", "i2c Inc", "Zong 4G"). `stt.keyterms`
+  carries them for the session's own captions (pass them to the provider's key terms where it takes them; without a
+  prep, the server's own key terms only). A live session beside a recording gets `captions` (else `null`; Practice is
+  always `null`):
+  ```json
+  "captions": {"keyterms": ["Mehran Foods", "Sara Khan", "Acme Holdings", "Laravel"],
+               "assemblyai": {"update": {"type": "UpdateConfiguration", "keyterms_prompt": ["Mehran Foods", "…"], "min_turn_silence": 128},
+                              "restore": {"type": "UpdateConfiguration", "keyterms_prompt": ["Acme Holdings"], "min_turn_silence": 80}}}
+  ```
+  Send `update` as a text frame on the recording's open AssemblyAI captions streams when the session starts, and
+  `restore` when it ends (the project's and the server's terms and the server's own turn silence again); send them
+  only to streams that run on AssemblyAI. `assemblyai` follows the engine the recording's language picks (else the
+  server's default) and is `null` when that is another engine; the device's own stream follows its language, and a
+  captions token refreshed while the session runs (`POST /api/stt/token` with the recording's `session_id`) takes the
+  device's language as before and already carries the terms and the 128 ms.
 - Final turns: for the `other` channel the apps send the relay's `turn_id` as the turn's `client_ref`, so the report
   pairs each hint with its question; `me` turns use the app's own ref.
-- `POST /api/assist/sessions/{id}/token` → `200` with new `relay` and `stt` blocks and (since 1.9.0-r) `plan`, as at the
+- `POST /api/assist/sessions/{id}/token` → `200` with new `relay` and `stt` blocks, (since 1.9.0-w) `captions` and (since 1.9.0-r) `plan`, as at the
   start with what is left now (`stt` may be `null` when captions
   are down right now; the refresh still succeeds and the app asks again in 30 s, showing that captions are paused) (tokens last at most 15 minutes;
   apps refresh 2 minutes early and on a relay `error.code = "token_expired"`). In HTTP mode it answers `transport`,
@@ -483,7 +515,7 @@ Since CA-A10 `screen_looks_left`; since 1.9.0-v the plan claims (services/assist
 Go deeper units left, a number such as 28.5) and `grace_left_secs` (the month's grace left after the live minutes; 0
 once used, and always 0 in Practice: then the relay answers no more past the minutes and captions go on). The super
 admin's token has every tier and feature, a large `screen_looks_left`, and no `deeper_left` or `grace_left_secs`.
-Since 1.9.0-w `budget.light_at_cents`: the month's Light line in US cents left (config/assist.php `light_from`, 0.9, of
+Since 1.9.0-x `budget.light_at_cents`: the month's Light line in US cents left (config/assist.php `light_from`, 0.9, of
 the live budget spent), at or below which the relay runs the deep jobs on Light and sends `budget_light`; HTTP mode
 follows the same rule from V23-07. None in Practice, on a plan with no tier above Light (Free), or for the super admin.
 

@@ -60,7 +60,7 @@ Ultra every mode; a Practice session, `practice: true`, gets `fast` on every pla
 arrival), `practice`, `screen_looks_left` (optional: screen-help pictures left this month), `iat`, `exp`
 (`exp − iat` at most 900 s, 30 s of clock leeway), `jti`.
 
-Plan claims (since 1.9.0-w, all optional; absent, the relay behaves as before):
+Plan claims (since 1.9.0-x, all optional; absent, the relay behaves as before):
 
 - `tiers`: the Go deeper tiers the plan gives, from `light`, `standard`, `best`. Absent: the plan's modes decide
   (Standard with `balanced`, Best with `deep`). A tier not listed is never used, for the card's Go deeper and for
@@ -82,7 +82,7 @@ Plan claims (since 1.9.0-w, all optional; absent, the relay behaves as before):
   with screen help's Go deeper, kept across reconnects); at the cap, `upgrade_hint` `deeper_used_up`. Best steps to Standard when only Standard's unit is
   left; with not even that, refused at once: `upgrade_hint` `deeper_used_up` for the card's Go deeper, `error
   deeper_used_up` for screen help. Fast answers and plain looks go on. Absent: not counted (the super admin, or a
-  server before 1.9.0-w). A token with `tiers` and no `deeper_left` is the super admin's: no session cap applies to
+  server before 1.9.0-x). A token with `tiers` and no `deeper_left` is the super admin's: no session cap applies to
   it either (Go deeper's `deeper_per_session`, screen help's `looks_per_session`).
 - `budget.light_at_cents`: the month's Light line (CA-A10: 90 % of the month's budget spent), in US cents left. The
   server works it out from its one setting (config/assist.php `light_from`); HTTP mode follows the same rule from
@@ -192,7 +192,7 @@ relay had (an empty string or list clears it). Send it once after `ready` and ag
   takes the marks out as the words stream, so an older card reads plain sentences. `suggestion_end` lists the key
   words either way. `practice_level` (since 1.9.0-t): `gentle` (default) | `real` | `tough` (see `practice_next`).
   `ui_language` (since 1.9.0-t): `en` (default) | `ur`, the language of practice feedback's own words.
-  `app_features` (since 1.9.0-w): a list of what the app shows itself; each one sent replaces the list before, and
+  `app_features` (since 1.9.0-x): a list of what the app shows itself; each one sent replaces the list before, and
   names this relay doesn't know are ignored. `upgrade_hint`: the app shows `upgrade_hint` as its one line, so a Go
   deeper the plan doesn't give starts nothing (see "Plan claims"). Send it in the first `context_update` (and again
   after a reconnect to a new relay process: the relay keeps it for the session).
