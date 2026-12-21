@@ -67,6 +67,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 
@@ -1510,6 +1511,159 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
     suspend fun endAssist(id: String) {
         call(request("assist/sessions/$id/end").post("{}".toRequestBody(jsonType)).build(), null as KSerializer<Unit>?)
     }
+
+    // ---- Get ready (docs/API_ASSIST.md "Preps" and "Get ready", 1.9.0-t) ---------------------------------------
+    // Each answer comes back as the server sent it (the object itself or under `data`); the assistant's model reads it.
+    // Refusals are codes with the server's numbers (`limit`, `value`, `lowest_plan`) in ApiException.body.
+
+    /** `GET /api/assist/preps?status=`: the person's preps, all of them without [status]. */
+    suspend fun assistPreps(status: String?): kotlinx.serialization.json.JsonElement? {
+        val url = url("assist/preps").toHttpUrl().newBuilder().apply { status?.let { addQueryParameter("status", it) } }.build()
+        val req = Request.Builder().url(url).header("Accept", "application/json")
+            .apply { token?.let { header("Authorization", "Bearer $it") } }.get().build()
+        return call(req, kotlinx.serialization.json.JsonElement.serializer(), allowEmpty = true)
+    }
+
+    /** `GET /api/assist/preps/{id}`: one prep with its bubbles' words, its result, its pack and its documents' text. */
+    suspend fun assistPrep(id: String): kotlinx.serialization.json.JsonElement? =
+        call(request("assist/preps/${segment(id)}").get().build(), kotlinx.serialization.json.JsonElement.serializer(), allowEmpty = true)
+
+    /** `POST /api/assist/preps`: a new prep (its meeting type and brief fields as [fields]). */
+    suspend fun assistPrepCreate(fields: kotlinx.serialization.json.JsonObject): kotlinx.serialization.json.JsonElement? = call(
+        request("assist/preps").post(fields.toString().toRequestBody(jsonType)).build(),
+        kotlinx.serialization.json.JsonElement.serializer(),
+        allowEmpty = true
+    )
+
+    /** `PATCH /api/assist/preps/{id}` with only [fields] (`my_name`, `use_project`, `scheduled_at`, `status`…). */
+    suspend fun assistPrepPatch(id: String, fields: kotlinx.serialization.json.JsonObject): kotlinx.serialization.json.JsonElement? = call(
+        request("assist/preps/${segment(id)}").patch(fields.toString().toRequestBody(jsonType)).build(),
+        kotlinx.serialization.json.JsonElement.serializer(),
+        allowEmpty = true
+    )
+
+    /** `POST /api/assist/preps/{id}/arm` → `{"armed_until"}`: armed for the call that starts next. */
+    suspend fun assistPrepArm(id: String): kotlinx.serialization.json.JsonElement? = call(
+        request("assist/preps/${segment(id)}/arm").post("{}".toRequestBody(jsonType)).build(),
+        kotlinx.serialization.json.JsonElement.serializer(),
+        allowEmpty = true
+    )
+
+    /** `POST /api/assist/preps/{id}/items` `{"section", "text"}`: a typed bubble. */
+    suspend fun assistPrepItemText(id: String, section: String, text: String): kotlinx.serialization.json.JsonElement? {
+        val body = buildJsonObject {
+            put("section", section)
+            put("text", text)
+        }.toString().toRequestBody(jsonType)
+        return call(
+            request("assist/preps/${segment(id)}/items").post(body).build(),
+            kotlinx.serialization.json.JsonElement.serializer(),
+            allowEmpty = true
+        )
+    }
+
+    /** `POST /api/assist/preps/{id}/items/file` multipart `{section, file}`: a document or a photo in a box. */
+    suspend fun assistPrepItemFile(
+        id: String,
+        section: String,
+        name: String,
+        mime: String,
+        file: java.io.File
+    ): kotlinx.serialization.json.JsonElement? {
+        val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+            .addFormDataPart("section", section)
+            .addFormDataPart("file", name, file.asRequestBody(mime.toMediaType()))
+            .build()
+        return call(
+            request("assist/preps/${segment(id)}/items/file").post(body).build(),
+            kotlinx.serialization.json.JsonElement.serializer(),
+            allowEmpty = true
+        )
+    }
+
+    /** `POST /api/assist/preps/{id}/items/voice` multipart `{section, audio}`: a voice note, answered with its words. */
+    suspend fun assistPrepItemVoice(
+        id: String,
+        section: String,
+        audio: java.io.File,
+        mime: String
+    ): kotlinx.serialization.json.JsonElement? {
+        val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+            .addFormDataPart("section", section)
+            .addFormDataPart("audio", audio.name, audio.asRequestBody(mime.toMediaType()))
+            .build()
+        return call(
+            request("assist/preps/${segment(id)}/items/voice").post(body).build(),
+            kotlinx.serialization.json.JsonElement.serializer(),
+            allowEmpty = true
+        )
+    }
+
+    /** `POST /api/assist/preps/{id}/items/saved` `{"section", "library_file_id"}`: a copy of the saved CV's words. */
+    suspend fun assistPrepItemSaved(id: String, section: String, libraryFileId: String): kotlinx.serialization.json.JsonElement? {
+        val body = buildJsonObject {
+            put("section", section)
+            put("library_file_id", libraryFileId)
+        }.toString().toRequestBody(jsonType)
+        return call(
+            request("assist/preps/${segment(id)}/items/saved").post(body).build(),
+            kotlinx.serialization.json.JsonElement.serializer(),
+            allowEmpty = true
+        )
+    }
+
+    /** `PATCH /api/assist/preps/{id}/items/{item}`: `{"text"}` (a fixed transcript) or `{"section"}`. */
+    suspend fun assistPrepItemPatch(
+        id: String,
+        item: String,
+        fields: kotlinx.serialization.json.JsonObject
+    ): kotlinx.serialization.json.JsonElement? = call(
+        request("assist/preps/${segment(id)}/items/${segment(item)}").patch(fields.toString().toRequestBody(jsonType)).build(),
+        kotlinx.serialization.json.JsonElement.serializer(),
+        allowEmpty = true
+    )
+
+    /** `DELETE /api/assist/preps/{id}/items/{item}`, with its original. */
+    suspend fun assistPrepItemDelete(id: String, item: String) {
+        call(request("assist/preps/${segment(id)}/items/${segment(item)}").delete().build(), null as KSerializer<Unit>?, allowEmpty = true)
+    }
+
+    /** `POST /api/assist/preps/{id}/prepare` `{"tier"?}`: Get ready, on the server's queue (`202`). */
+    suspend fun assistPrepPrepare(id: String, tier: String?) {
+        val body = buildJsonObject { tier?.let { put("tier", it) } }.toString().toRequestBody(jsonType)
+        call(request("assist/preps/${segment(id)}/prepare").post(body).build(), null as KSerializer<Unit>?, allowEmpty = true)
+    }
+
+    /** `POST /api/assist/preps/{id}/correct` `{"text"}`: "Something wrong? Tell me" (`202`). */
+    suspend fun assistPrepCorrect(id: String, text: String) {
+        val body = buildJsonObject { put("text", text) }.toString().toRequestBody(jsonType)
+        call(request("assist/preps/${segment(id)}/correct").post(body).build(), null as KSerializer<Unit>?, allowEmpty = true)
+    }
+
+    /** `POST /api/assist/preps/{id}/answers/{n}` `{"text"}`: prepared answer [n] in the person's own words. */
+    suspend fun assistPrepAnswer(id: String, n: Int, text: String) {
+        val body = buildJsonObject { put("text", text) }.toString().toRequestBody(jsonType)
+        call(
+            request("assist/preps/${segment(id)}/answers/${n.coerceAtLeast(0)}").post(body).build(),
+            null as KSerializer<Unit>?,
+            allowEmpty = true
+        )
+    }
+
+    /** `GET /api/assist/library`: the saved CVs. */
+    suspend fun assistLibrary(): kotlinx.serialization.json.JsonElement? =
+        call(request("assist/library").get().build(), kotlinx.serialization.json.JsonElement.serializer(), allowEmpty = true)
+
+    /** `GET /api/me/entitlements` as the server sent it: Get ready's limits (`limits.prep`) and `call_assistant`. */
+    suspend fun entitlementsJson(): kotlinx.serialization.json.JsonElement? =
+        call(request("me/entitlements").get().build(), kotlinx.serialization.json.JsonElement.serializer(), allowEmpty = true)
+
+    /** `GET /api/clients/{id}/workspace` as the server sent it: the project's brief and memory for the relay's `memory`. */
+    suspend fun workspaceJson(id: String): kotlinx.serialization.json.JsonElement? = call(
+        request("clients/${segment(id)}/workspace").get().build(),
+        kotlinx.serialization.json.JsonElement.serializer(),
+        allowEmpty = true
+    )
 
     /** `GET /api/help/guides?q=` (contract 2.0.0-d): the user guide's sections, or those matching [query], best first. */
     suspend fun helpGuides(query: String?): com.echoledger.mobile.data.HelpGuidesDto {

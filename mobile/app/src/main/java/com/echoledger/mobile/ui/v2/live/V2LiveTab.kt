@@ -72,11 +72,23 @@ fun V2LiveTab(
     status: LiveStatus? = null,
     notice: RecordingNoticeAsk? = null
 ) {
+    // Call Assistant's own page (V23-24, behind `ca_prep_v2`): the hub here, and a prep or a practice over the tab.
+    val prepV2 = liveAssist && com.echoledger.mobile.ui.v2.assistant.AssistantFlags.prepV2()
+    val assistant = if (prepV2) com.echoledger.mobile.ui.v2.assistant.rememberAssistantHost(onOpen) else null
+    assistant?.page?.let { page ->
+        com.echoledger.mobile.ui.v2.assistant.AssistantPageView(assistant, page, modifier)
+        return
+    }
     Column(modifier.fillMaxSize().background(EchoV2.colors.bgCanvas)) {
         EchoTopBar(stringResource(R.string.v2_livetab_title), large = true) { com.echoledger.mobile.ui.v2.shell.AccountButton() }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            // Call Assistant, named for what it is, first: the interview and meeting coach.
-            if (liveAssist) CoachCard { onOpen(LiveEntry.LiveAssist) }
+            // Call Assistant, named for what it is, first: the interview and meeting coach (its hub with `ca_prep_v2`).
+            if (assistant != null) {
+                val onCall = com.echoledger.mobile.ui.v2.assistant.onCallLine()
+                com.echoledger.mobile.ui.v2.assistant.AssistantHub(assistant.hub.copy(onCall = onCall), assistant)
+            } else if (liveAssist) {
+                CoachCard { onOpen(LiveEntry.LiveAssist) }
+            }
             notice?.let { NoticeCard(it) }
             // The tools, under Tools (D1): recording, voice notes, translate, dictation and captions.
             EchoSectionHeader(stringResource(R.string.v2_livetab_tools_section))

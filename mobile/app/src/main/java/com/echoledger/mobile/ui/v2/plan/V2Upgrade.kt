@@ -414,6 +414,12 @@ private fun ChooseStep(vm: MainViewModel, plan: PlanState, startPlan: String?, f
                     highlights(plan, offer).forEach { Text(it, style = EchoV2.type.body, color = c.textPrimary) }
                 }
             }
+            // Call Assistant's counts and features on this plan, and the chosen plan's own count (V23-24, `ca_tiers`).
+            com.echoledger.mobile.ui.v2.assistant.AssistantPlanSection(
+                plan,
+                on = com.echoledger.mobile.ui.v2.assistant.AssistantFlags.tiers(),
+                chosen = chosen
+            )
             if (offers.isNotEmpty()) {
                 if (promoOpen && promo == null) {
                     PromoField(vm, chosen?.key) { applied ->

@@ -33,7 +33,9 @@ data class PlanState(
     /** Since 2.0.0-ap (`plan.next`): the plan approved to start when this one ends, or null. */
     val next: com.echoledger.mobile.data.PlanNextDto? = null,
     /** Since 2.2 (`plan.trial`): the free Pro trial's days left while it runs, else null. */
-    val trialDaysLeft: Int? = null
+    val trialDaysLeft: Int? = null,
+    /** Since 1.9.0-v (V23-15): Call Assistant's tiers and features on this plan; null before the server said. */
+    val callAssistant: com.echoledger.mobile.data.CallAssistantDto? = null
 ) {
     /** Every feature in the server's order (since v1.6.2, "All features"): included ones and locked ones alike. */
     val allFeatures: List<Pair<String, com.echoledger.mobile.data.FeatureDto>> get() = features.entries.map { it.key to it.value }
@@ -177,7 +179,8 @@ data class PlanState(
                 offers = e.plans,
                 transcriptionKey = e.transcriptionKey,
                 upgrade = e.upgradeRequest,
-                next = e.plan.next
+                next = e.plan.next,
+                callAssistant = e.callAssistant
             )
         }
 

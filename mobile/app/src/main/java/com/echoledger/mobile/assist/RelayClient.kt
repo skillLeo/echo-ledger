@@ -265,7 +265,7 @@ class RelayClient(
 
             is RelayEvent.Error -> if (event.code == "token_refresh_rejected") scheduleRefreshIn(policy.refreshRetryMs)
 
-            is RelayEvent.Card -> Unit
+            is RelayEvent.Card, is RelayEvent.Practice -> Unit
         }
         onEvent(event)
     }
