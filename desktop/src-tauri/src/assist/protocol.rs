@@ -108,6 +108,31 @@ pub struct Settings {
     /// says `key_words: true`, and only for card v2 (which tints them).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key_words: Option<String>,
+    /// Practice (V23-23, 1.9.0-t): `gentle` | `real` | `tough`, how the relay asks (see `practice_next`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub practice_level: Option<String>,
+    /// Practice: `en` | `ur`, the language of practice feedback's own words (the window's).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ui_language: Option<String>,
+}
+
+/// `context_update.prep` (pack 2.1, sent only to a relay whose `ready.features` has `prep`): Me's preparation. A
+/// practice of chosen questions (V23-23's "Practice these 2 again") sends only `questions`, which the relay asks first,
+/// in order, with no model call.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct PrepBlock {
+    pub pack: String,
+    pub questions: Vec<PrepQuestion>,
+    pub opening: String,
+    pub intro: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PrepQuestion {
+    pub q: String,
+    pub answer: String,
+    #[serde(rename = "type")]
+    pub kind: String,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize)]
@@ -132,6 +157,8 @@ pub struct ContextUpdate {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub settings: Option<Settings>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub prep: Option<PrepBlock>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub documents: Option<Vec<Document>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub memory: Option<String>,
@@ -149,6 +176,9 @@ impl ContextUpdate {
         }
         if later.settings.is_some() {
             self.settings.clone_from(&later.settings);
+        }
+        if later.prep.is_some() {
+            self.prep.clone_from(&later.prep);
         }
         if later.documents.is_some() {
             self.documents.clone_from(&later.documents);
@@ -229,6 +259,19 @@ pub enum ClientMessage {
     /// Practice (V23-08): the next question (the first after `ready`, then the card's Next question). Only in a practice
     /// session; the relay answers `practice_question`, or `practice_done` once every question was asked.
     PracticeNext,
+    /// Practice (V23-23): Me finished answering ("I'm done", or a pause after speaking); the relay answers
+    /// `practice_feedback`. No `question_id`: the latest question. Only to a relay that lists `practice_feedback`.
+    PracticeAnswered {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        question_id: Option<String>,
+    },
+    /// Practice: the same question again (`practice_question` with the next `attempt`, no model call).
+    PracticeRetry,
+    /// Practice: Me answered in Urdu or Roman Urdu; the relay answers `practice_english`, simple first-person English.
+    PracticeInEnglish {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        question_id: Option<String>,
+    },
     /// The person is speaking (`on`) or stopped (V23-25): no words, only while `ready.features` lists `me_speaking`. The
     /// relay never swaps the card's text meanwhile; an `on` holds a few seconds unless refreshed.
     MeSpeaking {
@@ -311,6 +354,9 @@ impl ClientMessage {
             Self::Translate { .. } => "translate",
             Self::Cancel { .. } => "cancel",
             Self::PracticeNext => "practice_next",
+            Self::PracticeAnswered { .. } => "practice_answered",
+            Self::PracticeRetry => "practice_retry",
+            Self::PracticeInEnglish { .. } => "practice_in_english",
             Self::MeSpeaking { .. } => "me_speaking",
             Self::TokenRefresh { .. } => "token_refresh",
             Self::ScreenHelp(_) => "screen_help",
@@ -511,6 +557,10 @@ pub enum ServerMessage {
     PracticeQuestion(PracticeQuestion),
     /// Practice: every question was asked (or practice stopped).
     PracticeDone(PracticeDone),
+    /// Practice (V23-23): gentle feedback on Me's answer; no score, ever.
+    PracticeFeedback(PracticeFeedback),
+    /// Practice: Me's answer, said in Urdu, as simple first-person English.
+    PracticeEnglish(PracticeEnglish),
     #[serde(other)]
     Unknown,
 }
@@ -541,6 +591,55 @@ pub struct PracticeQuestion {
 impl fmt::Debug for PracticeQuestion {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "PracticeQuestion({}, {} of {}, <{} chars>)", self.question_id, self.index, self.total, self.text.chars().count())
+    }
+}
+
+/// `practice_feedback`: one true good thing and one kind tip (in `settings.ui_language`), a better answer and one English
+/// fix (in English), and the numbers the relay counted (words, words a minute, filler words); Me's prepared answer for
+/// a prepared question, only now that Me has answered. There is no score.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PracticeFeedback {
+    #[serde(default)]
+    pub question_id: String,
+    #[serde(default)]
+    pub attempt: u32,
+    #[serde(default)]
+    pub good: String,
+    #[serde(default)]
+    pub tip: String,
+    #[serde(default)]
+    pub better_answer: String,
+    #[serde(default)]
+    pub english_fix: Option<String>,
+    #[serde(default)]
+    pub words: u32,
+    #[serde(default)]
+    pub wpm: Option<u32>,
+    #[serde(default)]
+    pub fillers: u32,
+    #[serde(default)]
+    pub prepared_answer: Option<String>,
+}
+
+/// The words stay out of logs.
+impl fmt::Debug for PracticeFeedback {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "PracticeFeedback({}, attempt {}, {} words)", self.question_id, self.attempt, self.words)
+    }
+}
+
+/// `practice_english`: Me's Urdu answer as simple first-person English.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PracticeEnglish {
+    #[serde(default)]
+    pub question_id: String,
+    #[serde(default)]
+    pub text: String,
+}
+
+impl fmt::Debug for PracticeEnglish {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "PracticeEnglish({}, <{} chars>)", self.question_id, self.text.chars().count())
     }
 }
 

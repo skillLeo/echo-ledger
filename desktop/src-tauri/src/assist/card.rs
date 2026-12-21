@@ -107,6 +107,8 @@ pub fn relay_message(message: &ServerMessage, meeting_type: Option<&str>) -> Opt
         ServerMessage::SayDelta(delta) => tagged("say_delta", delta),
         ServerMessage::PracticeQuestion(question) => tagged("practice_question", question),
         ServerMessage::PracticeDone(done) => tagged("practice_done", done),
+        ServerMessage::PracticeFeedback(feedback) => tagged("practice_feedback", feedback),
+        ServerMessage::PracticeEnglish(english) => tagged("practice_english", english),
         ServerMessage::TokenRefreshed { .. } | ServerMessage::Unknown => return None,
     })
 }
