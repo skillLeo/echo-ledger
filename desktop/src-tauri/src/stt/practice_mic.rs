@@ -39,14 +39,14 @@ impl PracticeRelay {
         PracticeRelay { state: Mutex::new(State { target: Some(target), parked: None }) }
     }
 
-    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+    fn relay_state(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// A chunk from the microphone (`held`: practice's microphone is held back now): to the socket; while parked, kept
     /// (the newest [`GAP_MAX_BYTES`]) unless held.
     pub fn push(&self, chunk: Vec<u8>, held: bool) {
-        let mut state = self.state();
+        let mut state = self.relay_state();
         if let Some(parked) = state.parked.as_mut() {
             if held {
                 // Nothing kept yet: the kept audio starts later.
@@ -73,7 +73,7 @@ impl PracticeRelay {
     /// The run ends for a new one (`now_ms` since the practice started): the audio waits for it from now on (a second
     /// change before the new run opened keeps what the first kept).
     pub fn park(&self, now_ms: u64) {
-        let mut state = self.state();
+        let mut state = self.relay_state();
         state.target = None;
         state.parked.get_or_insert_with(|| Parked { from_ms: now_ms, ..Parked::default() });
     }
@@ -81,13 +81,13 @@ impl PracticeRelay {
     /// Where the kept audio starts (milliseconds since the practice started), while parked: the new run's words are
     /// timed from there.
     pub fn parked_since(&self) -> Option<u64> {
-        self.state().parked.as_ref().map(|p| p.from_ms)
+        self.relay_state().parked.as_ref().map(|p| p.from_ms)
     }
 
     /// The new run's socket: the kept audio first, in order, then the microphone as it comes. False when nothing was
     /// parked (this relay's run ended some other way: a new microphone opens).
     pub fn resume(&self, target: UnboundedSender<Vec<u8>>) -> bool {
-        let mut state = self.state();
+        let mut state = self.relay_state();
         let Some(parked) = state.parked.take() else { return false };
         for chunk in parked.audio {
             if target.send(chunk).is_err() {
@@ -158,6 +158,6 @@ mod tests {
         drop(heard);
         relay.push(vec![1; 32], false);
         relay.push(vec![1; 32], false);
-        assert!(relay.state().target.is_none());
+        assert!(relay.relay_state().target.is_none());
     }
 }
