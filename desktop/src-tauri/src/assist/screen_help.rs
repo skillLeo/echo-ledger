@@ -777,8 +777,14 @@ impl Helper {
 
     /// The request just sent (a look, or a question alone), kept for Go deeper, the chips and Keep (with its small
     /// picture for the card).
-    pub fn remember(&mut self, message: ScreenHelp, window: Option<WindowView>, thumb: Option<String>, now: Instant) {
-        self.last = Some(LastLook { message, window, at: now, at_ms: chrono::Utc::now().timestamp_millis(), thumb, kept: false, keeping: false, answers: Vec::new() });
+    /// Returns the one before, for [`Self::restore_last`] when this one can't go.
+    pub fn remember(&mut self, message: ScreenHelp, window: Option<WindowView>, thumb: Option<String>, now: Instant) -> Option<LastLook> {
+        self.last.replace(LastLook { message, window, at: now, at_ms: chrono::Utc::now().timestamp_millis(), thumb, kept: false, keeping: false, answers: Vec::new() })
+    }
+
+    /// The request just remembered couldn't go: the one before is the last again.
+    pub fn restore_last(&mut self, before: Option<LastLook>) {
+        self.last = before;
     }
 
     /// The last look, while it is kept ([`KEEP_LAST_FOR`]).
@@ -795,13 +801,14 @@ impl Helper {
         gone
     }
 
-    /// Keep was pressed: the last look's picture for screen moments and the look's time (which [`Self::keep_done`]
-    /// names), or why there is none to keep. Kept, or being kept: nothing more.
-    pub fn begin_keep(&mut self, now: Instant) -> Result<(ScreenFrame, i64), &'static str> {
+    /// Keep was pressed: the last look's picture for screen moments, the look's time (which [`Self::keep_done`]
+    /// names) and when it was taken (its moment in the recording), or why there is none to keep. Kept, or being kept:
+    /// nothing more.
+    pub fn begin_keep(&mut self, now: Instant) -> Result<(ScreenFrame, i64, Instant), &'static str> {
         let last = self.last.as_mut().filter(|l| now.duration_since(l.at) < KEEP_LAST_FOR && !l.kept && !l.keeping);
         let Some((last, frame)) = last.and_then(|l| l.message.frame.clone().map(|f| (l, f))) else { return Err(NOTHING_TO_KEEP) };
         last.keeping = true;
-        Ok((frame, last.at_ms))
+        Ok((frame, last.at_ms, last.at))
     }
 
     /// What became of the picture of the look at `at_ms` that Keep gave: stored (Kept), or not. False when that look
@@ -1217,7 +1224,9 @@ pub fn state(app: &AppHandle) -> HelpState {
         h.state(permission)
     };
     if let Some(looked) = state.looked.as_mut() {
-        looked.keep = !looked.kept && !looked.keeping && app.state::<crate::AppState>().screens.on();
+        // Only while the recording keeps screen moments and nothing holds them (paused, an excluded app showing…).
+        let screens = &app.state::<crate::AppState>().screens;
+        looked.keep = !looked.kept && !looked.keeping && screens.on() && screens.refusal().is_none();
     }
     state
 }
@@ -1595,17 +1604,20 @@ fn send_look(app: &AppHandle, handle: &super::client::AssistHandle, ready: Ready
     if !current(app).connected {
         return fail(RECONNECTING);
     }
-    // The request is kept in memory for Go deeper and the chips, a look's with its small picture for the card and Keep.
+    // The request is kept in memory for Go deeper and the chips, a look's with its small picture for the card and Keep,
+    // and its window for its answer: before it goes, so an answer however quick finds them; undone when it can't go
+    // (the request given up takes its window with it).
     let (message, thumb) = (ready.message.clone(), ready.message.frame.as_ref().and_then(thumbnail));
+    let before = {
+        let mut h = current(app);
+        h.source(ready.window.clone());
+        h.remember(message, ready.window, thumb, Instant::now())
+    };
     if !handle.send(ClientMessage::ScreenHelp(Box::new(ready.message))) {
+        current(app).restore_last(before);
         return fail(NOT_RUNNING);
     }
-    {
-        let mut h = current(app);
-        h.sent(ready.luma);
-        h.source(ready.window.clone());
-        h.remember(message, ready.window, thumb, Instant::now());
-    }
+    current(app).sent(ready.luma);
     give_up_later(app);
     state(app)
 }
@@ -1668,11 +1680,12 @@ pub fn again(app: &AppHandle, kind: &str, of: &str) -> HelpState {
 /// Sends a message that asks again ([`again`]): its answer, as any look's, is given up when none comes in time; the
 /// last look stays as it was.
 fn send_again(app: &AppHandle, handle: &super::client::AssistHandle, ready: Ready) -> HelpState {
+    // Its window before it goes (an answer however quick finds it); a request that can't go is given up with it.
+    current(app).source(ready.window);
     if !current(app).connected || !handle.send(ClientMessage::ScreenHelp(Box::new(ready.message))) {
         current(app).abandon();
         return note(app, RECONNECTING);
     }
-    current(app).source(ready.window);
     give_up_later(app);
     state(app)
 }
@@ -1680,7 +1693,13 @@ fn send_again(app: &AppHandle, handle: &super::client::AssistHandle, ready: Read
 /// Keep: the last look's picture becomes a screen moment of the running recording (only while it keeps screen moments).
 /// The card says Kept once the recording's next sample stored it, and [`KEEP_MISSED`] when it couldn't.
 pub fn keep(app: &AppHandle) -> AppResult<HelpState> {
-    let (frame, at_ms) = current(app).begin_keep(Instant::now()).map_err(AppError::msg)?;
+    let app_state = app.state::<crate::AppState>();
+    let screens = &app_state.screens;
+    // Screens held now (paused, the permission, an excluded app showing…): why, at once.
+    if let Some(why) = screens.refusal() {
+        return Err(AppError::msg(why));
+    }
+    let (frame, at_ms, taken) = current(app).begin_keep(Instant::now()).map_err(AppError::msg)?;
     let Some(picture) = picture_frame(&frame) else {
         current(app).keep_done(at_ms, false);
         return Err(AppError::msg(NOTHING_TO_KEEP));
@@ -1692,7 +1711,7 @@ pub fn keep(app: &AppHandle) -> AppResult<HelpState> {
             std::thread::spawn(move || keep_done(&app, at_ms, kept));
         })
     };
-    if !app.state::<crate::AppState>().screens.keep_frame(picture, reply) {
+    if !screens.keep_frame(picture, taken, reply) {
         current(app).keep_done(at_ms, false);
         return Err(AppError::msg(KEEP_NEEDS_RECORDING));
     }
@@ -2628,7 +2647,7 @@ mod tests {
         // Keep reads the picture back as pixels.
         let pixels = picture_frame(look.frame.as_ref().unwrap()).unwrap();
         assert_eq!((pixels.width, pixels.height, pixels.bgra.len()), (look.frame.as_ref().unwrap().width, look.frame.as_ref().unwrap().height, pixels.stride * pixels.height as usize));
-        let (_, at_ms) = h.begin_keep(now).unwrap();
+        let (_, at_ms, _) = h.begin_keep(now).unwrap();
         assert!(h.keep_done(at_ms, true));
         assert!(h.state(true).looked.unwrap().kept);
         h.about_last("s-1");
@@ -2691,6 +2710,37 @@ mod tests {
     }
 
     #[test]
+    fn a_request_is_remembered_before_it_goes_and_forgotten_when_it_cannot() {
+        let (look, window) = sent_look();
+        let other = WindowView { kind: Kind::Meeting, title: "Zoom Meeting".into(), app: "zoom.us".into() };
+        let mut h = on_helper();
+        let now = Instant::now();
+        h.remember(look.clone(), Some(window.clone()), None, now);
+        h.about_last("s-1");
+        // The next look: remembered with its window before it goes, so an answer however quick finds both.
+        h.begin(now).unwrap();
+        h.source(Some(other.clone()));
+        let before = h.remember(look, Some(other.clone()), None, now);
+        assert_eq!(h.last(now).and_then(|l| l.window.clone()), Some(other));
+        // It couldn't go: the look before is the last again (its chips still work), and the request is given up.
+        h.restore_last(before);
+        h.abandon();
+        assert_eq!(h.last(now).and_then(|l| l.window.clone()), Some(window));
+        assert_eq!(h.state(true).asks_again, ["s-1"]);
+        assert!(!h.is_busy());
+        // In the app: both before the send, undone after a failed one.
+        let source = include_str!("screen_help.rs");
+        let send = &source[source.find("fn send_look(").unwrap()..];
+        let send = &send[..send.find("\n}\n").unwrap()];
+        let sent = send.find("handle.send(").unwrap();
+        assert!(send.find("h.source(ready.window.clone());").unwrap() < sent && send.find("h.remember(message").unwrap() < sent);
+        assert!(send.contains("current(app).restore_last(before);\n        return fail(NOT_RUNNING);"));
+        let again = &source[source.find("fn send_again(").unwrap()..];
+        let again = &again[..again.find("\n}\n").unwrap()];
+        assert!(again.find("current(app).source(ready.window);").unwrap() < again.find("handle.send(").unwrap());
+    }
+
+    #[test]
     fn each_answer_says_the_window_its_own_request_looked_at() {
         let (look, window) = sent_look();
         let other = WindowView { kind: Kind::Meeting, title: "Zoom Meeting".into(), app: "zoom.us".into() };
@@ -2721,8 +2771,9 @@ mod tests {
         let mut h = on_helper();
         let now = Instant::now();
         h.remember(look.clone(), Some(window.clone()), None, now);
-        let (frame, at_ms) = h.begin_keep(now).unwrap();
+        let (frame, at_ms, taken) = h.begin_keep(now).unwrap();
         assert_eq!(Some(&frame), look.frame.as_ref());
+        assert_eq!(taken, now, "taken when the look went: its moment in the recording");
         let looked = h.state(true).looked.unwrap();
         assert!(looked.keeping && !looked.kept, "keeping, not kept yet");
         assert_eq!(h.begin_keep(now).err(), Some(NOTHING_TO_KEEP), "never twice");
@@ -2731,7 +2782,7 @@ mod tests {
         assert!(h.keep_done(at_ms, false));
         let looked = h.state(true).looked.unwrap();
         assert!(!looked.keeping && !looked.kept);
-        let (_, at_ms) = h.begin_keep(now).unwrap();
+        let (_, at_ms, _) = h.begin_keep(now).unwrap();
         assert!(h.keep_done(at_ms, true));
         assert!(h.state(true).looked.unwrap().kept);
         assert_eq!(h.begin_keep(now).err(), Some(NOTHING_TO_KEEP), "kept already");
@@ -2740,6 +2791,10 @@ mod tests {
         let keep = &source[source.find("pub fn keep(app: &AppHandle)").unwrap()..];
         let keep = &keep[..keep.find("\n}\n").unwrap()];
         assert!(keep.contains("std::thread::spawn(move || keep_done(&app, at_ms, kept))") && !keep.contains(".kept()"));
+        // Screens held now: Keep says why at once, before anything is taken; it is offered only while nothing holds them.
+        let refused = keep.find("if let Some(why) = screens.refusal()").expect("the hold's reason");
+        assert!(refused < keep.find("begin_keep").unwrap());
+        assert!(source.contains("looked.keep = !looked.kept && !looked.keeping && screens.on() && screens.refusal().is_none();"));
         assert!(source.contains("        note(app, KEEP_MISSED);"));
     }
 

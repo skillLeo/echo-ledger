@@ -708,7 +708,7 @@ describe("the screen help panel", () => {
       "Not kept", "Kept in screen moments", "Keep", "Look closer", "Show the picture larger", "Show all (:count lines)", "This changes data. Check it before you run it.", "Check before you run it.",
       "Steps (for you, not to read out)", "Change this answer", "Shorter", "More detail", "Explain in Urdu", "Go deeper", "Working on a better answer…",
       "Screen help answers from this call (:count)", "Copy all", "Only on this computer, until you close the card.", ":app meeting window", "the screen",
-      "Screen help: On for this call", "Screen help: Off", "Keep works while a recording keeps screen moments.", "The picture wasn't kept in screen moments.", "There's no picture to keep.", "Press Look at screen first.",
+      "Screen help: On for this call", "Screen help: Off", "Keep works while a recording keeps screen moments.", "The picture wasn't kept in screen moments.", "Screens are paused. Turn them on to capture this screen.", "Resume the recording to capture the screen.", "An app you keep out of screens is showing, so nothing was captured.", "Screens are still starting. Try again in a moment.", "There's no picture to keep.", "Press Look at screen first.",
       "Screen help can't look at your screen on this connection.", "Call Assistant looks at a screen only when you press Look at screen. Nothing is kept.", "Looks at",
       "The meeting window", "My screen", "Ask me each call", "Apps never captured", "Only on this computer. Another computer starts with screen help off.",
       "The code may be cut off: ask again for the rest", CONFIRM_LINE, "Apply anyway", "They asked about the screen. Press Look at screen (:keys).",
