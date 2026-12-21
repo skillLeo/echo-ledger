@@ -537,3 +537,32 @@ async fn a_redirect_is_a_refusal_and_the_meeting_s_words_are_posted_nowhere_else
     assert!(!events.all().iter().any(|e| matches!(e, AssistEvent::Ended(_))), "the message was dropped, the session goes on");
     handle.stop();
 }
+
+/// HTTP mode posts every message to the server: screen help sends nothing there, no picture and no question. The card
+/// hears `screen_http_unavailable` at once, and the session goes on.
+#[tokio::test]
+async fn http_mode_never_posts_a_screen_help_picture() {
+    use desktop_lib::assist::protocol::{ScreenFrame, ScreenHelp};
+    let server = SseServer::start(|_, _| Plan::Events { events: vec![], end: true }).await;
+    let events = Events::default();
+    let handle = http::spawn(server.api(), grant(&server), never_refresh(), HttpPolicy::default(), events.sink());
+    assert!(handle.over_http());
+    let frame = ScreenFrame { media_type: "image/jpeg".into(), data: "SECRETPIXELS".into(), width: 1280, height: 800, source: "routes/web.php - Code".into(), screen_of: "me".into() };
+    let look = ScreenHelp { question: Some("What does this route do?".into()), turn_id: None, intent: "auto".into(), trigger: "tap".into(), frame: Some(frame), project: None, deeper: false };
+    handle.send(ClientMessage::ScreenHelp(Box::new(look)));
+    handle.send(ClientMessage::HelpNow { turn_id: None });
+    wait_for("Help me now's post", || server.posted().len() == 1).await;
+    wait_for("the card hears why", || {
+        events.all().iter().any(|e| matches!(e, AssistEvent::Message(desktop_lib::assist::protocol::ServerMessage::Error(err)) if err.code == "screen_http_unavailable" && !err.fatal))
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let posted = server.posted();
+    assert_eq!(posted.len(), 1, "only Help me now");
+    for (_, body, _) in &posted {
+        let text = body.to_string();
+        assert!(!text.contains("SECRETPIXELS") && !text.contains("What does this route do?") && body["type"] != "screen_help", "{text}");
+    }
+    assert!(handle.is_running(), "the session goes on");
+    handle.stop();
+}

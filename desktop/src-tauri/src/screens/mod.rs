@@ -161,6 +161,9 @@ struct Live {
     chosen: AtomicBool,
     /// This recording is a call: it started as one, or a meeting app came on while it ran (it stays one until it ends).
     call: AtomicBool,
+    /// A picture screen help already took, kept at the next sample as if "Capture screen now" took it (screen help's
+    /// Keep): only while screens are on and not held.
+    given: Mutex<Option<platform::Frame>>,
 }
 
 /// Whether a recording of `mode` can keep screens at all (pure): a two-sided recording (a call, or a meeting started by
@@ -367,6 +370,17 @@ impl Screens {
             return false;
         }
         self.live.manual.store(true, Ordering::SeqCst);
+        true
+    }
+
+    /// Screen help's Keep: `frame` (the picture it looked at) is kept at the next sample as a screen moment of the
+    /// running recording, as "Capture screen now" keeps one. False when no recording captures screens, or its screens are
+    /// off; a sample that finds them held drops it and says so.
+    pub fn keep_frame(&self, frame: platform::Frame) -> bool {
+        if !self.on() {
+            return false;
+        }
+        *lock(&self.live.given) = Some(frame);
         true
     }
 
@@ -661,25 +675,36 @@ fn capture_loop(app: &AppHandle, recording: &str, source_app: &str, live: &Live,
         if live.off.swap(matches!(sample, Sample::Off(_)), Ordering::SeqCst) != matches!(sample, Sample::Off(_)) {
             crate::actions::emit_status(app);
         }
-        let (frame, trigger) = match sample {
-            Sample::Off(_) => {
+        // Screen help's Keep: its picture, only while screens are on and not held (else it is dropped, and said).
+        let given = lock(&live.given).take();
+        let from_screen_help = given.is_some() && matches!(sample, Sample::Watching | Sample::Keep { .. });
+        let (frame, trigger) = match (sample, given) {
+            (Sample::Off(_), given) => {
+                if given.is_some() {
+                    missed(app, detect::Trigger::Manual);
+                }
                 show(None);
                 continue;
             }
-            Sample::Held(reason) => {
+            (Sample::Held(reason), given) => {
+                if given.is_some() {
+                    missed(app, detect::Trigger::Manual);
+                }
                 show(Some(ScreensPill { on: false, reason: Some(reason), count }));
                 continue;
             }
-            Sample::Watching => {
+            (Sample::Watching | Sample::Keep { .. }, Some(given)) => (given, detect::Trigger::Manual),
+            (Sample::Watching, None) => {
                 show(Some(ScreensPill { on: true, reason: None, count }));
                 continue;
             }
-            Sample::Keep { frame, trigger } => (frame, trigger),
+            (Sample::Keep { frame, trigger }, None) => (frame, trigger),
         };
         // The moment on the recording's clock, read before encoding takes its time.
         let at_ms = state.capture.elapsed_ms();
-        // The app and window it shows, for a capture of the meeting window only (never a whole screen, nor an excluded app).
-        let target = sampler.target();
+        // The app and window it shows, for a capture of the meeting window only (never a whole screen, nor an excluded app);
+        // nothing about a picture screen help took of another window.
+        let target = if from_screen_help { None } else { sampler.target() };
         let about = about_screen(source_app, meeting.as_ref(), target, target.and_then(|t| system.window_title(t)).as_deref(), &settings.screen_excluded_apps);
         let print = repeat::Fingerprint::of(&frame.bgra, frame.width, frame.height, frame.stride, at_ms);
         let repeat_of = match (print.as_ref(), base.as_ref()) {
@@ -813,6 +838,21 @@ mod tests {
         assert!(!s.on());
         assert!(!s.capture_now());
         assert!(!s.live.manual.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn screen_help_s_keep_hands_its_picture_to_the_running_capture_only() {
+        let picture = || platform::Frame { width: 2, height: 1, stride: 8, bgra: vec![0; 8] };
+        let s = screens();
+        assert!(!s.keep_frame(picture()), "no recording captures screens");
+        assert!(lock(&s.live.given).is_none());
+        *lock(&s.running) = Some(Running { recording: "rec-1".into(), wake: Arc::default(), thread: std::thread::spawn(|| ()) });
+        assert!(s.keep_frame(picture()));
+        assert!(lock(&s.live.given).is_some(), "kept at the next sample");
+        *lock(&s.live.given) = None;
+        s.live.off.store(true, Ordering::SeqCst);
+        assert!(!s.keep_frame(picture()), "screens off for this recording");
+        assert!(lock(&s.live.given).is_none());
     }
 
     #[test]

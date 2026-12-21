@@ -62,6 +62,10 @@ pub const NUDGE_FOR: Duration = Duration::from_secs(20);
 pub const MAX_QUESTION: usize = 4_000;
 /// The edits of this many answers are kept for Apply.
 const KEPT_ANSWERS: usize = 10;
+/// The last look's picture is kept in memory this long (for Go deeper, the answer's chips and Keep), never on disk.
+pub const KEEP_LAST_FOR: Duration = Duration::from_secs(5 * 60);
+/// The card's small picture of the last look, this many pixels wide at most.
+const THUMB_WIDTH: u32 = 240;
 
 pub const NOT_AVAILABLE: &str = "Screen help isn't available yet.";
 pub const NOT_RUNNING: &str = "Live Assist isn't running.";
@@ -89,6 +93,15 @@ pub const ASSESSMENT_SITES: [&str; 14] = [
     "mettl.com", "karat.com", "imocha.io", "examity.com", "proctoru.com", "honorlock.com",
 ];
 pub const ASSESSMENT_REFUSED: &str = "Screen help is off on test and exam pages.";
+
+/// HTTP mode: every message is posted to the server, so screen help sends nothing ([`super::http`]).
+pub const OVER_HTTP: &str = "Screen help can't look at your screen on this connection.";
+/// Keep with no picture to keep (none sent, or it was forgotten).
+pub const NOTHING_TO_KEEP: &str = "There's no picture to keep.";
+/// Keep while no recording keeps screen moments.
+pub const KEEP_NEEDS_RECORDING: &str = "Keep works while a recording keeps screen moments.";
+/// Go deeper or a chip with no look to ask about again.
+pub const LOOK_FIRST: &str = "Press Look at screen first.";
 
 /// A meeting window whose text couldn't be read: it may show a test page, so it is not sent.
 pub const UNREAD_MEETING: &str = "Couldn't check the meeting window. Try again.";
@@ -362,6 +375,8 @@ struct Waiting {
     /// The `seq` it left with (the client says it): the relay's errors about it name it in `in_reply_to`.
     seq: Option<u64>,
     at: Instant,
+    /// Asked again about the last look ([`Again`]): the answer it rewrites, and how.
+    again: Option<(String, Again)>,
 }
 
 /// Screen help in this call. Everything here is forgotten when the call ends ([`Helper::follow`]).
@@ -402,6 +417,108 @@ pub struct Helper {
     held: Option<Held>,
     /// Help me now's keys couldn't be held ([`HELP_KEYS_TAKEN`]).
     help_keys_taken: bool,
+    /// The last look sent, in memory only, for [`KEEP_LAST_FOR`].
+    last: Option<LastLook>,
+    /// The answers that rewrite an earlier one: (the new answer, the one it rewrites, how).
+    rewrites: VecDeque<(String, String, Again)>,
+    /// Screen answers this call: the card keeps them after the call until it closes.
+    answered: u32,
+}
+
+/// The last look sent: exactly that message (its picture, question and window), when, and its small picture for the
+/// card. Memory only; never written or logged.
+#[derive(Clone)]
+pub struct LastLook {
+    pub message: ScreenHelp,
+    pub window: Option<WindowView>,
+    pub at: Instant,
+    /// When it was sent, in milliseconds since 1970 (the card shows the time).
+    pub at_ms: i64,
+    pub thumb: Option<String>,
+    pub kept: bool,
+}
+
+/// Its sizes only: never the picture or the question.
+impl std::fmt::Debug for LastLook {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "LastLook(picture: {}, kept: {})", self.message.frame.is_some(), self.kept)
+    }
+}
+
+/// Asking again about the last look, with the same picture (the relay counts a repeat picture as no new look): Go
+/// deeper on the plan's Go deeper model, or one of the answer's chips, which change only what is said.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Again {
+    Deeper,
+    Shorter,
+    Detailed,
+    Urdu,
+}
+
+impl Again {
+    pub fn parse(kind: &str) -> Option<Again> {
+        match kind {
+            "deeper" => Some(Again::Deeper),
+            "shorter" => Some(Again::Shorter),
+            "detailed" => Some(Again::Detailed),
+            "urdu" => Some(Again::Urdu),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Again::Deeper => "deeper",
+            Again::Shorter => "shorter",
+            Again::Detailed => "detailed",
+            Again::Urdu => "urdu",
+        }
+    }
+
+    /// What a chip asks of the answer's spoken part (the card keeps the earlier answer's code and plan).
+    fn ask(self) -> Option<&'static str> {
+        match self {
+            Again::Deeper => None,
+            Again::Shorter => Some("Say that again in one or two short sentences. Keep the same facts."),
+            Again::Detailed => Some("Say that again in more detail: four to six spoken sentences with one example."),
+            Again::Urdu => Some("Explain this screen to me in simple Urdu so I understand it. Then give me one short English line I can say, starting with \"Say:\"."),
+        }
+    }
+}
+
+/// The message that asks again about the last look (pure): Go deeper sends exactly it with `deeper`; a chip sends the
+/// same picture with the earlier question and what the chip asks, without the project's files (no Go deeper is used).
+pub fn again_message(last: &ScreenHelp, again: Again) -> ScreenHelp {
+    let Some(ask) = again.ask() else { return ScreenHelp { deeper: true, ..last.clone() } };
+    let before = last.question.as_deref().map(str::trim).unwrap_or_default();
+    let room = MAX_QUESTION.saturating_sub(ask.chars().count() + 2);
+    let before: String = before.chars().take(room).collect();
+    let question = if before.is_empty() { ask.to_string() } else { format!("{before}\n\n{ask}") };
+    ScreenHelp { question: Some(question), project: None, deeper: false, ..last.clone() }
+}
+
+/// The card's small picture of a look (a JPEG data URL, at most [`THUMB_WIDTH`] wide); none when the picture can't be
+/// read. In memory only.
+pub fn thumbnail(frame: &ScreenFrame) -> Option<String> {
+    let bytes = base64::engine::general_purpose::STANDARD.decode(frame.data.as_bytes()).ok()?;
+    let image = image::load_from_memory(&bytes).ok()?;
+    let small = image.thumbnail(THUMB_WIDTH, THUMB_WIDTH * 4).to_rgb8();
+    let mut jpeg = Vec::new();
+    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 70);
+    image::ImageEncoder::write_image(encoder, small.as_raw(), small.width(), small.height(), image::ExtendedColorType::Rgb8).ok()?;
+    Some(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpeg)))
+}
+
+/// The look's picture back as pixels, for Keep (none when it can't be read).
+pub fn picture_frame(frame: &ScreenFrame) -> Option<Frame> {
+    let bytes = base64::engine::general_purpose::STANDARD.decode(frame.data.as_bytes()).ok()?;
+    let image = image::load_from_memory(&bytes).ok()?.to_rgba8();
+    let (width, height) = image.dimensions();
+    let mut bgra = image.into_raw();
+    for px in bgra.as_chunks_mut::<4>().0 {
+        px.swap(0, 2);
+    }
+    Some(Frame { width, height, stride: width as usize * 4, bgra })
 }
 
 /// A look ready to go: its message (the picture in it), the window's sample and whether the folder went with it.
@@ -409,6 +526,8 @@ pub struct Ready {
     pub message: ScreenHelp,
     pub luma: Option<Luma>,
     pub with_folder: bool,
+    /// The window the picture is of (none for a question alone).
+    pub window: Option<WindowView>,
 }
 
 /// The size only: never the picture or the question.
@@ -477,6 +596,19 @@ pub struct HelpState {
     pub hotkey: Option<String>,
     /// macOS lets EchoLedger capture the screen.
     pub permission: bool,
+    /// The last look, for its line on the card: the window, when, its small picture, and Keep.
+    pub looked: Option<LookedView>,
+}
+
+/// The card's line about the last look: "Looked at: Zoom meeting window · 10:42 · Not kept [Keep] [Look closer]".
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct LookedView {
+    pub window: Option<WindowView>,
+    pub at_ms: i64,
+    pub thumb: Option<String>,
+    pub kept: bool,
+    /// Keep is offered: a recording keeps screen moments now.
+    pub keep: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -547,7 +679,10 @@ pub fn new_files(answer: &ScreenAnswer) -> Vec<Edit> {
 }
 
 /// The screen help errors the relay sends before its `suggestion_start` (about the request itself).
-const REQUEST_ERRORS: [&str; 10] = ["deeper_used_up", "project_too_large", "frame_invalid", "frame_skipped", "screen_help_limit", "screen_help_unavailable", "nothing_to_answer", "rate_limited", "budget_exhausted", "bad_message"];
+const REQUEST_ERRORS: [&str; 13] = [
+    "deeper_used_up", "deeper_unavailable_in_grace", "tier_locked", "project_too_large", "frame_invalid", "frame_skipped", "screen_help_limit",
+    "screen_help_unavailable", "screen_http_unavailable", "nothing_to_answer", "rate_limited", "budget_exhausted", "bad_message",
+];
 
 /// Where a relay message goes.
 #[derive(Debug, PartialEq)]
@@ -560,6 +695,9 @@ pub enum Route {
     Screen(serde_json::Value),
     /// A Say's next sentence for the card, numbered in arrival order.
     Numbered(u64),
+    /// A chip's answer (or its next sentence, numbered): the card shows it in place of answer `of`, keeping that
+    /// answer's code and plan.
+    Rewrite { n: Option<u64>, of: String, again: &'static str },
 }
 
 impl Helper {
@@ -586,7 +724,48 @@ impl Helper {
             self.latest = None;
             self.busy = None;
             self.held = None;
+            self.last = None;
         }
+    }
+
+    /// The look just sent, kept for Go deeper, the chips and Keep (with its small picture for the card).
+    pub fn remember(&mut self, message: ScreenHelp, window: Option<WindowView>, thumb: Option<String>, now: Instant) {
+        self.last = Some(LastLook { message, window, at: now, at_ms: chrono::Utc::now().timestamp_millis(), thumb, kept: false });
+    }
+
+    /// The last look, while it is kept ([`KEEP_LAST_FOR`]).
+    pub fn last(&self, now: Instant) -> Option<&LastLook> {
+        self.last.as_ref().filter(|l| now.duration_since(l.at) < KEEP_LAST_FOR)
+    }
+
+    /// Forgets the last look once its time is up.
+    pub fn expire(&mut self, now: Instant) {
+        if self.last(now).is_none() {
+            self.last = None;
+        }
+    }
+
+    /// The last look was kept as a screen moment.
+    pub fn kept(&mut self) {
+        if let Some(last) = self.last.as_mut() {
+            last.kept = true;
+        }
+    }
+
+    /// Asks again about the last look ([`Again`]) as a new request (one at a time, as [`Self::begin`]): the message to
+    /// send, or why none goes. `of`: the answer a chip rewrites.
+    pub fn begin_again(&mut self, again: Again, of: &str, now: Instant) -> Result<ScreenHelp, &'static str> {
+        let message = self.last(now).map(|l| again_message(&l.message, again)).ok_or(LOOK_FIRST)?;
+        self.begin(now)?;
+        if let Some(waiting) = self.busy.as_mut() {
+            waiting.again = Some((of.to_string(), again));
+        }
+        Ok(message)
+    }
+
+    /// How many screen answers this call had.
+    pub fn answers(&self) -> u32 {
+        self.answered
     }
 
     /// A look waits for Send anyway.
@@ -651,7 +830,7 @@ impl Helper {
         if self.busy.as_ref().is_some_and(|w| now.duration_since(w.at) < ANSWER_WAIT) {
             return Err(BUSY);
         }
-        self.busy = Some(Waiting { suggestion_id: None, with_folder: false, seq: None, at: now });
+        self.busy = Some(Waiting { suggestion_id: None, with_folder: false, seq: None, at: now, again: None });
         self.held = None;
         self.notice = None;
         self.nudge_at = None;
@@ -705,12 +884,21 @@ impl Helper {
                     if waiting.with_folder {
                         self.with_folder_ids.push(start.suggestion_id.clone());
                     }
+                    if let Some((of, again)) = waiting.again.clone().filter(|(_, a)| *a != Again::Deeper) {
+                        self.rewrites.push_back((start.suggestion_id.clone(), of, again));
+                        while self.rewrites.len() > KEPT_ANSWERS {
+                            self.rewrites.pop_front();
+                        }
+                    }
                 }
                 Route::Swallow
             }
             ServerMessage::ScreenAnswer(answer) => {
                 self.answered(answer);
-                Route::Card
+                match self.rewrite_of(&answer.suggestion_id) {
+                    Some((of, again)) => Route::Rewrite { n: None, of, again: again.as_str() },
+                    None => Route::Card,
+                }
             }
             ServerMessage::SuggestionEnd(end) if self.ids.contains(&end.suggestion_id) => {
                 if end.status != EndStatus::Done || self.waits_for(&end.suggestion_id) {
@@ -718,9 +906,12 @@ impl Helper {
                 }
                 Route::Swallow
             }
-            ServerMessage::SayDelta(_) => {
+            ServerMessage::SayDelta(delta) => {
                 self.deltas += 1;
-                Route::Numbered(self.deltas)
+                match self.rewrite_of(&delta.suggestion_id) {
+                    Some((of, again)) => Route::Rewrite { n: Some(self.deltas), of, again: again.as_str() },
+                    None => Route::Numbered(self.deltas),
+                }
             }
             ServerMessage::Skip(skip) if self.ids.contains(&skip.suggestion_id) => {
                 self.finish(&skip.suggestion_id);
@@ -739,14 +930,28 @@ impl Helper {
                 if !(ours || about_request) {
                     return Route::Card;
                 }
-                if matches!(error.code.as_str(), "screen_help_unavailable" | "bad_message") {
+                // A refusal for the plan says what it was about: Go deeper, the project folder, or screen help itself.
+                let waiting = self.busy.take();
+                let deeper = waiting.as_ref().is_some_and(|w| w.again.as_ref().is_some_and(|(_, a)| *a == Again::Deeper));
+                let folder = waiting.as_ref().is_some_and(|w| w.with_folder);
+                let code = match error.code.as_str() {
+                    "screen_help_unavailable" | "tier_locked" if deeper => "deeper_locked",
+                    "tier_locked" if folder => "folder_locked",
+                    "tier_locked" => "screen_help_not_in_plan",
+                    other => other,
+                };
+                if matches!(code, "screen_help_unavailable" | "bad_message") {
                     self.supported = Some(false);
                 }
-                self.busy = None;
-                Route::Screen(super::card::screen_error_message(error))
+                Route::Screen(super::card::screen_error_message(&super::protocol::RelayError { code: code.to_string(), ..error.clone() }))
             }
             _ => Route::Card,
         }
+    }
+
+    /// The answer `id` rewrites, and how, when it is a chip's answer.
+    fn rewrite_of(&self, id: &str) -> Option<(String, Again)> {
+        self.rewrites.iter().find(|(new, _, _)| new == id).map(|(_, of, again)| (of.clone(), *again))
     }
 
     fn waits_for(&self, id: &str) -> bool {
@@ -762,6 +967,7 @@ impl Helper {
     /// An answer came: the new files it plans are kept for Apply, the looks left for the panel.
     pub fn answered(&mut self, answer: &ScreenAnswer) {
         self.finish(&answer.suggestion_id);
+        self.answered += 1;
         if !self.ids.contains(&answer.suggestion_id) {
             self.ids.push_back(answer.suggestion_id.clone());
         }
@@ -830,6 +1036,7 @@ impl Helper {
             help_keys_taken: self.on && self.help_keys_taken,
             hotkey: self.hotkey.clone(),
             permission,
+            looked: self.last(Instant::now()).map(|l| LookedView { window: l.window.clone(), at_ms: l.at_ms, thumb: l.thumb.clone(), kept: l.kept, keep: false }),
         }
     }
 }
@@ -882,7 +1089,7 @@ pub fn request(question: &str, frame: Option<Encoded>, window: Option<&Picked>, 
             Kind::Meeting => "other".into(),
         },
     });
-    ScreenHelp { question, turn_id: None, intent: "auto".into(), trigger: "tap".into(), frame, project }
+    ScreenHelp { question, turn_id: None, intent: "auto".into(), trigger: "tap".into(), frame, project, deeper: false }
 }
 
 /// The pinned files as the relay takes them (pure): at most 8 and 48 KB of text in all, whole files only.
@@ -928,7 +1135,15 @@ fn permission(app: &AppHandle) -> bool {
 /// The panel's state now.
 pub fn state(app: &AppHandle) -> HelpState {
     let permission = permission(app);
-    current(app).state(permission)
+    let mut state = {
+        let mut h = current(app);
+        h.expire(Instant::now());
+        h.state(permission)
+    };
+    if let Some(looked) = state.looked.as_mut() {
+        looked.keep = !looked.kept && looked.window.is_some() && app.state::<crate::AppState>().screens.on();
+    }
+    state
 }
 
 fn emit_state(app: &AppHandle) {
@@ -1125,7 +1340,8 @@ pub fn take_look(
         || text.as_ref().is_some_and(|t| t.as_deref().is_some_and(looks_secret));
     let unread = matches!(text, Some(None));
     let with_folder = project.is_some();
-    let ready = Box::new(Ready { message: request(question, frame, window.map(|(_, p)| p), names, project), luma, with_folder });
+    let view = window.filter(|_| frame.is_some()).map(|(_, p)| WindowView { kind: p.kind, title: p.title.clone(), app: p.app.clone() });
+    let ready = Box::new(Ready { message: request(question, frame, window.map(|(_, p)| p), names, project), luma, with_folder, window: view });
     if secret {
         Looked::AskFirst(Ask::Secret, ready)
     } else if unread {
@@ -1231,6 +1447,10 @@ pub fn look_with(app: &AppHandle, _trigger: Trigger, question: &str, how: Look) 
         return send_held(app);
     }
     let Some((_, handle)) = app.state::<crate::AppState>().assist.current() else { return note(app, NOT_RUNNING) };
+    // HTTP mode posts every message to the server: nothing is captured or sent.
+    if handle.over_http() {
+        return note(app, OVER_HTTP);
+    }
     let (picked, folder, pinned) = {
         let h = current(app);
         if !h.is_on() {
@@ -1301,11 +1521,24 @@ fn send_look(app: &AppHandle, handle: &super::client::AssistHandle, ready: Ready
     if !current(app).connected {
         return fail(RECONNECTING);
     }
+    // A look with a picture is kept in memory for Go deeper, the chips and Keep (with its small picture for the card).
+    let kept = ready.message.frame.as_ref().map(|frame| (ready.message.clone(), thumbnail(frame)));
     if !handle.send(ClientMessage::ScreenHelp(Box::new(ready.message))) {
         return fail(NOT_RUNNING);
     }
-    current(app).sent(ready.luma);
-    // Given up when no answer came in time.
+    {
+        let mut h = current(app);
+        h.sent(ready.luma);
+        if let Some((message, thumb)) = kept {
+            h.remember(message, ready.window, thumb, Instant::now());
+        }
+    }
+    give_up_later(app);
+    state(app)
+}
+
+/// A request with no answer in [`ANSWER_WAIT`] is given up, and said.
+fn give_up_later(app: &AppHandle) {
     let waiting = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(ANSWER_WAIT).await;
@@ -1321,7 +1554,6 @@ fn send_look(app: &AppHandle, handle: &super::client::AssistHandle, ready: Ready
             note(&waiting, NO_ANSWER);
         }
     });
-    state(app)
 }
 
 /// Send anyway: exactly the look held for it (its picture, question and size), never a new capture. Nothing held (it
@@ -1341,6 +1573,46 @@ pub fn drop_held(app: &AppHandle) -> HelpState {
     current(app).drop_held();
     emit_state(app);
     state(app)
+}
+
+/// Go deeper on the last look, or one of its answer's chips (`kind`: `deeper`, `shorter`, `detailed`, `urdu`): the
+/// same picture again, never a new capture. `of`: the answer a chip rewrites.
+pub fn again(app: &AppHandle, kind: &str, of: &str) -> HelpState {
+    let Some(again) = Again::parse(kind) else { return note(app, LOOK_FIRST) };
+    let Some((_, handle)) = app.state::<crate::AppState>().assist.current() else { return note(app, NOT_RUNNING) };
+    if handle.over_http() {
+        return note(app, OVER_HTTP);
+    }
+    let message = match current(app).begin_again(again, of, Instant::now()) {
+        Ok(message) => message,
+        Err(why) => return note(app, why),
+    };
+    emit_state(app);
+    let window = current(app).last(Instant::now()).and_then(|l| l.window.clone());
+    send_again(app, &handle, Ready { message, luma: None, with_folder: false, window })
+}
+
+/// Sends a message that asks again ([`again`]): its answer, as any look's, is given up when none comes in time; the
+/// last look stays as it was.
+fn send_again(app: &AppHandle, handle: &super::client::AssistHandle, ready: Ready) -> HelpState {
+    if !current(app).connected || !handle.send(ClientMessage::ScreenHelp(Box::new(ready.message))) {
+        current(app).abandon();
+        return note(app, RECONNECTING);
+    }
+    give_up_later(app);
+    state(app)
+}
+
+/// Keep: the last look's picture becomes a screen moment of the running recording (only while it keeps screen moments).
+pub fn keep(app: &AppHandle) -> AppResult<HelpState> {
+    let picture = current(app).last(Instant::now()).filter(|l| !l.kept).and_then(|l| l.message.frame.as_ref().and_then(picture_frame));
+    let Some(picture) = picture else { return Err(AppError::msg(NOTHING_TO_KEEP)) };
+    if !app.state::<crate::AppState>().screens.keep_frame(picture) {
+        return Err(AppError::msg(KEEP_NEEDS_RECORDING));
+    }
+    current(app).kept();
+    emit_state(app);
+    Ok(state(app))
 }
 
 /// A final line of the call: the other side's words pointing at the screen, with the window changed since the last
@@ -1468,17 +1740,19 @@ pub fn lets_go_after_sampling(following: Option<&str>, sampled: Option<&str>, on
     following == sampled && !on
 }
 
-/// Session `id` ended: everything of its screen help is forgotten (a look held for Send anyway too), and the call's keys
-/// let go, also when screen help never followed this session.
-pub fn session_ended(app: &AppHandle, id: &str) {
-    let (followed, let_go) = {
+/// Session `id` ended: everything of its screen help is forgotten (a look held for Send anyway too, and the last look's
+/// picture), and the call's keys let go, also when screen help never followed this session. True when the call had
+/// screen answers: the card stays to list them (its own memory) until the person closes it.
+pub fn session_ended(app: &AppHandle, id: &str) -> bool {
+    let (followed, let_go, answers) = {
         let mut h = helper();
         let let_go = lets_go_at_end(h.session(), id, h.hotkey.is_some() || h.is_on());
         let followed = h.session() == Some(id);
+        let answers = if followed { h.answers() } else { 0 };
         if followed {
             h.follow(None);
         }
-        (followed, let_go)
+        (followed, let_go, answers)
     };
     // Let go on a worker: unregistering waits for the main thread, and the caller may hold the session's lock.
     if let_go {
@@ -1488,6 +1762,7 @@ pub fn session_ended(app: &AppHandle, id: &str) {
     if followed {
         emit_state(app);
     }
+    answers > 0
 }
 
 /// What the relay of session `id` said, for screen help first ([`Helper::route`]); the panel hears its state when it
@@ -2190,6 +2465,123 @@ mod tests {
             edits: vec![],
             truncated: false,
         }
+    }
+
+    /// A look as it was sent: a small real JPEG of the editor, its question and window.
+    fn sent_look() -> (ScreenHelp, WindowView) {
+        let editor = frame(320, 200, |x, _| if x < 40 { [40, 44, 52] } else { [250, 250, 248] });
+        let encoded = encode(&editor, MAX_IMAGE).unwrap();
+        let window = editor_window();
+        let message = request("What does this controller do?", Some(encoded), Some(&window), &[], None);
+        (message, WindowView { kind: window.kind, title: window.title.clone(), app: window.app.clone() })
+    }
+
+    #[test]
+    fn go_deeper_and_the_chips_ask_again_with_the_same_picture() {
+        let (look, _) = sent_look();
+        let deeper = again_message(&look, Again::Deeper);
+        assert!(deeper.deeper && deeper.frame == look.frame && deeper.question == look.question, "exactly the look, on Go deeper's model");
+        for again in [Again::Shorter, Again::Detailed, Again::Urdu] {
+            let asked = again_message(&look, again);
+            assert!(!asked.deeper && asked.project.is_none(), "{again:?}: no Go deeper used");
+            assert_eq!(asked.frame, look.frame, "{again:?}: the same picture, never a new capture");
+            let question = asked.question.unwrap();
+            assert!(question.starts_with("What does this controller do?") && question.chars().count() <= MAX_QUESTION, "{question}");
+        }
+        assert!(again_message(&look, Again::Urdu).question.unwrap().contains("Urdu"));
+        // A question too long to add to is cut, never the chip's ask.
+        let long = ScreenHelp { question: Some("x".repeat(MAX_QUESTION)), ..look.clone() };
+        let shorter = again_message(&long, Again::Shorter).question.unwrap();
+        assert!(shorter.chars().count() <= MAX_QUESTION && shorter.ends_with("Keep the same facts."));
+        assert_eq!([Again::Deeper, Again::Shorter, Again::Detailed, Again::Urdu].map(|a| Again::parse(a.as_str())), [Some(Again::Deeper), Some(Again::Shorter), Some(Again::Detailed), Some(Again::Urdu)]);
+        assert_eq!(Again::parse("translate"), None);
+    }
+
+    #[test]
+    fn the_last_look_is_kept_in_memory_for_five_minutes_with_its_small_picture() {
+        let (look, window) = sent_look();
+        let mut h = on_helper();
+        let now = Instant::now();
+        assert_eq!(h.begin_again(Again::Deeper, "", now).err(), Some(LOOK_FIRST), "nothing to ask again about");
+        let thumb = thumbnail(look.frame.as_ref().unwrap());
+        h.remember(look.clone(), Some(window.clone()), thumb.clone(), now);
+        let state = h.state(true).looked.expect("its line on the card");
+        assert_eq!((state.window.as_ref(), state.kept, state.keep), (Some(&window), false, false));
+        let thumb = thumb.expect("a small picture");
+        assert!(thumb.starts_with("data:image/jpeg;base64,"));
+        let small = image::load_from_memory(&base64::engine::general_purpose::STANDARD.decode(&thumb["data:image/jpeg;base64,".len()..]).unwrap()).unwrap();
+        assert!(small.width() <= THUMB_WIDTH);
+        // Keep reads the picture back as pixels.
+        let pixels = picture_frame(look.frame.as_ref().unwrap()).unwrap();
+        assert_eq!((pixels.width, pixels.height, pixels.bgra.len()), (look.frame.as_ref().unwrap().width, look.frame.as_ref().unwrap().height, pixels.stride * pixels.height as usize));
+        h.kept();
+        assert!(h.state(true).looked.unwrap().kept);
+        // Five minutes on: gone, and nothing to ask again about.
+        let later = now + KEEP_LAST_FOR;
+        assert!(h.last(later).is_none());
+        assert_eq!(h.begin_again(Again::Shorter, "s-1", later).err(), Some(LOOK_FIRST));
+        h.expire(later);
+        assert!(h.last.is_none());
+        // Screen help off, or the call's end: forgotten.
+        h.remember(look.clone(), Some(window.clone()), None, now);
+        h.set_on(false);
+        assert!(h.last(now).is_none());
+        h.set_on(true);
+        h.remember(look, Some(window), None, now);
+        h.follow(None);
+        assert!(h.last(now).is_none());
+    }
+
+    #[test]
+    fn a_chip_s_answer_takes_the_place_of_the_one_it_rewrites_and_go_deeper_is_a_new_answer() {
+        let (look, window) = sent_look();
+        let mut h = on_helper();
+        let now = Instant::now();
+        h.remember(look, Some(window), None, now);
+        h.answered(&change_answer("s-1"));
+        assert!(h.begin_again(Again::Shorter, "s-1", now).is_ok());
+        assert_eq!(h.begin_again(Again::Detailed, "s-1", now).err(), Some(BUSY), "one at a time");
+        assert_eq!(h.route(&start("s-2", SuggestionKind::ScreenHelp)), Route::Swallow);
+        let delta = ServerMessage::SayDelta(crate::assist::protocol::SayDelta { suggestion_id: "s-2".into(), text: "Short.".into(), reset: false });
+        assert!(matches!(h.route(&delta), Route::Rewrite { n: Some(_), ref of, again: "shorter" } if of == "s-1"));
+        assert!(matches!(h.route(&ServerMessage::ScreenAnswer(Box::new(change_answer("s-2")))), Route::Rewrite { n: None, ref of, again: "shorter" } if of == "s-1"));
+        assert!(!h.is_busy());
+        // Go deeper: its own answer, as any look's.
+        assert!(h.begin_again(Again::Deeper, "s-2", now).is_ok());
+        h.route(&start("s-3", SuggestionKind::ScreenHelp));
+        assert_eq!(h.route(&ServerMessage::ScreenAnswer(Box::new(change_answer("s-3")))), Route::Card);
+        assert_eq!(h.answers(), 3);
+    }
+
+    #[test]
+    fn a_refusal_for_the_plan_says_what_it_was_about_and_go_deeper_s_never_hides_screen_help() {
+        let (look, window) = sent_look();
+        let code_of = |route: Route| match route {
+            Route::Screen(value) => value["code"].as_str().unwrap().to_string(),
+            other => panic!("{other:?}"),
+        };
+        let mut h = on_helper();
+        let now = Instant::now();
+        h.remember(look, Some(window), None, now);
+        // Free has no Go deeper: the relay says screen_help_unavailable for `deeper`, which is about Go deeper only.
+        h.begin_again(Again::Deeper, "s-1", now).unwrap();
+        h.sent_as(15);
+        assert_eq!(code_of(h.route(&error("screen_help_unavailable", None))), "deeper_locked");
+        assert!(h.available(), "plain looks go on");
+        h.begin_again(Again::Deeper, "s-1", now).unwrap();
+        h.sent_as(15);
+        assert_eq!(code_of(h.route(&error("tier_locked", None))), "deeper_locked");
+        h.begin(now).unwrap();
+        h.with_folder();
+        h.sent_as(15);
+        assert_eq!(code_of(h.route(&error("tier_locked", None))), "folder_locked");
+        h.begin(now).unwrap();
+        h.sent_as(15);
+        assert_eq!(code_of(h.route(&error("tier_locked", None))), "screen_help_not_in_plan");
+        h.begin(now).unwrap();
+        h.sent_as(15);
+        assert_eq!(code_of(h.route(&error("screen_help_unavailable", None))), "screen_help_unavailable");
+        assert!(!h.available(), "a plain look's: the row goes");
     }
 
     #[test]
