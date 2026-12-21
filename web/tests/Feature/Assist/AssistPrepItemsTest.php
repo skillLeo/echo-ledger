@@ -201,9 +201,9 @@ it('refuses a PDF whose pages can\'t be counted, and checks the real count and t
 
     $api->post("/api/assist/preps/{$id}/items/file", ['section' => 'cv', 'file' => UploadedFile::fake()->createWithContent('odd.pdf', "%PDF-1.4\n<< /Type /Page >>\n%%EOF")], ['Accept' => 'application/json'])
         ->assertStatus(422)->assertJsonPath('code', 'pdf_pages_unknown');
-    // Free's 10 cents of prep budget are nearly used: reading 10 pages would cross them.
+    // Free's 15 cents of prep budget are nearly used: reading 10 pages would cross them.
     AssistUsage::query()->create(['assist_session_id' => null, 'workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'suggestion_id' => 'spent-1',
-        'provider' => 'anthropic', 'model' => 'claude-haiku-5-5', 'mode' => 'light', 'kind' => 'prep_read', 'cost_usd' => 0.0999, 'occurred_at' => now()]);
+        'provider' => 'anthropic', 'model' => 'claude-haiku-5-5', 'mode' => 'light', 'kind' => 'prep_read', 'cost_usd' => 0.1499, 'occurred_at' => now()]);
     $api->post("/api/assist/preps/{$id}/items/file", ['section' => 'cv', 'file' => prepPdf(10)], ['Accept' => 'application/json'])
         ->assertStatus(402)->assertJsonPath('code', 'budget_exhausted');
     expect(collect($ai->calls)->where('call', 'pdf'))->toHaveCount(0, 'no model was asked');
