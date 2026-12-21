@@ -32,7 +32,7 @@
 /* The last look: a small picture (larger on a press), what and when, Keep and Look closer. */
 .el-sh__looked-block { display: flex; flex-direction: column; gap: var(--el-space-8); }
 .el-sh__looked-words { min-inline-size: 0; }
-.el-sh__thumb { flex: none; padding: 0; border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-sm); background: none; cursor: zoom-in; overflow: hidden; line-height: 0; }
+.el-sh__thumb { flex: none; padding: 0; border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-sm); background: none; cursor: zoom-in; overflow: hidden; display: inline-flex; }
 .el-sh__thumb[aria-expanded="true"] { cursor: zoom-out; }
 .el-sh__thumb > img { display: block; inline-size: calc(var(--el-space-64) * 0.75); block-size: auto; }
 .el-sh__thumb:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-space-2); }
