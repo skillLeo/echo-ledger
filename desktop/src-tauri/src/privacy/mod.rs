@@ -318,8 +318,7 @@ pub fn demo_tick(current: Option<Demo>, mine: Demo, now: Instant, wall: SystemTi
 }
 
 /// A window as people know it (pure; docs/DESIGN_SYSTEM.md "Screen-share privacy names"), for the lines the privacy log
-/// keeps and "Copy diagnostics" hands out: never a window's internal label. The assistant's card by a name that is
-/// right with either of its names (`ca_names`, V23-34).
+/// keeps and "Copy diagnostics" hands out: never a window's internal label.
 pub fn window_name(label: &str) -> &'static str {
     match label {
         crate::lifecycle::MAIN => "main window",
@@ -328,7 +327,7 @@ pub fn window_name(label: &str) -> &'static str {
         crate::overlay::PILL => "recording controls",
         crate::overlay::REVIEW => "after-call card",
         crate::translate::WINDOW => "Live Translate",
-        ASSIST => "assistant's card",
+        ASSIST => "Live Assist card",
         CHECK_TEST => "test window of the check",
         CHECK_CONTROL => "green square of the check",
         GUIDED_CARD => "test card",
@@ -2456,7 +2455,7 @@ mod tests {
             ("recording controls", true),
             ("after-call card", false),
             ("Live Translate", true),
-            ("assistant's card", true),
+            ("Live Assist card", true),
             ("test window of the check", true),
             ("green square of the check", false),
             ("test card", true),
@@ -2474,7 +2473,7 @@ mod tests {
         assert!(policy(&shown).iter().all(|(name, hidden)| !hidden || ["Live Translate", "test window of the check", "test card", "microphone prompt"].contains(name)));
         // "Hide from screen shares" off: Live Translate is shown; the four keep their toggles.
         let off = policy(&Choice { hiding: ShareHiding::Off, ..call });
-        assert!(off.contains(&("Live Translate", false)) && off.contains(&("captions", true)) && off.contains(&("assistant's card", true)) && off.contains(&("recording controls", true)));
+        assert!(off.contains(&("Live Translate", false)) && off.contains(&("captions", true)) && off.contains(&("Live Assist card", true)) && off.contains(&("recording controls", true)));
         // What the smoke test says of a window whose flag is not the table's (it runs with no call).
         assert_eq!(policy_problem(crate::overlay::REVIEW, Some(share::Read::Shown), &idle), None);
         assert_eq!(policy_problem(crate::overlay::REVIEW, Some(share::Read::Hidden), &idle).unwrap(),

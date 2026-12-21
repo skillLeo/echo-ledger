@@ -172,12 +172,17 @@ pub fn follow_names(on: bool) {
     NEW_NAMES.store(on, Ordering::Relaxed);
 }
 
+/// Whether the assistant goes by its new name now (the `ca_names` flag last taken).
+pub fn new_names() -> bool {
+    NEW_NAMES.load(Ordering::Relaxed)
+}
+
 /// A line the core says with the assistant's name (V23-34), written with its new name ("Call Assistant", "the
 /// assistant card"), in the name the person has now: "Live Assist" while `ca_names` is off (`assist::stop::named`). Put
 /// it through tr() after, as `tr(&named(…))`: the window sends the Urdu of both. The old lines go when ca_names is on
 /// for everyone.
 pub fn named(line: &str) -> String {
-    crate::assist::stop::named(line, NEW_NAMES.load(Ordering::Relaxed))
+    crate::assist::stop::named(line, new_names())
 }
 
 /// The words spoken now (none before the window sent any: the core's English).
@@ -341,6 +346,10 @@ mod tests {
         let lib = include_str!("lib.rs");
         let apply = &lib[lib.find("pub fn apply_config(&self, config: ServerConfig) {").unwrap()..];
         assert!(apply[..apply.find("\n    }\n").unwrap()].contains("words::follow_names(config.ui().is_on(\"ca_names\"));"), "the flag as the menus read it");
+        // And as soon as the account's flags change here (PUT /api/account/ui), before the config is read again.
+        let commands = include_str!("commands.rs");
+        let took = &commands[commands.find("fn took_ui_answer(").unwrap()..];
+        assert!(took[..took.find("\n}\n").unwrap()].contains("crate::words::follow_names(config.ui().is_on(\"ca_names\"));"));
     }
 
     #[test]

@@ -161,7 +161,8 @@ pub fn decide(armed: &[Armed], call: &CallStart<'_>, late: bool) -> Arming {
 /// caller when known, with the recording it is about.
 pub fn offer_message(armed: &Armed, caller: Option<&str>, client_ref: &str) -> serde_json::Value {
     let title = armed.title.trim();
-    let question = crate::words::named(&if title.is_empty() { "Start Call Assistant for this call?".to_string() } else { format!("Start Call Assistant for {title}?") });
+    // The name in the line, never in the prep's title: named first, then the title put in.
+    let question = if title.is_empty() { crate::words::named("Start Call Assistant for this call?") } else { crate::words::named("Start Call Assistant for :title?").replacen(":title", title, 1) };
     serde_json::json!({"type": "offer", "prep_id": armed.prep_id, "title": armed.title, "caller": caller, "question": question, "client_ref": client_ref})
 }
 
@@ -978,7 +979,7 @@ fn offer_gone() -> AppError {
 
 /// Whether `text` is [`OFFER_GONE`], in either name (the flag may have changed since it was said).
 fn is_offer_gone(text: &str) -> bool {
-    text == OFFER_GONE || text == super::stop::named(OFFER_GONE, false)
+    [true, false].into_iter().any(|names| text == super::stop::named(OFFER_GONE, names))
 }
 
 /// How long a start refused for capacity waits before it asks again (pure), none when it is not asked again: a server
@@ -2527,6 +2528,8 @@ mod tests {
         let offer = offer_message(&armed("p1", "Weekly sync", "", "2026-12-01T10:00:00Z"), Some("Sara"), "rec-7");
         assert_eq!(offer, json!({"type": "offer", "prep_id": "p1", "title": "Weekly sync", "caller": "Sara", "question": "Start Live Assist for Weekly sync?", "client_ref": "rec-7"}));
         assert_eq!(offer_message(&armed("p1", " ", "", "2026-12-01T10:00:00Z"), None, "rec-7")["question"], "Start Live Assist for this call?");
+        // The prep's title as written: only the line's own name follows ca_names.
+        assert_eq!(offer_message(&armed("p1", "Call Assistant demo", "", "2026-12-01T10:00:00Z"), None, "rec-7")["question"], "Start Live Assist for Call Assistant demo?");
         assert!(!format!("{:?}", armed("p1", "SECRET title", "SECRET person", "2026-12-01T10:00:00Z")).contains("SECRET"));
     }
 
@@ -2676,7 +2679,7 @@ mod tests {
         let on_a_call = refusal_without_recording(used_up(), true);
         assert_eq!(on_a_call.to_string(), "This month's Live Assist time is used up. Captions go on.", "without ca_names, the old name");
         assert!(matches!(on_a_call, AppError::Server { status: 402, .. }), "Help on every call still knows the month is used");
-        assert_eq!(crate::error::code_text("budget_exhausted"), Some(USED_UP_CAPTIONS_GO_ON), "the same sentence as every budget_exhausted");
+        assert_eq!(crate::error::assist_code_text("budget_exhausted", true).as_deref(), Some(USED_UP_CAPTIONS_GO_ON), "the same sentence as every budget_exhausted");
         assert_eq!(refusal_without_recording(AppError::msg("other"), false).to_string(), "other");
         // Said in the window's language: the core's lines in both names (ca_names on and off), with their Urdu.
         let catalogue: std::collections::HashMap<String, String> = serde_json::from_str(include_str!("../../../src/i18n/ur.json")).unwrap();

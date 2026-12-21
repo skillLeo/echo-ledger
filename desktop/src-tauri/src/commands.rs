@@ -3969,6 +3969,8 @@ fn took_ui_answer(app: &AppHandle, answer: crate::net::models::UiAnswer) -> crat
         if answer.ui_design.is_some() {
             config.ui_design = answer.ui_design.clone();
         }
+        // The core's own lines follow the new flags at once too (V23-34), as apply_config does.
+        crate::words::follow_names(config.ui().is_on("ca_names"));
     }
     crate::actions::emit_status(app);
     let reader = app.clone();

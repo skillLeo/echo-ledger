@@ -62,7 +62,7 @@ const NO_ADDRESS: &str = "The server sent no address for the session.";
 /// What the window may say when a session ends by itself; none for an ordinary stop. With the assistant's name as
 /// `ca_names` says (`words::named`).
 pub fn end_sentence(reason: &EndReason) -> Option<String> {
-    let line = match reason {
+    Some(crate::words::named(match reason {
         EndReason::Closed => return None,
         EndReason::Replaced => "Call Assistant moved to another window or device.",
         EndReason::WrongSession => "This Call Assistant session belongs to another account.",
@@ -70,8 +70,7 @@ pub fn end_sentence(reason: &EndReason) -> Option<String> {
         EndReason::GaveUp(_) => "Call Assistant lost its connection. Captions and the recording go on.",
         EndReason::TokenRejected => "Call Assistant could not renew its access. Captions and the recording go on.",
         EndReason::AppUpdateRequired => super::http::APP_UPDATE,
-    };
-    Some(crate::words::named(line))
+    }))
 }
 
 /// Hears the assist time left that a token refresh brings.
