@@ -398,6 +398,9 @@ pub struct Helper {
     held: Option<Held>,
     /// Help me now's keys couldn't be held ([`HELP_KEYS_TAKEN`]).
     help_keys_taken: bool,
+    /// No Go deeper is left for a look with the folder's files (`deeper_used_up`, or none during the grace after the
+    /// month's minutes): from then on this call's looks go without them, as plain looks.
+    files_off: bool,
 }
 
 /// A look ready to go: its message (the picture in it), the window's sample and whether the folder went with it.
@@ -467,6 +470,8 @@ pub struct HelpState {
     /// screen, or ([`Self::unread`]) text that couldn't be read to check.
     pub secret_pending: bool,
     pub unread: bool,
+    /// Looks go without the connected folder's files: no Go deeper is left for them this call.
+    pub files_off: bool,
     /// Help me now's keys couldn't be held: another app or action has them ([`HELP_KEYS_TAKEN`]).
     pub help_keys_taken: bool,
     /// The Look at screen shortcut as people read it, while it is held.
@@ -744,6 +749,10 @@ impl Helper {
                 if matches!(error.code.as_str(), "screen_help_unavailable" | "bad_message") {
                     self.supported = Some(false);
                 }
+                // A look with the folder's files is a Go deeper: none left, and the next looks go without them.
+                if matches!(error.code.as_str(), "deeper_used_up" | "deeper_unavailable_in_grace") && self.busy.as_ref().is_some_and(|w| w.with_folder) {
+                    self.files_off = true;
+                }
                 self.busy = None;
                 Route::Screen(super::card::screen_error_message(error))
             }
@@ -830,6 +839,7 @@ impl Helper {
             secret_pending: self.held.is_some(),
             unread: self.held.as_ref().is_some_and(|h| h.ask == Ask::Unread),
             help_keys_taken: self.on && self.help_keys_taken,
+            files_off: self.files_off && self.folder.is_some(),
             hotkey: self.hotkey.clone(),
             permission,
         }
@@ -875,6 +885,14 @@ pub fn request(question: &str, frame: Option<Encoded>, window: Option<&Picked>, 
         },
     });
     ScreenHelp { question, turn_id: None, intent: "auto".into(), trigger: "tap".into(), frame, project }
+}
+
+/// What a look takes from the connected folder (pure but for reading the files): the pinned files and the ones the
+/// window and the question name, whole, never a secret's ([`Folder::files_for`]). None (a plain look, not a Go deeper)
+/// without a folder, when no file is named, or when no Go deeper is left for them (`files_off`).
+pub fn project_for(folder: Option<&Folder>, files_off: bool, question: &str, title: &str, pinned: &[String]) -> Option<ScreenProject> {
+    let files = folder.filter(|_| !files_off).map(|f| f.files_for(question, title, pinned)).unwrap_or_default();
+    (!files.is_empty()).then_some(ScreenProject { connected: true, files })
 }
 
 // ---- The app's side ----------------------------------------------------------------------------------------------
@@ -1205,7 +1223,7 @@ pub fn look_with(app: &AppHandle, _trigger: Trigger, question: &str, how: Look) 
         return send_held(app);
     }
     let Some((_, handle)) = app.state::<crate::AppState>().assist.current() else { return note(app, NOT_RUNNING) };
-    let (picked, folder, pinned) = {
+    let (picked, folder, pinned, files_off) = {
         let h = current(app);
         if !h.is_on() {
             return state(app);
@@ -1214,7 +1232,7 @@ pub fn look_with(app: &AppHandle, _trigger: Trigger, question: &str, how: Look) 
             drop(h);
             return note(app, PICK_FIRST);
         }
-        (h.window().cloned(), h.folder.clone().filter(|_| flag_on(app, FOLDER_FLAG)), h.pinned.clone())
+        (h.window().cloned(), h.folder.clone().filter(|_| flag_on(app, FOLDER_FLAG)), h.pinned.clone(), h.files_off)
     };
     if let Err(why) = current(app).begin(Instant::now()) {
         return note(app, why);
@@ -1239,10 +1257,7 @@ pub fn look_with(app: &AppHandle, _trigger: Trigger, question: &str, how: Look) 
         }
     };
     let title = found.as_ref().map(|(_, p)| p.title.clone()).unwrap_or_default();
-    // The pinned files and the ones the window and the question name, whole (never a secret's): none, and the look goes
-    // without the folder (a plain look, not a Go deeper).
-    let files = folder.as_ref().map(|f| f.files_for(question, &title, &pinned)).unwrap_or_default();
-    let project = (!files.is_empty()).then_some(ScreenProject { connected: true, files });
+    let project = project_for(folder.as_deref(), files_off, question, &title, &pinned);
     let app_state = app.state::<crate::AppState>();
     let looked = take_look(app_state.screens.system(), found.as_ref().map(|(t, p)| (*t, p)), tab_on_test, question, project, how.closer, &crate::screens::ocr::read_picture_whole);
     match looked {
@@ -2366,6 +2381,35 @@ mod tests {
         assert!(h.is_busy());
         assert!(matches!(h.route(&reply("rate_limited", Some(15))), Route::Screen(_)));
         assert!(!h.is_busy());
+    }
+
+    #[test]
+    fn with_no_go_deeper_left_the_looks_go_without_the_folder_s_files() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("shop/routes")).unwrap();
+        std::fs::write(dir.path().join("shop/routes/web.php"), "<?php\n").unwrap();
+        let folder = Folder::index(&dir.path().join("shop")).unwrap();
+        let pinned = ["routes/web.php".to_string()];
+        assert_eq!(project_for(Some(&folder), false, "", "", &pinned).map(|p| (p.connected, p.files.len())), Some((true, 1)));
+        assert!(project_for(Some(&folder), true, "", "", &pinned).is_none(), "no Go deeper left: a plain look");
+        assert!(project_for(None, false, "", "", &pinned).is_none());
+        // A plain look refused for Go deeper (a chip's) leaves the folder's files on; one that went with them turns them off.
+        for (with_folder, code, off) in [(false, "deeper_used_up", false), (true, "frame_invalid", false), (true, "deeper_used_up", true), (true, "deeper_unavailable_in_grace", true)] {
+            let mut h = on_helper();
+            h.folder = Some(Arc::new(folder.clone()));
+            h.begin(Instant::now()).unwrap();
+            if with_folder {
+                h.with_folder();
+            }
+            h.sent_as(15);
+            assert!(matches!(h.route(&error(code, None)), Route::Screen(_)), "{code}");
+            assert_eq!((h.files_off, h.state(true).files_off), (off, off), "{code} with the folder: {with_folder}");
+        }
+        // The next call starts with them on again.
+        let mut h = on_helper();
+        h.files_off = true;
+        h.follow(Some("as-2"));
+        assert!(!h.files_off);
     }
 
     #[test]

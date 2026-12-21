@@ -1,15 +1,18 @@
 //! Connect project folder (plan V23-29): changes from the relay, as a person applies them to their own project. Five
 //! scripted changes on a sample Laravel project and five on a sample Next.js project are shown as a diff, applied as
-//! shown and undone, leaving each project byte for byte as it was; nothing is ever written outside the folder; a
-//! `.env` file, a key or a certificate never goes with a look.
+//! shown and undone, leaving each project byte for byte as it was; nothing is ever written outside the folder, through
+//! `..` or a link; a file saved after its diff was shown is never written over; a look takes 8 files and 48 KB at most,
+//! and never a `.env` file, a key or a certificate; a change answer's honest time line reaches the card as the relay
+//! wrote it.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use desktop_lib::assist::project::{Folder, UNDO_ROOT};
-use desktop_lib::assist::protocol::{ClientMessage, Edit, ScreenProject};
-use desktop_lib::assist::screen_help::request;
+use desktop_lib::assist::card::relay_message;
+use desktop_lib::assist::project::{BYTES_PER_LOOK, FILES_PER_QUESTION, Folder, UNDO_ROOT};
+use desktop_lib::assist::protocol::{ClientMessage, Edit, ScreenProject, ServerMessage, parse};
+use desktop_lib::assist::screen_help::{project_for, request};
 
 /// A secret's text: found in no message, ever.
 const SECRET: &str = "never-leaves-this-computer-7f3a";
@@ -294,4 +297,62 @@ fn no_env_file_key_or_certificate_ever_goes_with_a_look() {
         let files = folder.files_for("routes", "web.php", &[]);
         assert!(files.iter().all(|f| !f.text.contains(SECRET)));
     }
+}
+
+#[test]
+fn a_look_takes_eight_files_and_48_kb_at_most_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = laravel(dir.path());
+    // Twelve controllers the person pinned, 5 KB each: eight go (40 KB), each whole.
+    let pinned: Vec<String> = (1..=12).map(|n| format!("app/Http/Controllers/Report{n}Controller.php")).collect();
+    for path in &pinned {
+        write(&root, &[(path, &format!("<?php\n// {}\n", "x".repeat(5 * 1024)))]);
+    }
+    let folder = Folder::index(&root).unwrap();
+    let project = project_for(Some(&folder), false, "", "", &pinned).unwrap();
+    assert!(project.connected);
+    assert_eq!(project.files.len(), FILES_PER_QUESTION);
+    assert_eq!(project.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), pinned[..FILES_PER_QUESTION].iter().map(String::as_str).collect::<Vec<_>>(), "the first ones pinned");
+    let bytes: usize = project.files.iter().map(|f| f.text.len()).sum();
+    assert!(bytes <= BYTES_PER_LOOK, "{bytes} bytes");
+    for file in &project.files {
+        assert_eq!(file.text, fs::read_to_string(root.join(&file.path)).unwrap(), "{}: whole, never cut", file.path);
+    }
+    // A file larger than what is left is passed over for a smaller one after it; one larger than 48 KB never goes.
+    write(&root, &[("app/Huge.php", &"y".repeat(BYTES_PER_LOOK + 1)), ("app/Big.php", &"z".repeat(44 * 1024)), ("app/Small.php", "<?php\n")]);
+    let folder = Folder::index(&root).unwrap();
+    let sent = project_for(Some(&folder), false, "", "", &["app/Huge.php".into(), "app/Big.php".into(), pinned[0].clone(), "app/Small.php".into()]).unwrap();
+    assert_eq!(sent.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["app/Big.php", "app/Small.php"]);
+    // The message as it goes: the relay's limits hold (project_too_large is above them).
+    let message = ClientMessage::ScreenHelp(Box::new(request("Why is this slow?", None, None, Some(project))));
+    let value: serde_json::Value = serde_json::from_str(&message.frame(1)).unwrap();
+    let files = value["project"]["files"].as_array().unwrap();
+    assert!(files.len() <= 8 && files.iter().map(|f| f["text"].as_str().unwrap().len()).sum::<usize>() <= 48 * 1024);
+    assert!(files.iter().all(|f| f["path"].as_str().unwrap().chars().count() <= 300));
+    assert_eq!(value["project"]["connected"], true);
+    // No Go deeper left: the same look goes without the folder.
+    assert!(project_for(Some(&folder), true, "", "", &pinned).is_none());
+}
+
+#[test]
+fn a_change_answer_s_time_line_reaches_the_card_as_the_relay_wrote_it() {
+    // The relay's own table and closing sentence (services/assist-relay/PROTOCOL.md `screen_answer`); the app adds,
+    // cuts or rewords nothing.
+    let say = "I'd add an optional ⟦phone⟧ rule to the ⟦validation⟧ and save it with the user. I've written this without going through the whole project. The logic is right. To make it exact and tested, I'd need about 30 to 60 minutes after the call.";
+    let frame = serde_json::json!({
+        "type": "screen_answer", "seq": 41, "suggestion_id": "9b2-1", "intent": "change", "say": say,
+        "where": "In app/Http/Controllers/UserController.php, in the store method.",
+        "plan": [{"file": "app/Http/Controllers/UserController.php", "change": "+1 line"}],
+        "code": [{"language": "php", "code": "'phone' => ['nullable', 'string', 'max:20'],", "file_hint": "app/Http/Controllers/UserController.php", "note": null}],
+        "open_next": null, "scroll_down": false, "estimate": {"min_minutes": 30, "max_minutes": 60}, "truncated": false, "looks_left": 59,
+        "edits": [{"path": "app/Http/Controllers/UserController.php", "find": "'email' => ['required', 'email', 'unique:users'],", "replace": "'email' => ['required', 'email', 'unique:users'],\n            'phone' => ['nullable', 'string', 'max:20'],"}]
+    })
+    .to_string();
+    let (_, message) = parse(&frame).unwrap();
+    assert!(matches!(message, ServerMessage::ScreenAnswer(_)));
+    let card = relay_message(&message, None).unwrap();
+    assert_eq!(card["say"], say, "the Say tab's words, the time line last, as sent");
+    assert!(card["say"].as_str().unwrap().ends_with("The logic is right. To make it exact and tested, I'd need about 30 to 60 minutes after the call."));
+    assert_eq!((card["estimate"]["min_minutes"].as_u64(), card["estimate"]["max_minutes"].as_u64()), (Some(30), Some(60)));
+    assert_eq!(card["edits"][0]["path"], "app/Http/Controllers/UserController.php");
 }
