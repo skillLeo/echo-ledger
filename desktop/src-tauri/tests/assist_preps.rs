@@ -147,3 +147,16 @@ fn a_prep_answer_that_is_not_a_prep_is_refused_in_plain_words() {
     assert_eq!(Prep::from_answer(json!({"id": "p1"})).unwrap().meeting_type, "general", "a bare object works too");
     assert!(Prep::list_from_answer(json!([{"id": "p1"}])).len() == 1, "a bare list works too");
 }
+
+#[test]
+fn a_prep_brings_its_last_change_and_the_voice_notes_it_took_in() {
+    let listed = Prep::list_from_answer(json!({"data": [
+        {"id": "p1", "updated_at": "2026-12-03T09:00:00+00:00", "voice_notes_added": 2},
+        {"id": "p2", "updated_at": null, "voice_notes_added": "two"}
+    ]}));
+    assert_eq!(listed[0].updated_at.as_deref(), Some("2026-12-03T09:00:00+00:00"));
+    assert_eq!(listed[0].voice_notes_added, Some(2), "a removed voice note still counts");
+    assert_eq!((listed[1].updated_at.as_deref(), listed[1].voice_notes_added), (None, None), "what can't be read is left out, the prep isn't");
+    let sent = serde_json::to_value(&listed[0]).unwrap();
+    assert_eq!((&sent["updated_at"], &sent["voice_notes_added"]), (&json!("2026-12-03T09:00:00+00:00"), &json!(2)), "the window gets them");
+}

@@ -9,13 +9,15 @@ import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardE
 import { lineDir, t } from "../../i18n";
 import type { LibraryFile, PrepItem, PrepSection } from "../../lib/ipc";
 import { Button, Icon, Icons, Menu, type MenuItem } from "../components";
-import { bubbleLines, clock, lookOf, type BoxSpec, type BubbleLook } from "./prep";
+import { bubbleLines, clock, lookOf, pastedPictureName, type BoxSpec, type BubbleLook } from "./prep";
 
 /** What a box asks of its page: each returns once the server answered (the page shows the bubble or the refusal). */
 export type BoxActions = {
   text: (section: PrepSection, text: string) => Promise<boolean>;
   attach: (section: PrepSection) => Promise<void>;
   photo: (section: PrepSection, name: string, base64: string) => Promise<void>;
+  /** A pasted picture that isn't a JPEG, PNG or WebP: refused in the file-type words. */
+  photoRefused: (section: PrepSection) => void;
   saved: (section: PrepSection, cv: LibraryFile) => Promise<void>;
   edit: (item: PrepItem, text: string) => Promise<boolean>;
   move: (item: PrepItem, section: PrepSection) => Promise<void>;
@@ -184,8 +186,10 @@ export function Composer({ spec, items, boxes, actions, recording, otherRecordin
     const picture = Array.from(e.clipboardData?.files ?? []).find((f) => f.type.startsWith("image/"));
     if (!picture || (e.clipboardData?.getData("text/plain") ?? "").trim() !== "") return;
     e.preventDefault();
-    const ext = picture.type === "image/png" ? "png" : "jpg";
-    void readAsBase64(picture).then((data) => actions.photo(spec.section, picture.name && /\.\w+$/.test(picture.name) ? picture.name : `Pasted picture.${ext}`, data));
+    // Its extension from its type (a JPEG, a PNG or a WebP); any other picture is refused here.
+    const name = pastedPictureName(picture.type, picture.name);
+    if (!name) return actions.photoRefused(spec.section);
+    void readAsBase64(picture).then((data) => actions.photo(spec.section, name, data));
   };
   const cvOffer = (savedCvs ?? []).filter((cv) => cv.status !== "failed" && !items.some((i) => i.library_file_id === cv.id));
   const recordingHere = recording?.section === spec.section;
