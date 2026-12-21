@@ -193,6 +193,10 @@ export interface Entitlements {
   transcription_key: TranscriptionKeyState | null;
   upgrade_request: UpgradeRequest | null;
   plans: OfferedPlan[];
+  /** Since 1.9.0-v (V23-15): Call Assistant's tiers and features on this plan; none from an older server. */
+  call_assistant?: { tiers: string[]; features: string[]; trial: boolean | null } | null;
+  /** Since 1.9.0-t (V23-14): Get ready's limits (`limits.prep`), never a meter. */
+  prep_limits?: PrepLimits | null;
 }
 export interface EntitlementPlan {
   key: string;
@@ -623,6 +627,7 @@ export interface Settings {
   assistCardPosition: PillPosition | null;
   assistCardOffset: PillPosition | null; // where the person left the Live Assist card relative to the pill (logical px; PILL-06)
   assistHintLevel: AssistHintLevel | null; // the card's answer style last chosen during a call; the next call starts with it
+  assistAnswerLanguage: string | null; // since V23-22: the language the card answers in (english, roman_urdu, urdu, arabic); none: English
   assistThinking: AssistThinking | null; // the card's thinking level last chosen during a call; the next call starts with it
   assistScreenHelp: boolean; // the prep's Screen help switch: on as each call's Call Assistant starts (off by default)
   assistStyleReset: boolean; // the card's saved choices went back to Natural once, with card v2 (CA-A2)
@@ -1014,6 +1019,102 @@ export interface AssistPrepDraft {
   scheduled_at: string | null;
 }
 export type AssistPrep = AssistPrepDraft & { id: string; status: AssistPrepStatus; documents: AssistPrepDocument[] };
+
+/** Get ready (V23-22, docs/API_ASSIST.md "Get ready"): the composer's boxes. */
+export type PrepSection = "job" | "cv" | "extra" | "client_asked" | "my_work" | "notes";
+/** One bubble: typed text, a file or photo, a voice note, the saved CV, or the project. Its `text` comes on the single read. */
+export interface PrepItem {
+  id: string;
+  section: PrepSection | string;
+  kind: "text" | "file" | "voice" | "saved_cv" | "project" | string;
+  name: string | null;
+  mime: string | null;
+  size_bytes: number | null;
+  pages: number | null;
+  duration_ms: number | null;
+  library_file_id: string | null;
+  language: string | null;
+  status: "ready" | "reading" | "failed" | string;
+  error: string | null;
+  edited: boolean | null;
+  position: number | null;
+  text: string | null;
+}
+/** What Get ready made of the bubbles (`result`; the pack goes to the relay only). */
+export interface PrepBuild {
+  status: "none" | "building" | "ready" | "stale" | "failed" | string;
+  tier: string | null;
+  model: string | null;
+  built_at: string | null;
+  error: string | null;
+  notice: string | null;
+  corrections_used: number | null;
+  corrections_left: number | null;
+  result: PrepResult | null;
+}
+/** Get ready's result: every part optional (a field the server left out is not shown). */
+export interface PrepResult {
+  summary?: string | null;
+  summary_en?: string | null;
+  title?: string | null;
+  counterpart?: string | null;
+  company?: string | null;
+  role?: string | null;
+  project?: string | null;
+  scope?: string[] | null;
+  out_of_scope?: string[] | null;
+  strengths?: { text: string; evidence?: string | null }[] | null;
+  gaps?: string[] | null;
+  questions?: { q: string; why?: string | null; answer?: string | null; type?: string | null; own?: boolean | null }[] | null;
+  stories?: { title: string; situation?: string | null; action?: string | null; result?: string | null }[] | null;
+  intro?: string | null;
+  opening?: string | null;
+  asked?: string[] | null;
+  done?: string[] | null;
+  not_done?: { item: string; status?: string | null; reason?: string | null; date?: string | null }[] | null;
+  ask_them?: string[] | null;
+  missing_info?: { key: string; question: string }[] | null;
+}
+/** The plan's limits for preps (a prep's `limits`, the entitlements' `limits.prep`): each only when the server sent it. */
+export interface PrepLimits {
+  files?: number;
+  files_per_box?: number;
+  pages?: number;
+  voice_notes?: number;
+  saved_cvs?: number;
+  voice_notes_month?: number;
+  corrections?: number;
+  file_mb?: number;
+  photo_mb?: number;
+  voice_seconds?: number;
+  item_chars?: number;
+  tiers?: string[];
+  default_tier?: string;
+}
+/** A prep with Get ready's parts (1.9.0-t). */
+export type AssistPrepV2 = AssistPrep & {
+  my_name: string;
+  use_project: boolean | null;
+  keep: boolean | null;
+  items: PrepItem[];
+  prep: PrepBuild | null;
+  limits: PrepLimits | null;
+};
+/** A saved CV ("My documents"). */
+export interface LibraryFile {
+  id: string;
+  kind: string;
+  name: string;
+  mime: string | null;
+  size_bytes: number | null;
+  pages: number | null;
+  language: string | null;
+  status: string;
+  error: string | null;
+  created_at: string | null;
+}
+/** The plan's sizes a file is checked against before it is read (`file_mb`, `photo_mb`). */
+export type PrepSizes = { fileMb?: number | null; photoMb?: number | null };
 export interface AssistStarted {
   session_id: string;
   /** Started from a prep: the call is saved without the after-call card. */
@@ -2277,6 +2378,10 @@ export interface EventPayloads {
   "overlay:resize": ResizeEdge | null;
   "settings:changed": Settings;
   "recording:state": RecordingState;
+  /** A voice note for Get ready's box (V23-22): the microphone's level (0–1) and its seconds so far. */
+  "voice_note:level": { level: number; seconds: number };
+  /** The voice note reached the plan's longest: the window sends it. */
+  "voice_note:full": null;
   "pill:visibility": boolean;
   /** Said on the pill for a moment ("Voice note saved": a call that started during a voice note took its pill). */
   "pill:notice": string;
@@ -2856,6 +2961,39 @@ export const api = {
   assistPrepDelete: (id: string) => invoke<void>("assist_prep_delete", { id }),
   assistPrepDocumentsAdd: (id: string, fileIds: string[]) => invoke<AssistPrep>("assist_prep_documents_add", { id, fileIds }),
   assistPrepDocumentRemove: (id: string, fileId: string) => invoke<AssistPrep>("assist_prep_document_remove", { id, fileId }),
+  /** Get ready (V23-22): a prep with its bubbles, Get ready's result and the plan's limits. */
+  assistPrepGet: (prepId: string) => invoke<AssistPrepV2>("assist_prep_get", { prepId }),
+  assistPrepAddText: (prepId: string, section: PrepSection, text: string) => invoke<PrepItem>("assist_prep_add_text", { prepId, section, text }),
+  /** A picked or dropped file, refused before it is read when over the plan's size for its type. */
+  assistPrepAddFile: (prepId: string, section: PrepSection, path: string, sizes: PrepSizes | null = null) => invoke<PrepItem>("assist_prep_add_file", { prepId, section, path, sizes }),
+  /** A pasted picture as base64. */
+  assistPrepAddData: (prepId: string, section: PrepSection, name: string, data: string, sizes: PrepSizes | null = null) =>
+    invoke<PrepItem>("assist_prep_add_data", { prepId, section, name, data, sizes }),
+  assistPrepAddSaved: (prepId: string, section: PrepSection, libraryFileId: string) => invoke<PrepItem>("assist_prep_add_saved", { prepId, section, libraryFileId }),
+  /** A bubble's ⋯: Edit (its words), Move (its box) or its place. */
+  assistPrepItemChange: (prepId: string, item: string, change: { text?: string; section?: PrepSection; position?: number }) =>
+    invoke<PrepItem>("assist_prep_item_change", { prepId, item, text: change.text ?? null, section: change.section ?? null, position: change.position ?? null }),
+  assistPrepItemDelete: (prepId: string, item: string) => invoke<void>("assist_prep_item_delete", { prepId, item }),
+  /** Get ready at a tier within the plan (the server's default without one). */
+  assistPrepPrepare: (prepId: string, tier: string | null = null) => invoke<AssistPrepV2>("assist_prep_prepare", { prepId, tier }),
+  /** "Something wrong? Tell me", and the quick questions' answers. */
+  assistPrepCorrect: (prepId: string, text: string) => invoke<AssistPrepV2>("assist_prep_correct", { prepId, text }),
+  /** A prepared answer in the person's own words (`n` from 0). */
+  assistPrepOwnAnswer: (prepId: string, n: number, text: string) => invoke<AssistPrepV2>("assist_prep_own_answer", { prepId, n, text }),
+  assistPrepSetFields: (prepId: string, fields: { myName?: string; useProject?: boolean; keep?: boolean }) =>
+    invoke<AssistPrepV2>("assist_prep_set_fields", { prepId, myName: fields.myName ?? null, useProject: fields.useProject ?? null, keep: fields.keep ?? null }),
+  /** The composer's 📎: the paths chosen, none when cancelled. */
+  assistPrepPickFiles: () => invoke<string[]>("assist_prep_pick_files"),
+  assistLibraryList: () => invoke<LibraryFile[]>("assist_library_list"),
+  assistLibrarySave: (path: string, sizes: PrepSizes | null = null) => invoke<LibraryFile>("assist_library_save", { path, sizes }),
+  assistLibraryDelete: (id: string) => invoke<void>("assist_library_delete", { id }),
+  /** The answer language chosen under the boxes (`english` | `roman_urdu` | `urdu` | `arabic`); none: English. */
+  assistAnswerLanguage: () => invoke<string | null>("assist_answer_language"),
+  assistAnswerLanguageSet: (language: string | null) => invoke<string | null>("assist_answer_language_set", { language }),
+  /** A voice note for a box: the microphone until Send or Cancel (`voice_note:level`, `voice_note:full`). */
+  voiceNoteStart: (longestSecs: number | null = null) => invoke<void>("voice_note_start", { longestSecs }),
+  voiceNoteSend: (prepId: string, section: PrepSection) => invoke<PrepItem>("voice_note_send", { prepId, section }),
+  voiceNoteCancel: () => invoke<void>("voice_note_cancel"),
   /** Schedules a prep for `at` (RFC 3339): armed 2 minutes before, it waits up to 10 minutes for the meeting. */
   assistSchedule: (prepId: string, at: string) => invoke<AssistPrep>("assist_schedule", { prepId, at }),
   /** Starts the recording, the session and the relay while `live_assist` is on; the card hears `assist:message`. */
@@ -3055,14 +3193,29 @@ export function listenTo(event: string, cb: (payload: unknown) => void): Promise
 export interface FileDropHandlers {
   onEnter?: () => void;
   onLeave?: () => void;
-  onDrop: (paths: string[]) => void;
+  /** Where the files are over the page now (CSS px), for a page with more than one place to drop (Get ready's boxes). */
+  onOver?: (at: DropPoint | null) => void;
+  onDrop: (paths: string[], at: DropPoint | null) => void;
+}
+/** A point in the page in CSS px. */
+export type DropPoint = { x: number; y: number };
+
+/** The page's point for a drag event's window position (physical px), when it has one. */
+function dropPoint(payload: { position?: { x?: unknown; y?: unknown } } | null | undefined): DropPoint | null {
+  const x = payload?.position?.x;
+  const y = payload?.position?.y;
+  if (typeof x !== "number" || typeof y !== "number") return null;
+  const scale = typeof window !== "undefined" && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
+  return { x: x / scale, y: y / scale };
 }
 
 export async function listenForFileDrops(handlers: FileDropHandlers): Promise<UnlistenFn> {
+  type Drag = { paths?: string[]; position?: { x?: unknown; y?: unknown } };
   const unlisten = await Promise.all([
     listen("tauri://drag-enter", () => handlers.onEnter?.()),
     listen("tauri://drag-leave", () => handlers.onLeave?.()),
-    listen<{ paths?: string[] }>("tauri://drag-drop", (e) => handlers.onDrop(e.payload?.paths ?? [])),
+    listen<Drag>("tauri://drag-over", (e) => handlers.onOver?.(dropPoint(e.payload))),
+    listen<Drag>("tauri://drag-drop", (e) => handlers.onDrop(e.payload?.paths ?? [], dropPoint(e.payload))),
   ]);
   return () => unlisten.forEach((f) => f());
 }

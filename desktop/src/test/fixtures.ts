@@ -144,6 +144,7 @@ export function makeSettings(overrides: Partial<Settings> = {}): Settings {
     assistCardPosition: null,
     assistCardOffset: null,
     assistHintLevel: null,
+    assistAnswerLanguage: null,
     assistThinking: null,
     assistScreenHelp: false,
     assistStyleReset: false,
