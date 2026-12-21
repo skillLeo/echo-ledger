@@ -855,6 +855,103 @@ if (params.get("audiotrash") === "1") {
   commands.session_audio_restore = () => ({ ...(listBefore({}) as { id: string }[]).find((i) => i.id === opened), audio_deleted_at: null });
 }
 
+// "&assistant=1" (V23-22): the Assistant page with Get ready. Coming up holds an interview prep with its boxes filled
+// (a typed job post, a CV of 2 pages, a voice note) and a client meeting already prepared ("Here's what I understood");
+// the plan has its Get ready limits and tiers; the mic sends a voice note's level every half second. With "&rec=1" the
+// Zoom call is 2:15 in. "&prepstate=building" shows Get ready still running.
+if (params.get("assistant") === "1") {
+  const urdu = accountLanguage === "ur";
+  const now = Date.now();
+  const iso = (ms: number) => new Date(now + ms).toISOString();
+  const base = {
+    title: "", counterpart: "", company: "", project_id: null, goals: "", done: "", not_done: "", to_discuss: "", instructions: "", hint_level: "natural",
+    mode: "balanced", language_help: "off", scheduled_at: null, status: "scheduled", documents: [], my_name: "Sara", use_project: true, keep: null, prep: null,
+    limits: null,
+  };
+  const item = (over: Record<string, unknown>) => ({
+    id: "i", section: "job", kind: "text", name: null, mime: null, size_bytes: null, pages: null, duration_ms: null, library_file_id: null, language: null,
+    status: "ready", error: null, edited: null, position: 0, text: null, ...over,
+  });
+  const english = "Weekly call with Bilal at Mehran Foods. Guest checkout is due Friday; payments wait for the API keys.";
+  const result = { summary: urdu ? "مہران فوڈز کے بلال کے ساتھ ہفتہ وار کال۔ گیسٹ چیک آؤٹ جمعہ تک دینا ہے؛ پیمنٹس API کیز کے انتظار میں ہیں۔" : english, summary_en: english };
+  const PREPS: Record<string, Record<string, unknown>> = {
+    "p-int": {
+      ...base, id: "p-int", meeting_type: "interview", title: "Frontend developer", company: "Systems Ltd", scheduled_at: iso(26 * 3600_000), status: "armed",
+      items: [
+        item({ id: "a1", section: "job", text: "Frontend developer (React). 2+ years. Lahore, on site. Testing with Jest. Good English." }),
+        item({ id: "a2", section: "cv", kind: "file", name: "Sara Khan CV.pdf", mime: "application/pdf", pages: 2, library_file_id: "cv1" }),
+        item({ id: "a3", section: "cv", kind: "voice", duration_ms: 42_000, position: 1, text: "Main ne do online shops banayi hain, ek Next.js mein. Payments JazzCash se." }),
+      ],
+    },
+    "p-client": {
+      ...base, id: "p-client", meeting_type: "existing_client", title: "Mehran Foods weekly", counterpart: "Bilal Qureshi", scheduled_at: iso(3 * 3600_000),
+      items: [
+        item({ id: "b1", section: "client_asked", text: "Guest checkout by Friday, and the estimate for phase two." }),
+        item({ id: "b2", section: "my_work", text: "Login done. Payments 70%. Waiting for the API keys." }),
+      ],
+      prep: {
+        status: params.get("prepstate") === "building" ? "building" : "ready", tier: "standard", model: null, built_at: iso(-600_000), error: null, notice: null,
+        corrections_used: 1, corrections_left: 2,
+        result: {
+          ...result,
+          asked: ["Guest checkout by Friday", "Estimate for phase two"],
+          done: ["Login", "Product pages"],
+          not_done: [{ item: "Payments", status: "70%", reason: "Waiting for the API keys", date: "Friday" }],
+          opening: "Hi Bilal. Quick update: login is done and payments are at 70%. Guest checkout is on track for Friday once the API keys come.",
+          questions: [
+            { q: "When will payments be live?", answer: "Two days after the API keys arrive. I will test on staging the same day." },
+            { q: "Can we add guest checkout?", answer: "Yes, by Friday. It needs one more screen and a test order." },
+          ],
+          ask_them: ["Can you send the API keys today?"],
+          missing_info: [{ key: "price", question: "What price did you give for phase two?" }],
+        },
+      },
+    },
+    "p-done": { ...base, id: "p-done", meeting_type: "interview", title: "Mock interview", status: "done", scheduled_at: iso(-2 * 86_400_000), items: [] },
+    "p-new": { ...base, id: "p-new", meeting_type: "interview", status: "draft", items: [] },
+  };
+  const read = (id: string) => PREPS[id] ?? PREPS["p-new"];
+  const strip = (p: Record<string, unknown>) => ({ ...p, items: undefined, prep: undefined, limits: undefined });
+  commands.assist_preps_list = ({ status }) => (status === "done" ? [strip(PREPS["p-done"])] : [strip(PREPS["p-int"]), strip(PREPS["p-client"])]);
+  commands.assist_prep_get = ({ prepId }) => read(String(prepId));
+  commands.assist_prep_save = () => strip(PREPS["p-new"]);
+  commands.assist_prep_set_fields = ({ prepId }) => read(String(prepId));
+  commands.assist_prep_prepare = ({ prepId }) => ({ ...read(String(prepId)), prep: { ...(PREPS["p-client"].prep as object), status: "building", result: null } });
+  commands.assist_schedule = ({ prepId }) => ({ ...strip(read(String(prepId))), status: "armed" });
+  commands.assist_answer_language = () => null;
+  commands.assist_library_list = () => [{ id: "cv1", kind: "cv", name: "Sara Khan CV.pdf", mime: "application/pdf", size_bytes: 182_000, pages: 2, language: "en", status: "ready", error: null, created_at: iso(-30 * 86_400_000) }];
+  let ticking: number | null = null;
+  commands.voice_note_start = () => {
+    let seconds = 0;
+    ticking = window.setInterval(async () => {
+      seconds += 0.5;
+      const { emit } = await import("@tauri-apps/api/event");
+      void emit("voice_note:level", { level: 0.35 + 0.3 * Math.abs(Math.sin(seconds)), seconds: Math.floor(seconds) });
+    }, 500);
+    return null;
+  };
+  commands.voice_note_cancel = () => {
+    if (ticking !== null) window.clearInterval(ticking);
+    return null;
+  };
+  const tiers = free ? ["light"] : pro ? ["light", "standard"] : ["light", "standard", "best"];
+  commands.entitlements_get = () => {
+    const e = entitlementsHere();
+    if (!e) return e;
+    e.limits.get_ready = { limit: free ? 3 : pro ? 30 : 100, used: free ? 1 : 4 };
+    e.limits.go_deeper = { limit: free ? 10 : null, used: 12 };
+    e.call_assistant = { tiers, features: free ? [] : pro ? ["screen_help"] : ["screen_help", "project_folder"], trial: null };
+    e.prep_limits = { files: free ? 3 : 10, files_per_box: 5, voice_notes: free ? 3 : 10, voice_seconds: 180, file_mb: 20, photo_mb: 10, tiers, default_tier: "light" };
+    e.plans = e.plans.map((p) => ({ ...p, limits: { ...p.limits, get_ready: p.key === "free" ? 3 : p.key === "pro" ? 30 : 100 } }));
+    return e;
+  };
+  const statusBefore = commands.app_status;
+  commands.app_status = (args) => {
+    const st = statusBefore(args) as { recording: { startedAt: string } | null };
+    return st.recording ? { ...st, recording: { ...st.recording, startedAt: iso(-135_000) } } : st;
+  };
+}
+
 mockWindows("main");
 mockIPC((cmd, args) => (commands[cmd] ?? (() => null))((args ?? {}) as Args), { shouldMockEvents: true });
 window.addEventListener("beforeunload", () => clearMocks());
@@ -1062,24 +1159,34 @@ async function render() {
   const { emit } = await import("@tauri-apps/api/event");
   // What the core would send later (a kept screen…), for a screenshot script: `window.fixtureEmit(event, payload)`.
   (window as unknown as { fixtureEmit: typeof emit }).fixtureEmit = emit;
-  root.render(
+  // "&mic=…": the prompt's window alone, its own page as in the app (it sets its own direction, right to left in Urdu).
+  if (params.get("mic")) {
+    root.render(
+      <div className="screens-canvas">
+        <div className="screens-window" style={{ width: 352, height: 372, visibility: "hidden" }} />
+        <div className="screens-window" data-screens-review="" style={{ width: 360, height: 320 }}><MicPromptApp /></div>
+      </div>,
+    );
+  } else root.render(
     <div className="screens-canvas">
       <div className="screens-window" style={{ width: 352, height: 372 }}><PillApp /></div>
-      <div className="screens-window" data-screens-review="" style={params.get("mic") ? { width: 360, height: 320 } : ux12 === "1" ? { width: 344, height: screen === "controls-group" ? 168 : screen === "controls-always" ? 140 : 96 } : { width: 360, height: 340 }}>{params.get("mic") ? <MicPromptApp /> : <ReviewApp />}</div>
+      <div className="screens-window" data-screens-review="" style={ux12 === "1" ? { width: 344, height: screen === "controls-group" ? 168 : screen === "controls-always" ? 140 : 96 } : { width: 360, height: 340 }}><ReviewApp /></div>
       {/* With ca_privacy_v2 ("&share=…") the captions are 18 px taller for their screen-share line. */}
       <div className="screens-window" style={{ width: 560, height: params.get("share") ? 168 : 150 }}><OverlayApp /></div>
     </div>,
   );
-  // "&mic=app|meet|site|tab|prep" (CA-A6): the "Record?" prompt's second look as the core sends it for Slack, Google
-  // Meet in Chrome, claude.ai in Chrome (an AI site), a Chrome tab whose site can't be told, and Meet with a prep ready.
+  // "&mic=app|meet|site|tab|prep|exam|never" (CA-A6, V23-13): the "Record?" prompt's second look as the core sends it for
+  // Slack, Google Meet in Chrome, claude.ai in Chrome (an AI site; "never": after Never for it), a Chrome tab whose site
+  // can't be told, Meet with a prep ready, and a test page (hackerrank.com).
   const mic = params.get("mic");
   if (mic) {
     const base = { id: `mic-${mic}`, name: "com.google.Chrome", app: "Google Chrome", browser: true, site: null as string | null, product: null as string | null, mark: null as string | null,
-      canRule: true, ai: false, v2: true, assist: true, prep: null as { id: string; title: string } | null, seconds: 600 };
+      canRule: true, ai: false, assessment: false, v2: true, assist: true, prep: null as { id: string; title: string } | null, seconds: 600 };
     const payload = mic === "app" ? { ...base, name: "com.tinyspeck.slackmacgap", app: "Slack", browser: false, mark: "slack" }
       : mic === "meet" ? { ...base, site: "meet.google.com", product: "Google Meet", mark: "google_meet" }
         : mic === "prep" ? { ...base, site: "meet.google.com", product: "Google Meet", mark: "google_meet", prep: { id: "p1", title: "Mehran Foods call" } }
-          : mic === "site" ? { ...base, site: "claude.ai", ai: true }
+          : mic === "site" || mic === "never" ? { ...base, site: "claude.ai", ai: true }
+            : mic === "exam" ? { ...base, site: "hackerrank.com", assessment: true }
             : { ...base, canRule: false };
     window.setTimeout(() => void emit("ask:show", payload), 600);
   }

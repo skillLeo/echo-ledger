@@ -14,6 +14,7 @@ use App\Services\ClientAi\ClaudeClientAi;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\PlanLimits;
+use App\Support\AssistName;
 use Illuminate\Support\Carbon;
 
 /**
@@ -49,7 +50,7 @@ final class UsageBreakdown
         'game_translate' => 'Game translate',
         'watch_translate' => 'Watch translate',
         // Since v1.9 (L1): what the relay's suggestions cost.
-        'live_assist' => 'Live Assist',
+        'live_assist' => 'Call Assistant',
     ];
 
     /** Whether each use costs what the ledger stored with it, instead of the price table (stored()). */
@@ -334,7 +335,7 @@ final class UsageBreakdown
         foreach ($providers as $key => $provider) {
             $cases = [];
             foreach ($useCases[$key] ?? [] as $useCase => $sum) {
-                $cases[] = ['key' => (string) $useCase, 'label' => self::USE_CASE_LABELS[$useCase] ?? (string) $useCase, ...self::rounded($sum)];
+                $cases[] = ['key' => (string) $useCase, 'label' => self::useCaseLabel((string) $useCase), ...self::rounded($sum)];
             }
             usort($cases, fn (array $a, array $b): int => $b['cost_usd'] <=> $a['cost_usd'] ?: $a['label'] <=> $b['label']);
             $rows[] = ['key' => $key, 'label' => self::PROVIDERS[$key] ?? SttProviderKey::tryFrom($key)?->getLabel() ?? $key, ...self::rounded($provider), 'use_cases' => $cases];
@@ -353,7 +354,7 @@ final class UsageBreakdown
     {
         $rows = [];
         foreach ($uses as $key => $sum) {
-            $rows[] = ['key' => (string) $key, 'label' => self::USE_CASE_LABELS[$key] ?? (string) $key, ...self::rounded($sum)];
+            $rows[] = ['key' => (string) $key, 'label' => self::useCaseLabel((string) $key), ...self::rounded($sum)];
         }
         usort($rows, fn (array $a, array $b): int => $b['cost_usd'] <=> $a['cost_usd'] ?: $a['label'] <=> $b['label']);
 
@@ -418,5 +419,13 @@ final class UsageBreakdown
     private static function percent(float $used, float|int|null $limit): ?float
     {
         return $limit !== null && $limit > 0 ? round($used / $limit * 100, 1) : null;
+    }
+
+    /** A use's name: the assistant's as the ca_names flag says for the signed-in person (AssistName), the rest as listed. */
+    private static function useCaseLabel(string $useCase): string
+    {
+        $label = self::USE_CASE_LABELS[$useCase] ?? $useCase;
+
+        return $useCase === 'live_assist' ? AssistName::key($label) : $label;
     }
 }

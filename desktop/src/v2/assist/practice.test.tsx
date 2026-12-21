@@ -1,0 +1,467 @@
+// Practice for nervous beginners (V23-23): the practice card, its pure rules (pace, filler words, the hint ladder, the
+// end screen), the read-aloud voice that holds the microphone, and the one entry every Practice button calls.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { callsOf, emitEvent, flushAsync, resetTauriMock, respond } from "../../test/tauri";
+import type { AssistMessage } from "./adapter";
+import { EMPTY_CARD, cardReducer, practiceHint, type CardState, type PracticeRecord } from "./card";
+import { PracticeCard, type PracticeCardActions } from "./PracticeCard";
+import {
+  AFTER_VOICE_MS, againQuestions, fillerWords, hintShown, hintText, keyWords, numbersLine, paceBand, practiceSummary, readAloud,
+  rememberedLevel, voiceLimitMs,
+} from "./practice";
+import { startPractice } from "../assistant/practiceEntry";
+import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
+import ur from "../../i18n/ur.json";
+import AssistApp from "./AssistApp";
+
+vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
+vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
+
+const catalogue = ur as Record<string, string>;
+const play = (messages: readonly AssistMessage[], from: CardState = EMPTY_CARD) => messages.reduce(cardReducer, from);
+const STARTED = { type: "started", session_id: "as-p", practice: true, mode: "fast", allowed_modes: ["fast"], meeting_type: "interview", prep_id: "pr1", title: "Mehran Foods" } as unknown as AssistMessage;
+/** A relay that takes the beginner practice: its ready lists `prep` and `practice_feedback`. */
+const READY = { type: "ready", session_id: "as-p", mode: "fast", requested_mode: "fast", allowed_modes: ["fast"], resumed: false, practice: true, meeting_type: "interview",
+  features: ["prep", "prepared", "practice_feedback"] } as AssistMessage;
+const question = (index: number, text: string, over: Partial<Extract<AssistMessage, { type: "practice_question" }>> = {}): AssistMessage =>
+  ({ type: "practice_question", question_id: `pq-${index}`, turn_id: `q-${index}`, index, total: 8, text, prepared: false, follow_up: false, attempt: 1, ...over });
+const hintStart = (id: string, turn: string): AssistMessage =>
+  ({ type: "suggestion_start", suggestion_id: id, turn_id: turn, kind: "answer", speculative: false, replaces: null, mode: "fast", model: "haiku", draft: false });
+const token = (id: string, text: string): AssistMessage => ({ type: "token", suggestion_id: id, text });
+const end = (id: string): AssistMessage => ({ type: "suggestion_end", suggestion_id: id, status: "done" });
+const mine = (id: string, text: string, final = true): AssistMessage => ({ type: "turn", turn_id: id, channel: "me", text, final });
+const feedback = (over: Record<string, unknown> = {}): AssistMessage => ({
+  type: "practice_feedback", question_id: "pq-1", attempt: 1, good: "You gave a clear reason.", tip: "End with why this job fits you.",
+  better_answer: "I want to grow in field sales, and this role lets me lead a route.", english_fix: "\"I am working there since 2024\" → \"I've worked there since 2024\"",
+  words: 84, wpm: 126, fillers: 2, prepared_answer: null, ...over,
+} as AssistMessage);
+const HINT = "I want ⟦more responsibility⟧ and a ⟦bigger team⟧. My current role has no room to grow.\nUrdu: وہ پوچھ رہے ہیں کہ آپ موجودہ نوکری کیوں چھوڑنا چاہتے ہیں۔";
+
+const actions = (): PracticeCardActions & Record<string, ReturnType<typeof vi.fn>> => ({
+  onHide: vi.fn(), onDragStart: vi.fn(), onBegin: vi.fn(), onNext: vi.fn(), onAnswered: vi.fn(), onRetry: vi.fn(), onInEnglish: vi.fn(),
+  onHint: vi.fn(), onUnmute: vi.fn(), onPracticeAgain: vi.fn(), onStartCall: vi.fn(),
+}) as PracticeCardActions & Record<string, ReturnType<typeof vi.fn>>;
+
+/** No number score anywhere: no "/10", no percent, no "score" or "points". */
+function noScore() {
+  expect(document.body.textContent ?? "").not.toMatch(/score|points|\d+\s*\/\s*10|\d+\s*%|out of 10/i);
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  resetTauriMock();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  cleanup();
+});
+
+describe("the pure rules", () => {
+  it("pace: calm at about 100-160 words a minute; after 3 answers it follows the person's own average", () => {
+    expect(paceBand(126, [])).toBe("calm");
+    expect(paceBand(100, [])).toBe("calm");
+    expect(paceBand(165, [])).toBe("calm");
+    expect(paceBand(180, [])).toBe("fast");
+    expect(paceBand(80, [])).toBe("slow");
+    expect(paceBand(null, [])).toBeNull();
+    // A person who speaks at 80 calmly: 80 is their calm, 110 is fast for them.
+    expect(paceBand(80, [78, 82, 80])).toBe("calm");
+    expect(paceBand(110, [78, 82, 80])).toBe("fast");
+    expect(paceBand(180, [170, 180, 175])).toBe("calm");
+  });
+
+  it("filler words only above about 4 in 100 words, with last time's count", () => {
+    expect(fillerWords(4, 100, null)).toBeNull();
+    expect(fillerWords(5, 100, null)).toBe("Filler words: 5");
+    expect(fillerWords(5, 100, 9)).toBe("Filler words: 5 (last time 9)");
+    expect(fillerWords(3, 0, null)).toBeNull();
+    const line = numbersLine({ attempt: 1, good: "", tip: "", betterAnswer: "", englishFix: null, words: 84, wpm: 126, fillers: 6, preparedAnswer: null }, [], 9);
+    expect(line).toBe("Pace: calm · Filler words: 6 (last time 9) · 40 seconds");
+    expect(line).not.toMatch(/score|%|\/10/i);
+  });
+
+  it("the hint ladder: key words, the first sentence, then the answer only once the person has tried", () => {
+    const text = hintText(HINT);
+    expect(text).not.toContain("Urdu:");
+    expect(keyWords(text)).toEqual(["more responsibility", "bigger team"]);
+    expect(keyWords("Say that you enjoy customers and travelling between cities.")).toEqual(["enjoy", "customers", "travelling", "between", "cities"].filter((w) => w !== "between"));
+    expect(hintShown(0, text, false)).toEqual({ words: [], sentence: null, answer: null });
+    expect(hintShown(1, text, false)).toMatchObject({ words: ["more responsibility", "bigger team"], sentence: null, answer: null });
+    expect(hintShown(2, text, false).sentence).toBe("I want more responsibility and a bigger team.");
+    expect(hintShown(3, text, false).answer, "never before they tried").toBeNull();
+    expect(hintShown(3, text, true).answer).toBe("I want more responsibility and a bigger team. My current role has no room to grow.");
+  });
+
+  it("the end: what went well, and the two answers with the most to work on to practise again", () => {
+    const f = (over: Partial<NonNullable<PracticeRecord["feedback"]>>) => ({ attempt: 1, good: "Clear.", tip: "", betterAnswer: "", englishFix: null, words: 80, wpm: 120, fillers: 1, preparedAnswer: null, ...over });
+    const log: PracticeRecord[] = [
+      { id: "1", text: "Tell me about yourself.", prepared: true, feedback: f({ good: "A warm start." }), earlierFillers: null },
+      { id: "2", text: "Why this company?", prepared: true, feedback: f({ englishFix: "x", fillers: 9, words: 60, preparedAnswer: "Because…" }), earlierFillers: null },
+      { id: "3", text: "Your weakness?", prepared: false, feedback: null, earlierFillers: null },
+      { id: "4", text: "Where in 5 years?", prepared: false, feedback: f({ good: "You stayed calm." }), earlierFillers: null },
+    ];
+    const summary = practiceSummary(log, 14, 15);
+    expect(summary.again.map((r) => r.text)).toEqual(["Why this company?", "Your weakness?"]);
+    expect(summary.wentWell).toEqual(["Clear.", "You stayed calm."]);
+    expect(summary).toMatchObject({ asked: 4, minutes: 14, pace: "calm", fillers: 11, lastFillers: 15 });
+    expect(againQuestions(summary.again)).toEqual([
+      { q: "Why this company?", answer: "Because…", type: "prepared" },
+      { q: "Your weakness?", answer: "", type: "likely" },
+    ]);
+  });
+});
+
+describe("the read-aloud voice is never heard as the answer", () => {
+  it("holds the practice's microphone while it speaks, and a moment after", async () => {
+    vi.useFakeTimers();
+    respond("assist_practice_voice", null);
+    const spoken: { text: string; rate: number; onend: (() => void) | null }[] = [];
+    class Utterance {
+      text: string; rate = 1; lang = ""; voice: unknown = null; onend: (() => void) | null = null; onerror: (() => void) | null = null;
+      constructor(text: string) { this.text = text; }
+    }
+    vi.stubGlobal("SpeechSynthesisUtterance", Utterance);
+    vi.stubGlobal("speechSynthesis", { speak: (u: Utterance) => spoken.push(u), cancel: vi.fn(), getVoices: () => [] });
+    try {
+      const onEnd = vi.fn();
+      readAloud("Why do you want to leave your current job?", 0.85, "en-US", onEnd);
+      expect(callsOf("assist_practice_voice")).toEqual([{ on: true }]);
+      expect(spoken[0]).toMatchObject({ text: "Why do you want to leave your current job?", rate: 0.85 });
+      spoken[0].onend!();
+      expect(callsOf("assist_practice_voice")).toHaveLength(1);
+      expect(onEnd).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(AFTER_VOICE_MS);
+      expect(callsOf("assist_practice_voice")).toEqual([{ on: true }, { on: false }]);
+      expect(onEnd).toHaveBeenCalledTimes(1);
+      // A voice that never says it ended lets the microphone go after its own length.
+      readAloud("Tell me about yourself.", 1, "en-US", onEnd);
+      vi.advanceTimersByTime(voiceLimitMs("Tell me about yourself.", 1) + AFTER_VOICE_MS);
+      expect(callsOf("assist_practice_voice").at(-1)).toEqual({ on: false });
+      expect(onEnd).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("the practice card", () => {
+  it("starts with the level, Gentle the first time, then remembers the one chosen", () => {
+    const a = actions();
+    const { unmount } = render(<PracticeCard state={play([STARTED, READY])} muted={false} actions={a} />);
+    const levels = screen.getByTestId("practice-levels");
+    expect(within(levels).getByRole("radio", { name: "Gentle" })).toBeChecked();
+    expect(within(levels).getByText("Easy questions, one at a time. No follow-ups.")).toBeInTheDocument();
+    fireEvent.click(within(levels).getByRole("radio", { name: "Tough" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start practice" }));
+    expect(a.onBegin).toHaveBeenCalledWith("tough");
+    expect(rememberedLevel()).toBe("tough");
+    unmount();
+    render(<PracticeCard state={play([STARTED, READY])} muted={false} actions={actions()} />);
+    expect(screen.getByRole("radio", { name: "Tough" })).toBeChecked();
+    expect(screen.getByTestId("practice-session")).toHaveTextContent("Practice · Mehran Foods");
+  });
+
+  it("the question as text with Repeat, Explain in Urdu and the voice; listening with its time; no score", () => {
+    render(<PracticeCard state={play([STARTED, READY, question(2, "Why do you want to leave your current job?")])} muted={false} actions={actions()} />);
+    const q = screen.getByTestId("practice-question");
+    expect(q).toHaveTextContent("The interviewer asks:");
+    expect(q).toHaveTextContent("Why do you want to leave your current job?");
+    expect(screen.getByText("Question 2 of 8")).toBeInTheDocument();
+    expect(within(q).getByRole("button", { name: "Repeat" })).toBeInTheDocument();
+    expect(within(q).getByRole("button", { name: "Explain in Urdu" })).toBeInTheDocument();
+    expect(within(q).getByRole("radio", { name: "Normal" })).toBeInTheDocument();
+    expect(within(q).getByRole("radio", { name: "Slower" })).toBeInTheDocument();
+    expect(screen.getByText("Listening. Answer when you're ready.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Time")).toHaveTextContent("0:00");
+    for (const name of ["Show a hint", "Say it in Urdu first", "I'm done"]) expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    noScore();
+  });
+
+  it("a long pause before answering: it's fine to pause", () => {
+    vi.useFakeTimers();
+    const state = play([STARTED, READY, question(1, "Tell me about yourself.")]);
+    const { rerender } = render(<PracticeCard state={state} muted={false} actions={actions()} />);
+    expect(screen.queryByText(/It's fine to pause/)).toBeNull();
+    act(() => void vi.advanceTimersByTime(3_000));
+    expect(screen.getByText("It's fine to pause. You can say \"Let me think for a second.\"")).toBeInTheDocument();
+    rerender(<PracticeCard state={play([mine("m-1", "So I", false)], state)} muted={false} actions={actions()} />);
+    expect(screen.queryByText(/It's fine to pause/)).toBeNull();
+  });
+
+  it("I'm done, or 4 s of silence after they spoke, asks for feedback once", () => {
+    vi.useFakeTimers();
+    const a = actions();
+    const asked = play([STARTED, READY, question(1, "Tell me about yourself.")]);
+    const { rerender } = render(<PracticeCard state={asked} muted={false} actions={a} />);
+    // Silence before a word: nothing.
+    act(() => void vi.advanceTimersByTime(10_000));
+    expect(a.onAnswered).not.toHaveBeenCalled();
+    const spoke = play([mine("m-1", "I am Ayesha, I did sales for two years.")], asked);
+    rerender(<PracticeCard state={spoke} muted={false} actions={a} />);
+    act(() => void vi.advanceTimersByTime(3_000));
+    // More words: the pause starts again.
+    const more = play([mine("m-2", "Mostly in Karachi", false)], spoke);
+    rerender(<PracticeCard state={more} muted={false} actions={a} />);
+    act(() => void vi.advanceTimersByTime(3_000));
+    expect(a.onAnswered).not.toHaveBeenCalled();
+    act(() => void vi.advanceTimersByTime(1_000));
+    expect(a.onAnswered).toHaveBeenCalledWith("pq-1");
+    fireEvent.click(screen.getByRole("button", { name: "I'm done" }));
+    expect(a.onAnswered).toHaveBeenCalledTimes(1);
+    // A fresh question (or Try again): pressed by hand.
+    cleanup();
+    const b = actions();
+    render(<PracticeCard state={play([STARTED, READY, question(1, "Tell me about yourself.")])} muted={false} actions={b} />);
+    fireEvent.click(screen.getByRole("button", { name: "I'm done" }));
+    expect(b.onAnswered).toHaveBeenCalledWith("pq-1");
+  });
+
+  it("the hint ladder ends with the answer, shown only once they have tried; Explain in Urdu explains the question only", () => {
+    const a = actions();
+    const asked = play([STARTED, READY, question(1, "Why do you want to leave your current job?"), hintStart("h1", "q-1"), token("h1", HINT), end("h1")]);
+    const { rerender } = render(<PracticeCard state={asked} muted={false} actions={a} />);
+    expect(screen.queryByText(/more responsibility/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Explain in Urdu" }));
+    expect(screen.getByTestId("practice-explain")).toHaveTextContent("وہ پوچھ رہے ہیں کہ آپ موجودہ نوکری کیوں چھوڑنا چاہتے ہیں۔");
+    expect(screen.queryByText(/room to grow/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show a hint" }));
+    const hint = screen.getByTestId("practice-hint");
+    expect(within(hint).getAllByText(/more responsibility|bigger team/).map((m) => m.textContent)).toEqual(["more responsibility", "bigger team"]);
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    expect(hint).toHaveTextContent("I want more responsibility and a bigger team.");
+    expect(hint).not.toHaveTextContent("room to grow");
+    expect(hint).toHaveTextContent("The whole answer shows after you've tried.");
+    expect(screen.getByRole("button", { name: "Show the answer" })).toBeDisabled();
+    expect(a.onHint, "the relay's hint came with the question").not.toHaveBeenCalled();
+    rerender(<PracticeCard state={play([mine("m-1", "I want to grow.")], asked)} muted={false} actions={a} />);
+    fireEvent.click(screen.getByRole("button", { name: "Show the answer" }));
+    expect(screen.getByTestId("practice-hint")).toHaveTextContent("My current role has no room to grow.");
+    expect(screen.getByTestId("practice-hint")).not.toHaveTextContent("Urdu");
+  });
+
+  it("a prepared question has no hint until asked: Show a hint asks once; its prepared answer comes only with the feedback", () => {
+    const a = actions();
+    const asked = play([STARTED, READY, question(1, "Why this company?", { prepared: true })]);
+    const { rerender } = render(<PracticeCard state={asked} muted={false} actions={a} />);
+    fireEvent.click(screen.getByRole("button", { name: "Show a hint" }));
+    expect(screen.getByText("Finding a hint…")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    fireEvent.click(screen.getByRole("button", { name: "Explain in Urdu" }));
+    expect(a.onHint).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Because you export to the Gulf.")).toBeNull();
+    const done = play([mine("m-1", "I like your products."), feedback({ prepared_answer: "Because you export to the Gulf." })], asked);
+    rerender(<PracticeCard state={done} muted={false} actions={a} />);
+    expect(screen.queryByText("Because you export to the Gulf.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show a better answer" }));
+    const better = screen.getByTestId("practice-better");
+    expect(better).toHaveTextContent("Your prepared answer");
+    expect(better).toHaveTextContent("Because you export to the Gulf.");
+    expect(better).toHaveTextContent("I want to grow in field sales");
+  });
+
+  it("feedback: Good and Try, the numbers in kind words, one English fix; Try again and Next question stay in place", () => {
+    const a = actions();
+    const state = play([STARTED, READY, question(1, "Tell me about yourself."), mine("m-1", "I am Ayesha."), feedback()]);
+    render(<PracticeCard state={state} muted={false} actions={a} />);
+    const f = screen.getByTestId("practice-feedback");
+    expect(f).toHaveTextContent("Good: You gave a clear reason.");
+    expect(f).toHaveTextContent("Try: End with why this job fits you.");
+    expect(f).toHaveTextContent("Pace: calm · 40 seconds");
+    expect(f).not.toHaveTextContent("Filler words", "2 in 84 words is below the line");
+    expect(f).toHaveTextContent("English: \"I am working there since 2024\" → \"I've worked there since 2024\"");
+    noScore();
+    const foot = screen.getByRole("button", { name: "Try again" }).parentElement!;
+    expect(within(foot).getAllByRole("button").map((b) => b.textContent)).toEqual(["Try again", "Next question", "Show a better answer"]);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(a.onRetry).toHaveBeenCalledWith("pq-1");
+    fireEvent.click(screen.getByRole("button", { name: "Next question" }));
+    expect(a.onNext).toHaveBeenCalledTimes(1);
+    // Try again: the same question, attempt 2, without the feedback; the next feedback's filler words against the first.
+    const again = play([question(1, "Tell me about yourself.", { attempt: 2, turn_id: "q-1-2" })], state);
+    expect(again).toMatchObject({ practiceFeedback: null, practiceSpoke: false, practiceAttempt: 2 });
+    expect(again.practiceLog).toHaveLength(1);
+    const second = play([mine("m-2", "I am Ayesha, a sales executive."), feedback({ attempt: 2, fillers: 6, words: 80 })], again);
+    expect(second.practiceLog[0].earlierFillers).toBe(2);
+    cleanup();
+    render(<PracticeCard state={second} muted={false} actions={actions()} />);
+    expect(screen.getByTestId("practice-feedback")).toHaveTextContent("Filler words: 6 (last time 2)");
+  });
+
+  it("Say it in Urdu first: the answer in Urdu, Make it English, then Try again in English", () => {
+    const a = actions();
+    const asked = play([STARTED, READY, question(1, "Why sales?")]);
+    const { rerender } = render(<PracticeCard state={asked} muted={false} actions={a} />);
+    fireEvent.click(screen.getByRole("button", { name: "Say it in Urdu first" }));
+    expect(screen.getByText("Say your answer in Urdu. Then press Make it English.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Make it English" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "I'm done" }), "no feedback on the Urdu answer").toBeDisabled();
+    const spoke = play([mine("m-1", "مجھے لوگوں سے بات کرنا اچھا لگتا ہے")], asked);
+    rerender(<PracticeCard state={spoke} muted={false} actions={a} />);
+    fireEvent.click(screen.getByRole("button", { name: "Make it English" }));
+    expect(a.onInEnglish).toHaveBeenCalledWith("pq-1");
+    rerender(<PracticeCard state={play([{ type: "practice_english", question_id: "pq-1", text: "I like talking to people." }], spoke)} muted={false} actions={a} />);
+    expect(screen.getByTestId("practice-english")).toHaveTextContent("In English:I like talking to people.");
+    fireEvent.click(screen.getByRole("button", { name: "Try again in English" }));
+    expect(a.onRetry).toHaveBeenCalledWith("pq-1");
+    // The try in English keeps the English to read.
+    const retried = play([{ type: "practice_english", question_id: "pq-1", text: "I like talking to people." }, question(1, "Why sales?", { attempt: 2 })], spoke);
+    expect(retried.practiceEnglish).toBe("I like talking to people.");
+  });
+
+  it("muted: the microphone line with Unmute; a stream that gave up lets the answer show", () => {
+    const a = actions();
+    const asked = play([STARTED, READY, question(1, "Why sales?"), hintStart("h1", "q-1"), token("h1", "I enjoy ⟦meeting people⟧. Sales lets me do it daily."), end("h1")]);
+    const { rerender } = render(<PracticeCard state={asked} muted actions={a} />);
+    expect(screen.getByText("Your microphone is muted, so practice can't hear you.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Unmute" }));
+    expect(a.onUnmute).toHaveBeenCalledTimes(1);
+    const gaveUp = play([{ type: "error", code: "captions_unavailable", message: "", retry: false, suggestion_id: null, in_reply_to: null, fatal: false }], asked);
+    rerender(<PracticeCard state={gaveUp} muted={false} actions={a} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Can't hear you right now. Try again in a moment.");
+    fireEvent.click(screen.getByRole("button", { name: "Show a hint" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show the answer" }));
+    expect(screen.getByTestId("practice-hint")).toHaveTextContent("Sales lets me do it daily.");
+    // I'm done before a word: the card says so and offers the next question.
+    rerender(<PracticeCard state={play([{ type: "error", code: "no_answer", message: "", retry: false, suggestion_id: null, in_reply_to: 9, fatal: false }], asked)} muted={false} actions={a} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Answer out loud first, then press I'm done.");
+    fireEvent.click(screen.getByRole("button", { name: "Next question" }));
+    expect(a.onNext).toHaveBeenCalledTimes(1);
+  });
+
+  it("the end: what went well, two to practise again, the pace and filler words against last time; no score", () => {
+    localStorage.setItem("echoledger-practice-last", JSON.stringify({ pr1: 15 }));
+    const a = actions();
+    const state = play([STARTED, READY,
+      question(1, "Tell me about yourself."), mine("m-1", "I am Ayesha."), feedback({ question_id: "pq-1", good: "A warm start.", fillers: 3, words: 50 }),
+      question(2, "Why this company?", { prepared: true }), mine("m-2", "Good products."), feedback({ question_id: "pq-2", good: "Short and clear.", english_fix: "x", fillers: 6, words: 40 }),
+      question(3, "Your weakness?"),
+      { type: "practice_done", asked: 3 }, { type: "ended", reason: "practice_done" } as AssistMessage]);
+    render(<PracticeCard state={state} muted={false} actions={a} />);
+    const done = screen.getByTestId("practice-done");
+    expect(done).toHaveTextContent("Practice done");
+    expect(done).toHaveTextContent("3 questions");
+    expect(done).toHaveTextContent("A warm start.");
+    expect(done).toHaveTextContent("Short and clear.");
+    expect(done).toHaveTextContent("Why this company?");
+    expect(done).toHaveTextContent("Your weakness?");
+    expect(done).toHaveTextContent("Filler words: 9 (last time 15)");
+    noScore();
+    fireEvent.click(screen.getByRole("button", { name: "Practice these 2 again" }));
+    expect(a.onPracticeAgain).toHaveBeenCalledWith([{ q: "Why this company?", answer: "", type: "prepared" }, { q: "Your weakness?", answer: "", type: "likely" }]);
+    fireEvent.click(screen.getByRole("button", { name: "Start the call" }));
+    expect(a.onStartCall).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(a.onHide).toHaveBeenCalledTimes(1);
+    // This practice's count is kept for the next one's "last time".
+    expect(JSON.parse(localStorage.getItem("echoledger-practice-last")!)).toEqual({ pr1: 9 });
+  });
+
+  it("a client meeting rehearses its opening first, then asks the client's questions at the level chosen", () => {
+    const a = actions();
+    const client = { ...STARTED, meeting_type: "existing_client", opening: "Hi everyone, a quick update on the order portal." } as AssistMessage;
+    const state = play([client, { ...READY, meeting_type: "existing_client" } as AssistMessage]);
+    const { rerender } = render(<PracticeCard state={state} muted={false} actions={a} />);
+    fireEvent.click(screen.getByRole("button", { name: "Start practice" }));
+    expect(a.onBegin, "not before the opening").not.toHaveBeenCalled();
+    const opening = screen.getByTestId("practice-opening");
+    expect(opening).toHaveTextContent("Say your opening out loud, as you would start the meeting.");
+    expect(opening).not.toHaveTextContent("a quick update on the order portal");
+    fireEvent.click(screen.getByRole("button", { name: "I'm done" }));
+    expect(screen.getByTestId("practice-opening")).toHaveTextContent("Hi everyone, a quick update on the order portal.");
+    fireEvent.click(screen.getByRole("button", { name: "Next: their questions" }));
+    expect(a.onBegin).toHaveBeenCalledWith("gentle");
+    rerender(<PracticeCard state={play([question(1, "When is the payment page live?")], state)} muted={false} actions={a} />);
+    expect(screen.getByTestId("practice-question")).toHaveTextContent("The client asks:");
+  });
+
+  it("the hint is the latest suggestion after the question; one from before it never counts", () => {
+    const before = play([STARTED, READY, question(1, "Q1?"), hintStart("h1", "q-1"), token("h1", "Old hint."), end("h1")]);
+    const next = play([question(2, "Q2?", { prepared: true })], before);
+    expect(practiceHint(next)).toBeNull();
+    expect(practiceHint(play([hintStart("h2", "q-2"), token("h2", "New hint.")], next))?.id).toBe("h2");
+  });
+
+  it("in Urdu: the card's words are Urdu, the question stays as asked", async () => {
+    resetLanguageForTests(catalogue);
+    try {
+      await act(() => setLanguage("ur", { root: false }));
+      render(<PracticeCard state={play([STARTED, READY, question(2, "Why sales?")])} muted={false} actions={actions()} />);
+      expect(screen.getByRole("button", { name: "اشارہ دکھائیں" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "پہلے اردو میں کہیں" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "میرا جواب ہو گیا" })).toBeInTheDocument();
+      expect(screen.getByText("انٹرویو لینے والا پوچھتا ہے:")).toBeInTheDocument();
+      expect(stripIsolates(document.querySelector(".el-practice__count")?.textContent ?? "")).toBe("سوال 2 از 8");
+      expect(screen.getByText("Why sales?")).toHaveAttribute("lang", "en");
+      expect(document.body.textContent).not.toMatch(/\bAI\b/);
+    } finally {
+      resetLanguageForTests();
+    }
+  });
+});
+
+describe("in the assist window", () => {
+  beforeEach(() => {
+    respond("assist_state", null);
+    respond("set_hit_regions", null);
+    respond("assist_send", null);
+    respond("assist_practice", null);
+    respond("assist_practice_voice", null);
+    respond("ui_flags", { ui_flags: { live_assist: true, "ui_v2.live": true } });
+  });
+
+  it("a relay that takes it gets the practice card: begin with the level, I'm done, Try again with no model call", async () => {
+    render(<AssistApp />);
+    await act(flushAsync);
+    for (const m of [STARTED, READY]) await act(() => emitEvent("assist:message", m));
+    fireEvent.click(await screen.findByRole("button", { name: "Start practice" }));
+    await act(flushAsync);
+    expect(callsOf("assist_practice")).toEqual([{ kind: "begin", questionId: null, level: "gentle" }]);
+    await act(() => emitEvent("assist:message", question(1, "Tell me about yourself.")));
+    await act(() => emitEvent("assist:message", mine("m-1", "I am Ayesha.")));
+    fireEvent.click(screen.getByRole("button", { name: "I'm done" }));
+    await act(flushAsync);
+    expect(callsOf("assist_practice").at(-1)).toEqual({ kind: "answered", questionId: "pq-1", level: null });
+    expect(screen.getByText("Looking at your answer…")).toBeInTheDocument();
+    await act(() => emitEvent("assist:message", feedback()));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await act(flushAsync);
+    expect(callsOf("assist_practice").at(-1)).toEqual({ kind: "retry", questionId: "pq-1", level: null });
+    // Try again is the relay's same question: nothing sent that asks a model.
+    expect(callsOf("assist_send")).toEqual([]);
+    // No hint is reported as shown before it is asked for.
+    expect(callsOf("assist_shown")).toEqual([]);
+  });
+
+  it("a relay before it keeps the card's practice area", async () => {
+    render(<AssistApp />);
+    await act(flushAsync);
+    for (const m of [STARTED, { ...READY, features: null } as AssistMessage, question(1, "Tell me about yourself.")]) await act(() => emitEvent("assist:message", m));
+    expect(await screen.findByTestId("practice-question")).toHaveTextContent("Your turn · Question 1 of 8");
+    expect(screen.queryByTestId("practice-card")).toBeNull();
+  });
+});
+
+describe("the one entry every Practice button calls", () => {
+  beforeEach(() => {
+    respond("assist_start", { session_id: "as-q", auto_saved: false, mode: "fast", allowed_modes: ["fast"], seconds_left: null, practice: true });
+    respond("assist_start_replacing", { session_id: "as-r", auto_saved: false, mode: "fast", allowed_modes: ["fast"], seconds_left: null, practice: true });
+  });
+
+  it("sets what the practice asks just before its start", async () => {
+    await startPractice({ prepId: "pr1", question: 3 });
+    await startPractice({ prepId: "pr1", opening: true });
+    await startPractice({ prepId: "pr1", questions: [{ q: "Why this company?", answer: "", type: "prepared" }], replacing: "as-p" });
+    expect(callsOf("assist_practice_plan")).toEqual([
+      { plan: { questions: null, from: 3, opening: false } },
+      { plan: { questions: null, from: null, opening: true } },
+      { plan: { questions: [{ q: "Why this company?", answer: "", type: "prepared" }], from: null, opening: false } },
+    ]);
+    expect(callsOf("assist_start")).toEqual([
+      { prepId: "pr1", mode: null, practice: true, clientRef: null },
+      { prepId: "pr1", mode: null, practice: true, clientRef: null },
+    ]);
+    expect(callsOf("assist_start_replacing")).toEqual([{ sessionId: "as-p", prepId: "pr1", mode: null, practice: true, clientRef: null }]);
+  });
+});

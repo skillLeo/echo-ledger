@@ -1164,6 +1164,10 @@ button.el-step__head { cursor: pointer; }
 [dir="rtl"] .el-mic-chip__line > span { transform-origin: right center; }
 .el-mic-chip--held .el-mic-chip__line > span { animation-play-state: paused; background: var(--el-role-hud-text-secondary); }
 .el-mic-chip__menu { align-self: flex-end; }
+/* After Never for …: its one line and Undo, the same card. */
+.el-mic-chip__done { display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; }
+.el-mic-chip__done > .el-mic-chip__title { flex: 1 1 auto; min-inline-size: 0; }
+.el-mic-chip__done > .el-button { flex: none; }
 .el-mic-chip__item-text { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Urdu: Nastaliq at the pill's Urdu size; its lines take Nastaliq's height, so nothing is clipped. */
 .el-mic-chip:lang(ur) .el-mic-chip__title { font-family: var(--el-component-pill-text-urdu-font); font-size: var(--el-component-pill-text-urdu-size); line-height: var(--el-component-pill-text-urdu-line); font-weight: var(--el-component-pill-text-urdu-weight); }
@@ -1496,6 +1500,26 @@ button.el-step__head { cursor: pointer; }
 div.el-assist__practice-hold { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
 div.el-assist__practice-hold > p { margin: 0; }
 .el-assist__practice-actions { display: flex; flex-wrap: wrap; gap: var(--el-space-4); padding-block-start: var(--el-space-4); }
+/* Practice for beginners (V23-23): the question with its tools, the listening line and its time, a hint, the feedback
+   and the end, in the card's scroll; the buttons at its foot, in the same places on every step (the main one at the
+   end), so nothing moves under the pointer as the steps change. */
+.el-practice__count { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.el-practice__question, .el-practice__done, .el-practice__feedback, .el-practice__levels { display: flex; flex-direction: column; gap: var(--el-space-8); }
+.el-practice__question > p, .el-practice__done p, .el-practice__feedback > p { margin: 0; }
+.el-practice__levels .el-radio-group { margin: 0; }
+.el-practice__title { font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-title-s-weight); }
+.el-practice__title:lang(ur) { font-size: var(--el-text-urdu-title-s-size); line-height: var(--el-text-urdu-title-s-line); }
+.el-practice__tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4); }
+.el-practice__tools .el-segmented { flex: none; }
+.el-practice__grow { flex: 1 1 auto; min-inline-size: 0; }
+.el-practice__time { flex: none; font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; color: var(--el-role-text-secondary); font-size: var(--el-text-body-size); font-weight: var(--el-text-body-weight); }
+.el-practice__box { display: flex; flex-direction: column; gap: var(--el-space-4); padding: var(--el-space-8) var(--el-space-12); border-radius: var(--el-radius-sm); background: var(--el-role-bg-subtle); border: var(--el-border-hairline) solid var(--el-role-border-default); }
+.el-practice__box > p { margin: 0; }
+.el-practice__answer { margin: 0; overflow-wrap: anywhere; }
+.el-practice__keys { display: flex; flex-wrap: wrap; gap: var(--el-space-4); margin: 0; }
+.el-practice__list { margin: 0; padding-inline-start: var(--el-space-20); display: flex; flex-direction: column; gap: var(--el-space-2); }
+.el-practice__foot { flex: none; align-items: center; }
+.el-practice__foot > .el-practice__end { margin-inline-start: auto; }
 /* More of the answer below: it ends at its last whole line (AssistCard's fit), a hairline under it, and scrolls. */
 .el-assist__body[data-below] { padding-block-end: var(--el-space-4); border-block-end: var(--el-border-hairline) solid var(--el-role-border-default); }
 /* How long the model thinks (1.9.0-s): its name, then Less / Medium / More with each one's wait, the three sharing the

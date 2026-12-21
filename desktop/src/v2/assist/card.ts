@@ -41,8 +41,11 @@ export type PracticeFeedback = {
   preparedAnswer: string | null;
 };
 
-/** A question asked in this practice and the feedback on its last answer (the end screen reads them). */
-export type PracticeRecord = { id: string; text: string; prepared: boolean; feedback: PracticeFeedback | null };
+/**
+ * A question asked in this practice and the feedback on its last answer (the end screen reads them); `earlierFillers`:
+ * the filler words of the try before it (Try again), for "last time".
+ */
+export type PracticeRecord = { id: string; text: string; prepared: boolean; feedback: PracticeFeedback | null; earlierFillers: number | null };
 
 export type CardState = {
   sessionId: string | null;
@@ -122,6 +125,10 @@ export type CardState = {
   practiceWaiting: "feedback" | "english" | null;
   /** Every question asked in this practice, in order. */
   practiceLog: PracticeRecord[];
+  /** The suggestions already on the card when the current question came: a hint for it is one that came after. */
+  practiceBefore: string[];
+  /** The opening a client meeting's practice rehearses first (the core's `started`). */
+  practiceOpening: string | null;
   /** The prep the session started from (the core's `started`): Practice again starts it again. */
   prepId: string | null;
 };
@@ -132,6 +139,7 @@ export const EMPTY_CARD: CardState = {
   offer: null, sessionActive: null, pendingStart: null, thinking: { level: "less", waits: null }, practiceQuestion: null, practiceDone: null,
   practiceAsking: false, practiceStuck: false, practiceSpoke: false, practiceEarlier: [], prepId: null,
   practiceKinds: false, practiceAttempt: 1, practicePrepared: false, practiceFeedback: null, practiceEnglish: null, practiceWaiting: null, practiceLog: [],
+  practiceBefore: [], practiceOpening: null,
 };
 
 /** A thinking level's name, in the window's language. */
@@ -218,6 +226,9 @@ export function errorWords(code: string, retry: boolean, _message = "", lang?: L
       case "captions_budget": return t("This month's speaking time is used up, so practice can't hear you.");
       case "captions_off": return t("Speech isn't set up on this server, so practice can't hear you.");
       case "captions_unavailable": return t("Can't hear you right now. Try again in a moment.");
+      // The beginner practice (V23-23): I'm done before a word was heard, and a question that is no longer the one asked.
+      case "no_answer": return t("Answer out loud first, then press I'm done.");
+      case "not_practice": return t("That question has moved on. Go to the next one.");
     }
   }
   switch (code) {
@@ -258,7 +269,7 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
         ...EMPTY_CARD, thinking: state.thinking,
         sessionId: m.session_id, practice: m.practice === true, mode: m.mode, allowedModes: m.allowed_modes ?? [], meetingType: m.meeting_type ?? null,
         title: m.title?.trim() || null, sourceApp: m.source_app || null, startedAt: m.started_at ? Date.parse(m.started_at) || null : null,
-        prepId: m.prep_id || null,
+        prepId: m.prep_id || null, practiceOpening: m.opening?.trim() || null,
       };
     case "ready": {
       // Resumed: a suggestion that was streaming when the connection dropped gets no end; it leaves the card.
@@ -363,11 +374,13 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       return {
         ...state, practiceDone: null, practiceAsking: false, practiceStuck: false, practiceWaiting: null,
         ...(fresh ? { practiceSpoke: false, practiceEarlier: state.captions.filter((c) => !c.final).map((c) => c.turnId), practiceFeedback: null } : {}),
+        // A hint for a new question is one that comes after it (Try again keeps the one it had).
+        ...(same ? {} : { practiceBefore: state.suggestions.map((s) => s.id) }),
         // The English of an Urdu answer stays for the try in English; a new question starts without it.
         practiceEnglish: same ? state.practiceEnglish : null,
         practiceAttempt: attempt, practicePrepared: m.prepared === true,
         practiceQuestion: { id: m.question_id, turnId: m.turn_id || null, index: m.index, total: m.total, text: m.text },
-        practiceLog: same ? state.practiceLog : [...state.practiceLog, { id: m.question_id, text: m.text, prepared: m.prepared === true, feedback: null }],
+        practiceLog: same ? state.practiceLog : [...state.practiceLog, { id: m.question_id, text: m.text, prepared: m.prepared === true, feedback: null, earlierFillers: null }],
         turns: m.turn_id ? { ...state.turns, [m.turn_id]: m.text } : state.turns,
       };
     }
@@ -380,7 +393,7 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       const id = m.question_id || state.practiceQuestion?.id;
       return {
         ...state, practiceFeedback: feedback, practiceWaiting: null, practiceSpoke: true,
-        practiceLog: state.practiceLog.map((r) => (r.id === id ? { ...r, feedback } : r)),
+        practiceLog: state.practiceLog.map((r) => (r.id === id ? { ...r, feedback, earlierFillers: r.feedback && r.feedback.attempt !== feedback.attempt ? r.feedback.fillers : r.earlierFillers } : r)),
       };
     }
     case "practice_english":
@@ -399,6 +412,16 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
 /** The suggestion on the card, if any. */
 export function shown(state: CardState): Suggestion | null {
   return state.suggestions.find((s) => s.id === state.shownId) ?? null;
+}
+
+/**
+ * The hint for a practice's current question (V23-23): the latest suggestion that came after it (the relay's own hint
+ * for a question it wrote, or one asked for with Show a hint or Explain in Urdu), while it is written or once done.
+ */
+export function practiceHint(state: CardState): Suggestion | null {
+  if (!state.practiceQuestion) return null;
+  const hints = state.suggestions.filter((s) => !state.practiceBefore.includes(s.id) && (s.status === "streaming" || s.status === "done"));
+  return hints[hints.length - 1] ?? null;
 }
 
 /**

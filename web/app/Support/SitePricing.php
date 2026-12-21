@@ -13,7 +13,7 @@ use Illuminate\Http\Request;
 
 /**
  * The public Pricing page (since v2.1): which currency and period a visitor sees, and each plan on offer as a card and
- * a column of the comparison. The limits are the plan's own (Admin › Plans, Live Assist's through AssistPlans), the
+ * a column of the comparison. The limits are the plan's own (Admin › Plans, Call Assistant's through AssistPlans), the
  * rupee price a month the plan's own too; the yearly and the dollar prices are in config/echoledger.php `site.prices`
  * (the plans table has no column for them). A currency without a price is "Contact us".
  */
@@ -129,7 +129,7 @@ final class SitePricing
                 default => number_format((int) $minutes),
             };
         });
-        $row(__('Live Assist during calls'), function (Plan $plan) use ($none): string {
+        $row(AssistName::site('Call Assistant during calls'), function (Plan $plan) use ($none): string {
             $assist = self::assist($plan);
             if ($assist['live'] <= 0) {
                 return $none;
@@ -169,7 +169,7 @@ final class SitePricing
     }
 
     /**
-     * Since PR-H01, for the Interview coach page: what Live Assist gives on each plan on offer, from the plan's own
+     * Since PR-H01, for the Interview coach page: what Call Assistant gives on each plan on offer, from the plan's own
      * allowances (Admin › Plans), with the plan's price a month in rupees and US dollars ("Contact us" without one).
      *
      * @param  list<Plan>  $plans
@@ -305,7 +305,7 @@ final class SitePricing
         return $seats === null || $seats > 1;
     }
 
-    /** @return array{live: int, practice: int} Live Assist's minutes a month, live during calls and in practice */
+    /** @return array{live: int, practice: int} Call Assistant's minutes a month, live during calls and in practice */
     private static function assist(Plan $plan): array
     {
         $config = AssistPlans::config($plan->key, $plan);
@@ -338,7 +338,7 @@ final class SitePricing
         return Brand::fill(__(Features::ALL[$feature]['name']));
     }
 
-    /** @return list<string> the plan's limits: minutes (and whether the team shares them), Live Assist, storage, devices, keeping */
+    /** @return list<string> the plan's limits: minutes (and whether the team shares them), Call Assistant, storage, devices, keeping */
     private static function limits(Plan $plan): array
     {
         $minutes = $plan->limit('monthly_minutes');
@@ -356,8 +356,8 @@ final class SitePricing
                 default => __(':minutes transcription minutes a month', ['minutes' => number_format((int) $minutes)]),
             },
             $assist['live'] > 0 ? ($perPerson
-                ? __('Live Assist during calls: :time a month per person', ['time' => self::duration($assist['live'])])
-                : __('Live Assist during calls: :time a month', ['time' => self::duration($assist['live'])])) : null,
+                ? AssistName::site('Call Assistant during calls: :time a month per person', replace: ['time' => self::duration($assist['live'])])
+                : AssistName::site('Call Assistant during calls: :time a month', replace: ['time' => self::duration($assist['live'])])) : null,
             $assist['practice'] > 0 ? __('Interview practice: :time a month', ['time' => self::duration($assist['practice'])]) : null,
             $storage === null ? __('Storage: no limit') : __(':size of storage', ['size' => Formats::size((int) $storage)]),
             $devices === null ? __('Devices: no limit') : trans_choice(':count device|:count devices', (int) $devices, ['count' => number_format((int) $devices)]),

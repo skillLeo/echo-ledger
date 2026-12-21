@@ -17,7 +17,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 /// The flags this app knows, as the contract names them.
-pub const KNOWN: [&str; 25] = [
+pub const KNOWN: [&str; 27] = [
     "ui_v2.shell",
     "ui_v2.home",
     "ui_v2.library",
@@ -57,6 +57,10 @@ pub const KNOWN: [&str; 25] = [
     // CA-A1: the assistant's new name, "Call Assistant", in the menus (the tray, the Dock, the menu bar's Call menu and
     // the Jump List; assist::stop::named).
     "ca_names",
+    // CA-B1/CA-B2 (V23-22): the Assistant page with three equal choices, the composer's two boxes and Get ready's result.
+    "ca_prep_v2",
+    // CA-A10 (V23-15/V23-22): Light, Standard and Best, and Call Assistant's rows on the plan sheet.
+    "ca_tiers",
 ];
 
 /// The event the window hears when the cached flags change.

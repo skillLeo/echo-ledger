@@ -81,7 +81,9 @@ export type AssistMessage =
       /** Card v2's header: the session's name (the prep's title, or who the call is with), the call's app, its start. */
       title?: string | null; source_app?: string | null; started_at?: string | null;
       /** The prep it started from: a practice's Practice again starts the same one (V23-08). */
-      prep_id?: string | null }
+      prep_id?: string | null;
+      /** The opening a client meeting's practice rehearses first (V23-23). */
+      opening?: string | null }
   | { type: "ready"; session_id: string; mode: LiveMode; requested_mode: AssistMode; allowed_modes: AssistMode[]; resumed: boolean; practice: boolean; meeting_type?: MeetingType; hint_level?: HintLevel; thinking?: ThinkingInfo | null;
       /** The rewrites the relay takes (1.9.0-t); none from an older relay. Card v2 shows only the chips it names. */
       rewrites?: string[] | null;
@@ -128,6 +130,9 @@ export type PracticeLevel = "gentle" | "real" | "tough";
 
 /** A question a practice of chosen questions asks, with the answer the person may see after theirs. */
 export type PracticeQuestionSpec = { q: string; answer: string; type: string };
+
+/** What a practice asks besides the relay's own order: only `questions`; from the prepared question `from`; the opening first. */
+export type PracticePlan = { questions: PracticeQuestionSpec[] | null; from: number | null; opening: boolean };
 
 /** The running session a start ran into (409 session_active), as the core describes it. */
 /** A running session (409 session_active): the core's own words where it sends them, null for the app's (sessionActiveWords). */
@@ -189,8 +194,8 @@ export const assist = {
     api.assistPractice(kind, questionId, level),
   /** The practice card reads the question aloud (`on`) or stopped: the microphone is held back meanwhile. */
   practiceVoice: (on: boolean) => api.assistPracticeVoice(on),
-  /** Practice these again: a practice that asks only `questions`, from the prep `prepId`. */
-  practiceAgain: (prepId: string | null, questions: PracticeQuestionSpec[]) => api.assistPracticeAgain(prepId, questions) as unknown as Promise<AssistStarted>,
+  /** What the next practice start asks (practiceEntry's startPractice sets it just before the start). */
+  practicePlan: (plan: PracticePlan) => api.assistPracticePlan(plan),
   set: (settings: { mode?: AssistMode; hint_level?: HintLevel; thinking?: Thinking; paused?: boolean; muted_seconds?: number }) =>
     api.assistSet(settings) as unknown as Promise<AssistSnapshot>,
   feedback: (suggestionId: string, action: "used" | "dismissed") => api.assistFeedback(suggestionId, action),

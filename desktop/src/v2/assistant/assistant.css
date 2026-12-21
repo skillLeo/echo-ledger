@@ -1,0 +1,175 @@
+/* The Assistant page and Get ready (V23-22): three equal choices, the composer's boxes with their bubbles, the rows under
+   them and "Here's what I understood". Design values only (tokens.css); start and end edges, so it mirrors right to
+   left. A choice is chosen with a 2-unit accent border, the accent-soft background and a check, never a coloured side
+   border. */
+
+/* ---- the page ---------------------------------------------------------------------------------------------------- */
+.el-hub-now {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--el-space-12);
+  padding: var(--el-space-12) var(--el-space-16); margin-block-end: var(--el-space-16);
+}
+.el-hub-now__line { display: inline-flex; align-items: center; gap: var(--el-space-8); color: var(--el-role-text-primary); }
+
+.el-how {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--el-space-16); align-items: start;
+  padding: var(--el-space-20); margin-block-end: var(--el-space-20);
+  background: var(--el-role-accent-soft);
+  border: var(--el-border-hairline) solid var(--el-role-border-default);
+  border-radius: var(--el-component-card-radius);
+}
+.el-how__icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  inline-size: var(--el-space-48); block-size: var(--el-space-48); border-radius: var(--el-radius-full);
+  background: var(--el-role-bg-surface); color: var(--el-role-accent-text);
+}
+.el-how__text { display: flex; flex-direction: column; gap: var(--el-space-8); }
+.el-how__text > h2, .el-how__text > p { margin: 0; }
+.el-how__steps { margin: 0; padding-inline-start: var(--el-space-20); display: flex; flex-direction: column; gap: var(--el-space-4); list-style: decimal; }
+.el-how__steps > li { padding-inline-start: var(--el-space-4); }
+.el-how__actions { display: flex; flex-wrap: wrap; gap: var(--el-space-8); margin-block-start: var(--el-space-4); }
+
+/* Three equal columns; the page's own width decides (a narrow page in a wide window too), one column when narrow. */
+.el-hub { container-type: inline-size; }
+.el-hub-choices {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--el-space-12);
+  margin-block-end: var(--el-space-8);
+}
+@container (max-width: 400px) {
+  .el-hub-choices { grid-template-columns: minmax(0, 1fr); }
+}
+.el-hub-choice {
+  display: flex; flex-direction: column; align-items: flex-start; gap: var(--el-space-8);
+  padding: var(--el-space-16); min-block-size: calc(var(--el-space-64) * 2);
+  text-align: start; cursor: pointer; font: inherit; color: var(--el-role-text-primary);
+  background: var(--el-role-bg-surface);
+  /* The chosen one's 2-unit border keeps its size: every choice has it, the others in the hairline's colour. */
+  border: var(--el-border-strong) solid var(--el-role-border-default);
+  border-radius: var(--el-radius-md);
+}
+.el-hub-choice:hover { border-color: var(--el-role-border-strong); background: var(--el-role-bg-subtle); }
+.el-hub-choice:focus-visible { outline: var(--el-border-strong) solid var(--el-role-accent-focus); outline-offset: var(--el-space-2); }
+.el-hub-choice--chosen, .el-hub-choice--chosen:hover { border-color: var(--el-role-accent-default); background: var(--el-role-accent-soft); }
+.el-hub-choice__top { display: flex; align-items: center; gap: var(--el-space-8); inline-size: 100%; }
+.el-hub-choice__icon { color: var(--el-role-accent-text); }
+.el-hub-choice__check { margin-inline-start: auto; color: var(--el-role-accent-text); }
+.el-hub-choice__top .el-badge { margin-inline-start: auto; }
+.el-hub-choice__top .el-badge + .el-hub-choice__check { margin-inline-start: 0; }
+.el-hub-choice__name, .el-hub-choice__line { margin: 0; }
+
+.el-hub-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4); margin: 0 0 var(--el-space-20); }
+
+/* ---- Get ready ----------------------------------------------------------------------------------------------------- */
+.el-prep__head { display: flex; align-items: center; gap: var(--el-space-12); }
+.el-prep-who { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); margin-block-end: var(--el-space-16); }
+.el-prep-who .el-chip[aria-checked="true"] {
+  background: var(--el-role-accent-soft); border-color: var(--el-role-accent-default); color: var(--el-role-accent-text);
+  font-weight: var(--el-text-body-strong-weight);
+}
+.el-prep-project { display: flex; flex-direction: column; gap: var(--el-space-8); margin-block-end: var(--el-space-16); }
+.el-prep__boxes { display: flex; flex-direction: column; gap: var(--el-space-16); margin-block-end: var(--el-space-16); }
+
+.el-box {
+  display: flex; flex-direction: column; gap: var(--el-space-8);
+  padding: var(--el-space-12) var(--el-space-16);
+  background: var(--el-role-bg-surface);
+  border: var(--el-border-strong) solid var(--el-role-border-default);
+  border-radius: var(--el-component-card-radius);
+}
+.el-box--drop { border-color: var(--el-role-accent-default); background: var(--el-role-accent-soft); }
+.el-box__label { margin: 0; }
+.el-box__bubbles { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--el-space-8); }
+.el-bubble {
+  display: flex; align-items: flex-start; gap: var(--el-space-8);
+  padding: var(--el-space-8) var(--el-space-12);
+  background: var(--el-role-bg-subtle);
+  border-radius: var(--el-radius-md);
+}
+.el-bubble--failed { background: var(--el-role-danger-soft); }
+.el-bubble__icon { display: inline-flex; padding-block-start: var(--el-space-2); color: var(--el-role-text-secondary); }
+.el-bubble__text { display: flex; flex-direction: column; gap: var(--el-space-2); flex: 1; min-inline-size: 0; }
+.el-bubble__title { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.el-bubble__meta { color: var(--el-role-text-secondary); }
+.el-bubble__meta--error { color: var(--el-role-danger-default); }
+.el-bubble__edit { display: flex; flex-direction: column; gap: var(--el-space-8); flex: 1; }
+.el-bubble__field, .el-understood__edit {
+  font: inherit; color: var(--el-role-text-primary); resize: vertical;
+  padding: var(--el-space-8) var(--el-space-12);
+  background: var(--el-role-bg-surface);
+  border: var(--el-border-hairline) solid var(--el-role-border-strong);
+  border-radius: var(--el-component-field-radius);
+}
+.el-bubble__edit-actions, .el-prep-offer__actions { display: flex; justify-content: flex-end; gap: var(--el-space-8); }
+
+.el-box__saved { display: flex; flex-wrap: wrap; gap: var(--el-space-8); }
+.el-box__input {
+  display: flex; align-items: flex-end; gap: var(--el-space-4);
+  padding: var(--el-space-4);
+  background: var(--el-role-bg-canvas);
+  border: var(--el-border-hairline) solid var(--el-role-border-strong);
+  border-radius: var(--el-component-field-radius);
+}
+.el-box__input:focus-within { border-color: var(--el-role-accent-default); }
+.el-box__field {
+  flex: 1; min-inline-size: 0; resize: none; overflow-y: auto;
+  max-block-size: calc(var(--el-space-64) * 3);
+  padding: var(--el-space-8) var(--el-space-4);
+  font: inherit; color: var(--el-role-text-primary);
+  background: transparent; border: 0; outline: none;
+}
+.el-box__field::placeholder { color: var(--el-role-text-secondary); }
+.el-box__recording { flex: 1; display: flex; align-items: center; gap: var(--el-space-12); min-block-size: var(--el-component-field-height); padding-inline: var(--el-space-8); }
+.el-box__dot { inline-size: var(--el-space-8); block-size: var(--el-space-8); border-radius: var(--el-radius-full); background: var(--el-role-record-default); }
+.el-box__level { flex: 1; block-size: var(--el-space-4); border-radius: var(--el-radius-full); background: var(--el-role-bg-subtle); overflow: hidden; }
+.el-box__level > span { display: block; block-size: 100%; background: var(--el-role-accent-default); }
+.el-box__error, .el-box__hint { margin: 0; }
+.el-box__hint { color: var(--el-role-text-secondary); }
+
+.el-prep-offer {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--el-space-8);
+  padding: var(--el-space-8) var(--el-space-12); border-radius: var(--el-radius-md); background: var(--el-role-accent-soft);
+}
+.el-prep__under { display: flex; flex-direction: column; gap: var(--el-space-16); padding: var(--el-space-16); margin-block-end: var(--el-space-16); }
+.el-prep__under .el-segmented { align-self: flex-start; }
+.el-prep__more { margin-block: var(--el-space-16); }
+.el-prep__more > summary { cursor: pointer; padding-block: var(--el-space-8); }
+.el-prep__more > .el-form { margin-block-start: var(--el-space-8); }
+.el-prep .el-consent { margin-block-end: var(--el-space-16); }
+.el-prep__armed { margin-block-start: var(--el-space-8); }
+
+/* ---- Here's what I understood -------------------------------------------------------------------------------------- */
+.el-understood { display: flex; flex-direction: column; gap: var(--el-space-12); }
+.el-understood__top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
+.el-understood__top > h2 { margin: 0; }
+.el-understood__top > .el-button { margin-inline-start: auto; }
+.el-understood__note {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); margin: 0;
+  padding: var(--el-space-8) var(--el-space-12); border-radius: var(--el-radius-md); background: var(--el-role-warning-soft);
+}
+.el-understood__card, .el-card.el-understood { display: flex; flex-direction: column; gap: var(--el-space-12); padding: var(--el-space-16); }
+.el-understood__card > .el-button, .el-understood__part > .el-button { align-self: flex-start; }
+.el-understood__summary { margin: 0; white-space: pre-wrap; }
+.el-understood__part { display: flex; flex-direction: column; gap: var(--el-space-4); }
+.el-understood__head { margin: 0; color: var(--el-role-text-secondary); }
+.el-understood__list { margin: 0; padding-inline-start: var(--el-space-20); list-style: disc; display: flex; flex-direction: column; gap: var(--el-space-4); }
+.el-understood__story { display: block; }
+.el-understood__quick { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--el-space-8); }
+.el-understood__quick-row { display: flex; flex-direction: column; gap: var(--el-space-4); }
+.el-understood__quick-input { display: flex; align-items: center; gap: var(--el-space-8); }
+.el-understood__quick-field { flex: 1; min-inline-size: 0; font: inherit; color: var(--el-role-text-primary); }
+.el-understood__questions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.el-understood__q + .el-understood__q { border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
+.el-understood__q-head {
+  display: flex; align-items: center; gap: var(--el-space-8); inline-size: 100%;
+  padding: var(--el-space-8) 0; text-align: start; font: inherit; color: var(--el-role-text-primary);
+  background: transparent; border: 0; cursor: pointer;
+}
+.el-understood__q-head:focus-visible { outline: var(--el-border-strong) solid var(--el-role-accent-focus); outline-offset: var(--el-space-2); }
+.el-understood__q-body { display: flex; flex-direction: column; gap: var(--el-space-8); padding-block-end: var(--el-space-12); padding-inline-start: var(--el-space-24); }
+.el-understood__answer { margin: 0; white-space: pre-wrap; }
+.el-understood__opening {
+  margin: 0; padding: var(--el-space-12); white-space: pre-wrap;
+  border-radius: var(--el-radius-md); background: var(--el-role-bg-subtle);
+}
+.el-understood__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
+.el-understood__tell { display: flex; flex-direction: column; gap: var(--el-space-4); }
+.el-understood__go { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--el-space-8); margin-block-start: var(--el-space-8); }

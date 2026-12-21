@@ -709,11 +709,11 @@ fn running(handle: client::AssistHandle) -> desktop_lib::assist::Running {
         practice_begun: false,
         practice_asked: None,
         practice_kinds: false,
-        practice_prep: None,
         practice_limit: None,
         practice_count: 0,
         started: std::time::Instant::now(),
         settings: Default::default(),
+        prepared: None,
     }
 }
 

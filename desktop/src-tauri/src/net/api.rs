@@ -124,6 +124,14 @@ impl ApiClient {
         Err(Self::error(resp).await)
     }
 
+    /// A successful answer's body as it came (to read it in the server's own order), else the error.
+    async fn parse_text(resp: reqwest::Response) -> AppResult<String> {
+        if resp.status().is_success() {
+            return Ok(resp.text().await?);
+        }
+        Err(Self::error(resp).await)
+    }
+
     async fn ok_empty(resp: reqwest::Response) -> AppResult<()> {
         if resp.status().is_success() {
             return Ok(());
@@ -344,7 +352,7 @@ impl ApiClient {
     /// `GET /api/me/entitlements` (since v1.6): what this person may use; none from an older server (everything on).
     pub async fn entitlements(&self) -> AppResult<Option<Entitlements>> {
         let resp = self.authed(self.http.get(self.url("me/entitlements")))?.send().await?;
-        match Self::parse::<Entitlements>(resp).await {
+        match Self::parse_text(resp).await.and_then(|text| Entitlements::from_answer(&text)) {
             Ok(e) => Ok(Some(e.checked())),
             Err(e) if e.is_missing_route() => Ok(None),
             Err(e) => Err(e),
@@ -939,6 +947,135 @@ impl ApiClient {
         let resp = self.authed(self.http.delete(self.url(&format!("assist/preps/{id}/documents/{file_id}"))))?.send().await?;
         Self::ok_empty(resp).await?;
         self.assist_prep(id).await
+    }
+
+    /// An answer of Get ready's routes (1.9.0-t): their refusals are codes with the server's numbers (`limit`, `value`,
+    /// `lowest_plan`), which the composer words itself and never guesses; so they reach the window as a coded refusal.
+    async fn prep_answer(resp: reqwest::Response) -> AppResult<serde_json::Value> {
+        if resp.status().is_success() {
+            // 204 and an empty body read as nothing.
+            let bytes = resp.bytes().await?;
+            return Ok(if bytes.is_empty() { serde_json::Value::Null } else { serde_json::from_slice(&bytes)? });
+        }
+        if resp.status().as_u16() == 401 {
+            return Err(AppError::NotPaired);
+        }
+        let status = resp.status().as_u16();
+        let retry_after_secs = resp.headers().get(reqwest::header::RETRY_AFTER).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok());
+        let body: serde_json::Value = resp.json().await.unwrap_or_default();
+        Err(prep_refusal(status, retry_after_secs, &body, Self::error_of(status, retry_after_secs, &body)))
+    }
+
+    /// `POST /api/assist/preps/{id}/items` `{"section", "text"}`: a typed bubble.
+    pub async fn assist_prep_item_text(&self, id: &str, section: &str, text: &str) -> AppResult<PrepItem> {
+        let resp = self.authed(self.http.post(self.url(&format!("assist/preps/{id}/items"))))?.json(&json!({ "section": section, "text": text })).send().await?;
+        PrepItem::from_answer(Self::prep_answer(resp).await?)
+    }
+
+    /// `POST /api/assist/preps/{id}/items/file` multipart `{section, file}`: a document or a photo in a box.
+    pub async fn assist_prep_item_file(&self, id: &str, section: &str, name: &str, mime: &str, bytes: Vec<u8>) -> AppResult<PrepItem> {
+        let boundary = format!("echoledger-{}", uuid::Uuid::new_v4().simple());
+        let body = multipart_form(&boundary, &[("section", section.to_string())], "file", name, mime, &bytes);
+        drop(bytes);
+        let resp = self
+            .authed(self.http.post(self.url(&format!("assist/preps/{id}/items/file"))))?
+            .header("Content-Type", format!("multipart/form-data; boundary={boundary}"))
+            .timeout(std::time::Duration::from_secs(300))
+            .body(body)
+            .send()
+            .await?;
+        PrepItem::from_answer(Self::prep_answer(resp).await?)
+    }
+
+    /// `POST /api/assist/preps/{id}/items/voice` multipart `{section, audio}`: a voice note, answered with its words.
+    pub async fn assist_prep_item_voice(&self, id: &str, section: &str, audio: Vec<u8>) -> AppResult<PrepItem> {
+        let boundary = format!("echoledger-{}", uuid::Uuid::new_v4().simple());
+        let body = multipart_form(&boundary, &[("section", section.to_string())], "audio", "voice-note.wav", "audio/wav", &audio);
+        drop(audio);
+        let resp = self
+            .authed(self.http.post(self.url(&format!("assist/preps/{id}/items/voice"))))?
+            .header("Content-Type", format!("multipart/form-data; boundary={boundary}"))
+            .timeout(std::time::Duration::from_secs(300))
+            .body(body)
+            .send()
+            .await?;
+        PrepItem::from_answer(Self::prep_answer(resp).await?)
+    }
+
+    /// `POST /api/assist/preps/{id}/items/saved` `{"section": "cv", "library_file_id"}`: a copy of the saved CV's words.
+    pub async fn assist_prep_item_saved(&self, id: &str, section: &str, library_file_id: &str) -> AppResult<PrepItem> {
+        let resp = self.authed(self.http.post(self.url(&format!("assist/preps/{id}/items/saved"))))?.json(&json!({ "section": section, "library_file_id": library_file_id })).send().await?;
+        PrepItem::from_answer(Self::prep_answer(resp).await?)
+    }
+
+    /// `PATCH /api/assist/preps/{id}/items/{item}`: `{"text"}` (a fixed transcript), `{"section"}` or `{"position"}`.
+    pub async fn assist_prep_item_patch(&self, id: &str, item: &str, fields: &serde_json::Value) -> AppResult<PrepItem> {
+        let resp = self.authed(self.http.patch(self.url(&format!("assist/preps/{id}/items/{item}"))))?.json(fields).send().await?;
+        PrepItem::from_answer(Self::prep_answer(resp).await?)
+    }
+
+    /// `DELETE /api/assist/preps/{id}/items/{item}`, with its original.
+    pub async fn assist_prep_item_delete(&self, id: &str, item: &str) -> AppResult<()> {
+        let resp = self.authed(self.http.delete(self.url(&format!("assist/preps/{id}/items/{item}"))))?.send().await?;
+        Self::prep_answer(resp).await.map(|_| ())
+    }
+
+    /// `POST /api/assist/preps/{id}/prepare` `{"tier"?}`: Get ready, on the server's own queue; the prep as it is now.
+    pub async fn assist_prep_prepare(&self, id: &str, tier: Option<&str>) -> AppResult<Prep> {
+        let body = match tier {
+            Some(tier) => json!({ "tier": tier }),
+            None => json!({}),
+        };
+        let resp = self.authed(self.http.post(self.url(&format!("assist/preps/{id}/prepare"))))?.json(&body).send().await?;
+        Self::prep_answer(resp).await?;
+        self.assist_prep(id).await
+    }
+
+    /// `POST /api/assist/preps/{id}/correct` `{"text"}`: "Something wrong? Tell me"; the prep as it is now.
+    pub async fn assist_prep_correct(&self, id: &str, text: &str) -> AppResult<Prep> {
+        let resp = self.authed(self.http.post(self.url(&format!("assist/preps/{id}/correct"))))?.json(&json!({ "text": text })).send().await?;
+        Self::prep_answer(resp).await?;
+        self.assist_prep(id).await
+    }
+
+    /// `POST /api/assist/preps/{id}/answers/{n}` `{"text"}`: prepared answer `n` in the person's own words.
+    pub async fn assist_prep_answer(&self, id: &str, n: u32, text: &str) -> AppResult<Prep> {
+        let resp = self.authed(self.http.post(self.url(&format!("assist/preps/{id}/answers/{n}"))))?.json(&json!({ "text": text })).send().await?;
+        Self::prep_answer(resp).await?;
+        self.assist_prep(id).await
+    }
+
+    /// `PATCH /api/assist/preps/{id}` with Get ready's own fields (`my_name`, `use_project`, `keep`); refusals coded.
+    pub async fn assist_prep_fields(&self, id: &str, fields: &serde_json::Value) -> AppResult<Prep> {
+        let resp = self.authed(self.http.patch(self.url(&format!("assist/preps/{id}"))))?.json(fields).send().await?;
+        Prep::from_answer(Self::prep_answer(resp).await?)
+    }
+
+    /// `GET /api/assist/library`: the saved CVs.
+    pub async fn assist_library(&self) -> AppResult<Vec<LibraryFile>> {
+        let resp = self.authed(self.http.get(self.url("assist/library")))?.send().await?;
+        Ok(LibraryFile::list_from_answer(Self::prep_answer(resp).await?))
+    }
+
+    /// `POST /api/assist/library` multipart `{file}`: a CV saved for next time.
+    pub async fn assist_library_add(&self, name: &str, mime: &str, bytes: Vec<u8>) -> AppResult<LibraryFile> {
+        let boundary = format!("echoledger-{}", uuid::Uuid::new_v4().simple());
+        let body = multipart_file(&boundary, "file", name, mime, &bytes);
+        drop(bytes);
+        let resp = self
+            .authed(self.http.post(self.url("assist/library")))?
+            .header("Content-Type", format!("multipart/form-data; boundary={boundary}"))
+            .timeout(std::time::Duration::from_secs(300))
+            .body(body)
+            .send()
+            .await?;
+        LibraryFile::from_answer(Self::prep_answer(resp).await?)
+    }
+
+    /// `DELETE /api/assist/library/{id}`.
+    pub async fn assist_library_delete(&self, id: &str) -> AppResult<()> {
+        let resp = self.authed(self.http.delete(self.url(&format!("assist/library/{id}"))))?.send().await?;
+        Self::prep_answer(resp).await.map(|_| ())
     }
 
     /// `POST /api/assist/preps/{id}/arm`: the prep waits for its meeting until the answer's `armed_until`.
@@ -2326,6 +2463,25 @@ pub fn multipart_form(boundary: &str, fields: &[(&str, String)], field: &str, fi
     }
     body.extend_from_slice(&multipart_file(boundary, field, filename, mime, bytes));
     body
+}
+
+/// A refusal of Get ready's routes as the window gets it (pure): its code with the server's numbers (`limit`, `value`,
+/// `lowest_plan`, `feature`), the status and the app's sentence (`plain`'s) as its text; a refusal without a code stays
+/// `plain`.
+pub fn prep_refusal(status: u16, retry_after_secs: Option<u64>, body: &serde_json::Value, plain: AppError) -> AppError {
+    let Some(code) = body.get("code").and_then(serde_json::Value::as_str).filter(|c| !c.is_empty()).map(str::to_string) else { return plain };
+    let mut detail = serde_json::Map::new();
+    detail.insert("text".into(), plain.to_string().into());
+    detail.insert("status".into(), status.into());
+    for key in ["limit", "value", "lowest_plan", "feature"] {
+        if let Some(v) = body.get(key).filter(|v| v.is_string() || v.is_number()) {
+            detail.insert(key.into(), v.clone());
+        }
+    }
+    if let Some(secs) = retry_after_secs {
+        detail.insert("retry_after".into(), secs.into());
+    }
+    AppError::Coded { code, detail: serde_json::Value::Object(detail) }
 }
 
 /// Does `url` point at the server `base` (same scheme, host and port)?

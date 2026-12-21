@@ -1,10 +1,10 @@
 // Practice for nervous beginners (V23-23): what the practice card works out by itself. The pace band and the filler
 // note in kind words (never a score), the hint ladder (key words, the first sentence, then the answer once the person
 // has said theirs), the end screen's lines, the question read aloud on this computer (its microphone held meanwhile),
-// what is remembered between practices, and the one entry every Practice button calls.
+// and what is remembered between practices. Every Practice button starts through ../assistant/practiceEntry.
 import { t, tc } from "../../i18n";
 import { api } from "../../lib/ipc";
-import { assist, type AssistStarted, type AssistMode, type PracticeLevel, type PracticeQuestionSpec } from "./adapter";
+import type { PracticeLevel, PracticeQuestionSpec } from "./adapter";
 import type { PracticeFeedback, PracticeRecord } from "./card";
 
 export type { PracticeLevel } from "./adapter";
@@ -60,7 +60,7 @@ export function fillersWorthSaying(fillers: number, words: number): boolean {
 export function fillerWords(fillers: number, words: number, lastTime: number | null): string | null {
   if (!fillersWorthSaying(fillers, words)) return null;
   return lastTime == null
-    ? tc("Filler words: :count|Filler words: :count", fillers)
+    ? t("Filler words: :count", { count: fillers })
     : t("Filler words: :count (last time :last)", { count: fillers, last: lastTime });
 }
 
@@ -108,6 +108,25 @@ export function firstSentence(text: string): string {
   const plain = plainHint(text);
   const end = plain.search(/[.!?۔؟](\s|$)/);
   return end === -1 ? plain : plain.slice(0, end + 1);
+}
+
+/**
+ * A hint's own words (pure): its answer lines, without the line that explains the question in Urdu (Explain in Urdu
+ * shows that one) or "Say next".
+ */
+export function hintText(text: string): string {
+  return text.split("\n").map((l) => l.trim()).filter((l) => l && !/^(Urdu|Roman Urdu|Arabic):/.test(l) && !/^say next:/i.test(l)).join("\n");
+}
+
+/** Who asks, by the meeting (pure wording): the interviewer, the client, the manager, or "They". */
+export function askerWords(meetingType: string | null | undefined): string {
+  switch (meetingType) {
+    case "interview": return t("The interviewer asks:");
+    case "existing_client":
+    case "new_client": return t("The client asks:");
+    case "boss": return t("Your manager asks:");
+    default: return t("They ask:");
+  }
 }
 
 /** The hint ladder's steps: key words, the first sentence, then the whole answer (only once the person has answered). */
@@ -236,15 +255,6 @@ export function rememberPracticeFillers(prepId: string | null, fillers: number) 
   } catch {
     keep(LAST_KEY, JSON.stringify({ [prepId ?? ""]: fillers }));
   }
-}
-
-/**
- * The one entry every Practice button calls (the prep screen's, the card's Practice again, the hub's Practice first and
- * Practice this): a practice from the prep `prepId` (none: general questions), asking only `questions` when given.
- */
-export function startPractice(prepId: string | null, options: { mode?: AssistMode | null; questions?: PracticeQuestionSpec[] } = {}): Promise<AssistStarted> {
-  if (options.questions?.length) return assist.practiceAgain(prepId, options.questions);
-  return assist.start(prepId, options.mode ?? null, null, true);
 }
 
 /** The webview's own voice, when it has one. */

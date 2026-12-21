@@ -16,4 +16,27 @@
     <string name="share_settings_note">کال میں ریکارڈنگ پِل، کیپشنز، کال اسسٹنٹ اور لائیو ترجمہ نجی شروع ہوتے ہیں: اسکرین شیئرز اور ریکارڈنگز سے چھپے رہتے ہیں، اور اسکرین شاٹس لیے جا سکتے ہیں۔ ہر ونڈو کے اپنے سوئچ سے اسے بند ہونے یا کال ختم ہونے تک سب کو دکھایا جا سکتا ہے۔ کال کے بعد کا کارڈ ہمیشہ دکھتا ہے۔</string>
     <!-- Android 14 and older, where nothing reports a screen share (MOM-02). -->
     <string name="share_settings_note_old">کال میں ریکارڈنگ پِل، کیپشنز، کال اسسٹنٹ اور لائیو ترجمہ نجی شروع ہوتے ہیں: اسکرین شیئرز اور ریکارڈنگز سے چھپے رہتے ہیں، اور جب تک یہ کھلے ہوں اسکرین شاٹس نہیں لیے جا سکتے۔ ہر ونڈو کے اپنے سوئچ سے اسے بند ہونے یا کال ختم ہونے تک سب کو دکھایا جا سکتا ہے۔ کال کے بعد کا کارڈ ہمیشہ دکھتا ہے۔</string>
+    <!-- V23-12, with ca_privacy_v2 (the desktop's V23-11 words): the account's switch on Privacy & data, the windows' rows,
+         the reason on a window the account made Private, and the line when a window's flag did not hold. -->
+    <string name="share_account_switch">کالز کے دوران EchoLedger کی ونڈوز نجی رکھیں</string>
+    <string name="share_account_line">آپ کی اسکرین شیئر یا ریکارڈنگ دیکھنے والے اسسٹنٹ کارڈ، کیپشنز یا کنٹرولز نہیں دیکھتے۔ کوئی بھی ونڈو آپ اسی ونڈو سے دکھا سکتے ہیں۔</string>
+    <string name="share_account_off">کالز کے دوران نجی بند ہے: کالز کے دوران EchoLedger کی ونڈوز اسکرین شیئرز میں نظر آتی ہیں۔ ہر ونڈو کا اپنا سوئچ ہے جس سے اسے نجی کیا جا سکتا ہے۔</string>
+    <string name="share_next_call">آپ کی اگلی کال سے لاگو ہوگا۔</string>
+    <!-- Once, when the account's switch was turned on for someone whose live words were shown. -->
+    <string name="share_now_on">کالز کے دوران نجی اب آن ہے: کالز میں ریکارڈنگ کنٹرولز، کیپشنز اور اسسٹنٹ کارڈ اسکرین شیئرز سے باہر رہتے ہیں۔ آپ اسے یہاں بند کر سکتے ہیں۔</string>
+    <!-- Android 14 and older, where nothing reports a screen share. -->
+    <string name="share_switch_decides">یہ فون نہیں بتا سکتا کہ آپ اسکرین کب شیئر کرتے ہیں، اس لیے سوئچ فیصلہ کرتا ہے: نجی ونڈوز اسکرین شیئرز اور ریکارڈنگز سے باہر رہتی ہیں، اور جب تک ان میں سے کوئی کھلی ہو اسکرین شاٹس نہیں لیے جا سکتے۔</string>
+    <string name="share_set_for_account">آپ کے اکاؤنٹ کے لیے طے ہے</string>
+    <string name="share_change">بدلیں</string>
+    <string name="share_failed_line">اس ونڈو کو نجی نہیں رکھا جا سکا۔ یہ اسکرین شیئرز میں نظر آ سکتی ہے۔</string>
+    <string name="share_try_again">دوبارہ کوشش کریں</string>
+    <string name="share_row_card">اسسٹنٹ کارڈ</string>
+    <string name="share_row_captions">کیپشنز</string>
+    <string name="share_row_pill">ریکارڈنگ کنٹرولز</string>
+    <!-- A row's window that is not open now: the state it starts with. -->
+    <string name="share_row_closed">کھلی\u00A0نہیں</string>
+    <!-- A row's switch for screen readers: the window's name in it ("Hide Captions from screen shares"). -->
+    <string name="share_switch_named">%1$s کو اسکرین شیئرز سے چھپائیں</string>
+    <!-- The one-time notice on Library (the Privacy page has its own words). -->
+    <string name="share_now_on_home">کالز کے دوران نجی اب آن ہے: کالز میں ریکارڈنگ کنٹرولز، کیپشنز اور اسسٹنٹ کارڈ اسکرین شیئرز سے باہر رہتے ہیں۔ اسے ترتیبات میں بند کریں۔</string>
 </resources>

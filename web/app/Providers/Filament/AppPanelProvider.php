@@ -32,6 +32,7 @@ use App\Livewire\ActivityBell;
 use App\Livewire\Shell\Sidebar;
 use App\Livewire\Shell\Topbar;
 use App\Services\Staff\StaffAccess;
+use App\Support\AssistName;
 use App\Support\Brand;
 use Closure;
 use Filament\Actions\Action;
@@ -90,7 +91,7 @@ class AppPanelProvider extends PanelProvider
         // The page pattern (P4.4): the section above the title and a one-line subtitle, where a page has neither.
         FilamentView::registerRenderHook(PanelsRenderHook::PAGE_HEADER_HEADING_BEFORE, fn (): View|HtmlString|string => self::pageHeader('crumbs'));
         FilamentView::registerRenderHook(PanelsRenderHook::PAGE_HEADER_HEADING_AFTER, fn (): View|HtmlString|string => self::pageHeader('subtitle'));
-        // Since docs/PLAN_NAV_3_LEVELS.md section 4: Live Assist's page tabs (Upcoming · Past reports · Practice) under
+        // Since docs/PLAN_NAV_3_LEVELS.md section 4: Call Assistant's page tabs (Upcoming · Past reports · Practice) under
         // its heading, with the three levels.
         FilamentView::registerRenderHook(PanelsRenderHook::PAGE_HEADER_WIDGETS_BEFORE, fn (): View|string => ConsoleV2::frame() ? view('filament.v2.page-tabs', ['tabs' => NavFrame::liveAssistTabs(Livewire::current())]) : '',
             scopes: [AssistSessions::class, AssistPreps::class]);
@@ -242,8 +243,8 @@ class AppPanelProvider extends PanelProvider
             ->collapsedSidebarWidth(Shell::RAIL_WIDTH.'px')
             // The everyday pages sit ungrouped at the top, like the phone's tabs; the rest below.
             ->navigationGroups([
-                // Since v1.9 (L8): for the people the live_assist flag is on for.
-                NavigationGroup::make('Live Assist'),
+                // Since v1.9 (L8): for the people the live_assist flag is on for; its name as ca_names says for them.
+                NavigationGroup::make(fn (): string => AssistName::key('Call Assistant')),
                 NavigationGroup::make('More'),
                 NavigationGroup::make('System'),
             ])

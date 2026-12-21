@@ -257,6 +257,31 @@ it('shows Screen help\'s looks left this month with a bar, from the same numbers
         ->and(__('Screen help: No limit', [], 'ur'))->not->toBe('Screen help: No limit');
 })->with(['en', 'ur']);
 
+it('names the assistant on the meter as the ca_names flag says for the person, in English and Urdu', function (string $language) {
+    meterOnFree(120, 68, 3 * 60);
+    meterConsole($language);
+    $card = function (): string {
+        SettingsContext::forget();
+        preg_match('~<section[^>]*data-setting="profile.meter".*?</section>~s', (string) $this->get('/app/settings/profile')->assertOk()->getContent(), $card);
+
+        return $card[0] ?? '';
+    };
+    $words = fn (string $key): string => meterText(__($key, ['left' => '12', 'limit' => '15'], $language));
+
+    // Off for them: the old name, the new one nowhere (Free's 15 minutes, 3 used).
+    $old = $card();
+    expect(meterText($old))->toContain($words('Live Assist: :left of :limit minutes left'))
+        ->not->toContain('Call Assistant')->not->toContain('کال اسسٹنٹ')
+        ->and($old)->toContain('aria-label="'.e(__('Live Assist this month', [], $language)).'"');
+
+    // On their list: the new name, the old one nowhere.
+    app(InterfaceFlags::class)->set(InterfaceFlags::CA_NAMES, false, 0, [], [$this->owner->id]);
+    $new = $card();
+    expect(meterText($new))->toContain($words('Call Assistant: :left of :limit minutes left'))
+        ->not->toContain('Live Assist')->not->toContain('لائیو اسسٹ')
+        ->and($new)->toContain('aria-label="'.e(__('Call Assistant this month', [], $language)).'"');
+})->with(['en', 'ur']);
+
 it('leaves Screen help off the meter until its flag is on for the person', function () {
     $pro = Plan::query()->where('key', 'pro')->firstOrFail();
     Workspace::query()->whereKey($this->owner->current_workspace_id)->update(['plan_id' => $pro->id, 'plan_expires_at' => now()->addMonth()]);

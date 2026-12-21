@@ -801,6 +801,10 @@ fn help_on_every_call(app: &AppHandle, auto: bool, client_ref: &str) {
         if !still_this_call || !wants_auto_help(call_choice_of(&state, &client_ref)) {
             return;
         }
+        // Never on a test or exam page (V23-13): recording only there.
+        if !crate::detect::helps_on_every_call(true, crate::detect::assistant_held_off(&app, &client_ref)) {
+            return;
+        }
         let month = chrono::Utc::now().format("%Y-%m").to_string();
         if !state.auto_help_budget.lock().unwrap_or_else(|p| p.into_inner()).may_start(&month) {
             return;

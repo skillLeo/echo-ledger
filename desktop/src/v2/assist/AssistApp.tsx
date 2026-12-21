@@ -21,6 +21,8 @@ import { AssistCard, CONSENT_LINE } from "./AssistCard";
 import { ScreenHelpPanel } from "./screenHelp/ScreenHelpPanel";
 import { useScreenHelp } from "./screenHelp/useScreenHelp";
 import { AssistCardV2 } from "./AssistCardV2";
+import { PracticeCard } from "./PracticeCard";
+import { startPractice } from "../assistant/practiceEntry";
 import { EMPTY_CARD, cardReducer, isSessionActive, practiceHolds, sessionActiveOf, shown, type CardState } from "./card";
 import type { SessionActive } from "./adapter";
 import "../components";
@@ -160,8 +162,12 @@ export default function AssistApp() {
   useEffect(() => {
     for (const sug of state.suggestions) if (!startedAt.current.has(sug.id)) startedAt.current.set(sug.id, performance.now());
   }, [state.suggestions]);
-  // A practice's answer held back until the person has said theirs is not on the card: never reported as shown.
-  const onCard = practiceHolds(state) ? null : shown(state);
+  // The beginner practice (V23-23): a practice whose relay takes it, or one still connecting, gets the practice card;
+  // a relay before it keeps the card's practice area.
+  const beginner = state.practice && (state.practiceKinds || !state.connected);
+  // A practice's answer held back until the person has said theirs is not on the card, nor a practice card's hint
+  // (shown only when asked, in steps): never reported as shown.
+  const onCard = practiceHolds(state) || beginner ? null : shown(state);
   useEffect(() => {
     if (fixture || !onCard?.text || reported.current.has(onCard.id)) return;
     reported.current.add(onCard.id);
@@ -256,6 +262,64 @@ export default function AssistApp() {
   const Card = ui.flags.ca_card_v2 ? AssistCardV2 : AssistCard;
   // The feature's name: Call Assistant with `ca_names` (D1), Live Assist before it.
   const featureName = ui.flags.ca_names ? t("Call Assistant") : t("Live Assist");
+  if (beginner) {
+    const question = state.practiceQuestion;
+    return (
+      <div className="el-root el-embedded el-assist-root">
+        <h1 className="el-visually-hidden">{t("Practice")}</h1>
+        {/* One card per practice: Practice again starts afresh. */}
+        <PracticeCard key={state.sessionId ?? "none"} state={state} muted={local.mutedUntil > now} paused={local.paused}
+          badge={share.view?.v2 ? <ShareToggle view={share.view} onToggle={share.toggle} testId="window-share-badge" /> : <WindowShareBadge />}
+          shareLine={share.view?.v2 && <ShareLine view={share.view} className="el-assist__share" />} frame={share.view?.v2 ? frameOf(share.view) : null}
+          name={t("Practice")}
+          actions={{
+            onHide,
+            onDragStart: () => void assist.dragCard().catch(() => undefined),
+            onResize: (edge) => void assist.resizeCard(edge).catch(() => undefined),
+            onBegin: (level) => {
+              dispatch({ type: "practice_asked" });
+              run(() => assist.practice("begin", null, level));
+            },
+            onNext: () => {
+              if (state.practiceAsking) return;
+              dispatch({ type: "practice_asked" });
+              run(() => assist.send("practice_next"));
+            },
+            onAnswered: (id) => {
+              dispatch({ type: "practice_waiting", what: "feedback" });
+              run(() => assist.practice("answered", id));
+            },
+            // Try again: the same question once more, with no model call.
+            onRetry: (id) => run(() => assist.practice("retry", id)),
+            onInEnglish: (id) => {
+              dispatch({ type: "practice_waiting", what: "english" });
+              run(() => assist.practice("in_english", id));
+            },
+            onHint: () => {
+              if (question) run(() => assist.send("help_now"));
+            },
+            onUnmute: () => {
+              local.setMutedUntil(0);
+              local.setPaused(false);
+              setNow(Date.now());
+              run(() => assist.set({ muted_seconds: 0, paused: false }));
+            },
+            onPracticeAgain: (questions) => {
+              dispatch({ type: "starting", prepId: state.prepId, clientRef: null });
+              run(() => startPractice({ prepId: state.prepId, questions, replacing: state.ended ? null : state.sessionId }));
+            },
+            // The prep waits for the call (armed now, as the Assistant page's Start without a call); the card goes.
+            onStartCall: state.prepId ? () => {
+              const prepId = state.prepId!;
+              run(async () => {
+                await assist.schedule(prepId, new Date().toISOString());
+                onHide();
+              });
+            } : undefined,
+          }} />
+      </div>
+    );
+  }
   return (
     <div className="el-root el-embedded el-assist-root">
       <h1 className="el-visually-hidden">{featureName}</h1>

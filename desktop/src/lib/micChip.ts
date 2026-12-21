@@ -68,7 +68,7 @@ export function chipTitle(ask: AskPayload): string {
 
 /** The prep armed for now, when the Assistant can start with it. */
 function prepDue(ask: AskPayload): { id: string; title: string } | null {
-  return ask.v2 && ask.assist && ask.prep?.title?.trim() ? ask.prep : null;
+  return ask.v2 && ask.assist && !ask.assessment && ask.prep?.title?.trim() ? ask.prep : null;
 }
 
 /**
@@ -86,7 +86,7 @@ export function chipSecondLine(ask: AskPayload): string | null {
  * What the prompt offers (CA-A6):
  * - a prep ready: [Start with Assistant] [Record] [Not now];
  * - an AI chat or voice site: [Never for claude.ai] first, then [Record] [Not now];
- * - otherwise [Record] [Record + Assistant] [Not now];
+ * - otherwise [Record] [Record + Assistant] [Not now]; on a test or exam page never the Assistant;
  * and in ⌄ what isn't a button: Always record …, Never for …, Record + Assistant, Settings…. The Assistant only when it
  * can start; a rule only for a site that can be told or an app of its own.
  */
@@ -95,13 +95,14 @@ export function chipChoices(ask: AskPayload): ChipChoices {
   const record: ChipChoice = { label: t("chip_context.record"), answer: "record" };
   const notNow: ChipChoice = { label: t("Not now"), answer: "ignore" };
   const settings: ChipChoice = { label: t("Settings…"), answer: "settings" };
-  const withAssistant: ChipChoice[] = ask.assist ? [{ label: t("Record + Assistant"), answer: "record_assist" }] : [];
+  // A test or exam page: recording only, never the Assistant (V23-13).
+  const withAssistant: ChipChoice[] = ask.assist && !ask.assessment ? [{ label: t("Record + Assistant"), answer: "record_assist" }] : [];
   const always: ChipChoice[] = ask.canRule && subject ? [{ label: t("Always record :name", { name: subject }), answer: "always_record" }] : [];
   const never: ChipChoice[] = ask.canRule && subject ? [{ label: t("Never for :name", { name: subject }), answer: "never" }] : [];
   if (prepDue(ask)) {
     return { buttons: [{ label: t("Start with Assistant"), answer: "assist" }, record, notNow], menu: [...withAssistant, ...always, ...never, settings] };
   }
-  if (ask.ai && never.length) {
+  if (ask.ai && !ask.assessment && never.length) {
     return { buttons: [never[0], record, notNow], menu: [...withAssistant, ...always, settings] };
   }
   return { buttons: [record, ...withAssistant, notNow], menu: [...always, ...never, settings] };
@@ -116,4 +117,19 @@ export function chipIcon(ask: AskPayload): ChipIcon {
 /** How long the prompt stays: the payload's `seconds`, else 12 in its second look and 8 in its first. */
 export function chipSeconds(ask: Pick<AskPayload, "seconds" | "v2">): number {
   return Number.isFinite(ask.seconds) && ask.seconds > 0 ? ask.seconds : ask.v2 ? 12 : 8;
+}
+
+/** What Never for … is for: a browser's site, else the app. */
+function neverName(ask: AskPayload): string {
+  return (ask.browser ? ask.site?.trim() : null) || chipApp(ask) || chipSubject(ask) || "";
+}
+
+/** The line after Never for … (5 s, with Undo): "claude.ai won't be asked about again." */
+export function neverLine(ask: AskPayload): string {
+  return t(":name won't be asked about again.", { name: neverName(ask) });
+}
+
+/** Never for … couldn't be saved: the prompt says so before it goes. */
+export function neverNotKeptLine(ask: AskPayload): string {
+  return t("Couldn't save that. :name may be asked about again.", { name: neverName(ask) });
 }

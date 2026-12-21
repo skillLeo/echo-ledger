@@ -11,12 +11,14 @@ pub mod client;
 pub mod http;
 pub mod live;
 pub mod outbox;
+pub mod prep;
 pub mod project;
 pub mod protocol;
 pub mod screen_help;
 pub mod session;
 pub mod stop;
 pub mod turns;
+pub mod voice_note;
 
 /// The relay host's pins from the last config (`relay_pins`, contract 1.9.0-g), never the server's own `pins`; empty
 /// before the first config or from a server without them, which refuses the connection.
@@ -47,8 +49,21 @@ pub struct Registry {
     armed: Mutex<Vec<live::Armed>>,
     /// A start answered `session_active`: what it turned on, waiting for "End it and start this one" or "Keep running".
     pending: Mutex<Option<live::Attempt>>,
-    /// The questions the next practice asks, and only those (V23-23's "Practice these 2 again"): taken by its start.
-    practice_with: Mutex<Option<Vec<protocol::PrepQuestion>>>,
+    /// What the next practice asks (V23-23), set just before its start and taken by the next start, whatever it is.
+    practice_plan: Mutex<Option<PracticePlan>>,
+}
+
+/// What a practice asks besides the relay's own order (V23-23), from the Practice buttons: Practice these again's
+/// chosen questions (only those), Practice this's prepared question to start from (its place in Get ready's list), and
+/// whether a client meeting's practice rehearses its opening first.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+pub struct PracticePlan {
+    #[serde(default)]
+    pub questions: Option<Vec<protocol::PreparedAnswer>>,
+    #[serde(default)]
+    pub from: Option<usize>,
+    #[serde(default)]
+    pub opening: bool,
 }
 
 /// One running session.
@@ -87,8 +102,6 @@ pub struct Running {
     /// The relay takes the beginner practice (V23-23: its `ready.features` has `prep` and `practice_feedback`): the card
     /// picks the level and asks the first question, and Me's answers get feedback.
     pub practice_kinds: bool,
-    /// The questions this practice asks (Practice these again), sent as `context_update.prep` once the relay takes it.
-    pub practice_prep: Option<protocol::PrepBlock>,
     /// How many questions this practice asks at most (Practice these again); none: as many as the relay has.
     pub practice_limit: Option<u32>,
     /// The new questions asked so far (a Try again is the same question).
@@ -99,6 +112,9 @@ pub struct Running {
     /// The settings as the person chose them, whole: every change sends all of them (`context_update` replaces), as
     /// the relay takes them ([`live::for_relay`]).
     pub settings: protocol::Settings,
+    /// Get ready's preparation as `context_update.prep`, sent once the relay's `ready` says it takes it; none without a
+    /// ready prep, or once sent.
+    pub prepared: Option<Box<protocol::ContextUpdate>>,
 }
 
 /// What is left of a session that was taken out: its id and the turns that still wait for the server.
@@ -129,14 +145,14 @@ impl Registry {
         self.pending.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// The questions the next practice asks, set just before its start (none: the relay's own).
-    pub fn set_practice_with(&self, questions: Option<Vec<protocol::PrepQuestion>>) {
-        *self.practice_with.lock().unwrap_or_else(|p| p.into_inner()) = questions;
+    /// What the next practice asks, set just before its start (none: the relay's own order).
+    pub fn set_practice_plan(&self, plan: Option<PracticePlan>) {
+        *self.practice_plan.lock().unwrap_or_else(|p| p.into_inner()) = plan;
     }
 
-    /// Takes the questions set for this practice's start (once).
-    pub fn take_practice_with(&self) -> Option<Vec<protocol::PrepQuestion>> {
-        self.practice_with.lock().unwrap_or_else(|p| p.into_inner()).take()
+    /// Takes the plan set for the next start (once): a start that isn't a practice drops it.
+    pub fn take_practice_plan(&self) -> Option<PracticePlan> {
+        self.practice_plan.lock().unwrap_or_else(|p| p.into_inner()).take()
     }
 
     /// The preps armed for their meetings, one entry per prep.

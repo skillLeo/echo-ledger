@@ -1,0 +1,47 @@
+// Call Assistant's rows on the Change plan sheet (V23-22, CA-A10, behind `ca_tiers`): Get ready, Go deeper, Screen
+// help, Best model and Project folder, from the entitlements (V23-15: `limits.get_ready`, `limits.go_deeper`,
+// `call_assistant`). The plan in use says its counts this month; the plan being looked at adds its own count when its
+// card carries one. A row the server says nothing about is left out: no number is the app's own.
+import { t } from "../../i18n";
+import { planName } from "../../lib/entitlements";
+import type { Entitlements, LimitEntitlement, OfferedPlan } from "../../lib/ipc";
+
+export type AssistantPlanRow = { id: string; title: string; value: string; sub: string | null };
+
+const COUNTED: readonly (readonly [string, string])[] = [
+  ["get_ready", "Get ready"],
+  ["go_deeper", "Go deeper"],
+];
+
+const INCLUDED: readonly (readonly [string, string, (ca: NonNullable<Entitlements["call_assistant"]>) => boolean])[] = [
+  ["screen_help", "Screen help", (ca) => ca.features.includes("screen_help")],
+  ["best", "Best model", (ca) => ca.tiers.includes("best")],
+  ["project_folder", "Project folder", (ca) => ca.features.includes("project_folder")],
+];
+
+const count = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0;
+
+/** A counted row's value (pure): "3 of 30 used", "No limit" (the server's null limit), none when it sent nothing usable. */
+function counted(limit: LimitEntitlement | undefined): string | null {
+  if (!limit) return null;
+  if (limit.limit === null) return t("No limit");
+  if (!count(limit.limit)) return null;
+  return t(":used of :limit used", { used: String(count(limit.used) ? limit.used : 0), limit: String(limit.limit) });
+}
+
+/** The rows (pure): the plan in use's, with `chosen`'s own count under a counted row when its card has one. */
+export function assistantPlanRows(e: Entitlements, chosen: OfferedPlan | null = null): AssistantPlanRow[] {
+  const rows: AssistantPlanRow[] = [];
+  for (const [id, title] of COUNTED) {
+    const value = counted(e.limits?.[id]);
+    if (value === null) continue;
+    const other = chosen?.limits?.[id];
+    const sub = chosen && count(other) ? t("On :plan: :count a month", { plan: planName(chosen), count: String(other) }) : null;
+    rows.push({ id, title: t(title), value, sub });
+  }
+  const ca = e.call_assistant;
+  if (ca && Array.isArray(ca.features) && Array.isArray(ca.tiers)) {
+    for (const [id, title, has] of INCLUDED) rows.push({ id, title: t(title), value: has(ca) ? t("Included") : t("Not included"), sub: null });
+  }
+  return rows;
+}
