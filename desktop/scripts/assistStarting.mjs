@@ -1,0 +1,64 @@
+// The Live Assist card while the server holds a start back (CA-A9), before any session exists: "Starting…" with only
+// Hide (no Help me now, no modes: nothing runs yet), then the same card when another session turns out to be running
+// ("End it and start this one"). English and Urdu (right to left), light and dark, card v2 and the card before it, into
+// docs/design/screens/desktop/assist-starting/<card>-<lang>-<theme>-<view>.png. The run fails when the starting card
+// shows anything to press but Hide, or the question's button is missing.
+//   node scripts/assistStarting.mjs
+import { createServer } from "vite";
+import { chromium } from "playwright";
+import { mkdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
+import { FLAGS } from "../src/v2/gallery/cases.mjs";
+
+const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
+const out = join(desktop, "..", "docs", "design", "screens", "desktop", "assist-starting");
+const UR = JSON.parse(readFileSync(join(desktop, "src", "i18n", "ur.json"), "utf8"));
+process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
+
+const server = await createServer({ root: desktop, logLevel: "error", server: { port: 5266, strictPort: false } });
+await server.listen();
+const base = server.resolvedUrls.local[0];
+const browser = await chromium.launch();
+await mkdir(out, { recursive: true });
+const problems = [];
+try {
+  for (const cardName of ["v2", "v1"]) {
+    for (const lang of ["en", "ur"]) {
+      const say = (words) => (lang === "ur" ? UR[words] ?? words : words);
+      for (const theme of ["light", "dark"]) {
+        for (const view of ["starting", "question"]) {
+          const name = `${cardName}-${lang}-${theme}-${view}`;
+          const page = await browser.newPage({ viewport: { width: 560, height: 440 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
+          const urdu = lang === "ur" ? ",v21_urdu&lang=ur&applang=ur" : "";
+          const flags = `${FLAGS}${cardName === "v2" ? ",ca_card_v2,ca_names" : ""}${urdu}`;
+          await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-starting&theme=${theme}&uiflags=${flags}${view === "question" ? "&then=active" : ""}`);
+          const card = page.locator("[data-testid=assist-card]").first();
+          await card.waitFor({ timeout: 60_000 });
+          await page.evaluate(() => document.fonts.ready);
+          if (view === "question") await card.getByRole("button", { name: say("End it and start this one") }).waitFor({ timeout: 10_000 }).catch(() => {});
+          await page.waitForTimeout(400);
+          const buttons = await card.getByRole("button").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim()));
+          if (view === "starting") {
+            if (!(await card.getByText(say("Starting…")).count())) problems.push(`${name}: no Starting…`);
+            if (JSON.stringify(buttons) !== JSON.stringify([say("Hide the card")])) problems.push(`${name}: buttons ${JSON.stringify(buttons)}`);
+          } else {
+            if (!buttons.includes(say("End it and start this one"))) problems.push(`${name}: no End it and start this one in ${JSON.stringify(buttons)}`);
+            if (await card.getByText(say("Starting…")).count()) problems.push(`${name}: still says Starting…`);
+          }
+          await page.screenshot({ path: join(out, `${name}.png`) });
+          console.log(`${name}: ${buttons.join(" · ")}`);
+          await page.close();
+        }
+      }
+    }
+  }
+} finally {
+  await browser.close();
+  await server.close();
+}
+if (problems.length) {
+  console.error(problems.join("\n"));
+  process.exit(1);
+}

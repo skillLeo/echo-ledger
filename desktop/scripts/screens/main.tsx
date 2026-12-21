@@ -973,6 +973,28 @@ async function render() {
     }, 600);
     return;
   }
+  if (screen === "controls-assist-starting") {
+    // The card's window while the server holds a start the person asked for back (CA-A9), before any session exists:
+    // it says it is starting, with nothing to help with yet. "&then=active": another session was running after all, so
+    // the same card asks to end it. "&lang=ur": the main window keeps Urdu, so the card speaks it.
+    if (params.get("lang") === "ur") localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
+    const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
+    const { emit } = await import("@tauri-apps/api/event");
+    document.documentElement.dataset.window = "assist";
+    document.body.style.background = "#3b4250";
+    root.render(<AssistApp />);
+    window.setTimeout(() => {
+      void (async () => {
+        await emit("assist:visibility", true);
+        await emit("assist:message", { type: "stream_starting" });
+        if (params.get("then") === "active") {
+          await emit("assist:message", { type: "session_active", session_id: "as-other", practice: false, text: "Another Live Assist session is running.",
+            action: "End it and start this one", again: { prep_id: null, client_ref: "rec-1", mode: null, practice: false } });
+        }
+      })();
+    }, 600);
+    return;
+  }
   if (screen === "controls-check-card") {
     const { default: ShareCheckWindow } = await import("../../src/views/sharecheck/ShareCheckWindow");
     // The card window itself, 640 x 360 (the screenshot's viewport).

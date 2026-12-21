@@ -254,14 +254,19 @@ export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, sh
     </div>
   );
 
-  // Before a session: the core's offer for a prepared meeting's call, as on the card before.
+  // Before a session: the core's offer for a prepared meeting's call, as on the card before; or, while the server holds
+  // a start back (CA-A9), that it is starting. Nothing to help with or to change yet: no Help me now, no modes (the
+  // pill's End stops the start).
   if (!state.sessionId) {
     const offer = state.offer ? offerQuestion(state.offer) : null;
-    if (!offer && !sessionActive && !state.error) return null;
+    const startingOnly = state.starting && !offer && !sessionActive;
+    if (!offer && !sessionActive && !state.error && !startingOnly) return null;
     return (
       <section className={`el-assist el-assist--offer el-assist--v2${framed}`} data-hit aria-label={featureName} data-testid="assist-card">
         <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
-          <span className="el-assist__session" />
+          <span className="el-assist__session">
+            {startingOnly && <span className="el-assist__listening" role="status"><span className="el-assist__listening-dot" aria-hidden="true" />{t("Starting…")}</span>}
+          </span>
           {offerBadge && badge}
           <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Hide the card")} onClick={actions.onHide} />
         </div>

@@ -108,6 +108,18 @@ describe("card v2's row and header", () => {
     expect(body.textContent).not.toMatch(/fail/i);
   });
 
+  it("a start the server holds back before any session: Starting… with only Hide, no Help me now or modes yet (CA-A9)", () => {
+    const a = actions();
+    card(play([{ type: "stream_starting" }]), a);
+    const view = screen.getByTestId("assist-card");
+    expect(within(view).getByText("Starting…").closest("[role=status]")).not.toBeNull();
+    expect(within(view).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Hide the card"]);
+    expect(view.querySelector(".el-assist__chips")).toBeNull();
+    expect(view.textContent).not.toMatch(/fail|didn't start|Help me now/i);
+    fireEvent.click(within(view).getByRole("button", { name: "Hide the card" }));
+    expect(a.onHide).toHaveBeenCalledOnce();
+  });
+
   it("Tab goes from the header to the answer, then the chips and Help me now", () => {
     card();
     const order = [...screen.getByTestId("assist-card").querySelectorAll<HTMLElement>("button:not([disabled]), [tabindex='0']")]

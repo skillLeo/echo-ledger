@@ -194,12 +194,15 @@ export function AssistCard({ state, hint, muted, badge, offerBadge = false, shar
   // What the state keeps (codes, the core's own words) is worded here, at draw time, so it follows a language change.
   const errorLine = state.error ? errorText(state.error) : "";
   const error = state.error && <p className="el-field__error" role="alert" dir={lineDir(errorLine)}>{errorLine}</p>;
-  // Before a session: the core's offer for a prepared meeting's call (it never starts by itself).
+  // Before a session: the core's offer for a prepared meeting's call (it never starts by itself); or, while the server
+  // holds a start back (CA-A9), that it is starting, with nothing to help with or change yet (the pill's End stops it).
   if (!state.sessionId) {
-    if (!state.offer && !sessionActive && !state.error) return null;
+    const startingOnly = state.starting && !offer && !sessionActive;
+    if (!state.offer && !sessionActive && !state.error && !startingOnly) return null;
     return (
       <section className={`el-assist el-assist--offer${framed}`} data-hit aria-label={t("Live Assist")} data-testid="assist-card">
         <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
+          {startingOnly && <span className="el-assist__listening" role="status"><span className="el-assist__listening-dot" aria-hidden="true" />{t("Starting…")}</span>}
           {offerBadge && badge}
           <span className="el-assist__budget" />
           <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Hide the card")} onClick={actions.onHide} />
