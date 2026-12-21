@@ -179,7 +179,7 @@ async fn run(o: Options, config: RelayConfig, spec: assist_relay::config::ModelS
                     text.push_str(&piece);
                 }
                 Ok(StreamEvent::Usage(counts)) => usage = Some(counts),
-                Ok(StreamEvent::Thinking | StreamEvent::Attempts(_) | StreamEvent::Refusal(_)) => {}
+                Ok(StreamEvent::Thinking | StreamEvent::Attempts(_) | StreamEvent::Refusal(_) | StreamEvent::Handoff(_)) => {}
                 Err(error) => {
                     println!("Request {round} failed: {error} ({})", error.code());
                     failed = true;

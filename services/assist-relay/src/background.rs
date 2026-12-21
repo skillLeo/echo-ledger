@@ -441,7 +441,7 @@ pub async fn run(
                     Ok(Some(Ok(StreamEvent::Usage(counts)))) => usage = Some(counts),
                     Ok(Some(Ok(StreamEvent::Thinking))) => wait = TASK_TIMEOUT,
                     // Background calls never ask for the server-side fallback: one model, priced as such.
-                    Ok(Some(Ok(StreamEvent::Attempts(_) | StreamEvent::Refusal(_)))) => {}
+                    Ok(Some(Ok(StreamEvent::Attempts(_) | StreamEvent::Refusal(_) | StreamEvent::Handoff(_)))) => {}
                 }
             }
         })

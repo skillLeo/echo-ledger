@@ -161,6 +161,10 @@ pub enum StreamEvent {
     Attempts(Vec<(String, Usage)>),
     /// The model refused and the provider's server-side fallback took over; the refusal's category, for the counts.
     Refusal(String),
+    /// The provider's server-side fallback handed the answer over to another model (its id; empty when the provider
+    /// doesn't name it), which goes on from the words so far: a second attempt, billed at its own model's price even
+    /// when the answer is cancelled before the final counts.
+    Handoff(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]

@@ -20,7 +20,7 @@ use super::{Engine, Feed, Why, deeper_units, deliver, plain_error, retryable};
 use crate::budget::{allowed_modes, bound_micros, cost_micros, micros_to_usd};
 use crate::domain::{Channel, DeeperTier, Mode, Plan, ProviderKind};
 use crate::internal::{Report, UsageRecord};
-use crate::protocol::{EndStatus, ErrorMessage, Latency, ServerMessage, SuggestionEnd, SuggestionKind, SuggestionStart, UsageReport};
+use crate::protocol::{EndStatus, ErrorMessage, Latency, ServerMessage, SuggestionEnd, SuggestionKind, SuggestionStart, UpgradeHint, UsageReport};
 use crate::provider::{ImageInput, ProviderError, Usage};
 use crate::telemetry::SessionEvent;
 use crate::text::estimate_tokens;
@@ -142,8 +142,12 @@ impl Engine {
     fn looks_left(&self) -> Option<u32> {
         let config = self.config();
         let left = self.claims.screen_looks_left?;
-        let per_session = config.screen_help.looks_per_session.get(self.claims.plan).saturating_sub(self.ledger.looks);
         let by_token = left.saturating_sub(self.ledger.looks.saturating_sub(self.ledger.look_base));
+        if self.counts_nothing() {
+            // The super admin: the month's count is a large number, and no session cap.
+            return Some(by_token);
+        }
+        let per_session = config.screen_help.looks_per_session.get(self.claims.plan).saturating_sub(self.ledger.looks);
         Some(by_token.min(per_session))
     }
 
@@ -154,8 +158,9 @@ impl Engine {
 
     /// The models that may answer, best first: every plain look asks `models` (Claude Haiku 5.5), on every plan; a
     /// screen Go deeper asks `deeper_models` (Standard) or `best_models` (Best: the person chose mode `deep` or `max`).
-    /// Anthropic vision models the token allows only. A Go deeper on a plan without one (Free) gets none; with
-    /// `best_ok` false (only Standard's unit is left this month), never Best.
+    /// Anthropic vision models the token allows only. A Go deeper on a plan without one (Free) gets none; past the
+    /// month's 90 % line, Light's (`light_models`); with `best_ok` false (only Standard's unit is left this month),
+    /// never Best.
     fn screen_models(&self, deeper: bool, best_ok: bool) -> Vec<String> {
         let config = self.config();
         let screen = &config.screen_help;
@@ -171,12 +176,15 @@ impl Engine {
         };
         if !deeper {
             // Plain looks: Standard and Best on `models`, Light (the session runs Fast) on `light_models`.
-            let light = self.effective.mode() == Some(Mode::Fast);
+            let light = self.effective.mode() == Some(Mode::Fast) || self.light_zone();
             let models = usable(if light { &screen.light_models } else { &screen.models });
             return if models.is_empty() { usable(&screen.light_models) } else { models };
         }
         if !self.tier_allowed(DeeperTier::Standard) {
             return Vec::new();
+        }
+        if self.light_zone() {
+            return usable(&screen.light_models);
         }
         // Best: the person chose it (mode deep or max) and the plan has it.
         let best = best_ok && matches!(self.requested, Mode::Deep | Mode::Max) && self.tier_allowed(DeeperTier::Best);
@@ -223,6 +231,12 @@ impl Engine {
         }
         // Project files always go deeper.
         let deeper = request.deeper || project.is_some();
+        if deeper && !self.plan_has_deeper() {
+            // Free has no Go deeper (CA-A10): the upgrade line's code; plain looks go on.
+            self.emit(ServerMessage::UpgradeHint(UpgradeHint::tier("tier_locked", DeeperTier::Standard.as_str())));
+            self.error(ErrorMessage::new("tier_locked", "Go deeper isn't in this plan. Plain looks still work."));
+            return;
+        }
         if deeper && self.in_grace() {
             // The grace after the month's live minutes is for Light answers only; plain looks go on.
             self.error(ErrorMessage::new("deeper_unavailable_in_grace", "Go deeper is off until your live minutes are topped up. Plain looks still work."));
@@ -281,25 +295,30 @@ impl Engine {
             self.error(ErrorMessage::new("screen_help_unavailable", "Screen help isn't available on this plan."));
             return;
         }
-        // The session's cap, shared with the card's Go deeper (one in flight holds its place).
-        if deeper && self.ledger.deepers.saturating_add(self.card_deepers_held()) >= *screen.deeper_per_session.get(self.claims.plan) {
+        // The tier a Go deeper's first model stands for: Best on `best_models`' first, Standard on `deeper_models`' first,
+        // Light otherwise (a fallback model, or past the month's 90 % line), which counts no unit.
+        let light = self.light_zone();
+        let tier_of = |model: &str| {
+            if !deeper || light {
+                DeeperTier::Light
+            } else if screen.best_models.first().is_some_and(|m| m == model) {
+                DeeperTier::Best
+            } else if screen.deeper_models.first().is_some_and(|m| m == model) {
+                DeeperTier::Standard
+            } else {
+                DeeperTier::Light
+            }
+        };
+        // The session's cap, shared with the card's Go deeper (one in flight holds its place); not for a Light one, nor
+        // for the super admin.
+        let capped = deeper && tier_of(&models[0]) != DeeperTier::Light && !self.counts_nothing();
+        if capped && self.ledger.deepers.saturating_add(self.card_deepers_held()) >= *screen.deeper_per_session.get(self.claims.plan) {
             // Plain looks go on; this session's Go deeper is used up.
             self.error(ErrorMessage::new("deeper_used_up", "This session's Go deeper is used up. Plain looks still work."));
             return;
         }
         // The month's Go deeper, shared with the card's Go deeper (Standard 1 unit, Best 2.5): Best steps to Standard
         // when only Standard's unit is left; nothing left, refused at once. Plain looks go on.
-        let tier_of = |model: &str| {
-            if !deeper {
-                DeeperTier::Light
-            } else if screen.best_models.iter().any(|m| m == model) {
-                DeeperTier::Best
-            } else if screen.deeper_models.iter().any(|m| m == model) {
-                DeeperTier::Standard
-            } else {
-                DeeperTier::Light
-            }
-        };
         // The screen answer in flight is superseded below, which gives back its hold (if it hasn't counted yet).
         if let Some(left) = self.deeper_units_left().map(|left| left + i64::from(self.screen_units_held())) {
             if tier_of(&models[0]) == DeeperTier::Best && left < deeper_units(DeeperTier::Best) {
@@ -468,6 +487,8 @@ impl Engine {
             self.ledger.looks = self.ledger.looks.saturating_add(1);
             self.ledger.last_frame = Some(digest);
         }
+        // A Light Go deeper (no unit) is not a counted one.
+        let deeper = deeper && units > 0;
         if deeper {
             self.ledger.deepers = self.ledger.deepers.saturating_add(1);
             self.ledger.deeper_units = self.ledger.deeper_units.saturating_add(units);
@@ -677,7 +698,8 @@ impl Engine {
             route: if active.deeper { "screen_go_deeper" } else { "screen" },
             error,
             refusal: active.refused.then(|| crate::provider::anthropic::refusal_category(None)),
-            deeper: active.deeper,
+            // A counted Go deeper only: a Light one (no unit) is a plain answer for the month's count.
+            deeper: active.deeper && active.units > 0,
             deeper_units: if active.deeper && active.counted { f64::from(active.units) / 10.0 } else { 0.0 },
             grace: self.in_grace(),
             outcome,

@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use assist_relay::config::{RelayConfig, RoutesConfig};
 use assist_relay::domain::{Mode, Plan, ProviderKind};
+use assist_relay::internal::Report;
 use assist_relay::provider::{MockBehavior, MockStats, Purpose};
 use common::*;
 use serde_json::{Value, json};
@@ -85,28 +86,77 @@ async fn go_deeper_streams_on_the_plan_s_heavier_model_and_best_uses_opus() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn go_deeper_without_a_heavier_model_runs_light_and_hints_the_tier() {
+async fn go_deeper_on_a_plan_without_it_is_the_upgrade_line_and_pro_asking_for_best_gets_standard() {
+    // Free has no Go deeper (CA-A10): an app that shows the upgrade line (`app_features`) gets its code, and nothing
+    // starts.
     let h = harness(RelayConfig::built_in());
     let mut free = claims("s-deeper-free");
     free.plan = Plan::Free;
     free.modes = vec![Mode::Fast];
-    let mut s = h.connect(free);
-    ready(&mut s).await;
+    let mut s = h.connect(free.clone());
+    let rewrites = ready(&mut s).await["rewrites"].clone();
+    assert_eq!(rewrites, json!(["regenerate", "shorter", "detailed", "formal", "simpler", "humanize", "translate"]), "no deeper button on Free");
+    s.send(json!({"type": "context_update", "settings": {"app_features": ["upgrade_hint", "something_newer"]}})).await;
     s.send(final_turn("o-1", "other", QUESTION)).await;
     s.until("suggestion_end").await;
+    let asked = h.mock(ProviderKind::Anthropic).requests().len();
     s.send(json!({"type": "go_deeper"})).await;
     let hint = s.next().await;
     assert_eq!(hint, json!({"type": "upgrade_hint", "code": "tier_locked", "tier": "standard"}), "a code, never a sentence");
-    let deeper = s.until("suggestion_end").await;
-    assert_eq!((deeper[0]["kind"].as_str(), deeper[0]["model"].as_str()), (Some("deeper"), Some("claude-haiku-5-5")));
+    assert!(s.drain(Duration::from_secs(1)).await.is_empty(), "no Go deeper starts");
+    assert_eq!(h.mock(ProviderKind::Anthropic).requests().len(), asked, "no model is asked");
+
+    // An older app, which shows no upgrade line, keeps the Light answer it always had (the code comes too; it ignores
+    // it), so the press is never silent: Light only, whatever it asks for (the plan is the signed token's), no unit
+    // counted, and charged to the live budget like any fast answer.
+    let h = harness(RelayConfig::built_in());
+    free.sid = "s-deeper-free-old".into();
+    let mut s = h.connect(free);
+    ready(&mut s).await;
+    s.send(json!({"type": "context_update", "settings": {"deeper": "best", "mode": "max", "app_features": []}})).await;
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+    for turn in 0..2 {
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        s.send(json!({"type": "go_deeper"})).await;
+        assert_eq!(s.next().await, json!({"type": "upgrade_hint", "code": "tier_locked", "tier": "standard"}));
+        let start = s.next().await;
+        assert_eq!((start["kind"].as_str(), start["model"].as_str()), (Some("deeper"), Some("claude-haiku-5-5")), "{turn}: {start}");
+        let end = s.until("suggestion_end").await.pop().unwrap();
+        assert_eq!(end["status"], "done", "{end}");
+        assert!(end["usage"]["cost_usd"].as_f64().unwrap() > 0.0, "{end}");
+    }
+    let deepers: Vec<_> = h
+        .reports
+        .reports()
+        .into_iter()
+        .filter_map(|r| match r {
+            Report::Usage(u) if u.route == "go_deeper" => Some(u),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(deepers.len(), 2);
+    for record in &deepers {
+        assert_eq!((record.model.as_str(), record.deeper, record.deeper_units), ("claude-haiku-5-5", false, 0.0), "Light, no unit: {record:?}");
+        // A live kind the server books to the live budget (`deeper`, or `regenerate` for a server that predates it).
+        assert!(record.cost_usd > 0.0 && !record.grace && matches!(record.kind.as_str(), "deeper" | "regenerate"), "on the live budget: {record:?}");
+    }
+    let asked: Vec<_> = h.mock(ProviderKind::Anthropic).requests().into_iter().filter(|(_, p)| *p == Purpose::Deeper).map(|(model, _)| model).collect();
+    assert_eq!(asked, ["claude-haiku-5-5", "claude-haiku-5-5"], "never Standard or Best");
 
     // Pro asking for Best gets Standard, and the hint says so.
     let h = harness(RelayConfig::built_in());
     let mut pro = claims("s-deeper-pro");
     pro.plan = Plan::Pro;
     pro.modes = vec![Mode::Fast, Mode::Balanced];
+    let mut practice = pro.clone();
     let mut s = h.connect(pro);
-    ready(&mut s).await;
+    assert!(ready(&mut s).await["rewrites"].as_array().unwrap().contains(&json!("deeper")), "Pro has Go deeper");
+    // Pro's Practice: no Go deeper rewrite.
+    practice.sid = "s-deeper-pro-practice".into();
+    practice.practice = true;
+    let mut p = h.connect(practice);
+    assert!(!ready(&mut p).await["rewrites"].as_array().unwrap().contains(&json!("deeper")), "none in Practice");
     s.send(json!({"type": "context_update", "settings": {"deeper": "best"}})).await;
     s.send(final_turn("o-1", "other", QUESTION)).await;
     s.until("suggestion_end").await;

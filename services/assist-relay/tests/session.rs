@@ -392,7 +392,7 @@ fn ladder_config() -> RelayConfig {
 async fn the_budget_steps_down_one_mode_at_a_time_and_captions_never_stop() {
     let h = harness(ladder_config());
     let mut tight = claims("s-ladder");
-    tight.budget = BudgetClaim { seconds_left: 36_000, cents_left: 2 };
+    tight.budget = BudgetClaim { seconds_left: 36_000, cents_left: 2, light_at_cents: None };
     let mut s = h.connect(tight.clone());
     ready(&mut s).await;
     s.send(json!({"type": "context_update", "settings": {"mode": "max"}})).await;
@@ -450,7 +450,7 @@ fn pricey_fast(session: &str) -> (RelayConfig, assist_relay::auth::Claims) {
     config.models.get_mut("claude-haiku-5-5").unwrap().price.output = 100.0;
     let mut token = claims(session);
     token.modes = vec![Mode::Fast];
-    token.budget = BudgetClaim { seconds_left: 36_000, cents_left: 2 };
+    token.budget = BudgetClaim { seconds_left: 36_000, cents_left: 2, light_at_cents: None };
     (config, token)
 }
 

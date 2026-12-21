@@ -258,7 +258,7 @@ async fn ask(providers: &Providers, kind: ProviderKind, request: CompletionReque
                 ttft.get_or_insert(started.elapsed());
             }
             Ok(StreamEvent::Usage(counts)) => usage = Some(counts),
-            Ok(StreamEvent::Thinking | StreamEvent::Attempts(_) | StreamEvent::Refusal(_)) => {}
+            Ok(StreamEvent::Thinking | StreamEvent::Attempts(_) | StreamEvent::Refusal(_) | StreamEvent::Handoff(_)) => {}
             Err(e) => {
                 error = Some(e.code().to_owned());
                 break;

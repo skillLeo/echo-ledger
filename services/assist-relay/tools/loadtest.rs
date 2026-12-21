@@ -138,7 +138,7 @@ fn token(signer: &TokenSigner, session: &str) -> String {
         plan: Plan::Ultra,
         modes: Mode::LADDER.to_vec(),
         models: MODELS.iter().map(|m| (*m).to_owned()).collect(),
-        budget: BudgetClaim { seconds_left: 36_000, cents_left: 100_000 },
+        budget: BudgetClaim { seconds_left: 36_000, cents_left: 100_000, light_at_cents: None },
         practice: false,
         screen_looks_left: None,
         tiers: None,

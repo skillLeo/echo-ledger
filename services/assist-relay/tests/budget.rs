@@ -6,8 +6,10 @@ mod common;
 
 use std::time::Duration;
 
+use assist_relay::auth::{BudgetClaim, Claims};
 use assist_relay::config::RelayConfig;
-use assist_relay::domain::ProviderKind;
+use assist_relay::budget::{cost_micros, micros_to_usd};
+use assist_relay::domain::{Mode, Plan, ProviderKind};
 use assist_relay::internal::Report;
 use assist_relay::provider::{MockBehavior, ProviderError};
 use common::*;
@@ -130,17 +132,28 @@ async fn a_screen_go_deeper_draws_on_the_same_month_s_count() {
 
 #[tokio::test(start_paused = true)]
 async fn tiers_and_features_come_from_the_token_and_refusals_are_codes() {
-    // An Ultra token whose tiers say Light only: Go deeper runs on the fast model, with the hint.
+    // An Ultra token whose tiers say Light only (Free's), in an app that shows the upgrade line: Go deeper is that line
+    // and nothing starts, on the card and on the screen; fast answers and plain looks go on.
     let h = harness(quiet_config());
     let mut token = claims("s-tiers");
     token.tiers = Some(vec!["light".into()]);
     let mut s = h.connect(token);
     ready(&mut s).await;
+    s.send(json!({"type": "context_update", "settings": {"app_features": ["upgrade_hint"]}})).await;
     s.send(final_turn("o-1", "other", QUESTION)).await;
     s.until("suggestion_end").await;
     s.send(json!({"type": "go_deeper"})).await;
     assert_eq!(s.next().await, json!({"type": "upgrade_hint", "code": "tier_locked", "tier": "standard"}));
-    assert_eq!(s.until("suggestion_end").await[0]["model"], "claude-haiku-5-5");
+    assert!(s.drain(Duration::from_secs(1)).await.is_empty(), "no Go deeper starts");
+    s.send(json!({"type": "deeper"})).await;
+    assert_eq!(s.next().await["code"], "tier_locked", "the deeper rewrite too");
+    assert!(s.drain(Duration::from_secs(1)).await.is_empty());
+    s.send(screen_deeper("What does this controller do?")).await;
+    assert_eq!(s.next().await, json!({"type": "upgrade_hint", "code": "tier_locked", "tier": "standard"}));
+    let refused = s.next().await;
+    assert_eq!((refused["type"].as_str(), refused["code"].as_str(), refused["retry"].as_bool()), (Some("error"), Some("tier_locked"), Some(false)));
+    s.send(json!({"type": "screen_help", "question": "What does this controller do?"})).await;
+    assert_eq!(screen_answer(&mut s).await.last().unwrap()["status"], "done", "a plain look goes on");
 
     // A plan without screen help: refused at once, no model asked.
     let h = harness(quiet_config());
@@ -488,4 +501,212 @@ async fn two_go_deepers_started_together_on_the_last_unit_get_one_and_a_cancel_g
     assert_eq!(s.next().await["kind"], "screen_help");
     s.send(json!({"type": "go_deeper"})).await;
     assert_eq!(s.next().await, json!({"type": "upgrade_hint", "code": "deeper_used_up", "tier": "standard"}));
+}
+
+/// $100 for the month (the Light line at $10 left), and `cents_left` of it left. The fast model's every token costs $10
+/// a million (a few cents an answer), so a few answers cross the line.
+fn month_of_100_usd(session: &str, cents_left: u64) -> (RelayConfig, Claims) {
+    let mut config = quiet_config();
+    let price = &mut config.models.get_mut("claude-haiku-5-5").unwrap().price;
+    (price.input, price.cache_write, price.cache_read) = (10.0, 10.0, 10.0);
+    let mut token = claims(session);
+    token.budget = BudgetClaim { seconds_left: 36_000, cents_left, light_at_cents: Some(1_000) };
+    token.deeper_left = Some(5.0);
+    (config, token)
+}
+
+#[tokio::test(start_paused = true)]
+async fn at_ninety_percent_of_the_month_s_money_the_deep_jobs_run_light_with_one_line() {
+    // Two cents above the line ($10 of $100 left): the mode asked for, until an answer crosses it.
+    let (config, token) = month_of_100_usd("s-light-line", 1_002);
+    let h = harness(config);
+    let mut s = h.connect(token);
+    assert_eq!(ready(&mut s).await["mode"], "balanced", "above the line");
+    let mut seen = Vec::new();
+    let questions = ["How would you handle a late delivery?", "Why did you leave your last job?", "What salary do you expect?", "How do you test your code?", "Where do you see yourself in five years?"];
+    for (turn, question) in questions.into_iter().enumerate() {
+        s.send(final_turn(&format!("o-{turn}"), "other", question)).await;
+        seen.extend(s.until("suggestion_end").await);
+        seen.extend(s.drain(Duration::from_millis(200)).await);
+        if !of_type(&seen, "notice").is_empty() {
+            break;
+        }
+    }
+    let changed = of_type(&seen, "mode_changed");
+    assert_eq!(changed.len(), 1, "{seen:?}");
+    assert_eq!((changed[0]["to"].as_str(), changed[0]["reason"].as_str()), (Some("fast"), Some("budget")));
+    assert_eq!(of_type(&seen, "notice"), [&json!({"type": "notice", "code": "budget_light"})], "one line, a code");
+    // Fast answers go on; Go deeper runs on Light, quietly: the fast model, no upgrade line, no unit counted.
+    s.send(final_turn("o-late", "other", QUESTION)).await;
+    assert_eq!(s.until("suggestion_end").await.pop().unwrap()["status"], "done");
+    s.send(json!({"type": "context_update", "settings": {"deeper": "best"}})).await;
+    s.send(json!({"type": "go_deeper"})).await;
+    let deeper = s.until("suggestion_end").await;
+    assert_eq!((deeper[0]["kind"].as_str(), deeper[0]["model"].as_str()), (Some("deeper"), Some("claude-haiku-5-5")), "{deeper:?}");
+    assert!(of_type(&deeper, "upgrade_hint").is_empty(), "{deeper:?}");
+    // Screen help's Go deeper too.
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    let asked = h.mock(ProviderKind::Anthropic).requests().len();
+    s.send(screen_deeper("What does this controller do?")).await;
+    let screen = screen_answer(&mut s).await;
+    assert_eq!(screen.last().unwrap()["status"], "done", "{screen:?}");
+    assert_eq!(h.mock(ProviderKind::Anthropic).requests()[asked..].iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>(), ["claude-haiku-5-5"]);
+    assert!(units(&h).is_empty(), "a Light Go deeper is not a counted one: {:?}", units(&h));
+    let later = s.drain(Duration::from_secs(1)).await;
+    assert!(of_type(&later, "notice").is_empty(), "the line comes once: {later:?}");
+
+    // A session that starts past the line (Light already asked for): the line once, after ready.
+    let (config, token) = month_of_100_usd("s-light-start", 1_000);
+    let h = harness(config);
+    let mut s = h.connect(token.clone());
+    assert_eq!(ready(&mut s).await["mode"], "fast");
+    assert_eq!(s.next().await, json!({"type": "notice", "code": "budget_light"}));
+    // A newer token above the line (the month topped up): the mode asked for again, and Go deeper on Standard.
+    let mut topped = token;
+    topped.budget.cents_left = 5_000;
+    topped.jti = Some("jti-light-topped".into());
+    s.send(json!({"type": "token_refresh", "token": sign(&topped)})).await;
+    let back = s.until("mode_changed").await.pop().unwrap();
+    assert_eq!((back["to"].as_str(), back["reason"].as_str()), (Some("balanced"), Some("budget_restored")), "{back}");
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+    s.send(json!({"type": "go_deeper"})).await;
+    assert_eq!(s.until("suggestion_end").await[0]["model"], "claude-sonnet-5-5");
+    assert_eq!(units(&h), [1.0]);
+
+    // Free and Practice have nothing above Light: past the line, no line.
+    for (session, free, practice) in [("s-light-free", true, false), ("s-light-practice", false, true)] {
+        let (config, mut token) = month_of_100_usd(session, 1_000);
+        if free {
+            token.tiers = Some(vec!["light".into()]);
+        }
+        token.practice = practice;
+        let h = harness(config);
+        let mut s = h.connect(token);
+        ready(&mut s).await;
+        let seen = s.drain(Duration::from_secs(1)).await;
+        assert!(of_type(&seen, "notice").is_empty(), "{session}: {seen:?}");
+    }
+
+    // Pro asking for Best past the line: Light, and no upgrade line for the tier it doesn't have (the line decides
+    // first).
+    let (config, mut token) = month_of_100_usd("s-light-pro", 1_000);
+    token.plan = Plan::Pro;
+    token.modes = vec![Mode::Fast, Mode::Balanced];
+    token.tiers = Some(vec!["light".into(), "standard".into()]);
+    let h = harness(config);
+    let mut s = h.connect(token);
+    ready(&mut s).await;
+    s.send(json!({"type": "context_update", "settings": {"deeper": "best", "app_features": ["upgrade_hint"]}})).await;
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+    s.send(json!({"type": "go_deeper"})).await;
+    let deeper = s.until("suggestion_end").await;
+    assert!(of_type(&deeper, "upgrade_hint").is_empty(), "{deeper:?}");
+    let start = deeper.iter().find(|m| m["kind"] == "deeper").expect("a Go deeper starts");
+    assert_eq!(start["model"], "claude-haiku-5-5", "{deeper:?}");
+    assert_eq!(deeper.last().unwrap()["status"], "done");
+    assert!(units(&h).is_empty(), "{:?}", units(&h));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_super_admin_s_token_counts_no_go_deeper_and_no_session_cap_applies() {
+    let mut config = quiet_config();
+    config.screen_help.deeper_per_session.ultra = 1;
+    let h = harness(config);
+    // Every tier and feature, and no month counts: the super admin's token.
+    let mut token = claims("s-super-admin");
+    token.tiers = Some(vec!["light".into(), "standard".into(), "best".into()]);
+    token.features = Some(vec!["screen_help".into(), "project_folder".into()]);
+    let mut s = h.connect(token);
+    ready(&mut s).await;
+    for (turn, question) in [QUESTION, "When could you start?"].into_iter().enumerate() {
+        s.send(final_turn(&format!("o-{turn}"), "other", question)).await;
+        s.until("suggestion_end").await;
+        s.send(json!({"type": "go_deeper"})).await;
+        let deeper = s.until("suggestion_end").await;
+        assert_eq!((deeper[0]["kind"].as_str(), deeper.last().unwrap()["status"].as_str()), (Some("deeper"), Some("done")), "{deeper:?}");
+        tokio::time::sleep(Duration::from_secs(6)).await;
+    }
+    s.send(screen_deeper("What does this controller do?")).await;
+    assert_eq!(screen_answer(&mut s).await.last().unwrap()["status"], "done", "past the session's cap of 1");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cancelled_go_deeper_bills_its_thinking_room_and_every_attempt_at_its_own_model() {
+    // Sonnet thinks before its first word; cancelled meanwhile, its thinking room (2,048 tokens) is billed as output.
+    let mut config = quiet_config();
+    config.models.get_mut("claude-sonnet-5-5").unwrap().mock.first_token_ms = 4000;
+    let h = harness(config);
+    let mut s = h.connect(claims("s-cancel-thinking"));
+    ready(&mut s).await;
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+    s.send(json!({"type": "go_deeper"})).await;
+    let start = s.next().await;
+    assert_eq!((start["kind"].as_str(), start["model"].as_str()), (Some("deeper"), Some("claude-sonnet-5-5")));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    s.send(json!({"type": "cancel", "suggestion_id": start["suggestion_id"]})).await;
+    let end = s.until("suggestion_end").await.pop().unwrap();
+    assert_eq!((end["status"].as_str(), end["usage"]["estimated"].as_bool()), (Some("cancelled"), Some(true)), "{end}");
+    assert!(end["usage"]["output_tokens"].as_u64().unwrap() >= 2048, "{end}");
+    assert!(end["usage"]["cost_usd"].as_f64().unwrap() >= 0.02048, "2,048 tokens at Sonnet's $10 a million: {end}");
+
+    // Sonnet hands over to Opus mid-answer (the provider's server-side fallback) and the answer is cancelled before the
+    // final counts: both attempts are billed, each at its own model, each with its thinking room (Opus reads the whole
+    // context again, as uncached input).
+    let h = harness(quiet_config());
+    let mut s = h.connect(claims("s-cancel-handoff"));
+    ready(&mut s).await;
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+    h.mock(ProviderKind::Anthropic).push(MockBehavior::HandoffThenStall(4, "claude-opus-5-5".into()));
+    s.send(json!({"type": "go_deeper"})).await;
+    let start = s.next().await;
+    assert_eq!(start["model"], "claude-sonnet-5-5");
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    s.send(json!({"type": "cancel", "suggestion_id": start["suggestion_id"]})).await;
+    let end = s.until("suggestion_end").await.pop().unwrap();
+    assert_eq!(end["status"], "cancelled", "{end}");
+    assert!(end["usage"]["output_tokens"].as_u64().unwrap() >= 2 * 2048, "{end}");
+    // Sonnet's thinking room at $10 a million and Opus's at $20, at least (Opus priced as Sonnet would be $0.041).
+    assert!(end["usage"]["cost_usd"].as_f64().unwrap() >= 0.02048 + 0.04096, "{end}");
+    let record = h
+        .reports
+        .reports()
+        .into_iter()
+        .find_map(|r| match r {
+            Report::Usage(u) if u.suggestion_id == start["suggestion_id"].as_str().unwrap() => Some(u),
+            _ => None,
+        })
+        .expect("its usage record");
+    assert_eq!(record.cost_usd, end["usage"]["cost_usd"].as_f64().unwrap(), "the server is told the same");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_handed_over_answer_with_only_the_total_counts_is_billed_at_the_dearest_model_involved() {
+    // Sonnet hands over to Opus and the answer completes with the whole answer's counts but not each attempt's: the
+    // whole of it at Opus's price, never at Sonnet's.
+    let config = quiet_config();
+    let opus = config.models["claude-opus-5-5"].clone();
+    let sonnet = config.models["claude-sonnet-5-5"].clone();
+    let h = harness(config);
+    let mut s = h.connect(claims("s-handoff-total"));
+    ready(&mut s).await;
+    s.send(final_turn("o-1", "other", QUESTION)).await;
+    s.until("suggestion_end").await;
+    h.mock(ProviderKind::Anthropic).push(MockBehavior::HandoffThenDone(4, "claude-opus-5-5".into()));
+    s.send(json!({"type": "go_deeper"})).await;
+    let start = s.next().await;
+    assert_eq!(start["model"], "claude-sonnet-5-5");
+    let end = s.until("suggestion_end").await.pop().unwrap();
+    assert_eq!((end["status"].as_str(), end["usage"]["estimated"].as_bool()), (Some("done"), Some(false)), "{end}");
+    let usage = assist_relay::provider::Usage {
+        input_tokens: end["usage"]["input_tokens"].as_u64().unwrap() as u32,
+        cached_input_tokens: end["usage"]["cached_input_tokens"].as_u64().unwrap() as u32,
+        cache_write_tokens: end["usage"]["cache_write_tokens"].as_u64().unwrap() as u32,
+        output_tokens: end["usage"]["output_tokens"].as_u64().unwrap() as u32,
+    };
+    assert!(cost_micros(&opus, &usage) > cost_micros(&sonnet, &usage), "Opus is the dearer one here");
+    assert_eq!(end["usage"]["cost_usd"].as_f64().unwrap(), micros_to_usd(cost_micros(&opus, &usage)), "{end}");
 }
