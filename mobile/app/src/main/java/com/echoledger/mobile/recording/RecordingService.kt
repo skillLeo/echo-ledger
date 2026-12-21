@@ -1609,6 +1609,10 @@ class RecordingService : LifecycleService() {
     }
 
     private fun publish(session: Capture?) {
+        // A call under way (a voice note is not one): the account's "During calls, keep EchoLedger windows private"
+        // changed now applies from the next call (V23-12).
+        val voiceNote = session != null && session.sourceApp == SourceApp.VOICE_NOTE.wire && !session.fromCall
+        com.echoledger.mobile.core.ShareGuard.setCall(session != null && !voiceNote)
         live.value = if (session == null) {
             LiveRecording()
         } else {

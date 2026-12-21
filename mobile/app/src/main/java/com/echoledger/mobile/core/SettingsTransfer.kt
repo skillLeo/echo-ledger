@@ -126,6 +126,11 @@ object SettingsTransfer {
         // Which rule this phone's Hide live words was read with.
         "liveWordsRule",
         "liveWordsTurnedOff",
+        // The account's "During calls, keep EchoLedger windows private" follows the account, never a file (V23-12).
+        "accountPrivateCalls",
+        "privateCallsPending",
+        "privateCallsMigrated",
+        "privateCallsNotice",
         "callChoiceHintShown",
         "recordingNoticeAsked",
         "callChoiceStreak",

@@ -760,6 +760,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Whether this phone has finished at least one library sync since it was paired. */
     fun hasSynced(): Boolean = graph.library.hasSynced()
 
+    /** Settings › Privacy & data: "During calls, keep EchoLedger windows private", for the account (V23-12). */
+    fun setPrivateCalls(on: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) { com.echoledger.mobile.core.PrivateCallsSync.turn(graph.settings, graph.api(), on) }
+    }
+
     /** Closes the admin's announcement on this phone (since v1.6); a new text shows again. */
     fun closeAnnouncement(key: String) =
         updateSettings { s -> s.copy(closedAnnouncements = (s.closedAnnouncements - key + key).takeLast(20)) }
@@ -827,6 +832,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                     ?: com.echoledger.mobile.data.TrashConfig.DEFAULT_HOURS,
                                 support = config.support
                             )
+                        }
+                        // V23-12: the account's "During calls, keep EchoLedger windows private" (ca_privacy_v2).
+                        graph.api()?.let { api ->
+                            runCatching { com.echoledger.mobile.core.PrivateCallsSync.follow(graph.settings, api, config) }
                         }
                     }
                 } catch (e: ApiException) {

@@ -326,7 +326,7 @@ internal fun PillToolbar(
             }
         }
         // CA-A4: the line at the bottom says who can see the pill.
-        if (share != null) ShareCaptureLine(share.hidden, Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+        if (share != null) ShareCaptureLine(share.hidden, Modifier.padding(horizontal = 10.dp, vertical = 4.dp), window = share.window)
     }
 }
 
