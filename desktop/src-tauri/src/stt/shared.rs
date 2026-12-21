@@ -54,8 +54,12 @@ pub trait Carrier {
     /// Tells the Live Assist card that the words of the call can't reach it ([`assist_trouble`]'s code), so a session
     /// never runs silently with no words.
     fn assist_trouble(&self, code: &'static str);
-    /// Tells the Live Assist card that the words of the call reach it again (after [`Carrier::assist_trouble`]).
+    /// Tells the Live Assist card that the words of the call reach it again (after [`Carrier::assist_trouble`] or
+    /// [`Carrier::assist_starting`]).
     fn assist_hearing(&self);
+    /// Tells the Live Assist card that the provider's limit on new sessions holds the first start back (CA-A9): it says
+    /// "Starting…" while the stream keeps trying, never a failure.
+    fn assist_starting(&self) {}
     /// Starts the stream's once-a-second ticker: [`SharedStream::tick`] until it answers false.
     fn start_ticking(&self);
 }
@@ -79,6 +83,8 @@ pub struct SharedStream {
     /// The Live Assist card has been told the stream is unavailable (once, until it is live again, when the card is
     /// told it hears the call, or until Live Assist or the recording ends).
     assist_told: AtomicBool,
+    /// The card was told the stream is starting (CA-A9): told once, and "hearing" when it goes live.
+    assist_starting_told: AtomicBool,
     /// The kinds of refusal told to the server for a recording: each once a recording, however often its tries meet it.
     reported: Mutex<(Option<String>, Vec<&'static str>)>,
     /// The recording whose end has been carried out: a want that comes late for it (the end runs before the capture
@@ -361,10 +367,25 @@ impl SharedStream {
         // A practice's card hears of trouble as a call's does.
         let assist = if self.plan().wants(Feature::Practice) { Feature::Practice } else { Feature::Assist };
         match self.plan().shown(assist) {
-            Shown::Unavailable if !self.assist_told.swap(true, Ordering::SeqCst) => app.assist_trouble(lock(&self.trouble).unwrap_or(ASSIST_UNAVAILABLE)),
-            Shown::Live if self.assist_told.swap(false, Ordering::SeqCst) => app.assist_hearing(),
+            Shown::Unavailable => {
+                // Given up: a later "Starting…" (Retry) is told again.
+                self.assist_starting_told.store(false, Ordering::SeqCst);
+                if !self.assist_told.swap(true, Ordering::SeqCst) {
+                    app.assist_trouble(lock(&self.trouble).unwrap_or(ASSIST_UNAVAILABLE));
+                }
+            }
+            Shown::Starting if !self.assist_starting_told.swap(true, Ordering::SeqCst) => app.assist_starting(),
+            Shown::Live => {
+                let told = self.assist_told.swap(false, Ordering::SeqCst);
+                if self.assist_starting_told.swap(false, Ordering::SeqCst) || told {
+                    app.assist_hearing();
+                }
+            }
             // Live Assist or the recording ended on the warning: the next refusal is told again.
-            Shown::Off => self.assist_told.store(false, Ordering::SeqCst),
+            Shown::Off => {
+                self.assist_told.store(false, Ordering::SeqCst);
+                self.assist_starting_told.store(false, Ordering::SeqCst);
+            }
             _ => {}
         }
         if !self.ticking.swap(true, Ordering::SeqCst) {
@@ -420,6 +441,10 @@ impl Carrier for AppHandle {
 
     fn assist_hearing(&self) {
         crate::assist::live::stream_back(self);
+    }
+
+    fn assist_starting(&self) {
+        crate::assist::live::stream_starting(self);
     }
 
     fn start_ticking(&self) {

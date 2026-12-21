@@ -560,6 +560,51 @@ describe("contract 1.9.0-n on the card", () => {
     expect(play([READY, hearing]).error).toBeNull();
   });
 
+  it("a busy speech engine at the start says Starting… on the card until the call is heard, never a failure (CA-A9)", () => {
+    const starting: AssistMessage = { type: "stream_starting" };
+    const hearing: AssistMessage = { type: "hearing" };
+    const busy = play([READY, starting]);
+    expect(busy.starting).toBe(true);
+    expect(busy.error).toBeNull();
+    expect(play([READY, starting, hearing]).starting).toBe(false);
+    expect(play([READY, starting, { type: "turn", turn_id: "o-1", channel: "other", text: "Hello?", final: true }]).starting).toBe(false);
+    expect(play([READY, starting, { type: "ended" }]).starting).toBe(false);
+    expect(play([READY, starting, err("rate_limited", true)]).starting, "another error: it still starts").toBe(true);
+    // Only after its minute of tries: the calm line, no longer that it starts.
+    const gaveUp = play([READY, starting, err("captions_unavailable", false)]);
+    expect(gaveUp.starting).toBe(false);
+    expect(errorText(gaveUp.error!)).toBe("Live Assist can't hear the call right now. Your recording is safe.");
+    const actions = { onSend: vi.fn(), onMode: vi.fn(), onHint: vi.fn(), onThinking: vi.fn(), onMute: vi.fn(), onHide: vi.fn(), onCopyConsent: vi.fn(), onStartOffer: vi.fn(), onDismissOffer: vi.fn(), onEndAndStart: vi.fn(), onKeepRunning: vi.fn() };
+    const { rerender } = render(<AssistCard state={busy} hint="outline" muted={false} actions={actions} />);
+    const card = screen.getByTestId("assist-card");
+    expect(within(card).getByText("Starting…").closest("[role=status]")).not.toBeNull();
+    expect(within(card).queryByText("Listening…")).toBeNull();
+    expect(card.textContent).not.toMatch(/fail|didn't start/i);
+    rerender(<AssistCard state={play([hearing], busy)} hint="outline" muted={false} actions={actions} />);
+    expect(within(card).getByText("Listening…")).toBeInTheDocument();
+    expect(within(card).queryByText("Starting…")).toBeNull();
+  });
+
+  it("Starting… stays when the stream is busy as the session starts, and comes before any session or after one ended (CA-A9)", () => {
+    const starting: AssistMessage = { type: "stream_starting" };
+    const budget: AssistMessage = { type: "budget", seconds_left: 300, seconds_total: 900 };
+    // The core sends the card's started first, then what the stream says as it is wanted: it stays.
+    expect(play([STARTED, starting, budget]).starting).toBe(true);
+    // The other way round `started` would set the card afresh: why the core never sends it so.
+    expect(play([starting, STARTED]).starting).toBe(false);
+    // The server's busy minute before any session: a card that says it is starting.
+    const before = play([starting]);
+    expect(before.sessionId).toBeNull();
+    expect(before.starting && !before.ended).toBe(true);
+    // After a session ended, a new start's busy minute: a fresh card, starting, not ended.
+    const after = play([STARTED, READY, { type: "ended" }, starting]);
+    expect(after.ended).toBe(false);
+    expect(after.starting).toBe(true);
+    expect(after.sessionId).toBeNull();
+    // Then its session's card.
+    expect(play([STARTED, READY, { type: "ended" }, starting, { ...STARTED, session_id: "as-2" } as AssistMessage]).sessionId).toBe("as-2");
+  });
+
   it("the core's offer asks for the prepared meeting, with the caller when known", () => {
     const offer: AssistMessage = { type: "offer", prep_id: "pr1", title: "Interview at Mehran Foods", client_ref: "rec-7", caller: "Ayesha Siddiqui" };
     const s = play([offer]);

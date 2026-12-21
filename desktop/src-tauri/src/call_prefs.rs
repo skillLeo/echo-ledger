@@ -762,6 +762,32 @@ mod tests {
     }
 
     #[test]
+    fn a_server_that_refuses_private_calls_migrated_drops_it_once_and_the_local_marker_holds() {
+        use crate::privacy::share::migrate_private_calls;
+        use crate::settings::{Settings, ShareHiding};
+        // A server that doesn't take the key yet answers 422: it leaves what waits, with no wait and no retry.
+        let refused: AppResult<()> = Err(AppError::Server { status: 422, message: String::new(), code: Some("validation_failed".into()), retry_after_secs: None });
+        assert_eq!(sent_of(&refused), Sent::Drop);
+        assert_eq!(back_off(&refused), None);
+        let code = include_str!("call_prefs.rs");
+        let send = &code[code.find("pub async fn send_waiting(").unwrap()..];
+        let send = &send[..send.find("\n}\n").unwrap()];
+        assert!(send.contains("let answer = api.patch_call_preferences(&json!({ key.clone(): value.clone() })).await;"), "one key a request: the others still go");
+        assert!(send.contains("if o.keys.get(&key) == Some(&value) {\n                        o.keys.remove(&key);"), "dropped from what waits");
+        // The syncs after: the account never says it was done and nothing waits, yet this computer's marker keeps it done,
+        // so it never turns the switch on again nor queues the key again.
+        let mut s = Settings { hide_from_sharing: ShareHiding::Off, ..Settings::default() };
+        assert!(migrate_private_calls(&mut s, Some(false)));
+        s.hide_from_sharing = ShareHiding::Off;
+        for _ in 0..3 {
+            assert!(!migrate_private_calls(&mut s, Some(false)));
+        }
+        assert!(s.private_calls_migrated && s.hide_from_sharing == ShareHiding::Off);
+        let follow = &code[code.find("let account_did = account.private_calls_migrated || held;").unwrap()..];
+        assert!(follow.contains("&& turned_on\n        {\n            merged.send.push((HIDE_LIVE_WORDS, Value::Bool(true)));"), "queued only when it turned on");
+    }
+
+    #[test]
     fn what_waits_goes_once_done_or_refused_and_stays_while_the_server_can_t_take_it() {
         let server = |status: u16, code: Option<&str>| -> AppResult<()> {
             Err(AppError::Server { status, message: String::new(), code: code.map(str::to_string), retry_after_secs: None })

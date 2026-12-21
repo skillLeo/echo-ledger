@@ -100,6 +100,14 @@ describe("card v2's row and header", () => {
     expect(document.querySelector(".el-assist__chips")).toBeNull();
   });
 
+  it("a busy speech engine says Starting… in the answer's place until the call is heard (CA-A9)", () => {
+    card(play([STARTED, READY, { type: "stream_starting" }]));
+    const body = screen.getByTestId("assist-answer");
+    expect(within(body).getByText("Starting…")).toBeInTheDocument();
+    expect(within(body).queryByText("Listening…")).toBeNull();
+    expect(body.textContent).not.toMatch(/fail/i);
+  });
+
   it("Tab goes from the header to the answer, then the chips and Help me now", () => {
     card();
     const order = [...screen.getByTestId("assist-card").querySelectorAll<HTMLElement>("button:not([disabled]), [tabindex='0']")]
