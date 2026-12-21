@@ -25,7 +25,7 @@ const STATES = {
   question: { words: ["The interviewer asks:"], buttons: ["Repeat", "Explain in Urdu", "Show more", "Say it in Urdu first", "I'm done"], press: ["Explain in Urdu", "Show a hint"] },
   listening: { words: ["Listening. Answer when you're ready.", "It's fine to pause. You can say \"Let me think for a second.\""], buttons: ["Show a hint", "I'm done"], wait: 3_400 },
   feedback: { words: ["Good:", "Try:", "Pace: calm", "English:", "A better answer"], buttons: ["Try again", "Next question", "Hide the better answer"], press: ["Show a better answer"] },
-  end: { words: ["Practice done", "What went well", "Practise these again"], buttons: ["Practice these :count again", "Start the call", "Done"] },
+  end: { words: ["Practice done", "What went well", "Practice these again"], buttons: ["Practice these :count again", "Start the call", "Done"] },
 };
 
 const server = await createServer({ root: desktop, logLevel: "error", server: { port: 5269, strictPort: false } });
@@ -49,7 +49,7 @@ try {
         await page.evaluate(() => document.fonts.ready);
         await page.waitForTimeout(want.wait ?? 400);
         const text = (await card.innerText()).replace(/[\u2066-\u2069]/g, "");
-        for (const words of want.words) if (!text.includes(say(lang, words))) problems.push(`${name}: "${words}" missing in ${JSON.stringify(text)}`);
+        for (const words of want.words) if (!text.includes(say(lang, words).replace(/[\u2066-\u2069]/g, ""))) problems.push(`${name}: "${words}" missing in ${JSON.stringify(text)}`);
         // The buttons' words, without the isolates round their numbers.
         const named = (await card.getByRole("button").allInnerTexts()).map((b) => b.replace(/[\u2066-\u2069]/g, "").trim());
         for (const button of want.buttons) {

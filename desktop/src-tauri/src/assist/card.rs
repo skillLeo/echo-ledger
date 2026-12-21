@@ -146,9 +146,12 @@ pub fn started_message(started: &super::session::AssistStarted, meeting_type: Op
         "meeting_type": meeting_type, "title": named.title, "source_app": named.source_app, "started_at": named.started_at.to_rfc3339(),
         "prep_id": named.prep_id,
     });
-    // A client meeting's practice rehearses its opening first (V23-23).
+    // A client meeting's practice rehearses its opening first (V23-23); its Explain button names the language help.
     if let Some(opening) = &named.opening {
         message["opening"] = json!(opening);
+    }
+    if let Some(language) = &named.language_help {
+        message["language_help"] = json!(language);
     }
     message
 }
@@ -164,6 +167,8 @@ pub struct Named {
     pub prep_id: Option<String>,
     /// The opening a practice rehearses first (V23-23); none for a call.
     pub opening: Option<String>,
+    /// A practice's language help (`urdu`, `roman_urdu` or `arabic`), which its Explain button names; none for a call.
+    pub language_help: Option<String>,
 }
 
 /// What the card hears the moment its session is registered, in order: that it started (with the mode the server chose,
@@ -574,17 +579,20 @@ mod tests {
         // Free asked for Balanced and got Fast: the card says the mode the server chose.
         let free = super::super::session::AssistStarted { session_id: "as-1".into(), auto_saved: false, mode: "fast".into(), allowed_modes: vec!["fast".into()], seconds_left: Some(900), practice: false };
         let at = DateTime::parse_from_rfc3339("2026-12-19T10:00:00Z").unwrap().with_timezone(&Utc);
-        let named = Named { title: Some("Mehran Foods call".into()), source_app: Some("whatsapp".into()), started_at: at, prep_id: Some("01JPREP".into()), opening: None };
+        let named = Named { title: Some("Mehran Foods call".into()), source_app: Some("whatsapp".into()), started_at: at, prep_id: Some("01JPREP".into()), opening: None, language_help: None };
         let [started, budget] = at_start(&free, Some("interview"), &named, budget_message(Some(900), Some(900)));
         assert_eq!(started, json!({"type": "started", "session_id": "as-1", "practice": false, "mode": "fast", "allowed_modes": ["fast"], "meeting_type": "interview",
             "title": "Mehran Foods call", "source_app": "whatsapp", "started_at": "2026-12-19T10:00:00+00:00", "prep_id": "01JPREP"}));
         assert_eq!(budget["type"], "budget", "the card is on first, then the time left");
         let used_up = super::super::session::AssistStarted { mode: "captions_only".into(), allowed_modes: vec![], ..free };
-        let unnamed = Named { title: None, source_app: None, started_at: at, prep_id: None, opening: None };
+        let unnamed = Named { title: None, source_app: None, started_at: at, prep_id: None, opening: None, language_help: None };
         // A practice that rehearses its opening first carries it (V23-23); a call's never does.
         let rehearsing = Named { opening: Some("Hi everyone, a quick update.".into()), ..unnamed.clone() };
         assert_eq!(started_message(&used_up, None, &rehearsing)["opening"], "Hi everyone, a quick update.");
         assert!(started_message(&used_up, None, &unnamed).get("opening").is_none());
+        let roman = Named { language_help: Some("roman_urdu".into()), ..unnamed.clone() };
+        assert_eq!(started_message(&used_up, None, &roman)["language_help"], "roman_urdu");
+        assert!(started_message(&used_up, None, &unnamed).get("language_help").is_none());
         assert_eq!(started_message(&used_up, None, &unnamed)["mode"], "captions_only");
         assert_eq!(started_message(&used_up, None, &unnamed)["meeting_type"], Value::Null);
         assert_eq!(started_message(&used_up, None, &unnamed)["title"], Value::Null);

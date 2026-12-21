@@ -7,13 +7,13 @@ import type { AssistMessage } from "./adapter";
 import { EMPTY_CARD, cardReducer, practiceHint, type CardState, type PracticeRecord } from "./card";
 import { PracticeCard, type PracticeCardActions } from "./PracticeCard";
 import {
-  AFTER_VOICE_MS, againQuestions, fillerWords, hintShown, hintText, keyWords, numbersLine, paceBand, practiceSummary, readAloud,
-  rememberedLevel, voiceLimitMs,
+  AFTER_VOICE_MS, againQuestions, endFillerWords, fillerRate, fillerWords, firstSentence, hintShown, hintText, keyWords, numbersLine, paceBand,
+  practiceSummary, readAloud, rememberedLevel, voiceLimitMs,
 } from "./practice";
 import { startPractice } from "../assistant/practiceEntry";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import ur from "../../i18n/ur.json";
-import AssistApp from "./AssistApp";
+import AssistApp, { reduce } from "./AssistApp";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -40,7 +40,7 @@ const HINT = "I want ⟦more responsibility⟧ and a ⟦bigger team⟧. My curre
 
 const actions = (): PracticeCardActions & Record<string, ReturnType<typeof vi.fn>> => ({
   onHide: vi.fn(), onDragStart: vi.fn(), onBegin: vi.fn(), onNext: vi.fn(), onAnswered: vi.fn(), onRetry: vi.fn(), onInEnglish: vi.fn(),
-  onHint: vi.fn(), onUnmute: vi.fn(), onPracticeAgain: vi.fn(), onStartCall: vi.fn(),
+  onHint: vi.fn(), onUnmute: vi.fn(), onPracticeAgain: vi.fn(), onStartCall: vi.fn(async () => true), onUrduMode: vi.fn(),
 }) as PracticeCardActions & Record<string, ReturnType<typeof vi.fn>>;
 
 /** No number score anywhere: no "/10", no percent, no "score" or "points". */
@@ -91,6 +91,24 @@ describe("the pure rules", () => {
     expect(hintShown(2, text, false).sentence).toBe("I want more responsibility and a bigger team.");
     expect(hintShown(3, text, false).answer, "never before they tried").toBeNull();
     expect(hintShown(3, text, true).answer).toBe("I want more responsibility and a bigger team. My current role has no room to grow.");
+    // **bold** marks are key words too.
+    expect(keyWords("Say you **enjoy customers** and **travel**.")).toEqual(["enjoy customers", "travel"]);
+  });
+
+  it("the first sentence never gives the whole hint: an outline's first point, at most 12 words", () => {
+    const outline = "- retry with no idempotency key on the payment call\n- added the key and a test for it\n- double charges stopped the same day";
+    expect(firstSentence(outline)).toBe("retry with no idempotency key on the payment call");
+    const long = "I fixed a payment bug where customers were charged twice because the retry had no key and nobody noticed for weeks\nThen I added a test";
+    expect(firstSentence(long).split(" ")).toHaveLength(12);
+    expect(firstSentence(long).endsWith("…")).toBe(true);
+    // A whole hint in one long line: at most half of it.
+    expect(firstSentence(long.split("\n")[0]).split(" ")).toHaveLength(10);
+    // One short sentence alone: its first half, never all of it.
+    expect(firstSentence("I added an idempotency key to the retry")).toBe("I added an idempotency…");
+    for (const hint of [outline, long, "I added an idempotency key to the retry", hintText(HINT)]) {
+      expect(firstSentence(hint)).not.toBe(hint.replace(/\n/g, " "));
+      expect(hintShown(2, hint, false).sentence).not.toBe(hintShown(3, hint, true).answer);
+    }
   });
 
   it("the end: what went well, and the two answers with the most to work on to practise again", () => {
@@ -104,7 +122,13 @@ describe("the pure rules", () => {
     const summary = practiceSummary(log, 14, 15);
     expect(summary.again.map((r) => r.text)).toEqual(["Why this company?", "Your weakness?"]);
     expect(summary.wentWell).toEqual(["Clear.", "You stayed calm."]);
-    expect(summary).toMatchObject({ asked: 4, minutes: 14, pace: "calm", fillers: 11, lastFillers: 15 });
+    expect(summary).toMatchObject({ asked: 4, minutes: 14, pace: "calm", fillers: 11, fillerRate: 5, lastFillerRate: 15 });
+    // Filler words against last time in every 100 words (a longer practice isn't "worse" for its length).
+    expect(fillerRate(9, 90)).toBe(10);
+    expect(fillerRate(3, 0)).toBeNull();
+    expect(endFillerWords(10, 15)).toBe("Filler words: about 10 in every 100 words (last time 15)");
+    expect(endFillerWords(10, null)).toBe("Filler words: about 10 in every 100 words");
+    expect(endFillerWords(3, 15), "below the line: nothing").toBeNull();
     expect(againQuestions(summary.again)).toEqual([
       { q: "Why this company?", answer: "Because…", type: "prepared" },
       { q: "Your weakness?", answer: "", type: "likely" },
@@ -173,7 +197,11 @@ describe("the practice card", () => {
     expect(within(q).getByRole("radio", { name: "Normal" })).toBeInTheDocument();
     expect(within(q).getByRole("radio", { name: "Slower" })).toBeInTheDocument();
     expect(screen.getByText("Listening. Answer when you're ready.")).toBeInTheDocument();
-    expect(screen.getByLabelText("Time")).toHaveTextContent("0:00");
+    // The ticking time is never in a live region (a screen reader would say it every second).
+    const time = screen.getByTestId("practice-time");
+    expect(time).toHaveTextContent("0:00");
+    expect(time).toHaveAttribute("aria-hidden", "true");
+    expect(time.closest("[role=status], [role=alert], [aria-live]")).toBeNull();
     for (const name of ["Show a hint", "Say it in Urdu first", "I'm done"]) expect(screen.getByRole("button", { name })).toBeInTheDocument();
     noScore();
   });
@@ -271,8 +299,11 @@ describe("the practice card", () => {
     expect(f).not.toHaveTextContent("Filler words", "2 in 84 words is below the line");
     expect(f).toHaveTextContent("English: \"I am working there since 2024\" → \"I've worked there since 2024\"");
     noScore();
+    // Next question, the main one, at the end; Show a better answer in the feedback itself.
     const foot = screen.getByRole("button", { name: "Try again" }).parentElement!;
-    expect(within(foot).getAllByRole("button").map((b) => b.textContent)).toEqual(["Try again", "Next question", "Show a better answer"]);
+    expect(within(foot).getAllByRole("button").map((b) => b.textContent)).toEqual(["Try again", "Next question"]);
+    expect(within(foot).getByRole("button", { name: "Next question" })).toHaveClass("el-practice__end");
+    expect(within(f).getByRole("button", { name: "Show a better answer" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(a.onRetry).toHaveBeenCalledWith("pq-1");
     fireEvent.click(screen.getByRole("button", { name: "Next question" }));
@@ -293,6 +324,7 @@ describe("the practice card", () => {
     const asked = play([STARTED, READY, question(1, "Why sales?")]);
     const { rerender } = render(<PracticeCard state={asked} muted={false} actions={a} />);
     fireEvent.click(screen.getByRole("button", { name: "Say it in Urdu first" }));
+    expect(a.onUrduMode, "the microphone listens in Urdu meanwhile").toHaveBeenCalledWith(true);
     expect(screen.getByText("Say your answer in Urdu. Then press Make it English.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Make it English" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "I'm done" }), "no feedback on the Urdu answer").toBeDisabled();
@@ -304,9 +336,14 @@ describe("the practice card", () => {
     expect(screen.getByTestId("practice-english")).toHaveTextContent("In English:I like talking to people.");
     fireEvent.click(screen.getByRole("button", { name: "Try again in English" }));
     expect(a.onRetry).toHaveBeenCalledWith("pq-1");
-    // The try in English keeps the English to read.
+    // The try in English keeps the English to read, back in English, and Try again in English goes once its question came.
     const retried = play([{ type: "practice_english", question_id: "pq-1", text: "I like talking to people." }, question(1, "Why sales?", { attempt: 2 })], spoke);
     expect(retried.practiceEnglish).toBe("I like talking to people.");
+    rerender(<PracticeCard state={retried} muted={false} actions={a} />);
+    expect(screen.getByTestId("practice-english")).toHaveTextContent("I like talking to people.");
+    expect(screen.queryByRole("button", { name: "Try again in English" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Say it in Urdu first" })).toBeInTheDocument();
+    expect(a.onUrduMode).toHaveBeenLastCalledWith(false);
   });
 
   it("muted: the microphone line with Unmute; a stream that gave up lets the answer show", () => {
@@ -330,8 +367,8 @@ describe("the practice card", () => {
     expect(a.onNext).toHaveBeenCalledTimes(1);
   });
 
-  it("the end: what went well, two to practise again, the pace and filler words against last time; no score", () => {
-    localStorage.setItem("echoledger-practice-last", JSON.stringify({ pr1: 15 }));
+  it("the end: what went well, two to practise again, the pace and filler words against last time; no score", async () => {
+    localStorage.setItem("echoledger-practice-fillers", JSON.stringify({ pr1: 15 }));
     const a = actions();
     const state = play([STARTED, READY,
       question(1, "Tell me about yourself."), mine("m-1", "I am Ayesha."), feedback({ question_id: "pq-1", good: "A warm start.", fillers: 3, words: 50 }),
@@ -346,16 +383,20 @@ describe("the practice card", () => {
     expect(done).toHaveTextContent("Short and clear.");
     expect(done).toHaveTextContent("Why this company?");
     expect(done).toHaveTextContent("Your weakness?");
-    expect(done).toHaveTextContent("Filler words: 9 (last time 15)");
+    expect(done).toHaveTextContent("Practice these again");
+    expect(done).toHaveTextContent("Filler words: about 10 in every 100 words (last time 15)");
     noScore();
     fireEvent.click(screen.getByRole("button", { name: "Practice these 2 again" }));
     expect(a.onPracticeAgain).toHaveBeenCalledWith([{ q: "Why this company?", answer: "", type: "prepared" }, { q: "Your weakness?", answer: "", type: "likely" }]);
     fireEvent.click(screen.getByRole("button", { name: "Start the call" }));
     expect(a.onStartCall).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("It will start when your call starts.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start the call" })).toBeDisabled();
+    expect(a.onHide, "the card stays until Done").not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(a.onHide).toHaveBeenCalledTimes(1);
-    // This practice's count is kept for the next one's "last time".
-    expect(JSON.parse(localStorage.getItem("echoledger-practice-last")!)).toEqual({ pr1: 9 });
+    // This practice's rate is kept for the next one's "last time".
+    expect(JSON.parse(localStorage.getItem("echoledger-practice-fillers")!)).toEqual({ pr1: 10 });
   });
 
   it("a client meeting rehearses its opening first, then asks the client's questions at the level chosen", () => {
@@ -374,6 +415,15 @@ describe("the practice card", () => {
     expect(a.onBegin).toHaveBeenCalledWith("gentle");
     rerender(<PracticeCard state={play([question(1, "When is the payment page live?")], state)} muted={false} actions={a} />);
     expect(screen.getByTestId("practice-question")).toHaveTextContent("The client asks:");
+  });
+
+  it("Explain names the practice's language: Roman Urdu or Arabic when the prep chose it", () => {
+    for (const [language, words] of [[null, "Explain in Urdu"], ["urdu", "Explain in Urdu"], ["roman_urdu", "Explain in Roman Urdu"], ["arabic", "Explain in Arabic"]] as const) {
+      const started = { ...STARTED, language_help: language } as AssistMessage;
+      render(<PracticeCard state={play([started, READY, question(1, "Why sales?")])} muted={false} actions={actions()} />);
+      expect(screen.getByRole("button", { name: words })).toBeInTheDocument();
+      cleanup();
+    }
   });
 
   it("the hint is the latest suggestion after the question; one from before it never counts", () => {
@@ -432,6 +482,25 @@ describe("in the assist window", () => {
     expect(callsOf("assist_send")).toEqual([]);
     // No hint is reported as shown before it is asked for.
     expect(callsOf("assist_shown")).toEqual([]);
+  });
+
+  it("Say it in Urdu first listens in Urdu; a Next question the app couldn't send may be pressed again", async () => {
+    respond("assist_practice_language", null);
+    render(<AssistApp />);
+    await act(flushAsync);
+    for (const m of [STARTED, READY, question(1, "Why sales?")]) await act(() => emitEvent("assist:message", m));
+    fireEvent.click(await screen.findByRole("button", { name: "Say it in Urdu first" }));
+    await act(flushAsync);
+    expect(callsOf("assist_practice_language")).toEqual([{ urdu: true }]);
+    await act(() => emitEvent("assist:message", mine("m-1", "مجھے لوگوں سے بات کرنا اچھا لگتا ہے")));
+    await act(() => emitEvent("assist:message", { type: "practice_english", question_id: "pq-1", text: "I like talking to people." }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again in English" }));
+    await act(() => emitEvent("assist:message", question(1, "Why sales?", { attempt: 2 })));
+    await act(flushAsync);
+    expect(callsOf("assist_practice_language")).toEqual([{ urdu: true }, { urdu: false }]);
+    // The app's own failure while Next question waited: it may be pressed again.
+    const asking = reduce(play([STARTED, READY, question(1, "Why sales?")]), { type: "practice_asked" });
+    expect(reduce(asking, { type: "local_error", text: "Offline" })).toMatchObject({ practiceAsking: false, practiceStuck: true, practiceWaiting: null });
   });
 
   it("a relay before it keeps the card's practice area", async () => {

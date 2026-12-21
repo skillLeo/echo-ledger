@@ -82,8 +82,8 @@ export type AssistMessage =
       title?: string | null; source_app?: string | null; started_at?: string | null;
       /** The prep it started from: a practice's Practice again starts the same one (V23-08). */
       prep_id?: string | null;
-      /** The opening a client meeting's practice rehearses first (V23-23). */
-      opening?: string | null }
+      /** The opening a client meeting's practice rehearses first (V23-23), and its language help (the Explain button's). */
+      opening?: string | null; language_help?: string | null }
   | { type: "ready"; session_id: string; mode: LiveMode; requested_mode: AssistMode; allowed_modes: AssistMode[]; resumed: boolean; practice: boolean; meeting_type?: MeetingType; hint_level?: HintLevel; thinking?: ThinkingInfo | null;
       /** The rewrites the relay takes (1.9.0-t); none from an older relay. Card v2 shows only the chips it names. */
       rewrites?: string[] | null;
@@ -194,6 +194,8 @@ export const assist = {
     api.assistPractice(kind, questionId, level),
   /** The practice card reads the question aloud (`on`) or stopped: the microphone is held back meanwhile. */
   practiceVoice: (on: boolean) => api.assistPracticeVoice(on),
+  /** Say it in Urdu first is on or over: practice listens in Urdu with English meanwhile. */
+  practiceLanguage: (urdu: boolean) => api.assistPracticeLanguage(urdu),
   /** What the next practice start asks (practiceEntry's startPractice sets it just before the start). */
   practicePlan: (plan: PracticePlan) => api.assistPracticePlan(plan),
   set: (settings: { mode?: AssistMode; hint_level?: HintLevel; thinking?: Thinking; paused?: boolean; muted_seconds?: number }) =>

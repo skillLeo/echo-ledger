@@ -129,6 +129,10 @@ export type CardState = {
   practiceBefore: string[];
   /** The opening a client meeting's practice rehearses first (the core's `started`). */
   practiceOpening: string | null;
+  /** The attempt the English of an Urdu answer was made for: Try again in English belongs to it alone. */
+  practiceEnglishAttempt: number;
+  /** A practice's language help (`urdu`, `roman_urdu`, `arabic`): its Explain button names that language. */
+  practiceLanguage: string | null;
   /** The prep the session started from (the core's `started`): Practice again starts it again. */
   prepId: string | null;
 };
@@ -139,7 +143,7 @@ export const EMPTY_CARD: CardState = {
   offer: null, sessionActive: null, pendingStart: null, thinking: { level: "less", waits: null }, practiceQuestion: null, practiceDone: null,
   practiceAsking: false, practiceStuck: false, practiceSpoke: false, practiceEarlier: [], prepId: null,
   practiceKinds: false, practiceAttempt: 1, practicePrepared: false, practiceFeedback: null, practiceEnglish: null, practiceWaiting: null, practiceLog: [],
-  practiceBefore: [], practiceOpening: null,
+  practiceBefore: [], practiceOpening: null, practiceEnglishAttempt: 0, practiceLanguage: null,
 };
 
 /** A thinking level's name, in the window's language. */
@@ -269,7 +273,7 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
         ...EMPTY_CARD, thinking: state.thinking,
         sessionId: m.session_id, practice: m.practice === true, mode: m.mode, allowedModes: m.allowed_modes ?? [], meetingType: m.meeting_type ?? null,
         title: m.title?.trim() || null, sourceApp: m.source_app || null, startedAt: m.started_at ? Date.parse(m.started_at) || null : null,
-        prepId: m.prep_id || null, practiceOpening: m.opening?.trim() || null,
+        prepId: m.prep_id || null, practiceOpening: m.opening?.trim() || null, practiceLanguage: m.language_help || null,
       };
     case "ready": {
       // Resumed: a suggestion that was streaming when the connection dropped gets no end; it leaves the card.
@@ -399,7 +403,7 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
     }
     case "practice_english":
       if (m.question_id && state.practiceQuestion && m.question_id !== state.practiceQuestion.id) return state;
-      return { ...state, practiceEnglish: m.text, practiceWaiting: null };
+      return { ...state, practiceEnglish: m.text, practiceEnglishAttempt: state.practiceAttempt, practiceWaiting: null };
     case "practice_done":
       return { ...state, practiceQuestion: null, practiceDone: { asked: m.asked }, practiceAsking: false, practiceStuck: false, practiceWaiting: null };
     // Screen help's (screenHelp/): its own panel reads them.

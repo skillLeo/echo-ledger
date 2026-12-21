@@ -583,7 +583,7 @@ pub enum ServerMessage {
 }
 
 /// `practice_question`: the question the person answers now (1-based `index` of `total`); `turn_id` is its Them turn.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PracticeQuestion {
     #[serde(default)]
     pub question_id: String,

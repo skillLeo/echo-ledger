@@ -11,7 +11,7 @@ use desktop_lib::stt::one_stream::{
     BACKOFF, CAPACITY_WAITS, CAPACITY_WINDOW, CONNECTING, DICTATION_BUSY, DICTATION_DROPPED, DICTATION_UNAVAILABLE, Ended, Feature, LINGER, OPEN_TIMEOUT, RECONNECTING, STARTS_PER_WINDOW, START_WINDOW,
     Phase, STARTING, Shown, Step, StreamPlan, UNAVAILABLE, classify, message, plain_end, refusal_kind,
 };
-use desktop_lib::stt::shared::{Carrier, PracticeHold, SharedStream};
+use desktop_lib::stt::shared::{Carrier, PRACTICE_URDU_LANGUAGE, PracticeHold, SharedStream};
 
 /// The provider of a run: AssemblyAI, the one whose refusals the server counts.
 const AAI: Option<&str> = Some("assemblyai");
@@ -962,6 +962,29 @@ fn practice_never_opens_the_recording_s_two_sided_stream() {
     let practice = &shared[shared.find("async fn open_practice_run(").unwrap()..];
     let practice = &practice[..practice.find("\n}\n").unwrap()];
     assert!(practice.find("if state.capture.info().is_some() {\n        crate::assist::live::end_practice(app);").unwrap() < practice.find("mic_only::open(").unwrap());
+}
+
+#[test]
+fn say_it_in_urdu_first_reopens_practice_s_run_in_urdu_and_a_new_practice_starts_in_its_own_language() {
+    // V23-23: the answer in Urdu is heard as Urdu (with English), not garbled by an English-only run.
+    let app = Recorder::default();
+    let stream = SharedStream::default();
+    stream.set_practice_language(&app, Some(PRACTICE_URDU_LANGUAGE.into()));
+    assert_eq!((stream.practice_language(), app.opens()), (None, 0), "nothing without a practice");
+    stream.want(&app, Feature::Practice);
+    stream.started(&app, app.last_open());
+    assert_eq!(app.opens(), 1);
+    stream.set_practice_language(&app, Some(PRACTICE_URDU_LANGUAGE.into()));
+    assert_eq!(stream.practice_language().as_deref(), Some("ur"));
+    assert_eq!(app.opens(), 2, "its run reopens in it at once");
+    stream.set_practice_language(&app, Some(PRACTICE_URDU_LANGUAGE.into()));
+    assert_eq!(app.opens(), 2, "the same language: nothing reopens");
+    stream.end_practice(&app);
+    assert_eq!(stream.practice_language(), None, "a practice's end forgets it");
+    stream.want(&app, Feature::Practice);
+    assert_eq!(stream.practice_language(), None);
+    let shared = include_str!("../src/stt/shared.rs");
+    assert!(shared.contains("let language = state.stream.practice_language().or(state.settings().transcription_language);"));
 }
 
 #[test]

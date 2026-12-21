@@ -1100,7 +1100,7 @@ async function render() {
     const urdu = params.get("lang") === "ur";
     if (urdu) localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
     localStorage.removeItem("echoledger-practice-level");
-    localStorage.setItem("echoledger-practice-last", JSON.stringify({ pr1: 14 }));
+    localStorage.setItem("echoledger-practice-fillers", JSON.stringify({ pr1: 9 }));
     Object.defineProperty(window, "speechSynthesis", {
       configurable: true,
       value: { speak: (u: SpeechSynthesisUtterance) => window.setTimeout(() => u.onend?.(new Event("end") as SpeechSynthesisEvent), 30), cancel: () => undefined, getVoices: () => [] },
@@ -1141,7 +1141,7 @@ async function render() {
         }
         if (state === "end") {
           messages.push(
-            q(1, "Tell me about yourself.", true), me("m-1", "I'm Hassam…"), feedback(1, { good: urdu ? "پُرسکون اور گرمجوش شروعات۔" : "A calm, warm start.", fillers: 3, words: 90 }),
+            q(1, "Tell me about yourself.", true), me("m-1", "I'm Ayesha…"), feedback(1, { good: urdu ? "پُرسکون اور گرمجوش شروعات۔" : "A calm, warm start.", fillers: 3, words: 90 }),
             q(2, bug), me("m-2", "Payments were charged twice…"), feedback(2, { good: urdu ? "آپ نے نتیجہ صاف بتایا۔" : "You said the result clearly.", fillers: 6, words: 70, english_fix: "x" }),
             q(3, "Why do you want to leave your current job?", true),
             { type: "practice_done", asked: 8 }, { type: "ended", reason: "practice_done", message: null });

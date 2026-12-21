@@ -96,7 +96,14 @@ pub struct SharedStream {
     /// Why practice's microphone is held back ([`PracticeHold`] bits: its card muted or paused, the question read
     /// aloud): the run stays open and only KeepAlive goes, so nothing is heard while the person isn't answering.
     practice_held: AtomicU8,
+    /// The language practice's run listens in while it isn't the person's own (V23-23's Say it in Urdu first); none:
+    /// the recordings' language.
+    practice_language: Mutex<Option<String>>,
 }
+
+/// The language practice listens in while the person answers in Urdu first (V23-23): Urdu with English, which the
+/// server steers the engine to together (code switching). Automatic would read as the account's language there.
+pub const PRACTICE_URDU_LANGUAGE: &str = "ur";
 
 /// Why practice's microphone is held back; it hears again once no reason is left.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,8 +163,9 @@ impl SharedStream {
     pub fn want(&self, app: &impl Carrier, feature: Feature) {
         let recording = app.recording();
         if feature == Feature::Practice {
-            // A new practice starts heard.
+            // A new practice starts heard, in the recordings' language.
             self.practice_held.store(0, Ordering::SeqCst);
+            *lock(&self.practice_language) = None;
         }
         self.change(app, |plan| want_steps(plan, feature, recording.as_deref(), lock(&self.ended_for).as_deref(), Instant::now()).inspect(|_| self.forget_note()).unwrap_or_default());
     }
@@ -173,6 +181,28 @@ impl SharedStream {
             if plan.listening() { steps } else { plan.stop() }
         });
         self.practice_held.store(0, Ordering::SeqCst);
+        *lock(&self.practice_language) = None;
+    }
+
+    /// Practice listens in `language` from now on (none: the recordings' language): its run reopens in it at once when
+    /// it changed. Nothing for a call's stream.
+    pub fn set_practice_language(&self, app: &impl Carrier, language: Option<String>) {
+        if !self.practicing() {
+            return;
+        }
+        {
+            let mut now = lock(&self.practice_language);
+            if *now == language {
+                return;
+            }
+            *now = language;
+        }
+        self.change(app, |plan| plan.restart(Instant::now()));
+    }
+
+    /// The language practice's run listens in while it isn't the recordings' one.
+    pub fn practice_language(&self) -> Option<String> {
+        lock(&self.practice_language).clone()
     }
 
     /// Practice wants the stream now (its run opens on the microphone alone).
@@ -543,7 +573,8 @@ pub const PRACTICE_USAGE: &str = "practice";
 async fn open_practice_run(app: &AppHandle, hooks: RunHooks) -> Result<(), AppError> {
     let state = app.state::<crate::AppState>();
     let generation = hooks.generation;
-    let language = state.settings().transcription_language;
+    // Say it in Urdu first listens in Urdu with English meanwhile.
+    let language = state.stream.practice_language().or(state.settings().transcription_language);
     // Its words are timed from the practice's start, as its questions are (the report puts each answer after its own).
     let since_start = state.assist.practice_ms().unwrap_or(0);
     let hooks = RunHooks { usage: Some(super::UsageAs { use_case: PRACTICE_USAGE.to_string(), session_id: state.assist.session_id() }), ..hooks };

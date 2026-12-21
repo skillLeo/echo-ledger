@@ -14,10 +14,11 @@ import { lineDir, t, tc, useLanguage } from "../../i18n";
 import { Button, Icons, RadioGroup, Segmented } from "../components";
 import type { PracticeLevel, PracticeQuestionSpec } from "./adapter";
 import { errorText, parseSuggestion, practiceHint, streamTrouble, type CardState } from "./card";
+import { scriptLang } from "./AssistCardV2";
 import {
-  PAUSE_LINE_MS, PRACTICE_LEVELS, SILENCE_AFTER_SPEECH_MS, SLOWER_RATE, againQuestions, askerWords, canReadAloud, fillerWords,
-  fillersWorthSaying, hintShown, hintText, lastPracticeFillers, numbersLine, practiceSummary, readAloud, rememberLevel,
-  rememberPracticeFillers, rememberVoice, rememberedLevel, rememberedVoice, type HintStep, type Voice,
+  PAUSE_LINE_MS, PRACTICE_LEVELS, SILENCE_AFTER_SPEECH_MS, SLOWER_RATE, againQuestions, askerWords, canReadAloud, endFillerWords,
+  hintShown, hintText, lastFillerRate, numbersLine, practiceSummary, readAloud, rememberFillerRate, rememberLevel, rememberVoice,
+  rememberedLevel, rememberedVoice, type HintStep, type Voice,
 } from "./practice";
 
 export type PracticeCardActions = {
@@ -34,14 +35,25 @@ export type PracticeCardActions = {
   onRetry: (questionId: string) => void;
   /** Make it English: the answer said in Urdu, back as simple English. */
   onInEnglish: (questionId: string) => void;
+  /** Say it in Urdu first is on or over: the microphone listens in Urdu with English meanwhile. */
+  onUrduMode?: (on: boolean) => void;
   /** A hint for the question asked for (Show a hint, Explain in Urdu) when none came with it. */
   onHint: () => void;
   onUnmute: () => void;
   /** Practice these again (only `questions`), or the same practice again (none). */
   onPracticeAgain: (questions: PracticeQuestionSpec[] | null) => void;
-  /** Start the call: the prep waits for the call. */
-  onStartCall?: () => void;
+  /** Start the call: the prep waits for the call (true once it does). */
+  onStartCall?: () => Promise<boolean>;
 };
+
+/** The Explain button names the practice's language help (pure wording): Urdu unless it is Roman Urdu or Arabic. */
+export function explainWords(language: string | null): string {
+  switch (language) {
+    case "roman_urdu": return t("Explain in Roman Urdu");
+    case "arabic": return t("Explain in Arabic");
+    default: return t("Explain in Urdu");
+  }
+}
 
 function dragStart(e: PointerEvent, actions: PracticeCardActions) {
   if (dragsFromHeader(e.target, e.button)) actions.onDragStart?.();
@@ -156,6 +168,7 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
   const [hintAsked, setHintAsked] = useState(false);
   const [urdu, setUrdu] = useState(false);
   const [better, setBetter] = useState(false);
+  const [armed, setArmed] = useState(false);
   useEffect(() => {
     setStep(0);
     setExplain(false);
@@ -165,6 +178,14 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
     setUrdu(false);
     setBetter(false);
   }, [key]);
+  // Say it in Urdu first listens in Urdu with English meanwhile; the try in English (or the next question) in English.
+  const urduWas = useRef(false);
+  useEffect(() => {
+    if (urdu === urduWas.current) return;
+    urduWas.current = urdu;
+    actions.onUrduMode?.(urdu);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urdu]);
 
   const waiting = state.practiceWaiting;
   const feedback = state.practiceFeedback;
@@ -224,11 +245,12 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
   ) : speaking ? (
     <p className="el-assist__listening el-practice__status" role="status">{t("Reading the question…")}</p>
   ) : timer !== null ? (
-    <p className="el-assist__listening el-practice__status" role="status">
+    // The ticking time is out of the status, so a screen reader says the line once, never each second.
+    <div className="el-assist__listening el-practice__status">
       <span className="el-assist__listening-dot" aria-hidden="true" />
-      <span className="el-practice__grow">{t("Listening. Answer when you're ready.")}</span>
-      <span className="el-practice__time" aria-label={t("Time")}>{timer}</span>
-    </p>
+      <span className="el-practice__grow" role="status">{t("Listening. Answer when you're ready.")}</span>
+      <span className="el-practice__time" aria-hidden="true" data-testid="practice-time">{timer}</span>
+    </div>
   ) : null;
   const pause = pauseLine && !quiet && (
     <p className="el-caption el-practice__pause" role="status">{t("It's fine to pause. You can say \"Let me think for a second.\"")}</p>
@@ -238,7 +260,13 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
   let foot: ReactNode = null;
   if (state.practiceDone) {
     const minutes = state.startedAt ? Math.max(1, Math.round((Date.now() - state.startedAt) / 60_000)) : null;
-    body = <PracticeEnd state={state} minutes={minutes} />;
+    body = (
+      <>
+        <PracticeEnd state={state} minutes={minutes} />
+        {armed && <p className="el-caption" role="status">{t("It will start when your call starts.")}</p>}
+        {error}
+      </>
+    );
     const again = practiceSummary(state.practiceLog, minutes ?? 0, null).again;
     foot = (
       <div className="el-assist__actions el-practice__foot">
@@ -249,7 +277,9 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
         ) : (
           <Button size="sm" variant="primary" onClick={() => actions.onPracticeAgain(null)}>{t("Practice again")}</Button>
         )}
-        {state.prepId && actions.onStartCall && <Button size="sm" onClick={actions.onStartCall}>{t("Start the call")}</Button>}
+        {state.prepId && actions.onStartCall && (
+          <Button size="sm" disabled={armed} onClick={() => void actions.onStartCall!().then((ok) => ok && setArmed(true))}>{t("Start the call")}</Button>
+        )}
         <Button size="sm" variant="quiet" className="el-practice__end" onClick={actions.onHide}>{t("Done")}</Button>
       </div>
     );
@@ -314,10 +344,10 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
     body = (
       <div className="el-practice__question" data-testid="practice-question">
         <p className="el-caption">{askerWords(state.meetingType)}</p>
-        <p className="el-assist__practice-question" dir="auto" lang={/[\u0600-\u06FF]/.test(q.text) ? undefined : "en"}>{q.text}</p>
+        <p className="el-assist__practice-question" dir="auto" lang={scriptLang(q.text)} aria-live="polite">{q.text}</p>
         <div className="el-practice__tools">
           <Button size="sm" variant="quiet" icon={Icons.RefreshIcon} disabled={!canReadAloud()} onClick={() => read(q.text)}>{t("Repeat")}</Button>
-          <Button size="sm" variant="quiet" aria-expanded={explain} onClick={() => { setExplain(true); askHint(); }}>{t("Explain in Urdu")}</Button>
+          <Button size="sm" variant="quiet" aria-expanded={explain} onClick={() => { setExplain(true); askHint(); }}>{explainWords(state.practiceLanguage)}</Button>
           <span className="el-practice__grow" />
           <Segmented label={t("Voice")} value={voice} onChange={(v) => { setVoice(v); rememberVoice(v); }}
             options={[{ value: "normal", label: t("Normal") }, { value: "slower", label: t("Slower") }]} />
@@ -333,7 +363,7 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
           )
         )}
         {feedback ? (
-          <Feedback feedback={feedback} earlierWpm={earlierWpm} lastFillers={record?.earlierFillers ?? null} better={better} />
+          <Feedback feedback={feedback} earlierWpm={earlierWpm} lastFillers={record?.earlierFillers ?? null} better={better} onBetter={() => setBetter((b) => !b)} />
         ) : waiting === "feedback" ? (
           <p className="el-assist__listening" role="status"><span className="el-assist__listening-dot" aria-hidden="true" />{t("Looking at your answer…")}</p>
         ) : waiting === "english" ? (
@@ -357,9 +387,11 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
               <p className="el-caption" role="status">{t("Finding a hint…")}</p>
             ) : (
               <>
-                {showing.words.length > 0 && <p className="el-practice__keys" lang="en" dir="ltr">{showing.words.map((w) => <mark key={w} className="el-assist__key">{w}</mark>)}</p>}
-                {showing.sentence && !showing.answer && <p className="el-practice__answer" lang="en" dir="ltr">{showing.sentence}</p>}
-                {showing.answer && <p className="el-practice__answer" lang="en" dir="ltr">{showing.answer}</p>}
+                {showing.words.length > 0 && (
+                  <p className="el-practice__keys" lang={scriptLang(showing.words.join(" "))} dir="auto">{showing.words.map((w) => <mark key={w} className="el-assist__key">{w}</mark>)}</p>
+                )}
+                {showing.sentence && !showing.answer && <p className="el-practice__answer" lang={scriptLang(showing.sentence)} dir="auto">{showing.sentence}</p>}
+                {showing.answer && <p className="el-practice__answer" lang={scriptLang(showing.answer)} dir="auto">{showing.answer}</p>}
                 {step >= 2 && !tried && <p className="el-caption">{t("The whole answer shows after you've tried.")}</p>}
               </>
             )}
@@ -371,16 +403,14 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
     foot = feedback ? (
       <div className="el-assist__actions el-practice__foot">
         <Button size="sm" onClick={() => actions.onRetry(q.id)}>{t("Try again")}</Button>
-        <Button size="sm" variant="primary" loading={state.practiceAsking} onClick={actions.onNext}>{t("Next question")}</Button>
-        <Button size="sm" variant="quiet" className="el-practice__end" aria-expanded={better} disabled={!feedback.betterAnswer && !feedback.preparedAnswer}
-          onClick={() => setBetter((b) => !b)}>{better ? t("Hide the better answer") : t("Show a better answer")}</Button>
+        <Button size="sm" variant="primary" className="el-practice__end" loading={state.practiceAsking} onClick={actions.onNext}>{t("Next question")}</Button>
       </div>
     ) : (
       <div className="el-assist__actions el-practice__foot">
         <Button size="sm" disabled={!!waiting || (step >= 2 && !tried) || step === 3} onClick={moreHint}>
           {step === 0 ? t("Show a hint") : step === 1 ? t("Show more") : t("Show the answer")}
         </Button>
-        {english ? (
+        {english && state.practiceEnglishAttempt === state.practiceAttempt ? (
           <Button size="sm" disabled={!!waiting} onClick={() => actions.onRetry(q.id)}>{t("Try again in English")}</Button>
         ) : urdu ? (
           <Button size="sm" disabled={!!waiting || !state.practiceSpoke} onClick={() => actions.onInEnglish(q.id)}>{t("Make it English")}</Button>
@@ -408,7 +438,7 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
         <span className="el-assist__privacy">{badge}</span>
         <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("End practice")} title={t("End practice")} onClick={actions.onHide} />
       </div>
-      <div className="el-assist__scroll" aria-live="polite">{body}</div>
+      <div className="el-assist__scroll">{body}</div>
       {foot}
       {shareLine}
       {actions.onResize && <ResizeHandles onResize={actions.onResize} />}
@@ -417,28 +447,33 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
 }
 
 /** Gentle feedback on one answer: Good and Try, the numbers in kind words, one English fix; the better answer when asked. */
-function Feedback({ feedback, earlierWpm, lastFillers, better }: {
-  feedback: NonNullable<CardState["practiceFeedback"]>; earlierWpm: number[]; lastFillers: number | null; better: boolean;
+function Feedback({ feedback, earlierWpm, lastFillers, better, onBetter }: {
+  feedback: NonNullable<CardState["practiceFeedback"]>; earlierWpm: number[]; lastFillers: number | null; better: boolean; onBetter: () => void;
 }) {
   const numbers = numbersLine(feedback, earlierWpm, lastFillers);
   return (
-    <div className="el-practice__feedback" data-testid="practice-feedback">
+    <div className="el-practice__feedback" data-testid="practice-feedback" aria-live="polite">
       {feedback.good && <p dir="auto"><strong>{t("Good:")}</strong> <bdi>{feedback.good}</bdi></p>}
       {feedback.tip && <p dir="auto"><strong>{t("Try:")}</strong> <bdi>{feedback.tip}</bdi></p>}
       {numbers && <p className="el-caption" dir="auto">{numbers}</p>}
       {feedback.englishFix && <p dir="auto"><strong>{t("English:")}</strong> <bdi lang="en">{feedback.englishFix}</bdi></p>}
+      {(feedback.betterAnswer || feedback.preparedAnswer) && (
+        <div>
+          <Button size="sm" variant="quiet" aria-expanded={better} onClick={onBetter}>{better ? t("Hide the better answer") : t("Show a better answer")}</Button>
+        </div>
+      )}
       {better && (
         <div className="el-practice__box" data-testid="practice-better">
           {feedback.betterAnswer && (
             <>
               <p className="el-caption">{t("A better answer")}</p>
-              <p className="el-practice__answer" lang="en" dir="ltr">{feedback.betterAnswer}</p>
+              <p className="el-practice__answer" lang={scriptLang(feedback.betterAnswer)} dir="auto">{feedback.betterAnswer}</p>
             </>
           )}
           {feedback.preparedAnswer && (
             <>
               <p className="el-caption">{t("Your prepared answer")}</p>
-              <p className="el-practice__answer" lang="en" dir="ltr">{feedback.preparedAnswer}</p>
+              <p className="el-practice__answer" lang={scriptLang(feedback.preparedAnswer)} dir="auto">{feedback.preparedAnswer}</p>
             </>
           )}
         </div>
@@ -449,19 +484,18 @@ function Feedback({ feedback, earlierWpm, lastFillers, better }: {
 
 /** The end: how many questions and minutes, what went well, the two to practise again, the pace and filler words against last time. */
 function PracticeEnd({ state, minutes }: { state: CardState; minutes: number | null }) {
-  // Last time's count is read once, before this practice's is kept for the next.
-  const [last] = useState(() => lastPracticeFillers(state.prepId));
+  // Last time's rate is read once, before this practice's is kept for the next.
+  const [last] = useState(() => lastFillerRate(state.prepId));
   const summary = practiceSummary(state.practiceLog, minutes ?? 0, last);
-  const words = state.practiceLog.reduce((n, r) => n + (r.feedback?.words ?? 0), 0);
   useEffect(() => {
-    if (state.practiceLog.some((r) => r.feedback)) rememberPracticeFillers(state.prepId, summary.fillers);
+    if (summary.fillerRate != null) rememberFillerRate(state.prepId, summary.fillerRate);
     // Once, when the practice is done.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const asked = state.practiceDone?.asked ?? summary.asked;
   const head = [tc(":count question|:count questions", asked), minutes != null ? tc(":count minute|:count minutes", minutes) : null].filter(Boolean).join(" · ");
   const pace = summary.pace === "calm" ? t("Your pace stayed calm.") : summary.pace === "fast" ? t("Your pace was a bit fast.") : summary.pace === "slow" ? t("Your pace was a bit slow.") : null;
-  const fillers = fillersWorthSaying(summary.fillers, words) ? fillerWords(summary.fillers, words, summary.lastFillers) : null;
+  const fillers = endFillerWords(summary.fillerRate, summary.lastFillerRate);
   return (
     <div className="el-practice__done" data-testid="practice-done" role="status">
       <p className="el-assist__practice-title">{t("Practice done")}</p>
@@ -474,8 +508,8 @@ function PracticeEnd({ state, minutes }: { state: CardState; minutes: number | n
       )}
       {summary.again.length > 0 && (
         <div>
-          <p className="el-caption">{t("Practise these again")}</p>
-          <ul className="el-practice__list">{summary.again.map((r) => <li key={r.id} dir="auto" lang="en">{r.text}</li>)}</ul>
+          <p className="el-caption">{t("Practice these again")}</p>
+          <ul className="el-practice__list">{summary.again.map((r) => <li key={r.id} dir="auto" lang={scriptLang(r.text)}>{r.text}</li>)}</ul>
         </div>
       )}
       {(pace || fillers) && <p dir="auto">{[pace, fillers].filter(Boolean).join(" ")}</p>}

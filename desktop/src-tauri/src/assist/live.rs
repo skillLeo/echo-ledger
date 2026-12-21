@@ -260,6 +260,21 @@ pub fn practice_message(kind: &str, question_id: Option<String>) -> Option<Clien
 }
 
 /// A practice of chosen questions has asked them all (pure): its next question is its end, said here.
+/// A question that counts toward a practice of chosen questions (pure): a prepared one asked the first time; never a
+/// follow-up, a question the relay wrote, or a Try again.
+pub fn counts_as_chosen(question: &super::protocol::PracticeQuestion) -> bool {
+    question.prepared && !question.follow_up && question.attempt <= 1
+}
+
+/// What the card hears of a question in a practice of chosen questions (pure): "Question n of m" counts the chosen
+/// ones only (a follow-up keeps its question's number); without a limit, the relay's own numbers.
+pub fn practice_numbers(limit: Option<u32>, count: u32, relay: (u32, u32)) -> (u32, u32) {
+    match limit {
+        Some(limit) => (count.clamp(1, limit.max(1)), limit),
+        None => relay,
+    }
+}
+
 pub fn practice_finished_here(limit: Option<u32>, count: u32) -> bool {
     limit.is_some_and(|limit| count >= limit)
 }
@@ -952,6 +967,8 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
         context.memory = tokio::time::timeout(PROJECT_READ_WAIT, read).await.ok().and_then(Result::ok).flatten();
     }
     let settings = context.settings.clone().unwrap_or_default();
+    // The language a practice's Explain button names (the language help it turns on).
+    let explain_in = if practice { practice_settings(&settings, None, "en").language_help } else { None };
     // Before the relay's `ready` says it takes the answer controls: what any relay takes; `ready` sends the rest.
     handle.send(ClientMessage::ContextUpdate(Box::new(ContextUpdate { settings: Some(for_relay(&settings, false, false)), ..context })));
     state.assist.begin(Running {
@@ -1001,6 +1018,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
         started_at: Utc::now(),
         prep_id: prep.as_ref().map(|p| p.id.clone()),
         opening: if practice && asks.opening { rehearsed_opening(prep.as_ref()) } else { None },
+        language_help: explain_in,
     };
     for message in card::at_start(&started, meeting_type.as_deref(), &named, budget.message(Instant::now())) {
         state.assist.with(&started.session_id, |r| r.card.record(&message));
@@ -1578,8 +1596,8 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
                 ServerMessage::PracticeQuestion(question) => {
                     let due = state.assist.with(id, |r| {
                         r.practice_asked = None;
-                        // A Try again is the same question (its attempt 2, 3…).
-                        if question.attempt <= 1 {
+                        // Practice these again counts its chosen questions only (a follow-up or a Try again is not one).
+                        if counts_as_chosen(question) {
                             r.practice_count += 1;
                         }
                         let at = r.started.elapsed().as_millis() as u64;
@@ -1598,6 +1616,15 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
                 _ => {}
             }
             let Some(mut value) = card::relay_message(&message, meeting_type) else { return };
+            // Practice these again: "Question n of m" of the chosen questions.
+            if let ServerMessage::PracticeQuestion(question) = &message
+                && let Some((limit, count)) = state.assist.with(id, |r| (r.practice_limit, r.practice_count))
+                && limit.is_some()
+            {
+                let (index, total) = practice_numbers(limit, count, (question.index, question.total));
+                value["index"] = index.into();
+                value["total"] = total.into();
+            }
             // An error that answers the practice's Next question: the card may ask again (no other error re-enables it).
             if let ServerMessage::Error(error) = &message {
                 let answers = state.assist.with(id, |r| {
@@ -1859,12 +1886,44 @@ pub fn practice(app: &AppHandle, kind: &str, question_id: Option<String>, level:
         .ok_or_else(|| AppError::msg("Live Assist isn't running."))?
 }
 
+/// The longest the read-aloud voice holds a practice's microphone: a card that never says the voice stopped (its window
+/// closed, a voice that never ends) lets it go after this.
+pub const PRACTICE_VOICE_MAX: Duration = Duration::from_secs(60);
+
+/// Each hold of the voice and each release: a cap lets go only the hold it was set for.
+static VOICE_HOLDS: AtomicU64 = AtomicU64::new(0);
+
+/// The voice's cap lets the microphone go (pure): only while no later hold or release came since its own.
+pub fn voice_cap_releases(current: u64, mine: u64) -> bool {
+    current == mine
+}
+
 /// The practice card reads the question aloud (`on`) or stopped: its microphone is held back meanwhile, so the voice is
-/// never heard as the person's answer. Nothing for a call's session.
+/// never heard as the person's answer, and for [`PRACTICE_VOICE_MAX`] at most. Nothing for a call's session.
 pub fn practice_voice(app: &AppHandle, on: bool) {
     let state = app.state::<crate::AppState>();
+    if state.assist.practice() != Some(true) {
+        return;
+    }
+    let mine = VOICE_HOLDS.fetch_add(1, Ordering::SeqCst) + 1;
+    state.stream.hold_practice(crate::stt::shared::PracticeHold::Voice, on);
+    if on {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(PRACTICE_VOICE_MAX).await;
+            if voice_cap_releases(VOICE_HOLDS.load(Ordering::SeqCst), mine) {
+                app.state::<crate::AppState>().stream.hold_practice(crate::stt::shared::PracticeHold::Voice, false);
+            }
+        });
+    }
+}
+
+/// Say it in Urdu first is on (`urdu`) or over: practice's run listens in Urdu with English meanwhile, so the answer
+/// in Urdu arrives as Urdu. Nothing for a call's session.
+pub fn practice_language(app: &AppHandle, urdu: bool) {
+    let state = app.state::<crate::AppState>();
     if state.assist.practice() == Some(true) {
-        state.stream.hold_practice(crate::stt::shared::PracticeHold::Voice, on);
+        state.stream.set_practice_language(app, urdu.then(|| crate::stt::shared::PRACTICE_URDU_LANGUAGE.to_string()));
     }
 }
 
@@ -2691,9 +2750,34 @@ mod tests {
         assert_eq!(practice_questions((0..30).map(|i| q(&format!("Q{i}"), "", "likely")).collect()).len(), 20, "the relay takes 20");
         assert!(practice_finished_here(Some(2), 2));
         assert!(!practice_finished_here(Some(2), 1));
+        // Only chosen questions count: a follow-up between the two (or a Try again) is not one of them, and the card's
+        // "Question n of m" counts the chosen ones.
+        let asked = |prepared: bool, follow_up: bool, attempt: u32| super::super::protocol::PracticeQuestion { prepared, follow_up, attempt, index: 9, total: 8, ..Default::default() };
+        let mut count = 0;
+        let mut seen = Vec::new();
+        for question in [asked(true, false, 1), asked(false, true, 1), asked(true, false, 2), asked(true, false, 1)] {
+            if counts_as_chosen(&question) {
+                count += 1;
+            }
+            seen.push((practice_numbers(Some(2), count, (question.index, question.total)), practice_finished_here(Some(2), count)));
+        }
+        assert_eq!(seen, [((1, 2), false), ((1, 2), false), ((1, 2), false), ((2, 2), true)], "Next ends the practice only after the second chosen one");
+        assert!(!counts_as_chosen(&asked(false, false, 1)), "a question the relay wrote");
+        // The read-aloud voice holds the microphone a minute at most: the cap lets go only its own hold.
+        assert_eq!(PRACTICE_VOICE_MAX, Duration::from_secs(60));
+        assert!(voice_cap_releases(4, 4));
+        assert!(!voice_cap_releases(5, 4), "a later hold or release came");
+        let live = include_str!("live.rs");
+        let voice = &live[live.find("pub fn practice_voice(app: &AppHandle").unwrap()..];
+        let voice = &voice[..voice.find("\n}\n").unwrap()];
+        assert!(voice.contains("tokio::time::sleep(PRACTICE_VOICE_MAX).await;"));
+        assert!(voice.contains("if voice_cap_releases(VOICE_HOLDS.load(Ordering::SeqCst), mine) {"));
+        assert_eq!(practice_numbers(None, 3, (4, 8)), (4, 8), "the relay's own practice keeps its numbers");
+        let on_event = &live[live.find("ServerMessage::PracticeQuestion(question) => {").unwrap()..];
+        assert!(on_event.contains("if counts_as_chosen(question) {"));
+        assert!(live.contains("let (index, total) = practice_numbers(limit, count, (question.index, question.total));"));
         assert!(!practice_finished_here(None, 40), "the relay's own practice ends with its practice_done");
         // The questions go as context_update.prep once the relay takes it, before the first question.
-        let live = include_str!("live.rs");
         let ready = &live[live.find("let practice_kinds = takes_practice_kinds(ready.features.as_deref());").unwrap()..];
         let prep = ready.find("if takes_prep(ready.features.as_deref()) && let Some(prepared) = r.prepared.take() {").unwrap();
         assert!(prep < ready.find("if practice_asks_first(").unwrap());
@@ -3162,7 +3246,7 @@ mod tests {
 
     fn prepared(meeting_type: &str, status: &str, result: serde_json::Value) -> Prep {
         let build = crate::net::models::PrepBuild { status: status.into(), result: Some(result), pack: Some("## Your preparation\nThe job: field sales.".into()), ..Default::default() };
-        Prep { id: "p1".into(), meeting_type: meeting_type.into(), my_name: " Hassam ".into(), prep: Some(build), ..Prep::default() }.completed()
+        Prep { id: "p1".into(), meeting_type: meeting_type.into(), my_name: " Ayesha ".into(), prep: Some(build), ..Prep::default() }.completed()
     }
 
     #[test]
@@ -3177,7 +3261,7 @@ mod tests {
         let context = serde_json::to_value(first_context(Some(&prep), "balanced", &Remembered::default())).unwrap();
         assert_eq!(context["documents"][0], json!({"id": "prep", "title": "Your preparation", "text": "## Your preparation\nThe job: field sales."}), "for a relay without `prep`");
         assert_eq!(context["documents"][1]["title"], "Scope.docx");
-        assert_eq!(context["brief"]["me_name"], "Hassam");
+        assert_eq!(context["brief"]["me_name"], "Ayesha");
         assert_eq!(context["brief"]["client_expects"], "Login, product list and the payment page by Friday");
         // The boxes fill the old fields an older relay reads.
         assert_eq!(context["brief"]["done"], "Login page\nProduct list");

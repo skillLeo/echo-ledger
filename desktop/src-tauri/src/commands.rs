@@ -4193,6 +4193,12 @@ pub fn assist_practice_voice(app: AppHandle, on: bool) {
     crate::assist::live::practice_voice(&app, on);
 }
 
+/// Say it in Urdu first is on or over (V23-23): practice listens in Urdu with English meanwhile.
+#[tauri::command]
+pub fn assist_practice_language(app: AppHandle, urdu: bool) {
+    crate::assist::live::practice_language(&app, urdu);
+}
+
 /// What the next practice start asks (V23-23): chosen questions, the prepared question to start from, the opening first.
 #[tauri::command]
 pub fn assist_practice_plan(app: AppHandle, plan: crate::assist::PracticePlan) {

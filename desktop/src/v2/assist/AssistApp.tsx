@@ -51,7 +51,9 @@ export function reduce(state: CardState, a: Action): CardState {
     case "reset": return a.messages.reduce(cardReducer, EMPTY_CARD);
     // A failure the app met itself (a command refused): its words as said then (failureText), the core's text or the app's.
     // A start that failed is not one to start again.
-    case "local_error": return { ...state, error: { text: a.text, fatal: false, suggestionId: null }, pendingStart: null, practiceAsking: false };
+    // A practice's Next question or I'm done the app couldn't send: it may be pressed again.
+    case "local_error": return { ...state, error: { text: a.text, fatal: false, suggestionId: null }, pendingStart: null, practiceAsking: false,
+      practiceStuck: state.practiceAsking || state.practiceStuck, practiceWaiting: null };
     case "starting": return { ...state, pendingStart: { prepId: a.prepId, clientRef: a.clientRef }, offer: null, error: null };
     case "session_active_refused": return { ...state, sessionActive: a.active };
     case "offer_dismissed": return { ...state, offer: null };
@@ -295,6 +297,7 @@ export default function AssistApp() {
               dispatch({ type: "practice_waiting", what: "english" });
               run(() => assist.practice("in_english", id));
             },
+            onUrduMode: (on) => run(() => assist.practiceLanguage(on)),
             onHint: () => {
               if (question) run(() => assist.send("help_now"));
             },
@@ -308,13 +311,15 @@ export default function AssistApp() {
               dispatch({ type: "starting", prepId: state.prepId, clientRef: null });
               run(() => startPractice({ prepId: state.prepId, questions, replacing: state.ended ? null : state.sessionId }));
             },
-            // The prep waits for the call (armed now, as the Assistant page's Start without a call); the card goes.
-            onStartCall: state.prepId ? () => {
-              const prepId = state.prepId!;
-              run(async () => {
-                await assist.schedule(prepId, new Date().toISOString());
-                onHide();
-              });
+            // The prep waits for the call (armed now, as the Assistant page's Start without a call); the card says so.
+            onStartCall: state.prepId ? async () => {
+              try {
+                await assist.schedule(state.prepId!, new Date().toISOString());
+                return true;
+              } catch (e) {
+                dispatch({ type: "local_error", text: failureText(e) });
+                return false;
+              }
             } : undefined,
           }} />
       </div>

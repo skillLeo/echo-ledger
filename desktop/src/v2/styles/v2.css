@@ -1519,7 +1519,9 @@ div.el-assist__practice-hold > p { margin: 0; }
 .el-practice__box > p { margin: 0; }
 .el-practice__answer { margin: 0; overflow-wrap: anywhere; }
 .el-practice__keys { display: flex; flex-wrap: wrap; gap: var(--el-space-4); margin: 0; }
-.el-practice__list { margin: 0; padding-inline-start: var(--el-space-20); display: flex; flex-direction: column; gap: var(--el-space-2); }
+/* Each line's room for its marker follows its own direction: an English question in an Urdu window keeps its dot. */
+.el-practice__list { margin: 0; padding: 0; list-style: disc; display: flex; flex-direction: column; gap: var(--el-space-2); }
+.el-practice__list > li { display: list-item; margin-inline-start: var(--el-space-20); }
 /* English lines in an Urdu window (the questions, the answers) keep English's line, so the end fits the card. */
 .el-practice [lang="en"] { line-height: var(--el-text-body-line); }
 .el-practice__done { gap: var(--el-space-4); }

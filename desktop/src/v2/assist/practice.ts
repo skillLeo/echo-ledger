@@ -90,11 +90,11 @@ export function plainHint(text: string): string {
 }
 
 /**
- * The hint's key words (pure): the ones it marked ⟦like this⟧, else its longest plain words, at most five, in the
- * order they come.
+ * The hint's key words (pure): the ones it marked ⟦like this⟧ or **like this**, else its longest plain words, at most
+ * five, in the order they come.
  */
 export function keyWords(text: string): string[] {
-  const marked = [...text.matchAll(/⟦([^⟧]+)⟧/g)].map((m) => m[1].trim()).filter(Boolean);
+  const marked = [...text.matchAll(/⟦([^⟧]+)⟧|\*\*([^*]+)\*\*/g)].map((m) => (m[1] ?? m[2]).trim()).filter(Boolean);
   const unique = (words: string[]) => words.filter((w, i) => words.findIndex((x) => x.toLowerCase() === w.toLowerCase()) === i);
   if (marked.length) return unique(marked).slice(0, 5);
   const words = plainHint(text).split(" ").map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""));
@@ -103,11 +103,20 @@ export function keyWords(text: string): string[] {
   return content.filter((w) => chosen.has(w.toLowerCase()));
 }
 
-/** The hint's first sentence (pure). */
+/** The hint ladder's second step is at most this many words. */
+const FIRST_WORDS = 12;
+
+/**
+ * The hint's first sentence (pure): of its first line (an outline's first point), at most 12 words, and never the
+ * whole hint (a hint of one sentence gives its first half); "…" where it was cut.
+ */
 export function firstSentence(text: string): string {
-  const plain = plainHint(text);
-  const end = plain.search(/[.!?۔؟](\s|$)/);
-  return end === -1 ? plain : plain.slice(0, end + 1);
+  const all = plainHint(text).split(" ").filter(Boolean);
+  const line = plainHint(text.split("\n").map((l) => l.trim()).find(Boolean) ?? "");
+  const end = line.search(/[.!?۔؟](\s|$)/);
+  const words = (end === -1 ? line : line.slice(0, end + 1)).split(" ").filter(Boolean);
+  const most = words.length >= all.length ? Math.max(1, Math.floor(all.length / 2)) : FIRST_WORDS;
+  return words.length > most ? `${words.slice(0, most).join(" ")}…` : words.join(" ");
 }
 
 /**
@@ -150,14 +159,30 @@ export type PracticeSummary = {
   again: PracticeRecord[];
   pace: PaceBand | null;
   fillers: number;
-  lastFillers: number | null;
+  /** Filler words in every 100 words of this practice's answers (none without words), and last time's. */
+  fillerRate: number | null;
+  lastFillerRate: number | null;
 };
+
+/** Filler words in every 100 words (pure), to one decimal; none without words. */
+export function fillerRate(fillers: number, words: number): number | null {
+  return words > 0 ? Math.round((fillers * 1000) / words) / 10 : null;
+}
+
+/** The end screen's filler line (pure wording): only above about 4 in every 100 words, against last time's rate. */
+export function endFillerWords(rate: number | null, lastRate: number | null): string | null {
+  if (rate == null || rate <= 4) return null;
+  const count = Math.round(rate);
+  return lastRate == null
+    ? t("Filler words: about :count in every 100 words", { count })
+    : t("Filler words: about :count in every 100 words (last time :last)", { count, last: Math.round(lastRate) });
+}
 
 /**
  * The end screen's lines (pure). The two questions to practise again are those whose answers had the most to work on
  * (an English fix, filler words above the line, a pace off its band, no answer at all), the later first on a tie.
  */
-export function practiceSummary(log: readonly PracticeRecord[], minutes: number, lastFillers: number | null): PracticeSummary {
+export function practiceSummary(log: readonly PracticeRecord[], minutes: number, lastFillerRate: number | null): PracticeSummary {
   const answered = log.filter((r) => r.feedback);
   const wpms: number[] = [];
   const work = log.map((r, i) => {
@@ -183,7 +208,8 @@ export function practiceSummary(log: readonly PracticeRecord[], minutes: number,
     again: log.length > 2 ? again : [...log],
     pace: paceBand(average, []),
     fillers: answered.reduce((n, r) => n + (r.feedback?.fillers ?? 0), 0),
-    lastFillers,
+    fillerRate: fillerRate(answered.reduce((n, r) => n + (r.feedback?.fillers ?? 0), 0), answered.reduce((n, r) => n + (r.feedback?.words ?? 0), 0)),
+    lastFillerRate,
   };
 }
 
@@ -195,7 +221,7 @@ export function againQuestions(records: readonly PracticeRecord[]): PracticeQues
 // What is remembered between practices, on this computer only (the card's window).
 const LEVEL_KEY = "echoledger-practice-level";
 const VOICE_KEY = "echoledger-practice-voice";
-const LAST_KEY = "echoledger-practice-last";
+const LAST_KEY = "echoledger-practice-fillers";
 
 function stored(key: string): string | null {
   try {
@@ -233,8 +259,8 @@ export function rememberVoice(voice: Voice) {
   keep(VOICE_KEY, voice);
 }
 
-/** The last practice's filler words (for "last time"), per prep ("" for a practice without one). */
-export function lastPracticeFillers(prepId: string | null): number | null {
+/** The last practice's filler words in every 100 words (for "last time"), per prep ("" for a practice without one). */
+export function lastFillerRate(prepId: string | null): number | null {
   try {
     const all = JSON.parse(stored(LAST_KEY) ?? "{}") as Record<string, number>;
     const value = all[prepId ?? ""];
@@ -244,16 +270,16 @@ export function lastPracticeFillers(prepId: string | null): number | null {
   }
 }
 
-export function rememberPracticeFillers(prepId: string | null, fillers: number) {
+export function rememberFillerRate(prepId: string | null, rate: number) {
   try {
     const all = JSON.parse(stored(LAST_KEY) ?? "{}") as Record<string, number>;
-    all[prepId ?? ""] = fillers;
+    all[prepId ?? ""] = rate;
     // Only the last few preps.
     const keys = Object.keys(all);
     for (const key of keys.slice(0, Math.max(0, keys.length - 20))) delete all[key];
     keep(LAST_KEY, JSON.stringify(all));
   } catch {
-    keep(LAST_KEY, JSON.stringify({ [prepId ?? ""]: fillers }));
+    keep(LAST_KEY, JSON.stringify({ [prepId ?? ""]: rate }));
   }
 }
 

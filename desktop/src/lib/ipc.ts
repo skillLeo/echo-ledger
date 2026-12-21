@@ -3022,6 +3022,8 @@ export const api = {
     invoke<void>("assist_practice", { kind, questionId, level }),
   /** The practice card reads its question aloud (`on`) or stopped: the practice's microphone is held back meanwhile. */
   assistPracticeVoice: (on: boolean) => invoke<void>("assist_practice_voice", { on }),
+  /** Say it in Urdu first is on or over (V23-23): practice's run listens in Urdu with English meanwhile. */
+  assistPracticeLanguage: (urdu: boolean) => invoke<void>("assist_practice_language", { urdu }),
   /** What the next practice start asks (V23-23), set just before it: chosen questions only, the prepared question to
    *  start from (its place in Get ready's list), a client meeting's opening first. */
   assistPracticePlan: (plan: { questions: { q: string; answer: string; type: string }[] | null; from: number | null; opening: boolean }) =>
