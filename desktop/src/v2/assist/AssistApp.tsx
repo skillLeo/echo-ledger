@@ -21,7 +21,7 @@ import { AssistCard, CONSENT_LINE } from "./AssistCard";
 import { ScreenHelpPanel } from "./screenHelp/ScreenHelpPanel";
 import { useScreenHelp } from "./screenHelp/useScreenHelp";
 import { AssistCardV2 } from "./AssistCardV2";
-import { EMPTY_CARD, cardReducer, isSessionActive, sessionActiveOf, shown, type CardState } from "./card";
+import { EMPTY_CARD, cardReducer, isSessionActive, practiceHolds, sessionActiveOf, shown, type CardState } from "./card";
 import type { SessionActive } from "./adapter";
 import "../components";
 
@@ -33,28 +33,41 @@ type Action =
   | { type: "session_active_refused"; active: SessionActive }
   | { type: "offer_dismissed" }
   | { type: "session_active_dismissed" }
-  | { type: "thinking_chosen"; level: Thinking };
+  | { type: "thinking_chosen"; level: Thinking }
+  /** Practice's Next question was pressed: it waits for the relay's answer. */
+  | { type: "practice_asked" }
+  /** No question came for a long while (a lost connection): Next question may be pressed again. */
+  | { type: "practice_wait_over" };
+
+/** How long Next question waits for a question before it may be pressed again (the relay's answer usually comes in seconds). */
+export const PRACTICE_WAIT_MS = 30_000;
 
 export function reduce(state: CardState, a: Action): CardState {
   switch (a.type) {
     case "reset": return a.messages.reduce(cardReducer, EMPTY_CARD);
     // A failure the app met itself (a command refused): its words as said then (failureText), the core's text or the app's.
     // A start that failed is not one to start again.
-    case "local_error": return { ...state, error: { text: a.text, fatal: false, suggestionId: null }, pendingStart: null };
+    case "local_error": return { ...state, error: { text: a.text, fatal: false, suggestionId: null }, pendingStart: null, practiceAsking: false };
     case "starting": return { ...state, pendingStart: { prepId: a.prepId, clientRef: a.clientRef }, offer: null, error: null };
     case "session_active_refused": return { ...state, sessionActive: a.active };
     case "offer_dismissed": return { ...state, offer: null };
     case "session_active_dismissed": return { ...state, sessionActive: null, pendingStart: null };
     // Chosen on the card: shown at once; the relay's `thinking` confirms it from its next answer on.
     case "thinking_chosen": return { ...state, thinking: { ...state.thinking, level: a.level } };
+    case "practice_asked": return { ...state, practiceAsking: true, practiceStuck: false, error: null };
+    case "practice_wait_over": return state.practiceAsking ? { ...state, practiceAsking: false, practiceStuck: true } : state;
     default: return cardReducer(state, a);
   }
 }
 
-export function useAssistCard(fixture: boolean): [CardState, (a: Action) => void, { hint: HintLevel; setHint: (h: HintLevel) => void; mutedUntil: number; setMutedUntil: (t: number) => void }] {
+type CardLocal = { hint: HintLevel; setHint: (h: HintLevel) => void; mutedUntil: number; setMutedUntil: (t: number) => void; paused: boolean; setPaused: (p: boolean) => void };
+
+export function useAssistCard(fixture: boolean): [CardState, (a: Action) => void, CardLocal] {
   const [state, dispatch] = useReducer(reduce, EMPTY_CARD);
   const [hint, setHint] = useState<HintLevel>("outline");
   const [mutedUntil, setMutedUntil] = useState(0);
+  // Paused by the core's settings (as read when the card opened): a practice's microphone is held meanwhile.
+  const [paused, setPaused] = useState(false);
   useEffect(() => {
     if (import.meta.env.DEV && fixture) {
       // Development builds only: a release build drops this branch and never loads the fixture.
@@ -75,6 +88,7 @@ export function useAssistCard(fixture: boolean): [CardState, (a: Action) => void
       setHint(snap.hint_level);
       if (snap.thinking) dispatch({ type: "thinking_chosen", level: snap.thinking });
       if (snap.muted_until) setMutedUntil(Date.parse(snap.muted_until));
+      setPaused(snap.paused === true);
     }).catch(() => undefined);
     const un = assist.listen((m) => {
       if (!alive) return;
@@ -90,7 +104,7 @@ export function useAssistCard(fixture: boolean): [CardState, (a: Action) => void
       void un.then((f) => f()).catch(() => undefined);
     };
   }, [fixture]);
-  return [state, dispatch, { hint, setHint, mutedUntil, setMutedUntil }];
+  return [state, dispatch, { hint, setHint, mutedUntil, setMutedUntil, paused, setPaused }];
 }
 
 export default function AssistApp() {
@@ -123,7 +137,13 @@ export default function AssistApp() {
   }, []);
   // live_assist alone: the card is the same in classic and the new design (classic reaches it from its Record page).
   const on = fixture || ui.flags.live_assist;
-  useHitRegions([on, state.shownId, state.captions.length, state.modeChange, concealed, hidden]);
+  useHitRegions([on, state.shownId, state.captions.length, state.modeChange, concealed, hidden, state.practiceQuestion?.id, state.practiceDone, state.ended, state.practiceSpoke, state.practiceStuck]);
+  // Next question waits for the relay's answer; one that never comes (a lost connection) lets it be pressed again.
+  useEffect(() => {
+    if (!state.practiceAsking) return;
+    const timer = setTimeout(() => dispatch({ type: "practice_wait_over" }), PRACTICE_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [state.practiceAsking, dispatch]);
   useEffect(() => {
     if (local.mutedUntil <= now) return;
     const t = window.setTimeout(() => setNow(Date.now()), local.mutedUntil - now);
@@ -136,7 +156,8 @@ export default function AssistApp() {
   useEffect(() => {
     for (const sug of state.suggestions) if (!startedAt.current.has(sug.id)) startedAt.current.set(sug.id, performance.now());
   }, [state.suggestions]);
-  const onCard = shown(state);
+  // A practice's answer held back until the person has said theirs is not on the card: never reported as shown.
+  const onCard = practiceHolds(state) ? null : shown(state);
   useEffect(() => {
     if (fixture || !onCard?.text || reported.current.has(onCard.id)) return;
     reported.current.add(onCard.id);
@@ -174,7 +195,8 @@ export default function AssistApp() {
   useEffect(() => {
     if (state.connected) setHelpWaiting(false);
   }, [state.connected]);
-  const showing = !(hidden || concealed || (!fixture && readFor === null) || !on || (state.ended && !state.offer));
+  // A practice that asked every question ended its session but stays on Practice done until closed (V23-08).
+  const showing = !(hidden || concealed || (!fixture && readFor === null) || !on || (state.ended && !state.offer && !state.practiceDone));
   // The card's own screen-share toggle (in its header), its line (at its foot) and its frame: dashed while hidden.
   const share = useShareToggle(null);
   // CA-A5 on a Mac that failed the Share Check or never ran it: a tip once per session before a whole-screen share, and
@@ -233,7 +255,7 @@ export default function AssistApp() {
   return (
     <div className="el-root el-embedded el-assist-root">
       <h1 className="el-visually-hidden">{featureName}</h1>
-      <Card state={state} hint={local.hint} muted={local.mutedUntil > now}
+      <Card state={state} hint={local.hint} muted={local.mutedUntil > now} paused={local.paused}
         badge={share.view?.v2 ? <ShareToggle view={share.view} onToggle={share.toggle} testId="window-share-badge" /> : <WindowShareBadge />}
         offerBadge={!!share.view?.v2}
         shareLine={share.view?.v2 && <ShareLine view={share.view} className="el-assist__share" />} frame={share.view?.v2 ? frameOf(share.view) : null} shareNote={shareNote}
@@ -259,6 +281,13 @@ export default function AssistApp() {
             setNow(Date.now());
             run(() => assist.set({ muted_seconds: 60 }));
           },
+          // A practice's microphone hears again at once (its mute, or a pause, ends).
+          onUnmute: () => {
+            local.setMutedUntil(0);
+            local.setPaused(false);
+            setNow(Date.now());
+            run(() => assist.set({ muted_seconds: 0, paused: false }));
+          },
           onHide,
           onDragStart: () => void assist.dragCard().catch(() => undefined),
           onResize: (edge) => void assist.resizeCard(edge).catch(() => undefined),
@@ -276,6 +305,18 @@ export default function AssistApp() {
           onKeepRunning: () => {
             dispatch({ type: "session_active_dismissed" });
             run(() => assist.keepRunning());
+          },
+          // Practice (V23-08): the next question; once done, the same practice again (from the same prep).
+          onPracticeNext: () => {
+            if (state.practiceAsking) return;
+            dispatch({ type: "practice_asked" });
+            run(() => assist.send("practice_next"));
+          },
+          onPracticeAgain: () => {
+            dispatch({ type: "starting", prepId: state.prepId, clientRef: null });
+            run(() => state.ended || !state.sessionId
+              ? assist.start(state.prepId, null, null, true)
+              : assist.startReplacing(state.sessionId, state.prepId, null, true, null));
           },
         }} />
     </div>

@@ -114,11 +114,28 @@ struct Live {
 pub type Senders = Vec<(Channel, UnboundedSender<Vec<u8>>)>;
 
 /// What a run of the one stream (PILL-05) adds to its sockets: its number, so a late end or Begin of an older run is
-/// ignored, and its audio gate.
+/// ignored, its audio gate, and what its usage is reported as when that isn't its token's use case.
 #[derive(Clone)]
 pub struct RunHooks {
     pub generation: u64,
     pub audio: Arc<std::sync::atomic::AtomicBool>,
+    pub usage: Option<UsageAs>,
+}
+
+/// What a run's usage report says it was (a practice: `practice` and its Live Assist session, so the server counts it
+/// against the practice minutes, never as dictation).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UsageAs {
+    pub use_case: String,
+    pub session_id: Option<String>,
+}
+
+/// The use case and session a run's usage report names (pure): `usage`'s when given, else the token's.
+pub fn reported_as(use_case: &str, session_id: Option<String>, usage: Option<&UsageAs>) -> (String, Option<String>) {
+    match usage {
+        Some(usage) => (usage.use_case.clone(), usage.session_id.clone()),
+        None => (use_case.to_string(), session_id),
+    }
 }
 
 /// A token's grants for the channels asked for, and the provider (the part of a start before any socket opens).
@@ -221,13 +238,15 @@ impl LiveCaptions {
     }
 
     /// A run of the one stream (`shared::SharedStream`) for the recording `recording` (its client_ref, whose turns the
-    /// finals are): live captions' token and sockets, the audio behind `hooks`' gate. The provider's Begin and every socket's end go to the stream, never to a window; errors come back as they
+    /// finals are; a practice's [`shared::PRACTICE_RUN`]): `use_case`'s token (live captions', or dictation's for a
+    /// practice, which records nothing) and sockets, the audio behind `hooks`' gate. The provider's Begin and every socket's end go to the stream, never to a window; errors come back as they
     /// are, for the stream to tell a busy minute from a refusal. A run whose number is no longer the stream's opens
     /// nothing.
     #[allow(clippy::too_many_arguments)]
     pub async fn start_shared(
         &self,
         app: &AppHandle,
+        use_case: &str,
         channels: &[Channel],
         targets: &'static [&'static str],
         base_offset_ms: u64,
@@ -236,7 +255,6 @@ impl LiveCaptions {
         hooks: RunHooks,
         recording: String,
     ) -> AppResult<Senders> {
-        let use_case = "live_captions";
         let granted = grants_for(app, use_case, channels, session_id.as_deref(), language).await?;
         let stream = &app.state::<crate::AppState>().stream;
         let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
@@ -270,10 +288,11 @@ impl LiveCaptions {
         session_id: Option<String>,
         hooks: Option<RunHooks>,
     ) -> (Senders, Vec<watch::Sender<bool>>, Arc<RunOpen>) {
+        let (reported_use_case, reported_session) = reported_as(use_case, session_id, hooks.as_ref().and_then(|h| h.usage.as_ref()));
         let run = Arc::new(Mutex::new(RunUsage {
-            use_case: use_case.to_string(),
+            use_case: reported_use_case,
             provider: granted.provider.clone().unwrap_or_default(),
-            session_id,
+            session_id: reported_session,
             expected: granted.grants.len(),
             done: Vec::new(),
         }));
@@ -539,9 +558,26 @@ pub fn caption_event(channel: Channel, stream: (u64, Instant), event: &SttEvent)
     }
 }
 
+/// A practice's words (V23-08): partials for the card, finals for the relay as the person's answer.
+fn practice_heard(app: &AppHandle, channel: Channel, event: &SttEvent, caption: Option<&CaptionEvent>) {
+    let state = app.state::<crate::AppState>();
+    let line = match (event, caption) {
+        (SttEvent::Partial { text }, _) => state.assist.heard_partial(channel, text),
+        (SttEvent::Final { text, .. }, Some(CaptionEvent::Final { start_ms, end_ms, .. })) => state.assist.heard_final(channel, text, *start_ms, *end_ms),
+        _ => return,
+    };
+    crate::assist::live::emit_line(app, line);
+}
+
 fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Option<&str>, stream: (u64, Instant), event: SttEvent) {
-    let hub = app.state::<CaptionHub>();
     let caption = caption_event(channel, stream, &event);
+    // Practice (V23-08): the person's words on the microphone alone go to Live Assist as their turns, and nowhere else
+    // (no recording's captions, no screen moments, no dictation).
+    if recording == Some(shared::PRACTICE_RUN) {
+        practice_heard(app, channel, &event, caption.as_ref());
+        return;
+    }
+    let hub = app.state::<CaptionHub>();
     let record_turns = recording.is_some();
     let state = app.state::<crate::AppState>();
     // Screen moments: "look at this page" in a recording's captions takes a screen (since v1.5).
