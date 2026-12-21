@@ -611,16 +611,16 @@ takes about 20 seconds. Nothing is recorded and no minutes are used.
     System Audio Recording** and turn on EchoLedger there; on Windows press **Open sound output** and choose the
     speakers or headphones you use for calls.
   - **Tip: wear headphones**: your microphone hears your speakers, so the other person may hear themselves.
-- The check needs the microphone and the computer's sound to itself, so it waits while a call, a recording, a
-  dictation or a voice note is on.
+- The check needs the microphone and the computer's sound to itself. While a call, a recording, a dictation or a voice
+  note is on, it asks you to finish that first.
 
 **During the call**, the Call Assistant card can show these lines (never in Practice):
 
-- **I can't hear the other person yet.** Nothing has come from the other side for 10 seconds. Press **Fix it**: on a
-  Mac it opens **System Audio Recording**, where you turn on EchoLedger; on Windows it opens the sound output, where you
-  choose the speakers or headphones the call plays through. When you come back to the card, EchoLedger listens to the
-  other side again by itself; if the line stays, press **Try again**. The line goes away once the other person is
-  heard, and doesn't show while the card is paused.
+- **I can't hear the other person yet.** The call has run 10 seconds and nothing has come from the other side. Press
+  **Fix it**: on a Mac it opens **System Audio Recording**, where you turn on EchoLedger; on Windows it opens the sound
+  output, where you choose the speakers or headphones the call plays through. When you come back to the card,
+  EchoLedger listens to the other side again by itself; if the line stays, press **Try again**. The line goes away once
+  the other person is heard, and doesn't show while the card is paused.
 - **Reconnecting. Your notes work offline.** The connection has been gone for 5 seconds. Press **Your notes** to see
   your opening (or your introduction), your stories and your questions to ask, from your prep. They are kept on this
   computer, so they work without the internet. **Hide your notes** closes them; **Connected again.** says the
