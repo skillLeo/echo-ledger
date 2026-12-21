@@ -161,7 +161,7 @@ pub fn decide(armed: &[Armed], call: &CallStart<'_>, late: bool) -> Arming {
 /// caller when known, with the recording it is about.
 pub fn offer_message(armed: &Armed, caller: Option<&str>, client_ref: &str) -> serde_json::Value {
     let title = armed.title.trim();
-    let question = if title.is_empty() { "Start Live Assist for this call?".to_string() } else { format!("Start Live Assist for {title}?") };
+    let question = crate::words::named(&if title.is_empty() { "Start Call Assistant for this call?".to_string() } else { format!("Start Call Assistant for {title}?") });
     serde_json::json!({"type": "offer", "prep_id": armed.prep_id, "title": armed.title, "caller": caller, "question": question, "client_ref": client_ref})
 }
 
@@ -176,7 +176,7 @@ pub fn valid_id(id: &str) -> bool {
 }
 
 fn checked(id: &str) -> AppResult<&str> {
-    if valid_id(id) { Ok(id) } else { Err(AppError::msg("That Live Assist item can't be found.")) }
+    if valid_id(id) { Ok(id) } else { Err(AppError::msg(crate::words::named("That Call Assistant item can't be found."))) }
 }
 
 /// Live Assist lets the words go: a call's session releases the recording's stream (it lingers for captions); a
@@ -500,7 +500,7 @@ pub fn quiet_for_automatic(e: &AppError) -> bool {
     match e {
         AppError::Coded { code, detail } if code == "session_active" => detail["here"] == true,
         // The call ended before the start could begin: nothing to say about a call that is over.
-        AppError::Message(text) if text == OFFER_GONE => true,
+        AppError::Message(text) if is_offer_gone(text) => true,
         // Another start under way, or this one stopped while it waited: nothing to say.
         other => matches!(other.code(), Some(STILL_STARTING | START_STOPPED)),
     }
@@ -513,11 +513,11 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     let state = app.state::<crate::AppState>();
     let running = state.capture.info().map(|i| i.client_ref);
     if !offer_still_current(client_ref.as_deref(), running.as_deref()) {
-        return Err(AppError::msg(OFFER_GONE));
+        return Err(offer_gone());
     }
     let flags = crate::ui_flags::cached(&state);
     if !super::enabled(&flags) {
-        return Err(AppError::msg("Live Assist isn't on for you yet."));
+        return Err(AppError::msg(crate::words::named("Call Assistant isn't on for you yet.")));
     }
     // V23-08: practice hears the person on the microphone alone, so never during a recording, and never without the
     // microphone.
@@ -623,7 +623,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
         Asked::Stopped | Asked::CallGone => {
             undo(app, &attempt).await;
             card_starting.hide(app);
-            return Err(if matches!(asked, Asked::Stopped) { start_stopped() } else { AppError::msg(OFFER_GONE) });
+            return Err(if matches!(asked, Asked::Stopped) { start_stopped() } else { offer_gone() });
         }
     };
     // Stopped as the answer came (the card's Stop, End, Live Assist turned off): no question comes back, and what it
@@ -682,7 +682,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
                 eprintln!("[echoledger] ending a Live Assist session whose call ended as it started: {e}");
             }
         });
-        return Err(if stopped { start_stopped() } else { AppError::msg(OFFER_GONE) });
+        return Err(if stopped { start_stopped() } else { offer_gone() });
     }
     let handle = session::connect(api, &answer, pins, on_plan, move |event| {
         let mut early = events.lock().unwrap_or_else(|p| p.into_inner());
@@ -872,7 +872,7 @@ pub fn starting() -> bool {
 pub const STILL_STARTING: &str = "assist_starting";
 
 fn still_starting() -> AppError {
-    AppError::coded(STILL_STARTING, serde_json::json!({"text": crate::words::tr("Live Assist is starting.")}))
+    AppError::coded(STILL_STARTING, serde_json::json!({"text": crate::words::tr(&crate::words::named(STARTING))}))
 }
 
 /// The start a `session_active` refused, for "End it and start this one" wherever it was made (the card, the pill, the
@@ -890,19 +890,26 @@ pub struct Again {
 pub fn active_message(active: &crate::net::models::ActiveAssist, this_device: Option<&str>, again: &Again) -> serde_json::Value {
     let here = this_device.is_some() && active.device_id.as_deref() == this_device;
     let text = match (active.practice, here) {
-        (true, true) => crate::words::tr("A Live Assist practice is already running for you on this computer."),
-        (true, false) => crate::words::tr("A Live Assist practice is already running for you on another device."),
-        (false, true) => crate::words::tr("Live Assist is already running for you on this computer."),
-        (false, false) => crate::words::tr("Live Assist is already running for you on another device."),
+        (true, true) => crate::words::tr(&crate::words::named("A Call Assistant practice is already running for you on this computer.")),
+        (true, false) => crate::words::tr(&crate::words::named("A Call Assistant practice is already running for you on another device.")),
+        (false, true) => crate::words::tr(&crate::words::named("Call Assistant is already running for you on this computer.")),
+        (false, false) => crate::words::tr(&crate::words::named("Call Assistant is already running for you on another device.")),
     };
     let action = crate::words::tr("End it and start this one");
     serde_json::json!({"type": "session_active", "session_id": active.session_id, "practice": active.practice, "here": here, "text": text, "action": action, "again": again})
 }
 
-/// This month's time is used up, with no recording whose captions go on.
-pub const USED_UP: &str = "This month's Live Assist time is used up.";
+/// This month's time is used up, with no recording whose captions go on. Written with the assistant's new name, as the
+/// lines below and OFFER_GONE: said through `words::named`.
+pub const USED_UP: &str = "This month's Call Assistant time is used up.";
 /// This month's time is used up while a recording runs: its captions go on.
-pub const USED_UP_CAPTIONS_GO_ON: &str = "This month's Live Assist time is used up. Captions go on.";
+pub const USED_UP_CAPTIONS_GO_ON: &str = "This month's Call Assistant time is used up. Captions go on.";
+/// A start while another is under way, or one stopped while it waited.
+pub const STARTING: &str = "Call Assistant is starting.";
+/// A card's ask with no session to ask.
+pub const NOT_RUNNING: &str = "Call Assistant isn't running.";
+/// A card's ask that is no action of the assistant's.
+pub const CANT_DO: &str = "That isn't something Call Assistant can do.";
 
 /// A start refused because this month's time is used up (pure but for the window's words): the app's own sentence in
 /// the window's language, never the server's text. While a recording runs the refusal stays as it came, which says
@@ -911,7 +918,7 @@ pub const USED_UP_CAPTIONS_GO_ON: &str = "This month's Live Assist time is used 
 /// used up, with the same code.
 pub fn refusal_without_recording(e: AppError, recording: bool) -> AppError {
     if !recording && e.code() == Some("budget_exhausted") {
-        return AppError::coded("budget_exhausted", serde_json::json!({"text": crate::words::tr(USED_UP)}));
+        return AppError::coded("budget_exhausted", serde_json::json!({"text": crate::words::tr(&crate::words::named(USED_UP))}));
     }
     e
 }
@@ -962,7 +969,17 @@ pub async fn start_replacing(app: &AppHandle, active_id: &str, prep_id: Option<S
 }
 
 /// An offer's call has ended (or another one runs).
-pub const OFFER_GONE: &str = "That call has ended, so Live Assist didn't start.";
+pub const OFFER_GONE: &str = "That call has ended, so Call Assistant didn't start.";
+
+/// [`OFFER_GONE`] as the person reads it (`words::named`).
+fn offer_gone() -> AppError {
+    AppError::msg(crate::words::named(OFFER_GONE))
+}
+
+/// Whether `text` is [`OFFER_GONE`], in either name (the flag may have changed since it was said).
+fn is_offer_gone(text: &str) -> bool {
+    text == OFFER_GONE || text == super::stop::named(OFFER_GONE, false)
+}
 
 /// How long a start refused for capacity waits before it asks again (pure), none when it is not asked again: a server
 /// or engine at its limit for new sessions (`429`, or `503` busy or unavailable for a moment) or no connection for a
@@ -1001,7 +1018,7 @@ pub fn own_orphan(active: &crate::net::models::ActiveAssist, this_device: Option
 pub const START_STOPPED: &str = "assist_start_stopped";
 
 fn start_stopped() -> AppError {
-    AppError::coded(START_STOPPED, serde_json::json!({"text": crate::words::tr("Live Assist is starting.")}))
+    AppError::coded(START_STOPPED, serde_json::json!({"text": crate::words::tr(&crate::words::named(STARTING))}))
 }
 
 /// The card's "Starting…" while the server holds a start the person asked for back (CA-A9), before any session exists:
@@ -1160,7 +1177,7 @@ async fn recording_session(app: &AppHandle, attempt: &mut Attempt) -> AppResult<
         crate::actions::start_captions(app).await?;
         attempt.captions_turned_on = true;
     }
-    let info = state.capture.info().ok_or_else(|| AppError::msg("The recording ended before Live Assist could start."))?;
+    let info = state.capture.info().ok_or_else(|| AppError::msg(crate::words::named("The recording ended before Call Assistant could start.")))?;
     crate::actions::ensure_server_session(app, &info).await
 }
 
@@ -1368,7 +1385,7 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
             let Some(taken) = state.assist.take_session(id) else { return };
             super::screen_help::session_ended(app, &taken.id);
             release_stream(app);
-            emit(app, &card::ended_message(session::end_word(&reason), session::end_sentence(&reason)));
+            emit(app, &card::ended_message(session::end_word(&reason), session::end_sentence(&reason).as_deref()));
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 send_last_turns(&app, &taken).await;
@@ -1550,8 +1567,8 @@ pub fn send(app: &AppHandle, kind: &str) -> AppResult<()> {
             }
             Some(())
         })
-        .ok_or_else(|| AppError::msg("Live Assist isn't running."))?;
-    message.map(|_| ()).ok_or_else(|| AppError::msg("That isn't something Live Assist can do."))
+        .ok_or_else(|| AppError::msg(crate::words::named(NOT_RUNNING)))?;
+    message.map(|_| ()).ok_or_else(|| AppError::msg(crate::words::named(CANT_DO)))
 }
 
 /// Whether a card button's message goes to the relay now (pure), and whether a Help me now waits for the connection
@@ -1570,7 +1587,7 @@ pub fn set(app: &AppHandle, change: CardSettings) -> AppResult<Snapshot> {
     let state = app.state::<crate::AppState>();
     let now = Utc::now();
     if change.hint_level.as_deref().is_some_and(|l| !HINT_LEVELS.contains(&l)) || change.thinking.as_deref().is_some_and(|t| !THINKING.contains(&t)) {
-        return Err(AppError::msg("That isn't something Live Assist can do."));
+        return Err(AppError::msg(crate::words::named(CANT_DO)));
     }
     let (id, snapshot, practice_quiet) = state
         .assist
@@ -1592,7 +1609,7 @@ pub fn set(app: &AppHandle, change: CardSettings) -> AppResult<Snapshot> {
             r.handle.send(ClientMessage::ContextUpdate(Box::new(ContextUpdate { settings: Some(for_relay(&settings, r.controls, r.marked)), ..ContextUpdate::default() })));
             (r.id.clone(), r.card.snapshot(now), r.practice.then(|| r.card.quiet(now)))
         })
-        .ok_or_else(|| AppError::msg("Live Assist isn't running."))?;
+        .ok_or_else(|| AppError::msg(crate::words::named(NOT_RUNNING)))?;
     // A practice's card muted or paused: its microphone is held back meanwhile (nothing said then is heard).
     if let Some(quiet) = practice_quiet {
         state.stream.hold_practice(quiet);
@@ -1634,15 +1651,15 @@ pub fn set(app: &AppHandle, change: CardSettings) -> AppResult<Snapshot> {
 /// What the person did with a suggestion of the running session.
 pub async fn feedback(app: &AppHandle, suggestion_id: &str, action: &str) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
-    let action = feedback_action(action).ok_or_else(|| AppError::msg("That isn't something Live Assist can do."))?;
-    let id = state.assist.session_id().ok_or_else(|| AppError::msg("Live Assist isn't running."))?;
+    let action = feedback_action(action).ok_or_else(|| AppError::msg(crate::words::named(CANT_DO)))?;
+    let id = state.assist.session_id().ok_or_else(|| AppError::msg(crate::words::named(NOT_RUNNING)))?;
     state.api()?.assist_suggestion_action(&id, checked(suggestion_id)?, action).await
 }
 
 /// The card drew a suggestion's first text `render_ms` after its `suggestion_start` (the "shown" report).
 pub async fn shown(app: &AppHandle, suggestion_id: &str, render_ms: u64, painted_at_ms: Option<u64>) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
-    let id = state.assist.session_id().ok_or_else(|| AppError::msg("Live Assist isn't running."))?;
+    let id = state.assist.session_id().ok_or_else(|| AppError::msg(crate::words::named(NOT_RUNNING)))?;
     // V23-25: from the other side's last voiced moment to the first word painted (numbers only).
     let e2e = super::turns::e2e_ms(state.assist.other_voiced_wall_ms(), painted_at_ms);
     state.api()?.assist_suggestion_shown(&id, checked(suggestion_id)?, render_ms.min(600_000), e2e).await
@@ -1728,7 +1745,7 @@ pub async fn open_for_call(app: &AppHandle) -> AppResult<()> {
             Err(e) if plan_refusal(&e) => Err(AppError::coded("assist_plan", serde_json::json!({"text": e.to_string()}))),
             Err(e) => Err(e),
         },
-        OpenForCall::NoCall => Err(AppError::msg(OFFER_GONE)),
+        OpenForCall::NoCall => Err(offer_gone()),
     }
 }
 
@@ -1998,7 +2015,7 @@ mod tests {
         assert!(quiet_for_automatic(&AppError::coded("session_active", here)), "the person's own start got there: no notice");
         assert!(!quiet_for_automatic(&AppError::coded("session_active", elsewhere)), "another device: said as before");
         assert!(quiet_for_automatic(&still_starting()));
-        assert!(quiet_for_automatic(&AppError::msg(OFFER_GONE)), "the call is over: no notice that Live Assist isn't helping");
+        assert!(quiet_for_automatic(&offer_gone()), "the call is over: no notice that Live Assist isn't helping");
         let used_up = AppError::Server { status: 402, message: "x".into(), code: Some("budget_exhausted".into()), retry_after_secs: None };
         assert!(!quiet_for_automatic(&used_up), "the month's time is said once");
     }
@@ -2134,7 +2151,7 @@ mod tests {
         assert!(start.contains("|| Box::pin(ask_unless_stopped(held, api_ref, request_ref))"), "and so does each ask on its way");
         assert!(body("async fn ask_unless_stopped(").contains("starting.unless_cancelled(&mut ask).await"));
         assert!(start.contains("(!practice && !state_ref.capture.is_recording())"), "a call's start stops with its recording");
-        assert!(start.contains("Asked::Stopped | Asked::CallGone => {\n            undo(app, &attempt).await;\n            card_starting.hide(app);\n            return Err(if matches!(asked, Asked::Stopped) { start_stopped() } else { AppError::msg(OFFER_GONE) });"));
+        assert!(start.contains("Asked::Stopped | Asked::CallGone => {\n            undo(app, &attempt).await;\n            card_starting.hide(app);\n            return Err(if matches!(asked, Asked::Stopped) { start_stopped() } else { offer_gone() });"));
         assert!(body("pub async fn end(app: &AppHandle)").contains("STARTS.cancel();"), "End and the menus' Stop");
         assert!(body("pub fn stop_unless_enabled(").contains("STARTS.cancel();"), "Live Assist turned off");
         assert!(quiet_for_automatic(&start_stopped()), "nothing to say");
@@ -2657,18 +2674,20 @@ mod tests {
         assert_eq!(off.to_string(), "This month's Live Assist time is used up.");
         assert_eq!(off.code(), Some("budget_exhausted"), "the Live Assist buttons still know it is the month's time");
         let on_a_call = refusal_without_recording(used_up(), true);
-        assert_eq!(on_a_call.to_string(), USED_UP_CAPTIONS_GO_ON);
+        assert_eq!(on_a_call.to_string(), "This month's Live Assist time is used up. Captions go on.", "without ca_names, the old name");
         assert!(matches!(on_a_call, AppError::Server { status: 402, .. }), "Help on every call still knows the month is used");
         assert_eq!(crate::error::code_text("budget_exhausted"), Some(USED_UP_CAPTIONS_GO_ON), "the same sentence as every budget_exhausted");
         assert_eq!(refusal_without_recording(AppError::msg("other"), false).to_string(), "other");
-        // Said in the window's language: the core's lines, with their Urdu.
+        // Said in the window's language: the core's lines in both names (ca_names on and off), with their Urdu.
         let catalogue: std::collections::HashMap<String, String> = serde_json::from_str(include_str!("../../../src/i18n/ur.json")).unwrap();
-        for line in [USED_UP, USED_UP_CAPTIONS_GO_ON, "Live Assist is starting."] {
-            assert!(crate::words::known().iter().any(|k| k == line), "in src/i18n/coreWords.json: {line}");
-            assert!(catalogue.get(line).is_some_and(|ur| !ur.chars().any(|c| c.is_ascii_alphabetic())), "Urdu, no Latin word: {line}");
+        for line in [USED_UP, USED_UP_CAPTIONS_GO_ON, STARTING].into_iter().flat_map(|l| [l.to_string(), crate::assist::stop::named(l, false)]) {
+            assert!(crate::words::known().contains(&line), "in src/i18n/coreWords.json: {line}");
+            assert!(catalogue.get(&line).is_some_and(|ur| !ur.chars().any(|c| c.is_ascii_alphabetic())), "Urdu, no Latin word: {line}");
         }
-        let ur = crate::words::accept("ur", [(USED_UP.to_string(), catalogue[USED_UP].clone())].into_iter().collect());
-        assert_eq!(crate::words::tr_in(&ur, USED_UP), "اس مہینے کا لائیو اسسٹ کا وقت ختم ہو گیا ہے۔");
+        let old = crate::assist::stop::named(USED_UP, false);
+        let ur = crate::words::accept("ur", [USED_UP.to_string(), old.clone()].into_iter().map(|l| (l.clone(), catalogue[&l].clone())).collect());
+        assert_eq!(crate::words::tr_in(&ur, &old), "اس مہینے کا لائیو اسسٹ کا وقت ختم ہو گیا ہے۔");
+        assert_eq!(crate::words::tr_in(&ur, USED_UP), "اس مہینے کا کال اسسٹنٹ کا وقت ختم ہو گیا ہے۔", "with ca_names");
     }
 
     #[tokio::test]

@@ -87,8 +87,9 @@ pub fn server_tls_config(pins: &[String]) -> Result<rustls::ClientConfig, String
     Ok(config)
 }
 
-/// Shown when the Live Assist relay cannot be reached with its pinned key (none known, unusable, or not matching).
-pub const RELAY_INSECURE: &str = "Live Assist could not make a secure connection.";
+/// Shown when the Live Assist relay cannot be reached with its pinned key (none known, unusable, or not matching),
+/// through `words::named` (`assist::session::end_sentence`).
+pub const RELAY_INSECURE: &str = "Call Assistant could not make a secure connection.";
 
 /// rustls config for the Live Assist relay (docs/API_ASSIST.md "Connecting"): WebPKI chain and hostname, then its
 /// public key must be one of the pins of the device security list (the relay's key and a backup), like the server's.

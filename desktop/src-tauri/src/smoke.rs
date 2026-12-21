@@ -681,7 +681,7 @@ mod tests {
         let good = [(MAIN, Some(Shown)), ("overlay", Some(Hidden)), ("dictation", Some(Shown)), ("pill", Some(Shown)), ("review", Some(Shown)), ("assist", Some(Hidden))];
         assert_eq!(windows_capture_problem(&good, true), None);
         assert_eq!(windows_capture_problem(&[("pill", Some(Hidden))], true).unwrap(), "recording controls: hidden from screen shares and screenshots, but the capture policy shows it");
-        assert_eq!(windows_capture_problem(&[("assist", Some(Shown))], true).unwrap(), "Live Assist card: in screen shares and screenshots, but the capture policy hides it");
+        assert_eq!(windows_capture_problem(&[("assist", Some(Shown))], true).unwrap(), "assistant's card: in screen shares and screenshots, but the capture policy hides it");
         assert_eq!(windows_capture_problem(&[("overlay", Some(BlackBox))], true), None, "a black box (Windows before 2004) keeps the words out");
         assert!(windows_capture_problem(&[(MAIN, None)], true).unwrap().contains("could not be read"));
         // A machine that can keep the flag: a hidden window whose flag did not hold fails (a setter regression).

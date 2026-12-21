@@ -92,10 +92,10 @@ const CODE_TEXT: [(&str, &str); 46] = [
     ("too_large", "This file is too large for the server."),
     ("too_many_labels", "A recording can have 20 labels at most. Remove one first."),
     ("session_required", "Captions need a recording to belong to. Start the recording again."),
-    // Live Assist (docs/API_ASSIST.md).
-    ("budget_exhausted", "This month's Live Assist time is used up. Captions go on."),
-    ("session_active", "Live Assist is already running for you on another device."),
-    ("session_ended", "This Live Assist session has ended."),
+    // Live Assist (docs/API_ASSIST.md), in the new name: said through words::named (TRANSLATED_CODES).
+    ("budget_exhausted", "This month's Call Assistant time is used up. Captions go on."),
+    ("session_active", "Call Assistant is already running for you on another device."),
+    ("session_ended", "This Call Assistant session has ended."),
     // Call rules (2.0.0-w): 500 a person at most.
     ("too_many_rules", "You have 500 call rules, the most there can be. Remove one first."),
     // Audio that Free up space sent to the Trash (2.0.0-al): the recording page offers Restore audio for the first.
@@ -103,7 +103,8 @@ const CODE_TEXT: [(&str, &str); 46] = [
     ("audio_gone", AUDIO_GONE_TEXT),
 ];
 
-/// The codes whose sentence is said in the window's language (Live Assist's refusals, shown as they come).
+/// The codes whose sentence is said in the window's language (Live Assist's refusals, shown as they come), with the
+/// assistant's name as `ca_names` says (`words::named`).
 pub const TRANSLATED_CODES: [&str; 3] = ["budget_exhausted", "session_active", "session_ended"];
 
 /// `409 audio_in_trash` (Transcribe again, a copy, an export of a recording whose audio is in the Trash), in the app's
@@ -159,7 +160,7 @@ fn server_text(status: u16, message: &str, code: Option<&str>, retry_after_secs:
     // The app's own sentence. Live Assist's in the window's language (its windows say them as they come); the others
     // stay English, as pages still match some of them by their words (src/lib/improve.ts).
     if let Some(text) = code.and_then(code_text) {
-        return if code.is_some_and(|c| TRANSLATED_CODES.contains(&c)) { crate::words::tr(text) } else { text.to_string() };
+        return if code.is_some_and(|c| TRANSLATED_CODES.contains(&c)) { crate::words::tr(&crate::words::named(text)) } else { text.to_string() };
     }
     if code == Some("too_many_attempts") {
         let wait = retry_after_secs.map(crate::account::wait_text).unwrap_or_else(|| "a few minutes".into());
@@ -336,8 +337,11 @@ mod server_text_tests {
         let catalogue: std::collections::HashMap<String, String> = serde_json::from_str(include_str!("../../src/i18n/ur.json")).unwrap();
         for code in super::TRANSLATED_CODES {
             let sentence = super::code_text(code).unwrap_or_else(|| panic!("{code} has a sentence"));
-            assert!(crate::words::known().iter().any(|k| k == sentence), "in src/i18n/coreWords.json: {sentence}");
-            assert!(catalogue.get(sentence).is_some_and(|ur| !ur.chars().any(|c| c.is_ascii_alphabetic())), "Urdu, no Latin word: {sentence}");
+            // In both names (ca_names on and off).
+            for sentence in [sentence.to_string(), crate::assist::stop::named(sentence, false)] {
+                assert!(crate::words::known().contains(&sentence), "in src/i18n/coreWords.json: {sentence}");
+                assert!(catalogue.get(&sentence).is_some_and(|ur| !ur.chars().any(|c| c.is_ascii_alphabetic())), "Urdu, no Latin word: {sentence}");
+            }
         }
         assert!(!super::TRANSLATED_CODES.contains(&"busy") && !super::TRANSLATED_CODES.contains(&"needs_transcription_key"));
         assert_eq!(server(409, "x", Some("busy")).to_string(), "The transcript is being improved. Try again when it is done.");
@@ -391,6 +395,7 @@ mod server_text_tests {
         }
         assert_eq!(server(402, "Allowance used", Some("budget_exhausted")).to_string(), "This month's Live Assist time is used up. Captions go on.");
         assert_eq!(server(409, "Active", Some("session_active")).to_string(), "Live Assist is already running for you on another device.");
+        assert_eq!(crate::assist::stop::named(super::code_text("session_ended").unwrap(), true), "This Call Assistant session has ended.", "with ca_names");
         // The AI answers (the server's real sentences name the vendor and its key).
         let views = server(409, "Claude declined to write the views for this transcript.", Some("views_unavailable"));
         assert_eq!(views.to_string(), "The other views of this transcript aren't available yet: the transcript must be finished, and AI must be set up on the server.");

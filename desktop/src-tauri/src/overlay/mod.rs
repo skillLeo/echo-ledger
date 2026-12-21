@@ -461,16 +461,18 @@ impl OverlaySetup {
     }
 }
 
-fn title(label: &str) -> &'static str {
+/// A floating window's title (screen readers and the system's window lists say it), the card's with the assistant's
+/// name as `ca_names` says when it is built (`words::named`).
+fn title(label: &str) -> String {
     match label {
-        OVERLAY => "EchoLedger captions",
-        crate::translate::WINDOW => "EchoLedger Live Translate",
-        DICTATION => "EchoLedger dictation",
-        PILL => "EchoLedger recording controls",
-        REVIEW => "EchoLedger after a call",
-        MIC_PROMPT => "EchoLedger microphone prompt",
-        ASSIST => "EchoLedger Live Assist",
-        _ => "EchoLedger",
+        OVERLAY => "EchoLedger captions".into(),
+        crate::translate::WINDOW => "EchoLedger Live Translate".into(),
+        DICTATION => "EchoLedger dictation".into(),
+        PILL => "EchoLedger recording controls".into(),
+        REVIEW => "EchoLedger after a call".into(),
+        MIC_PROMPT => "EchoLedger microphone prompt".into(),
+        ASSIST => crate::words::named("EchoLedger Call Assistant"),
+        _ => "EchoLedger".into(),
     }
 }
 

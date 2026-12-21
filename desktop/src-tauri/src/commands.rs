@@ -4903,7 +4903,7 @@ pub fn pinned_for_set(label: &str, which: Option<crate::privacy::share::Pinned>,
 #[tauri::command]
 pub fn privacy_share_tip_once(window: WebviewWindow, app: AppHandle, session: String) -> AppResult<bool> {
     if window.label() != crate::privacy::ASSIST {
-        return Err(AppError::msg("Only the Live Assist card can ask this."));
+        return Err(AppError::msg(crate::words::named("Only the Call Assistant card can ask this.")));
     }
     Ok(app.state::<crate::privacy::Privacy>().share_tip_once(&session))
 }

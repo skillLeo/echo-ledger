@@ -384,7 +384,7 @@ async fn a_503_is_said_on_the_card_and_a_426_ends_the_session_in_plain_words() {
     wait_for("the end", || events.all().iter().any(|e| matches!(e, AssistEvent::Ended(_)))).await;
     let ended = events.all().into_iter().find_map(|e| if let AssistEvent::Ended(reason) = e { Some(reason) } else { None }).unwrap();
     assert_eq!(ended, EndReason::AppUpdateRequired);
-    assert_eq!(session::end_sentence(&ended), Some("Live Assist needs the latest version of the app."));
+    assert_eq!(session::end_sentence(&ended).as_deref(), Some("Live Assist needs the latest version of the app."));
     let (sent, _) = events.card();
     assert_eq!(sent.last().unwrap()["message"], "Live Assist needs the latest version of the app.");
 }

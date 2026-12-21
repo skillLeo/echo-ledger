@@ -685,7 +685,9 @@ async fn a_relay_without_the_pinned_key_is_refused_in_plain_words() {
     let _session = client::spawn(wrong, refresh, quick(), events.sink());
     events.wait_for("the refusal", |e| *e == AssistEvent::Ended(EndReason::Insecure)).await;
     assert_eq!(*calls.lock().unwrap(), 0);
-    assert_eq!(desktop_lib::net::pinning::RELAY_INSECURE, "Live Assist could not make a secure connection.");
+    // Said through words::named: "Live Assist" while ca_names is off (assist::session::end_sentence).
+    assert_eq!(desktop_lib::net::pinning::RELAY_INSECURE, "Call Assistant could not make a secure connection.");
+    assert_eq!(desktop_lib::assist::session::end_sentence(&EndReason::Insecure).as_deref(), Some("Live Assist could not make a secure connection."));
 }
 
 fn running(handle: client::AssistHandle) -> desktop_lib::assist::Running {
