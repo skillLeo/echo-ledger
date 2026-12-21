@@ -1,6 +1,7 @@
 //! Screen help's secrets check (plan V23-17): before a picture of a window goes to the relay, the text read on it (and
 //! the typed question and any pinned files) is checked for the strong shapes of a secret: a private key block, a cloud
-//! or API key, a `password=` line. A match makes the card ask "This screen seems to show a password or key. Send it
+//! or API key, a `password=` line, an address with its password (`postgres://app:…@db`), an environment file's secret
+//! or token line. A match makes the card ask "This screen seems to show a password or key. Send it
 //! anyway?" first. Only strong patterns: a word like "password" alone never asks. Nothing found here is kept or logged.
 
 use std::sync::LazyLock;
@@ -37,6 +38,19 @@ static PASSWORD: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(r#"(?i)(password|passwd|pwd)["']?\s*([:=])\s*(?:"([^"\s*•]{4,})"|'([^'\s*•]{4,})'|([^\s"'*•,;&]+))"#).ok()
 });
 
+/// A database or service address with its password in it (`postgres://app:…@db:5432/shop`, `mongodb+srv://…`,
+/// `redis://:…@cache`, `amqp://…`): group 1 is the password.
+static URL_PASSWORD: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s:/@]*:([^\s@/]+)@[^\s@/]").ok());
+
+/// An environment file's line (an editor's line number, spaces and `export` may come first): group 1 the name, group 2
+/// the `=` with any spaces around it, group 3 the value.
+static ENV_ASSIGNMENT: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?m)^[ \t]*(?:\d+[ \t]+)?(?:export[ \t]+)?([A-Z][A-Z0-9_]*)([ \t]*=[ \t]*)(\S+)").ok());
+
+/// The names of an environment file's secrets: these, or any name ending in `_` and one of them (`JWT_SECRET`,
+/// `GITHUB_TOKEN`, `AWS_SECRET_ACCESS_KEY`); and Laravel's `APP_KEY`.
+const SECRET_NAMES: [&str; 6] = ["SECRET", "TOKEN", "SECRET_KEY", "API_KEY", "PRIVATE_KEY", "ACCESS_KEY"];
+
 /// What comes before the key on an environment file's line, as a screenshot shows it: spaces, an editor's line number,
 /// `export`.
 static ENV_LINE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^\s*(?:\d+\s+)?(?:export\s+)?$").ok());
@@ -54,12 +68,33 @@ fn is_name(text: &str) -> bool {
     text.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+/// A value that only stands for one kept elsewhere (pure): `${SECRET}`, `$DB_PASS`, `{{ secrets.TOKEN }}`, `%s`,
+/// `<password>`, or one masked (`***`, `••••`).
+fn placeholder(value: &str) -> bool {
+    let v = value.trim_matches(['"', '\'']);
+    v.is_empty()
+        || v.starts_with("${")
+        || v.starts_with("{{")
+        || v.starts_with('%')
+        || (v.starts_with('$') && is_name(&v[1..]))
+        || (v.starts_with('<') && v.ends_with('>'))
+        || v.chars().all(|c| matches!(c, '*' | '•'))
+}
+
+/// A variable named after the password (`hashedPassword`, `new_password`, `passwordHash`): letters and underscores
+/// only, the key word in it and more besides. A password with digits or symbols is never one.
+fn named_after(value: &str, word: &str) -> bool {
+    value.len() > word.len() && value.chars().all(|c| c.is_ascii_alphabetic() || c == '_') && value.to_lowercase().contains(&word.to_lowercase())
+}
+
 /// Whether the unquoted value after a password key is one (pure). Only clear code shapes are not:
 /// - the key word itself (`password=password`, `login(password=password)`);
 /// - a type after `:` (`password: string`, `password: Option<String>`);
 /// - a name closing a parameter list (`check(password=pw)`);
 /// - a call, an index, a method or a field (`getenv(…)`, `os.environ[…]`, `$request->input(…)`, `req.body.password`),
-///   a variable (`$password`, `${SECRET}`) or a word such as `null`.
+///   a variable (`$password`, `${SECRET}`) or a word such as `null`;
+/// - a variable named after it (`password: hashedPassword`, `user.password = newPassword;`), but for an environment
+///   file's own upper-case key.
 ///
 /// A connection string's password (`Server=x;Pwd=abc;`, `?user=a&password=b`) and anything on an environment file's
 /// line that isn't a call, an index or a variable are always values, as is every other word, with digits or symbols
@@ -98,7 +133,31 @@ fn unquoted_is_secret(text: &str, word: &regex::Match, separator: &str, value: &
         return false;
     }
     let env_line = separator == "=" && ENV_LINE.as_ref().is_some_and(|re| re.is_match(&text[line_start..key_start]));
-    env_line || !FIELD.as_ref().is_some_and(|re| re.is_match(v))
+    // A variable named after it is code, but for an environment file's own key (`DB_PASSWORD=MyPasswordValue`).
+    let named = named_after(bare.trim_end_matches(';'), word.as_str());
+    let env_key = !text[key_start..word.end()].chars().any(|c| c.is_ascii_lowercase());
+    (env_line && (env_key || !named)) || !(FIELD.as_ref().is_some_and(|re| re.is_match(v)) || named)
+}
+
+/// An address that carries its password (`scheme://user:password@host`), never one standing for it elsewhere.
+fn shows_url_password(text: &str) -> bool {
+    URL_PASSWORD.as_ref().is_some_and(|re| re.captures_iter(text).any(|c| c.get(1).is_some_and(|p| !placeholder(p.as_str()))))
+}
+
+/// An environment file's secret or token line with its value (`JWT_SECRET=…`, `GITHUB_TOKEN=…`, `APP_KEY=base64:…`):
+/// never an empty one, one standing for a value kept elsewhere, or code reading it (a call, an index, or a field after
+/// a spaced `=`, as code writes it; an environment file's `KEY=a.b.c` is a value).
+fn shows_env_secret(text: &str) -> bool {
+    ENV_ASSIGNMENT.as_ref().is_some_and(|re| {
+        re.captures_iter(text).any(|c| {
+            let (Some(name), Some(equals), Some(value)) = (c.get(1).map(|m| m.as_str()), c.get(2).map(|m| m.as_str()), c.get(3).map(|m| m.as_str())) else { return false };
+            let named = name == "APP_KEY" || SECRET_NAMES.iter().any(|s| name == *s || name.strip_suffix(s).is_some_and(|rest| rest.ends_with('_')));
+            let quoted = value.starts_with(['"', '\'']);
+            let v = value.trim_end_matches(';').trim_matches(['"', '\'']);
+            let field = equals != "=" && !quoted && FIELD.as_ref().is_some_and(|re| re.is_match(v));
+            named && v.chars().count() >= 4 && !placeholder(v) && !NO_VALUE.contains(&v.to_lowercase().as_str()) && !v.contains(['(', '[']) && !v.contains("->") && !field
+        })
+    })
 }
 
 fn shows_password(text: &str) -> bool {
@@ -112,7 +171,7 @@ fn shows_password(text: &str) -> bool {
 
 /// Whether `text` shows something with a secret's strong shape.
 pub fn looks_secret(text: &str) -> bool {
-    !text.is_empty() && (PATTERNS.iter().any(|p| p.is_match(text)) || shows_password(text))
+    !text.is_empty() && (PATTERNS.iter().any(|p| p.is_match(text)) || shows_password(text) || shows_url_password(text) || shows_env_secret(text))
 }
 
 #[cfg(test)]
@@ -150,6 +209,25 @@ mod tests {
             "Server=x;Pwd=abc;".to_string(),
             "Data Source=db;User Id=sa;Password=Summer;".to_string(),
             "postgres://db?user=app&password=letmein&sslmode=require".to_string(),
+            // An address with its password in it, for any database or service.
+            "DATABASE_URL=postgres://app:s3cretpw@db.internal:5432/shop".to_string(),
+            "mysql://root:hunter2@127.0.0.1/orders".to_string(),
+            format!("const uri = \"{}://admin:Pa55word@cluster0.mongodb.net/test\";", ["mongodb", "srv"].join("+")),
+            "REDIS_URL=redis://:cachepass@cache:6379/0".to_string(),
+            "amqp://guest:rabbitpw@queue:5672/".to_string(),
+            "postgresql://app:pa$$word@db/shop".to_string(),
+            // An environment file's secret and token lines, Laravel's key too.
+            format!("APP_KEY=base64:{}", "c2VjcmV0LWtleS1mb3ItdGVzdGluZy1vbmx5LTEyMzQ1Ng=="),
+            "JWT_SECRET=zq81-made-up-value".to_string(),
+            "  4  STRIPE_WEBHOOK_SECRET=\"made-up-signing-value\"".to_string(),
+            "export GITHUB_TOKEN=made-up-token-value".to_string(),
+            "SLACK_BOT_TOKEN=made.up.value".to_string(),
+            "AWS_SECRET_ACCESS_KEY=madeUpValue/WithSlash+Plus".to_string(),
+            "SECRET_KEY = 'django-made-up-value'".to_string(),
+            // A password that is a word with digits is a value, even beside the key word; an environment file's key
+            // holds a value whatever it reads like.
+            "password = MyPassword1".to_string(),
+            "DB_PASSWORD=MyPasswordValue".to_string(),
         ]
     }
 
@@ -191,6 +269,30 @@ mod tests {
             "password = password",
             // Text in other scripts before the key never trips the reading of it.
             "پاس ورڈ password: string",
+            // A variable named after it: code.
+            "password: hashedPassword",
+            "user.password = newPassword;",
+            "$user->password = $new_password;",
+            "password = passwordHash",
+            // An address whose password stands for one kept elsewhere, or with none.
+            "DATABASE_URL=postgres://app:${DB_PASSWORD}@db:5432/shop",
+            "postgres://app:$DB_PASSWORD@db/shop",
+            "mongodb://admin:***@cluster0/test",
+            "redis://cache:6379/0",
+            "https://example.com:8080/login",
+            "postgres://%s:%s@%s/%s",
+            "amqp://guest:<password>@queue:5672/",
+            // Secret and token lines with no value, a placeholder, or code reading it.
+            "JWT_SECRET=",
+            "GITHUB_TOKEN=${{ secrets.GITHUB_TOKEN }}",
+            "API_TOKEN=$TOKEN",
+            "CLIENT_SECRET=***",
+            "SECRET_KEY = os.environ[\"SECRET_KEY\"]",
+            "API_KEY = os.getenv(\"API_KEY\")",
+            "ACCESS_TOKEN = settings.ACCESS_TOKEN",
+            "APP_KEY=",
+            "MAX_TOKENS=4096",
+            "PUSHER_APP_KEY=null",
         ] {
             assert!(!looks_secret(text), "{text}");
         }
