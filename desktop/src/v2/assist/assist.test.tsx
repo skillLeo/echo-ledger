@@ -729,6 +729,8 @@ describe("the shown report", () => {
     expect(calls[0].suggestionId).toBe("s1");
     expect(typeof calls[0].renderMs).toBe("number");
     expect(calls[0].renderMs as number).toBeGreaterThanOrEqual(0);
+    // V23-25: the paint's wall-clock moment, for the core's end-to-end time.
+    expect(Math.abs((calls[0].paintedAtMs as number) - Date.now())).toBeLessThan(5_000);
   });
 });
 

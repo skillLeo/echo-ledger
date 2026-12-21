@@ -567,6 +567,9 @@ downgrade: `max → deep → balanced → fast → captions_only`, with `reason`
   no viewer role; a phone shows Live Assist only for its own sessions.
 - The app reports when a suggestion was first drawn with `POST /api/assist/sessions/{id}/suggestions/{suggestionId}/action`
   `{"action": "shown", "render_ms": 412}` (time from the relay's `suggestion_start` to the first text on screen).
+  The desktop app (V23-25) adds `"e2e_ms": 1150` when it knows it: from the other side's last voiced moment (their
+  audio above about -36 dBFS) to the first word painted, numbers only. It is left out when either moment is unknown or
+  the gap is over a minute; a server that does not read it ignores it (unknown fields are dropped).
 
 Rules: a suggestion is never triggered from the `me` channel; a speculative start on an `other` partial that looks
 like a question (≥ 128 ms of silence) is cancelled and restarted if they keep talking within 700 ms; a balanced draft
