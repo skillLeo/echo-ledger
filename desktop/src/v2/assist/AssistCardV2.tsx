@@ -17,7 +17,7 @@ import type { HintLevel, SendKind } from "./adapter";
 import type { AssistCardActions } from "./AssistCard";
 import { fitWholeLines } from "./AssistCard";
 import { PracticeArea } from "./practice";
-import { errorText, modeNote, offerQuestion, sessionActiveWords, shown, type CardState, type Suggestion } from "./card";
+import { errorText, modeNote, offerQuestion, practiceHolds, sessionActiveWords, shown, type CardState, type Suggestion } from "./card";
 
 /** The marks a key word comes in (⟦ ⟧, CA-A3) or, from an older relay, bold (`**`). */
 const KEY = /(⟦[^⟦⟧]+⟧|\*\*[^*]+\*\*)/;
@@ -237,7 +237,9 @@ export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, sh
     return () => resized?.disconnect();
   });
 
-  const s = shown(state);
+  // A practice's answer to its question waits until the person has said theirs (V23-08): nothing of it shows before.
+  const held = practiceHolds(state);
+  const s = held ? null : shown(state);
   const controls = state.thinking.waits !== null;
   const writing = s?.status === "streaming";
   // In a practice the question is in its own area above: the hint never says it twice.
@@ -246,7 +248,9 @@ export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, sh
   // A practice that asked every question shows Practice done alone.
   const done = state.practice && !!state.practiceDone;
   const captionsOnly = state.mode === "captions_only";
-  const older: Suggestion[] = state.suggestions.filter((x) => x.id !== state.shownId && x.text && x.status === "done").reverse();
+  const older: Suggestion[] = state.suggestions
+    .filter((x) => x.id !== state.shownId && x.text && x.status === "done" && !(held && x.turnId && x.turnId === state.practiceQuestion?.turnId))
+    .reverse();
   const note = state.modeChange ? modeNote(state.modeChange.mode, state.modeChange.reason) : null;
   const errorLine = state.error ? errorText(state.error) : "";
   const error = state.error && <p className="el-field__error" role="alert" dir={lineDir(errorLine)}>{errorLine}</p>;
@@ -326,7 +330,7 @@ export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, sh
               <button type="button" role="menuitem" className="el-assist__item" aria-haspopup="menu" disabled={captionsOnly} onClick={() => setMenu("style")}>
                 {t("Style")}<span className="el-assist__more" aria-hidden="true"> ›</span>
               </button>
-              <button type="button" role="menuitem" className="el-assist__item" aria-haspopup="menu" disabled={!asked || captionsOnly} onClick={() => setMenu("explain")}>
+              <button type="button" role="menuitem" className="el-assist__item" aria-haspopup="menu" disabled={!asked || captionsOnly || held} onClick={() => setMenu("explain")}>
                 {t("Explain the question in")}<span className="el-assist__more" aria-hidden="true"> ›</span>
               </button>
               <button type="button" role="menuitem" className="el-assist__item" disabled={!hasAnswer} onClick={pick(() => s && actions.onCopy(plainAnswer(s.text)))}>{t("Copy answer")}</button>
@@ -385,6 +389,8 @@ export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, sh
                 <Answer text={s.text} rtlWindow={rtlWindow} />
               ) : writing ? (
                 <p className="el-caption">{t("Writing a suggestion")}</p>
+              ) : held ? (
+                <p className="el-caption el-assist__practice-hold" role="status">{t("Answer out loud first. A suggestion shows after you've answered.")}</p>
               ) : state.skipped ? (
                 <p className="el-caption">{t("No reply needed")}</p>
               ) : !state.error ? (
@@ -440,7 +446,7 @@ export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, sh
             {chips.shorter && <Button size="sm" disabled={!hasAnswer} onClick={() => send("shorter")}>{t("Shorter")}</Button>}
             {chips.detailed && <Button size="sm" disabled={!hasAnswer} onClick={() => send("detailed")}>{t("More detail")}</Button>}
             {chips.deeper && <Button size="sm" disabled={!hasAnswer} onClick={() => send("deeper")}>{t("Go deeper")}</Button>}
-            <Button size="sm" variant="primary" className="el-assist__help" disabled={helpWaiting} onClick={() => send("help_now")}>{t("Help me now")}</Button>
+            <Button size="sm" variant="primary" className="el-assist__help" disabled={helpWaiting || held} onClick={() => send("help_now")}>{t("Help me now")}</Button>
           </div>
         )}
         {screenHelp}

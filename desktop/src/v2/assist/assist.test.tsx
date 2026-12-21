@@ -791,6 +791,7 @@ describe("practice on the card (V23-08)", () => {
   const PRACTICE_READY: AssistMessage = { type: "ready", session_id: "as-p", mode: "fast", requested_mode: "fast", allowed_modes: ["fast"], resumed: false, practice: true, meeting_type: "interview" };
   const question = (index: number, text: string): AssistMessage => ({ type: "practice_question", question_id: `pq-${index}`, turn_id: `q-${index}`, index, total: 8, text });
   const DONE: AssistMessage = { type: "practice_done", asked: 8 };
+  const end = (id: string): AssistMessage => ({ type: "suggestion_end", suggestion_id: id, status: "done" });
   const cardActions = () => ({ onSend: vi.fn(), onMode: vi.fn(), onHint: vi.fn(), onThinking: vi.fn(), onMute: vi.fn(), onHide: vi.fn(), onCopyConsent: vi.fn(), onStartOffer: vi.fn(),
     onDismissOffer: vi.fn(), onEndAndStart: vi.fn(), onKeepRunning: vi.fn(), onPracticeNext: vi.fn(), onPracticeAgain: vi.fn() });
 
@@ -798,13 +799,20 @@ describe("practice on the card (V23-08)", () => {
     const waiting = play([PRACTICE_STARTED, PRACTICE_READY]);
     expect(waiting).toMatchObject({ practice: true, prepId: "pr1", practiceQuestion: null, practiceDone: null, practiceAsking: false });
     const one = play([question(1, "Tell me about yourself?")], waiting);
-    expect(one.practiceQuestion).toEqual({ id: "pq-1", index: 1, total: 8, text: "Tell me about yourself?" });
+    expect(one.practiceQuestion).toEqual({ id: "pq-1", turnId: "q-1", index: 1, total: 8, text: "Tell me about yourself?" });
     expect(one.turns["q-1"]).toBe("Tell me about yourself?");
-    // Next pressed: it waits for the relay; its answer (a question, an error, done) lets it be pressed again.
+    // Next pressed: it waits for the relay; its answer (a question, an error that answers it, done) lets it be pressed again.
     const asking = reduce(one, { type: "practice_asked" });
     expect(asking.practiceAsking).toBe(true);
     expect(play([question(2, "Why this role?")], asking)).toMatchObject({ practiceAsking: false, practiceQuestion: { index: 2 } });
-    expect(play([{ type: "error", code: "practice_busy", message: "x", retry: true, suggestion_id: null, in_reply_to: 9, fatal: false }], asking).practiceAsking).toBe(false);
+    const answering = { type: "error", code: "practice_busy", message: "x", retry: true, suggestion_id: null, in_reply_to: 9, fatal: false, answers: "practice_next" } as AssistMessage;
+    expect(play([answering], asking)).toMatchObject({ practiceAsking: false, practiceStuck: true });
+    // Any other error (a suggestion's, a turn's) leaves it waiting.
+    expect(play([{ type: "error", code: "provider_timeout", message: "x", retry: true, suggestion_id: "h1", in_reply_to: null, fatal: false }], asking).practiceAsking).toBe(true);
+    expect(play([{ type: "error", code: "rate_limited", message: "x", retry: true, suggestion_id: null, in_reply_to: 4, fatal: false }], asking).practiceAsking).toBe(true);
+    // No answer at all for a long while (a lost connection): it may be pressed again.
+    expect(reduce(asking, { type: "practice_wait_over" })).toMatchObject({ practiceAsking: false, practiceStuck: true });
+    expect(reduce(one, { type: "practice_wait_over" })).toBe(one);
     expect(reduce(asking, { type: "local_error", text: "Live Assist isn't running." }).practiceAsking).toBe(false);
     const done = play([DONE, { type: "ended", reason: "practice_done" }], asking);
     expect(done).toMatchObject({ practiceQuestion: null, practiceDone: { asked: 8 }, practiceAsking: false, ended: true });
@@ -844,6 +852,68 @@ describe("practice on the card (V23-08)", () => {
     });
   }
 
+  for (const v2 of [false, true]) {
+    const Card = v2 ? AssistCardV2 : AssistCard;
+    it(`${v2 ? "card v2" : "the card"}: the answer to the question waits until the person has said theirs`, () => {
+      const a = cardActions();
+      const asked = play([PRACTICE_STARTED, PRACTICE_READY, question(2, "Why do you want this role?"), start("h1", { turn_id: "q-2" }), token("h1", "Say what you like about the team."), end("h1")]);
+      const { rerender } = render(<Card state={asked} hint="full" muted={false} actions={a} />);
+      // Hidden before: no answer, no rewrite of it, Help me now waits; the card says why.
+      expect(screen.queryByText("Say what you like about the team.")).toBeNull();
+      expect(screen.getByText("Answer out loud first. A suggestion shows after you've answered.")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Help me now" })).toBeDisabled();
+      // Their own partial words, or the other side's, aren't an answer yet.
+      const partial = play([{ type: "turn", turn_id: "m-1", channel: "me", text: "I like", final: false }], asked);
+      rerender(<Card state={partial} hint="full" muted={false} actions={a} />);
+      expect(screen.queryByText("Say what you like about the team.")).toBeNull();
+      // Shown after their final turn.
+      const answered = play([{ type: "turn", turn_id: "m-1", channel: "me", text: "I like building payments.", final: true }], partial);
+      rerender(<Card state={answered} hint="full" muted={false} actions={a} />);
+      expect(screen.getByText("Say what you like about the team.")).toBeInTheDocument();
+      expect(screen.queryByText("Answer out loud first. A suggestion shows after you've answered.")).toBeNull();
+      expect(screen.getByRole("button", { name: "Help me now" })).toBeEnabled();
+      // The next question holds its answer back again.
+      const next = play([question(3, "Where do you see yourself?"), start("h2", { turn_id: "q-3" }), token("h2", "Talk about growing as a lead."), end("h2")], answered);
+      rerender(<Card state={next} hint="full" muted={false} actions={a} />);
+      expect(screen.queryByText("Talk about growing as a lead.")).toBeNull();
+      expect(screen.getByText("Answer out loud first. A suggestion shows after you've answered.")).toBeInTheDocument();
+      // A call's card never holds anything back.
+      cleanup();
+      render(<Card state={play([STARTED, READY, start("h1", { turn_id: "t-1" }), token("h1", "Say what you like about the team."), end("h1")])} hint="full" muted={false} actions={cardActions()} />);
+      expect(screen.getByText("Say what you like about the team.")).toBeInTheDocument();
+    });
+
+    it(`${v2 ? "card v2" : "the card"}: Next question sits at the end of the Your turn line, whatever the question's length`, () => {
+      for (const text of ["Why?", "Tell me about a time you disagreed with a decision your manager made, what you did about it, and what happened after that."]) {
+        render(<Card state={play([PRACTICE_STARTED, PRACTICE_READY, question(2, text)])} hint="full" muted={false} actions={cardActions()} />);
+        const area = screen.getByTestId("practice-question");
+        const next = within(area).getByRole("button", { name: "Next question" });
+        const head = next.parentElement!;
+        expect(head).toHaveClass("el-assist__practice-head");
+        expect(head).toHaveTextContent("Your turn · Question 2 of 8");
+        expect(head).not.toHaveTextContent(text);
+        // The question comes after the line, so its length never moves the button.
+        expect(head.compareDocumentPosition(within(area).getByText(text)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        cleanup();
+      }
+    });
+  }
+
+  it("the card's Practice done leaves nothing to tune: no mode, hints, mute or minutes", () => {
+    const state = play([PRACTICE_STARTED, PRACTICE_READY, { type: "budget", seconds_left: 1200, seconds_total: 1800 }, question(1, "Why?")]);
+    const { rerender } = render(<AssistCard state={state} hint="full" muted={false} actions={cardActions()} />);
+    expect(screen.getByRole("button", { name: /Mute 60 s/ })).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toBeInTheDocument();
+    rerender(<AssistCard state={play([DONE, { type: "ended", reason: "practice_done" }], state)} hint="full" muted={false} actions={cardActions()} />);
+    expect(screen.getByTestId("practice-done")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Mute 60 s|Muted for 60 s/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Mode:/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Hints:/ })).toBeNull();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    // Its × (End practice) and Minimize stay where they were.
+    expect(screen.getByRole("button", { name: "End practice" })).toBeInTheDocument();
+  });
+
   it("before question 1 it says it is coming; a call's card has no practice area", () => {
     render(<AssistCard state={play([PRACTICE_STARTED, PRACTICE_READY])} hint="full" muted={false} actions={cardActions()} />);
     expect(screen.getByTestId("practice-waiting")).toHaveTextContent("Getting your first question…");
@@ -851,11 +921,16 @@ describe("practice on the card (V23-08)", () => {
     render(<AssistCard state={play([PRACTICE_STARTED])} hint="full" muted={false} actions={cardActions()} />);
     expect(screen.getByTestId("practice-waiting")).toHaveTextContent("Connecting…");
     cleanup();
-    // An error before question 1 (the relay couldn't write it): the person can ask again.
+    // An error that answers question 1 (the relay couldn't write it): the person can ask again.
     const a = cardActions();
-    render(<AssistCard state={play([PRACTICE_STARTED, PRACTICE_READY, { type: "error", code: "provider_error", message: "x", retry: true, suggestion_id: null, in_reply_to: 2, fatal: false }])} hint="full" muted={false} actions={a} />);
+    const failed = { type: "error", code: "provider_unavailable", message: "x", retry: true, suggestion_id: null, in_reply_to: null, fatal: false };
+    render(<AssistCard state={play([PRACTICE_STARTED, PRACTICE_READY, { ...failed, answers: "practice_next" } as AssistMessage])} hint="full" muted={false} actions={a} />);
     fireEvent.click(within(screen.getByTestId("practice-waiting")).getByRole("button", { name: "Next question" }));
     expect(a.onPracticeNext).toHaveBeenCalledTimes(1);
+    cleanup();
+    // Any other error: still waiting for question 1, no Next question.
+    render(<AssistCard state={play([PRACTICE_STARTED, PRACTICE_READY, failed as AssistMessage])} hint="full" muted={false} actions={cardActions()} />);
+    expect(within(screen.getByTestId("practice-waiting")).queryByRole("button", { name: "Next question" })).toBeNull();
     cleanup();
     render(<AssistCard state={play([STARTED, READY])} hint="full" muted={false} actions={cardActions()} />);
     expect(screen.queryByTestId("practice-waiting")).toBeNull();

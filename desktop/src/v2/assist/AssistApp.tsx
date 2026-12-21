@@ -34,7 +34,12 @@ type Action =
   | { type: "session_active_dismissed" }
   | { type: "thinking_chosen"; level: Thinking }
   /** Practice's Next question was pressed: it waits for the relay's answer. */
-  | { type: "practice_asked" };
+  | { type: "practice_asked" }
+  /** No question came for a long while (a lost connection): Next question may be pressed again. */
+  | { type: "practice_wait_over" };
+
+/** How long Next question waits for a question before it may be pressed again (the relay's answer usually comes in seconds). */
+export const PRACTICE_WAIT_MS = 30_000;
 
 export function reduce(state: CardState, a: Action): CardState {
   switch (a.type) {
@@ -48,7 +53,8 @@ export function reduce(state: CardState, a: Action): CardState {
     case "session_active_dismissed": return { ...state, sessionActive: null, pendingStart: null };
     // Chosen on the card: shown at once; the relay's `thinking` confirms it from its next answer on.
     case "thinking_chosen": return { ...state, thinking: { ...state.thinking, level: a.level } };
-    case "practice_asked": return { ...state, practiceAsking: true, error: null };
+    case "practice_asked": return { ...state, practiceAsking: true, practiceStuck: false, error: null };
+    case "practice_wait_over": return state.practiceAsking ? { ...state, practiceAsking: false, practiceStuck: true } : state;
     default: return cardReducer(state, a);
   }
 }
@@ -125,7 +131,13 @@ export default function AssistApp() {
   }, []);
   // live_assist alone: the card is the same in classic and the new design (classic reaches it from its Record page).
   const on = fixture || ui.flags.live_assist;
-  useHitRegions([on, state.shownId, state.captions.length, state.modeChange, concealed, hidden, state.practiceQuestion?.id, state.practiceDone, state.ended]);
+  useHitRegions([on, state.shownId, state.captions.length, state.modeChange, concealed, hidden, state.practiceQuestion?.id, state.practiceDone, state.ended, state.practiceSpoke, state.practiceStuck]);
+  // Next question waits for the relay's answer; one that never comes (a lost connection) lets it be pressed again.
+  useEffect(() => {
+    if (!state.practiceAsking) return;
+    const timer = setTimeout(() => dispatch({ type: "practice_wait_over" }), PRACTICE_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [state.practiceAsking, dispatch]);
   useEffect(() => {
     if (local.mutedUntil <= now) return;
     const t = window.setTimeout(() => setNow(Date.now()), local.mutedUntil - now);

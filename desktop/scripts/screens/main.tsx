@@ -958,7 +958,9 @@ async function render() {
   }
   if (screen === "controls-assist-practice") {
     // V23-08: a practice on the card (card v2 with ca_card_v2 in uiflags, the card before it without): "Your turn ·
-    // Question 2 of 8", the question, its hint and Next question; "&done=1": Practice done with Practice again and Close.
+    // Question 2 of 8" with Next question at its end, the question, and its hint held back while the person is still
+    // answering; "&answered=1": they have said their answer, so the hint shows; "&done=1": Practice done with Practice
+    // again and Close.
     // "&lang=ur": the main window keeps Urdu (the question is the relay's, in the prep's language).
     const urdu = params.get("lang") === "ur";
     if (urdu) localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
@@ -983,7 +985,7 @@ async function render() {
             ? "ایک ⟦ادائیگی⟧ کا مسئلہ بتائیں: کیا ہوا، آپ نے وجہ کیسے ڈھونڈی، اور ⟦نتیجہ⟧ کیا نکلا۔"
             : "Pick one real bug: what broke, how you found the ⟦cause⟧, and the ⟦result⟧. Keep it to a minute." },
           { type: "suggestion_end", suggestion_id: "h2", status: "done" },
-          { type: "turn", turn_id: "m-4", channel: "me", text: urdu ? "میری پچھلی کمپنی میں ادائیگیاں دو بار کٹ رہی تھیں…" : "At my last company, payments were charged twice…", final: false },
+          { type: "turn", turn_id: "m-4", channel: "me", text: urdu ? "میری پچھلی کمپنی میں ادائیگیاں دو بار کٹ رہی تھیں…" : "At my last company, payments were charged twice…", final: params.get("answered") === "1" },
         ];
         if (params.get("done") === "1") messages.push({ type: "practice_done", asked: 8 }, { type: "ended", reason: "practice_done", message: null });
         for (const m of messages) await emit("assist:message", m);
