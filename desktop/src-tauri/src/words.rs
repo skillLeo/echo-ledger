@@ -367,6 +367,8 @@ mod tests {
             crate::permissions::REFUSALS[0],
             crate::permissions::REFUSALS[1],
             crate::permissions::REFUSALS[2],
+            crate::assist::live::PRACTICE_DURING_RECORDING,
+            crate::assist::live::PRACTICE_NO_MICROPHONE,
             "Review Recordings (:count)",
             "Review recordings (:count)",
             "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun",

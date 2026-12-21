@@ -715,3 +715,109 @@ fn live_assist_turned_off_on_the_warning_and_on_again_is_told_of_the_next_refusa
     stream.session_ended(&app, app.last_open(), AAI, Err(KEY_REFUSED.into()));
     assert_eq!(*app.assist.lock().unwrap(), vec!["captions_unavailable", "captions_unavailable"]);
 }
+
+#[test]
+fn practice_hears_on_the_microphone_alone_only_while_nothing_records() {
+    // V23-08: with no recording, practice opens a run of its own (the microphone alone).
+    let app = Recorder::default();
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Captions);
+    assert_eq!(app.opens(), 0, "captions need a recording");
+    stream.want(&app, Feature::Practice);
+    assert_eq!(app.opens(), 1, "practice opens with nothing recording");
+    assert!(stream.practicing());
+    assert_eq!(stream.shown(Feature::Practice), Shown::Connecting);
+    stream.started(&app, app.last_open());
+    assert_eq!(stream.shown(Feature::Practice), Shown::Live);
+    // Its end ends the run at once: the microphone is never on longer than the practice (no linger).
+    stream.end_practice(&app);
+    assert!(app.log().last().is_some_and(|l| l.starts_with("terminate")), "{:?}", app.log());
+    assert!(!stream.practicing());
+    assert_eq!(stream.shown(Feature::Practice), Shown::Off);
+
+    // A recording runs: practice never opens on it (it would hear the call).
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Practice);
+    assert_eq!(app.opens(), 0);
+    assert!(!stream.practicing());
+}
+
+#[test]
+fn a_recording_s_captions_take_the_stream_from_a_practice() {
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    // Practising, nothing records.
+    assert_eq!(desktop_lib::stt::shared::want_steps(&mut plan, Feature::Practice, None, None, t0), Some(vec![Step::Open]));
+    plan.started(t0);
+    // A recording starts and its captions want the stream: the practice's run ends first, then the recording's opens.
+    let steps = desktop_lib::stt::shared::want_steps(&mut plan, Feature::Captions, Some("rec-1"), None, t0 + secs(5)).unwrap();
+    assert_eq!(steps, vec![Step::Terminate, Step::Open]);
+    assert!(!plan.wants(Feature::Practice) && plan.wants(Feature::Captions));
+    // Practice while it records: nothing.
+    assert_eq!(desktop_lib::stt::shared::want_steps(&mut plan, Feature::Practice, Some("rec-1"), None, t0 + secs(6)), None);
+    // A recording that ended opens nothing for its features.
+    let mut plan = StreamPlan::default();
+    assert_eq!(desktop_lib::stt::shared::want_steps(&mut plan, Feature::Assist, Some("rec-2"), Some("rec-2"), t0), None);
+}
+
+#[test]
+fn practice_s_microphone_goes_to_its_socket_alone_and_writes_no_file() {
+    // The run's microphone (audio::mic_only, dictation's too): each chunk becomes 16-bit PCM for the speech engine's
+    // socket, and nothing lands in the temp folder or the working folder (where a recorder would write).
+    let folder = tempfile::tempdir().unwrap();
+    // The temp folder and the working folder are this one while the microphone runs: a file written to either lands
+    // here. (No other test of this file reads them.)
+    let before = (std::env::current_dir().unwrap(), ["TMPDIR", "TMP", "TEMP"].map(|name| (name, std::env::var_os(name))));
+    std::env::set_current_dir(folder.path()).unwrap();
+    for name in ["TMPDIR", "TMP", "TEMP"] {
+        // SAFETY: no other test of this binary reads these variables.
+        unsafe { std::env::set_var(name, folder.path()) };
+    }
+    assert_eq!(std::env::temp_dir().canonicalize().unwrap(), folder.path().canonicalize().unwrap());
+    let (chunks, from_mic) = mpsc::channel();
+    let (sink, mut socket) = tokio::sync::mpsc::unbounded_channel();
+    let level = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let watched = folder.path().to_path_buf();
+    let mic = {
+        let level = level.clone();
+        thread::spawn(move || desktop_lib::audio::mic_only::forward(from_mic, sink, level))
+    };
+    for _ in 0..3 {
+        chunks.send(desktop_lib::audio::types::AudioChunk { channel: desktop_lib::audio::types::Channel::Mic, samples: vec![0.5; 160], ts_ns: None, discontinuity: false }).unwrap();
+    }
+    drop(chunks);
+    mic.join().unwrap();
+    let mut pcm = Vec::new();
+    while let Ok(bytes) = socket.try_recv() {
+        pcm.extend(bytes);
+    }
+    assert_eq!(pcm.len(), 3 * 160 * 2, "every sample reaches the socket");
+    assert_eq!(i16::from_le_bytes([pcm[0], pcm[1]]), desktop_lib::audio::dsp::f32_to_i16(0.5));
+    assert!(f32::from_bits(level.load(std::sync::atomic::Ordering::Relaxed)) > 0.0, "the level is kept");
+    let written: Vec<_> = std::fs::read_dir(&watched).unwrap().flatten().map(|e| e.file_name()).collect();
+    std::env::set_current_dir(&before.0).unwrap();
+    for (name, value) in before.1 {
+        // SAFETY: as above.
+        unsafe {
+            match value {
+                Some(value) => std::env::set_var(name, value),
+                None => std::env::remove_var(name),
+            }
+        }
+    }
+    assert!(written.is_empty(), "no file: {written:?}");
+    // What the practice's path runs names no writer: no recorder, no file, no recording start.
+    let source = [include_str!("../src/audio/mic_only.rs"), practice_run_source()].concat();
+    for writer in ["Recorder", "MonoWav", "File::create", "fs::write", "create_dir", "start_recording", "capture.start", "storage::"] {
+        assert!(!source.contains(writer), "{writer}");
+    }
+}
+
+/// `stt/shared.rs`' practice run, as written.
+fn practice_run_source() -> &'static str {
+    let shared = include_str!("../src/stt/shared.rs");
+    let at = shared.find("async fn open_practice_run(").expect("the practice's run");
+    let body = &shared[at..];
+    &body[..body.find("\n}\n").expect("its end")]
+}

@@ -393,6 +393,7 @@ mod tests {
             captions_were_on: false,
             practice: false,
             practice_begun: false,
+            started: std::time::Instant::now(),
             settings: Default::default(),
         });
         registry.armed().push(armed("prep-stop-kept"));

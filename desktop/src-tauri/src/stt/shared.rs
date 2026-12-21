@@ -452,15 +452,20 @@ pub fn open_failure(e: &AppError) -> OpenFailure {
     }
 }
 
-/// Opens run `hooks.generation` for the running recording: its server session (a v1.1 server gives tokens only for an
-/// open one), a token and one socket per channel, attached to the capture.
-/// Practice's run (V23-08): live captions' token and one socket for the microphone, which opens alone
-/// (`audio::mic_only`: no recording, no file). Its words go to Live Assist as the person's turns ([`PRACTICE_RUN`]).
+/// The token practice hears with: dictation's. Live captions' token needs an open recording session, and a practice
+/// records nothing; dictation's is the microphone alone, as practice is.
+pub const PRACTICE_USE_CASE: &str = "dictation";
+
+/// Practice's run (V23-08): dictation's token ([`PRACTICE_USE_CASE`]) and one socket for the microphone, which opens
+/// alone (`audio::mic_only`: no recording, no file). Its words go to Live Assist as the person's turns
+/// ([`PRACTICE_RUN`]).
 async fn open_practice_run(app: &AppHandle, hooks: RunHooks) -> Result<(), AppError> {
     let state = app.state::<crate::AppState>();
     let generation = hooks.generation;
     let language = state.settings().transcription_language;
-    let senders = state.live.start_shared(app, &[Channel::Mic], &[], 0, None, language, hooks, PRACTICE_RUN.to_string()).await?;
+    // Its words are timed from the practice's start, as its questions are (the report puts each answer after its own).
+    let since_start = state.assist.practice_ms().unwrap_or(0);
+    let senders = state.live.start_shared(app, PRACTICE_USE_CASE, &[Channel::Mic], &[], since_start, None, language, hooks, PRACTICE_RUN.to_string()).await?;
     if !state.stream.is_current(generation) {
         return Ok(());
     }
@@ -492,6 +497,8 @@ pub fn want_steps(plan: &mut StreamPlan, feature: Feature, recording: Option<&st
     Some(steps)
 }
 
+/// Opens run `hooks.generation` for the running recording: its server session (a v1.1 server gives tokens only for an
+/// open one), a token and one socket per channel, attached to the capture.
 async fn open_run(app: &AppHandle, hooks: RunHooks) -> Result<(), AppError> {
     let state = app.state::<crate::AppState>();
     let Some(info) = state.capture.info() else {
@@ -509,7 +516,7 @@ async fn open_run(app: &AppHandle, hooks: RunHooks) -> Result<(), AppError> {
     let language = state.recording_language(&info.client_ref);
     let base_offset_ms = state.capture.elapsed_ms();
     let generation = hooks.generation;
-    let senders = state.live.start_shared(app, &channels, TARGETS, base_offset_ms, session_id, language, hooks, info.client_ref.clone()).await?;
+    let senders = state.live.start_shared(app, "live_captions", &channels, TARGETS, base_offset_ms, session_id, language, hooks, info.client_ref.clone()).await?;
     // Attached only while this run is still the stream's (its Terminate detaches them).
     if state.stream.is_current(generation) {
         for (channel, sink) in senders {

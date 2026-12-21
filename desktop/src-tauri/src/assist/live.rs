@@ -497,7 +497,8 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     // V23-08: practice hears the person on the microphone alone, so never during a recording, and never without the
     // microphone.
     if let Some(refusal) = practice_refusal(practice, running.is_some(), state.permissions_now().microphone == crate::permissions::Access::Denied) {
-        return Err(AppError::msg(refusal));
+        // In the window's language (src/i18n/coreWords.json).
+        return Err(AppError::msg(crate::words::tr(refusal)));
     }
     // This computer's own session (a practice whose card is still open, or a call's): the same offer as the server's.
     if let Some(running) = state.assist.session_id() {
@@ -640,6 +641,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
         captions_were_on,
         practice,
         practice_begun: false,
+        started: Instant::now(),
         settings,
     });
     // A session started: this month's minutes are not used (a used month noted earlier was the plan before a change).
@@ -660,6 +662,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
         title: prep.as_ref().map(|p| p.title.trim().to_string()).filter(|t| !t.is_empty()).or(caller),
         source_app: call.filter(|_| !practice).map(|i| i.source_app),
         started_at: Utc::now(),
+        prep_id: prep.as_ref().map(|p| p.id.clone()),
     };
     for message in card::at_start(&started, meeting_type.as_deref(), &named, budget.message(Instant::now())) {
         state.assist.with(&started.session_id, |r| r.card.record(&message));
@@ -988,6 +991,25 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
                     }
                 });
             }
+            // Practice (V23-08): each question goes to the server with the turns (the report pairs it with the answers
+            // after it); once every one was asked, the session ends and the card stays on Practice done.
+            match &message {
+                ServerMessage::PracticeQuestion(question) => {
+                    let due = state.assist.with(id, |r| {
+                        let at = r.started.elapsed().as_millis() as u64;
+                        r.batch.push(card::TurnRow::practice_question(question, at))
+                    });
+                    if due == Some(true) {
+                        let app = app.clone();
+                        tauri::async_runtime::spawn(async move { flush_turns(&app, false).await });
+                    }
+                }
+                ServerMessage::PracticeDone(_) => {
+                    let (app, id) = (app.clone(), id.to_string());
+                    tauri::async_runtime::spawn(async move { practice_done(&app, &id).await });
+                }
+                _ => {}
+            }
             let Some(mut value) = card::relay_message(&message, meeting_type) else { return };
             // The card's style for this session (the prep's, or the one last used on the card), with its `ready`.
             if value["type"] == "ready" && let Some(level) = state.assist.with(id, |r| r.card.hint_level.clone()) {
@@ -1077,6 +1099,37 @@ async fn finish_end(app: &AppHandle, taken: super::Taken) -> AppResult<()> {
         crate::actions::stop_captions(app);
     }
     ended
+}
+
+/// A practice asked its every question (`practice_done`, V23-08): it ends as the person's own end does (its microphone,
+/// its last turns, the server's report), but its card stays on Practice done (Practice again, Close) until closed.
+async fn practice_done(app: &AppHandle, id: &str) {
+    let state = app.state::<crate::AppState>();
+    // This practice only: a session started meanwhile is never ended for it.
+    let Some(taken) = state.assist.take_session(id) else { return };
+    super::screen_help::session_ended(app, &taken.id);
+    release_stream(app);
+    send_last_turns(app, &taken).await;
+    if let Ok(api) = state.api()
+        && let Err(e) = api.assist_end(&taken.id).await
+        && e.code() != Some("session_ended")
+    {
+        eprintln!("[echoledger] ending a finished Live Assist practice: {e}");
+    }
+    emit(app, &card::ended_message("practice_done", None));
+}
+
+/// A practice that runs ends (its card closed, or a recording's captions need the stream): taken now, so a second
+/// call ends nothing more, and a call's session is never ended for it.
+pub fn end_practice(app: &AppHandle) {
+    if let Some(taken) = app.state::<crate::AppState>().assist.take_practice() {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = finish_end(&app, taken).await {
+                eprintln!("[echoledger] ending a Live Assist practice: {e}");
+            }
+        });
+    }
 }
 
 /// Ends a call's Live Assist at once without sending the turns it hasn't sent yet: a call a contact's Don't record
@@ -1345,16 +1398,8 @@ pub fn hide_card(app: &AppHandle) {
     crate::overlay::make_click_through(app, WINDOW);
     crate::lifecycle::hide(app, WINDOW, "assist");
     let state = app.state::<crate::AppState>();
-    // A practice's card closed: it ends (nothing would bring it back, and it would refuse every start meanwhile). Taken
-    // now, so a second close ends nothing more, and a call's session that started meanwhile is never ended for it.
-    if let Some(taken) = state.assist.take_practice() {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            if let Err(e) = finish_end(&app, taken).await {
-                eprintln!("[echoledger] ending a Live Assist practice: {e}");
-            }
-        });
-    }
+    // A practice's card closed: it ends (nothing would bring it back, and it would refuse every start meanwhile).
+    end_practice(app);
     // Closing the card while it asked about another session is "Keep running".
     if state.assist.pending().is_some() {
         let app = app.clone();
@@ -1691,6 +1736,30 @@ mod tests {
     }
 
     #[test]
+    fn practice_asks_its_first_question_once_and_starts_only_when_it_can_hear() {
+        // V23-08: after the relay's first `ready` the practice asks for question 1; a resumed connection never again.
+        assert!(practice_asks_first(true, false));
+        assert!(!practice_asks_first(true, true), "a reconnect never asks again");
+        assert!(!practice_asks_first(false, false), "a call's session never asks");
+        // Next question is the card's practice_next, in a live session too (the relay answers not_practice there).
+        assert_eq!(frame(send_message("practice_next", false).unwrap()), json!({"type": "practice_next", "seq": 1}));
+        // It hears the microphone alone: never during a recording, never without the microphone.
+        assert_eq!(practice_refusal(true, true, false), Some(PRACTICE_DURING_RECORDING));
+        assert_eq!(practice_refusal(true, false, true), Some(PRACTICE_NO_MICROPHONE));
+        assert_eq!(practice_refusal(true, false, false), None);
+        assert_eq!(practice_refusal(false, true, true), None, "a call's session has its own checks");
+        // Both refusals are said in Urdu too.
+        let ur: serde_json::Value = serde_json::from_str(include_str!("../../../src/i18n/ur.json")).unwrap();
+        for line in [PRACTICE_DURING_RECORDING, PRACTICE_NO_MICROPHONE] {
+            assert!(ur[line].as_str().is_some_and(|u| !u.is_empty()), "{line}");
+        }
+        // The relay's ready asks the first question in the same lock that marks it asked.
+        let live = include_str!("live.rs");
+        let ready = &live[live.find("if practice_asks_first(r.practice, r.practice_begun) {").unwrap()..];
+        assert!(ready[..200].contains("r.practice_begun = true;\n                        r.handle.send(ClientMessage::PracticeNext);"));
+    }
+
+    #[test]
     fn the_prep_is_the_first_context_and_the_card_s_changes_are_settings() {
         let prep = Prep { id: "p1".into(), meeting_type: "interview".into(), title: "Backend role".into(), counterpart: "Sara".into(), hint_level: "full".into(), language_help: "urdu".into(), ..Prep::default() }.completed();
         let first = serde_json::to_value(first_context(Some(&prep), "balanced", &Remembered::default())).unwrap();
@@ -1970,7 +2039,9 @@ mod tests {
         // closing_a_practice_s_card_takes_the_practice_once_and_leaves_a_call_s_session.
         let live = include_str!("live.rs");
         let hide = &live[live.find("pub fn hide_card(").unwrap()..];
-        assert!(hide[..hide.find("\n}\n").unwrap()].contains("if let Some(taken) = state.assist.take_practice()"));
+        assert!(hide[..hide.find("\n}\n").unwrap()].contains("end_practice(app);"));
+        let ends = &live[live.find("pub fn end_practice(").unwrap()..];
+        assert!(ends[..ends.find("\n}\n").unwrap()].contains("if let Some(taken) = app.state::<crate::AppState>().assist.take_practice()"));
         let actions = include_str!("../actions.rs");
         let body = |name: &str| {
             let at = &actions[actions.find(name).unwrap_or_else(|| panic!("{name}"))..];

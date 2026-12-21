@@ -79,6 +79,9 @@ pub struct Running {
     /// Practice asked the relay for its first question (`practice_next` after the first `ready`, V23-08): a resumed
     /// connection never asks again.
     pub practice_begun: bool,
+    /// When the session started on this computer: a practice's answers and questions are timed from it, so the report
+    /// puts each answer after its question (its run opens a moment later).
+    pub started: std::time::Instant,
     /// The settings as the person chose them, whole: every change sends all of them (`context_update` replaces), as
     /// the relay takes them ([`live::for_relay`]).
     pub settings: protocol::Settings,
@@ -125,6 +128,11 @@ impl Registry {
     /// The running session's id and connection.
     pub fn current(&self) -> Option<(String, client::AssistHandle)> {
         self.lock().as_ref().filter(|r| r.handle.is_running()).map(|r| (r.id.clone(), r.handle.clone()))
+    }
+
+    /// How long the running practice has run (ms); none when no practice runs. Its words are timed from its start.
+    pub fn practice_ms(&self) -> Option<u64> {
+        self.lock().as_ref().filter(|r| r.practice).map(|r| r.started.elapsed().as_millis() as u64)
     }
 
     /// Whether the running session is a practice; none when none runs.

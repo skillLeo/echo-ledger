@@ -844,6 +844,24 @@ mod tests {
     }
 
     #[test]
+    fn practice_asks_with_practice_next_and_reads_its_question_and_done() {
+        // V23-08: the relay's contract (services/assist-relay/PROTOCOL.md "practice_next", "practice_question").
+        assert_eq!(sent(&ClientMessage::PracticeNext, 14), json!({"type": "practice_next", "seq": 14}));
+        let (seq, question) = parse(r#"{"type":"practice_question","seq":40,"question_id":"pq-1f3a-9","turn_id":"q-1","index":1,"total":8,"text":"Tell me about a project you are proud of, and what your part in it was?"}"#).unwrap();
+        assert_eq!(seq, Some(40));
+        let ServerMessage::PracticeQuestion(question) = question else { panic!("a practice question") };
+        assert_eq!((question.question_id.as_str(), question.turn_id.as_str(), question.index, question.total), ("pq-1f3a-9", "q-1", 1, 8));
+        assert!(question.text.starts_with("Tell me about a project"));
+        assert!(!format!("{question:?}").contains("project"), "its words never in a log");
+        // Round trip: what the card hears is what the relay said.
+        let back: serde_json::Value = serde_json::to_value(&question).unwrap();
+        assert_eq!((back["question_id"].clone(), back["index"].clone(), back["total"].clone()), (json!("pq-1f3a-9"), json!(1), json!(8)));
+        assert_eq!(parse(r#"{"type":"practice_done","seq":90,"asked":8}"#).unwrap().1, ServerMessage::PracticeDone(PracticeDone { asked: 8 }));
+        // A relay that leaves a field out: its default, never a dropped message.
+        assert!(matches!(parse(r#"{"type":"practice_done"}"#).unwrap().1, ServerMessage::PracticeDone(PracticeDone { asked: 0 })));
+    }
+
+    #[test]
     fn debug_output_never_shows_words_or_tokens() {
         let turn = ClientMessage::TurnFinal(Turn { turn_id: "t".into(), channel: Channel::Other, text: "SECRET-TURN".into(), language: None, start_ms: None, end_ms: None, silence_ms: None });
         let refresh = ClientMessage::TokenRefresh { token: "SECRET-TOKEN".into() };

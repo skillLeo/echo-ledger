@@ -221,13 +221,15 @@ impl LiveCaptions {
     }
 
     /// A run of the one stream (`shared::SharedStream`) for the recording `recording` (its client_ref, whose turns the
-    /// finals are): live captions' token and sockets, the audio behind `hooks`' gate. The provider's Begin and every socket's end go to the stream, never to a window; errors come back as they
+    /// finals are; a practice's [`shared::PRACTICE_RUN`]): `use_case`'s token (live captions', or dictation's for a
+    /// practice, which records nothing) and sockets, the audio behind `hooks`' gate. The provider's Begin and every socket's end go to the stream, never to a window; errors come back as they
     /// are, for the stream to tell a busy minute from a refusal. A run whose number is no longer the stream's opens
     /// nothing.
     #[allow(clippy::too_many_arguments)]
     pub async fn start_shared(
         &self,
         app: &AppHandle,
+        use_case: &str,
         channels: &[Channel],
         targets: &'static [&'static str],
         base_offset_ms: u64,
@@ -236,7 +238,6 @@ impl LiveCaptions {
         hooks: RunHooks,
         recording: String,
     ) -> AppResult<Senders> {
-        let use_case = "live_captions";
         let granted = grants_for(app, use_case, channels, session_id.as_deref(), language).await?;
         let stream = &app.state::<crate::AppState>().stream;
         let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());

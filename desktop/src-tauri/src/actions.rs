@@ -234,6 +234,10 @@ async fn start_captions_or_on_resume(app: &AppHandle) -> AppResult<CaptionsStart
         return Ok(CaptionsStart::OnResume);
     }
     set_overlay_visible(app, OVERLAY, true);
+    // A practice hears on the microphone alone (V23-08): a recording's captions take the stream, and the practice ends.
+    if state.stream.practicing() {
+        crate::assist::live::end_practice(app);
+    }
     state.stream.want(app, Feature::Captions);
     emit_status(app);
     emit_recording_state(app);
