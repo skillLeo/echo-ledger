@@ -118,6 +118,26 @@ async fn a_feature_outside_the_plan_names_the_lowest_plan_that_has_it() {
 }
 
 #[tokio::test]
+async fn get_readys_limits_are_read_on_their_own_and_the_features_keep_their_order() {
+    let server = MockServer::start(Router::new().fixed("GET", "/api/me/entitlements", Reply::raw_json(200, r#"{
+        "features": {"views": {"enabled": true, "cost": "paid"}, "record": {"enabled": true, "cost": "free"}},
+        "limits": {
+            "monthly_minutes": {"limit": 600, "used": 12},
+            "get_ready": {"limit": 30, "used": 4},
+            "prep": {"files": 10, "files_per_box": 5, "voice_seconds": 180, "tiers": ["light", "standard"], "default_tier": "light"}
+        },
+        "call_assistant": {"tiers": ["light", "standard"], "features": ["screen_help"], "trial": false}
+    }"#)));
+    let entitlements = authed(&server).entitlements().await.unwrap().expect("a v1.6 server");
+    assert_eq!(entitlements.features.keys().collect::<Vec<_>>(), ["views", "record"]);
+    let prep = entitlements.prep_limits.as_ref().expect("Get ready's limits");
+    assert_eq!((prep.files, prep.files_per_box, prep.voice_seconds), (Some(10), Some(5), Some(180)));
+    assert!(!entitlements.limits.contains_key("prep"), "not a meter");
+    assert_eq!(entitlements.limits["get_ready"].limit, Some(30.0));
+    assert_eq!(entitlements.call_assistant.as_ref().map(|c| c.tiers.clone()), Some(vec!["light".to_owned(), "standard".to_owned()]));
+}
+
+#[tokio::test]
 async fn the_features_keep_the_order_the_server_sends_them_in() {
     let server = MockServer::start(Router::new().fixed("GET", "/api/me/entitlements", Reply::raw_json(200, r#"{
         "features": {

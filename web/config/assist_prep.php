@@ -58,7 +58,7 @@ return [
     // The month's model budget for preparing, in US cents per person (reading files, Get ready, corrections). At
     // `light_from` of it Get ready runs on Light to save it (code prep_light_to_save); past all of it, 402
     // budget_exhausted.
-    'budget_cents' => ['free' => 10, 'pro' => 200, 'business' => 300, 'personal' => 1000, 'default' => 200],
+    'budget_cents' => ['free' => 15, 'pro' => 150, 'business' => 200, 'personal' => 500, 'default' => 150],
     'light_from' => 0.9,
     'max_output_tokens' => ['build' => 6000, 'correct' => 3000, 'digest' => 1000, 'read' => 16000],
 

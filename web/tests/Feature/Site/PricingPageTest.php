@@ -7,6 +7,7 @@ use App\Services\Entitlements\Trials;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use App\Support\SitePricing;
+use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 require_once __DIR__.'/../../Support/vendor_names.php';
 
@@ -153,6 +154,73 @@ it('compares the plans in a table and answers the common questions', function ()
     $html = html_entity_decode((string) $this->get('/pricing')->getContent(), ENT_QUOTES);
     expect($html)->toContain('Call Assistant during calls')->toContain('What is Call Assistant?')
         ->toContain('more minutes, Call Assistant or a team')->not->toContain('Live Assist');
+});
+
+/**
+ * The comparison table's row [$label] on [$html]: each plan's cell, `true` for a mark, `false` for "Not included", else
+ * its words. Null without the row.
+ *
+ * @return list<string|bool>|null
+ */
+function comparisonRow(string $html, string $label): ?array
+{
+    if (preg_match('/<th scope="row">'.preg_quote(e($label), '/').'<\/th>(.*?)<\/tr>/s', $html, $row) !== 1) {
+        return null;
+    }
+    preg_match_all('/<td>(.*?)<\/td>/s', $row[1], $cells);
+
+    return array_map(fn (string $cell): string|bool => match (true) {
+        str_contains($cell, 'pr-yes') => true,
+        str_contains($cell, 'pr-no') => false,
+        default => trim(html_entity_decode(strip_tags($cell), ENT_QUOTES)),
+    }, $cells[1]);
+}
+
+describe('Call Assistant\'s counts in the comparison (V23-15, the ca_tiers flag, contract 2.0.0-aw)', function () {
+    $labels = ['Get ready (prepare from your files and voice notes)', 'Go deeper (fuller answers from a stronger model)',
+        'Screen help (looks a month)', 'Best model', 'Project folder'];
+
+    it('keeps the table as it was while ca_tiers is off, or on only for the admin\'s lists', function () use ($labels) {
+        $before = (string) $this->get('/pricing')->assertOk()->getContent();
+        foreach ($labels as $label) {
+            expect(comparisonRow($before, $label))->toBeNull();
+        }
+        expect(substr_count($before, '<th scope="row">'))->toBe(23);
+
+        // On for one person (and their workspace) only: the public page is everyone's, so it stays as it was.
+        $user = Fx::user();
+        app(InterfaceFlags::class)->set(InterfaceFlags::CA_TIERS, false, 0, [(int) $user->current_workspace_id], [$user->id]);
+        $this->actingAs($user);
+        $table = fn (string $html): string => preg_match('/<table class="pr-compare".*?<\/table>/s', $html, $m) === 1 ? $m[0] : '';
+        expect($table((string) $this->get('/pricing')->assertOk()->getContent()))->toBe($table($before))->not->toBe('');
+    });
+
+    it('shows each plan\'s Get ready, Go deeper, looks, Best model and project folder once it is on for everyone', function () use ($labels) {
+        app(InterfaceFlags::class)->set(InterfaceFlags::CA_TIERS, true, 0, [], []);
+        $html = (string) $this->get('/pricing')->assertOk()->getContent();
+
+        // Free, Pro and Business (shared by a team: each person their own), right after Interview practice.
+        expect(array_map(fn (string $label): ?array => comparisonRow($html, $label), $labels))->toBe([
+            ['3', '30', '100 per person'],
+            [false, '30', '100 per person'],
+            ['5', '60', '200 per person'],
+            [false, false, true],
+            [false, false, true],
+        ])->and(substr_count($html, '<th scope="row">'))->toBe(28)
+            ->and(strpos($html, '>Interview practice<'))->toBeLessThan(strpos($html, '>Get ready (prepare from your files and voice notes)<'))
+            ->and(strpos($html, '>Project folder<'))->toBeLessThan(strpos($html, '>People<'));
+        // None reads "Not included" to a screen reader, as the other rows' gaps.
+        preg_match('/<th scope="row">Go deeper \(fuller answers from a stronger model\)<\/th>\s*<td>(.*?)<\/td>/s', $html, $free);
+        expect($free[1])->toContain('Not included')->toContain('aria-hidden="true">—<');
+
+        // Admin › Plans' own counts and features win.
+        $pro = Plan::query()->where('key', 'pro')->firstOrFail();
+        $pro->forceFill(['deeper_units' => 0, 'prep_builds' => 12, 'features' => [...(array) $pro->features, 'project_folder' => true]])->save();
+        $html = (string) $this->get('/pricing')->getContent();
+        expect(comparisonRow($html, 'Go deeper (fuller answers from a stronger model)'))->toBe([false, false, '100 per person'])
+            ->and(comparisonRow($html, 'Get ready (prepare from your files and voice notes)'))->toBe(['3', '12', '100 per person'])
+            ->and(comparisonRow($html, 'Project folder'))->toBe([false, true, true]);
+    });
 });
 
 it('names no provider and uses none of the banned words', function () {
