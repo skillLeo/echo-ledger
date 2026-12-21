@@ -262,8 +262,14 @@ class ApiSamplesTest {
         // call_rules in GET /api/config comes only while the account's call_rules flag is on (docs/API.md "Call rules");
         // the samples' account has it off. The phone reads its preferences there (V23-12).
         "config.call_rules",
-        "auth_password.config.call_rules"
+        "auth_password.config.call_rules",
+        // Call Assistant's part of the entitlements (V23-15, behind ca_tiers) is not in the samples yet; the plan rows
+        // leave out what is missing.
+        "entitlements.call_assistant"
     )
+
+    /** A limit's count in units comes only when it is not whole (V23-15: "2.5 of 30 used"). */
+    private fun onlyWhenFractional(field: String) = field.startsWith("entitlements.limits.") && field.endsWith(".used_units")
 
     @Test
     fun `the activity sample's actor reads as no person (2_0_0-aa)`() {
@@ -281,6 +287,6 @@ class ApiSamplesTest {
             val model = everyField.encodeToJsonElement(s, ApiJson.decodeFromString(s, text(name)))
             waiting(model, ApiJson.parseToJsonElement(text(name)), name, out)
         }
-        assertEquals(emptySet<String>(), out.toSet() - notInEveryAnswer)
+        assertEquals(emptySet<String>(), out.filterNot(::onlyWhenFractional).toSet() - notInEveryAnswer)
     }
 }

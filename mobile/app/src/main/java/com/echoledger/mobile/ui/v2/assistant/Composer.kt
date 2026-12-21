@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -50,10 +49,10 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import com.echoledger.mobile.ui.v2.components.EchoButton
@@ -301,7 +300,9 @@ private fun RecordingLine(recording: VoiceRec, longest: Long?, holding: Boolean,
         if (holding) {
             Text(stringResource(R.string.ca_voice_slide), style = EchoV2.type.meta, color = c.textSecondary, maxLines = 1)
         } else {
-            Box(Modifier.weight(1f).padding(end = EchoTokens.Space.s8).height(4.dp).clip(CircleShape).background(c.bgSubtle)) {
+            Box(
+                Modifier.weight(1f).padding(end = EchoTokens.Space.s8).height(EchoTokens.Space.s4).clip(CircleShape).background(c.bgSubtle)
+            ) {
                 Box(Modifier.fillMaxHeight().fillMaxWidth(level.coerceIn(0f, 1f)).background(c.record))
             }
         }
@@ -344,15 +345,17 @@ private fun VoiceOrSend(
         SlotMode.SendVoice -> stringResource(R.string.ca_voice_send)
     }
     val filled = mode != SlotMode.Mic
+    val sending = EchoV2.strings.loading
     Box(
         Modifier
             .size(EchoTokens.Layout.controlTouchMin)
             .clip(CircleShape)
-            .background(if (filled && (enabled || recording)) c.accent else androidx.compose.ui.graphics.Color.Transparent)
+            .background(if (filled && (enabled || recording)) c.accent else c.clear)
             .testTag("$VOICE_TAG-$section")
             .semantics {
                 role = Role.Button
                 contentDescription = description
+                if (busy && filled) stateDescription = sending
                 onClick {
                     if (!on && mode != SlotMode.SendVoice) return@onClick false
                     when (mode) {
@@ -403,11 +406,8 @@ private fun VoiceOrSend(
         contentAlignment = Alignment.Center
     ) {
         if (busy && filled) {
-            androidx.compose.material3.CircularProgressIndicator(
-                Modifier.size(EchoTokens.Icon.md),
-                color = c.textOnAccent,
-                strokeWidth = 2.dp
-            )
+            // Sending: the arrow stays, dimmed, and the slot says so (no spinner on the v2 screens).
+            Icon(EchoIcons.Send, null, Modifier.size(EchoTokens.Icon.md), tint = c.textOnAccent.copy(alpha = BUSY_ALPHA))
         } else {
             val tint = when {
                 filled -> c.textOnAccent
@@ -544,7 +544,7 @@ private fun AttachSheet(onDismiss: () -> Unit, onPick: (AttachHow) -> Unit, onPa
         EchoSettingRow(stringResource(R.string.ca_attach_photo), icon = AssistantIcons.Photo, onClick = { onPick(AttachHow.Photo) })
         EchoSettingRow(stringResource(R.string.ca_attach_camera), icon = AssistantIcons.Camera, onClick = { onPick(AttachHow.Camera) })
         EchoSettingRow(stringResource(R.string.ca_paste), icon = AssistantIcons.Paste, onClick = onPaste)
-        androidx.compose.foundation.layout.Spacer(Modifier.width(1.dp).heightIn(min = EchoTokens.Space.s8))
+        androidx.compose.foundation.layout.Spacer(Modifier.height(EchoTokens.Space.s8))
     }
 }
 
@@ -553,3 +553,6 @@ const val ATTACH_TAG = "assistant-attach"
 const val VOICE_TAG = "assistant-voice"
 const val BUBBLE_TAG = "assistant-bubble"
 const val RECORDING_TAG = "assistant-recording"
+
+/** The send arrow while a note or words are being sent. */
+private const val BUSY_ALPHA = 0.6f

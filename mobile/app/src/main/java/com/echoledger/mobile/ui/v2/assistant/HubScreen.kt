@@ -34,7 +34,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
@@ -215,7 +214,8 @@ private fun Choices(chosen: CallKind?, free: Boolean, onChoose: (CallKind) -> Un
     }
 }
 
-private val WIDE = 560.dp
+/** As wide as the widest content column (tablets, unfolded and turned phones): room for three tiles. */
+private val WIDE = com.echoledger.mobile.ui.Space.maxContent
 
 @Composable
 private fun Choice(kind: CallKind, chosen: Boolean, free: Boolean, tile: Boolean, modifier: Modifier, onClick: () -> Unit) {
