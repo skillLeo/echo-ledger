@@ -94,7 +94,7 @@ describe("a change to the project folder", () => {
     expect(stripIsolates(document.querySelector(".el-pc__gap")?.textContent ?? "")).toBe("16 لائنیں نہیں بدلیں");
     const catalogue = ur as Record<string, string>;
     const lines = [APPLY_LINE, "Reading your files…", "Change to :file", ":count unchanged line|:count unchanged lines", "Copy the change into your editor instead.",
-      "Each look sends the files it needs and uses one Go deeper.", "No Go deeper left: looks go without your files."];
+      "When a look sends your files, it uses one Go deeper.", "No Go deeper left: looks go without your files."];
     expect(lines.filter((line) => !catalogue[line] || /[A-Za-z]{3}/.test(catalogue[line].replace(/:[a-z]+/g, "")))).toEqual([]);
   });
 });

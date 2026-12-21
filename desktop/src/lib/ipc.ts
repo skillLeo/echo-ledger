@@ -3055,6 +3055,10 @@ export const api = {
   /** `closer`: Look closer (a larger picture, one more look); `sendAnyway`: after the secrets question. */
   screenHelpLook: (question: string, trigger: "button" | "hotkey", closer = false, sendAnyway = false) => invoke<unknown>("screen_help_look", { question, trigger, closer, sendAnyway }),
   screenHelpDropLook: () => invoke<unknown>("screen_help_drop_look"),
+  /** Go deeper on the last look, or a chip on its answer (`of`): the same picture again. */
+  screenHelpAgain: (kind: "deeper" | "shorter" | "detailed" | "urdu", of: string) => invoke<unknown>("screen_help_again", { kind, of }),
+  /** Keep: the last look's picture as a screen moment of the running recording. */
+  screenHelpKeep: () => invoke<unknown>("screen_help_keep"),
   screenHelpDefault: () => invoke<boolean>("screen_help_default"),
   screenHelpDefaultSet: (on: boolean) => invoke<boolean>("screen_help_default_set", { on }),
   screenHelpFolderConnect: () => invoke<unknown>("screen_help_folder_connect"),
@@ -3062,7 +3066,6 @@ export const api = {
   screenHelpSearch: (query: string) => invoke<unknown>("screen_help_search", { query }),
   screenHelpPin: (path: string, pinned: boolean) => invoke<unknown>("screen_help_pin", { path, pinned }),
   /** Why an answer's edits can't be applied now; null when they can. */
-  screenHelpCheck: (requestId: string) => invoke<string | null>("screen_help_check", { requestId }),
   /** What Apply would write for an answer, as a diff of each file now and after, with the hash Apply names (writes nothing). */
   screenHelpPreview: (requestId: string) => invoke<unknown>("screen_help_preview", { requestId }),
   /** `confirmed`: the second click for a file other tools can run on their own. */

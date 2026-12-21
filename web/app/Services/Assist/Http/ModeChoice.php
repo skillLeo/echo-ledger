@@ -57,7 +57,7 @@ class ModeChoice
             return ['mode' => 'captions_only', 'cause' => self::CAUSE_TIME];
         }
         $order = array_values((array) config('assist.modes_order', ['max', 'deep', 'balanced', 'fast']));
-        $allowed = array_values(array_filter($order, fn (string $m): bool => in_array($m, $this->plans->modes($session->workspace_id, $session->practice), true)));
+        $allowed = array_values(array_filter($order, fn (string $m): bool => in_array($m, $this->plans->modes($session->workspace_id, $session->practice, $session->user_id), true)));
         $rank = fn (string $mode): int => (int) array_search($mode, $order, true);
         // Capped by the request; when the plan allows only modes above it, the cheapest of those.
         $candidates = array_values(array_filter($allowed, fn (string $m): bool => $rank($m) >= $rank($requested)));

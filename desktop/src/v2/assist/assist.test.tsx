@@ -13,6 +13,7 @@ import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import ur from "../../i18n/ur.json";
 import AssistApp, { reduce } from "./AssistApp";
 import { EDGES } from "../../components/ResizeHandles";
+import { OFF_STATE, consentLine } from "./screenHelp/screenHelp";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -899,6 +900,129 @@ describe("Keep running", () => {
     await act(flushAsync);
     expect(callsOf("assist_keep_running")).toHaveLength(1);
     expect(callsOf("assist_card_hide")).toHaveLength(1);
+  });
+});
+
+describe("screen help on the card's window (V23-18)", () => {
+  const FLAGS = { live_assist: true, "ui_v2.live": true, ca_card_v2: true, ca_screen_help: true, ca_names: true };
+  const ANSWER = {
+    type: "screen_answer", suggestion_id: "sh-1", intent: "explain", say: "This is the ⟦order page⟧.", where: null, plan: [],
+    code: [{ language: "sql", code: "SELECT * FROM orders;", file_hint: null, note: null }], open_next: null, scroll_down: false, estimate: null, looks_left: null,
+    // What its own request looked at, as the core adds it (the window picked now may be another).
+    looked_at: { kind: "meeting", title: "Zoom Meeting", app: "Zoom" },
+  } as unknown as AssistMessage;
+  let writeText: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    resetTauriMock();
+    respond("assist_state", null);
+    respond("set_hit_regions", null);
+    respond("assist_card_hide", null);
+    respond("ui_flags", { ui_flags: FLAGS });
+    writeText = vi.fn(async () => undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+  });
+  const open = async (on: boolean) => {
+    respond("screen_help_state", { ...OFF_STATE, session_id: "as-1", on, supported: true, window: on ? { kind: "meeting", title: "Zoom Meeting", app: "Zoom" } : null });
+    render(<AssistApp />);
+    await act(flushAsync);
+    await act(() => emitEvent("assist:message", READY));
+    await act(flushAsync);
+  };
+
+  it("the recording notice adds what screen help reads only while it is on for the call", async () => {
+    await open(true);
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("menuitemcheckbox", { name: "Screen help: On for this call" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy recording notice" }));
+    await act(flushAsync);
+    expect(writeText).toHaveBeenLastCalledWith(consentLine(CONSENT_LINE, true));
+    expect(writeText.mock.lastCall![0]).toContain("and can read what's shared on screen when I ask");
+  });
+
+  it("off for the call: nothing of screen help on the card but its ⋯ item, and the notice as before", async () => {
+    await open(false);
+    expect(screen.queryByRole("button", { name: "Look at screen" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("menuitemcheckbox", { name: "Screen help: Off" })).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy recording notice" }));
+    await act(flushAsync);
+    expect(writeText).toHaveBeenLastCalledWith(CONSENT_LINE);
+  });
+
+  it("after the call the card stays for this call's screen help answers, with Copy all; closing it forgets them", async () => {
+    await open(true);
+    await act(() => emitEvent("assist:message", ANSWER));
+    await act(() => emitEvent("assist:message", { type: "ended" } as AssistMessage));
+    await act(flushAsync);
+    const list = screen.getByRole("region", { name: "Screen help answers from this call (1)" });
+    expect(list).toHaveTextContent("This is the order page.");
+    expect(list).toHaveTextContent("Zoom meeting window");
+    expect(screen.queryByRole("button", { name: "Help me now" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Look at screen" })).toBeNull();
+    fireEvent.click(within(list).getByRole("button", { name: "Copy all" }));
+    expect(writeText).toHaveBeenLastCalledWith("This is the order page.\n\nSELECT * FROM orders;");
+    fireEvent.click(screen.getByRole("button", { name: "Hide the card" }));
+    await act(flushAsync);
+    expect(callsOf("assist_card_hide")).toHaveLength(1);
+    // Shown again by the core (another card): this call's answers are gone, so there is nothing to show.
+    await act(() => emitEvent("assist:reveal", null));
+    await act(flushAsync);
+    expect(screen.queryByRole("region", { name: /Screen help answers/ })).toBeNull();
+    expect(screen.queryByTestId("assist-card")).toBeNull();
+  });
+
+  it("a call with no screen help answers ends as before: the card goes", async () => {
+    await open(true);
+    await act(() => emitEvent("assist:message", { type: "ended" } as AssistMessage));
+    await act(flushAsync);
+    expect(screen.queryByTestId("assist-card")).toBeNull();
+  });
+});
+
+describe("the project folder on the card (V23-29)", () => {
+  const FLAGS = { live_assist: true, "ui_v2.live": true, ca_card_v2: true, ca_screen_help: true, ca_project_folder: true, ca_names: true };
+  const FOLDER_STATE = { ...OFF_STATE, session_id: "as-1", on: true, supported: true, window: { kind: "editor", title: "UserController.php — acme-api", app: "Code" },
+    folder: { name: "acme-api", files: 214, capped: false }, appliable: ["sh-7"] };
+  const CHANGE = {
+    type: "screen_answer", suggestion_id: "sh-7", intent: "change", say: "I'd add an optional ⟦phone⟧ rule. To make it exact and tested, I'd need about 30 to 60 minutes after the call.",
+    where: null, plan: [{ file: "app/Http/Controllers/UserController.php", change: "+1 line" }], code: [], open_next: null, scroll_down: false,
+    estimate: { min_minutes: 30, max_minutes: 60 }, looks_left: null, looked_at: { kind: "editor", title: "UserController.php — acme-api", app: "Code" },
+    edits: [{ path: "app/Http/Controllers/UserController.php", find: "'email' => 1,", replace: "'email' => 1,\n'phone' => 2," }],
+  } as unknown as AssistMessage;
+  const PREVIEW = { hash: "h1", reason: null, files: [{ path: "app/Http/Controllers/UserController.php", new: false, added: 1, removed: 0,
+    lines: [{ kind: "same", line: 12, text: "'email' => 1," }, { kind: "added", line: 13, text: "'phone' => 2," }] }] };
+  beforeEach(() => {
+    resetTauriMock();
+    respond("assist_state", null);
+    respond("set_hit_regions", null);
+    respond("assist_card_hide", null);
+    respond("ui_flags", { ui_flags: FLAGS });
+    respond("screen_help_state", FOLDER_STATE);
+    respond("screen_help_preview", PREVIEW);
+    respond("screen_help_apply", ["app/Http/Controllers/UserController.php"]);
+    respond("screen_help_undo", null);
+  });
+
+  it("a change answer: its diff read from the folder, Apply names that diff, then Undo where Apply was", async () => {
+    render(<AssistApp />);
+    await act(flushAsync);
+    await act(() => emitEvent("assist:message", READY));
+    await act(flushAsync);
+    await act(() => emitEvent("assist:message", CHANGE));
+    await act(flushAsync);
+    // The time line reaches the card as the relay wrote it.
+    expect(screen.getByText(/I'd need about 30 to 60 minutes after the call\./)).toBeInTheDocument();
+    expect(callsOf("screen_help_preview")).toEqual([{ requestId: "sh-7" }]);
+    fireEvent.click(screen.getByRole("radio", { name: "Code" }));
+    expect(screen.getByRole("figure", { name: "Change to app/Http/Controllers/UserController.php" })).toHaveTextContent("'phone' => 2,");
+    fireEvent.click(screen.getByRole("button", { name: "Apply to my project" }));
+    await act(flushAsync);
+    expect(callsOf("screen_help_apply")).toEqual([{ requestId: "sh-7", shown: "h1", confirmed: false }]);
+    await act(() => emitEvent("screen_help:state", { ...FOLDER_STATE, applied: ["sh-7"] }));
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await act(flushAsync);
+    expect(callsOf("screen_help_undo")).toEqual([{ requestId: "sh-7" }]);
   });
 });
 

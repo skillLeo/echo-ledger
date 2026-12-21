@@ -60,7 +60,7 @@ function FileDiff({ file }: { file: FileChange }) {
     <figure className="el-sh__file el-pc__file" aria-label={t("Change to :file", { file: file.path })}>
       <figcaption className="el-sh__file-head">
         <span className="el-sh__file-name" dir="ltr">{file.path}</span>
-        <bdi className="el-pc__counts el-caption" dir={file.new ? undefined : "ltr"}>{counts}</bdi>
+        <bdi className={`el-pc__counts el-caption${file.new ? " el-pc__counts--words" : ""}`} dir={file.new ? undefined : "ltr"}>{counts}</bdi>
       </figcaption>
       <pre className="el-sh__code el-pc__code" dir="ltr">{file.lines.map((line, i) => <Line key={i} line={line} />)}</pre>
     </figure>
@@ -85,10 +85,11 @@ function CopyEdit({ edit, onCopy }: { edit: Edit; onCopy: (text: string) => void
 
 export function ProjectChange({ id, folder, edits, preview, applied, confirming, error, onApply, onUndo, onCopy }: ProjectChangeProps) {
   const lineId = useId();
-  if (preview === undefined || preview === null) {
+  // Applied: Undo, with the diff when it was read here (an applied change is never read again).
+  if (!applied && !preview) {
     return <p className="el-caption" role="status">{t("Reading your files…")}</p>;
   }
-  if (preview.reason && !applied) {
+  if (preview?.reason && !applied) {
     return (
       <div className="el-pc" data-change={id}>
         <p className="el-caption" role="status" dir={lineDir(t(preview.reason))}>{t(preview.reason)} {t("Copy the change into your editor instead.")}</p>
@@ -98,7 +99,7 @@ export function ProjectChange({ id, folder, edits, preview, applied, confirming,
   }
   return (
     <div className="el-pc" data-change={id}>
-      {preview.files.map((file) => <FileDiff key={file.path} file={file} />)}
+      {preview?.files.map((file) => <FileDiff key={file.path} file={file} />)}
       {error && <p className="el-field__error" role="alert" dir={lineDir(t(error))}>{t(error)}</p>}
       {/* Apply, Apply anyway and Undo take the same place, so nothing moves under the pointer. */}
       {applied ? (
@@ -108,12 +109,12 @@ export function ProjectChange({ id, folder, edits, preview, applied, confirming,
         </div>
       ) : confirming ? (
         <div className="el-assist__note el-sh__apply" role="alert">
-          <Button size="sm" variant="primary" onClick={() => onApply(preview.hash, true)}>{t("Apply anyway")}</Button>
+          <Button size="sm" variant="primary" onClick={() => onApply(preview?.hash ?? "", true)}>{t("Apply anyway")}</Button>
           <span>{t(CONFIRM_LINE)}</span>
         </div>
       ) : (
         <div className="el-sh__apply">
-          <Button size="sm" variant="primary" aria-describedby={lineId} onClick={() => onApply(preview.hash)}>{t("Apply to my project")}</Button>
+          <Button size="sm" variant="primary" aria-describedby={lineId} onClick={() => onApply(preview?.hash ?? "")}>{t("Apply to my project")}</Button>
           <span className="el-caption" id={lineId}>{t(APPLY_LINE, { folder })}</span>
         </div>
       )}
@@ -126,6 +127,15 @@ export function ProjectChange({ id, folder, edits, preview, applied, confirming,
  * comes, again after Undo, and again when Apply is refused (a file saved since: the new diff is shown, never written
  * over); Apply and Undo.
  */
+/** The connected folder's changes as the panel draws them: each answer's diff (null while read), why its Apply or Undo
+ * didn't happen, and the answer whose Apply waits for its second click. */
+export type ProjectChanges = {
+  previews: Record<string, ChangePreview | null>;
+  errors: Record<string, string | null>;
+  confirming: string | null;
+};
+export const NO_CHANGES: ProjectChanges = { previews: {}, errors: {}, confirming: null };
+
 export function useProjectChanges(id: string | null, folder: boolean, applied: boolean) {
   const [previews, setPreviews] = useState<Record<string, ChangePreview | null>>({});
   const [errors, setErrors] = useState<Record<string, string | null>>({});

@@ -1,17 +1,21 @@
-// Screen help on the Call Assistant card's window (CA-C1, CA-C2, CA-C4; wireframe 7.7), for screenshots: the real card
-// (AssistCard) with a client call's answer and the real screen help panel (ScreenHelpPanel) under it, drawn from sample
-// data. scripts/screenHelpShots.mjs takes the pictures.
-//   screenHelp.html?scene=say|code|change|intro|upgrade|folder&theme=light|dark&lang=en|ur
+// Screen help on the Call Assistant card's window (CA-C1, CA-C2, CA-C4; wireframe 7.7; V23-18), for screenshots: the
+// real card v2 (AssistCardV2) with a client call's answer and the real screen help panel (ScreenHelpPanel) under its
+// chips, drawn from sample data. scripts/screenHelpShots.mjs takes the pictures.
+// The project folder (V23-29): a change's plan with the folder connected, its diff before Apply, the change applied with
+// Undo, the looks going without files when no Go deeper is left, and the upgrade line on Pro.
+//   screenHelp.html?scene=explain|kept|looking|change|sql|error|secrets|limits|sheet|after|folder|upgrade|project-plan|
+//     project-diff|project-applied|project-files-off|project-upgrade&theme=light|dark&lang=en|ur
 import React from "react";
 import ReactDOM from "react-dom/client";
 import "../../src/styles.css";
 import "../../src/views/controls.css";
 import { setLanguage } from "../../src/i18n";
-import { AssistCard } from "../../src/v2/assist/AssistCard";
+import { AssistCardV2 } from "../../src/v2/assist/AssistCardV2";
 import { EMPTY_CARD, cardReducer } from "../../src/v2/assist/card";
 import type { AssistMessage } from "../../src/v2/assist/adapter";
-import { ScreenHelpPanel, type ScreenHelpActions } from "../../src/v2/assist/screenHelp/ScreenHelpPanel";
-import { NO_ANSWERS, OFF_STATE, answersReducer, type ScreenAnswer, type ScreenHelpState } from "../../src/v2/assist/screenHelp/screenHelp";
+import { ScreenHelpPanel, type ScreenHelpActions, type ScreenHelpPanelProps } from "../../src/v2/assist/screenHelp/ScreenHelpPanel";
+import { NO_ANSWERS, OFF_STATE, answersReducer, type Answers, type ScreenAnswer, type ScreenHelpState } from "../../src/v2/assist/screenHelp/screenHelp";
+import { NO_CHANGES, type ChangePreview, type ProjectChanges } from "../../src/v2/assist/screenHelp/ProjectChange";
 
 const params = new URLSearchParams(location.search);
 const scene = params.get("scene") ?? "say";
@@ -31,7 +35,8 @@ const SESSION: AssistMessage[] = [
   { type: "suggestion_end", suggestion_id: "s1", status: "done" },
   { type: "turn", turn_id: "t2", channel: "me", text: "Sure, let me open it.", final: true },
 ];
-const card = SESSION.reduce(cardReducer, EMPTY_CARD);
+const live = SESSION.reduce(cardReducer, EMPTY_CARD);
+const card = scene === "after" ? cardReducer(live, { type: "ended" } as AssistMessage) : live;
 
 const BASE = { where: null, plan: [], code: [], open_next: null, scroll_down: false, estimate: null, looks_left: null };
 const EXPLAIN: ScreenAnswer = {
@@ -60,24 +65,114 @@ const CHANGE: ScreenAnswer = {
   estimate: { min_minutes: 15, max_minutes: 30 },
 };
 
+// The same change asked with the folder connected: the relay's edits, and the diff Apply would write (as the core reads it).
+const PROJECT: ScreenAnswer = {
+  ...CHANGE,
+  say: "I'd add a ⟦status filter⟧ to the orders list and a small ⟦filter⟧ view. I've read OrderController.php and the orders views. The logic is right. To make it exact and tested, I'd need about 15 to 30 minutes after the call.",
+  edits: [
+    { path: "app/Http/Controllers/OrderController.php", find: "        ->orders()\n", replace: "        ->orders()\n        ->when($request->status, fn ($q, $s) => $q->where('status', $s))\n" },
+    { path: "resources/views/orders/_filter.blade.php", find: "", replace: "<select name=\"status\">\n    <option value=\"\">All</option>\n</select>\n" },
+  ],
+};
+const DIFF: ChangePreview = {
+  hash: "5f0c2a9d41e7b3c8",
+  reason: null,
+  files: [
+    {
+      path: "app/Http/Controllers/OrderController.php", new: false, added: 1, removed: 0,
+      lines: [
+        { kind: "gap", lines: 13 },
+        { kind: "same", line: 14, text: "    public function index(Request $request)" },
+        { kind: "same", line: 15, text: "    {" },
+        { kind: "same", line: 16, text: "        $orders = $request->user()" },
+        { kind: "same", line: 17, text: "            ->orders()" },
+        { kind: "added", line: 18, text: "            ->when($request->status, fn ($q, $s) => $q->where('status', $s))" },
+        { kind: "same", line: 19, text: "            ->latest()" },
+        { kind: "same", line: 20, text: "            ->paginate(10);" },
+        { kind: "same", line: 21, text: "" },
+        { kind: "gap", lines: 4 },
+      ],
+    },
+    {
+      path: "resources/views/orders/_filter.blade.php", new: true, added: 3, removed: 0,
+      lines: [
+        { kind: "added", line: 1, text: "<select name=\"status\">" },
+        { kind: "added", line: 2, text: "    <option value=\"\">All</option>" },
+        { kind: "added", line: 3, text: "</select>" },
+      ],
+    },
+  ],
+};
+
+const SQL: ScreenAnswer = {
+  ...BASE,
+  suggestion_id: "sh-3",
+  intent: "write",
+  say: "This ⟦deletes⟧ carts nobody touched for 30 days. Run it on a copy first.",
+  code: [{
+    language: "sql",
+    file_hint: null,
+    note: "Carts older than 30 days.",
+    code: "DELETE FROM carts\nWHERE updated_at < NOW() - INTERVAL 30 DAY\n  AND order_id IS NULL;",
+  }],
+};
+
+// The last look's small picture: a code editor drawn as an SVG (never a real screen).
+const THUMB = `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="240" height="150" viewBox="0 0 240 150">
+<rect width="240" height="150" fill="#1e1f24"/><rect width="240" height="14" fill="#2b2d33"/><rect width="48" height="136" y="14" fill="#25262b"/>
+${[0, 1, 2, 3, 4, 5, 6, 7].map((i) => `<rect x="${58 + (i % 3) * 8}" y="${24 + i * 14}" width="${[120, 90, 140, 70, 110, 60, 130, 80][i]}" height="6" rx="3" fill="${["#7aa2f7", "#9ece6a", "#c0caf5", "#e0af68", "#c0caf5", "#bb9af7", "#c0caf5", "#9ece6a"][i]}"/>`).join("")}
+</svg>`)}`;
+const AT = new Date(2026, 11, 22, 10, 42).getTime();
+const VSCODE = { kind: "window" as const, title: "OrderController.php — shop", app: "Visual Studio Code" };
+const ZOOM = { kind: "meeting" as const, title: "Zoom Meeting", app: "Zoom" };
+
 const noop = () => undefined;
 const actions = new Proxy({}, { get: () => noop }) as ScreenHelpActions;
-const ON: ScreenHelpState = { ...OFF_STATE, session_id: "as-1", on: true, supported: true, window: { kind: "window", title: "OrderController.php — shop", app: "Visual Studio Code" }, hotkey: "⌃⌥⌘L" };
+const ON: ScreenHelpState = { ...OFF_STATE, session_id: "as-1", on: true, supported: true, window: VSCODE, hotkey: "⌃⌥⌘L", asks_again: ["sh-1", "sh-2", "sh-3"] };
+const LOOKED = { window: VSCODE, at_ms: AT, thumb: THUMB, kept: false, keep: true };
 const folder = { name: "shop", files: 214, capped: false };
+const answered = (...list: ScreenAnswer[]): Answers => list.reduce((s, a) => answersReducer(s, { type: "screen_answer", ...a } as never), NO_ANSWERS);
+const base: ScreenHelpPanelProps = { state: ON, answers: NO_ANSWERS, locked: null, folderShown: false, folderLocked: null, sheet: false, windows: null, hits: null, actions, name: "Call Assistant" };
+const connected: ScreenHelpState = { ...ON, looked: LOOKED, folder, appliable: [PROJECT.suggestion_id] };
+const changes: ProjectChanges = { ...NO_CHANGES, previews: { [PROJECT.suggestion_id]: DIFF } };
 
-function Panel() {
+function props(): ScreenHelpPanelProps {
   switch (scene) {
-    case "intro":
-      return <ScreenHelpPanel state={{ ...OFF_STATE, session_id: "as-1" }} answers={NO_ANSWERS} locked={null} folderShown={false} folderLocked={null} intro windows={null} checks={{}} hits={null} actions={actions} />;
-    case "upgrade":
-      return <ScreenHelpPanel state={{ ...OFF_STATE, session_id: "as-1" }} answers={NO_ANSWERS} locked={{ plan: "Pro" }} folderShown={false} folderLocked={null} intro={false} windows={null} checks={{}} hits={null} actions={actions} />;
+    case "looking":
+      return { ...base, state: { ...ON, busy: true, looked: { ...LOOKED, window: ZOOM }, window: ZOOM } };
+    case "kept":
+      return { ...base, state: { ...ON, looked: { ...LOOKED, kept: true, keep: false } }, answers: answered(EXPLAIN) };
     case "change":
-      return <ScreenHelpPanel state={{ ...ON, folder, appliable: ["sh-2"], apply_files: [{ id: "sh-2", hash: "h", files: [{ path: CHANGE.code[1].file_hint!, text: CHANGE.code[1].code }] }] }} answers={answersReducer(NO_ANSWERS, { type: "screen_answer", ...CHANGE } as never)} locked={null} folderShown folderLocked={null} intro={false} windows={null} checks={{ "sh-2": null }} hits={null} actions={actions} />;
+      return { ...base, state: { ...ON, looked: LOOKED }, answers: answered(CHANGE) };
+    case "sql":
+      return { ...base, state: { ...ON, window: null }, answers: answered(SQL) };
+    case "error":
+      return { ...base, state: { ...ON, looked: LOOKED }, answers: { list: answered(EXPLAIN).list, error: { code: "screen_help_limit", message: "" } } };
+    case "secrets":
+      return { ...base, state: { ...ON, secret_pending: true } };
+    case "limits":
+      return { ...base, state: { ...ON, window: ZOOM, looks_left: 3, nudge: true } };
+    case "sheet":
+      return { ...base, state: { ...OFF_STATE, session_id: "as-1" }, sheet: true };
+    case "after":
+      return { ...base, state: { ...OFF_STATE, session_id: "as-1" }, ended: true,
+        answers: answered({ ...EXPLAIN, at: AT, source: "Zoom meeting window" }, { ...CHANGE, at: AT + 6 * 60_000, source: "Visual Studio Code" }, { ...SQL, at: AT + 11 * 60_000 }) };
+    case "upgrade":
+      return { ...base, state: { ...OFF_STATE, session_id: "as-1" }, locked: { plan: "Pro" } };
     case "folder":
-      return <ScreenHelpPanel state={{ ...ON, folder, pinned: ["routes/web.php"] }} answers={NO_ANSWERS} locked={null} folderShown folderLocked={null} intro={false} windows={null} checks={{}}
-        hits={[{ path: "routes/web.php", line: 12, text: "Route::get('/orders', [OrderController::class, 'index']);" }, { path: "app/Http/Controllers/OrderController.php", line: null, text: null }]} actions={actions} />;
+      return { ...base, state: { ...ON, folder, pinned: ["routes/web.php"] }, folderShown: true,
+        hits: [{ path: "routes/web.php", line: 12, text: "Route::get('/orders', [OrderController::class, 'index']);" }, { path: "app/Http/Controllers/OrderController.php", line: null, text: null }] };
+    case "project-plan":
+    case "project-diff":
+      return { ...base, state: connected, answers: answered(PROJECT), changes, folderShown: true };
+    case "project-applied":
+      return { ...base, state: { ...connected, applied: [PROJECT.suggestion_id] }, answers: answered(PROJECT), changes, folderShown: true };
+    case "project-files-off":
+      return { ...base, state: { ...connected, appliable: [], files_off: true }, answers: answered(EXPLAIN), folderShown: true };
+    case "project-upgrade":
+      return { ...base, state: { ...ON, looked: LOOKED }, answers: answered(CHANGE), folderShown: true, folderLocked: { plan: "Business" } };
     default:
-      return <ScreenHelpPanel state={{ ...ON, looks_left: 4 }} answers={answersReducer(NO_ANSWERS, { type: "screen_answer", ...EXPLAIN } as never)} locked={null} folderShown folderLocked={null} intro={false} windows={null} checks={{}} hits={null} actions={actions} />;
+      return { ...base, state: { ...ON, looked: LOOKED }, answers: answered(EXPLAIN) };
   }
 }
 
@@ -85,8 +180,8 @@ void (urdu ? setLanguage("ur") : Promise.resolve()).then(() => {
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
       <div className="el-root el-embedded el-assist-root" data-ready="true">
-        <AssistCard state={card} hint="natural" muted={false} screenHelp={<Panel />}
-          actions={{ onSend: noop, onMode: noop, onHint: noop, onThinking: noop, onMute: noop, onHide: noop, onCopyConsent: noop, onStartOffer: noop, onDismissOffer: noop, onEndAndStart: noop, onKeepRunning: noop, onResetPlace: noop }} />
+        <AssistCardV2 state={card} hint="natural" muted={false} name="Call Assistant" screenHelp={<ScreenHelpPanel {...props()} />}
+          screenHelpMenu={{ on: scene !== "sheet" && scene !== "upgrade" && scene !== "after", onToggle: noop }} actions={new Proxy({}, { get: () => noop }) as never} />
       </div>
     </React.StrictMode>,
   );

@@ -72,8 +72,8 @@ final class AssistSessionController extends Controller
         // Practice runs the Practice mode on every plan; a live session the mode asked for, its prep's or Balanced, with
         // Balanced on the plan's best mode below it where the plan stops lower (Free's Fast).
         $mode = $practice ? $this->plans->modes($device->workspace_id, true)[0]
-            : $this->plans->liveMode($device->workspace_id, (string) ($data['mode'] ?? ($prep !== null ? $prep->mode : 'balanced')));
-        $this->plans->assertMode($device->workspace_id, $mode, $practice);
+            : $this->plans->liveMode($device->workspace_id, (string) ($data['mode'] ?? ($prep !== null ? $prep->mode : 'balanced')), $device->user_id);
+        $this->plans->assertMode($device->workspace_id, $mode, $practice, $device->user_id);
         // A quick look first, so a refusal asks nothing of the captions' provider; checked again, locked, below. Before
         // the budget: a session still on holds its token's budget, and the answer should name it.
         $this->assertNoneActive($device);
@@ -100,7 +100,7 @@ final class AssistSessionController extends Controller
                 'capture_session_id' => $recording?->id,
                 'mode' => $mode,
                 // The sold plan's key (business and personal are both the ultra tier), for the admin panel's numbers.
-                'plan' => $this->plans->for($device->workspace_id)['key'],
+                'plan' => $this->plans->for($device->workspace_id, $device->user_id)['key'],
                 'practice' => $practice,
                 'platform' => (string) $data['platform'],
                 'transport' => $transport,
@@ -151,13 +151,13 @@ final class AssistSessionController extends Controller
     private function planBlock(AssistSession $session): array
     {
         if ($this->plans->hasNoLimit($session->user_id)) {
-            return ['modes' => $this->plans->modes($session->workspace_id, $session->practice), 'seconds_left' => null, 'seconds_total' => null];
+            return ['modes' => $this->plans->modes($session->workspace_id, $session->practice, $session->user_id), 'seconds_left' => null, 'seconds_total' => null];
         }
 
         return [
-            'modes' => $this->plans->modes($session->workspace_id, $session->practice),
+            'modes' => $this->plans->modes($session->workspace_id, $session->practice, $session->user_id),
             'seconds_left' => $this->plans->left($session->workspace_id, $session->user_id, $session->practice)['seconds_left'],
-            'seconds_total' => $this->plans->allowance($session->workspace_id, $session->practice)['seconds'],
+            'seconds_total' => $this->plans->allowance($session->workspace_id, $session->practice, $session->user_id)['seconds'],
         ];
     }
 

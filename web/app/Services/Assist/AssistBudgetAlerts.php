@@ -57,9 +57,10 @@ final class AssistBudgetAlerts
             if (Cache::has($told)) {
                 return;
             }
-            $budget = $this->plans->allowance($session->workspace_id, $session->practice)['cents'];
-            // The super admin has no limit, so there is no 80% of one to tell about.
-            if ($budget <= 0 || $this->plans->hasNoLimit($session->user_id)) {
+            $budget = $this->plans->allowance($session->workspace_id, $session->practice, $session->user_id)['cents'];
+            // The super admin has no limit, so there is no 80% of one to tell about; while they view it as a plan
+            // (since V23-15) it is a test, not a customer's spend.
+            if ($budget <= 0 || $this->plans->isSuperAdmin($session->user_id)) {
                 return;
             }
             $spent = $this->plans->spent($session->user_id, $session->practice, withPending: false);
