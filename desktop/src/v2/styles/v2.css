@@ -1476,18 +1476,17 @@ button.el-step__head { cursor: pointer; }
 .el-assist__next, .el-assist__language { margin: 0; }
 .el-assist__language:lang(ur), .el-assist__language:lang(ar) { font-family: var(--el-text-urdu-body-font); line-height: var(--el-text-urdu-body-line); }
 .el-assist__actions { display: flex; flex-wrap: wrap; gap: var(--el-space-4); }
-/* Practice (V23-08): the question to answer now, above the hint, on the subtle surface with an accent edge at its start;
-   Next question at its end. Practice done takes the card alone. */
+/* Practice (V23-08): the question to answer now, above the hint, on the subtle surface with a hairline round it (as the
+   card's notes); Next question at its end. Practice done takes the card alone. */
 .el-assist__practice {
   display: flex; flex-direction: column; gap: var(--el-space-4); padding: var(--el-space-8) var(--el-space-12);
-  border-radius: var(--el-radius-sm); background: var(--el-role-bg-subtle); border-inline-start: var(--el-space-2) solid var(--el-role-accent-default);
+  border-radius: var(--el-radius-sm); background: var(--el-role-bg-subtle); border: var(--el-border-hairline) solid var(--el-role-border-default);
 }
 .el-assist__practice > p { margin: 0; }
 .el-assist__practice-question { font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-title-s-weight); overflow-wrap: anywhere; }
 .el-assist__practice-question:lang(ur) { font-family: var(--el-text-urdu-body-font); line-height: var(--el-text-urdu-body-line); }
 .el-assist__practice-title { font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-title-s-weight); }
 .el-assist__practice-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--el-space-4); padding-block-start: var(--el-space-4); }
-.el-assist__practice--done { border-inline-start-color: var(--el-role-success-default); }
 .el-assist__practice--done .el-assist__practice-actions { justify-content: flex-start; }
 /* More of the answer below: it ends at its last whole line (AssistCard's fit), a hairline under it, and scrolls. */
 .el-assist__body[data-below] { padding-block-end: var(--el-space-4); border-block-end: var(--el-border-hairline) solid var(--el-role-border-default); }
