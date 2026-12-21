@@ -3,7 +3,7 @@
 //! words. Captions and Live Assist subscribe with [`SharedStream::want`] and [`SharedStream::release`]; the recording's
 //! end ends it ([`SharedStream::end`]). The recording itself never depends on it.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -93,9 +93,25 @@ pub struct SharedStream {
     language_changes: AtomicU64,
     /// Practice's microphone (V23-08, `audio::mic_only`): open while its run is, stopped with it.
     practice_mic: Mutex<Option<crate::audio::MicStream>>,
-    /// Practice's microphone is held back (its card muted or paused): the run stays open and only KeepAlive goes, so
-    /// nothing is heard while the person isn't answering.
-    practice_held: AtomicBool,
+    /// Why practice's microphone is held back ([`PracticeHold`] bits: its card muted or paused, the question read
+    /// aloud): the run stays open and only KeepAlive goes, so nothing is heard while the person isn't answering.
+    practice_held: AtomicU8,
+    /// The language practice's run listens in while it isn't the person's own (V23-23's Say it in Urdu first); none:
+    /// the recordings' language.
+    practice_language: Mutex<Option<String>>,
+}
+
+/// The language practice listens in while the person answers in Urdu first (V23-23): Urdu with English, which the
+/// server steers the engine to together (code switching). Automatic would read as the account's language there.
+pub const PRACTICE_URDU_LANGUAGE: &str = "ur";
+
+/// Why practice's microphone is held back; it hears again once no reason is left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PracticeHold {
+    /// The card is muted or paused.
+    Quiet = 1,
+    /// The question is being read aloud (V23-23): the voice is never heard as the person's answer.
+    Voice = 2,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -147,8 +163,9 @@ impl SharedStream {
     pub fn want(&self, app: &impl Carrier, feature: Feature) {
         let recording = app.recording();
         if feature == Feature::Practice {
-            // A new practice starts heard.
-            self.practice_held.store(false, Ordering::SeqCst);
+            // A new practice starts heard, in the recordings' language.
+            self.practice_held.store(0, Ordering::SeqCst);
+            *lock(&self.practice_language) = None;
         }
         self.change(app, |plan| want_steps(plan, feature, recording.as_deref(), lock(&self.ended_for).as_deref(), Instant::now()).inspect(|_| self.forget_note()).unwrap_or_default());
     }
@@ -163,7 +180,29 @@ impl SharedStream {
             let steps = plan.release(Feature::Practice, Instant::now());
             if plan.listening() { steps } else { plan.stop() }
         });
-        self.practice_held.store(false, Ordering::SeqCst);
+        self.practice_held.store(0, Ordering::SeqCst);
+        *lock(&self.practice_language) = None;
+    }
+
+    /// Practice listens in `language` from now on (none: the recordings' language): its run reopens in it at once when
+    /// it changed. Nothing for a call's stream.
+    pub fn set_practice_language(&self, app: &impl Carrier, language: Option<String>) {
+        if !self.practicing() {
+            return;
+        }
+        {
+            let mut now = lock(&self.practice_language);
+            if *now == language {
+                return;
+            }
+            *now = language;
+        }
+        self.change(app, |plan| plan.restart(Instant::now()));
+    }
+
+    /// The language practice's run listens in while it isn't the recordings' one.
+    pub fn practice_language(&self) -> Option<String> {
+        lock(&self.practice_language).clone()
     }
 
     /// Practice wants the stream now (its run opens on the microphone alone).
@@ -177,11 +216,16 @@ impl SharedStream {
         plan.wants(Feature::Captions) || plan.wants(Feature::Assist)
     }
 
-    /// Holds practice's microphone back (`held`) or lets it through again: its run stays open, so the next answer is
-    /// heard at once. Nothing changes for a call's stream.
-    pub fn hold_practice(&self, held: bool) {
+    /// Holds practice's microphone back for `reason` (`held`), or lets that reason go: it hears again once none is
+    /// left, and its run stays open, so the next answer is heard at once. Nothing changes for a call's stream.
+    pub fn hold_practice(&self, reason: PracticeHold, held: bool) {
         let _order = lock(&self.order);
-        self.practice_held.store(held, Ordering::SeqCst);
+        let bit = reason as u8;
+        if held {
+            self.practice_held.fetch_or(bit, Ordering::SeqCst);
+        } else {
+            self.practice_held.fetch_and(!bit, Ordering::SeqCst);
+        }
         let listening = self.plan().listening();
         let open = self.audio_open(listening);
         lock(&self.audio).store(open, Ordering::SeqCst);
@@ -189,7 +233,7 @@ impl SharedStream {
 
     /// Practice's microphone is held back now.
     pub fn practice_held(&self) -> bool {
-        self.practice_held.load(Ordering::SeqCst) && self.practicing()
+        self.practice_held.load(Ordering::SeqCst) != 0 && self.practicing()
     }
 
     /// Whether the audio goes to the provider while the plan is `listening`: not while practice's microphone is held.
@@ -529,7 +573,8 @@ pub const PRACTICE_USAGE: &str = "practice";
 async fn open_practice_run(app: &AppHandle, hooks: RunHooks) -> Result<(), AppError> {
     let state = app.state::<crate::AppState>();
     let generation = hooks.generation;
-    let language = state.settings().transcription_language;
+    // Say it in Urdu first listens in Urdu with English meanwhile.
+    let language = state.stream.practice_language().or(state.settings().transcription_language);
     // Its words are timed from the practice's start, as its questions are (the report puts each answer after its own).
     let since_start = state.assist.practice_ms().unwrap_or(0);
     let hooks = RunHooks { usage: Some(super::UsageAs { use_case: PRACTICE_USAGE.to_string(), session_id: state.assist.session_id() }), ..hooks };

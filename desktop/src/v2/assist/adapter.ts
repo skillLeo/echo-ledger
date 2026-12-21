@@ -26,7 +26,7 @@
 //   assist_shown { suggestionId, renderMs }               → void            the first text of a suggestion was drawn
 //   A start refused because another session runs comes as an `assist:message` of type `session_active`, or as
 //   assist_start's rejection carrying the same fields with `code: "session_active"`.
-import { api, errorMessage, type ResizeEdge } from "../../lib/ipc";
+import { api, errorMessage, type PracticeFrom, type ResizeEdge } from "../../lib/ipc";
 import { listen } from "@tauri-apps/api/event";
 import { wordsIn, type Lang } from "../../i18n";
 
@@ -81,10 +81,14 @@ export type AssistMessage =
       /** Card v2's header: the session's name (the prep's title, or who the call is with), the call's app, its start. */
       title?: string | null; source_app?: string | null; started_at?: string | null;
       /** The prep it started from: a practice's Practice again starts the same one (V23-08). */
-      prep_id?: string | null }
+      prep_id?: string | null;
+      /** The opening a client meeting's practice rehearses first (V23-23), and its language help (the Explain button's). */
+      opening?: string | null; language_help?: string | null }
   | { type: "ready"; session_id: string; mode: LiveMode; requested_mode: AssistMode; allowed_modes: AssistMode[]; resumed: boolean; practice: boolean; meeting_type?: MeetingType; hint_level?: HintLevel; thinking?: ThinkingInfo | null;
       /** The rewrites the relay takes (1.9.0-t); none from an older relay. Card v2 shows only the chips it names. */
-      rewrites?: string[] | null }
+      rewrites?: string[] | null;
+      /** What the relay takes beyond the protocol (`prep` and `practice_feedback`: the beginner practice, V23-23). */
+      features?: string[] | null }
   /** The thinking level and each level's wait, after a change of level or mode (1.9.0-s). */
   | ({ type: "thinking" } & ThinkingInfo)
   | { type: "suggestion_start"; suggestion_id: string; turn_id: string | null; kind: SuggestionKind; speculative: boolean; replaces: string | null; mode: LiveMode; model: string; draft: boolean }
@@ -113,7 +117,19 @@ export type AssistMessage =
   | { type: "practice_question"; question_id: string; turn_id: string; index: number; total: number; text: string; prepared?: boolean; follow_up?: boolean; attempt?: number }
   /** Practice: every question was asked. */
   | { type: "practice_done"; asked: number }
+  /** Practice (V23-23): gentle feedback on the answer, never a score. `good` and `tip` in the window's language,
+   * `better_answer` and `english_fix` in English; the numbers counted by the relay; the prepared answer only now. */
+  | { type: "practice_feedback"; question_id: string; attempt: number; good: string; tip: string; better_answer: string; english_fix: string | null;
+      words: number; wpm: number | null; fillers: number; prepared_answer?: string | null }
+  /** Practice: the answer said in Urdu, as simple first-person English. */
+  | { type: "practice_english"; question_id: string; text: string }
   | { type: "screen_error"; code: string; message: string; retry: boolean; suggestion_id: string | null };
+
+/** How the relay asks in a practice (V23-23). */
+export type PracticeLevel = "gentle" | "real" | "tough";
+
+/** A question a practice of chosen questions asks, with the answer the person may see after theirs. */
+export type PracticeQuestionSpec = NonNullable<PracticeFrom["questions"]>[number];
 
 /** The running session a start ran into (409 session_active), as the core describes it. */
 /** A running session (409 session_active): the core's own words where it sends them, null for the app's (sessionActiveWords). */
@@ -154,22 +170,30 @@ export const assist = {
   addDocuments: (id: string, fileIds: string[]) => api.assistPrepDocumentsAdd(id, fileIds) as unknown as Promise<Prep>,
   removeDocument: (id: string, fileId: string) => api.assistPrepDocumentRemove(id, fileId) as unknown as Promise<Prep>,
   /** `clientRef`: the recording an offer was for (the call already running), so the session joins it. */
-  start: (prepId: string | null, mode: AssistMode | null = null, clientRef: string | null = null, practice = false) =>
-    api.assistStart(prepId, mode, practice, clientRef) as unknown as Promise<AssistStarted>,
+  /** `from`: where a practice starts (a prepared question, or the opening). */
+  start: (prepId: string | null, mode: AssistMode | null = null, clientRef: string | null = null, practice = false, from: PracticeFrom | null = null) =>
+    api.assistStart(prepId, mode, practice, clientRef, from) as unknown as Promise<AssistStarted>,
   schedule: (prepId: string, at: string) => api.assistSchedule(prepId, at) as unknown as Promise<Prep>,
   end: () => api.assistEnd(),
   /**
    * Ends the running session (409 session_active) and starts this one. Without its id the core is asked which session
    * runs here (assist_state); a session that isn't on this computer is never ended by a guess.
    */
-  startReplacing: async (sessionId: string | null, prepId: string | null, mode: AssistMode | null = null, practice = false, clientRef: string | null = null) => {
+  startReplacing: async (sessionId: string | null, prepId: string | null, mode: AssistMode | null = null, practice = false, clientRef: string | null = null, from: PracticeFrom | null = null) => {
     const id = sessionId ?? activeSessionId(await api.assistState().catch(() => null));
     if (!id) throw new Error(NOT_HERE);
-    return api.assistStartReplacing(id, prepId, mode, practice, clientRef) as unknown as Promise<AssistStarted>;
+    return api.assistStartReplacing(id, prepId, mode, practice, clientRef, from) as unknown as Promise<AssistStarted>;
   },
   /** The answer to 409 session_active that keeps the running session (also when the card is closed while it asks). */
   keepRunning: () => api.assistKeepRunning(),
   send: (kind: SendKind) => api.assistSend(kind),
+  /** A practice's action (V23-23): `begin` with its level, `answered`, `retry` or `in_english` for a question. */
+  practice: (kind: "begin" | "answered" | "retry" | "in_english", questionId: string | null = null, level: PracticeLevel | null = null) =>
+    api.assistPractice(kind, questionId, level),
+  /** The practice card reads the question aloud (`on`) or stopped: the microphone is held back meanwhile. */
+  practiceVoice: (on: boolean) => api.assistPracticeVoice(on),
+  /** Say it in Urdu first is on or over: practice listens in Urdu with English meanwhile. */
+  practiceLanguage: (urdu: boolean) => api.assistPracticeLanguage(urdu),
   set: (settings: { mode?: AssistMode; hint_level?: HintLevel; thinking?: Thinking; paused?: boolean; muted_seconds?: number }) =>
     api.assistSet(settings) as unknown as Promise<AssistSnapshot>,
   feedback: (suggestionId: string, action: "used" | "dismissed") => api.assistFeedback(suggestionId, action),
