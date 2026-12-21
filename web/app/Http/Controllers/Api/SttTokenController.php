@@ -12,6 +12,7 @@ use App\Http\Controllers\Controller;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Device;
+use App\Services\Assist\PrepKeyTerms;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AdmittedStart;
 use App\Services\Usage\BudgetGuard;
@@ -84,6 +85,12 @@ final class SttTokenController extends Controller
             }
         }
 
+        // Since V23-32: captions a running Call Assistant listens to (its session beside this recording) hear the prep's
+        // names and terms, merged with the project's and the server's own, and end a line after at least 128 ms of
+        // silence, so fewer questions are split in two. Plain captions stay as they are.
+        $assist = $useCase === SttUseCase::LiveCaptions ? PrepKeyTerms::runningAssist((int) $device->user_id, $data['session_id'] ?? null) : null;
+        $keyterms = $assist !== null ? app(PrepKeyTerms::class)->merged(PrepKeyTerms::prepOf($assist), $client) : $stt->keytermsFor($client);
+
         if ($useCase === SttUseCase::LiveCaptions && $settings->captionChannels() === 'off') {
             return response()->json(['provider' => null, 'mode' => 'off', 'expires_at' => null, 'keyterms' => [], 'grants' => []]);
         }
@@ -119,7 +126,8 @@ final class SttTokenController extends Controller
                     channels: $channels,
                     sampleRate: (int) ($data['sample_rate'] ?? 16000),
                     language: $language,
-                    keyterms: $stt->keytermsFor($client),
+                    keyterms: $keyterms,
+                    assist: $assist !== null,
                 ));
             } catch (ProviderNotConfigured $e) {
                 // The apps get a plain sentence for people; which credential is missing (it names the provider) is for
