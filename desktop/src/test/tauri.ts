@@ -111,6 +111,7 @@ export function resetTauriMock(): void {
   handlers.set("window_ready", () => undefined);
   handlers.set("main_view_get", () => null);
   handlers.set("main_view_set", () => undefined);
+  // Every Practice button sets what its practice asks just before the start (V23-23).
   listeners.clear();
   Channel.instances = [];
   invoke.mockClear();

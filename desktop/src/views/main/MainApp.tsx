@@ -123,6 +123,7 @@ const SettingsPagesV2 = lazy(() => v2().then((m) => ({ default: m.SettingsPagesV
 const HomeV2 = lazy(() => v2().then((m) => ({ default: m.HomeV2 })));
 const LiveV2 = lazy(() => v2().then((m) => ({ default: m.LiveV2 })));
 const CoachV2 = lazy(() => v2().then((m) => ({ default: m.CoachV2 })));
+const AssistantHub = lazy(() => v2().then((m) => ({ default: m.AssistantHub })));
 const AskV2 = lazy(() => v2().then((m) => ({ default: m.AskV2 })));
 const ActivityV2 = lazy(() => v2().then((m) => ({ default: m.ActivityV2 })));
 const SharedV2 = lazy(() => v2().then((m) => ({ default: m.SharedV2 })));
@@ -520,11 +521,11 @@ export default function MainApp() {
       // A page that takes drops itself (a client's Files tab) shows its own drop target.
       onEnter: () => setDragging(acceptDrops.current && !fileDropClaim()),
       onLeave: () => setDragging(false),
-      onDrop: (paths) => {
+      onDrop: (paths, at) => {
         setDragging(false);
         if (paths.length === 0 || !acceptDrops.current) return;
         const claim = fileDropClaim();
-        if (claim) claim(paths);
+        if (claim) claim(paths, at);
         else if (viewer.current) showToast(viewer.current, true, NO_TARGET);
         else setImportPaths(paths);
       },
@@ -1549,7 +1550,7 @@ export default function MainApp() {
         </Suspense>
       )}
       <UpgradeSheet />
-      <ChangePlanSheet />
+      <ChangePlanSheet assistantRows={!!ui.flags.ca_tiers} />
       <FreeUpHost notify={notify} />
       {status && <StorageFullSheet space={status.storage} onGetMore={() => openGetMore(entitlements, status.storage)} />}
       <ConfirmHost />
@@ -1703,8 +1704,12 @@ export default function MainApp() {
             ) : undefined}
             coach={ui.flags["ui_v2.live"] && assistOffered ? (
               <Suspense fallback={null}><div className="el-root el-embedded">
-                <CoachV2 projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))}
-                  recordingRef={status.recording?.mode === "call" ? status.recording.clientRef : null} run={run} practiceRequest={coachPractice} />
+                {/* V23-22: the Assistant page (three choices, Get ready) while ca_prep_v2 is on; Coach otherwise. */}
+                {ui.flags.ca_prep_v2
+                  ? <AssistantHub projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))}
+                    call={status.recording?.mode === "call" ? { ...status.recording, elapsedMs: status.elapsedMs, paused: status.paused } : null} run={run} practiceRequest={coachPractice} tiersOn={ui.flags.ca_tiers} />
+                  : <CoachV2 projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))}
+                    recordingRef={status.recording?.mode === "call" ? status.recording.clientRef : null} run={run} practiceRequest={coachPractice} />}
               </div></Suspense>
             ) : undefined}
             banners={<NoticeLook.Provider value="v2"><div className="el-root el-embedded el-app-banners" role="status" aria-live="polite" aria-label="Notices" data-testid="app-banners">{banners}</div></NoticeLook.Provider>}>

@@ -15,14 +15,18 @@ import { useAccount } from "../../views/main/AccountSettings";
 import { rupees, sentenceDate } from "../../lib/format";
 import { Button, Checkbox, Dialog, Loading, Radio, Skeleton } from "../components";
 import { lineDir, t } from "../../i18n";
+import { assistantPlanRows } from "../assistant/planRows";
 import "./plan.css";
 
-/** The one Change plan sheet, held by the main window and opened from Storage and Plan & usage. */
-export function ChangePlanSheet() {
+/**
+ * The one Change plan sheet, held by the main window and opened from Storage and Plan & usage. `assistantRows`
+ * (ca_tiers): Call Assistant's rows (Get ready, Go deeper, Screen help, Best model, Project folder) under the plans.
+ */
+export function ChangePlanSheet({ assistantRows = false }: { assistantRows?: boolean } = {}) {
   const request = useChangePlan();
   const e = useEntitlements();
   if (!request || !e) return null;
-  return <ChangePlan key={request.seq} e={e} initial={request.plan} />;
+  return <ChangePlan key={request.seq} e={e} initial={request.plan} assistantRows={assistantRows} />;
 }
 
 /** A plan's price as the sheet says it: the server's words in English, the app's own from the amount in another language. */
@@ -42,9 +46,9 @@ function toPay(plan: OfferedPlan | null, preview: PlanChangePreview | null | und
 type Preview = { plan: string; data: PlanChangePreview | null; error: string | null } | null;
 type Refused = "not_allowed" | "waiting" | null;
 
-function ChangePlan({ e, initial }: { e: Entitlements; initial: string | null }) {
+function ChangePlan({ e, initial, assistantRows }: { e: Entitlements; initial: string | null; assistantRows: boolean }) {
   if (e.plan?.next?.starts_at) return <Waiting e={e} />;
-  return <Choose e={e} initial={initial} />;
+  return <Choose e={e} initial={initial} assistantRows={assistantRows} />;
 }
 
 /** While a change waits to start: the line and Cancel this change only (no plan is offered until it is cancelled). */
@@ -65,7 +69,7 @@ function Waiting({ e }: { e: Entitlements }) {
   );
 }
 
-function Choose({ e, initial }: { e: Entitlements; initial: string | null }) {
+function Choose({ e, initial, assistantRows }: { e: Entitlements; initial: string | null; assistantRows: boolean }) {
   const higher = plansAbove(e);
   const lower = plansBelow(e);
   const all = [...higher, ...lower];
@@ -80,6 +84,7 @@ function Choose({ e, initial }: { e: Entitlements; initial: string | null }) {
   const [done, setDone] = useState<UpgradeRequest | null>(null);
   const headId = useId();
   const changesId = useId();
+  const assistantId = useId();
 
   useEffect(() => {
     if (!chosen) return;
@@ -216,6 +221,25 @@ function Choose({ e, initial }: { e: Entitlements; initial: string | null }) {
             </ul>
           </section>
         )}
+        {assistantRows && (() => {
+          const assistant = assistantPlanRows(e, plan);
+          return assistant.length > 0 && (
+            <section className="el-change-plan__changes" data-testid="change-plan-assistant">
+              <h3 className="el-caption el-body-strong el-change-plan__head" id={assistantId}>{t("Call Assistant on your plan")}</h3>
+              <ul className="el-change-plan__rows" aria-labelledby={assistantId}>
+                {assistant.map((row) => (
+                  <li key={row.id} className="el-change-row" data-row={`assistant-${row.id}`}>
+                    <span className="el-change-row__main">
+                      <span className="el-change-row__title" dir={lineDir(row.title)}>{row.title}</span>
+                      {row.sub && <span className="el-caption el-change-row__sub" dir={lineDir(row.sub)}>{row.sub}</span>}
+                    </span>
+                    <span className="el-change-row__value el-tabular" dir={lineDir(row.value)}>{row.value}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          );
+        })()}
         {needsConfirm && canAsk && (
           <div className="el-change-plan__confirm">
             <Checkbox checked={confirmed} onChange={(ev) => { setConfirmed(ev.currentTarget.checked); if (ev.currentTarget.checked) setProblem(null); }}

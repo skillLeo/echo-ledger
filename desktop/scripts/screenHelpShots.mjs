@@ -1,7 +1,10 @@
-// Screen help on the Call Assistant card's window (CA-C1, CA-C2, CA-C4; wireframe 7.7), window-only pictures: the
-// answer's Say and Code views, a change with its diff and Apply to my project, the project folder's search, the
-// switch's first-time line and the plan's upgrade line; English and Urdu, light and dark, into
-// docs/design/screens/desktop/screen-help/<scene>-<lang>-<theme>.png. The run fails when a scene misses its main words.
+// Screen help on the Call Assistant card's window (CA-C1, CA-C2, CA-C4; wireframe 7.7; V23-18), window-only pictures:
+// an explanation with the last look and the chips, its Code view, the look kept in screen moments, the line to say
+// while it looks, a change with its steps and the time line, an SQL write with its amber line, an error with See plans,
+// the secrets question, the limits line, the first-time sheet, the list after the call, the project folder's search,
+// the plan's upgrade line, and a small card (the card's answer whole, the panel scrolling under it); English and Urdu,
+// light and dark, into docs/design/screens/desktop/screen-help/<scene>-<lang>-<theme>.png. The run fails when a scene
+// misses its main words.
 //   node scripts/screenHelpShots.mjs
 import { createServer } from "vite";
 import { chromium } from "playwright";
@@ -16,28 +19,59 @@ await server.listen();
 const base = server.resolvedUrls.local[0];
 const browser = await chromium.launch();
 await mkdir(out, { recursive: true });
-/** Each scene, the button pressed before the picture (if any), and words it must show in English. */
+/** Each scene, the button pressed before the picture (if any), words it must show in English, and its fixed height
+ * (else the window is as tall as the card needs). */
 const CODE = ["radio", "Code", "کوڈ"];
 const SEARCH = ["button", "Search files", "فائلیں تلاش کریں"];
 const SCENES = [
-  ["say", null, "Look at screen"],
-  ["code", CODE, "OrderController.php"],
-  ["change", CODE, "Apply to my project"],
+  ["explain", null, "Look closer"],
+  ["code", CODE, "Check before you run it."],
+  ["kept", null, "Kept in screen moments"],
+  ["small", null, "Look at screen", 440],
+  ["looking", null, "Let me take a quick look at this."],
+  ["change", CODE, "Steps (for you, not to read out)"],
+  ["sql", CODE, "This changes data. Check it before you run it."],
+  ["error", null, "You've used this month's screen looks."],
+  ["secrets", null, "This screen seems to show a password or key. Send it anyway?"],
+  ["limits", null, "3 screen looks left"],
+  ["sheet", null, "Turn on screen help?"],
+  ["after", null, "Copy all"],
   ["folder", SEARCH, "routes/web.php"],
-  ["intro", null, "Nothing is saved."],
   ["upgrade", null, "See plans"],
 ];
 const problems = [];
 try {
   for (const lang of ["en", "ur"]) {
     for (const theme of ["light", "dark"]) {
-      for (const [scene, press, words] of SCENES) {
-        const page = await browser.newPage({ viewport: { width: 560, height: 760 }, reducedMotion: "reduce", deviceScaleFactor: 2 });
-        await page.goto(`${base}scripts/screens/screenHelp.html?scene=${scene === "code" ? "say" : scene}&theme=${theme}&lang=${lang}`);
+      for (const [scene, press, words, height] of SCENES) {
+        const page = await browser.newPage({ viewport: { width: 560, height: height ?? 900 }, reducedMotion: "reduce", deviceScaleFactor: 2 });
+        await page.goto(`${base}scripts/screens/screenHelp.html?scene=${scene === "code" || scene === "small" ? "explain" : scene}&theme=${theme}&lang=${lang}`);
         await page.locator('[data-ready="true"]').waitFor({ timeout: 60_000 });
         await page.evaluate(() => document.fonts.ready);
         if (press) await page.getByRole(press[0], { name: lang === "ur" ? press[2] : press[1], exact: true }).click();
         await page.waitForTimeout(300);
+        // The window as tall as the card needs (the part that takes the room left: the panel, or else the answer), never
+        // a blank band.
+        const slack = height ? 0 : await page.evaluate(() => {
+          const room = document.querySelector(".el-assist > .el-sh") ?? document.querySelector(".el-assist__body");
+          if (!room || room.children.length === 0) return 0;
+          const box = room.getBoundingClientRect();
+          const bottom = Math.max(...[...room.children].map((el) => el.getBoundingClientRect().bottom));
+          return Math.max(0, Math.floor(box.bottom - bottom - 24));
+        });
+        // The small card: its own answer whole above the panel, which scrolls.
+        if (height) {
+          const whole = await page.evaluate(() => {
+            const scroll = document.querySelector(".el-assist__scroll");
+            const panel = document.querySelector(".el-assist > .el-sh");
+            return !!scroll && !!panel && scroll.scrollHeight <= scroll.clientHeight + 1 && panel.scrollHeight > panel.clientHeight;
+          });
+          if (!whole) problems.push(`${scene}-${lang}-${theme}: the card's answer is cut, or the panel doesn't scroll`);
+        }
+        if (slack > 0) {
+          await page.setViewportSize({ width: 560, height: 900 - slack });
+          await page.waitForTimeout(150);
+        }
         const name = `${scene}-${lang}-${theme}`;
         const text = await page.locator("[data-testid=assist-card]").textContent();
         if (lang === "en" && !text?.includes(words)) problems.push(`${name}: "${words}" missing`);

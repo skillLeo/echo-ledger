@@ -11,6 +11,7 @@ use App\Models\AssistTurn;
 use App\Models\AssistUsage;
 use App\Models\Plan;
 use App\Models\StaffRole;
+use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Assist\AssistPrepWork;
 use App\Services\Assist\AssistStats;
@@ -83,6 +84,43 @@ it('counts cost per model and per sold plan, Business apart from Personal, each 
         ->and($modes['fast'])->toMatchArray(['hours' => 2.0, 'cost_usd' => 0.04, 'cost_per_hour_usd' => 0.02])
         ->and($modes['practice'])->toMatchArray(['hours' => 0.25, 'cost_usd' => 0.01, 'cost_per_hour_usd' => 0.04]);
     expect($stats['outcomes'])->toBe(['done' => 4, 'error' => 1])->and($stats['error_share'])->toBe(20.0);
+});
+
+it('keeps the super admins\' own use, View as too, out of every figure but a row and a column of its own (V23-15)', function () {
+    $lat = ['end_of_turn_to_first_token_ms' => 400, 'total_ms' => 900];
+    statsSession('pro', 'fast', false, 3600, [['route' => 'answer', 'cost_usd' => 0.10, 'latency' => $lat],
+        ['route' => 'go_deeper', 'kind' => 'deeper', 'model' => 'claude-sonnet-5-5', 'deeper_units' => 1, 'cost_usd' => 0.02]]);
+    // A super admin viewing it as Pro: their session and calls say pro, as they ran.
+    $admin = statsSession('pro', 'deep', false, 1800, [
+        ['route' => 'answer', 'cost_usd' => 0.70, 'model' => 'claude-opus-5-5', 'latency' => ['end_of_turn_to_first_token_ms' => 9000, 'total_ms' => 20000]],
+        ['route' => 'go_deeper', 'kind' => 'deeper', 'model' => 'claude-opus-5-5', 'deeper_units' => 2.5, 'cost_usd' => 0.05, 'outcome' => 'error', 'error' => 'provider_error'],
+        ['route' => 'screen', 'kind' => 'screen_help', 'trigger' => 'screen_look', 'cost_usd' => 0.01],
+    ]);
+    User::query()->whereKey($admin->user_id)->update(['is_super_admin' => true]);
+    AssistSuggestion::query()->create(['assist_session_id' => $admin->id, 'suggestion_id' => 'admin-opening', 'kind' => 'opening', 'model' => 'prepared',
+        'shown_at' => now()->subHour(), 'e2e_ms' => 5000]);
+
+    $stats = app(AssistStats::class)->between(now()->startOfMonth(), now()->addDay());
+
+    // Their own row per plan, and their own column per route and plan.
+    $plans = collect($stats['plans'])->keyBy('plan');
+    expect($plans->keys()->sort()->values()->all())->toBe(['pro', AssistStats::SUPER_ADMIN])
+        ->and($plans['pro'])->toMatchArray(['calls' => 2, 'cost_usd' => 0.12, 'sessions' => 1, 'hours' => 1.0])
+        ->and($plans[AssistStats::SUPER_ADMIN])->toMatchArray(['name' => 'Super admin (no limits, View as)', 'tier' => null, 'calls' => 3, 'cost_usd' => 0.76, 'sessions' => 1, 'hours' => 0.5])
+        ->and($stats['route_plans']['answer'])->toBe(['pro' => 0.1, AssistStats::SUPER_ADMIN => 0.7]);
+    // Nowhere else: the totals, per model, per mode, per route, the outcomes and errors, the counters and the latency.
+    $routes = collect($stats['routes'])->keyBy('route');
+    expect($stats['totals'])->toMatchArray(['calls' => 2, 'cost_usd' => 0.12, 'sessions' => 1, 'hours' => 1.0])
+        ->and(collect($stats['models'])->pluck('model')->sort()->values()->all())->toBe(['claude-haiku-5-5', 'claude-sonnet-5-5'])
+        ->and(collect($stats['modes'])->pluck('mode')->all())->toBe(['fast'])
+        ->and($routes->keys()->sort()->values()->all())->toBe(['answer', 'go_deeper'])
+        ->and($routes['answer'])->toMatchArray(['calls' => 1, 'cost_usd' => 0.1])
+        ->and($routes['answer']['first_word'])->toBe(['p50' => 400.0, 'p90' => 400.0, 'n' => 1])
+        ->and($stats['outcomes'])->toBe(['done' => 2])->and($stats['errors'])->toBe([])
+        ->and($stats['counts']['go_deeper']['all'])->toBe(1.0)->and($stats['counts']['screen_looks']['all'])->toBe(0.0)
+        ->and($stats['budgets']['live'])->toBe(0.12)
+        ->and($stats['latency']['all']['total_ms'])->toBe(['p50' => 900.0, 'p95' => 900.0, 'n' => 1])
+        ->and($stats['latency']['models'])->not->toHaveKey('claude-opus-5-5');
 });
 
 it('gives p50 and p95 of each latency stage, overall and per model, for the suggestions a person waits for', function () {

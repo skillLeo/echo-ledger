@@ -4014,6 +4014,134 @@ pub async fn assist_prep_document_remove(app: AppHandle, id: String, file_id: St
     crate::assist::live::prep_document_remove(&app, &id, &file_id).await
 }
 
+// ---- Get ready (V23-22, docs/API_ASSIST.md "Get ready"; desktop/src/v2/assistant) ---------------------------------
+
+/// A prep as it is now, with its bubbles and Get ready's result.
+#[tauri::command]
+pub async fn assist_prep_get(app: AppHandle, prep_id: String) -> AppResult<crate::net::models::Prep> {
+    crate::assist::prep::get(&app, &prep_id).await
+}
+
+/// A typed or pasted bubble in a box.
+#[tauri::command]
+pub async fn assist_prep_add_text(app: AppHandle, prep_id: String, section: String, text: String) -> AppResult<crate::net::models::PrepItem> {
+    crate::assist::prep::add_text(&app, &prep_id, &section, &text).await
+}
+
+/// A picked or dropped file in a box; refused before it is read when the plan's size for its type is passed.
+#[tauri::command]
+pub async fn assist_prep_add_file(app: AppHandle, prep_id: String, section: String, path: String, sizes: Option<crate::assist::prep::Sizes>) -> AppResult<crate::net::models::PrepItem> {
+    crate::assist::prep::add_file(&app, &prep_id, &section, std::path::Path::new(&path), sizes.unwrap_or_default()).await
+}
+
+/// A pasted picture in a box, as base64.
+#[tauri::command]
+pub async fn assist_prep_add_data(app: AppHandle, prep_id: String, section: String, name: String, data: String, sizes: Option<crate::assist::prep::Sizes>) -> AppResult<crate::net::models::PrepItem> {
+    crate::assist::prep::add_data(&app, &prep_id, &section, &name, &data, sizes.unwrap_or_default()).await
+}
+
+/// A saved CV in a box.
+#[tauri::command]
+pub async fn assist_prep_add_saved(app: AppHandle, prep_id: String, section: String, library_file_id: String) -> AppResult<crate::net::models::PrepItem> {
+    crate::assist::prep::add_saved(&app, &prep_id, &section, &library_file_id).await
+}
+
+/// A bubble's ⋯: Edit (its words), Move (its box) or its place.
+#[tauri::command]
+pub async fn assist_prep_item_change(app: AppHandle, prep_id: String, item: String, text: Option<String>, section: Option<String>, position: Option<i64>) -> AppResult<crate::net::models::PrepItem> {
+    let fields = crate::assist::prep::item_change(text.as_deref(), section.as_deref(), position)?;
+    crate::assist::prep::change_item(&app, &prep_id, &item, &fields).await
+}
+
+#[tauri::command]
+pub async fn assist_prep_item_delete(app: AppHandle, prep_id: String, item: String) -> AppResult<()> {
+    crate::assist::prep::delete_item(&app, &prep_id, &item).await
+}
+
+/// Get ready, at the tier chosen within the plan (the server's default without one); the prep as it is now.
+#[tauri::command]
+pub async fn assist_prep_prepare(app: AppHandle, prep_id: String, tier: Option<String>) -> AppResult<crate::net::models::Prep> {
+    crate::assist::prep::prepare(&app, &prep_id, tier.as_deref()).await
+}
+
+/// "Something wrong? Tell me", and the answers to the quick questions.
+#[tauri::command]
+pub async fn assist_prep_correct(app: AppHandle, prep_id: String, text: String) -> AppResult<crate::net::models::Prep> {
+    crate::assist::prep::correct(&app, &prep_id, &text).await
+}
+
+/// A prepared answer in the person's own words (`n` from 0).
+#[tauri::command]
+pub async fn assist_prep_own_answer(app: AppHandle, prep_id: String, n: u32, text: String) -> AppResult<crate::net::models::Prep> {
+    crate::assist::prep::own_answer(&app, &prep_id, n, &text).await
+}
+
+/// How Me introduces themself, whether a client call reads its project, and Keep.
+#[tauri::command]
+pub async fn assist_prep_set_fields(app: AppHandle, prep_id: String, my_name: Option<String>, use_project: Option<bool>, keep: Option<bool>) -> AppResult<crate::net::models::Prep> {
+    let fields = crate::assist::prep::prep_fields(my_name.as_deref(), use_project, keep);
+    crate::assist::prep::set_fields(&app, &prep_id, &fields).await
+}
+
+/// The composer's 📎: the files chosen, none when cancelled.
+#[tauri::command]
+pub async fn assist_prep_pick_files(app: AppHandle) -> Vec<String> {
+    crate::assist::prep::pick(&app).await.into_iter().map(|p| p.to_string_lossy().into_owned()).collect()
+}
+
+/// The saved CVs.
+#[tauri::command]
+pub async fn assist_library_list(app: AppHandle) -> AppResult<Vec<crate::net::models::LibraryFile>> {
+    crate::assist::prep::library(&app).await
+}
+
+/// A CV saved for next time.
+#[tauri::command]
+pub async fn assist_library_save(app: AppHandle, path: String, sizes: Option<crate::assist::prep::Sizes>) -> AppResult<crate::net::models::LibraryFile> {
+    crate::assist::prep::save_cv(&app, std::path::Path::new(&path), sizes.unwrap_or_default()).await
+}
+
+#[tauri::command]
+pub async fn assist_library_delete(app: AppHandle, id: String) -> AppResult<()> {
+    crate::assist::prep::delete_saved(&app, &id).await
+}
+
+/// The answer language chosen under this prep's boxes; none: English.
+#[tauri::command]
+pub fn assist_answer_language(app: AppHandle, prep_id: String) -> Option<String> {
+    crate::assist::live::Remembered::of(&app.state::<AppState>().settings(), Some(&prep_id)).answer_language
+}
+
+/// Sets this prep's answer language, for its calls only (a language a relay doesn't take is refused); none: English.
+#[tauri::command]
+pub fn assist_answer_language_set(app: AppHandle, prep_id: String, language: Option<String>) -> AppResult<Option<String>> {
+    // Refused before anything is kept; then kept within the settings' own change, so no other change is lost.
+    crate::assist::live::keep_answer_language(&mut Default::default(), &prep_id, language.as_deref())?;
+    let saved = app.state::<AppState>().update_settings(|s| {
+        let _ = crate::assist::live::keep_answer_language(&mut s.assist_answer_languages, &prep_id, language.as_deref());
+    })?;
+    Ok(saved.assist_answer_languages.get(&prep_id).cloned())
+}
+
+/// A voice note for a box starts: the microphone, its level as `voice_note:level`, and `voice_note:full` when it
+/// reaches the server's longest (`longest_secs`, the plan's `voice_seconds`).
+#[tauri::command]
+pub fn voice_note_start(app: AppHandle, longest_secs: Option<u64>) -> AppResult<()> {
+    crate::assist::voice_note::start(&app, longest_secs)
+}
+
+/// The voice note goes to its box; its file is deleted whether or not it was sent.
+#[tauri::command]
+pub async fn voice_note_send(app: AppHandle, prep_id: String, section: String) -> AppResult<crate::net::models::PrepItem> {
+    crate::assist::voice_note::send_to(&app, &prep_id, &section).await
+}
+
+/// The voice note is dropped and deleted.
+#[tauri::command]
+pub fn voice_note_cancel() {
+    crate::assist::voice_note::cancel();
+}
+
 /// Schedules a prep for `at` (RFC 3339); it is armed 2 minutes before and waits up to 10 minutes for the meeting.
 #[tauri::command]
 pub async fn assist_schedule(app: AppHandle, prep_id: String, at: String) -> AppResult<crate::net::models::Prep> {
@@ -4023,15 +4151,18 @@ pub async fn assist_schedule(app: AppHandle, prep_id: String, at: String) -> App
 /// Starts Live Assist, only while the server's `live_assist` flag is on: the recording first (Practice has none), then
 /// the server session linked to it, then the relay pinned with the config's `relay_pins` (none refuses the connection
 /// in plain words). The card opens and hears the session as `assist:message`. `client_ref`: the recording an offer was
-/// about; refused when another recording runs now.
+/// about; refused when another recording runs now. `practice_from`: where a practice starts (a prepared question, or
+/// a client meeting's opening).
 #[tauri::command]
-pub async fn assist_start(app: AppHandle, prep_id: Option<String>, mode: Option<String>, practice: Option<bool>, client_ref: Option<String>) -> AppResult<crate::assist::session::AssistStarted> {
+pub async fn assist_start(app: AppHandle, prep_id: Option<String>, mode: Option<String>, practice: Option<bool>, client_ref: Option<String>, practice_from: Option<crate::assist::live::PracticeFrom>) -> AppResult<crate::assist::session::AssistStarted> {
+    crate::assist::live::practice_from(practice_from);
     crate::assist::live::start(&app, prep_id, mode, practice.unwrap_or(false), client_ref).await
 }
 
 /// "End it and start this one" after a `session_active`: the named session ends, then this start is tried once more.
 #[tauri::command]
-pub async fn assist_start_replacing(app: AppHandle, session_id: String, prep_id: Option<String>, mode: Option<String>, practice: Option<bool>, client_ref: Option<String>) -> AppResult<crate::assist::session::AssistStarted> {
+pub async fn assist_start_replacing(app: AppHandle, session_id: String, prep_id: Option<String>, mode: Option<String>, practice: Option<bool>, client_ref: Option<String>, practice_from: Option<crate::assist::live::PracticeFrom>) -> AppResult<crate::assist::session::AssistStarted> {
+    crate::assist::live::practice_from(practice_from);
     crate::assist::live::start_replacing(&app, &session_id, prep_id, mode, practice.unwrap_or(false), client_ref).await
 }
 
@@ -4052,6 +4183,24 @@ pub async fn assist_end(app: AppHandle) -> AppResult<()> {
 #[tauri::command]
 pub fn assist_send(app: AppHandle, kind: String) -> AppResult<()> {
     crate::assist::live::send(&app, &kind)
+}
+
+/// A practice card's action (V23-23): `begin` with its `level`, `answered`, `retry` or `in_english` for `question_id`.
+#[tauri::command]
+pub fn assist_practice(app: AppHandle, kind: String, question_id: Option<String>, level: Option<String>) -> AppResult<()> {
+    crate::assist::live::practice(&app, &kind, question_id, level)
+}
+
+/// The practice card reads its question aloud (`on`) or stopped: the practice's microphone is held back meanwhile.
+#[tauri::command]
+pub fn assist_practice_voice(app: AppHandle, on: bool) {
+    crate::assist::live::practice_voice(&app, on);
+}
+
+/// Say it in Urdu first is on or over (V23-23): practice listens in Urdu with English meanwhile.
+#[tauri::command]
+pub fn assist_practice_language(app: AppHandle, urdu: bool) {
+    crate::assist::live::practice_language(&app, urdu);
 }
 
 /// The card's mode, hint level, pause or mute (`context_update.settings`); the card's state comes back.
@@ -4123,6 +4272,20 @@ pub async fn screen_help_look(app: AppHandle, question: Option<String>, trigger:
 #[tauri::command]
 pub fn screen_help_drop_look(app: AppHandle) -> crate::assist::screen_help::HelpState {
     crate::assist::screen_help::drop_held(&app)
+}
+
+/// Go deeper on the last look, or one of its answer's chips (`kind`: deeper, shorter, detailed, urdu; `of`: the answer
+/// a chip rewrites): the same picture again, never a new capture.
+#[tauri::command]
+pub fn screen_help_again(app: AppHandle, kind: String, of: Option<String>) -> crate::assist::screen_help::HelpState {
+    crate::assist::screen_help::again(&app, &kind, of.as_deref().unwrap_or(""))
+}
+
+/// Keep: the last look's picture as a screen moment of the running recording.
+#[tauri::command]
+pub async fn screen_help_keep(app: AppHandle) -> AppResult<crate::assist::screen_help::HelpState> {
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::keep(&handle)).await.map_err(|e| AppError::msg(e.to_string()))?
 }
 
 /// The prep's switch: screen help on as each call starts (off by default).
