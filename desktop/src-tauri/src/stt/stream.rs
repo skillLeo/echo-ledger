@@ -530,8 +530,9 @@ pub fn voiced(frame: &[u8]) -> bool {
     (energy / samples as f64).sqrt() >= VOICE_RMS
 }
 
-/// The level (RMS of 16-bit samples, about -36 dBFS) above which a frame counts as speech for [`CAPTION_WAIT`].
-const VOICE_RMS: f64 = 500.0;
+/// The level (RMS of 16-bit samples, about -36 dBFS) above which a frame counts as speech for [`CAPTION_WAIT`] (and for
+/// Live Assist's real silence and the person speaking, `assist::turns::SpeechConfig`).
+pub const VOICE_RMS: f64 = 500.0;
 
 /// Ends the provider's current turn so its text comes back now.
 async fn end_turn(tx: &mut WsSink, protocol: Protocol) -> Result<(), String> {

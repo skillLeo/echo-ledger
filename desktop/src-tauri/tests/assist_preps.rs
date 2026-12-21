@@ -129,9 +129,13 @@ async fn final_turns_go_in_a_batch_and_suggestion_actions_are_told() {
     );
     api.assist_suggestion_action(SESSION, "s-7", "used").await.unwrap();
     assert_eq!(body(&server, "POST", &format!("/api/assist/sessions/{SESSION}/suggestions/s-7/action")), json!({"action": "used"}));
-    api.assist_suggestion_shown(SESSION, "s-7", 412).await.unwrap();
+    api.assist_suggestion_shown(SESSION, "s-7", 412, None).await.unwrap();
     let shown = &server.requests_to("POST", &format!("/api/assist/sessions/{SESSION}/suggestions/s-7/action"))[1];
     assert_eq!(serde_json::from_slice::<serde_json::Value>(&shown.body).unwrap(), json!({"action": "shown", "render_ms": 412}), "contract 1.9.0-n");
+    // V23-25: end to end, numbers only, when known.
+    api.assist_suggestion_shown(SESSION, "s-7", 412, Some(1_150)).await.unwrap();
+    let timed = &server.requests_to("POST", &format!("/api/assist/sessions/{SESSION}/suggestions/s-7/action"))[2];
+    assert_eq!(serde_json::from_slice::<serde_json::Value>(&timed.body).unwrap(), json!({"action": "shown", "render_ms": 412, "e2e_ms": 1150}));
 }
 
 #[test]

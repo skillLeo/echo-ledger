@@ -285,6 +285,16 @@ fn instance_id(device: &wasapi::Device) -> Option<String> {
     id.filter(|id| !id.is_empty())
 }
 
+/// The default output device (V23-25's headphones): its name, and Bluetooth from its bus or name.
+pub fn output_device() -> Option<super::OutputDevice> {
+    let _ = initialize_mta();
+    let enumerator = DeviceEnumerator::new().ok()?;
+    let device = enumerator.get_default_device_for_role(&Direction::Render, &Role::Console).ok()?;
+    let name = device.get_friendlyname().ok()?;
+    let bluetooth = super::is_bluetooth_mic(super::bus_of_instance_id(instance_id(&device).as_deref()), &name);
+    Some(super::OutputDevice { name, bluetooth })
+}
+
 /// The connected microphones (`input_devices` command).
 pub fn input_devices() -> Vec<super::InputDevice> {
     let _ = initialize_mta();

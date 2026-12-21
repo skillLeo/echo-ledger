@@ -1092,8 +1092,12 @@ impl ApiClient {
     }
 
     /// The same, `shown` (contract 1.9.0-n): the suggestion was first drawn `render_ms` after its `suggestion_start`.
-    pub async fn assist_suggestion_shown(&self, session_id: &str, suggestion_id: &str, render_ms: u64) -> AppResult<()> {
-        let body = json!({ "action": "shown", "render_ms": render_ms });
+    pub async fn assist_suggestion_shown(&self, session_id: &str, suggestion_id: &str, render_ms: u64, e2e_ms: Option<u64>) -> AppResult<()> {
+        let mut body = json!({ "action": "shown", "render_ms": render_ms });
+        // V23-25: the other side's last voiced moment to the first word painted, when known.
+        if let Some(e2e) = e2e_ms {
+            body["e2e_ms"] = e2e.into();
+        }
         let resp = self.authed(self.http.post(self.url(&format!("assist/sessions/{session_id}/suggestions/{suggestion_id}/action"))))?.json(&body).send().await?;
         Self::ok_empty(resp).await
     }
