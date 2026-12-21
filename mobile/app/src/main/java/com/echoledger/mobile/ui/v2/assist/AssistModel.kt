@@ -227,6 +227,12 @@ sealed interface AssistMessage {
 
     /** The card's own: the plan's line went (its time, or the person put it away). */
     data object HintSeen : AssistMessage
+
+    /**
+     * The core's own: the person stopped speaking (`me_speaking` off went to the relay). A new question's answer waiting
+     * off the card takes it then (PROTOCOL.md `new_question`: "shows the new one when I stop").
+     */
+    data object MeStopped : AssistMessage
 }
 
 enum class SuggestionStatus { Streaming, Done, Cancelled, Superseded, Failed, Skipped }
@@ -327,7 +333,11 @@ data class CardState(
     /** That question's turn, for "New question: …". */
     val waitingTurn: String? = null,
     /** The session started without a prep (a one-click start): the card asks what kind of meeting it is. */
-    val oneClick: Boolean = false
+    val oneClick: Boolean = false,
+    /** The host draws card v2 (its flag): only that card has the "New question" bar with Show. */
+    val cardV2: Boolean = false,
+    /** An answer has been on the card: a one-click start's question about the kind of call is over for good. */
+    val typeAsked: Boolean = false
 ) {
     val shown: Suggestion? get() = suggestions.firstOrNull { it.id == shownId }
 
@@ -336,6 +346,12 @@ data class CardState(
 
     /** "New question": its answer started and waits off the card. */
     val newQuestion: Suggestion? get() = waitingId?.let { id -> suggestions.firstOrNull { it.id == id && id != shownId } }
+
+    /**
+     * The card can offer a waiting answer with Show: card v2 (its flag, or a session whose answers come marked, which the
+     * host draws on card v2 too). The old card has no such bar, so a new question's answer takes it at once there.
+     */
+    val offersShow: Boolean get() = cardV2 || keyWords
     val captionsOnly: Boolean get() = mode == LiveMode.CaptionsOnly
 
     /** The relay takes the answer controls (Thinking, Detailed, Humanize, the natural style): it told the waits. */
@@ -389,7 +405,10 @@ data class CardState(
  *   become the plan's one line ([CardState.hint]), never a problem;
  * - `better_ready` is offered while the answer it betters is on the card, never swapped in; Show puts it there and the
  *   one before goes to the earlier answers;
- * - after `new_question` that question's answer waits off the card (what is being read stays) until Show.
+ * - after `new_question` that question's answer waits off the card (what is being read stays) until Show, or until the
+ *   person stops speaking ([AssistMessage.MeStopped]); only on card v2 ([CardState.offersShow]): the old card has no
+ *   Show, so there the answer takes the card as it starts;
+ * - saving hours' line covers the budget's mode change for good, so its note never comes in later.
  */
 object AssistCard {
     private const val KEEP = 20
@@ -448,7 +467,12 @@ object AssistCard {
         else -> if (fatal) AssistProblem.Session else AssistProblem.Other
     }
 
-    fun reduce(state: CardState, m: AssistMessage): CardState = when (m) {
+    fun reduce(state: CardState, m: AssistMessage): CardState = step(state, m).let {
+        // The kind of call is asked once: from the first answer on the card, the question never comes back.
+        if (it.shownId != null && !it.typeAsked) it.copy(typeAsked = true) else it
+    }
+
+    private fun step(state: CardState, m: AssistMessage): CardState = when (m) {
         is AssistMessage.Ready -> {
             // Resumed: a suggestion running when the connection dropped gets no end, so it is cleared now.
             val streaming = if (m.resumed) {
@@ -535,10 +559,8 @@ object AssistCard {
 
         is AssistMessage.ModeChanged -> state.copy(
             mode = m.mode,
-            modeChange = (m.mode to m.reason).takeIf {
-                m.reason !=
-                    ModeReason.Requested
-            }
+            // The change that saving hours' line already says (the relay sends both) never gets its own note later.
+            modeChange = (m.mode to m.reason).takeIf { m.reason != ModeReason.Requested && !state.savingHours(m.reason) }
         )
 
         is AssistMessage.Error -> {
@@ -572,19 +594,29 @@ object AssistCard {
         // The relay answered a Go deeper too (nothing may start): the chips open again.
         is AssistMessage.UpgradeHint -> state.lined(CardHint(m.code, m.tier, m.feature)).copy(replies = state.replies + 1)
 
-        is AssistMessage.Notice -> state.lined(CardHint(m.code))
+        is AssistMessage.Notice -> state.lined(CardHint(m.code)).let {
+            // Saving hours says what the mode change before it said: that change's note is covered for good.
+            if (m.code == HintCodes.BUDGET_LIGHT && it.modeChange?.second == ModeReason.Budget) it.copy(modeChange = null) else it
+        }
 
         AssistMessage.HintSeen -> state.copy(hint = null)
 
         // Offered only for the answer on the card; for any other it is dropped.
         is AssistMessage.BetterReady -> if (m.forSuggestion == state.shownId && m.text.isNotBlank()) state.copy(better = m) else state
 
-        is AssistMessage.NewQuestion -> state.copy(waitingId = m.suggestionId, waitingTurn = m.turnId)
+        // Held off the card only where Show can bring it (card v2); the old card shows it as it starts.
+        is AssistMessage.NewQuestion -> if (state.offersShow) state.copy(waitingId = m.suggestionId, waitingTurn = m.turnId) else state
+
+        // The person stopped speaking: the new question waiting takes the card (a better answer still waits for Show).
+        AssistMessage.MeStopped -> state.newQuestion?.let { state.copy(shownId = it.id, waitingId = null, waitingTurn = null) } ?: state
 
         is AssistMessage.MeetingChosen -> state.copy(meetingType = m.type)
 
         AssistMessage.ShowWaiting -> state.showWaiting()
     }
+
+    /** A mode change for the budget while saving hours' line says so. */
+    private fun CardState.savingHours(reason: ModeReason) = reason == ModeReason.Budget && hint?.code == HintCodes.BUDGET_LIGHT
 
     /** How the suggestion [m] names ends (`suggestion_end`). */
     private fun CardState.ended(m: AssistMessage.SuggestionEnd): CardState {
@@ -639,7 +671,10 @@ object AssistCard {
     } else {
         copy(
             suggestions = suggestions.map { if (it.id in streaming) it.copy(text = "", status = SuggestionStatus.Cancelled) else it },
-            shownId = if (shownId in streaming) null else shownId
+            shownId = if (shownId in streaming) null else shownId,
+            // A new question's answer that was still being written is gone too: nothing waits for Show.
+            waitingId = waitingId.takeUnless { it in streaming },
+            waitingTurn = waitingTurn.takeUnless { waitingId in streaming }
         )
     }
 

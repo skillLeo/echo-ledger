@@ -584,7 +584,7 @@ class PhoneAssist(
 
     /** HTTP mode: the server keeps the turns itself, so none are batched for `…/turns`. */
     private val http = grant is HttpGrant
-    private val turns = TurnFeeder(http, twoChannel = autoSuggestions, config = speechConfig, out = { relay.send(it) }, elapsed = elapsed)
+    private val turns = TurnFeeder(http, twoChannel = autoSuggestions, config = speechConfig, out = ::fromLevels, elapsed = elapsed)
     private val batch = TurnBatch()
     private val shown = mutableSetOf<String>()
 
@@ -681,6 +681,17 @@ class PhoneAssist(
     fun practiceNext() = relay.send(ClientMessage.PracticeNext)
 
     override suspend fun snapshot(): List<AssistMessage> = synchronized(history) { history.toList() }
+
+    override fun recordLocal(message: AssistMessage) = keep(message)
+
+    /**
+     * A look's message for the relay ([TurnFeeder.look]). When `me_speaking` goes off the card hears it too: a new
+     * question's answer waiting off the card takes it then (PROTOCOL.md `new_question`).
+     */
+    private fun fromLevels(message: ClientMessage) {
+        relay.send(message)
+        if (message is ClientMessage.MeSpeaking && !message.on) emit(AssistMessage.MeStopped)
+    }
 
     /** A card's request; Explain in Urdu is Urdu whatever the phone's language. */
     override fun send(kind: SendKind) {
@@ -804,11 +815,15 @@ class PhoneAssist(
     }
 
     private fun emit(message: AssistMessage) {
+        keep(message)
+        flow.tryEmit(message)
+    }
+
+    private fun keep(message: AssistMessage) {
         synchronized(history) {
             history.addLast(message)
             while (history.size > HISTORY) history.removeFirst()
         }
-        flow.tryEmit(message)
     }
 
     companion object {

@@ -30,7 +30,7 @@ import org.robolectric.shadows.ShadowSettings
 
 /**
  * The recording notification's one Call Assistant action (V23-10), by the state: Get help on this call while no
- * session runs, Show assistant card while one does, none for a voice note, while practising, or without card v2; on its
+ * session runs, Show assistant card while one does, none for a voice note or without card v2; on its
  * own row, so the four buttons never move. Pictures in docs/design/screens/phone/v23-10.
  */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -44,7 +44,6 @@ class AssistNoticeActionTest : AppTest() {
     fun `the action follows the state`() {
         assertEquals(NoticeAction.GetHelp, AssistQuickStart.noticeAction(on, voiceNote = false, running = false))
         assertEquals(NoticeAction.ShowCard, AssistQuickStart.noticeAction(on, voiceNote = false, running = true))
-        assertNull("none while practising", AssistQuickStart.noticeAction(on, voiceNote = false, running = true, practising = true))
         assertNull("none for a voice note", AssistQuickStart.noticeAction(on, voiceNote = true, running = false))
         assertNull(
             "none without card v2",
@@ -54,6 +53,27 @@ class AssistNoticeActionTest : AppTest() {
             "none without the Assistant",
             AssistQuickStart.noticeAction(AppSettings(uiFlags = mapOf(UiFlags.CARD_V2 to true)), false, false)
         )
+    }
+
+    /** A second tap on Get help on this call while its start is on the way does nothing; once it is done, a tap starts. */
+    @Test
+    fun `a start runs one at a time`() {
+        val once = AssistQuickStart.OneAtATime()
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var started = 0
+        assertEquals(
+            true,
+            once.run(scope) {
+                started++
+                gate.await()
+            }
+        )
+        assertEquals(false, once.run(scope) { started++ })
+        assertEquals(1, started)
+        gate.complete(Unit)
+        assertEquals(true, once.run(scope) { started++ })
+        assertEquals(2, started)
     }
 
     private fun drawn(action: NoticeAction?): View {
