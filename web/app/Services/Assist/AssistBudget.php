@@ -46,7 +46,7 @@ final class AssistBudget
             return AssistUsage::query()->create([
                 'assist_session_id' => $session->id, 'workspace_id' => $session->workspace_id, 'user_id' => $session->user_id,
                 'suggestion_id' => $id, 'provider' => (string) config("assist.models.{$model}.provider", 'anthropic'), 'model' => $model,
-                'mode' => $mode ?? $session->mode, 'plan' => $session->plan ?? $this->plans->for($session->workspace_id)['key'],
+                'mode' => $mode ?? $session->mode, 'plan' => $session->plan ?? $this->plans->for($session->workspace_id, $session->user_id)['key'],
                 'kind' => $kind, 'trigger' => $kind, 'outcome' => self::PENDING, 'estimated' => true,
                 'cost_usd' => round($cents / 100, 6), 'occurred_at' => now(),
             ]);
@@ -101,6 +101,8 @@ final class AssistBudget
                 'estimated' => $estimated, 'fallback' => $fallback, 'latency' => $latency !== null ? array_filter($latency, 'is_numeric') : null,
                 'input_tokens' => $tokens['input'], 'cached_tokens' => $tokens['cached'], 'written_tokens' => $tokens['written'], 'output_tokens' => $tokens['output'],
                 'cost_usd' => round($costUsd, 6),
+                // No Go deeper units here: V23-07's marks() counts a Go deeper answered off the relay (with
+                // AssistPlans::deeperUnits), so this leaves the reservation's as they are.
             ])->save();
             $session = AssistSession::query()->withoutGlobalScopes()->withTrashed()->findOrFail($reservation->assist_session_id);
             InternalAssistController::ledger($session, [
