@@ -47,6 +47,15 @@ impl Action {
         Action::CaptureScreen,
     ];
 
+    /// The Call Assistant's keys: chosen in Settings like the others ("Works during calls only"), held only during a call
+    /// with screen help on (`register_live_only`), never with the always-held ones.
+    pub const DURING_CALLS: [Action; 2] = [Action::HelpNow, Action::LookAtScreen];
+
+    /// Held only while its feature runs, never by [`register_all`].
+    pub fn live_only(self) -> bool {
+        matches!(self, Action::TranslateLock | Action::TranslateHide | Action::LookAtScreen | Action::HelpNow)
+    }
+
     /// Defaults (Cmd on macOS). Copying uses Alt+Shift: Ctrl+Shift+C opens DevTools in every browser (B19). Record now
     /// is Ctrl / ⌘ + Alt + R (Phase 1C, chosen by the owner over Ctrl+Shift+R, the browsers' hard reload); on a Mac Safari
     /// uses ⌘⌥R to reload from the server, which Settings says next to it; it can be changed or cleared there. Hide all
@@ -229,12 +238,27 @@ fn same_keys(a: &str, b: &str) -> bool {
 }
 
 pub fn default_map() -> HashMap<Action, String> {
-    Action::ALL.iter().filter_map(|a| a.default_accelerator().map(|s| (*a, s.to_string()))).collect()
+    Action::ALL.iter().chain(&Action::DURING_CALLS).filter_map(|a| a.default_accelerator().map(|s| (*a, s.to_string()))).collect()
 }
 
 /// Shortcuts added after the first version: a settings file from before one gets its default (a cleared one is kept
 /// as an empty accelerator, so it stays cleared).
-pub const ADDED_LATER: [Action; 3] = [Action::RecordNow, Action::HideAll, Action::CaptureScreen];
+pub const ADDED_LATER: [Action; 5] = [Action::RecordNow, Action::HideAll, Action::CaptureScreen, Action::HelpNow, Action::LookAtScreen];
+
+/// Why keys chosen in Settings for `action` are refused (pure): another EchoLedger action of the person's has the same
+/// keys (the always-held ones and the call's alike). None for keys that are free, or none at all (cleared).
+pub fn chosen_keys_problem(map: &HashMap<Action, String>, action: Action, accelerator: &str) -> Option<String> {
+    if accelerator.trim().is_empty() {
+        return None;
+    }
+    let keys = match parse(accelerator) {
+        Ok(keys) => keys,
+        Err(e) => return Some(e),
+    };
+    map.iter()
+        .any(|(other, k)| *other != action && parse(k).is_ok_and(|o| o == keys))
+        .then(|| "That shortcut is already used by another EchoLedger action.".to_string())
+}
 
 /// Parses an accelerator ("Ctrl+Shift+Space"); pure wrapper around the plugin's FromStr.
 pub fn parse(accelerator: &str) -> Result<Shortcut, String> {
@@ -270,7 +294,7 @@ pub fn label(accelerator: &str, macos: bool) -> String {
 pub fn duplicates(map: &HashMap<Action, String>) -> Vec<Action> {
     let mut seen: HashMap<Shortcut, Action> = HashMap::new();
     let mut dupes = Vec::new();
-    for action in Action::ALL {
+    for action in Action::ALL.into_iter().chain(Action::DURING_CALLS) {
         if let Some(Ok(shortcut)) = map.get(&action).map(|s| parse(s))
             && seen.insert(shortcut, action).is_some()
         {
@@ -341,6 +365,15 @@ pub fn register_all(app: &AppHandle, map: &HashMap<Action, String>) -> Vec<(Acti
 
 /// Rebinds one action: registers the new accelerator before dropping the old one (old survives failures).
 pub fn rebind(app: &AppHandle, action: Action, accelerator: &str) -> Result<(), String> {
+    if let Some(problem) = chosen_keys_problem(&app.state::<crate::AppState>().settings().shortcuts, action, accelerator) {
+        return Err(problem);
+    }
+    // The call's keys are only kept here; held during a call, they are let go now and held again with the new keys
+    // once they are saved (`commands::set_shortcut`).
+    if action.live_only() {
+        unregister_live_only(app, action);
+        return Ok(());
+    }
     let gs = app.global_shortcut();
     let old = app.state::<Bindings>().0.lock().unwrap().get(&action).copied();
     if accelerator.trim().is_empty() {
@@ -443,6 +476,29 @@ mod tests {
         assert_eq!(Held::Keys("⌃⌥H".into()).label().as_deref(), Some("⌃⌥H"));
         assert_eq!(Held::Taken.label(), None);
         assert_eq!(Held::Cleared.label(), None);
+    }
+
+    #[test]
+    fn keys_chosen_in_settings_for_the_call_are_the_ones_held_during_it() {
+        // Settings' rows for Help me now and Look at screen: the keys chosen there are what the call holds.
+        let mut map = default_map();
+        assert_eq!(map[&Action::HelpNow], HELP_KEYS);
+        assert_eq!(map[&Action::LookAtScreen], LOOK_KEYS);
+        for action in Action::DURING_CALLS {
+            assert!(action.live_only() && !Action::ALL.contains(&action));
+            assert!(ADDED_LATER.contains(&action), "a settings file from before gets its keys");
+            assert_eq!(chosen_keys_problem(&map, action, "Control+Alt+J"), None);
+            map.insert(action, "Control+Alt+J".into());
+            assert_eq!(live_accelerator(&map, action, &[]).as_deref(), Some("Control+Alt+J"), "{action:?}");
+            map.insert(action, action.default_accelerator().unwrap().into());
+        }
+        // The same conflict check as the other rows: another action's keys are refused, both ways.
+        assert!(chosen_keys_problem(&map, Action::HelpNow, &map[&Action::Mark].clone()).is_some());
+        assert!(chosen_keys_problem(&map, Action::Mark, HELP_KEYS).is_some(), "an always-held action can't take the call's keys");
+        assert!(chosen_keys_problem(&map, Action::HelpNow, "").is_none(), "cleared");
+        assert!(duplicates(&default_map()).is_empty());
+        map.insert(Action::LookAtScreen, HELP_KEYS.into());
+        assert_eq!(duplicates(&map), vec![Action::LookAtScreen]);
     }
 
     #[test]

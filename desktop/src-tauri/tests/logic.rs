@@ -337,7 +337,12 @@ fn mic_use_recovers_if_the_app_briefly_drops_during_release() {
 #[test]
 fn default_shortcuts_have_no_collisions() {
     let map = default_map();
-    assert_eq!(map.len(), 8); // VoiceNote has no default; Hide all (v1.8.1) and Capture screen now (v1.8) have one
+    // VoiceNote has no default; Hide all (v1.8.1) and Capture screen now (v1.8) have one, and so do
+    // the two keys held only during a call with screen help on.
+    assert_eq!(map.len(), 10);
+    for action in Action::DURING_CALLS {
+        assert!(map.contains_key(&action), "{action:?} has a default");
+    }
     assert_eq!(map.get(&Action::Mark).map(String::as_str), Some("CommandOrControl+Shift+B"));
     assert!(duplicates(&map).is_empty());
     assert!(parse("CommandOrControl+Shift+Space").is_ok());

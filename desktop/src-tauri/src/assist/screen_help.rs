@@ -135,10 +135,63 @@ pub fn names_assessment_host(text: &str) -> bool {
 }
 
 /// Whether a look would be at a test or exam (pure): the window's title ([`is_assessment`]), its app or title naming a
-/// lockdown browser or a proctoring app ([`is_proctoring`]), the browser's active tab addresses (on a Mac, once the
-/// person let EchoLedger read them), or a test site's host in the text read on the picture.
-pub fn at_assessment(title: &str, app: &str, tabs: &[String], text: Option<&str>) -> bool {
-    is_assessment(title) || is_proctoring(app) || is_proctoring(title) || tabs.iter().any(|url| names_assessment_host(url)) || text.is_some_and(names_assessment_host)
+/// lockdown browser or a proctoring app ([`is_proctoring`]), the picked browser window's tab on a test site
+/// (`tab_on_test`, [`test_tab_script`]), or a test site's host in the text read on the picture.
+pub fn at_assessment(title: &str, app: &str, tab_on_test: bool, text: Option<&str>) -> bool {
+    is_assessment(title) || is_proctoring(app) || is_proctoring(title) || tab_on_test || text.is_some_and(names_assessment_host)
+}
+
+/// The browsers whose windows say whether they are private (`mode` "incognito"): only their normal windows are asked
+/// about. Safari and Arc can't tell, so none of their addresses is ever read.
+pub const MODE_BROWSERS: [&str; 3] = ["Google Chrome", "Microsoft Edge", "Brave Browser"];
+
+/// Text as an AppleScript string (pure): quotes and backslashes escaped, line breaks made spaces.
+fn applescript_text(text: &str) -> String {
+    let flat: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    format!("\"{}\"", flat.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// The script that asks a browser whether the picked window's tab is on a test site (pure). Only a normal window (never
+/// a private one), and only the first whose active tab's title the picked window's title starts with; its address is
+/// looked at inside the browser's script, which answers "yes" or "no", so no address ever reaches the app. None for a
+/// browser that can't tell its private windows apart (Safari, Arc) or a window without a title: no address is read
+/// then, and the title and the picture's text decide.
+pub fn test_tab_script(application: &str, window_title: &str) -> Option<String> {
+    let title = window_title.trim();
+    if !MODE_BROWSERS.contains(&application) || title.is_empty() {
+        return None;
+    }
+    let tests: Vec<String> = ASSESSMENT_SITES
+        .iter()
+        .map(|site| {
+            let (host, path) = site.split_once('/').unwrap_or((site, ""));
+            let on_host = format!("(h is \"{host}\" or h ends with \".{host}\")");
+            if path.is_empty() { on_host } else { format!("({on_host} and (count of parts) > 3 and item 4 of parts is \"{path}\")") }
+        })
+        .collect();
+    let lines = [
+        format!("tell application \"{application}\""),
+        "repeat with w in (every window whose mode is \"normal\")".into(),
+        "set t to title of active tab of w".into(),
+        format!("if t is not \"\" and {} starts with t then", applescript_text(title)),
+        "set AppleScript's text item delimiters to \"/\"".into(),
+        "set parts to text items of (URL of active tab of w)".into(),
+        "set AppleScript's text item delimiters to \"\"".into(),
+        "if (count of parts) < 3 then return \"no\"".into(),
+        "set h to item 3 of parts".into(),
+        format!("if {} then return \"yes\"", tests.join(" or ")),
+        "return \"no\"".into(),
+        "end if".into(),
+        "end repeat".into(),
+        "end tell".into(),
+        "return \"no\"".into(),
+    ];
+    Some(lines.join("\n"))
+}
+
+/// The browser's answer (pure): only "yes" is a test page; anything else (an error, nothing) is not.
+pub fn tab_answer(output: &str) -> bool {
+    output.trim() == "yes"
 }
 
 // ---- What the other side's words point at --------------------------------------------------------------------
@@ -1024,15 +1077,15 @@ fn full_size_jpeg(frame: &Frame) -> Option<Vec<u8>> {
 }
 
 /// One look up to the moment it would go (blocking: captures, reads and encodes; never writes anything anywhere):
-/// a test or exam page is refused (the window's title and app, the browser's active `tabs`, then the text read on the
-/// full-size picture); the text, the question and the pinned files are checked for a secret's strong shape; the picture
+/// a test or exam page is refused (the window's title and app, the picked browser window's tab, `tab_on_test`, then the
+/// text read on the full-size picture); the text, the question and the pinned files are checked for a secret's strong shape; the picture
 /// goes out at most 1,280 px wide (Look closer: 1,920). `window` is the window found again now with its target; none for
 /// a question without a picture. `read_text` reads the whole text on a picture (none: it couldn't be read).
 #[allow(clippy::too_many_arguments)]
 pub fn take_look(
     system: &dyn ScreenSystem,
     window: Option<(Target, &Picked)>,
-    tabs: &[String],
+    tab_on_test: bool,
     question: &str,
     names: &[String],
     project: Option<ScreenProject>,
@@ -1045,14 +1098,14 @@ pub fn take_look(
     let frame = match window {
         None => None,
         Some((target, picked)) => {
-            if at_assessment(&picked.title, &picked.app, tabs, None) {
+            if at_assessment(&picked.title, &picked.app, tab_on_test, None) {
                 return Looked::Refused(ASSESSMENT_REFUSED);
             }
             let Ok(frame) = capture(system, target, Duration::from_secs(3)) else { return Looked::Refused(CAPTURE_FAILED) };
             luma = Luma::from_bgra(&frame.bgra, frame.width as usize, frame.height as usize, frame.stride);
             // Read from the full-size picture, before it is made smaller (small text stays readable).
             let read = full_size_jpeg(&frame).and_then(|jpeg| read_text(&jpeg));
-            if at_assessment("", "", &[], read.as_deref()) {
+            if at_assessment("", "", false, read.as_deref()) {
                 return Looked::Refused(ASSESSMENT_REFUSED);
             }
             text = Some(read);
@@ -1077,26 +1130,53 @@ pub fn take_look(
     }
 }
 
-/// The active tabs' addresses of a picked browser window (on a Mac, only once the person let EchoLedger read them);
-/// none elsewhere (Windows has the title only).
-fn active_tabs(app: &AppHandle, windows: &[SysWindow], picked: &Picked) -> Vec<String> {
+/// Whether the picked browser window's tab is on a test site (on a Mac, only once the person let EchoLedger read tabs):
+/// asked of the browser with [`test_tab_script`], which answers yes or no; never a private window's, never Safari's
+/// or Arc's. Windows has the title only.
+fn tab_on_test_site(app: &AppHandle, windows: &[SysWindow], picked: &Picked) -> bool {
     #[cfg(target_os = "macos")]
     {
         if !app.state::<crate::AppState>().settings().browser_automation {
-            return Vec::new();
+            return false;
         }
         windows
             .iter()
             .find(|w| w.id == picked.id)
             .and_then(|w| w.bundle.as_deref())
-            .map(crate::audio::platform::macos::active_tab_urls)
-            .unwrap_or_default()
+            .and_then(crate::detect::classify::browser_script)
+            .and_then(|(application, _)| test_tab_script(application, &picked.title))
+            .is_some_and(|script| ask_browser(&script))
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (app, windows, picked);
-        Vec::new()
+        false
     }
+}
+
+/// Runs a yes-or-no script through Apple Events (`osascript`, within a second): only its "yes" counts.
+#[cfg(target_os = "macos")]
+fn ask_browser(script: &str) -> bool {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    let Ok(mut child) = Command::new("/usr/bin/osascript").arg("-e").arg(script).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else { return false };
+    let deadline = Instant::now() + Duration::from_secs(1);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return false;
+            }
+        }
+    }
+    let mut out = String::new();
+    if let Some(mut stdout) = child.stdout.take() {
+        let _ = stdout.read_to_string(&mut out);
+    }
+    tab_answer(&out)
 }
 
 /// What starts a look: always one of the person's presses. The other side's words never send a picture ([`heard`]).
@@ -1165,8 +1245,8 @@ pub fn look_with(app: &AppHandle, _trigger: Trigger, question: &str, how: Look) 
         current(app).abandon();
         note(app, why)
     };
-    let (found, tabs) = match &picked {
-        None => (None, Vec::new()),
+    let (found, tab_on_test) = match &picked {
+        None => (None, false),
         Some(picked) => {
             if !permission(app) {
                 return fail(ALLOW_CAPTURE);
@@ -1175,8 +1255,8 @@ pub fn look_with(app: &AppHandle, _trigger: Trigger, question: &str, how: Look) 
                 Ok(found) => found,
                 Err(why) => return fail(why),
             };
-            let tabs = active_tabs(app, &listed(app).0, &now);
-            (Some((target, now)), tabs)
+            let tab_on_test = tab_on_test_site(app, &listed(app).0, &now);
+            (Some((target, now)), tab_on_test)
         }
     };
     let title = found.as_ref().map(|(_, p)| p.title.clone()).unwrap_or_default();
@@ -1184,7 +1264,7 @@ pub fn look_with(app: &AppHandle, _trigger: Trigger, question: &str, how: Look) 
     let names = folder.as_ref().map(|f| f.names_for(question, &title, &pinned)).unwrap_or_default();
     let project = folder.as_ref().map(|f| ScreenProject { connected: true, files: pinned_files(f.read_all(&pinned)) });
     let app_state = app.state::<crate::AppState>();
-    let looked = take_look(app_state.screens.system(), found.as_ref().map(|(t, p)| (*t, p)), &tabs, question, &names, project, how.closer, &crate::screens::ocr::read_picture_whole);
+    let looked = take_look(app_state.screens.system(), found.as_ref().map(|(t, p)| (*t, p)), tab_on_test, question, &names, project, how.closer, &crate::screens::ocr::read_picture_whole);
     match looked {
         Looked::Refused(why) => fail(why),
         // A password or a key, or text that couldn't be checked: the card asks before anything goes.
@@ -1483,7 +1563,7 @@ fn run(app: &AppHandle, session: Option<&str>) {
                     resolved = Some((picked.clone(), id, title.clone(), Instant::now()));
                 }
                 // A test or exam page (its title now) or a proctoring app: not even sampled.
-                if at_assessment(&title, &picked.app, &[], None) {
+                if at_assessment(&title, &picked.app, false, None) {
                     open = None;
                     continue;
                 }
@@ -1545,6 +1625,18 @@ fn let_go_hotkey(app: &AppHandle) {
     }
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || let_go_keys(&AppKeys(&app)));
+}
+
+/// The keys changed in Settings (or were reset): a call with screen help on holds the new ones at once.
+pub fn keys_changed(app: &AppHandle) {
+    let running = app.state::<crate::AppState>().assist.session_id();
+    let on = {
+        let h = helper();
+        h.is_on() && running.is_some() && h.session() == running.as_deref()
+    };
+    if on {
+        hold_hotkey(app);
+    }
 }
 
 /// The shortcut was pressed.
@@ -1752,11 +1844,10 @@ mod tests {
         }
         // A plain title, with the test in the browser's active tab or read on the picture: still refused.
         let plain = "Untitled - Google Chrome";
-        assert!(!at_assessment(plain, "Google Chrome", &[], None));
-        assert!(at_assessment(plain, "Google Chrome", &["https://www.hackerrank.com/tests/abc123/questions/1".into()], None), "the tab's address");
-        assert!(at_assessment(plain, "Google Chrome", &["https://app.codility.com/c/run/x".into()], None));
-        assert!(at_assessment(plain, "Google Chrome", &[], Some("Question 2 of 5\nhackerrank.com/tests/abc/questions\nTime left 42:10")), "the host on the picture");
-        assert!(at_assessment(plain, "Safari", &[], Some("https://leetcode.com/assessment/7f3/")), "LeetCode's assessments");
+        assert!(!at_assessment(plain, "Google Chrome", false, None));
+        assert!(at_assessment(plain, "Google Chrome", true, None), "the picked window's tab is on a test site");
+        assert!(at_assessment(plain, "Google Chrome", false, Some("Question 2 of 5\nhackerrank.com/tests/abc/questions\nTime left 42:10")), "the host on the picture");
+        assert!(at_assessment(plain, "Safari", false, Some("https://leetcode.com/assessment/7f3/")), "LeetCode's assessments");
         // Hosts only on the picture and in tabs: code or a page that names a site is not a test.
         for text in [
             "// Solved on HackerRank, now in our codebase",
@@ -1765,17 +1856,49 @@ mod tests {
             "nothackerrank.com",
             "See the HireVue docs",
         ] {
-            assert!(!at_assessment(plain, "Code", &[], Some(text)), "{text}");
-            assert!(!at_assessment(plain, "Code", &[text.into()], None), "{text}");
+            assert!(!at_assessment(plain, "Code", false, Some(text)), "{text}");
         }
         // Lockdown browsers and proctoring apps, by their names.
         for app in ["LockDown Browser", "Respondus LockDown Browser", "Safe Exam Browser", "SafeExamBrowser", "Examplify", "Proctorio", "Honorlock", "Pearson OnVUE"] {
-            assert!(at_assessment("Exam", app, &[], None), "{app}");
+            assert!(at_assessment("Exam", app, false, None), "{app}");
         }
-        assert!(at_assessment("Safe Exam Browser - Quiz 3", "SEB", &[], None), "or its window's title");
+        assert!(at_assessment("Safe Exam Browser - Quiz 3", "SEB", false, None), "or its window's title");
         for app in ["Visual Studio Code", "Google Chrome", "Exam Prep Notes", "Zoom"] {
             assert!(!is_proctoring(app), "{app}");
         }
+    }
+
+    #[test]
+    fn the_tab_check_asks_one_normal_window_and_no_address_comes_back() {
+        let script = test_tab_script("Google Chrome", "Question 3 - HackerRank").expect("Chrome tells its private windows apart");
+        // Private windows filtered out; the picked window found by its active tab's title; one window only.
+        assert!(script.contains(r#"repeat with w in (every window whose mode is "normal")"#), "{script}");
+        assert!(!script.contains("incognito") && !script.contains("of every window\n"), "{script}");
+        assert!(script.contains(r#"if t is not "" and "Question 3 - HackerRank" starts with t then"#), "{script}");
+        // Every answer is yes or no: the address stays inside the browser's script, never returned or kept.
+        for line in script.lines().filter(|l| l.contains("return")) {
+            assert!(line.ends_with(r#"return "yes""#) || line.ends_with(r#"return "no""#), "{line}");
+        }
+        assert_eq!(script.matches("URL of").count(), 1, "one address read, the picked window's");
+        // The hosts come from the test sites; LeetCode only at /assessment.
+        for site in ASSESSMENT_SITES {
+            let host = site.split('/').next().unwrap();
+            assert!(script.contains(&format!(r#"h is "{host}" or h ends with ".{host}""#)), "{site}");
+        }
+        assert!(script.contains(r#"item 4 of parts is "assessment""#));
+        for browser in ["Microsoft Edge", "Brave Browser"] {
+            assert!(test_tab_script(browser, "Quiz").is_some(), "{browser}");
+        }
+        // Safari and Arc can't say which windows are private: no address is read; nor for a window without a title.
+        assert_eq!(test_tab_script("Safari", "Quiz"), None);
+        assert_eq!(test_tab_script("Arc", "Quiz"), None);
+        assert_eq!(test_tab_script("Google Chrome", "  "), None);
+        // A title is text in the script, never script.
+        let odd = test_tab_script("Google Chrome", "Say \"hi\" \\ there\nend tell").unwrap();
+        assert!(odd.contains(r#""Say \"hi\" \\ there end tell" starts with t"#), "{odd}");
+        // Only "yes" is a test page.
+        assert!(tab_answer("yes\n"));
+        assert!(!tab_answer("no") && !tab_answer("") && !tab_answer("https://www.hackerrank.com/tests/x"));
     }
 
     /// A code window of this size, the same at every grab.
@@ -1826,7 +1949,7 @@ mod tests {
                 sizes.borrow_mut().push(image.width());
                 text.clone()
             };
-            let looked = take_look(&system, Some((Target::Window(1), &window)), &[], question, &[], None, closer, &read);
+            let looked = take_look(&system, Some((Target::Window(1), &window)), false, question, &[], None, closer, &read);
             (looked, sizes.into_inner())
         };
         // Read from the full-size picture (the content area, 2,160 px wide), not the one that goes (1,280 px).
@@ -1847,9 +1970,9 @@ mod tests {
         // The window's title, before anything is captured.
         let exam = Picked { title: "CoderPad Interview".into(), ..editor_window() };
         let never = |_: &[u8]| -> Option<String> { panic!("never captured") };
-        assert!(matches!(take_look(&system, Some((Target::Window(1), &exam)), &[], "", &[], None, false, &never), Looked::Refused(ASSESSMENT_REFUSED)));
+        assert!(matches!(take_look(&system, Some((Target::Window(1), &exam)), false, "", &[], None, false, &never), Looked::Refused(ASSESSMENT_REFUSED)));
         // A typed question alone: no picture, no text to read.
-        assert!(matches!(take_look(&system, None, &[], "Write a query for unpaid orders", &[], None, false, &never), Looked::Ready(_)));
+        assert!(matches!(take_look(&system, None, false, "Write a query for unpaid orders", &[], None, false, &never), Looked::Ready(_)));
     }
 
     #[test]
@@ -1857,7 +1980,7 @@ mod tests {
         let system = Shows(640, 400);
         let window = editor_window();
         let read = |_: &[u8]| Some(format!("{}_{}_{}", "sk", "live", "0123456789abcdefghij"));
-        let Looked::AskFirst(ask, ready) = take_look(&system, Some((Target::Window(1), &window)), &[], "Why does this fail?", &[], None, true, &read) else { panic!() };
+        let Looked::AskFirst(ask, ready) = take_look(&system, Some((Target::Window(1), &window)), false, "Why does this fail?", &[], None, true, &read) else { panic!() };
         let sent = ClientMessage::ScreenHelp(Box::new(request("Why does this fail?", None, None, &[], None))).frame(1);
         let mut h = on_helper();
         let picture = ready.message.frame.as_ref().map(|f| f.data.clone());
@@ -1869,7 +1992,7 @@ mod tests {
         assert_ne!(ClientMessage::ScreenHelp(Box::new(held.ready.message)).frame(1), sent);
         assert!(h.take_held().is_none(), "sent once");
         // Dropped, another window picked, another look started or screen help off: nothing is held.
-        let again = || match take_look(&system, Some((Target::Window(1), &window)), &[], "", &[], None, false, &read) {
+        let again = || match take_look(&system, Some((Target::Window(1), &window)), false, "", &[], None, false, &read) {
             Looked::AskFirst(ask, ready) => (ask, *ready),
             other => panic!("{other:?}"),
         };

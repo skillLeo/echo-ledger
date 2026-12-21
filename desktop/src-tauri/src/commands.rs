@@ -1287,6 +1287,10 @@ pub fn set_shortcut(app: AppHandle, action: Action, accelerator: String) -> AppR
         s.shortcuts.insert(action, accelerator.trim().to_string());
     })?;
     let _ = app.emit("settings:changed", &settings);
+    // The call's keys: held again with the new ones when a call with screen help on holds them now.
+    if Action::DURING_CALLS.contains(&action) {
+        crate::assist::screen_help::keys_changed(&app);
+    }
     Ok(settings)
 }
 
@@ -1296,6 +1300,7 @@ pub fn reset_shortcuts(app: AppHandle) -> AppResult<Settings> {
     let settings = state.update_settings(|s| s.shortcuts = shortcuts::default_map())?;
     *state.shortcut_errors.lock().unwrap() = shortcuts::register_all(&app, &settings.shortcuts);
     let _ = app.emit("settings:changed", &settings);
+    crate::assist::screen_help::keys_changed(&app);
     Ok(settings)
 }
 

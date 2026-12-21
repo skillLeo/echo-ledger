@@ -808,13 +808,6 @@ pub fn running_app_names() -> Vec<String> {
     names
 }
 
-/// The active tabs' addresses of a browser that runs (by its bundle id), within a second; none for an app that isn't a
-/// browser EchoLedger can ask. Only called once the person allowed EchoLedger to read them (Settings' browser
-/// automation), so it never brings up macOS's question.
-pub fn active_tab_urls(bundle_id: &str) -> Vec<String> {
-    crate::detect::classify::browser_script(bundle_id).map(|(application, safari)| tab_urls(application, safari)).unwrap_or_default()
-}
-
 /// The app a process works for, as macOS says it (the process responsible for it: Safari for the WebKit process that
 /// holds its tab's microphone), by its bundle id and name; none when the system doesn't say.
 pub fn responsible_app(pid: u32) -> Option<(String, String)> {
