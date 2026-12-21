@@ -956,6 +956,41 @@ async function render() {
     }, 600);
     return;
   }
+  if (screen === "controls-assist-practice") {
+    // V23-08: a practice on the card (card v2 with ca_card_v2 in uiflags, the card before it without): "Your turn ·
+    // Question 2 of 8", the question, its hint and Next question; "&done=1": Practice done with Practice again and Close.
+    // "&lang=ur": the main window keeps Urdu (the question is the relay's, in the prep's language).
+    const urdu = params.get("lang") === "ur";
+    if (urdu) localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
+    const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
+    const { emit } = await import("@tauri-apps/api/event");
+    document.documentElement.dataset.window = "assist";
+    document.body.style.background = "#3b4250";
+    root.render(<AssistApp />);
+    window.setTimeout(() => {
+      void (async () => {
+        await emit("assist:visibility", true);
+        const messages: unknown[] = [
+          { type: "started", session_id: "as-p", practice: true, mode: "fast", allowed_modes: ["fast"], meeting_type: "interview", prep_id: "pr1",
+            title: "Backend developer interview", source_app: null, started_at: new Date(Date.now() - 245_000).toISOString() },
+          { type: "ready", session_id: "as-p", mode: "fast", requested_mode: "fast", allowed_modes: ["fast"], resumed: false, practice: true, meeting_type: "interview",
+            thinking: { level: "less", model: "claude-haiku-5-5", first_words_ms: { less: 800, medium: 1500, more: 3000, measured: false } }, rewrites: ["regenerate", "shorter", "detailed", "translate"] },
+          { type: "budget", seconds_left: 1_500, seconds_total: 1_800 },
+          { type: "practice_question", question_id: "pq-2", turn_id: "q-2", index: 2, total: 8,
+            text: urdu ? "آپ نے پچھلی نوکری میں سب سے مشکل مسئلہ کون سا حل کیا؟" : "Tell me about the hardest bug you fixed in your last job. What did you do?" },
+          { type: "suggestion_start", suggestion_id: "h2", turn_id: "q-2", kind: "answer", speculative: false, replaces: null, mode: "fast", model: "claude-haiku-5-5", draft: false },
+          { type: "token", suggestion_id: "h2", text: urdu
+            ? "ایک ⟦ادائیگی⟧ کا مسئلہ بتائیں: کیا ہوا، آپ نے وجہ کیسے ڈھونڈی، اور ⟦نتیجہ⟧ کیا نکلا۔"
+            : "Pick one real bug: what broke, how you found the ⟦cause⟧, and the ⟦result⟧. Keep it to a minute." },
+          { type: "suggestion_end", suggestion_id: "h2", status: "done" },
+          { type: "turn", turn_id: "m-4", channel: "me", text: urdu ? "میری پچھلی کمپنی میں ادائیگیاں دو بار کٹ رہی تھیں…" : "At my last company, payments were charged twice…", final: false },
+        ];
+        if (params.get("done") === "1") messages.push({ type: "practice_done", asked: 8 }, { type: "ended", reason: "practice_done", message: null });
+        for (const m of messages) await emit("assist:message", m);
+      })();
+    }, 600);
+    return;
+  }
   if (screen === "controls-assist-active") {
     // The card's window when a start made elsewhere (the pill's Assist now) is refused because a practice still runs:
     // the core's words and "End it and start this one", which starts that call's session again. "&lang=ur": the main
