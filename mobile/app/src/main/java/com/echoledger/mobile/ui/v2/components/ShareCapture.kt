@@ -3,6 +3,7 @@ package com.echoledger.mobile.ui.v2.components
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
@@ -82,9 +83,10 @@ fun ShareCaptureButton(
     enabled: Boolean = true,
     /** The state's colours: the floating windows' (always dark) unless a page in the app's theme says its own. */
     privateColor: Color = ShareCaptureColors.private,
-    visibleColor: Color = ShareCaptureColors.visible
+    visibleColor: Color = ShareCaptureColors.visible,
+    /** Its name for screen readers where more than one window's switch is on screen (Privacy & data's rows). */
+    name: String = stringResource(R.string.share_switch)
 ) {
-    val name = stringResource(R.string.share_switch)
     val state = stringResource(if (capture.hidden) R.string.share_private else R.string.share_visible)
     val colour = (if (capture.hidden) privateColor else visibleColor)
         .let { if (enabled) it else it.copy(alpha = DISABLED_ALPHA) }
@@ -144,7 +146,8 @@ fun ShareCaptureLine(
 ) {
     val fromAccount by ShareGuard.fromAccount.collectAsState()
     val failed by ShareGuard.failed.collectAsState()
-    if (window != null && window in failed) {
+    // Only while it should be Private: a Visible window has nothing to keep out.
+    if (hidden && window != null && window in failed) {
         LineWithAction(stringResource(R.string.share_failed_line), failedColor, stringResource(R.string.share_try_again), style, modifier) {
             ShareGuard.retry()
         }
@@ -171,32 +174,45 @@ fun ShareCaptureLine(
     Text(stringResource(words), style = style, color = colour, modifier = modifier)
 }
 
-/** The line's words and, after them, an action in the same colour, underlined: a button for screen readers. */
+/**
+ * The line's words and, after them, an action in the same colour, underlined: a button for screen readers, with a touch
+ * target of [EchoTokens.Layout.controlTouchMin]. After a sentence (a full stop) only a space comes before it.
+ */
 @Composable
 private fun LineWithAction(words: String, colour: Color, action: String, style: TextStyle, modifier: Modifier, onAction: () -> Unit) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Text(words + SEPARATOR, style = style, color = colour, modifier = Modifier.weight(1f, fill = false))
-        Text(
-            action,
-            style = style.copy(textDecoration = TextDecoration.Underline),
-            color = colour,
-            maxLines = 1,
-            modifier = Modifier
-                .clickable(role = Role.Button, onClick = onAction)
-                .padding(vertical = EchoTokens.Space.s2)
-        )
+        Text(words + gapAfter(words), style = style, color = colour, modifier = Modifier.weight(1f, fill = false))
+        Box(
+            Modifier
+                .defaultMinSize(minWidth = EchoTokens.Layout.controlTouchMin, minHeight = EchoTokens.Layout.controlTouchMin)
+                .clickable(role = Role.Button, onClick = onAction),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Text(action, style = style.copy(textDecoration = TextDecoration.Underline), color = colour, maxLines = 1)
+        }
     }
 }
 
-/** Privacy & data, where the account's switch is (a window's "Set for your account · Change"), from a floating window. */
+/** What comes between a line's words and its action: " · ", or a space after a whole sentence. */
+internal fun gapAfter(words: String): String = if (words.trimEnd().lastOrNull() in SENTENCE_ENDS) " " else SEPARATOR
+
+private val SENTENCE_ENDS = setOf('.', '۔', '!', '?', '؟')
+
+/**
+ * Privacy & data at the account's switch (its setting `privacy.share`, lit as a search result is), from a window's
+ * "Set for your account · Change".
+ */
 fun openShareSettings(context: android.content.Context) {
     val open = android.content.Intent(context, MainActivity::class.java)
-        .putExtra(MainActivity.EXTRA_OPEN, MainActivity.OPEN_SETTINGS_PREFIX + "privacy")
+        .putExtra(MainActivity.EXTRA_OPEN, MainActivity.OPEN_SETTINGS_PREFIX + SHARE_SETTING)
         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
     runCatching { context.startActivity(open) }
 }
 
 private const val SEPARATOR = " · "
+
+/** The account's switch on Privacy & data, as Settings search names it ([com.echoledger.mobile.core.SettingsIndex]). */
+const val SHARE_SETTING = "privacy.share"
 private const val DISABLED_ALPHA = 0.38f
 
 /**

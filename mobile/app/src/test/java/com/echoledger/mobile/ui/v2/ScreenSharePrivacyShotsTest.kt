@@ -14,12 +14,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.LiveWindow
@@ -40,6 +42,7 @@ import com.echoledger.mobile.ui.v2.assist.V2AssistCardV2
 import com.echoledger.mobile.ui.v2.components.ShareCapture
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.settings.PrivacyPage
+import com.echoledger.mobile.ui.v2.settings.SHARE_DECIDES_TAG
 import com.echoledger.mobile.ui.v2.settings.shareRowTag
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
@@ -78,12 +81,15 @@ class ScreenSharePrivacyShotsTest : ScreenTest() {
 
     private val v2312 = File(File(System.getProperty("screenshots.dir") ?: "build/screenshots"), "phone/v23-12")
 
-    private fun privacy(name: String, dir: File = out, scrollTo: String? = null, all: Boolean = false) {
+    private fun privacy(name: String, dir: File = out, scrollTo: String? = null, all: Boolean = false, scale: Float = 1f) {
         show {
             val settings by vm.settings.collectAsState()
-            EchoV2Theme(darkTheme = dark, language = language) {
-                CompositionLocalProvider(LocalEchoToasts provides rememberEchoToastState()) {
-                    PrivacyPage(settings, vm::updateSettings, null, {}, {})
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = density.fontScale * scale)) {
+                EchoV2Theme(darkTheme = dark, language = language) {
+                    CompositionLocalProvider(LocalEchoToasts provides rememberEchoToastState()) {
+                        PrivacyPage(settings, vm::updateSettings, null, {}, {})
+                    }
                 }
             }
         }
@@ -109,11 +115,82 @@ class ScreenSharePrivacyShotsTest : ScreenTest() {
         vm.updateSettings { it.copy(consentAcknowledged = true, accountPrivateCalls = true, privateCallsMigrated = true) }
         pumpUntil("stored") { vm.settings.value.accountPrivateCalls == true }
         ShareGuard.setAccountDefault(private = true, kept = true)
+        inCall()
+        privacy("privacy-account-rows", v2312, scrollTo = shareRowTag(LiveWindow.ASSIST), all = true)
+    }
+
+    /** A call with the recording controls open as the account set them and the captions shown by the person. */
+    private fun inCall() {
+        ShareGuard.setCall(true)
         ShareGuard.opened(LiveWindow.PILL)
         ShareGuard.opened(LiveWindow.CAPTIONS)
         ShareGuard.toggleCapture(LiveWindow.CAPTIONS)
-        privacy("privacy-account-rows", v2312, scrollTo = shareRowTag(LiveWindow.ASSIST), all = true)
     }
+
+    /** V23-12, Android 14: under the rows, the line that the switch decides there (screenshots blocked while one is open). */
+    @Test
+    fun privacyAndroid14Line() {
+        vm.updateSettings { it.copy(consentAcknowledged = true, accountPrivateCalls = true, privateCallsMigrated = true) }
+        pumpUntil("stored") { vm.settings.value.accountPrivateCalls == true }
+        ShareGuard.setAccountDefault(private = true, kept = true)
+        privacy("privacy-android14-line", v2312, scrollTo = SHARE_DECIDES_TAG, all = true)
+    }
+
+    /** V23-12: a small phone (320 dp) at the largest text, the rows during a call. */
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-320dpi")
+    fun privacyAccountRowsSmallLargeText() {
+        vm.updateSettings { it.copy(consentAcknowledged = true, accountPrivateCalls = true, privateCallsMigrated = true) }
+        pumpUntil("stored") { vm.settings.value.accountPrivateCalls == true }
+        ShareGuard.setAccountDefault(private = true, kept = true)
+        inCall()
+        privacy("privacy-account-rows-small-200", v2312, scrollTo = shareRowTag(LiveWindow.ASSIST), all = true, scale = 2f)
+    }
+
+    /**
+     * V23-12, Android 15 and later: the recording pill's line, for 2 s after its switch changes, at its longest ("Private
+     * · not yet checked on this phone · Set for your account · Change"), over a light and a dark app.
+     */
+    private fun pillLine(suffix: String, language: EchoLanguage) {
+        ShareGuard.setAccountDefault(private = true, kept = true)
+        var hidden by mutableStateOf(false)
+        var backdrop by mutableStateOf(Color(0xFFF4F4F2))
+        show {
+            Box(Modifier.fillMaxSize().background(backdrop)) {
+                Box(Modifier.testTag("shot").padding(12.dp)) {
+                    EchoV2Theme(darkTheme = true, language = language) {
+                        com.echoledger.mobile.ui.v2.live.V2RecordingPill(
+                            PillState(mode = PillState.Mode.PILL, elapsedMs = 754_000, call = true, who = "Omar"),
+                            0,
+                            null,
+                            {},
+                            share = ShareCapture(hidden, LiveWindow.PILL) {}
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        hidden = true
+        // The flip reaches composition now; the clock stays still, so the 2 s line stays.
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeBy(300)
+        compose.onNodeWithText(app.getString(R.string.share_set_for_account), substring = true).assertExists()
+        for ((name, colour) in listOf("light-app" to Color(0xFFF4F4F2), "dark-app" to Color(0xFF141416))) {
+            backdrop = colour
+            compose.mainClock.advanceTimeBy(100)
+            compose.onNodeWithTag("shot").captureRoboImage(File(v2312, "pill-line-android15-$name$suffix.png"))
+        }
+    }
+
+    @Test
+    @Config(sdk = [35])
+    fun pillLineAndroid15() = pillLine("-en", EchoLanguage.English)
+
+    @Test
+    @Config(sdk = [35], qualifiers = "ur-ldrtl-w411dp-h891dp-420dpi")
+    fun pillLineAndroid15Urdu() = pillLine("-ur", EchoLanguage.Urdu)
 
     /** V23-12: the one-time notice after the switch was turned on for someone whose live words were shown (Android 15). */
     @Test

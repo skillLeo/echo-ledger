@@ -32,8 +32,9 @@ import kotlinx.coroutines.flow.asStateFlow
  *
  * - With `ca_privacy_v2` the account's "During calls, keep EchoLedger windows private" (V23-12, the desktop's V23-11;
  *   [PrivateCalls]) decides how the recording pill, the captions and the Assistant card ([CALL_WINDOWS]) start: only for
- *   a new call ([setAccountDefault]: a value that changes while one of them is open waits until the last one closes), and
- *   a window the person showed or hid keeps that choice until it closes ([chosen]). Live Translate always starts Private.
+ *   a new call ([setAccountDefault]: a value that changes during a call waits until it ends, [setCall]; an open window
+ *   keeps its state until it closes), and a window the person showed or hid keeps that choice until it closes
+ *   ([chosen]). Live Translate always starts Private.
  *   A window the account made Private says so ([fromAccount]); one whose flag did not hold says that ([failed]).
  *
  * Nothing is kept between processes: a new process starts every window Private until the settings say otherwise, so
@@ -100,6 +101,9 @@ object ShareGuard {
     /** How many floating windows of each [LiveWindow] are open now ([opened], [gone]). */
     private val open = mutableMapOf<LiveWindow, Int>()
 
+    /** A call is being recorded ([setCall]); a voice note is not a call. */
+    private var callSession = false
+
     /** The account's switch for the call now (or the next one) and whether the account keeps it; [wanted] waits for it. */
     private var accountDefault = true
     private var accountKept = false
@@ -149,21 +153,36 @@ object ShareGuard {
     /** The windows open now (Privacy & data's rows: a window's switch works there while it is open). */
     val openWindows: StateFlow<Set<LiveWindow>> = _openWindows.asStateFlow()
 
-    /** One of the call windows is open: a call (or the Assistant) is on, and the account's switch waits for the next. */
+    /** A call is being recorded ([setCall]): the account's switch, changed now, applies from the next call. */
     val inCall: StateFlow<Boolean> = _inCall.asStateFlow()
 
     /**
      * The account's switch ([private]) and whether the account keeps it ([kept]; false: `ca_privacy_v2` is off or the
-     * server says nothing, and every window starts Private). Applies to the call windows that are neither open nor
-     * chosen, and only once no call window is open: a call keeps the switch as it started.
+     * server says nothing, and every window starts Private). Outside a call it applies at once to the call windows that
+     * are neither open nor chosen (an open one takes it when it closes); during a call it waits until the call ends: a
+     * call keeps the switch as it started.
      */
     fun setAccountDefault(private: Boolean, kept: Boolean) = change {
         wanted = private to kept
         adopt()
     }
 
-    /** A floating window of [window] opened (PrivateWindows). */
-    fun opened(window: LiveWindow) = change { open[window] = (open[window] ?: 0) + 1 }
+    /** A floating window of [window] opened (PrivateWindows): a flag that did not hold before is asked again now. */
+    fun opened(window: LiveWindow) = change {
+        open[window] = (open[window] ?: 0) + 1
+        _failed.value = _failed.value - window
+    }
+
+    /**
+     * A call is being recorded ([on]) or no longer is (RecordingService, as its recording starts, changes and ends; a
+     * voice note is not a call). Its end lets a waiting account value apply.
+     */
+    fun setCall(on: Boolean) = change {
+        if (callSession != on) {
+            callSession = on
+            adopt()
+        }
+    }
 
     /** A floating window of [window] closed (PrivateWindows); the last call window to close takes a waiting value. */
     fun gone(window: LiveWindow) = change {
@@ -173,8 +192,9 @@ object ShareGuard {
         } else {
             open.remove(window)
             _failed.value = _failed.value - window
+            // Outside a call a window that wasn't chosen takes the account's switch as it closes.
+            if (!callSession && window in CALL_WINDOWS && window !in chosen) set(window, accountDefault)
         }
-        adopt()
     }
 
     /** [window]'s flag did not hold ([failed]) or holds again. */
@@ -191,14 +211,14 @@ object ShareGuard {
         return { retriers -= retry }
     }
 
-    /** Under the lock: a waiting account value is taken once no call window is open. */
+    /** Under the lock: a waiting account value is taken outside a call, for the windows neither open nor chosen. */
     private fun adopt() {
         val next = wanted ?: return
-        if (CALL_WINDOWS.any { (open[it] ?: 0) > 0 }) return
+        if (callSession) return
         wanted = null
         accountDefault = next.first
         accountKept = next.second
-        val follow = CALL_WINDOWS.filterTo(mutableSetOf()) { it !in chosen }
+        val follow = CALL_WINDOWS.filterTo(mutableSetOf()) { it !in chosen && it !in open }
         _captureHidden.value = if (accountDefault) _captureHidden.value + follow else _captureHidden.value - follow
     }
 
@@ -280,7 +300,7 @@ object ShareGuard {
             if (hidden != before) hiddenListeners.forEach { it(hidden) }
             _fromAccount.value = if (accountKept) CALL_WINDOWS - chosen else emptySet()
             _openWindows.value = open.keys.toSet()
-            _inCall.value = CALL_WINDOWS.any { it in open }
+            _inCall.value = callSession
             val detects = detectsShares()
             val secure = hidden.filterTo(mutableSetOf()) {
                 secureWindow(liveWords = true, hideLive = true, shared = _shared.value, detects = detects)
@@ -311,6 +331,7 @@ object ShareGuard {
             _textVisible.value = true
             chosen.clear()
             open.clear()
+            callSession = false
             accountDefault = true
             accountKept = false
             wanted = null

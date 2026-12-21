@@ -64,10 +64,13 @@ internal object PrivateWindows {
 
     /** Applies [params] (moved, resized, new flags) to an open window, with the secure flag the setting asks for. */
     fun update(wm: WindowManager, view: View, params: WindowManager.LayoutParams) {
-        val live = open.firstOrNull { it.view === view }?.follows ?: follows(params.title)
+        val known = open.firstOrNull { it.view === view }
+        val live = known?.follows ?: follows(params.title)
         val secure = secure(live)
         params.flags = ShareGuard.windowFlags(params.flags, secure)
-        held(live, secure, runCatching { wm.updateViewLayout(view, params) }.isSuccess)
+        val applied = runCatching { wm.updateViewLayout(view, params) }.isSuccess
+        // Only a window that is open here says whether its flag held (one already removed has nothing to hold).
+        if (known != null) held(live, secure, applied)
     }
 
     /** Removes a window [add] opened; nothing happens for one it does not know. */

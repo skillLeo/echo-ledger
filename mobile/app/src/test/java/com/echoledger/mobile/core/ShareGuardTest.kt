@@ -285,22 +285,36 @@ class ShareGuardTest {
 
     @Test
     fun `a sync in a call applies from the next call, never to a window that is open`() {
+        ShareGuard.setCall(true)
         ShareGuard.opened(LiveWindow.PILL)
         ShareGuard.setAccountDefault(private = false, kept = true)
+        assertTrue(ShareGuard.inCall.value)
         assertTrue("the pill is open: it stays as it started", ShareGuard.hides(LiveWindow.PILL))
         assertTrue("the call keeps the switch as it started", ShareGuard.hides(captions))
-        assertTrue(ShareGuard.inCall.value)
         ShareGuard.opened(captions)
         ShareGuard.gone(captions)
         ShareGuard.closed(captions)
         assertTrue("closed in the same call: still the call's default", ShareGuard.hides(captions))
-        ShareGuard.gone(LiveWindow.PILL)
-        ShareGuard.closed(LiveWindow.PILL)
+        ShareGuard.setCall(false)
         assertFalse(ShareGuard.inCall.value)
-        assertFalse("the next call starts Visible", ShareGuard.hides(LiveWindow.PILL))
-        assertFalse(ShareGuard.hides(captions))
+        assertTrue("still open after the call: as it was until it closes", ShareGuard.hides(LiveWindow.PILL))
+        assertFalse("the next call starts Visible", ShareGuard.hides(captions))
         assertFalse(ShareGuard.hides(assist))
         assertTrue(ShareGuard.hides(translate))
+        ShareGuard.gone(LiveWindow.PILL)
+        ShareGuard.closed(LiveWindow.PILL)
+        assertFalse(ShareGuard.hides(LiveWindow.PILL))
+    }
+
+    @Test
+    fun `a voice note is not a call - a sync applies at once, but not to its open pill`() {
+        ShareGuard.opened(LiveWindow.PILL)
+        ShareGuard.setAccountDefault(private = false, kept = true)
+        assertFalse(ShareGuard.inCall.value)
+        assertFalse("not open: the account's value now", ShareGuard.hides(captions))
+        assertTrue("open: unchanged", ShareGuard.hides(LiveWindow.PILL))
+        ShareGuard.gone(LiveWindow.PILL)
+        assertFalse("closed: it takes the account's value", ShareGuard.hides(LiveWindow.PILL))
     }
 
     @Test
@@ -347,6 +361,9 @@ class ShareGuardTest {
         ShareGuard.setFailed(captions, true)
         ShareGuard.closed(captions)
         assertEquals("closed: nothing left to fail", emptySet<LiveWindow>(), ShareGuard.failed.value)
+        ShareGuard.setFailed(captions, true)
+        ShareGuard.opened(captions)
+        assertEquals("opened again: asked again", emptySet<LiveWindow>(), ShareGuard.failed.value)
         stop()
         ShareGuard.retry()
         assertEquals(1, tries.get())

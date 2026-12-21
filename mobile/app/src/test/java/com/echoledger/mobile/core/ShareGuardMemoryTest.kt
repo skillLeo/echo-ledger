@@ -26,12 +26,14 @@ class ShareGuardMemoryTest {
     @Test
     fun `the account's answer, with the contract's defaults`() {
         assertNull("the flag off: no choices kept", PrivateCalls.read(null))
-        assertEquals(PrivateCalls.Account(privateCalls = true, migrated = false), PrivateCalls.read(buildJsonObject {}))
+        assertEquals(PrivateCalls.Account(privateCalls = true, migrated = null), PrivateCalls.read(buildJsonObject {}))
         val off = buildJsonObject {
             put(PrivateCalls.KEY, JsonPrimitive(false))
             put(PrivateCalls.MIGRATED, JsonPrimitive(true))
         }
         assertEquals(PrivateCalls.Account(privateCalls = false, migrated = true), PrivateCalls.read(off))
+        val notYet = buildJsonObject { put(PrivateCalls.MIGRATED, JsonPrimitive(false)) }
+        assertEquals("the server keeps the marker", false, PrivateCalls.read(notYet)!!.migrated)
         val odd = buildJsonObject { put(PrivateCalls.KEY, JsonPrimitive("yes")) }
         assertTrue("a value that isn't true or false reads as the default", PrivateCalls.read(odd)!!.privateCalls)
     }
@@ -54,6 +56,20 @@ class ShareGuardMemoryTest {
         // The next config says the same: nothing again.
         val again = PrivateCalls.merge(merged.settings, PrivateCalls.Account(privateCalls = true, migrated = true))
         assertEquals(emptyList<Pair<String, Boolean>>(), again.send)
+    }
+
+    @Test
+    fun `a server that doesn't keep the marker - marked here alone, nothing turned on or sent`() {
+        // A new install, a cleared phone or a restore: the account's off stays, and the account is not pushed on.
+        val fresh = PrivateCalls.merge(AppSettings(), PrivateCalls.Account(privateCalls = false, migrated = null))
+        assertEquals(false, fresh.settings.accountPrivateCalls)
+        assertTrue(fresh.settings.privateCallsMigrated)
+        assertFalse(fresh.settings.privateCallsNotice)
+        assertEquals(emptyList<Pair<String, Boolean>>(), fresh.send)
+        // The server learns the marker later: a phone marked here never turns it on.
+        val later = PrivateCalls.merge(fresh.settings, PrivateCalls.Account(privateCalls = false, migrated = false))
+        assertEquals(false, later.settings.accountPrivateCalls)
+        assertEquals(emptyList<Pair<String, Boolean>>(), later.send)
     }
 
     @Test
@@ -88,6 +104,7 @@ class ShareGuardMemoryTest {
     @Test
     fun `account true and a window the person showed during a call - still shown after a sync`() {
         ShareGuard.setAccountDefault(private = true, kept = true)
+        ShareGuard.setCall(true)
         ShareGuard.opened(LiveWindow.CAPTIONS)
         ShareGuard.toggleCapture(LiveWindow.CAPTIONS)
         assertFalse(ShareGuard.hides(LiveWindow.CAPTIONS))
@@ -97,5 +114,8 @@ class ShareGuardMemoryTest {
         ShareGuard.setAccountDefault(private = false, kept = true)
         ShareGuard.setAccountDefault(private = true, kept = true)
         assertFalse("a sync never re-hides a window the person showed", ShareGuard.hides(LiveWindow.CAPTIONS))
+        // Even once the call ends, while it stays open.
+        ShareGuard.setCall(false)
+        assertFalse(ShareGuard.hides(LiveWindow.CAPTIONS))
     }
 }

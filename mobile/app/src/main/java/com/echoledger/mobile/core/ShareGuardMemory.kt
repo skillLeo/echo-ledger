@@ -20,21 +20,27 @@ import kotlinx.serialization.json.booleanOrNull
  *
  * The one-time turn-on (`private_calls_migrated`, account-wide): someone whose live words were shown gets the switch on
  * once, and is told so; marked done either way (here and on the account), so a later choice is never overridden and no
- * other device does it again.
+ * other device does it again. Only where the server keeps the marker (its `preferences` name it): a server without it
+ * would refuse it and never say it was done, so every new install, cleared phone or restore would turn the switch on
+ * again for the whole account. There this phone marks it done for itself and sends nothing.
  */
 object PrivateCalls {
     const val FLAG = "ca_privacy_v2"
     const val KEY = "hide_live_words"
     const val MIGRATED = "private_calls_migrated"
 
-    /** The account's answer: its switch (on when the server says nothing, the contract's default) and its marker. */
-    data class Account(val privateCalls: Boolean, val migrated: Boolean)
+    /**
+     * The account's answer: its switch (on when the server says nothing, the contract's default) and its marker, null
+     * where the server doesn't keep one.
+     */
+    data class Account(val privateCalls: Boolean, val migrated: Boolean?)
 
     /** What `call_rules.preferences` says; null when the server keeps no choices for the account (the flag is off). */
     fun read(preferences: JsonObject?): Account? {
         preferences ?: return null
-        fun flag(key: String, default: Boolean) = (preferences[key] as? JsonPrimitive)?.booleanOrNull ?: default
-        return Account(flag(KEY, true), flag(MIGRATED, false))
+        fun flag(key: String) = (preferences[key] as? JsonPrimitive)?.booleanOrNull
+        val migrated = if (MIGRATED in preferences) flag(MIGRATED) ?: false else null
+        return Account(flag(KEY) ?: true, migrated)
     }
 
     /** What this phone keeps after the account's answer, and the keys to send (each on its own). */
@@ -49,12 +55,15 @@ object PrivateCalls {
         var notice = local.privateCallsNotice
         if (!migrated) {
             migrated = true
-            if (!account.migrated && !value && local.privateCallsPending == null) {
-                value = true
-                notice = true
-                send += KEY to true
+            // Only a server that keeps the marker and says it isn't done yet; otherwise marked here alone.
+            if (account.migrated == false) {
+                if (!value && local.privateCallsPending == null) {
+                    value = true
+                    notice = true
+                    send += KEY to true
+                }
+                send += MIGRATED to true
             }
-            if (!account.migrated) send += MIGRATED to true
         }
         return Merged(
             local.copy(accountPrivateCalls = value, privateCallsMigrated = migrated, privateCallsNotice = notice),
@@ -68,6 +77,15 @@ object PrivateCalls {
 
     /** The default each new call's windows start with: the account's switch, or Private where it isn't kept. */
     fun default(settings: AppSettings): Boolean = settings.accountPrivateCalls ?: true
+
+    /**
+     * The stored settings reach the windows (EchoLedgerApp, at each read and save): the account's switch for each new
+     * call ([ShareGuard.setAccountDefault]); nothing before the settings are first read (every window starts Private).
+     */
+    fun follow(settings: AppSettings?) {
+        settings ?: return
+        ShareGuard.setAccountDefault(default(settings), kept = settings.accountPrivateCalls != null)
+    }
 }
 
 /** The account's switch kept in step with the server: read with each config, sent as the person turns it. */

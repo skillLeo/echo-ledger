@@ -20,12 +20,12 @@
          the reason on a window the account made Private, and the line when a window's flag did not hold. -->
     <string name="share_account_switch">کالز کے دوران EchoLedger کی ونڈوز نجی رکھیں</string>
     <string name="share_account_line">آپ کی اسکرین شیئر یا ریکارڈنگ دیکھنے والے اسسٹنٹ کارڈ، کیپشنز یا کنٹرولز نہیں دیکھتے۔ کوئی بھی ونڈو آپ اسی ونڈو سے دکھا سکتے ہیں۔</string>
-    <string name="share_account_off">کالز کے دوران نجی بند ہے: کالز کے دوران EchoLedger کی ونڈوز اسکرین شیئرز میں نظر آتی ہیں۔ ہر ونڈو کا اپنا ٹوگل ہے جس سے اسے نجی کیا جا سکتا ہے۔</string>
+    <string name="share_account_off">کالز کے دوران نجی بند ہے: کالز کے دوران EchoLedger کی ونڈوز اسکرین شیئرز میں نظر آتی ہیں۔ ہر ونڈو کا اپنا سوئچ ہے جس سے اسے نجی کیا جا سکتا ہے۔</string>
     <string name="share_next_call">آپ کی اگلی کال سے لاگو ہوگا۔</string>
     <!-- Once, when the account's switch was turned on for someone whose live words were shown. -->
     <string name="share_now_on">کالز کے دوران نجی اب آن ہے: کالز میں ریکارڈنگ کنٹرولز، کیپشنز اور اسسٹنٹ کارڈ اسکرین شیئرز سے باہر رہتے ہیں۔ آپ اسے یہاں بند کر سکتے ہیں۔</string>
     <!-- Android 14 and older, where nothing reports a screen share. -->
-    <string name="share_switch_decides">یہ فون نہیں بتا سکتا کہ آپ اسکرین کب شیئر کرتے ہیں، اس لیے سوئچ فیصلہ کرتا ہے: نجی ونڈوز ہمیشہ اسکرین شیئرز، ریکارڈنگز اور اسکرین شاٹس سے باہر رہتی ہیں۔</string>
+    <string name="share_switch_decides">یہ فون نہیں بتا سکتا کہ آپ اسکرین کب شیئر کرتے ہیں، اس لیے سوئچ فیصلہ کرتا ہے: نجی ونڈوز اسکرین شیئرز اور ریکارڈنگز سے باہر رہتی ہیں، اور جب تک ان میں سے کوئی کھلی ہو اسکرین شاٹس نہیں لیے جا سکتے۔</string>
     <string name="share_set_for_account">آپ کے اکاؤنٹ کے لیے طے ہے</string>
     <string name="share_change">بدلیں</string>
     <string name="share_failed_line">اس ونڈو کو نجی نہیں رکھا جا سکا۔ یہ اسکرین شیئرز میں نظر آ سکتی ہے۔</string>
@@ -34,5 +34,9 @@
     <string name="share_row_captions">کیپشنز</string>
     <string name="share_row_pill">ریکارڈنگ کنٹرولز</string>
     <!-- A row's window that is not open now: the state it starts with. -->
-    <string name="share_row_closed">کھلی نہیں</string>
+    <string name="share_row_closed">کھلی\u00A0نہیں</string>
+    <!-- A row's switch for screen readers: the window's name in it ("Hide Captions from screen shares"). -->
+    <string name="share_switch_named">%1$s کو اسکرین شیئرز سے چھپائیں</string>
+    <!-- The one-time notice on Library (the Privacy page has its own words). -->
+    <string name="share_now_on_home">کالز کے دوران نجی اب آن ہے: کالز میں ریکارڈنگ کنٹرولز، کیپشنز اور اسسٹنٹ کارڈ اسکرین شیئرز سے باہر رہتے ہیں۔ اسے ترتیبات میں بند کریں۔</string>
 </resources>

@@ -20,12 +20,12 @@
          the reason on a window the account made Private, and the line when a window's flag did not hold. -->
     <string name="share_account_switch">During calls, keep EchoLedger windows private</string>
     <string name="share_account_line">People watching your screen share or recording don\'t see the assistant card, captions or controls. You can show any window from the window itself.</string>
-    <string name="share_account_off">Private during calls is off: EchoLedger\'s windows show in screen shares during calls. Each has its own toggle to make it private.</string>
+    <string name="share_account_off">Private during calls is off: EchoLedger\'s windows show in screen shares during calls. Each has its own switch to make it private.</string>
     <string name="share_next_call">Applies from your next call.</string>
     <!-- Once, when the account's switch was turned on for someone whose live words were shown. -->
     <string name="share_now_on">Private during calls is now on: the recording controls, captions and assistant card are left out of screen shares in calls. You can turn it off here.</string>
     <!-- Android 14 and older, where nothing reports a screen share. -->
-    <string name="share_switch_decides">This phone can\'t tell when you share your screen, so the switch decides: private windows are always left out of screen shares, recordings and screenshots.</string>
+    <string name="share_switch_decides">This phone can\'t tell when you share your screen, so the switch decides: private windows are left out of screen shares and recordings, and screenshots are blocked while one is open.</string>
     <string name="share_set_for_account">Set for your account</string>
     <string name="share_change">Change</string>
     <string name="share_failed_line">Couldn\'t keep this window private. It may show in screen shares.</string>
@@ -34,5 +34,9 @@
     <string name="share_row_captions">Captions</string>
     <string name="share_row_pill">Recording controls</string>
     <!-- A row's window that is not open now: the state it starts with. -->
-    <string name="share_row_closed">Not open</string>
+    <string name="share_row_closed">Not\u00A0open</string>
+    <!-- A row's switch for screen readers: the window's name in it ("Hide Captions from screen shares"). -->
+    <string name="share_switch_named">Hide %1$s from screen shares</string>
+    <!-- The one-time notice on Library (the Privacy page has its own words). -->
+    <string name="share_now_on_home">Private during calls is now on: the recording controls, captions and assistant card are left out of screen shares in calls. Turn it off in Settings.</string>
 </resources>

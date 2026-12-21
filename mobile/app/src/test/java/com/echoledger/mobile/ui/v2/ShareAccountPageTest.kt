@@ -1,20 +1,26 @@
 package com.echoledger.mobile.ui.v2
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.LiveWindow
 import com.echoledger.mobile.core.ShareGuard
@@ -27,6 +33,7 @@ import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 
@@ -85,18 +92,72 @@ class ShareAccountPageTest : ScreenTest() {
         vm.updateSettings { it.copy(accountPrivateCalls = true, privateCallsMigrated = true) }
         pumpUntil("stored") { vm.settings.value.accountPrivateCalls == true }
         ShareGuard.setAccountDefault(private = true, kept = true)
+        ShareGuard.setCall(true)
         ShareGuard.opened(LiveWindow.CAPTIONS)
         page()
         compose.onNodeWithText(words(R.string.share_next_call)).assertExists()
-        val set = words(R.string.share_private) + " · " + words(R.string.share_set_for_account)
+        // The state once, on the switch; under the name only why and whether it is open.
+        val set = words(R.string.share_set_for_account)
         compose.onNodeWithText(set).assertExists()
-        compose.onAllNodesWithText(set + " · " + words(R.string.share_row_closed)).assertCountEquals(2)
+        compose.onAllNodesWithText(set + "\u00A0· " + words(R.string.share_row_closed)).assertCountEquals(2)
+        compose.onAllNodesWithText(words(R.string.share_private), substring = true).assertCountEquals(0)
         compose.onNode(row(LiveWindow.ASSIST)).assertIsNotEnabled()
-        compose.onNode(row(LiveWindow.CAPTIONS)).assertIsOn().performClick()
+        val captions = app.getString(R.string.share_switch_named, words(R.string.share_row_captions))
+        compose.onNode(row(LiveWindow.CAPTIONS)).assertContentDescriptionEquals(captions).assertIsOn().performClick()
         compose.waitForIdle()
         assertEquals(false, ShareGuard.hides(LiveWindow.CAPTIONS))
         compose.onNode(row(LiveWindow.CAPTIONS)).assertIsOff()
-        compose.onNodeWithText(words(R.string.share_visible)).assertExists()
+        compose.onNodeWithText(set).assertDoesNotExist()
+    }
+
+    @Test
+    fun `with large text each row's switch goes under its words, so no word is broken`() {
+        vm.updateSettings { it.copy(accountPrivateCalls = true, privateCallsMigrated = true) }
+        pumpUntil("stored") { vm.settings.value.accountPrivateCalls == true }
+        show {
+            val settings by vm.settings.collectAsState()
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+                EchoV2Theme { PrivacyPage(settings, vm::updateSettings, null, {}, {}) }
+            }
+        }
+        for ((window, title) in listOf(LiveWindow.PILL to R.string.share_row_pill, LiveWindow.ASSIST to R.string.share_row_card)) {
+            val words = compose.onNode(hasText(words(title)) and hasAnyAncestor(hasTestTag(shareRowTag(window))), useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            val chip = compose.onNode(row(window), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            assertTrue("$window: its switch under its words", chip.top >= words.bottom)
+        }
+    }
+
+    @Test
+    fun `outside a call there is no next-call line, even with the pill of a voice note open`() {
+        vm.updateSettings { it.copy(accountPrivateCalls = true, privateCallsMigrated = true) }
+        pumpUntil("stored") { vm.settings.value.accountPrivateCalls == true }
+        ShareGuard.opened(LiveWindow.PILL)
+        page()
+        compose.onNodeWithText(words(R.string.share_next_call)).assertDoesNotExist()
+        compose.onNode(row(LiveWindow.PILL)).assertIsEnabled()
+    }
+
+    @Test
+    fun `classic design - the same switch, rows, Android 14 line and notice, opened at the switch`() {
+        vm.updateSettings { it.copy(accountPrivateCalls = false, privateCallsMigrated = true, privateCallsNotice = true) }
+        pumpUntil("stored") { vm.settings.value.accountPrivateCalls == false }
+        show { com.echoledger.mobile.ui.SettingsScreen(vm, onSetup = {}, openPage = com.echoledger.mobile.ui.v2.components.SHARE_SETTING) }
+        compose.onNodeWithText(words(R.string.share_account_switch)).assertExists()
+        compose.onNodeWithText(words(R.string.share_account_off)).assertExists()
+        compose.onNodeWithText(words(R.string.share_now_on)).assertExists()
+        compose.onNodeWithText(words(R.string.share_switch_decides)).assertExists()
+        listOf(LiveWindow.PILL, LiveWindow.CAPTIONS, LiveWindow.ASSIST).forEach { compose.onNode(row(it)).assertIsNotEnabled() }
+        compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(words(R.string.v2_close))))
+            .performClick()
+        pumpUntil("put away") { !vm.settings.value.privateCallsNotice }
+    }
+
+    @Test
+    fun `a page or one of its settings opens where it is`() {
+        assertEquals("privacy" to "privacy.share", com.echoledger.mobile.core.SettingsIndex.opening("privacy.share"))
+        assertEquals("privacy" to null, com.echoledger.mobile.core.SettingsIndex.opening("privacy"))
     }
 
     @Test
@@ -119,7 +180,7 @@ class ShareAccountPageTest : ScreenTest() {
         compose.onNodeWithText(words(R.string.share_change)).performClick()
         val opened = shadowOf(app).nextStartedActivity
         assertEquals(
-            com.echoledger.mobile.MainActivity.OPEN_SETTINGS_PREFIX + "privacy",
+            com.echoledger.mobile.MainActivity.OPEN_SETTINGS_PREFIX + "privacy.share",
             opened.getStringExtra(com.echoledger.mobile.MainActivity.EXTRA_OPEN)
         )
     }
@@ -140,10 +201,56 @@ class ShareAccountPageTest : ScreenTest() {
         val stop = ShareGuard.onRetry { tries.incrementAndGet() }
         ShareGuard.setFailed(LiveWindow.ASSIST, true)
         show { EchoV2Theme { ShareCaptureLine(hidden = true, window = LiveWindow.ASSIST) } }
-        compose.onNodeWithText(words(R.string.share_failed_line), substring = true).assertExists()
-        compose.onNodeWithText(words(R.string.share_try_again)).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Role))
-            .performClick()
+        // A sentence: only a space before Try again, never " · ".
+        compose.onNodeWithText(words(R.string.share_failed_line) + " ").assertExists()
+        val tryAgain = compose.onNodeWithText(words(R.string.share_try_again))
+        tryAgain.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Role))
+        val size = tryAgain.fetchSemanticsNode().size
+        val min = with(compose.density) { com.echoledger.mobile.ui.v2.tokens.EchoTokens.Layout.controlTouchMin.roundToPx() }
+        assertTrue("a touch target of at least 48 dp: $size", size.height >= min && size.width >= min)
+        tryAgain.performClick()
         assertEquals(1, tries.get())
         stop()
+    }
+
+    @Test
+    fun `a Visible window has no failure line`() {
+        ShareGuard.setFailed(LiveWindow.ASSIST, true)
+        show { EchoV2Theme { ShareCaptureLine(hidden = false, window = LiveWindow.ASSIST) } }
+        compose.onNodeWithText(words(R.string.share_failed_line), substring = true).assertDoesNotExist()
+        compose.onNodeWithText(words(R.string.share_visible_line)).assertExists()
+    }
+
+    @Test
+    fun `Library shows the one-time notice - Settings opens Privacy at its switch, and x puts it away`() {
+        var privacy = 0
+        var closed = 0
+        show {
+            EchoV2Theme {
+                com.echoledger.mobile.ui.v2.home.V2LibraryTop(
+                    emptyList(),
+                    true,
+                    null,
+                    com.echoledger.mobile.ui.v2.home.LibraryTopActions(
+                        {},
+                        {},
+                        {},
+                        {},
+                        {},
+                        {},
+                        {},
+                        {},
+                        onPrivacy = { privacy++ },
+                        onClosePrivateCalls = { closed++ }
+                    ),
+                    privateCallsNotice = true
+                )
+            }
+        }
+        compose.onNodeWithText(words(R.string.share_now_on_home)).assertExists()
+        compose.onNodeWithText(words(R.string.v2_settings)).performClick()
+        compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(words(R.string.v2_close))))
+            .performClick()
+        assertEquals(1 to 1, privacy to closed)
     }
 }

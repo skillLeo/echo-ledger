@@ -75,15 +75,7 @@ class EchoLedgerApp : Application() {
             autoRecord()
             main.removeCallbacks(warm)
         }
-        graph.scope.launch {
-            graph.liveSettings.collect { saved ->
-                saved ?: return@collect
-                com.echoledger.mobile.core.ShareGuard.setAccountDefault(
-                    com.echoledger.mobile.core.PrivateCalls.default(saved),
-                    kept = saved.accountPrivateCalls != null
-                )
-            }
-        }
+        graph.scope.launch { graph.liveSettings.collect(com.echoledger.mobile.core.PrivateCalls::follow) }
         // Send to WhatsApp's voice copies an hour old or more (WhatsApp has read them by then).
         graph.scope.launch(Dispatchers.IO) { com.echoledger.mobile.share.WhatsAppShare.clearOldCopies(this@EchoLedgerApp) }
     }

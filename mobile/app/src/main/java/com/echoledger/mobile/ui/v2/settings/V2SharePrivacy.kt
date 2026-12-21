@@ -10,16 +10,19 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.LiveWindow
 import com.echoledger.mobile.core.ShareGuard
 import com.echoledger.mobile.data.AppSettings
+import com.echoledger.mobile.ui.design.SettingsRowLayout
 import com.echoledger.mobile.ui.v2.components.EchoBanner
 import com.echoledger.mobile.ui.v2.components.EchoBannerKind
 import com.echoledger.mobile.ui.v2.components.EchoGroupCard
 import com.echoledger.mobile.ui.v2.components.EchoSwitch
+import com.echoledger.mobile.ui.v2.components.LocalPageMargin
 import com.echoledger.mobile.ui.v2.components.ShareCapture
 import com.echoledger.mobile.ui.v2.components.ShareCaptureButton
 import com.echoledger.mobile.ui.v2.theme.EchoV2
@@ -53,7 +56,8 @@ internal fun ShareAccountSection(settings: AppSettings, update: ((AppSettings) -
         EchoBanner(
             stringResource(R.string.share_now_on),
             EchoBannerKind.Info,
-            Modifier.padding(horizontal = EchoTokens.Space.s8, vertical = EchoTokens.Space.s4),
+            // In line with the cards under it.
+            Modifier.padding(horizontal = LocalPageMargin.current).padding(bottom = EchoTokens.Space.s8),
             onClose = { update { it.copy(privateCallsNotice = false) } },
             closeLabel = stringResource(R.string.v2_close)
         )
@@ -78,54 +82,75 @@ internal fun ShareAccountSection(settings: AppSettings, update: ((AppSettings) -
             )
         }
     }
-    if (!ShareGuard.detectsShares()) ShareNote(stringResource(R.string.share_switch_decides))
+    if (!ShareGuard.detectsShares()) ShareNote(stringResource(R.string.share_switch_decides), Modifier.testTag(SHARE_DECIDES_TAG))
 }
 
 /**
- * One window's row: its name, its state now in its colour (green while Private where that is measured, muted where it is
- * not yet, the warning colour while Visible), why (the account's switch) and whether it is open; its switch works while
- * the window is open, the same state as the switch on the window.
+ * One window's row: its name, and under it only why it is Private (the account's switch) and whether it is open; its
+ * state now is said once, by its switch, in the state's colour (as on the window), and the switch works while the window
+ * is open. Screen readers hear the switch with the window's name.
  */
 @Composable
 private fun ShareWindowRow(title: String, window: LiveWindow, hidden: Boolean, open: Boolean, fromAccount: Boolean) {
     val c = EchoV2.colors
-    val checked = ShareGuard.privateClaimChecked()
     val parts = buildList {
-        add(stringResource(if (hidden) R.string.share_private else R.string.share_visible))
         if (hidden && fromAccount) add(stringResource(R.string.share_set_for_account))
         if (!open) add(stringResource(R.string.share_row_closed))
     }
-    val colour = when {
-        !hidden -> c.warning
-        checked -> c.success
-        else -> c.textSecondary
-    }
-    Row(
+    ShareRowLayout(
         Modifier
             .testTag(shareRowTag(window))
             .padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
-    ) {
-        Column(Modifier.weight(1f)) {
+        text = {
             Text(title, style = EchoV2.type.body, color = c.textPrimary)
-            Text(parts.joinToString(" · "), style = EchoV2.type.meta, color = colour)
+            if (parts.isNotEmpty()) Text(parts.joinToString(SHARE_ROW_GAP), style = EchoV2.type.meta, color = c.textSecondary)
         }
+    ) {
         ShareCaptureButton(
             ShareCapture(hidden, window) { ShareGuard.toggleCapture(window) },
             enabled = open,
             privateColor = c.success,
-            visibleColor = c.warning
+            visibleColor = c.warning,
+            name = stringResource(R.string.share_switch_named, title)
         )
     }
 }
 
+/**
+ * A window's row: its words, then its switch at the end; with large text (as the settings rows, 130 % and up) the
+ * switch goes under the words, so no word is broken.
+ */
 @Composable
-private fun ShareNote(words: String) {
+internal fun ShareRowLayout(modifier: Modifier, text: @Composable () -> Unit, chip: @Composable () -> Unit) {
+    if (SettingsRowLayout.stacked(LocalDensity.current.fontScale)) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
+            Column { text() }
+            chip()
+        }
+        return
+    }
+    Row(
+        modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
+    ) {
+        Column(Modifier.weight(1f)) { text() }
+        chip()
+    }
+}
+
+@Composable
+private fun ShareNote(words: String, modifier: Modifier = Modifier) {
     Text(
         words,
         style = EchoV2.type.meta,
         color = EchoV2.colors.textSecondary,
-        modifier = Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s4)
+        modifier = modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s4)
     )
 }
+
+/** Between a row's reason and "Not open": the dot stays with the words before it when the line wraps. */
+internal const val SHARE_ROW_GAP = "\u00A0· "
+
+/** The tag of Android 14's line that the switch decides (tests). */
+internal const val SHARE_DECIDES_TAG = "share-switch-decides"

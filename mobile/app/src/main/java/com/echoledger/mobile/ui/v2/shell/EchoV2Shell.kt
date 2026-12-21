@@ -792,7 +792,11 @@ private fun ShellBody(
                                                     // Classic's Retry: each upload that failed, sent again.
                                                     onRetryUploads = { failedIds.forEach(vm::retryUpload) },
                                                     onUpdate = { openUpdate(context, vm, settings.serverNotices.appUpdate?.url) },
-                                                    onCloseAnnouncement = { vm.closeAnnouncement(it) }
+                                                    onCloseAnnouncement = { vm.closeAnnouncement(it) },
+                                                    onPrivacy = {
+                                                        route = V2Route.SettingsPage(com.echoledger.mobile.ui.v2.components.SHARE_SETTING)
+                                                    },
+                                                    onClosePrivateCalls = { vm.updateSettings { it.copy(privateCallsNotice = false) } }
                                                 ),
                                                 server = com.echoledger.mobile.core.ServerBanners.of(
                                                     settings.serverNotices,
@@ -807,7 +811,8 @@ private fun ShellBody(
                                                     onCoach = { choose(LiveEntry.LiveAssist) }
                                                 ).takeIf { firstDay.eligible == true },
                                                 trialDays = settings.plan.trialDaysLeft,
-                                                onPlans = { route = V2Route.SettingsPage("plan") }
+                                                onPlans = { route = V2Route.SettingsPage("plan") },
+                                                privateCallsNotice = settings.privateCallsNotice && settings.accountPrivateCalls != null
                                             )
                                         },
                                         scrollToTop = reselected,
