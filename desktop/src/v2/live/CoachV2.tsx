@@ -26,7 +26,7 @@ export function renameNoticeShows(named: boolean, usedBefore: boolean, firstSeen
   return named && usedBefore && (firstSeen === null || now - firstSeen < RENAME_NOTICE_DAYS * 24 * 3600 * 1000);
 }
 
-function useRenameNotice(named: boolean, usedBefore: boolean): boolean {
+export function useRenameNotice(named: boolean, usedBefore: boolean): boolean {
   const [firstSeen] = useState<number | null>(() => {
     const kept = Number(globalThis.localStorage?.getItem(RENAMED_SEEN_KEY));
     return Number.isFinite(kept) && kept > 0 ? kept : null;
