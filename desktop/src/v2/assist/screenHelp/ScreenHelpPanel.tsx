@@ -288,6 +288,7 @@ function AfterCall({ answers, actions }: { answers: Answers; actions: ScreenHelp
         <span className="el-sh__spacer" />
         <Button size="sm" variant="quiet" icon={Icons.CopyIcon} onClick={() => actions.onCopy(copyAllText(list))}>{t("Copy all")}</Button>
       </div>
+      <p className="el-caption">{t("Only on this computer, until you close the card.")}</p>
       <ol className="el-sh__after">
         {list.map((a) => (
           <li key={a.suggestion_id}>
@@ -299,7 +300,6 @@ function AfterCall({ answers, actions }: { answers: Answers; actions: ScreenHelp
           </li>
         ))}
       </ol>
-      <p className="el-caption">{t("Only on this computer, until you close the card.")}</p>
     </section>
   );
 }

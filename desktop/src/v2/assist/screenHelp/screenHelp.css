@@ -4,6 +4,10 @@
    Urdu follow the card. */
 .el-sh { display: flex; flex-direction: column; gap: var(--el-space-8); padding-block-start: var(--el-space-8); border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-sh > * { flex-shrink: 0; }
+/* In the card it shares the card's height with the answer and scrolls when the card is small (never cut off): it gives
+   way first, so the card's own answer stays whole. A little room at its sides keeps the button's ring and the focus
+   rings whole inside the scroll. */
+.el-assist > .el-sh { flex: 0 8 auto; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; padding-inline: var(--el-space-4); margin-inline: calc(var(--el-space-4) * -1); }
 .el-sh__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4) var(--el-space-8); }
 .el-sh__spacer { flex: 1 1 0; }
 /* Look at screen keeps its place (first in the row); what it looks at follows, Change a quiet link-like button. */
