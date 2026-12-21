@@ -74,9 +74,11 @@ describe('the prep\'s key terms', function () {
 
         $terms = app(PrepKeyTerms::class)->forPrep($prep);
 
-        // Its names first, as the prep gives them; then the terms of the preparation and the files.
+        // Its names first, as the prep gives them; then the terms of the preparation and the files: tool words and
+        // places, and names of several words only when typed (an employer on the CV is not).
         expect(array_slice($terms, 0, 4))->toBe(['Mehran Foods', 'Sara Khan', 'Ali Raza', 'Ayesha Malik'])
-            ->and($terms)->toContain('Laravel', 'React', 'AWS', 'Node.js', 'C#', 'Systems Limited', 'Karachi', 'PostgreSQL', 'Jira', 'GitHub', 'SAP', 'Faisalabad');
+            ->and($terms)->toContain('Laravel', 'React', 'AWS', 'Node.js', 'C#', 'Karachi', 'Pakistan', 'PostgreSQL', 'Jira', 'GitHub', 'SAP', 'Faisalabad', 'FAST', 'NUCES')
+            ->and($terms)->not->toContain('Systems Limited', 'Computer Science', 'Sales Executive');
         foreach ($terms as $term) {
             // A name or a term: at most 50 characters and 5 words, no sentence, no address, number or common word.
             expect(mb_strlen($term))->toBeLessThanOrEqual(50)->and(count(explode(' ', $term)))->toBeLessThanOrEqual(5)
@@ -110,6 +112,70 @@ describe('the prep\'s key terms', function () {
         // No prep: the project's and the server's alone, as before.
         expect(app(PrepKeyTerms::class)->merged(null, $client))->toBe(['Acme Holdings', 'Farah Khan', 'mehran foods', 'EchoLedger', 'Nadia']);
     });
+
+    it('never takes a word with a digit but a short tool form, nor a word over 20 characters: no password, key or postcode', function () {
+        $device = assistPerson('pro');
+        $prep = keytermPrep($device, [], [], ["We deploy on AWS with S3 and EC2 and build with ES6, Vue3 and Web3 at our office in London SW1A 1AA.\n"
+            .'The key is AKIAIOSFODNN7EXAMPLE and the password is Passw0rdX for AyeshaMalik92 on Supercalifragilisticexpialidocious.']);
+
+        $terms = app(PrepKeyTerms::class)->forPrep($prep);
+
+        expect($terms)->toContain('AWS', 'S3', 'EC2', 'ES6', 'Vue3', 'Web3', 'London')
+            ->and($terms)->not->toContain('AKIAIOSFODNN7EXAMPLE', 'Passw0rdX', 'AyeshaMalik92', 'SW1A', 'Supercalifragilisticexpialidocious');
+        foreach ($terms as $term) {
+            expect($term)->not->toMatch('/\p{L}*\d\p{L}+\d*|\S{21,}/u');
+        }
+    });
+
+    it('takes no person from the files: a referee or a colleague on a CV goes only when the person typed the name too', function () {
+        $device = assistPerson('pro');
+        $cv = keytermPrep($device, ['company' => 'Mehran Foods'], [], [KEYTERM_CV."\nReferences: Sara Khan, Engineering Manager. Sara can tell you more."]);
+        $terms = app(PrepKeyTerms::class)->forPrep($cv);
+        expect($terms)->toContain('Mehran Foods', 'Laravel', 'Karachi', 'PostgreSQL')
+            ->and($terms)->not->toContain('Sara Khan', 'Sara', 'Khan', 'Ayesha Malik', 'Ayesha', 'Malik', 'Systems Limited', 'Engineering Manager');
+
+        // Typed in a field of the prep (here what to discuss), the name goes.
+        $typed = keytermPrep($device, ['to_discuss' => 'Ask Sara Khan about the reports'], [], [KEYTERM_CV]);
+        expect(app(PrepKeyTerms::class)->forPrep($typed))->toContain('Sara Khan')->not->toContain('Ayesha Malik');
+    });
+
+    it('splits only the people, never a company: Procter & Gamble, AT&T, Marks and Spencer and an Urdu name stay whole', function () {
+        $device = assistPerson('pro');
+        $names = fn (array $fields, array $result = []): array => app(PrepKeyTerms::class)->forPrep(keytermPrep($device, $fields, $result));
+
+        expect($names(['company' => 'Procter & Gamble', 'counterpart' => 'Sara Khan & Ali Raza']))->toBe(['Procter & Gamble', 'Sara Khan', 'Ali Raza'])
+            ->and($names(['company' => 'AT&T', 'counterpart' => 'Nadia or Bilal']))->toBe(['AT&T', 'Nadia', 'Bilal'])
+            ->and($names(['company' => '(Marks and Spencer)'], ['company' => 'Marks and Spencer', 'counterpart' => 'Farah and Omar']))->toBe(['Marks and Spencer', 'Farah', 'Omar'])
+            ->and($names(['company' => ' – میزان بینک – ', 'my_name' => 'عائشہ ملک.']))->toBe(['میزان بینک', 'عائشہ ملک']);
+    });
+
+    it('keeps a word alone on its line or in a list, and drops headings', function () {
+        $device = assistPerson('pro');
+        $prep = keytermPrep($device, [], [], ["Skills: Laravel, React, and Docker\nKubernetes\nTerraform\nKey Achievements\nMeanwhile, the team grew.\nCut costs by a third."]);
+
+        $terms = app(PrepKeyTerms::class)->forPrep($prep);
+
+        expect($terms)->toContain('Laravel', 'React', 'Docker', 'Kubernetes', 'Terraform')
+            ->and($terms)->not->toContain('Skills', 'Key Achievements', 'Key', 'Achievements', 'Meanwhile', 'Cut');
+    });
+
+    it('finds names that start a sentence, never a lone first word', function () {
+        expect(PrepKeyTerms::candidates('Sara Khan joined the team. Tell me about Ayesha Malik. Laravel runs it.'))->toBe(['Sara Khan', 'Ayesha Malik']);
+    });
+
+    it('reads the prep again once it or its files change', function () {
+        $device = assistPerson('pro');
+        $prep = keytermPrep($device, ['company' => 'Mehran Foods'], [], ['We use Laravel daily.']);
+        expect(app(PrepKeyTerms::class)->forPrep($prep))->toBe(['Mehran Foods', 'Laravel']);
+
+        AssistPrepItem::query()->create(['assist_prep_id' => $prep->id, 'workspace_id' => $device->workspace_id, 'user_id' => $device->user_id,
+            'section' => 'about_me', 'kind' => 'text', 'text' => 'We moved to Kubernetes.', 'status' => 'ready', 'position' => 1]);
+        expect(app(PrepKeyTerms::class)->forPrep($prep))->toBe(['Mehran Foods', 'Laravel', 'Kubernetes']);
+
+        $this->travel(1)->seconds();
+        $prep->forceFill(['company' => 'Indus Motors'])->save();
+        expect(app(PrepKeyTerms::class)->forPrep($prep->fresh())[0])->toBe('Indus Motors');
+    });
 });
 
 describe('the speech token of a call the Call Assistant listens to', function () {
@@ -142,6 +208,30 @@ describe('the speech token of a call the Call Assistant listens to', function ()
         expect($after['keyterms'])->toBe([])->and(keytermQuery($after['grants'][0]['ws_url'])['min_turn_silence'])->toBe('80');
     });
 
+    it('gives a Practice session\'s prep to no recording, and leaves dictation as it is while a session runs', function () {
+        $device = assistPerson('pro');
+        $api = $this->api(Fx::token($device));
+        $recording = keytermRecording($device);
+        $dictation = fn (): array => $api->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertOk()->json();
+        $before = $dictation();
+        // A Practice session pointed at the recording by hand: its captions stay plain.
+        $prep = keytermPrep($device, ['company' => 'Mehran Foods'], [], [KEYTERM_CV]);
+        AssistSession::query()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'device_id' => $device->id, 'assist_prep_id' => $prep->id,
+            'capture_session_id' => $recording->id, 'mode' => 'fast', 'practice' => true, 'platform' => 'desktop', 'status' => 'active', 'started_at' => now()]);
+
+        $grant = $api->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $recording->id])->assertOk()->json();
+        expect($grant['keyterms'])->toBe([])->and(keytermQuery($grant['grants'][0]['ws_url'])['min_turn_silence'])->toBe('80');
+
+        // A live session on the same recording: dictation's token is the same as before it.
+        AssistSession::query()->where('practice', true)->update(['status' => 'ended']);
+        $api->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'fast', 'prep_id' => $prep->id, 'recording_session_id' => $recording->id])->assertCreated();
+        $during = $dictation();
+        expect($during['keyterms'])->toBe($before['keyterms'])->and($during['provider'])->toBe($before['provider']);
+        if (isset($before['grants'][0]['ws_url'])) {
+            expect(keytermQuery($during['grants'][0]['ws_url']))->toBe(keytermQuery($before['grants'][0]['ws_url']));
+        }
+    });
+
     it('never gives one person\'s prep to another\'s captions, nor Practice\'s to a recording', function () {
         $alice = assistPerson('pro');
         $bob = assistPerson('pro');
@@ -172,10 +262,18 @@ describe('the session\'s captions block', function () {
         // The refresh says the same.
         $api->postJson('/api/assist/sessions/'.$start->json('session.id').'/token')->assertOk()->assertJsonPath('captions', $captions);
 
+        // The recording's project: its terms come back in `restore`.
+        $client = Client::factory()->create(['user_id' => $device->user_id, 'workspace_id' => $device->workspace_id]);
+        $client->keyterms()->create(['term' => 'Acme Holdings']);
+        $recording->forceFill(['client_id' => $client->id])->save();
+        $withProject = $api->postJson('/api/assist/sessions/'.$start->json('session.id').'/token')->assertOk()->json('captions');
+        expect($withProject['assemblyai']['restore']['keyterms_prompt'])->toBe(['Acme Holdings'])
+            ->and($withProject['keyterms'])->toContain('Acme Holdings')->and($withProject['keyterms'][0])->toBe('Mehran Foods');
+
         // Captions on another engine: the terms only, no AssemblyAI messages.
         app(SettingsRepository::class)->set('provider.live_captions', 'elevenlabs');
         $api->postJson('/api/assist/sessions/'.$start->json('session.id').'/token')->assertOk()
-            ->assertJsonPath('captions.keyterms', $captions['keyterms'])->assertJsonPath('captions.assemblyai', null);
+            ->assertJsonPath('captions.keyterms', $withProject['keyterms'])->assertJsonPath('captions.assemblyai', null);
     });
 
     it('is null for Practice and a session without a recording, whose own captions carry the terms', function () {

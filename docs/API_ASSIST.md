@@ -401,21 +401,26 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   `"practice": true` without `recording_session_id`; the AI asks the questions.
   **Captions that hear the prep's names (since 1.9.0-w, V23-32).** Names, company names and tool words are the words
   most often misheard. The server takes up to 100 key terms from the prep: its names first (the company, the
-  interviewer or client, how the person introduces themself), then its project's and the server's own key terms, then
-  the names and terms its preparation and files use most (Laravel, React, AWS, Node.js, Karachi), each once (case
-  aside), each at most 50 characters and 5 words. Never a sentence or any other words of the person's files. `stt.keyterms`
-  carries them for the session's own captions (pass them to the provider's key terms where it takes them; `[]`
-  without a prep or project terms). A live session beside a recording gets `captions` (else `null`; Practice is always
-  `null`):
+  interviewer or client, how the person introduces themself; only the people are split on "and", "&", "or", a company
+  stays whole), then its project's and the server's own key terms, then the names and terms its typed fields,
+  preparation and files use most (Laravel, React, AWS, Node.js, Karachi), each once (case aside), each at most 50
+  characters and 5 words. Never a sentence or any other words of the person's files: from the files only tool words
+  and single names (a word alone on its line or in a list counts); a name of several words there (a referee or a
+  colleague on a CV) only when the person typed it in the prep too. No word with a digit but a short tool form (S3,
+  EC2, Vue3), and no word over 20 characters. `stt.keyterms` carries them for the session's own captions (pass them to
+  the provider's key terms where it takes them; without a prep, the server's own key terms only). A live session
+  beside a recording gets `captions` (else `null`; Practice is always `null`):
   ```json
   "captions": {"keyterms": ["Mehran Foods", "Sara Khan", "Acme Holdings", "Laravel"],
                "assemblyai": {"update": {"type": "UpdateConfiguration", "keyterms_prompt": ["Mehran Foods", "…"], "min_turn_silence": 128},
                               "restore": {"type": "UpdateConfiguration", "keyterms_prompt": ["Acme Holdings"], "min_turn_silence": 80}}}
   ```
   Send `update` as a text frame on the recording's open AssemblyAI captions streams when the session starts, and
-  `restore` when it ends (the project's and the server's terms and the server's own turn silence again).
-  `assemblyai` is `null` when the recording's captions run on another engine. Captions tokens minted while the
-  session runs (`POST /api/stt/token` with the recording's `session_id`) already carry the terms and the 128 ms.
+  `restore` when it ends (the project's and the server's terms and the server's own turn silence again); send them
+  only to streams that run on AssemblyAI. `assemblyai` follows the engine the recording's language picks (else the
+  server's default) and is `null` when that is another engine; the device's own stream follows its language, and a
+  captions token refreshed while the session runs (`POST /api/stt/token` with the recording's `session_id`) takes the
+  device's language as before and already carries the terms and the 128 ms.
 - Final turns: for the `other` channel the apps send the relay's `turn_id` as the turn's `client_ref`, so the report
   pairs each hint with its question; `me` turns use the app's own ref.
 - `POST /api/assist/sessions/{id}/token` → `200` with new `relay` and `stt` blocks, (since 1.9.0-w) `captions` and (since 1.9.0-r) `plan`, as at the

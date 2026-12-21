@@ -84,7 +84,9 @@ final class AssistSessionController extends Controller
         // where nothing else gives them (Practice, or a call without a recording; a running recording has its own).
         $known = array_values(array_intersect(AssistTransport::TRANSPORTS, (array) ($data['transports'] ?? [AssistTransport::TRANSPORT_RELAY])));
         $transport = $this->transport->choose($known);
-        $stt = $this->withKeyTerms($this->stt->block($prep instanceof AssistPrep && $prep->language_help !== 'off'), $prep);
+        // The prep's names and terms, read once for the session's own captions and the recording's beside it.
+        $scan = $prep instanceof AssistPrep ? $this->keyTerms->scan($prep) : null;
+        $stt = $this->withKeyTerms($this->stt->block($prep instanceof AssistPrep && $prep->language_help !== 'off'), $prep, $scan);
         if ($stt === null && $recording === null) {
             throw new ApiError(503, 'provider_not_configured', 'Live captions are not set up on the server yet.');
         }
@@ -121,7 +123,7 @@ final class AssistSessionController extends Controller
             ...$this->transportBlocks($session),
             'stt' => $stt,
             // Since V23-32: the prep's names and terms for the recording's captions beside it.
-            'captions' => $this->keyTerms->captions($session),
+            'captions' => $this->keyTerms->captions($session, $scan),
             'plan' => $this->planBlock($session),
         ], 201)->header('Cache-Control', 'no-store');
     }
@@ -131,11 +133,12 @@ final class AssistSessionController extends Controller
      * PrepKeyTerms::merged), in the block's `keyterms`; the app passes them to the provider.
      *
      * @param  array<string, mixed>|null  $stt
+     * @param  array{names: list<string>, terms: list<string>}|null  $scan
      * @return array<string, mixed>|null
      */
-    private function withKeyTerms(?array $stt, ?AssistPrep $prep): ?array
+    private function withKeyTerms(?array $stt, ?AssistPrep $prep, ?array $scan): ?array
     {
-        return $stt === null ? null : [...$stt, 'keyterms' => $this->keyTerms->merged($prep, null)];
+        return $stt === null ? null : [...$stt, 'keyterms' => $this->keyTerms->merged($prep, null, $scan)];
     }
 
     /**
@@ -149,11 +152,12 @@ final class AssistSessionController extends Controller
         if ($session->transport === AssistTransport::TRANSPORT_RELAY) {
             $this->relay->assertReady();
         }
-        $prep = $session->prep;
-        $stt = $this->withKeyTerms($this->stt->block($prep instanceof AssistPrep && $prep->language_help !== 'off', $session->id), $prep instanceof AssistPrep ? $prep : null);
+        $prep = $session->prep instanceof AssistPrep ? $session->prep : null;
+        $scan = $prep !== null ? $this->keyTerms->scan($prep) : null;
+        $stt = $this->withKeyTerms($this->stt->block($prep !== null && $prep->language_help !== 'off', $session->id), $prep, $scan);
         $session->forceFill(['last_token_at' => now()])->save();
 
-        return response()->json([...$this->transportBlocks($session), 'stt' => $stt, 'captions' => $this->keyTerms->captions($session), 'plan' => $this->planBlock($session)])
+        return response()->json([...$this->transportBlocks($session), 'stt' => $stt, 'captions' => $this->keyTerms->captions($session, $scan), 'plan' => $this->planBlock($session)])
             ->header('Cache-Control', 'no-store');
     }
 
