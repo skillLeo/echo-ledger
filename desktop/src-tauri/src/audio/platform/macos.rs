@@ -819,7 +819,7 @@ pub fn responsible_app(pid: u32) -> Option<(String, String)> {
 /// One read of a running browser's tabs through Apple Events (`osascript`, 1 s timeout), both looks: their hosts only,
 /// whether a private window is open and whether a window shows a test page, never a private window's address. Needs
 /// the Automation permission (`NSAppleEventsUsageDescription` in Info.plist); none when the script failed (not allowed,
-/// too slow), so it isn't kept.
+/// too slow): not kept, and tried once more, then every 15 s ([`crate::detect::prompt::TabReads::get`]).
 fn tab_read(application: &str, safari: bool) -> Option<crate::detect::prompt::TabRead> {
     read_tabs(application, safari, std::time::Duration::from_secs(1))
 }
@@ -1000,7 +1000,8 @@ pub fn observe_trees(read_urls: bool, name_web_pages: bool) -> Vec<crate::detect
     }
     if read_urls && name_web_pages {
         // The prompt's second look: only a browser using the microphone, never one that only plays sound; its hosts
-        // only, none while a private window is open; read again at most every 15 s, a failed read tried again.
+        // only, none while a private window is open; read again at most every 15 s; a failed read once more at the
+        // next look, then every 15 s.
         static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
         let now = START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
         let mut reads = tab_reads();
