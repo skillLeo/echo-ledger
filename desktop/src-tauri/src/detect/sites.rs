@@ -87,11 +87,10 @@ pub const ASSESSMENT: [&str; 14] = [
     "honorlock.com",
 ];
 
-/// Whether an address or a host is a test or exam page: the known sites' assessment group (the built-in one when the
-/// list in use has none: `web_calls::with_assessment`).
+/// Whether an address or a host is a test or exam page: the known sites' assessment group (the list in use always has
+/// one: `web_calls::current` adds the built-in one to a list without).
 pub fn is_assessment(url_or_host: &str) -> bool {
-    let list = super::web_calls::with_assessment((*super::web_calls::now()).clone(), &super::web_calls::CallSites::fallback());
-    list.is_assessment(url_or_host)
+    super::web_calls::now().is_assessment(url_or_host)
 }
 
 /// Window-title suffixes browsers append (Edge puts a zero-width space inside "Microsoft Edge").

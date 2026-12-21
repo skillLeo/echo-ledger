@@ -170,6 +170,22 @@ pub fn private_window(titles: &[String]) -> bool {
     })
 }
 
+/// A window's title without its private-window marker (pure), so a test page in a private window is known by its title
+/// as in any other: "Task 1 - Codility - Google Chrome (Incognito)" reads "Task 1 - Codility - Google Chrome". Used only
+/// to say yes or no to a test page, never to name a site.
+pub fn without_private_marker(title: &str) -> String {
+    let mut t = title.trim().to_string();
+    for marker in [" - [InPrivate]", "[InPrivate] - ", "[InPrivate]"] {
+        t = t.replace(marker, "");
+    }
+    for marker in [" \u{2014} Mozilla Firefox Private Browsing", " - Mozilla Firefox Private Browsing", " (Incognito)", " (Private)", " - Incognito", " - Private"] {
+        if let Some(rest) = t.strip_suffix(marker) {
+            t = rest.to_string();
+        }
+    }
+    t.trim().to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -246,6 +262,11 @@ mod tests {
         assert!(private_window(&t("Meet - abc - Google Chrome (Incognito)")));
         assert!(!private_window(&t("How private browsing works - Google Chrome")));
         assert!(!private_window(&t("Meet - abc - Google Chrome")));
+        // Without the marker, for a test page's yes or no.
+        assert_eq!(without_private_marker("Task 1 - Codility - Google Chrome (Incognito)"), "Task 1 - Codility - Google Chrome");
+        assert_eq!(without_private_marker("Task 1 - Codility and 1 more page - [InPrivate] - Microsoft\u{200b} Edge"), "Task 1 - Codility and 1 more page - Microsoft\u{200b} Edge");
+        assert_eq!(without_private_marker("HackerRank \u{2014} Mozilla Firefox Private Browsing"), "HackerRank");
+        assert_eq!(without_private_marker("Meet - abc - Google Chrome"), "Meet - abc - Google Chrome");
     }
 
     #[test]

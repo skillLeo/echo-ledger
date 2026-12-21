@@ -797,24 +797,18 @@ pub fn responsible_app(pid: u32) -> Option<(String, String)> {
     Some((bundle, name))
 }
 
-/// The first look's read of a running browser's tabs through Apple Events (`osascript`, 1 s timeout): their hosts only,
-/// never a private window's where the browser can tell. Needs the Automation permission (`NSAppleEventsUsageDescription`
-/// in Info.plist); without it the script fails and the list is empty.
-fn tab_urls(application: &str, safari: bool) -> Vec<String> {
-    run_tab_script(&first_look_tab_script(application, safari), std::time::Duration::from_secs(1)).map(|out| first_look_hosts(&out)).unwrap_or_default()
-}
-
-/// What the first look keeps of a tab read (pure): each tab's host, never its full address.
-pub fn first_look_hosts(output: &str) -> Vec<String> {
-    crate::detect::hosts_only(&crate::detect::sites::parse_osascript_list(output))
-}
-
-/// The prompt's second look: one read of a browser's tabs, hosts only, and whether a private window is open; none when
-/// it failed (not allowed, too slow), so it isn't kept.
+/// One read of a running browser's tabs through Apple Events (`osascript`, 1 s timeout), both looks: their hosts only,
+/// whether a private window is open and whether a window shows a test page, never a private window's address. Needs
+/// the Automation permission (`NSAppleEventsUsageDescription` in Info.plist); none when the script failed (not allowed,
+/// too slow), so it isn't kept.
 fn tab_read(application: &str, safari: bool) -> Option<crate::detect::prompt::TabRead> {
-    let counts = counts_private(application, safari);
-    let out = run_tab_script(&tab_script(application, safari), std::time::Duration::from_secs(1))?;
-    crate::detect::prompt::tab_read_from(&out, counts)
+    read_tabs(application, safari, std::time::Duration::from_secs(1))
+}
+
+fn read_tabs(application: &str, safari: bool, wait: std::time::Duration) -> Option<crate::detect::prompt::TabRead> {
+    let patterns = crate::detect::prompt::test_page_patterns(&crate::detect::web_calls::now());
+    let out = run_tab_script(&tab_script(application, safari, &patterns), wait)?;
+    crate::detect::prompt::tab_read_from(&out, counts_private(application, safari))
 }
 
 /// The tab reads kept for the browsers holding the microphone (the prompt's second look).
@@ -824,14 +818,11 @@ fn tab_reads() -> std::sync::MutexGuard<'static, crate::detect::prompt::TabReads
 }
 
 /// The "Record?" prompt names a browser's site for the first time (CA-A6): the Automation permission is asked (macOS's
-/// own prompt, with Info.plist's reason, waiting up to 2 minutes for the person). The browser's tab addresses when it
-/// was given; none when it was refused, or the browser can't report them.
-pub fn ask_tab_urls(bundle_id: &str) -> Option<Vec<String>> {
+/// own prompt, with Info.plist's reason, waiting up to 2 minutes for the person). The browser's tabs read ([`tab_read`])
+/// when it was given; none when it was refused, or the browser can't report them.
+pub fn ask_tab_urls(bundle_id: &str) -> Option<crate::detect::prompt::TabRead> {
     let (application, safari) = crate::detect::classify::browser_script(bundle_id)?;
-    let counts = counts_private(application, safari);
-    let out = run_tab_script(&tab_script(application, safari), std::time::Duration::from_secs(120))?;
-    let read = crate::detect::prompt::tab_read_from(&out, counts)?;
-    Some(read.hosts_to_use())
+    read_tabs(application, safari, std::time::Duration::from_secs(120))
 }
 
 /// Whether a browser says which of its windows are private (Chrome, Edge and Brave's `mode` "incognito"; Safari and Arc
@@ -840,23 +831,31 @@ pub fn counts_private(application: &str, safari: bool) -> bool {
     !safari && application != "Arc"
 }
 
-/// The script the prompt's second look reads a browser's tabs with (pure): where the browser can tell, the number of its
-/// private windows first, then the tab in front of each other window (never a private one's); else every window's.
-pub fn tab_script(application: &str, safari: bool) -> String {
+/// The script both looks read a browser's tabs with (pure). Where the browser can tell its private windows apart
+/// (Chrome, Edge and Brave): the number of its private windows, the number of its windows (private ones too) whose tab
+/// in front is on a test or exam page (`patterns`, [`crate::detect::prompt::test_page_patterns`]: tested inside the
+/// script, so only a number comes back), then the tab in front of each other window. Safari and Arc can't tell: every
+/// window's tab, hosts only kept of it.
+pub fn tab_script(application: &str, safari: bool, patterns: &[String]) -> String {
     if !counts_private(application, safari) {
-        return first_look_tab_script(application, safari);
+        let tab = if safari { "current tab" } else { "active tab" };
+        return format!("tell application \"{application}\" to get URL of {tab} of every window");
     }
-    format!(
-        "tell application \"{application}\" to return {{count of (every window whose mode is \"incognito\")}} & (URL of active tab of (every window whose mode is not \"incognito\"))"
-    )
-}
-
-/// The script the first look reads a browser's tabs with (pure): the tab in front of each window, never a private
-/// window's where the browser can tell them apart (Chrome, Edge and Brave); Safari's and Arc's every window's.
-pub fn first_look_tab_script(application: &str, safari: bool) -> String {
-    let tab = if safari { "current tab" } else { "active tab" };
-    let windows = if counts_private(application, safari) { "(every window whose mode is not \"incognito\")" } else { "every window" };
-    format!("tell application \"{application}\" to get URL of {tab} of {windows}")
+    let test = if patterns.is_empty() { "false".to_string() } else { patterns.iter().map(|p| format!("u contains \"{p}\"")).collect::<Vec<_>>().join(" or ") };
+    [
+        format!("tell application \"{application}\""),
+        "set p to count of (every window whose mode is \"incognito\")".into(),
+        "set t to 0".into(),
+        "repeat with w in every window".into(),
+        "try".into(),
+        "set u to URL of active tab of w".into(),
+        format!("if {test} then set t to t + 1"),
+        "end try".into(),
+        "end repeat".into(),
+        "return {p, t} & (URL of active tab of (every window whose mode is not \"incognito\"))".into(),
+        "end tell".into(),
+    ]
+    .join("\n")
 }
 
 /// Runs a tab script: its output, or none when it failed (not allowed) or took longer than `wait`.
@@ -990,16 +989,17 @@ pub fn observe_trees(read_urls: bool, name_web_pages: bool) -> Vec<crate::detect
         reads.keep_only(&holding.iter().map(String::as_str).collect::<Vec<_>>());
         for tree in out.iter_mut().filter(|t| t.capture_active && is_browser_bundle(&t.name)) {
             if let Some((application, safari)) = browser_script(&tree.name) {
-                tree.urls = reads.get(&tree.name, now, || tab_read(application, safari));
+                reads.get(&tree.name, now, || tab_read(application, safari)).apply(tree);
             }
         }
     } else {
         tab_reads().clear();
         if read_urls {
-            // As before: a browser using the microphone, its tabs at each look.
+            // The first look: a browser using the microphone, its tabs at each look as before (nothing kept), by the same
+            // script: never a private window's address, and none named while one is open.
             for tree in out.iter_mut().filter(|t| t.capture_active && is_browser_bundle(&t.name)) {
                 if let Some((application, safari)) = browser_script(&tree.name) {
-                    tree.urls = tab_urls(application, safari);
+                    tab_read(application, safari).unwrap_or_default().apply(tree);
                 }
             }
         }
@@ -1025,31 +1025,37 @@ mod tests {
 
     #[test]
     fn a_private_window_s_tab_is_never_read_where_the_browser_can_tell() {
-        assert_eq!(
-            tab_script("Google Chrome", false),
-            r#"tell application "Google Chrome" to return {count of (every window whose mode is "incognito")} & (URL of active tab of (every window whose mode is not "incognito"))"#
-        );
-        assert_eq!(tab_script("Safari", true), r#"tell application "Safari" to get URL of current tab of every window"#);
-        assert_eq!(tab_script("Arc", false), r#"tell application "Arc" to get URL of active tab of every window"#);
-        assert!(counts_private("Microsoft Edge", false) && counts_private("Brave Browser", false));
-        // The first look (ca_mic_prompt_v2 off) never reads a private window either, where the browser can tell.
+        let patterns = vec!["://hackerrank.com/".to_string(), ".hackerrank.com/".to_string()];
+        // Chrome, Edge and Brave, both looks: two numbers, then the other windows' tabs; a private window's address is only
+        // looked at inside the script, for a test site's words.
         for browser in ["Google Chrome", "Microsoft Edge", "Brave Browser"] {
-            assert_eq!(first_look_tab_script(browser, false), format!(r#"tell application "{browser}" to get URL of active tab of (every window whose mode is not "incognito")"#));
+            assert!(counts_private(browser, false));
+            assert_eq!(
+                tab_script(browser, false, &patterns),
+                format!(
+                    "tell application \"{browser}\"\nset p to count of (every window whose mode is \"incognito\")\nset t to 0\nrepeat with w in every window\ntry\nset u to URL of active tab of w\nif u contains \"://hackerrank.com/\" or u contains \".hackerrank.com/\" then set t to t + 1\nend try\nend repeat\nreturn {{p, t}} & (URL of active tab of (every window whose mode is not \"incognito\"))\nend tell"
+                )
+            );
         }
-        // Safari and Arc can't tell: every window's, as before, and only hosts are kept of it.
-        assert_eq!(first_look_tab_script("Safari", true), r#"tell application "Safari" to get URL of current tab of every window"#);
-        assert_eq!(first_look_tab_script("Arc", false), r#"tell application "Arc" to get URL of active tab of every window"#);
-        assert_eq!(first_look_hosts("https://meet.google.com/abc-defg?authuser=a@b.c, missing value, https://claude.ai/chat/1"), ["meet.google.com", "claude.ai"]);
+        // Safari and Arc can't tell: every window's tab, as before, and only hosts are kept of it.
+        assert_eq!(tab_script("Safari", true, &patterns), r#"tell application "Safari" to get URL of current tab of every window"#);
+        assert_eq!(tab_script("Arc", false, &patterns), r#"tell application "Arc" to get URL of active tab of every window"#);
+        let safari = crate::detect::prompt::tab_read_from("https://meet.google.com/abc-defg?authuser=a@b.c, missing value, https://claude.ai/chat/1", false).unwrap();
+        assert_eq!(safari.hosts, ["meet.google.com", "claude.ai"]);
+        // The script runs in osascript as one piece (checked without any browser): its answer reads.
+        let probe = "set p to 1\nset t to 0\nrepeat with u in {\"https://www.hackerrank.com/test/1\", missing value}\ntry\nset u to contents of u\nif u contains \".hackerrank.com/\" then set t to t + 1\nend try\nend repeat\nreturn {p, t} & {\"https://meet.google.com/x\"}";
+        let out = run_tab_script(probe, std::time::Duration::from_secs(5)).expect("osascript runs");
+        let read = crate::detect::prompt::tab_read_from(&out, true).unwrap();
+        assert_eq!((read.private_open, read.test_open, read.hosts.clone()), (true, true, vec!["meet.google.com".to_string()]));
         // The second look reads at most every 15 s (never each second, the detection loop's), forgets every read once
         // nothing holds the microphone, and the first look keeps nothing.
         let code = include_str!("macos.rs");
         let observe = &code[code.find("pub fn observe_trees(").unwrap()..];
         let (second, first) = observe.split_once("} else {").unwrap();
-        assert!(second.contains("if read_urls && name_web_pages") && second.contains("reads.get(&tree.name, now, || tab_read(application, safari))"));
+        assert!(second.contains("if read_urls && name_web_pages") && second.contains("reads.get(&tree.name, now, || tab_read(application, safari)).apply(tree);"));
         assert!(second.find("tab_reads().clear();\n        return Vec::new();").is_some(), "cleared before the early return");
-        assert!(first.trim_start().starts_with("tab_reads().clear();") && first.contains("tree.urls = tab_urls(application, safari);"));
-        let urls = &code[code.find("fn tab_urls(").unwrap()..];
-        assert!(urls[..urls.find("\n}\n").unwrap()].contains(".map(|out| first_look_hosts(&out))"), "hosts only, never a full address");
+        // The first look (ca_mic_prompt_v2 off): the same script, read at each look, nothing kept.
+        assert!(first.trim_start().starts_with("tab_reads().clear();") && first.contains("tab_read(application, safari).unwrap_or_default().apply(tree);"));
     }
 
     #[test]

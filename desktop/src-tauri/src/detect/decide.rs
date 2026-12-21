@@ -31,6 +31,9 @@ pub struct TreeAudio {
     pub titles: Vec<String>,
     /// Active-tab URLs (macOS with Automation granted).
     pub urls: Vec<String>,
+    /// A window of the tree shows a test or exam page by the browser's own count (macOS): private windows included, yes
+    /// or no only, their addresses never read.
+    pub test_page: bool,
 }
 
 /// Whether the recorded call plays sound now (pure): the tree of its app (`recorded`, its root pid) runs its sound

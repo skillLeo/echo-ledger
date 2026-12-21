@@ -105,6 +105,11 @@ impl CallSites {
         })
     }
 
+    /// The test and exam pages' domains, in the list's order (a domain may carry a path: `leetcode.com/assessment`).
+    pub fn assessment_domains(&self) -> impl Iterator<Item = &str> + '_ {
+        self.sites.iter().filter(|s| s.kind == SiteKind::Assessment).flat_map(|s| s.domains.iter().map(String::as_str))
+    }
+
     /// Whether an address or a host is a test or exam page (the assessment group).
     pub fn is_assessment(&self, url_or_host: &str) -> bool {
         if self.assessment_entry(url_or_host).is_some() {

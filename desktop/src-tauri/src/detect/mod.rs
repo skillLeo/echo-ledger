@@ -328,11 +328,11 @@ pub fn ask_payload(id: &str, name: &str, chip: &ChipSubject, v2: bool, assist: b
         mark: chip.mark.clone(),
         can_rule: chip.can_rule,
         ai: chip.site.as_ref().is_some_and(|s| s.ai),
-        assessment: chip.site.as_ref().is_some_and(|s| s.assessment),
+        assessment: chip.test_page,
         v2,
         // Never on a test or exam page.
-        assist: v2 && assist && !chip.site.as_ref().is_some_and(|s| s.assessment),
-        prep: prep.filter(|_| v2 && assist && !chip.site.as_ref().is_some_and(|s| s.assessment)).map(|(id, title)| crate::commands::PromptPrep { id: id.clone(), title: title.clone() }),
+        assist: v2 && assist && !chip.test_page,
+        prep: prep.filter(|_| v2 && assist && !chip.test_page).map(|(id, title)| crate::commands::PromptPrep { id: id.clone(), title: title.clone() }),
         seconds: if v2 { PROMPT_SECONDS } else { ASK_SECONDS },
     }
 }
@@ -490,14 +490,14 @@ fn ask_automation_later(app: &AppHandle, id: String, bundle: String) {
         .name("el-automation-ask".into())
         .spawn(move || {
             #[cfg(target_os = "macos")]
-            let urls = crate::audio::platform::macos::ask_tab_urls(&bundle);
+            let read = crate::audio::platform::macos::ask_tab_urls(&bundle);
             #[cfg(not(target_os = "macos"))]
-            let urls: Option<Vec<String>> = {
+            let read: Option<prompt::TabRead> = {
                 let _ = &bundle;
                 None
             };
             let state = app.state::<crate::AppState>();
-            let Some(urls) = urls else {
+            let Some(read) = read else {
                 eprintln!("[echoledger] tab addresses: not allowed");
                 set_hold(&app, &state, &id, Hold::Dialog, false);
                 return;
@@ -505,13 +505,12 @@ fn ask_automation_later(app: &AppHandle, id: String, bundle: String) {
             if let Ok(settings) = state.update_settings(|s| s.browser_automation = true) {
                 let _ = app.emit("settings:changed", &settings);
             }
-            let hosts = hosts_only(&urls);
-            eprintln!("[echoledger] tab addresses: allowed ({} site(s))", hosts.len());
+            eprintln!("[echoledger] tab addresses: allowed ({} site(s))", read.hosts_to_use().len());
             let assist = crate::assist::enabled(&crate::ui_flags::cached(&state));
             let payload = {
                 let mut asks = lock(&state.detect.asks);
                 let Some(target) = asks.get_mut(&id) else { return };
-                target.tree.urls = hosts;
+                read.apply(&mut target.tree);
                 target.chip = chip_subject(&target.tree, target.system.as_deref(), &web_calls::now());
                 target_payload(&id, target, assist)
             };
@@ -725,7 +724,7 @@ pub async fn answer_ask(app: &AppHandle, id: &str, answer: &str) -> AppResult<()
         let _ = app.emit("settings:changed", &settings);
         Ok(Some((before, settings.site_rules.clone())))
     };
-    let test_page = target.as_ref().is_some_and(|t| t.chip.site.as_ref().is_some_and(|s| s.assessment));
+    let test_page = target.as_ref().is_some_and(|t| t.chip.test_page);
     if refuses_on_test_page(answer, test_page) {
         return Err(AppError::msg(TEST_PAGE_NO_ASSISTANT));
     }
@@ -789,9 +788,10 @@ pub fn refuses_on_test_page(answer: &str, test_page: bool) -> bool {
     test_page && matches!(answer, "record_assist" | "assist")
 }
 
-/// Whether a browser tree shows a test or exam page (the assessment group), by its tabs' hosts or its titles.
+/// Whether a browser tree shows a test or exam page (the assessment group) in any window, a private one's too
+/// ([`prompt::is_test_page`]: the browser's own count, its tabs' hosts or its titles).
 pub fn shows_test_page(t: &TreeAudio) -> bool {
-    is_browser_tree(t) && web_calls::tab_site(&web_calls::with_assessment((*web_calls::now()).clone(), &web_calls::CallSites::fallback()), &hosts_only(&t.urls), &t.titles).is_some_and(|s| s.assessment)
+    prompt::is_test_page(t, &web_calls::now())
 }
 
 /// The recording running now was started on a test or exam page: the Assistant never starts on it.
@@ -904,7 +904,7 @@ async fn record_now(app: &AppHandle, target: Option<&AskTarget>) -> AppResult<()
     if let Some(t) = target {
         lock(&state.detect.call).adopt(t.root_pid);
         // The app it was for (its name and pid; its page's title and address are never logged).
-        let tree = TreeAudio { root_pid: t.root_pid, name: t.name.clone(), pfn: None, capture_active: true, render_active: true, titles: Vec::new(), urls: Vec::new() };
+        let tree = TreeAudio { root_pid: t.root_pid, name: t.name.clone(), pfn: None, capture_active: true, render_active: true, titles: Vec::new(), urls: Vec::new(), test_page: false };
         crate::start_log::note(&state.data_dir, &trigger_line(crate::start_log::StartedBy::Chip, &tree, SourceApp::Other, &[], CHIP_WHY));
     }
     let before = state.capture.info().map(|i| i.client_ref);
@@ -1003,6 +1003,7 @@ mod tests {
             render_active: true,
             titles: vec!["Weekly pricing review with Acme - Google Chrome".into()],
             urls: vec!["https://meet.google.com/abc-defg-hij?authuser=someone@example.com".into()],
+            test_page: false,
         };
         let line = trigger_line(StartedBy::Auto, &tab, SourceApp::GoogleMeet, &[], AUTO_WHY);
         assert_eq!(line, format!("auto start: app com.google.Chrome (pid 39684) as google_meet; microphone yes, sound out yes; why: {AUTO_WHY}; meeting site yes (meet.google.com)"));
@@ -1041,6 +1042,7 @@ mod tests {
             render_active: true,
             titles: titles.iter().map(|t| t.to_string()).collect(),
             urls: hosts_only(&urls.iter().map(|u| u.to_string()).collect::<Vec<_>>()),
+            test_page: false,
         }
     }
 
@@ -1213,8 +1215,32 @@ mod tests {
         // A test page by its address, by its title (Windows), never a call beside it.
         assert!(shows_test_page(&browser("com.google.Chrome", &["https://www.hackerrank.com/test/1"], &[])));
         assert!(shows_test_page(&browser("msedge.exe", &[], &["Task 1 - Codility - Microsoft\u{200b} Edge"])));
+        // In a private window too: the browser's count (a Mac), the title with its marker taken off (Windows).
+        assert!(shows_test_page(&TreeAudio { test_page: true, ..browser("com.google.Chrome", &[], &[]) }));
+        assert!(shows_test_page(&browser("chrome.exe", &[], &["Task 1 - Codility - Google Chrome (Incognito)"])));
+        assert!(!shows_test_page(&browser("chrome.exe", &[], &["Meet - abc - Google Chrome (Incognito)"])));
         assert!(!shows_test_page(&browser("com.google.Chrome", &["https://meet.google.com/x"], &[])));
         assert!(!shows_test_page(&native("Softphone.exe")));
+    }
+
+    #[test]
+    fn a_private_window_names_no_site_in_either_look_and_only_a_test_page_holds_the_assistant_off() {
+        // A call in Incognito, or beside an Incognito window (a Mac's read): "A website in Google Chrome", no rule.
+        let mut tab = browser("com.google.Chrome", &[], &[]);
+        prompt::tab_read_from("1, 0, https://meet.google.com/abc", true).unwrap().apply(&mut tab);
+        let first = first_look_payload("a1", &tab, None);
+        assert_eq!((first.app.as_deref(), first.site.as_deref(), first.can_rule, first.browser, first.assessment), (Some("Google Chrome"), None, false, true, false));
+        let second = payload(&tab, None, true);
+        assert_eq!((second.site.as_deref(), second.can_rule, second.assessment, second.assist, second.prep.is_some()), (None, false, false, true, true), "the Assistant allowed");
+        // A test page in any window, a private one's too: recording only, in both looks.
+        prompt::tab_read_from("1, 1, https://meet.google.com/abc", true).unwrap().apply(&mut tab);
+        let first = first_look_payload("a2", &tab, None);
+        assert_eq!((first.site.as_deref(), first.can_rule, first.assessment), (None, false, true));
+        let second = payload(&tab, None, true);
+        assert_eq!((second.site.as_deref(), second.assessment, second.assist, second.prep.is_some()), (None, true, false, false));
+        // Windows: the title of a test page in an Incognito window.
+        let titled = payload(&browser("chrome.exe", &[], &["Task 1 - Codility - Google Chrome (Incognito)"]), None, true);
+        assert_eq!((titled.site.as_deref(), titled.assessment, titled.assist), (None, true, false));
     }
 
     #[test]
