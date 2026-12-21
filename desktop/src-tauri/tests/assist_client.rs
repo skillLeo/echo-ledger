@@ -869,3 +869,57 @@ async fn the_captions_turns_reach_the_relay_the_microphone_s_as_context_only() {
     assert_eq!(snapshot.meeting_type.as_deref(), Some("interview"));
     registry.stop();
 }
+
+/// V23-25: the person speaking goes to the relay as `me_speaking` frames, on then off, with their seq and no words,
+/// from the levels of a real fixture (headphones, the person talking from 1 s), only to a relay that takes them.
+#[tokio::test]
+async fn me_speaking_goes_on_and_off_from_the_levels_with_no_words() {
+    use desktop_lib::assist::turns::TurnFeeder;
+    let got: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let log = got.clone();
+    let relay = Relay::start(never, move |_, mut ws: Ws| {
+        let log = log.clone();
+        async move {
+            let mut ready = json!({"type": "ready", "seq": 1, "protocol": 1, "session_id": "as-1", "mode": "balanced", "requested_mode": "balanced", "allowed_modes": ["balanced"], "resumed": false, "features": ["me_speaking"]});
+            ready["practice"] = json!(false);
+            let _ = ws.send(Message::Text(ready.to_string().into())).await;
+            while let Some(Ok(message)) = ws.next().await {
+                match message {
+                    Message::Text(text) => log.lock().unwrap().push(serde_json::from_str(text.as_str()).unwrap()),
+                    Message::Close(_) => break,
+                    _ => {}
+                }
+            }
+        }
+    })
+    .await;
+    let (refresh, _) = refresher(&relay.url);
+    let events = Events::default();
+    let session = client::spawn(grant(&relay.url, "t1", chrono::Duration::minutes(15)), refresh, quick(), events.sink());
+    events.wait_for("ready", |e| matches!(e, AssistEvent::Connected { .. })).await;
+    let features = events.all().iter().find_map(|e| match e {
+        AssistEvent::Message(ServerMessage::Ready(r)) => r.features.clone(),
+        _ => None,
+    });
+    assert_eq!(features, Some(vec!["me_speaking".to_string()]), "the relay says it takes them");
+    // The person talks for 1.5 s with headphones, then stops.
+    let mut feeder = TurnFeeder::default();
+    feeder.me_speaking = true;
+    let t0 = std::time::Instant::now();
+    for ms in (0..3_000).step_by(50) {
+        let mic = if (1_000..2_500).contains(&ms) { 0.04 } else { 0.001 };
+        for message in feeder.tick(t0 + Duration::from_millis(ms), 1_000_000 + ms, Some(mic), Some(0.0), true) {
+            session.send(message);
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    session.stop();
+    events.wait_for("the end", |e| *e == AssistEvent::Ended(EndReason::Closed)).await;
+    let got = got.lock().unwrap().clone();
+    let speaking: Vec<&Value> = got.iter().filter(|m| m["type"] == "me_speaking").collect();
+    assert_eq!(speaking.iter().map(|m| m["on"].as_bool().unwrap()).collect::<Vec<_>>(), [true, false], "{got:?}");
+    for m in &speaking {
+        assert_eq!(m.as_object().unwrap().keys().cloned().collect::<std::collections::BTreeSet<_>>(), ["on", "seq", "type"].map(String::from).into(), "no words, ever");
+    }
+    assert!(speaking[0]["seq"].as_u64() < speaking[1]["seq"].as_u64());
+}

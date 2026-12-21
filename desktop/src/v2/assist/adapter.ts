@@ -169,7 +169,7 @@ export const assist = {
     api.assistSet(settings) as unknown as Promise<AssistSnapshot>,
   feedback: (suggestionId: string, action: "used" | "dismissed") => api.assistFeedback(suggestionId, action),
   /** When a suggestion's first text appeared, from its suggestion_start (1.9.0-n's "shown" report). */
-  shown: (suggestionId: string, renderMs: number) => api.assistShown(suggestionId, renderMs),
+  shown: (suggestionId: string, renderMs: number, paintedAtMs?: number) => api.assistShown(suggestionId, renderMs, paintedAtMs),
   hideCard: () => api.assistCardHide(),
   /** CA-A5: true the first time this session asks (the core keeps it, so a card window built again doesn't repeat it). */
   shareTipOnce: (session: string) => api.privacyShareTipOnce(session),
