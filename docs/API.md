@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-av (2026-12-21; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-aw (2026-12-22; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-aw (proposed 2026-12-22, accepted when merged; V23-08 practice, built on 2.0.0-av): a practice's speech. `POST /api/usage` takes `use_case: "practice"` with `session_id` the person's Live Assist practice session: the report is priced as dictation and stored as `practice` with its time but `billed_ms: 0`, so it comes off the month's Practice budget (its cost, with the practice's model calls) and never off the person's transcription minutes or the monthly limit (like Live Translate, it has a budget of its own); the answer's `session_id` names the practice. A session of the person's that is not a practice, or no `session_id`, is billed as `dictation` (the answer says so); another person's session, or none of that id, answers `404 session_not_found` and nothing is stored (the desktop drops the report, as for any `4xx`). `POST /api/stt/token` takes `use_case: "practice"` with the same `session_id`: dictation's engine and one channel (`me`), checked against the Practice budget (`402 budget_exhausted`, "This month's Practice time is used up. It starts again next month.") instead of the monthly transcription limit, so someone with no minutes left can still practise; an ended practice answers `409 session_ended`, another person's `404 session_not_found`, a session of theirs that is not a practice gets dictation's token and checks. Apps that send `dictation` for a practice's token keep working (its limit applies).
 2.0.0-av (proposed 2026-12-21, accepted when merged; plan CA-A1 and D1, built on 2.0.0-au): the assistant's new name. `ui_flags` (`GET /api/config`, `GET /api/account/ui`) gains `ca_names` (off, or everyone; the admin's lists, no `opt_in`, like the v2.1 flags): while it is `true` for the person, the apps and the console call the assistant "Call Assistant"; while it is `false`, "Live Assist" as before. The public website says "Call Assistant" only once the flag is on for everyone. Only the words change: no route, field, claim, kind or error code is renamed (`live_assist`, `/api/assist/*` and the relay's names stay). `false` from an older server, so an app keeps the old name there. Additions only: older apps ignore it.
 2.0.0-au (proposed 2026-12-19, accepted when merged; plan CA-A10 and CA-C6, built on 2.0.0-at): screen help's looks. `GET /api/me/entitlements` gains `limits.screen_looks` `{"limit", "used", "resets_at"}`: the pictures of a window a person may send to the Live Assist model this month (Admin › Plans, defaults Free 5, Pro 60, Business 200 per person), how many they sent (never above `limit`) and when the count starts again (the same moment as `limits.assist_seconds.resets_at`); `limit: null` for the server's super admin (no limit, `used` the looks really sent), `limit: 0` = no screen help in the plan. The relay token (docs/API_ASSIST.md, services/assist-relay/PROTOCOL.md) gains the claim `screen_looks_left` (the month's looks left, never below 0; the relay takes no picture without it, so the super admin's carries a large number, `assist.super_admin_screen_looks`, 100,000). The server counts a look from each usage record of `kind` `screen_help` with `trigger` `screen_look` and `outcome` `done` or `partial`; `screen_text`, `screen_repeat`, and an `error`, `cancelled` or `superseded` look are not looks. `ui_flags` gains `ca_screen_help` (off, or everyone; the admin's lists): the console shows the looks on its meter only while it is on, and the apps show screen help only while it is on. `GET /api/config/call-sites` (CA-A6) serves the web calling sites, as `GET /api/config/share-bars` serves its patterns. Words for the apps: "Screen help: 3 of 5 looks left", "Screen help: No limit". Additions only: older apps ignore them.
 2.0.0-at (proposed 2026-12-18, accepted when merged; built on 2.0.0-as): `limits.assist_seconds` in `GET /api/me/entitlements` has `limit: null` for the server's super admin (no Live Assist limit), with `used` the seconds really used this month; the apps and the console say "Live Assist: No time limit" with no bar. Customers unchanged.
@@ -1081,7 +1082,12 @@ the problem).
 {"use_case": "live_captions", "session_id": "01JB…", "client_id": "01JB…", "channels": ["me", "client"],
  "sample_rate": 16000, "language": null}
 ```
-- `use_case` ∈ `live_captions` | `dictation` (dictation is always `["me"]`). `client_id` selects that client's keyterms.
+- `use_case` ∈ `live_captions` | `dictation` | `practice` (since 2.0.0-aw; dictation and practice are always `["me"]`).
+  `client_id` selects that client's keyterms.
+- `practice` **(since 2.0.0-aw)**: `session_id` is the person's running Live Assist practice session. Dictation's engine,
+  checked against the month's Practice budget (`402 budget_exhausted`) instead of the monthly limit below. An ended
+  practice → `409 session_ended`; another person's session or an unknown id → `404 session_not_found`; a session of
+  theirs that is not a practice, or none, → handled as `dictation`.
 - `session_id` **(since v1.1)**: required for `live_captions`, ignored for `dictation`. It must be a session created
   by the calling device (`POST /api/sessions` without artifacts), still in status `recording`, created less than
   4 hours ago. Missing → `422 session_required`; unknown, deleted or another device's → `404 session_not_found`;
@@ -1137,8 +1143,11 @@ device answers `403 not_allowed`.
  "usage": { …same as GET /api/config usage… }}
 ```
 - `report_id`: client-generated, 8–64 chars of `A-Z a-z 0-9 . _ : -` (a UUID v4); unique per owner.
-- `use_case` ∈ `live_captions` | `dictation` | `game_translate` | `watch_translate` (final transcripts are recorded by
-  the server, never reported). Live Translate reports (since v1.3) use provider `soniox` only, with `streamed_ms` = the
+- `use_case` ∈ `live_captions` | `dictation` | `game_translate` | `watch_translate` | `practice` (final transcripts are
+  recorded by the server, never reported). `practice` (since 2.0.0-aw) names the person's Live Assist practice session in
+  `session_id`: priced as dictation, stored with `billed_ms: 0` and the use case `practice`, counted in the Practice
+  budget and never in the monthly limit; a session of theirs that is not a practice, or none, is stored as `dictation`;
+  another person's or an unknown id → `404 session_not_found`, nothing stored. Live Translate reports (since v1.3) use provider `soniox` only, with `streamed_ms` = the
   time the Soniox stream was open; they count against Live Translate's own budget, not the monthly limit, and the
   answer carries `live_translate` (same shape as the token answer's `budget`).
 - `provider` ∈ the provider enumeration (the `provider` of the token answer).
@@ -3435,7 +3444,8 @@ Audio not in the Trash answers the same (nothing to do). `409 audio_gone` when t
 The console (Settings → Monthly limit) sets a limit in minutes and/or US dollars and a price table. Usage is kept in
 the usage ledger:
 
-- **Streaming** (`live_captions`, `dictation`): one row per `POST /api/usage` report, as above.
+- **Streaming** (`live_captions`, `dictation`): one row per `POST /api/usage` report, as above. Since 2.0.0-aw a
+  practice's speech (`practice`) too, with its cost but no billed minutes: Practice's budget counts it.
 - **Final transcripts** (`final_transcript`, `voice_note`): one row written by the server when a provider job
   completes (failed jobs are free and write nothing). Audio duration = the provider's reported duration
   (AssemblyAI `audio_duration`), otherwise the primary recording's `duration_ms`. Billed channels: AssemblyAI the

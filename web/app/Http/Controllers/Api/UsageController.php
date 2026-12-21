@@ -8,6 +8,7 @@ use App\Enums\SttProviderKey;
 use App\Enums\SttUseCase;
 use App\Http\Controllers\Controller;
 use App\Models\Device;
+use App\Services\Assist\PracticeSpeech;
 use App\Services\LiveTranslate\LiveTranslateBudget;
 use App\Services\Usage\UsageLedger;
 use App\Services\Usage\UsageSummary;
@@ -18,11 +19,13 @@ use Illuminate\Validation\Rule;
 /**
  * POST /api/usage — idempotent streaming usage report (docs/API.md). Accepted even while the monthly limit is
  * reached: the spend already happened and the ledger must know about it. Since v1.5 a report counts only for streaming
- * this device was granted, and a viewer's device has none (403 not_allowed).
+ * this device was granted, and a viewer's device has none (403 not_allowed). Since 2.0.0-aw use case `practice` with the
+ * person's practice session is a practice's speech (PracticeSpeech): billed to the Practice budget; with a session of
+ * theirs that is not a practice, or none, as dictation; someone else's session answers 404.
  */
 final class UsageController extends Controller
 {
-    public function store(Request $request, UsageLedger $ledger, UsageSummary $usage): JsonResponse
+    public function store(Request $request, UsageLedger $ledger, UsageSummary $usage, PracticeSpeech $practices): JsonResponse
     {
         /** @var Device $device */
         $device = $request->user();
@@ -30,6 +33,7 @@ final class UsageController extends Controller
             'report_id' => ['required', 'string', 'regex:/^[A-Za-z0-9._:-]{8,64}$/'],
             'use_case' => ['required', 'string', Rule::in([
                 SttUseCase::LiveCaptions->value, SttUseCase::Dictation->value, SttUseCase::GameTranslate->value, SttUseCase::WatchTranslate->value,
+                PracticeSpeech::USE_CASE,
             ])],
             // Live Translate is always Soniox (POST /api/live-translate/token).
             'provider' => ['required', 'string', Rule::enum(SttProviderKey::class),
@@ -40,7 +44,13 @@ final class UsageController extends Controller
             'ended_at' => ['nullable', ...SessionController::instantRules()],
         ]);
 
-        ['entry' => $entry, 'duplicate' => $duplicate] = $ledger->recordStreaming($device, $data);
+        $practice = null;
+        if ($data['use_case'] === PracticeSpeech::USE_CASE) {
+            $practice = $practices->session($device, $data['session_id'] ?? null);
+            $data['use_case'] = $practice !== null ? PracticeSpeech::USE_CASE : SttUseCase::Dictation->value;
+        }
+
+        ['entry' => $entry, 'duplicate' => $duplicate] = $ledger->recordStreaming($device, $data, $practice);
 
         return response()->json([
             'report' => [
@@ -48,7 +58,8 @@ final class UsageController extends Controller
                 'report_id' => $entry->report_id,
                 'use_case' => $entry->use_case,
                 'provider' => $entry->provider,
-                'session_id' => $entry->capture_session_id,
+                // A practice's report names its Live Assist session.
+                'session_id' => $entry->capture_session_id ?? ($entry->use_case === PracticeSpeech::USE_CASE ? $practice?->id : null),
                 'streamed_ms' => $entry->duration_ms,
                 'channels' => $entry->channels,
                 'billed_ms' => $entry->billed_ms,
