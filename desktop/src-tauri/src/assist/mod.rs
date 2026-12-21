@@ -11,12 +11,14 @@ pub mod client;
 pub mod http;
 pub mod live;
 pub mod outbox;
+pub mod prep;
 pub mod project;
 pub mod protocol;
 pub mod screen_help;
 pub mod session;
 pub mod stop;
 pub mod turns;
+pub mod voice_note;
 
 /// The relay host's pins from the last config (`relay_pins`, contract 1.9.0-g), never the server's own `pins`; empty
 /// before the first config or from a server without them, which refuses the connection.
@@ -79,6 +81,9 @@ pub struct Running {
     /// The settings as the person chose them, whole: every change sends all of them (`context_update` replaces), as
     /// the relay takes them ([`live::for_relay`]).
     pub settings: protocol::Settings,
+    /// Get ready's preparation as `context_update.prep`, sent once the relay's `ready` says it takes it; none without a
+    /// ready prep, or once sent.
+    pub prepared: Option<Box<protocol::ContextUpdate>>,
 }
 
 /// What is left of a session that was taken out: its id and the turns that still wait for the server.

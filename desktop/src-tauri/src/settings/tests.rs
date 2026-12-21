@@ -59,6 +59,7 @@ fn customised() -> Settings {
         assist_card_offset: Some(PillPosition { x: -104, y: 92 }),
         assist_hint_level: Some("natural".into()),
         assist_thinking: Some("more".into()),
+        assist_answer_language: Some("roman_urdu".into()),
         assist_screen_help: true,
         assist_style_reset: true,
         caption_offset: Some(PillPosition { x: 40, y: -160 }),

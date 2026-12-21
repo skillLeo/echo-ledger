@@ -707,6 +707,7 @@ fn running(handle: client::AssistHandle) -> desktop_lib::assist::Running {
         captions_were_on: true,
         practice: false,
         settings: Default::default(),
+        prepared: None,
     }
 }
 

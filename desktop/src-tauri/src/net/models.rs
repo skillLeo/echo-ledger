@@ -1130,6 +1130,9 @@ pub struct Entitlements {
     pub prep_limits: Option<PrepLimits>,
 }
 
+/// Call Assistant's tiers (CA-A10), lightest first: what a plan may hold and Get ready may be asked for.
+pub const TIERS: [&str; 3] = ["light", "standard", "best"];
+
 /// `call_assistant` in the entitlements (1.9.0-v): the tiers Go deeper and Get ready may use (`light`, `standard`,
 /// `best`), the plan's features (`screen_help`, `project_folder`), and whether the 7-day trial's own counts apply.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

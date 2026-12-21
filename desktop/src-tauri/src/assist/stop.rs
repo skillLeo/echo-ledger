@@ -393,6 +393,7 @@ mod tests {
             captions_were_on: false,
             practice: false,
             settings: Default::default(),
+            prepared: None,
         });
         registry.armed().push(armed("prep-stop-kept"));
         assert_eq!(stop_in(&registry), Stopping::Session);

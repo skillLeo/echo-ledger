@@ -3978,6 +3978,133 @@ pub async fn assist_prep_document_remove(app: AppHandle, id: String, file_id: St
     crate::assist::live::prep_document_remove(&app, &id, &file_id).await
 }
 
+// ---- Get ready (V23-22, docs/API_ASSIST.md "Get ready"; desktop/src/v2/assistant) ---------------------------------
+
+/// A prep as it is now, with its bubbles and Get ready's result.
+#[tauri::command]
+pub async fn assist_prep_get(app: AppHandle, prep_id: String) -> AppResult<crate::net::models::Prep> {
+    crate::assist::prep::get(&app, &prep_id).await
+}
+
+/// A typed or pasted bubble in a box.
+#[tauri::command]
+pub async fn assist_prep_add_text(app: AppHandle, prep_id: String, section: String, text: String) -> AppResult<crate::net::models::PrepItem> {
+    crate::assist::prep::add_text(&app, &prep_id, &section, &text).await
+}
+
+/// A picked or dropped file in a box; refused before it is read when the plan's size for its type is passed.
+#[tauri::command]
+pub async fn assist_prep_add_file(app: AppHandle, prep_id: String, section: String, path: String, sizes: Option<crate::assist::prep::Sizes>) -> AppResult<crate::net::models::PrepItem> {
+    crate::assist::prep::add_file(&app, &prep_id, &section, std::path::Path::new(&path), sizes.unwrap_or_default()).await
+}
+
+/// A pasted picture in a box, as base64.
+#[tauri::command]
+pub async fn assist_prep_add_data(app: AppHandle, prep_id: String, section: String, name: String, data: String, sizes: Option<crate::assist::prep::Sizes>) -> AppResult<crate::net::models::PrepItem> {
+    crate::assist::prep::add_data(&app, &prep_id, &section, &name, &data, sizes.unwrap_or_default()).await
+}
+
+/// A saved CV in a box.
+#[tauri::command]
+pub async fn assist_prep_add_saved(app: AppHandle, prep_id: String, section: String, library_file_id: String) -> AppResult<crate::net::models::PrepItem> {
+    crate::assist::prep::add_saved(&app, &prep_id, &section, &library_file_id).await
+}
+
+/// A bubble's ⋯: Edit (its words), Move (its box) or its place.
+#[tauri::command]
+pub async fn assist_prep_item_change(app: AppHandle, prep_id: String, item: String, text: Option<String>, section: Option<String>, position: Option<i64>) -> AppResult<crate::net::models::PrepItem> {
+    let fields = crate::assist::prep::item_change(text.as_deref(), section.as_deref(), position)?;
+    crate::assist::prep::change_item(&app, &prep_id, &item, &fields).await
+}
+
+#[tauri::command]
+pub async fn assist_prep_item_delete(app: AppHandle, prep_id: String, item: String) -> AppResult<()> {
+    crate::assist::prep::delete_item(&app, &prep_id, &item).await
+}
+
+/// Get ready, at the tier chosen within the plan (the server's default without one); the prep as it is now.
+#[tauri::command]
+pub async fn assist_prep_prepare(app: AppHandle, prep_id: String, tier: Option<String>) -> AppResult<crate::net::models::Prep> {
+    crate::assist::prep::prepare(&app, &prep_id, tier.as_deref()).await
+}
+
+/// "Something wrong? Tell me", and the answers to the quick questions.
+#[tauri::command]
+pub async fn assist_prep_correct(app: AppHandle, prep_id: String, text: String) -> AppResult<crate::net::models::Prep> {
+    crate::assist::prep::correct(&app, &prep_id, &text).await
+}
+
+/// A prepared answer in the person's own words (`n` from 0).
+#[tauri::command]
+pub async fn assist_prep_own_answer(app: AppHandle, prep_id: String, n: u32, text: String) -> AppResult<crate::net::models::Prep> {
+    crate::assist::prep::own_answer(&app, &prep_id, n, &text).await
+}
+
+/// How Me introduces themself, whether a client call reads its project, and Keep.
+#[tauri::command]
+pub async fn assist_prep_set_fields(app: AppHandle, prep_id: String, my_name: Option<String>, use_project: Option<bool>, keep: Option<bool>) -> AppResult<crate::net::models::Prep> {
+    let fields = crate::assist::prep::prep_fields(my_name.as_deref(), use_project, keep);
+    crate::assist::prep::set_fields(&app, &prep_id, &fields).await
+}
+
+/// The composer's 📎: the files chosen, none when cancelled.
+#[tauri::command]
+pub async fn assist_prep_pick_files(app: AppHandle) -> Vec<String> {
+    crate::assist::prep::pick(&app).await.into_iter().map(|p| p.to_string_lossy().into_owned()).collect()
+}
+
+/// The saved CVs.
+#[tauri::command]
+pub async fn assist_library_list(app: AppHandle) -> AppResult<Vec<crate::net::models::LibraryFile>> {
+    crate::assist::prep::library(&app).await
+}
+
+/// A CV saved for next time.
+#[tauri::command]
+pub async fn assist_library_save(app: AppHandle, path: String, sizes: Option<crate::assist::prep::Sizes>) -> AppResult<crate::net::models::LibraryFile> {
+    crate::assist::prep::save_cv(&app, std::path::Path::new(&path), sizes.unwrap_or_default()).await
+}
+
+#[tauri::command]
+pub async fn assist_library_delete(app: AppHandle, id: String) -> AppResult<()> {
+    crate::assist::prep::delete_saved(&app, &id).await
+}
+
+/// The answer language chosen under Get ready's boxes; none: English.
+#[tauri::command]
+pub fn assist_answer_language(app: AppHandle) -> Option<String> {
+    crate::assist::live::Remembered::of(&app.state::<AppState>().settings()).answer_language
+}
+
+/// Sets the answer language for the next calls (a language a relay doesn't take is refused); none: English.
+#[tauri::command]
+pub fn assist_answer_language_set(app: AppHandle, language: Option<String>) -> AppResult<Option<String>> {
+    let language = language.filter(|l| !l.is_empty());
+    if language.as_deref().is_some_and(|l| !crate::assist::live::ANSWER_LANGUAGES.contains(&l)) {
+        return Err(AppError::msg("That language isn't offered."));
+    }
+    app.state::<AppState>().update_settings(|s| s.assist_answer_language = language).map(|s| s.assist_answer_language)
+}
+
+/// A voice note for a box starts: the microphone, its level as `voice_note:level`, and `voice_note:full` when it
+/// reaches the server's longest (`longest_secs`, the plan's `voice_seconds`).
+#[tauri::command]
+pub fn voice_note_start(app: AppHandle, longest_secs: Option<u64>) -> AppResult<()> {
+    crate::assist::voice_note::start(&app, longest_secs)
+}
+
+/// The voice note goes to its box; its file is deleted whether or not it was sent.
+#[tauri::command]
+pub async fn voice_note_send(app: AppHandle, prep_id: String, section: String) -> AppResult<crate::net::models::PrepItem> {
+    crate::assist::voice_note::send_to(&app, &prep_id, &section).await
+}
+
+/// The voice note is dropped and deleted.
+#[tauri::command]
+pub fn voice_note_cancel() {
+    crate::assist::voice_note::cancel();
+}
+
 /// Schedules a prep for `at` (RFC 3339); it is armed 2 minutes before and waits up to 10 minutes for the meeting.
 #[tauri::command]
 pub async fn assist_schedule(app: AppHandle, prep_id: String, at: String) -> AppResult<crate::net::models::Prep> {

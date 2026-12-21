@@ -87,6 +87,12 @@ pub struct Brief {
     pub to_discuss: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub instructions: String,
+    /// Me's name, for the opening update's hello (1.9.0-u); an older relay leaves it out.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub me_name: String,
+    /// What the client asked for: the scope and the dates (1.9.0-u).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub client_expects: String,
 }
 
 /// `context_update.settings`: `mode` `fast` | `balanced` | `deep` | `max`; `hint_level` `keywords` | `outline` |
@@ -108,6 +114,10 @@ pub struct Settings {
     /// says `key_words: true`, and only for card v2 (which tints them).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key_words: Option<String>,
+    /// `english` (the relay's default) | `roman_urdu` | `urdu` | `arabic` (1.9.0-t): the language of the whole answer;
+    /// sent with the answer controls only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answer_language: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize)]
@@ -115,6 +125,29 @@ pub struct Document {
     pub id: String,
     pub title: String,
     pub text: String,
+    /// `job_description` | `cv` | `client_requirements` | `work_status` | `other` (1.9.0-u); none: `other`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+}
+
+/// `context_update.prep` (1.9.0-t, to a relay whose `ready.features` has `prep`): what Get ready prepared. `pack` is
+/// Your preparation; `questions` Me's prepared answers; `opening` a client or boss meeting's opening; `intro` an
+/// interview's introduction.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct PrepContext {
+    pub pack: String,
+    pub questions: Vec<PreparedAnswer>,
+    pub opening: String,
+    pub intro: String,
+}
+
+/// One prepared answer: the question (at most 300 characters), Me's answer (1,500) and its type.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct PreparedAnswer {
+    pub q: String,
+    pub answer: String,
+    #[serde(rename = "type", skip_serializing_if = "String::is_empty")]
+    pub kind: String,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize)]
@@ -139,6 +172,9 @@ pub struct ContextUpdate {
     pub facts: Option<Vec<Fact>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
+    /// Get ready's preparation (1.9.0-t), only to a relay that lists `prep` in its `ready.features`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prep: Option<PrepContext>,
 }
 
 impl ContextUpdate {
@@ -161,6 +197,9 @@ impl ContextUpdate {
         }
         if later.summary.is_some() {
             self.summary.clone_from(&later.summary);
+        }
+        if later.prep.is_some() {
+            self.prep.clone_from(&later.prep);
         }
     }
 }
