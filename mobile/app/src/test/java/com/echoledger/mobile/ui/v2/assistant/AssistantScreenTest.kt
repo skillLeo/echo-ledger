@@ -5,9 +5,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
@@ -43,13 +45,19 @@ class AssistantScreenTest : ScreenTest() {
     private fun v2(content: @Composable () -> Unit) = show { EchoV2Theme(darkTheme = false, language = EchoLanguage.English) { content() } }
 
     private val chosen = mutableListOf<CallKind>()
+    private val opened = mutableListOf<String>()
+    private val startedPreps = mutableListOf<String>()
 
     private val hubActions = object : HubActions {
         override fun choose(kind: CallKind) {
             chosen += kind
         }
-        override fun open(prep: Prep) = Unit
-        override fun start(prep: Prep) = Unit
+        override fun open(prep: Prep) {
+            opened += prep.id
+        }
+        override fun start(prep: Prep) {
+            startedPreps += prep.id
+        }
         override fun helpNow(endOther: Boolean) = Unit
         override fun howSeen(practice: Boolean) = Unit
         override fun retry() = Unit
@@ -67,6 +75,23 @@ class AssistantScreenTest : ScreenTest() {
         ui = ui.copy(free = false)
         compose.waitForIdle()
         compose.onAllNodesWithText("Free").assertCountEquals(0)
+    }
+
+    @Test
+    fun comingUpStartsOnlyAPrepThatWaitsForItsCallAndOpensAnyOther() {
+        val armed = Prep("a1", meetingType = "interview", title = "Acme interview", status = "armed")
+        val scheduled = Prep("s1", meetingType = "existing_client", title = "Weekly", status = "scheduled")
+        val draft = Prep("d1", meetingType = "existing_client", title = "Draft", status = "draft")
+        v2 { AssistantHub(HubUi(comingUp = listOf(armed, scheduled, draft), past = emptyList()), hubActions) }
+        compose.onNodeWithTag("$CONTINUE_TAG-a1").assertDoesNotExist()
+        compose.onNodeWithTag("$SESSION_START_TAG-s1").assertDoesNotExist()
+        compose.onNodeWithTag("$SESSION_START_TAG-d1").assertDoesNotExist()
+
+        compose.onNodeWithTag("$SESSION_START_TAG-a1").performClick()
+        compose.onNodeWithTag("$CONTINUE_TAG-s1").performClick()
+        compose.onNodeWithTag("$CONTINUE_TAG-d1").performClick()
+        assertEquals("Start only on the armed one", listOf("a1"), startedPreps)
+        assertEquals("Continue opens the others", listOf("s1", "d1"), opened)
     }
 
     @Test
@@ -156,6 +181,24 @@ class AssistantScreenTest : ScreenTest() {
         compose.onNodeWithTag(FEEDBACK_TAG).assertExists()
         assertEquals("Try again takes I'm done's place", done, compose.onNodeWithTag(RETRY_TAG).getUnclippedBoundsInRoot())
         assertEquals("Next question stays where it was", next, compose.onNodeWithTag(NEXT_TAG).getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    fun whileTheMicrophoneOpensAgainItSaysStartingAndTheQuestionIsNeverSaidOverThePhonesVoice() {
+        val question = PracticeEvent.Question("q-1", "o-1", 1, 5, "Tell me about yourself.")
+        var ui by mutableStateOf(
+            PracticeUi(phase = PracticePhase.Question, question = question, asked = 1, total = 5, urduFirst = true, starting = true)
+        )
+        v2 { PracticeScreen(ui, practiceActions, now = { 0L }) }
+        compose.onNodeWithText("Starting…").assertExists()
+        compose.onNodeWithTag(DONE_ANSWERING_TAG).assertIsNotEnabled()
+        fun live() = compose.onNodeWithText("Tell me about yourself.").fetchSemanticsNode().config.getOrNull(SemanticsProperties.LiveRegion)
+        assertEquals("the phone reads it aloud", null, live())
+
+        ui = ui.copy(starting = false, readAloud = false)
+        compose.waitForIdle()
+        compose.onNodeWithText("Starting…").assertDoesNotExist()
+        assertEquals("no voice on this phone: a screen reader says it", LiveRegionMode.Polite, live())
     }
 
     @Test

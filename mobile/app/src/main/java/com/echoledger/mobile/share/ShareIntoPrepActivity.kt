@@ -2,18 +2,19 @@ package com.echoledger.mobile.share
 
 import android.os.Bundle
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import com.echoledger.mobile.EchoLedgerApp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.notify.AppWords
 import com.echoledger.mobile.ui.applySecureScreen
+import com.echoledger.mobile.ui.promptUnlock
 import com.echoledger.mobile.ui.v2.assistant.ApiGetReady
 import com.echoledger.mobile.ui.v2.assistant.AssistantWords
 import com.echoledger.mobile.ui.v2.assistant.Attachment
@@ -22,17 +23,20 @@ import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import com.echoledger.mobile.ui.v2.shell.OverlayLook
 import com.echoledger.mobile.ui.v2.shell.overlaySettings
 import com.echoledger.mobile.ui.v2.theme.screenLocale
+import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
 /**
  * "Share to EchoLedger" into Call Assistant (V23-24): text, a PDF, a Word file or a photo from another app, added to
  * one of the person's own upcoming preps or to a new interview or client meeting ("Add to:", then "Which part?"). It
- * shows prep titles, so the app lock's hidden screens keep it out of Recents and screenshots as well. Shared files are
- * copied into the app's cache only once a box is chosen, and each copy is deleted once sent or refused.
+ * shows prep titles: with the app lock on, nothing is listed or added before the person unlocks (as the app itself
+ * asks), and its hidden screens keep it out of Recents and screenshots as well. Shared files are copied into the app's
+ * cache only once a box is chosen, and each copy is deleted once sent or refused.
  */
-class ShareIntoPrepActivity : ComponentActivity() {
+class ShareIntoPrepActivity : FragmentActivity() {
     private lateinit var work: ShareIntoPrep
     private var shared: ShareIntake.Shared? = null
 
@@ -54,6 +58,30 @@ class ShareIntoPrepActivity : ComponentActivity() {
         }
         shared = given
         work = ShareIntoPrep(ApiGetReady { app.graph.api() }, words)
+        lifecycleScope.launch {
+            val settings = app.graph.settings.current()
+            if (!settings.paired) {
+                Toast.makeText(this@ShareIntoPrepActivity, words.getString(R.string.ca_share_sign_in), Toast.LENGTH_LONG).show()
+                finish()
+                return@launch
+            }
+            // The app lock: unlocked first, before any prep's title is read or anything is added.
+            if (settings.appLockEnabled && !unlocked()) {
+                finish()
+                return@launch
+            }
+            showSheet()
+            work.load()
+        }
+    }
+
+    /** The person unlocks (fingerprint, face or the screen lock); a phone with nothing to unlock with lets them in. */
+    private suspend fun unlocked(): Boolean = suspendCancellableCoroutine { done ->
+        promptUnlock(this) { ok -> if (done.isActive) done.resume(ok) }
+    }
+
+    private fun showSheet() {
+        val app = application as EchoLedgerApp
         setContent {
             val settings by app.graph.liveSettings.collectAsState()
             val dark = when (settings?.themeMode) {
@@ -77,14 +105,6 @@ class ShareIntoPrepActivity : ComponentActivity() {
                 }
             }
         }
-        lifecycleScope.launch {
-            if (!app.graph.settings.current().paired) {
-                Toast.makeText(this@ShareIntoPrepActivity, words.getString(R.string.ca_share_sign_in), Toast.LENGTH_LONG).show()
-                finish()
-                return@launch
-            }
-            work.load()
-        }
     }
 
     /** Copies what was shared (files) and adds it to [section] of [target], on the app's scope so a turn doesn't stop it. */
@@ -98,19 +118,26 @@ class ShareIntoPrepActivity : ComponentActivity() {
             val files = mutableListOf<Attachment>()
             if (what is ShareIntake.Shared.Files) {
                 for (f in what.files) {
-                    when (val copy = withContext(Dispatchers.IO) { Attachments.copy(context, f.uri, null) }) {
+                    val photo = (context.contentResolver.getType(f.uri) ?: f.mime).startsWith("image/")
+                    val most = work.maxBytes(target, photo)
+                    when (val copy = withContext(Dispatchers.IO) { Attachments.copy(context, f.uri, most) }) {
                         is Attachments.Copy.Ready -> files += copy.attachment
 
                         else -> {
                             files.forEach { it.file.delete() }
-                            val line = if (copy ==
-                                Attachments.Copy.WrongType
-                            ) {
-                                R.string.ca_err_file_type
-                            } else {
-                                R.string.ca_err_file_unreadable
+                            val line = when (copy) {
+                                Attachments.Copy.WrongType -> words.getString(R.string.ca_err_file_type)
+
+                                Attachments.Copy.TooLarge -> if (photo) {
+                                    words.getString(R.string.ca_err_photo_too_large)
+                                } else {
+                                    most?.let { words.getString(R.string.ca_err_file_too_large, (it / (1024 * 1024)).toInt()) }
+                                        ?: words.getString(R.string.ca_err_file_too_large_plain)
+                                }
+
+                                else -> words.getString(R.string.ca_err_file_unreadable)
                             }
-                            work.failed(words.getString(line))
+                            work.failed(line)
                             return@launch
                         }
                     }

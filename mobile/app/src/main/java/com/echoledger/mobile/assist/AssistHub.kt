@@ -54,30 +54,47 @@ object AssistHub {
     @Volatile private var stereo = true
 
     /**
-     * A prep armed for the next call on this phone (V23-24, as the desktop's arming): Start on a prep with nothing
-     * recording keeps it here until [Armed.untilMs]; a start without a prep of its own uses it then. It never starts by
-     * itself.
+     * A prep armed for a call on this phone (V23-24, as the desktop's arming): Start on a prep with nothing recording
+     * keeps it here, from 2 minutes before its time ([Armed.fromMs]) until 10 minutes after it ([Armed.untilMs]); a start
+     * without a prep of its own uses the one whose window is now. It never starts by itself. The hub rebuilds them from the
+     * server's times each time it loads, so a restart of the app loses none.
      */
-    data class Armed(val prepId: String, val untilMs: Long)
+    data class Armed(val prepId: String, val fromMs: Long, val untilMs: Long) {
+        fun covers(nowMs: Long): Boolean = nowMs in fromMs until untilMs
+    }
 
-    private val armedPrep = MutableStateFlow<Armed?>(null)
-    val armed: StateFlow<Armed?> = armedPrep.asStateFlow()
+    private val arms = MutableStateFlow<List<Armed>>(emptyList())
+
+    /** The preps waiting for a call on this phone. */
+    val armed: StateFlow<List<Armed>> = arms.asStateFlow()
 
     /** The phone's clock (tests set it). */
     internal var now: () -> Long = System::currentTimeMillis
 
-    /** [prepId] waits for the next call until [untilMs]. */
-    fun arm(prepId: String, untilMs: Long) {
-        armedPrep.value = Armed(prepId, untilMs)
+    /** [prepId] waits for a call from [fromMs] until [untilMs] (its earlier window goes). */
+    fun arm(prepId: String, fromMs: Long, untilMs: Long) {
+        arms.value = arms.value.filter { it.prepId != prepId } + Armed(prepId, fromMs, untilMs)
     }
 
-    /** Lets go of the armed prep ([prepId]: only that one). */
+    /** The windows the server's preps say ([rearm] on the hub's load): the ones not over yet, in place of the old. */
+    fun rearm(windows: List<Armed>) {
+        val at = now()
+        arms.value = windows.filter { it.untilMs > at }
+    }
+
+    /** Lets go of an armed prep ([prepId]: only that one; null: all). */
     fun disarm(prepId: String? = null) {
-        if (prepId == null || armedPrep.value?.prepId == prepId) armedPrep.value = null
+        arms.value = if (prepId == null) emptyList() else arms.value.filter { it.prepId != prepId }
     }
 
-    /** The prep armed now, if its time has not passed. */
-    fun armedNow(): String? = armedPrep.value?.takeIf { it.untilMs > now() }?.prepId
+    /** [prepId] waits for a call (now or later). */
+    fun isArmed(prepId: String): Boolean = arms.value.any { it.prepId == prepId && it.untilMs > now() }
+
+    /** The prep whose window is now (the one armed last, when several are); null when none is. */
+    fun armedNow(): String? {
+        val at = now()
+        return arms.value.lastOrNull { it.covers(at) }?.prepId
+    }
 
     /**
      * The recording's server session is known (captions started), or the recording ended (null; the session ends too). A
@@ -192,10 +209,18 @@ object AssistHub {
                 practice = true,
                 // Key words marked, for the hint's first step.
                 markKeyWords = true,
-                extra = { it.copy(practiceLevel = level, uiLanguage = uiLanguage, languageHelp = context?.languageHelp) }
+                extra = {
+                    it.copy(practiceLevel = level, uiLanguage = uiLanguage, languageHelp = practiceLanguageHelp(context?.languageHelp))
+                }
             )
         }
     }
+
+    /**
+     * A practice's language help (as the desktop's): on, so a hint carries the line that explains the question (Explain
+     * in Urdu, never the answer): the prep's Roman Urdu or Arabic, else Urdu.
+     */
+    fun practiceLanguageHelp(prepHelp: String?): String = prepHelp?.takeIf { it.isNotBlank() && it != "off" } ?: "urdu"
 
     /** A prep as the relay reads it, with its project's memory (waited for at most 3 s); null when it can't be read. */
     private suspend fun readPrep(api: ApiClient, id: String): PrepContext? {
@@ -278,7 +303,7 @@ object AssistHub {
     internal fun reset() {
         current.value = null
         recording.value = null
-        armedPrep.value = null
+        arms.value = emptyList()
         now = System::currentTimeMillis
     }
 

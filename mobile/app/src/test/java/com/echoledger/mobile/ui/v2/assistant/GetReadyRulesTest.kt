@@ -190,4 +190,68 @@ class GetReadyRulesTest {
         assertEquals("goal: Launch in March\npeople: Sara; Ali\ndecision (2026-12-01): Price is 4,200", memory)
         assertNull(PrepContext.memory(json("""{"data":{}}""")))
     }
+
+    @Test
+    fun `a server time is read with +00 00, Z or no zone (UTC), on every Android this app runs on`() {
+        val at = java.time.Instant.parse("2026-12-22T10:00:00Z").toEpochMilli()
+        assertEquals(at, PrepRules.epochOf("2026-12-22T10:00:00+00:00"))
+        assertEquals(at, PrepRules.epochOf("2026-12-22T10:00:00Z"))
+        assertEquals(at, PrepRules.epochOf("2026-12-22T15:00:00+05:00"))
+        assertEquals(at, PrepRules.epochOf("2026-12-22T10:00:00"))
+        assertEquals(at, PrepRules.epochOf("2026-12-22 10:00:00"))
+        assertNull(PrepRules.epochOf("tomorrow"))
+        assertNull(PrepRules.epochOf(null))
+        // The armed_until of an arm answer is read the same way.
+        assertEquals(at, Prep.of(json("""{"id":"p1","armed_until":"2026-12-22T10:00:00+00:00"}"""))!!.armedUntil.let(PrepRules::epochOf))
+    }
+
+    @Test
+    fun `a scheduled time is shown in the phone's own zone`() {
+        val utc5 = java.time.ZoneOffset.ofHours(5)
+        val en = java.util.Locale.ENGLISH
+        assertEquals("22 Dec, 15:00", AssistantWords.whenOf("2026-12-22T10:00:00+00:00", en, is24 = true, zone = utc5))
+        assertEquals(
+            "22 Dec, 3:00 PM",
+            AssistantWords.whenOf("2026-12-22T10:00:00Z", en, is24 = false, zone = utc5)?.replace('\u202F', ' ')
+        )
+        assertEquals("23 Dec, 02:30", AssistantWords.whenOf("2026-12-22T21:30:00+00:00", en, is24 = true, zone = utc5))
+    }
+
+    @Test
+    fun `the arms come from the server's times, two minutes before until ten after, an armed one until its end`() {
+        val at = 1_000_000_000_000L
+        val iso = java.time.Instant.ofEpochMilli(at).atOffset(java.time.ZoneOffset.UTC).toString()
+        val scheduled = Prep("p1", status = "scheduled", scheduledAt = iso)
+        assertEquals(
+            com.echoledger.mobile.assist.AssistHub.Armed("p1", at - PrepSession.ARM_EARLY_MS, at + PrepSession.ARM_WAIT_MS),
+            PrepRules.armWindow(scheduled)
+        )
+        val until = java.time.Instant.ofEpochMilli(at + 60_000).atOffset(java.time.ZoneOffset.UTC).toString()
+        assertEquals(
+            com.echoledger.mobile.assist.AssistHub.Armed("p2", 0L, at + 60_000),
+            PrepRules.armWindow(Prep("p2", status = "armed", armedUntil = until))
+        )
+        assertNull(PrepRules.armWindow(Prep("p3", status = "draft", scheduledAt = iso)))
+        assertNull("no time to wait for", PrepRules.armWindow(Prep("p4", status = "scheduled")))
+    }
+
+    @Test
+    fun `Coming up is the scheduled and armed preps and the drafts with something in them`() {
+        val empty = Prep("d1", status = "draft", build = PrepBuild(status = "none"))
+        val typed = Prep("d2", status = "draft", title = "Acme")
+        val item = Prep("d3", status = "draft", items = listOf(PrepItem("i1", "cv", "text")))
+        val built = Prep("d4", status = "draft", build = PrepBuild(status = "ready"))
+        val list = listOf(
+            Prep("s1", status = "scheduled"),
+            empty,
+            Prep("a1", status = "armed"),
+            typed,
+            item,
+            built,
+            Prep("x1", status = "done", title = "Old"),
+            Prep("x2", status = "cancelled", title = "Gone")
+        )
+        assertEquals(listOf("s1", "a1", "d2", "d3", "d4"), PrepRules.comingUp(list).map { it.id })
+        assertFalse("Get ready that never ran is no content", PrepRules.hasContent(empty))
+    }
 }

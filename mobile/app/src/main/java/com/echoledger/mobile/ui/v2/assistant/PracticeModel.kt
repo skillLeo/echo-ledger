@@ -56,6 +56,10 @@ data class PracticeUi(
     val prepared: String? = null,
     /** Practice can't hear the person (the hold is released then). */
     val trouble: PracticeMic.Trouble? = null,
+    /** The microphone opens again in another language ("Say it in Urdu first"): nothing is heard meanwhile. */
+    val starting: Boolean = false,
+    /** The phone reads the questions aloud (false: it has no voice, so a screen reader says them). */
+    val readAloud: Boolean = true,
     /** The relay's refusal of the last step (`no_answer`, `budget_exhausted`…); null when none. */
     val problem: String? = null,
     /** `practice_next` was sent: Next question waits for its question (an error gives it back). */
@@ -179,6 +183,9 @@ object Practice {
     /** "Say it in Urdu first": the person answers in Urdu or Roman Urdu, then sees it in English. */
     fun urduFirst(ui: PracticeUi): PracticeUi = ui.copy(urduFirst = true, english = null)
 
+    /** The microphone opens again in another language ([on]), or is open: "Starting…" meanwhile. */
+    fun starting(ui: PracticeUi, on: Boolean): PracticeUi = ui.copy(starting = on)
+
     /** The answer back in simple English: the person tries it again in English (a fresh answer). */
     fun english(ui: PracticeUi, e: PracticeEvent.English): PracticeUi {
         if (ui.question?.questionId != e.questionId) return ui
@@ -211,7 +218,8 @@ object Practice {
     /** The relay refused the last step: Next question works again; [code] is said. */
     fun refused(ui: PracticeUi, code: String): PracticeUi = ui.copy(nextAsked = false, waitingFeedback = false, problem = code)
 
-    fun trouble(ui: PracticeUi, trouble: PracticeMic.Trouble): PracticeUi = ui.copy(trouble = trouble, waitingFeedback = false)
+    fun trouble(ui: PracticeUi, trouble: PracticeMic.Trouble): PracticeUi =
+        ui.copy(trouble = trouble, waitingFeedback = false, starting = false)
 
     fun done(ui: PracticeUi, asked: Int): PracticeUi =
         ui.copy(phase = PracticePhase.Done, asked = maxOf(ui.asked, asked), nextAsked = false, reading = false, waitingFeedback = false)

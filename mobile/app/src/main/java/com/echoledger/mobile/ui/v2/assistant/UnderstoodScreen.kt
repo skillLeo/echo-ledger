@@ -57,8 +57,8 @@ import kotlinx.coroutines.launch
  * "Here's what I understood" (V23-24, the desktop's Understood, CA-B3): Get ready's result, to read and fix. While it
  * runs, its progress line; then a summary in the screen's language (the other one a tap away), up to 3 quick questions
  * answered by typing or speaking, what they asked for, what is done and left and the opening (a meeting), or the gaps,
- * the 60-second intro and the likely questions with their answers (an interview: Edit keeps them as "Your words",
- * Practice this), the stories and the questions to ask. "Something wrong? Tell me" fixes it on the spot; once the
+ * the 60-second intro and the likely questions with their answers (an interview: Edit keeps them as "Your words"),
+ * the stories and the questions to ask. "Something wrong? Tell me" fixes it on the spot; once the
  * prep's corrections are used the server says so and the page asks for Get ready again. Then Practice first or Start.
  */
 @Composable
@@ -404,7 +404,7 @@ private fun Opening(text: String, page: PrepPage, session: PrepSession) {
     }
 }
 
-/** A likely question: tap to open its answer (the first is open); Edit keeps it as "Your words"; Practice this. */
+/** A likely question: tap to open its answer (the first is open); Edit keeps it as "Your words". */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LikelyQuestion(n: Int, q: PrepResult.PreparedQuestion, page: PrepPage, session: PrepSession, host: PrepHost) {
@@ -460,12 +460,6 @@ private fun LikelyQuestion(n: Int, q: PrepResult.PreparedQuestion, page: PrepPag
                     draft = q.answer
                     editing = true
                 }, kind = EchoButtonKind.Quiet, icon = EchoIcons.Rename)
-                EchoButton(
-                    stringResource(R.string.ca_practice_this),
-                    host::practise,
-                    kind = EchoButtonKind.Quiet,
-                    icon = AssistantIcons.Practice
-                )
             }
         }
     }

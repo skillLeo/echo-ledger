@@ -2,6 +2,7 @@ package com.echoledger.mobile.ui.v2.assistant
 
 import android.content.res.Resources
 import com.echoledger.mobile.R
+import com.echoledger.mobile.assist.AssistHub
 import com.echoledger.mobile.net.ApiException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -349,6 +350,63 @@ object PrepRules {
     fun itemsOf(items: List<PrepItem>, section: String): List<PrepItem> = items.filter { it.section == section }.sortedBy { it.position }
 
     // ---- Get ready ------------------------------------------------------------------------------------------------
+
+    /**
+     * A server time ("2026-12-22T10:00:00+00:00", "…Z", or without its zone, which is UTC) as epoch ms; null when it
+     * can't be read. Android 10 to 13 can't read an offset with [java.time.Instant.parse], so it is read as an offset time.
+     */
+    fun epochOf(iso: String?): Long? {
+        val text = iso?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return runCatching { java.time.OffsetDateTime.parse(text).toInstant().toEpochMilli() }
+            .recoverCatching { java.time.LocalDateTime.parse(text.replace(' ', 'T')).toInstant(java.time.ZoneOffset.UTC).toEpochMilli() }
+            .getOrNull()
+    }
+
+    /**
+     * When a prep waits for its call on this phone, from the server's times: a scheduled one from 2 minutes before its
+     * time until 10 minutes after it; an armed one until the server's `armed_until` (from 2 minutes before its time, or
+     * at once). Null for any other, or one whose time can't be read.
+     */
+    fun armWindow(prep: Prep): AssistHub.Armed? {
+        val at = epochOf(prep.scheduledAt)
+        return when (prep.status) {
+            "scheduled" -> at?.let { AssistHub.Armed(prep.id, it - PrepSession.ARM_EARLY_MS, it + PrepSession.ARM_WAIT_MS) }
+
+            "armed" -> {
+                val until = epochOf(prep.armedUntil) ?: at?.plus(PrepSession.ARM_WAIT_MS) ?: return null
+                AssistHub.Armed(prep.id, at?.minus(PrepSession.ARM_EARLY_MS) ?: 0L, until)
+            }
+
+            else -> null
+        }
+    }
+
+    /**
+     * Whether a draft has anything in it: a field typed, a box's item, a document, or Get ready (only once it ran: a
+     * prep whose Get ready is `none` hasn't).
+     */
+    fun hasContent(prep: Prep): Boolean {
+        val typed = listOf(
+            prep.title,
+            prep.counterpart,
+            prep.company,
+            prep.goals,
+            prep.done,
+            prep.notDone,
+            prep.toDiscuss,
+            prep.instructions
+        )
+            .any { it.isNotBlank() }
+        val built = prep.build?.status?.let { it != "none" } == true
+        return typed || prep.items.isNotEmpty() || prep.documents.isNotEmpty() || built
+    }
+
+    /**
+     * Coming up (as the desktop's), from every prep the server lists: the scheduled and the armed ones, and the drafts
+     * with something in them, in the server's order. Done and cancelled ones, and empty drafts, are left out.
+     */
+    fun comingUp(preps: List<Prep>): List<Prep> =
+        preps.filter { it.status == "scheduled" || it.status == "armed" || (it.status == "draft" && hasContent(it)) }
 
     /** Whether the page asks again: a bubble is being read, or Get ready runs. */
     fun needsPolling(prep: Prep?): Boolean = prep != null && (prep.items.any { it.status == "reading" } || prep.build?.status == "building")

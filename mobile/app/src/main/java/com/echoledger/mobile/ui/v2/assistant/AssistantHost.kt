@@ -27,6 +27,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.os.ConfigurationCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.echoledger.mobile.EchoLedgerApp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.assist.AssistChoice
@@ -43,6 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -111,12 +114,15 @@ class AssistantHost internal constructor(
     fun refresh() {
         hub = hub.copy(comingUp = null, past = null, failed = false)
         scope.launch {
-            val coming = async { runCatching { data.preps("scheduled").take(20) } }
+            // Every prep, as the desktop reads them: Coming up is the scheduled and armed ones and the drafts with
+            // something in them; the arms on this phone are rebuilt from their times (a restart loses none).
+            val all = async { runCatching { data.preps(null) } }
             val past = async { runCatching { data.preps("done").take(5) } }
-            val c = coming.await()
+            val c = all.await()
             val p = past.await()
+            c.getOrNull()?.let { list -> AssistHub.rearm(list.mapNotNull(PrepRules::armWindow)) }
             hub = hub.copy(
-                comingUp = c.getOrNull() ?: if (p.isSuccess) emptyList() else null,
+                comingUp = c.getOrNull()?.let { PrepRules.comingUp(it).take(COMING_UP) } ?: if (p.isSuccess) emptyList() else null,
                 past = p.getOrNull() ?: emptyList(),
                 failed = c.isFailure && p.isFailure
             )
@@ -174,7 +180,7 @@ class AssistantHost internal constructor(
                         }
                     )
                     val until = runCatching { data.arm(prep.id) }.getOrNull() ?: (now + PrepSession.ARM_WAIT_MS)
-                    AssistHub.arm(prep.id, until)
+                    AssistHub.arm(prep.id, now, until)
                     refresh()
                 }
             } catch (e: Exception) {
@@ -324,7 +330,7 @@ class AssistantHost internal constructor(
 
     // ---- practice ---------------------------------------------------------------------------------------------------
 
-    /** Practice first, Practice this, Start practice: a practice on this prep (the microphone is asked for first). */
+    /** Practice first, Start practice: a practice on this prep (the microphone is asked for first). */
     override fun practise() {
         val s = session ?: return
         practise(s, endOther = false)
@@ -342,6 +348,11 @@ class AssistantHost internal constructor(
                 when (result) {
                     is AssistHub.Start.Started -> {
                         start = StartUi()
+                        // The page was left (or the tab closed) while it started: the session ends, nothing listens.
+                        if ((this@AssistantHost.page as? AssistantPage.PrepOpen)?.session !== from || pageScope?.isActive != true) {
+                            result.assist.end()
+                            return@launch
+                        }
                         val graph = graphOf(context)
                         val api = graph?.api()
                         if (api == null) {
@@ -588,12 +599,27 @@ class AssistantHost internal constructor(
     private fun planName(key: String): String = graphOf(context)?.liveSettings?.value?.plan?.offers?.firstOrNull { it.key == key }?.name
         ?: key.replaceFirstChar { it.uppercase() }
 
+    /**
+     * The app went to the background (or the screen locked): a practice ends, so nothing keeps listening, and a voice
+     * note being recorded is dropped (its file too), so no silence is sent.
+     */
+    fun stopped() {
+        when (val p = page) {
+            is AssistantPage.PracticeOpen -> p.controller.end(PracticeEnd.Person)
+            is AssistantPage.PrepOpen -> p.session.cancelVoice()
+            null -> Unit
+        }
+    }
+
     /** The tab left: everything open lets go (a note still recording is dropped, a practice ends). */
     fun dispose() {
         closePage()
     }
 
     companion object {
+        /** Coming up lists this many. */
+        const val COMING_UP = 20
+
         internal fun graphOf(context: Context) =
             (context.applicationContext as? EchoLedgerApp)?.let { app -> runCatching { app.graph }.getOrNull() }
     }
@@ -630,6 +656,7 @@ fun rememberAssistantHost(onOpen: (LiveEntry) -> Unit): AssistantHost {
         }
         host.refresh()
     }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { host.stopped() }
     DisposableEffect(host) { onDispose { host.dispose() } }
     return host
 }

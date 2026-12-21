@@ -165,14 +165,12 @@ private fun Asked(ui: PracticeUi, actions: PracticeActions, slower: Boolean, now
         if (q.followUp) EchoStatus(stringResource(R.string.ca_pr_follow_up), EchoStatusKind.Accent)
     }
     EchoCard(Modifier.testTag(QUESTION_TAG)) {
+        // Said by a screen reader only when the phone has no voice: never over the phone reading it aloud.
         Text(
             q.text,
             style = EchoV2.type.content(q.text, EchoV2.type.titleS),
             color = c.textPrimary,
-            modifier = Modifier.semantics {
-                liveRegion =
-                    LiveRegionMode.Polite
-            }
+            modifier = Modifier.semantics { if (!ui.readAloud) liveRegion = LiveRegionMode.Polite }
         )
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
             EchoButton(
@@ -223,15 +221,23 @@ private fun Listening(ui: PracticeUi, now: () -> Long) {
             delay(500)
         }
     }
+    val line = when {
+        ui.starting -> R.string.ca_starting
+        ui.reading -> R.string.ca_pr_reading
+        else -> R.string.ca_pr_listening
+    }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
-        Box(Modifier.size(EchoTokens.Space.s8).background(if (ui.reading) c.textSecondary else c.success, CircleShape))
+        Box(Modifier.size(EchoTokens.Space.s8).background(if (ui.reading || ui.starting) c.textSecondary else c.success, CircleShape))
+        // Said when it changes, but never while the phone reads the question aloud.
         Text(
-            stringResource(if (ui.reading) R.string.ca_pr_reading else R.string.ca_pr_listening),
+            stringResource(line),
             style = EchoV2.type.body,
             color = c.textPrimary,
-            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }
+            modifier = Modifier.weight(1f).semantics { if (!ui.reading) liveRegion = LiveRegionMode.Polite }
         )
-        if (!ui.reading && ui.listeningSinceMs != null) Text(PrepRules.clock(seconds), style = EchoV2.type.meta, color = c.textSecondary)
+        if (!ui.reading && !ui.starting && ui.listeningSinceMs != null) {
+            Text(PrepRules.clock(seconds), style = EchoV2.type.meta, color = c.textSecondary)
+        }
     }
     if (ui.pauseTip) {
         Text(
@@ -473,7 +479,7 @@ private fun Bar(ui: PracticeUi, actions: PracticeActions) {
                     actions::done,
                     Modifier.weight(1f).testTag(DONE_ANSWERING_TAG),
                     kind = EchoButtonKind.Secondary,
-                    enabled = ui.phase == PracticePhase.Question && !ui.reading && !ui.nextAsked,
+                    enabled = ui.phase == PracticePhase.Question && !ui.reading && !ui.starting && !ui.nextAsked,
                     loading = ui.waitingFeedback,
                     loadingText = stringResource(R.string.ca_pr_waiting)
                 )

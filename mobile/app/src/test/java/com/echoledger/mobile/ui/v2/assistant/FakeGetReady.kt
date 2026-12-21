@@ -53,7 +53,12 @@ class FakeGetReady(
 
     override suspend fun preps(status: String?): List<Prep> {
         check("preps $status")
-        return if (status == "scheduled") upcoming.toList() else emptyList()
+        // Every prep (null), or the scheduled ones.
+        return when (status) {
+            null -> upcoming.toList()
+            "scheduled" -> upcoming.filter { it.status == "scheduled" }
+            else -> emptyList()
+        }
     }
 
     override suspend fun prep(id: String): Prep {

@@ -29,6 +29,7 @@ import com.echoledger.mobile.ui.v2.assistant.Prep
 import com.echoledger.mobile.ui.v2.assistant.PrepRules
 import com.echoledger.mobile.ui.v2.assistant.PrepSession
 import com.echoledger.mobile.ui.v2.assistant.Who
+import com.echoledger.mobile.ui.v2.assistant.isolated
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
@@ -135,8 +136,19 @@ class ShareIntoPrep(private val data: GetReady, private val res: Resources) {
     private val state = MutableStateFlow<ShareStep>(ShareStep.Loading)
     val step: StateFlow<ShareStep> = state.asStateFlow()
 
+    /** The plan's prep limits (the file and photo sizes), read with the list. */
+    private var planLimits: com.echoledger.mobile.ui.v2.assistant.PrepLimits? = null
+
+    /** Add to: the person's Coming up (as the Assistant page lists it: scheduled, armed, and drafts with something in them). */
     suspend fun load() {
-        state.value = ShareStep.Choose(runCatching { data.preps("scheduled") }.getOrDefault(emptyList()).take(MAX_PREPS))
+        if (planLimits == null) planLimits = runCatching { data.plan().prepLimits }.getOrNull()
+        state.value = ShareStep.Choose(runCatching { PrepRules.comingUp(data.preps(null)) }.getOrDefault(emptyList()).take(MAX_PREPS))
+    }
+
+    /** The largest file (or [photo]) [target] takes, in bytes: its prep's limits, else the plan's; null: the server checks. */
+    fun maxBytes(target: ShareTarget, photo: Boolean): Long? {
+        val limits = target.prep?.limits ?: planLimits
+        return (if (photo) limits?.photoMb else limits?.fileMb)?.let { it * 1024 * 1024 }
     }
 
     fun choose(target: ShareTarget) {
@@ -208,10 +220,9 @@ fun ColumnScope.ShareChooserBody(
                 val kindName = stringResource(kind.nameRes)
                 val title = p.title.ifBlank { kindName }
                 val sub = listOfNotNull(
-                    kindName.takeIf {
-                        p.title.isNotBlank()
-                    },
-                    p.scheduledAt?.let { whenOf(it) }
+                    // The time first (a narrow row never cuts it off), in its own direction on the Urdu screens.
+                    p.scheduledAt?.let { whenOf(it) }?.let(::isolated),
+                    kindName.takeIf { p.title.isNotBlank() }
                 ).joinToString(" · ").ifEmpty { null }
                 EchoSettingRow(title, subtitle = sub, icon = AssistantIcons.of(kind), content = true, onClick = {
                     onChoose(ShareTarget(p, kind))

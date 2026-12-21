@@ -28,10 +28,9 @@ object AssistantWords {
         return LibraryModel.latinDigits("$day, $time")
     }
 
-    fun whenOf(iso: String, locale: Locale, is24: Boolean): String? = runCatching { Instant.parse(iso).toEpochMilli() }
-        .recoverCatching { java.time.OffsetDateTime.parse(iso).toInstant().toEpochMilli() }
-        .getOrNull()
-        ?.let { whenOf(it, locale, is24) }
+    /** A server time (UTC) in this phone's own time zone ([zone]); null when it can't be read. */
+    fun whenOf(iso: String, locale: Locale, is24: Boolean, zone: ZoneId = ZoneId.systemDefault()): String? =
+        PrepRules.epochOf(iso)?.let { whenOf(it, locale, is24, zone) }
 
     /** A prep's time as the hub shows it. */
     @Composable

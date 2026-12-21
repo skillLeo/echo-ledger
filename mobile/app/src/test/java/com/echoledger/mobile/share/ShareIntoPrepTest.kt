@@ -9,6 +9,7 @@ import com.echoledger.mobile.ui.v2.assistant.Attachments
 import com.echoledger.mobile.ui.v2.assistant.CallKind
 import com.echoledger.mobile.ui.v2.assistant.FakeGetReady
 import com.echoledger.mobile.ui.v2.assistant.Prep
+import com.echoledger.mobile.ui.v2.assistant.PrepLimits
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.test.runTest
@@ -133,6 +134,28 @@ class ShareIntoPrepTest {
         assertEquals(ShareStep.Added, work.step.value)
         assertTrue(data.calls.contains("text p9 client_asked"))
         assertTrue("no new prep", data.calls.none { it.startsWith("create") })
+    }
+
+    @Test
+    fun `the chooser lists Coming up as the Assistant page does, and the plan's file sizes`() = runTest {
+        val data = FakeGetReady(limits = PrepLimits(fileMb = 5, photoMb = 2))
+        data.upcoming += listOf(
+            Prep("s", status = "scheduled"),
+            Prep("a", status = "armed"),
+            Prep("d", status = "draft", title = "Acme"),
+            Prep("e", status = "draft")
+        )
+        val work = ShareIntoPrep(data, res)
+        work.load()
+        assertEquals(listOf("s", "a", "d"), (work.step.value as ShareStep.Choose).preps.map { it.id })
+        val new = ShareTarget(null, CallKind.Interview)
+        assertEquals(5L * 1024 * 1024, work.maxBytes(new, photo = false))
+        assertEquals(2L * 1024 * 1024, work.maxBytes(new, photo = true))
+        assertEquals(
+            "a prep's own limits",
+            9L * 1024 * 1024,
+            work.maxBytes(ShareTarget(Prep("x", limits = PrepLimits(fileMb = 9)), CallKind.Client), photo = false)
+        )
     }
 
     @Test

@@ -331,10 +331,11 @@ private fun SessionRow(p: Prep, starting: Boolean, divider: Boolean, onOpen: (Pr
     val c = EchoV2.colors
     val kind = CallKind.ofMeeting(p.meetingType)
     val kindName = stringResource(kind.nameRes)
+    // The time first, so a narrow row never cuts it off; kept in its own direction on the Urdu screens.
     val meta = listOfNotNull(
+        p.scheduledAt?.let { AssistantWords.whenOf(it) }?.let(::isolated),
         kindName.takeIf { p.title.isNotBlank() },
-        p.counterpart.ifBlank { null },
-        p.scheduledAt?.let { AssistantWords.whenOf(it) }
+        p.counterpart.ifBlank { null }?.let(::isolated)
     ).joinToString(" · ").ifEmpty { null }
     val armed = p.status == "armed"
     EchoListRow(
@@ -349,15 +350,26 @@ private fun SessionRow(p: Prep, starting: Boolean, divider: Boolean, onOpen: (Pr
                 tint = c.textSecondary
             )
         },
+        // Start only on a prep that waits for its call; any other is opened to go on with it.
         trailing = onStart?.let { start ->
             {
-                EchoButton(
-                    stringResource(if (armed) R.string.ca_start else R.string.ca_continue),
-                    { start(p) },
-                    kind = EchoButtonKind.Secondary,
-                    loading = starting,
-                    loadingText = stringResource(R.string.ca_starting)
-                )
+                if (armed) {
+                    EchoButton(
+                        stringResource(R.string.ca_start),
+                        { start(p) },
+                        Modifier.testTag("$SESSION_START_TAG-${p.id}"),
+                        kind = EchoButtonKind.Secondary,
+                        loading = starting,
+                        loadingText = stringResource(R.string.ca_starting)
+                    )
+                } else {
+                    EchoButton(
+                        stringResource(R.string.ca_continue),
+                        { onOpen(p) },
+                        Modifier.testTag("$CONTINUE_TAG-${p.id}"),
+                        kind = EchoButtonKind.Secondary
+                    )
+                }
             }
         },
         divider = divider,
@@ -382,3 +394,5 @@ const val HOW_TAG = "assistant-how"
 const val ON_CALL_TAG = "assistant-on-call"
 const val CHOICE_TAG = "assistant-choice"
 const val SESSION_TAG = "assistant-session"
+const val SESSION_START_TAG = "assistant-session-start"
+const val CONTINUE_TAG = "assistant-session-continue"

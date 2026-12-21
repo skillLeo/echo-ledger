@@ -94,25 +94,49 @@ class AssistHubPrepTest {
     private fun RecordedRequest.json(): JsonObject = Json.parseToJsonElement(body!!.utf8()).jsonObject
 
     @Test
-    fun `a prep is armed until its time, and only that prep is let go`() {
+    fun `a prep is armed from its window's start until its end, and only that prep is let go`() {
         var now = 1_000L
         AssistHub.now = { now }
-        AssistHub.arm("p1", 5_000)
+        AssistHub.arm("p1", 0, 5_000)
         assertEquals("p1", AssistHub.armedNow())
         AssistHub.disarm("p2")
         assertEquals("p1", AssistHub.armedNow())
         now = 5_000
         assertNull("its time passed", AssistHub.armedNow())
-        AssistHub.arm("p1", 9_000)
+        // A later time: not before its window.
+        AssistHub.arm("p1", 8_000, 9_000)
+        assertNull(AssistHub.armedNow())
+        now = 8_000
+        assertEquals("p1", AssistHub.armedNow())
         AssistHub.disarm("p1")
-        assertNull(AssistHub.armed.value)
+        assertEquals(emptyList<AssistHub.Armed>(), AssistHub.armed.value)
+    }
+
+    @Test
+    fun `the arms are rebuilt from the server's times, the ones over left out`() {
+        AssistHub.now = { 10_000L }
+        AssistHub.arm("old", 0, 20_000)
+        AssistHub.rearm(
+            listOf(AssistHub.Armed("p1", 9_000, 12_000), AssistHub.Armed("gone", 0, 9_000), AssistHub.Armed("p2", 50_000, 60_000))
+        )
+        assertEquals(listOf("p1", "p2"), AssistHub.armed.value.map { it.prepId })
+        assertEquals("p1", AssistHub.armedNow())
+        assertTrue(AssistHub.isArmed("p2"))
+    }
+
+    @Test
+    fun `practice turns language help on, Urdu unless the prep chose another`() {
+        assertEquals("urdu", AssistHub.practiceLanguageHelp(null))
+        assertEquals("urdu", AssistHub.practiceLanguageHelp("off"))
+        assertEquals("roman_urdu", AssistHub.practiceLanguageHelp("roman_urdu"))
+        assertEquals("arabic", AssistHub.practiceLanguageHelp("arabic"))
     }
 
     @Test
     fun `a start on the call uses the armed prep, it is read, its brief and style reach the session, and it is let go`() = runBlocking {
         val api = server()
         AssistHub.recordingSession("rec-1")
-        AssistHub.arm("p1", System.currentTimeMillis() + 60_000)
+        AssistHub.arm("p1", 0, System.currentTimeMillis() + 60_000)
         val started = AssistHub.start(api, emptyList(), scope)
         assertTrue(started is AssistHub.Start.Started)
         assertEquals("/api/assist/preps/p1", next().url.encodedPath)
@@ -122,7 +146,7 @@ class AssistHubPrepTest {
         assertEquals("p1", body["prep_id"]!!.jsonPrimitive.content)
         assertEquals("the prep's own mode", "fast", body["mode"]!!.jsonPrimitive.content)
         assertEquals("rec-1", body["recording_session_id"]!!.jsonPrimitive.content)
-        assertNull("used once", AssistHub.armed.value)
+        assertEquals("used once", emptyList<AssistHub.Armed>(), AssistHub.armed.value)
         // Its settings, then its brief, to the session's live address.
         val sent = mutableListOf<JsonObject>()
         val until = System.currentTimeMillis() + 5_000

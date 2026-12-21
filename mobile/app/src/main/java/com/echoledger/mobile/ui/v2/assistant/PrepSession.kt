@@ -139,12 +139,12 @@ class PrepSession(
             who = if (given?.meetingType == "boss") Who.Boss else Who.Client,
             name = given?.myName?.ifBlank { null } ?: profileName,
             later = given?.scheduledAt != null,
-            atMs = given?.scheduledAt?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() },
+            atMs = PrepRules.epochOf(given?.scheduledAt),
             answerLanguage = prefs.answerLanguage,
             tiers = tiers,
             tier = PrepRules.firstTier(tiers, prefs.tier, limits),
             level = prefs.level,
-            armed = given?.status == "armed" || (given != null && AssistHub.armed.value?.prepId == given.id)
+            armed = given?.status == "armed" || (given != null && AssistHub.isArmed(given.id))
         )
     }
 
@@ -546,14 +546,14 @@ class PrepSession(
                     )
                 )
                     ?.let { keep(merged(state.value.prep ?: p, it)) }
-                val until = if (at - now <=
-                    ARM_EARLY_MS
-                ) {
-                    runCatching { data.arm(p.id) }.getOrNull() ?: (now + ARM_WAIT_MS)
+                // Its window: from 2 minutes before its time (now, when that is sooner) until 10 minutes after it. A
+                // later time waits on this phone; the server arms it at once when that is now.
+                if (at - now <= ARM_EARLY_MS) {
+                    val until = runCatching { data.arm(p.id) }.getOrNull() ?: (at + ARM_WAIT_MS)
+                    AssistHub.arm(p.id, minOf(now, at - ARM_EARLY_MS), until)
                 } else {
-                    at + ARM_WAIT_MS
+                    AssistHub.arm(p.id, at - ARM_EARLY_MS, at + ARM_WAIT_MS)
                 }
-                AssistHub.arm(p.id, until)
                 state.update { it.copy(armed = true) }
             }
         }

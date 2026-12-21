@@ -52,7 +52,7 @@ interface PrepHost {
     /** Start: a call recording now gets it at once; otherwise the prep waits for the call. */
     fun start(endOther: Boolean = false)
 
-    /** Practice first, Practice this, Start practice: the one way to practise. */
+    /** Practice first, Start practice: the one way to practise. */
     fun practise()
 
     /** A quick question answered by voice (the microphone is asked for first). */
@@ -229,7 +229,7 @@ private fun Under(page: PrepPage, session: PrepSession, host: PrepHost) {
                 label = stringResource(R.string.ca_when)
             )
             if (page.later) {
-                val at = page.atMs?.let { AssistantWordsAt(it) }
+                val at = page.atMs?.let { isolated(AssistantWordsAt(it)) }
                 EchoSettingRow(
                     stringResource(R.string.ca_date_time),
                     value = at ?: stringResource(R.string.ca_choose_date_time),

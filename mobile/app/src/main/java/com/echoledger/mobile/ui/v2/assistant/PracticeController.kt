@@ -11,6 +11,7 @@ import com.echoledger.mobile.recording.RecordingService
 import com.echoledger.mobile.ui.v2.assist.AssistMessage
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * One practice on the phone (V23-24): its session ([assist], started with `practice: true` and no recording), its
@@ -40,7 +42,7 @@ class PracticeController(
     private val preparedAnswers: Map<String, String>,
     private val clock: () -> Long = android.os.SystemClock::elapsedRealtime
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val state = MutableStateFlow(PracticeUi(phase = if (opening.isNullOrBlank()) PracticePhase.Starting else PracticePhase.Opening))
     val ui: StateFlow<PracticeUi> = state.asStateFlow()
 
@@ -65,6 +67,10 @@ class PracticeController(
     private var busyRetries = 0
     private var stopped = false
     private var mic: PracticeMic? = null
+
+    /** The language the microphone was last asked to listen in (null: the person's own). */
+    private var wanted: String? = null
+    private var switching = 0
     private val jobs = mutableListOf<Job>()
 
     /** The opening line to rehearse, shown on the opening step. */
@@ -74,7 +80,7 @@ class PracticeController(
         tts = runCatching {
             TextToSpeech(context.applicationContext) { status ->
                 scope.launch {
-                    voice = if (status == TextToSpeech.SUCCESS) Voice.Ready else Voice.Missing
+                    if (status == TextToSpeech.SUCCESS) voice = Voice.Ready else noVoice()
                     tts?.takeIf { voice == Voice.Ready }?.let { engine ->
                         if (engine.setLanguage(Locale.US) < TextToSpeech.LANG_AVAILABLE) engine.setLanguage(Locale.ENGLISH)
                         engine.setOnUtteranceProgressListener(listener)
@@ -86,14 +92,15 @@ class PracticeController(
                 }
             }
         }.getOrNull()
-        if (tts == null) voice = Voice.Missing
+        if (tts == null) noVoice()
         mic = PracticeMic(
-            context.applicationContext,
+            context,
+            api,
             assist.sessionId,
             onWords = { words -> scope.launch { heard(words) } },
             onTrouble = { trouble -> scope.launch { state.update { Practice.trouble(it, trouble) } } },
             onLevel = { levelFlow.value = it }
-        ).also { m -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { m.start(api) } }
+        ).also { m -> scope.launch(Dispatchers.IO) { m.start() } }
         jobs += scope.launch { assist.practiceEvents.collect(::onPractice) }
         jobs += scope.launch { assist.messages.collect(::onMessage) }
         // The first question as soon as the relay is ready (a prepared question needs no model): within about 2 s.
@@ -124,6 +131,11 @@ class PracticeController(
             scope.launch { readingDone() }
         }
 
+        // Stopped (Next question, Repeat): the microphone listens again all the same.
+        override fun onStop(utteranceId: String?, interrupted: Boolean) {
+            scope.launch { readingDone() }
+        }
+
         @Deprecated("Deprecated in Java")
         override fun onError(utteranceId: String?) {
             scope.launch { readingDone() }
@@ -135,6 +147,12 @@ class PracticeController(
         delay(ECHO_TAIL_MS)
         mic?.hold(false)
         state.update { Practice.reading(it, false, clock()) }
+    }
+
+    /** This phone has no voice: the questions are shown only (a screen reader says them). */
+    private fun noVoice() {
+        voice = Voice.Missing
+        state.update { it.copy(readAloud = false) }
     }
 
     /** Reads [text] aloud with the microphone held; without a voice on this phone, it is shown only. */
@@ -185,12 +203,18 @@ class PracticeController(
                 openAtQuestion = turnOpen
                 val prepared = preparedAnswers[key(event.text)]
                 state.update { Practice.question(it, event, prepared) }
+                // The next question is answered in the person's own language again.
+                listenIn(null)
                 read(event.text)
             }
 
             is PracticeEvent.Feedback -> state.update { Practice.feedback(it, event) }
 
-            is PracticeEvent.English -> state.update { Practice.english(it, event) }
+            is PracticeEvent.English -> {
+                state.update { Practice.english(it, event) }
+                // The try in English is heard in the person's own language again.
+                listenIn(null)
+            }
 
             is PracticeEvent.Done -> {
                 state.update { Practice.done(it, event.asked) }
@@ -203,9 +227,14 @@ class PracticeController(
     private fun onMessage(m: AssistMessage) {
         when (m) {
             is AssistMessage.SuggestionStart -> state.update { Practice.suggestionStart(it, m.suggestionId, m.turnId) }
+
             is AssistMessage.Token -> state.update { Practice.token(it, m.suggestionId, m.text) }
+
             is AssistMessage.Error -> if (m.suggestionId == null) refused(m.code, m.retry)
-            AssistMessage.Ended -> if (!stopped) end(PracticeEnd.Lost)
+
+            // A recording that started ends the session too: that is said, not a lost connection.
+            AssistMessage.Ended -> if (!stopped) end(if (RecordingService.isRecording) PracticeEnd.Recording else PracticeEnd.Lost)
+
             else -> Unit
         }
     }
@@ -246,9 +275,30 @@ class PracticeController(
         state.update(Practice::asking)
     }
 
-    /** "Say it in Urdu first": the next answer is in Urdu or Roman Urdu, then comes back in English. */
+    /**
+     * "Say it in Urdu first": the next answer is in Urdu or Roman Urdu, then comes back in English. The microphone
+     * listens in Urdu (with English in it) meanwhile: "Starting…" while it opens again; when it can't, it stops.
+     */
     fun urduFirst() {
         state.update(Practice::urduFirst)
+        listenIn(PracticeMic.URDU)
+    }
+
+    /** The microphone listens in [language] (null: the person's own); "Starting…" while it opens again. */
+    private fun listenIn(language: String?) {
+        val m = mic ?: return
+        if (wanted == language || stopped) return
+        wanted = language
+        switching++
+        state.update { Practice.starting(it, true) }
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { m.listenIn(language) }
+            } finally {
+                switching--
+                if (switching == 0) state.update { Practice.starting(it, false) }
+            }
+        }
     }
 
     /** After an answer in Urdu: its English. */

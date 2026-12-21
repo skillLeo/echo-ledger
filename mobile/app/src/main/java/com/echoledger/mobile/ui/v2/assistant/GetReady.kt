@@ -74,7 +74,7 @@ class ApiGetReady(private val client: suspend () -> ApiClient?) : GetReady {
 
     override suspend fun arm(id: String): Long? {
         val answer = api().assistPrepArm(id).unwrapped()
-        return answer?.text("armed_until")?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
+        return PrepRules.epochOf(answer?.text("armed_until"))
     }
 
     override suspend fun addText(id: String, section: String, text: String): PrepItem? =

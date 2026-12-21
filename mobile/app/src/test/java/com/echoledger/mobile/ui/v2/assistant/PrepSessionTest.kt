@@ -278,12 +278,13 @@ class PrepSessionTest {
         val id = s.page.value.prep!!.id
         assertTrue(data.calls.any { it == "patch $id scheduled_at,status" })
         assertTrue(data.calls.contains("arm $id"))
-        assertEquals(AssistHub.Armed(id, 1_000_000L), AssistHub.armed.value)
+        val now = testScheduler.currentTime
+        assertEquals(listOf(AssistHub.Armed(id, now - PrepSession.ARM_EARLY_MS, 1_000_000L)), AssistHub.armed.value)
         assertTrue(s.page.value.armed)
     }
 
     @Test
-    fun `a later time waits on the phone until ten minutes after it`() = runTest {
+    fun `a later time waits on the phone from two minutes before it until ten minutes after it`() = runTest {
         val s = session(CallKind.Client)
         val at = testScheduler.currentTime + 60 * 60_000L
         s.setAt(at)
@@ -291,7 +292,29 @@ class PrepSessionTest {
         runCurrent()
         val id = s.page.value.prep!!.id
         assertFalse("the server arms it two minutes before", data.calls.contains("arm $id"))
-        assertEquals(AssistHub.Armed(id, at + PrepSession.ARM_WAIT_MS), AssistHub.armed.value)
+        assertEquals(listOf(AssistHub.Armed(id, at - PrepSession.ARM_EARLY_MS, at + PrepSession.ARM_WAIT_MS)), AssistHub.armed.value)
+        // Not armed now: a call before its window doesn't use it.
+        AssistHub.now = { testScheduler.currentTime }
+        assertNull(AssistHub.armedNow())
+        AssistHub.now = { at - PrepSession.ARM_EARLY_MS }
+        assertEquals(id, AssistHub.armedNow())
+        AssistHub.now = { at + PrepSession.ARM_WAIT_MS }
+        assertNull(AssistHub.armedNow())
+    }
+
+    @Test
+    fun `a saved prep's time with +00 00 is read, and Start keeps the time chosen`() = runTest {
+        val at = testScheduler.currentTime + 3 * 60 * 60_000L
+        val iso = java.time.Instant.ofEpochMilli(at).atOffset(java.time.ZoneOffset.UTC).toString().replace("Z", "+00:00")
+        val given = Prep("p7", meetingType = "existing_client", status = "scheduled", scheduledAt = iso, title = "Acme")
+        data.preps[given.id] = given
+        val s = session(CallKind.Client, given)
+        assertTrue(s.page.value.later)
+        assertEquals(at, s.page.value.atMs)
+        s.armForCall()
+        runCurrent()
+        assertEquals("the time chosen, not now", at, PrepRules.epochOf(data.preps.getValue("p7").scheduledAt))
+        assertEquals(listOf(AssistHub.Armed("p7", at - PrepSession.ARM_EARLY_MS, at + PrepSession.ARM_WAIT_MS)), AssistHub.armed.value)
     }
 
     @Test

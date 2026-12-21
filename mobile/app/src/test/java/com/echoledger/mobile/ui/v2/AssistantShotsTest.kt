@@ -176,8 +176,14 @@ class AssistantShotsTest : ScreenTest() {
             meetingType = "existing_client",
             title = if (urdu) "ہفتہ وار اپ ڈیٹ" else "Weekly update",
             counterpart = "Bilal",
-            scheduledAt = "2026-12-24T07:30:00Z",
+            scheduledAt = "2026-12-24T07:30:00+00:00",
             status = "scheduled"
+        ),
+        Prep(
+            "p3",
+            meetingType = "new_client",
+            title = if (urdu) "نیا کلائنٹ: بیکری" else "New client: the bakery",
+            status = "draft"
         )
     )
 
@@ -212,6 +218,11 @@ class AssistantShotsTest : ScreenTest() {
 
     @Test
     fun hubFirstVisit() = shots("hub-first") { Hub(HubUi(free = true, howSeen = false, comingUp = emptyList(), past = emptyList())) }
+
+    /** A tablet or an unfolded phone (640 dp and wider): the three choices side by side. */
+    @Test
+    @Config(qualifiers = "w720dp-h1000dp-hdpi")
+    fun hubWide() = shots("hub-wide") { BusyHub() }
 
     /** A small phone at large text: the three choices go one under another. */
     @Test

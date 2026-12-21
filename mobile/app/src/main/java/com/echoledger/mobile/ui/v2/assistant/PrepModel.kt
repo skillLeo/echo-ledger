@@ -32,6 +32,8 @@ data class Prep(
     val mode: String = "balanced",
     val languageHelp: String = "off",
     val scheduledAt: String? = null,
+    /** Until when an armed prep waits for its call (the server's time). */
+    val armedUntil: String? = null,
     /** `draft` | `scheduled` | `armed` | `done` | `cancelled`. */
     val status: String = "draft",
     val myName: String = "",
@@ -65,6 +67,7 @@ data class Prep(
                 mode = o.text("mode")?.ifBlank { null } ?: "balanced",
                 languageHelp = o.text("language_help")?.ifBlank { null } ?: "off",
                 scheduledAt = o.text("scheduled_at")?.ifBlank { null },
+                armedUntil = o.text("armed_until")?.ifBlank { null },
                 status = o.text("status")?.ifBlank { null } ?: "draft",
                 myName = o.text("my_name").orEmpty(),
                 useProject = o.flag("use_project"),
