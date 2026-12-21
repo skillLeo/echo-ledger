@@ -342,6 +342,34 @@ describe("Help › Shortcuts and Settings › Keyboard shortcuts follow the layo
     expect(list.queryByText("Collapse or expand the sidebar")).toBeNull();
     expect(list.getByText("Hide or show the panel")).toBeInTheDocument();
   });
+
+  it("with screen help, the Call Assistant's keys as set (a Mac's, Windows', none), each with Settings' line that they work during calls only", async () => {
+    const anywhere = async (platform: string, screenHelp: boolean, shortcuts: Record<string, string>) => {
+      respond("get_settings", { ...makeSettings(), shortcuts: { ...makeSettings().shortcuts, ...shortcuts } });
+      const { unmount } = render(<div className="el-root"><HelpV2 platform={platform} onBack={() => undefined} start={{ tab: "shortcuts", seq: 1 }} screenHelp={screenHelp} /></div>);
+      await act(flushAsync);
+      const rows = [...document.querySelectorAll('dl[aria-label="Anywhere on this computer"] .el-keys__row')].map((row) => [
+        row.querySelector("kbd")!.textContent, row.querySelector("dd")!.firstChild!.textContent, row.querySelector(".el-keys__note")?.textContent ?? null,
+      ]);
+      unmount();
+      return rows;
+    };
+    const defaults = { help_now: "Control+Alt+H", look_at_screen: "Control+Alt+Super+L" };
+    const mac = await anywhere("macos", true, defaults);
+    expect(mac.slice(-2)).toEqual([["⌃⌥H", "Help me now", "Works during calls only"], ["⌃⌥⌘L", "Look at screen", "Works during calls only"]]);
+    // Only these two say it: the others work whenever.
+    expect(mac.filter(([, , note]) => note).length).toBe(2);
+    const windows = await anywhere("windows", true, { help_now: "Control+Alt+H", look_at_screen: "CommandOrControl+Alt+Shift+L" });
+    expect(windows.slice(-2).map(([keys]) => keys)).toEqual(["Ctrl + Alt + H", "Ctrl + Alt + Shift + L"]);
+    // Cleared in Settings: Not set, as every other key.
+    const cleared = await anywhere("windows", true, { help_now: "", look_at_screen: "" });
+    expect(cleared.slice(-2).map(([keys]) => keys)).toEqual(["Not set", "Not set"]);
+    // Without screen help, neither is listed.
+    const off = await anywhere("windows", false, defaults);
+    expect(off.map(([, what]) => what)).not.toContain("Help me now");
+    expect(off.map(([, what]) => what)).not.toContain("Look at screen");
+    expect(off.length).toBe(mac.length - 2);
+  });
 });
 
 describe("the older Help sheet (? when the new Help can't be reached) follows the layout too", () => {

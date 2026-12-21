@@ -58,6 +58,7 @@ describe("Help in Urdu", () => {
     expect(within(keys).getByText("ریکارڈنگ کھولیں")).toBeInTheDocument();
     const shortcuts = stripIsolates(document.body.textContent ?? "");
     for (const words of ["اس ونڈو میں", "اس کمپیوٹر پر کہیں بھی", "یہ فہرست", "ابھی ریکارڈ کریں", "اسکرین شاٹس اور سپورٹ"]) expect(shortcuts).toContain(words);
+    expect(shortcuts).not.toContain("ابھی مدد کریں");
 
     fireEvent.click(screen.getByRole("tab", { name: "نیا کیا ہے" }));
     await act(flushAsync);
@@ -70,5 +71,14 @@ describe("Help in Urdu", () => {
     const contact = stripIsolates(document.body.textContent ?? "");
     expect(contact).toContain("اس کمپیوٹر سے ابھی کوئی رپورٹ نہیں");
     expect(contact).not.toMatch(/Tell us what happened|Include a report|No report from this computer/);
+  });
+
+  it("with screen help, says the Call Assistant's keys and that they work during calls only in Urdu", async () => {
+    render(<HelpV2 platform="windows" onBack={() => undefined} start={{ tab: "shortcuts", seq: 1 }} screenHelp />);
+    await act(flushAsync);
+    const anywhere = document.querySelector('dl[aria-label="اس کمپیوٹر پر کہیں بھی"]') as HTMLElement;
+    const text = stripIsolates(anywhere.textContent ?? "");
+    for (const words of ["ابھی مدد کریں", "اسکرین دیکھیں", "صرف کال کے دوران کام کرتا ہے"]) expect(text).toContain(words);
+    expect(text).not.toMatch(/Help me now|Look at screen|Works during calls only/);
   });
 });
