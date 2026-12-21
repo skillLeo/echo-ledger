@@ -294,7 +294,7 @@ export function AssistCard({ state, hint, muted, badge, offerBadge = false, shar
           <p className="el-caption">{t("Writing a suggestion")}</p>
         ) : state.skipped ? (
           <p className="el-caption">{t("No reply needed")}</p>
-        ) : !state.error ? (
+        ) : !state.error && !state.ended ? (
           <>
             {/* Nothing heard yet: it says it listens, never a blank card; before the relay is ready, that it connects. */}
             {heardNothing && <p className="el-assist__listening" role="status"><span className="el-assist__listening-dot" aria-hidden="true" />{t("Listening…")}</p>}
@@ -312,7 +312,8 @@ export function AssistCard({ state, hint, muted, badge, offerBadge = false, shar
       )}
       </div>
 
-      {!captionsOnly && (
+      {/* After the call nothing here asks the relay: only what stays (screen help's list) is under the answer. */}
+      {!captionsOnly && !state.ended && (
         <div className="el-assist__actions">
           <Button size="sm" variant="primary" disabled={helpWaiting} onClick={() => actions.onSend("help_now")}>{t("Help me now")}</Button>
           {(controls && !moreRewrites ? rewrites.slice(0, IN_ROW) : rewrites).map((r) => (
