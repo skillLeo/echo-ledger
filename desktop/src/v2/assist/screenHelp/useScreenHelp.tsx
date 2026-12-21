@@ -121,6 +121,9 @@ export function useScreenHelp(sessionId: string | null, flags: Record<string, bo
         throw new Error(t("Choose a window from the list."));
       })),
       onLook: (question) => run(() => screenHelp.look(question)),
+      // The core holds the look it asked about (its picture, question and size): Send anyway sends exactly that one.
+      onSendAnyway: () => run(() => screenHelp.look("", "button", { sendAnyway: true })),
+      onDropLook: () => run(() => screenHelp.dropLook()),
       onAllowCapture: () => void api.openPrivacySettings("screen").catch(() => undefined),
       onConnectFolder: () => run(() => screenHelp.connectFolder()),
       onForgetFolder: () => {

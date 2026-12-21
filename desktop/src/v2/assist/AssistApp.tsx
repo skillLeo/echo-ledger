@@ -259,7 +259,7 @@ export default function AssistApp() {
         badge={share.view?.v2 ? <ShareToggle view={share.view} onToggle={share.toggle} testId="window-share-badge" /> : <WindowShareBadge />}
         offerBadge={!!share.view?.v2}
         shareLine={share.view?.v2 && <ShareLine view={share.view} className="el-assist__share" />} frame={share.view?.v2 ? frameOf(share.view) : null} shareNote={shareNote}
-        reveal={reveal} helpWaiting={helpWaiting} name={featureName}
+        reveal={reveal} helpWaiting={helpWaiting} name={featureName} names={!!ui.flags.ca_names}
         screenHelp={screenHelp.shown ? <ScreenHelpPanel {...screenHelp.props} /> : null}
         screenHelpMenu={screenHelp.shown && !screenHelp.props.locked ? { on: screenHelp.props.state.on, onToggle: screenHelp.toggle } : null}
         actions={{
@@ -306,6 +306,8 @@ export default function AssistApp() {
             dispatch({ type: "session_active_dismissed" });
             run(() => assist.keepRunning());
           },
+          // The start the server holds back stops here, as at the pill's End: nothing starts, the card goes.
+          onStopStart: () => run(() => assist.end()),
           // Practice (V23-08): the next question; once done, the same practice again (from the same prep).
           onPracticeNext: () => {
             if (state.practiceAsking) return;

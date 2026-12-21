@@ -96,6 +96,23 @@ class AssistProtocolTest {
         assertFalse(bare.resumed)
     }
 
+    /** V23-26: what the relay takes beyond protocol 1 (V23-06), and the person speaking on or off with no words. */
+    @Test
+    fun `ready lists the relay's features, and me_speaking says only on or off`() {
+        val ready = RelayDecoder.decode(
+            """{"type":"ready","seq":1,"session_id":"s1","features":["go_deeper","me_speaking","plan_limits"]}""",
+            0,
+            null
+        ) as RelayEvent.Ready
+        assertEquals(listOf("go_deeper", "me_speaking", "plan_limits"), ready.features)
+        assertNull("none from a relay before V23-06", (RelayDecoder.decode("""{"type":"ready"}""", 0, null) as RelayEvent.Ready).features)
+        assertNull((RelayDecoder.decode("""{"type":"ready","features":"me_speaking"}""", 0, null) as RelayEvent.Ready).features)
+
+        val on = json(ClientMessage.MeSpeaking(true).frame(13))
+        assertEquals(mapOf("type" to "me_speaking", "seq" to "13", "on" to "true"), on.mapValues { it.value.jsonPrimitive.content })
+        assertEquals("""{"type":"me_speaking","on":false}""", ClientMessage.MeSpeaking(false).body())
+    }
+
     @Test
     fun `an error keeps all six fields`() {
         val error = RelayDecoder.decode(

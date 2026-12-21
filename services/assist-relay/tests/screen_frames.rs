@@ -1,7 +1,7 @@
 //! The desktop's encoded picture, as a full `screen_help` message, is one the relay takes (plan V23-16/V23-17).
 //!
-//! The desktop writes `docs/v2/fixtures/screen-frame-desktop.json` from its real encoder; until it has, the relay's
-//! placeholder (`tests/fixtures/screen-frame-placeholder.json`, a JPEG from the eval's pictures) stands in.
+//! The desktop writes `docs/v2/fixtures/screen-frame-desktop.json` from its real encoder. The test needs that file:
+//! without it, the relay would pass while the two sides could have drifted apart, so a missing file fails.
 
 mod common;
 
@@ -15,9 +15,10 @@ use serde_json::Value;
 
 fn fixture() -> (PathBuf, Value) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let desktop = root.join("../../docs/v2/fixtures/screen-frame-desktop.json");
-    let path = if desktop.exists() { desktop } else { root.join("tests/fixtures/screen-frame-placeholder.json") };
-    let text = std::fs::read_to_string(&path).expect("the fixture");
+    let path = root.join("../../docs/v2/fixtures/screen-frame-desktop.json");
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|error| {
+        panic!("the desktop's screen-frame fixture {} is needed: {error}", path.display())
+    });
     (path, serde_json::from_str(&text).expect("JSON"))
 }
 

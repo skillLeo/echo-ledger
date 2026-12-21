@@ -876,7 +876,18 @@ pub fn undo_never(app: &AppHandle, id: &str) -> AppResult<()> {
         crate::overlay::hide_prompt(app);
         return Ok(());
     };
-    let settings = state.update_settings(|s| s.site_rules = undone_rules(&s.site_rules, &undo))?;
+    let settings = match state.update_settings(|s| s.site_rules = undone_rules(&s.site_rules, &undo)) {
+        Ok(settings) => settings,
+        Err(e) => {
+            // Not written: Undo stays (it can be pressed again, unless a newer Never took its place), and the prompt
+            // still goes 5 s from now, never left up.
+            let mut kept = lock(&state.detect.undo);
+            kept.get_or_insert((undo, Some(target)));
+            drop(kept);
+            hide_after_undo_time(app, id.to_string());
+            return Err(e);
+        }
+    };
     let _ = app.emit("settings:changed", &settings);
     // Never for … kept it silent until it lets go of the microphone (the tracker forgets it then): still there, asked again.
     let holding = {
@@ -1170,6 +1181,34 @@ mod tests {
     }
 
     #[test]
+    fn a_chromium_window_whose_name_read_timed_out_has_no_address_bar_read() {
+        // Windows, as observe_trees does it: the windows' accessible names are read; the read ran out of time.
+        let open = vec![(101_isize, 20_u32, "Meet - abc - Google Chrome".to_string()), (102, 20, "Docs - Google Chrome".to_string())];
+        let mut privacy = names::WindowPrivacy::default();
+        let asked = privacy.to_read(&open);
+        privacy.read(&asked, None);
+        let titles: Vec<String> = open.iter().map(|(hwnd, pid, title)| names::judged_title(title.clone(), privacy.private(*hwnd, *pid))).collect();
+        let mut trees = vec![TreeAudio { root_pid: 20, urls: Vec::new(), titles, ..browser("chrome.exe", &[], &[]) }];
+        let mut reads = 0;
+        fill_address_hosts(&mut trees, &mut HashMap::new(), |_| {
+            reads += 1;
+            Some(vec!["https://meet.google.com/abc".to_string()])
+        });
+        assert_eq!(reads, 0, "fail closed: no address bar is read");
+        assert!(trees[0].urls.is_empty());
+        // The second read answers, both windows normal: the address bars are read then.
+        let asked = privacy.to_read(&open);
+        privacy.read(&asked, Some(&open.iter().map(|(hwnd, _, title)| (*hwnd, title.clone())).collect::<Vec<_>>()));
+        let titles: Vec<String> = open.iter().map(|(hwnd, pid, title)| names::judged_title(title.clone(), privacy.private(*hwnd, *pid))).collect();
+        let mut trees = vec![TreeAudio { root_pid: 20, urls: Vec::new(), titles, ..browser("chrome.exe", &[], &[]) }];
+        fill_address_hosts(&mut trees, &mut HashMap::new(), |_| {
+            reads += 1;
+            Some(vec!["https://meet.google.com/abc".to_string()])
+        });
+        assert_eq!((reads, trees[0].urls.clone()), (1, vec!["meet.google.com".to_string()]));
+    }
+
+    #[test]
     fn undo_puts_the_rules_back_as_they_were() {
         let rule = |id: &str, host: &str, app: &str| SiteRule { id: id.into(), app: app.into(), host: Some(host.into()), title_prefix: None, title_contains: None, title_equals: None, priority: 100, enabled: true, label: None };
         let before = vec![rule("a", "slack.com", "other")];
@@ -1197,11 +1236,32 @@ mod tests {
         let undo = &code[code.find("pub fn undo_never(").unwrap()..];
         let undo = &undo[..undo.find("\n}\n").unwrap()];
         assert!(undo.contains("let holding = ask.is_suppressed(target.root_pid);") && undo.contains("show_target(app, payload);") && undo.contains("expire_ask_later(app, next);"));
+        // The rules not written back: Undo can be pressed again, and the prompt still goes 5 s later (never left up).
+        let failed = &undo[undo.find("Err(e) => {").expect("a failed write is handled")..];
+        let failed = &failed[..failed.find("return Err(e);").unwrap()];
+        assert!(failed.contains("kept.get_or_insert((undo, Some(target)));") && failed.contains("hide_after_undo_time(app, id.to_string());"));
         let answer = &code[code.find("pub async fn answer_ask(").unwrap()..];
         let answer = &answer[..answer.find("\n}\n").unwrap()];
         let (before, after) = answer.split_once("hide_after_undo_time(app, id.to_string());").unwrap();
         assert!(before.contains("let kept = keep(rule);") && before.contains("let again = kept.is_ok().then(|| t.clone());"));
         assert!(after.trim_start().starts_with("}\n                kept?;"), "the error comes after the prompt's time is set");
+    }
+
+    #[test]
+    fn a_test_page_is_checked_before_anything_starts() {
+        // Help on every call: the test page holds the Assistant off before it starts, never after.
+        let actions = include_str!("../actions.rs");
+        let help = &actions[actions.find("fn help_on_every_call(").unwrap()..];
+        let help = &help[..help.find("\n}\n").unwrap()];
+        let held = help.find("crate::detect::assistant_held_off(&app, &client_ref)").expect("asked");
+        assert!(held < help.find("crate::assist::live::start_automatic(").unwrap());
+        // The prompt's answers: refused before anything records (no recording left behind a refusal).
+        let code = include_str!("mod.rs");
+        let answer = &code[code.find("pub async fn answer_ask(").unwrap()..];
+        let answer = &answer[..answer.find("\n}\n").unwrap()];
+        let refused = answer.find("if refuses_on_test_page(answer, test_page) {\n        return Err(AppError::msg(TEST_PAGE_NO_ASSISTANT));").expect("refused");
+        assert!(refused < answer.find("record_now(app, target.as_ref()).await?;").unwrap());
+        assert!(refused < answer.find("keep(always_rule_for(").unwrap(), "and nothing kept either");
     }
 
     #[test]

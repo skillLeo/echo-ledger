@@ -322,15 +322,22 @@ impl TurnFeeder {
         if open.words.is_none() {
             open.number += 1;
         }
-        let approximation = match &open.words {
-            Some((words, since)) if words == text => now.saturating_duration_since(*since).as_millis() as u64,
+        let (approximation, changed) = match &open.words {
+            Some((words, since)) if words == text => (now.saturating_duration_since(*since).as_millis() as u64, false),
             _ => {
                 open.words = Some((text.to_string(), now));
                 open.early_sent = false;
-                0
+                (0, true)
             }
         };
-        let silence_ms = real.unwrap_or(approximation).min(MAX_SILENCE_MS);
+        // Words that just changed mean they still speak: never a longer pause than the words' own age, whatever the
+        // levels say (their sound may no longer reach the capture).
+        let silence_ms = match real {
+            Some(real) if changed => real.min(approximation),
+            Some(real) => real,
+            None => approximation,
+        }
+        .min(MAX_SILENCE_MS);
         let turn_id = Self::turn_id(channel, open.number);
         let card = CardTurn { turn_id: turn_id.clone(), channel, text: text.to_string(), is_final: false, start_ms: None, end_ms: None };
         // The microphone never triggers a suggestion: its partials stay on the card.
@@ -587,6 +594,24 @@ mod tests {
     }
 
     #[test]
+    fn new_words_never_say_a_pause_the_levels_alone_would() {
+        let mut feeder = TurnFeeder::default();
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let silence = |m: Option<ClientMessage>| match m {
+            Some(ClientMessage::TurnPartial(t)) => t.silence_ms,
+            other => panic!("{other:?}"),
+        };
+        // Voiced once, then the levels read quiet for 2 s (their sound no longer reaches the capture), while words come.
+        feeder.speech.hear(t0, 0, Some(0.0), Some(0.05), false);
+        feeder.speech.hear(at(2_000), 2_000, Some(0.0), Some(0.0), false);
+        assert_eq!(silence(feeder.partial(AudioChannel::System, "so tell me", at(2_000))), Some(0), "new words: they still speak");
+        assert_eq!(silence(feeder.partial(AudioChannel::System, "so tell me about", at(2_500))), Some(0));
+        // The same words again: the real silence, as before.
+        assert_eq!(silence(feeder.partial(AudioChannel::System, "so tell me about", at(3_000))), Some(3_000));
+    }
+
+    #[test]
     fn a_pause_after_words_that_are_no_question_starts_nothing() {
         let mut feeder = TurnFeeder::default();
         let t0 = Instant::now();
@@ -629,10 +654,11 @@ mod tests {
         assert_eq!(crate::lifecycle::card_warm_change(false, true), Some(true));
         assert_eq!(crate::lifecycle::card_warm_change(true, false), Some(false));
         assert_eq!(crate::lifecycle::card_warm_change(true, true), None);
-        // Headphones: the sound plays on a Bluetooth device, or one named a headset or headphones.
+        // Headphones when the system says nothing of the device's type: a Bluetooth device, or one named a headset or
+        // headphones (audio/devices.rs has the type's own cases).
         use crate::audio::devices::headphones_in_use;
-        use crate::audio::platform::OutputDevice;
-        let out = |name: &str, bluetooth: bool| OutputDevice { name: name.into(), bluetooth };
+        use crate::audio::platform::{OutputDevice, OutputForm};
+        let out = |name: &str, bluetooth: bool| OutputDevice { name: name.into(), bluetooth, form: OutputForm::Unknown };
         assert!(headphones_in_use(Some(&out("AirPods Pro", true))));
         assert!(headphones_in_use(Some(&out("Headphones (Realtek USB Audio)", false))));
         assert!(!headphones_in_use(Some(&out("MacBook Pro Speakers", false))));

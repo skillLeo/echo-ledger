@@ -61,6 +61,7 @@ fn customised() -> Settings {
         assist_thinking: Some("more".into()),
         assist_answer_languages: [("01JB8Q4C1D2E3F4G5H6J7K8M9P".to_string(), "roman_urdu".to_string())].into(),
         assist_screen_help: true,
+        screen_help_target: "mine".into(),
         assist_style_reset: true,
         caption_offset: Some(PillPosition { x: 40, y: -160 }),
         caption_place: Some(crate::overlay::place::WindowPlace { x: -1_480, y: 700, w: 520.0, h: 96.0 }),
@@ -138,7 +139,7 @@ fn a_fresh_install_has_the_documented_defaults() {
     assert_eq!(s.overlay_corner, Corner::BottomRight);
     assert_eq!(s.dictation_output, "type");
     assert_eq!(s.shortcuts, default_map());
-    assert_eq!(s.shortcuts.len(), 8, "voice note has no default shortcut");
+    assert_eq!(s.shortcuts.len(), 10, "voice note has no default shortcut; Help me now and Look at screen have theirs");
     assert!(!s.ask_unknown_apps, "the unknown-app chip is off by default");
     assert!(s.site_rules.is_empty(), "built-in site rules are never stored");
     assert!(!s.browser_automation, "reading browser tabs is opt-in");
@@ -272,6 +273,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "recordingReminder",
             "screenAutoOff",
             "screenExcludedApps",
+            "screenHelpTarget",
             "screenMoments",
             "screenTarget",
             "screensDuring",
@@ -288,7 +290,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "trayTipShown"
         ]
     );
-    assert_eq!(keys.len(), 81, "section 4.7 of the IPC contract, the one-time Private during calls migration and its line (V23-11), the Automation permission asked once (CA-A6), whether the captions' saved place holds their screen-share line (CA-A4), with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number), FIX-12's three (closing, its tip, the tray tip), the pill's place per display, the shortcuts' version, the apps whose slides are not captured automatically (MOM-01), the captions' and the Live Assist card's places relative to the pill (PILL-06), which recordings keep screens (SCR-01), where the person dragged or resized the captions and the card, where the dictation capsule was dragged to, and the Live Assist card's last style and thinking level, whether Live Assist helps on every call, the recording reminder (PR-H07), and whether the card's choices went back to Natural once (CA-A2), and the prep's Screen help switch (CA-C1), and the language the card answers in for each prep (V23-22)");
+    assert_eq!(keys.len(), 82, "section 4.7 of the IPC contract, the one-time Private during calls migration and its line (V23-11), the Automation permission asked once (CA-A6), whether the captions' saved place holds their screen-share line (CA-A4), with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number), FIX-12's three (closing, its tip, the tray tip), the pill's place per display, the shortcuts' version, the apps whose slides are not captured automatically (MOM-01), the captions' and the Live Assist card's places relative to the pill (PILL-06), which recordings keep screens (SCR-01), where the person dragged or resized the captions and the card, where the dictation capsule was dragged to, and the Live Assist card's last style and thinking level, whether Live Assist helps on every call, the recording reminder (PR-H07), and whether the card's choices went back to Natural once (CA-A2), the prep's Screen help switch (CA-C1), what screen help looks at (V23-17), and the language the card answers in for each prep (V23-22)");
     assert_eq!(v["mainShareHide"], json!({"until": {"kind": "at", "at_ms": 1_795_000_000_000_i64}, "sinceMs": 1_794_999_100_000_i64}));
     assert_eq!(v["dictationMode"], "push_to_talk");
     assert_eq!(v["dictationReplacements"][0]["to"], "as soon as possible");
@@ -510,7 +512,7 @@ fn an_unknown_shortcut_action_is_dropped_and_the_known_ones_are_kept() {
     let s = Settings::from_value(json!({
         "shortcuts": {"toggle_captions": "Ctrl+Shift+K", "pause_recording": "Ctrl+Shift+P", "voice_note": 42}
     }));
-    assert_eq!(s.shortcuts.len(), 4, "{:?}", s.shortcuts);
+    assert_eq!(s.shortcuts.len(), 6, "{:?}", s.shortcuts);
     assert_eq!(s.shortcuts[&Action::ToggleCaptions], "Ctrl+Shift+K");
     assert_eq!(s.shortcuts[&Action::HideAll], "CommandOrControl+Alt+Shift+P");
     assert_eq!(s.shortcuts[&Action::CaptureScreen], crate::shortcuts::CAPTURE_KEYS, "Capture screen now, added later, too");
