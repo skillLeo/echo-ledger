@@ -35,7 +35,7 @@ final class HttpBlock
     /** @return array<string, mixed> */
     public function ready(AssistSession $session): array
     {
-        $allowed = array_reverse($this->plans->modes($session->workspace_id, $session->practice));
+        $allowed = array_reverse($this->plans->modes($session->workspace_id, $session->practice, $session->user_id));
         $mode = $this->modes->effective($session);
         // What the app is told here is what `mode_changed` is measured from.
         $this->modes->announce($session, $mode);

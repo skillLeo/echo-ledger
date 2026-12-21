@@ -485,7 +485,7 @@ final class UpgradeFlow
             return null;
         }
         $plans = app(AssistPlans::class);
-        $plan = $plans->for($workspace);
+        $plan = $plans->for($workspace, (int) $context->user->id);
         $left = function (bool $practice) use ($plans, $workspace, $context): int {
             $left = $plans->left($workspace, (int) $context->user->id, $practice);
 

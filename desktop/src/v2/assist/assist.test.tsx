@@ -13,6 +13,7 @@ import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import ur from "../../i18n/ur.json";
 import AssistApp, { reduce } from "./AssistApp";
 import { EDGES } from "../../components/ResizeHandles";
+import { OFF_STATE, consentLine } from "./screenHelp/screenHelp";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -899,6 +900,82 @@ describe("Keep running", () => {
     await act(flushAsync);
     expect(callsOf("assist_keep_running")).toHaveLength(1);
     expect(callsOf("assist_card_hide")).toHaveLength(1);
+  });
+});
+
+describe("screen help on the card's window (V23-18)", () => {
+  const FLAGS = { live_assist: true, "ui_v2.live": true, ca_card_v2: true, ca_screen_help: true, ca_names: true };
+  const ANSWER = {
+    type: "screen_answer", suggestion_id: "sh-1", intent: "explain", say: "This is the ⟦order page⟧.", where: null, plan: [],
+    code: [{ language: "sql", code: "SELECT * FROM orders;", file_hint: null, note: null }], open_next: null, scroll_down: false, estimate: null, looks_left: null,
+    // What its own request looked at, as the core adds it (the window picked now may be another).
+    looked_at: { kind: "meeting", title: "Zoom Meeting", app: "Zoom" },
+  } as unknown as AssistMessage;
+  let writeText: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    resetTauriMock();
+    respond("assist_state", null);
+    respond("set_hit_regions", null);
+    respond("assist_card_hide", null);
+    respond("ui_flags", { ui_flags: FLAGS });
+    writeText = vi.fn(async () => undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+  });
+  const open = async (on: boolean) => {
+    respond("screen_help_state", { ...OFF_STATE, session_id: "as-1", on, supported: true, window: on ? { kind: "meeting", title: "Zoom Meeting", app: "Zoom" } : null });
+    render(<AssistApp />);
+    await act(flushAsync);
+    await act(() => emitEvent("assist:message", READY));
+    await act(flushAsync);
+  };
+
+  it("the recording notice adds what screen help reads only while it is on for the call", async () => {
+    await open(true);
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("menuitemcheckbox", { name: "Screen help: On for this call" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy recording notice" }));
+    await act(flushAsync);
+    expect(writeText).toHaveBeenLastCalledWith(consentLine(CONSENT_LINE, true));
+    expect(writeText.mock.lastCall![0]).toContain("and can read what's shared on screen when I ask");
+  });
+
+  it("off for the call: nothing of screen help on the card but its ⋯ item, and the notice as before", async () => {
+    await open(false);
+    expect(screen.queryByRole("button", { name: "Look at screen" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("menuitemcheckbox", { name: "Screen help: Off" })).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy recording notice" }));
+    await act(flushAsync);
+    expect(writeText).toHaveBeenLastCalledWith(CONSENT_LINE);
+  });
+
+  it("after the call the card stays for this call's screen help answers, with Copy all; closing it forgets them", async () => {
+    await open(true);
+    await act(() => emitEvent("assist:message", ANSWER));
+    await act(() => emitEvent("assist:message", { type: "ended" } as AssistMessage));
+    await act(flushAsync);
+    const list = screen.getByRole("region", { name: "Screen help answers from this call (1)" });
+    expect(list).toHaveTextContent("This is the order page.");
+    expect(list).toHaveTextContent("Zoom meeting window");
+    expect(screen.queryByRole("button", { name: "Help me now" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Look at screen" })).toBeNull();
+    fireEvent.click(within(list).getByRole("button", { name: "Copy all" }));
+    expect(writeText).toHaveBeenLastCalledWith("This is the order page.\n\nSELECT * FROM orders;");
+    fireEvent.click(screen.getByRole("button", { name: "Hide the card" }));
+    await act(flushAsync);
+    expect(callsOf("assist_card_hide")).toHaveLength(1);
+    // Shown again by the core (another card): this call's answers are gone, so there is nothing to show.
+    await act(() => emitEvent("assist:reveal", null));
+    await act(flushAsync);
+    expect(screen.queryByRole("region", { name: /Screen help answers/ })).toBeNull();
+    expect(screen.queryByTestId("assist-card")).toBeNull();
+  });
+
+  it("a call with no screen help answers ends as before: the card goes", async () => {
+    await open(true);
+    await act(() => emitEvent("assist:message", { type: "ended" } as AssistMessage));
+    await act(flushAsync);
+    expect(screen.queryByTestId("assist-card")).toBeNull();
   });
 });
 
