@@ -1010,8 +1010,14 @@ impl Helper {
                 Route::Swallow
             }
             ServerMessage::ScreenAnswer(answer) => {
-                // An answer with no start before it: the request in flight is its own.
-                if self.busy.as_ref().is_some_and(|w| w.suggestion_id.is_none()) {
+                // An answer with no start before it: the request in flight is its own (and it is answered).
+                if let Some(waiting) = self.busy.as_mut().filter(|w| w.suggestion_id.is_none()) {
+                    waiting.suggestion_id = Some(answer.suggestion_id.clone());
+                    let window = waiting.window.clone();
+                    self.sources.push_back((answer.suggestion_id.clone(), window));
+                    while self.sources.len() > KEPT_ANSWERS {
+                        self.sources.pop_front();
+                    }
                     self.about_last(&answer.suggestion_id);
                 }
                 self.answered(answer);
@@ -2748,7 +2754,13 @@ mod tests {
         h.remember(look, Some(other.clone()), None, now);
         h.route(&start("s-2", SuggestionKind::ScreenHelp));
         assert_eq!(h.route(&ServerMessage::ScreenAnswer(Box::new(change_answer("s-1")))), Route::Answer { looked_at: Some(window) });
-        assert_eq!(h.route(&ServerMessage::ScreenAnswer(Box::new(change_answer("s-2")))), Route::Answer { looked_at: Some(other) });
+        assert_eq!(h.route(&ServerMessage::ScreenAnswer(Box::new(change_answer("s-2")))), Route::Answer { looked_at: Some(other.clone()) });
+        // An answer with no start before it is the request in flight's own.
+        h.begin(now).unwrap();
+        h.source(Some(other.clone()));
+        assert_eq!(h.route(&ServerMessage::ScreenAnswer(Box::new(change_answer("s-3")))), Route::Answer { looked_at: Some(other) });
+        assert!(h.state(true).asks_again.contains(&"s-3".to_string()));
+        assert!(!h.is_busy(), "answered");
     }
 
     #[test]

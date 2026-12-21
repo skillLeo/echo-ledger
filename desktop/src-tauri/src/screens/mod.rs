@@ -423,10 +423,13 @@ impl Screens {
     /// when no recording captures screens, or its screens are off; a sample that finds them held drops it, and the reply
     /// says it wasn't kept, as it does when the recording ends first.
     pub fn keep_frame(&self, frame: platform::Frame, reply: KeepReply) -> bool {
-        let recording = {
+        // Given while the recording is held: one that ends meanwhile finds it at its capture's end and drops it.
+        let before = {
             let running = lock(&self.running);
             match running.as_ref() {
-                Some(running) if !self.live.off.load(Ordering::SeqCst) => running.recording.clone(),
+                Some(running) if !self.live.off.load(Ordering::SeqCst) => {
+                    lock(&self.live.given).replace(Given { recording: running.recording.clone(), frame, reply })
+                }
                 _ => {
                     // No reply: the person hears why at once.
                     reply.unsaid();
@@ -434,7 +437,6 @@ impl Screens {
                 }
             }
         };
-        let before = lock(&self.live.given).replace(Given { recording, frame, reply });
         drop(before);
         true
     }
