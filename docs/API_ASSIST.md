@@ -493,8 +493,11 @@ downgrade: `max → deep → balanced → fast → captions_only`, with `reason`
 - The app reports when a suggestion was first drawn with `POST /api/assist/sessions/{id}/suggestions/{suggestionId}/action`
   `{"action": "shown", "render_ms": 412, "e2e_ms": 1480}`: `render_ms` from the relay's `suggestion_start` to the first
   text on screen, `e2e_ms` (since V23-25 / V23-31) from the other side's last voiced sound to the first word painted;
-  whole ms, 0 to 600,000, each optional. The first ones sent stay, and `shown` never changes what the person did with
-  the suggestion (before V23-31 the server answered `shown` with 422).
+  whole ms, 0 to 600,000, each optional. The desktop app (V23-25) adds `e2e_ms` when it knows it: from the other side's
+  last voiced moment (their audio above about -36 dBFS) to the first word painted, numbers only. It is left out when
+  either moment is unknown or the gap is over a minute; a server that does not read it ignores it (unknown fields are
+  dropped). The first ones sent stay, and `shown` never changes what the person did with the suggestion (before V23-31
+  the server answered `shown` with 422).
 
 Rules: a suggestion is never triggered from the `me` channel; a speculative start on an `other` partial that looks
 like a question (≥ 128 ms of silence) is cancelled and restarted if they keep talking within 700 ms; a balanced draft
