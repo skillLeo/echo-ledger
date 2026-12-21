@@ -1,4 +1,10 @@
-# Live Assist contract — revision 1.9.0-u (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20)
+# Live Assist contract — revision 1.9.0-w (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22)
+
+1.9.0-w (V23-32, names heard right; built on 1.9.0-v): the session's start and token refresh gain `captions` (see
+"Captions that hear the prep's names"), and the session's own `stt` block gains `keyterms`: the prep's names and terms,
+merged with its project's and the server's own key terms, at most 100. `POST /api/stt/token` for the recording a
+running Call Assistant session sits beside carries them too, and on AssemblyAI ends a line after at least 128 ms of
+silence instead of 80. Additions only: an app that ignores them loses nothing.
 
 1.9.0-u: spoken answers (pack 2.2.0: V23-05's pack 2.0 with V23-19's preparation of pack 2.1; Me's preparation
 sits in its own tag too). The rules are plain sentences in XML tags; every piece of the
@@ -277,7 +283,9 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
    "transport": "relay",
    "relay": {"url": "wss://relay.example/v1/assist", "token": "…", "expires_at": "…"},
    "http": null,
-   "stt": {"provider": "soniox", "ws_url": "…", "token": "…", "expires_at": "…", "translate_other": true},
+   "stt": {"provider": "soniox", "ws_url": "…", "token": "…", "expires_at": "…", "translate_other": true,
+           "keyterms": ["Mehran Foods", "Sara Khan", "Laravel"]},
+   "captions": null,
    "plan": {"modes": ["fast", "balanced"], "seconds_left": 31200, "seconds_total": 36000}}
   ```
   `plan`: the session's modes and its allowance, live or Practice's: `seconds_left` this month (this session's time so
@@ -307,9 +315,26 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   `auto_saved` is true when the session started from a prep: that call gets no after-call card. `recording_session_id`
   links the recording made at the same time (a session in status `recording` of this device). Practice:
   `"practice": true` without `recording_session_id`; the AI asks the questions.
+  **Captions that hear the prep's names (since 1.9.0-w, V23-32).** Names, company names and tool words are the words
+  most often misheard. The server takes up to 100 key terms from the prep: its names first (the company, the
+  interviewer or client, how the person introduces themself), then its project's and the server's own key terms, then
+  the names and terms its preparation and files use most (Laravel, React, AWS, Node.js, Karachi), each once (case
+  aside), each at most 50 characters and 5 words. Never a sentence or any other words of the person's files. `stt.keyterms`
+  carries them for the session's own captions (pass them to the provider's key terms where it takes them; `[]`
+  without a prep or project terms). A live session beside a recording gets `captions` (else `null`; Practice is always
+  `null`):
+  ```json
+  "captions": {"keyterms": ["Mehran Foods", "Sara Khan", "Acme Holdings", "Laravel"],
+               "assemblyai": {"update": {"type": "UpdateConfiguration", "keyterms_prompt": ["Mehran Foods", "…"], "min_turn_silence": 128},
+                              "restore": {"type": "UpdateConfiguration", "keyterms_prompt": ["Acme Holdings"], "min_turn_silence": 80}}}
+  ```
+  Send `update` as a text frame on the recording's open AssemblyAI captions streams when the session starts, and
+  `restore` when it ends (the project's and the server's terms and the server's own turn silence again).
+  `assemblyai` is `null` when the recording's captions run on another engine. Captions tokens minted while the
+  session runs (`POST /api/stt/token` with the recording's `session_id`) already carry the terms and the 128 ms.
 - Final turns: for the `other` channel the apps send the relay's `turn_id` as the turn's `client_ref`, so the report
   pairs each hint with its question; `me` turns use the app's own ref.
-- `POST /api/assist/sessions/{id}/token` → `200` with new `relay` and `stt` blocks and (since 1.9.0-r) `plan`, as at the
+- `POST /api/assist/sessions/{id}/token` → `200` with new `relay` and `stt` blocks, (since 1.9.0-w) `captions` and (since 1.9.0-r) `plan`, as at the
   start with what is left now (`stt` may be `null` when captions
   are down right now; the refresh still succeeds and the app asks again in 30 s, showing that captions are paused) (tokens last at most 15 minutes;
   apps refresh 2 minutes early and on a relay `error.code = "token_expired"`). In HTTP mode it answers `transport`,

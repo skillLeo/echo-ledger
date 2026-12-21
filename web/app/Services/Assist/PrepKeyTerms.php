@@ -72,7 +72,9 @@ final class PrepKeyTerms
      */
     public function merged(?AssistPrep $prep, ?Client $client): array
     {
-        $client ??= $prep?->client_id !== null ? Client::query()->find($prep->client_id) : null;
+        // The prep's own project, when it uses it; only one of the person's own in its workspace.
+        $client ??= $prep?->client_id !== null && $prep->use_project !== false
+            ? Client::query()->withoutGlobalScopes()->where('workspace_id', $prep->workspace_id)->where('user_id', $prep->user_id)->find($prep->client_id) : null;
 
         return self::cap([
             ...($prep !== null ? $this->names($prep) : []),
@@ -199,42 +201,50 @@ final class PrepKeyTerms
     public static function candidates(string $text): array
     {
         $out = [];
-        // Sentences, then their words: a capitalised word that starts a sentence is no name by itself.
+        // Sentences, then their words: a capitalised word that starts a sentence is no name by itself ("Tell", "The"),
+        // but it is the start of one that runs on ("Sara Khan joined", "Ayesha Malik.").
         foreach (preg_split('/(?<=[.!?])\s+|\n+|[•·|;:()\[\]"“”]+/u', $text) ?: [] as $sentence) {
-            $words = preg_split('/[\s,]+/u', trim($sentence)) ?: [];
+            $words = preg_split('/\s+/u', trim($sentence)) ?: [];
             $run = [];
+            $fromStart = false;
             foreach ($words as $i => $raw) {
-                $word = (string) preg_replace("/['’]s$/u", '', rtrim(ltrim($raw, "'’-–"), ".!?'’-–"));
+                // A comma ends a name: "Karachi, Pakistan" is two.
+                $comma = str_ends_with($raw, ',');
+                $word = (string) preg_replace("/['’]s$/u", '', rtrim(ltrim($raw, "'’-–"), ".,!?'’-–"));
                 $tool = preg_match('/^(?:[A-Za-z][A-Za-z0-9]*(?:\.(?:js|ts|io|NET|net))|\.NET|C#|C\+\+|F#|[A-Z][a-z]*[A-Z][A-Za-z0-9]*|[a-z]+[A-Z][A-Za-z0-9]*|[A-Z][A-Z0-9]{1,5}s?)$/u', $word) === 1;
-                $proper = preg_match('/^\p{Lu}[\p{Ll}\p{Lu}0-9]+$/u', $word) === 1 && $i > 0;
+                $proper = preg_match('/^\p{Lu}[\p{Ll}\p{Lu}0-9]+$/u', $word) === 1;
                 if ($word === '' || ! ($tool || $proper) || in_array(mb_strtolower($word), self::COMMON, true)) {
-                    self::flush($run, $out);
+                    self::flush($run, $out, $fromStart);
                 } elseif ($tool) {
                     // A tool word stands alone; proper words may run together into one name (at most 3).
-                    self::flush($run, $out);
+                    self::flush($run, $out, $fromStart);
                     $out[] = $word;
                 } else {
+                    if ($run === []) {
+                        $fromStart = $i === 0;
+                    }
                     $run[] = $word;
-                    if (count($run) === 3) {
-                        self::flush($run, $out);
+                    if (count($run) === 3 || $comma) {
+                        self::flush($run, $out, $fromStart);
                     }
                 }
             }
-            self::flush($run, $out);
+            self::flush($run, $out, $fromStart);
         }
 
         return $out;
     }
 
     /**
-     * The proper words gathered in [$run] as one name, when it is one; [$run] starts again.
+     * The proper words gathered in [$run] as one name, when it is one; a single word that started its sentence is not.
+     * [$run] starts again.
      *
      * @param  list<string>  $run
      * @param  list<string>  $out
      */
-    private static function flush(array &$run, array &$out): void
+    private static function flush(array &$run, array &$out, bool $fromStart): void
     {
-        if ($run !== [] && self::isTerm($term = implode(' ', $run))) {
+        if ($run !== [] && ! ($fromStart && count($run) === 1) && self::isTerm($term = implode(' ', $run))) {
             $out[] = $term;
         }
         $run = [];
