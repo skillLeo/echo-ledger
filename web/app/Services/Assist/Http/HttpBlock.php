@@ -22,7 +22,7 @@ final class HttpBlock
     /** The relay's `ready.features` that HTTP mode has too (not `plan_limits`: the plan claims are the relay's). */
     public const FEATURES = ['go_deeper', 'me_speaking', 'task_lines_v2', 'prep', 'prepared', 'opening', 'practice_feedback'];
 
-    /** The rewrite messages it takes. */
+    /** The rewrite messages it takes (`deeper` only where Go deeper runs: rewrites()). */
     public const REWRITES = ['regenerate', 'shorter', 'detailed', 'deeper', 'formal', 'simpler', 'humanize', 'translate'];
 
     public function __construct(
@@ -60,8 +60,22 @@ final class HttpBlock
             // What this server's HTTP mode does beyond protocol 1, as the relay's `ready.features` (since 1.10.0): the
             // apps send `go_deeper` and `me_speaking` only where it is listed.
             'features' => self::FEATURES,
-            'rewrites' => self::REWRITES,
+            'rewrites' => $this->rewrites($session),
         ];
+    }
+
+    /**
+     * The rewrites the session's card offers: all of them, but `deeper` only on a plan with Go deeper's Standard or
+     * Best tier and never in Practice, so no button is there that could only say no.
+     *
+     * @return list<string>
+     */
+    private function rewrites(AssistSession $session): array
+    {
+        $tiers = $this->plans->tiers($session->workspace_id, $session->user_id);
+        $deeper = ! $session->practice && array_intersect(['standard', 'best'], $tiers) !== [];
+
+        return array_values(array_filter(self::REWRITES, fn (string $rewrite): bool => $deeper || $rewrite !== 'deeper'));
     }
 
     /** `https://<server>/api/assist/sessions/{id}/live`, from the server's own address, never the request's. */

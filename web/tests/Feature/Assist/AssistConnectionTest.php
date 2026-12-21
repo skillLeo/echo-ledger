@@ -279,6 +279,20 @@ describe('starting a session in HTTP mode', function () {
             ->assertJsonPath('transport', 'http')->assertJsonPath('relay', null)->assertJsonPath('http.ready.session_id', $id);
     });
 
+    it('offers the deeper rewrite only where Go deeper runs: not on Free, not in Practice', function () {
+        app(SettingsRepository::class)->set('assist.connection', AssistTransport::SHARED);
+        $rewrites = fn (string $plan, bool $practice): array => $this->api(Fx::token(assistPerson($plan)))
+            ->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'fast', 'practice' => $practice, 'transports' => ['http']])
+            ->assertCreated()->json('http.ready.rewrites');
+        $all = ['regenerate', 'shorter', 'detailed', 'deeper', 'formal', 'simpler', 'humanize', 'translate'];
+        $none = array_values(array_diff($all, ['deeper']));
+
+        expect($rewrites('pro', false))->toBe($all)
+            ->and($rewrites('business', false))->toBe($all)
+            ->and($rewrites('free', false))->toBe($none)
+            ->and($rewrites('pro', true))->toBe($none);
+    });
+
     it('answers transport relay with the relay block for an app that knows both, while the relay is up', function () {
         app(RelayHealth::class)->record(['ok' => true]);
         $this->api(Fx::token(assistPerson('pro')))->postJson('/api/assist/sessions', ['platform' => 'desktop', 'practice' => true, 'transports' => ['http', 'relay']])

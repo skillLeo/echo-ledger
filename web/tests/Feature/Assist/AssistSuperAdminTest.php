@@ -109,7 +109,7 @@ it('gives a super admin\'s HTTP-mode session the mode asked for, never captions 
     $id = $this->api(Fx::token($device))->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'deep', 'transports' => ['http']])
         ->assertCreated()->assertJsonPath('transport', 'http')->assertJsonPath('plan.seconds_left', null)->json('session.id');
 
-    expect(app(ModeChoice::class)->choose(assistSessionOf($id), 'deep'))->toBe(['mode' => 'deep', 'cause' => ModeChoice::CAUSE_REQUESTED]);
+    expect(app(ModeChoice::class)->choose(assistSessionOf($id), 'deep'))->toMatchArray(['mode' => 'deep', 'cause' => ModeChoice::CAUSE_REQUESTED]);
 });
 
 it('sends no 80% alert about a super admin, and still alerts about a customer', function () {
