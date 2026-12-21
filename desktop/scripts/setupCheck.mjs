@@ -1,7 +1,8 @@
 // V23-27: Check my setup in the main window (the Assistant page's Your setup row, the check running with both meters,
-// passing, failing with its fixes, and passing with the speakers heard in the microphone), at 1024 × 700; and the Call Assistant card during a call with "I can't hear the
-// other person yet" (Fix it), Your notes while the connection is down, and headphones suggested, card v2 and the card
-// before it, 560 × 440. English and Urdu, light and dark, window only, into
+// passing, failing with its fixes, and passing with the speakers heard in the microphone with its headphones tip), at
+// 1024 × 700; and the Call Assistant card during a call with "I can't hear the other person yet" (Fix it), the line after
+// Fix it on a Mac (Try again) and on Windows (choose the speakers), Your notes while the connection is down, and
+// headphones suggested, card v2 and the card before it, 560 × 440. English and Urdu, light and dark, window only, into
 // docs/design/screens/desktop/setup-check/<lang>-<theme>-<scene>.png (or the folder given). The run fails when a scene
 // doesn't show, an Urdu window isn't right to left, a banned word shows, or the check's buttons move between running
 // and done.
@@ -115,7 +116,7 @@ try {
 
       // The card during a call.
       for (const cardName of ["v2", "v1"]) {
-        for (const view of ["silent", "notes", "headphones"]) {
+        for (const view of ["silent", "fix-mac", "fix-windows", "notes", "headphones"]) {
           const scene = `card-${cardName}-${view}`;
           if (!wanted(view) && !wanted(scene)) continue;
           const page = await browser.newPage({ viewport: { width: 560, height: 440 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
@@ -125,8 +126,19 @@ try {
           const card = page.locator("[data-testid=assist-card]").first();
           await card.waitFor({ timeout: 60_000 });
           await page.evaluate(() => document.fonts.ready);
-          const must = { silent: "assist-other-silent", notes: "assist-offline", headphones: "assist-headphones" }[view];
+          const must = { silent: "assist-other-silent", "fix-mac": "assist-other-silent", "fix-windows": "assist-other-silent", notes: "assist-offline", headphones: "assist-headphones" }[view];
           await page.locator(`[data-testid=${must}]`).waitFor({ timeout: 10_000 }).catch(() => problems.push(`${label(scene)}: ${must} didn't show`));
+          if (view === "fix-mac" || view === "fix-windows") {
+            // Fix it pressed (the settings it opens are the system's, not in the picture): the line it leaves.
+            const line = page.locator("[data-testid=assist-other-silent]");
+            await line.getByRole("button", { name: say("Fix it") }).click();
+            const words = view === "fix-mac" ? "I can't hear the other person yet. Once you've allowed it, press Try again."
+              : "I can't hear the other person yet. Choose the speakers or headset your call plays through.";
+            await page.waitForFunction((w) => document.querySelector("[data-testid=assist-other-silent]")?.textContent?.includes(w), say(words), { timeout: 5_000 })
+              .catch(() => problems.push(`${label(scene)}: the line after Fix it didn't show`));
+            const button = view === "fix-mac" ? say("Try again") : say("Fix it");
+            if ((await line.getByRole("button").allInnerTexts()).join() !== button) problems.push(`${label(scene)}: the wrong button after Fix it`);
+          }
           if (view === "notes") {
             await card.getByRole("button", { name: say("Your notes") }).click();
             await page.locator("[data-testid=assist-notes]").waitFor({ timeout: 5_000 }).catch(() => problems.push(`${label(scene)}: the notes didn't open`));

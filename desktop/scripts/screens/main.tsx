@@ -961,6 +961,9 @@ if (params.get("assistant") === "1") {
     }, 1500);
   });
   commands.assist_setup_check_stop = () => null;
+  // The core's own run numbers (assist_setup_check_start): 1, 2, …
+  let setupRuns = 0;
+  commands.assist_setup_check_start = () => ++setupRuns;
   const tiers = free ? ["light"] : pro ? ["light", "standard"] : ["light", "standard", "best"];
   commands.entitlements_get = () => {
     const e = entitlementsHere();
@@ -1220,8 +1223,10 @@ async function render() {
     return;
   }
   if (screen === "controls-assist-lines") {
-    // The card during a call (V23-27): "&view=silent", nothing from the other side yet; "&view=notes", the connection
-    // down with Your notes; "&view=headphones", the speakers heard in the microphone. "&lang=ur": the card speaks Urdu.
+    // The card during a call (V23-27): "&view=silent", nothing from the other side yet; "&view=fix-mac" and
+    // "&view=fix-windows", the same on a Mac (Fix it, then Try again) or on Windows (Fix it, choose the speakers);
+    // "&view=notes", the connection down with Your notes; "&view=headphones", the speakers heard in the microphone.
+    // "&lang=ur": the card speaks Urdu.
     if (params.get("lang") === "ur") localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
     const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
     const { emit } = await import("@tauri-apps/api/event");
@@ -1239,7 +1244,8 @@ async function render() {
           ask: ["Can you send the API keys today?", "Who signs off phase two?"] });
         await emit("assist:message", { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced"], resumed: false, practice: false,
           meeting_type: "existing_client", rewrites: ["regenerate", "shorter", "detailed", "deeper"], thinking: { level: "less", model: "claude-haiku-5-5", first_words_ms: { less: 800, medium: 1500, more: 3000, measured: true } } });
-        if (view === "silent") await emit("assist:message", { type: "other_silent", on: true });
+        if (view === "silent" || view === "fix-mac") await emit("assist:message", { type: "other_silent", on: true, can_retry: true });
+        if (view === "fix-windows") await emit("assist:message", { type: "other_silent", on: true, can_retry: false });
         if (view === "notes") await emit("assist:message", { type: "offline", on: true });
         if (view === "headphones") await emit("assist:message", { type: "headphones" });
       })();
