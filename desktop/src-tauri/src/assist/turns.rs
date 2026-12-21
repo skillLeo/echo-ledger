@@ -202,6 +202,11 @@ impl Speech {
         self.other_voiced.map(|at| (now.saturating_duration_since(at).as_millis() as u64).min(MAX_SILENCE_MS))
     }
 
+    /// The other side was voiced at least once (V23-27: until then the card may say it can't hear them).
+    pub fn other_heard(&self) -> bool {
+        self.other_voiced.is_some()
+    }
+
     /// The other side's last voiced moment on the wall clock (ms): `e2e_ms` counts from it to the first word painted.
     pub fn other_voiced_wall_ms(&self) -> Option<u64> {
         self.other_voiced_wall_ms

@@ -4123,6 +4123,44 @@ pub fn assist_answer_language_set(app: AppHandle, prep_id: String, language: Opt
     Ok(saved.assist_answer_languages.get(&prep_id).cloned())
 }
 
+/// "Check my setup" (V23-27): about 20 s of both sides' levels for the meters (`assist:setup_level`, to the main window
+/// only), then what was heard. Local only: nothing is recorded or sent, and no minutes are used. `run` names this check
+/// (a number the window never used before), so its Stop never stops another. Refused (`setup_check_busy`) while a
+/// recording, a dictation, a voice note, a Call Assistant session, a test recording or another check runs.
+#[tauri::command]
+pub async fn assist_setup_check(app: AppHandle, run: u64) -> AppResult<crate::assist::setup_check::SetupResult> {
+    use crate::assist::setup_check::{self as check, Begin};
+    let state = app.state::<AppState>();
+    let busy = state.capture.is_recording()
+        || crate::dictation::is_active(&app)
+        || crate::assist::voice_note::recording()
+        || state.assist.session_id().is_some()
+        || state.capture_test.load(std::sync::atomic::Ordering::SeqCst);
+    let begun = if busy || run == 0 { Begin::Busy } else { check::begin_after_stop(run, check::STOPPING_WAIT).await };
+    match begun {
+        Begin::Started => {}
+        Begin::Stopped => return Ok(check::not_run()),
+        Begin::Busy => return Err(AppError::coded("setup_check_busy", serde_json::json!({"text": "Finish the call or recording first, then check your setup."}))),
+    }
+    let emitter = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let headphones = crate::audio::devices::headphones_now();
+        check::run(run, headphones, |levels| {
+            let _ = emitter.emit_to(crate::lifecycle::MAIN, check::EVENT, levels);
+        })
+    })
+    .await
+    .map_err(|e| AppError::msg(e.to_string()))?
+    .map_err(AppError::Audio)
+}
+
+/// Stops "Check my setup" run `run` now (its page closed, Stop, or run again), or keeps it from beginning: it answers
+/// with what it heard so far.
+#[tauri::command]
+pub fn assist_setup_check_stop(run: u64) {
+    crate::assist::setup_check::stop(Some(run));
+}
+
 /// A voice note for a box starts: the microphone, its level as `voice_note:level`, and `voice_note:full` when it
 /// reaches the server's longest (`longest_secs`, the plan's `voice_seconds`).
 #[tauri::command]
@@ -4358,6 +4396,10 @@ pub fn privacy_settings_url(kind: &str, macos: bool) -> Option<&'static str> {
         ("microphone", true) => Some("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"),
         // System Audio Recording has a pane of its own (macOS 14.4+).
         ("system_audio", true) => Some("x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture"),
+        // The other side of a call (V23-27's Fix it and setup check): on a Mac, System Audio Recording; on Windows, the
+        // sound output, where the call's speakers or headphones are chosen.
+        ("call_audio", true) => Some("x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture"),
+        ("call_audio", false) => Some("ms-settings:sound"),
         ("screen", true) => Some("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"),
         ("screen", false) => Some("ms-settings:privacy-graphicscapturewithoutborder"),
         ("automation", true) => Some("x-apple.systempreferences:com.apple.preference.security?Privacy_Automation"),
