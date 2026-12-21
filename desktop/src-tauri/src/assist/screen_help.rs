@@ -450,9 +450,9 @@ pub struct HelpState {
     pub busy: bool,
     pub folder: Option<FolderView>,
     pub pinned: Vec<String>,
-    /// The answers whose new files were applied (Undo shows for them).
+    /// The answers applied (Undo shows for them).
     pub applied: Vec<String>,
-    /// The answers whose new files can be applied to the connected folder.
+    /// The answers whose edits can be applied to the connected folder.
     pub appliable: Vec<String>,
     /// Exactly what Apply writes for each answer (shown before Apply), with its hash, which Apply must name.
     pub apply_files: Vec<ApplyView>,
@@ -489,25 +489,31 @@ pub struct FolderView {
     pub capped: bool,
 }
 
-/// What Apply writes for one answer, as the panel shows it before Apply.
+/// What Apply writes for one answer: the files (each new or changed) and the hash Apply must name. The panel shows the
+/// change itself from [`preview`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ApplyView {
     pub id: String,
     pub hash: String,
-    pub files: Vec<NewFile>,
+    pub files: Vec<ApplyFile>,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize)]
-pub struct NewFile {
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ApplyFile {
     pub path: String,
-    pub text: String,
+    /// A new file (`find` empty), else a change to a file the folder has.
+    pub new: bool,
 }
 
-/// The path only: never the code.
-impl std::fmt::Debug for NewFile {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "NewFile({})", self.path)
+/// Each file the edits touch, once, in order (pure): new when its first edit makes it.
+pub fn apply_files(edits: &[Edit]) -> Vec<ApplyFile> {
+    let mut out: Vec<ApplyFile> = Vec::new();
+    for e in edits {
+        if !out.iter().any(|f| f.path == e.path) {
+            out.push(ApplyFile { path: e.path.clone(), new: e.find.is_empty() });
+        }
     }
+    out
 }
 
 /// A short hash of exactly these edits (pure): each path, find and replace with their lengths, SHA-256.
@@ -755,7 +761,7 @@ impl Helper {
         }
     }
 
-    /// An answer came: the new files it plans are kept for Apply, the looks left for the panel.
+    /// An answer came: its edits are kept for Apply, the looks left for the panel.
     pub fn answered(&mut self, answer: &ScreenAnswer) {
         self.finish(&answer.suggestion_id);
         if !self.ids.contains(&answer.suggestion_id) {
@@ -763,10 +769,10 @@ impl Helper {
         }
         self.supported = Some(true);
         self.looks_left = answer.looks_left;
-        // New files only, and only what the panel shows ([`ApplyView`]): the relay's new files when the request went with
-        // the folder, else the new files the answer plans. An edit of an existing file is never applied (Copy only).
+        // Only what the panel shows ([`ApplyView`], [`preview`]): the relay's edits (changes and new files) when the
+        // request went with the folder, else the new files the answer plans.
         let from_relay = self.with_folder_ids.contains(&answer.suggestion_id) && !answer.edits.is_empty();
-        let files: Vec<Edit> = if from_relay { answer.edits.iter().filter(|e| e.find.is_empty()).cloned().collect() } else { new_files(answer) };
+        let files: Vec<Edit> = if from_relay { answer.edits.clone() } else { new_files(answer) };
         if !files.is_empty() {
             self.edits.push_back((answer.suggestion_id.clone(), files));
             while self.edits.len() > KEPT_ANSWERS {
@@ -813,7 +819,7 @@ impl Helper {
             applied: self.done.iter().map(|d| d.id.clone()).collect(),
             appliable: if self.folder.is_some() { self.edits.iter().map(|(id, _)| id.clone()).collect() } else { Vec::new() },
             apply_files: if self.folder.is_some() {
-                self.edits.iter().map(|(id, e)| ApplyView { id: id.clone(), hash: edits_hash(e), files: e.iter().map(|e| NewFile { path: e.path.clone(), text: e.replace.clone() }).collect() }).collect()
+                self.edits.iter().map(|(id, e)| ApplyView { id: id.clone(), hash: edits_hash(e), files: apply_files(e) }).collect()
             } else {
                 Vec::new()
             },
@@ -852,21 +858,11 @@ pub fn default_window(listed: &[Pickable], person_shares: bool) -> Option<Picked
     listed.iter().find(|p| p.meeting).map(|p| to(p, Kind::Meeting))
 }
 
-/// The request for one look (pure): always a press of the person's (`tap`); a picture is never sent on its own. A typed
-/// question carries the connected project's file names that may matter (names only) within the relay's 4,000
-/// characters; `project` carries the files the person pinned.
-pub fn request(question: &str, frame: Option<Encoded>, window: Option<&Picked>, names: &[String], project: Option<ScreenProject>) -> ScreenHelp {
+/// The request for one look (pure): always a press of the person's (`tap`); a picture is never sent on its own. The
+/// question goes as typed; `project` carries the connected folder's files for this look ([`Folder::files_for`]).
+pub fn request(question: &str, frame: Option<Encoded>, window: Option<&Picked>, project: Option<ScreenProject>) -> ScreenHelp {
     let typed: String = question.trim().chars().take(MAX_QUESTION).collect();
-    let question = (!typed.is_empty()).then(|| {
-        let mut out = typed;
-        if !names.is_empty() {
-            let note = format!("\n\nFiles in my project that may matter: {}.", names.join(", "));
-            if out.chars().count() + note.chars().count() <= MAX_QUESTION {
-                out.push_str(&note);
-            }
-        }
-        out
-    });
+    let question = (!typed.is_empty()).then_some(typed);
     let frame = frame.zip(window).map(|(f, w)| ScreenFrame {
         media_type: "image/jpeg".into(),
         data: f.data,
@@ -879,22 +875,6 @@ pub fn request(question: &str, frame: Option<Encoded>, window: Option<&Picked>, 
         },
     });
     ScreenHelp { question, turn_id: None, intent: "auto".into(), trigger: "tap".into(), frame, project }
-}
-
-/// The pinned files as the relay takes them (pure): at most 8 and 48 KB of text in all, whole files only.
-pub fn pinned_files(files: Vec<(String, String)>) -> Vec<ScreenFile> {
-    const MOST_FILES: usize = 8;
-    const MOST_BYTES: usize = 48 * 1024;
-    let mut out = Vec::new();
-    let mut bytes = 0;
-    for (path, text) in files.into_iter().take(MOST_FILES) {
-        if path.chars().count() > 300 || bytes + text.len() > MOST_BYTES {
-            continue;
-        }
-        bytes += text.len();
-        out.push(ScreenFile { path, text });
-    }
-    out
 }
 
 // ---- The app's side ----------------------------------------------------------------------------------------------
@@ -1087,7 +1067,6 @@ pub fn take_look(
     window: Option<(Target, &Picked)>,
     tab_on_test: bool,
     question: &str,
-    names: &[String],
     project: Option<ScreenProject>,
     closer: bool,
     read_text: &dyn Fn(&[u8]) -> Option<String>,
@@ -1120,7 +1099,7 @@ pub fn take_look(
         || text.as_ref().is_some_and(|t| t.as_deref().is_some_and(looks_secret));
     let unread = matches!(text, Some(None));
     let with_folder = project.is_some();
-    let ready = Box::new(Ready { message: request(question, frame, window.map(|(_, p)| p), names, project), luma, with_folder });
+    let ready = Box::new(Ready { message: request(question, frame, window.map(|(_, p)| p), project), luma, with_folder });
     if secret {
         Looked::AskFirst(Ask::Secret, ready)
     } else if unread {
@@ -1260,11 +1239,12 @@ pub fn look_with(app: &AppHandle, _trigger: Trigger, question: &str, how: Look) 
         }
     };
     let title = found.as_ref().map(|(_, p)| p.title.clone()).unwrap_or_default();
-    // Names only from the folder's list (no file is read for them); the pinned files go whole.
-    let names = folder.as_ref().map(|f| f.names_for(question, &title, &pinned)).unwrap_or_default();
-    let project = folder.as_ref().map(|f| ScreenProject { connected: true, files: pinned_files(f.read_all(&pinned)) });
+    // The pinned files and the ones the window and the question name, whole (never a secret's): none, and the look goes
+    // without the folder (a plain look, not a Go deeper).
+    let files = folder.as_ref().map(|f| f.files_for(question, &title, &pinned)).unwrap_or_default();
+    let project = (!files.is_empty()).then_some(ScreenProject { connected: true, files });
     let app_state = app.state::<crate::AppState>();
-    let looked = take_look(app_state.screens.system(), found.as_ref().map(|(t, p)| (*t, p)), tab_on_test, question, &names, project, how.closer, &crate::screens::ocr::read_picture_whole);
+    let looked = take_look(app_state.screens.system(), found.as_ref().map(|(t, p)| (*t, p)), tab_on_test, question, project, how.closer, &crate::screens::ocr::read_picture_whole);
     match looked {
         Looked::Refused(why) => fail(why),
         // A password or a key, or text that couldn't be checked: the card asks before anything goes.
@@ -1727,7 +1707,29 @@ pub fn check(app: &AppHandle, request_id: &str) -> Option<String> {
     }
 }
 
-/// The person's Apply: the answer's new files written to the connected folder, all or none, with an Undo snapshot.
+/// What Apply would write for an answer, before it is applied (the panel's diff), with the hash Apply names.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Preview {
+    pub hash: String,
+    /// Each file as it is now and after the change; none when it can't be applied as the files are now.
+    pub files: Vec<super::project::FileChange>,
+    /// Why it can't be applied as the files are now (the panel shows the edits with Copy only then).
+    pub reason: Option<String>,
+}
+
+/// The diff of an answer's edits against the connected folder as it is now (reads the files, writes nothing).
+pub fn preview(app: &AppHandle, request_id: &str) -> AppResult<Preview> {
+    folder_allowed(app)?;
+    let (folder, edits) = folder_and_edits(app, request_id)?;
+    let hash = edits_hash(&edits);
+    Ok(match folder.preview(&edits) {
+        Ok(files) => Preview { hash, files, reason: None },
+        Err(reason) => Preview { hash, files: Vec::new(), reason: Some(reason) },
+    })
+}
+
+/// The person's Apply: the answer's edits written to the connected folder, all or none, after a copy of every file
+/// they replace in `.echoledger/undo/` (Undo puts it back).
 pub fn apply(app: &AppHandle, request_id: &str, shown: &str, confirmed: bool) -> AppResult<Vec<String>> {
     if !valid_id(request_id) {
         return Err(AppError::msg(NOTHING_TO_APPLY));
@@ -1949,7 +1951,7 @@ mod tests {
                 sizes.borrow_mut().push(image.width());
                 text.clone()
             };
-            let looked = take_look(&system, Some((Target::Window(1), &window)), false, question, &[], None, closer, &read);
+            let looked = take_look(&system, Some((Target::Window(1), &window)), false, question, None, closer, &read);
             (looked, sizes.into_inner())
         };
         // Read from the full-size picture (the content area, 2,160 px wide), not the one that goes (1,280 px).
@@ -1970,9 +1972,9 @@ mod tests {
         // The window's title, before anything is captured.
         let exam = Picked { title: "CoderPad Interview".into(), ..editor_window() };
         let never = |_: &[u8]| -> Option<String> { panic!("never captured") };
-        assert!(matches!(take_look(&system, Some((Target::Window(1), &exam)), false, "", &[], None, false, &never), Looked::Refused(ASSESSMENT_REFUSED)));
+        assert!(matches!(take_look(&system, Some((Target::Window(1), &exam)), false, "", None, false, &never), Looked::Refused(ASSESSMENT_REFUSED)));
         // A typed question alone: no picture, no text to read.
-        assert!(matches!(take_look(&system, None, false, "Write a query for unpaid orders", &[], None, false, &never), Looked::Ready(_)));
+        assert!(matches!(take_look(&system, None, false, "Write a query for unpaid orders", None, false, &never), Looked::Ready(_)));
     }
 
     #[test]
@@ -1980,8 +1982,8 @@ mod tests {
         let system = Shows(640, 400);
         let window = editor_window();
         let read = |_: &[u8]| Some(format!("{}_{}_{}", "sk", "live", "0123456789abcdefghij"));
-        let Looked::AskFirst(ask, ready) = take_look(&system, Some((Target::Window(1), &window)), false, "Why does this fail?", &[], None, true, &read) else { panic!() };
-        let sent = ClientMessage::ScreenHelp(Box::new(request("Why does this fail?", None, None, &[], None))).frame(1);
+        let Looked::AskFirst(ask, ready) = take_look(&system, Some((Target::Window(1), &window)), false, "Why does this fail?", None, true, &read) else { panic!() };
+        let sent = ClientMessage::ScreenHelp(Box::new(request("Why does this fail?", None, None, None))).frame(1);
         let mut h = on_helper();
         let picture = ready.message.frame.as_ref().map(|f| f.data.clone());
         h.hold(ask, *ready);
@@ -1992,7 +1994,7 @@ mod tests {
         assert_ne!(ClientMessage::ScreenHelp(Box::new(held.ready.message)).frame(1), sent);
         assert!(h.take_held().is_none(), "sent once");
         // Dropped, another window picked, another look started or screen help off: nothing is held.
-        let again = || match take_look(&system, Some((Target::Window(1), &window)), false, "", &[], None, false, &read) {
+        let again = || match take_look(&system, Some((Target::Window(1), &window)), false, "", None, false, &read) {
             Looked::AskFirst(ask, ready) => (ask, *ready),
             other => panic!("{other:?}"),
         };
@@ -2230,15 +2232,22 @@ mod tests {
     }
 
     #[test]
-    fn only_the_new_files_shown_are_applied_and_only_from_a_request_with_the_folder() {
-        // A request sent with the folder connected: its answer's new files are kept; an edit of an existing file never.
+    fn the_relay_s_edits_are_kept_only_from_a_request_with_the_folder() {
+        // A request sent with the folder connected: its answer's edits are kept, changes and new files, to be shown and
+        // applied.
         let mut h = on_helper();
         h.begin(Instant::now()).unwrap();
         h.with_folder();
         h.route(&start("s9", SuggestionKind::ScreenHelp));
         h.route(&ServerMessage::ScreenAnswer(Box::new(connected_answer("s9"))));
-        let kept = h.edits("s9").unwrap();
-        assert_eq!(kept.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(), ["app/Chat/ChatController.php"], "the hidden edit of routes/web.php is never kept");
+        assert_eq!(h.edits("s9").unwrap(), connected_answer("s9").edits.as_slice());
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("shop")).unwrap();
+        h.folder = Some(Arc::new(Folder::index(&dir.path().join("shop")).unwrap()));
+        assert_eq!(
+            h.state(true).apply_files[0].files,
+            [ApplyFile { path: "routes/web.php".into(), new: false }, ApplyFile { path: "app/Chat/ChatController.php".into(), new: true }]
+        );
         // A request sent without the folder: the relay's edits are never taken (the plan's new files only).
         let mut h = on_helper();
         h.begin(Instant::now()).unwrap();
@@ -2255,7 +2264,7 @@ mod tests {
         h.route(&start("s9", SuggestionKind::ScreenHelp));
         h.route(&ServerMessage::ScreenAnswer(Box::new(connected_answer("s9"))));
         let shown = edits_hash(h.edits("s9").unwrap());
-        assert_eq!(h.to_apply("s9", &shown).unwrap().len(), 1);
+        assert_eq!(h.to_apply("s9", &shown).unwrap().len(), 2);
         assert_eq!(h.to_apply("s9", "0000").unwrap_err(), CHANGED_SINCE_SHOWN, "a hash that isn't what was shown is refused");
         assert!(h.to_apply("s11", &shown).is_err(), "nothing kept for another answer");
         assert_ne!(edits_hash(&[Edit { path: "a".into(), find: String::new(), replace: "bc".into() }]), edits_hash(&[Edit { path: "ab".into(), find: String::new(), replace: "c".into() }]));
@@ -2301,22 +2310,22 @@ mod tests {
     fn a_request_is_always_a_press_and_has_the_relay_s_shape() {
         let window = Picked { kind: Kind::Meeting, id: 3, title: "Zoom Meeting".into(), app: "Zoom".into() };
         let frame = Encoded { data: "AA".into(), width: 1280, height: 800 };
-        let tap = request("  what is this?  ", Some(frame.clone()), Some(&window), &["routes/web.php".into()], None);
-        assert_eq!(tap.question.as_deref(), Some("what is this?\n\nFiles in my project that may matter: routes/web.php."));
+        let files = vec![ScreenFile { path: "routes/web.php".into(), text: "<?php".into() }];
+        let tap = request("  what is this?  ", Some(frame.clone()), Some(&window), Some(ScreenProject { connected: true, files }));
+        assert_eq!(tap.question.as_deref(), Some("what is this?"), "the question as typed: the files go in `project`, never their names in the question");
+        assert_eq!(tap.project.map(|p| (p.connected, p.files.len())), Some((true, 1)));
         assert_eq!((tap.trigger.as_str(), tap.intent.as_str()), ("tap", "auto"));
         let f = tap.frame.unwrap();
         assert_eq!((f.media_type.as_str(), f.screen_of.as_str(), f.source.as_str(), f.width), ("image/jpeg", "other", "Zoom Meeting", 1280));
-        let plain = request("", Some(frame), Some(&Picked { kind: Kind::Window, ..window.clone() }), &[], None);
+        let plain = request("", Some(frame), Some(&Picked { kind: Kind::Window, ..window.clone() }), None);
         assert_eq!((plain.trigger.as_str(), plain.question, plain.frame.map(|f| f.screen_of)), ("tap", None, Some("me".into())), "no question: the relay reads their line");
-        let write = request(&"x".repeat(MAX_QUESTION + 50), None, Some(&window), &["a.php".into()], None);
-        assert!(write.frame.is_none());
-        assert_eq!(write.question.map(|q| q.chars().count()), Some(MAX_QUESTION), "cut, and no room for the file names");
+        let write = request(&"x".repeat(MAX_QUESTION + 50), None, Some(&window), None);
+        assert!(write.frame.is_none() && write.project.is_none());
+        assert_eq!(write.question.map(|q| q.chars().count()), Some(MAX_QUESTION), "cut");
         for word in ["button", "hotkey", "help_now"] {
             assert_eq!(Trigger::parse(word).map(Trigger::as_str), Some(word));
         }
         assert_eq!(Trigger::parse("question"), None, "nothing is sent without a press");
-        let files = pinned_files(vec![("a.php".into(), "x".repeat(40 * 1024)), ("b.php".into(), "y".repeat(10 * 1024)), ("c.php".into(), "z".into())]);
-        assert_eq!(files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["a.php", "c.php"], "48 KB in all");
     }
 
     #[test]

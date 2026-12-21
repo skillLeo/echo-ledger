@@ -1,9 +1,13 @@
 //! Screen help's "Connect project folder": read-only access to one folder the person picked, so answers about their
 //! own or a client's codebase use the right files. The folder is listed once ([`Folder::index`]: a file tree without
-//! dependency, build and version-control folders, binaries or secrets), searched by path and by content
-//! ([`Folder::search`]), and each question takes the few files that matter ([`Folder::context`]). Nothing is written
-//! here except by [`Folder::apply`], which only the person's Apply calls: every edit is checked first (inside the
-//! folder, no link out of it, the text to replace found exactly once), then all of them are written, or none.
+//! dependency, build and version-control folders, binaries or secrets) and searched by path and by content
+//! ([`Folder::search`]). Each look takes the few files that matter, whole ([`Folder::files_for`]: the pinned ones, then
+//! the ones the window and the question name, 8 files and 48 KB at most), as the relay's `screen_help.project`.
+//!
+//! Nothing is written here except by [`Folder::apply`], which only the person's Apply calls, after the panel showed
+//! the change as a diff ([`Folder::preview`]): every edit is checked first (inside the folder, no link out of it, the
+//! text to replace found exactly once), each file it replaces is copied to `.echoledger/undo/<time>-<id>/` inside the
+//! folder, then all of them are written, or none. [`Folder::undo`] puts that copy back.
 //!
 //! Secrets never leave the computer: `.env` files, keys and certificates are never listed, searched or sent.
 
@@ -13,7 +17,7 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::Serialize;
 
-use super::protocol::Edit;
+use super::protocol::{Edit, ScreenFile};
 
 /// What one question takes from the folder: its name, its paths (the chosen files first) and the chosen files' text.
 #[derive(Clone)]
@@ -42,6 +46,10 @@ pub const FILES_PER_QUESTION: usize = 8;
 pub const CHARS_PER_QUESTION: usize = 300_000;
 /// One file is cut here.
 pub const CHARS_PER_FILE: usize = 80_000;
+/// At most this many bytes of file text go with one look (the relay's `project_too_large` is above it).
+pub const BYTES_PER_LOOK: usize = 48 * 1024;
+/// A path that goes with a look is at most this long (the relay's limit).
+pub const PATH_CHARS: usize = 300;
 /// A search or a question reads at most this many bytes of files.
 const SCAN_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -565,28 +573,7 @@ impl Folder {
     /// holds the question's code words; [`FILES_PER_QUESTION`] and [`CHARS_PER_QUESTION`] at most. The tree lists the
     /// chosen files first, then the rest, [`TREE_PATHS`] at most.
     pub fn context(&self, question: &str, window_title: &str, pinned: &[String]) -> ProjectContext {
-        let asked = words(&format!("{question} {window_title}"));
-        let mut chosen: Vec<String> = pinned.iter().filter(|p| self.files.contains(p)).cloned().collect();
-        let mut scored: Vec<(i32, &String)> = self
-            .files
-            .iter()
-            .filter(|f| !chosen.contains(f))
-            .filter_map(|f| {
-                let (name, stem) = (base_name(f).to_lowercase(), stem(f).to_lowercase());
-                let mut score = 0;
-                if asked.iter().any(|w| *w == name || w.ends_with(&format!("/{name}"))) {
-                    score += 100;
-                }
-                if stem.len() >= 4 && asked.contains(&stem) {
-                    score += 50;
-                }
-                let lower = f.to_lowercase();
-                score += asked.iter().filter(|w| w.contains('/') && lower.contains(w.as_str())).count() as i32 * 40;
-                (score > 0).then_some((score, f))
-            })
-            .collect();
-        scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.len().cmp(&b.1.len())));
-        chosen.extend(scored.into_iter().map(|(_, f)| f.clone()));
+        let mut chosen = self.named(question, window_title, pinned);
         let looked_for = code_words(question);
         if chosen.len() < FILES_PER_QUESTION && !looked_for.is_empty() {
             let mut read = 0u64;
@@ -621,13 +608,13 @@ impl Folder {
         ProjectContext { name: self.name.clone(), tree, files }
     }
 
-    /// Every edit checked against the files as they are now, applied in memory in order: the new text of each file
-    /// touched, or the first reason none can be written.
-    pub(crate) fn planned(&self, edits: &[Edit]) -> Result<Vec<(PathBuf, String, bool)>, String> {
+    /// Every edit checked against the files as they are now, applied in memory in order: each file touched with its
+    /// text now (none for a new file) and after, or the first reason none can be written.
+    pub(crate) fn planned(&self, edits: &[Edit]) -> Result<Vec<Planned>, String> {
         if edits.is_empty() {
             return Err("There's nothing to apply.".into());
         }
-        let mut out: Vec<(PathBuf, String, bool)> = Vec::new();
+        let mut out: Vec<Planned> = Vec::new();
         for edit in edits {
             let rel = writable_relative(&edit.path).ok_or_else(|| "A file is outside the project folder, so nothing was written.".to_string())?;
             // No link anywhere on the way: an edit never leaves the folder.
@@ -639,7 +626,7 @@ impl Folder {
                 }
             }
             let full = self.root.join(&rel);
-            let index = match out.iter().position(|(p, _, _)| *p == full) {
+            let index = match out.iter().position(|p| p.full == full) {
                 Some(i) => i,
                 None => {
                     // New only when nothing has that name; anything there that can't be read refuses the edit.
@@ -654,22 +641,23 @@ impl Folder {
                             Some(String::from_utf8(bytes).map_err(|_| "A file isn't a text file, so nothing was written.".to_string())?)
                         }
                     };
-                    let exists = current.is_some();
-                    out.push((full.clone(), current.unwrap_or_default(), exists));
+                    let path = self.relative(&full);
+                    out.push(Planned { full: full.clone(), path, after: current.clone().unwrap_or_default(), before: current });
                     out.len() - 1
                 }
             };
-            let (_, text, exists) = &mut out[index];
+            let planned = &mut out[index];
             if edit.find.is_empty() {
-                if *exists || !text.is_empty() {
+                if planned.before.is_some() || !planned.after.is_empty() {
                     return Err("A new file already exists, so nothing was written.".to_string());
                 }
-                text.clone_from(&edit.replace);
+                planned.after.clone_from(&edit.replace);
                 continue;
             }
-            if !*exists {
+            if planned.before.is_none() {
                 return Err("A file isn't in the project folder, so nothing was written.".to_string());
             }
+            let text = &mut planned.after;
             // The file's own line endings: an edit written with \n still finds its text in a \r\n file.
             let (find, replace) = if text.contains("\r\n") && !edit.find.contains('\r') {
                 (edit.find.replace('\n', "\r\n"), edit.replace.replace('\n', "\r\n"))
@@ -690,23 +678,33 @@ impl Folder {
         self.planned(edits).map(|_| ())
     }
 
-    /// Writes the edits, all or none: first a copy of every file it replaces into `.echoledger/undo/<id>/` (with a
-    /// `.gitignore` so it is never committed), then each file through a temporary file beside it, renamed over it.
-    /// What was written and what it replaced come back for [`Folder::undo`]. Nothing is ever written outside the folder.
+    /// What Apply would write, as the panel shows it before Apply: each file touched, new or changed, as a diff of its
+    /// text now and after ([`diff_lines`]); or the reason it can't be applied as the files are now. Nothing is written.
+    pub fn preview(&self, edits: &[Edit]) -> Result<Vec<FileChange>, String> {
+        Ok(self.planned(edits)?.into_iter().map(|p| FileChange::of(p.path, p.before.as_deref(), &p.after)).collect())
+    }
+
+    /// Writes the edits, all or none: first a copy of every file it replaces into `.echoledger/undo/<time>-<id>/`
+    /// (with a `.gitignore` so it is never committed), then each file through a temporary file beside it, renamed over
+    /// it. What was written and what it replaced come back for [`Folder::undo`]. Nothing is ever written outside the
+    /// folder.
     pub fn apply(&self, edits: &[Edit], id: &str) -> Result<Applied, String> {
         let planned = self.planned(edits)?;
         self.write_planned(planned, id)
     }
 
     /// The writing half of [`Folder::apply`]: the undo copies, then each file (a new one with `create_new`, a changed
-    /// one through a temporary file); when one can't be written, the ones written before it are put back.
-    pub(crate) fn write_planned(&self, planned: Vec<(PathBuf, String, bool)>, id: &str) -> Result<Applied, String> {
+    /// one through a temporary file, only while it still holds the text the edits were checked against); when one can't
+    /// be written, the ones written before it are put back.
+    pub(crate) fn write_planned(&self, planned: Vec<Planned>, id: &str) -> Result<Applied, String> {
         if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
             return Err("There's nothing to apply.".into());
         }
         let cant = |_| "The project folder can't be written.".to_string();
-        // The undo copy: every folder on its way checked (never a link), an earlier copy of the same id removed.
-        let undo_dir = self.root.join(UNDO_ROOT).join("undo").join(id);
+        // The undo copy, named by the time and the answer: every folder on its way checked (never a link), an earlier
+        // copy of the same name removed.
+        let snapshot = format!("{}-{id}", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
+        let undo_dir = self.root.join(UNDO_ROOT).join("undo").join(&snapshot);
         ensure_dir(&self.root, &self.root.join(UNDO_ROOT).join("undo"))?;
         if fs::symlink_metadata(&undo_dir).is_ok() {
             fs::remove_dir_all(&undo_dir).map_err(cant)?;
@@ -719,14 +717,21 @@ impl Folder {
             _ => return Err("A file is a link out of the project folder, so nothing was written.".to_string()),
         }
         let mut files = Vec::new();
-        for (full, after, existed) in planned {
-            let rel = self.relative(&full);
-            let before = if existed { Some(fs::read_to_string(&full).map_err(cant)?) } else { None };
-            if let Some(before) = &before {
-                let copy = undo_dir.join(safe_relative(&rel).ok_or("The project folder can't be written.")?);
-                create_safely(&self.root, &copy, before)?;
+        for planned in planned {
+            if let Some(before) = &planned.before {
+                // Changed by someone else since it was checked: the edits were made for the text it had.
+                let copied = if fs::read_to_string(&planned.full).ok().as_deref() != Some(before.as_str()) {
+                    Err("A file has changed since, so nothing was written.".to_string())
+                } else {
+                    let rel = safe_relative(&planned.path).ok_or_else(|| "The project folder can't be written.".to_string());
+                    rel.and_then(|rel| create_safely(&self.root, &undo_dir.join(rel), before))
+                };
+                if let Err(why) = copied {
+                    let _ = fs::remove_dir_all(&undo_dir);
+                    return Err(why);
+                }
             }
-            files.push(AppliedFile { path: rel, before, after });
+            files.push(AppliedFile { path: planned.path, before: planned.before, after: planned.after });
         }
         for (i, file) in files.iter().enumerate() {
             let full = self.root.join(writable_relative(&file.path).ok_or("The project folder can't be written.")?);
@@ -743,14 +748,15 @@ impl Folder {
                         None => remove_safely(&self.root, &done_full),
                     };
                 }
+                let _ = fs::remove_dir_all(&undo_dir);
                 return Err(why);
             }
         }
-        Ok(Applied { id: id.to_string(), files })
+        Ok(Applied { id: id.to_string(), snapshot, files })
     }
 
-    /// Puts the files back as they were before `applied` (new files removed), unless one changed since or became a
-    /// link: then nothing is touched. The undo copy is removed after.
+    /// Puts the files back as they were before `applied` (its undo copy; new files removed), unless one changed since
+    /// or became a link: then nothing is touched. The undo copy is removed after.
     pub fn undo(&self, applied: &Applied) -> Result<(), String> {
         for file in &applied.files {
             let full = self.root.join(writable_relative(&file.path).ok_or("The project folder can't be written.")?);
@@ -767,18 +773,23 @@ impl Folder {
                 None => remove_safely(&self.root, &full)?,
             }
         }
-        let undo_dir = self.root.join(UNDO_ROOT).join("undo").join(&applied.id);
+        let undo_dir = self.root.join(UNDO_ROOT).join("undo").join(&applied.snapshot);
         if fs::symlink_metadata(&undo_dir).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink()) {
             let _ = fs::remove_dir_all(undo_dir);
         }
         Ok(())
     }
 
-    /// The names of the listed files that may matter for a question (names only: no file is read): the pinned ones,
-    /// then the ones the window's title or the question names, [`FILES_PER_QUESTION`] at most.
-    pub fn names_for(&self, question: &str, window_title: &str, pinned: &[String]) -> Vec<String> {
+    /// The listed files a question names (pure but for the list): the pinned ones, then the ones the window's title or
+    /// the question names, by file name, then by name without its ending, then by a path written in it.
+    fn named(&self, question: &str, window_title: &str, pinned: &[String]) -> Vec<String> {
         let asked = words(&format!("{question} {window_title}"));
-        let mut chosen: Vec<String> = pinned.iter().filter(|p| self.files.contains(p)).cloned().collect();
+        let mut chosen: Vec<String> = Vec::new();
+        for p in pinned {
+            if self.files.contains(p) && !chosen.contains(p) {
+                chosen.push(p.clone());
+            }
+        }
         let mut scored: Vec<(i32, &String)> = self
             .files
             .iter()
@@ -792,18 +803,39 @@ impl Folder {
                 if stem.len() >= 4 && asked.contains(&stem) {
                     score += 50;
                 }
+                let lower = f.to_lowercase();
+                score += asked.iter().filter(|w| w.contains('/') && lower.contains(w.as_str())).count() as i32 * 40;
                 (score > 0).then_some((score, f))
             })
             .collect();
         scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.len().cmp(&b.1.len())));
         chosen.extend(scored.into_iter().map(|(_, f)| f.clone()));
-        chosen.truncate(FILES_PER_QUESTION);
         chosen
     }
 
-    /// The text of listed files (each once, small enough, text): the pinned files that go whole with a question.
-    pub fn read_all(&self, paths: &[String]) -> Vec<(String, String)> {
-        paths.iter().filter(|p| self.files.contains(p)).filter_map(|p| self.read(p).map(|t| (p.clone(), t))).collect()
+    /// The files that go with one look (`screen_help.project.files`): the pinned ones, then the ones the window's
+    /// title or the question names ([`Folder::named`]), each whole, [`FILES_PER_QUESTION`] and [`BYTES_PER_LOOK`] at
+    /// most. A file that doesn't fit what is left is passed over (a smaller one after it may still go). Never a secret's
+    /// file (`.env`, keys, certificates), whatever the list or the pins say. None: the look goes without the folder.
+    pub fn files_for(&self, question: &str, window_title: &str, pinned: &[String]) -> Vec<ScreenFile> {
+        let mut out = Vec::new();
+        let mut bytes = 0;
+        for path in self.named(question, window_title, pinned) {
+            if out.len() >= FILES_PER_QUESTION {
+                break;
+            }
+            let secret = path.split('/').any(is_secret);
+            if secret || path.chars().count() > PATH_CHARS {
+                continue;
+            }
+            let Some(text) = self.read(&path) else { continue };
+            if text.is_empty() || bytes + text.len() > BYTES_PER_LOOK {
+                continue;
+            }
+            bytes += text.len();
+            out.push(ScreenFile { path, text });
+        }
+        out
     }
 
     fn relative(&self, full: &Path) -> String {
@@ -811,11 +843,22 @@ impl Folder {
     }
 }
 
-/// What one Apply wrote, and what it replaced (none for a new file).
+/// What one Apply wrote, and what it replaced (none for a new file); `snapshot` names its undo copy's folder in
+/// `.echoledger/undo/`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Applied {
     pub id: String,
+    pub snapshot: String,
     pub files: Vec<AppliedFile>,
+}
+
+/// One file an Apply would touch: where (`full`, and `path` as the folder names it), its text now (none for a new file)
+/// and after every edit.
+pub(crate) struct Planned {
+    full: PathBuf,
+    path: String,
+    before: Option<String>,
+    after: String,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -836,6 +879,137 @@ impl Applied {
     pub fn written(&self) -> Vec<String> {
         self.files.iter().map(|f| f.path.clone()).collect()
     }
+}
+
+/// Unchanged lines shown around each change.
+pub const DIFF_CONTEXT: usize = 3;
+/// At most this many lines of one file's change are shown (a long new file: its first lines, then how many more).
+pub const DIFF_LINES: usize = 400;
+/// The changed middle of a file is compared line by line up to this many line pairs; a larger one shows as its old
+/// lines removed and its new lines added.
+const DIFF_CELLS: usize = 1_000_000;
+
+/// One line of a change as the panel shows it: kept, added or removed, with its line number (in the file after the
+/// change; before it for a removed line), or unchanged lines left out between changes (`gap`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum DiffLine {
+    Same { line: u32, text: String },
+    Added { line: u32, text: String },
+    Removed { line: u32, text: String },
+    Gap { lines: u32 },
+}
+
+/// What Apply would do to one file: new or changed, how many lines it adds and removes, and the change as lines.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+pub struct FileChange {
+    pub path: String,
+    pub new: bool,
+    pub added: u32,
+    pub removed: u32,
+    pub lines: Vec<DiffLine>,
+}
+
+/// The path and the counts only: never the code.
+impl std::fmt::Debug for FileChange {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "FileChange({}, new: {}, +{} -{})", self.path, self.new, self.added, self.removed)
+    }
+}
+
+impl FileChange {
+    /// The change from `before` (none: a new file) to `after` (pure).
+    pub fn of(path: String, before: Option<&str>, after: &str) -> FileChange {
+        let old: Vec<&str> = before.unwrap_or("").lines().collect();
+        let new: Vec<&str> = after.lines().collect();
+        let ops = diff_ops(&old, &new);
+        let added = ops.iter().filter(|o| matches!(o, Op::Added(_))).count() as u32;
+        let removed = ops.iter().filter(|o| matches!(o, Op::Removed(_))).count() as u32;
+        FileChange { path, new: before.is_none(), added, removed, lines: shown(&ops, &old, &new) }
+    }
+}
+
+/// One step from the old lines to the new ones: kept (old index, new index), added (new index), removed (old index).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Op {
+    Same(usize, usize),
+    Added(usize),
+    Removed(usize),
+}
+
+/// The steps from `old` to `new` (pure): the common start and end kept, the middle compared line by line (the longest
+/// common lines kept; a removed line before the added one that takes its place), or, when the middle is larger than
+/// [`DIFF_CELLS`], all of it removed then added.
+fn diff_ops(old: &[&str], new: &[&str]) -> Vec<Op> {
+    let start = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    let room = old.len().min(new.len()) - start;
+    let end = old.iter().rev().zip(new.iter().rev()).take(room).take_while(|(a, b)| a == b).count();
+    let (a, b) = (&old[start..old.len() - end], &new[start..new.len() - end]);
+    let mut out: Vec<Op> = (0..start).map(|i| Op::Same(i, i)).collect();
+    if a.len().saturating_mul(b.len()) <= DIFF_CELLS {
+        // The longest common lines from each pair of places to the end, then one walk from the start.
+        let (n, m) = (a.len(), b.len());
+        let at = |i: usize, j: usize| i * (m + 1) + j;
+        let mut longest = vec![0u32; (n + 1) * (m + 1)];
+        for i in (0..n).rev() {
+            for j in (0..m).rev() {
+                longest[at(i, j)] = if a[i] == b[j] { longest[at(i + 1, j + 1)] + 1 } else { longest[at(i + 1, j)].max(longest[at(i, j + 1)]) };
+            }
+        }
+        let (mut i, mut j) = (0, 0);
+        while i < n || j < m {
+            if i < n && j < m && a[i] == b[j] {
+                out.push(Op::Same(start + i, start + j));
+                i += 1;
+                j += 1;
+            } else if i < n && (j == m || longest[at(i + 1, j)] >= longest[at(i, j + 1)]) {
+                out.push(Op::Removed(start + i));
+                i += 1;
+            } else {
+                out.push(Op::Added(start + j));
+                j += 1;
+            }
+        }
+    } else {
+        out.extend((0..a.len()).map(|i| Op::Removed(start + i)));
+        out.extend((0..b.len()).map(|j| Op::Added(start + j)));
+    }
+    out.extend((0..end).map(|k| Op::Same(old.len() - end + k, new.len() - end + k)));
+    out
+}
+
+/// The steps as the panel shows them (pure): every added and removed line with [`DIFF_CONTEXT`] kept lines around it,
+/// the kept lines between changes as one gap, [`DIFF_LINES`] lines at most (then one gap for the rest).
+fn shown(ops: &[Op], old: &[&str], new: &[&str]) -> Vec<DiffLine> {
+    let changed: Vec<usize> = ops.iter().enumerate().filter(|(_, o)| !matches!(o, Op::Same(..))).map(|(k, _)| k).collect();
+    let near = |k: usize| changed.iter().any(|c| c.abs_diff(k) <= DIFF_CONTEXT);
+    let mut out = Vec::new();
+    let mut gap = 0u32;
+    for (k, op) in ops.iter().enumerate() {
+        let line = match *op {
+            Op::Same(_, j) if near(k) => DiffLine::Same { line: j as u32 + 1, text: new[j].to_string() },
+            Op::Same(..) => {
+                gap += 1;
+                continue;
+            }
+            Op::Added(j) => DiffLine::Added { line: j as u32 + 1, text: new[j].to_string() },
+            Op::Removed(i) => DiffLine::Removed { line: i as u32 + 1, text: old[i].to_string() },
+        };
+        if gap > 0 {
+            out.push(DiffLine::Gap { lines: gap });
+            gap = 0;
+        }
+        out.push(line);
+    }
+    if gap > 0 && !out.is_empty() {
+        out.push(DiffLine::Gap { lines: gap });
+    }
+    if out.len() > DIFF_LINES {
+        let rest: u32 = out[DIFF_LINES..].iter().map(|l| if let DiffLine::Gap { lines } = l { *lines } else { 1 }).sum();
+        out.truncate(DIFF_LINES);
+        out.push(DiffLine::Gap { lines: rest });
+    }
+    out
 }
 
 /// The person's home folder, which is never a project by itself.
@@ -932,13 +1106,17 @@ mod tests {
             Edit { path: "app/Chat/ChatController.php".into(), find: String::new(), replace: "<?php\n".into() },
         ];
         let applied = folder.apply(&edits, "sh-4").unwrap();
-        assert_eq!(fs::read_to_string(root.join(".echoledger/undo/sh-4/routes/web.php")).unwrap(), routes_before, "the copy before the change");
+        let (time, id) = applied.snapshot.split_at(15);
+        assert!(time.len() == 15 && time.as_bytes()[8] == b'-' && time.chars().filter(char::is_ascii_digit).count() == 14 && id == "-sh-4", "{}", applied.snapshot);
+        let snapshot = root.join(".echoledger/undo").join(&applied.snapshot);
+        assert_eq!(fs::read_to_string(snapshot.join("routes/web.php")).unwrap(), routes_before, "the copy before the change");
+        assert!(!snapshot.join("app/Chat/ChatController.php").exists(), "a new file has nothing to copy");
         assert_eq!(fs::read_to_string(root.join(".echoledger/.gitignore")).unwrap(), "*\n", "never committed");
         assert!(!Folder::index(&root).unwrap().files().iter().any(|f| f.starts_with(".echoledger")), "never listed or sent");
         folder.undo(&applied).unwrap();
         assert_eq!(fs::read_to_string(root.join("routes/web.php")).unwrap(), routes_before);
         assert!(!root.join("app/Chat/ChatController.php").exists());
-        assert!(!root.join(".echoledger/undo/sh-4").exists());
+        assert!(!snapshot.exists(), "the undo copy goes with the Undo");
         // Changed by the person after Apply: Undo touches nothing.
         let applied = folder.apply(&edits[..1], "sh-5").unwrap();
         fs::write(root.join("routes/web.php"), "edited by hand").unwrap();
@@ -1025,11 +1203,107 @@ mod tests {
     }
 
     #[test]
-    fn names_for_a_question_come_from_the_list_alone() {
-        let (_dir, folder) = project();
-        assert_eq!(folder.names_for("What does index return?", "UserController.php — acme-api", &["routes/web.php".into()]), ["routes/web.php", "app/Http/Controllers/UserController.php"]);
-        assert!(folder.names_for("Route::get", "", &[]).is_empty(), "no file is read for names");
-        assert_eq!(folder.read_all(&["routes/web.php".into(), ".env".into(), "missing.php".into()]).len(), 1);
+    fn a_look_takes_the_pinned_files_then_the_named_ones_whole_and_never_a_secret() {
+        let (dir, folder) = project();
+        let paths = |files: Vec<ScreenFile>| files.into_iter().map(|f| f.path).collect::<Vec<_>>();
+        let files = folder.files_for("What does index return?", "UserController.php — acme-api", &["routes/web.php".into()]);
+        assert_eq!(files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["routes/web.php", "app/Http/Controllers/UserController.php"]);
+        assert!(files[1].text.ends_with("}\n}\n"), "whole");
+        assert!(folder.files_for("Route::get", "", &[]).is_empty(), "nothing named: the look goes without the folder");
+        let secrets = [".env", "storage/keys/oauth-private.key", ".env.example/../.env", "missing.php"].map(String::from);
+        assert!(paths(folder.files_for("Fix .env and oauth-private.key", ".env — acme-api", &secrets)).iter().all(|p| p == ".env.example"), "never a secret");
+        // 8 files and 48 KB at most: a file that doesn't fit is passed over for a smaller one after it.
+        let root = dir.path().join("acme-api");
+        for (name, size) in [("big.php", 40 * 1024), ("huge.php", 20 * 1024), ("small.php", 4 * 1024)] {
+            fs::write(root.join(name), "x".repeat(size)).unwrap();
+        }
+        for n in 0..10 {
+            fs::write(root.join(format!("f{n}.php")), "<?php\n").unwrap();
+        }
+        let folder = Folder::index(&root).unwrap();
+        let big = paths(folder.files_for("", "", &["big.php".into(), "huge.php".into(), "small.php".into()]));
+        assert_eq!(big, ["big.php", "small.php"]);
+        let many: Vec<String> = (0..10).map(|n| format!("f{n}.php")).collect();
+        assert_eq!(folder.files_for("", "", &many).len(), FILES_PER_QUESTION);
+        let total: usize = folder.files_for("", "", &[many.clone(), vec!["big.php".into()]].concat()).iter().map(|f| f.text.len()).sum();
+        assert!(total <= BYTES_PER_LOOK);
+    }
+
+    #[test]
+    fn the_preview_shows_each_file_as_apply_would_write_it_and_writes_nothing() {
+        let (dir, folder) = project();
+        let root = dir.path().join("acme-api");
+        let before = everything_under(&root, &root.join(".none"));
+        let edits = [
+            Edit { path: "routes/web.php".into(), find: "Route::get('/dashboard'".into(), replace: "Route::get('/home'".into() },
+            Edit { path: "app/Policies/TeamPolicy.php".into(), find: String::new(), replace: "<?php\nclass TeamPolicy {}\n".into() },
+        ];
+        let preview = folder.preview(&edits).unwrap();
+        assert_eq!(preview[0].path, "routes/web.php");
+        assert_eq!((preview[0].new, preview[0].added, preview[0].removed), (false, 1, 1));
+        assert_eq!(
+            preview[0].lines,
+            [
+                DiffLine::Same { line: 1, text: "<?php".into() },
+                DiffLine::Removed { line: 2, text: "Route::get('/dashboard', [UserController::class, 'index']);".into() },
+                DiffLine::Added { line: 2, text: "Route::get('/home', [UserController::class, 'index']);".into() },
+            ]
+        );
+        assert_eq!((preview[1].new, preview[1].added, preview[1].removed, preview[1].lines.len()), (true, 2, 0, 2));
+        assert_eq!(everything_under(&root, &root.join(".none")), before, "a preview writes nothing");
+        let stale = Edit { path: "routes/web.php".into(), find: "Route::post".into(), replace: "x".into() };
+        assert_eq!(folder.preview(&[stale]).unwrap_err(), "A file has changed since, so nothing was written.");
+    }
+
+    #[test]
+    fn a_file_changed_after_the_check_is_never_written_over() {
+        let (dir, folder) = project();
+        let routes = dir.path().join("acme-api/routes/web.php");
+        let edit = Edit { path: "routes/web.php".into(), find: "Route::get".into(), replace: "Route::post".into() };
+        let planned = folder.planned(std::slice::from_ref(&edit)).unwrap();
+        // The person saves the file between the check and the write.
+        let theirs = "<?php\nRoute::get('/dashboard', [UserController::class, 'index']);\n// mine\n";
+        fs::write(&routes, theirs).unwrap();
+        assert!(folder.write_planned(planned, "sh-1").unwrap_err().contains("changed since"));
+        assert_eq!(fs::read_to_string(&routes).unwrap(), theirs);
+        assert_eq!(fs::read_dir(dir.path().join("acme-api/.echoledger/undo")).unwrap().count(), 0, "no undo copy left for nothing");
+    }
+
+    #[test]
+    fn a_change_shows_its_lines_with_three_kept_lines_around_and_the_rest_as_gaps() {
+        let old: String = (1..=40).map(|n| format!("line {n}\n")).collect();
+        let new = old.replace("line 10\n", "line ten\n").replace("line 30\n", "line 30\nline 30b\n");
+        let change = FileChange::of("a.txt".into(), Some(&old), &new);
+        assert_eq!((change.added, change.removed), (2, 1));
+        let kinds: Vec<String> = change
+            .lines
+            .iter()
+            .map(|l| match l {
+                DiffLine::Same { line, .. } => format!("={line}"),
+                DiffLine::Added { line, .. } => format!("+{line}"),
+                DiffLine::Removed { line, .. } => format!("-{line}"),
+                DiffLine::Gap { lines } => format!("…{lines}"),
+            })
+            .collect();
+        assert_eq!(kinds, ["…6", "=7", "=8", "=9", "-10", "+10", "=11", "=12", "=13", "…14", "=28", "=29", "=30", "+31", "=32", "=33", "=34", "…7"]);
+        // Windows line endings read as lines; no change shows nothing.
+        let crlf = FileChange::of("b.txt".into(), Some("a\r\nb\r\n"), "a\r\nc\r\n");
+        assert_eq!(crlf.lines, [DiffLine::Same { line: 1, text: "a".into() }, DiffLine::Removed { line: 2, text: "b".into() }, DiffLine::Added { line: 2, text: "c".into() }]);
+        assert!(FileChange::of("c.txt".into(), Some("same\n"), "same\n").lines.is_empty());
+    }
+
+    #[test]
+    fn a_long_new_file_shows_its_first_lines_and_a_huge_change_still_shows() {
+        let long: String = (1..=1000).map(|n| format!("{n}\n")).collect();
+        let new = FileChange::of("big.sql".into(), None, &long);
+        assert_eq!((new.new, new.added, new.lines.len()), (true, 1000, DIFF_LINES + 1));
+        assert_eq!(new.lines.last(), Some(&DiffLine::Gap { lines: 1000 - DIFF_LINES as u32 }));
+        // Past the line-by-line limit: the middle removed, then added.
+        let a: String = (0..1500).map(|n| format!("a{n}\n")).collect();
+        let b: String = (0..1500).map(|n| format!("b{n}\n")).collect();
+        let huge = FileChange::of("x.txt".into(), Some(&a), &b);
+        assert_eq!((huge.added, huge.removed), (1500, 1500));
+        assert!(matches!(huge.lines[0], DiffLine::Removed { line: 1, .. }));
     }
 
     #[cfg(unix)]

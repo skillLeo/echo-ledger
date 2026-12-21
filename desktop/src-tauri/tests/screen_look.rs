@@ -88,7 +88,7 @@ fn twenty_looks_leave_no_picture_anywhere() {
     for n in 0..20 {
         // Every look the way a press takes it (the fake window captured, its text read on this computer, checked,
         // encoded), Look closer every fifth time; one that asks first is sent anyway, as the person's Send anyway does.
-        let looked = take_look(&System, Some((Target::Window(1), &window)), false, "What does this do?", &[], None, n % 5 == 4, &read_picture_whole);
+        let looked = take_look(&System, Some((Target::Window(1), &window)), false, "What does this do?", None, n % 5 == 4, &read_picture_whole);
         let ready = match looked {
             Looked::Ready(ready) | Looked::AskFirst(_, ready) => ready,
             Looked::Refused(why) => panic!("{why}"),
@@ -105,7 +105,7 @@ fn twenty_looks_leave_no_picture_anywhere() {
 fn the_desktop_s_screen_help_message_is_the_committed_fixture() {
     let frame = editor(1600, 1000);
     let encoded = encode(&frame, screen_help::MAX_IMAGE).unwrap();
-    let message = ClientMessage::ScreenHelp(Box::new(request("What does this controller do?", Some(encoded), Some(&window()), &[], None)));
+    let message = ClientMessage::ScreenHelp(Box::new(request("What does this controller do?", Some(encoded), Some(&window()), None)));
     let value: serde_json::Value = serde_json::from_str(&message.frame(15)).unwrap();
     let written = serde_json::to_string_pretty(&value).unwrap() + "\n";
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/v2/fixtures/screen-frame-desktop.json");

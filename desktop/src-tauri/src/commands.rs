@@ -4173,6 +4173,12 @@ pub async fn screen_help_check(app: AppHandle, request_id: String) -> Option<Str
     tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::check(&app, &request_id)).await.unwrap_or(None)
 }
 
+/// What Apply would write for an answer, as a diff of each file now and after (shown before Apply; writes nothing).
+#[tauri::command]
+pub async fn screen_help_preview(app: AppHandle, request_id: String) -> AppResult<crate::assist::screen_help::Preview> {
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::preview(&app, &request_id)).await.map_err(|e| AppError::msg(e.to_string()))?
+}
+
 /// Apply to my project: the answer's edits written to the connected folder, all or none, with Undo.
 #[tauri::command]
 pub async fn screen_help_apply(app: AppHandle, request_id: String, shown: String, confirmed: Option<bool>) -> AppResult<Vec<String>> {

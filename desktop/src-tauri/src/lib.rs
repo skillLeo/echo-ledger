@@ -849,6 +849,7 @@ pub fn run() {
             commands::screen_help_search,
             commands::screen_help_pin,
             commands::screen_help_check,
+            commands::screen_help_preview,
             commands::screen_help_apply,
             commands::screen_help_undo,
             commands::screen_help_plans,
