@@ -420,7 +420,7 @@ pub struct SettingsUpdate {
     /// The app's language (`en` | `ur`), for practice feedback's own words (since 1.9.0-t; English when never sent).
     #[serde(default, deserialize_with = "lenient")]
     pub ui_language: Option<UiLanguage>,
-    /// What the app can show itself (since 1.9.0-x), e.g. `upgrade_hint`: replaces what was declared before; names
+    /// What the app can show itself (since 1.10.1), e.g. `upgrade_hint`: replaces what was declared before; names
     /// this relay doesn't know are ignored.
     #[serde(default, deserialize_with = "lenient")]
     pub app_features: Option<AppFeatures>,

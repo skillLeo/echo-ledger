@@ -842,7 +842,8 @@ impl Engine {
             },
             thinking: self.thinking_info(),
             features: FEATURES.to_vec(),
-            rewrites: crate::protocol::REWRITES.to_vec(),
+            // `deeper` only where it can run: a plan with Standard or Best (the signed token's), outside Practice.
+            rewrites: crate::protocol::REWRITES.iter().copied().filter(|r| *r != "deeper" || (self.plan_has_deeper() && !self.claims.practice)).collect(),
             key_words: true,
         };
         self.emit(ServerMessage::Ready(Box::new(ready)));

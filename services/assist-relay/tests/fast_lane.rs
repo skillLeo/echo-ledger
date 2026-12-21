@@ -94,7 +94,8 @@ async fn go_deeper_on_a_plan_without_it_is_the_upgrade_line_and_pro_asking_for_b
     free.plan = Plan::Free;
     free.modes = vec![Mode::Fast];
     let mut s = h.connect(free.clone());
-    ready(&mut s).await;
+    let rewrites = ready(&mut s).await["rewrites"].clone();
+    assert_eq!(rewrites, json!(["regenerate", "shorter", "detailed", "formal", "simpler", "humanize", "translate"]), "no deeper button on Free");
     s.send(json!({"type": "context_update", "settings": {"app_features": ["upgrade_hint", "something_newer"]}})).await;
     s.send(final_turn("o-1", "other", QUESTION)).await;
     s.until("suggestion_end").await;
@@ -148,8 +149,14 @@ async fn go_deeper_on_a_plan_without_it_is_the_upgrade_line_and_pro_asking_for_b
     let mut pro = claims("s-deeper-pro");
     pro.plan = Plan::Pro;
     pro.modes = vec![Mode::Fast, Mode::Balanced];
+    let mut practice = pro.clone();
     let mut s = h.connect(pro);
-    ready(&mut s).await;
+    assert!(ready(&mut s).await["rewrites"].as_array().unwrap().contains(&json!("deeper")), "Pro has Go deeper");
+    // Pro's Practice: no Go deeper rewrite.
+    practice.sid = "s-deeper-pro-practice".into();
+    practice.practice = true;
+    let mut p = h.connect(practice);
+    assert!(!ready(&mut p).await["rewrites"].as_array().unwrap().contains(&json!("deeper")), "none in Practice");
     s.send(json!({"type": "context_update", "settings": {"deeper": "best"}})).await;
     s.send(final_turn("o-1", "other", QUESTION)).await;
     s.until("suggestion_end").await;
