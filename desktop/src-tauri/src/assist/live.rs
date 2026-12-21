@@ -176,7 +176,8 @@ pub fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-fn checked(id: &str) -> AppResult<&str> {
+/// `id` when it is one ([`valid_id`]); else the line that it can't be found, in the assistant's name now.
+pub(super) fn checked(id: &str) -> AppResult<&str> {
     if valid_id(id) { Ok(id) } else { Err(AppError::msg(crate::words::named("That Call Assistant item can't be found."))) }
 }
 
@@ -1966,7 +1967,7 @@ pub fn send(app: &AppHandle, kind: &str) -> AppResult<()> {
 /// (it goes with every settings send from now on, then the first question), `answered`, `retry` and `in_english` for
 /// `question_id`.
 pub fn practice(app: &AppHandle, kind: &str, question_id: Option<String>, level: Option<String>) -> AppResult<()> {
-    let cannot = || AppError::msg("That isn't something Live Assist can do.");
+    let cannot = || AppError::msg(crate::words::named(CANT_DO));
     let question_id = question_id.map(|id| checked(&id).map(str::to_string)).transpose()?;
     if kind == "begin" && !level.as_deref().is_some_and(|l| PRACTICE_LEVELS.contains(&l)) {
         return Err(cannot());
@@ -1991,7 +1992,7 @@ pub fn practice(app: &AppHandle, kind: &str, question_id: Option<String>, level:
             r.handle.send(practice_message(kind, question_id).ok_or_else(cannot)?);
             Ok(())
         })
-        .ok_or_else(|| AppError::msg("Live Assist isn't running."))?
+        .ok_or_else(|| AppError::msg(crate::words::named(NOT_RUNNING)))?
 }
 
 /// The longest the read-aloud voice holds a practice's microphone: a card that never says the voice stopped (its window
