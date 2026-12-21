@@ -365,7 +365,9 @@ object Notifications {
         startedAtMs: Long? = null,
         discarding: Boolean = false,
         /** A call recording: its delete button says Stop and delete, the pill's call menu word (2.0.5); else Discard. */
-        call: Boolean = false
+        call: Boolean = false,
+        /** The Call Assistant's one action by its state (V23-10), on its own row; null: none. */
+        assist: com.echoledger.mobile.assist.AssistQuickStart.NoticeAction? = null
     ): Notification {
         val deleteWord = com.echoledger.mobile.notify.AppWords.resources(context).let {
             if (call) {
@@ -397,6 +399,19 @@ object Notifications {
                 R.id.rec_discard,
                 serviceAction(context, if (discarding) RecordingService.ACTION_UNDO_DISCARD else RecordingService.ACTION_DISCARD_NOW, 17)
             )
+            if (assist != null) {
+                val res = com.echoledger.mobile.notify.AppWords.resources(context)
+                val words = res.getString(
+                    if (assist == com.echoledger.mobile.assist.AssistQuickStart.NoticeAction.ShowCard) {
+                        R.string.cv2_notify_show_card
+                    } else {
+                        R.string.cv2_notify_get_help
+                    }
+                )
+                setTextViewText(R.id.rec_assist, com.echoledger.mobile.notify.NoticeWords.drawn(res, words))
+                setOnClickPendingIntent(R.id.rec_assist, assistAction(context))
+                setViewVisibility(R.id.rec_assist, android.view.View.VISIBLE)
+            }
         }
         // This view is the app's own layout: its text follows Settings › Appearance's text size (Android's own templates
         // can't; they keep the phone's).
@@ -452,9 +467,26 @@ object Notifications {
             .build()
     }
 
+    /**
+     * The Call Assistant's action: the service starts it (or shows its card) over the call, which needs the card's
+     * permission to draw over other apps; without it the Assistant page opens, where the person allows it.
+     */
+    internal fun assistAction(context: Context): PendingIntent = if (android.provider.Settings.canDrawOverlays(context)) {
+        serviceAction(context, RecordingService.ACTION_ASSIST, 19)
+    } else {
+        PendingIntent.getActivity(
+            context,
+            20,
+            Intent(context, MainActivity::class.java)
+                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(MainActivity.EXTRA_OPEN, com.echoledger.mobile.shortcuts.AppShortcuts.OPEN_ASSIST),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     /** The recording view's texts, each scaled by the person's text size. */
     internal val RECORDING_TEXT_IDS =
-        listOf(R.id.rec_title, R.id.rec_detail, R.id.rec_pause, R.id.rec_stop, R.id.rec_captions, R.id.rec_discard)
+        listOf(R.id.rec_title, R.id.rec_detail, R.id.rec_pause, R.id.rec_stop, R.id.rec_captions, R.id.rec_discard, R.id.rec_assist)
 
     private class TextSp(val config: android.content.res.Configuration, val sp: Map<Int, Float>)
 
