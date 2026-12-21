@@ -14,7 +14,12 @@ use App\Services\Assist\Http\Ai\ModelRequest;
  * (`on()`), or answers a default. A script is a list of steps:
  *
  * - a string: the next piece of the answer;
- * - `['usage' => [input, cached, written, output]]`: the provider's counts;
+ * - `['opened' => [input, cached, written]]`: the input side counted as the stream opens (what a cancel is charged);
+ * - `['usage' => [input, cached, written, output]]`: the provider's counts, with `'attempts' => [[model|null, [input,
+ *   cached, written, output]], …]` when a server-side fallback made more than one;
+ * - `['refusal' => category]`: the model refused and the provider handed the request to its fallback;
+ * - `['handoff' => model]`: the provider's fallback model goes on from here ('' when the provider names none);
+ * - `['working' => true]`: the model is thinking (nothing shows);
  * - `['fail' => 'timeout'|'unavailable'|'declined'|'not_configured'|'rate_limited'|'protocol']`: the call fails here;
  * - `['do' => Closure]`: something else happens at this point of the stream (another request of the session, say);
  * - `['wait' => seconds]`.
@@ -50,9 +55,20 @@ final class FakeModels implements ModelGateway
         foreach ($steps as $step) {
             if (is_string($step)) {
                 yield ModelEvent::text($step);
+            } elseif (isset($step['opened'])) {
+                [$input, $cached, $written] = array_values($step['opened']);
+                yield ModelEvent::opened(['input' => $input, 'cached' => $cached, 'written' => $written, 'output' => 0]);
+            } elseif (isset($step['refusal'])) {
+                yield ModelEvent::refused((string) $step['refusal']);
+            } elseif (isset($step['handoff'])) {
+                yield ModelEvent::handoff((string) $step['handoff']);
+            } elseif (isset($step['working'])) {
+                yield ModelEvent::working();
             } elseif (isset($step['usage'])) {
                 [$input, $cached, $written, $output] = array_values($step['usage']);
-                yield ModelEvent::usage(['input' => $input, 'cached' => $cached, 'written' => $written, 'output' => $output]);
+                $attempts = isset($step['attempts']) ? array_map(fn (array $a): array => ['model' => $a[0],
+                    'tokens' => array_combine(['input', 'cached', 'written', 'output'], array_values($a[1]))], $step['attempts']) : null;
+                yield ModelEvent::usage(['input' => $input, 'cached' => $cached, 'written' => $written, 'output' => $output], $attempts);
             } elseif (isset($step['fail'])) {
                 throw new ModelFailure($step['fail']);
             } elseif (isset($step['do'])) {

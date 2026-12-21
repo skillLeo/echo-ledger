@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Models\AssistSuggestion;
 use App\Services\Assist\AssistTransport;
 use App\Services\Assist\Http\EventStream;
+use App\Services\Assist\Http\HttpBlock;
 use App\Services\Assist\RelayHealth;
 use App\Services\SettingsRepository;
 use Tests\Feature\Assist\Support\AssistCard;
@@ -57,10 +59,24 @@ function assistPrepSequences(): array
     return json_decode((string) file_get_contents($file), true, 512, JSON_THROW_ON_ERROR)['prep_sequences'] ?? [];
 }
 
+/**
+ * Go deeper, a new question while Me speaks, and better_ready for a fallback's answer then and for the automatic upgrade
+ * (contract 1.10.0): the file's `deeper_sequences`, which the server plays now and the apps join as they learn
+ * new_question.
+ *
+ * @return list<array{name: string, steps: list<array{message: array<string, mixed>, expect: array<string, mixed>}>}>
+ */
+function assistDeeperSequences(): array
+{
+    $file = dirname(__DIR__, 4).'/docs/v2/assist-card-sequences.json';
+
+    return json_decode((string) file_get_contents($file), true, 512, JSON_THROW_ON_ERROR)['deeper_sequences'] ?? [];
+}
+
 /** @return array{name: string, steps: list<array{message: array<string, mixed>, expect: array<string, mixed>}>} */
 function assistSequence(string $name): array
 {
-    foreach ([...assistSequences(), ...assistPrepSequences()] as $sequence) {
+    foreach ([...assistSequences(), ...assistPrepSequences(), ...assistDeeperSequences()] as $sequence) {
         if ($sequence['name'] === $name) {
             return $sequence;
         }
@@ -72,6 +88,8 @@ function assistSequence(string $name): array
 dataset('card sequences', fn () => array_combine(array_column(assistSequences(), 'name'), array_map(fn (array $s): array => [$s], assistSequences())));
 
 dataset('prep card sequences', fn () => array_combine(array_column(assistPrepSequences(), 'name'), array_map(fn (array $s): array => [$s], assistPrepSequences())));
+
+dataset('deeper card sequences', fn () => array_combine(array_column(assistDeeperSequences(), 'name'), array_map(fn (array $s): array => [$s], assistDeeperSequences())));
 
 /**
  * One HTTP stream's body: [$messages] sent through the server's own EventStream (the app's messages as events), the
@@ -95,8 +113,9 @@ function assistSseOf(array $messages): string
 }
 
 /**
- * Which HTTP stream carries each message: a new question opens a stream, and what answers it (its words, its end, an
- * upgrade, a fallback that `replaces` it) is in that same stream. `ready` is not a stream's: the REST answer has it.
+ * Which HTTP stream carries each message: a new question opens a stream (its `new_question` first, when Me is
+ * speaking), and what answers it (its words, its end, a fallback that `replaces` it, a `better_ready` for it) is in that
+ * same stream; a rewrite or Go deeper is a request of its own. `ready` is not a stream's: the REST answer has it.
  *
  * @param  list<array<string, mixed>>  $messages
  * @return list<int|null>
@@ -110,9 +129,13 @@ function assistStreamsOf(array $messages): array
         $type = $m['type'];
         if ($type === 'ready') {
             $streams[] = null;
+        } elseif ($type === 'new_question') {
+            $of[$m['suggestion_id']] = $next++;
+            $streams[] = $of[$m['suggestion_id']];
         } elseif ($type === 'suggestion_start') {
             $replaced = $m['replaces'] ?? null;
-            $of[$m['suggestion_id']] = $replaced !== null && isset($of[$replaced]) ? $of[$replaced] : $next++;
+            $ownRequest = in_array($m['kind'] ?? null, HttpBlock::REWRITES, true);
+            $of[$m['suggestion_id']] ??= $replaced !== null && isset($of[$replaced]) && ! $ownRequest ? $of[$replaced] : $next++;
             $streams[] = $of[$m['suggestion_id']];
         } elseif (isset($m['suggestion_id'], $of[$m['suggestion_id']])) {
             $streams[] = $of[$m['suggestion_id']];
@@ -135,6 +158,10 @@ it('gives the same card through the relay\'s connection and through HTTP mode\'s
 it('gives the same card for the prepared answer, the opening and better_ready through both transports', function (array $sequence) {
     assistPlaySequence($sequence);
 })->with('prep card sequences');
+
+it('gives the same card for Go deeper, a new question while Me speaks and better_ready through both transports', function (array $sequence) {
+    assistPlaySequence($sequence);
+})->with('deeper card sequences');
 
 /** @param  array{name: string, steps: list<array{message: array<string, mixed>, expect: array<string, mixed>}>}  $sequence */
 function assistPlaySequence(array $sequence): void
@@ -304,16 +331,89 @@ it('streams what the file\'s first sequence says: a suggestion token by token, e
         ->and($cards[2])->toBe(assistExpectedCard($name, 4))->and($cards[3])->toBe(assistExpectedCard($name, 5));
 });
 
-it('streams what the file says of a draft and its upgrade: the draft stays on the card until the upgrade\'s first word', function () {
-    $models = fakeAssistModels()->on('claude-haiku-5-5', ['Draft answer.', ['usage' => [300, 0, 0, 10]]])->on('claude-sonnet-5-5', ['Yes, it holds for sixty.', ['usage' => [900, 0, 0, 20]]]);
+it('streams what the file says of the automatic upgrade, when on: the draft stays on the card and the upgrade is offered', function () {
+    config(['assist.upgrade.automatic' => true]);
+    $models = fakeAssistModels()->on('claude-haiku-5-5', ['Draft answer.', ['usage' => [300, 0, 0, 10]]])->on('claude-sonnet-5-5', ['Yes, it holds for sixty days.', ['usage' => [900, 0, 0, 20]]]);
     [$api, $id] = httpSession($this);
 
     $events = assistLive($api, $id, ['type' => 'turn_final', 'turn_id' => 'o-1', 'channel' => 'other', 'text' => 'Why did you leave your last job, and what would you do differently now?', 'start_ms' => 1, 'end_ms' => 2]);
 
-    $name = 'A replacement waits off the card until its first token; the replaced one keeps its text';
+    $name = 'The automatic upgrade, when on, comes as better_ready for the draft; the draft stays on the card';
     expect(assistProject(array_column($events, 'data')))->toBe(assistSequenceMessages($name))
-        ->and(array_slice(assistCardsOf($events), 0, 6))->toBe(array_map(fn (int $step): array => assistExpectedCard($name, $step), range(2, 7)))
+        ->and(assistCardsOf($events))->toBe(array_map(fn (int $step): array => assistExpectedCard($name, $step), range(2, 5)))
         ->and($models->asked())->toBe(['claude-haiku-5-5', 'claude-sonnet-5-5']);
+});
+
+it('streams what the file says of Go deeper: the card keeps its answer until the deeper answer\'s first word', function () {
+    $deeper = "One month, as agreed. I'd hand over the payments work first and could start on 1 March.";
+    $models = fakeAssistModels()->on('claude-haiku-5-5', ['One month, as agreed.', ['usage' => [300, 0, 0, 10]]])
+        ->on('claude-sonnet-5-5', [$deeper, ['usage' => [900, 4000, 0, 60]]]);
+    [$api, $id] = httpSession($this);
+
+    $events = [...assistLive($api, $id, ASSIST_Q1), ...assistLive($api, $id, ['type' => 'go_deeper'])];
+
+    $name = "Go deeper streams in place of the card's answer from its first token";
+    expect(assistProject(array_column($events, 'data')))->toBe(assistSequenceMessages($name))
+        ->and(assistCardsOf($events))->toBe(array_map(fn (int $step): array => assistExpectedCard($name, $step), range(2, 7)))
+        ->and($models->asked())->toBe(['claude-haiku-5-5', 'claude-sonnet-5-5']);
+});
+
+it('streams what the file says of a Go deeper refused with no fallback: it ends superseded and the card keeps its answer', function () {
+    fakeAssistModels()->on('claude-haiku-5-5', ['Delivery in the second week.', ['usage' => [300, 0, 0, 10]]])
+        ->on('claude-sonnet-5-5', [['fail' => 'declined']]);
+    [$api, $id] = httpSession($this);
+
+    $events = [...assistLive($api, $id, ASSIST_Q1), ...assistLive($api, $id, ['type' => 'go_deeper'])];
+
+    $name = 'Go deeper refused with no fallback ends superseded; the card keeps the answer it replaces';
+    expect(assistProject(array_column($events, 'data')))->toBe(assistSequenceMessages($name))
+        ->and(assistCardsOf($events))->toBe(array_map(fn (int $step): array => assistExpectedCard($name, $step), range(2, 6)));
+});
+
+it('streams what the file says of a new question while Me speaks: announced, beside the card, and the answer Me reads finishes', function () {
+    $inner = [];
+    $written = 0;
+    fakeAssistModels()->on('claude-haiku-5-5', [
+        'Our team is five people ',
+        ['do' => function () use (&$inner, &$written, &$api, &$id) {
+            $written = assistWrittenSoFar();
+            assistLive($api, $id, ['type' => 'me_speaking', 'on' => true]);
+            $inner = assistLive($api, $id, ASSIST_Q2);
+        }],
+        'in two cities.',
+        ['usage' => [300, 0, 0, 10]],
+    ])->on('claude-haiku-5-5', ['Yes, from March.', ['usage' => [300, 0, 0, 5]]]);
+    [$api, $id] = httpSession($this);
+    assistLive($api, $id, ['type' => 'context_update', 'settings' => ['hint_level' => 'full']]);
+
+    $outer = assistLive($api, $id, ASSIST_Q1);
+    $events = [...array_slice($outer, 0, $written), ...$inner, ...array_slice($outer, $written)];
+
+    $name = "A new question while I speak waits beside the card; the answer I'm reading finishes";
+    expect(assistProject(array_column($events, 'data')))->toBe(assistSequenceMessages($name))
+        ->and(assistCardsOf($events))->toBe(array_map(fn (int $step): array => assistExpectedCard($name, $step), range(2, 9)));
+    // Both answers were written in full, and both are kept.
+    expect(AssistSuggestion::query()->withoutGlobalScopes()->pluck('text')->all())->toEqualCanonicalizing(['Our team is five people in two cities.', 'Yes, from March.']);
+});
+
+it('streams what the file says of a fallback while Me speaks: the broken answer ends and the fallback\'s is offered, never swapped in', function () {
+    $models = fakeAssistModels()
+        ->on('claude-haiku-5-5', ['I promise delivery', ['do' => function () use (&$api, &$id) {
+            assistLive($api, $id, ['type' => 'me_speaking', 'on' => true]);
+        }], ['fail' => 'unavailable']])
+        ->on('openai/gpt-oss-120b', ['Delivery by Thursday.', ['usage' => [300, 0, 0, 10]]]);
+    [$api, $id] = httpSession($this);
+    assistLive($api, $id, ['type' => 'context_update', 'settings' => ['hint_level' => 'full']]);
+
+    $events = assistLive($api, $id, ASSIST_Q1);
+
+    $name = 'A fallback after a broken answer while I speak comes as better_ready, never swapped in';
+    expect(assistProject(array_column($events, 'data')))->toBe(assistSequenceMessages($name))
+        ->and(assistCardsOf($events))->toBe(array_map(fn (int $step): array => assistExpectedCard($name, $step), range(2, 5)))
+        ->and($models->asked())->toBe(['claude-haiku-5-5', 'openai/gpt-oss-120b']);
+    // Kept for the report as the better answer for the broken one (the broken one's words are not kept).
+    expect(AssistSuggestion::query()->withoutGlobalScopes()->get(['kind', 'model', 'replaces', 'text'])->toArray())
+        ->toBe([['kind' => 'upgrade', 'model' => 'openai/gpt-oss-120b', 'replaces' => $events[0]['data']['suggestion_id'], 'text' => 'Delivery by Thursday.']]);
 });
 
 it('streams what the file says of an answer that needs no reply', function () {

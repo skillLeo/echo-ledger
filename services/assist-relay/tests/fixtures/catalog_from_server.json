@@ -1,0 +1,228 @@
+{
+    "keys": {},
+    "models": {
+        "claude-haiku-5-5": {
+            "provider": "anthropic",
+            "first_token_timeout_ms": 2500,
+            "price": {
+                "input": 0.1,
+                "cache_write": 0.125,
+                "cache_read": 0.01,
+                "output": 0.5
+            },
+            "long_context": {
+                "above_tokens": 100000,
+                "input": 0.5,
+                "cache_write": 0.625,
+                "cache_read": 0.05,
+                "output": 2.5
+            },
+            "options": {
+                "effort": "low",
+                "thinking": "disabled"
+            },
+            "thinking": {
+                "medium": {
+                    "effort": "medium"
+                },
+                "more": {
+                    "effort": "high"
+                }
+            }
+        },
+        "claude-sonnet-5-5": {
+            "provider": "anthropic",
+            "hold_until_complete": true,
+            "first_token_timeout_ms": 4000,
+            "price": {
+                "input": 2,
+                "cache_write": 2.5,
+                "cache_read": 0.1,
+                "output": 10
+            },
+            "options": {
+                "effort": "low",
+                "thinking": "between_tools"
+            },
+            "thinking": {
+                "medium": {
+                    "effort": "medium"
+                },
+                "more": {
+                    "effort": "high"
+                }
+            }
+        },
+        "claude-opus-5-5": {
+            "provider": "anthropic",
+            "hold_until_complete": true,
+            "first_token_timeout_ms": 6000,
+            "price": {
+                "input": 4,
+                "cache_write": 5,
+                "cache_read": 0.2,
+                "output": 20
+            },
+            "options": {
+                "effort": "low"
+            },
+            "thinking": {
+                "medium": {
+                    "effort": "medium"
+                },
+                "more": {
+                    "effort": "high"
+                }
+            }
+        },
+        "openai/gpt-oss-120b": {
+            "provider": "groq",
+            "first_token_timeout_ms": 2000,
+            "price": {
+                "input": 0.15,
+                "cache_write": 0.15,
+                "cache_read": 0.15,
+                "output": 0.6
+            },
+            "options": {
+                "reasoning_effort": "low"
+            },
+            "thinking": {
+                "medium": {
+                    "reasoning_effort": "medium"
+                },
+                "more": {
+                    "reasoning_effort": "high"
+                }
+            }
+        },
+        "gpt-6-luna": {
+            "provider": "openai",
+            "enabled": false,
+            "first_token_timeout_ms": 2500,
+            "price": {
+                "input": 0.1,
+                "cache_write": 0.125,
+                "cache_read": 0.01,
+                "output": 0.5
+            }
+        },
+        "gemini-3.8-flash": {
+            "provider": "gemini",
+            "enabled": false,
+            "first_token_timeout_ms": 2500,
+            "price": {
+                "input": 1.5,
+                "cache_write": 1.5,
+                "cache_read": 0.15,
+                "output": 7.5
+            },
+            "options": {
+                "thinking_budget": 0
+            },
+            "thinking": {
+                "medium": {
+                    "thinking_budget": 512
+                },
+                "more": {
+                    "thinking_budget": 2048
+                }
+            }
+        }
+    },
+    "modes": {
+        "fast": {
+            "primary": "claude-haiku-5-5",
+            "fallback": "openai/gpt-oss-120b",
+            "transcript": "recent",
+            "max_output_tokens": 300
+        },
+        "balanced": {
+            "primary": "claude-haiku-5-5",
+            "fallback": "openai/gpt-oss-120b",
+            "upgrade": "claude-sonnet-5-5",
+            "transcript": "full",
+            "max_output_tokens": 400
+        },
+        "deep": {
+            "primary": "claude-sonnet-5-5",
+            "fallback": "claude-haiku-5-5",
+            "transcript": "full",
+            "max_output_tokens": 500
+        },
+        "max": {
+            "primary": "claude-opus-5-5",
+            "fallback": "claude-sonnet-5-5",
+            "transcript": "full",
+            "max_output_tokens": 600
+        }
+    },
+    "usage_kinds": [
+        "suggestion",
+        "answer",
+        "help_now",
+        "regenerate",
+        "shorter",
+        "formal",
+        "detailed",
+        "humanize",
+        "deeper",
+        "simpler",
+        "translate",
+        "upgrade",
+        "practice_question",
+        "practice_feedback",
+        "practice_english",
+        "facts",
+        "summary",
+        "report",
+        "ask",
+        "screen_help",
+        "prep_read",
+        "prep_build",
+        "prep_update"
+    ],
+    "routes": {
+        "answer": {
+            "model": "claude-haiku-5-5",
+            "fallback": "openai/gpt-oss-120b",
+            "options": {},
+            "max_output_tokens": 300,
+            "first_token_timeout_ms": null,
+            "stream": false,
+            "thinking_tokens": 0
+        },
+        "deeper_standard": {
+            "model": "claude-sonnet-5-5",
+            "fallback": null,
+            "options": {
+                "effort": "medium",
+                "thinking": "adaptive",
+                "fallbacks": "default",
+                "cache_ttl": "1h"
+            },
+            "max_output_tokens": 1500,
+            "first_token_timeout_ms": 6000,
+            "stream": true,
+            "thinking_tokens": 2048
+        },
+        "deeper_best": {
+            "model": "claude-opus-5-5",
+            "fallback": null,
+            "options": {
+                "effort": "medium",
+                "thinking": "adaptive",
+                "fallbacks": "default",
+                "cache_ttl": "1h"
+            },
+            "max_output_tokens": 1500,
+            "first_token_timeout_ms": 6000,
+            "stream": true,
+            "thinking_tokens": 2048
+        },
+        "hedge_after_ms": 1200,
+        "deeper_gap_ms": 5000,
+        "idle_refresh_secs": 270,
+        "deeper_refresh_secs": 3000
+    }
+}

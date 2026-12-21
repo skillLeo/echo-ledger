@@ -13,8 +13,8 @@ use App\Models\AssistTurn;
  */
 class LiveHandler
 {
-    public const TYPES = ['context_update', 'turn_final', 'turn_partial', 'help_now', 'regenerate', 'shorter', 'formal', 'detailed', 'humanize', 'translate', 'cancel', 'practice_next',
-        'practice_answered', 'practice_retry', 'practice_in_english', 'screen_help'];
+    public const TYPES = ['context_update', 'turn_final', 'turn_partial', 'help_now', 'regenerate', 'shorter', 'formal', 'detailed', 'simpler', 'humanize', 'translate', 'deeper',
+        'go_deeper', 'me_speaking', 'cancel', 'practice_next', 'practice_answered', 'practice_retry', 'practice_in_english', 'screen_help'];
 
     public function __construct(
         private readonly LiveContext $context,
@@ -33,7 +33,12 @@ class LiveHandler
             'turn_final' => $this->turnFinal($session, $message, $stream),
             'turn_partial' => $this->turnPartial($session, $message, $stream),
             'help_now' => $this->engine->helpNow($session, self::turnId($message), $stream),
-            'regenerate', 'shorter', 'formal', 'detailed', 'humanize' => $this->engine->rewrite($session, (string) $message['type'], self::turnId($message, 'suggestion_id'), null, $stream),
+            'regenerate', 'shorter', 'formal', 'detailed', 'simpler', 'humanize' => $this->engine->rewrite($session, (string) $message['type'], self::turnId($message, 'suggestion_id'), null, $stream),
+            // Since 1.10.0 (the relay's V23-06): Go deeper for a turn (the card's answer when none), or the `deeper`
+            // rewrite of a named suggestion; `me_speaking` says nothing back.
+            'go_deeper' => $this->engine->goDeeper($session, self::turnId($message), null, $stream),
+            'deeper' => $this->engine->goDeeper($session, null, self::turnId($message, 'suggestion_id'), $stream),
+            'me_speaking' => $this->state->setSpeaking($session, ($message['on'] ?? false) === true),
             'translate' => $this->translate($session, $message, $stream),
             'practice_next' => $this->practice->next($session, $stream),
             // Since 1.9.0-t (pack 2.1): feedback on an answer, the same question again, an Urdu answer in English.

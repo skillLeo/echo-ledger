@@ -103,14 +103,27 @@ it('rewrites the suggestion it is asked for by id, and the latest when it is not
     expect($latest[0]['data']['replaces'])->toBe($byId[0]['data']['suggestion_id'])->and($latest[0]['data']['turn_id'])->toBe('o-1')->and($second)->not->toBe($first);
 });
 
+it('takes the Simple English rewrite as the relay does (since 1.10.0), on the rewrite route', function () {
+    [$api, $id, $first, $models] = assistAnswered($this);
+    $models->on('claude-haiku-5-5', ['One month. I can be flexible.', ['usage' => [300, 0, 0, 8]]]);
+
+    $events = assistLive($api, $id, ['type' => 'simpler']);
+
+    expect(assistNames($events))->toBe(['suggestion_start', 'token', 'suggestion_end', 'end'])
+        ->and($events[0]['data'])->toMatchArray(['kind' => 'simpler', 'turn_id' => 'o-1', 'replaces' => $first, 'model' => 'claude-haiku-5-5'])
+        ->and($models->requests[1]->prompt->text())->toContain('Say the previous answer again in')->toContain('One month. Flexible.')
+        ->and(AssistUsage::query()->where('assist_session_id', $id)->orderBy('id')->get()->last()->kind)->toBe('simpler');
+});
+
 it('never rewrites a hard question\'s draft into an upgrade: a rewrite goes to one model', function () {
+    config(['assist.upgrade.automatic' => true]);
     $models = fakeAssistModels()->on('claude-haiku-5-5', ['Draft.', ['usage' => [300, 0, 0, 10]]])->on('claude-sonnet-5-5', ['Upgrade.', ['usage' => [900, 0, 0, 5]]]);
     [$api, $id] = httpSession($this);
     assistLive($api, $id, ['type' => 'turn_final', 'turn_id' => 'o-1', 'channel' => 'other', 'text' => 'Why did you leave your last job, and what would you do differently now?', 'start_ms' => 1, 'end_ms' => 2]);
 
     $events = assistLive($api, $id, ['type' => 'regenerate']);
 
-    // The latest finished suggestion is the upgrade, which replaced the draft.
+    // The latest finished suggestion is the upgrade, offered beside the draft (as on the relay, a rewrite takes it).
     expect($events[0]['data'])->toMatchArray(['kind' => 'regenerate', 'draft' => false])
         ->and($models->asked())->toBe(['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']);
     expect($models->requests[2]->prompt->text())->toContain("\nUpgrade.\n</previous_answer");
