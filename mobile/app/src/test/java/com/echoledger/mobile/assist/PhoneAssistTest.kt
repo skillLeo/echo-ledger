@@ -15,6 +15,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -60,8 +63,8 @@ class PhoneAssistTest {
             return acceptTurns
         }
 
-        override suspend fun action(sessionId: String, suggestionId: String, action: String, renderMs: Long?) {
-            calls += "action $suggestionId $action ${renderMs ?: ""}".trim()
+        override suspend fun action(sessionId: String, suggestionId: String, action: String, renderMs: Long?, e2eMs: Long?) {
+            calls += "action $suggestionId $action ${renderMs ?: ""} ${e2eMs?.let { "e2e $it" } ?: ""}".trim()
         }
 
         override suspend fun end(sessionId: String) {
@@ -582,5 +585,400 @@ class PhoneAssistTest {
         } finally {
             api.close()
         }
+    }
+
+    // V23-26, speed (desktop V23-25): real silence from the other side's own channel, whether the person speaks
+    // (me_speaking, no words), the early start on a real pause and the end-to-end time. Level fixtures: test resources,
+    // levels/ (RMS 0-1 every 20 ms, the block the capture reads; two channels: ms, microphone, other side; one track: ms,
+    // the mixed level).
+
+    /** A level fixture: how many channels, whether headphones, and its frames. */
+    private class LevelFixture(val channels: Int, val headphones: Boolean, val frames: List<List<Double>>)
+
+    private fun fixture(name: String): LevelFixture {
+        val o = Json.parseToJsonElement(javaClass.getResource("/levels/$name")!!.readText()).jsonObject
+        return LevelFixture(
+            o["channels"]!!.jsonPrimitive.int,
+            o["headphones"]!!.jsonPrimitive.boolean,
+            o["frames"]!!.jsonArray.map { frame -> frame.jsonArray.map { it.jsonPrimitive.double } }
+        )
+    }
+
+    /**
+     * Plays [name] into [feeder], its clock ([clock]) at each frame's ms; [at] runs first at each frame (a partial then).
+     * Every message the looks sent, with the ms it went at.
+     */
+    private fun play(
+        feeder: TurnFeeder,
+        clock: LongArray,
+        name: String,
+        headphones: Boolean? = null,
+        at: (Long) -> Unit = {}
+    ): List<Pair<Long, ClientMessage>> {
+        val fixture = fixture(name)
+        val sent = mutableListOf<Pair<Long, ClientMessage>>()
+        for (frame in fixture.frames) {
+            val ms = frame[0].toLong()
+            clock[0] = ms
+            at(ms)
+            val other = if (fixture.channels == 2) frame[2].toFloat() else null
+            feeder.tick(frame[1].toFloat(), other, headphones ?: fixture.headphones).forEach { sent += ms to it }
+        }
+        return sent
+    }
+
+    private fun meSpeaking(sent: List<Pair<Long, ClientMessage>>): List<Pair<Long, Boolean>> =
+        sent.mapNotNull { (ms, m) -> (m as? ClientMessage.MeSpeaking)?.let { ms to it.on } }
+
+    private fun partials(sent: List<Pair<Long, ClientMessage>>): List<Pair<Long, Long?>> =
+        sent.mapNotNull { (ms, m) -> (m as? ClientMessage.TurnPartial)?.let { ms to it.turn.silenceMs } }
+
+    /** Two channels, on a relay whose ready lists me_speaking. */
+    private fun feeder(clock: LongArray, config: SpeechConfig = SpeechConfig()) =
+        TurnFeeder(twoChannel = true, config = config) { clock[0] }.apply { meSpeaking = true }
+
+    private fun silenceOf(message: ClientMessage?): Long? = (message as? ClientMessage.TurnPartial)?.turn?.silenceMs
+
+    @Test
+    fun `two channels with speakers, the other side heard in the microphone never counts as the person`() {
+        val clock = longArrayOf(0)
+        val feeder = feeder(clock)
+        val sent = play(feeder, clock, "speakers_other_talking.json")
+        assertEquals("me_speaking stays off", emptyList<Pair<Long, Boolean>>(), meSpeaking(sent))
+        assertFalse(feeder.meOn)
+    }
+
+    @Test
+    fun `two channels with speakers, the echo trailing the other side never counts as the person`() {
+        val clock = longArrayOf(0)
+        val sent = play(feeder(clock), clock, "speakers_echo_tail.json")
+        assertEquals("the 150 ms echo after their words is theirs", emptyList<Pair<Long, Boolean>>(), meSpeaking(sent))
+        // The fixture needs the loudest of the last 300 ms: the same moment's level alone takes the echo for the person.
+        val sameMoment = longArrayOf(0)
+        val naive = play(feeder(sameMoment, SpeechConfig(echoWindowMs = 0)), sameMoment, "speakers_echo_tail.json")
+        assertEquals(1_500L to true, meSpeaking(naive).first())
+    }
+
+    @Test
+    fun `two channels with speakers, the person talking over a quiet other side turns on within 300 ms`() {
+        val clock = longArrayOf(0)
+        val sent = meSpeaking(play(feeder(clock), clock, "speakers_me_over_quiet_other.json"))
+        val (at, on) = sent.first()
+        assertTrue("on at $at ms", on && at in 1_000..1_300)
+        // Said again while it goes on past 2 s (the relay holds one about 4 s), then off 400 ms after their speech.
+        val ons = sent.filter { it.second }.map { it.first }
+        assertTrue("$sent", ons.size >= 2 && ons[1] - ons[0] in 2_000..2_100)
+        val (offAt, last) = sent.last()
+        assertTrue("$sent", !last && offAt in 4_380..4_500)
+    }
+
+    @Test
+    fun `two channels with headphones, the person talking turns on within 300 ms and off after the hold`() {
+        val clock = longArrayOf(0)
+        val sent = meSpeaking(play(feeder(clock), clock, "headphones_me_talking.json"))
+        val (at, on) = sent.first()
+        assertTrue("on at $at ms, the other side's sound in the ears never mattering", on && at in 1_000..1_300)
+        // The same levels through speakers: the other side is louder until 1300 ms, so it waits for them and their echo.
+        val speakers = longArrayOf(0)
+        val held = meSpeaking(play(feeder(speakers), speakers, "headphones_me_talking.json", headphones = false))
+        assertTrue("$held", held.first().second && held.first().first >= 1_300)
+        // Off 400 ms after their speech ends.
+        val quiet = longArrayOf(0)
+        val one = feeder(quiet)
+        assertEquals(listOf(ClientMessage.MeSpeaking(true)), one.tick(0.05f, 0f, headphones = true))
+        quiet[0] = 300
+        assertEquals("held", emptyList<ClientMessage>(), one.tick(0f, 0f, headphones = true))
+        quiet[0] = 420
+        assertEquals(listOf(ClientMessage.MeSpeaking(false)), one.tick(0f, 0f, headphones = true))
+    }
+
+    @Test
+    fun `me_speaking is never sent to a relay that doesn't take it`() {
+        val clock = longArrayOf(0)
+        val older = TurnFeeder(twoChannel = true) { clock[0] }
+        val sent = play(older, clock, "headphones_me_talking.json")
+        assertTrue(meSpeaking(sent).isEmpty())
+        assertTrue("the person is still heard", older.meOn)
+    }
+
+    @Test
+    fun `the early start fires once on a real pause after a question`() {
+        val clock = longArrayOf(0)
+        val feeder = feeder(clock)
+        val question = "so what is your notice period"
+        var first: ClientMessage? = null
+        var during: ClientMessage? = null
+        val sent = play(feeder, clock, "other_pauses_after_question.json") { ms ->
+            // While they still speak: the levels' silence, one look ago at most.
+            if (ms == 1_400L) first = feeder.partial(other = true, question).first
+            // The same words again during the pause carry the real silence, not the words' age.
+            if (ms == 1_800L) during = feeder.partial(other = true, question).first
+        }
+        assertTrue("${silenceOf(first)}", silenceOf(first)!! <= 20)
+        assertTrue("${silenceOf(during)}", silenceOf(during)!! in 300..400)
+        // Quiet from 1500 ms: the partial goes again 150-250 ms into the pause, with that silence, once.
+        val early = partials(sent)
+        assertEquals("$early", 1, early.size)
+        val (at, silence) = early.single()
+        assertTrue("$at ms, silence $silence", at in 1_650..1_750 && silence!! in 150..250)
+        assertEquals("o-1", (sent.single().second as ClientMessage.TurnPartial).turn.turnId)
+    }
+
+    @Test
+    fun `a pause after words that are no question starts nothing`() {
+        val clock = longArrayOf(0)
+        val feeder = feeder(clock)
+        val sent = play(feeder, clock, "other_pauses_after_question.json") { ms ->
+            if (ms == 1_400L) feeder.partial(other = true, "okay that sounds good")
+        }
+        assertTrue(partials(sent).isEmpty())
+        assertTrue(questionLike("What is your notice period") && questionLike("so what is your notice period"))
+        assertTrue(questionLike("aap kaise hain") && questionLike("notice period kitna hai") && questionLike("notice period?"))
+        assertTrue(questionLike("آپ کیسے ہیں") && questionLike("کیا آپ تیار ہیں؟"))
+        assertFalse(questionLike("okay great") || questionLike("so that is fine") || questionLike(""))
+    }
+
+    @Test
+    fun `words that just changed take the smaller silence, so a quiet speaker is never a pause`() {
+        val clock = longArrayOf(0)
+        val feeder = feeder(clock)
+        var changed: ClientMessage? = null
+        var again: ClientMessage? = null
+        val sent = play(feeder, clock, "other_pauses_after_question.json") { ms ->
+            if (ms == 1_400L) feeder.partial(other = true, "so what is your")
+            // New words while the level is below the voice level: someone still speaks, quietly.
+            if (ms == 1_900L) changed = feeder.partial(other = true, "so what is your notice period").first
+            if (ms == 2_200L) again = feeder.partial(other = true, "so what is your notice period").first
+        }
+        assertEquals("the words' age (0), not the level's 420 ms", 0L, silenceOf(changed))
+        assertTrue("settled words carry the real silence: ${silenceOf(again)}", silenceOf(again)!! in 700..740)
+        // The early start waits for the new words to settle too (200 ms), then goes with the real silence.
+        val early = partials(sent)
+        assertEquals("$early", listOf(1_680L, 2_100L), early.map { it.first })
+        assertTrue("$early", early[1].second!! in 600..640)
+    }
+
+    @Test
+    fun `until the other side is voiced once, silence stays partial-based, and it is never more than a minute`() {
+        val clock = longArrayOf(0)
+        val feeder = feeder(clock)
+        val said = mutableListOf<Long?>()
+        val sent = play(feeder, clock, "other_never_voiced.json") { ms ->
+            if (ms == 500L || ms == 800L) said += silenceOf(feeder.partial(other = true, "what is your notice period").first)
+        }
+        assertEquals("the words' age, never a made-up pause", listOf(0L, 300L), said)
+        assertTrue("no early start without real silence", partials(sent).isEmpty())
+        // Never more than a minute: the words' age, and the real silence.
+        val old = TurnFeeder { clock[0] }
+        clock[0] = 0
+        old.partial(other = true, "so")
+        clock[0] = 600_000
+        assertEquals(60_000L, silenceOf(old.partial(other = true, "so").first))
+        val voiced = feeder(clock)
+        clock[0] = 1_000
+        voiced.tick(0f, 0.08f, headphones = false)
+        voiced.partial(other = true, "so")
+        clock[0] = 500_000
+        assertEquals(60_000L, silenceOf(voiced.partial(other = true, "so").first))
+    }
+
+    @Test
+    fun `mono, no me_speaking is ever sent and silence stays partial-based`() {
+        val clock = longArrayOf(0)
+        val mono = TurnFeeder(twoChannel = false) { clock[0] }.apply { meSpeaking = true }
+        val said = mutableListOf<Long?>()
+        val sent = play(mono, clock, "mono_one_track.json") { ms ->
+            if (ms == 1_400L || ms == 1_900L) said += silenceOf(mono.partial(other = true, "what is your notice period").first)
+        }
+        assertTrue("$sent", sent.isEmpty())
+        assertEquals("the words' age", listOf(0L, 500L), said)
+        // Two levels given by mistake change nothing: a mono session never reads them.
+        assertTrue(play(mono, clock, "speakers_me_over_quiet_other.json").isEmpty())
+        assertFalse(mono.meOn)
+        assertNull(mono.e2eMs())
+    }
+
+    @Test
+    fun `end to end counts from the other side's last voiced moment to the first word painted`() {
+        assertEquals(1_150L, e2eMs(10_000, 11_150))
+        assertNull(e2eMs(null, 11_150))
+        assertNull("painted before: another question's", e2eMs(10_000, 9_000))
+        assertNull("more than a minute: not this answer's", e2eMs(10_000, 80_000))
+        val clock = longArrayOf(0)
+        val feeder = feeder(clock)
+        play(feeder, clock, "other_pauses_after_question.json")
+        // They went on from 2600 ms; the last voiced look is the fixture's last.
+        clock[0] = 3_480
+        assertEquals(500L, feeder.e2eMs())
+    }
+
+    @Test
+    fun `headphones come from the output device's type, never its name`() {
+        val speaker = android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        val earpiece = android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+        val a2dp = android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+        for (type in listOf(
+            android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            android.media.AudioDeviceInfo.TYPE_USB_HEADSET,
+            android.media.AudioDeviceInfo.TYPE_BLE_HEADSET,
+            android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            a2dp
+        )) {
+            assertTrue("$type", Headphones.inUse(route = type, outputs = listOf(speaker, earpiece)))
+        }
+        for (type in listOf(speaker, earpiece, android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER, android.media.AudioDeviceInfo.TYPE_HDMI)) {
+            assertFalse("$type", Headphones.inUse(route = type, outputs = listOf(speaker, earpiece, a2dp)))
+        }
+        // No call route known (before Android 12): any connected headset or headphones.
+        assertTrue(Headphones.inUse(route = null, outputs = listOf(speaker, earpiece, android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES)))
+        assertFalse(Headphones.inUse(route = null, outputs = listOf(speaker, earpiece)))
+    }
+
+    /** A relay of V23-06: its ready lists what it takes beyond protocol 1, me_speaking among them. */
+    private val readyWithFeatures = """{"type":"ready","seq":1,"session_id":"s1","mode":"balanced","resumed":false,
+        "features":["go_deeper","me_speaking"]}"""
+
+    /** Feeds [name] to [assist] as the recording's hook does (its clock at each frame's ms). */
+    private fun feed(assist: PhoneAssist, clock: LongArray, name: String, headphones: () -> Boolean = { false }) {
+        val fixture = fixture(name)
+        for (frame in fixture.frames) {
+            clock[0] = frame[0].toLong()
+            assist.levels(frame[1].toFloat(), if (fixture.channels == 2) frame[2].toFloat() else null, headphones)
+        }
+    }
+
+    private fun clocked(clock: LongArray, autoSuggestions: Boolean = true, api: Server = Server()) = PhoneAssist(
+        "s1",
+        RelayGrant(wsUrl, "t1", null, emptyList()),
+        null,
+        api,
+        scope,
+        secondsLeft = 3600,
+        elapsed = { clock[0] },
+        autoSuggestions = autoSuggestions
+    )
+
+    @Test
+    fun `the recording's levels tell a relay that takes it when the person speaks, headphones looked up every 5 s`() {
+        acceptWith(readyWithFeatures)
+        val clock = longArrayOf(0)
+        val assist = clocked(clock)
+        assist.start()
+        firstSettings()
+        pumpReady(assist)
+        var looked = 0
+        feed(assist, clock, "speakers_me_over_quiet_other.json") {
+            looked++
+            false
+        }
+        val said = (1..3).map { next() }
+        assertEquals(listOf("me_speaking"), said.map { it.s("type") }.distinct())
+        assertEquals(listOf("true", "true", "false"), said.map { it.s("on") })
+        assertEquals("no words: type, seq and on only", setOf("type", "seq", "on"), said[0].keys)
+        assertEquals("4.6 s of levels: one look at the output", 1, looked)
+        assertNull(frames.poll(200, TimeUnit.MILLISECONDS))
+        assist.end()
+    }
+
+    @Test
+    fun `no me_speaking before a ready that lists it, nor on a mono recording`() {
+        acceptWith("""{"type":"ready","seq":1,"session_id":"s1","mode":"balanced","resumed":false,"features":["go_deeper"]}""")
+        val clock = longArrayOf(0)
+        val older = clocked(clock)
+        older.start()
+        firstSettings()
+        pumpReady(older)
+        feed(older, clock, "headphones_me_talking.json") { true }
+        older.send(SendKind.HelpNow)
+        assertEquals("nothing went before it", "help_now", next().s("type"))
+        older.end()
+
+        // Mono: one mixed track, so the other side has no channel of its own; partials keep the words' age.
+        acceptWith(readyWithFeatures)
+        val mono = clocked(clock, autoSuggestions = false)
+        clock[0] = 0
+        mono.start()
+        assertEquals("paused", firstSettings().s("assist"))
+        pumpReady(mono)
+        val fixture = fixture("mono_one_track.json")
+        for (frame in fixture.frames) {
+            clock[0] = frame[0].toLong()
+            if (clock[0] == 1_400L || clock[0] == 1_900L) mono.caption(other = true, "what is your notice period", final = false)
+            mono.levels(frame[1].toFloat(), null) { true }
+        }
+        val sent = (1..2).map { next() }
+        assertEquals(listOf("turn_partial", "turn_partial"), sent.map { it.s("type") })
+        assertEquals(listOf("0", "500"), sent.map { it.s("silence_ms") })
+        assertNull("no me_speaking, no early start", frames.poll(300, TimeUnit.MILLISECONDS))
+        mono.end()
+    }
+
+    @Test
+    fun `HTTP mode never sends me_speaking nor the early start, whatever its ready lists`() {
+        val bodies = LinkedBlockingQueue<String>()
+        val api = object : AssistServer by Server() {
+            override suspend fun liveCall(url: String, json: String): okhttp3.Call? {
+                bodies += json
+                kotlinx.coroutines.awaitCancellation()
+            }
+        }
+        val ready = RelayDecoder.decode(readyWithFeatures, 0, null) as RelayEvent.Ready
+        val clock = longArrayOf(0)
+        val assist = PhoneAssist("s1", HttpGrant("https://example.test/live", ready), null, api, scope, elapsed = { clock[0] })
+        assist.start()
+        feed(assist, clock, "headphones_me_talking.json") { true }
+        assist.caption(other = true, "what is your notice period?", final = true, startMs = 0, endMs = 900)
+        val types = generateSequence { bodies.poll(2, TimeUnit.SECONDS) }.take(2).map { Json.parseToJsonElement(it).jsonObject.s("type") }
+        assertEquals(listOf("context_update", "turn_final"), types.toList())
+        assist.end()
+    }
+
+    @Test
+    fun `the shown report carries e2e_ms when the other side's last voiced moment is known`() {
+        val clock = longArrayOf(0)
+        val assist = clocked(clock)
+        assist.reportShown("g0", 120)
+        assertEquals("nothing heard from them yet: no e2e", "action g0 shown 120", calls.poll(5, TimeUnit.SECONDS))
+        feed(assist, clock, "other_pauses_after_question.json")
+        clock[0] = 3_610
+        assist.reportShown("g1", 180)
+        assertEquals("action g1 shown 180 e2e 630", calls.poll(5, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun `the shown report sends e2e_ms to the server, numbers only`() = runBlocking {
+        val bodies = LinkedBlockingQueue<String>()
+        val api = MockWebServer()
+        api.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                bodies += request.body!!.utf8()
+                return MockResponse.Builder().code(200).addHeader("Content-Type", "application/json").body("{}").build()
+            }
+        }
+        api.start()
+        try {
+            val server = ApiAssistServer({ ApiClient(api.url("/").toString(), emptyList(), "7|token") }, { emptyList() })
+            server.action("a1", "g1", "shown", 140, e2eMs = 1_150)
+            val body = Json.parseToJsonElement(bodies.poll(5, TimeUnit.SECONDS)!!).jsonObject
+            assertEquals(
+                mapOf("action" to "shown", "render_ms" to "140", "e2e_ms" to "1150"),
+                body.mapValues {
+                    it.value.jsonPrimitive.content
+                }
+            )
+            server.action("a1", "g1", "shown", 140)
+            assertNull(Json.parseToJsonElement(bodies.poll(5, TimeUnit.SECONDS)!!).jsonObject["e2e_ms"])
+        } finally {
+            api.close()
+        }
+    }
+
+    @Test
+    fun `the recording hands the live levels to the session, the other side only from its own channel`() {
+        val service = java.io.File("src/main/java/com/echoledger/mobile/recording/RecordingService.kt").readText()
+        val consume = service.substring(service.indexOf("fun consume("), service.indexOf("private var meHeard"))
+        assertTrue(consume.contains("AssistHub.active.value?.levels(meLevel, clientLevel.takeIf { channels == 2 }, headphones)"))
+        assertTrue(service.contains("com.echoledger.mobile.assist.Headphones.now(this@RecordingService)"))
     }
 }

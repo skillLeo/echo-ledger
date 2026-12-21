@@ -1480,11 +1480,15 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         call(request("assist/sessions/$id/turns").post(body).build(), null as KSerializer<Unit>?)
     }
 
-    /** `POST /api/assist/sessions/{id}/suggestions/{suggestionId}/action`: shown (with its render time), used, dismissed. */
-    suspend fun assistAction(id: String, suggestionId: String, action: String, renderMs: Long?) {
+    /**
+     * `POST /api/assist/sessions/{id}/suggestions/{suggestionId}/action`: shown (with its render time and, when known,
+     * `e2e_ms`: the other side's last voiced moment to the first word painted), used, dismissed.
+     */
+    suspend fun assistAction(id: String, suggestionId: String, action: String, renderMs: Long?, e2eMs: Long? = null) {
         val body = buildJsonObject {
             put("action", action)
             renderMs?.let { put("render_ms", it) }
+            e2eMs?.let { put("e2e_ms", it) }
         }.toString().toRequestBody(jsonType)
         call(request("assist/sessions/$id/suggestions/$suggestionId/action").post(body).build(), null as KSerializer<Unit>?)
     }

@@ -2199,7 +2199,12 @@ class RecordingService : LifecycleService() {
             }
             heard()
             write(bytes, length, samples)
+            // This phone's Live Assist, when one runs: the other side's real silence and whether the person speaks.
+            AssistHub.active.value?.levels(meLevel, clientLevel.takeIf { channels == 2 }, headphones)
         }
+
+        /** Whether the call plays in headphones, asked by the Live Assist session every few seconds. */
+        private val headphones = { com.echoledger.mobile.assist.Headphones.now(this@RecordingService) }
 
         private var meHeard = false
         private var otherHeard = false

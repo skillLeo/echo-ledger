@@ -1,5 +1,9 @@
 package com.echoledger.mobile.assist
 
+import android.content.Context
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
 import com.echoledger.mobile.ui.v2.assist.AssistAdapter
 import com.echoledger.mobile.ui.v2.assist.AssistMessage
 import com.echoledger.mobile.ui.v2.assist.HintLevel
@@ -29,8 +33,11 @@ interface AssistServer {
     /** `POST …/turns`: final turns in a batch; false when they did not arrive (they are sent again). */
     suspend fun turns(sessionId: String, rows: List<TurnRow>): Boolean
 
-    /** `POST …/suggestions/{id}/action`. */
-    suspend fun action(sessionId: String, suggestionId: String, action: String, renderMs: Long? = null)
+    /**
+     * `POST …/suggestions/{id}/action`; a `shown` report has its render time and, when known, [e2eMs] (V23-26: from the
+     * other side's last voiced moment to the first word painted).
+     */
+    suspend fun action(sessionId: String, suggestionId: String, action: String, renderMs: Long? = null, e2eMs: Long? = null)
 
     /** `POST …/end`. */
     suspend fun end(sessionId: String)
@@ -54,17 +61,245 @@ data class TurnRow(
 }
 
 /**
+ * The speed rules' numbers (V23-26, as the desktop's V23-25), each tunable. Levels are RMS (0-1) of the 20 ms blocks the
+ * recording reads.
+ */
+data class SpeechConfig(
+    /** A channel is speech at this level and above: about -36 dBFS (16-bit RMS 500), the desktop's voice level. */
+    val voiceRms: Float = VOICE_RMS,
+    /** The other side quiet this long after a question-like partial: it goes again, so the relay starts drafting. */
+    val earlyStartMs: Long = 200,
+    /**
+     * Words that changed less than this long ago mean the other side still speaks, perhaps below [voiceRms]: the silence
+     * is then the smaller of the real one and the words' age, so a quiet speaker is never taken for a pause.
+     */
+    val wordsSettleMs: Long = 200,
+    /** With speakers, the microphone counts as the person only this much louder than the other side's sound (dB). */
+    val meLouderDb: Float = 6f,
+    /** The person counts as speaking this long after their speech ends. */
+    val meHoldMs: Long = 400,
+    /** While the person speaks, `me_speaking {on}` is said again this often (the relay holds one about 4 s). */
+    val meRefreshMs: Long = 2_000,
+    /**
+     * With speakers, the microphone is compared with the other side's loudest sound of this long: the room's echo of
+     * their words trails them by a few hundred milliseconds.
+     */
+    val echoWindowMs: Long = 300,
+    /** Whether headphones are in use is looked up again this often (the output can change during a call). */
+    val headphonesEveryMs: Long = 5_000
+) {
+    companion object {
+        const val VOICE_RMS = 500f / 32_768f
+
+        /** The longest silence a partial says (a minute). */
+        const val MAX_SILENCE_MS = 60_000L
+    }
+}
+
+/**
+ * Who speaks, from both channels' levels (pure; one look about every 20 ms during a two-channel session): the other
+ * side's last voiced moment (their real silence, and `e2e_ms`) and whether the person speaks (`me_speaking`). With
+ * speakers the microphone hears the other side too, so the person counts only when the microphone is voiced and louder
+ * than the other side's loudest sound of the last [SpeechConfig.echoWindowMs] by [SpeechConfig.meLouderDb] (an echo
+ * tail after they stop is still theirs); with headphones a voiced microphone is enough. On for
+ * [SpeechConfig.meHoldMs] after their speech ends.
+ */
+class Speech(val config: SpeechConfig = SpeechConfig()) {
+    // Moments on the session's clock (ms), NEVER until they happen: plain numbers, so a look allocates nothing.
+    private var otherVoicedMs = NEVER
+    private var meLastMs = NEVER
+    private var meSaidMs = NEVER
+
+    /** The other side's last voiced moment; null until they were voiced once. */
+    val otherVoicedAtMs: Long? get() = otherVoicedMs.takeIf { it != NEVER }
+
+    /** The other side was voiced at least once (their real silence is known). */
+    val otherVoiced: Boolean get() = otherVoicedMs != NEVER
+
+    /** The person speaks, as last said. */
+    var meOn = false
+        private set
+
+    // The other side's levels of the last echo window, oldest first (a ring).
+    private val times = LongArray(RING)
+    private val levels = FloatArray(RING)
+    private var head = 0
+    private var count = 0
+
+    /** One look at [nowMs]: `me_speaking`'s value when it is due (a change, or the refresh while on), else null. */
+    fun hear(nowMs: Long, me: Float, other: Float, headphones: Boolean): Boolean? {
+        if (other >= config.voiceRms) otherVoicedMs = nowMs
+        if (meSpeaks(me, loudestOther(nowMs, other), headphones)) meLastMs = nowMs
+        val speaking = meLastMs != NEVER && nowMs - meLastMs <= config.meHoldMs
+        if (speaking != meOn) {
+            meOn = speaking
+            meSaidMs = nowMs
+            return speaking
+        }
+        if (speaking && nowMs - meSaidMs >= config.meRefreshMs) {
+            meSaidMs = nowMs
+            return true
+        }
+        return null
+    }
+
+    /**
+     * Whether this look is the person (pure): the microphone voiced and, with speakers, louder than [other] (the other
+     * side's loudest of the echo window) by [SpeechConfig.meLouderDb]. A near-silent other side can't explain it.
+     */
+    fun meSpeaks(me: Float, other: Float, headphones: Boolean): Boolean = when {
+        me < config.voiceRms -> false
+        headphones || other < config.voiceRms / 4 -> true
+        else -> db(me) - db(other) >= config.meLouderDb
+    }
+
+    /** How long the other side has been quiet, at most a minute; null until they were voiced once. */
+    fun otherSilenceMs(nowMs: Long): Long? = if (otherVoiced) silenceSince(nowMs) else null
+
+    /** [otherSilenceMs] once [otherVoiced], as a plain number. */
+    internal fun silenceSince(nowMs: Long): Long = (nowMs - otherVoicedMs).coerceIn(0, SpeechConfig.MAX_SILENCE_MS)
+
+    private fun loudestOther(nowMs: Long, level: Float): Float {
+        if (count == RING) drop()
+        val at = (head + count) % RING
+        times[at] = nowMs
+        levels[at] = level
+        count++
+        while (count > 0 && nowMs - times[head] > config.echoWindowMs) drop()
+        var loudest = 0f
+        for (i in 0 until count) loudest = maxOf(loudest, levels[(head + i) % RING])
+        return loudest
+    }
+
+    private fun drop() {
+        head = (head + 1) % RING
+        count--
+    }
+
+    private companion object {
+        /** Looks kept for the echo window: 300 ms of 20 ms blocks with room to spare. */
+        const val RING = 64
+
+        /** Not yet. The refresh reads meSaidMs only while on, and turning on sets it first. */
+        const val NEVER = Long.MIN_VALUE
+
+        fun db(rms: Float): Float = 20 * kotlin.math.log10(rms.coerceAtLeast(1e-6f))
+    }
+}
+
+/**
+ * Whether the call plays in the person's ears (V23-26), from the output device's type, never its name: then the
+ * microphone hears only the person, so a voiced microphone is them even while the other side talks.
+ */
+object Headphones {
+    /**
+     * Wired and USB headsets and headphones, Bluetooth LE headsets, hearing aids, and Bluetooth's hands-free route (SCO:
+     * where a call plays on Bluetooth earbuds). A Bluetooth LE speaker has its own type and never counts. Bluetooth A2DP
+     * counts too, though a Bluetooth speaker uses it as well: AudioDeviceInfo can't tell them apart (only the Bluetooth
+     * device's class could, which needs a Bluetooth permission this app doesn't ask for). It matters only when the
+     * call's route is unknown (before Android 12), since a call never plays over A2DP. A2DP speakers, and car kits on
+     * the hands-free route, are the known grey area: their sound reaches the microphone, so the other side's echo can
+     * count as the person there.
+     */
+    private val IN_EARS = setOf(
+        AudioDeviceInfo.TYPE_WIRED_HEADSET,
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+        AudioDeviceInfo.TYPE_USB_HEADSET,
+        AudioDeviceInfo.TYPE_BLE_HEADSET,
+        AudioDeviceInfo.TYPE_HEARING_AID,
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+    )
+
+    /**
+     * Whether headphones are in use (pure): [route] is the call's output (Android 12 and later: the communication
+     * device), null when unknown; then any connected output in [outputs] that is a headset or headphones (a plugged
+     * headset takes the sound).
+     */
+    fun inUse(route: Int?, outputs: Collection<Int>): Boolean = if (route != null) route in IN_EARS else outputs.any { it in IN_EARS }
+
+    /** [inUse] for the output now (a quick system call; the session asks every few seconds). */
+    fun now(context: Context): Boolean = runCatching {
+        val audio = context.getSystemService(AudioManager::class.java) ?: return false
+        val route = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) audio.communicationDevice?.type else null
+        inUse(route, if (route != null) emptyList() else audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type })
+    }.getOrDefault(false)
+}
+
+/**
+ * End to end (V23-26): from the other side's last voiced moment to the first word painted, both on the session's
+ * clock; null when they were never voiced, the paint came first, or it is over a minute (another question's).
+ */
+fun e2eMs(otherVoicedAtMs: Long?, paintedAtMs: Long): Long? {
+    val voiced = otherVoicedAtMs ?: return null
+    return (paintedAtMs - voiced).takeIf { it in 0..SpeechConfig.MAX_SILENCE_MS }
+}
+
+/** Words that start a question in English, after any lead-in word. */
+private val QUESTION_STARTS = setOf(
+    "what", "why", "how", "when", "where", "who", "which", "whose", "can", "could", "would", "will", "do", "does", "did", "are",
+    "is", "have", "has", "should", "tell", "describe", "explain", "walk"
+)
+
+/** Words people put before a question ("so what is…", "and how…"). */
+private val LEAD_INS = setOf("so", "and", "okay", "ok", "well", "now", "then", "but", "right", "alright")
+
+/** Roman Urdu's and Urdu's question words, wherever they are in the sentence ("notice period kitna hai"). */
+private val URDU_QUESTION_WORDS = setOf(
+    "kya", "kaise", "kyun", "kyon", "kab", "kahan", "kaun", "kitna", "kitne", "kitni",
+    "کیا", "کیسے", "کیوں", "کب", "کہاں", "کتنا"
+)
+
+private val SPACES = Regex("\\s+")
+
+/**
+ * Whether partial words look like a question (pure, as the desktop's): a question mark, an English question word first
+ * (after a lead-in), or an Urdu or Roman Urdu question word anywhere. The relay decides; this only keeps the early start
+ * from going for every pause.
+ */
+fun questionLike(text: String): Boolean {
+    if ('?' in text || '؟' in text) return true
+    val words = text.split(SPACES).map { w -> w.trim { !it.isLetterOrDigit() }.lowercase() }.filter { it.isNotEmpty() }
+    val first = words.firstOrNull { it !in LEAD_INS }
+    return first in QUESTION_STARTS || words.any { it in URDU_QUESTION_WORDS }
+}
+
+/**
  * The phone's captions as Live Assist turns (docs/API_ASSIST.md 1.9.0-e): the other side's partials and finals go to the
  * relay; the phone's own (`me`) only as finished turns, never partials (a suggestion is never triggered from `me`).
- * Partials and the final of one turn share `turn_id` (`o-1`, `o-2`… and `m-1`…). The engines say nothing of silence, so a
- * partial's `silence_ms` is how long its words have not changed.
+ * Partials and the final of one turn share `turn_id` (`o-1`, `o-2`… and `m-1`…).
+ *
+ * A partial's `silence_ms` (V23-26): on a two-channel recording, once the other side's own channel was voiced, it is
+ * real silence, how long that channel has been below the voice level ([Speech]); words that changed within
+ * [SpeechConfig.wordsSettleMs] cap it at their age (someone quiet may still speak). Before then, and on a mono recording,
+ * it is how long the words have not changed, as before. After a question-like partial, once the other side has been
+ * quiet [SpeechConfig.earlyStartMs] by that measure, the partial goes again with that silence ([tick]): the relay starts
+ * drafting then, and cancels on its own if they go on within 700 ms. [tick] also says when the person speaks
+ * (`me_speaking`, no words), only to a relay that takes it ([meSpeaking]) and never on a mono recording.
  *
  * In HTTP mode ([http], contract 1.9.0-q) there are no speculative starts: the other side's partials are not sent, and
  * the phone's own turn sends one partial as soon as it begins (it tells a waiting question that the moment has passed).
+ * HTTP mode takes no `me_speaking` either (it is not among its messages).
  */
-class TurnFeeder(private val http: Boolean = false, private val elapsed: () -> Long) {
+class TurnFeeder(
+    private val http: Boolean = false,
+    /** Both sides recorded apart: the other side's own channel gives real silence and tells the person apart. */
+    private val twoChannel: Boolean = false,
+    private val config: SpeechConfig = SpeechConfig(),
+    private val elapsed: () -> Long
+) {
     private val numbers = mutableMapOf(true to 0, false to 0)
     private val open = mutableMapOf<Boolean, Pair<String, Long>>() // channel -> (last words, since)
+    private val speech = Speech(config)
+
+    /** The early start was settled for the other side's words: sent, or they are no question. New words reopen it. */
+    private var earlyDone = false
+
+    /** The relay takes `me_speaking` (its `ready.features` lists it): until then it is never sent. */
+    @Volatile var meSpeaking = false
+
+    /** The person speaks, as the levels last said (sent or not). */
+    val meOn: Boolean @Synchronized get() = speech.meOn
 
     private fun id(other: Boolean) = (if (other) "o-" else "m-") + numbers.getValue(other)
 
@@ -80,12 +315,13 @@ class TurnFeeder(private val http: Boolean = false, private val elapsed: () -> L
         val turnId = openTurn(other)
         val now = elapsed()
         val (words, since) = open[other] ?: ("" to now)
-        val unchanged = words == text
-        open[other] = text to (if (unchanged) since else now)
-        val silence = if (unchanged) now - since else 0
+        val changed = words != text
+        val changedAt = if (changed) now else since
+        open[other] = text to changedAt
+        if (other && changed) earlyDone = false
         val relay = when {
             http -> ClientMessage.TurnPartial(Turn(turnId, false, text)).takeIf { !other && begins }
-            other -> ClientMessage.TurnPartial(Turn(turnId, true, text, silenceMs = silence))
+            other -> ClientMessage.TurnPartial(Turn(turnId, true, text, silenceMs = otherSilence(now, now - changedAt)))
             else -> null
         }
         return relay to AssistMessage.Turn(turnId, other, text, final = false)
@@ -102,9 +338,52 @@ class TurnFeeder(private val http: Boolean = false, private val elapsed: () -> L
     ): Triple<ClientMessage, AssistMessage.Turn, TurnRow> {
         val turnId = openTurn(other)
         open.remove(other)
+        if (other) earlyDone = false
         val turn = Turn(turnId, other, text, startMs, endMs, language = language)
         val row = TurnRow(turnId, other, startMs, endMs, text, language, isQuestion = other && text.trimEnd().endsWith("?"))
         return Triple(ClientMessage.TurnFinal(turn), AssistMessage.Turn(turnId, other, text, final = true), row)
+    }
+
+    /**
+     * One look at the recording's levels (RMS 0-1: [me] the microphone, [other] the other side's own channel, null on
+     * one mixed track): `me_speaking` when it is due, and the early start when the other side's question-like turn has
+     * paused long enough. Nothing on a mono recording: one track can't tell the two people apart.
+     */
+    @Synchronized
+    fun tick(me: Float, other: Float?, headphones: Boolean): List<ClientMessage> {
+        if (!twoChannel || other == null) return emptyList()
+        val now = elapsed()
+        val on = speech.hear(now, me, other, headphones)?.takeIf { meSpeaking && !http }
+        val early = earlyStart(now)
+        if (on == null && early == null) return emptyList()
+        return listOfNotNull(on?.let(ClientMessage::MeSpeaking), early)
+    }
+
+    /** The time from the other side's last voiced moment to now (the first word painted), for `e2e_ms`. */
+    @Synchronized
+    fun e2eMs(): Long? = e2eMs(speech.otherVoicedAtMs, elapsed())
+
+    /**
+     * The other side's silence for words [wordsAge] old: the real silence once their channel was voiced (capped at the
+     * words' age while they just changed), else the words' age; at most a minute.
+     */
+    private fun otherSilence(now: Long, wordsAge: Long): Long {
+        val silence = when {
+            !twoChannel || !speech.otherVoiced -> wordsAge
+            wordsAge < config.wordsSettleMs -> minOf(speech.silenceSince(now), wordsAge)
+            else -> speech.silenceSince(now)
+        }
+        return silence.coerceIn(0, SpeechConfig.MAX_SILENCE_MS)
+    }
+
+    /** The other side's open turn, question-like and quiet [SpeechConfig.earlyStartMs] by the levels: its partial again. */
+    private fun earlyStart(now: Long): ClientMessage? {
+        if (http || earlyDone || !speech.otherVoiced) return null
+        val (words, changedAt) = open[true] ?: return null
+        val silence = otherSilence(now, now - changedAt)
+        if (silence < config.earlyStartMs) return null
+        earlyDone = true
+        return if (questionLike(words)) ClientMessage.TurnPartial(Turn(id(true), true, words, silenceMs = silence)) else null
     }
 }
 
@@ -160,6 +439,7 @@ class PhoneAssist(
     /**
      * Both sides recorded apart. A mono recording has one mixed channel, so the person's own words would ask for
      * suggestions (the contract forbids that): the session starts with `settings.assist = paused`; Help me now works.
+     * Its levels can't tell the two people apart either: no real silence and no `me_speaking` (V23-26).
      */
     private val autoSuggestions: Boolean = true,
     /** The prep's own answer style (`hint_level`); it wins over [remembered]. */
@@ -169,7 +449,9 @@ class PhoneAssist(
     /** The person picked another style or thinking level on the card: kept for the next call. */
     private val onChosen: (AssistChoice) -> Unit = {},
     /** Card v2 (`ca_card_v2`) tints key words: ask a relay that marks them for the marks. */
-    private val markKeyWords: Boolean = false
+    private val markKeyWords: Boolean = false,
+    /** The speed rules' numbers (V23-26): real silence, the early start, `me_speaking`. */
+    private val speechConfig: SpeechConfig = SpeechConfig()
 ) : AssistAdapter {
     private val lock = Any()
 
@@ -188,9 +470,13 @@ class PhoneAssist(
 
     /** HTTP mode: the server keeps the turns itself, so none are batched for `…/turns`. */
     private val http = grant is HttpGrant
-    private val turns = TurnFeeder(http, elapsed)
+    private val turns = TurnFeeder(http, twoChannel = autoSuggestions, config = speechConfig, elapsed = elapsed)
     private val batch = TurnBatch()
     private val shown = mutableSetOf<String>()
+
+    // Whether the call plays in headphones, and when that was looked up (the recording's capture thread only).
+    private var headphones = false
+    private var headphonesAtMs: Long? = null
 
     @Volatile var ended = false
         private set
@@ -266,6 +552,22 @@ class PhoneAssist(
         }
     }
 
+    /**
+     * One look at the recording's levels (V23-26), from its capture about every 20 ms: [me] the microphone, [other] the
+     * other side's own channel, null on one mixed track (then nothing is read). The other side's real silence goes with
+     * their partials and starts the early start; `me_speaking` goes to a relay that takes it. [headphones] (the call's
+     * output now) is asked every [SpeechConfig.headphonesEveryMs], not at every look.
+     */
+    fun levels(me: Float, other: Float?, headphones: () -> Boolean) {
+        if (ended || other == null || !autoSuggestions) return
+        val now = elapsed()
+        if (headphonesAtMs.let { it == null || now - it >= speechConfig.headphonesEveryMs }) {
+            this.headphones = runCatching(headphones).getOrDefault(false)
+            headphonesAtMs = now
+        }
+        turns.tick(me, other, this.headphones).forEach(relay::send)
+    }
+
     /** Practice: the next question. */
     fun practiceNext() = relay.send(ClientMessage.PracticeNext)
 
@@ -304,9 +606,11 @@ class PhoneAssist(
 
     override suspend fun answerFeedback(report: com.echoledger.mobile.core.AiFeedback.Report) = server.aiFeedback(report)
 
+    /** The first text of a suggestion was just painted: its render time and, when known, the time end to end (V23-26). */
     override fun reportShown(suggestionId: String, renderMs: Long) {
         if (!synchronized(shown) { shown.add(suggestionId) }) return
-        scope.launch { runCatching { server.action(sessionId, suggestionId, "shown", renderMs.coerceAtLeast(0)) } }
+        val e2e = turns.e2eMs()
+        scope.launch { runCatching { server.action(sessionId, suggestionId, "shown", renderMs.coerceAtLeast(0), e2e) } }
     }
 
     override fun end() {
@@ -323,6 +627,8 @@ class PhoneAssist(
                     val changed = controls != (event.thinking != null)
                     controls = event.thinking != null
                     rewrites = event.rewrites
+                    // V23-26: the person speaking goes only to a relay that lists it (never in HTTP mode).
+                    turns.meSpeaking = !http && "me_speaking" in event.features.orEmpty()
                     // Card v2 asks for the key words' marks, only from a relay that says it marks them.
                     val marks = markKeyWords && event.keyWords
                     val marksChanged = settings.keyWords != marks
