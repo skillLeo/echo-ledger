@@ -263,7 +263,7 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
     body = (
       <>
         <PracticeEnd state={state} minutes={minutes} />
-        {armed && <p className="el-caption" role="status">{t("It will start when your call starts.")}</p>}
+        {armed && <p className="el-caption" role="status">{t("Live Assist will start when your call starts.")}</p>}
         {error}
       </>
     );
@@ -352,39 +352,48 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
           <Segmented label={t("Voice")} value={voice} onChange={(v) => { setVoice(v); rememberVoice(v); }}
             options={[{ value: "normal", label: t("Normal") }, { value: "slower", label: t("Slower") }]} />
         </div>
+        {/* One live region from "Explaining…" on, so the explanation itself is read out when it comes. */}
         {explain && (
-          language ? (
-            <p className="el-assist__language" lang={language.label === "Arabic" ? "ar" : language.label === "Urdu" ? "ur" : "en"}
-              dir={language.label === "Roman Urdu" ? "ltr" : "rtl"} data-testid="practice-explain">{language.text.replace(/[⟦⟧*]/g, "")}</p>
-          ) : hint?.status === "done" ? (
-            <p className="el-caption" role="status">{t("No explanation came for this one.")}</p>
-          ) : (
-            <p className="el-caption" role="status">{t("Explaining…")}</p>
-          )
+          <div aria-live="polite" data-testid="practice-explain-live">
+            {language ? (
+              <p className="el-assist__language" lang={language.label === "Arabic" ? "ar" : language.label === "Urdu" ? "ur" : "en"}
+                dir={language.label === "Roman Urdu" ? "ltr" : "rtl"} data-testid="practice-explain">{language.text.replace(/[⟦⟧*]/g, "")}</p>
+            ) : hint?.status === "done" ? (
+              <p className="el-caption">{t("No explanation came for this one.")}</p>
+            ) : (
+              <p className="el-caption">{t("Explaining…")}</p>
+            )}
+          </div>
         )}
         {feedback ? (
           <Feedback feedback={feedback} earlierWpm={earlierWpm} lastFillers={record?.earlierFillers ?? null} better={better} onBetter={() => setBetter((b) => !b)} />
         ) : waiting === "feedback" ? (
           <p className="el-assist__listening" role="status"><span className="el-assist__listening-dot" aria-hidden="true" />{t("Looking at your answer…")}</p>
-        ) : waiting === "english" ? (
-          <p className="el-assist__listening" role="status"><span className="el-assist__listening-dot" aria-hidden="true" />{t("Putting it into English…")}</p>
-        ) : (
+        ) : waiting === "english" ? null : (
           <>
             {hearing}
             {pause}
-            {urdu && !english && <p className="el-caption" role="status">{t("Say your answer in Urdu. Then press Make it English.")}</p>}
+            {/* While its run reopens in Urdu (or back), the line above says it starts instead. */}
+            {urdu && !english && !state.starting && <p className="el-caption" role="status">{t("Say your answer in Urdu. Then press Make it English.")}</p>}
           </>
         )}
-        {english && !feedback && (
-          <div className="el-practice__box" data-testid="practice-english">
-            <p className="el-caption">{t("In English:")}</p>
-            <p className="el-practice__answer" lang="en" dir="ltr">{english}</p>
+        {/* One live region from "Putting it into English…" on, so the English itself is read out when it comes. */}
+        {!feedback && (waiting === "english" || english) && (
+          <div aria-live="polite" data-testid="practice-english-live">
+            {waiting === "english" ? (
+              <p className="el-assist__listening"><span className="el-assist__listening-dot" aria-hidden="true" />{t("Putting it into English…")}</p>
+            ) : (
+              <div className="el-practice__box" data-testid="practice-english">
+                <p className="el-caption">{t("In English:")}</p>
+                <p className="el-practice__answer" lang="en" dir="ltr">{english}</p>
+              </div>
+            )}
           </div>
         )}
         {step > 0 && !feedback && (
-          <div className="el-practice__box" data-testid="practice-hint">
+          <div className="el-practice__box" data-testid="practice-hint" aria-live="polite">
             {hintWaiting ? (
-              <p className="el-caption" role="status">{t("Finding a hint…")}</p>
+              <p className="el-caption">{t("Finding a hint…")}</p>
             ) : (
               <>
                 {showing.words.length > 0 && (
@@ -451,6 +460,11 @@ function Feedback({ feedback, earlierWpm, lastFillers, better, onBetter }: {
   feedback: NonNullable<CardState["practiceFeedback"]>; earlierWpm: number[]; lastFillers: number | null; better: boolean; onBetter: () => void;
 }) {
   const numbers = numbersLine(feedback, earlierWpm, lastFillers);
+  // The better answer opens below the feedback: brought into view (a small window, or Urdu's taller lines, hide it).
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (better) box.current?.scrollIntoView?.({ block: "nearest" });
+  }, [better]);
   return (
     <div className="el-practice__feedback" data-testid="practice-feedback" aria-live="polite">
       {feedback.good && <p dir="auto"><strong>{t("Good:")}</strong> <bdi>{feedback.good}</bdi></p>}
@@ -463,7 +477,7 @@ function Feedback({ feedback, earlierWpm, lastFillers, better, onBetter }: {
         </div>
       )}
       {better && (
-        <div className="el-practice__box" data-testid="practice-better">
+        <div className="el-practice__box" data-testid="practice-better" ref={box}>
           {feedback.betterAnswer && (
             <>
               <p className="el-caption">{t("A better answer")}</p>

@@ -12,6 +12,7 @@ use tauri::{AppHandle, Manager};
 use super::RunHooks;
 use super::captions::{CaptionEvent, CaptionHub};
 use super::one_stream::{Ended, Feature, Shown, Step, StreamPlan, UNAVAILABLE, classify, message, refusal_kind};
+use super::practice_mic::PracticeRelay;
 use crate::audio::sleep::{SleepClock, SystemClock};
 use crate::audio::types::Channel;
 use crate::error::AppError;
@@ -91,8 +92,11 @@ pub struct SharedStream {
     /// stops) opens nothing.
     ended_for: Mutex<Option<String>>,
     language_changes: AtomicU64,
-    /// Practice's microphone (V23-08, `audio::mic_only`): open while its run is, stopped with it.
-    practice_mic: Mutex<Option<crate::audio::MicStream>>,
+    /// Practice's microphone (V23-08, `audio::mic_only`) and its way to the run's socket: open while its run is,
+    /// stopped with it; kept through a change of language (V23-23), its audio from the gap given to the new run.
+    practice_mic: Mutex<Option<(crate::audio::MicStream, Arc<PracticeRelay>)>>,
+    /// The next Terminate is a change of practice's language: its microphone stays on, its audio kept for the new run.
+    practice_keep_mic: AtomicBool,
     /// Why practice's microphone is held back ([`PracticeHold`] bits: its card muted or paused, the question read
     /// aloud): the run stays open and only KeepAlive goes, so nothing is heard while the person isn't answering.
     practice_held: AtomicU8,
@@ -166,6 +170,7 @@ impl SharedStream {
             // A new practice starts heard, in the recordings' language.
             self.practice_held.store(0, Ordering::SeqCst);
             *lock(&self.practice_language) = None;
+            self.practice_keep_mic.store(false, Ordering::SeqCst);
         }
         self.change(app, |plan| want_steps(plan, feature, recording.as_deref(), lock(&self.ended_for).as_deref(), Instant::now()).inspect(|_| self.forget_note()).unwrap_or_default());
     }
@@ -173,6 +178,8 @@ impl SharedStream {
     /// Practice no longer listens (it ended, its card closed): with nothing else on the stream, the run ends at once,
     /// so the microphone is never on longer than the practice.
     pub fn end_practice(&self, app: &impl Carrier) {
+        // Its end always stops the microphone.
+        self.practice_keep_mic.store(false, Ordering::SeqCst);
         self.change(app, |plan| {
             if !plan.wants(Feature::Practice) {
                 return Vec::new();
@@ -185,7 +192,9 @@ impl SharedStream {
     }
 
     /// Practice listens in `language` from now on (none: the recordings' language): its run reopens in it at once when
-    /// it changed. Nothing for a call's stream.
+    /// it changed. Its microphone stays on through the gap, the audio kept for the new run (nothing said is lost), and
+    /// the card says it starts until the new run hears (then "hearing", as after the speech engine's busy minute).
+    /// Nothing for a call's stream.
     pub fn set_practice_language(&self, app: &impl Carrier, language: Option<String>) {
         if !self.practicing() {
             return;
@@ -197,7 +206,21 @@ impl SharedStream {
             }
             *now = language;
         }
-        self.change(app, |plan| plan.restart(Instant::now()));
+        let _order = lock(&self.order);
+        let steps = self.plan().restart(Instant::now());
+        if steps.is_empty() {
+            return;
+        }
+        self.practice_keep_mic.store(true, Ordering::SeqCst);
+        if !self.assist_starting_told.swap(true, Ordering::SeqCst) {
+            app.assist_starting();
+        }
+        self.apply(app, steps);
+    }
+
+    /// Whether this Terminate is a change of practice's language (once): its microphone stays on.
+    pub fn take_practice_keep_mic(&self) -> bool {
+        self.practice_keep_mic.swap(false, Ordering::SeqCst)
     }
 
     /// The language practice's run listens in while it isn't the recordings' one.
@@ -241,17 +264,46 @@ impl SharedStream {
         listening && !self.practice_held()
     }
 
-    /// Keeps practice's microphone with its run.
-    pub fn keep_practice_mic(&self, mic: crate::audio::MicStream) {
-        if let Some(earlier) = lock(&self.practice_mic).replace(mic) {
+    /// Practice's microphone into `sink`, its run's socket: the one kept through a change of language gives the gap's
+    /// audio first; else a new one opens (any earlier one stops).
+    pub fn practice_mic_into(&self, app: &AppHandle, sink: tokio::sync::mpsc::UnboundedSender<Vec<u8>>) -> Result<(), AppError> {
+        if lock(&self.practice_mic).as_ref().is_some_and(|(_, relay)| relay.resume(sink.clone())) {
+            return Ok(());
+        }
+        let relay = Arc::new(PracticeRelay::new(sink));
+        let (chunks, mut from_mic) = tokio::sync::mpsc::unbounded_channel();
+        let mic = crate::audio::mic_only::open(chunks, None)?;
+        let (to, app) = (relay.clone(), app.clone());
+        // Until the microphone stops (its thread drops the sender).
+        tauri::async_runtime::spawn(async move {
+            while let Some(chunk) = from_mic.recv().await {
+                to.push(chunk, app.state::<crate::AppState>().stream.practice_held());
+            }
+        });
+        let earlier = lock(&self.practice_mic).replace((mic, relay));
+        if let Some((earlier, _)) = earlier {
             earlier.stop();
         }
+        Ok(())
+    }
+
+    /// Practice's run ends for one in another language (`now_ms` since the practice started): its microphone stays on,
+    /// its audio kept for the new run.
+    pub fn park_practice_mic(&self, now_ms: u64) {
+        if let Some((_, relay)) = lock(&self.practice_mic).as_ref() {
+            relay.park(now_ms);
+        }
+    }
+
+    /// Where the audio kept for the new run starts (milliseconds since the practice started), while it waits.
+    pub fn practice_parked_since(&self) -> Option<u64> {
+        lock(&self.practice_mic).as_ref().and_then(|(_, relay)| relay.parked_since())
     }
 
     /// Stops practice's microphone (its run ended).
     pub fn stop_practice_mic(&self) {
         let mic = lock(&self.practice_mic).take();
-        if let Some(mic) = mic {
+        if let Some((mic, _)) = mic {
             mic.stop();
         }
     }
@@ -448,7 +500,13 @@ impl Carrier for AppHandle {
         state.live.stop_through(end);
         state.capture.set_live_sink(Channel::Mic, None);
         state.capture.set_live_sink(Channel::System, None);
-        state.stream.stop_practice_mic();
+        // A change of practice's language keeps its microphone (the gap's audio goes to the new run); any other end
+        // stops it.
+        if state.stream.take_practice_keep_mic() {
+            state.stream.park_practice_mic(state.assist.practice_ms().unwrap_or(0));
+        } else {
+            state.stream.stop_practice_mic();
+        }
     }
 
     fn open(&self, generation: u64, gate: Arc<AtomicBool>) {
@@ -575,8 +633,9 @@ async fn open_practice_run(app: &AppHandle, hooks: RunHooks) -> Result<(), AppEr
     let generation = hooks.generation;
     // Say it in Urdu first listens in Urdu with English meanwhile.
     let language = state.stream.practice_language().or(state.settings().transcription_language);
-    // Its words are timed from the practice's start, as its questions are (the report puts each answer after its own).
-    let since_start = state.assist.practice_ms().unwrap_or(0);
+    // Its words are timed from the practice's start, as its questions are (the report puts each answer after its own);
+    // after a change of language, from where the audio kept in the gap starts.
+    let since_start = state.stream.practice_parked_since().unwrap_or_else(|| state.assist.practice_ms().unwrap_or(0));
     let hooks = RunHooks { usage: Some(super::UsageAs { use_case: PRACTICE_USAGE.to_string(), session_id: state.assist.session_id() }), ..hooks };
     let senders = state.live.start_shared(app, PRACTICE_USE_CASE, &[Channel::Mic], &[], since_start, None, language, hooks, PRACTICE_RUN.to_string()).await?;
     if !state.stream.is_current(generation) {
@@ -589,7 +648,7 @@ async fn open_practice_run(app: &AppHandle, hooks: RunHooks) -> Result<(), AppEr
     }
     for (channel, sink) in senders {
         if channel == Channel::Mic {
-            state.stream.keep_practice_mic(crate::audio::mic_only::open(sink, None)?);
+            state.stream.practice_mic_into(app, sink)?;
         }
     }
     Ok(())

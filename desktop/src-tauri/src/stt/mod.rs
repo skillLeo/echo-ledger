@@ -6,6 +6,7 @@ pub mod captions;
 pub mod echo;
 pub mod latency;
 pub mod one_stream;
+pub mod practice_mic;
 pub mod protocol;
 pub mod shared;
 pub mod stream;

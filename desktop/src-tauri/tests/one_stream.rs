@@ -961,7 +961,7 @@ fn practice_never_opens_the_recording_s_two_sided_stream() {
     // Practice's run checks for a recording again right before its microphone opens.
     let practice = &shared[shared.find("async fn open_practice_run(").unwrap()..];
     let practice = &practice[..practice.find("\n}\n").unwrap()];
-    assert!(practice.find("if state.capture.info().is_some() {\n        crate::assist::live::end_practice(app);").unwrap() < practice.find("mic_only::open(").unwrap());
+    assert!(practice.find("if state.capture.info().is_some() {\n        crate::assist::live::end_practice(app);").unwrap() < practice.find("practice_mic_into(").unwrap());
 }
 
 #[test]
@@ -977,14 +977,37 @@ fn say_it_in_urdu_first_reopens_practice_s_run_in_urdu_and_a_new_practice_starts
     stream.set_practice_language(&app, Some(PRACTICE_URDU_LANGUAGE.into()));
     assert_eq!(stream.practice_language().as_deref(), Some("ur"));
     assert_eq!(app.opens(), 2, "its run reopens in it at once");
+    // Until the new run hears, the card says it starts (never "Say your answer in Urdu" to a run that isn't open), and
+    // the microphone stays on through the gap, its audio kept for the new run.
+    assert_eq!(*app.assist.lock().unwrap(), vec!["starting"]);
+    assert!(stream.take_practice_keep_mic(), "the Terminate of the change keeps the microphone");
+    assert!(!stream.take_practice_keep_mic(), "once");
+    stream.started(&app, app.last_open());
+    assert_eq!(*app.assist.lock().unwrap(), vec!["starting", "hearing"]);
     stream.set_practice_language(&app, Some(PRACTICE_URDU_LANGUAGE.into()));
     assert_eq!(app.opens(), 2, "the same language: nothing reopens");
+    assert_eq!(app.assist.lock().unwrap().len(), 2, "and nothing is said");
+    // Back to the recordings' language: the same (its run opens once the start window allows; the card says it starts
+    // meanwhile).
+    stream.set_practice_language(&app, None);
+    assert_eq!(app.assist.lock().unwrap().last().copied(), Some("starting"));
+    assert!(stream.take_practice_keep_mic());
     stream.end_practice(&app);
     assert_eq!(stream.practice_language(), None, "a practice's end forgets it");
     stream.want(&app, Feature::Practice);
     assert_eq!(stream.practice_language(), None);
     let shared = include_str!("../src/stt/shared.rs");
     assert!(shared.contains("let language = state.stream.practice_language().or(state.settings().transcription_language);"));
+    // The app's Terminate parks the microphone for a change of language and stops it for anything else; the new run
+    // gets the gap's audio first, its words timed from where that audio starts.
+    let terminate = &shared[shared.find("fn terminate(&self, end: &dyn Fn() -> u64) {").unwrap()..];
+    assert!(terminate.contains("if state.stream.take_practice_keep_mic() {\n            state.stream.park_practice_mic(state.assist.practice_ms().unwrap_or(0));\n        } else {\n            state.stream.stop_practice_mic();"));
+    assert!(shared.contains("let since_start = state.stream.practice_parked_since().unwrap_or_else(|| state.assist.practice_ms().unwrap_or(0));"));
+    assert!(shared.contains("state.stream.practice_mic_into(app, sink)?;"));
+    // A practice's end, or a new one, never keeps the microphone.
+    stream.set_practice_language(&app, Some(PRACTICE_URDU_LANGUAGE.into()));
+    stream.end_practice(&app);
+    assert!(!stream.take_practice_keep_mic());
 }
 
 #[test]
