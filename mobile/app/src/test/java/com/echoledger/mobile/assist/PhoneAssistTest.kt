@@ -621,7 +621,7 @@ class PhoneAssistTest {
             val ms = frame[0].toLong()
             clock[0] = ms
             at(ms)
-            val other = if (fixture.channels == 2) frame[2].toFloat() else null
+            val other = if (fixture.channels == 2) frame[2].toFloat() else Float.NaN
             feeder.tick(frame[1].toFloat(), other, headphones ?: fixture.headphones).forEach { sent += ms to it }
         }
         return sent
@@ -739,23 +739,73 @@ class PhoneAssistTest {
     }
 
     @Test
-    fun `words that just changed take the smaller silence, so a quiet speaker is never a pause`() {
+    fun `fresh words carry the real silence, as on the desktop, and the early start never sends them twice`() {
         val clock = longArrayOf(0)
         val feeder = feeder(clock)
         var changed: ClientMessage? = null
         var again: ClientMessage? = null
         val sent = play(feeder, clock, "other_pauses_after_question.json") { ms ->
             if (ms == 1_400L) feeder.partial(other = true, "so what is your")
-            // New words while the level is below the voice level: someone still speaks, quietly.
+            // The last words arrive after the speech (captions trail the sound): they say how long it has been quiet.
             if (ms == 1_900L) changed = feeder.partial(other = true, "so what is your notice period").first
             if (ms == 2_200L) again = feeder.partial(other = true, "so what is your notice period").first
         }
-        assertEquals("the words' age (0), not the level's 420 ms", 0L, silenceOf(changed))
-        assertTrue("settled words carry the real silence: ${silenceOf(again)}", silenceOf(again)!! in 700..740)
-        // The early start waits for the new words to settle too (200 ms), then goes with the real silence.
+        assertTrue("the level's silence, not the words' age 0: ${silenceOf(changed)}", silenceOf(changed)!! in 400..440)
+        assertTrue("${silenceOf(again)}", silenceOf(again)!! in 700..740)
+        // The early start went for the first words; the new words were already a pause, so nothing goes again.
         val early = partials(sent)
-        assertEquals("$early", listOf(1_680L, 2_100L), early.map { it.first })
-        assertTrue("$early", early[1].second!! in 600..640)
+        assertEquals("$early", listOf(1_680L), early.map { it.first })
+    }
+
+    @Test
+    fun `a quiet speaker below the voice level still speaks, so their silence is 0 until they stop`() {
+        val clock = longArrayOf(0)
+        val feeder = feeder(clock)
+        var loud: ClientMessage? = null
+        var quiet: ClientMessage? = null
+        var after: ClientMessage? = null
+        val sent = play(feeder, clock, "other_quiet_speaker.json") { ms ->
+            if (ms == 900L) loud = feeder.partial(other = true, "so what is").first
+            if (ms == 1_600L) quiet = feeder.partial(other = true, "so what is your notice period").first
+            if (ms == 2_400L) after = feeder.partial(other = true, "so what is your notice period please").first
+        }
+        assertTrue("${silenceOf(loud)}", silenceOf(loud)!! <= 20)
+        assertEquals("still speaking, quietly", 0L, silenceOf(quiet))
+        assertTrue("after they stop, the real silence: ${silenceOf(after)}", silenceOf(after)!! in 1_400..1_440)
+        // The early start waits out the quiet words: 150 ms after their level stops, once.
+        val early = partials(sent)
+        assertEquals("$early", 1, early.size)
+        assertTrue("$early", early.single().first in 2_140..2_180)
+        // By the voice level alone, the quiet words would read as a pause and start drafting mid-sentence.
+        val levelOnly = longArrayOf(0)
+        val naive = feeder(levelOnly, SpeechConfig(quietHoldMs = 0))
+        val started = play(naive, levelOnly, "other_quiet_speaker.json") { ms ->
+            if (ms == 900L) naive.partial(other = true, "so what is")
+        }
+        assertTrue("$started", partials(started).first().first in 1_180..1_220)
+    }
+
+    @Test
+    fun `an early start always leaves before its turn's final`() {
+        val clock = longArrayOf(0)
+        val order = CopyOnWriteArrayList<String>()
+        var closer: Thread? = null
+        lateinit var feeder: TurnFeeder
+        feeder = TurnFeeder(twoChannel = true, out = {
+            // The captions' thread closes the turn while the look sends: it waits for the send.
+            closer = Thread {
+                feeder.final(other = true, "so what is your notice period", 0, 1_500)
+                order += "final"
+            }.apply { start() }
+            Thread.sleep(200)
+            order += "early"
+        }) { clock[0] }
+        feeder.look(0f, 0.08f, headphones = false)
+        feeder.partial(other = true, "so what is your notice period")
+        clock[0] = 300
+        feeder.look(0f, 0f, headphones = false)
+        closer!!.join(5_000)
+        assertEquals(listOf("early", "final"), order)
     }
 
     @Test
@@ -817,22 +867,67 @@ class PhoneAssistTest {
         val speaker = android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
         val earpiece = android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
         val a2dp = android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+        val sco = android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+        val wired = android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET
+        val usb = android.media.AudioDeviceInfo.TYPE_USB_HEADSET
         for (type in listOf(
-            android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            wired,
             android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-            android.media.AudioDeviceInfo.TYPE_USB_HEADSET,
+            usb,
             android.media.AudioDeviceInfo.TYPE_BLE_HEADSET,
-            android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-            a2dp
+            android.media.AudioDeviceInfo.TYPE_HEARING_AID,
+            sco
         )) {
             assertTrue("$type", Headphones.inUse(route = type, outputs = listOf(speaker, earpiece)))
         }
-        for (type in listOf(speaker, earpiece, android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER, android.media.AudioDeviceInfo.TYPE_HDMI)) {
-            assertFalse("$type", Headphones.inUse(route = type, outputs = listOf(speaker, earpiece, a2dp)))
+        for (type in listOf(
+            speaker,
+            earpiece,
+            a2dp,
+            android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER,
+            android.media.AudioDeviceInfo.TYPE_HDMI
+        )) {
+            assertFalse("$type", Headphones.inUse(route = type, outputs = listOf(speaker, earpiece, wired)))
         }
-        // No call route known (before Android 12): any connected headset or headphones.
+        // No call route known (Android 10 and 11): wired and USB headsets, and Bluetooth only with its headset profile.
         assertTrue(Headphones.inUse(route = null, outputs = listOf(speaker, earpiece, android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES)))
+        assertTrue(Headphones.inUse(route = null, outputs = listOf(speaker, earpiece, wired)))
+        assertTrue(Headphones.inUse(route = null, outputs = listOf(speaker, earpiece, usb)))
+        assertTrue("earbuds: A2DP and hands-free", Headphones.inUse(route = null, outputs = listOf(speaker, earpiece, a2dp, sco)))
+        assertFalse("A2DP alone: perhaps a speaker", Headphones.inUse(route = null, outputs = listOf(speaker, earpiece, a2dp)))
+        assertFalse(Headphones.inUse(route = null, outputs = listOf(speaker, earpiece, android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER)))
         assertFalse(Headphones.inUse(route = null, outputs = listOf(speaker, earpiece)))
+    }
+
+    @Test
+    fun `headphones are looked up on the main thread as the outputs change, never by the capture`() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val audio = context.getSystemService(android.media.AudioManager::class.java)
+        val shadow = org.robolectric.Shadows.shadowOf(audio)
+        val threads = CopyOnWriteArrayList<Thread>()
+        // As before Android 12, from the connected outputs only (the test's own look).
+        val watch = HeadphonesWatch(context) {
+            threads += Thread.currentThread()
+            Headphones.inUse(null, audio.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).map { it.type })
+        }
+        watch.start()
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertFalse(watch.inUse)
+        val headset = org.robolectric.shadows.AudioDeviceInfoBuilder.newBuilder().setType(
+            android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET
+        ).build()
+        shadow.addOutputDevice(headset, true)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue("plugged in", watch.inUse)
+        shadow.removeOutputDevice(headset, true)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertFalse("unplugged", watch.inUse)
+        assertEquals("every look on the main thread", setOf(android.os.Looper.getMainLooper().thread), threads.toSet())
+        val looks = threads.size
+        watch.stop()
+        shadow.addOutputDevice(headset, true)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals("stopped: no more looks", looks, threads.size)
     }
 
     /** A relay of V23-06: its ready lists what it takes beyond protocol 1, me_speaking among them. */
@@ -840,11 +935,11 @@ class PhoneAssistTest {
         "features":["go_deeper","me_speaking"]}"""
 
     /** Feeds [name] to [assist] as the recording's hook does (its clock at each frame's ms). */
-    private fun feed(assist: PhoneAssist, clock: LongArray, name: String, headphones: () -> Boolean = { false }) {
+    private fun feed(assist: PhoneAssist, clock: LongArray, name: String, headphones: Boolean = false) {
         val fixture = fixture(name)
         for (frame in fixture.frames) {
             clock[0] = frame[0].toLong()
-            assist.levels(frame[1].toFloat(), if (fixture.channels == 2) frame[2].toFloat() else null, headphones)
+            assist.levels(frame[1].toFloat(), if (fixture.channels == 2) frame[2].toFloat() else Float.NaN, headphones)
         }
     }
 
@@ -860,23 +955,18 @@ class PhoneAssistTest {
     )
 
     @Test
-    fun `the recording's levels tell a relay that takes it when the person speaks, headphones looked up every 5 s`() {
+    fun `the recording's levels tell a relay that takes it when the person speaks`() {
         acceptWith(readyWithFeatures)
         val clock = longArrayOf(0)
         val assist = clocked(clock)
         assist.start()
         firstSettings()
         pumpReady(assist)
-        var looked = 0
-        feed(assist, clock, "speakers_me_over_quiet_other.json") {
-            looked++
-            false
-        }
+        feed(assist, clock, "speakers_me_over_quiet_other.json")
         val said = (1..3).map { next() }
         assertEquals(listOf("me_speaking"), said.map { it.s("type") }.distinct())
         assertEquals(listOf("true", "true", "false"), said.map { it.s("on") })
         assertEquals("no words: type, seq and on only", setOf("type", "seq", "on"), said[0].keys)
-        assertEquals("4.6 s of levels: one look at the output", 1, looked)
         assertNull(frames.poll(200, TimeUnit.MILLISECONDS))
         assist.end()
     }
@@ -889,7 +979,7 @@ class PhoneAssistTest {
         older.start()
         firstSettings()
         pumpReady(older)
-        feed(older, clock, "headphones_me_talking.json") { true }
+        feed(older, clock, "headphones_me_talking.json", headphones = true)
         older.send(SendKind.HelpNow)
         assertEquals("nothing went before it", "help_now", next().s("type"))
         older.end()
@@ -905,7 +995,7 @@ class PhoneAssistTest {
         for (frame in fixture.frames) {
             clock[0] = frame[0].toLong()
             if (clock[0] == 1_400L || clock[0] == 1_900L) mono.caption(other = true, "what is your notice period", final = false)
-            mono.levels(frame[1].toFloat(), null) { true }
+            mono.levels(frame[1].toFloat(), Float.NaN, headphones = true)
         }
         val sent = (1..2).map { next() }
         assertEquals(listOf("turn_partial", "turn_partial"), sent.map { it.s("type") })
@@ -927,7 +1017,7 @@ class PhoneAssistTest {
         val clock = longArrayOf(0)
         val assist = PhoneAssist("s1", HttpGrant("https://example.test/live", ready), null, api, scope, elapsed = { clock[0] })
         assist.start()
-        feed(assist, clock, "headphones_me_talking.json") { true }
+        feed(assist, clock, "headphones_me_talking.json", headphones = true)
         assist.caption(other = true, "what is your notice period?", final = true, startMs = 0, endMs = 900)
         val types = generateSequence { bodies.poll(2, TimeUnit.SECONDS) }.take(2).map { Json.parseToJsonElement(it).jsonObject.s("type") }
         assertEquals(listOf("context_update", "turn_final"), types.toList())
@@ -978,7 +1068,12 @@ class PhoneAssistTest {
     fun `the recording hands the live levels to the session, the other side only from its own channel`() {
         val service = java.io.File("src/main/java/com/echoledger/mobile/recording/RecordingService.kt").readText()
         val consume = service.substring(service.indexOf("fun consume("), service.indexOf("private var meHeard"))
-        assertTrue(consume.contains("AssistHub.active.value?.levels(meLevel, clientLevel.takeIf { channels == 2 }, headphones)"))
-        assertTrue(service.contains("com.echoledger.mobile.assist.Headphones.now(this@RecordingService)"))
+        assertTrue(
+            consume.contains("AssistHub.active.value?.levels(meLevel, if (channels == 2) clientLevel else Float.NaN, headphones.inUse)")
+        )
+        // Headphones are watched on the main thread for the service's life; the capture only reads the answer.
+        assertTrue(service.contains("com.echoledger.mobile.assist.HeadphonesWatch(this)"))
+        assertTrue(service.contains("headphones.start()") && service.contains("headphones.stop()"))
+        assertFalse(consume.contains("Headphones.now"))
     }
 }

@@ -1,9 +1,13 @@
 package com.echoledger.mobile.assist
 
 import android.content.Context
+import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import androidx.annotation.RequiresApi
 import com.echoledger.mobile.ui.v2.assist.AssistAdapter
 import com.echoledger.mobile.ui.v2.assist.AssistMessage
 import com.echoledger.mobile.ui.v2.assist.HintLevel
@@ -70,10 +74,10 @@ data class SpeechConfig(
     /** The other side quiet this long after a question-like partial: it goes again, so the relay starts drafting. */
     val earlyStartMs: Long = 200,
     /**
-     * Words that changed less than this long ago mean the other side still speaks, perhaps below [voiceRms]: the silence
-     * is then the smaller of the real one and the words' age, so a quiet speaker is never taken for a pause.
+     * The other side's channel at a quarter of [voiceRms] or more (about -48 dBFS) within this long means they still
+     * speak, just quietly: their silence is then 0, so a quiet speaker is never taken for a pause. 0 turns it off.
      */
-    val wordsSettleMs: Long = 200,
+    val quietHoldMs: Long = 150,
     /** With speakers, the microphone counts as the person only this much louder than the other side's sound (dB). */
     val meLouderDb: Float = 6f,
     /** The person counts as speaking this long after their speech ends. */
@@ -84,9 +88,7 @@ data class SpeechConfig(
      * With speakers, the microphone is compared with the other side's loudest sound of this long: the room's echo of
      * their words trails them by a few hundred milliseconds.
      */
-    val echoWindowMs: Long = 300,
-    /** Whether headphones are in use is looked up again this often (the output can change during a call). */
-    val headphonesEveryMs: Long = 5_000
+    val echoWindowMs: Long = 300
 ) {
     companion object {
         const val VOICE_RMS = 500f / 32_768f
@@ -107,6 +109,7 @@ data class SpeechConfig(
 class Speech(val config: SpeechConfig = SpeechConfig()) {
     // Moments on the session's clock (ms), NEVER until they happen: plain numbers, so a look allocates nothing.
     private var otherVoicedMs = NEVER
+    private var otherQuietMs = NEVER
     private var meLastMs = NEVER
     private var meSaidMs = NEVER
 
@@ -129,6 +132,7 @@ class Speech(val config: SpeechConfig = SpeechConfig()) {
     /** One look at [nowMs]: `me_speaking`'s value when it is due (a change, or the refresh while on), else null. */
     fun hear(nowMs: Long, me: Float, other: Float, headphones: Boolean): Boolean? {
         if (other >= config.voiceRms) otherVoicedMs = nowMs
+        if (other >= config.voiceRms / 4) otherQuietMs = nowMs
         if (meSpeaks(me, loudestOther(nowMs, other), headphones)) meLastMs = nowMs
         val speaking = meLastMs != NEVER && nowMs - meLastMs <= config.meHoldMs
         if (speaking != meOn) {
@@ -158,6 +162,12 @@ class Speech(val config: SpeechConfig = SpeechConfig()) {
 
     /** [otherSilenceMs] once [otherVoiced], as a plain number. */
     internal fun silenceSince(nowMs: Long): Long = (nowMs - otherVoicedMs).coerceIn(0, SpeechConfig.MAX_SILENCE_MS)
+
+    /**
+     * The other side still speaks quietly (pure): their channel was at a quarter of the voice level or more within
+     * [SpeechConfig.quietHoldMs], below the voice level perhaps, but not a pause.
+     */
+    fun otherStillSpeaking(nowMs: Long): Boolean = otherQuietMs != NEVER && nowMs - otherQuietMs < config.quietHoldMs
 
     private fun loudestOther(nowMs: Long, level: Float): Float {
         if (count == RING) drop()
@@ -193,13 +203,10 @@ class Speech(val config: SpeechConfig = SpeechConfig()) {
  */
 object Headphones {
     /**
-     * Wired and USB headsets and headphones, Bluetooth LE headsets, hearing aids, and Bluetooth's hands-free route (SCO:
-     * where a call plays on Bluetooth earbuds). A Bluetooth LE speaker has its own type and never counts. Bluetooth A2DP
-     * counts too, though a Bluetooth speaker uses it as well: AudioDeviceInfo can't tell them apart (only the Bluetooth
-     * device's class could, which needs a Bluetooth permission this app doesn't ask for). It matters only when the
-     * call's route is unknown (before Android 12), since a call never plays over A2DP. A2DP speakers, and car kits on
-     * the hands-free route, are the known grey area: their sound reaches the microphone, so the other side's echo can
-     * count as the person there.
+     * The call's route in the ears (Android 12 and later): wired and USB headsets and headphones, Bluetooth LE headsets,
+     * hearing aids, and Bluetooth's hands-free route (SCO: where a call plays on Bluetooth earbuds). A Bluetooth LE
+     * speaker has its own type and never counts; a call never plays over Bluetooth A2DP. Car kits on the hands-free route
+     * are the known grey area: their sound reaches the microphone, so the other side's echo can count as the person there.
      */
     private val IN_EARS = setOf(
         AudioDeviceInfo.TYPE_WIRED_HEADSET,
@@ -207,23 +214,103 @@ object Headphones {
         AudioDeviceInfo.TYPE_USB_HEADSET,
         AudioDeviceInfo.TYPE_BLE_HEADSET,
         AudioDeviceInfo.TYPE_HEARING_AID,
-        AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+    )
+
+    /**
+     * Connected outputs that put the sound in the ears when the call's route is unknown (Android 10 and 11): wired and
+     * USB headsets and headphones, hearing aids, and Bluetooth with its headset profile (hands-free, SCO). Bluetooth
+     * A2DP alone never counts: a Bluetooth speaker uses it too, and AudioDeviceInfo can't tell them apart (only the
+     * Bluetooth device's class could, which needs a Bluetooth permission this app doesn't ask for); earbuds connect
+     * their headset profile as well.
+     */
+    private val PLUGGED = setOf(
+        AudioDeviceInfo.TYPE_WIRED_HEADSET,
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+        AudioDeviceInfo.TYPE_USB_HEADSET,
+        AudioDeviceInfo.TYPE_HEARING_AID,
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO
     )
 
     /**
      * Whether headphones are in use (pure): [route] is the call's output (Android 12 and later: the communication
-     * device), null when unknown; then any connected output in [outputs] that is a headset or headphones (a plugged
-     * headset takes the sound).
+     * device), null when unknown; then the connected [outputs] tell ([PLUGGED]: a plugged headset takes the sound).
      */
-    fun inUse(route: Int?, outputs: Collection<Int>): Boolean = if (route != null) route in IN_EARS else outputs.any { it in IN_EARS }
+    fun inUse(route: Int?, outputs: Collection<Int>): Boolean = if (route != null) route in IN_EARS else outputs.any { it in PLUGGED }
 
-    /** [inUse] for the output now (a quick system call; the session asks every few seconds). */
+    /** [inUse] for the output now: a system call, so never on the recording's capture thread ([HeadphonesWatch] asks). */
     fun now(context: Context): Boolean = runCatching {
         val audio = context.getSystemService(AudioManager::class.java) ?: return false
         val route = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) audio.communicationDevice?.type else null
         inUse(route, if (route != null) emptyList() else audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type })
     }.getOrDefault(false)
+}
+
+/**
+ * [Headphones] kept up to date on the main thread, as the outputs, the call's route and the audio mode change (V23-26):
+ * the recording's capture thread only reads [inUse], never asks the system itself. [look] is how each change is
+ * answered (tests give their own).
+ */
+class HeadphonesWatch(private val context: Context, private val look: () -> Boolean = { Headphones.now(context) }) {
+    /** Whether the call plays in headphones, as last looked up. */
+    @Volatile var inUse = false
+        private set
+
+    private val main = Handler(Looper.getMainLooper())
+    private val audio: AudioManager? get() = context.getSystemService(AudioManager::class.java)
+
+    // Each change of the outputs; registering also calls it at once with the outputs connected now.
+    private val devices = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>?) = refresh()
+
+        override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>?) = refresh()
+    }
+
+    // Android 12 and later: the call's route and the audio mode (a call starting or ending moves the route). Kept as Any,
+    // so older Android never loads the listeners' types.
+    private var routes: Any? = null
+    private var started = false
+
+    /** Starts watching (the main thread); harmless twice. */
+    fun start() {
+        if (started) return
+        started = true
+        runCatching { audio?.registerAudioDeviceCallback(devices, main) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) routes = runCatching { Routes(::refresh).also { it.add(context) } }.getOrNull()
+        refresh()
+    }
+
+    /** Stops watching. */
+    fun stop() {
+        if (!started) return
+        started = false
+        runCatching { audio?.unregisterAudioDeviceCallback(devices) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) (routes as? Routes)?.let { runCatching { it.remove(context) } }
+        routes = null
+    }
+
+    /** Looks again now (the main thread). */
+    fun refresh() {
+        inUse = runCatching(look).getOrDefault(false)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private class Routes(val changed: () -> Unit) {
+        private val route = AudioManager.OnCommunicationDeviceChangedListener { changed() }
+        private val mode = AudioManager.OnModeChangedListener { changed() }
+
+        fun add(context: Context) {
+            val audio = context.getSystemService(AudioManager::class.java) ?: return
+            audio.addOnCommunicationDeviceChangedListener(context.mainExecutor, route)
+            audio.addOnModeChangedListener(context.mainExecutor, mode)
+        }
+
+        fun remove(context: Context) {
+            val audio = context.getSystemService(AudioManager::class.java) ?: return
+            audio.removeOnCommunicationDeviceChangedListener(route)
+            audio.removeOnModeChangedListener(mode)
+        }
+    }
 }
 
 /**
@@ -269,13 +356,15 @@ fun questionLike(text: String): Boolean {
  * relay; the phone's own (`me`) only as finished turns, never partials (a suggestion is never triggered from `me`).
  * Partials and the final of one turn share `turn_id` (`o-1`, `o-2`… and `m-1`…).
  *
- * A partial's `silence_ms` (V23-26): on a two-channel recording, once the other side's own channel was voiced, it is
- * real silence, how long that channel has been below the voice level ([Speech]); words that changed within
- * [SpeechConfig.wordsSettleMs] cap it at their age (someone quiet may still speak). Before then, and on a mono recording,
- * it is how long the words have not changed, as before. After a question-like partial, once the other side has been
- * quiet [SpeechConfig.earlyStartMs] by that measure, the partial goes again with that silence ([tick]): the relay starts
- * drafting then, and cancels on its own if they go on within 700 ms. [tick] also says when the person speaks
- * (`me_speaking`, no words), only to a relay that takes it ([meSpeaking]) and never on a mono recording.
+ * A partial's `silence_ms` (V23-26, as the desktop's V23-25): on a two-channel recording, once the other side's own
+ * channel was voiced, it is real silence, how long that channel has been below the voice level ([Speech]), fresh words
+ * or not; 0 while the channel still has a quiet speaker's level ([SpeechConfig.quietHoldMs]). Before then, and on a mono
+ * recording, it is how long the words have not changed, as before. After a question-like partial, once the other side
+ * has been quiet [SpeechConfig.earlyStartMs] by that measure, the partial goes again with that silence ([tick]), unless
+ * it already went with that much: the relay starts drafting then, and cancels on its own if they go on within 700 ms.
+ * [tick] also says when the person speaks (`me_speaking`, no words), only to a relay that takes it ([meSpeaking]) and
+ * never on a mono recording. [look] sends a look's messages through [out] inside the feeder's lock, so an early start
+ * never leaves after its turn's final.
  *
  * In HTTP mode ([http], contract 1.9.0-q) there are no speculative starts: the other side's partials are not sent, and
  * the phone's own turn sends one partial as soon as it begins (it tells a waiting question that the moment has passed).
@@ -286,6 +375,8 @@ class TurnFeeder(
     /** Both sides recorded apart: the other side's own channel gives real silence and tells the person apart. */
     private val twoChannel: Boolean = false,
     private val config: SpeechConfig = SpeechConfig(),
+    /** Where [look] sends its messages (the session's relay). */
+    private val out: (ClientMessage) -> Unit = {},
     private val elapsed: () -> Long
 ) {
     private val numbers = mutableMapOf(true to 0, false to 0)
@@ -321,7 +412,14 @@ class TurnFeeder(
         if (other && changed) earlyDone = false
         val relay = when {
             http -> ClientMessage.TurnPartial(Turn(turnId, false, text)).takeIf { !other && begins }
-            other -> ClientMessage.TurnPartial(Turn(turnId, true, text, silenceMs = otherSilence(now, now - changedAt)))
+
+            other -> {
+                val silence = otherSilence(now, now - changedAt)
+                // Already as quiet as the early start waits for: this partial is it, not sent twice.
+                if (silence >= config.earlyStartMs && twoChannel && speech.otherVoiced) earlyDone = true
+                ClientMessage.TurnPartial(Turn(turnId, true, text, silenceMs = silence))
+            }
+
             else -> null
         }
         return relay to AssistMessage.Turn(turnId, other, text, final = false)
@@ -345,13 +443,13 @@ class TurnFeeder(
     }
 
     /**
-     * One look at the recording's levels (RMS 0-1: [me] the microphone, [other] the other side's own channel, null on
-     * one mixed track): `me_speaking` when it is due, and the early start when the other side's question-like turn has
+     * One look at the recording's levels (RMS 0-1: [me] the microphone, [other] the other side's own channel, NaN on one
+     * mixed track): `me_speaking` when it is due, and the early start when the other side's question-like turn has
      * paused long enough. Nothing on a mono recording: one track can't tell the two people apart.
      */
     @Synchronized
-    fun tick(me: Float, other: Float?, headphones: Boolean): List<ClientMessage> {
-        if (!twoChannel || other == null) return emptyList()
+    fun tick(me: Float, other: Float, headphones: Boolean): List<ClientMessage> {
+        if (!twoChannel || other.isNaN()) return emptyList()
         val now = elapsed()
         val on = speech.hear(now, me, other, headphones)?.takeIf { meSpeaking && !http }
         val early = earlyStart(now)
@@ -359,18 +457,27 @@ class TurnFeeder(
         return listOfNotNull(on?.let(ClientMessage::MeSpeaking), early)
     }
 
+    /**
+     * [tick], its messages sent through [out] while the feeder's lock is held: a final takes that lock to close its turn,
+     * so an early start built for the turn always leaves before the turn's final.
+     */
+    @Synchronized
+    fun look(me: Float, other: Float, headphones: Boolean) {
+        tick(me, other, headphones).forEach(out)
+    }
+
     /** The time from the other side's last voiced moment to now (the first word painted), for `e2e_ms`. */
     @Synchronized
     fun e2eMs(): Long? = e2eMs(speech.otherVoicedAtMs, elapsed())
 
     /**
-     * The other side's silence for words [wordsAge] old: the real silence once their channel was voiced (capped at the
-     * words' age while they just changed), else the words' age; at most a minute.
+     * The other side's silence for words [wordsAge] old: the real silence once their channel was voiced (0 while it
+     * still has a quiet speaker's level), else the words' age; at most a minute.
      */
     private fun otherSilence(now: Long, wordsAge: Long): Long {
         val silence = when {
             !twoChannel || !speech.otherVoiced -> wordsAge
-            wordsAge < config.wordsSettleMs -> minOf(speech.silenceSince(now), wordsAge)
+            speech.otherStillSpeaking(now) -> 0
             else -> speech.silenceSince(now)
         }
         return silence.coerceIn(0, SpeechConfig.MAX_SILENCE_MS)
@@ -470,13 +577,9 @@ class PhoneAssist(
 
     /** HTTP mode: the server keeps the turns itself, so none are batched for `…/turns`. */
     private val http = grant is HttpGrant
-    private val turns = TurnFeeder(http, twoChannel = autoSuggestions, config = speechConfig, elapsed = elapsed)
+    private val turns = TurnFeeder(http, twoChannel = autoSuggestions, config = speechConfig, out = { relay.send(it) }, elapsed = elapsed)
     private val batch = TurnBatch()
     private val shown = mutableSetOf<String>()
-
-    // Whether the call plays in headphones, and when that was looked up (the recording's capture thread only).
-    private var headphones = false
-    private var headphonesAtMs: Long? = null
 
     @Volatile var ended = false
         private set
@@ -554,18 +657,13 @@ class PhoneAssist(
 
     /**
      * One look at the recording's levels (V23-26), from its capture about every 20 ms: [me] the microphone, [other] the
-     * other side's own channel, null on one mixed track (then nothing is read). The other side's real silence goes with
-     * their partials and starts the early start; `me_speaking` goes to a relay that takes it. [headphones] (the call's
-     * output now) is asked every [SpeechConfig.headphonesEveryMs], not at every look.
+     * other side's own channel, NaN on one mixed track (then nothing is read); plain numbers, so a look allocates
+     * nothing. The other side's real silence goes with their partials and starts the early start; `me_speaking` goes to
+     * a relay that takes it. [headphones]: the call plays in the person's ears ([HeadphonesWatch], kept off this thread).
      */
-    fun levels(me: Float, other: Float?, headphones: () -> Boolean) {
-        if (ended || other == null || !autoSuggestions) return
-        val now = elapsed()
-        if (headphonesAtMs.let { it == null || now - it >= speechConfig.headphonesEveryMs }) {
-            this.headphones = runCatching(headphones).getOrDefault(false)
-            headphonesAtMs = now
-        }
-        turns.tick(me, other, this.headphones).forEach(relay::send)
+    fun levels(me: Float, other: Float, headphones: Boolean) {
+        if (ended || other.isNaN() || !autoSuggestions) return
+        turns.look(me, other, headphones)
     }
 
     /** Practice: the next question. */

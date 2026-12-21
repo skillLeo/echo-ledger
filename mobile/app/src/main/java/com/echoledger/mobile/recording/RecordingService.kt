@@ -232,6 +232,9 @@ class RecordingService : LifecycleService() {
 
     private val graph get() = (application as EchoLedgerApp).graph
     private val main = Handler(Looper.getMainLooper())
+
+    /** Whether calls play in headphones, kept on the main thread for Live Assist (the capture thread only reads it). */
+    private val headphones by lazy { com.echoledger.mobile.assist.HeadphonesWatch(this) }
     private val wsClient by lazy { OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build() }
     private var callState: CallState = CallState.Idle
     private var armed = false
@@ -285,6 +288,7 @@ class RecordingService : LifecycleService() {
     override fun onCreate() {
         super.onCreate()
         running = true
+        headphones.start()
         lifecycleScope.launch {
             graph.settings.settings.collect {
                 // The capture journal keeps what the person chose, so a call found later is judged by the choices of then.
@@ -2034,6 +2038,7 @@ class RecordingService : LifecycleService() {
         hideControls()
         // A screenshot still being answered: the Live Assist card it took away comes back.
         shot?.let { endShot(it) }
+        headphones.stop()
         super.onDestroy()
     }
 
@@ -2204,11 +2209,8 @@ class RecordingService : LifecycleService() {
             heard()
             write(bytes, length, samples)
             // This phone's Live Assist, when one runs: the other side's real silence and whether the person speaks.
-            AssistHub.active.value?.levels(meLevel, clientLevel.takeIf { channels == 2 }, headphones)
+            AssistHub.active.value?.levels(meLevel, if (channels == 2) clientLevel else Float.NaN, headphones.inUse)
         }
-
-        /** Whether the call plays in headphones, asked by the Live Assist session every few seconds. */
-        private val headphones = { com.echoledger.mobile.assist.Headphones.now(this@RecordingService) }
 
         private var meHeard = false
         private var otherHeard = false
