@@ -85,7 +85,8 @@ async fn go_deeper_streams_on_the_plan_s_heavier_model_and_best_uses_opus() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn go_deeper_without_a_heavier_model_runs_light_and_hints_the_tier() {
+async fn go_deeper_on_a_plan_without_it_is_the_upgrade_line_and_pro_asking_for_best_gets_standard() {
+    // Free has no Go deeper (CA-A10): the upgrade line's code, and nothing starts.
     let h = harness(RelayConfig::built_in());
     let mut free = claims("s-deeper-free");
     free.plan = Plan::Free;
@@ -94,11 +95,12 @@ async fn go_deeper_without_a_heavier_model_runs_light_and_hints_the_tier() {
     ready(&mut s).await;
     s.send(final_turn("o-1", "other", QUESTION)).await;
     s.until("suggestion_end").await;
+    let asked = h.mock(ProviderKind::Anthropic).requests().len();
     s.send(json!({"type": "go_deeper"})).await;
     let hint = s.next().await;
     assert_eq!(hint, json!({"type": "upgrade_hint", "code": "tier_locked", "tier": "standard"}), "a code, never a sentence");
-    let deeper = s.until("suggestion_end").await;
-    assert_eq!((deeper[0]["kind"].as_str(), deeper[0]["model"].as_str()), (Some("deeper"), Some("claude-haiku-5-5")));
+    assert!(s.drain(Duration::from_secs(1)).await.is_empty(), "no Go deeper starts");
+    assert_eq!(h.mock(ProviderKind::Anthropic).requests().len(), asked, "no model is asked");
 
     // Pro asking for Best gets Standard, and the hint says so.
     let h = harness(RelayConfig::built_in());

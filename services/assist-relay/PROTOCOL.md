@@ -64,7 +64,10 @@ Plan claims (since V23-21, all optional; absent, the relay behaves as before):
 
 - `tiers`: the Go deeper tiers the plan gives, from `light`, `standard`, `best`. Absent: the plan's modes decide
   (Standard with `balanced`, Best with `deep`). A tier not listed is never used, for the card's Go deeper and for
-  screen help's alike; the app gets `upgrade_hint` `tier_locked`.
+  screen help's alike; the app gets `upgrade_hint` `tier_locked`. A plan with neither `standard` nor `best` (Free)
+  has no Go deeper (CA-A10): the card's Go deeper and the `deeper` rewrite get `upgrade_hint` (`code:
+  "tier_locked"`, `tier: "standard"`) and nothing starts; screen help with `deeper: true` or project files gets the
+  same hint and then `error tier_locked`. Fast answers and plain looks go on.
 - `deeper_left`: Go deeper units left this month, shared by the card's Go deeper, the `deeper` rewrite, screen help
   with `deeper: true` and screen help with project files: a Standard answer is 1 unit, a Best one 2.5, one on the fast
   model none. The relay counts an answer once its first words reach the card and keeps the count in the session's
@@ -75,7 +78,17 @@ Plan claims (since V23-21, all optional; absent, the relay behaves as before):
   with screen help's Go deeper, kept across reconnects); at the cap, `upgrade_hint` `deeper_used_up`. Best steps to Standard when only Standard's unit is
   left; with not even that, refused at once: `upgrade_hint` `deeper_used_up` for the card's Go deeper, `error
   deeper_used_up` for screen help. Fast answers and plain looks go on. Absent: not counted (the super admin, or a
-  server before V23-21).
+  server before V23-21). A token with `tiers` and no `deeper_left` is the super admin's: no session cap applies to
+  it either (Go deeper's `deeper_per_session`, screen help's `looks_per_session`).
+- `budget.light_at_cents`: the month's Light line (CA-A10: 90 % of the month's budget spent), in US cents left. The
+  server works it out from its one setting, which its HTTP mode reads too, so both switch at the same point. Once
+  what the token has left, less what the session spent since, is at or below it, the deep jobs run on Light: the
+  mode steps down to `fast` (`mode_changed`, `reason: "budget"`), the card's Go deeper and screen help's run on the
+  fast model (quietly: no `upgrade_hint`, no unit counted, their usage records without `deeper`), plain looks on
+  `light_models`, and the app gets `notice` `budget_light` once (also when the mode was `fast` already, and right
+  after `ready` for a session that starts past the line; not again on a reconnect; never on Free or in Practice,
+  which have nothing above Light). Fast answers go on. A newer token above the line brings the mode asked for back
+  (`reason: "budget_restored"`). Absent: no such switch (the super admin).
 - `grace_left_secs`: grace seconds left this month after the live minutes ran out (below). Absent: the relay's
   `grace_minutes`, once per session.
 - `features`: the plan's features, of `screen_help` and `project_folder`. Absent: all of them. Without
@@ -267,10 +280,11 @@ limit applies.
 - **Model:** my `settings.deeper` choice within the plan and the token: Best is Claude Opus 5.5 (plans with mode
   `deep`), Standard Claude Sonnet 5.5 (plans with `balanced`), both with adaptive thinking at effort medium, the
   provider's server-side fallback for refusals (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`) and
-  their prefix cached for an hour. A plan without a heavier model (Free) gets the fast model with the Go deeper task
-  and an `upgrade_hint` (`code: "tier_locked"`, `tier: "standard"`); Pro asking for Best gets Standard and
+  their prefix cached for an hour. A plan without Go deeper (Free: no `standard` or `best` tier) gets only an
+  `upgrade_hint` (`code: "tier_locked"`, `tier: "standard"`), and nothing starts; a plan whose heavier model the
+  token doesn't allow gets the fast model with the Go deeper task and that hint; Pro asking for Best gets Standard and
   `tier: "best"`. A budget that stepped the mode down lowers the tier quietly (`deep`/`max` Best, `balanced`
-  Standard, `fast` the fast model).
+  Standard, `fast` the fast model), and so does the month's 90 % line (the fast model).
 - **Refusals:** with server-side fallback a refusal mid-answer continues on the fallback model in the same stream
   (nothing shown is taken back). A refusal with no fallback left ends the deeper answer `suggestion_end`
   `superseded`: the card goes back to (keeps) the answer named in its `replaces`.
@@ -322,9 +336,11 @@ side's shared screen) and a question about it. The relay answers with `suggestio
 - `trigger`: `tap` (default: the person tapped Look at screen or Help me now). One picture per press: a picture with
   `trigger: auto` is refused with `error frame_skipped` on every plan. Apps never send `auto`.
 - `deeper`: optional, default `false`. `true` asks again (usually with the same picture) on the plan's Go deeper
-  model; it counts as one Go deeper once its words are shown (the usage record has `deeper: true`; the server counts
-  only records with `outcome` `done` or `partial` against `deeper_left`, Best counting 2.5). A plan without Go deeper
-  (Free): `error screen_help_unavailable`. A session also stays within `deeper_per_session` (relay.toml: Free 0,
+  model; it counts as one Go deeper once its first words are shown (the usage record has `deeper: true` and
+  `deeper_units`; the server sums every record with `deeper_units` above 0 against `deeper_left`, whatever its
+  outcome, Best counting 2.5). A plan without Go deeper
+  (Free): `upgrade_hint` (`code: "tier_locked"`, `tier: "standard"`), then `error tier_locked`. Past the month's 90 %
+  line (`budget.light_at_cents`) it runs on `light_models` and counts nothing. A session also stays within `deeper_per_session` (relay.toml: Free 0,
   Pro 10, Business 20), kept in the session's ledger like looks (so a reconnect or another token doesn't reset it);
   at the limit: `error deeper_used_up` (`retry: false`), and plain looks go on.
 - `project`: optional. Files from the person's project folder (read-only copies): `files` [{`path`, `text`}], at most
@@ -521,8 +537,8 @@ back while they could still be `SKIP`), and a draft's upgrade is dropped.
 ### `upgrade_hint`
 
 `{"type": "upgrade_hint", "seq": 33, "code": "tier_locked", "tier": "standard"}`: Go deeper ran on a lighter model
-than asked because the plan doesn't have `tier`. A code; the app holds the sentence ("Go deeper is in Pro.") and
-shows it as one line, never a pop-up.
+than asked because the plan doesn't have `tier`, or (a plan without Go deeper, Free) nothing ran. A code; the app
+holds the sentence ("Go deeper is in Pro.") and shows it as one line, never a pop-up.
 
 - `code: "deeper_used_up"` (since V23-21): this month's Go deeper is used up (`deeper_left`); `tier` is the one
   that would have answered. Nothing starts; fast answers go on.
@@ -535,7 +551,9 @@ shows it as one line, never a pop-up.
 holds the sentence for (EN and UR):
 
 - `budget_light`: the budget stepped the deep jobs down (Best to Standard, or Standard to the fast model); sent with
-  that `mode_changed` (`reason: "budget"`). Fast answers go on until the month's live time ends.
+  that `mode_changed` (`reason: "budget"`). Past the month's 90 % line (`budget.light_at_cents`) it comes once, also
+  without a mode change when the mode was `fast` already (Go deeper runs on the fast model from then on). Fast
+  answers go on until the month's live time ends.
 - `live_minutes_used`: the month's live minutes (and the grace after them) are used; sent just before `mode_changed`
   to `captions_only` (`reason: "assist_time"`). Captions continue.
 
@@ -721,7 +739,7 @@ error answers. `fatal: true` means the relay closes the connection next.
 | `screen_help_limit` | A new picture past the plan's looks | no | Show the line; questions without the screen still work |
 | `deeper_used_up` | `screen_help` with `deeper: true` or project files past `deeper_per_session` (shared with the card's Go deeper), or past the month's `deeper_left` | no | Show the line; plain looks still work |
 | `deeper_unavailable_in_grace` | Go deeper (card, `deeper` rewrite, or screen help with `deeper: true` or project files) during the grace after the month's live minutes | no | Show the line; answers go on |
-| `tier_locked` | `screen_help` on a plan without `screen_help`, or with project files (or a `context_update.memory`) on a plan without `project_folder` (after `upgrade_hint` with `feature`) | no | Show the upgrade line |
+| `tier_locked` | `screen_help` on a plan without `screen_help`, or with project files (or a `context_update.memory`) on a plan without `project_folder` (after `upgrade_hint` with `feature`); `screen_help` with `deeper: true` or project files on a plan without Go deeper (Free, after `upgrade_hint` without `feature`) | no | Show the upgrade line |
 | `project_too_large` | `screen_help.project` above 8 files or 48 KB | no | Send fewer files |
 | `screen_help_unavailable` | No vision model the token allows, or (with a picture) a token without `screen_looks_left` | no | Hide Look at screen; text questions still work when only the picture was refused |
 | `nothing_to_answer` | `screen_help` with no question, no line to answer and no picture | no | Nothing |
@@ -855,7 +873,8 @@ The post-call report is the server's queue job (plan L7). For it, and for practi
    `screen_help_unavailable` and hides Look at screen.
 
 9. **Plan enforcement** (V23-21): the token's `tiers`, `deeper_left` and `features` (above). The usage records of
-   Go deeper answers carry `deeper_units` (1 or 2.5, only once their words were shown; count `deeper_left` from these),
+   Go deeper answers carry `deeper_units` (1 or 2.5, only once their first words were shown, whatever the outcome
+   after that: the server sums every record with `deeper_units` above 0 against `deeper_left`, as the relay counts),
    and those answered in the grace `grace: true` (book them to the grace, not the month's minutes).
    **`POST /api/internal/assist/uncharged`** (HMAC, idempotent per `id`): `{"id": "uncharged-…", "session_id",
    "seconds", "reason", "at"}`, seconds of the session lost to our own failures, which the server's spent time leaves
@@ -883,7 +902,13 @@ The post-call report is the server's queue job (plan L7). For it, and for practi
 
 - **Cancelled answers** are charged with the input counts the provider sent at the start of its stream (cache read,
   cache write, the rest; Anthropic's `message_start`), plus the words so far as estimated output, so a cancelled
-  answer on a warm cache costs a cache read, not the whole context as fresh input (`usage.estimated: true`).
+  answer on a warm cache costs a cache read, not the whole context as fresh input (`usage.estimated: true`). On a
+  route with thinking (Go deeper: `thinking_tokens`, 2,048) the whole thinking room is added to the output: the
+  thinking is never seen, so it is billed as if used. When the provider's server-side fallback handed over before
+  the cancel (its `fallback` block names the next model), each opened attempt is billed at its own model: the first
+  with its counts and its words until the handoff, the next with the context as uncached input and its own words
+  (each with the thinking room; an unnamed model at the most expensive known price). A relay-side fallback after a
+  failure charges the abandoned attempt the same way.
 - **Server-side fallback** bills every attempt: the usage adds up `usage.iterations` from the last `message_delta`,
   and the cost prices each attempt by its own model (one this relay doesn't know, at the most expensive price it
   knows, so it is never under-charged). Go deeper units stay those of the tier asked. On such a route the budget gate

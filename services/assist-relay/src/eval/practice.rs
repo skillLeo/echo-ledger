@@ -201,7 +201,7 @@ pub async fn run_case(
         plan: Plan::Free,
         modes: vec![Mode::Fast],
         models: state.config.get().models.keys().cloned().collect(),
-        budget: BudgetClaim { seconds_left: 36_000, cents_left: 100_000 },
+        budget: BudgetClaim { seconds_left: 36_000, cents_left: 100_000, light_at_cents: None },
         practice: true,
         screen_looks_left: None,
         tiers: None,

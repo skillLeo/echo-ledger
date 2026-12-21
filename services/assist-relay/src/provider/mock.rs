@@ -58,6 +58,9 @@ pub enum MockBehavior {
     NoUsage,
     /// The stream panics when it is first read (a bug in a provider client).
     Panic,
+    /// The usual answer's first this-many words, then the provider's server-side fallback hands over to this model (a
+    /// refusal mark and the handoff), its next words, and then nothing more until the answer is cancelled.
+    HandoffThenStall(usize, String),
 }
 
 #[derive(Debug)]
@@ -345,6 +348,34 @@ impl Provider for MockProvider {
                     Err(error)
                 });
                 return texts.chain(failed).boxed();
+            }
+            Some(MockBehavior::HandoffThenStall(words, to)) => {
+                let next = Duration::from_millis(latency.token_ms);
+                let mut usage = self.account(&request.model, &request.context);
+                usage.output_tokens = 0;
+                let chunks: Vec<String> = mock_reply(request.purpose, &request.question).split_inclusive(char::is_whitespace).map(str::to_owned).collect();
+                let (before, after) = chunks.split_at(words.min(chunks.len()));
+                let mut events = vec![StreamEvent::Usage(usage)];
+                events.extend(before.iter().cloned().map(StreamEvent::Text));
+                events.push(StreamEvent::Refusal("cyber".into()));
+                events.push(StreamEvent::Handoff(to));
+                events.extend(after.iter().take(3).cloned().map(StreamEvent::Text));
+                let guard = CancelGuard { stats: self.stats.clone(), finished: false };
+                let shown = stream::iter(events.into_iter().enumerate()).then(move |(i, event)| async move {
+                    let wait = match (&event, i) {
+                        (StreamEvent::Text(_), 1) => first,
+                        (StreamEvent::Text(_), _) => next,
+                        _ => Duration::ZERO,
+                    };
+                    tokio::time::sleep(wait).await;
+                    Ok(event)
+                });
+                let stalled = stream::once(async move {
+                    let _guard = guard;
+                    std::future::pending::<()>().await;
+                    Err(ProviderError::Timeout)
+                });
+                return shown.chain(stalled).boxed();
             }
             Some(MockBehavior::Panic) => {
                 return stream::poll_fn(|_| -> std::task::Poll<Option<Result<StreamEvent, ProviderError>>> {

@@ -94,7 +94,7 @@ pub async fn ask(provider: &Arc<dyn Provider>, model: &str, options: &toml::Tabl
     while let Some(item) = stream.next().await {
         match item {
             Ok(StreamEvent::Text(text)) => verdict.push_str(&text),
-            Ok(StreamEvent::Usage(_) | StreamEvent::Thinking | StreamEvent::Attempts(_) | StreamEvent::Refusal(_)) => {}
+            Ok(StreamEvent::Usage(_) | StreamEvent::Thinking | StreamEvent::Attempts(_) | StreamEvent::Refusal(_) | StreamEvent::Handoff(_)) => {}
             Err(error) => return (false, format!("FAIL: the judge could not answer ({error})")),
         }
     }

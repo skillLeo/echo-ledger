@@ -290,13 +290,21 @@ struct MessageStart {
 enum ContentBlock {
     Thinking,
     RedactedThinking,
-    /// Server-side fallback: the model handed over to another, and why (`trigger`).
+    /// Server-side fallback: the model handed over to another (`to`), and why (`trigger`).
     Fallback {
         #[serde(default)]
         trigger: Option<FallbackTrigger>,
+        #[serde(default)]
+        to: Option<FallbackModel>,
     },
     #[serde(other)]
     Other,
+}
+
+#[derive(Deserialize)]
+struct FallbackModel {
+    #[serde(default)]
+    model: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -387,11 +395,15 @@ impl Decoder for AnthropicDecoder {
             ApiEvent::Ping if self.thinking => out.items.push(Ok(StreamEvent::Thinking)),
             ApiEvent::ContentBlockStop => self.thinking = false,
             ApiEvent::Ping => {}
-            // A refusal handed over to the fallback model: counted by its category (numbers only).
-            ApiEvent::ContentBlockStart { content_block: ContentBlock::Fallback { trigger: Some(trigger) } } if trigger.kind == "refusal" => {
-                out.items.push(Ok(StreamEvent::Refusal(refusal_category(trigger.category.as_deref()))));
+            // The handoff to the fallback model: a second attempt, billed at its own model even when the answer is
+            // cancelled before the final counts; a refusal's category is counted (numbers only).
+            ApiEvent::ContentBlockStart { content_block: ContentBlock::Fallback { trigger, to } } => {
+                if let Some(trigger) = trigger.filter(|t| t.kind == "refusal") {
+                    out.items.push(Ok(StreamEvent::Refusal(refusal_category(trigger.category.as_deref()))));
+                }
+                out.items.push(Ok(StreamEvent::Handoff(to.and_then(|t| t.model).unwrap_or_default())));
             }
-            ApiEvent::ContentBlockStart { content_block: ContentBlock::Other | ContentBlock::Fallback { .. } } | ApiEvent::ContentBlockDelta { delta: Delta::Other } | ApiEvent::Other => {}
+            ApiEvent::ContentBlockStart { content_block: ContentBlock::Other } | ApiEvent::ContentBlockDelta { delta: Delta::Other } | ApiEvent::Other => {}
             ApiEvent::MessageDelta { delta, usage } => {
                 if let Some(attempts) = usage.as_ref().and_then(DeltaUsage::attempts) {
                     self.attempts = Some(attempts);
@@ -605,7 +617,11 @@ mod tests {
         let marker = decoder.decode(event(
             r#"{"type":"content_block_start","index":1,"content_block":{"type":"fallback","from":{"model":"claude-sonnet-5-5"},"to":{"model":"claude-opus-4-8"},"trigger":{"type":"refusal","category":"cyber"}}}"#,
         ));
-        assert_eq!(marker.items, vec![Ok(StreamEvent::Refusal("cyber".into()))], "the handoff is no error, only counted");
+        assert_eq!(
+            marker.items,
+            vec![Ok(StreamEvent::Refusal("cyber".into())), Ok(StreamEvent::Handoff("claude-opus-4-8".into()))],
+            "the handoff is no error: counted, and the next attempt's model named for its bill"
+        );
         assert!(!marker.finished);
         assert_eq!(refusal_category(Some("Self Harm!")), "unspecified", "only the provider's plain codes");
         let more = decoder.decode(event(r#"{"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"and the rest."}}"#));
