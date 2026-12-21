@@ -15,12 +15,14 @@ return [
     // budget (US cents). `practice`: Practice's own allowance (since 1.9.0-h), counted apart from the live one: Practice
     // sessions, their questions, facts, summary and report are billed to it. `screen_looks`: screen help's pictures a
     // month per person (plan CA-A10: Free 5, Pro 60, Business 200), the relay token's `screen_looks_left`.
-    // Since V23-15 (docs/API_ASSIST.md "Plans"), also per person a month: `deeper_units`, Go deeper's units (the card's,
-    // the `deeper` rewrite and screen help's share them; a Standard answer is 1, a Best one 2.5), the relay token's
-    // `deeper_left`; `prep_builds`, Get ready's builds (a Best build counts 2.5); `grace_seconds`, the grace after the
-    // month's live minutes run out during a call (the token's `grace_left_secs`); and `features`, of `screen_help` and
-    // `project_folder` (the token's `features`). The Go deeper tiers follow `live_modes`: Light always, Standard with
-    // balanced, Best with deep. Admin › Plans' own counts win over these (AssistPlans::config).
+    // Since V23-15 (docs/API_ASSIST.md "Plans"), also per person a month, as plan CA-A10 sets them: `deeper_units`, Go
+    // deeper's units (Free 0, Pro 30, Business 100; the card's, the `deeper` rewrite and screen help's share them; a
+    // Standard answer is 1, a Best one 2.5), the relay token's `deeper_left`; `prep_builds`, Get ready's builds (Free 3,
+    // Pro 30, Business 100; a Best build counts 2.5); `grace_seconds`, the grace after the month's live minutes run out
+    // during a call (the token's `grace_left_secs`); and `features`, of `screen_help` and `project_folder` (the token's
+    // `features`), for a plan with no row. The Go deeper tiers follow `live_modes`: Light always, Standard with balanced,
+    // Best with deep. Admin › Plans' own counts and features win over these (AssistPlans::config); at 90% of a month's
+    // money the deep jobs fall back to Light, whatever is left of the counts.
     'plans' => [
         // Since the owner's decision of 2026-12-16: 15 live minutes a month in Fast (one call or several), $0.25 of model
         // budget, as Admin › Plans has it on the server.
@@ -32,7 +34,7 @@ return [
         'pro' => ['claim' => 'pro', 'live_modes' => ['fast', 'balanced'], 'seconds' => 5 * 3600, 'cents' => 300, 'practice' => ['seconds' => 5 * 3600, 'cents' => 100], 'screen_looks' => 60,
             'deeper_units' => 30, 'prep_builds' => 30, 'grace_seconds' => 600, 'features' => ['screen_help']],
         'business' => ['claim' => 'ultra', 'live_modes' => ['fast', 'balanced', 'deep', 'max'], 'seconds' => 3 * 3600, 'cents' => 300, 'practice' => ['seconds' => 10 * 3600, 'cents' => 100], 'screen_looks' => 200,
-            'deeper_units' => 60, 'prep_builds' => 40, 'grace_seconds' => 600, 'features' => ['screen_help', 'project_folder']],
+            'deeper_units' => 100, 'prep_builds' => 100, 'grace_seconds' => 600, 'features' => ['screen_help', 'project_folder']],
         'personal' => ['claim' => 'ultra', 'live_modes' => ['fast', 'balanced', 'deep', 'max'], 'seconds' => 40 * 3600, 'cents' => 6000, 'practice' => ['seconds' => 10 * 3600, 'cents' => 1000], 'screen_looks' => 200,
             'deeper_units' => 100, 'prep_builds' => 100, 'grace_seconds' => 600, 'features' => ['screen_help', 'project_folder']],
     ],

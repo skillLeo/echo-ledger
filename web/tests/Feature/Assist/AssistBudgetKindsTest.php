@@ -14,8 +14,8 @@ require_once __DIR__.'/Support/assist_helpers.php';
 
 /*
  * V23-15: every usage kind draws from one named budget (config/assist.php `budgets`): the plan's live cents, Practice's,
- * Get ready's money (prep_usd), or the session it belongs to (the report and Ask). And each plan's counts, at their worst
- * unit cost, fit its budgets (docs/API_ASSIST.md "Worst case per person").
+ * Get ready's money (prep_usd), or the session it belongs to (the report and Ask). And each plan's live time fits its
+ * budget, with its counts at full strength until the 90% switch to Light (docs/API_ASSIST.md "Worst case per person").
  */
 
 it('puts every usage kind in exactly one budget', function () {
@@ -59,25 +59,42 @@ it('draws each kind from its budget: live answers and Go deeper from the live ce
     expect(app(PrepLimits::class)->spentCents((int) $device->user_id))->toBe($prep * 100);
 });
 
-it('fits every plan\'s counts, at their worst unit cost, in its budgets', function () {
+it('fits every plan\'s live time, grace and looks in 90% of its budget, and counts at full strength until the 90% switch to Light', function () {
     $worst = (array) config('assist.worst_usd');
     $settings = app(SettingsRepository::class);
+    // Plan CA-A10's counts may cost more than a month's money at their worst unit cost (Business: 100 Go deeper on
+    // Standard is US$3.50 of US$3.00). The 90% switch is the safety net: up to 90% of the budget they run at full
+    // strength, after it on Light, and nothing passes the budget (402 for Get ready, captions only for live help).
+    $fullStrength = [];
     foreach (['free', 'pro', 'business', 'personal'] as $key) {
         $row = Plan::query()->where('key', $key)->first();
         $plan = AssistPlans::config($key, $row);
-        $liveUsd = $plan['seconds'] / 60 * $worst['live_minute'] + $worst['grace_minutes'] * $worst['live_minute']
-            + $plan['screen_looks'] * $worst['look'] + $plan['deeper_units'] * $worst['deeper_unit'];
-        expect($liveUsd)->toBeLessThanOrEqual($plan['cents'] / 100, "{$key}: live");
+        $budget = $plan['cents'] / 100;
+        $essential = ($plan['seconds'] / 60 + $worst['grace_minutes']) * $worst['live_minute'] + $plan['screen_looks'] * $worst['look'];
+        // The switch never cuts live help: the minutes, the grace and the looks fit before it.
+        expect($essential)->toBeLessThanOrEqual(0.9 * $budget, "{$key}: live time, grace and looks");
+        $deeper = min($plan['deeper_units'], (int) floor((0.9 * $budget - $essential) / $worst['deeper_unit'] + 1e-9));
 
         $tier = PrepLimits::planTiers($key)['default'];
-        $prepCents = $row?->prep_usd !== null ? (int) round((float) $row->prep_usd * 100) : (int) config("assist_prep.budget_cents.{$key}");
-        expect($plan['prep_builds'] * $worst['prep_build'][$tier])->toBeLessThanOrEqual($prepCents / 100, "{$key}: Get ready on {$tier}");
+        $prep = $row?->prep_usd !== null ? (float) $row->prep_usd : (int) config("assist_prep.budget_cents.{$key}") / 100;
+        $builds = min($plan['prep_builds'], (int) floor(0.9 * $prep / $worst['prep_build'][$tier] + 1e-9));
+        $fullStrength[$key] = ['go_deeper' => [$deeper, $plan['deeper_units']], 'get_ready' => [$builds, $plan['prep_builds'], $tier]];
     }
-    // The trial: Pro's live time with its own counts.
+
+    // Go deeper and Get ready at full strength before the switch, of the month's counts (docs/API_ASSIST.md "Worst case").
+    expect($fullStrength)->toBe([
+        'free' => ['go_deeper' => [0, 0], 'get_ready' => [3, 3, 'light']],
+        'pro' => ['go_deeper' => [30, 30], 'get_ready' => [30, 30, 'standard']],
+        'business' => ['go_deeper' => [60, 100], 'get_ready' => [40, 100, 'standard']],
+        'personal' => ['go_deeper' => [100, 100], 'get_ready' => [100, 100, 'standard']],
+    ]);
+    expect((float) config('assist_prep.light_from'))->toBe(0.9);
+
+    // The trial: Pro's live time with its own counts, all at full strength.
     $pro = AssistPlans::config('pro', Plan::query()->where('key', 'pro')->first());
     $trial = AssistPlans::trialCounts($settings);
-    expect($pro['seconds'] / 60 * $worst['live_minute'] + $trial['screen_looks'] * $worst['look'] + $trial['deeper_units'] * $worst['deeper_unit'])
-        ->toBeLessThanOrEqual($pro['cents'] / 100);
+    expect(($pro['seconds'] / 60 + $worst['grace_minutes']) * $worst['live_minute'] + $trial['screen_looks'] * $worst['look'] + $trial['deeper_units'] * $worst['deeper_unit'])
+        ->toBeLessThanOrEqual(0.9 * $pro['cents'] / 100);
 });
 
 it('seeds the counts the owner decided on the plans on offer, Personal from the file', function () {
@@ -86,7 +103,7 @@ it('seeds the counts the owner decided on the plans on offer, Personal from the 
 
     expect($row('free'))->toBe(['prep_builds' => 3, 'deeper_units' => 0, 'prep_usd' => '0.15'])
         ->and($row('pro'))->toBe(['prep_builds' => 30, 'deeper_units' => 30, 'prep_usd' => '1.50'])
-        ->and($row('business'))->toBe(['prep_builds' => 40, 'deeper_units' => 60, 'prep_usd' => '2.00'])
+        ->and($row('business'))->toBe(['prep_builds' => 100, 'deeper_units' => 100, 'prep_usd' => '2.00'])
         ->and(AssistPlans::config('personal'))->toMatchArray(['prep_builds' => 100, 'deeper_units' => 100])
         ->and((int) config('assist_prep.budget_cents.personal'))->toBe(500);
 });

@@ -357,16 +357,25 @@ describe('plan limits (V23-15, PROTOCOL.md 9)', function () {
         expect(AssistUncharged::query()->count())->toBe(0);
     });
 
-    it('keeps what the relay\'s usage records say about Go deeper, the grace and the route', function () {
+    it('keeps what the relay\'s usage records say about the grace, and never refuses a record for a bad field', function () {
         $session = relaySession();
         $record = ['suggestion_id' => 'deep-1', 'session_id' => $session->id, 'model' => 'claude-sonnet-5-5', 'provider' => 'anthropic', 'mode' => 'balanced',
             'kind' => 'deeper', 'trigger' => 'tap', 'outcome' => 'done', 'deeper' => true, 'deeper_units' => 2.5, 'grace' => true, 'route' => 'go_deeper',
-            'tokens' => ['input' => 100, 'cached' => 0, 'written' => 0, 'output' => 20], 'cost_usd' => 0.02, 'error' => 'model_declined', 'refusal' => 'cyber'];
+            'tokens' => ['input' => 100, 'cached' => 0, 'written' => 0, 'output' => 20], 'cost_usd' => 0.02];
         relayCall($this, 'POST', '/api/internal/assist/usage', $record)->assertOk()->assertJsonPath('stored', true);
-        relayCall($this, 'POST', '/api/internal/assist/usage', [...$record, 'suggestion_id' => 'plain-1', 'kind' => 'answer', 'deeper' => false, 'deeper_units' => 0, 'grace' => false, 'route' => 'answer'])->assertOk();
+        relayCall($this, 'POST', '/api/internal/assist/usage', [...$record, 'suggestion_id' => 'plain-1', 'kind' => 'answer', 'deeper' => false, 'deeper_units' => 0, 'grace' => 'false', 'route' => 'answer'])->assertOk();
+        // A bad grace, deeper or Go deeper units is left out (V23-31's rule for its fields too): the cost still counts.
+        relayCall($this, 'POST', '/api/internal/assist/usage', [...$record, 'suggestion_id' => 'bad-1', 'deeper' => 'perhaps', 'deeper_units' => 11, 'grace' => ['yes']])
+            ->assertOk()->assertJsonPath('stored', true);
+        // An older relay sends none of them.
+        $old = $record;
+        unset($old['deeper'], $old['deeper_units'], $old['grace'], $old['route']);
+        relayCall($this, 'POST', '/api/internal/assist/usage', [...$old, 'suggestion_id' => 'old-1'])->assertOk();
 
-        expect(AssistUsage::query()->where('suggestion_id', 'deep-1')->sole())->toMatchArray(['deeper_units' => '2.5', 'grace' => true, 'route' => 'go_deeper'])
-            ->and(AssistUsage::query()->where('suggestion_id', 'plain-1')->sole())->toMatchArray(['deeper_units' => '0.0', 'grace' => false, 'route' => 'answer']);
-        relayCall($this, 'POST', '/api/internal/assist/usage', [...$record, 'suggestion_id' => 'bad-1', 'deeper_units' => 11])->assertUnprocessable();
+        $row = fn (string $id): AssistUsage => AssistUsage::query()->where('suggestion_id', $id)->sole();
+        expect($row('deep-1'))->toMatchArray(['deeper_units' => 2.5, 'grace' => true, 'route' => 'go_deeper'])
+            ->and($row('plain-1'))->toMatchArray(['deeper_units' => 0.0, 'grace' => false, 'route' => 'answer'])
+            ->and($row('bad-1'))->toMatchArray(['deeper_units' => null, 'grace' => false, 'cost_usd' => '0.020000'])
+            ->and($row('old-1'))->toMatchArray(['deeper_units' => null, 'grace' => false, 'route' => null]);
     });
 });

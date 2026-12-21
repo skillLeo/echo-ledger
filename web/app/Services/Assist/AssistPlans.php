@@ -10,11 +10,14 @@ use App\Models\AssistUncharged;
 use App\Models\AssistUsage;
 use App\Models\Plan;
 use App\Models\User;
+use App\Models\Workspace;
+use App\Services\AuditLog;
 use App\Services\Entitlements\Entitlements;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\PlanLimits;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * What Live Assist allows a person (docs/API_ASSIST.md "Plans", config/assist.php): the live modes of their plan, the
@@ -41,7 +44,10 @@ final class AssistPlans
     /** The outcomes of a look that counts: it answered, fully or in part. */
     public const SCREEN_LOOK_OUTCOMES = ['done', 'partial'];
 
-    /** Since V23-15: the plan features the relay token's `features` names (services/assist-relay/PROTOCOL.md). */
+    /**
+     * Since V23-15: the plan features the relay token's `features` names (services/assist-relay/PROTOCOL.md), the keys of
+     * Features::CALL_ASSISTANT.
+     */
     public const FEATURES = ['screen_help', 'project_folder'];
 
     /** The Go deeper tiers, cheapest first. */
@@ -91,7 +97,7 @@ final class AssistPlans
 
     /**
      * Since V23-15: sets the super admin's "View Call Assistant as" to [$planKey] (a plan on offer), or back to
-     * everything with null. Nobody else can.
+     * everything with null, in the activity log. Nobody else can.
      */
     public function setViewAs(User $user, ?string $planKey): void
     {
@@ -103,8 +109,15 @@ final class AssistPlans
         } else {
             $preferences[self::VIEW_AS_PREFERENCE] = $planKey;
         }
+        $before = $this->viewAs($user->id);
         $user->forceFill(['console_preferences' => $preferences])->save();
         unset($this->viewAs[$user->id]);
+        // Since V23-15 in the activity log: while it is on, their Call Assistant runs as a customer's plan.
+        if ($before !== $planKey) {
+            $name = fn (?string $key): string => $key === null ? 'Super admin, no limits' : (self::viewAsChoices()[$key] ?? $key);
+            app(AuditLog::class)->record('assist_view_as_changed', $user->id, $user, 'Call Assistant viewed as '.$name($planKey),
+                ['from' => $before, 'to' => $planKey]);
+        }
     }
 
     /**
@@ -122,7 +135,8 @@ final class AssistPlans
         return $out;
     }
 
-    private function isSuperAdmin(int $userId): bool
+    /** Whether [$userId] is a super admin, whatever plan they view Call Assistant as. */
+    public function isSuperAdmin(int $userId): bool
     {
         return $this->noLimit[$userId] ??= (bool) User::query()->whereKey($userId)->value('is_super_admin');
     }
@@ -254,9 +268,9 @@ final class AssistPlans
      * session, deleted ones and Practice too. A question without a picture (`screen_text`), the same picture again
      * (`screen_repeat`), and a look that failed, was cancelled or was superseded before any words are no look.
      */
-    public function screenLooksUsed(int $userId): int
+    public function screenLooksUsed(int $userId, ?int $workspaceId = null): int
     {
-        return AssistUsage::query()->where('user_id', $userId)->where('occurred_at', '>=', $this->monthStart())
+        return AssistUsage::query()->where('user_id', $userId)->where('occurred_at', '>=', $this->countedFrom($workspaceId, $userId))
             ->where('trigger', self::SCREEN_LOOK)->whereIn('outcome', self::SCREEN_LOOK_OUTCOMES)->count();
     }
 
@@ -271,7 +285,7 @@ final class AssistPlans
             return max(1, (int) config('assist.super_admin_screen_looks', 100_000));
         }
 
-        return max(0, $this->counts($workspaceId, $userId)['screen_looks'] - $this->screenLooksUsed($userId));
+        return max(0, $this->counts($workspaceId, $userId)['screen_looks'] - $this->screenLooksUsed($userId, $workspaceId));
     }
 
     /**
@@ -283,7 +297,7 @@ final class AssistPlans
      */
     public function screenMeter(int $workspaceId, int $userId): array
     {
-        $used = $this->screenLooksUsed($userId);
+        $used = $this->screenLooksUsed($userId, $workspaceId);
         $limit = $this->hasNoLimit($userId) ? null : $this->counts($workspaceId, $userId)['screen_looks'];
 
         return ['limit' => $limit, 'used' => $limit === null ? $used : min($limit, $used), 'resets_at' => $this->resetsAt()->toAtomString()];
@@ -325,12 +339,13 @@ final class AssistPlans
 
     /**
      * Go deeper units [$userId] took this month (V23-15): the `deeper_units` of the relay's usage records (1 a Standard
-     * answer, 2.5 a Best one) that showed words (`outcome` done or partial), in every workspace and session.
+     * answer, 2.5 a Best one) that showed words (`outcome` done or partial), in every workspace and session. A record
+     * without units (NULL: the relay sent none, or a bad value V23-31's parsing left out) counts 0.
      */
-    public function deeperUsed(int $userId): float
+    public function deeperUsed(int $userId, ?int $workspaceId = null): float
     {
-        return round((float) AssistUsage::query()->where('user_id', $userId)->where('occurred_at', '>=', $this->monthStart())
-            ->where('deeper_units', '>', 0)->whereIn('outcome', self::SCREEN_LOOK_OUTCOMES)->sum('deeper_units'), 1);
+        return round((float) AssistUsage::query()->where('user_id', $userId)->where('occurred_at', '>=', $this->countedFrom($workspaceId, $userId))
+            ->whereRaw('COALESCE(deeper_units, 0) > 0')->whereIn('outcome', self::SCREEN_LOOK_OUTCOMES)->sum(DB::raw('COALESCE(deeper_units, 0)')), 1);
     }
 
     /** Go deeper units [$userId] has left this month, never below 0; null for the super admin (not counted). */
@@ -340,18 +355,18 @@ final class AssistPlans
             return null;
         }
 
-        return max(0.0, round($this->counts($workspaceId, $userId)['deeper_units'] - $this->deeperUsed($userId), 1));
+        return max(0.0, round($this->counts($workspaceId, $userId)['deeper_units'] - $this->deeperUsed($userId, $workspaceId), 1));
     }
 
     /**
      * Get ready builds [$userId] took this month (V23-15): each prep build that was written (`prep_build`, outcome
      * done), a Best one counting 2.5 (`assist.tier_units`).
      */
-    public function prepBuildsUsed(int $userId): float
+    public function prepBuildsUsed(int $userId, ?int $workspaceId = null): float
     {
         $units = (array) config('assist.tier_units', []);
         $used = 0.0;
-        AssistUsage::query()->where('user_id', $userId)->where('occurred_at', '>=', $this->monthStart())->where('kind', 'prep_build')
+        AssistUsage::query()->where('user_id', $userId)->where('occurred_at', '>=', $this->countedFrom($workspaceId, $userId))->where('kind', 'prep_build')
             ->where('outcome', 'done')->selectRaw('mode, COUNT(*) AS n')->groupBy('mode')->toBase()->get()
             ->each(function (object $row) use ($units, &$used): void {
                 $used += (int) $row->n * (float) ($units[(string) $row->mode] ?? 1.0);
@@ -369,7 +384,7 @@ final class AssistPlans
      */
     public function counterMeter(int $workspaceId, int $userId, string $counter): array
     {
-        $used = $counter === 'deeper_units' ? $this->deeperUsed($userId) : $this->prepBuildsUsed($userId);
+        $used = $counter === 'deeper_units' ? $this->deeperUsed($userId, $workspaceId) : $this->prepBuildsUsed($userId, $workspaceId);
         $limit = $this->hasNoLimit($userId) ? null : $this->counts($workspaceId, $userId)[$counter];
 
         return ['limit' => $limit, 'used' => $limit === null ? $used : min((float) $limit, $used), 'resets_at' => $this->resetsAt()->toAtomString()];
@@ -540,6 +555,12 @@ final class AssistPlans
         $cents = fn (mixed $usd, int $fallback): int => $usd !== null ? max(0, (int) round((float) $usd * 100)) : $fallback;
         $count = fn (?int $value, mixed $fallback): int => max(0, $value ?? (int) $fallback);
         $live = array_values(array_filter((array) ($plan['live_modes'] ?? []), fn (mixed $m): bool => in_array($m, (array) config('assist.modes_order'), true)));
+        // Since V23-15 the Call Assistant's features are the plan's (Admin › Plans), each the config's until it sets it.
+        $features = array_values(array_filter(self::FEATURES, function (string $feature) use ($plan, $row): bool {
+            $default = in_array($feature, (array) ($plan['features'] ?? []), true);
+
+            return $row !== null ? $row->assistFeature($feature, $default) : $default;
+        }));
 
         return [
             'claim' => in_array($plan['claim'] ?? null, ['free', 'pro', 'ultra'], true) ? (string) $plan['claim'] : 'free',
@@ -551,16 +572,32 @@ final class AssistPlans
                 'seconds' => $minutes($row?->practice_minutes, (int) ($plan['practice']['seconds'] ?? 0)),
                 'cents' => $cents($row?->practice_usd, (int) ($plan['practice']['cents'] ?? 0)),
             ],
-            // Since CA-A10: screen help's looks a month per person; the plan's own (Admin › Plans) wins.
-            'screen_looks' => $count($row?->screen_looks, $plan['screen_looks'] ?? 0),
+            // Since CA-A10: screen help's looks a month per person; the plan's own (Admin › Plans) wins. None on a plan
+            // without screen help (since V23-15 a feature of its own).
+            'screen_looks' => in_array('screen_help', $features, true) ? $count($row?->screen_looks, $plan['screen_looks'] ?? 0) : 0,
             // Since V23-15: Go deeper units and Get ready builds a month per person, the plan's own winning; the grace
             // after the live minutes; the features and the Go deeper tiers.
             'deeper_units' => $count($row?->deeper_units, $plan['deeper_units'] ?? 0),
             'prep_builds' => $count($row?->prep_builds, $plan['prep_builds'] ?? 0),
             'grace_seconds' => max(0, (int) ($plan['grace_seconds'] ?? 0)),
-            'features' => array_values(array_intersect(self::FEATURES, (array) ($plan['features'] ?? []))),
+            'features' => $features,
             'tiers' => self::tiersOf($live),
         ];
+    }
+
+    /**
+     * Since V23-15: the Go deeper units of an answer [$model] wrote off the relay (the relay's records carry their own):
+     * its tier's (config assist.tier_units), Best for Opus, Standard for Sonnet, Light for the rest.
+     */
+    public static function deeperUnits(string $model): float
+    {
+        $tier = match (true) {
+            str_contains($model, 'opus') => 'best',
+            str_contains($model, 'sonnet') => 'standard',
+            default => 'light',
+        };
+
+        return (float) config("assist.tier_units.{$tier}", 1.0);
     }
 
     /**
@@ -577,6 +614,23 @@ final class AssistPlans
             in_array('balanced', $modes, true) ? 'standard' : null,
             in_array('deep', $modes, true) ? 'best' : null,
         ]));
+    }
+
+    /**
+     * Where [$userId]'s counters (Go deeper, Get ready, screen looks) start on [$workspaceId] (since V23-15): the trial's
+     * start while the trial's own counts apply (counts()), so its counts are the trial's whatever the month; else the 1st
+     * of this month. Without a workspace, the month.
+     */
+    private function countedFrom(?int $workspaceId, int $userId): Carbon
+    {
+        if ($workspaceId !== null && $this->counts($workspaceId, $userId)['trial']) {
+            $started = Workspace::query()->whereKey($workspaceId)->value('trial_started_at');
+            if ($started !== null) {
+                return Carbon::parse((string) $started, 'UTC');
+            }
+        }
+
+        return $this->monthStart();
     }
 
     private function monthStart(): Carbon

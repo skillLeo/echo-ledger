@@ -176,7 +176,7 @@ final class PrepLimits
             return $tier;
         }
         $limit = $this->assist->counts($workspaceId, $userId)['prep_builds'];
-        $left = $limit - $this->assist->prepBuildsUsed($userId);
+        $left = $limit - $this->assist->prepBuildsUsed($userId, $workspaceId);
         $units = (array) config('assist.tier_units', []);
         if ((float) ($units[$tier] ?? 1.0) <= $left + 1e-9) {
             return $tier;

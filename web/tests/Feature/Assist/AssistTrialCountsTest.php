@@ -3,13 +3,19 @@
 declare(strict_types=1);
 
 use App\Filament\Admin\Pages\Plans;
+use App\Models\AssistSession;
+use App\Models\AssistUsage;
 use App\Models\AuditEvent;
 use App\Models\Device;
 use App\Models\Plan;
+use App\Models\StaffRole;
+use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Assist\AssistPlans;
+use App\Services\Entitlements\Entitlements;
 use App\Services\SettingsRepository;
 use Filament\Facades\Filament;
+use Illuminate\Support\Carbon;
 use Livewire\Livewire;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -67,4 +73,64 @@ it('lets an admin change the trial\'s counts in Admin › Plans, audited', funct
         ->toBe(['screen_looks' => ['from' => 10, 'to' => 12], 'deeper_units' => ['from' => 5, 'to' => 6], 'prep_builds' => ['from' => 5, 'to' => 8]]);
     auth('web')->logout();
     expect(app(AssistPlans::class)->counts((int) trialPerson()->workspace_id))->toMatchArray(['deeper_units' => 6, 'trial' => true]);
+});
+
+/** A usage record of [$device]'s person at [$at]: a screen look, or a Go deeper of [$units]. */
+function trialUse(Device $device, string $at, ?float $units = null): void
+{
+    $session = AssistSession::query()->withoutGlobalScopes()->where('user_id', $device->user_id)->first()
+        ?? AssistSession::query()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'device_id' => $device->id, 'mode' => 'balanced',
+            'practice' => false, 'platform' => 'desktop', 'status' => 'ended', 'started_at' => $at, 'ended_at' => $at]);
+    AssistUsage::query()->create(['assist_session_id' => $session->id, 'workspace_id' => $device->workspace_id, 'user_id' => $device->user_id,
+        'suggestion_id' => 'trial-'.uniqid(), 'provider' => 'anthropic', 'model' => 'claude-sonnet-5-5', 'mode' => 'balanced',
+        'kind' => $units === null ? 'screen_help' : 'deeper', 'trigger' => $units === null ? 'screen_look' : 'tap', 'outcome' => 'done',
+        'deeper_units' => $units, 'cost_usd' => 0.001, 'occurred_at' => $at]);
+}
+
+it('counts the trial\'s Go deeper and looks from the trial\'s start, across the month\'s turn, and the plan\'s from the 1st again after it', function () {
+    Carbon::setTestNow(Carbon::parse('2027-01-02 10:00:00', 'UTC'));
+    $device = trialPerson();
+    Workspace::query()->whereKey($device->workspace_id)->update(['trial_started_at' => '2026-12-30 09:00:00', 'trial_ends_at' => '2027-01-06 09:00:00']);
+    trialUse($device, '2026-12-29 12:00:00');
+    trialUse($device, '2026-12-31 12:00:00');
+    trialUse($device, '2027-01-01 12:00:00');
+    trialUse($device, '2026-12-31 13:00:00', 2.5);
+    // A record without units (the relay sent none) counts nothing.
+    trialUse($device, '2027-01-01 13:00:00', null);
+    AssistUsage::query()->latest('id')->first()?->forceFill(['kind' => 'deeper', 'trigger' => 'tap'])->save();
+    $plans = app(AssistPlans::class);
+    $workspace = (int) $device->workspace_id;
+    $user = (int) $device->user_id;
+
+    // The trial's 10 looks and 5 Go deeper, used since 30 December: two looks and 2.5 units, not the 29th's look.
+    expect($plans->screenLooksLeft($workspace, $user))->toBe(8)->and($plans->deeperLeft($workspace, $user))->toBe(2.5)
+        ->and($plans->screenMeter($workspace, $user)['used'])->toBe(2)
+        ->and($plans->counterMeter($workspace, $user, 'deeper_units')['used'])->toBe(2.5);
+
+    // Once it ends, Free's counts from 1 January: one look, and Free has no Go deeper.
+    Carbon::setTestNow(Carbon::parse('2027-01-07 10:00:00', 'UTC'));
+    app()->forgetInstance(Entitlements::class);
+    app()->forgetInstance(AssistPlans::class);
+    $plans = app(AssistPlans::class);
+    expect($plans->counts($workspace, $user))->toMatchArray(['trial' => false, 'screen_looks' => 5])
+        ->and($plans->screenLooksLeft($workspace, $user))->toBe(4);
+});
+
+it('lets only staff who may change plans set the trial\'s counts', function () {
+    Filament::setCurrentPanel('admin');
+    $staff = function (array $permissions): User {
+        $role = StaffRole::query()->create(['key' => 'k'.uniqid(), 'name' => 'Role '.uniqid(), 'permissions' => $permissions, 'is_system' => false]);
+        $user = Fx::user();
+        $user->forceFill(['staff_role_id' => $role->id, 'app_authentication_secret' => Fx::STAFF_TOTP_SECRET])->save();
+
+        return $user->fresh();
+    };
+
+    $this->actingAs($staff(['plans.view', 'settings.manage']), 'web');
+    Livewire::test(Plans::class)->assertTableActionHidden('trialCounts');
+    auth('web')->logout();
+    $this->actingAs($staff(['plans.view', 'plans.manage']), 'web');
+    Livewire::test(Plans::class)->assertTableActionVisible('trialCounts')
+        ->callTableAction('trialCounts', data: ['prep_builds' => 6, 'deeper_units' => 5, 'screen_looks' => 10])->assertHasNoTableActionErrors();
+    expect(AssistPlans::trialCounts(app(SettingsRepository::class))['prep_builds'])->toBe(6);
 });

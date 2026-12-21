@@ -177,12 +177,12 @@
             "default_tier": "standard"
         },
         "go_deeper": {
-            "limit": 60,
+            "limit": 100,
             "used": 0,
             "resets_at": "2027-01-01T00:00:00+00:00"
         },
         "get_ready": {
-            "limit": 40,
+            "limit": 100,
             "used": 0,
             "resets_at": "2027-01-01T00:00:00+00:00"
         }

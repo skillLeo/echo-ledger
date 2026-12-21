@@ -253,6 +253,17 @@ class Plan extends Model
         return ! is_array($features) || ($features[$feature] ?? true) !== false;
     }
 
+    /**
+     * Since V23-15: one of the Call Assistant's features (Features::CALL_ASSISTANT) as the plan set it in Admin › Plans,
+     * or [$default] (the server's, config/assist.php) when it never did.
+     */
+    public function assistFeature(string $feature, bool $default): bool
+    {
+        $value = is_array($this->features) ? ($this->features[$feature] ?? null) : null;
+
+        return is_bool($value) ? $value : $default;
+    }
+
     /** @return array<string, bool> every feature a plan can leave out, on or off */
     public function featureMap(): array
     {

@@ -86,12 +86,11 @@ final class InternalAssistController extends Controller
             'estimated' => ['sometimes', 'boolean'],
             'latency' => ['sometimes', 'nullable', 'array'],
             'at' => ['sometimes', 'nullable', 'date'],
-            // Since V23-15 (PROTOCOL.md 9, 10): a Go deeper answer's units once its words were shown (1 Standard, 2.5
-            // Best), an answer in the grace after the month's live minutes, and the route it took.
-            'deeper' => ['sometimes', 'boolean'],
-            'deeper_units' => ['sometimes', 'numeric', 'min:0', 'max:10'],
-            'grace' => ['sometimes', 'boolean'],
-            'route' => ['sometimes', 'nullable', 'string', 'max:24'],
+            // Since V23-15 (PROTOCOL.md 9, 10): whether it was a Go deeper answer, and whether it ran in the grace after
+            // the month's live minutes. Lenient like V23-31's: anything but a true or false is left out (flag()), never
+            // the record.
+            'deeper' => ['nullable'],
+            'grace' => ['nullable'],
         ]);
         // A session deleted since is still charged: deleting it never undoes what it spent.
         $session = $this->session((string) $data['session_id'], withTrashed: true);
@@ -143,13 +142,17 @@ final class InternalAssistController extends Controller
                 'cost_usd' => round((float) $data['cost_usd'], 6),
                 'estimated' => (bool) ($data['estimated'] ?? false),
                 'latency' => is_array($data['latency'] ?? null) ? array_filter($data['latency'], 'is_numeric') : null,
-                'deeper_units' => round((float) ($data['deeper_units'] ?? 0), 1),
-                'grace' => (bool) ($data['grace'] ?? false),
-                'route' => $data['route'] ?? null,
+                'grace' => self::flag($data['grace'] ?? null) === true,
                 'occurred_at' => $at,
             ]);
             self::ledger($session, $data, $at);
         });
+    }
+
+    /** A yes or no of a usage record (V23-15: grace, deeper): true or false, also as 1, 0, "true" or "false"; else null. */
+    private static function flag(mixed $value): ?bool
+    {
+        return is_bool($value) || is_int($value) || is_string($value) ? filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) : null;
     }
 
     /**

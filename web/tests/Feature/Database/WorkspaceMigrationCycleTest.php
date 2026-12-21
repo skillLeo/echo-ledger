@@ -2100,18 +2100,18 @@ it('adds Get ready\'s tables and prep columns, lets usage belong to a prep, and 
     expect($schema->hasTable('assist_prep_items'))->toBeTrue()->and($schema->hasColumn('assist_usage', 'assist_prep_id'))->toBeTrue();
 });
 
-/** V23-15: Call Assistant's counts on the plans, the usage records' plan-limit fields and the seconds not charged; migrations after it: add yours here. */
+/** V23-15: Call Assistant's counts on the plans, the usage records' grace and the seconds not charged; migrations after it: add yours here. */
 const AFTER_CALL_ASSISTANT_COUNTS = 0;
 
-it('adds the counts to the plans with the defaults, the usage fields and the uncharged seconds, and takes them away again', function () {
+it('adds the counts to the plans with the defaults, the usage records\' grace and the uncharged seconds, and takes them away again', function () {
     $db = cycleConnection();
     $schema = $db->getSchemaBuilder();
     cycleArtisan('migrate:fresh');
     $row = fn (string $key): array => array_map(fn (mixed $v): float => (float) $v, (array) $db->table('plans')->where('key', $key)->first(['prep_builds', 'deeper_units', 'prep_usd']));
     expect($row('free'))->toBe(['prep_builds' => 3.0, 'deeper_units' => 0.0, 'prep_usd' => 0.15])
         ->and($row('pro'))->toBe(['prep_builds' => 30.0, 'deeper_units' => 30.0, 'prep_usd' => 1.5])
-        ->and($row('business'))->toBe(['prep_builds' => 40.0, 'deeper_units' => 60.0, 'prep_usd' => 2.0])
-        ->and($schema->hasColumns('assist_usage', ['deeper_units', 'grace', 'route']))->toBeTrue()
+        ->and($row('business'))->toBe(['prep_builds' => 100.0, 'deeper_units' => 100.0, 'prep_usd' => 2.0])
+        ->and($schema->hasColumn('assist_usage', 'grace'))->toBeTrue()
         ->and($schema->hasTable('assist_uncharged'))->toBeTrue();
     $stamp = $db->table('plans')->where('key', 'pro')->value('updated_at');
     $plans = $db->table('plans')->count();
@@ -2119,7 +2119,9 @@ it('adds the counts to the plans with the defaults, the usage fields and the unc
     cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_CALL_ASSISTANT_COUNTS]);
     expect($schema->hasColumn('plans', 'prep_builds'))->toBeFalse()->and($schema->hasColumn('assist_usage', 'grace'))->toBeFalse()
         ->and($schema->hasTable('assist_uncharged'))->toBeFalse()->and($db->table('plans')->count())->toBe($plans)
-        ->and($schema->hasColumn('plans', 'screen_looks'))->toBeTrue();
+        ->and($schema->hasColumn('plans', 'screen_looks'))->toBeTrue()
+        // V23-31's route and Go deeper units are its own migration's (2027_01_26_000002), and stay.
+        ->and($schema->hasColumns('assist_usage', ['deeper_units', 'route']))->toBeTrue();
 
     cycleArtisan('migrate');
     expect($row('pro'))->toBe(['prep_builds' => 30.0, 'deeper_units' => 30.0, 'prep_usd' => 1.5])

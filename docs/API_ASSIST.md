@@ -164,12 +164,15 @@ default), and the 7-day Pro trial has its own (Admin › Plans › Trial) in pla
 
 | | Free | Pro | Business | Personal | Trial |
 |---|---|---|---|---|---|
-| Go deeper (units; a Best answer 2.5; screen help's Go deeper shares it) | 0 | 30 | 60 | 100 | 5 |
-| Get ready (builds; a Best build 2.5) | 3 (Light) | 30 | 40 | 100 | 5 |
+| Go deeper (units; a Best answer 2.5; screen help's Go deeper shares it) | 0 | 30 | 100 | 100 | 5 |
+| Get ready (builds; a Best build 2.5) | 3 (Light) | 30 | 100 | 100 | 5 |
 | Screen help looks | 5 | 60 | 200 | 200 | 10 |
 | Preparing's money (prep_usd) | $0.15 | $1.50 | $2.00 | $5.00 | Pro's |
 | Grace after the live minutes, during a call | 10 min | 10 min | 10 min | 10 min | Pro's |
 | Features | screen help | screen help | screen help, project folder | screen help, project folder | Pro's |
+
+The features are switches per plan in Admin › Plans (the Call Assistant section; a plan that never set one has the
+default above). A plan without screen help has no looks (`screen_looks_left` 0, `limits.screen_looks.limit` 0).
 
 A Go deeper unit counts when the relay's usage record has `deeper_units` and `outcome` `done` or `partial`. A Get ready
 build counts when it is written (`prep_build`, outcome `done`); at the month's builds a new one answers `403
@@ -178,13 +181,17 @@ grace is the live time past the month's minutes in a month the relay answered in
 
 `GET /api/me/entitlements` carries `limits.go_deeper` and `limits.get_ready` (`{"limit", "used", "resets_at"}`, `used`
 in units, never above `limit`; `limit: null` for the super admin) and `call_assistant` `{"tiers", "features",
-"trial", "view_as"}`.
+"trial", "view_as"}`. The apps and the console show the counts in their plan comparisons while the `ca_tiers` interface
+flag is on for the person (contract 2.0.0-aw); the website's Pricing once it is on for everyone. The counts apply
+either way.
 
 **View as.** To test a plan, the super admin chooses one under Settings › Plan › View as (the console only; kept in
 their `console_preferences`). Until they set it back, every Call Assistant answer for them is that plan's: the modes a
 session may run, the minutes and budgets, the counts, the grace, the tiers and features in the relay token and in
 `GET /api/me/entitlements` (`call_assistant.view_as` names the plan; null otherwise), and the session's `plan`. Their
-usage is recorded and counted as anyone's. Nobody else can choose it.
+usage is recorded and counted as anyone's, but kept out of the plans' numbers in the admin's Call Assistant stats (a
+`super_admin` row and column of its own) and of the 80% budget alert; each switch is in the activity log
+(`assist_view_as_changed`). Nobody else can choose it.
 
 ### Budgets per usage kind (since 1.9.0-v)
 
@@ -204,13 +211,17 @@ deep jobs down to Light and the app gets the code `budget_light` (the apps hold 
 
 A live minute about US$0.0023 (after V23-25), a screen look about US$0.0008, a Go deeper unit up to US$0.035 (a
 Standard answer; a Best one is 2.5 units, up to US$0.075), a Get ready build US$0.017 on Light and US$0.045 on Standard.
-A test checks that each plan's counts at these costs fit its budgets.
+The counts (owner plan CA-A10) may cost more than a month's money at these costs. The 90% switch is the safety net:
+until 90% of a budget is spent, everything runs at full strength; after it, Go deeper and Get ready run on Light; at
+the budget, Get ready answers `402 budget_exhausted` and live help keeps the captions. A test checks that each plan's
+live minutes, grace and looks fit in 90% of its live budget, and how many Go deeper and Get ready run at full strength
+before the switch:
 
-| Plan | Live budget | Worst live month | Preparing budget | Worst preparing month |
+| Plan | Live budget | Worst live month (before the switch) | Preparing budget | Worst preparing month (before the switch) |
 |---|---|---|---|---|
 | Free | $0.25 | 15 min 0.035 + grace 0.023 + 5 looks 0.004 = about $0.06 | $0.15 | 3 on Light 0.05 |
 | Pro | $3.00 | 300 min 0.69 + grace 0.023 + 60 looks 0.05 + 30 Go deeper 1.05 = about $1.81 | $1.50 | 30 on Standard 1.35 |
-| Business | $3.00 | 180 min 0.41 + grace 0.023 + 200 looks 0.16 + 60 units 2.10 = about $2.70 | $2.00 | 40 on Standard 1.80 |
+| Business | $3.00 | 180 min 0.41 + grace 0.023 + 200 looks 0.16 = $0.60, then 60 of the 100 Go deeper (2.10) before Light | $2.00 | 40 of the 100 on Standard (1.80), then Light |
 | Personal | $60.00 | 2,400 min 5.52 + 100 units 3.50 + looks 0.16 = about $9.20 | $5.00 | 100 on Standard 4.50 |
 | Trial | Pro's | Pro's live + 5 Go deeper 0.18 + 10 looks 0.01 | Pro's | 5 builds 0.23 |
 

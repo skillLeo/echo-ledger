@@ -9,10 +9,15 @@ use App\Models\AssistUsage;
 use App\Models\AuditEvent;
 use App\Models\Device;
 use App\Models\Plan;
+use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Assist\AssistBudget;
 use App\Services\Assist\AssistPlans;
+use App\Services\InterfaceFlags;
 use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
@@ -86,7 +91,7 @@ describe('the relay token', function () {
     })->with([
         'free' => ['free', ['light'], ['screen_help'], 0.0],
         'pro' => ['pro', ['light', 'standard'], ['screen_help'], 30.0],
-        'business' => ['business', ['light', 'standard', 'best'], ['screen_help', 'project_folder'], 60.0],
+        'business' => ['business', ['light', 'standard', 'best'], ['screen_help', 'project_folder'], 100.0],
     ]);
 
     it('counts Go deeper units from the relay\'s records, a Best one as 2.5, only once words were shown, each person their own', function () {
@@ -104,10 +109,10 @@ describe('the relay token', function () {
 
         $plans = app(AssistPlans::class);
         expect($plans->deeperUsed((int) $alice->user_id))->toBe(3.5)
-            ->and((float) tierClaims($this, $alice)['deeper_left'])->toBe(56.5)
-            ->and((float) tierClaims($this, $bob)['deeper_left'])->toBe(59.0);
+            ->and((float) tierClaims($this, $alice)['deeper_left'])->toBe(96.5)
+            ->and((float) tierClaims($this, $bob)['deeper_left'])->toBe(99.0);
         $this->api(Fx::token($alice))->getJson('/api/me/entitlements')->assertOk()
-            ->assertJsonPath('limits.go_deeper.limit', 60)->assertJsonPath('limits.go_deeper.used', 3.5);
+            ->assertJsonPath('limits.go_deeper.limit', 100)->assertJsonPath('limits.go_deeper.used', 3.5);
     });
 
     it('gives the super admin every tier and feature and no counts, and shows no limit', function () {
@@ -137,6 +142,103 @@ describe('the relay token', function () {
             ->and(AuditEvent::query()->where('event', 'plan_changed')->latest('id')->value('meta')['changes']['deeper_units'] ?? null)->toBe(['from' => 30, 'to' => 45]);
         auth('web')->logout();
         expect((float) tierClaims($this, assistPerson('pro'))['deeper_left'])->toBe(45.0);
+    });
+});
+
+describe('the plan\'s Call Assistant features (Admin › Plans)', function () {
+    it('switches screen help and the project folder per plan, audited, and the token and entitlements follow', function () {
+        $pro = Plan::query()->where('key', 'pro')->firstOrFail();
+        // Never set: the server's defaults (screen help on every plan, the project folder on Business and Personal).
+        expect(AssistPlans::config('pro', $pro)['features'])->toBe(['screen_help'])
+            ->and(AssistPlans::config('business', Plan::query()->where('key', 'business')->first())['features'])->toBe(['screen_help', 'project_folder']);
+
+        $this->actingAs(Fx::superAdmin(), 'web');
+        Filament::setCurrentPanel('admin');
+        Livewire::test(Plans::class)->mountTableAction('edit', $pro)
+            ->assertTableActionDataSet(['assist_feature_screen_help' => true, 'assist_feature_project_folder' => false])
+            ->setTableActionData(['assist_feature_project_folder' => true, 'assist_feature_screen_help' => false])
+            ->callMountedTableAction()->assertHasNoTableActionErrors();
+        expect($pro->fresh()->features)->toMatchArray(['screen_help' => false, 'project_folder' => true, 'views' => true])
+            ->and(AuditEvent::query()->where('event', 'plan_changed')->latest('id')->value('meta')['changes'] ?? [])->toHaveKey('features');
+
+        // A paid feature's box in the matrix keeps them.
+        $this->actingAs(Fx::superAdmin(), 'web');
+        Livewire::test(Plans::class)->call('toggleFeature', $pro->id, 'views');
+        expect($pro->fresh()->features)->toMatchArray(['screen_help' => false, 'project_folder' => true, 'views' => false]);
+        auth('web')->logout();
+
+        // Without screen help the plan has no looks; with the project folder the token names it.
+        $device = assistPerson('pro');
+        $claims = tierClaims($this, $device);
+        expect($claims['features'])->toBe(['project_folder'])->and($claims['screen_looks_left'])->toBe(0);
+        tierApi($this, $device)->getJson('/api/me/entitlements')->assertOk()
+            ->assertJsonPath('call_assistant.features', ['project_folder'])->assertJsonPath('limits.screen_looks.limit', 0);
+    });
+});
+
+/** Settings › Plan's matrix rows of Call Assistant for [$user]: the label, then each plan's cell (true, false or words). */
+function consoleAssistRows(object $test, User $user): array
+{
+    $test->actingAs($user, 'web');
+    Filament::setCurrentPanel('app');
+    $html = (string) $test->get('/app/settings/plan')->assertOk()->getContent();
+    expect($html)->toContain('class="el-matrix"');
+    preg_match_all('/<tr data-assist-row>(.*?)<\/tr>/s', $html, $rows);
+
+    return array_map(function (string $row): array {
+        preg_match_all('/<td>(.*?)<\/td>/s', $row, $cells);
+
+        return array_map(fn (string $cell): string|bool => match (true) {
+            str_contains($cell, 'aria-label="Included"') => true,
+            str_contains($cell, 'Not included') => false,
+            default => trim(html_entity_decode(strip_tags($cell), ENT_QUOTES)),
+        }, $cells[1]);
+    }, $rows[1]);
+}
+
+describe('the console\'s plan comparison (the ca_tiers flag, contract 2.0.0-aw)', function () {
+    it('shows the counts only to the people the flag is on for, each plan\'s own', function () {
+        $user = assistPerson('pro')->user;
+        $other = Fx::user();
+        expect(consoleAssistRows($this, $user))->toBe([]);
+        app(InterfaceFlags::class)->set(InterfaceFlags::CA_TIERS, false, 0, [], [$other->id]);
+        expect(consoleAssistRows($this, $user))->toBe([]);
+
+        app(InterfaceFlags::class)->set(InterfaceFlags::CA_TIERS, false, 0, [], [$user->id]);
+        // Free, Pro and Business (each person their own on a team's plan).
+        $business = Plan::query()->where('key', 'business')->firstOrFail();
+        $per = fn (string $n): string => ($business->seats ?? 1) > 1 ? $n.' per person' : $n;
+        expect(consoleAssistRows($this, $user))->toBe([
+            ['Get ready (prepare from your files and voice notes)', '3', '30', $per('100')],
+            ['Go deeper (fuller answers from a stronger model)', false, '30', $per('100')],
+            ['Screen help (looks a month)', '5', '60', $per('200')],
+            ['Best model', false, false, true],
+            ['Project folder', false, false, true],
+        ]);
+    });
+});
+
+describe('Go deeper off the relay (settleCall)', function () {
+    it('writes the units of a Go deeper answered here, Best as 2.5, only once it is shown, and counts them', function () {
+        $device = assistPerson('pro');
+        $session = tierSession($device);
+        $budget = app(AssistBudget::class);
+        $tokens = ['input' => 300, 'cached' => 0, 'written' => 0, 'output' => 40];
+        $settle = function (string $kind, string $model, string $outcome, string $id) use ($budget, $session, $tokens): ?float {
+            $reservation = $budget->reserve($session, $kind, $model, 5, $id, 'balanced');
+            $budget->settleCall($reservation, $model, $tokens, 0.01, false, $outcome);
+
+            return AssistUsage::query()->where('suggestion_id', $id)->sole()->deeper_units;
+        };
+
+        expect($settle('deeper', 'claude-sonnet-5-5', 'done', 'http-1'))->toBe(1.0)
+            ->and($settle('deeper', 'claude-opus-5-5', 'done', 'http-2'))->toBe(2.5)
+            ->and($settle('deeper', 'claude-haiku-5-5', 'done', 'http-3'))->toBe(1.0)
+            // Not shown, or not a Go deeper: no units.
+            ->and($settle('deeper', 'claude-opus-5-5', 'error', 'http-4'))->toBeNull()
+            ->and($settle('deeper', 'claude-opus-5-5', 'cancelled', 'http-5'))->toBeNull()
+            ->and($settle('shorter', 'claude-opus-5-5', 'done', 'http-6'))->toBeNull()
+            ->and(app(AssistPlans::class)->deeperLeft((int) $device->workspace_id, (int) $device->user_id))->toBe(25.5);
     });
 });
 
@@ -194,6 +296,26 @@ describe('seconds lost to our own failures', function () {
         $this->api(Fx::token($device))->getJson('/api/me/entitlements')->assertOk()->assertJsonPath('limits.assist_seconds.used', 1800);
     });
 
+    it('goes with its session, its person and its workspace (foreign keys)', function () {
+        $rows = [];
+        foreach (['session', 'person', 'workspace'] as $by) {
+            $device = assistPerson('pro');
+            $session = tierSession($device);
+            tierRelayCall($this, '/api/internal/assist/uncharged', ['id' => "gone-{$by}", 'session_id' => $session->id, 'seconds' => 60,
+                'reason' => 'provider_outage', 'at' => now()->toAtomString()])->assertOk()->assertJsonPath('stored', true);
+            $rows[$by] = [$device, $session];
+        }
+        expect(AssistUncharged::query()->count())->toBe(3);
+
+        $rows['session'][1]->forceDelete();
+        expect(AssistUncharged::query()->pluck('id')->sort()->values()->all())->toBe(['gone-person', 'gone-workspace']);
+        DB::table('users')->where('id', $rows['person'][0]->user_id)->delete();
+        expect(AssistUncharged::query()->pluck('id')->all())->toBe(['gone-workspace']);
+        // And with its workspace, as the session and the person (a workspace is taken away by its eraser, whose other
+        // tables hold it here).
+        $keys = collect(Schema::getForeignKeys('assist_uncharged'))->mapWithKeys(fn (array $k): array => [$k['columns'][0] => [$k['foreign_table'], $k['on_delete']]])->all();
+        expect($keys)->toEqual(['assist_session_id' => ['assist_sessions', 'cascade'], 'workspace_id' => ['workspaces', 'cascade'], 'user_id' => ['users', 'cascade']]);
+    });
 });
 
 describe('Get ready', function () {

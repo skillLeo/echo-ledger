@@ -147,9 +147,11 @@
                             @endforeach
                         </tr>
                     @endforeach
-                    {{-- Since V23-15: Call Assistant's counts and tiers, each person their own. --}}
+                    {{-- Since V23-15: Call Assistant's counts and tiers, each person their own, while ca_tiers is on for them. --}}
+                    @if ($assistRows !== [])
                     <tr class="el-matrix-group"><td colspan="{{ count($matrixPlans) + 1 }}">{{ __('Call Assistant') }}</td></tr>
-                    @foreach (\App\Support\SitePricing::callAssistantRows(array_map(fn (array $c): \App\Models\Plan => $c['plan'], $matrixPlans)) as $assistRow)
+                    @endif
+                    @foreach ($assistRows as $assistRow)
                         <tr data-assist-row>
                             <td>{{ $assistRow['label'] }}</td>
                             @foreach ($assistRow['values'] as $value)

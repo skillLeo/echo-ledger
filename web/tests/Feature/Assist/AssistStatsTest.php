@@ -11,6 +11,7 @@ use App\Models\AssistTurn;
 use App\Models\AssistUsage;
 use App\Models\Plan;
 use App\Models\StaffRole;
+use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Assist\AssistPrepWork;
 use App\Services\Assist\AssistStats;
@@ -83,6 +84,23 @@ it('counts cost per model and per sold plan, Business apart from Personal, each 
         ->and($modes['fast'])->toMatchArray(['hours' => 2.0, 'cost_usd' => 0.04, 'cost_per_hour_usd' => 0.02])
         ->and($modes['practice'])->toMatchArray(['hours' => 0.25, 'cost_usd' => 0.01, 'cost_per_hour_usd' => 0.04]);
     expect($stats['outcomes'])->toBe(['done' => 4, 'error' => 1])->and($stats['error_share'])->toBe(20.0);
+});
+
+it('keeps the super admins\' own use out of the sold plans, View as too, in a row of its own (V23-15)', function () {
+    statsSession('pro', 'fast', false, 3600, [['route' => 'answer', 'cost_usd' => 0.10]]);
+    // A super admin viewing it as Pro: their session and calls say pro, as they ran.
+    $admin = statsSession('pro', 'fast', false, 1800, [['route' => 'answer', 'cost_usd' => 0.70]]);
+    User::query()->whereKey($admin->user_id)->update(['is_super_admin' => true]);
+
+    $stats = app(AssistStats::class)->between(now()->startOfMonth(), now()->addDay());
+
+    $plans = collect($stats['plans'])->keyBy('plan');
+    expect($plans->keys()->sort()->values()->all())->toBe(['pro', AssistStats::SUPER_ADMIN])
+        ->and($plans['pro'])->toMatchArray(['calls' => 1, 'cost_usd' => 0.1, 'sessions' => 1, 'hours' => 1.0])
+        ->and($plans[AssistStats::SUPER_ADMIN])->toMatchArray(['name' => 'Super admin (no limits, View as)', 'tier' => null, 'calls' => 1, 'cost_usd' => 0.7, 'sessions' => 1, 'hours' => 0.5])
+        ->and($stats['route_plans']['answer'])->toBe(['pro' => 0.1, AssistStats::SUPER_ADMIN => 0.7])
+        // The totals are everyone's.
+        ->and($stats['totals'])->toMatchArray(['calls' => 2, 'cost_usd' => 0.8, 'sessions' => 2]);
 });
 
 it('gives p50 and p95 of each latency stage, overall and per model, for the suggestions a person waits for', function () {

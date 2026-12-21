@@ -7,6 +7,7 @@ use App\Filament\Pages\LiveAssist\AssistSessions;
 use App\Filament\Support\SettingsContext;
 use App\Models\AssistSession;
 use App\Models\AssistUsage;
+use App\Models\AuditEvent;
 use App\Models\Device;
 use App\Models\StaffRole;
 use App\Models\Workspace;
@@ -199,6 +200,35 @@ describe('View as (V23-15)', function () {
         $customer->user->forceFill(['console_preferences' => [AssistPlans::VIEW_AS_PREFERENCE => 'business']])->save();
         expect(app(AssistPlans::class)->viewAs($customer->user_id))->toBeNull()
             ->and(app(AssistPlans::class)->tiers($customer->workspace_id, $customer->user_id))->toBe(['light']);
+    });
+
+    it('writes each switch to the activity log, and keeps their use out of the 80% alert', function () {
+        $device = makeSuperAdmin(assistPerson('business'));
+        $plans = app(AssistPlans::class);
+        $plans->setViewAs($device->user, 'pro');
+        $plans->setViewAs($device->user->fresh(), 'pro');
+        $plans->setViewAs($device->user->fresh(), null);
+
+        // Once per change: the same choice again is none.
+        $events = AuditEvent::query()->where('event', 'assist_view_as_changed')->orderBy('id')->get();
+        expect($events->map(fn (AuditEvent $e): array => [$e->user_id, $e->summary, $e->meta])->all())->toBe([
+            [$device->user_id, 'Call Assistant viewed as Pro', ['from' => null, 'to' => 'pro']],
+            [$device->user_id, 'Call Assistant viewed as Super admin, no limits', ['from' => 'pro', 'to' => null]],
+        ]);
+
+        // Viewing it as Free and spending past 80% of Free's budget: a test, so no alert to the staff.
+        $boss = Fx::superAdmin(['email' => 'boss@example.test']);
+        $plans->setViewAs($device->user->fresh(), 'free');
+        expect($plans->hasNoLimit($device->user_id))->toBeFalse();
+        $session = AssistSession::query()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'mode' => 'fast', 'practice' => false,
+            'platform' => 'desktop', 'status' => 'active', 'started_at' => now()]);
+        AssistUsage::query()->create(['assist_session_id' => $session->id, 'workspace_id' => $device->workspace_id, 'user_id' => $device->user_id,
+            'suggestion_id' => 'va-1', 'provider' => 'anthropic', 'model' => 'claude-haiku-5-5', 'mode' => 'fast', 'kind' => 'answer', 'outcome' => 'done',
+            'cost_usd' => 1.00, 'occurred_at' => now()]);
+        app(AssistBudgetAlerts::class)->checkCall('va-1');
+        foreach ([$boss, $device->user] as $staff) {
+            expect($staff->notifications()->get()->filter(fn (DatabaseNotification $n): bool => str_contains((string) json_encode($n->data), 'Call Assistant at 80%')))->toHaveCount(0);
+        }
     });
 
     it('shows the switch on Settings › Plan for the super admin only, and saves it', function () {
