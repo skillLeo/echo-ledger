@@ -436,13 +436,17 @@ instructions** text is shown instead, as before.
   - **Speed and cost by route**: for each route (Answer, Shorter, Go deeper, Other rewrites, Automatic upgrade, Screen
     help, Screen help Go deeper, Opening, Prepared answer, Practice, and the background calls), p50 / p90 of the first
     word as the relay times it (end of their question to the first word) and as the apps time it (to the first word
-    on screen, from the computer and phone apps that send it), how many were measured, the calls and the cost.
-    **First word by day** has the relay's times per day and route.
+    on screen, from the computer and phone apps that send it), how many were measured by each, the calls and the
+    cost. Opening and Prepared answer make no model call: they are counted from the suggestions shown, cost nothing
+    and have only the apps' time. **First word by day** has the relay's times per day and route, and the apps' times
+    for every route together. The times come from the newest 50,000 calls; when a period has more, a note under the
+    table names the day from which they may be incomplete.
   - **Cost by route and plan**, and what each budget paid: **Live calls**, **Practice** and **Get ready**.
-  - **Counted this period**: Go deeper (one on Best counts 2.5), screen looks (answered ones) and Get ready (a Best
-    build counts 2.5), with the part used on a free trial beside them.
+  - **Counted this period**: Go deeper, on a card or in screen help (one on Best counts 2.5), screen looks (answered
+    ones) and Get ready (a build on Best counts 2.5), with the part used on a free trial beside them (a trial ends at
+    its planned end, or earlier when it was ended).
   - **Get ready**: builds, model calls that failed, the wait on the prep queue (p50 / p90; a wait of minutes means the
-    queue's worker is behind), and the preps that stand failed, by reason code.
+    queue's worker is behind), and the preps that stand failed, by reason code (deleted ones are left out).
   - **Refusals and errors**: the share of automatic upgrades thrown away, the models' refusals by category (`cyber`,
     `unspecified`, …) and the error codes the apps got.
   Rows from a relay before 2.3 have no route: the page reads it from their kind (a screen help answer counts as Screen
