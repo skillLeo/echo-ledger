@@ -50,14 +50,15 @@ try {
       };
 
       // The main window: the Assistant page's row, then the check running, passing and failing.
-      for (const setup of ["run", "pass", "fail", "echo"]) {
-        const scenes = setup === "run" ? ["row", "running"] : [setup];
+      for (const setup of ["run", "pass", "fail", "echo", "call"]) {
+        const scenes = setup === "run" ? ["row", "running"] : setup === "call" ? ["row-call"] : [setup];
         if (!scenes.some(wanted)) continue;
         const page = await browser.newPage({ viewport: { width: 1024, height: 700 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
         page.setDefaultTimeout(60_000);
         await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel", configurable: true }));
         const urdu = lang === "ur" ? ",v21_urdu&applang=ur&lang=ur" : "";
-        await page.goto(`${base}scripts/screens/index.html?screen=library&plan=pro&assistant=1&setup=${setup}&theme=${theme}&uiflags=${FLAGS},ca_names,ca_prep_v2,ca_tiers${urdu}&platform=macos&lights=1&computer=macos`);
+        const rec = setup === "call" ? "&rec=1" : "";
+        await page.goto(`${base}scripts/screens/index.html?screen=library&plan=pro&assistant=1&setup=${setup}${rec}&theme=${theme}&uiflags=${FLAGS},ca_names,ca_prep_v2,ca_tiers${urdu}&platform=macos&lights=1&computer=macos`);
         if (lang === "ur") await page.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 30_000 }).catch(() => undefined);
         const rail = page.locator('nav[data-nav="main"]');
         await rail.waitFor();
@@ -74,6 +75,18 @@ try {
           await facts(page, "row");
           await page.screenshot({ path: join(out, `${label("row")}.png`) });
         }
+        // During a call: Check can't be pressed, and the row says why.
+        if (setup === "call") {
+          await row.scrollIntoViewIfNeeded();
+          await page.mouse.move(0, 0);
+          await page.waitForTimeout(500);
+          if (!(await row.getByRole("button", { name: say("Check") }).isDisabled())) problems.push(`${label("row-call")}: Check can be pressed during a call`);
+          if (!(await row.innerText()).includes(say("You can check your setup once this call ends."))) problems.push(`${label("row-call")}: no reason`);
+          await facts(page, "row-call");
+          await page.screenshot({ path: join(out, `${label("row-call")}.png`) });
+          await page.close();
+          continue;
+        }
         await row.getByRole("button", { name: say("Check") }).click();
         const dialog = page.locator('[role="dialog"]');
         await dialog.waitFor();
@@ -85,7 +98,8 @@ try {
           await page.screenshot({ path: join(out, `${label("running")}.png`) });
         } else {
           const before = await actionPlaces(page);
-          await dialog.locator('[role="status"]').waitFor({ timeout: 10_000 });
+          // The verdict's live region is there from the start: its words come with the result.
+          await dialog.locator('[role="status"]:not(:empty)').waitFor({ timeout: 10_000 });
           await page.waitForTimeout(500);
           const after = await actionPlaces(page);
           if (!stayed(before, after)) problems.push(`${label(setup)}: the buttons moved ${JSON.stringify(before)} → ${JSON.stringify(after)}`);
