@@ -22,7 +22,7 @@
 
     {{-- Since PR-H01: Call Assistant (help in interviews and client calls), right under the opening. --}}
     <section class="s-band" aria-labelledby="s-coach" data-home-coach>
-        <h2 id="s-coach" class="s-title">{{ __('Call Assistant: help in interviews and client calls') }}</h2>
+        <h2 id="s-coach" class="s-title">{{ \App\Support\AssistName::site('Call Assistant: help in interviews and client calls') }}</h2>
         <p class="s-text">{{ __('Prepare for an interview or a client call, practise out loud, and get short suggestions on your screen while you talk.') }}</p>
         <p class="s-note"><a class="s-link" href="{{ route('site.interview-coach') }}">{{ __('See how it works') }}</a></p>
     </section>

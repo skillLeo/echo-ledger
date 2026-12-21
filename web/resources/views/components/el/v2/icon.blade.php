@@ -38,8 +38,10 @@
         'chat' => '<path d="M20.5 11.5a8.5 8.5 0 0 1-12.4 7.5L3.5 20l1.1-4.2A8.5 8.5 0 1 1 20.5 11.5z"/>',
         'store' => '<path d="M4 9.5V20h16V9.5M3 9.5l1.6-5h14.8l1.6 5a2.6 2.6 0 0 1-5.1.6 2.6 2.6 0 0 1-5.1 0 2.6 2.6 0 0 1-5.1 0A2.6 2.6 0 0 1 3 9.5zM10 20v-5h4v5"/>',
         'video' => '<rect x="3" y="6" width="12.5" height="12" rx="2"/><path d="M15.5 10.5 21 7v10l-5.5-3.5"/>',
-        // Call Assistant (the desktop's headset): the band, two ear cups and the microphone arm.
-        'headset' => '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><path d="M4 15.5a2 2 0 0 1 2-2h1.5v6H6a2 2 0 0 1-2-2zM20 15.5a2 2 0 0 0-2-2h-1.5v6H18a2 2 0 0 0 2-2z"/><path d="M18 19.5c0 1.4-1.6 2-3.5 2H12"/>',
+        // Call Assistant: the desktop's headset (Lucide's, desktop/src/components/Icons.tsx LucideHeadsetIcon), never a
+        // sparkle. Its path split in four so the ear cups alone fill for the page you are on: left cup, band, right cup, arm.
+        'headset' => '<path d="M3 11h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5Z" fill="'.$fill.'"/><path d="M3 11a9 9 0 1 1 18 0"/>'
+            .'<path d="M21 11v5a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3Z" fill="'.$fill.'"/><path d="M21 16v2a4 4 0 0 1-4 4h-5"/>',
         'mic' => '<rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
         'phone' => '<path d="M5 4h3.2l1.6 4-2 1.3a10.5 10.5 0 0 0 4.9 4.9l1.3-2 4 1.6V17a2 2 0 0 1-2.2 2A15 15 0 0 1 3 6.2 2 2 0 0 1 5 4z"/>',
         'device' => '<rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.5h2"/>',

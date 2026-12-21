@@ -27,6 +27,12 @@ export type ScreenHelpState = {
   nudge: boolean;
   /** The system's own window picker is offered (macOS). */
   system_picker: boolean;
+  /** The last look stopped to ask first (Send anyway sends exactly that look; Don't send drops it): a password or key on
+   * the screen, or (`unread`) text that couldn't be read to check it. */
+  secret_pending: boolean;
+  unread: boolean;
+  /** Help me now's keys couldn't be held: another app or action has them. */
+  help_keys_taken: boolean;
   /** Screen looks left, only when few. */
   looks_left: number | null;
   notice: string | null;
@@ -65,12 +71,19 @@ export type ScreenMessage =
   | { type: "screen_error"; code: string; message: string; retry: boolean; suggestion_id: string | null };
 
 export const OFF_STATE: ScreenHelpState = {
-  session_id: null, on: false, supported: null, window: null, busy: false, folder: null, pinned: [], applied: [], appliable: [], apply_files: [], nudge: false, system_picker: false, looks_left: null, notice: null, hotkey: null, permission: true,
+  session_id: null, on: false, supported: null, window: null, busy: false, folder: null, pinned: [], applied: [], appliable: [], apply_files: [], nudge: false, system_picker: false, secret_pending: false, unread: false, help_keys_taken: false, looks_left: null, notice: null, hotkey: null, permission: true,
 };
 
 /** The switch's one line (CA-C1), shown the first time it is turned on and beside it in the card's More. */
 /** The core's line when Apply needs the second click (screen_help.rs CONFIRM). */
 export const CONFIRM_LINE = "This adds a file other tools can run on their own. Check the code, then press Apply anyway.";
+
+/** The core's question when the window seems to show a secret (screen_help.rs SECRET_QUESTION). */
+export const SECRET_QUESTION = "This screen seems to show a password or key. Send it anyway?";
+/** The core's question when the window's text couldn't be read to check it (screen_help.rs UNREAD_QUESTION). */
+export const UNREAD_QUESTION = "Couldn't check this screen for passwords or keys. Send it anyway?";
+/** Help me now's keys couldn't be held (screen_help.rs HELP_KEYS_TAKEN). */
+export const HELP_KEYS_TAKEN = "Help me now keys are taken. Pick others in Settings.";
 
 export const SWITCH_LINE = "Let the Assistant look at one window (your code, or the screen someone shares) and explain it or write code for you. Nothing is saved.";
 
@@ -165,7 +178,10 @@ export const screenHelp = {
   windows: () => api.screenHelpWindows() as Promise<Pickable[]>,
   pick: (id: number) => api.screenHelpPick(id) as Promise<ScreenHelpState>,
   pickWithSystem: () => api.screenHelpPickSystem() as Promise<ScreenHelpState>,
-  look: (question: string, trigger: "button" | "hotkey" = "button") => api.screenHelpLook(question, trigger) as Promise<ScreenHelpState>,
+  look: (question: string, trigger: "button" | "hotkey" = "button", options: { closer?: boolean; sendAnyway?: boolean } = {}) =>
+    api.screenHelpLook(question, trigger, options.closer ?? false, options.sendAnyway ?? false) as Promise<ScreenHelpState>,
+  /** Don't send: the look the card asked about is forgotten. */
+  dropLook: () => api.screenHelpDropLook() as Promise<ScreenHelpState>,
   connectFolder: () => api.screenHelpFolderConnect() as Promise<ScreenHelpState>,
   forgetFolder: () => api.screenHelpFolderForget() as Promise<ScreenHelpState>,
   search: (query: string) => api.screenHelpSearch(query) as Promise<FileHit[]>,

@@ -6,8 +6,11 @@ namespace App\Services\Assist;
 
 use App\Models\AssistPrep;
 use App\Models\AssistSession;
+use App\Models\AssistSuggestion;
 use App\Models\AssistUsage;
 use App\Models\Plan;
+use App\Models\Scopes\WorkspaceScope;
+use App\Services\Assist\Http\SuggestionEngine;
 use App\Services\SettingsRepository;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
@@ -19,7 +22,9 @@ use Illuminate\Support\Carbon;
  * route (the relay's `route`, or one read from an older row's kind): p50 / p90 of the first word (the relay's end of
  * turn to first token, and the apps' e2e_ms), daily too; cost per route per plan and per budget (live, practice, prep);
  * the counters (Go deeper with Best at 2.5, screen looks, Get ready), trial accounts apart; Get ready's failures and
- * its queue wait; refusals by category, errors by code, and the share of automatic upgrades thrown away.
+ * its queue wait; refusals by category, errors by code, and the share of automatic upgrades thrown away. The prepared
+ * answer and the opening make no model call and leave no usage row: their rows come from assist_suggestions (model
+ * `prepared`), with the apps' e2e_ms.
  */
 final class AssistStats
 {
@@ -53,17 +58,20 @@ final class AssistStats
     /** The routes a person waits for on screen: their first word is timed. */
     public const TIMED_ROUTES = ['answer', 'shorter', 'go_deeper', 'rewrite', 'upgrade', 'screen', 'screen_go_deeper', 'opening', 'prepared', 'practice'];
 
+    /** Routes shown with no model call (assist_suggestions, model `prepared`): kind => route. */
+    public const SHOWN_ROUTES = ['opening' => 'opening', 'prepared' => 'prepared'];
+
     /** The month's budgets a call is paid from. */
     public const BUDGETS = ['live' => 'Live calls', 'practice' => 'Practice', 'prep' => 'Get ready'];
 
     /** At most this many days of first-word times are shown day by day (the newest). */
     public const MAX_DAYS = 62;
 
-    /** The start of the Best model's id: a call on it counts 2.5 where the relay sent no units. */
-    private const BEST_MODEL_PREFIX = 'claude-opus';
-
     /** At most this many rows are read for the percentiles (the newest). */
     public const MAX_TIMED_ROWS = 50000;
+
+    /** @param  int  $timedRows  the rows read for the percentiles, MAX_TIMED_ROWS but in tests */
+    public function __construct(private readonly int $timedRows = self::MAX_TIMED_ROWS) {}
 
     /**
      * The numbers of [$from, $to).
@@ -166,6 +174,9 @@ final class AssistStats
         $routePlans = [];
         foreach ($usage()->selectRaw("{$route} AS r, COALESCE(plan, 'unknown') AS p, COUNT(*) AS calls, SUM(cost_usd) AS cost")->groupBy('r', 'p')->toBase()->get() as $row) {
             $r = (string) $row->r;
+            if (isset(self::SHOWN_ROUTES[$r])) {
+                continue;
+            }
             $routes[$r]['calls'] = ($routes[$r]['calls'] ?? 0) + (int) $row->calls;
             $routes[$r]['cost'] = ($routes[$r]['cost'] ?? 0.0) + (float) $row->cost;
             $routePlans[$r][(string) $row->p] = round((float) $row->cost, 4);
@@ -175,28 +186,60 @@ final class AssistStats
             $routePlans[$r] = $plans;
         }
 
-        // First word: the relay's end of turn to first token, and the apps' e2e_ms (assist_suggestions), the newest rows.
+        // First word: the relay's end of turn to first token, and the apps' e2e_ms (assist_suggestions), the newest rows,
+        // read one by one. Past $timedRows the oldest day read may be incomplete (`timed_cut`), and earlier days are out.
         $zone = app(SettingsRepository::class)->displayTimezone();
+        $day = fn (mixed $at): string => Carbon::parse((string) $at, 'UTC')->setTimezone($zone)->toDateString();
         $relay = [];
         $screen = [];
         $daily = [];
-        $usage()->leftJoin('assist_suggestions', function ($join): void {
+        $dailyScreen = [];
+        $read = 0;
+        $oldest = null;
+        $timed = array_values(array_diff(self::TIMED_ROUTES, array_keys(self::SHOWN_ROUTES)));
+        $rows = $usage()->leftJoin('assist_suggestions', function ($join): void {
             $join->on('assist_suggestions.suggestion_id', '=', 'assist_usage.suggestion_id')->on('assist_suggestions.assist_session_id', '=', 'assist_usage.assist_session_id');
-        })->whereRaw("{$route} IN ('".implode("','", self::TIMED_ROUTES)."')")
-            ->orderByDesc('assist_usage.occurred_at')->limit(self::MAX_TIMED_ROWS)
+        })->whereRaw("{$route} IN ('".implode("','", $timed)."')")
+            ->orderByDesc('assist_usage.occurred_at')->limit($this->timedRows)
             ->selectRaw("{$route} AS r, assist_usage.latency AS latency, assist_usage.occurred_at AS occurred_at, assist_suggestions.e2e_ms AS e2e")
-            ->toBase()->get()
-            ->each(function (object $row) use (&$relay, &$screen, &$daily, $zone): void {
-                $latency = is_string($row->latency) ? json_decode($row->latency, true) : null;
-                $ms = is_array($latency) ? ($latency['end_of_turn_to_first_token_ms'] ?? null) : null;
-                if (is_numeric($ms) && $ms >= 0) {
-                    $relay[$row->r][] = (float) $ms;
-                    $daily[Carbon::parse((string) $row->occurred_at, 'UTC')->setTimezone($zone)->toDateString()][$row->r][] = (float) $ms;
-                }
-                if (is_numeric($row->e2e) && $row->e2e >= 0) {
-                    $screen[$row->r][] = (float) $row->e2e;
-                }
-            });
+            ->toBase()->cursor();
+        foreach ($rows as $row) {
+            $read++;
+            $date = $day($row->occurred_at);
+            $oldest = $date;
+            $latency = is_string($row->latency) ? json_decode($row->latency, true) : null;
+            $ms = is_array($latency) ? ($latency['end_of_turn_to_first_token_ms'] ?? null) : null;
+            if (is_numeric($ms) && $ms >= 0) {
+                $relay[$row->r][] = (float) $ms;
+                $daily[$date][$row->r][] = (float) $ms;
+            }
+            if (is_numeric($row->e2e) && $row->e2e >= 0) {
+                $screen[$row->r][] = (float) $row->e2e;
+                $dailyScreen[$date][] = (float) $row->e2e;
+            }
+        }
+        // The prepared answers and the openings shown in the period: all counted, the newest timed on screen only.
+        $shown = fn () => AssistSuggestion::query()->where('model', SuggestionEngine::PREPARED)->whereIn('kind', array_keys(self::SHOWN_ROUTES))
+            ->whereRaw('COALESCE(shown_at, created_at) >= ? AND COALESCE(shown_at, created_at) < ?', [$from->copy()->utc(), $to->copy()->utc()]);
+        foreach ($shown()->toBase()->selectRaw('kind, COUNT(*) AS calls')->groupBy('kind')->get() as $row) {
+            $routes[self::SHOWN_ROUTES[(string) $row->kind]] = ['calls' => (int) $row->calls, 'cost' => 0.0];
+        }
+        $cuts = $read >= $this->timedRows ? [$oldest] : [];
+        $read = 0;
+        $rows = $shown()->whereNotNull('e2e_ms')->orderByRaw('COALESCE(shown_at, created_at) DESC')->limit($this->timedRows)
+            ->toBase()->selectRaw('kind, e2e_ms, COALESCE(shown_at, created_at) AS at')->cursor();
+        foreach ($rows as $row) {
+            $read++;
+            $date = $day($row->at);
+            $oldest = $date;
+            if ($row->e2e_ms >= 0) {
+                $screen[self::SHOWN_ROUTES[(string) $row->kind]][] = (float) $row->e2e_ms;
+                $dailyScreen[$date][] = (float) $row->e2e_ms;
+            }
+        }
+        if ($read >= $this->timedRows) {
+            $cuts[] = $oldest;
+        }
         $byRoute = [];
         foreach ($routes as $r => $sum) {
             $byRoute[$r] = [
@@ -204,12 +247,18 @@ final class AssistStats
                 'first_word' => self::quantiles($relay[$r] ?? []), 'on_screen' => self::quantiles($screen[$r] ?? []),
             ];
         }
+        $daily += array_fill_keys(array_keys($dailyScreen), []);
         ksort($daily);
-        $daily = array_map(fn (array $days): array => $sort(array_map(fn (array $list): array => self::quantiles($list), $days)), array_slice($daily, -self::MAX_DAYS, null, true));
+        $daily = array_slice($daily, -self::MAX_DAYS, null, true);
+        $dailyScreen = array_map(fn (array $list): array => self::quantiles($list), array_intersect_key($dailyScreen, $daily));
+        $daily = array_map(fn (array $days): array => $sort(array_map(fn (array $list): array => self::quantiles($list), $days)), $daily);
 
         return [
             'routes' => array_values($sort($byRoute)),
             'daily' => $daily,
+            'daily_on_screen' => $dailyScreen,
+            // The newest of the days each read stopped at: from it back, the times may be incomplete.
+            'timed_cut' => $cuts === [] ? null : max($cuts),
             'route_plans' => $sort($routePlans),
             'budgets' => $this->budgets($usage),
             'counts' => $this->counts($usage, $route),
@@ -240,25 +289,28 @@ final class AssistStats
     }
 
     /**
-     * Go deeper (its units: 1, or 2.5 on Best; an older relay's shown answer on Opus 2.5), screen looks (answered) and
-     * Get ready (a Best build 2.5), each with the part used on a free trial.
+     * Go deeper (the units every record carries, the card's and screen help's: 1, or 2.5 on Best; an older relay's
+     * shown answer 1), screen looks (answered) and Get ready (a build on the Best tier 2.5, the tier PrepUsage keeps as
+     * the mode), each with the part used on a free trial.
      *
      * @param  callable(): Builder<AssistUsage>  $usage
      * @return array<string, array{all: float, trial: float}>
      */
     private function counts(callable $usage, string $route): array
     {
-        $opus = "assist_usage.model LIKE '".self::BEST_MODEL_PREFIX."%'";
+        $best = "assist_usage.mode = 'best'";
         $looks = "'".implode("','", AssistPlans::SCREEN_LOOK_OUTCOMES)."'";
         $units = [
-            'go_deeper' => "CASE WHEN {$route} <> 'go_deeper' THEN 0 WHEN assist_usage.deeper_units IS NOT NULL THEN assist_usage.deeper_units"
-                ." WHEN assist_usage.route IS NULL AND assist_usage.outcome IN ('done', 'partial') THEN (CASE WHEN {$opus} THEN 2.5 ELSE 1 END) ELSE 0 END",
+            'go_deeper' => 'CASE WHEN assist_usage.deeper_units IS NOT NULL THEN assist_usage.deeper_units'
+                ." WHEN assist_usage.route IS NULL AND {$route} = 'go_deeper' AND assist_usage.outcome IN ('done', 'partial') THEN (CASE WHEN {$best} THEN 2.5 ELSE 1 END) ELSE 0 END",
             'screen_looks' => "CASE WHEN assist_usage.trigger = '".AssistPlans::SCREEN_LOOK."' AND assist_usage.outcome IN ({$looks}) THEN 1 ELSE 0 END",
-            'get_ready' => "CASE WHEN assist_usage.kind = 'prep_build' AND COALESCE(assist_usage.outcome, 'done') <> 'error' THEN (CASE WHEN {$opus} THEN 2.5 ELSE 1 END) ELSE 0 END",
+            'get_ready' => "CASE WHEN assist_usage.kind = 'prep_build' AND COALESCE(assist_usage.outcome, 'done') <> 'error' THEN (CASE WHEN {$best} THEN 2.5 ELSE 1 END) ELSE 0 END",
         ];
-        // On a free trial: the workspace's trial ran when the call was made.
+        // On a free trial: the workspace's trial ran when the call was made, up to the earlier of its end and its planned end.
+        $ended = 'CASE WHEN workspaces.trial_ended_at IS NOT NULL AND (workspaces.trial_ends_at IS NULL OR workspaces.trial_ended_at < workspaces.trial_ends_at)'
+            .' THEN workspaces.trial_ended_at ELSE workspaces.trial_ends_at END';
         $trial = 'workspaces.trial_started_at IS NOT NULL AND assist_usage.occurred_at >= workspaces.trial_started_at'
-            .' AND assist_usage.occurred_at < COALESCE(workspaces.trial_ended_at, workspaces.trial_ends_at)';
+            ." AND assist_usage.occurred_at < {$ended}";
         $select = [];
         foreach ($units as $key => $sql) {
             $select[] = "SUM({$sql}) AS {$key}_all, SUM(CASE WHEN {$trial} THEN {$sql} ELSE 0 END) AS {$key}_trial";
@@ -282,7 +334,7 @@ final class AssistStats
     private function prep(callable $usage, Carbon $from, Carbon $to): array
     {
         $waits = [];
-        $usage()->whereIn('kind', ['prep_build', 'prep_update'])->whereNotNull('latency')->orderByDesc('occurred_at')->limit(self::MAX_TIMED_ROWS)
+        $usage()->whereIn('kind', ['prep_build', 'prep_update'])->whereNotNull('latency')->orderByDesc('occurred_at')->limit($this->timedRows)
             ->select(['latency'])->each(function (AssistUsage $row) use (&$waits): void {
                 $ms = $row->latency['queue_ms'] ?? null;
                 if (is_numeric($ms) && $ms >= 0) {
@@ -293,7 +345,8 @@ final class AssistStats
         return [
             'builds' => $usage()->where('kind', 'prep_build')->count(),
             'failed_calls' => $usage()->whereIn('kind', ['prep_build', 'prep_update'])->where('outcome', 'error')->count(),
-            'failures' => self::tally(AssistPrep::query()->withoutGlobalScopes()->where('prep_status', 'failed')->whereNotNull('prep_error')
+            // Every workspace's (the scope is the person's own); a prep deleted since is not counted.
+            'failures' => self::tally(AssistPrep::query()->withoutGlobalScope(WorkspaceScope::class)->where('prep_status', 'failed')->whereNotNull('prep_error')
                 ->where('updated_at', '>=', $from->copy()->utc())->where('updated_at', '<', $to->copy()->utc()), 'prep_error'),
             'queue' => self::quantiles($waits),
         ];
@@ -358,7 +411,7 @@ final class AssistStats
     {
         $values = ['all' => [], 'models' => []];
         $rows = 0;
-        $usage->whereIn('kind', self::TIMED_KINDS)->whereNotNull('latency')->orderByDesc('occurred_at')->limit(self::MAX_TIMED_ROWS)
+        $usage->whereIn('kind', self::TIMED_KINDS)->whereNotNull('latency')->orderByDesc('occurred_at')->limit($this->timedRows)
             ->select(['model', 'latency'])->each(function (AssistUsage $row) use (&$values, &$rows): void {
                 $rows++;
                 foreach (array_keys(self::STAGES) as $stage) {

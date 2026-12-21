@@ -76,6 +76,15 @@ pub struct Running {
     pub captions_were_on: bool,
     /// A practice (no call, no recording): it ends when its card closes.
     pub practice: bool,
+    /// Practice asked the relay for its first question (`practice_next` after the first `ready`, V23-08): a resumed
+    /// connection never asks again.
+    pub practice_begun: bool,
+    /// The `seq` of the practice's `practice_next` still waiting for its question (none once it came, or before it
+    /// left): an error that answers it lets the card ask again.
+    pub practice_asked: Option<u64>,
+    /// When the session started on this computer: a practice's answers and questions are timed from it, so the report
+    /// puts each answer after its question (its run opens a moment later).
+    pub started: std::time::Instant,
     /// The settings as the person chose them, whole: every change sends all of them (`context_update` replaces), as
     /// the relay takes them ([`live::for_relay`]).
     pub settings: protocol::Settings,
@@ -88,6 +97,8 @@ pub struct Taken {
     pub rows: Vec<card::TurnRow>,
     pub started_recording: Option<String>,
     pub captions_were_on: bool,
+    /// It was a practice: its end leaves recordings and captions alone (one that started meanwhile is the person's).
+    pub practice: bool,
 }
 
 /// What one caption line gives the app: the card's message, and whether a batch of turns should go now.
@@ -122,6 +133,11 @@ impl Registry {
     /// The running session's id and connection.
     pub fn current(&self) -> Option<(String, client::AssistHandle)> {
         self.lock().as_ref().filter(|r| r.handle.is_running()).map(|r| (r.id.clone(), r.handle.clone()))
+    }
+
+    /// How long the running practice has run (ms); none when no practice runs. Its words are timed from its start.
+    pub fn practice_ms(&self) -> Option<u64> {
+        self.lock().as_ref().filter(|r| r.practice).map(|r| r.started.elapsed().as_millis() as u64)
     }
 
     /// Whether the running session is a practice; none when none runs.
@@ -176,7 +192,7 @@ impl Registry {
             while !running.batch.is_empty() {
                 rows.extend(running.batch.take(std::time::Instant::now()));
             }
-            Taken { id: running.id, rows, started_recording: running.started_recording, captions_were_on: running.captions_were_on }
+            Taken { id: running.id, rows, started_recording: running.started_recording, captions_were_on: running.captions_were_on, practice: running.practice }
         })
     }
 

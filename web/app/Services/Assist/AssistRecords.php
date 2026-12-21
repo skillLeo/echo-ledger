@@ -8,6 +8,8 @@ use App\Http\Controllers\Api\Assist\AssistSessionController;
 use App\Models\AssistPrep;
 use App\Models\AssistSession;
 use App\Models\ClientMemoryItem;
+use App\Models\User;
+use App\Support\AssistName;
 
 /**
  * What the device API and the console do alike with a person's Call Assistant preps and sessions (v1.9 L1, L8): erase one
@@ -52,15 +54,16 @@ final class AssistRecords
 
     /**
      * The report as Markdown (the console's Download), from what GET …/report gives. Every word that came from the call
-     * or the model goes through md(): nothing in it can become a link, an image, HTML or a table cell of its own.
+     * or the model goes through md(): nothing in it can become a link, an image, HTML or a table cell of its own. The
+     * assistant's name is the one the ca_names flag gives [$user] (the signed-in person when null; AssistName).
      *
      * @param  array<string, mixed>  $report
      */
-    public static function markdown(array $report, string $timezone): string
+    public static function markdown(array $report, string $timezone, ?User $user = null): string
     {
         $one = fn (mixed $v): string => self::md((string) preg_replace('/\s+/u', ' ', is_scalar($v) ? (string) $v : ''));
         $when = isset($report['started_at']) ? now()->parse((string) $report['started_at'])->setTimezone($timezone)->format('j M Y, H:i') : '';
-        $kind = ($report['practice'] ?? false) ? 'Practice' : 'Call Assistant';
+        $kind = ($report['practice'] ?? false) ? 'Practice' : AssistName::key('Call Assistant', $user);
         $title = trim((string) ($report['title'] ?? ''));
         $out = ['# '.($title !== '' ? $one($title) : $kind.' report'), ''];
         $out[] = self::md(sprintf('%s · %s · %s · %s', $kind, self::MEETING_TYPES[$report['meeting_type'] ?? 'general'] ?? 'General', $when, self::duration((int) ($report['seconds'] ?? 0))));

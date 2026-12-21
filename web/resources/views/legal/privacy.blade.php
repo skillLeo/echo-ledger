@@ -6,13 +6,15 @@
     $company = \App\Support\Company::legalName();
     $email = \App\Support\Company::supportEmail();
     $host = config('echoledger.site.hosting_provider');
+    // The assistant's name: the new one once the ca_names flag is on for everyone (AssistName::onSite), the old one until then.
+    $assist = \App\Support\AssistName::onSite() ? 'Call Assistant' : 'Live Assist';
 @endphp
 
 @section('content')
     <div class="legal">
         @include('legal.draft')
         <h1>Privacy Policy</h1>
-        <p class="muted">Last changed {{ \Illuminate\Support\Carbon::parse('2026-12-17')->format('F j, Y') }}</p>
+        <p class="muted">Last changed {{ \Illuminate\Support\Carbon::parse('2026-12-21')->format('F j, Y') }}</p>
 
         <p>@brand keeps a complete written record of your meetings, interviews and voice notes. Those conversations are often confidential, so protecting them is the most important thing we do. This policy explains, in plain words, what we keep, how it is protected, who processes it and what you control. </p>
 
@@ -44,9 +46,9 @@
             <li><strong>Devices and sign-ins:</strong> the phones and computers signed in to your account, the browsers you sign in from, their addresses, and an audit log of sign-ins, shares, deletions and settings changes, kept for a year.</li>
             <li><strong>Usage:</strong> how many minutes each engine transcribed and what it cost, per workspace.</li>
             <li><strong>Payment receipts:</strong> the receipts you send with an upgrade request are encrypted, seen only by our payments team, and deleted 90 days after we decide on the request. For a refund we keep the payment's reference and amount, and the account the money went back to.</li>
-            <li><strong>Call Assistant:</strong> the text of the call while Call Assistant runs, the preparation notes and files you give it, and the suggestions it made, kept with the session in your account until you delete them. Its card is private in screen shares: only you can see it.</li>
+            <li><strong>{{ $assist }}:</strong> the text of the call while {{ $assist }} runs, the preparation notes and files you give it, and the suggestions it made, kept with the session in your account until you delete them. Unless you make it visible, its card is private in screen shares: only you can see it.</li>
             <li><strong>Device checks:</strong> when your app sends its device check, or you attach it to a message to support: the app's version, the phone or computer's make, model and system version, and which recording and permission checks pass. No recordings and no words.</li>
-            <li><strong>Answers you rate or report:</strong> when you give an AI answer a thumbs up or down, or report it, we keep where it was (Ask, Call Assistant or practice), your rating, the reason and any note you write. With a thumbs down or a report we also keep the answer's text, so our staff can review it. This is encrypted, used only to review and improve answers, never to train an AI model, and deleted after 90 days.</li>
+            <li><strong>Answers you rate or report:</strong> when you give an AI answer a thumbs up or down, or report it, we keep where it was (Ask, {{ $assist }} or practice), your rating, the reason and any note you write. With a thumbs down or a report we also keep the answer's text, so our staff can review it. This is encrypted, used only to review and improve answers, never to train an AI model, and deleted after 90 days.</li>
         </ul>
 
         <h2>Calls on the Android app from our website</h2>
@@ -61,15 +63,15 @@
             <table>
                 <thead><tr><th scope="col">Processor</th><th scope="col">What it receives</th><th scope="col">What for</th></tr></thead>
                 <tbody>
-                    <tr><td>AssemblyAI (US or EU, as set)</td><td>The audio of a recording, or the live audio while captions, dictation or Call Assistant run; the vocabulary you added.</td><td>Transcripts, live captions, dictation, and the live text Call Assistant reads.</td></tr>
-                    <tr><td>Groq</td><td>The audio of a recording, in parts of up to ten minutes; for Call Assistant, when Anthropic does not answer in time, the text of the call so far and your preparation notes and files.</td><td>Transcripts (Whisper large-v3), mostly for Urdu; Call Assistant suggestions as the second choice.</td></tr>
+                    <tr><td>AssemblyAI (US or EU, as set)</td><td>The audio of a recording, or the live audio while captions, dictation or {{ $assist }} run; the vocabulary you added.</td><td>Transcripts, live captions, dictation, and the live text {{ $assist }} reads.</td></tr>
+                    <tr><td>Groq</td><td>The audio of a recording, in parts of up to ten minutes; for {{ $assist }}, when Anthropic does not answer in time, the text of the call so far and your preparation notes and files.</td><td>Transcripts (Whisper large-v3), mostly for Urdu; {{ $assist }} suggestions as the second choice.</td></tr>
                     <tr><td>Google Gemini (Google Cloud, paid tier)</td><td>The audio of a recording, uploaded for one request and deleted right after.</td><td>Transcripts, when the operator chose it for a language.</td></tr>
                     <tr><td>ElevenLabs</td><td>The audio of a recording, or the live audio while captions run.</td><td>Transcripts and live captions, when chosen.</td></tr>
                     <tr><td>Soniox</td><td>The audio of a recording; for Live Translate, the sound your phone plays, sent by the phone itself with a key valid for minutes.</td><td>Transcripts and Live Translate.</td></tr>
                     <tr><td>Microsoft Azure Speech</td><td>The audio of a recording, or the live audio while captions or dictation run.</td><td>Transcripts, live captions and dictation, when the operator chose it.</td></tr>
-                    <tr><td>Anthropic (Claude)</td><td>The text of a transcript; for projects, the text of the project's files and notes and your questions; for screen moments, the pictures of the screen; for Call Assistant, the text of the call so far and your preparation notes and files.</td><td>The Roman Urdu, Urdu and English views, suggested fixes, call notes, briefs and Ask, reading the text on shared screens, and Call Assistant's suggestions, practice interviews and reports.</td></tr>
+                    <tr><td>Anthropic (Claude)</td><td>The text of a transcript; for projects, the text of the project's files and notes and your questions; for screen moments, the pictures of the screen; for {{ $assist }}, the text of the call so far and your preparation notes and files.</td><td>The Roman Urdu, Urdu and English views, suggested fixes, call notes, briefs and Ask, reading the text on shared screens, and {{ $assist }}'s suggestions, practice interviews and reports.</td></tr>
                     <tr><td>{{ filled($host) ? $host.', the hosting provider of this server' : 'The hosting provider of this server' }}</td><td>Everything the server stores, encrypted where described above, on its machines; the emails the server sends, where it sends them through the same provider.</td><td>Running the server and its backups.</td></tr>
-                    <tr><td>Our Call Assistant server (a rented virtual server)</td><td>The connection your app keeps open while Call Assistant runs: the call's text on its way to the engines above and their suggestions on the way back. It keeps none of it.</td><td>Call Assistant during calls and practice.</td></tr>
+                    <tr><td>Our {{ $assist }} server (a rented virtual server)</td><td>The connection your app keeps open while {{ $assist }} runs: the call's text on its way to the engines above and their suggestions on the way back. It keeps none of it.</td><td>{{ $assist }} during calls and practice.</td></tr>
                     <tr><td>Cloudflare Turnstile</td><td>On the sign-in and sign-up pages, when the check is on: details of your browser and its internet address.</td><td>Telling people from automated sign-up attempts.</td></tr>
                     @if (config('filesystems.disks.recordings.driver') === 's3-compatible')
                         <tr><td>The storage company this server uses</td><td>The encrypted files of recordings, screens, projects, exports and uploads under way, with their sizes and dates; never a key that opens them.</td><td>Keeping the files and their backups.</td></tr>
@@ -106,7 +108,7 @@
 
         <h2>Why we may use your data</h2>
         <ul>
-            <li><strong>To provide the service you asked for</strong> (our contract with you): your account, your recordings and everything made from them, Call Assistant, sharing and support.</li>
+            <li><strong>To provide the service you asked for</strong> (our contract with you): your account, your recordings and everything made from them, {{ $assist }}, sharing and support.</li>
             <li><strong>To keep it safe and working</strong> (our legitimate interest): sign-in records, the audit log, abuse and fraud checks, and backups.</li>
             <li><strong>Because the law requires it</strong>: payment records and answering lawful requests from the authorities of Pakistan.</li>
             <li><strong>With your consent</strong>: support looking at a recording when you allow it, for the time you choose; you can take consent back at any time.</li>

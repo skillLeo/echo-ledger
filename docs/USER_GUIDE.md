@@ -556,8 +556,8 @@ one is in use. Use the phone's or the laptop's own microphone for important call
 
 ## 6b. Call Assistant: get ready on the web, and leave with a follow-up
 
-The web console can prepare a call too, under **Call Assistant → Preps**. It is the same prep the computer and phone
-apps use.
+The web console can prepare a call too, under **Call Assistant → Preps** (Live Assist until the new name reaches your
+account). It is the same prep the computer and phone apps use.
 
 - **New prep**: pick the kind of call, give it a title, and save. The page that opens has two boxes:
   - a job interview: **The job (optional)** and **About you**;

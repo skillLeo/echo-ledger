@@ -31,6 +31,9 @@ pub struct TreeAudio {
     pub titles: Vec<String>,
     /// Active-tab URLs (macOS with Automation granted).
     pub urls: Vec<String>,
+    /// A window of the tree shows a test or exam page by the browser's own count (macOS): private windows included, yes
+    /// or no only, their addresses never read.
+    pub test_page: bool,
 }
 
 /// Whether the recorded call plays sound now (pure): the tree of its app (`recorded`, its root pid) runs its sound
@@ -203,6 +206,11 @@ impl CallTracker {
         self.adopted = Some(root_pid);
     }
 
+    /// The tree the person chose to record from the prompt, while it holds the microphone.
+    pub fn adopted(&self) -> Option<u32> {
+        self.adopted
+    }
+
     pub fn reset(&mut self) {
         self.machine.reset();
         self.candidate_pid = None;
@@ -257,6 +265,11 @@ impl AskTracker {
     pub fn suppress(&mut self, root_pid: u32) {
         self.suppressed.insert(root_pid);
         self.since.remove(&root_pid);
+    }
+
+    /// Undo on "… won't be asked about again": the tree may be asked about again.
+    pub fn unsuppress(&mut self, root_pid: u32) {
+        self.suppressed.remove(&root_pid);
     }
 
     pub fn is_suppressed(&self, root_pid: u32) -> bool {

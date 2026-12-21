@@ -10,10 +10,11 @@ use App\Services\SettingsRepository;
 require_once __DIR__.'/../../Support/vendor_names.php';
 
 /*
- * PR-H01, renamed by V23-04 and CA-A7: Call Assistant on the website, help in interviews and client calls: its own page
+ * PR-H01, with V23-04 and CA-A7: the assistant on the website, help in interviews and client calls: its own page
  * (/interview-coach) in three steps, what each plan gives from Admin › Plans, one FAQ answer on using it in a job
  * interview (the owner's D9: no warning line on the page), and a section on the home page, linked from the header and
- * footer of every site page. English and Urdu.
+ * footer of every site page. English and Urdu. "Live Assist" until the ca_names flag is on for everyone, then "Call
+ * Assistant" (CallAssistantNameTest).
  */
 
 beforeEach(function (): void {
@@ -23,7 +24,7 @@ beforeEach(function (): void {
 });
 
 it('serves the coach page to anyone, phone-sized, throttled with the site', function () {
-    $this->get('/interview-coach')->assertOk()->assertSee('Call Assistant: help in interviews and client calls')->assertSee('width=device-width', false);
+    $this->get('/interview-coach')->assertOk()->assertSee('Live Assist: help in interviews and client calls')->assertSee('width=device-width', false);
 
     $route = app('router')->getRoutes()->match(request()->create('/interview-coach'));
     expect($route->gatherMiddleware())->toContain('throttle:site');
@@ -65,7 +66,7 @@ it('mentions the free trial only while it is on', function () {
 
 it('has its own section on both home pages, and a link in every site header and footer', function () {
     $home = (string) $this->get('/')->getContent();
-    expect($home)->toContain('data-home-coach')->toContain('Call Assistant: help in interviews and client calls')
+    expect($home)->toContain('data-home-coach')->toContain('Live Assist: help in interviews and client calls')
         ->not->toContain('Check the rules')
         ->and(substr_count($home, 'href="'.route('site.interview-coach').'"'))->toBeGreaterThanOrEqual(3);
     // Right under the opening, before what else it does.
@@ -77,7 +78,7 @@ it('has its own section on both home pages, and a link in every site header and 
 
     app(InterfaceFlags::class)->set('ui_v2.website', true, 0, [], []);
     $v2 = (string) $this->get('/')->getContent();
-    expect($v2)->toContain('s-body')->toContain('data-home-coach')->toContain('Call Assistant: help in interviews and client calls')->not->toContain('Check the rules')
+    expect($v2)->toContain('s-body')->toContain('data-home-coach')->toContain('Live Assist: help in interviews and client calls')->not->toContain('Check the rules')
         ->and($v2)->toContain('href="'.route('site.interview-coach').'"');
 });
 
@@ -94,7 +95,7 @@ it('reads in Urdu, right to left', function () {
     $html = (string) $this->get('/interview-coach?lang=ur')->assertOk()->getContent();
 
     expect($html)->toContain('lang="ur"')->toContain('dir="rtl"')
-        ->not->toContain('Call Assistant: help in interviews and client calls')->toContain('کال اسسٹنٹ');
+        ->not->toContain('Live Assist: help in interviews and client calls')->toContain('لائیو اسسٹ');
 });
 
 it('is one of the public pages: in sitemap.xml, with a canonical address and a link preview', function () {

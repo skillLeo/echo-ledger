@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Accounts;
 
 use App\Filament\Support\ConsoleV2;
+use App\Support\AssistName;
 
 /**
  * Every setting of the console's Settings (since v1.7), in the order the pages show them: one entry per row, and one
@@ -147,8 +148,9 @@ final class SettingsRegistry
             $e('plan.change', 'Change plan', 'plan', 'action', ['requires' => ['can_change_plan' => true],
                 'keywords' => ['downgrade', 'lower plan', 'cheaper plan', 'smaller plan', 'switch plan', 'move to free'], 'ru' => ['plan badlo', 'downgrade', 'sasta plan'], 'ur' => ['پلان تبدیل', 'چھوٹا پلان']]),
             $e('plan.usage.minutes', 'Transcription minutes', 'plan', 'info', ['keywords' => ['minutes left', 'limit', 'usage', 'quota'], 'ru' => ['minute', 'had'], 'ur' => ['منٹ']]),
-            // PR-C02: Call Assistant's minutes left this month, for a person who has Call Assistant.
-            $e('plan.usage.live_assist', 'Call Assistant', 'plan', 'info', ['requires' => ['live_assist' => true],
+            // PR-C02: Call Assistant's minutes left this month, for a person who has Call Assistant; its name as the
+            // ca_names flag says for the person (both names find it).
+            $e('plan.usage.live_assist', AssistName::key('Call Assistant'), 'plan', 'info', ['requires' => ['live_assist' => true],
                 'keywords' => ['call assistant minutes', 'live assist minutes', 'assist time', 'practice time', 'coach', 'interview'], 'ru' => ['call assistant', 'live assist', 'practice'], 'ur' => ['کال اسسٹنٹ', 'لائیو اسسٹ', 'مشق']]),
             $e('plan.usage.storage', 'Storage', 'plan', 'info', ['keywords' => ['storage limit', 'gb'], 'ru' => ['jagah']]),
             $e('plan.usage.devices', 'Devices', 'plan', 'info', ['keywords' => ['device limit']]),

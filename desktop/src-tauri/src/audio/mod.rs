@@ -10,6 +10,7 @@ pub mod devices;
 pub mod dsp;
 pub mod health;
 pub mod levels;
+pub mod mic_only;
 pub mod mock;
 pub mod notes;
 pub mod opus;
@@ -558,18 +559,7 @@ impl MicStream {
         let backend = platform::start(Streams { mic: true, system: false }, tx).map_err(|e| AppError::Audio(e.to_string()))?;
         let thread = std::thread::Builder::new()
             .name("el-dictation-mic".into())
-            .spawn(move || {
-                while let Ok(chunk) = rx.recv() {
-                    level.store(health::rms(&chunk.samples).to_bits(), Ordering::Relaxed);
-                    let mut bytes = Vec::with_capacity(chunk.samples.len() * 2);
-                    for s in chunk.samples {
-                        bytes.extend_from_slice(&dsp::f32_to_i16(s).to_le_bytes());
-                    }
-                    if sink.send(bytes).is_err() {
-                        break;
-                    }
-                }
-            })
+            .spawn(move || mic_only::forward(rx, sink, level))
             .map_err(AppError::Io)?;
         Ok(Self { backend, thread: Some(thread) })
     }

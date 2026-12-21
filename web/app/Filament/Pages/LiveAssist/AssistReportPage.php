@@ -16,6 +16,7 @@ use App\Services\Assist\AssistPrepWork;
 use App\Services\Assist\AssistRecords;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\CurrentWorkspace;
+use App\Support\AssistName;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
 use Filament\Pages\Page;
@@ -70,12 +71,12 @@ class AssistReportPage extends Page
         $session = $this->session();
         $prep = $session->prep;
 
-        return $prep instanceof AssistPrep && $prep->title !== null ? $prep->title : ($session->practice ? __('Practice report') : __('Call Assistant report'));
+        return $prep instanceof AssistPrep && $prep->title !== null ? $prep->title : ($session->practice ? __('Practice report') : AssistName::t('Call Assistant report'));
     }
 
     public function getBreadcrumbs(): array
     {
-        return [AssistSessions::getUrl() => __('Call Assistant sessions'), __('Report')];
+        return [AssistSessions::getUrl() => AssistName::t('Call Assistant sessions'), __('Report')];
     }
 
     protected function getHeaderActions(): array

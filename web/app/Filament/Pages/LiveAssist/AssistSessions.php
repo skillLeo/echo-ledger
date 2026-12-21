@@ -13,6 +13,7 @@ use App\Services\Assist\AssistPlans;
 use App\Services\Assist\AssistRecords;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\CurrentWorkspace;
+use App\Support\AssistName;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Pages\Page;
@@ -48,9 +49,9 @@ class AssistSessions extends Page implements HasTable
         return ConsoleV2::frame() ? ['tableFilters' => ['as' => 'filters']] : [];
     }
 
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedSparkles;
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedDocumentText;
 
-    protected static string|BackedEnum|null $activeNavigationIcon = Heroicon::Sparkles;
+    protected static string|BackedEnum|null $activeNavigationIcon = Heroicon::DocumentText;
 
     protected static string|UnitEnum|null $navigationGroup = 'Call Assistant';
 
@@ -67,7 +68,7 @@ class AssistSessions extends Page implements HasTable
     /** In the console's language (the new frame in Urdu); English reads as before. */
     public function getTitle(): string
     {
-        return __('Call Assistant sessions');
+        return AssistName::t('Call Assistant sessions');
     }
 
     public static function getNavigationLabel(): string
@@ -83,9 +84,9 @@ class AssistSessions extends Page implements HasTable
         // The super admin has no time limit; a plan without live modes still has no live calls, for them too.
         $noLimit = $plans->hasNoLimit(self::personId());
         $live = match (true) {
-            $plan['live_modes'] === [] => __('Call Assistant in calls is not in your plan'),
-            $noLimit => __('Call Assistant: No time limit'),
-            default => __('Call Assistant: :time left', ['time' => self::left($plans->left($workspace, self::personId(), false)['seconds_left'])]),
+            $plan['live_modes'] === [] => AssistName::t('Call Assistant in calls is not in your plan'),
+            $noLimit => AssistName::t('Call Assistant: No time limit'),
+            default => AssistName::t('Call Assistant: :time left', ['time' => self::left($plans->left($workspace, self::personId(), false)['seconds_left'])]),
         };
 
         return $noLimit ? __('This month · :live · Practice: No time limit', ['live' => $live])
@@ -134,9 +135,9 @@ class AssistSessions extends Page implements HasTable
                         Notification::make()->title(__('Session deleted'))->success()->send();
                     }),
             ])
-            ->emptyStateIcon(Heroicon::OutlinedSparkles)
+            ->emptyStateIcon(Heroicon::OutlinedDocumentText)
             ->emptyStateHeading(__('No sessions yet'))
-            ->emptyStateDescription(__('Start Call Assistant in a call, or Practice, from the desktop or phone app. Its report shows here.'));
+            ->emptyStateDescription(AssistName::t('Start Call Assistant in a call, or Practice, from the desktop or phone app. Its report shows here.'));
     }
 
     private static function left(int $seconds): string

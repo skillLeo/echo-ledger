@@ -14,6 +14,7 @@ use App\Services\Assist\AssistDefaults;
 use App\Services\Assist\AssistRecords;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\CurrentWorkspace;
+use App\Support\AssistName;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DateTimePicker;
@@ -70,7 +71,7 @@ class AssistPreps extends Page implements HasTable
     /** In the console's language (the new frame in Urdu); English reads as before. */
     public function getTitle(): string
     {
-        return __('Call Assistant preps');
+        return AssistName::t('Call Assistant preps');
     }
 
     public static function getNavigationLabel(): string
@@ -136,7 +137,7 @@ class AssistPreps extends Page implements HasTable
                     ->query(fn (Builder $q, array $data): Builder => ($data['value'] ?? 'open') === 'open' ? $q->whereIn('status', ['draft', 'scheduled', 'armed']) : $q),
             ])
             ->recordActions([
-                Action::make('getReady')->label(__('Get ready'))->icon(Heroicon::OutlinedSparkles)
+                Action::make('getReady')->label(__('Get ready'))->icon(Heroicon::OutlinedClipboardDocumentCheck)
                     ->url(fn (AssistPrep $p): string => AssistPrepPage::getUrl(['prep' => $p->id])),
                 Action::make('edit')->label(__('Edit'))->icon(Heroicon::OutlinedPencilSquare)->color('gray')
                     ->visible(fn (AssistPrep $p): bool => self::canChange() && ! in_array($p->currentStatus(), ['done', 'cancelled'], true))
@@ -164,7 +165,7 @@ class AssistPreps extends Page implements HasTable
             ])
             ->emptyStateIcon(Heroicon::OutlinedClipboardDocumentList)
             ->emptyStateHeading(__('No preps yet'))
-            ->emptyStateDescription(__('A prep tells Call Assistant about a meeting: who it is with, your goals and what to discuss.'));
+            ->emptyStateDescription(AssistName::t('A prep tells Call Assistant about a meeting: who it is with, your goals and what to discuss.'));
     }
 
     /**
@@ -199,13 +200,13 @@ class AssistPreps extends Page implements HasTable
                         ->afterStateUpdated(fn (Set $set) => $set('file_ids', [])),
                 ]),
                 Select::make('file_ids')->label(__('Documents'))->multiple()->maxItems(20)
-                    ->helperText(__('Files of the project that Call Assistant reads, such as a job description or a brief.'))
+                    ->helperText(AssistName::t('Files of the project that Call Assistant reads, such as a job description or a brief.'))
                     ->options(fn (Get $get): array => filled($get('client_id')) ? self::files((string) $get('client_id'))->pluck('name', 'id')->all() : [])
                     ->disabled(fn (Get $get): bool => blank($get('client_id'))),
                 $text('goals', __('My goals'), __('Get the offer; agree the start date')),
                 Grid::make(2)->schema([$text('done', __('Done so far')), $text('not_done', __('Not done yet'))]),
                 $text('to_discuss', __('To discuss')),
-                $text('instructions', __('Instructions for Call Assistant'), __('Keep answers short; mention my Laravel work')),
+                $text('instructions', AssistName::t('Instructions for Call Assistant'), __('Keep answers short; mention my Laravel work')),
                 Grid::make(3)->schema([
                     Select::make('mode')->label(__('Mode'))->options(self::words(AssistRecords::MODES))->required()->selectablePlaceholder(false)
                         ->helperText(__('Your plan decides which modes start.')),

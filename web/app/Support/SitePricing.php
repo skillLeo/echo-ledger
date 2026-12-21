@@ -129,7 +129,7 @@ final class SitePricing
                 default => number_format((int) $minutes),
             };
         });
-        $row(__('Call Assistant during calls'), function (Plan $plan) use ($none): string {
+        $row(AssistName::site('Call Assistant during calls'), function (Plan $plan) use ($none): string {
             $assist = self::assist($plan);
             if ($assist['live'] <= 0) {
                 return $none;
@@ -392,8 +392,8 @@ final class SitePricing
                 default => __(':minutes transcription minutes a month', ['minutes' => number_format((int) $minutes)]),
             },
             $assist['live'] > 0 ? ($perPerson
-                ? __('Call Assistant during calls: :time a month per person', ['time' => self::duration($assist['live'])])
-                : __('Call Assistant during calls: :time a month', ['time' => self::duration($assist['live'])])) : null,
+                ? AssistName::site('Call Assistant during calls: :time a month per person', replace: ['time' => self::duration($assist['live'])])
+                : AssistName::site('Call Assistant during calls: :time a month', replace: ['time' => self::duration($assist['live'])])) : null,
             $assist['practice'] > 0 ? __('Interview practice: :time a month', ['time' => self::duration($assist['practice'])]) : null,
             $storage === null ? __('Storage: no limit') : __(':size of storage', ['size' => Formats::size((int) $storage)]),
             $devices === null ? __('Devices: no limit') : trans_choice(':count device|:count devices', (int) $devices, ['count' => number_format((int) $devices)]),

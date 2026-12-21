@@ -14,7 +14,7 @@ pub mod sites;
 pub mod state;
 pub mod web_calls;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 pub use prompt::{ASK_HOLD_MS, ASK_RESUME_MS, ASK_SECONDS, AskClock, ChipSubject, Hold, PROMPT_SECONDS, always_rule_for, chip_subject, first_look, first_look_rule, hosts_only, never_rule_for, with_site_rule};
@@ -148,11 +148,9 @@ pub fn observe(browser_automation: bool, v2: bool) -> Vec<TreeAudio> {
     #[cfg(target_os = "macos")]
     {
         let mut trees = crate::audio::platform::macos::observe_trees(browser_automation, v2);
-        if v2 {
-            // Only the site of each tab is kept: a page's full address never leaves this look.
-            for t in trees.iter_mut() {
-                t.urls = hosts_only(&t.urls);
-            }
+        // Only the site of each tab is kept, whatever the flag: a page's full address never leaves this look.
+        for t in trees.iter_mut() {
+            t.urls = hosts_only(&t.urls);
         }
         trees
     }
@@ -168,7 +166,8 @@ pub fn observe(browser_automation: bool, v2: bool) -> Vec<TreeAudio> {
 /// a rule kept by host holds where titles alone would not say the site (pure but for `read`).
 pub fn fill_address_hosts(trees: &mut [TreeAudio], kept: &mut HashMap<u32, AddressRead>, mut read: impl FnMut(u32) -> Option<Vec<String>>) {
     kept.retain(|pid, _| trees.iter().any(|t| t.root_pid == *pid && t.capture_active));
-    for t in trees.iter_mut().filter(|t| t.capture_active && t.urls.is_empty() && is_browser_tree(t)) {
+    // Never while a private window is open: which tab uses the microphone can't be told.
+    for t in trees.iter_mut().filter(|t| t.capture_active && t.urls.is_empty() && is_browser_tree(t) && !names::private_window(&t.titles)) {
         let entry = kept.entry(t.root_pid).or_default();
         // A read that ran out of time is never kept: it is tried once more, on a later look.
         if entry.hosts.is_none() && entry.tries < ADDRESS_TRIES {
@@ -238,6 +237,14 @@ struct AskTarget {
     prep: Option<(String, String)>,
 }
 
+impl AskTarget {
+    /// The prompt for the same call once more (Undo after Never for …), its whole time from `now_ms`.
+    fn again(&self, now_ms: u64) -> AskTarget {
+        let seconds = if self.v2 { PROMPT_SECONDS } else { ASK_SECONDS };
+        AskTarget { clock: AskClock::new(now_ms, seconds), ..self.clone() }
+    }
+}
+
 /// Auto-mode state shared between the detection loop and the commands.
 #[derive(Default)]
 pub struct DetectState {
@@ -255,6 +262,12 @@ pub struct DetectState {
     watchdog: Mutex<crate::call_guard::Watchdog>,
     /// The apps not recorded and when, newest first ([`keep_not_recorded`]), for "Why a call wasn't recorded".
     missed: Mutex<Vec<NotRecorded>>,
+    /// Never for …'s change while its line shows, and the prompt Undo brings back (none when it couldn't be saved).
+    undo: Mutex<Option<(NeverUndo, Option<AskTarget>)>>,
+    /// The trees showing a test or exam page now (the assessment group), refreshed each look.
+    test_pages: Mutex<HashSet<u32>>,
+    /// The recordings started on a test or exam page: the Assistant never starts on them.
+    no_assistant: Mutex<HashSet<String>>,
     /// Windows: the hosts each browser tree holding the microphone shows ([`fill_address_hosts`]).
     address_hosts: Mutex<HashMap<u32, AddressRead>>,
 }
@@ -315,9 +328,11 @@ pub fn ask_payload(id: &str, name: &str, chip: &ChipSubject, v2: bool, assist: b
         mark: chip.mark.clone(),
         can_rule: chip.can_rule,
         ai: chip.site.as_ref().is_some_and(|s| s.ai),
+        assessment: chip.test_page,
         v2,
-        assist: v2 && assist,
-        prep: prep.filter(|_| v2 && assist).map(|(id, title)| crate::commands::PromptPrep { id: id.clone(), title: title.clone() }),
+        // Never on a test or exam page.
+        assist: v2 && assist && !chip.test_page,
+        prep: prep.filter(|_| v2 && assist && !chip.test_page).map(|(id, title)| crate::commands::PromptPrep { id: id.clone(), title: title.clone() }),
         seconds: if v2 { PROMPT_SECONDS } else { ASK_SECONDS },
     }
 }
@@ -475,14 +490,14 @@ fn ask_automation_later(app: &AppHandle, id: String, bundle: String) {
         .name("el-automation-ask".into())
         .spawn(move || {
             #[cfg(target_os = "macos")]
-            let urls = crate::audio::platform::macos::ask_tab_urls(&bundle);
+            let read = crate::audio::platform::macos::ask_tab_urls(&bundle);
             #[cfg(not(target_os = "macos"))]
-            let urls: Option<Vec<String>> = {
+            let read: Option<prompt::TabRead> = {
                 let _ = &bundle;
                 None
             };
             let state = app.state::<crate::AppState>();
-            let Some(urls) = urls else {
+            let Some(read) = read else {
                 eprintln!("[echoledger] tab addresses: not allowed");
                 set_hold(&app, &state, &id, Hold::Dialog, false);
                 return;
@@ -490,13 +505,12 @@ fn ask_automation_later(app: &AppHandle, id: String, bundle: String) {
             if let Ok(settings) = state.update_settings(|s| s.browser_automation = true) {
                 let _ = app.emit("settings:changed", &settings);
             }
-            let hosts = hosts_only(&urls);
-            eprintln!("[echoledger] tab addresses: allowed ({} site(s))", hosts.len());
+            eprintln!("[echoledger] tab addresses: allowed ({} site(s))", read.hosts_to_use().len());
             let assist = crate::assist::enabled(&crate::ui_flags::cached(&state));
             let payload = {
                 let mut asks = lock(&state.detect.asks);
                 let Some(target) = asks.get_mut(&id) else { return };
-                target.tree.urls = hosts;
+                read.apply(&mut target.tree);
                 target.chip = chip_subject(&target.tree, target.system.as_deref(), &web_calls::now());
                 target_payload(&id, target, assist)
             };
@@ -591,6 +605,8 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
     let playing = wants && crate::detect::decide::call_plays(trees, recorded.filter(|_| recording).map(|(pid, _)| pid));
     state.system_playing.store(playing, std::sync::atomic::Ordering::SeqCst);
 
+    *lock(&detect.test_pages) = trees.iter().filter(|t| shows_test_page(t)).map(|t| t.root_pid).collect();
+
     let users: Vec<MicUser> = trees.iter().zip(&verdicts).map(|(t, v)| explain(t, v, rules, recorded.filter(|_| recording))).collect();
     {
         let mut missed = lock(&detect.missed);
@@ -617,8 +633,13 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
                 crate::start_log::note(&state.data_dir, &trigger_line(crate::start_log::StartedBy::Auto, t, source, rules, AUTO_WHY));
             }
             let app = app.clone();
+            let test_page = recorded.is_some_and(|(pid, _)| lock(&detect.test_pages).contains(&pid));
             tauri::async_runtime::spawn(crate::start_log::by(crate::start_log::StartedBy::Auto, async move {
-                if let Err(e) = crate::actions::start_call_recording(&app, source.as_str(), true).await {
+                let started = crate::actions::start_call_recording(&app, source.as_str(), true).await;
+                if started.is_ok() && test_page {
+                    held_off(&app);
+                }
+                if let Err(e) = started {
                     eprintln!("[echoledger] auto-mode start failed: {e}");
                     // A call that is not being recorded is never silent about it (Phase 1B).
                     crate::refusal::say(&app, &e.to_string(), crate::refusal::asked_by_meeting(&e));
@@ -656,6 +677,8 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
         let ask_os = asks_automation(cfg!(target_os = "macos"), v2, chip.browser, scriptable, settings.browser_automation, settings.browser_automation_asked);
         let target = AskTarget { root_pid: pid, name: tree.name.clone(), tree: tree.clone(), system, chip, clock: AskClock::new(steady_ms(), seconds), v2, prep };
         let payload = target_payload(&id, &target, assist);
+        // A new prompt takes the window: an Undo still showing is over.
+        *lock(&detect.undo) = None;
         lock(&detect.asks).insert(id.clone(), target);
         show_target(app, payload);
         expire_ask_later(app, id.clone());
@@ -686,14 +709,25 @@ pub async fn answer_ask(app: &AppHandle, id: &str, answer: &str) -> AppResult<()
     }
     let state = app.state::<crate::AppState>();
     let target = lock(&state.detect.asks).remove(id);
-    hide_target(app, target.as_ref());
-    let keep = |rule: Option<SiteRule>| -> AppResult<()> {
-        if let Some(rule) = rule {
-            let settings = state.update_settings(|s| s.site_rules = with_site_rule(&s.site_rules, rule))?;
-            let _ = app.emit("settings:changed", &settings);
-        }
-        Ok(())
+    // Never for … in the second look: the prompt says so for 5 s, with Undo ([`undo_never`]), then goes.
+    let confirms = answer == "never" && target.as_ref().is_some_and(|t| t.v2);
+    if !confirms {
+        hide_target(app, target.as_ref());
+    }
+    let keep = |rule: Option<SiteRule>| -> AppResult<Option<(Vec<SiteRule>, Vec<SiteRule>)>> {
+        let Some(rule) = rule else { return Ok(None) };
+        let mut before = Vec::new();
+        let settings = state.update_settings(|s| {
+            before = s.site_rules.clone();
+            s.site_rules = with_site_rule(&s.site_rules, rule);
+        })?;
+        let _ = app.emit("settings:changed", &settings);
+        Ok(Some((before, settings.site_rules.clone())))
     };
+    let test_page = target.as_ref().is_some_and(|t| t.chip.test_page);
+    if refuses_on_test_page(answer, test_page) {
+        return Err(AppError::msg(TEST_PAGE_NO_ASSISTANT));
+    }
     match answer {
         "record" | "record_assist" | "assist" | "always_record" => {
             if answer == "always_record"
@@ -702,6 +736,9 @@ pub async fn answer_ask(app: &AppHandle, id: &str, answer: &str) -> AppResult<()
                 keep(always_rule_for(uuid::Uuid::new_v4().to_string(), &t.name, &t.chip))?;
             }
             record_now(app, target.as_ref()).await?;
+            if test_page {
+                held_off(app);
+            }
             if answer == "record_assist" || answer == "assist" {
                 let prep = target.as_ref().and_then(|t| t.prep.clone()).filter(|_| answer == "assist").map(|(id, _)| id);
                 crate::assist::live::start(app, prep, None, false, None).await?;
@@ -720,18 +757,155 @@ pub async fn answer_ask(app: &AppHandle, id: &str, answer: &str) -> AppResult<()
             // what it always did (a host, else a page's title); the second the site by host or the app.
             if let Some(t) = &target {
                 lock(&state.detect.ask).suppress(t.root_pid);
-                let id = uuid::Uuid::new_v4().to_string();
+                let rule_id = uuid::Uuid::new_v4().to_string();
                 let rule = if t.v2 {
-                    never_rule_for(id, &t.name, &t.chip)
+                    never_rule_for(rule_id, &t.name, &t.chip)
                 } else {
                     let host = t.tree.urls.iter().find_map(|u| sites::url_host(u));
                     let title = t.tree.titles.iter().map(|s| strip_browser_suffix(s).trim().to_string()).find(|s| !s.is_empty());
-                    first_look_rule(id, &t.name, is_browser_tree(&t.tree), host.as_deref(), title.as_deref())
+                    first_look_rule(rule_id, &t.name, is_browser_tree(&t.tree), host.as_deref(), title.as_deref())
                 };
-                keep(rule)?;
+                let kept = keep(rule);
+                if confirms {
+                    // Kept: the line says so with Undo; not kept: the line says that. Either way the prompt goes in 5 s.
+                    let (before, after) = kept.as_ref().ok().cloned().flatten().unwrap_or_default();
+                    let again = kept.is_ok().then(|| t.clone());
+                    *lock(&state.detect.undo) = Some((NeverUndo { id: id.to_string(), before, after }, again));
+                    hide_after_undo_time(app, id.to_string());
+                }
+                kept?;
             }
         }
     }
+    Ok(())
+}
+
+/// Why the prompt refuses the Assistant on a test or exam page.
+pub const TEST_PAGE_NO_ASSISTANT: &str = "The Call Assistant stays off on test and exam pages.";
+
+/// Whether an answer starts the Assistant on a test or exam page (pure): never there.
+pub fn refuses_on_test_page(answer: &str, test_page: bool) -> bool {
+    test_page && matches!(answer, "record_assist" | "assist")
+}
+
+/// Whether a browser tree shows a test or exam page (the assessment group) in any window, a private one's too
+/// ([`prompt::is_test_page`]: the browser's own count, its tabs' hosts or its titles).
+pub fn shows_test_page(t: &TreeAudio) -> bool {
+    prompt::is_test_page(t, &web_calls::now())
+}
+
+/// The recording running now was started on a test or exam page: the Assistant never starts on it.
+fn held_off(app: &AppHandle) {
+    let state = app.state::<crate::AppState>();
+    if let Some(info) = state.capture.info() {
+        lock(&state.detect.no_assistant).insert(info.client_ref);
+    }
+}
+
+/// Whether the Assistant stays off for the recording `client_ref` (V23-13): started on a test or exam page, or the
+/// tree it follows shows one now. "Help on every call" asks this before it starts anything.
+pub fn assistant_held_off<R: tauri::Runtime>(app: &tauri::AppHandle<R>, client_ref: &str) -> bool {
+    let Some(state) = app.try_state::<crate::AppState>() else { return false };
+    if lock(&state.detect.no_assistant).contains(client_ref) {
+        return true;
+    }
+    let following = {
+        let call = lock(&state.detect.call);
+        call.recorded().map(|(pid, _)| pid).or(call.adopted())
+    };
+    following.is_some_and(|pid| lock(&state.detect.test_pages).contains(&pid))
+}
+
+/// "Help on every call" on a call (pure): only when its setting lets it, never on a test or exam page.
+pub fn helps_on_every_call(setting_lets: bool, test_page: bool) -> bool {
+    setting_lets && !test_page
+}
+
+/// How long "… won't be asked about again. Undo" stays after Never for ….
+pub const UNDO_SECONDS: u64 = 5;
+
+/// What Never for … changed, kept while its Undo shows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NeverUndo {
+    pub id: String,
+    pub before: Vec<SiteRule>,
+    pub after: Vec<SiteRule>,
+}
+
+/// The rules after Undo (pure): as they were before Never for … when nothing changed them since; else only what it added
+/// taken away and what it took away put back.
+pub fn undone_rules(now: &[SiteRule], undo: &NeverUndo) -> Vec<SiteRule> {
+    if now == undo.after.as_slice() {
+        return undo.before.clone();
+    }
+    let added: Vec<&str> = undo.after.iter().filter(|r| !undo.before.contains(r)).map(|r| r.id.as_str()).collect();
+    let mut rules: Vec<SiteRule> = now.iter().filter(|r| !added.contains(&r.id.as_str())).cloned().collect();
+    for removed in undo.before.iter().filter(|r| !undo.after.contains(r)) {
+        if !rules.iter().any(|r| r.id == removed.id) {
+            rules.push(removed.clone());
+        }
+    }
+    rules
+}
+
+/// The prompt goes [`UNDO_SECONDS`] after Never for …, unless Undo or a new prompt came first.
+fn hide_after_undo_time(app: &AppHandle, id: String) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(UNDO_SECONDS)).await;
+        let state = app.state::<crate::AppState>();
+        let mine = {
+            let mut undo = lock(&state.detect.undo);
+            if undo.as_ref().is_some_and(|(u, _)| u.id == id) { undo.take() } else { None }
+        };
+        if mine.is_some() {
+            crate::overlay::hide_prompt(&app);
+        }
+    });
+}
+
+/// Undo on "… won't be asked about again": the rules as they were, and the prompt back for that call, its time from the
+/// start, while its app still holds the microphone; else the prompt goes.
+pub fn undo_never(app: &AppHandle, id: &str) -> AppResult<()> {
+    let state = app.state::<crate::AppState>();
+    let undo = {
+        let mut kept = lock(&state.detect.undo);
+        if kept.as_ref().is_some_and(|(u, _)| u.id == id) { kept.take() } else { None }
+    };
+    let Some((undo, Some(target))) = undo else {
+        crate::overlay::hide_prompt(app);
+        return Ok(());
+    };
+    let settings = match state.update_settings(|s| s.site_rules = undone_rules(&s.site_rules, &undo)) {
+        Ok(settings) => settings,
+        Err(e) => {
+            // Not written: Undo stays (it can be pressed again, unless a newer Never took its place), and the prompt
+            // still goes 5 s from now, never left up.
+            let mut kept = lock(&state.detect.undo);
+            kept.get_or_insert((undo, Some(target)));
+            drop(kept);
+            hide_after_undo_time(app, id.to_string());
+            return Err(e);
+        }
+    };
+    let _ = app.emit("settings:changed", &settings);
+    // Never for … kept it silent until it lets go of the microphone (the tracker forgets it then): still there, asked again.
+    let holding = {
+        let mut ask = lock(&state.detect.ask);
+        let holding = ask.is_suppressed(target.root_pid);
+        ask.unsuppress(target.root_pid);
+        holding
+    };
+    if !holding {
+        crate::overlay::hide_prompt(app);
+        return Ok(());
+    }
+    let again = target.again(steady_ms());
+    let next = uuid::Uuid::new_v4().to_string();
+    let payload = target_payload(&next, &again, crate::assist::enabled(&crate::ui_flags::cached(&state)));
+    lock(&state.detect.asks).insert(next.clone(), again);
+    show_target(app, payload);
+    expire_ask_later(app, next);
     Ok(())
 }
 
@@ -741,7 +915,7 @@ async fn record_now(app: &AppHandle, target: Option<&AskTarget>) -> AppResult<()
     if let Some(t) = target {
         lock(&state.detect.call).adopt(t.root_pid);
         // The app it was for (its name and pid; its page's title and address are never logged).
-        let tree = TreeAudio { root_pid: t.root_pid, name: t.name.clone(), pfn: None, capture_active: true, render_active: true, titles: Vec::new(), urls: Vec::new() };
+        let tree = TreeAudio { root_pid: t.root_pid, name: t.name.clone(), pfn: None, capture_active: true, render_active: true, titles: Vec::new(), urls: Vec::new(), test_page: false };
         crate::start_log::note(&state.data_dir, &trigger_line(crate::start_log::StartedBy::Chip, &tree, SourceApp::Other, &[], CHIP_WHY));
     }
     let before = state.capture.info().map(|i| i.client_ref);
@@ -840,6 +1014,7 @@ mod tests {
             render_active: true,
             titles: vec!["Weekly pricing review with Acme - Google Chrome".into()],
             urls: vec!["https://meet.google.com/abc-defg-hij?authuser=someone@example.com".into()],
+            test_page: false,
         };
         let line = trigger_line(StartedBy::Auto, &tab, SourceApp::GoogleMeet, &[], AUTO_WHY);
         assert_eq!(line, format!("auto start: app com.google.Chrome (pid 39684) as google_meet; microphone yes, sound out yes; why: {AUTO_WHY}; meeting site yes (meet.google.com)"));
@@ -878,6 +1053,7 @@ mod tests {
             render_active: true,
             titles: titles.iter().map(|t| t.to_string()).collect(),
             urls: hosts_only(&urls.iter().map(|u| u.to_string()).collect::<Vec<_>>()),
+            test_page: false,
         }
     }
 
@@ -902,9 +1078,9 @@ mod tests {
             .collect()
     }
 
-    /// The seven cases of CA-A6, as the prompt's page is told them.
+    /// The seven cases of CA-A6 and V23-13's eighth (Screen Recording not granted), as the prompt's page is told them.
     #[test]
-    fn the_prompt_names_the_site_or_the_app_in_the_plan_s_seven_cases() {
+    fn the_prompt_names_the_site_or_the_app_in_the_plan_s_eight_cases() {
         let said = |p: &crate::commands::AskPayload| (p.app.clone(), p.browser, p.site.clone(), p.product.clone(), p.can_rule, p.ai);
         let s = |v: &str| Some(v.to_string());
         // 1. Meet in Chrome (a Mac with tab addresses read).
@@ -926,10 +1102,13 @@ mod tests {
         // 6. Two browser windows on two other sites: which one can't be told.
         let two = payload(&browser("com.google.Chrome", &["https://docs.example.com/d/1", "https://notes.example.org/n"], &[]), None, true);
         assert_eq!(said(&two), (s("Google Chrome"), true, None, None, false, false));
+        // 8. Screen Recording not granted: nothing is read from window titles on a Mac either; the app's name.
+        let no_screen = payload(&browser("com.apple.Safari", &[], &[]), None, true);
+        assert_eq!(said(&no_screen), (s("Safari"), true, None, None, false, false));
         // 7. The Automation permission denied: no addresses, so the same.
         let denied = payload(&browser("com.google.Chrome", &[], &[]), None, true);
         assert_eq!(said(&denied), (s("Google Chrome"), true, None, None, false, false));
-        for p in [&meet, &zoom, &teams, &claude, &unknown, &two, &denied] {
+        for p in [&meet, &zoom, &teams, &claude, &unknown, &two, &denied, &no_screen] {
             assert_eq!(identities_shown(p), Vec::<String>::new());
             assert_eq!((p.v2, p.seconds, p.prep.as_ref().map(|p| p.title.as_str())), (true, PROMPT_SECONDS, Some("Mehran Foods call")));
         }
@@ -999,6 +1178,136 @@ mod tests {
         fill_address_hosts(&mut filled, &mut HashMap::new(), &mut read_room);
         assert_eq!(decide(&filled[0], &[rule("never")], true, true), Verdict::Ignore(IgnoreReason::NeverRecord));
         assert_eq!(decide(&filled[0], &[rule("other")], true, true), Verdict::Record(SourceApp::Other));
+    }
+
+    #[test]
+    fn a_chromium_window_whose_name_read_timed_out_has_no_address_bar_read() {
+        // Windows, as observe_trees does it: the windows' accessible names are read; the read ran out of time.
+        let open = vec![(101_isize, 20_u32, "Meet - abc - Google Chrome".to_string()), (102, 20, "Docs - Google Chrome".to_string())];
+        let mut privacy = names::WindowPrivacy::default();
+        let asked = privacy.to_read(&open);
+        privacy.read(&asked, None);
+        let titles: Vec<String> = open.iter().map(|(hwnd, pid, title)| names::judged_title(title.clone(), privacy.private(*hwnd, *pid))).collect();
+        let mut trees = vec![TreeAudio { root_pid: 20, urls: Vec::new(), titles, ..browser("chrome.exe", &[], &[]) }];
+        let mut reads = 0;
+        fill_address_hosts(&mut trees, &mut HashMap::new(), |_| {
+            reads += 1;
+            Some(vec!["https://meet.google.com/abc".to_string()])
+        });
+        assert_eq!(reads, 0, "fail closed: no address bar is read");
+        assert!(trees[0].urls.is_empty());
+        // The second read answers, both windows normal: the address bars are read then.
+        let asked = privacy.to_read(&open);
+        privacy.read(&asked, Some(&open.iter().map(|(hwnd, _, title)| (*hwnd, title.clone())).collect::<Vec<_>>()));
+        let titles: Vec<String> = open.iter().map(|(hwnd, pid, title)| names::judged_title(title.clone(), privacy.private(*hwnd, *pid))).collect();
+        let mut trees = vec![TreeAudio { root_pid: 20, urls: Vec::new(), titles, ..browser("chrome.exe", &[], &[]) }];
+        fill_address_hosts(&mut trees, &mut HashMap::new(), |_| {
+            reads += 1;
+            Some(vec!["https://meet.google.com/abc".to_string()])
+        });
+        assert_eq!((reads, trees[0].urls.clone()), (1, vec!["meet.google.com".to_string()]));
+    }
+
+    #[test]
+    fn undo_puts_the_rules_back_as_they_were() {
+        let rule = |id: &str, host: &str, app: &str| SiteRule { id: id.into(), app: app.into(), host: Some(host.into()), title_prefix: None, title_contains: None, title_equals: None, priority: 100, enabled: true, label: None };
+        let before = vec![rule("a", "slack.com", "other")];
+        let after = vec![rule("n", "slack.com", "never")];
+        let undo = NeverUndo { id: "p".into(), before: before.clone(), after: after.clone() };
+        assert_eq!(undone_rules(&after, &undo), before, "nothing changed since: as before");
+        // A rule added meanwhile in Settings stays.
+        let mut later = after.clone();
+        later.push(rule("x", "example.org", "never"));
+        assert_eq!(undone_rules(&later, &undo), vec![rule("x", "example.org", "never"), rule("a", "slack.com", "other")]);
+    }
+
+    #[test]
+    fn undo_brings_the_prompt_back_for_that_call_and_a_never_not_kept_still_goes() {
+        let tab = browser("com.google.Chrome", &["https://claude.ai/new"], &[]);
+        let chip = chip_subject(&tab, None, &web_calls::CallSites::fallback());
+        let mut clock = AskClock::new(1_000, PROMPT_SECONDS);
+        clock.set(3_000, Hold::Pointer, true);
+        let target = AskTarget { root_pid: tab.root_pid, name: tab.name.clone(), tree: tab.clone(), system: None, chip, clock, v2: true, prep: None };
+        let again = target.again(60_000);
+        assert_eq!((again.root_pid, again.chip.site.as_ref().map(|s| s.host.as_str())), (4_200, Some("claude.ai")));
+        assert_eq!(again.clock.left(60_000), Some(PROMPT_SECONDS * 1_000), "its whole time again, nothing holding it");
+        // The code: Undo asks again only while the call holds the microphone; a Never not kept shows its line and goes.
+        let code = include_str!("mod.rs");
+        let undo = &code[code.find("pub fn undo_never(").unwrap()..];
+        let undo = &undo[..undo.find("\n}\n").unwrap()];
+        assert!(undo.contains("let holding = ask.is_suppressed(target.root_pid);") && undo.contains("show_target(app, payload);") && undo.contains("expire_ask_later(app, next);"));
+        // The rules not written back: Undo can be pressed again, and the prompt still goes 5 s later (never left up).
+        let failed = &undo[undo.find("Err(e) => {").expect("a failed write is handled")..];
+        let failed = &failed[..failed.find("return Err(e);").unwrap()];
+        assert!(failed.contains("kept.get_or_insert((undo, Some(target)));") && failed.contains("hide_after_undo_time(app, id.to_string());"));
+        let answer = &code[code.find("pub async fn answer_ask(").unwrap()..];
+        let answer = &answer[..answer.find("\n}\n").unwrap()];
+        let (before, after) = answer.split_once("hide_after_undo_time(app, id.to_string());").unwrap();
+        assert!(before.contains("let kept = keep(rule);") && before.contains("let again = kept.is_ok().then(|| t.clone());"));
+        assert!(after.trim_start().starts_with("}\n                kept?;"), "the error comes after the prompt's time is set");
+    }
+
+    #[test]
+    fn a_test_page_is_checked_before_anything_starts() {
+        // Help on every call: the test page holds the Assistant off before it starts, never after.
+        let actions = include_str!("../actions.rs");
+        let help = &actions[actions.find("fn help_on_every_call(").unwrap()..];
+        let help = &help[..help.find("\n}\n").unwrap()];
+        let held = help.find("crate::detect::assistant_held_off(&app, &client_ref)").expect("asked");
+        assert!(held < help.find("crate::assist::live::start_automatic(").unwrap());
+        // The prompt's answers: refused before anything records (no recording left behind a refusal).
+        let code = include_str!("mod.rs");
+        let answer = &code[code.find("pub async fn answer_ask(").unwrap()..];
+        let answer = &answer[..answer.find("\n}\n").unwrap()];
+        let refused = answer.find("if refuses_on_test_page(answer, test_page) {\n        return Err(AppError::msg(TEST_PAGE_NO_ASSISTANT));").expect("refused");
+        assert!(refused < answer.find("record_now(app, target.as_ref()).await?;").unwrap());
+        assert!(refused < answer.find("keep(always_rule_for(").unwrap(), "and nothing kept either");
+    }
+
+    #[test]
+    fn the_assistant_never_starts_on_a_test_page_even_with_help_on_every_call() {
+        let every_call = crate::actions::assists_every_call(true, true, true);
+        assert!(every_call, "Help on every call on, an automatic call, Call Assistant on");
+        assert!(!helps_on_every_call(every_call, true), "a test page: nothing starts");
+        assert!(helps_on_every_call(every_call, false));
+        assert!(refuses_on_test_page("record_assist", true) && refuses_on_test_page("assist", true));
+        assert!(!refuses_on_test_page("record", true) && !refuses_on_test_page("record_assist", false));
+        // A test page by its address, by its title (Windows), never a call beside it.
+        assert!(shows_test_page(&browser("com.google.Chrome", &["https://www.hackerrank.com/test/1"], &[])));
+        assert!(shows_test_page(&browser("msedge.exe", &[], &["Task 1 - Codility - Microsoft\u{200b} Edge"])));
+        // In a private window too: the browser's count (a Mac), the title with its marker taken off (Windows).
+        assert!(shows_test_page(&TreeAudio { test_page: true, ..browser("com.google.Chrome", &[], &[]) }));
+        assert!(shows_test_page(&browser("chrome.exe", &[], &["Task 1 - Codility - Google Chrome (Incognito)"])));
+        assert!(!shows_test_page(&browser("chrome.exe", &[], &["Meet - abc - Google Chrome (Incognito)"])));
+        assert!(!shows_test_page(&browser("com.google.Chrome", &["https://meet.google.com/x"], &[])));
+        assert!(!shows_test_page(&native("Softphone.exe")));
+    }
+
+    #[test]
+    fn a_private_window_names_no_site_in_either_look_and_only_a_test_page_holds_the_assistant_off() {
+        // A call in Incognito, or beside an Incognito window (a Mac's read): "A website in Google Chrome", no rule.
+        let mut tab = browser("com.google.Chrome", &[], &[]);
+        prompt::tab_read_from("1, 0, https://meet.google.com/abc", true).unwrap().apply(&mut tab);
+        let first = first_look_payload("a1", &tab, None);
+        assert_eq!((first.app.as_deref(), first.site.as_deref(), first.can_rule, first.browser, first.assessment), (Some("Google Chrome"), None, false, true, false));
+        let second = payload(&tab, None, true);
+        assert_eq!((second.site.as_deref(), second.can_rule, second.assessment, second.assist, second.prep.is_some()), (None, false, false, true, true), "the Assistant allowed");
+        // A test page in any window, a private one's too: recording only, in both looks.
+        prompt::tab_read_from("1, 1, https://meet.google.com/abc", true).unwrap().apply(&mut tab);
+        let first = first_look_payload("a2", &tab, None);
+        assert_eq!((first.site.as_deref(), first.can_rule, first.assessment), (None, false, true));
+        let second = payload(&tab, None, true);
+        assert_eq!((second.site.as_deref(), second.assessment, second.assist, second.prep.is_some()), (None, true, false, false));
+        // Windows: the title of a test page in an Incognito window.
+        let titled = payload(&browser("chrome.exe", &[], &["Task 1 - Codility - Google Chrome (Incognito)"]), None, true);
+        assert_eq!((titled.site.as_deref(), titled.assessment, titled.assist), (None, true, false));
+    }
+
+    #[test]
+    fn a_test_or_exam_page_offers_recording_only() {
+        let p = payload(&browser("com.google.Chrome", &["https://www.hackerrank.com/test/abc"], &[]), None, true);
+        assert_eq!((p.site.as_deref(), p.assessment, p.assist, p.prep.is_some()), (Some("hackerrank.com"), true, false, false));
+        assert!(sites::is_assessment("https://leetcode.com/assessment/1") && !sites::is_assessment("https://leetcode.com/problems/1"));
     }
 
     #[test]

@@ -195,9 +195,8 @@ describe('speed and cost per route (V23-31)', function () {
             $rows[] = ['route' => 'answer', 'latency' => ['end_of_turn_to_first_token_ms' => 100 * $n], 'cost_usd' => 0.001];
             $rows[] = ['route' => 'go_deeper', 'kind' => 'deeper', 'latency' => ['end_of_turn_to_first_token_ms' => 1000 * $n], 'cost_usd' => 0.01];
         }
-        // An older relay with no route: its kind tells (shorter); a prepared answer has no model call but is timed.
+        // An older relay with no route: its kind tells (shorter).
         $rows[] = ['kind' => 'shorter', 'latency' => ['end_of_turn_to_first_token_ms' => 700], 'cost_usd' => 0.001];
-        $rows[] = ['route' => 'prepared', 'kind' => 'answer', 'model' => 'prepared', 'latency' => ['end_of_turn_to_first_token_ms' => 40], 'cost_usd' => 0];
         $session = statsSession('pro', 'fast', false, 600, $rows);
         // Yesterday's answers, another day.
         AssistUsage::query()->where('suggestion_id', $session->id.'-0')->update(['occurred_at' => now()->subDay()]);
@@ -205,21 +204,64 @@ describe('speed and cost per route (V23-31)', function () {
         foreach ([[$session->id.'-2', 1500], [$session->id.'-4', 2500]] as [$sid, $e2e]) {
             AssistSuggestion::query()->create(['assist_session_id' => $session->id, 'suggestion_id' => $sid, 'e2e_ms' => $e2e]);
         }
+        // A prepared answer and an opening have no model call and no usage record: only the suggestion the relay or
+        // the server kept (model `prepared`), timed by the app when it sent e2e_ms. One shown last month is not counted.
+        foreach ([['p-1', 'prepared', 40, now()->subHour()], ['p-2', 'opening', null, now()->subHour()], ['p-3', 'prepared', 90, now()->subMonth()]] as [$sid, $kind, $e2e, $at]) {
+            AssistSuggestion::query()->create(['assist_session_id' => $session->id, 'suggestion_id' => $sid, 'kind' => $kind, 'model' => 'prepared',
+                'text' => 'Prepared words.', 'shown_at' => $at, 'e2e_ms' => $e2e]);
+        }
 
         $stats = app(AssistStats::class)->between(now()->startOfMonth(), now()->addDay());
 
         $routes = collect($stats['routes'])->keyBy('route');
-        expect($routes->keys()->all())->toBe(['answer', 'shorter', 'go_deeper', 'prepared'])
+        $none = ['p50' => null, 'p90' => null, 'n' => 0];
+        expect($routes->keys()->all())->toBe(['answer', 'shorter', 'go_deeper', 'opening', 'prepared'])
             ->and($routes['answer'])->toMatchArray(['calls' => 10, 'first_word' => ['p50' => 500.0, 'p90' => 900.0, 'n' => 10], 'on_screen' => ['p50' => 1500.0, 'p90' => 2500.0, 'n' => 2]])
             ->and($routes['go_deeper']['first_word'])->toBe(['p50' => 5000.0, 'p90' => 9000.0, 'n' => 10])
             ->and($routes['shorter']['first_word']['p50'])->toBe(700.0)
-            ->and($routes['prepared']['first_word']['p50'])->toBe(40.0);
+            ->and($routes['prepared'])->toBe(['route' => 'prepared', 'calls' => 1, 'cost_usd' => 0.0, 'first_word' => $none, 'on_screen' => ['p50' => 40.0, 'p90' => 40.0, 'n' => 1]])
+            ->and($routes['opening'])->toBe(['route' => 'opening', 'calls' => 1, 'cost_usd' => 0.0, 'first_word' => $none, 'on_screen' => $none])
+            ->and($stats['route_plans'])->not->toHaveKeys(['opening', 'prepared'])
+            ->and($stats['timed_cut'])->toBeNull();
         $zone = app(SettingsRepository::class)->displayTimezone();
         $today = now($zone)->subHour()->toDateString();
         $yesterday = now($zone)->subDay()->subHour()->toDateString();
         expect(array_keys($stats['daily']))->toBe([$yesterday, $today])
             ->and($stats['daily'][$yesterday]['answer'])->toBe(['p50' => 100.0, 'p90' => 100.0, 'n' => 1])
-            ->and($stats['daily'][$today]['answer'])->toBe(['p50' => 600.0, 'p90' => 1000.0, 'n' => 9]);
+            ->and($stats['daily'][$today]['answer'])->toBe(['p50' => 600.0, 'p90' => 1000.0, 'n' => 9])
+            // On screen, every route of the day together: the two answers and the prepared one.
+            ->and($stats['daily_on_screen'])->toBe([$today => ['p50' => 1500.0, 'p90' => 2500.0, 'n' => 3]]);
+    });
+
+    it('reads the newest timed calls only, and says from which day the times may be incomplete', function () {
+        $rows = [];
+        foreach ([0, 0, 1, 1, 2, 2] as $daysAgo) {
+            $rows[] = ['route' => 'answer', 'latency' => ['end_of_turn_to_first_token_ms' => 100 * ($daysAgo + 1)], 'cost_usd' => 0.001];
+        }
+        $session = statsSession('pro', 'fast', false, 600, $rows);
+        foreach ([0, 0, 1, 1, 2, 2] as $i => $daysAgo) {
+            AssistUsage::query()->where('suggestion_id', $session->id.'-'.$i)->update(['occurred_at' => now()->subDays($daysAgo)->subHour()]);
+        }
+        $zone = app(SettingsRepository::class)->displayTimezone();
+        $day = fn (int $ago): string => now($zone)->subDays($ago)->subHour()->toDateString();
+
+        $all = app(AssistStats::class)->between(now()->startOfMonth()->subMonth(), now()->addDay());
+        $cut = (new AssistStats(timedRows: 3))->between(now()->startOfMonth()->subMonth(), now()->addDay());
+
+        expect($all['timed_cut'])->toBeNull()->and(array_keys($all['daily']))->toBe([$day(2), $day(1), $day(0)])
+            ->and($cut['timed_cut'])->toBe($day(1))->and(array_keys($cut['daily']))->toBe([$day(1), $day(0)])
+            ->and($cut['daily'][$day(1)]['answer']['n'])->toBe(1)
+            // The calls and the cost still count every row.
+            ->and(collect($cut['routes'])->firstWhere('route', 'answer')['calls'])->toBe(6);
+
+        // The prepared answers are read on their own: cut at today, so today is the day that may be incomplete.
+        foreach (range(1, 4) as $i) {
+            AssistSuggestion::query()->create(['assist_session_id' => $session->id, 'suggestion_id' => "p-{$i}", 'kind' => 'prepared', 'model' => 'prepared',
+                'text' => 'Prepared words.', 'shown_at' => now()->subMinutes($i), 'e2e_ms' => 50 * $i]);
+        }
+        $cut = (new AssistStats(timedRows: 3))->between(now()->startOfMonth()->subMonth(), now()->addDay());
+        expect($cut['timed_cut'])->toBe(now($zone)->toDateString())
+            ->and(collect($cut['routes'])->firstWhere('route', 'prepared'))->toMatchArray(['calls' => 4, 'on_screen' => ['p50' => 100.0, 'p90' => 150.0, 'n' => 3]]);
     });
 
     it('gives cost per route per plan, and per budget: live, practice and prep', function () {
@@ -243,26 +285,38 @@ describe('speed and cost per route (V23-31)', function () {
         statsSession('pro', 'fast', false, 600, [
             ['route' => 'go_deeper', 'kind' => 'deeper', 'deeper_units' => 1, 'cost_usd' => 0.01],
             ['route' => 'go_deeper', 'kind' => 'deeper', 'deeper_units' => 2.5, 'model' => 'claude-opus-5-5', 'cost_usd' => 0.05],
+            // Screen help's Go deeper carries its units too (the relay's screen path).
+            ['route' => 'screen_go_deeper', 'kind' => 'screen_help', 'deeper_units' => 1, 'cost_usd' => 0.01],
+            ['route' => 'screen_go_deeper', 'kind' => 'screen_help', 'deeper_units' => 2.5, 'model' => 'claude-opus-5-5', 'cost_usd' => 0.05],
             // Never shown: no units, not counted.
             ['route' => 'go_deeper', 'kind' => 'deeper', 'outcome' => 'cancelled', 'cost_usd' => 0.01],
-            // An older relay: a Go deeper answered on Opus counts 2.5.
-            ['kind' => 'deeper', 'model' => 'claude-opus-5-5', 'cost_usd' => 0.05],
+            ['route' => 'screen_go_deeper', 'kind' => 'screen_help', 'outcome' => 'cancelled', 'cost_usd' => 0.01],
+            // An older relay: a Go deeper shown on the Best tier counts 2.5, on another tier 1, whatever its model.
+            ['kind' => 'deeper', 'mode' => 'best', 'model' => 'claude-sonnet-5-5', 'cost_usd' => 0.05],
+            ['kind' => 'deeper', 'mode' => 'standard', 'model' => 'claude-opus-5-5', 'cost_usd' => 0.05],
             ['kind' => 'screen_help', 'trigger' => 'screen_look', 'outcome' => 'done', 'cost_usd' => 0.01],
             ['kind' => 'screen_help', 'trigger' => 'screen_look', 'outcome' => 'error', 'cost_usd' => 0.01],
         ]);
         $trial = statsSession('pro', 'fast', false, 600, [['route' => 'go_deeper', 'kind' => 'deeper', 'deeper_units' => 1, 'cost_usd' => 0.01],
+            ['route' => 'screen_go_deeper', 'kind' => 'screen_help', 'deeper_units' => 1, 'cost_usd' => 0.01],
             ['kind' => 'screen_help', 'trigger' => 'screen_look', 'outcome' => 'partial', 'cost_usd' => 0.01]]);
         Workspace::query()->whereKey($trial->workspace_id)->update(['trial_started_at' => now()->subDays(3), 'trial_ends_at' => now()->addDays(4)]);
-        foreach ([['claude-sonnet-5-5', 'done', $trial->workspace_id], ['claude-opus-5-5', 'done', $trial->workspace_id], ['claude-haiku-5-5', 'error', $trial->workspace_id]] as $i => [$model, $outcome, $ws]) {
-            AssistUsage::query()->create(['assist_session_id' => null, 'workspace_id' => $ws, 'user_id' => $trial->user_id, 'plan' => 'pro',
-                'suggestion_id' => "prep-{$i}", 'provider' => 'anthropic', 'model' => $model, 'mode' => 'standard', 'kind' => 'prep_build', 'outcome' => $outcome,
+        // Trials over before the call: ended early (a plan was bought), and run out (the end noted later than it fell).
+        foreach ([[now()->subDays(3), now()->subHours(2), now()->addDays(4)], [now()->subDays(10), now(), now()->subDays(3)]] as [$started, $ended, $ends]) {
+            $over = statsSession('pro', 'fast', false, 600, [['route' => 'go_deeper', 'kind' => 'deeper', 'deeper_units' => 1, 'cost_usd' => 0.01]]);
+            Workspace::query()->whereKey($over->workspace_id)->update(['trial_started_at' => $started, 'trial_ended_at' => $ended, 'trial_ends_at' => $ends]);
+        }
+        // Get ready on the Best tier counts 2.5 (the tier is the record's mode), whatever the model; a failed build is none.
+        foreach ([['claude-sonnet-5-5', 'standard', 'done'], ['claude-sonnet-5-5', 'best', 'done'], ['claude-opus-5-5', 'light', 'error']] as $i => [$model, $tier, $outcome]) {
+            AssistUsage::query()->create(['assist_session_id' => null, 'workspace_id' => $trial->workspace_id, 'user_id' => $trial->user_id, 'plan' => 'pro',
+                'suggestion_id' => "prep-{$i}", 'provider' => 'anthropic', 'model' => $model, 'mode' => $tier, 'kind' => 'prep_build', 'outcome' => $outcome,
                 'input_tokens' => 0, 'cached_tokens' => 0, 'written_tokens' => 0, 'output_tokens' => 0, 'cost_usd' => 0.01, 'occurred_at' => now()->subHour()]);
         }
 
         $counts = app(AssistStats::class)->between(now()->startOfMonth(), now()->addDay())['counts'];
 
         expect($counts)->toBe([
-            'go_deeper' => ['all' => 7.0, 'trial' => 1.0],
+            'go_deeper' => ['all' => 14.5, 'trial' => 2.0],
             'screen_looks' => ['all' => 2.0, 'trial' => 1.0],
             'get_ready' => ['all' => 3.5, 'trial' => 3.5],
         ]);
@@ -289,6 +343,11 @@ describe('speed and cost per route (V23-31)', function () {
             AssistPrep::query()->withoutGlobalScopes()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'meeting_type' => 'interview',
                 'hint_level' => 'natural', 'mode' => 'fast', 'language_help' => 'off', 'status' => 'draft'])->forceFill(['prep_status' => 'failed', 'prep_error' => $code])->save();
         }
+        // A failed prep deleted since is not counted.
+        $gone = AssistPrep::query()->withoutGlobalScopes()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'meeting_type' => 'interview',
+            'hint_level' => 'natural', 'mode' => 'fast', 'language_help' => 'off', 'status' => 'draft']);
+        $gone->forceFill(['prep_status' => 'failed', 'prep_error' => 'prep_unavailable'])->save();
+        $gone->delete();
 
         $stats = app(AssistStats::class)->between(now()->startOfMonth(), now()->addDay());
 
@@ -329,6 +388,7 @@ describe('speed and cost per route (V23-31)', function () {
 
         Livewire::test(LiveAssistStats::class)->assertOk()
             ->assertSee('Speed and cost by route')->assertSee('Go deeper')->assertSee('900 ms')->assertSee('3,100 ms')->assertSee('1,350 ms')
+            ->assertSee('Measured, relay / apps')->assertSeeInOrder(['Answer', '1,350 ms', '1 / 1'])->assertDontSee('Timed from the newest')
             ->assertSee('First word by day')->assertSee('Cost by route and plan')->assertSee('Counted this period')->assertSee('2.5')
             ->assertSee('Refusals')->assertSee('cyber')
             ->assertDontSee('SECRET-WORDS-SAID')->assertDontSee('SECRET-SUGGESTION');

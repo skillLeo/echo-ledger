@@ -45,6 +45,13 @@ final class InterfaceFlags
      */
     public const CA_SCREEN_HELP = 'ca_screen_help';
 
+    /**
+     * Since 2.0.0-av (plan CA-A1, D1): the assistant's new name, "Call Assistant", where people see it ("Live Assist"
+     * without it; App\Support\AssistName). Off (the admin's lists) or everyone, like V21. The public website says the
+     * new name only once it is on for everyone.
+     */
+    public const CA_NAMES = 'ca_names';
+
     /** The nine console flags: "the new design" a person can try, and what `ui_design.current` reads. */
     public const CONSOLE = [
         'ui_v2.shell', 'ui_v2.home', 'ui_v2.library', 'ui_v2.recording_controls', 'ui_v2.after_call', 'ui_v2.live',
@@ -84,6 +91,8 @@ final class InterfaceFlags
         'call_rules' => 'Call rules: After each call and the rules per contact and app, kept for the whole account',
         // Since 2.0.0-au.
         'ca_screen_help' => 'Call Assistant: screen help (pictures of one window), and its looks on the meter',
+        // Since 2.0.0-av.
+        'ca_names' => 'Call Assistant: the new name in the apps and the console (the website once it is on for everyone)',
     ];
 
     /** @var array<string, InterfaceFlag>|null */
@@ -92,7 +101,7 @@ final class InterfaceFlags
     /** @return list<string> every flag, in the contract's order */
     public static function names(): array
     {
-        return [...self::UI_V2, self::LIVE_ASSIST, ...self::V21, self::CALL_RULES, self::CA_SCREEN_HELP];
+        return [...self::UI_V2, self::LIVE_ASSIST, ...self::V21, self::CALL_RULES, self::CA_SCREEN_HELP, self::CA_NAMES];
     }
 
     /** Whether [$flag] can be opt-in: only the design's ui_v2.* flags; live_assist and the v21 flags are off or everyone. */

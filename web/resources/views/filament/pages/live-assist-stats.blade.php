@@ -40,33 +40,38 @@
     @endphp
     <x-filament::section :heading="__('Speed and cost by route')" :description="__('First word p50 / p90: from the end of their question to the first word (the relay), and to the first word on screen (the apps).')" data-assist-routes>
         @if ($stats['routes'] === [])
-            <p style="margin:0;opacity:.7">{{ __('No Live Assist in this period.') }}</p>
+            <p style="margin:0;opacity:.7">{{ __('No Call Assistant in this period.') }}</p>
         @else
             <div style="overflow-x:auto"><table style="width:100%;font-size:.85rem;border-collapse:collapse">
                 <thead><tr style="text-align:left;opacity:.7"><th scope="col" style="padding:.5rem .75rem">{{ __('Route') }}</th>
                     <th scope="col" style="{{ $head }}">{{ __('First word, relay') }}</th><th scope="col" style="{{ $head }}">{{ __('On screen, apps') }}</th>
-                    <th scope="col" style="{{ $head }}">{{ __('Measured') }}</th><th scope="col" style="{{ $head }}">{{ __('Calls') }}</th><th scope="col" style="{{ $head }}">{{ __('Cost') }}</th></tr></thead>
+                    <th scope="col" style="{{ $head }}">{{ __('Measured, relay / apps') }}</th><th scope="col" style="{{ $head }}">{{ __('Calls') }}</th><th scope="col" style="{{ $head }}">{{ __('Cost') }}</th></tr></thead>
                 <tbody>
                 @foreach ($stats['routes'] as $row)
                     <tr><td style="{{ $cell }}">{{ $routeName($row['route']) }}</td>
                         <td style="{{ $num }}">{{ $pair($row['first_word']) }}</td><td style="{{ $num }}">{{ $pair($row['on_screen']) }}</td>
-                        <td style="{{ $num }}">{{ number_format($row['first_word']['n']) }}</td><td style="{{ $num }}">{{ number_format($row['calls']) }}</td>
+                        <td style="{{ $num }}">{{ number_format($row['first_word']['n']).' / '.number_format($row['on_screen']['n']) }}</td><td style="{{ $num }}">{{ number_format($row['calls']) }}</td>
                         <td style="{{ $num }}">{{ $usd($row['cost_usd']) }}</td></tr>
                 @endforeach
                 </tbody>
             </table></div>
+            @if ($stats['timed_cut'] !== null)
+                <p style="margin:.75rem 0 0;font-size:.8rem;opacity:.7" data-assist-timed-cut>{{ __('Timed from the newest :count calls only: :day may be incomplete and earlier days are left out.', ['count' => number_format(\App\Services\Assist\AssistStats::MAX_TIMED_ROWS), 'day' => \Illuminate\Support\Carbon::parse($stats['timed_cut'])->format('j M')]) }}</p>
+            @endif
         @endif
     </x-filament::section>
 
     @if ($stats['daily'] !== [])
-        <x-filament::section :heading="__('First word by day')" :description="__('p50 / p90 in ms from the relay, per route.')" collapsible data-assist-daily>
+        <x-filament::section :heading="__('First word by day')" :description="__('p50 / p90 in ms: from the relay per route, and on screen in the apps for every route together.')" collapsible data-assist-daily>
             <div style="overflow-x:auto"><table style="width:100%;font-size:.85rem;border-collapse:collapse">
                 <thead><tr style="text-align:left;opacity:.7"><th scope="col" style="padding:.5rem .75rem">{{ __('Day') }}</th>
-                    @foreach ($dailyRoutes as $r)<th scope="col" style="{{ $head }}">{{ $routeName($r) }}</th>@endforeach</tr></thead>
+                    @foreach ($dailyRoutes as $r)<th scope="col" style="{{ $head }}">{{ $routeName($r) }}</th>@endforeach
+                    <th scope="col" style="{{ $head }}">{{ __('On screen, apps') }}</th></tr></thead>
                 <tbody>
                 @foreach (array_reverse($stats['daily'], true) as $day => $byRoute)
                     <tr><td style="{{ $cell }}white-space:nowrap">{{ \Illuminate\Support\Carbon::parse($day)->format('j M') }}</td>
-                        @foreach ($dailyRoutes as $r)<td style="{{ $num }}white-space:nowrap">{{ isset($byRoute[$r]) ? $bare($byRoute[$r]) : '—' }}</td>@endforeach</tr>
+                        @foreach ($dailyRoutes as $r)<td style="{{ $num }}white-space:nowrap">{{ isset($byRoute[$r]) ? $bare($byRoute[$r]) : '—' }}</td>@endforeach
+                        <td style="{{ $num }}white-space:nowrap">{{ isset($stats['daily_on_screen'][$day]) ? $bare($stats['daily_on_screen'][$day]) : '—' }}</td></tr>
                 @endforeach
                 </tbody>
             </table></div>

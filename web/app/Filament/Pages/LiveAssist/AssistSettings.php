@@ -10,6 +10,7 @@ use App\Models\AssistPrep;
 use App\Models\User;
 use App\Services\Assist\AssistDefaults;
 use App\Services\Assist\AssistRecords;
+use App\Support\AssistName;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
@@ -55,7 +56,7 @@ class AssistSettings extends Page
     /** In the console's language (the new frame in Urdu); English reads as before. */
     public function getTitle(): string
     {
-        return __('Call Assistant settings');
+        return AssistName::t('Call Assistant settings');
     }
 
     public static function getNavigationLabel(): string
@@ -89,7 +90,7 @@ class AssistSettings extends Page
 
         return $schema->components([
             ...$sections,
-            Text::make(__("Call Assistant's shortcuts (help me now, shorter, hide the card and the rest) are set in the desktop app, under Settings → Shortcuts.")),
+            Text::make(AssistName::t("Call Assistant's shortcuts (help me now, shorter, hide the card and the rest) are set in the desktop app, under Settings → Shortcuts.")),
         ])->statePath('data')->disabled(fn (): bool => ! self::canChange());
     }
 
@@ -108,7 +109,7 @@ class AssistSettings extends Page
             return;
         }
         AssistDefaults::save($user, $this->form->getState());
-        Notification::make()->title(__('Call Assistant settings saved'))->success()->send();
+        Notification::make()->title(AssistName::t('Call Assistant settings saved'))->success()->send();
     }
 
     /**

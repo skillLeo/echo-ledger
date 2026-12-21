@@ -14,8 +14,8 @@ export const ASSIST_DIDNT_START = "Live Assist didn't start";
  */
 export function assistButtonFailure(e: unknown): { line: string; retry: boolean } | null {
   const code = (e as { code?: unknown } | null)?.code;
-  // Another click's start is under way: its card comes; nothing failed.
-  if (code === "session_active" || code === "assist_starting" || (typeof e === "string" && /session_active/.test(e))) return null;
+  // Another click's start is under way (its card comes), or this one was stopped while it waited: nothing failed.
+  if (code === "session_active" || quietStart(e) || (typeof e === "string" && /session_active/.test(e))) return null;
   if (code === "assist_plan") return { line: errorMessage(e), retry: false };
   return { line: ASSIST_DIDNT_START, retry: true };
 }
@@ -25,12 +25,21 @@ export function startingElsewhere(e: unknown): boolean {
   return (e as { code?: unknown } | null)?.code === "assist_starting";
 }
 
-/** `start`, where a refusal because another start is under way is no failure (its card comes). */
+/**
+ * A start that ended with nothing to say (pure): another start under way (its card comes), or this one stopped while
+ * it waited for the server's busy minute (Stop, End, Live Assist turned off; CA-A9).
+ */
+export function quietStart(e: unknown): boolean {
+  const code = (e as { code?: unknown } | null)?.code;
+  return code === "assist_starting" || code === "assist_start_stopped";
+}
+
+/** `start`, where a refusal because another start is under way, or a start stopped while it waited, is no failure. */
 export async function unlessStarting<T>(start: () => Promise<T>): Promise<T | undefined> {
   try {
     return await start();
   } catch (e) {
-    if (startingElsewhere(e)) return undefined;
+    if (quietStart(e)) return undefined;
     throw e;
   }
 }

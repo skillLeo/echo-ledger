@@ -24,6 +24,7 @@ fn tree(pid: u32, name: &str, render: bool, titles: &[&str]) -> TreeAudio {
         render_active: render,
         titles: titles.iter().map(|t| t.to_string()).collect(),
         urls: Vec::new(),
+        test_page: false,
     }
 }
 

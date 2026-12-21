@@ -20,7 +20,7 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 /*
  * PR-H02 and PR-H09 in the console. The account menu has Send feedback (a small window: the kind as chips, the words,
  * Send) and WhatsApp support (the support number's wa.me link in a new tab; gone when the server has no number).
- * Settings › Profile has the month's meter: "52 of 120 free minutes left this month" with a thin bar, "Call Assistant:
+ * Settings › Profile has the month's meter: "52 of 120 free minutes left this month" with a thin bar, "Live Assist:
  * 12 of 15 minutes left", the day both start again and, on Free, Upgrade. A plan without a limit has no bar and no
  * "left". English and Urdu.
  */
@@ -52,7 +52,7 @@ function meterText(string $html): string
     return str_replace(["\u{2068}", "\u{2069}"], '', html_entity_decode($html, ENT_QUOTES));
 }
 
-/** The owner on Free with [$limit] minutes, [$used] of them used, and [$assistSeconds] of live Call Assistant used. */
+/** The owner on Free with [$limit] minutes, [$used] of them used, and [$assistSeconds] of live Live Assist used. */
 function meterOnFree(int $limit, int $used, int $assistSeconds): void
 {
     $owner = test()->owner;
@@ -134,7 +134,7 @@ it('shares the 10 an hour with the apps and says when to try again', function ()
     expect(AppFeedback::query()->count())->toBe(10);
 });
 
-it('shows the month\'s meter on Settings › Profile: minutes left of Free\'s, a thin bar, Call Assistant, the reset day and Upgrade', function () {
+it('shows the month\'s meter on Settings › Profile: minutes left of Free\'s, a thin bar, Live Assist, the reset day and Upgrade', function () {
     $this->travelTo(now()->setDate(2026, 12, 18)->setTime(10, 0));
     meterOnFree(120, 68, 3 * 60);
     meterConsole();
@@ -143,7 +143,7 @@ it('shows the month\'s meter on Settings › Profile: minutes left of Free\'s, a
     expect($html)->toContain('data-setting="profile.meter"');
     $text = meterText($html);
     expect($text)->toContain('52 of 120 free minutes left this month')
-        ->toContain('Call Assistant: 12 of 15 minutes left')
+        ->toContain('Live Assist: 12 of 15 minutes left')
         ->and(preg_match('~<span class="el-meter-reset">(.*?)</span>~s', $html, $reset))->toBe(1)
         ->and(meterText($reset[1]))->toBe('Resets 1 Jan 2027')
         ->and($html)->toMatch('~<span class="el-meter-bar" role="progressbar"[^>]*aria-valuenow="68" aria-valuemin="0" aria-valuemax="120"~')
@@ -157,9 +157,9 @@ it('shows the meter in Urdu', function () {
     $text = meterText((string) $this->get('/app/settings/profile')->assertOk()->getContent());
 
     expect($text)->toContain(meterText(__(':left of :limit free minutes left this month', ['left' => '52', 'limit' => '120'], 'ur')))
-        ->toContain(meterText(__('Call Assistant: :left of :limit minutes left', ['left' => '12', 'limit' => '15'], 'ur')))
+        ->toContain(meterText(__('Live Assist: :left of :limit minutes left', ['left' => '12', 'limit' => '15'], 'ur')))
         ->and(__(':left of :limit free minutes left this month', [], 'ur'))->not->toBe(':left of :limit free minutes left this month')
-        ->and(__('Call Assistant: :left of :limit minutes left', [], 'ur'))->not->toBe('Call Assistant: :left of :limit minutes left');
+        ->and(__('Live Assist: :left of :limit minutes left', [], 'ur'))->not->toBe('Live Assist: :left of :limit minutes left');
 });
 
 it('has no bar and no "left" on a plan without a minutes limit, and no Upgrade off Free', function () {
@@ -175,7 +175,7 @@ it('has no bar and no "left" on a plan without a minutes limit, and no Upgrade o
     $meter = meterText($card[0] ?? '');
 
     expect($meter)->toContain('340 minutes used this month')->not->toContain('free minutes left')
-        ->and($meter)->toContain('Call Assistant:')
+        ->and($meter)->toContain('Live Assist:')
         ->and(substr_count($card[0] ?? '', 'role="progressbar"'))->toBe(1)
         ->and($card[0] ?? '')->not->toContain('data-meter-upgrade');
 });
@@ -218,7 +218,7 @@ function meterScreenHelpOn(): void
     app(InterfaceFlags::class)->set(InterfaceFlags::CA_SCREEN_HELP, true, 0, [], [], 'everyone');
 }
 
-it('says Call Assistant has no time limit for the super admin, with no bar for it, in English and Urdu', function (string $language) {
+it('says Live Assist has no time limit for the super admin, with no bar for it, in English and Urdu', function (string $language) {
     $this->owner->forceFill(['is_super_admin' => true])->save();
     meterScreenHelpOn();
     meterOnFree(120, 68, 3 * 3600 + 900);
@@ -227,11 +227,11 @@ it('says Call Assistant has no time limit for the super admin, with no bar for i
     preg_match('~<section[^>]*data-setting="profile.meter".*?</section>~s', $html, $card);
     $meter = meterText($card[0] ?? '');
 
-    expect($meter)->toContain(meterText(__('Call Assistant: No time limit', [], $language)))
-        ->not->toContain(meterText(__('Call Assistant: :left of :limit minutes left', ['left' => '180', 'limit' => '180'], $language)))
+    expect($meter)->toContain(meterText(__('Live Assist: No time limit', [], $language)))
+        ->not->toContain(meterText(__('Live Assist: :left of :limit minutes left', ['left' => '180', 'limit' => '180'], $language)))
         // Nor for Screen help's looks (CA-A10).
         ->toContain(meterText(__('Screen help: No limit', [], $language)))
-        // The minutes' bar only: none for Call Assistant or Screen help.
+        // The minutes' bar only: none for Live Assist or Screen help.
         ->and(substr_count($card[0] ?? '', 'role="progressbar"'))->toBe(1);
 })->with(['en', 'ur']);
 
@@ -257,19 +257,44 @@ it('shows Screen help\'s looks left this month with a bar, from the same numbers
         ->and(__('Screen help: No limit', [], 'ur'))->not->toBe('Screen help: No limit');
 })->with(['en', 'ur']);
 
+it('names the assistant on the meter as the ca_names flag says for the person, in English and Urdu', function (string $language) {
+    meterOnFree(120, 68, 3 * 60);
+    meterConsole($language);
+    $card = function (): string {
+        SettingsContext::forget();
+        preg_match('~<section[^>]*data-setting="profile.meter".*?</section>~s', (string) $this->get('/app/settings/profile')->assertOk()->getContent(), $card);
+
+        return $card[0] ?? '';
+    };
+    $words = fn (string $key): string => meterText(__($key, ['left' => '12', 'limit' => '15'], $language));
+
+    // Off for them: the old name, the new one nowhere (Free's 15 minutes, 3 used).
+    $old = $card();
+    expect(meterText($old))->toContain($words('Live Assist: :left of :limit minutes left'))
+        ->not->toContain('Call Assistant')->not->toContain('کال اسسٹنٹ')
+        ->and($old)->toContain('aria-label="'.e(__('Live Assist this month', [], $language)).'"');
+
+    // On their list: the new name, the old one nowhere.
+    app(InterfaceFlags::class)->set(InterfaceFlags::CA_NAMES, false, 0, [], [$this->owner->id]);
+    $new = $card();
+    expect(meterText($new))->toContain($words('Call Assistant: :left of :limit minutes left'))
+        ->not->toContain('Live Assist')->not->toContain('لائیو اسسٹ')
+        ->and($new)->toContain('aria-label="'.e(__('Call Assistant this month', [], $language)).'"');
+})->with(['en', 'ur']);
+
 it('leaves Screen help off the meter until its flag is on for the person', function () {
     $pro = Plan::query()->where('key', 'pro')->firstOrFail();
     Workspace::query()->whereKey($this->owner->current_workspace_id)->update(['plan_id' => $pro->id, 'plan_expires_at' => now()->addMonth()]);
     meterConsole();
     $html = (string) $this->get('/app/settings/profile')->assertOk()->getContent();
     preg_match('~<section[^>]*data-setting="profile.meter".*?</section>~s', $html, $card);
-    expect(meterText($card[0] ?? ''))->toContain('Call Assistant:')->not->toContain('Screen help');
+    expect(meterText($card[0] ?? ''))->toContain('Live Assist:')->not->toContain('Screen help');
 
     meterScreenHelpOn();
     SettingsContext::forget();
     $html = (string) $this->get('/app/settings/profile')->assertOk()->getContent();
     preg_match('~<section[^>]*data-setting="profile.meter".*?</section>~s', $html, $card);
-    // Pro's minutes, Call Assistant and now Screen help, each with its bar.
+    // Pro's minutes, Live Assist and now Screen help, each with its bar.
     expect(meterText($card[0] ?? ''))->toContain('Screen help: 60 of 60 looks left')
         ->and(substr_count($card[0] ?? '', 'role="progressbar"'))->toBe(3);
 });
