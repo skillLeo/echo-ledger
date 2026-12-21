@@ -107,11 +107,11 @@ fn is_device_name(part: &str) -> bool {
 }
 
 /// A path the relay named, made safe to join to the folder (pure): relative, `/` or `\` between parts; no root, drive,
-/// UNC path, stream (`:`) or control character; no `..`; no part Windows would read differently (ending in a dot or a
+/// UNC path, stream (`:`), home folder (`~`) or control character; no `..`; no part Windows would read differently (ending in a dot or a
 /// space, a device name like `CON.txt`); no part in a left-out folder, whatever its case; and no secret's name.
 /// `None` otherwise.
 pub fn safe_relative(path: &str) -> Option<PathBuf> {
-    if path.is_empty() || path.starts_with(['/', '\\']) || path.contains(':') || path.chars().any(char::is_control) {
+    if path.is_empty() || path.starts_with(['/', '\\', '~']) || path.contains(':') || path.chars().any(char::is_control) {
         return None;
     }
     let parts: Vec<&str> = path.split(['/', '\\']).filter(|p| !p.is_empty() && *p != ".").collect();
@@ -665,7 +665,7 @@ impl Folder {
                 (edit.find.clone(), edit.replace.clone())
             };
             match text.matches(find.as_str()).count() {
-                0 => return Err("A file has changed since, so nothing was written.".to_string()),
+                0 => return Err(CHANGED_SINCE.to_string()),
                 1 => *text = text.replacen(find.as_str(), &replace, 1),
                 _ => return Err("The text to change is in a file more than once, so nothing was written.".to_string()),
             }
@@ -679,9 +679,23 @@ impl Folder {
     }
 
     /// What Apply would write, as the panel shows it before Apply: each file touched, new or changed, as a diff of its
-    /// text now and after ([`diff_lines`]); or the reason it can't be applied as the files are now. Nothing is written.
-    pub fn preview(&self, edits: &[Edit]) -> Result<Vec<FileChange>, String> {
-        Ok(self.planned(edits)?.into_iter().map(|p| FileChange::of(p.path, p.before.as_deref(), &p.after)).collect())
+    /// text now and after ([`FileChange`]), and the hash [`Folder::apply_shown`] must name; or the reason it can't be
+    /// applied as the files are now. Nothing is written.
+    pub fn preview(&self, edits: &[Edit]) -> Result<Shown, String> {
+        let planned = self.planned(edits)?;
+        let hash = shown_hash(edits, &planned);
+        Ok(Shown { hash, files: planned.into_iter().map(|p| FileChange::of(p.path, p.before.as_deref(), &p.after)).collect() })
+    }
+
+    /// The person's Apply of the change the panel showed: only while every file it touches is still as it was then
+    /// (`shown`, the preview's [`Shown::hash`]); a file saved since, even one the edits still fit, is never written
+    /// over. Then as [`Folder::apply`].
+    pub fn apply_shown(&self, edits: &[Edit], id: &str, shown: &str) -> Result<Applied, String> {
+        let planned = self.planned(edits)?;
+        if shown_hash(edits, &planned) != shown {
+            return Err(CHANGED_SINCE.to_string());
+        }
+        self.write_planned(planned, id)
     }
 
     /// Writes the edits, all or none: first a copy of every file it replaces into `.echoledger/undo/<time>-<id>/`
@@ -721,7 +735,7 @@ impl Folder {
             if let Some(before) = &planned.before {
                 // Changed by someone else since it was checked: the edits were made for the text it had.
                 let copied = if fs::read_to_string(&planned.full).ok().as_deref() != Some(before.as_str()) {
-                    Err("A file has changed since, so nothing was written.".to_string())
+                    Err(CHANGED_SINCE.to_string())
                 } else {
                     let rel = safe_relative(&planned.path).ok_or_else(|| "The project folder can't be written.".to_string());
                     rel.and_then(|rel| create_safely(&self.root, &undo_dir.join(rel), before))
@@ -841,6 +855,42 @@ impl Folder {
     fn relative(&self, full: &Path) -> String {
         full.strip_prefix(&self.root).map(|p| p.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")).unwrap_or_default()
     }
+}
+
+/// Apply's line when a file is no longer as it was checked or shown.
+pub const CHANGED_SINCE: &str = "A file has changed since, so nothing was written.";
+
+/// A change as the panel shows it before Apply ([`Folder::preview`]): each file's diff, and the hash Apply names.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Shown {
+    pub hash: String,
+    pub files: Vec<FileChange>,
+}
+
+/// The hash of a change as shown (pure): every edit, and every file it touches with its text then (none for a new
+/// file), SHA-256. The same edits on a file saved since give another hash.
+fn shown_hash(edits: &[Edit], planned: &[Planned]) -> String {
+    let mut ctx = ring::digest::Context::new(&ring::digest::SHA256);
+    let mut part = |text: &str| {
+        ctx.update(&(text.len() as u64).to_le_bytes());
+        ctx.update(text.as_bytes());
+    };
+    for e in edits {
+        part(&e.path);
+        part(&e.find);
+        part(&e.replace);
+    }
+    for p in planned {
+        part(&p.path);
+        match &p.before {
+            Some(before) => {
+                part("file");
+                part(before);
+            }
+            None => part("new"),
+        }
+    }
+    ctx.finish().as_ref().iter().take(16).map(|b| format!("{b:02x}")).collect()
 }
 
 /// What one Apply wrote, and what it replaced (none for a new file); `snapshot` names its undo copy's folder in
@@ -1238,7 +1288,8 @@ mod tests {
             Edit { path: "routes/web.php".into(), find: "Route::get('/dashboard'".into(), replace: "Route::get('/home'".into() },
             Edit { path: "app/Policies/TeamPolicy.php".into(), find: String::new(), replace: "<?php\nclass TeamPolicy {}\n".into() },
         ];
-        let preview = folder.preview(&edits).unwrap();
+        let shown = folder.preview(&edits).unwrap();
+        let preview = &shown.files;
         assert_eq!(preview[0].path, "routes/web.php");
         assert_eq!((preview[0].new, preview[0].added, preview[0].removed), (false, 1, 1));
         assert_eq!(
@@ -1251,6 +1302,11 @@ mod tests {
         );
         assert_eq!((preview[1].new, preview[1].added, preview[1].removed, preview[1].lines.len()), (true, 2, 0, 2));
         assert_eq!(everything_under(&root, &root.join(".none")), before, "a preview writes nothing");
+        assert_eq!(folder.preview(&edits).unwrap().hash, shown.hash, "the same files, the same hash");
+        // Saved since it was shown (the edit still fits): another hash, and Apply as shown is refused.
+        fs::write(root.join("routes/web.php"), format!("{}// mine\n", fs::read_to_string(root.join("routes/web.php")).unwrap())).unwrap();
+        assert_ne!(folder.preview(&edits).unwrap().hash, shown.hash);
+        assert_eq!(folder.apply_shown(&edits, "sh-1", &shown.hash).unwrap_err(), CHANGED_SINCE);
         let stale = Edit { path: "routes/web.php".into(), find: "Route::post".into(), replace: "x".into() };
         assert_eq!(folder.preview(&[stale]).unwrap_err(), "A file has changed since, so nothing was written.");
     }
@@ -1384,7 +1440,7 @@ mod tests {
 
     #[test]
     fn paths_from_the_relay_stay_inside_the_folder() {
-        for bad in ["/etc/passwd", "..\\..\\x", "app/../../x", "C:\\Windows\\x", "", ".env", "config/.env.production", "node_modules/x.js", "keys/server.pem"] {
+        for bad in ["/etc/passwd", "..\\..\\x", "app/../../x", "C:\\Windows\\x", "", ".env", "config/.env.production", "node_modules/x.js", "keys/server.pem", "~/.ssh/config", "~"] {
             assert_eq!(safe_relative(bad), None, "{bad}");
         }
         assert_eq!(safe_relative("app\\Http/./Kernel.php"), Some(["app", "Http", "Kernel.php"].iter().collect()));

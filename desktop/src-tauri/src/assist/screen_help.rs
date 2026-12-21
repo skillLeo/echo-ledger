@@ -1707,7 +1707,8 @@ pub fn check(app: &AppHandle, request_id: &str) -> Option<String> {
     }
 }
 
-/// What Apply would write for an answer, before it is applied (the panel's diff), with the hash Apply names.
+/// What Apply would write for an answer, before it is applied (the panel's diff), with the hash Apply names: the
+/// edits' and every file's as shown ([`super::project::Folder::preview`]).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Preview {
     pub hash: String,
@@ -1721,28 +1722,26 @@ pub struct Preview {
 pub fn preview(app: &AppHandle, request_id: &str) -> AppResult<Preview> {
     folder_allowed(app)?;
     let (folder, edits) = folder_and_edits(app, request_id)?;
-    let hash = edits_hash(&edits);
     Ok(match folder.preview(&edits) {
-        Ok(files) => Preview { hash, files, reason: None },
-        Err(reason) => Preview { hash, files: Vec::new(), reason: Some(reason) },
+        Ok(shown) => Preview { hash: shown.hash, files: shown.files, reason: None },
+        Err(reason) => Preview { hash: String::new(), files: Vec::new(), reason: Some(reason) },
     })
 }
 
 /// The person's Apply: the answer's edits written to the connected folder, all or none, after a copy of every file
-/// they replace in `.echoledger/undo/` (Undo puts it back).
+/// they replace in `.echoledger/undo/` (Undo puts it back). `shown` is the hash of the diff the panel showed
+/// ([`preview`]): a file saved since it was shown is never written over.
 pub fn apply(app: &AppHandle, request_id: &str, shown: &str, confirmed: bool) -> AppResult<Vec<String>> {
     if !valid_id(request_id) {
         return Err(AppError::msg(NOTHING_TO_APPLY));
     }
     folder_allowed(app)?;
-    let (folder, _) = folder_and_edits(app, request_id)?;
-    // Exactly the files the panel showed: their hash must match.
-    let edits = current(app).to_apply(request_id, shown).map_err(AppError::msg)?;
+    let (folder, edits) = folder_and_edits(app, request_id)?;
     // A file tools run on their own, or a dot file: only after the person's second click.
     if !confirmed && super::project::edits_need_confirm(&edits) {
         return Err(AppError::msg(CONFIRM));
     }
-    let applied = folder.apply(&edits, request_id).map_err(AppError::msg)?;
+    let applied = folder.apply_shown(&edits, request_id, shown).map_err(AppError::msg)?;
     let written = applied.written();
     {
         let mut h = current(app);
