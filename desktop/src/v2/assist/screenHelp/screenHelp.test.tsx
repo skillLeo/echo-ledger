@@ -351,7 +351,7 @@ describe("the screen help panel", () => {
       "The code may be cut off: ask again for the rest", CONFIRM_LINE, "Apply anyway", "They asked about the screen. Press Look at screen (:keys).",
       "They asked about the screen. Press Look at screen.", "Live Assist is reconnecting. Try again in a moment.", "A file can't be read, so nothing was written.", "You've used this call's Go deeper looks. Plain looks still work.",
       "The pinned files are too large. Unpin some, then try again.", "Goes with your next question and uses one Go deeper", SECRET_QUESTION, "Send anyway", UNREAD_QUESTION, HELP_KEYS_TAKEN, "Don't send",
-      "Screen help is off on test and exam pages.", "The change differs from the one shown. Look at it again, then apply.", "A new file already exists, so nothing was written.",
+      "Screen help is off on test and exam pages.", "Couldn't check the meeting window. Try again.", "The change differs from the one shown. Look at it again, then apply.", "A new file already exists, so nothing was written.",
       "A file has changed since, so nothing was undone.", "Allow screen capture for EchoLedger in System Settings.", SWITCH_LINE,
     ];
     expect(core.filter((line) => !catalogue[line])).toEqual([]);

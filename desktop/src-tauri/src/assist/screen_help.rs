@@ -31,6 +31,7 @@ use super::project::{Applied, Folder, Hit};
 use super::protocol::{ClientMessage, Edit, EndStatus, ScreenAnswer, ScreenFile, ScreenFrame, ScreenHelp, ScreenProject, ServerMessage, SuggestionKind};
 use crate::error::{AppError, AppResult};
 use crate::screens::detect::Luma;
+use crate::screens::ocr::Pixels;
 use crate::screens::platform::{Frame, Pickable, ScreenSystem, SysWindow, Target};
 
 /// The panel's state, sent to the card whenever it changes.
@@ -88,6 +89,9 @@ pub const ASSESSMENT_SITES: [&str; 14] = [
     "mettl.com", "karat.com", "imocha.io", "examity.com", "proctoru.com", "honorlock.com",
 ];
 pub const ASSESSMENT_REFUSED: &str = "Screen help is off on test and exam pages.";
+
+/// A meeting window whose text couldn't be read: it may show a test page, so it is not sent.
+pub const UNREAD_MEETING: &str = "Couldn't check the meeting window. Try again.";
 
 /// Whether a window's title names a test or exam site (pure): its address, or the site's name as a whole word
 /// ("HackerRank", "CoderPad"); LeetCode only with "assessment".
@@ -1032,11 +1036,11 @@ pub fn pick_with_system(app: &AppHandle) -> AppResult<HelpState> {
     }
 }
 
-/// The window to capture now: a picked window still there (with its title now), or the meeting window found again.
-fn resolve(app: &AppHandle, picked: &Picked) -> Result<(Target, Picked), &'static str> {
+/// The window to capture now, among the windows just listed ([`listed`]): a picked window still there (with its title
+/// now), or the meeting window found again.
+fn resolve(app: &AppHandle, picked: &Picked, (windows, listed): &(Vec<SysWindow>, Vec<Pickable>)) -> Result<(Target, Picked), &'static str> {
     let state = app.state::<crate::AppState>();
     let excluded = excluded(app);
-    let (windows, listed) = listed(app);
     match picked.kind {
         Kind::Window => {
             if windows.iter().any(|w| w.id == picked.id && crate::screens::privacy::is_excluded(&w.facts.process, &excluded)) {
@@ -1064,23 +1068,20 @@ fn resolve(app: &AppHandle, picked: &Picked) -> Result<(Target, Picked), &'stati
     }
 }
 
-/// The content area of a frame at its full size as a JPEG (in memory), for the text on it to be read before the picture
-/// is made smaller; none when it can't be encoded.
-fn full_size_jpeg(frame: &Frame) -> Option<Vec<u8>> {
-    let (x, y, w, h) = content_area(frame);
-    let area = frame.bgra.get(y as usize * frame.stride + x as usize * 4..)?;
-    let rgb = crate::screens::encode::bgra_to_rgb(area, w, h, frame.stride, w, h);
-    let mut jpeg = Vec::new();
-    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90);
-    image::ImageEncoder::write_image(encoder, &rgb, w, h, image::ExtendedColorType::Rgb8).ok()?;
-    Some(jpeg)
+/// The content area of a frame at its full size, where the capture holds it (nothing copied or encoded), for the text on
+/// it to be read before the picture is made smaller.
+fn content_pixels(frame: &Frame) -> Pixels<'_> {
+    let (x, y, width, height) = content_area(frame);
+    let bgra = frame.bgra.get(y as usize * frame.stride + x as usize * 4..).unwrap_or_default();
+    Pixels { bgra, width, height, stride: frame.stride }
 }
 
 /// One look up to the moment it would go (blocking: captures, reads and encodes; never writes anything anywhere):
 /// a test or exam page is refused (the window's title and app, the picked browser window's tab, `tab_on_test`, then the
 /// text read on the full-size picture); the text, the question and the pinned files are checked for a secret's strong shape; the picture
 /// goes out at most 1,280 px wide (Look closer: 1,920). `window` is the window found again now with its target; none for
-/// a question without a picture. `read_text` reads the whole text on a picture (none: it couldn't be read).
+/// a question without a picture. `read_text` reads the whole text on the captured pixels (none: it couldn't be read); a
+/// meeting window whose text couldn't be read is refused, any other window asks first.
 #[allow(clippy::too_many_arguments)]
 pub fn take_look(
     system: &dyn ScreenSystem,
@@ -1090,7 +1091,7 @@ pub fn take_look(
     names: &[String],
     project: Option<ScreenProject>,
     closer: bool,
-    read_text: &dyn Fn(&[u8]) -> Option<String>,
+    read_text: &dyn Fn(Pixels) -> Option<String>,
 ) -> Looked {
     use crate::screens::secrets::looks_secret;
     let mut luma = None;
@@ -1104,9 +1105,13 @@ pub fn take_look(
             let Ok(frame) = capture(system, target, Duration::from_secs(3)) else { return Looked::Refused(CAPTURE_FAILED) };
             luma = Luma::from_bgra(&frame.bgra, frame.width as usize, frame.height as usize, frame.stride);
             // Read from the full-size picture, before it is made smaller (small text stays readable).
-            let read = full_size_jpeg(&frame).and_then(|jpeg| read_text(&jpeg));
+            let read = read_text(content_pixels(&frame));
             if at_assessment("", "", false, read.as_deref()) {
                 return Looked::Refused(ASSESSMENT_REFUSED);
+            }
+            // The meeting window may show the other side's test page: unchecked, it never goes.
+            if read.is_none() && picked.kind == Kind::Meeting {
+                return Looked::Refused(UNREAD_MEETING);
             }
             text = Some(read);
             match encode_at(&frame, MAX_IMAGE, if closer { CLOSER_WIDTH } else { MAX_WIDTH }) {
@@ -1251,11 +1256,13 @@ pub fn look_with(app: &AppHandle, _trigger: Trigger, question: &str, how: Look) 
             if !permission(app) {
                 return fail(ALLOW_CAPTURE);
             }
-            let (target, now) = match resolve(app, picked) {
+            // Listed once: the same windows find the picked one and its browser.
+            let windows = listed(app);
+            let (target, now) = match resolve(app, picked, &windows) {
                 Ok(found) => found,
                 Err(why) => return fail(why),
             };
-            let tab_on_test = tab_on_test_site(app, &listed(app).0, &now);
+            let tab_on_test = tab_on_test_site(app, &windows.0, &now);
             (Some((target, now)), tab_on_test)
         }
     };
@@ -1264,7 +1271,7 @@ pub fn look_with(app: &AppHandle, _trigger: Trigger, question: &str, how: Look) 
     let names = folder.as_ref().map(|f| f.names_for(question, &title, &pinned)).unwrap_or_default();
     let project = folder.as_ref().map(|f| ScreenProject { connected: true, files: pinned_files(f.read_all(&pinned)) });
     let app_state = app.state::<crate::AppState>();
-    let looked = take_look(app_state.screens.system(), found.as_ref().map(|(t, p)| (*t, p)), tab_on_test, question, &names, project, how.closer, &crate::screens::ocr::read_picture_whole);
+    let looked = take_look(app_state.screens.system(), found.as_ref().map(|(t, p)| (*t, p)), tab_on_test, question, &names, project, how.closer, &crate::screens::ocr::read_pixels_whole);
     match looked {
         Looked::Refused(why) => fail(why),
         // A password or a key, or text that couldn't be checked: the card asks before anything goes.
@@ -1454,6 +1461,13 @@ pub fn lets_go_at_end(following: Option<&str>, ended: &str, held_by_following: b
     following.is_none_or(|id| id == ended) || !held_by_following
 }
 
+/// Whether the sampling of call `sampled`, just stopped, lets go of the call's keys (pure): whenever screen help is off
+/// in that same call, whatever Look at screen's keys showed (Help me now's may be held while Look at screen's are taken
+/// or cleared); never a newer call's.
+pub fn lets_go_after_sampling(following: Option<&str>, sampled: Option<&str>, on: bool) -> bool {
+    following == sampled && !on
+}
+
 /// Session `id` ended: everything of its screen help is forgotten (a look held for Send anyway too), and the call's keys
 /// let go, also when screen help never followed this session.
 pub fn session_ended(app: &AppHandle, id: &str) {
@@ -1509,12 +1523,12 @@ fn start_sampling(app: &AppHandle) {
         .name("screen-help".into())
         .spawn(move || {
             run(&app, session.as_deref());
-            // The shortcut is let go only when this call's screen help still holds it.
-            let owned = {
+            // Both keys go when this call's screen help is off, whatever Look at screen's keys showed.
+            let off = {
                 let h = current(&app);
-                h.session() == session.as_deref() && h.hotkey.is_some() && !h.is_on()
+                lets_go_after_sampling(h.session(), session.as_deref(), h.is_on())
             };
-            if owned {
+            if off {
                 let_go_hotkey(&app);
             }
         })
@@ -1554,7 +1568,7 @@ fn run(app: &AppHandle, session: Option<&str>) {
         };
         let Some(picked) = picked else { continue };
         let cached = resolved.as_ref().filter(|(p, _, _, at)| *p == picked && at.elapsed() < RELIST_EVERY).map(|(_, id, title, _)| (*id, title.clone()));
-        let target = match cached.clone().map(Ok).unwrap_or_else(|| resolve(app, &picked).and_then(|(t, now)| match t {
+        let target = match cached.clone().map(Ok).unwrap_or_else(|| resolve(app, &picked, &listed(app)).and_then(|(t, now)| match t {
             Target::Window(id) => Ok((id, now.title)),
             Target::Display(_) => Err(WINDOW_GONE),
         })) {
@@ -1944,9 +1958,8 @@ mod tests {
         let look = |text: Option<&str>, question: &str, closer: bool| {
             let text = text.map(str::to_string);
             let sizes = std::cell::RefCell::new(Vec::new());
-            let read = |jpeg: &[u8]| {
-                let image = image::load_from_memory(jpeg).unwrap();
-                sizes.borrow_mut().push(image.width());
+            let read = |pixels: Pixels| {
+                sizes.borrow_mut().push(pixels.width);
                 text.clone()
             };
             let looked = take_look(&system, Some((Target::Window(1), &window)), false, question, &[], None, closer, &read);
@@ -1965,11 +1978,17 @@ mod tests {
         assert!(matches!(look(Some(&long), "", false).0, Looked::AskFirst(Ask::Secret, _)));
         // Text that couldn't be read is never sent unchecked.
         assert!(matches!(look(None, "", false).0, Looked::AskFirst(Ask::Unread, _)));
+        // The meeting window may show the other side's test page: unread, it is refused, never offered to send.
+        let meeting = Picked { kind: Kind::Meeting, id: 1, title: "Zoom Meeting".into(), app: "zoom.us".into() };
+        let unread = |_: Pixels| -> Option<String> { None };
+        assert!(matches!(take_look(&system, Some((Target::Window(1), &meeting)), false, "", &[], None, false, &unread), Looked::Refused(UNREAD_MEETING)));
+        let read = |_: Pixels| Some("fn main() {}".to_string());
+        assert!(matches!(take_look(&system, Some((Target::Window(1), &meeting)), false, "", &[], None, false, &read), Looked::Ready(_)));
         // A test site's host on the picture: refused, nothing held.
         assert!(matches!(look(Some("www.hackerrank.com/tests/x"), "", false).0, Looked::Refused(ASSESSMENT_REFUSED)));
         // The window's title, before anything is captured.
         let exam = Picked { title: "CoderPad Interview".into(), ..editor_window() };
-        let never = |_: &[u8]| -> Option<String> { panic!("never captured") };
+        let never = |_: Pixels| -> Option<String> { panic!("never captured") };
         assert!(matches!(take_look(&system, Some((Target::Window(1), &exam)), false, "", &[], None, false, &never), Looked::Refused(ASSESSMENT_REFUSED)));
         // A typed question alone: no picture, no text to read.
         assert!(matches!(take_look(&system, None, false, "Write a query for unpaid orders", &[], None, false, &never), Looked::Ready(_)));
@@ -1979,7 +1998,7 @@ mod tests {
     fn send_anyway_sends_exactly_the_held_look_and_nothing_once_it_is_dropped() {
         let system = Shows(640, 400);
         let window = editor_window();
-        let read = |_: &[u8]| Some(format!("{}_{}_{}", "sk", "live", "0123456789abcdefghij"));
+        let read = |_: Pixels| Some(format!("{}_{}_{}", "sk", "live", "0123456789abcdefghij"));
         let Looked::AskFirst(ask, ready) = take_look(&system, Some((Target::Window(1), &window)), false, "Why does this fail?", &[], None, true, &read) else { panic!() };
         let sent = ClientMessage::ScreenHelp(Box::new(request("Why does this fail?", None, None, &[], None))).frame(1);
         let mut h = on_helper();
@@ -2069,6 +2088,14 @@ mod tests {
         assert!(lets_go_at_end(Some("a"), "a", true));
         assert!(lets_go_at_end(Some("old"), "a", false));
         assert!(!lets_go_at_end(Some("b"), "a", true), "a newer call holds them");
+        // The sampling stops: both keys go whenever this call's screen help is off, also when Look at screen's keys
+        // were taken or cleared (Help me now's may still be held); never while it is on, never a newer call's.
+        assert!(lets_go_after_sampling(Some("a"), Some("a"), false));
+        assert!(!lets_go_after_sampling(Some("a"), Some("a"), true));
+        assert!(!lets_go_after_sampling(Some("b"), Some("a"), false));
+        let source = include_str!("screen_help.rs");
+        let thread = &source[source.find("fn start_sampling").unwrap()..source.find("fn run(").unwrap()];
+        assert!(thread.contains("lets_go_after_sampling(") && !thread.contains("hotkey.is_some()"));
     }
 
     #[test]
@@ -2418,6 +2445,9 @@ mod tests {
             assert!(!code.contains(never), "{never}");
         }
         // The checks read the whole text, never the 4,000 characters a kept screen's text is cut to.
-        assert!(code.contains("ocr::read_picture_whole") && !code.contains("ocr::read_picture)") && !code.contains("ocr::read_picture("));
+        assert!(code.contains("ocr::read_pixels_whole") && !code.contains("ocr::read_picture"));
+        // A press lists the windows once, for the window and for its browser's tab.
+        let press = &code[code.find("pub fn look_with").unwrap()..code.find("fn send_look").unwrap()];
+        assert_eq!(press.matches("listed(app)").count(), 1);
     }
 }
