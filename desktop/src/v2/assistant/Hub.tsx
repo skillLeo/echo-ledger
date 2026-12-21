@@ -199,14 +199,15 @@ export function Hub({ projects, call, run, practiceRequest = 0, tiersOn }: HubPr
       setProblem(t("This session didn't open. Try again."));
     }
   };
-  // A prep goes after the person says so: its notes and documents now; its sessions keep their reports.
+  // A session the person prepared goes after they say so: its notes, files and voice notes now; their project files and
+  // saved CVs stay, and the calls started from it keep their reports.
   const deletePrep = (p: Prep) => {
     setDeleting(null);
     void run(async () => {
       await api.assistPrepDelete(p.id);
       setAttempt((n) => n + 1);
       return true;
-    }, t("Prep deleted"));
+    }, t("Session deleted"));
   };
   const startPrep = (p: Prep) => {
     void run(async () => {
@@ -270,7 +271,8 @@ export function Hub({ projects, call, run, practiceRequest = 0, tiersOn }: HubPr
       {problem && <p className="el-field__error" role="alert" dir={lineDir(problem)}>{problem}</p>}
 
       <Sessions title={t("Coming up")} status="coming" onOpen={(p) => void openPrep(p)} onStart={startPrep} onDelete={setDeleting} attempt={attempt} onRetry={() => setAttempt((n) => n + 1)} />
-      <Dialog open={!!deleting} alert title={t("Delete this prep?")} description={t("Its notes and documents go now. Sessions started from it keep their reports.")}
+      <Dialog open={!!deleting} alert title={t("Delete this session?")}
+        description={t("Its notes, files and voice notes are deleted. Your project files and saved CVs stay. Sessions started from it keep their reports.")}
         onClose={() => setDeleting(null)}
         actions={<><Button onClick={() => setDeleting(null)}>{t("Cancel")}</Button><Button variant="danger" onClick={() => deleting && deletePrep(deleting)}>{t("Delete")}</Button></>} />
       <Sessions title={t("Past sessions")} status="done" onOpen={(p) => void openPrep(p)} attempt={attempt} onRetry={() => setAttempt((n) => n + 1)} />

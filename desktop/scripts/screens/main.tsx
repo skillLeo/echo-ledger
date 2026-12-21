@@ -889,6 +889,8 @@ if (params.get("assistant") === "1") {
     },
     "p-client": {
       ...base, id: "p-client", meeting_type: "existing_client", title: "Mehran Foods weekly", counterpart: "Bilal Qureshi", scheduled_at: iso(3 * 3600_000),
+      // "&voicewords=1": a server that reads a spoken answer's words without keeping a voice note (the quick questions' mic).
+      limits: params.get("voicewords") === "1" ? { voice_words: true } : null,
       items: [
         item({ id: "b1", section: "client_asked", text: "Guest checkout by Friday, and the estimate for phase two." }),
         item({ id: "b2", section: "my_work", text: "Login done. Payments 70%. Waiting for the API keys." }),

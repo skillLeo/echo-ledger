@@ -2119,6 +2119,10 @@ pub struct PrepLimits {
     pub tiers: Option<Vec<String>>,
     #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
     pub default_tier: Option<String>,
+    /// The server reads a spoken answer's words without keeping a voice note (`voice-words`): the quick questions'
+    /// microphone shows only then.
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub voice_words: Option<bool>,
 }
 
 /// A saved CV ("My documents", `GET /api/assist/library`, 1.9.0-t): reused by later preps.

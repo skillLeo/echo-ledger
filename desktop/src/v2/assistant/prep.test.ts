@@ -6,7 +6,7 @@ import type { PrepItem, PrepLimits } from "../../lib/ipc";
 import { makeEntitlements } from "../../test/fixtures";
 import {
   boxesOf, bubbleLines, clock, comingUp, comingUpMeta, filesFull, firstTier, hasContent, KIND_KEY, kindOf, lastKind, limitsLine, limitsOf, localInput,
-  meetingTypeOf, pastedPictureName, planTiers, progressLine, refusalWords, remember, sizesOf, tierOfMode, voiceFull, voiceNotesUsed,
+  meetingTypeOf, pastedPictureName, planTiers, quickVoiceOn, progressLine, refusalWords, remember, sizesOf, tierOfMode, voiceFull, voiceNotesUsed,
 } from "./prep";
 
 const item = (over: Partial<PrepItem> = {}): PrepItem => ({
@@ -59,6 +59,9 @@ describe("limits, from the server only", () => {
     expect(voiceNotesUsed({ items: one, voice_notes_added: null })).toBe(1);
     expect(voiceNotesUsed({ items: [...one, ...one], voice_notes_added: 1 }), "never fewer than are there").toBe(2);
     expect(voiceNotesUsed(null)).toBe(0);
+    expect(quickVoiceOn({ voice_words: true }), "the server reads a spoken answer without a voice note").toBe(true);
+    expect(quickVoiceOn({ voice_notes: 3 })).toBe(false);
+    expect(quickVoiceOn(null)).toBe(false);
     expect(voiceNotesUsed({ items: one }, 2), "the ones removed here still count").toBe(3);
     expect(voiceNotesUsed({ items: one, voice_notes_added: 4 }, 2), "the server's count has them already").toBe(4);
     expect(voiceFull(voiceNotesUsed({ items: [], voice_notes_added: 3 }), { voice_notes: 3 })).toBe("This prep takes 3 voice notes.");

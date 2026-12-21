@@ -22,7 +22,7 @@ import { replacePractice, startPractice } from "./practiceEntry";
 import {
   ANSWER_LANGUAGES, boxesOf, draftOf, fileName, filesFull, firstTier, getReady, itemsOf, KIND_WORDS, limitsLine, limitsOf, localInput, needsPolling,
   planTiers, POLL_MS, readyState, refusalWords, remember, remembered, rememberWho, sizesOf, TIER_KEY, TIER_WORDS, tierName, tooLong, voiceFull,
-  voiceNotesUsed, whoOf, type CallKind, type Tier, type Who,
+  quickVoiceOn, voiceNotesUsed, whoOf, type CallKind, type Tier, type Who,
 } from "./prep";
 
 export type PrepFormProps = {
@@ -515,7 +515,7 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
       {view === "result" && prep ? (
         <>
           <Understood prep={prep} kind={kind} actions={understoodActions} error={errors.result ?? null} spoken={spoken} startLabel={startLabel} ready={armed}
-            correctionsUsed={correctionsUsed} quickRecording={quickRecording} waiting={Object.values(quickItems)} />
+            correctionsUsed={correctionsUsed} quickRecording={quickRecording} waiting={Object.values(quickItems)} quickVoice={quickVoiceOn(limits)} />
           {armed && <p className="el-secondary el-prep__armed" role="status" dir="auto">{t("Ready for your call. When it starts, the card asks to help.")}</p>}
           {sessionActive}
         </>

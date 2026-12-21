@@ -169,20 +169,27 @@ try {
           await page.locator('[data-testid="understood"]').waitFor();
           await scroll("top");
           await shot("understood", '[data-testid="understood"]');
-          if (wanted("quick-voice")) {
-            await page.locator(".el-understood__quick .el-understood__quick-input button").first().click();
-            await page.locator(".el-understood__quick .el-box__input--recording").waitFor();
-            await page.waitForTimeout(2600);
-            await page.evaluate(() => document.querySelector(".el-understood__quick")?.scrollIntoView({ block: "center" }));
-            await shot("quick-voice", ".el-understood__quick .el-box__input--recording");
-            await page.locator(".el-understood__quick .el-box__input--recording button").first().click();
-          }
           await scroll("end");
           await shot("understood-end", ".el-understood__go");
           await toHub();
         }
         await page.close();
 
+        // The quick questions' mic shows only on a server that reads a spoken answer without keeping a voice note.
+        if (wanted("quick-voice")) {
+          page = await open(size, theme, lang, "screen=library&plan=pro&voicewords=1");
+          await page.locator('nav[data-nav="main"]').waitFor();
+          await page.waitForTimeout(800);
+          await page.locator('nav[data-nav="main"] .el-rail__item', { hasText: w.rail }).first().click();
+          await page.locator(".el-row", { hasText: w.meeting }).first().click();
+          await page.locator('[data-testid="understood"]').waitFor();
+          await page.locator(".el-understood__quick .el-understood__quick-input button").first().click();
+          await page.locator(".el-understood__quick .el-box__input--recording").waitFor();
+          await page.waitForTimeout(2600);
+          await page.evaluate(() => document.querySelector(".el-understood__quick")?.scrollIntoView({ block: "center" }));
+          await shot("quick-voice", ".el-understood__quick .el-box__input--recording");
+          await page.close();
+        }
         if (wanted("on-call")) {
           page = await open(size, theme, lang, "screen=library&plan=pro&rec=1");
           await page.locator('nav[data-nav="main"]').waitFor();

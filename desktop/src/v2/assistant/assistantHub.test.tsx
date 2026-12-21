@@ -213,8 +213,8 @@ describe("the page", () => {
     expect(rows()[4].textContent?.match(/Job interview/g)).toHaveLength(1);
     // Delete asks first; Cancel keeps it.
     fireEvent.click(within(rows()[1]).getByRole("button", { name: "Delete Soon review" }));
-    const dialog = screen.getByRole("alertdialog", { name: "Delete this prep?" });
-    expect(dialog).toHaveTextContent("Its notes and documents go now. Sessions started from it keep their reports.");
+    const dialog = screen.getByRole("alertdialog", { name: "Delete this session?" });
+    expect(dialog).toHaveTextContent("Its notes, files and voice notes are deleted. Your project files and saved CVs stay. Sessions started from it keep their reports.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(callsOf("assist_prep_delete")).toHaveLength(0);
     fireEvent.click(within(rows()[1]).getByRole("button", { name: "Delete Soon review" }));
@@ -507,28 +507,37 @@ describe("Get ready's details", () => {
     respond("voice_note_start", null);
     respond("voice_note_send", item({ id: "v9", kind: "voice", section: "job", text: "In two weeks" }));
     respond("assist_prep_item_delete", null);
-    form({ prep: ready() });
+    form({ prep: ready({ limits: { voice_words: true } }) });
     await act(flushAsync);
     fireEvent.click(screen.getByRole("button", { name: "Answer by speaking: When can you start?" }));
     await act(flushAsync);
     const row = quickRow("When can you start?");
     expect(within(row).getByRole("button", { name: "Send the voice note" })).toBeInTheDocument();
     expect(within(row).queryByRole("textbox")).toBeNull();
-    // The other questions' microphones wait.
+    // The other questions' microphones wait, and the page stays while it records: its words would be lost.
     expect(screen.getByRole("button", { name: "Answer by speaking: What salary do you expect?" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Edit prep" })).toBeDisabled();
     fireEvent.click(within(row).getByRole("button", { name: "Send the voice note" }));
     await act(flushAsync);
     // Into a box an interview shows (its first), never a hidden one; then deleted once its words are in the field.
     expect(callsOf("voice_note_send").at(-1)).toEqual({ prepId: "p1", section: "job" });
     expect(within(quickRow("When can you start?")).getByRole("textbox")).toHaveValue("In two weeks");
     expect(callsOf("assist_prep_item_delete")).toEqual([{ prepId: "p1", item: "v9" }]);
+    expect(screen.getByRole("button", { name: "Edit prep" })).toBeEnabled();
+  });
+
+  it("the quick questions take no spoken answer until the server reads its words without keeping a voice note", async () => {
+    form({ prep: ready() });
+    await act(flushAsync);
+    expect(screen.queryByRole("button", { name: /^Answer by speaking/ }), "no voice note used up for a quick answer").toBeNull();
+    expect(within(quickRow("When can you start?")).getByRole("textbox")).toBeEnabled();
   });
 
   it("a spoken answer's voice note still counts once its bubble goes, before the server says so", async () => {
     respond("voice_note_start", null);
     respond("voice_note_send", item({ id: "v9", kind: "voice", section: "job", text: "In two weeks" }));
     respond("assist_prep_item_delete", null);
-    form({ prep: ready({ limits: { voice_notes: 1 } }) });
+    form({ prep: ready({ limits: { voice_notes: 1, voice_words: true } }) });
     await act(flushAsync);
     fireEvent.click(screen.getByRole("button", { name: "Answer by speaking: When can you start?" }));
     await act(flushAsync);
@@ -546,7 +555,7 @@ describe("Get ready's details", () => {
     respond("voice_note_start", null);
     respond("voice_note_send", item({ id: "v9", kind: "voice", section: "client_asked", status: "reading", text: null }));
     respond("assist_prep_item_delete", null);
-    const client = ready({ meeting_type: "existing_client", prep: { ...ready().prep!, result: { ...RESULT, opening: "Hello Bilal." } } });
+    const client = ready({ meeting_type: "existing_client", limits: { voice_words: true }, prep: { ...ready().prep!, result: { ...RESULT, opening: "Hello Bilal." } } });
     respond("assist_prep_get", { ...client, items: [...client.items, item({ id: "v9", kind: "voice", section: "client_asked", text: "Friday" })] });
     form({ kind: "client", prep: client });
     await act(flushAsync);

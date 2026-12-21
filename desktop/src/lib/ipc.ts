@@ -1094,6 +1094,8 @@ export interface PrepLimits {
   item_chars?: number;
   tiers?: string[];
   default_tier?: string;
+  /** The server reads a spoken answer's words without keeping a voice note (`voice-words`). */
+  voice_words?: boolean;
 }
 /** A prep with Get ready's parts (1.9.0-t). */
 export type AssistPrepV2 = AssistPrep & {

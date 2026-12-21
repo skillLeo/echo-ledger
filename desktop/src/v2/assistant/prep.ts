@@ -101,6 +101,14 @@ export function voiceNotesUsed(prep: Pick<AssistPrepV2, "items" | "voice_notes_a
   return isNumber(prep?.voice_notes_added) ? Math.max(prep.voice_notes_added, here) : here;
 }
 
+/**
+ * Whether the quick questions take a spoken answer (pure): only once the server reads its words without keeping a voice
+ * note (`limits.voice_words`), so an answer never uses up one of the prep's voice notes.
+ */
+export function quickVoiceOn(limits: PrepLimits | null | undefined): boolean {
+  return limits?.voice_words === true;
+}
+
 /** "3 of 10 files · 1 of 10 voice notes" (pure): each part only with the server's number. */
 export function limitsLine(items: readonly PrepItem[], limits: PrepLimits | null, voiceUsed: number = voiceNotesIn(items)): string | null {
   const parts: string[] = [];
