@@ -19,6 +19,7 @@ return [
     'live-captions' => 'Live captions',
     'after-a-call' => 'After a call',
     'call-assistant-get-ready-on-the-web-and-leave-with-a-follow-up' => 'Call Assistant: get ready on the web, and leave with a follow-up',
+    'call-assistant-on-the-computer-check-your-setup-and-help-during-the-call' => 'Call Assistant on the computer: check your setup, and help during the call',
     'bookmarks' => 'Bookmarks',
     'dictation' => 'Dictation',
     'search' => 'Search',
