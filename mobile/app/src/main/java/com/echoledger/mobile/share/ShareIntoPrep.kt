@@ -1,5 +1,6 @@
 package com.echoledger.mobile.share
 
+import android.content.Context
 import android.content.Intent
 import android.content.res.Resources
 import android.net.Uri
@@ -42,8 +43,9 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * "Share to EchoLedger" for Get ready (V23-24): text, a PDF, a Word file or a photo shared from another app, added to
- * one of the person's own upcoming preps, or to a new interview or client meeting. Only content:// files are read (a
- * file:// path could point at this app's own files); text comes as words.
+ * one of the person's own upcoming preps, or to a new interview or client meeting. Only other apps' content:// files
+ * are read: never a file:// path, and never a file from one of this app's own providers ([Attachments.own]), which
+ * another app could otherwise get uploaded with this app's own permission. Text comes as words.
  */
 object ShareIntake {
     /** What was shared: words, or files with the type the sender gave. */
@@ -52,7 +54,11 @@ object ShareIntake {
             override fun toString(): String = "Words(${text.length} characters)"
         }
 
-        data class Files(val files: List<SharedFile>) : Shared
+        /** The files to add; [dropped] were left out as this app's own ([Attachments.own]). */
+        data class Files(val files: List<SharedFile>, val dropped: Int = 0) : Shared
+
+        /** Only files this app doesn't read ([Attachments.own]): "I couldn't read this file". */
+        data class Refused(val count: Int) : Shared
     }
 
     data class SharedFile(val uri: Uri, val mime: String)
@@ -63,8 +69,15 @@ object ShareIntake {
         return m in Attachments.TYPES || m.startsWith("image/")
     }
 
-    /** The shared words or files, or null when there is nothing a box can take. */
-    fun parse(intent: Intent?): Shared? {
+    /** [parse] with this app's own package and providers. */
+    fun parse(intent: Intent?, context: Context): Shared? =
+        parse(intent) { Attachments.own(it, context.packageName, Attachments.ownAuthorities(context)) }
+
+    /**
+     * The shared words or files, or null when there is nothing a box can take. A file [own] says is this app's own (a
+     * file:// path, one of its providers) is left out; when only such files came, the share is [Shared.Refused].
+     */
+    fun parse(intent: Intent?, own: (Uri) -> Boolean): Shared? {
         if (intent == null) return null
         val type = intent.type?.let(ShareIntentParser::bareType)
         val streams: List<Uri> = when (intent.action) {
@@ -72,18 +85,19 @@ object ShareIntake {
             Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
             else -> return null
         }
-        val files = streams.filter { it.scheme == "content" }
+        val files = streams.filterNot(own)
+        val dropped = streams.size - files.size
         if (files.isNotEmpty()) {
             // A file's own type is checked again as it is copied; the share's type is what the sender says of all of them.
             return if (accepted(type) || type == "*/*" ||
                 type?.endsWith("/*") == true
             ) {
-                Shared.Files(files.map { SharedFile(it, type ?: "") })
+                Shared.Files(files.map { SharedFile(it, type ?: "") }, dropped)
             } else {
                 null
             }
         }
-        if (streams.isNotEmpty()) return null
+        if (dropped > 0) return Shared.Refused(dropped)
         val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()
         if (type == "text/plain" && !text.isNullOrEmpty()) return Shared.Words(text)
         return null

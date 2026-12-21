@@ -41,11 +41,16 @@ class ShareIntoPrepActivity : ComponentActivity() {
         val words = AppWords.resources(this)
         val app = application as EchoLedgerApp
         lifecycleScope.launch { app.graph.settings.settings.collect { window.applySecureScreen(it.blockScreens) } }
-        val given = ShareIntake.parse(intent)
-        if (given == null) {
-            Toast.makeText(this, words.getString(R.string.ca_share_nothing), Toast.LENGTH_LONG).show()
+        val given = ShareIntake.parse(intent, this)
+        if (given == null || given is ShareIntake.Shared.Refused) {
+            val line = if (given == null) R.string.ca_share_nothing else R.string.ca_err_file_unreadable
+            Toast.makeText(this, words.getString(line), Toast.LENGTH_LONG).show()
             finish()
             return
+        }
+        // Some files were this app's own (never read): the rest are added, and the person hears that one wasn't.
+        if (given is ShareIntake.Shared.Files && given.dropped > 0) {
+            Toast.makeText(this, words.getString(R.string.ca_err_file_unreadable), Toast.LENGTH_LONG).show()
         }
         shared = given
         work = ShareIntoPrep(ApiGetReady { app.graph.api() }, words)

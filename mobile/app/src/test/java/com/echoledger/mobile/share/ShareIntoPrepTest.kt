@@ -30,7 +30,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class ShareIntoPrepTest {
-    private val res = ApplicationProvider.getApplicationContext<Context>().resources
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val res = context.resources
     private lateinit var dir: File
 
     @Before
@@ -50,36 +51,61 @@ class ShareIntoPrepTest {
 
     private val pdf = Uri.parse("content://docs/cv.pdf")
 
+    private fun parse(intent: Intent?) = ShareIntake.parse(intent, context)
+
     @Test
     fun `text comes as words`() {
-        val shared = ShareIntake.parse(send("text/plain").putExtra(Intent.EXTRA_TEXT, "  Senior designer, Karachi  "))
+        val shared = parse(send("text/plain").putExtra(Intent.EXTRA_TEXT, "  Senior designer, Karachi  "))
         assertEquals(ShareIntake.Shared.Words("Senior designer, Karachi"), shared)
-        assertNull(ShareIntake.parse(send("text/plain").putExtra(Intent.EXTRA_TEXT, "   ")))
+        assertNull(parse(send("text/plain").putExtra(Intent.EXTRA_TEXT, "   ")))
     }
 
     @Test
     fun `a PDF, a Word file and photos come as files`() {
         assertEquals(
             ShareIntake.Shared.Files(listOf(ShareIntake.SharedFile(pdf, "application/pdf"))),
-            ShareIntake.parse(send("application/pdf", pdf))
+            parse(send("application/pdf", pdf))
         )
-        assertTrue(ShareIntake.parse(send(Attachments.DOCX, Uri.parse("content://docs/cv.docx"))) is ShareIntake.Shared.Files)
+        assertTrue(parse(send(Attachments.DOCX, Uri.parse("content://docs/cv.docx"))) is ShareIntake.Shared.Files)
         val photos = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
             type = "image/*"
             putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(Uri.parse("content://p/1.jpg"), Uri.parse("content://p/2.png")))
         }
-        assertEquals(2, (ShareIntake.parse(photos) as ShareIntake.Shared.Files).files.size)
+        assertEquals(2, (parse(photos) as ShareIntake.Shared.Files).files.size)
         // A text file shared as a file is a file.
-        assertTrue(ShareIntake.parse(send("text/plain", Uri.parse("content://docs/notes.txt"))) is ShareIntake.Shared.Files)
+        assertTrue(parse(send("text/plain", Uri.parse("content://docs/notes.txt"))) is ShareIntake.Shared.Files)
     }
 
     @Test
-    fun `nothing a box can't take, and never a file path`() {
-        assertNull(ShareIntake.parse(send("application/pdf", Uri.parse("file:///data/data/com.echoledger.mobile/files/secret.pdf"))))
-        assertNull(ShareIntake.parse(send("audio/ogg", Uri.parse("content://wa/voice.ogg"))))
-        assertNull(ShareIntake.parse(send("application/zip", Uri.parse("content://docs/a.zip"))))
-        assertNull(ShareIntake.parse(Intent(Intent.ACTION_VIEW).apply { type = "application/pdf" }))
-        assertNull(ShareIntake.parse(null))
+    fun `nothing a box can't take`() {
+        assertNull(parse(send("audio/ogg", Uri.parse("content://wa/voice.ogg"))))
+        assertNull(parse(send("application/zip", Uri.parse("content://docs/a.zip"))))
+        assertNull(parse(Intent(Intent.ACTION_VIEW).apply { type = "application/pdf" }))
+        assertNull(parse(null))
+    }
+
+    @Test
+    fun `a file from one of our own providers or a file path is refused and never read`() {
+        val own = context.packageName
+        val exports = Uri.parse("content://$own.exports/shared/notes.pdf")
+        // Another app hands us our own file: read with our permission, it would go up into its prep.
+        assertEquals(ShareIntake.Shared.Refused(1), parse(send("application/pdf", exports)))
+        assertEquals(ShareIntake.Shared.Refused(1), parse(send("application/pdf", Uri.parse("content://$own.handoff/recording.m4a"))))
+        assertEquals(ShareIntake.Shared.Refused(1), parse(send("image/*", Uri.parse("content://0@$own.exports/camera/p.jpg"))))
+        assertEquals(ShareIntake.Shared.Refused(1), parse(send("application/pdf", Uri.parse("file:///data/data/$own/files/secret.pdf"))))
+        // With another app's file, only that one is added; ours is left out (and the person is told).
+        val both = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "application/pdf"
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(exports, pdf))
+        }
+        assertEquals(ShareIntake.Shared.Files(listOf(ShareIntake.SharedFile(pdf, "application/pdf")), dropped = 1), parse(both))
+        // The copy itself refuses it too (the pickers go through it), before anything is opened.
+        assertEquals(Attachments.Copy.Unreadable, Attachments.copy(context, exports, null))
+        assertFalse(Attachments.dir(context).listFiles().orEmpty().any())
+        // The manifest's providers are ours, whatever their names; another app's are not.
+        assertTrue("$own.exports" in Attachments.ownAuthorities(context))
+        assertTrue(Attachments.own(Uri.parse("content://androidx.library.files/x"), own, setOf("androidx.library.files")))
+        assertFalse(Attachments.own(pdf, own, Attachments.ownAuthorities(context)))
     }
 
     @Test

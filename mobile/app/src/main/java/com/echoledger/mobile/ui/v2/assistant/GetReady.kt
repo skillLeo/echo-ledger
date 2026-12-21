@@ -1,7 +1,9 @@
 package com.echoledger.mobile.ui.v2.assistant
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import com.echoledger.mobile.core.Problems
 import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.share.FileImport
@@ -159,12 +161,48 @@ object Attachments {
         File(File(context.cacheDir, "camera").apply { mkdirs() }, "prep-photo-${UUID.randomUUID()}.jpg")
 
     /**
+     * This app's own content authorities: every provider in its manifest (the exports, hand-off and library ones).
+     * Anything starting with its package name counts as its own as well ([own]).
+     */
+    fun ownAuthorities(context: Context): Set<String> {
+        val pm = context.packageManager
+        val info = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(PackageManager.GET_PROVIDERS.toLong()))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(context.packageName, PackageManager.GET_PROVIDERS)
+            }
+        }.getOrNull()
+        return info?.providers.orEmpty()
+            .flatMap { it.authority.orEmpty().split(';') }
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+    }
+
+    /**
+     * [uri] is one of this app's own files: a file:// path, or content from one of its own providers (its authority
+     * starts with the package name or is in the manifest's list; a user-qualified `10@authority` too). Read with this
+     * app's own permission, such a file could be one it never meant to give out, so it is never read for a prep: another
+     * app sharing it must not get this app to upload its own private files (a confused deputy).
+     */
+    fun own(uri: Uri, packageName: String, authorities: Set<String>): Boolean {
+        if (uri.scheme != "content") return true
+        val authority = uri.authority?.substringAfterLast('@')?.trim()?.lowercase()
+        if (authority.isNullOrEmpty()) return true
+        return authority.startsWith(packageName.lowercase()) || authority in authorities
+    }
+
+    fun own(context: Context, uri: Uri): Boolean = own(uri, context.packageName, ownAuthorities(context))
+
+    /**
      * Copies a picked or shared content:// file into this app's cache, at most [maxBytes] (the plan's size, when the
      * server gave one): null when it can't be read or its type is not one the server reads; [TooLarge] when over.
      */
     fun copy(context: Context, uri: Uri, maxBytes: Long?): Copy {
-        // Only content:// (a file:// path could point at this app's own files).
-        if (uri.scheme != "content") return Copy.Unreadable
+        // Only another app's content:// files: never a file:// path or one of this app's own providers ([own]).
+        if (own(context, uri)) return Copy.Unreadable
         val picked = FileImport.describe(context, uri)
         val mime = typeOf(picked.mime, picked.name) ?: return Copy.WrongType
         if (maxBytes != null && picked.size != null && picked.size > maxBytes) return Copy.TooLarge
