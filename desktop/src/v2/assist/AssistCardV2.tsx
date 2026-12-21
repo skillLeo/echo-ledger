@@ -16,7 +16,7 @@ import { AnswerFeedback } from "../ask/AnswerFeedback";
 import type { HintLevel, SendKind } from "./adapter";
 import type { AssistCardActions } from "./AssistCard";
 import { fitWholeLines } from "./AssistCard";
-import { PracticeArea } from "./practice";
+import { PracticeArea, PracticeHold } from "./practice";
 import { errorText, modeNote, offerQuestion, practiceHolds, sessionActiveWords, shown, type CardState, type Suggestion } from "./card";
 
 /** The marks a key word comes in (⟦ ⟧, CA-A3) or, from an older relay, bold (`**`). */
@@ -146,10 +146,12 @@ export type AssistCardV2Actions = AssistCardActions & {
   registerEscape?: (first: (() => boolean) | null) => void;
 };
 
-export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, shareLine, shareNote, frame = null, screenHelp, screenHelpMenu = null, actions, reveal = 0, helpWaiting = false, name }: {
+export function AssistCardV2({ state, hint, muted, paused = false, badge, offerBadge = false, shareLine, shareNote, frame = null, screenHelp, screenHelpMenu = null, actions, reveal = 0, helpWaiting = false, name }: {
   state: CardState;
   hint: HintLevel;
   muted: boolean;
+  /** Live Assist is paused (the core's settings): a practice's microphone is held as when muted. */
+  paused?: boolean;
   /** The window's privacy in screen shares: its toggle (ca_privacy_v2), else its badge. */
   badge?: ReactNode;
   /** The offer before a session shows the toggle too (CA-A4). */
@@ -252,7 +254,7 @@ export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, sh
     .filter((x) => x.id !== state.shownId && x.text && x.status === "done" && !(held && x.turnId && x.turnId === state.practiceQuestion?.turnId))
     .reverse();
   const note = state.modeChange ? modeNote(state.modeChange.mode, state.modeChange.reason) : null;
-  const errorLine = state.error ? errorText(state.error) : "";
+  const errorLine = state.error ? errorText(state.error, undefined, state.practice) : "";
   const error = state.error && <p className="el-field__error" role="alert" dir={lineDir(errorLine)}>{errorLine}</p>;
   const activeWords = state.sessionActive ? sessionActiveWords(state.sessionActive) : null;
   const sessionActive = state.sessionActive && state.pendingStart && (
@@ -390,7 +392,7 @@ export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, sh
               ) : writing ? (
                 <p className="el-caption">{t("Writing a suggestion")}</p>
               ) : held ? (
-                <p className="el-caption el-assist__practice-hold" role="status">{t("Answer out loud first. A suggestion shows after you've answered.")}</p>
+                <PracticeHold starting={state.starting} muted={muted || paused} onUnmute={actions.onUnmute} />
               ) : state.skipped ? (
                 <p className="el-caption">{t("No reply needed")}</p>
               ) : !state.error ? (

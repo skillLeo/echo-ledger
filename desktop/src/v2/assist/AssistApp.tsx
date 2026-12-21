@@ -21,7 +21,7 @@ import { AssistCard, CONSENT_LINE } from "./AssistCard";
 import { ScreenHelpPanel } from "./screenHelp/ScreenHelpPanel";
 import { useScreenHelp } from "./screenHelp/useScreenHelp";
 import { AssistCardV2 } from "./AssistCardV2";
-import { EMPTY_CARD, cardReducer, isSessionActive, sessionActiveOf, shown, type CardState } from "./card";
+import { EMPTY_CARD, cardReducer, isSessionActive, practiceHolds, sessionActiveOf, shown, type CardState } from "./card";
 import type { SessionActive } from "./adapter";
 import "../components";
 
@@ -60,10 +60,14 @@ export function reduce(state: CardState, a: Action): CardState {
   }
 }
 
-export function useAssistCard(fixture: boolean): [CardState, (a: Action) => void, { hint: HintLevel; setHint: (h: HintLevel) => void; mutedUntil: number; setMutedUntil: (t: number) => void }] {
+type CardLocal = { hint: HintLevel; setHint: (h: HintLevel) => void; mutedUntil: number; setMutedUntil: (t: number) => void; paused: boolean; setPaused: (p: boolean) => void };
+
+export function useAssistCard(fixture: boolean): [CardState, (a: Action) => void, CardLocal] {
   const [state, dispatch] = useReducer(reduce, EMPTY_CARD);
   const [hint, setHint] = useState<HintLevel>("outline");
   const [mutedUntil, setMutedUntil] = useState(0);
+  // Paused by the core's settings (as read when the card opened): a practice's microphone is held meanwhile.
+  const [paused, setPaused] = useState(false);
   useEffect(() => {
     if (import.meta.env.DEV && fixture) {
       // Development builds only: a release build drops this branch and never loads the fixture.
@@ -84,6 +88,7 @@ export function useAssistCard(fixture: boolean): [CardState, (a: Action) => void
       setHint(snap.hint_level);
       if (snap.thinking) dispatch({ type: "thinking_chosen", level: snap.thinking });
       if (snap.muted_until) setMutedUntil(Date.parse(snap.muted_until));
+      setPaused(snap.paused === true);
     }).catch(() => undefined);
     const un = assist.listen((m) => {
       if (!alive) return;
@@ -99,7 +104,7 @@ export function useAssistCard(fixture: boolean): [CardState, (a: Action) => void
       void un.then((f) => f()).catch(() => undefined);
     };
   }, [fixture]);
-  return [state, dispatch, { hint, setHint, mutedUntil, setMutedUntil }];
+  return [state, dispatch, { hint, setHint, mutedUntil, setMutedUntil, paused, setPaused }];
 }
 
 export default function AssistApp() {
@@ -151,7 +156,8 @@ export default function AssistApp() {
   useEffect(() => {
     for (const sug of state.suggestions) if (!startedAt.current.has(sug.id)) startedAt.current.set(sug.id, performance.now());
   }, [state.suggestions]);
-  const onCard = shown(state);
+  // A practice's answer held back until the person has said theirs is not on the card: never reported as shown.
+  const onCard = practiceHolds(state) ? null : shown(state);
   useEffect(() => {
     if (fixture || !onCard?.text || reported.current.has(onCard.id)) return;
     reported.current.add(onCard.id);
@@ -249,7 +255,7 @@ export default function AssistApp() {
   return (
     <div className="el-root el-embedded el-assist-root">
       <h1 className="el-visually-hidden">{featureName}</h1>
-      <Card state={state} hint={local.hint} muted={local.mutedUntil > now}
+      <Card state={state} hint={local.hint} muted={local.mutedUntil > now} paused={local.paused}
         badge={share.view?.v2 ? <ShareToggle view={share.view} onToggle={share.toggle} testId="window-share-badge" /> : <WindowShareBadge />}
         offerBadge={!!share.view?.v2}
         shareLine={share.view?.v2 && <ShareLine view={share.view} className="el-assist__share" />} frame={share.view?.v2 ? frameOf(share.view) : null} shareNote={shareNote}
@@ -274,6 +280,13 @@ export default function AssistApp() {
             local.setMutedUntil(until);
             setNow(Date.now());
             run(() => assist.set({ muted_seconds: 60 }));
+          },
+          // A practice's microphone hears again at once (its mute, or a pause, ends).
+          onUnmute: () => {
+            local.setMutedUntil(0);
+            local.setPaused(false);
+            setNow(Date.now());
+            run(() => assist.set({ muted_seconds: 0, paused: false }));
           },
           onHide,
           onDragStart: () => void assist.dragCard().catch(() => undefined),

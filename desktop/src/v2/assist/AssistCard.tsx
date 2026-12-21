@@ -14,7 +14,7 @@ import { isRtl, lineDir, t, tc, useLanguage } from "../../i18n";
 import { Button, Icons, Progress, Segmented } from "../components";
 import { AnswerFeedback } from "../ask/AnswerFeedback";
 import { CONSENT_LINE, THINKING_LEVELS, type AssistMode, type HintLevel, type SendKind, type Thinking } from "./adapter";
-import { PracticeArea } from "./practice";
+import { PracticeArea, PracticeHold } from "./practice";
 import { boldParts, errorText, modeLabel, modeNote, offerQuestion, parseSuggestion, practiceHolds, sessionActiveWords, shown, thinkingWords, waitWords, type CardState, type ParsedSuggestion } from "./card";
 
 export { CONSENT_LINE } from "./adapter";
@@ -81,6 +81,8 @@ export type AssistCardActions = {
   /** Practice (V23-08): Next question, and Practice again once it is done (its Close is the card's ×). */
   onPracticeNext?: () => void;
   onPracticeAgain?: () => void;
+  /** A practice's mute or pause ends (its microphone hears again). */
+  onUnmute?: () => void;
 };
 
 /**
@@ -114,10 +116,12 @@ function Bold({ text }: { text: string }) {
   return <>{boldParts(text).map((p, i) => (p.bold ? <strong key={i}>{p.text}</strong> : <span key={i}>{p.text}</span>))}</>;
 }
 
-export function AssistCard({ state, hint, muted, badge, offerBadge = false, shareLine, shareNote, frame = null, screenHelp, screenHelpMenu = null, actions, reveal = 0, helpWaiting = false }: {
+export function AssistCard({ state, hint, muted, paused = false, badge, offerBadge = false, shareLine, shareNote, frame = null, screenHelp, screenHelpMenu = null, actions, reveal = 0, helpWaiting = false }: {
   state: CardState;
   hint: HintLevel;
   muted: boolean;
+  /** Live Assist is paused (the core's settings): a practice's microphone is held as when muted. */
+  paused?: boolean;
   /** Counts the times the person asked for the card (the pill's or the captions' Live Assist button): it opens up. */
   reveal?: number;
   /** Help me now was pressed before the relay was ready: it asks once connected, and another press waits for that. */
@@ -202,7 +206,7 @@ export function AssistCard({ state, hint, muted, badge, offerBadge = false, shar
     </div>
   );
   // What the state keeps (codes, the core's own words) is worded here, at draw time, so it follows a language change.
-  const errorLine = state.error ? errorText(state.error) : "";
+  const errorLine = state.error ? errorText(state.error, undefined, state.practice) : "";
   const error = state.error && <p className="el-field__error" role="alert" dir={lineDir(errorLine)}>{errorLine}</p>;
   // Before a session: the core's offer for a prepared meeting's call (it never starts by itself).
   if (!state.sessionId) {
@@ -307,7 +311,7 @@ export function AssistCard({ state, hint, muted, badge, offerBadge = false, shar
         ) : s?.status === "streaming" ? (
           <p className="el-caption">{t("Writing a suggestion")}</p>
         ) : held ? (
-          <p className="el-caption el-assist__practice-hold" role="status">{t("Answer out loud first. A suggestion shows after you've answered.")}</p>
+          <PracticeHold starting={state.starting} muted={muted || paused} onUnmute={actions.onUnmute} />
         ) : state.skipped ? (
           <p className="el-caption">{t("No reply needed")}</p>
         ) : !state.error ? (
