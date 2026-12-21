@@ -1,4 +1,68 @@
-# Live Assist contract — revision 1.9.0-w (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22)
+# Live Assist contract — revision 1.10.1 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22)
+
+1.10.1 (V23-21, the plan rules on the relay; built on 1.10.0): the relay token gains `budget.light_at_cents`, the
+month's Light line (see "Relay token"). Past it the relay runs the card's Go deeper and screen help's on Light, quietly,
+and sends `notice budget_light` once; a session that starts past the line gets it right after `ready` (whose mode is
+`fast` already), with no `mode_changed`. A plan with no Go deeper (Free): Go deeper answers `upgrade_hint`
+(`tier_locked`); an app that declares `context_update.settings.app_features: ["upgrade_hint"]` then starts nothing, an
+older app still gets its Light answer. Screen help's Go deeper on Free: `upgrade_hint`, then `error tier_locked`. HTTP
+mode switches at the same point (1.10.0) and has no Light answer for older apps. `ready.rewrites` lists `deeper` only
+when the plan has Go deeper and the session isn't Practice. Deploy the relay before the apps that declare
+`upgrade_hint`. Additions only.
+
+1.10.0: routes, not modes (the relay since V23-06, HTTP mode and the server's route catalog since V23-07). Every live
+answer and rewrite runs on the answer route (Claude Haiku 5.5, `openai/gpt-oss-120b` its fallback) whatever the mode,
+streamed, with the whole transcript; a refusal after words were shown is replaced by the fallback's answer as before.
+The mode still sets the budget ladder and caps Go deeper's tier. `GET /api/internal/assist/providers` adds `routes`
+(each route's model per tier, its fallback, pinned options, `hold_until_complete`, caps and Go deeper's first-token
+timeout and beta): the relay takes them in place of its own, so a route changes without an app update; the relay
+token's `models` are those of the plan's tiers. New messages, the same on the relay and in HTTP mode:
+- **`go_deeper`** (with an optional `turn_id`; the `deeper` rewrite names a `suggestion_id`): the card's answer made
+  fuller on the plan's heavier model, **streamed** as a replacement (`kind: "deeper"`, `replaces` the card's answer):
+  Standard (Claude Sonnet 5.5, plans with `balanced`) or Best (Claude Opus 5.5, plans with `deep`), chosen by
+  `context_update.settings.deeper` (`light` | `standard` default | `best`), with adaptive thinking (never shown), the
+  provider's server-side fallback for refusals and an hour-long cache. A plan with no Go deeper (Free) gets
+  **`upgrade_hint`** `{"code": "tier_locked", "tier": "standard"}` and nothing starts (answers go on), for `go_deeper`
+  and the `deeper` rewrite alike. A plan without the tier asked for gets the one it has and `upgrade_hint`
+  `{"code": "tier_locked", "tier": "best"}`; a budget that stepped the mode down lowers the tier quietly, and past the
+  month's Light line (CA-A10: 90% of the live budget spent, `assist.light_from`; none on Free, in Practice or for the
+  super admin) Go deeper runs on Light quietly and counts nothing. The month's Go deeper units (Pro 30, Business 100,
+  the plan's own in Admin › Plans; Standard 1, Best 2.5): Best steps to Standard when fewer than 2.5 are left, and
+  with fewer than the tier's, `upgrade_hint` `{"code": "deeper_used_up", "tier"}` and nothing starts. Heavier Go
+  deepers per session: Free 0, Pro 10, Business 20; past it, `deeper_used_up` too. One at a time and at least 5 s
+  from the last start, else `error rate_limited` (`retry: true`); while one is being written a rewrite (Shorter,
+  Formal, …) answers `rate_limited` "One change at a time: try again in a moment." too, so nothing cuts it short; no
+  finished answer: `error nothing_to_rewrite`; with no `suggestion_id` while a newer answer is still being written:
+  `nothing_to_rewrite` with `retry: true`. An answer only offered as `better_ready` is never its target. A refusal with
+  no fallback left ends it `superseded` and the card keeps the answer it replaces. Usage kind `deeper`,
+  `route: "go_deeper"`, `deeper_units` 1 (Standard) or 2.5 (Best) once its first words were shown, whatever the
+  outcome (0 on Light); action `deepened` for a used one.
+- **`notice`** `{"code": "budget_light"}` (HTTP mode too): once while the deep jobs run on Light, past the month's
+  Light line or because the budget stepped the mode down to Fast; past the line the mode asked for steps down to Fast
+  (`mode_changed` reason `budget`). It may come again once the money is back.
+- **`me_speaking`** `{"on": true | false}` (refreshed every 2 s or so; lapses 4 s after the last): while on, nothing
+  carries `replaces`. A new question's answer is announced with **`new_question`** `{"suggestion_id", "turn_id"}` and
+  starts with `replaces: null`, and the answer on the card is let finish; Go deeper and rewrites start with
+  `replaces: null`; a fallback's answer after a broken one is written unseen and comes as **`better_ready`**
+  `{"suggestion_id", "for_suggestion", "text"}` for the broken one.
+- The automatic upgrade (a hard Balanced question also asked of the upgrade model) is **off by default**; when on, its
+  answer comes complete as `better_ready` for the draft, never in its place.
+- `ready.features` lists what a relay does beyond protocol 1 (`go_deeper`, `me_speaking`, `task_lines_v2`,
+  `plan_limits`, `prep`, `prepared`, `opening`, `practice_feedback`); an app sends `go_deeper` and `me_speaking` only
+  where they are listed. HTTP mode's `http.ready` has `features` (all but `plan_limits`) and `rewrites` too.
+- Costs: a cancelled answer is charged the input side the provider counted when the stream opened, plus the words so
+  far as an estimate, and on Go deeper's heavier tiers the route's whole thinking room (never seen, so billed as used);
+  with server-side fallback every attempt the provider opened is billed at its own model's price (one the catalog
+  doesn't know, or a handoff that names none, at the dearest it knows), also when the answer is cut short after a
+  handoff or the last attempt refuses too, and a refusal on the way is kept as the usage record's `refusal` category.
+  A mode is priced from its routes as the relay prices it: an answer on the answer route and a share of one on the
+  mode's Go deeper model (the automatic upgrade's share only while it is on), and at worst an answer with its
+  fallback and a Go deeper with its thinking room. A tech check's instant reply is kept for neither the report nor
+  the rewrites.
+
+The card's sequences for these are `deeper_sequences` in docs/v2/assist-card-sequences.json. An app that knows none of
+this loses nothing: it gets answers as before, and no `new_question` or `better_ready` unless it sends `me_speaking`
+(or the upgrade is turned on).
 
 1.9.0-w (V23-32, names heard right; built on 1.9.0-v): the session's start and token refresh gain `captions` (see
 "Captions that hear the prep's names"), and the session's own `stt` block gains `keyterms`: the prep's names and terms,
@@ -155,7 +219,7 @@ body, another workspace's ids answer `404`, errors as `{"message", "code"}`.
 |---|---|---|---|
 | Free | `fast` | yes | 15 live minutes, AI budget $0.25; 30 minutes of Practice, AI budget $1 |
 | Pro (Rs 2,999) | `fast`, `balanced` | yes | 5 assist-hours, AI budget $3; Practice AI budget $1 |
-| Ultra (Rs 12,499) | `fast`, `balanced`, `deep`, `max` | yes | 10 assist-hours, AI budget $60 |
+| Business (Rs 12,499) | `fast`, `balanced`, `deep`, `max` | yes | 10 assist-hours, AI budget $60 |
 
 Every LLM and STT call goes through the per-user budget and usage ledger (feature `live_assist`). An assist-hour is
 wall-clock session time while the session is on, whichever transport carries it, less the seconds the relay reports as
@@ -215,7 +279,8 @@ Each usage kind draws from one budget (config/assist.php `budgets`; a test keeps
 | The session's (live or Practice, as before) | `report`, `ask` |
 
 Voice notes for Get ready count against the plan's transcription minutes. At 90% of a month's money the relay steps
-deep jobs down to Light and the app gets the code `budget_light` (the apps hold the sentence).
+deep jobs down to Light and the app gets the code `budget_light` (the apps hold the sentence): the line is the relay
+token's `budget.light_at_cents`, from `assist.light_from` (see "Relay token").
 
 ### Worst case per person (estimates)
 
@@ -481,7 +546,10 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
 Signed with HMAC-SHA256 over `timestamp + "\n" + method + "\n" + path + "\n" + body` in `X-Assist-Signature`, with
 `X-Assist-Timestamp` (±60 s); the secret is generated in Admin → API Credentials (`assist_relay`) and given to the relay
 at deploy time. Never reachable with a device token.
-- `GET /api/internal/assist/providers` → models, mode → model map, prices, provider keys (memory only on the relay).
+- `GET /api/internal/assist/providers` → models, mode → model map, prices, provider keys (memory only on the relay),
+  and since 1.10.0 `routes` (answer, rewrite, deeper, screen, screen_deeper: a model per tier, the fallback, pinned
+  options, `hold_until_complete`, caps, Go deeper's `thinking_tokens`, first-token timeout and beta), which the relay
+  takes in place of its own.
 - `POST /api/internal/assist/usage` — per suggestion: session, model, tokens (input / cached / written / output),
   cost, latency stages; idempotent per `suggestion_id`. Since V23-31 also `route`, `error`, `refusal` (codes: lower
   case letters, digits, `_`, `-`, `.`; at most 24, 40 and 32 characters) and `deeper_units` (0 to 10), stored for the
@@ -506,6 +574,9 @@ Since CA-A10 `screen_looks_left`; since 1.9.0-v the plan claims (services/assist
 Go deeper units left, a number such as 28.5) and `grace_left_secs` (the month's grace left after the live minutes; 0
 once used, and always 0 in Practice: then the relay answers no more past the minutes and captions go on). The super
 admin's token has every tier and feature, a large `screen_looks_left`, and no `deeper_left` or `grace_left_secs`.
+Since 1.10.1 `budget.light_at_cents`: the month's Light line in US cents left (config/assist.php `light_from`, 0.9, of
+the live budget spent), at or below which the relay runs the deep jobs on Light and sends `budget_light`; HTTP mode
+switches at the same point (1.10.0). None in Practice, on a plan with no tier above Light (Free), or for the super admin.
 
 ## WebSocket (relay)
 
@@ -567,10 +638,12 @@ downgrade: `max → deep → balanced → fast → captions_only`, with `reason`
   has `replaces: null`). A suggestion that fails ends with an `error` carrying its `suggestion_id`, with no
   `suggestion_end`.
 - `mode_changed.reason`: `budget`, `budget_restored`, `plan`, `assist_time`, `requested` (the app asked for the mode).
-- Refusals: a model whose answers are held until complete (Sonnet and Opus, `hold_until_complete` in the model
-  catalog) never shows refused text; the fallback answers. For a streamed model (Haiku, Groq), a refusal after words
-  were shown ends that suggestion at once with `status: superseded`, and the app clears its text from the card at
-  that moment, before the fallback's first token.
+- Refusals: a model whose answers are held until complete (`hold_until_complete` in the model catalog or the route)
+  never shows refused text; the fallback answers. For a streamed model (Haiku, Groq), a refusal after words were shown
+  ends that suggestion at once with `status: superseded`, and the app clears its text from the card at that moment,
+  before the fallback's first token. Since 1.10.0 answers and rewrites stream on the answer route, and Go deeper
+  streams with the provider's server-side fallback (nothing shown is taken back); the upgrade comes as `better_ready`
+  (above).
 
 ### Practice, facts and summary (since 1.9.0-h)
 
@@ -668,14 +741,16 @@ hosting). Everything under "WebSocket (relay)" holds unless this section says ot
 
 - **One POST per app message:** `POST {http.live_url}` — `sessions:write`, the device token (no relay token),
   `Accept: text/event-stream`, the body one app message exactly as on the WebSocket (`context_update`, `turn_final`,
-  `turn_partial`, `help_now`, `regenerate`, `shorter`, `formal`, `translate`, `cancel`, `practice_next`, since
-  1.9.0-t `practice_answered`, `practice_retry`, `practice_in_english`; `screen_help` answers `error`
+  `turn_partial`, `help_now`, `regenerate`, `shorter`, `formal`, `detailed`, `humanize`, `simpler`, `translate`,
+  `cancel`, `practice_next`, since 1.9.0-t `practice_answered`, `practice_retry`, `practice_in_english`, since 1.10.0
+  `go_deeper`, `deeper` and `me_speaking` (it answers just `end`); `screen_help` answers `error`
   `screen_http_unavailable` with no message (the apps hold the words; screen help needs the relay); no `auth`,
   `token_refresh` or `seq` needed). Before the stream starts the usual REST errors apply (`401`, `404`,
   `409 session_ended`, `422`, `429`, `426 app_update_required` on a session whose transport is `relay`).
 - **The answer is a stream** of server-sent events, `200 text/event-stream`, one relay message per event:
   `event: <type>` and `data: <the message as JSON>`, the same JSON as on the WebSocket (`suggestion_start`, `token`,
-  `suggestion_end`, `skip`, `mode_changed`, `practice_question`, `practice_done`, `error`); `seq` counts per stream
+  `suggestion_end`, `skip`, `mode_changed`, `practice_question`, `practice_done`, `error`, since 1.10.0
+  `new_question`, `better_ready` and `upgrade_hint`); `seq` counts per stream
   from 1. The stream ends when the work for that message is done (`event: end`, `data: {}`, then the response closes).
   A message with nothing to say (a `me` turn, `context_update`) answers just `end`. Lines starting with `:` are
   keep-alives. A stream lasts at most 60 s.
@@ -685,6 +760,13 @@ hosting). Everything under "WebSocket (relay)" holds unless this section says ot
   `cancelled`; the stream that was writing that suggestion then stops without another event about it. An upgrade and
   a fallback (`replaces`) come in the stream of the question they answer. In such an end sent by another stream,
   `usage` is the estimate at that moment (`estimated: true`).
+- **Routes and Go deeper (since 1.10.0), as on the relay:** answers and rewrites on the answer route; `go_deeper` and
+  `deeper` in their own stream, streamed on the tier's model with its `upgrade_hint`, limits and refusals as in 1.10.0
+  above. `me_speaking` is kept by the server for 4 s per refresh: while on, a new question's stream starts with
+  `new_question` and the answer on the card goes on in its own stream to its end; a fallback's answer after a broken
+  one comes as `better_ready` in the broken one's stream. Tech checks answer at once (`model: "instant"`), small talk
+  answers just `end`. On Claude the Now block (settings and task) is a mid-conversation system message after the
+  question, as on the relay.
 - **Turns:** send every `turn_final` (both channels; `client_ref` is not needed: the server stores the turns of HTTP
   mode itself, and `POST …/turns` is not needed either). Send `turn_partial` only for `me`, once per turn, as soon as
   Me starts speaking (it tells an upgrade or a held question that the moment has passed); `other` partials are not
@@ -693,8 +775,9 @@ hosting). Everything under "WebSocket (relay)" holds unless this section says ot
   for at most 5 s; it starts when calls in flight finish, or the stream ends with nothing when Me speaks, the other
   side sends another final, or the 5 s pass.
 - **Not in HTTP mode:** `ready` (it is `http.ready` in the start and refresh answers), `auth`, `token_refresh` /
-  `token_refreshed`, close codes, resume, `relay_pins` (the server's own pins apply), `rate_limited` (HTTP `429`
-  instead). At most 4 streams open per session; a fifth answers `429`.
+  `token_refreshed`, close codes, resume, `relay_pins` (the server's own pins apply), `rate_limited` for the message
+  rate (HTTP `429` instead; a rewrite or Go deeper pressed too soon still answers `error rate_limited` in its stream).
+  At most 4 streams open per session; a fifth answers `429`.
 - **Practice:** `practice_next` answers `practice_question` and then, in the same stream, the hint for it
   (unless paused), or `practice_done`. Since 1.9.0-t as on the relay: with a preparation, Me's prepared questions in
   order with no model call, by `settings.practice_level`, and no hint for a prepared question; `practice_answered` →

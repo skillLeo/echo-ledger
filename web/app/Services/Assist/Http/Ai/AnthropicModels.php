@@ -16,17 +16,26 @@ use Psr\Http\Client\ClientInterface;
 /**
  * Anthropic's Messages API, streamed, through the SDK (services/assist-relay/src/provider/anthropic.rs is the
  * reference). The system segments go in `system`, the rest in one user message, block by block, with a cache
- * breakpoint after each segment the prompt marks (at most 3). The key comes from the credential vault and goes nowhere
- * else: never logged, never in an error.
+ * breakpoint after each segment the prompt marks (at most 3); the Now block (the settings and the task) goes after it
+ * as a mid-conversation system message, so the cached prefix is untouched and nothing in the call's text can pose as
+ * it. The key comes from the credential vault and goes nowhere else: never logged, never in an error.
  *
  * API facts relied on: `output_config.effort` is set explicitly for every model; Haiku takes `thinking: disabled`,
- * Sonnet `between_tools` (no other field), Opus no thinking option; no request carries temperature, top_p or top_k;
- * a `refusal` stop reason is a failed attempt (Declined), found one event before the end of the stream.
+ * Sonnet `between_tools` (no other field), Opus no thinking option, Go deeper `adaptive`; no request carries
+ * temperature, top_p or top_k; a `refusal` stop reason is a failed attempt (Declined), found one event before the end
+ * of the stream. Go deeper's route adds `fallbacks: "default"` with the `server-side-fallback-2026-07-01` beta: a
+ * decline goes on on the fallback model in the same stream (a `fallback` content block marks the handoff), and the last
+ * `message_delta`'s `usage.iterations` lists every attempt, each billed; its `cache_ttl` (`1h`) goes on the breakpoints,
+ * never as a field. Thinking is never shown: its events only tell that the model is working. The input side counted at
+ * `message_start` is passed on at once (`opened`), so a cancelled answer is charged a cache read, not fresh input.
  */
 class AnthropicModels
 {
     /** The pause before each quick try again of a busy provider (429, 5xx, 529), and only when its retry-after fits. */
     private const RETRY_MS = [100, 200];
+
+    /** Seconds between two `working` events while the model thinks (they keep Go deeper's one-at-a-time lock). */
+    private const WORKING_EVERY = 2.0;
 
     /** @param  ClientInterface|null  $transport  replaces the real transport (tests send no request) */
     public function __construct(private readonly CredentialVault $vault, private readonly ?ClientInterface $transport = null) {}
@@ -57,27 +66,69 @@ class AnthropicModels
         };
         $usage = ['input' => null, 'cached' => null, 'written' => null, 'output' => null];
         try {
+            $attempts = null;
+            // Thinking shows nothing: the engine hears it is still working at most every WORKING_EVERY seconds.
+            $workingAt = 0.0;
+            $working = function () use (&$workingAt): bool {
+                $now = microtime(true);
+                if ($now - $workingAt < self::WORKING_EVERY) {
+                    return false;
+                }
+                $workingAt = $now;
+
+                return true;
+            };
             foreach ($stream as $event) {
                 switch ($event->type) {
                     case 'message_start':
                         $usage = self::merge($usage, $event->message->usage);
+
+                        yield ModelEvent::opened([...array_map(fn (?int $n): int => $n ?? 0, $usage), 'output' => 0]);
+                        break;
+                    case 'content_block_start':
+                        $type = $event->contentBlock->type ?? null;
+                        if ($type === 'thinking' || $type === 'redacted_thinking') {
+                            $deadline->working();
+                            if ($working()) {
+                                yield ModelEvent::working();
+                            }
+                        } elseif ($type === 'fallback') {
+                            // Declined, and the provider's fallback model goes on from the words so far: the next attempt,
+                            // billed at its own model's price even when the answer is cut short.
+                            $deadline->working();
+
+                            yield ModelEvent::refused(self::category($event->contentBlock->trigger->category ?? null));
+                            $to = $event->contentBlock->to->model ?? null;
+
+                            yield ModelEvent::handoff(is_string($to) ? $to : '');
+                        }
                         break;
                     case 'content_block_delta':
-                        if ($event->delta->type === 'text_delta' && $event->delta->text !== '') {
+                        $delta = $event->delta->type ?? null;
+                        if ($delta === 'text_delta' && $event->delta->text !== '') {
                             $deadline->wordSeen();
 
                             yield ModelEvent::text($event->delta->text);
+                        } elseif ($delta === 'thinking_delta' || $delta === 'signature_delta') {
+                            $deadline->working();
+                            if ($working()) {
+                                yield ModelEvent::working();
+                            }
                         }
                         break;
                     case 'message_delta':
                         $usage = self::merge($usage, $event->usage);
-                        // The refusal is known here, one event before the end: fail the attempt now.
+                        $attempts = self::attempts($event->usage->iterations ?? null) ?? $attempts;
+                        // The refusal is known here, one event before the end: fail the attempt now, with its counts (every
+                        // attempt the provider made is billed, each at its own model).
                         if ($event->delta->stopReason === 'refusal') {
+                            yield ModelEvent::usage(self::total(array_map(fn (?int $n): int => $n ?? 0, $usage), $attempts), $attempts);
+
                             throw new ModelFailure(ModelFailure::DECLINED);
                         }
                         break;
                     case 'message_stop':
-                        yield ModelEvent::usage(array_map(fn (?int $n): int => $n ?? 0, $usage));
+                        yield ModelEvent::usage(self::total(array_map(fn (?int $n): int => $n ?? 0, $usage), $attempts), $attempts);
 
                         return;
                 }
@@ -97,9 +148,16 @@ class AnthropicModels
      */
     public static function params(ModelRequest $request): array
     {
-        $system = self::blocks($request->prompt, 'system');
-        $user = self::blocks($request->prompt, 'user');
-        $params = ['maxTokens' => $request->maxOutputTokens, 'messages' => [['role' => 'user', 'content' => $user]], 'model' => $request->model];
+        $ttl = is_string($request->options['cache_ttl'] ?? null) ? $request->options['cache_ttl'] : null;
+        $system = self::blocks($request->prompt, 'system', $ttl);
+        $user = self::blocks($request->prompt, 'user', $ttl);
+        $now = self::blocks($request->prompt, 'now', $ttl);
+        $messages = [['role' => 'user', 'content' => $user]];
+        if ($now !== []) {
+            // The Now block after the user turn, ending the messages: a system instruction that leaves the cache alone.
+            $messages[] = ['role' => 'system', 'content' => $now];
+        }
+        $params = ['maxTokens' => $request->maxOutputTokens, 'messages' => $messages, 'model' => $request->model];
         if ($system !== []) {
             $params['system'] = $system;
         }
@@ -111,38 +169,101 @@ class AnthropicModels
         if (is_string($request->options['thinking'] ?? null)) {
             $params['thinking'] = ['type' => $request->options['thinking']];
         }
+        // Server-side fallback for refusals (Go deeper), with its beta header.
+        if (is_string($request->options['fallbacks'] ?? null) && $request->options['fallbacks'] !== 'none') {
+            $params['fallbacks'] = $request->options['fallbacks'];
+        }
+        if ($request->betas !== []) {
+            $params['betas'] = $request->betas;
+        }
 
         return $params;
     }
 
     /**
-     * The blocks of one role's segments. Empty segments are left out (the API refuses an empty text block); a
-     * breakpoint on one moves to the block before it.
+     * The blocks of one part of the prompt: `system`, `user` (the user segments but the Now block) or `now`. Empty
+     * segments are left out (the API refuses an empty text block); a breakpoint on one moves to the block before it.
      *
      * @return list<array<string, mixed>>
      */
-    private static function blocks(Prompt $prompt, string $role): array
+    private static function blocks(Prompt $prompt, string $part, ?string $ttl): array
     {
+        $cache = $ttl !== null ? ['type' => 'ephemeral', 'ttl' => $ttl] : ['type' => 'ephemeral'];
         $blocks = [];
         foreach ($prompt->segments as $segment) {
-            if ($segment['role'] !== $role) {
+            $of = $segment['role'] === 'system' ? 'system' : ($segment['kind'] === 'now' ? 'now' : 'user');
+            if ($of !== $part) {
                 continue;
             }
             if ($segment['text'] === '') {
                 if ($segment['cache'] && $blocks !== []) {
-                    $blocks[array_key_last($blocks)]['cacheControl'] = ['type' => 'ephemeral'];
+                    $blocks[array_key_last($blocks)]['cacheControl'] = $cache;
                 }
 
                 continue;
             }
             $block = ['type' => 'text', 'text' => $segment['text']];
             if ($segment['cache']) {
-                $block['cacheControl'] = ['type' => 'ephemeral'];
+                $block['cacheControl'] = $cache;
             }
             $blocks[] = $block;
         }
 
         return $blocks;
+    }
+
+    /**
+     * The counts to bill: the provider's, or with server-side fallback every attempt's added up (each priced by its own
+     * model from `attempts`).
+     *
+     * @param  array{input: int, cached: int, written: int, output: int}  $counts
+     * @param  list<array{model: string|null, tokens: array{input: int, cached: int, written: int, output: int}}>|null  $attempts
+     * @return array{input: int, cached: int, written: int, output: int}
+     */
+    private static function total(array $counts, ?array $attempts): array
+    {
+        if ($attempts === null) {
+            return $counts;
+        }
+
+        return array_reduce(array_column($attempts, 'tokens'), fn (array $sum, array $t): array => [
+            'input' => $sum['input'] + $t['input'], 'cached' => $sum['cached'] + $t['cached'],
+            'written' => $sum['written'] + $t['written'], 'output' => $sum['output'] + $t['output'],
+        ], ['input' => 0, 'cached' => 0, 'written' => 0, 'output' => 0]);
+    }
+
+    /**
+     * Each attempt's model and counts from `usage.iterations`, when the server-side fallback made more than one (the
+     * first attempt names no model: the request's); null otherwise.
+     *
+     * @return list<array{model: string|null, tokens: array{input: int, cached: int, written: int, output: int}}>|null
+     */
+    private static function attempts(mixed $iterations): ?array
+    {
+        if (! is_array($iterations) || count($iterations) < 2) {
+            return null;
+        }
+        $out = [];
+        foreach ($iterations as $item) {
+            if (! is_object($item)) {
+                continue;
+            }
+            $model = $item->model ?? null;
+            $out[] = ['model' => is_string($model) && $model !== '' ? $model : null, 'tokens' => [
+                'input' => (int) ($item->inputTokens ?? 0), 'cached' => (int) ($item->cacheReadInputTokens ?? 0),
+                'written' => (int) ($item->cacheCreationInputTokens ?? 0), 'output' => (int) ($item->outputTokens ?? 0),
+            ]];
+        }
+
+        return count($out) >= 2 ? $out : null;
+    }
+
+    /** A refusal's category for the counts: lower case letters, digits and `_`, at most 32 characters, else `unspecified`. */
+    public static function category(mixed $category): string
+    {
+        $category = $category instanceof \BackedEnum ? (string) $category->value : $category;
+
+        return is_string($category) && preg_match('/^[a-z0-9_]{1,32}$/', $category) === 1 ? $category : 'unspecified';
     }
 
     protected function client(string $key, ClientInterface $transport): Client
@@ -161,8 +282,9 @@ class AnthropicModels
         for ($attempt = 0; ; $attempt++) {
             try {
                 return $client->beta->messages->createStream(
-                    maxTokens: $params['maxTokens'], messages: $params['messages'], model: $params['model'], outputConfig: $params['outputConfig'] ?? null,
-                    system: $params['system'] ?? null, thinking: $params['thinking'] ?? null, requestOptions: ['maxRetries' => 0],
+                    maxTokens: $params['maxTokens'], messages: $params['messages'], model: $params['model'], fallbacks: $params['fallbacks'] ?? null,
+                    outputConfig: $params['outputConfig'] ?? null, system: $params['system'] ?? null, thinking: $params['thinking'] ?? null,
+                    betas: $params['betas'] ?? null, requestOptions: ['maxRetries' => 0],
                 );
             } catch (APIStatusException $e) {
                 $after = $e->response?->getHeaderLine('retry-after');

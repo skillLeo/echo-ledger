@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Assist\Http;
 
+use App\Services\Assist\AssistRoutes;
+
 /**
  * Costs for HTTP mode in micro-dollars, as the relay computes them (services/assist-relay/src/budget.rs and text.rs),
  * from the catalog in config/assist.php (US$ per million tokens):
@@ -11,7 +13,8 @@ namespace App\Services\Assist\Http;
  * - cost(): what a call cost, from the provider's counts;
  * - bound(): a call's worst case for the budget gate: upper-bound tokens, the cacheable part at the dearer of plain
  *   input and a cache write, the longest answer;
- * - modeEstimate() / modeWorst(): one suggestion in a mode, for the mode choice.
+ * - modeEstimate() / modeWorst(): one suggestion in a mode, for the mode choice, from the routes (AssistRoutes) as the
+ *   relay prices them.
  */
 class Pricing
 {
@@ -60,6 +63,37 @@ class Pricing
     }
 
     /**
+     * What [$tokens] cost at the dearest model the catalog knows (an attempt on a model it doesn't know).
+     *
+     * @param  array{input: int, cached: int, written: int, output: int}  $tokens
+     */
+    public static function dearest(array $tokens): int
+    {
+        $most = 0;
+        foreach (array_keys((array) config('assist.models', [])) as $model) {
+            $most = max($most, self::cost((string) $model, $tokens));
+        }
+
+        return $most;
+    }
+
+    /**
+     * The worst case of a request on a route with the provider's server-side fallback: [$model]'s own, or the dearest
+     * model's the catalog knows when that is more (a declined answer goes on on another model).
+     */
+    public static function boundWithFallback(string $model, int $contextTokens, int $cacheable, int $output): int
+    {
+        $most = self::bound($model, $contextTokens, $cacheable, $output);
+        foreach (array_keys((array) config('assist.models', [])) as $other) {
+            if ((string) config("assist.models.{$other}.provider", '') === 'anthropic') {
+                $most = max($most, self::bound((string) $other, $contextTokens, $cacheable, $output));
+            }
+        }
+
+        return $most;
+    }
+
+    /**
      * What a call cost, from the provider's counts.
      *
      * @param  array{input: int, cached: int, written: int, output: int}  $tokens
@@ -85,36 +119,89 @@ class Pricing
             + $output * $price['output']);
     }
 
-    /** A suggestion's likely cost in [$mode]: its primary model, a cold cache, the usual answer; plus its upgrade's share. */
+    /**
+     * A suggestion's likely cost in [$mode], routes not modes (the relay's `estimate`): the answer route's model on a
+     * cold cache with the usual answer, plus a share (`assist.http.upgrade_share`) of one asked again on the mode's Go
+     * deeper model (Standard in Balanced, Best in Deep and Max, none in Fast); and while the automatic upgrade is on,
+     * that share of the mode's upgrade model too.
+     */
     public function modeEstimate(string $mode, ?int $contextTokens = null): int
     {
-        $plan = (array) config("assist.modes.{$mode}", []);
         $tokens = $contextTokens ?? self::TYPICAL_CONTEXT_TOKENS;
+        $share = (float) config('assist.http.upgrade_share', 0.3);
         $one = function (string $model) use ($tokens): int {
+            if (! is_array(config("assist.models.{$model}"))) {
+                return PHP_INT_MAX >> 4;
+            }
             $price = self::price($model, $tokens);
 
             return self::micros($tokens * $price['input'] + self::EXPECTED_OUTPUT_TOKENS * $price['output']);
         };
-        $micros = $one((string) ($plan['primary'] ?? ''));
-        if (is_string($plan['upgrade'] ?? null)) {
-            $micros += (int) ceil($one($plan['upgrade']) * (float) config('assist.http.upgrade_share', 0.3));
+        $micros = $one(AssistRoutes::model('answer', AssistRoutes::modeTier($mode)));
+        $deeper = self::modeDeeper($mode);
+        if ($deeper !== null) {
+            $micros += (int) ceil($one($deeper['model']) * $share);
+        }
+        $upgrade = config("assist.modes.{$mode}.upgrade");
+        if ((bool) config('assist.upgrade.automatic', false) && is_string($upgrade)) {
+            // Only hard questions go to the upgrade model.
+            $micros += (int) ceil($one($upgrade) * $share);
         }
 
         return $micros;
     }
 
-    /** A suggestion's worst case in [$mode]: its primary and its fallback (both can bill), the mode's longest answer. */
-    public function modeWorst(string $mode, ?int $contextTokens = null): int
+    /**
+     * A suggestion's worst case in [$mode], routes not modes (the relay's `mode_worst`): one answer on the answer route
+     * (its model and its fallback can both bill) at its longest, and the mode's Go deeper with its thinking room (on a
+     * route with the provider's server-side fallback, at the dearest model the catalog knows when that is more). The
+     * longest answer is help now's with the call's [$settings] (SuggestionEngine::answerTokens); without them, with the
+     * language line and the widest language's room.
+     *
+     * @param  array<string, mixed>|null  $settings
+     */
+    public function modeWorst(string $mode, ?int $contextTokens = null, ?array $settings = null): int
     {
-        $plan = (array) config("assist.modes.{$mode}", []);
         $tokens = $contextTokens ?? self::TYPICAL_CONTEXT_TOKENS;
-        $output = (int) ($plan['max_output_tokens'] ?? 500);
+        $output = SuggestionEngine::answerTokens(Origin::helpNow(null, ''), $settings ?? ['language_help' => 'on', 'answer_language' => 'urdu']);
         $total = 0;
-        foreach (array_filter([$plan['primary'] ?? null, $plan['fallback'] ?? null], 'is_string') as $model) {
+        foreach (array_filter([AssistRoutes::model('answer', AssistRoutes::modeTier($mode)), AssistRoutes::fallback('answer')], 'is_string') as $model) {
             $total += self::bound($model, $tokens, $tokens, $output);
+        }
+        $deeper = self::modeDeeper($mode);
+        if ($deeper !== null) {
+            $total += $deeper['server_fallback']
+                ? self::boundWithFallback($deeper['model'], $tokens, $tokens, $deeper['output'])
+                : self::bound($deeper['model'], $tokens, $tokens, $deeper['output']);
         }
 
         return $total;
+    }
+
+    /**
+     * The Go deeper a mode stands for (the budget ladder steps the deep jobs down first: Best, Standard, then none): its
+     * model, what it may write (the visible cap and the thinking room on top, both billed) and whether its route has the
+     * provider's server-side fallback.
+     *
+     * @return array{model: string, output: int, server_fallback: bool}|null
+     */
+    private static function modeDeeper(string $mode): ?array
+    {
+        $tier = AssistRoutes::modeTier($mode);
+        if ($tier === 'light') {
+            return null;
+        }
+        $model = AssistRoutes::model('deeper', $tier);
+        if (! is_array(config("assist.models.{$model}"))) {
+            return null;
+        }
+        $lane = AssistRoutes::lane('deeper', $model);
+
+        return [
+            'model' => $model,
+            'output' => min((int) config('assist.answers.deeper', 900), $lane['max_output_tokens']) + $lane['thinking_tokens'],
+            'server_fallback' => $lane['beta'] !== null,
+        ];
     }
 
     /** @return array{0: int, 1: int} ASCII and other characters */
