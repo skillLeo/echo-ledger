@@ -792,6 +792,22 @@ pub fn app_display_name(bundle: &str) -> Option<String> {
     running.iter().find_map(|app| app.localizedName()).map(|name| name.to_string()).filter(|name| !name.trim().is_empty())
 }
 
+/// The apps running now, each by its name and its bundle id (the clash check of the call's keys): from the system's list
+/// of running apps, which needs no Screen Recording permission.
+pub fn running_app_names() -> Vec<String> {
+    use objc2_app_kit::NSWorkspace;
+    let mut names = Vec::new();
+    for app in NSWorkspace::sharedWorkspace().runningApplications().iter() {
+        if let Some(name) = app.localizedName() {
+            names.push(name.to_string());
+        }
+        if let Some(bundle) = app.bundleIdentifier() {
+            names.push(bundle.to_string());
+        }
+    }
+    names
+}
+
 /// The app a process works for, as macOS says it (the process responsible for it: Safari for the WebKit process that
 /// holds its tab's microphone), by its bundle id and name; none when the system doesn't say.
 pub fn responsible_app(pid: u32) -> Option<(String, String)> {

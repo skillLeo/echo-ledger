@@ -88,6 +88,7 @@ async fn shortcut_action(app: AppHandle, action: Action, pressed: bool) {
             crate::translate::toggle_hidden(&app);
             Ok(())
         }
+        (Action::HelpNow, true) => crate::assist::live::send(&app, "help_now"),
         (Action::LookAtScreen, true) => {
             let app = app.clone();
             tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::hotkey_pressed(&app));
