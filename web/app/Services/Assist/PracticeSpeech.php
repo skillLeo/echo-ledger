@@ -12,6 +12,7 @@ use App\Models\Device;
 use App\Models\PracticeSpeechGrant;
 use App\Models\UsageLedgerEntry;
 use App\Services\SettingsRepository;
+use App\Services\Usage\StreamingGrants;
 use App\Services\Usage\UsageLedger;
 use App\Stt\Data\StreamingGrant;
 use Illuminate\Support\Facades\DB;
@@ -45,7 +46,7 @@ final class PracticeSpeech
     /** A practice token needs room in Practice's budget for this much speech at dictation's price. */
     public const ROOM_SECONDS = 180;
 
-    public function __construct(private readonly AssistPlans $plans, private readonly SettingsRepository $settings) {}
+    public function __construct(private readonly AssistPlans $plans, private readonly SettingsRepository $settings, private readonly StreamingGrants $grants) {}
 
     /**
      * The practice session [$sessionId] names, when it is [$device]'s person's: null when none is named or it is not a
@@ -128,8 +129,8 @@ final class PracticeSpeech
 
     /**
      * Stores [$device]'s report [$data] of use case `practice` about [$practice] (UsageLedger::recordStreaming): as the
-     * practice's speech when it counts against one of the device's grants for it (claim()), else as dictation. A repeat
-     * returns the stored row and takes nothing from a grant.
+     * practice's speech, one channel, when it counts against one of the device's grants for it (claim()), else as
+     * dictation (dictationChannels()). A repeat returns the stored row and takes nothing from a grant.
      *
      * @param  array{report_id: string, use_case: string, provider: string, session_id?: string|null, streamed_ms: int|string, channels: int|string, ended_at?: string|null}  $data  validated body
      * @return array{entry: UsageLedgerEntry, duplicate: bool}
@@ -143,10 +144,22 @@ final class PracticeSpeech
             if ($stored instanceof UsageLedgerEntry) {
                 return ['entry' => $stored, 'duplicate' => true];
             }
-            $counts = $this->claim($device, $practice, $grants->all(), (int) $data['streamed_ms']);
+            if ($this->claim($device, $practice, $grants->all(), (int) $data['streamed_ms'])) {
+                // One channel: a practice's token streams the microphone alone, whatever the report says.
+                return $ledger->recordStreaming($device, [...$data, 'channels' => 1], $practice);
+            }
 
-            return $ledger->recordStreaming($device, [...$data, 'use_case' => $counts ? self::USE_CASE : SttUseCase::Dictation->value], $counts ? $practice : null);
+            return $ledger->recordStreaming($device, [...$data, 'use_case' => SttUseCase::Dictation->value, 'channels' => $this->dictationChannels($device, (int) $data['channels'])]);
         });
+    }
+
+    /**
+     * The channels a report that names a practice but is billed as dictation counts: what it says, or what the device's
+     * latest speech token had, the more (a call's two channels never pass for one).
+     */
+    public function dictationChannels(Device $device, int $reported): int
+    {
+        return max($reported, $this->grants->latestChannels($device) ?? $reported);
     }
 
     /**

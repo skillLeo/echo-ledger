@@ -19,10 +19,11 @@ use Illuminate\Validation\Rule;
 /**
  * POST /api/usage — idempotent streaming usage report (docs/API.md). Accepted even while the monthly limit is
  * reached: the spend already happened and the ledger must know about it. Since v1.5 a report counts only for streaming
- * this device was granted, and a viewer's device has none (403 not_allowed). Since 2.0.0-aw use case `practice` with the
- * person's practice session is a practice's speech, one channel: billed to the Practice budget when it counts against
- * one of this device's practice grants (PracticeSpeech::report), else as dictation, as is a report with a session of
- * theirs that is not a practice, or none; someone else's session answers 404.
+ * this device was granted, and a viewer's device has none (403 not_allowed). Since 2.0.0-ax use case `practice` with the
+ * person's practice session is a practice's speech, one channel, billed to the Practice budget when it counts against
+ * one of this device's practice grants (PracticeSpeech::report); else it is dictation, as is a report with a session of
+ * theirs that is not a practice, or none, on the channels it reports or its device's last token had, the more;
+ * someone else's session answers 404.
  */
 final class UsageController extends Controller
 {
@@ -45,16 +46,15 @@ final class UsageController extends Controller
             'ended_at' => ['nullable', ...SessionController::instantRules()],
         ]);
 
-        $practice = null;
-        if ($data['use_case'] === PracticeSpeech::USE_CASE) {
-            $practice = $practices->session($device, $data['session_id'] ?? null);
-            // A practice's token streams the microphone alone, whatever the report says.
-            $data['channels'] = 1;
-        }
+        $practice = $data['use_case'] === PracticeSpeech::USE_CASE ? $practices->session($device, $data['session_id'] ?? null) : null;
 
-        ['entry' => $entry, 'duplicate' => $duplicate] = $practice !== null
-            ? $practices->report($device, $practice, $data, $ledger)
-            : $ledger->recordStreaming($device, [...$data, 'use_case' => $data['use_case'] === PracticeSpeech::USE_CASE ? SttUseCase::Dictation->value : $data['use_case']]);
+        ['entry' => $entry, 'duplicate' => $duplicate] = match (true) {
+            $practice !== null => $practices->report($device, $practice, $data, $ledger),
+            // Named a practice, but no practice of theirs: dictation, at least on the channels of the device's last token.
+            $data['use_case'] === PracticeSpeech::USE_CASE => $ledger->recordStreaming($device,
+                [...$data, 'use_case' => SttUseCase::Dictation->value, 'channels' => $practices->dictationChannels($device, (int) $data['channels'])]),
+            default => $ledger->recordStreaming($device, $data),
+        };
 
         return response()->json([
             'report' => [

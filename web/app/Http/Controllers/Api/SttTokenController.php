@@ -166,7 +166,7 @@ final class SttTokenController extends Controller
         }
 
         // What this device reports with POST /api/usage counts from here on; a practice's reports, under this grant.
-        $grants->note($device);
+        $grants->note($device, count($channels));
         if ($practice !== null) {
             $practices->grant($device, $practice, $grant);
         }

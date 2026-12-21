@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\SttProviderKey;
 use App\Models\AssistSession;
+use App\Models\CaptureSession;
 use App\Models\Device;
 use App\Models\PracticeSpeechGrant;
 use App\Models\UsageLedgerEntry;
@@ -224,15 +225,27 @@ describe('usage reports', function () {
             ->and(PracticeSpeechGrant::query()->where('assist_session_id', $long->id)->orderBy('minted_at')->orderBy('id')->pluck('used_ms')->all())->toBe([10_800_000, 120_000]);
     });
 
-    it('counts a practice\'s speech on one channel, whatever the report says', function () {
+    it('counts a practice\'s speech on one channel, and its dictation fallback on no fewer than the device\'s last token had', function () {
         $session = speechPractice($this->device);
         speechToken($this, $session)->assertOk();
-
+        // Under its grant: one channel, whatever the report says.
         $this->postJson('/api/usage', speechPracticeReport($session->id, ['channels' => 2]))->assertCreated()
             ->assertJsonPath('report.use_case', 'practice')->assertJsonPath('report.channels', 1)->assertJsonPath('report.cost_usd', 0.45);
-        // Its dictation fallback too: a practice's token only ever streamed the microphone.
-        $this->postJson('/api/usage', speechPracticeReport(speechPractice($this->device)->id, ['channels' => 2]))->assertCreated()
-            ->assertJsonPath('report.use_case', 'dictation')->assertJsonPath('report.channels', 1)->assertJsonPath('report.billed_ms', 3_600_000);
+
+        // The device's last token was a call's captions on both channels: a report naming a practice with no grant, or
+        // none, is billed on both, whatever it says.
+        $call = CaptureSession::factory()->open()->create(['user_id' => $this->device->user_id, 'device_id' => $this->device->id]);
+        $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $call->id, 'channels' => ['me', 'client']])->assertOk();
+        foreach ([speechPractice($this->device)->id, null] as $id) {
+            $this->postJson('/api/usage', speechPracticeReport($id, ['streamed_ms' => 600_000]))->assertCreated()
+                ->assertJsonPath('report.use_case', 'dictation')->assertJsonPath('report.channels', 2)->assertJsonPath('report.billed_ms', 1_200_000);
+        }
+
+        // The last token was the practice's own, one channel: a report that says two is billed on two.
+        speechToken($this, $session)->assertOk();
+        $this->postJson('/api/usage', speechPracticeReport(speechPractice($this->device)->id, ['streamed_ms' => 600_000, 'channels' => 2]))->assertCreated()
+            ->assertJsonPath('report.use_case', 'dictation')->assertJsonPath('report.channels', 2)->assertJsonPath('report.billed_ms', 1_200_000);
+        expect(speechMinutes($this->device))->toEqual(60.0);
     });
 
     it('bills as dictation once Practice\'s budget is used up, and keeps the report', function () {
