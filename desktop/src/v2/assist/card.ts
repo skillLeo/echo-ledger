@@ -249,8 +249,9 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       return { ...state, thinking: { level: m.level, waits: m.first_words_ms }, model: m.model || state.model };
     case "session_active": {
       // A start made elsewhere (the pill, the Live page): the core says what it was, so the card can start it again.
+      // The question shows whatever came before it: a card that ended, or one that said "Starting…".
       const again = m.again ? { prepId: m.again.prep_id, clientRef: m.again.client_ref, mode: (m.again.mode || null) as AssistMode | null, practice: m.again.practice } : null;
-      return { ...state, sessionActive: sessionActiveOf(m), pendingStart: again ?? state.pendingStart };
+      return { ...state, sessionActive: sessionActiveOf(m), pendingStart: again ?? state.pendingStart, ended: false, starting: false };
     }
     case "offer":
       return { ...state, offer: { prepId: m.prep_id, title: m.title, clientRef: m.client_ref, caller: m.caller?.trim() || null }, ended: false };
@@ -292,7 +293,7 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       return { ...state, mode: m.to, requestedMode: m.requested ?? state.requestedMode, modeChange: m.reason === "requested" ? null : { mode: m.to, reason: m.reason } };
     case "error": {
       const next = m.suggestion_id ? patch(state, m.suggestion_id, (x) => ({ ...x, text: "", status: "failed" })) : state;
-      if (m.code === "session_active") return { ...next, sessionActive: sessionActiveOf(m), error: null };
+      if (m.code === "session_active") return { ...next, sessionActive: sessionActiveOf(m), error: null, ended: false, starting: false };
       // Whether the card says anything doesn't depend on the language; its words are found when it is drawn.
       // The stream gave up after its minute of tries: it says that, no longer that it starts.
       const stopped = STREAM_TROUBLE.includes(m.code) ? { ...next, starting: false } : next;

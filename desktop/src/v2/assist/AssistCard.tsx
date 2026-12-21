@@ -78,6 +78,8 @@ export type AssistCardActions = {
   /** 409 session_active: end the running session and start this one; or keep it running (closing the card too). */
   onEndAndStart: () => void;
   onKeepRunning: () => void;
+  /** A start the server holds back, before any session: stop it (as the menus' Stop Call Assistant and the pill's End). */
+  onStopStart?: () => void;
   /** Practice (V23-08): Next question, and Practice again once it is done (its Close is the card's ×). */
   onPracticeNext?: () => void;
   onPracticeAgain?: () => void;
@@ -116,7 +118,7 @@ function Bold({ text }: { text: string }) {
   return <>{boldParts(text).map((p, i) => (p.bold ? <strong key={i}>{p.text}</strong> : <span key={i}>{p.text}</span>))}</>;
 }
 
-export function AssistCard({ state, hint, muted, paused = false, badge, offerBadge = false, shareLine, shareNote, frame = null, screenHelp, screenHelpMenu = null, actions, reveal = 0, helpWaiting = false }: {
+export function AssistCard({ state, hint, muted, paused = false, badge, offerBadge = false, shareLine, shareNote, frame = null, screenHelp, screenHelpMenu = null, actions, reveal = 0, helpWaiting = false, names = false }: {
   state: CardState;
   hint: HintLevel;
   muted: boolean;
@@ -126,6 +128,8 @@ export function AssistCard({ state, hint, muted, paused = false, badge, offerBad
   reveal?: number;
   /** Help me now was pressed before the relay was ready: it asks once connected, and another press waits for that. */
   helpWaiting?: boolean;
+  /** The assistant's new name (`ca_names`): its Stop says "Stop Call Assistant", else "Stop Live Assist". */
+  names?: boolean;
   /** The card's screen-share toggle, in its header. */
   badge?: ReactNode;
   /** Screen help's panel (screenHelp/ScreenHelpPanel), under the answer's actions. */
@@ -208,14 +212,23 @@ export function AssistCard({ state, hint, muted, paused = false, badge, offerBad
   // What the state keeps (codes, the core's own words) is worded here, at draw time, so it follows a language change.
   const errorLine = state.error ? errorText(state.error, undefined, state.practice) : "";
   const error = state.error && <p className="el-field__error" role="alert" dir={lineDir(errorLine)}>{errorLine}</p>;
-  // Before a session: the core's offer for a prepared meeting's call (it never starts by itself).
+  // Before a session: the core's offer for a prepared meeting's call (it never starts by itself); or, while the server
+  // holds a start back (CA-A9), that it is starting, with nothing to help with or change yet: Stop ends the start (the
+  // menus' word for it), × only hides the card.
   if (!state.sessionId) {
-    if (!state.offer && !sessionActive && !state.error) return null;
+    const startingOnly = state.starting && !offer && !sessionActive;
+    if (!state.offer && !sessionActive && !state.error && !startingOnly) return null;
     return (
       <section className={`el-assist el-assist--offer${framed}`} data-hit aria-label={t("Live Assist")} data-testid="assist-card">
         <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
+          {startingOnly && (
+            <span className="el-assist__session">
+              <span className="el-assist__listening" role="status"><span className="el-assist__listening-dot" aria-hidden="true" />{t("Starting…")}</span>
+            </span>
+          )}
           {offerBadge && badge}
           <span className="el-assist__budget" />
+          {startingOnly && actions.onStopStart && <Button size="sm" variant="quiet" onClick={actions.onStopStart}>{names ? t("Stop Call Assistant") : t("Stop Live Assist")}</Button>}
           <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Hide the card")} onClick={actions.onHide} />
         </div>
         {offer && (

@@ -115,14 +115,23 @@ pub fn input_devices() -> Vec<super::InputDevice> {
     unsafe { input_devices_inner() }
 }
 
-/// The default output device's name (V23-25's headphones); Bluetooth from its name (AirPods, Beats…).
+/// The system's default output device (V23-25's headphones; a call app's own speaker choice can differ): its name, what
+/// it is from its transport type and, built in, its data source (the headphone jack or the speakers), and Bluetooth
+/// from its transport (else its name).
 pub fn output_device() -> Option<super::OutputDevice> {
     let system_object = kAudioObjectSystemObject as AudioObjectID;
     // SAFETY: plain property reads of the system object and of the device it names.
     let device = unsafe { get_u32(system_object, kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, None) }.filter(|&d| d != 0)?;
     let name = unsafe { device_name(device) }?;
-    let bluetooth = super::is_bluetooth_mic(super::MicBus::Unknown, &name);
-    Some(super::OutputDevice { name, bluetooth })
+    let transport = unsafe { get_u32(device, kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal, None) };
+    let data_source = unsafe { get_u32(device, kAudioDevicePropertyDataSource, kAudioObjectPropertyScopeOutput, None) };
+    let bus = match transport {
+        Some(kind) if kind == kAudioDeviceTransportTypeBluetooth || kind == kAudioDeviceTransportTypeBluetoothLE => super::MicBus::Bluetooth,
+        Some(_) => super::MicBus::Other,
+        None => super::MicBus::Unknown,
+    };
+    let bluetooth = super::is_bluetooth_mic(bus, &name);
+    Some(super::OutputDevice { name, bluetooth, form: super::form_of_mac_output(transport, data_source) })
 }
 
 unsafe fn input_devices_inner() -> Vec<super::InputDevice> {
@@ -826,7 +835,7 @@ pub fn responsible_app(pid: u32) -> Option<(String, String)> {
 /// One read of a running browser's tabs through Apple Events (`osascript`, 1 s timeout), both looks: their hosts only,
 /// whether a private window is open and whether a window shows a test page, never a private window's address. Needs
 /// the Automation permission (`NSAppleEventsUsageDescription` in Info.plist); none when the script failed (not allowed,
-/// too slow), so it isn't kept.
+/// too slow): not kept, and tried once more, then every 15 s ([`crate::detect::prompt::TabReads::get`]).
 fn tab_read(application: &str, safari: bool) -> Option<crate::detect::prompt::TabRead> {
     read_tabs(application, safari, std::time::Duration::from_secs(1))
 }
@@ -1007,7 +1016,8 @@ pub fn observe_trees(read_urls: bool, name_web_pages: bool) -> Vec<crate::detect
     }
     if read_urls && name_web_pages {
         // The prompt's second look: only a browser using the microphone, never one that only plays sound; its hosts
-        // only, none while a private window is open; read again at most every 15 s, a failed read tried again.
+        // only, none while a private window is open; read again at most every 15 s; a failed read once more at the
+        // next look, then every 15 s.
         static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
         let now = START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
         let mut reads = tab_reads();
@@ -1036,6 +1046,19 @@ pub fn observe_trees(read_urls: bool, name_web_pages: bool) -> Vec<crate::detect
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_output_s_type_reads_core_audio_s_own_codes() {
+        use super::super::{OutputForm, form_of_mac_output};
+        assert_eq!(form_of_mac_output(Some(kAudioDeviceTransportTypeBuiltIn), Some(u32::from_be_bytes(*b"hdpn"))), OutputForm::Headphones);
+        for room in [kAudioDeviceTransportTypeHDMI, kAudioDeviceTransportTypeDisplayPort, kAudioDeviceTransportTypeAirPlay] {
+            assert_eq!(form_of_mac_output(Some(room), None), OutputForm::Speakers);
+        }
+        for unknown in [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE, kAudioDeviceTransportTypeUSB] {
+            assert_eq!(form_of_mac_output(Some(unknown), None), OutputForm::Unknown);
+        }
+        assert_eq!(kAudioDevicePropertyDataSource, u32::from_be_bytes(*b"ssrc"));
+    }
 
     #[test]
     fn echoledger_s_own_processes_are_read_from_the_system_and_left_out_of_call_detection() {
