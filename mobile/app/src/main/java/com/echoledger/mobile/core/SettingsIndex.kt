@@ -50,6 +50,12 @@ object SettingsIndex {
 
     fun page(id: String?): Page? = pages.firstOrNull { it.id == id }
 
+    /**
+     * A page asked for from elsewhere ("privacy"), or one of its settings ("privacy.share", an [Item.id]): the page to
+     * open, and the setting to light as a search result is (null for a page).
+     */
+    fun opening(asked: String): Pair<String, String?> = items.firstOrNull { it.id == asked }?.let { it.page to it.id } ?: (asked to null)
+
     /** The page that draws [entry] (a SettingsCatalogue id). */
     fun pageOf(entry: String): Page? = pages.firstOrNull { entry in it.entries }
 
@@ -120,7 +126,8 @@ object SettingsIndex {
             "privacy",
             "screen-share",
             "Screen shares and recordings",
-            "screen share sharing recording cast meeting floating windows captions live assist translate black box private live words"
+            "screen share sharing recording cast meeting floating windows captions live assist translate black box private live words " +
+                "during calls keep windows private assistant card recording controls"
         ),
         item("storage.space", "storage", "storage", "Space used", "storage disk space full free up delete"),
         item("storage.kept", "storage", "storage", "How long recordings are kept", "retention deleted bin days"),

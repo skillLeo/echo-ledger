@@ -138,7 +138,7 @@ it('is the super admin\'s only, and shows numbers, never a word anyone said', fu
     $this->actingAs(Fx::superAdmin(), 'web');
     Livewire::test(LiveAssistStats::class)->assertOk()->assertSee('$0.1200')->assertSee('Cache hits')->assertSee('1,200 ms')->assertSee('Pro')
         ->assertDontSee('SECRET-WORDS-SAID')
-        ->set('filters.preset', 'last_month')->assertSee('No Live Assist in this period.');
+        ->set('filters.preset', 'last_month')->assertSee('No Call Assistant in this period.');
 });
 
 describe('speed and cost per route (V23-31)', function () {

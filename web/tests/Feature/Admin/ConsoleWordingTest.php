@@ -169,6 +169,12 @@ describe('the word for a folder', function () {
             'app/Services/Assist/Http/Prompt/PromptBuilder.php' => '*',
             // Get ready's prompt (V23-14): the client a person meets, as the meeting types name it.
             'app/Services/Assist/AssistPrepBuild.php' => '*',
+            // Call Assistant on the website (V23-04, D1): help in calls with the clients a person meets.
+            'resources/views/site/home.blade.php' => ['Call Assistant: help in interviews and client calls', 'Prepare for an interview or a client call, practise out loud, and get short suggestions on your screen while you talk.'],
+            'resources/views/site/v2/home.blade.php' => ['Call Assistant: help in interviews and client calls', 'Prepare for an interview or a client call, practise out loud, and get short suggestions on your screen while you talk.'],
+            'resources/views/site/interview-coach.blade.php' => ['Call Assistant: help in interviews and client calls', 'Prepare for an interview or a client call, practise out loud, and get short suggestions on your screen while you talk.', 'You decide where you use it. Follow each company\'s rules. Many people use Practice first, then use the Assistant in their client calls and meetings.'],
+            'resources/views/site/partials/home-faq.blade.php' => ['You decide where you use it. Follow each company\'s rules. Many people use Practice first, then use the Assistant in their client calls and meetings.'],
+            'resources/views/site/partials/pricing.blade.php' => ['Help in interviews and client calls. It follows the call with you and suggests what to say, live during a call or in a practice interview.'],
         ]);
 
         expect($hits)->toBe([]);

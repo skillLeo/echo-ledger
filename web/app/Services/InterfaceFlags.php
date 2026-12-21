@@ -12,7 +12,7 @@ use Laravel\Pennant\Feature;
 
 /**
  * The interface flags (since 2.0.0-a, docs/API.md "Interface flags" and, since 2.0.0-g, "The design switch"): the
- * redesigned screens and Live Assist, off by default. Since 2.0.0-g each flag has an availability (off: the admin's
+ * redesigned screens and Call Assistant, off by default. Since 2.0.0-g each flag has an availability (off: the admin's
  * lists only; opt_in: whoever chose the new design, and the lists; everyone) and each person a design choice (classic,
  * v2 or none), decided in decide()'s order. The super admin turns one on for everyone, for a share of accounts (the same accounts every time), for a
  * workspace or for a person (Admin → Interface flags). A person's "Switch back to classic" turns every ui_v2.* flag off
@@ -45,6 +45,13 @@ final class InterfaceFlags
      */
     public const CA_SCREEN_HELP = 'ca_screen_help';
 
+    /**
+     * Since 2.0.0-av (plan CA-A1, D1): the assistant's new name, "Call Assistant", where people see it ("Live Assist"
+     * without it; App\Support\AssistName). Off (the admin's lists) or everyone, like V21. The public website says the
+     * new name only once it is on for everyone.
+     */
+    public const CA_NAMES = 'ca_names';
+
     /** The nine console flags: "the new design" a person can try, and what `ui_design.current` reads. */
     public const CONSOLE = [
         'ui_v2.shell', 'ui_v2.home', 'ui_v2.library', 'ui_v2.recording_controls', 'ui_v2.after_call', 'ui_v2.live',
@@ -70,7 +77,7 @@ final class InterfaceFlags
         'ui_v2.setup_health' => 'New setup and health checks',
         'ui_v2.admin' => 'New admin panel',
         'ui_v2.website' => 'New website',
-        'live_assist' => 'Live Assist',
+        'live_assist' => 'Call Assistant',
         'v21_aftercall_notify' => 'v2.1 phone: the after-call notification (Transcribe, Delete)',
         'v21_aftercall_card' => 'v2.1 desktop: the small after-call card',
         'v21_panel_flyout' => 'v2.1: the panel opens over the page under 1200 px',
@@ -84,6 +91,8 @@ final class InterfaceFlags
         'call_rules' => 'Call rules: After each call and the rules per contact and app, kept for the whole account',
         // Since 2.0.0-au.
         'ca_screen_help' => 'Call Assistant: screen help (pictures of one window), and its looks on the meter',
+        // Since 2.0.0-av.
+        'ca_names' => 'Call Assistant: the new name in the apps and the console (the website once it is on for everyone)',
     ];
 
     /** @var array<string, InterfaceFlag>|null */
@@ -92,7 +101,7 @@ final class InterfaceFlags
     /** @return list<string> every flag, in the contract's order */
     public static function names(): array
     {
-        return [...self::UI_V2, self::LIVE_ASSIST, ...self::V21, self::CALL_RULES, self::CA_SCREEN_HELP];
+        return [...self::UI_V2, self::LIVE_ASSIST, ...self::V21, self::CALL_RULES, self::CA_SCREEN_HELP, self::CA_NAMES];
     }
 
     /** Whether [$flag] can be opt-in: only the design's ui_v2.* flags; live_assist and the v21 flags are off or everyone. */

@@ -13,7 +13,7 @@ use Illuminate\Support\Carbon;
 
 /**
  * A person's word on one AI answer (PR-H08, docs/API.md `POST /api/v1/ai-feedback`): a thumbs up or down, a report
- * of a bad answer with its reason and an optional note, or both. Where it was (Ask, Live Assist or a practice
+ * of a bad answer with its reason and an optional note, or both. Where it was (Ask, Call Assistant or a practice
  * interview) and which app sent it. The note and the answer's text are encrypted and read only by staff on Admin →
  * Reported answers; nothing here is used to train a model. Kept 90 days from when it was sent, then pruned by
  * `model:prune` (scheduled for this model on its own in routes/console.php); it goes at once with its person.
@@ -41,7 +41,7 @@ class AiFeedback extends Model
     public const UPDATED_AT = null;
 
     /** Where the answer was, and how staff read it. */
-    public const SURFACES = ['ask' => 'Ask', 'live_assist' => 'Live Assist', 'practice' => 'Practice'];
+    public const SURFACES = ['ask' => 'Ask', 'live_assist' => 'Call Assistant', 'practice' => 'Practice'];
 
     public const RATINGS = ['up', 'down'];
 

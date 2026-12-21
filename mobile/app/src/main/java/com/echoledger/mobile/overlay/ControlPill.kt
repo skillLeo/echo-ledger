@@ -520,14 +520,14 @@ class ControlPill internal constructor(
                         now,
                         title = null,
                         onEvent = onEvent,
-                        share = ShareCapture(pillPrivate) { ShareGuard.toggleCapture(LiveWindow.PILL) }
+                        share = ShareCapture(pillPrivate, LiveWindow.PILL) { ShareGuard.toggleCapture(LiveWindow.PILL) }
                     )
                 }
                 return
             }
             // The classic design's pill has the same Private or Visible switch (D2, CA-A4).
             val pillPrivate = LiveWindow.PILL in ShareGuard.captureHidden.collectAsState().value
-            val share = ShareCapture(pillPrivate) { ShareGuard.toggleCapture(LiveWindow.PILL) }
+            val share = ShareCapture(pillPrivate, LiveWindow.PILL) { ShareGuard.toggleCapture(LiveWindow.PILL) }
             when (s.mode) {
                 PillState.Mode.HIDDEN -> Unit
                 PillState.Mode.DOT -> PillDot(s, onOpen = { onEvent(PillEvent.Tap) }, share = share)
@@ -653,7 +653,7 @@ class CaptionPanel(
             val s by language.collectAsState()
             val hidden = LiveWindow.CAPTIONS in ShareGuard.captureHidden.collectAsState().value
             val noScreenshots = ShareGuard.blocksScreenshots(hidden, ShareGuard.detectsShares())
-            val share = ShareCapture(hidden) { ShareGuard.toggleCapture(LiveWindow.CAPTIONS) }
+            val share = ShareCapture(hidden, LiveWindow.CAPTIONS) { ShareGuard.toggleCapture(LiveWindow.CAPTIONS) }
             CaptionPanelBody(
                 f,
                 s.language,
@@ -792,7 +792,7 @@ internal fun CaptionPanelBody(
         }
         // CA-A4: the line at the bottom says who can see the captions.
         if (share != null) {
-            ShareCaptureLine(share.hidden, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp))
+            ShareCaptureLine(share.hidden, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp), window = share.window)
         }
     }
 }

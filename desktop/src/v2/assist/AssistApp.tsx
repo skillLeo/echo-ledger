@@ -7,6 +7,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useHitRegions } from "../../lib/hitRegions";
 import { useConcealed, usePrivacyStatus } from "../../lib/privacy";
 import { api } from "../../lib/ipc";
+import { quietStart } from "../../lib/assistButton";
 import { Button } from "../components";
 import { ShareLine, ShareToggle, WindowShareBadge, frameOf, useShareToggle } from "../../components/ShareVisibility";
 import { announceReady } from "../../lib/ipc";
@@ -146,7 +147,11 @@ export default function AssistApp() {
   }, [fixture, onCard?.id, onCard?.text]);
 
   const run = useCallback((fn: () => Promise<unknown>) => {
-    fn().catch((e) => dispatch(isSessionActive(e) ? { type: "session_active_refused", active: sessionActiveOf(e) } : { type: "local_error", text: failureText(e) }));
+    fn().catch((e) => {
+      // Stopped while it waited, or another start's card comes: nothing to say.
+      if (quietStart(e)) return;
+      dispatch(isSessionActive(e) ? { type: "session_active_refused", active: sessionActiveOf(e) } : { type: "local_error", text: failureText(e) });
+    });
   }, [dispatch]);
   const start = (prepId: string | null, clientRef: string | null) => {
     dispatch({ type: "starting", prepId, clientRef });

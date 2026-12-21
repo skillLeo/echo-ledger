@@ -6,13 +6,15 @@ namespace App\Filament\Support;
 
 use App\Models\Plan;
 use App\Services\Entitlements\Entitlements;
+use App\Support\AssistName;
 use Illuminate\Support\Carbon;
 
 /**
- * Settings › Profile's meter (PR-H02): the month's minutes and live Live Assist time in words, with a bar where there is
- * a limit, from the same numbers as GET /api/me/entitlements (Entitlements::meters()). "52 of 120 free minutes left
- * this month" on Free, "… minutes left this month" on other plans, ":used minutes used this month" without a limit (no
- * bar, no "left"); "Live Assist: 12 of 15 minutes left"; since CA-A10 "Screen help: 3 of 5 looks left". Nothing for a
+ * Settings › Profile's meter (PR-H02): the month's minutes and the assistant's live time in words, with a bar where
+ * there is a limit, from the same numbers as GET /api/me/entitlements (Entitlements::meters()). "52 of 120 free minutes
+ * left this month" on Free, "… minutes left this month" on other plans, ":used minutes used this month" without a limit
+ * (no bar, no "left"); "Call Assistant: 12 of 15 minutes left" (Live Assist until the ca_names flag is on for the
+ * person, AssistName); since CA-A10 "Screen help: 3 of 5 looks left". Nothing for a
  * meter whose limit is 0 (not in the plan). Upgrade only on Free, for someone who may ask for a plan and has no request
  * open.
  */
@@ -43,15 +45,17 @@ final class UsageMeter
         }
 
         $assist = $meters['assist_seconds'];
+        // The assistant's name as the ca_names flag says for the person.
+        $name = fn (string $new, array $replace = []): string => AssistName::t($new, $replace, $context->user);
         if ($assist['limit'] === null) {
-            // The super admin: no limit, so no bar (the words of Live Assist › Sessions).
-            $lines[] = self::line(__('Live Assist: No time limit'), __('Live Assist this month'), intdiv($assist['used'], 60), null);
+            // The super admin: no limit, so no bar (the words of Call Assistant › Sessions).
+            $lines[] = self::line($name('Call Assistant: No time limit'), $name('Call Assistant this month'), intdiv($assist['used'], 60), null);
         } elseif ($assist['limit'] > 0) {
             $all = intdiv($assist['limit'], 60);
             $left = intdiv(max(0, $assist['limit'] - $assist['used']), 60);
-            $lines[] = self::line(__('Live Assist: :left of :limit minutes left', ['left' => number_format($left), 'limit' => number_format($all)]), __('Live Assist this month'), $all - $left, $all);
+            $lines[] = self::line($name('Call Assistant: :left of :limit minutes left', ['left' => number_format($left), 'limit' => number_format($all)]), $name('Call Assistant this month'), $all - $left, $all);
         }
-        // Since CA-A10: Screen help's looks (pictures of a window sent to the Assistant), under Live Assist, while the
+        // Since CA-A10: Screen help's looks (pictures of a window sent to the Assistant), under the assistant's time, while the
         // ca_screen_help flag is on for the person (until every app ships screen help).
         $looks = $meters['screen_looks'];
         if ($context->flag('ca_screen_help') && $looks['limit'] === null) {

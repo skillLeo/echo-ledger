@@ -48,7 +48,7 @@ pub fn trees(processes: &[AudioUse], own: impl Fn(&AudioUse) -> bool) -> Vec<Tre
             Some((_, tree)) => tree.root_pid = tree.root_pid.min(p.pid),
             None => {
                 let name = if p.bundle.is_empty() { PROTECTED.to_string() } else { app_bundle_id(&p.bundle).to_string() };
-                grouped.push((k, TreeAudio { root_pid: p.pid, name, pfn: None, capture_active: true, render_active: false, titles: Vec::new(), urls: Vec::new() }));
+                grouped.push((k, TreeAudio { root_pid: p.pid, name, pfn: None, capture_active: true, render_active: false, titles: Vec::new(), urls: Vec::new(), test_page: false }));
             }
         }
     }
