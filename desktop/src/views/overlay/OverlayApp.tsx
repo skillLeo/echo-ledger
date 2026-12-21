@@ -156,7 +156,7 @@ export default function OverlayApp() {
   const [choosing, setChoosing] = useState(false);
   const [languageError, setLanguageError] = useState<string | null>(null);
   /** The Live Assist button, during a call while Live Assist is on for the person (`running`: a session runs). */
-  const [assist, setAssist] = useState<{ running: boolean; starting: boolean } | null>(null);
+  const [assist, setAssist] = useState<{ running: boolean; starting: boolean; streamStarting?: boolean } | null>(null);
   /** This window's click on Live Assist is on its way. */
   const [assistPending, setAssistPending] = useState(false);
   /** What a click on Live Assist that started nothing says, for a few seconds (the plan's own sentence, or that it
@@ -236,8 +236,8 @@ export default function OverlayApp() {
       setLanguage(state.active ? normalizeLanguage(state.language) : undefined);
       const offered = !!state.active && state.mode === "call" && !!state.assistButton;
       setAssist((was) => (!offered ? null
-        : was?.running === !!state.assistRunning && was.starting === !!state.assistStarting ? was
-          : { running: !!state.assistRunning, starting: !!state.assistStarting }));
+        : was?.running === !!state.assistRunning && was.starting === !!state.assistStarting && was.streamStarting === !!state.assistStreamStarting ? was
+          : { running: !!state.assistRunning, starting: !!state.assistStarting, streamStarting: !!state.assistStreamStarting }));
       if (!state.active) {
         setChoosing(false);
         setLanguageError(null);
@@ -382,7 +382,7 @@ export default function OverlayApp() {
 
   const partials = Object.entries(state.partial);
   // The header in the main window's language (the captions themselves and who said them stay as the core sends them).
-  const assistTip = assist?.running ? t("Show Live Assist card") : t("Get help on this call");
+  const assistTip = assistBusy || assist?.streamStarting ? t("Starting…") : assist?.running ? t("Show Live Assist card") : t("Get help on this call");
   const chipWords = language === undefined ? "" : `${t("Captions language")}: ${languageLabel(language)}`;
   const picking = choosing && language !== undefined;
   const compact = !!style?.compact;

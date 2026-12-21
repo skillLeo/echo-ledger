@@ -297,7 +297,7 @@ export function AssistCard({ state, hint, muted, badge, offerBadge = false, shar
         ) : !state.error ? (
           <>
             {/* Nothing heard yet: it says it listens, never a blank card; before the relay is ready, that it connects. */}
-            {heardNothing && <p className="el-assist__listening" role="status"><span className="el-assist__listening-dot" aria-hidden="true" />{t("Listening…")}</p>}
+            {(heardNothing || state.starting) && <p className="el-assist__listening" role="status"><span className="el-assist__listening-dot" aria-hidden="true" />{state.starting ? t("Starting…") : t("Listening…")}</p>}
             <p className="el-caption" role={helpWaiting ? "status" : undefined}>
               {state.connected ? t("Suggestions appear here when they ask you something.") : helpWaiting ? t("Will ask once connected") : t("Connecting to Live Assist…")}
             </p>

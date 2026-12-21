@@ -722,14 +722,24 @@ describe("the Live Assist button on a call's pill", () => {
     expect(screen.getByTestId("recording-pill-v2").querySelector(".el-pill__retry")).not.toBeNull();
   });
 
-  it("starting: busy, the same words and width, and a click does nothing; its tip is its description", () => {
+  it("starting: busy, the same words and width, and a click does nothing; its tip says Starting…, never a failure (CA-A9)", () => {
     const a = { ...actions(), onAssist: vi.fn() };
     render(<RecordingPill model={{ ...LIVE, assistBusy: true }} actions={a} />);
     expect(assist()).toHaveAttribute("aria-busy", "true");
     expect(assist()).toHaveTextContent("Live Assist");
-    expect(assist()).toHaveAttribute("aria-description", "Get help on this call");
+    expect(assist()).toHaveAttribute("aria-description", "Starting…");
+    expect(assist()).toHaveAttribute("data-tip", "Starting…");
     fireEvent.click(assist());
     expect(a.onAssist).not.toHaveBeenCalled();
+  });
+
+  it("a running session whose words of the call are still on their way says Starting…, and a click still shows its card (CA-A9)", () => {
+    const a = { ...actions(), onAssist: vi.fn() };
+    render(<RecordingPill model={{ ...LIVE, assistRunning: true, assistStreamStarting: true }} actions={a} />);
+    expect(assist()).toHaveAttribute("aria-description", "Starting…");
+    expect(assist()).not.toHaveAttribute("aria-busy");
+    fireEvent.click(assist());
+    expect(a.onAssist).toHaveBeenCalledTimes(1);
   });
 
   it("the same words whether Live Assist runs or not (its tip says what a click does), and a warning never comes beside it", () => {
