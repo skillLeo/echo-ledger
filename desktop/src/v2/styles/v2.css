@@ -1482,6 +1482,26 @@ button.el-step__head { cursor: pointer; }
 .el-assist__next, .el-assist__language { margin: 0; }
 .el-assist__language:lang(ur), .el-assist__language:lang(ar) { font-family: var(--el-text-urdu-body-font); line-height: var(--el-text-urdu-body-line); }
 .el-assist__actions { display: flex; flex-wrap: wrap; gap: var(--el-space-4); }
+/* Practice (V23-08): the question to answer now, above the hint, on the subtle surface with a hairline round it (as the
+   card's notes); Next question at its end. Practice done takes the card alone. */
+.el-assist__practice {
+  display: flex; flex-direction: column; gap: var(--el-space-4); padding: var(--el-space-8) var(--el-space-12);
+  border-radius: var(--el-radius-sm); background: var(--el-role-bg-subtle); border: var(--el-border-hairline) solid var(--el-role-border-default);
+}
+.el-assist__practice > p { margin: 0; }
+.el-assist__practice-question { font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-title-s-weight); overflow-wrap: anywhere; }
+.el-assist__practice-question:lang(ur) { font-family: var(--el-text-urdu-body-font); line-height: var(--el-text-urdu-body-line); }
+.el-assist__practice-title { font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-title-s-weight); }
+/* Urdu's taller letters: its own line, so "مشق مکمل" is never clipped at the top. */
+.el-assist__practice-title:lang(ur) { font-size: var(--el-text-urdu-title-s-size); line-height: var(--el-text-urdu-title-s-line); }
+/* "Your turn · Question n of m" and Next question on one line: the button stays at its end whatever the question's length. */
+.el-assist__practice-head { display: flex; align-items: center; gap: var(--el-space-8); min-block-size: calc(var(--el-space-24) + var(--el-space-4)); }
+.el-assist__practice-head > .el-assist__practice-turn { flex: 1 1 auto; min-inline-size: 0; margin: 0; }
+.el-assist__practice-head > .el-button { flex: none; }
+/* A practice muted or paused while it waits for the person's answer: the line and Unmute, side by side. */
+div.el-assist__practice-hold { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
+div.el-assist__practice-hold > p { margin: 0; }
+.el-assist__practice-actions { display: flex; flex-wrap: wrap; gap: var(--el-space-4); padding-block-start: var(--el-space-4); }
 /* More of the answer below: it ends at its last whole line (AssistCard's fit), a hairline under it, and scrolls. */
 .el-assist__body[data-below] { padding-block-end: var(--el-space-4); border-block-end: var(--el-border-hairline) solid var(--el-role-border-default); }
 /* How long the model thinks (1.9.0-s): its name, then Less / Medium / More with each one's wait, the three sharing the

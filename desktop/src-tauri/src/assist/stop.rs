@@ -395,6 +395,9 @@ mod tests {
             started_recording: None,
             captions_were_on: false,
             practice: false,
+            practice_begun: false,
+            practice_asked: None,
+            started: std::time::Instant::now(),
             settings: Default::default(),
         });
         registry.armed().push(armed("prep-stop-kept"));
