@@ -383,8 +383,8 @@ export function AssistCardV2({ state, hint, muted, badge, offerBadge = false, sh
                 <p className="el-caption">{t("No reply needed")}</p>
               ) : !state.error ? (
                 <>
-                  {state.captions.length === 0 && Object.keys(state.turns).length === 0 && (
-                    <p className="el-assist__listening" role="status"><span className="el-assist__listening-dot" aria-hidden="true" />{t("Listening…")}</p>
+                  {(state.starting || (state.captions.length === 0 && Object.keys(state.turns).length === 0)) && (
+                    <p className="el-assist__listening" role="status"><span className="el-assist__listening-dot" aria-hidden="true" />{state.starting ? t("Starting…") : t("Listening…")}</p>
                   )}
                   <p className="el-caption" role={helpWaiting ? "status" : undefined}>
                     {state.connected ? t("Suggestions appear here when they ask you something.") : helpWaiting ? t("Will ask once connected") : t("Connecting to :name…", { name: featureName })}
