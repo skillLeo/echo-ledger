@@ -40,10 +40,12 @@ final class CallRules
 
     /**
      * Since 2.0.0-x (CC5): what the after-call card and Privacy & data remember, kept for the account, with defaults.
+     * `private_calls_migrated` (V23-11): "Private during calls" was turned on once for the account, so no other device
+     * of it turns it on again.
      *
      * @var array<string, bool|null>
      */
-    public const PREFERENCES = ['hide_live_words' => true, 'block_screenshots' => false, 'hint_seen' => false, 'always_offered' => false, 'streak' => null];
+    public const PREFERENCES = ['hide_live_words' => true, 'block_screenshots' => false, 'hint_seen' => false, 'always_offered' => false, 'streak' => null, 'private_calls_migrated' => false];
 
     /** The choices a streak counts (the card's three: Transcribe, Save audio only, Delete). */
     public const STREAK_CHOICES = ['always_transcribe', 'always_audio', 'delete'];
@@ -129,6 +131,7 @@ final class CallRules
             'block_screenshots' => ['sometimes', 'required', 'boolean'],
             'hint_seen' => ['sometimes', 'required', 'boolean'],
             'always_offered' => ['sometimes', 'required', 'boolean'],
+            'private_calls_migrated' => ['sometimes', 'required', 'boolean'],
             'streak' => ['sometimes', 'nullable', 'array:choice,count'],
             'streak.choice' => ['required_with:streak', 'string', Rule::in(self::STREAK_CHOICES)],
             'streak.count' => ['required_with:streak', 'integer', 'min:1', 'max:99'],

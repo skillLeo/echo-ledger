@@ -87,6 +87,23 @@ pub fn sort_devices(devices: &mut [InputDevice]) {
     devices.sort_by_key(|d| (!d.is_default, d.name.to_lowercase()));
 }
 
+/// The device the sound plays on now (V23-25): its name, and whether the system says it is Bluetooth.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutputDevice {
+    pub name: String,
+    pub bluetooth: bool,
+}
+
+/// The default output device; none where it can't be read.
+pub fn output_device() -> Option<OutputDevice> {
+    #[cfg(windows)]
+    return windows::output_device();
+    #[cfg(target_os = "macos")]
+    return macos::output_device();
+    #[cfg(not(any(windows, target_os = "macos")))]
+    None
+}
+
 /// The connected microphones, the default first. Empty where capture is unsupported.
 pub fn input_devices() -> Vec<InputDevice> {
     #[cfg(windows)]

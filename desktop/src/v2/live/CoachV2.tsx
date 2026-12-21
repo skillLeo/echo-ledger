@@ -4,6 +4,7 @@
 // minutes). During a call with no Live Assist on it, it offers "Get help on this call": Live Assist on that recording,
 // no prep. In the window's
 // language (D-261).
+import { newNames, RENAME_NOTICE, RENAME_NOTICE_DAYS } from "../../i18n/names";
 import { useEffect, useId, useState } from "react";
 import { api, type Settings } from "../../lib/ipc";
 import { Button, Card, Icon, Icons, Toggle } from "../components";
@@ -16,6 +17,26 @@ import { useAssistHelp } from "./offered";
 export { liveAssistOffered } from "./offered";
 import { t, useLanguage } from "../../i18n";
 import { unlessStarting } from "../../lib/assistButton";
+
+/** Where the first sight of the new name is kept (ms), for the rename notice's 30 days. */
+export const RENAMED_SEEN_KEY = "echoledger.callAssistantRenamedSeen";
+
+/** Whether the rename notice shows (pure): the new names on, someone who used Live Assist, within 30 days of first seeing it. */
+export function renameNoticeShows(named: boolean, usedBefore: boolean, firstSeen: number | null, now: number): boolean {
+  return named && usedBefore && (firstSeen === null || now - firstSeen < RENAME_NOTICE_DAYS * 24 * 3600 * 1000);
+}
+
+function useRenameNotice(named: boolean, usedBefore: boolean): boolean {
+  const [firstSeen] = useState<number | null>(() => {
+    const kept = Number(globalThis.localStorage?.getItem(RENAMED_SEEN_KEY));
+    return Number.isFinite(kept) && kept > 0 ? kept : null;
+  });
+  const shows = renameNoticeShows(named, usedBefore, firstSeen, Date.now());
+  useEffect(() => {
+    if (shows && firstSeen === null) globalThis.localStorage?.setItem(RENAMED_SEEN_KEY, String(Date.now()));
+  }, [shows, firstSeen]);
+  return shows;
+}
 
 /** Live Assist's name wherever it is offered. */
 export const COACH_TITLE = "Live Assist · your interview and meeting coach";
@@ -45,6 +66,9 @@ export function CoachV2({ projects, recordingRef, run, practiceRequest = 0 }: Co
     api.settings().then(setSettings, () => undefined);
   }, []);
 
+  const named = newNames();
+  // People who used Live Assist read once, for 30 days from the first time they see the new name, that it was renamed.
+  const renamed = useRenameNotice(named, !!settings && (settings.assistHintLevel != null || settings.assistThinking != null || settings.assistEveryCall));
   if (prep) {
     return <PrepScreen prep={typeof prep === "object" ? prep : null} practice={prep === "practice"} projects={projects} backLabel={t("Coach")}
       onBack={() => setPrep(null)} onStarted={() => setPrep(null)} />;
@@ -73,16 +97,18 @@ export function CoachV2({ projects, recordingRef, run, practiceRequest = 0 }: Co
   return (
     <div className="el-page el-page--narrow" data-v2="coach">
       <header className="el-page__head"><PanelToggle /><h1 className="el-title-l">{t(COACH_TITLE)}</h1></header>
+      {named && <p className="el-secondary el-page__line" dir="auto">{t("Help in interviews and client meetings.")}</p>}
+      {named && renamed && <p className="el-secondary el-coach-renamed" role="note" dir="auto" data-testid="assist-renamed">{t(RENAME_NOTICE)}</p>}
 
       {recordingRef && helpOffered && (
         <Card className="el-coach-now">
           <p className="el-body" dir="auto">{t("A call is being recorded.")}</p>
-          <Button size="sm" variant="primary" icon={Icons.SparkleIcon} loading={helping} loadingLabel={t("Starting…")} onClick={() => void helpNow()}>{t("Get help on this call")}</Button>
+          <Button size="sm" variant="primary" icon={named ? Icons.HeadsetIcon : Icons.SparkleIcon} loading={helping} loadingLabel={t("Starting…")} onClick={() => void helpNow()}>{t("Get help on this call")}</Button>
         </Card>
       )}
 
       <section className="el-coach-card" aria-labelledby={cardId}>
-        <span className="el-coach-card__icon" aria-hidden="true"><Icon icon={Icons.SparkleIcon} size="lg" /></span>
+        <span className="el-coach-card__icon" aria-hidden="true"><Icon icon={named ? Icons.HeadsetIcon : Icons.SparkleIcon} size="lg" /></span>
         <div className="el-coach-card__text">
           <h2 className="el-title-s" id={cardId} dir="auto">{t("Interview or important meeting coming up?")}</h2>
           <p className="el-secondary" dir="auto">
