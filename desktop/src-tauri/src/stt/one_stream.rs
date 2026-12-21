@@ -267,10 +267,15 @@ impl StreamPlan {
 
     /// The server's limit on asking (its throttle, `429` with Retry-After) refused the start: a failure as a dropped
     /// connection is (the window says reconnecting), its wait at least what the server asked for. Before the stream has
-    /// started once it is the busy minute of a first start (CA-A9: "Starting…"), never a failure.
+    /// started once it is the busy minute of a first start (CA-A9: "Starting…"), never a failure, and its wait never
+    /// runs past that minute: the last try is at its end, then the calm line.
     pub fn throttled(&mut self, now: Instant, wait: Duration) -> Vec<Step> {
         let how = if self.went_live { Ended::Dropped } else { Ended::TooManySessions };
         let steps = self.ended(how, now);
+        let wait = match self.capacity {
+            Some((since, _)) if !self.went_live => wait.min(CAPACITY_WINDOW.saturating_sub(now.saturating_duration_since(since))),
+            _ => wait,
+        };
         if let Phase::Waiting { until } = self.phase {
             self.phase = Phase::Waiting { until: until.max(now + wait) };
         }
