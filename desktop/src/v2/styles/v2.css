@@ -11,6 +11,13 @@
   unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC;
 }
 
+/* Code, paths and key chips: after the shared faces, Menlo (every Mac) and Consolas (every Windows) before the generic
+   monospace, which Chromium and Windows 10's WebView2 draw as Courier (tokens/ ends at monospace). */
+:root {
+  --el-font-family-mono: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, monospace;
+  --el-text-mono-font: var(--el-font-family-mono);
+}
+
 .el-root {
   font-family: var(--el-text-body-font);
   font-size: var(--el-text-body-size);
