@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Mail\StorageAlertMail;
 use App\Mail\VerifyEmailMail;
+use App\Models\Plan;
 use App\Services\InterfaceFlags;
 use App\Support\AssistName;
 
@@ -266,8 +267,15 @@ it('reads the plan comparison a feature at a time on a phone in the new frame, n
     // narrow screen each feature's name now runs across the table and the plans' values sit under their names.
     $site = (string) file_get_contents(resource_path('css/v2/site.css'));
     expect($site)->toContain("@media (max-width: 720px) {\n    .pr-compare-plans {\n        min-width: 0;\n    }")
-        ->toContain(".pr-compare-plans tr {\n        display: grid;\n        grid-template-columns: repeat(3, minmax(0, 1fr));")
-        ->toContain(".pr-compare-plans tbody th {\n        grid-column: 1 / -1;");
+        // As many columns as plans on offer (the page sets --pr-plans from its cards), three when it says nothing.
+        ->toContain(".pr-compare-plans tr {\n        display: grid;\n        grid-template-columns: repeat(var(--pr-plans, 3), minmax(0, 1fr));")
+        ->toContain(".pr-compare-plans tbody th {\n        grid-column: 1 / -1;")
+        // 28 rows down the plans' names are off the screen: each value carries its plan's name, small, on a phone only,
+        // and silent (a screen reader has the column's header already; a browser that can't keep it silent says it).
+        ->toContain(".pr-compare-plans tbody td::before {\n        content: attr(data-plan-name);\n        content: attr(data-plan-name) / \"\";\n        display: block;")
+        // So the row of names above them is for screen readers only there: hidden from sight, never display: none.
+        ->toContain(".pr-compare-plans thead tr {\n        position: absolute;\n        width: var(--el-border-hairline);\n        height: var(--el-border-hairline);\n        overflow: hidden;\n        clip-path: inset(50%);")
+        ->not->toMatch('/\.pr-compare-plans thead(?: tr)?\s*\{\s*display:\s*none/');
 
     // A row shown as a grid loses its table role in some browsers: the roles are written out, in both frames.
     foreach ([true, false] as $v2) {
@@ -276,7 +284,22 @@ it('reads the plan comparison a feature at a time on a phone in the new frame, n
         expect($html)->toContain('<table class="pr-compare pr-compare-plans" role="table">')
             ->toMatch('/<tr role="row">\s*<th scope="row" role="rowheader">/')
             ->toMatch('/<th scope="col" role="columnheader">Pro<\/th>/')
-            ->toContain('<td role="cell">');
+            ->toContain('style="--pr-plans: 3"');
+        // Every value names its plan, in the columns' order.
+        preg_match_all('/<tr role="row">\s*<th scope="row" role="rowheader">.*?<\/tr>/s', $html, $rows);
+        expect($rows[0])->toHaveCount(23);
+        foreach ($rows[0] as $row) {
+            preg_match_all('/<td role="cell" data-plan-name="([^"]*)">/', $row, $names);
+            expect($names[1])->toBe(['Free', 'Pro', 'Business']);
+        }
     }
+
+    // One plan fewer on offer: two columns, each value still under its own plan's name.
+    Plan::query()->where('key', 'business')->update(['on_offer' => false]);
+    $html = (string) $this->get('/pricing')->assertOk()->getContent();
+    expect($html)->toContain('style="--pr-plans: 2"')
+        ->and(substr_count($html, 'data-plan-name="Free"'))->toBe(23)
+        ->and(substr_count($html, 'data-plan-name="Pro"'))->toBe(23)
+        ->and($html)->not->toContain('data-plan-name="Business"');
     app(InterfaceFlags::class)->set('ui_v2.website', false, 0, [], []);
 });
