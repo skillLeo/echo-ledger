@@ -1,0 +1,32 @@
+//! The deploy guide and the files it names agree: the systemd unit has one copy, deploy/relay/assist-relay.service,
+//! which DEPLOY.md and RELEASE.md point to instead of holding their own, and the nginx site keeps nginx's version out
+//! of its headers and error pages.
+
+use std::path::{Path, PathBuf};
+
+fn read(path: PathBuf) -> String {
+    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
+
+/// A `## ` section of a Markdown file, up to the next one.
+fn section<'a>(text: &'a str, title: &str) -> &'a str {
+    let start = text.find(title).unwrap_or_else(|| panic!("no section {title}")) + title.len();
+    let rest = &text[start..];
+    &rest[..rest.find("\n## ").unwrap_or(rest.len())]
+}
+
+#[test]
+fn the_guide_points_at_the_one_unit_file_and_nginx_keeps_its_version_to_itself() {
+    let relay = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let unit = read(relay.join("../../deploy/relay/assist-relay.service"));
+    assert!(unit.contains("[Service]") && unit.contains("ExecStart=/opt/assist-relay/current/assist-relay"), "the unit file");
+
+    let guide = read(relay.join("DEPLOY.md"));
+    assert!(!guide.contains("[Service]"), "DEPLOY.md holds a second copy of the unit");
+    assert!(section(&guide, "## 5. The systemd unit").contains("deploy/relay/assist-relay.service"));
+    let release = read(relay.join("RELEASE.md"));
+    assert!(release.contains("deploy/relay/assist-relay.service"), "RELEASE.md installs the unit file");
+
+    let nginx = section(&guide, "## 6. nginx and TLS");
+    assert!(nginx.lines().any(|line| line.trim_start().starts_with("server_tokens off;")), "nginx names its version");
+}
