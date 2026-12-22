@@ -131,7 +131,7 @@ final class GoogleController extends Controller
             return $this->message('No account uses this address', 'Sign-up on this server is closed or by invitation. Ask the person who runs it to add you.');
         }
         try {
-            $user = $signUp->create(['name' => $profile['name'], 'email' => $profile['email'], 'password' => Str::password(40), 'google_id' => $profile['id']], emailVerified: true, via: 'google');
+            $user = $signUp->create(['name' => $profile['name'], 'email' => $profile['email'], 'password' => Str::password(40), 'google_id' => $profile['id']], emailVerified: true, via: 'google', ip: $request->ip());
         } catch (ApiError $e) {
             // By invitation, a link that closed or a team that filled meanwhile: no account, and why.
             return $this->message(match ($e->apiCode()) {

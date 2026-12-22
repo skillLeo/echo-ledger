@@ -437,7 +437,9 @@ they use the production server and keep "Use a different server" under Advanced.
   `202 {"resend_after": 60, "expires_in": 600}` and a 6-digit code by email (valid 10 minutes; a new code replaces the
   old one). Again before 60 s: `429 resend_too_soon` with `Retry-After`; at most 5 codes an hour per email and 20 per
   IP (`429 too_many_attempts`); sign-ups per IP a day (Admin → Sign-up, default 5): `429 sign_up_limit`. `turnstile`
-  is required on the web sign-up page when Turnstile is set (`422 turnstile_failed`); the apps send none.
+  is required on the web sign-up page when Turnstile is set (`422 turnstile_failed`); the apps send none. While
+  Turnstile is on, a sign-up whose code was sent without a passing `turnstile` answer starts without the free trial
+  (see "Free trial and student offer (since 2.0.0-aq)").
 - `POST /api/auth/code/verify` — public, throttled: `{"email", "code", "otp": null, "name", "platform",
   "app_version", "os_version", "install_id"}` (the device fields as in `POST /api/auth/password`):
   - an existing account: `201` exactly like `POST /api/auth/password` (`device`, `token`, `token_expires_at`,
@@ -649,7 +651,11 @@ someone joins with it. `403 seat_limit_reached` when a seat is needed and none i
 ### Free trial and student offer (since 2.0.0-aq)
 - **Trial.** Every account made by sign-up (the console, the apps' email code, Google) gets the trial's plan (Pro,
   config `site.trial`) on its own workspace for 7 days, unless its email address (lower case, without a `+` part, a
-  Gmail address without dots) or its Google account had a trial before, on any account, deleted ones too. The
+  Gmail address without dots) or its Google account had a trial before, on any account, deleted ones too. While the
+  server's anti-bot check (Turnstile) is on, only sign-ups that passed it (a code sent with a passing `turnstile`
+  answer) or came through Google get it; the apps send no answer, so their email-code sign-ups start on the
+  server's sign-up plan with `plan.trial` `null`. At most 3 trials start a day from one IP (Admin → Sign-up);
+  later sign-ups from it that day start without one. Clients need no change. The
   workspace keeps its own plan; the trial's plan applies over a plan that costs nothing until `ends_at`, and then
   stops at once. The hourly run closes it and posts `plan_trial`. A plan bought during the trial wins over it. A
   running trial in `GET /api/me/entitlements`:

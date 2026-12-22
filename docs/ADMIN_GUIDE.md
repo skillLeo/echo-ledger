@@ -128,6 +128,10 @@ their name and the Terms (no password needed; they can set one later with **Forg
   nothing is deleted then (the plan's own keeping applies, with its warning 3 days before), and the hourly run (`echoledger:end-trials`) tells the
   person in the bell and by email. A plan bought during the trial wins over it. Switching it off here stops new
   trials; trials already running go on. The days and the plan are `site.trial` in `config/echoledger.php`.
+  While the anti-bot check below is on, the trial starts only for sign-ups that passed it (the web sign-up page) or
+  came through Google; a sign-up in the apps by email code starts on the plan above, without the trial (since 2.2).
+- **Free trials a day from one network** (since 2.2): default 3. Once that many trials started from one network,
+  its further sign-ups start on the plan above, without the trial, until a day has passed since the first of them.
 - **More university email domains** (since 2.2): the student offer (30% off Pro) takes addresses in the known
   academic zones (`.edu`, `.edu.pk`, `.ac.uk`, `.ac.jp` and about 40 more, `site.student_offer.academic_suffixes` in
   `config/echoledger.php`). Add a university whose addresses end otherwise (for example `university.example`); its
@@ -135,7 +139,8 @@ their name and the Terms (no password needed; they can set one later with **Forg
 - **Anti-bot check (Cloudflare Turnstile)**, Cloudflare's free check against robots, protects the web sign-up once its
   site key and secret are saved in **Admin panel → API Credentials → Turnstile** (dash.cloudflare.com → Turnstile → Add
   widget for the console's domain). Without them it is skipped and its switch on the Sign-up page is greyed out and
-  says why; with them the switch turns it off and on (on by default). The apps do not show it; the limits per address and network protect them.
+  says why; with them the switch turns it off and on (on by default). The apps do not show it; the limits per address and network
+  protect them, and while it is on their email-code sign-ups get no free trial.
 - Codes: 10 minutes, 5 tries, a new one after 60 seconds, at most 5 an hour per address and 20 an hour per network.
 - **Tell me when one person records more than … hours a day** (default 6): an email and a notification to you, at
   most once a day per person. Only the lengths are counted.
@@ -602,8 +607,8 @@ complain:
 
 ### System pages (since v1.6)
 
-- **Sign-up:** who may sign up (on, off, invite only), the allowed email domains, new accounts a day from one network,
-  the anti-bot check's switch (it works once its keys are under API Credentials → Turnstile), the plan new accounts get, and the
+- **Sign-up:** who may sign up (on, off, invite only), the allowed email domains, new accounts and free trials a day
+  from one network, the anti-bot check's switch (it works once its keys are under API Credentials → Turnstile), the plan new accounts get, and the
   payment instructions shown after **Request upgrade**.
 - **App versions:** the lowest version of the phone, Windows and Mac apps (empty: any). An older app shows "Please
   update" with a link to the downloads page; tick **Refuse older apps** to stop it working until it is updated. The

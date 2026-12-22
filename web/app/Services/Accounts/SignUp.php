@@ -114,18 +114,21 @@ final class SignUp
      * an invited address on the sign-up page proves nothing, so that account neither starts confirmed nor joins.
      *
      * Since v1.6 an account made with an email code or with Google has no password its owner knows (`has_password` false:
-     * the sign-in offers a code instead) and records when the Terms were accepted.
+     * the sign-in offers a code instead) and records when the Terms were accepted. Since the pre-launch audit the free
+     * trial starts only for a sign-up that passed the anti-bot check ([$humanChecked]) or came through Google, while the
+     * check is on, and only so many a day from one network ([$ip]; Trials::startFor).
      *
      * @param  array{name: string, email: string, password: string, google_id?: string|null}  $data  `password` already hashed or plain (the cast hashes)
      */
-    public function create(array $data, ?WorkspaceInvitation $invitation = null, bool $emailVerified = false, string $via = 'password', bool $acceptedTerms = false): User
+    public function create(array $data, ?WorkspaceInvitation $invitation = null, bool $emailVerified = false, string $via = 'password', bool $acceptedTerms = false,
+        bool $humanChecked = false, ?string $ip = null): User
     {
         $email = Str::lower(trim($data['email']));
         if ($invitation === null && $emailVerified) {
             $invitation = $this->invitations->pendingFor($email);
         }
 
-        return DB::transaction(function () use ($data, $email, $invitation, $emailVerified, $via, $acceptedTerms): User {
+        return DB::transaction(function () use ($data, $email, $invitation, $emailVerified, $via, $acceptedTerms, $humanChecked, $ip): User {
             $user = new User(['name' => mb_substr(trim($data['name']) ?: Str::before($email, '@'), 0, 255), 'email' => $email, 'password' => $data['password']]);
             $user->forceFill([
                 'google_id' => $data['google_id'] ?? null,
@@ -135,8 +138,8 @@ final class SignUp
             ])->save();
             // Since v1.5 a new account's own workspace is on the Free plan; since v1.6 on the default plan (Free).
             $personal = $this->workspaces->createFor($user, 'Personal', Plan::defaultPlan());
-            // Since PR-H06: with the free Pro trial, once per person (Trials).
-            app(Trials::class)->startFor($user, $personal);
+            // Since PR-H06: with the free Pro trial, once per person (Trials); Google proves a person as the check does.
+            app(Trials::class)->startFor($user, $personal, checked: $humanChecked || $via === 'google', ip: $ip);
             if ($invitation !== null && $this->invitations->matches($invitation, $email)) {
                 try {
                     $this->invitations->accept($invitation, $user);

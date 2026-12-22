@@ -156,14 +156,17 @@ final class DeviceSignIn
     public function signUp(array $data, ?string $ip, ?string $country): array
     {
         $this->emailCodes->assertSignUpQuota($ip);
-        $user = DB::transaction(function () use ($data): User {
-            $email = $this->emailCodes->redeemSignUpToken($data['sign_up_token']);
+        $user = DB::transaction(function () use ($data, $ip): User {
+            $code = $this->emailCodes->redeemSignUp($data['sign_up_token']);
+            $email = $code->email;
             if (User::query()->where('email', $email)->exists()) {
                 throw new ApiError(422, 'invalid_code', 'An account with this email exists already. Sign in instead.');
             }
             $this->emailCodes->assertMaySignUp($email);
 
-            return $this->signUp->create(['name' => $data['name'], 'email' => $email, 'password' => Str::password(40)], emailVerified: true, via: 'code', acceptedTerms: true);
+            // While the anti-bot check is on, the free trial only for a sign-up that passed it (the apps send no answer).
+            return $this->signUp->create(['name' => $data['name'], 'email' => $email, 'password' => Str::password(40)], emailVerified: true, via: 'code', acceptedTerms: true,
+                humanChecked: $code->human_checked_at !== null, ip: $ip);
         });
         $this->emailCodes->countSignUp($ip);
         $deviceName = trim((string) ($data['device_name'] ?? ''));

@@ -94,7 +94,9 @@ final class EmailCodes
     /**
      * POST /api/auth/code: a new code by email (it replaces the last one). The server decides the purpose from the
      * address: an account signs in, a new address signs up (and passes the sign-up checks). Turnstile is checked when the
-     * web sign-up sends its answer, or when [$requireTurnstile] (the console's sign-up page) and it is set.
+     * web sign-up sends its answer, or when [$requireTurnstile] (the console's sign-up page) and it is set. Since the
+     * pre-launch audit the code remembers a check that passed (`human_checked_at`): while the check is on, only such a
+     * sign-up gets the free trial (Trials::startFor), so a script that sends no answer makes an account on Free.
      *
      * @return array{resend_after: int, expires_in: int}
      */
@@ -102,15 +104,20 @@ final class EmailCodes
     {
         $email = self::normalize($email);
         $exists = User::query()->where('email', $email)->exists();
+        $human = false;
         if (! $exists) {
             $this->assertMaySignUp($email);
-            if (($requireTurnstile || filled($turnstileToken)) && ! $this->turnstile->verify($turnstileToken, $ip)) {
-                throw new ApiError(422, 'turnstile_failed', 'The check that you are not a robot did not pass. Try it again.');
+            if ($requireTurnstile || filled($turnstileToken)) {
+                if (! $this->turnstile->verify($turnstileToken, $ip)) {
+                    throw new ApiError(422, 'turnstile_failed', 'The check that you are not a robot did not pass. Try it again.');
+                }
+                // Asked of Cloudflare only while the check is on; off, verify() lets everything through.
+                $human = $this->turnstile->active();
             }
             $this->assertSignUpQuota($ip);
         }
 
-        return DB::transaction(function () use ($email, $exists, $ip): array {
+        return DB::transaction(function () use ($email, $exists, $ip, $human): array {
             $last = EmailCode::query()->where('email', $email)->latest('id')->lockForUpdate()->first();
             if ($last instanceof EmailCode && $last->created_at->gt(now()->subSeconds(self::RESEND_SECONDS))) {
                 $wait = max(1, self::RESEND_SECONDS - (int) $last->created_at->diffInSeconds(now()));
@@ -136,6 +143,7 @@ final class EmailCodes
                 'code_hash' => self::hash($email, $code),
                 'expires_at' => now()->addMinutes(self::CODE_MINUTES),
                 'ip' => $ip,
+                'human_checked_at' => $human ? now() : null,
             ]);
             // Sent at once (the sync connection), not on the next queue run: a code that waits a minute (production's queue
             // runs from the scheduler) makes people tap Send again.
@@ -204,13 +212,19 @@ final class EmailCodes
      */
     public function redeemSignUpToken(string $token): string
     {
+        return $this->redeemSignUp($token)->email;
+    }
+
+    /** As redeemSignUpToken(), the code's row: its address, and whether its sign-up passed the anti-bot check. */
+    public function redeemSignUp(string $token): EmailCode
+    {
         $row = EmailCode::query()->where('sign_up_token_hash', hash('sha256', $token))->lockForUpdate()->first();
         if (! $row instanceof EmailCode || $row->sign_up_token_expires_at === null || $row->sign_up_token_expires_at->isPast()) {
             throw new ApiError(422, 'invalid_code', 'This sign-up has expired. Start again with your email.');
         }
         $row->forceFill(['sign_up_token_hash' => null])->save();
 
-        return $row->email;
+        return $row;
     }
 
     /** Sign-ups a day per IP address (Settings → Sign-up, default 5). */
