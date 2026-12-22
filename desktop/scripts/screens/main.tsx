@@ -21,6 +21,8 @@ import { inFolderHere } from "../../src/lib/folders";
 import type { AfterCallState, SmartFolder, UploadItem } from "../../src/lib/ipc";
 import conf from "../../src-tauri/tauri.conf.json";
 import { applyTitlebar, applyWinTitlebar, titlebarMode, watchTitlebar } from "../../src/lib/titlebar";
+import { assistantName } from "../../src/lib/assistantName";
+import urCatalogue from "../../src/i18n/ur.json";
 
 const params = new URLSearchParams(location.search);
 const screen = params.get("screen") ?? "library";
@@ -608,6 +610,17 @@ const commands: Record<string, (args: Args) => unknown> = {
   client_ask: () => ({ data: ANSWER }),
   // Helpful, Not helpful and Report this answer (PR-H08): the server keeps it.
   ai_feedback: () => ({ id: "fb_1" }),
+  // `&assiststart=practice` (V23-34): Get help on this call is refused because a practice runs on this computer, with
+  // the core's words as it says them: written with the new name, "Live Assist" without ca_names (words::named), then in
+  // the window's language (words::tr). The main window's notice shows them.
+  ...(params.get("assiststart") === "practice" ? {
+    assist_start: () => {
+      const names = (params.get("uiflags") ?? "").split(",").includes("ca_names");
+      const said = assistantName("A Call Assistant practice is already running for you on this computer.", names);
+      const message = params.get("lang") === "ur" ? (urCatalogue as Record<string, string>)[said] ?? said : said;
+      return Promise.reject({ code: "session_active", message, session_id: "as-practice", practice: true, here: true, text: message });
+    },
+  } : {}),
   // `&mic=never_failed`: Never for … couldn't be saved (the settings file not written): the prompt's line says so.
   ...(params.get("mic") === "never_failed" ? { ask_answer: ({ answer }: Args) => (answer === "never" ? Promise.reject(new Error("Couldn't save your settings.")) : null) } : {}),
   // `&pagemenus=1`: no system menus here, so a menu is drawn by the page (Record's, to see its items).

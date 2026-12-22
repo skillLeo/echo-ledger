@@ -111,7 +111,7 @@ describe("a command's words (actionLabel) in Urdu", () => {
     expect(actionLabel("edit.undo", { ...mac, state: { undoWhat: "Move to trash" } })).toBe("واپس کریں");
   });
 
-  it("every label and other state's words of actions.json is in the catalogue, in Urdu, with no Latin but the kept names", async () => {
+  it("every label, other state's words and note of actions.json is in the catalogue, in Urdu, with no Latin but the kept names", async () => {
     const keys = ur as Record<string, string>;
     await urdu();
     const missing: string[] = [];
@@ -121,7 +121,7 @@ describe("a command's words (actionLabel) in Urdu", () => {
         const words = actionLabel(a.id, { ...win, state: a.state?.key ? { [a.state.key]: on } : {} });
         if (latinIn(words)) latin.push(`${a.id}: ${words}`);
       }
-      for (const words of [a.label, a.state?.on]) if (words && keys[words] === undefined) missing.push(words);
+      for (const words of [a.label, a.state?.on, a.note]) if (words && keys[words] === undefined) missing.push(words);
     }
     expect(missing.filter((words) => words !== "Zoom")).toEqual([]);
     expect(latin).toEqual([]);
