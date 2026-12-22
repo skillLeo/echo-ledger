@@ -84,6 +84,8 @@ describe('who sees it', function () {
     });
 
     it('is in the sidebar and opens for a person the flag is on for, as Live Assist while ca_names is off for them', function () {
+        // Off, as this test is about (also in the flags-on run, which turns it on for everyone).
+        app(InterfaceFlags::class)->set(InterfaceFlags::CA_NAMES, false, 0, [], [], 'off');
         consoleAs(assistPerson('pro'));
 
         $html = (string) $this->get(AssistSessions::getUrl())->assertOk()->assertSee('Practice: 5 h left')->assertSee('Live Assist: 5 h left')->getContent();
@@ -128,11 +130,11 @@ describe('who sees it', function () {
     it('says Free\'s 15 live minutes beside Practice\'s 30, and a plan without live modes that calls are not in it', function () {
         consoleAs(assistPerson('free'));
 
-        $this->get(AssistSessions::getUrl())->assertOk()->assertSee('Live Assist: 15 min left')->assertSee('Practice: 30 min left')
-            ->assertDontSee('Live Assist in calls is not in your plan');
+        $this->get(AssistSessions::getUrl())->assertOk()->assertSee(oldNameNow('Live Assist: 15 min left'))->assertSee('Practice: 30 min left')
+            ->assertDontSee(oldNameNow('Live Assist in calls is not in your plan'));
 
         config(['assist.plans.free.live_modes' => []]);
-        $this->get(AssistSessions::getUrl())->assertOk()->assertSee('Live Assist in calls is not in your plan')->assertSee('Practice: 30 min left');
+        $this->get(AssistSessions::getUrl())->assertOk()->assertSee(oldNameNow('Live Assist in calls is not in your plan'))->assertSee('Practice: 30 min left');
 
         // The same words in the new name, once it is on for everyone.
         app(InterfaceFlags::class)->set(InterfaceFlags::CA_NAMES, true, 0, [], []);
@@ -227,7 +229,7 @@ describe('sessions and reports', function () {
 
         Livewire::test(AssistSessions::class)->assertCanSeeTableRecords([$mine])->assertCanNotSeeTableRecords([$other]);
         $this->get(AssistReportPage::getUrl(['session' => $mine->id]))->assertOk()
-            ->assertSee('Live Assist report')->assertSee('They asked about your notice period and salary.')
+            ->assertSee(oldNameNow('Live Assist report'))->assertSee('They asked about your notice period and salary.')
             ->assertSee('Why this job?')->assertSee('Um I like Laravel.')->assertSee('Good')
             ->assertSee('Words per minute')->assertSee('Thank you for your time today.')->assertSee('Send my portfolio by Friday');
         // Anyone else's session is the same 404 as an unknown one.

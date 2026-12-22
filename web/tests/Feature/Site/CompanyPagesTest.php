@@ -77,12 +77,12 @@ it('names the company and every AI processor in the Privacy Policy, Live Assist 
     $html = (string) $this->get('/privacy')->getContent();
 
     expect($html)->toContain('SKILLLEO (SMC-PRIVATE) LIMITED')->toContain('Istaqlalabad Colony')
-        ->toContain('Live Assist')->toContain('Cloudflare Turnstile')->toContain('Hostinger')
+        ->toContain(oldNameNow('Live Assist'))->toContain('Cloudflare Turnstile')->toContain('Hostinger')
         ->toContain('Your rights')->toContain('outside Pakistan')->toContain('Cookies')->toContain('Children')->toContain('Backups')
         ->toContain('everyone on a call must agree to be recorded');
     preg_match('/<tr><td>Anthropic.*?<\/tr>/s', $html, $anthropic);
     preg_match('/<tr><td>Groq<\/td>.*?<\/tr>/s', $html, $groq);
-    expect($anthropic[0])->toContain('Live Assist')->and($groq[0])->toContain('Live Assist');
+    expect($anthropic[0])->toContain(oldNameNow('Live Assist'))->and($groq[0])->toContain(oldNameNow('Live Assist'));
 });
 
 it('never uses the banned words on the new pages', function () {

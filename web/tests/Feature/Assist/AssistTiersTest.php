@@ -317,21 +317,23 @@ describe('the console\'s plan comparison (the ca_tiers flag, contract 2.0.0-aw)'
     it('shows the counts only to the people the flag is on for, each plan\'s own', function () {
         $user = assistPerson('pro')->user;
         $other = Fx::user();
-        expect(consoleAssistRows($this, $user))->toBe([]);
-        app(InterfaceFlags::class)->set(InterfaceFlags::CA_TIERS, false, 0, [], [$other->id]);
-        expect(consoleAssistRows($this, $user))->toBe([]);
-
-        app(InterfaceFlags::class)->set(InterfaceFlags::CA_TIERS, false, 0, [], [$user->id]);
         // Free, Pro and Business (each person their own on a team's plan).
         $business = Plan::query()->where('key', 'business')->firstOrFail();
         $per = fn (string $n): string => ($business->seats ?? 1) > 1 ? $n.' per person' : $n;
-        expect(consoleAssistRows($this, $user))->toBe([
+        $rows = [
             ['Get ready (prepare from your files and voice notes)', '3', '30', $per('100')],
             ['Go deeper (fuller answers from a stronger model)', false, '30', $per('100')],
             ['Screen help (looks a month)', '5', '60', $per('200')],
             ['Best model', false, false, true],
             ['Project folder', false, false, true],
-        ]);
+        ];
+        // None while the flag is off, as it starts; all of them once it is on for everyone (the flags-on run).
+        expect(consoleAssistRows($this, $user))->toBe(rowsNow(InterfaceFlags::CA_TIERS, $rows));
+        app(InterfaceFlags::class)->set(InterfaceFlags::CA_TIERS, false, 0, [], [$other->id]);
+        expect(consoleAssistRows($this, $user))->toBe([]);
+
+        app(InterfaceFlags::class)->set(InterfaceFlags::CA_TIERS, false, 0, [], [$user->id]);
+        expect(consoleAssistRows($this, $user))->toBe($rows);
     });
 });
 

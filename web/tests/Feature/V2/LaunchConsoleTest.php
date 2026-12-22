@@ -74,7 +74,7 @@ describe('Live Assist time left (PR-C02)', function () {
         $user = launchConsoleAs($this, assistPerson('free')->user, 'en');
 
         $plan = launchConsoleWords((string) $this->get(EditProfile::settingsUrl('plan'))->assertOk()->getContent());
-        expect($plan)->toContain('Live Assist 15 minutes of 15 minutes left')->toContain('Practice: 30 minutes left');
+        expect($plan)->toContain(oldNameNow('Live Assist 15 minutes of 15 minutes left'))->toContain('Practice: 30 minutes left');
         $html = (string) $this->get(EditProfile::settingsUrl('plan'))->getContent();
         expect($html)->toContain('id="setting-plan.usage.live_assist"');
 
@@ -106,7 +106,7 @@ describe('Live Assist time left (PR-C02)', function () {
         config(['assist.plans.free.live_modes' => []]);
         launchConsoleAs($this, assistPerson('free')->user, 'en');
         $html = launchConsoleWords((string) $this->get(EditProfile::settingsUrl('plan'))->assertOk()->getContent());
-        expect($html)->toContain('Practice: 30 minutes left')->toContain('Live Assist in calls is not in your plan');
+        expect($html)->toContain('Practice: 30 minutes left')->toContain(oldNameNow('Live Assist in calls is not in your plan'));
 
         launchConsoleAs($this, assistPerson('pro', flag: false)->user, 'en');
         $html = (string) $this->get(EditProfile::settingsUrl('plan'))->assertOk()->getContent();
@@ -117,7 +117,7 @@ describe('Live Assist time left (PR-C02)', function () {
         launchConsoleAs($this, assistPerson('free')->user, 'ur');
 
         $html = launchConsoleWords((string) $this->get(EditProfile::settingsUrl('plan'))->assertOk()->getContent());
-        expect($html)->toContain('لائیو اسسٹ')->toContain('15 منٹ میں سے 15 منٹ باقی')->toContain('مشق: 30 منٹ باقی')
+        expect($html)->toContain(oldNameNow('لائیو اسسٹ'))->toContain('15 منٹ میں سے 15 منٹ باقی')->toContain('مشق: 30 منٹ باقی')
             ->not->toContain('minutes left');
     });
 });
