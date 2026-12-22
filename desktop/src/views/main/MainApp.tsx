@@ -202,11 +202,6 @@ export default function MainApp() {
   }, []);
   // The storage the status carries, for the rows that only need the plan's days (the upload queue's held line).
   useEffect(() => noteStorage(status?.storage), [status?.storage]);
-  // One clock for a recording's time in this window: the side bar, Home and the Assistant page's call row show the same
-  // second (lib/recordedClock). Only they draw again as it ticks, and it stands while the window is hidden.
-  const [recordedClock] = useState(createRecordedClock);
-  useLayoutEffect(() => recordedClock.feed({ active: !!status?.recording, paused: !!status?.paused, elapsedMs: status?.elapsedMs ?? 0 }),
-    [recordedClock, status?.recording, status?.paused, status?.elapsedMs]);
   // Signed out (or another account next): the warning closed and the full sheet's day were the account's before.
   const pairedNow = status?.paired;
   const wasPaired = useRef(false);
@@ -649,6 +644,12 @@ export default function MainApp() {
 
   // C9: the status poll runs only while the window is on screen; the tray and events keep it current otherwise.
   const shown = useWindowShown();
+  // One clock for a recording's time in this window: the side bar, Home and the Assistant page's call row show the same
+  // second (lib/recordedClock). Only they draw again as it ticks, and it stands while the window is off screen.
+  const [recordedClock] = useState(createRecordedClock);
+  useLayoutEffect(() => recordedClock.feed({ active: !!status?.recording, paused: !!status?.paused, elapsedMs: status?.elapsedMs ?? 0 }),
+    [recordedClock, status?.recording, status?.paused, status?.elapsedMs]);
+  useLayoutEffect(() => recordedClock.setShown(shown), [recordedClock, shown]);
   useEffect(() => {
     if (!shown) return;
     refreshStatus();

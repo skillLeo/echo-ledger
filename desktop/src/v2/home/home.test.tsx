@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import MainApp from "../../views/main/MainApp";
 import { fail, flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { makeEntitlements, makeItem, makeSettings, makeStatus } from "../../test/fixtures";
@@ -72,7 +72,17 @@ describe("HomeV2", () => {
     const p = props();
     render(<HomeV2 status={makeStatus({ recording: { clientRef: "r", mode: "call", sourceApp: "zoom", clientId: null, startedAt: "", backend: "mock" }, elapsedMs: 134_000 })} {...p} />);
     await act(flushAsync);
-    expect(screen.getByRole("region", { name: "Status" })).toHaveTextContent("Recording 2:14");
+    const strip = screen.getByRole("region", { name: "Status" });
+    expect(strip).toHaveTextContent("Recording · 2:14");
+    // Only Recording is said aloud when it changes; its time ticks beside it, outside the live region.
+    expect(within(strip).getByRole("status")).toHaveTextContent(/^Recording$/);
+    expect(strip.querySelector(".el-home-strip__time")?.closest("[role=status]")).toBeNull();
+    // Paused: said as Paused, the time standing beside it.
+    cleanup();
+    render(<HomeV2 status={makeStatus({ recording: { clientRef: "r", mode: "call", sourceApp: "zoom", clientId: null, startedAt: "", backend: "mock" }, paused: true, elapsedMs: 134_000 })} {...p} />);
+    await act(flushAsync);
+    expect(within(screen.getByRole("region", { name: "Status" })).getByRole("status")).toHaveTextContent(/^Paused$/);
+    expect(screen.getByRole("region", { name: "Status" })).toHaveTextContent("Paused · 2:14");
     fireEvent.click(screen.getByRole("button", { name: "Stop and save" }));
     expect(p.onStop).toHaveBeenCalled();
   });

@@ -150,7 +150,9 @@ describe("the Record page in Urdu", () => {
     await urdu();
     const view = await home({ recording: CALL, elapsedMs: 134_000, uploadErrors: ["a", "b", "c", "d", "e"] });
     const strip = screen.getByRole("region", { name: "حالت" });
-    expect(strip).toHaveTextContent(`ریکارڈنگ ${iso("2:14")}`);
+    // The time in its own left-to-right span (no isolates needed), beside the words said aloud.
+    expect(strip).toHaveTextContent("ریکارڈنگ · 2:14");
+    expect(within(strip).getByRole("status")).toHaveTextContent(/^ریکارڈنگ$/);
     expect(within(strip).getByRole("button", { name: "روکیں اور محفوظ کریں" })).toBeInTheDocument();
     const now = within(screen.getByRole("region", { name: "موجودہ ریکارڈنگ" }));
     expect(now.getByRole("status")).toHaveTextContent(`ریکارڈنگ · ${iso("Zoom")}`);

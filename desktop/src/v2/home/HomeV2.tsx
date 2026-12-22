@@ -11,7 +11,8 @@ import { permissionKinds } from "../setup/SetupHealth";
 import { useEntitlements } from "../../lib/entitlements";
 import { Button, Card, EmptyState, Icon, Icons, List, ListRow, Loading, Progress, SkeletonRow, Status } from "../components";
 import { shellStatus } from "../shell/status";
-import { useRecordedMs } from "../../lib/recordedClock";
+import { RecordedTime } from "../shell/RecordedTime";
+import { timestamp } from "../../lib/format";
 import { rowModel } from "../library/model";
 import { statusOf } from "../library/facets";
 import { minutesLine } from "../settings/AccountCard";
@@ -120,12 +121,6 @@ export type HomeV2Props = {
   onImport?: () => void;
 };
 
-/** The strip's words; a recording's time on the window's one clock (lib/recordedClock): only they draw again as it ticks. */
-function StripWords({ status }: { status: AppStatus }) {
-  const elapsedMs = useRecordedMs(status.elapsedMs);
-  return <>{shellStatus({ ...status, elapsedMs }).text}</>;
-}
-
 export function HomeV2({ status, onRecord, onStop, onSetup, onReadyCheck, onOpenRecording, onLibrary, onAction, onPlan, run, onImport, notifications = 0 }: HomeV2Props) {
   useLanguage();
   const [report] = useReadyReport();
@@ -171,7 +166,14 @@ export function HomeV2({ status, onRecord, onStop, onSetup, onReadyCheck, onOpen
       </header>
 
       <Card className="el-home-strip" label={t("Status")}>
-        <Status kind={strip.kind} live><StripWords status={status} /></Status>
+        {strip.kind === "recording" ? (
+          // Only Recording or Paused is said aloud when it changes; the time ticks beside it, outside the live region
+          // (as the side bar's chip), on the window's one clock.
+          <span className="el-home-strip__status">
+            <Status kind="recording" live>{status.paused ? t("Paused") : t("Recording")}</Status>
+            <span className="el-home-strip__time">{" · "}<span className="el-num" dir="ltr"><RecordedTime given={timestamp(status.elapsedMs)} /></span></span>
+          </span>
+        ) : <Status kind={strip.kind} live>{strip.text}</Status>}
         {strip.kind === "recording" ? (onStop && <Button variant="danger" onClick={onStop}>{t("Stop and save")}</Button>)
           : strip.kind === "setup" ? <Button variant="primary" onClick={onSetup}>{t("Fix setup")}</Button>
             : onRecord && <Button variant="primary" icon={Icons.RecordIcon} onClick={onRecord}>{t("home_context.record")}</Button>}

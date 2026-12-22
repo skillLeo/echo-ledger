@@ -1675,6 +1675,9 @@ div.el-assist__practice-hold > p { margin: 0; }
 .el-more[open] > summary + p { margin-block-start: var(--el-space-12); }
 @media (prefers-reduced-motion: reduce) { .el-more > summary > .el-icon { transition: none; } }
 .el-home-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--el-space-12); padding: var(--el-space-16); }
+/* A recording's Recording or Paused (said aloud) with its time beside it (not said every second). */
+.el-home-strip__status { display: inline-flex; align-items: center; flex-wrap: wrap; }
+.el-home-strip__time { white-space: pre; }
 /* UX-10: Live's one line for Auto-record calls & meetings, under the title, with the panel foot's status dot: On or Off ·
    Change; Needs setup · Fix; a viewer's "Recording is off for viewers", with nothing to press. */
 .el-live-auto { margin: 0 0 var(--el-space-16); }

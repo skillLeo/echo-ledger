@@ -5,7 +5,8 @@
 //
 // It is a small store, not state of the window: only the few lines that show the time draw again when its second
 // turns, never the whole window, and it doesn't tick at all while the window is hidden (it reads the time again as the
-// window shows).
+// window shows). Whether the window shows is the core's word (main:visibility, lib/visibility), given by setShown:
+// WebView2 isn't told when the window hides, so the page's own visibility can't say.
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { elapsedAt, nextAnchor, type TimerAnchor } from "./controls";
 import { timestamp } from "./format";
@@ -23,52 +24,55 @@ export interface RecordedState {
 export interface RecordedClock {
   /** A status read (or any change of the recording): where the clock stands now. */
   feed(state: RecordedState): void;
+  /** Whether the window is on screen (the core's main:visibility): hidden, it doesn't tick. */
+  setShown(shown: boolean): void;
   /** The recording's time in whole seconds (as ms); 0 with nothing recording. */
   read(): number;
   subscribe(listener: () => void): () => void;
 }
 
-/** A recording clock for one window; `doc` says whether the window shows (its visibility). */
-export function createRecordedClock(doc: Pick<Document, "visibilityState" | "addEventListener" | "removeEventListener"> = document): RecordedClock {
+/** A recording clock for one window, shown until it is told otherwise. */
+export function createRecordedClock(): RecordedClock {
   let anchor: TimerAnchor | null = null;
-  let shown = 0;
+  let time = 0;
+  let onScreen = true;
   let timer: ReturnType<typeof setInterval> | null = null;
   const listeners = new Set<() => void>();
-  const hidden = () => doc.visibilityState === "hidden";
   const look = () => {
     const next = wholeSeconds(elapsedAt(anchor, Date.now()));
-    if (next === shown) return;
-    shown = next;
+    if (next === time) return;
+    time = next;
     listeners.forEach((l) => l());
   };
   // It ticks only while someone shows the time, the recording runs and the window can be seen.
   const sync = () => {
-    const run = listeners.size > 0 && !!anchor?.running && !hidden();
+    const run = listeners.size > 0 && !!anchor?.running && onScreen;
     if (run && timer === null) timer = setInterval(look, LOOK_MS);
     if (!run && timer !== null) {
       clearInterval(timer);
       timer = null;
     }
   };
-  const shows = () => {
-    if (!hidden()) look();
-    sync();
-  };
   return {
     feed(state) {
       anchor = nextAnchor(anchor, state, Date.now());
       // Hidden: the anchor keeps the time; the readers hear of it when the window shows.
-      if (!hidden() || !state.active) look();
+      if (onScreen || !state.active) look();
       sync();
     },
-    read: () => shown,
+    setShown(next) {
+      if (next === onScreen) return;
+      onScreen = next;
+      // Shown again: the time it is now, at once.
+      if (onScreen) look();
+      sync();
+    },
+    read: () => time,
     subscribe(listener) {
-      if (listeners.size === 0) doc.addEventListener("visibilitychange", shows);
       listeners.add(listener);
       sync();
       return () => {
         listeners.delete(listener);
-        if (listeners.size === 0) doc.removeEventListener("visibilitychange", shows);
         sync();
       };
     },
