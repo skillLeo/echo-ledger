@@ -2,6 +2,7 @@
 // Settings › Keyboard shortcuts, and where to read more (answers to common questions in Settings › Help); how to get a
 // screenshot of EchoLedger and what to send for support. It fits the window: the lists scroll, the title and buttons stay.
 import { useEffect, useState } from "react";
+import { t } from "../../i18n";
 import { api, type Settings, type ShortcutAction } from "../../lib/ipc";
 import { prettyShortcut } from "../../lib/format";
 import { paletteKeys } from "../../lib/shell";
@@ -95,7 +96,7 @@ export function HelpDialog({ platform, onClose, onSettings, threeLevels = false,
           ))}
         </dl>
         <p className="small muted">Change the shortcuts in Settings › Keyboard shortcuts. Answers to common questions are in Settings › Help.</p>
-        <p className="small muted" data-testid="capture-help">{captureHelp(privacyMode)}</p>
+        <p className="small muted" data-testid="capture-help">{t(captureHelp(privacyMode))}</p>
       </div>
       <div className="row sheet-actions help-actions">
         <button type="button" className="btn ghost" onClick={() => go("shortcuts")}>Keyboard shortcuts</button>

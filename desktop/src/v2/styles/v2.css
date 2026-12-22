@@ -2465,6 +2465,8 @@ body.el-resizing { cursor: col-resize; user-select: none; }
 .el-keys { display: grid; gap: var(--el-space-8); margin: 0; inline-size: 100%; }
 .el-keys__row { display: grid; grid-template-columns: minmax(calc(var(--el-space-64) * 2), max-content) 1fr; gap: var(--el-space-12); align-items: baseline; }
 .el-keys__row > dd { margin: 0; }
+/* A key's line under what it does: the Call Assistant's "Works during calls only". */
+.el-keys__note { display: block; }
 .el-help-keys__tip { display: flex; flex-direction: column; gap: var(--el-space-8); align-items: flex-start; inline-size: 100%; }
 .el-sidebar[data-rail="on"] .el-shell__time { display: none; }
 @media (width < 780px) { .el-sidebar:not([data-rail="off"]) .el-shell__time { display: none; } }

@@ -13,6 +13,7 @@ use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Assist\AssistPlans;
+use App\Services\Assist\AssistPrepWork;
 use App\Services\Assist\PrepLimits;
 use App\Services\SettingsRepository;
 use App\Services\Storage\StorageAlerts;
@@ -338,6 +339,9 @@ final class Entitlements
                 'features' => app(AssistPlans::class)->features($workspaceId, $user->id),
                 'trial' => app(AssistPlans::class)->counts($workspaceId, $user->id)['trial'],
                 'view_as' => app(AssistPlans::class)->viewAs($user->id),
+                // Since 1.10.2 (docs/API_ASSIST.md): what this server's Get ready does beyond 1.9.0-t, whatever the plan;
+                // the apps offer a feature only where it is listed.
+                'server_features' => AssistPrepWork::SERVER_FEATURES,
             ],
             'engines' => $this->engines($workspaceId, $user->id),
             'transcription_key' => app(TranscriptionKeys::class)->describe($user),

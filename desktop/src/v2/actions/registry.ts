@@ -39,8 +39,10 @@ export type Action = {
   /** A Tauri predefined menu item (macOS draws and runs it). */
   native: string | null;
   submenu: boolean;
-  /** A shortcut that works in any app (Settings › Shortcuts). */
+  /** A shortcut that works in any app (Settings › Shortcuts), its keys the core's defaults (shortcuts.rs). */
   global: boolean;
+  /** A line said with it where it is listed: "Works during calls only" for the Call Assistant's keys. */
+  note: string | null;
   /**
    * key + on: the label while the state is on, and onIcon its glyph then (PIN-01: Unpin's pin slashed, so a pinned
    * recording never shows the pin it would pin with; Resume recording's play); check: ticked while it is on; named: "Undo <what>";
@@ -64,7 +66,7 @@ export const ACTIONS: readonly Action[] = (list.actions as Raw[]).map((a) => ({
   id: a.id, label: a.label, menu: a.menu ?? null, icon: a.icon ?? null, mac: a.mac ?? null, win: a.win ?? null,
   macAlso: a.macAlso ?? [], winAlso: a.winAlso ?? [], appliesTo: a.appliesTo ?? "none", when: a.when ?? [], destructive: a.destructive ?? false,
   confirm: a.confirm ?? null, native: a.native ?? null, submenu: a.submenu ?? false, global: a.global ?? false, state: a.state ?? null,
-  named: a.named ?? null,
+  named: a.named ?? null, note: a.note ?? null,
 }));
 const BY_ID = new Map(ACTIONS.map((a) => [a.id, a]));
 

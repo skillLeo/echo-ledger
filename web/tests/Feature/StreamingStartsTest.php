@@ -224,7 +224,8 @@ it('reads the account limit from the admin setting, within bounds', function () 
     $settings = app(SettingsRepository::class);
     $settings->set(StreamingStarts::SETTING, null);
     expect(app(StreamingStarts::class)->accountLimit())->toBe(StreamingStarts::ACCOUNT_DEFAULT)
-        ->and(StreamingStarts::ACCOUNT_DEFAULT)->toBe(200);
+        ->and(StreamingStarts::ACCOUNT_DEFAULT)->toBe(5, 'AssemblyAI\'s Free plan, the launch account (CA-A9)')
+        ->and(SettingsRepository::DEFAULTS[StreamingStarts::SETTING])->toBe(StreamingStarts::ACCOUNT_DEFAULT);
     $settings->set('assemblyai.streaming_starts_per_minute', 200);
     expect(app(StreamingStarts::class)->accountLimit())->toBe(200);
     $settings->set('assemblyai.streaming_starts_per_minute', 0);
