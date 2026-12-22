@@ -845,6 +845,26 @@ gets only the kind of error.
 | Queue workers | A heartbeat from a worker of each queue: the default one, `assist-reports`, `assist-prep`, `ai-exports` and `transcript-views` (the cron entry starts one of each; docs/DEPLOY_VPS.md runs one of each). Each worker writes one while it waits for jobs; one busy with a job writes none, so a queue may go 10 minutes without one, or its retry window and a minute when that is longer (17 minutes for the default queue and `ai-exports`, 32 for `transcript-views`). Right after a deploy, wait a minute and run it again. |
 | mpdf/mpdf, filament/filament | The versions `composer.lock` names (`composer install --no-dev`). |
 
+## 7f. After a release: the downloads check (since 2.3)
+
+Each build goes on the server with `php artisan echoledger:publish-release` (desktop/RELEASE.md has the steps for each
+platform). Until it has, the Downloads page offers no build, and the desktop apps read the missing update manifest as
+"up to date". After publishing, run on the server in the app folder:
+
+```bash
+php artisan echoledger:check-downloads --app-version=2.2.0
+```
+
+It prints one line per check, `OK` or `MISSING` with what to do, and ends with `Ready` (exit 0) or `Not ready` (exit 1):
+
+| Check | What it needs |
+|---|---|
+| Android phone, Windows, Mac (Apple silicon), Mac (Intel) | The newest build of each is on the Downloads page with its file there; with `--app-version`, it is that release. |
+| Desktop updater (desktop.json) | One version offered to Windows and both Macs, with their files there. A desktop build published without `--signature` is on the page but never offered as an update. |
+| The downloads page, the update manifests, the files | Fetched over `APP_URL` as visitors and the apps get them: the page links each newest build, `desktop.json` and `android.json` answer with the newest versions, and every file downloads (no 404). `APP_URL` must reach the server from itself, as for the PHP health check. |
+
+Without `--app-version` it checks each platform's newest build, whatever its version.
+
 ## 8. Claude and ChatGPT
 
 People can connect Claude or ChatGPT to their own recordings; the steps are in [CONNECTOR.md](CONNECTOR.md). It only
