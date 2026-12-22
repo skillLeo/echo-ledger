@@ -23,7 +23,7 @@ Virtualization framework runs a macOS beta on Apple silicon). The person who dri
 agreed Mac hours.
 
 1. **Install** the first developer beta, then the latest signed release of EchoLedger (check it first with
-   `sh desktop/scripts/check-mac-signature.sh --pinned path/to/EchoLedger.app`).
+   `sh desktop/scripts/check-mac-signature.sh path/to/EchoLedger.app --pinned`).
 2. **Smoke test:** `sh desktop/scripts/smoke-mac.sh path/to/EchoLedger.app`. It must exit 0 with no new crash report.
    GitHub's runners only have released macOS versions, so CI cannot do this step.
 3. **By hand**, each a short check, written in the log below:

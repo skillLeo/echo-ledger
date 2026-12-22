@@ -56,7 +56,7 @@ for its own day (docs/runbooks/CLOUDFLARE.md).
 
 | | |
 |---|---|
-| **Pre-checks** | Step 2 healthy and its token mint worked. The Mac builds pass `sh desktop/scripts/check-mac-signature.sh --pinned`; each build was installed once on a test device and started a session against `<server>`. |
+| **Pre-checks** | Step 2 healthy and its token mint worked. The Mac builds pass `sh desktop/scripts/check-mac-signature.sh <EchoLedger.app> --pinned`; each build was installed once on a test device and started a session against `<server>`. |
 | **Run** | For each desktop build: `php artisan echoledger:publish-release <installer> --platform=<windows, macos-arm or macos-intel> --app-version=<version> --signature=<file>.sig` (a Mac also takes `--updater-file`; desktop/RELEASE.md). The Android build as in mobile/RELEASE.md (`--platform=android --code=<version code>`). The GitHub release gets all three files; older releases are removed. |
 | **Check** | The post-deploy check, now with every line `ok`: the manifest lists the three platforms, signed, at the version the downloads page shows. On a test device with the previous version: the update is offered, installs, and a session starts. |
 | **Stop and roll back if** | The updater never installs an older version, so the way back is forward: a fixed build with a higher version. To stop a bad build spreading until then, its rows come out of the releases table (**Owner** decides: it changes what people download). Feature trouble that a flag covers: step 4's way back. |
