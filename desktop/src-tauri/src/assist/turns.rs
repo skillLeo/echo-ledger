@@ -97,7 +97,17 @@ pub struct Speech {
     me_on: bool,
     me_last: Option<Instant>,
     me_said: Option<Instant>,
+    /// The last look, and how long the microphone heard the other side in all with speakers (V23-27: [`Speech::echo_ms`]).
+    last_look: Option<Instant>,
+    echo_ms: u64,
+    /// Headphones were in use at the last look.
+    headphones: bool,
 }
+
+/// How long the microphone hears the other side in all, with speakers, before headphones are suggested (V23-27).
+pub const ECHO_SUGGEST_MS: u64 = 2_000;
+/// One look counts for at most this long towards [`Speech::echo_ms`] (a late look after a sleep is not all echo).
+const MAX_LOOK_MS: u64 = 250;
 
 /// The longest silence a partial says (a minute).
 pub const MAX_SILENCE_MS: u64 = 60_000;
@@ -126,6 +136,12 @@ impl Speech {
             self.recent_system.pop_front();
         }
         let loudest = self.recent_system.iter().map(|(_, l)| *l).fold(None, |m: Option<f32>, l| Some(m.map_or(l, |m| m.max(l))));
+        let step = self.last_look.map_or(0, |at| (now.saturating_duration_since(at).as_millis() as u64).min(MAX_LOOK_MS));
+        self.last_look = Some(now);
+        self.headphones = headphones;
+        if !headphones && self.is_echo(mic, loudest) {
+            self.echo_ms += step;
+        }
         if self.me_speaks(mic, loudest, headphones) {
             self.me_last = Some(now);
         }
@@ -156,10 +172,39 @@ impl Speech {
         }
     }
 
+    /// Whether this look is the other side in the microphone (pure, V23-27): the microphone voiced while the other side's
+    /// sound (its loudest of the last few hundred milliseconds) is voiced too, and not the person by the speakers' rule
+    /// ([`Speech::me_speaks`] without headphones).
+    pub fn is_echo(&self, mic: Option<f32>, system: Option<f32>) -> bool {
+        let voiced = |level: Option<f32>| level.is_some_and(|l| l >= self.config.voice_rms);
+        voiced(mic) && voiced(system) && !self.me_speaks(mic, system, false)
+    }
+
+    /// How long the microphone heard the other side in all (ms), while no headphones were in use.
+    pub fn echo_ms(&self) -> u64 {
+        self.echo_ms
+    }
+
+    /// Headphones were in use at the last look.
+    pub fn headphones(&self) -> bool {
+        self.headphones
+    }
+
+    /// Headphones are worth suggesting (pure, V23-27): the microphone heard the other side for [`ECHO_SUGGEST_MS`] in
+    /// all, and no headphones are in use now.
+    pub fn suggests_headphones(&self) -> bool {
+        self.echo_ms >= ECHO_SUGGEST_MS && !self.headphones
+    }
+
     /// How long the other side has been quiet at `now`, at most a minute: none until they were voiced once (their
     /// partials keep the old estimate until then, so a quiet app or a missing system sound never reads as a long pause).
     pub fn other_silence_ms(&self, now: Instant) -> Option<u64> {
         self.other_voiced.map(|at| (now.saturating_duration_since(at).as_millis() as u64).min(MAX_SILENCE_MS))
+    }
+
+    /// The other side was voiced at least once (V23-27: until then the card may say it can't hear them).
+    pub fn other_heard(&self) -> bool {
+        self.other_voiced.is_some()
     }
 
     /// The other side's last voiced moment on the wall clock (ms): `e2e_ms` counts from it to the first word painted.
@@ -448,6 +493,41 @@ mod tests {
         let mut feeder = TurnFeeder { me_speaking: true, ..TurnFeeder::default() };
         let sent = play(&mut feeder, "speakers_echo_tail.json", Instant::now(), |_, _| {});
         assert_eq!(me_speaking(&sent), [], "the 150 ms echo after their question is theirs");
+    }
+
+    #[test]
+    fn with_speakers_the_other_side_in_the_microphone_counts_as_echo_and_suggests_headphones() {
+        let mut feeder = TurnFeeder::default();
+        play(&mut feeder, "speakers_other_talking.json", Instant::now(), |_, _| {});
+        let echo = feeder.speech.echo_ms();
+        assert!((2_000..=3_000).contains(&echo), "3 s of their voice in the microphone: {echo} ms");
+        assert!(feeder.speech.suggests_headphones());
+        // The person talking over a quiet other side, or a quiet app: no echo. A question of 1.5 s with its tail: some,
+        // not yet enough to suggest anything.
+        for (name, most) in [("speakers_me_over_quiet_other.json", 0), ("system_never_voiced.json", 0), ("speakers_echo_tail.json", ECHO_SUGGEST_MS - 1)] {
+            let mut feeder = TurnFeeder::default();
+            play(&mut feeder, name, Instant::now(), |_, _| {});
+            assert!(feeder.speech.echo_ms() <= most && !feeder.speech.suggests_headphones(), "{name}: {}", feeder.speech.echo_ms());
+        }
+        // Headphones: the microphone never hears the other side, so nothing is counted or suggested.
+        let mut worn = TurnFeeder::default();
+        let (_, frames) = fixture("speakers_other_talking.json");
+        let t0 = Instant::now();
+        for (ms, mic, system) in &frames {
+            let _ = worn.tick(t0 + Duration::from_millis(*ms), *ms, Some(*mic), Some(*system), true);
+        }
+        assert_eq!(worn.speech.echo_ms(), 0);
+        assert!(!worn.speech.suggests_headphones() && worn.speech.headphones());
+        // Put on after the echo: not suggested any more.
+        let mut later = TurnFeeder::default();
+        play(&mut later, "speakers_other_talking.json", t0, |_, _| {});
+        let _ = later.tick(t0 + Duration::from_secs(4), 4_000, None, None, true);
+        assert!(!later.speech.suggests_headphones(), "headphones in use now");
+        // A late look (the loop slept) counts at most a quarter second.
+        let mut slow = Speech::default();
+        slow.hear(t0, 0, Some(0.03), Some(0.08), false);
+        slow.hear(t0 + Duration::from_secs(5), 5_000, Some(0.03), Some(0.08), false);
+        assert_eq!(slow.echo_ms(), 250);
     }
 
     #[test]

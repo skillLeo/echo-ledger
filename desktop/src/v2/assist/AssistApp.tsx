@@ -26,13 +26,14 @@ import { consentLine } from "./screenHelp/screenHelp";
 import { AssistCardV2 } from "./AssistCardV2";
 import { PracticeCard } from "./PracticeCard";
 import { replacePractice, startPractice } from "../assistant/practiceEntry";
-import { EMPTY_CARD, PLAN_LINE_MS, cardReducer, isSessionActive, practiceHolds, sessionActiveOf, shown, tierPlans, type CardState } from "./card";
+import { EMPTY_CARD, PLAN_LINE_MS, cardReducer, isSessionActive, practiceHolds, sessionActiveOf, shown, tierPlans, type CallLineAction, type CardState } from "./card";
 import { refreshEntitlements, useEntitlements } from "../../lib/entitlements";
 import type { SessionActive } from "./adapter";
 import "../components";
 
 type Action =
   | AssistMessage
+  | CallLineAction
   | { type: "local_error"; text: string }
   | { type: "reset"; messages: AssistMessage[] }
   | { type: "starting"; prepId: string | null; clientRef: string | null }
@@ -450,6 +451,19 @@ export default function AssistApp() {
           onResetPlace: () => void assist.resetPlace().catch(() => undefined),
           // While screen help is on for the call, the notice says it can read what's shared on screen.
           onCopyConsent: () => run(() => navigator.clipboard.writeText(consentLine(CONSENT_LINE, screenHelp.on))),
+          // "I can't hear the other person yet" (V23-27): a Mac's System Audio Recording, Windows's sound output. A Mac's Try
+          // again opens the call's system side again (a permission just given is used without a restart), and says when
+          // that couldn't be.
+          onFixAudio: () => {
+            dispatch({ type: "audio_fix", step: "opened" });
+            run(() => api.openPrivacySettings("call_audio"));
+          },
+          onRetryAudio: () => void api.captureRetrySystem().then(
+            (tried) => dispatch({ type: "audio_fix", step: tried ? "retried" : "failed" }),
+            () => dispatch({ type: "audio_fix", step: "failed" }),
+          ),
+          onHeadphonesShown: () => void api.assistHeadphonesShown().catch(() => undefined),
+          onHeadphonesOk: () => dispatch({ type: "headphones_ok" }),
           onStartOffer: () => state.offer && start(state.offer.prepId, state.offer.clientRef),
           onDismissOffer: () => dispatch({ type: "offer_dismissed" }),
           onShowWaiting: () => dispatch({ type: "show_waiting" }),

@@ -240,7 +240,8 @@ describe("on the Live Assist card", () => {
     fireEvent.click(within(report).getByRole("button", { name: "Offensive" }));
     await act(flushAsync);
     expect(callsOf("ai_feedback")[1]).toEqual({ surface: "live_assist", rating: null, reason: "offensive", note: null, answerExcerpt: SUGGESTION.trim() });
-    expect(within(card).getByRole("status")).toHaveTextContent("Thanks. We'll look at this answer.");
+    // The thanks is its own status line (the card's call lines keep another live region, empty here).
+    expect(within(card).getByText("Thanks. We'll look at this answer.")).toHaveAttribute("role", "status");
   });
 
   it("in a practice session they are said about practice", async () => {

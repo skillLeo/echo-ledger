@@ -394,6 +394,9 @@ pub struct Settings {
     pub screen_help_target: String,
     /// The card's saved choices were set back to Natural once, with the new card (CA-A2): never again after that.
     pub assist_style_reset: bool,
+    /// The card suggested headphones once, when the microphone heard the other side through the speakers (V23-27):
+    /// never again on this computer.
+    pub assist_headphones_tip: bool,
     /// The same for the captions; none: in the pill's stack (with no pill, `overlay_corner`).
     pub caption_offset: Option<PillPosition>,
     /// Where the person dragged or resized the captions to, and their size (`overlay::place`); none: in the pill's stack,
@@ -522,6 +525,7 @@ impl Default for Settings {
             assist_phone_actions: true,
             screen_help_target: "auto".into(),
             assist_style_reset: false,
+            assist_headphones_tip: false,
             caption_offset: None,
             caption_place: None,
             caption_place_share_line: false,
