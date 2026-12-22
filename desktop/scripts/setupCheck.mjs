@@ -2,7 +2,7 @@
 // passing, failing with its fixes, and passing with the speakers heard in the microphone with its headphones tip), at
 // 1024 × 700; and the Call Assistant card during a call with "I can't hear the other person yet" (Fix it), the line after
 // Fix it on a Mac (Try again) and on Windows (choose the speakers), Your notes while the connection is down, and
-// headphones suggested, card v2 and the card before it, 560 × 440. English and Urdu, light and dark, window only, into
+// headphones suggested, on the launch's card (card v2), 560 × 440. English and Urdu, light and dark, window only, into
 // docs/design/screens/desktop/setup-check/<lang>-<theme>-<scene>.png (or the folder given). The run fails when a scene
 // doesn't show, an Urdu window isn't right to left, a banned word shows, or the check's buttons move between running
 // and done.
@@ -13,7 +13,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.argv[2] ? resolve(process.argv[2]) : join(desktop, "..", "docs", "design", "screens", "desktop", "setup-check");
@@ -59,7 +59,7 @@ try {
         await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel", configurable: true }));
         const urdu = lang === "ur" ? ",v21_urdu&applang=ur&lang=ur" : "";
         const rec = setup === "call" ? "&rec=1" : "";
-        await page.goto(`${base}scripts/screens/index.html?screen=library&plan=pro&assistant=1&setup=${setup}${rec}&theme=${theme}&uiflags=${FLAGS},ca_names,ca_prep_v2,ca_tiers${urdu}&platform=macos&lights=1&computer=macos`);
+        await page.goto(`${base}scripts/screens/index.html?screen=library&plan=pro&assistant=1&setup=${setup}${rec}&theme=${theme}&uiflags=${FLAGS},${LAUNCH_FLAGS}${urdu}&platform=macos&lights=1&computer=macos`);
         if (lang === "ur") await page.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 30_000 }).catch(() => undefined);
         const rail = page.locator('nav[data-nav="main"]');
         await rail.waitFor();
@@ -114,14 +114,14 @@ try {
         await page.close();
       }
 
-      // The card during a call.
-      for (const cardName of ["v2", "v1"]) {
+      // The card during a call, as it launches (LAUNCH_FLAGS has card v2).
+      for (const cardName of ["v2"]) {
         for (const view of ["silent", "fix-mac", "fix-windows", "notes", "headphones"]) {
           const scene = `card-${cardName}-${view}`;
           if (!wanted(view) && !wanted(scene)) continue;
           const page = await browser.newPage({ viewport: { width: 560, height: 440 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
           const urdu = lang === "ur" ? ",v21_urdu&lang=ur&applang=ur" : "";
-          const flags = `${FLAGS}${cardName === "v2" ? ",ca_card_v2,ca_names" : ""}${urdu}`;
+          const flags = `${FLAGS},${LAUNCH_FLAGS}${urdu}`;
           await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-lines&view=${view}&theme=${theme}&uiflags=${flags}`);
           const card = page.locator("[data-testid=assist-card]").first();
           await card.waitFor({ timeout: 60_000 });
