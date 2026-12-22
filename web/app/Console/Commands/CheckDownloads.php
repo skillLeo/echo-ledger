@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Models\AppRelease;
+use App\Support\Brand;
 use App\Support\Formats;
 use Illuminate\Console\Command;
 use Illuminate\Http\Client\Response;
@@ -195,7 +196,7 @@ final class CheckDownloads extends Command
     private function fetch(string $url, bool $head = false): Response|string
     {
         try {
-            $request = Http::timeout(15)->connectTimeout(5)->withHeaders(['User-Agent' => 'EchoLedger downloads check']);
+            $request = Http::timeout(15)->connectTimeout(5)->withHeaders(['User-Agent' => Brand::name().' downloads check']);
 
             return $head ? $request->head($url) : $request->get($url);
         } catch (Throwable) {
