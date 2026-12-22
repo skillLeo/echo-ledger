@@ -20,7 +20,7 @@ use tokio_tungstenite::tungstenite::Message;
 use desktop_lib::net::models::{AudioSpec, Grant};
 use desktop_lib::stt::protocol::SttEvent;
 use desktop_lib::stt::stream::{SessionOptions, run_session, run_session_with};
-use desktop_lib::stt::terms::AssistTerms;
+use desktop_lib::stt::terms::{AskNames, AssistTerms};
 
 type Ws = WebSocketStream<tokio::net::TcpStream>;
 
@@ -1395,13 +1395,21 @@ async fn a_normal_close_after_begin_is_still_a_clean_end() {
 
 // ---- A Call Assistant session's names on the recording's captions (V23-32) ------------------------------------
 
-/// A client listening to `terms`, as a recording's live captions socket does.
+/// The recording beside the sessions (its server session).
+const REC: Option<&str> = Some("rec-1");
+
+/// A client listening to `terms`, as a captions socket of the recording [`REC`] does.
 fn start_captions_client(grant: Grant, terms: &AssistTerms) -> Client {
+    start_captions_client_of(grant, terms, REC)
+}
+
+/// A client listening to `terms`, as a captions socket of `recording` does.
+fn start_captions_client_of(grant: Grant, terms: &AssistTerms, recording: Option<&str>) -> Client {
     let (pcm, pcm_rx) = unbounded_channel();
     let (stop, stop_rx) = watch::channel(false);
     let events = Arc::new(Mutex::new(Vec::new()));
     let sink = events.clone();
-    let options = SessionOptions::LIVE.with_terms(terms.listen());
+    let options = SessionOptions::LIVE.with_terms(terms.listen(recording));
     let task = tokio::spawn(run_session_with(grant, pcm_rx, stop_rx, move |event| sink.lock().unwrap().push(event), options));
     Client { pcm, stop, events, task }
 }
@@ -1419,6 +1427,39 @@ fn updates(log: &Log) -> Vec<Value> {
 }
 
 #[tokio::test]
+async fn each_assemblyai_caption_stream_gets_its_own_model_s_turn_silence_with_the_names_and_back_at_the_end() {
+    // API_ASSIST 1.10.8: `turn_silence` keyed by the `speech_model` in each grant's `ws_url`. A Universal-3.6 Pro
+    // stream gets 128 ms while the assistant listens and its 80 again after; a Fast English one 320 both times; a
+    // model the server didn't name gets the messages as they came.
+    let mut block = captions_block(&["Mehran Foods", "Sara Khan"]);
+    block["assemblyai"]["turn_silence"] = json!({"universal-3-6-pro": {"update": 128, "restore": 80},
+                                                  "assemblyai-stt-3-7-realtime": {"update": 320, "restore": 320}});
+    let terms = AssistTerms::default();
+    let mut sockets = Vec::new();
+    for (model, update, restore) in [("universal-3-6-pro", 128, 80), ("assemblyai-stt-3-7-realtime", 320, 320), ("universal-streaming-multilingual", 128, 80)] {
+        let log: Log = Arc::default();
+        let server_log = log.clone();
+        let (port, server) = serve(move |ws| assemblyai_server(ws, server_log, Duration::from_millis(20), true, vec![])).await;
+        let mut g = grant("assemblyai_v3", port, 50, vec![]);
+        g.ws_url = Some(format!("ws://127.0.0.1:{port}/stream?speech_model={model}&encoding=pcm_s16le&token=short-lived"));
+        let client = start_captions_client(g, &terms);
+        wait_for("Begin", Duration::from_secs(5), || client.events().contains(&SttEvent::Started)).await;
+        sockets.push((model, update, restore, log, client, server));
+    }
+    assert!(terms.session_started("s1", REC, Some(&block), None));
+    for (model, update, _, log, _, _) in &sockets {
+        wait_for("the update", Duration::from_secs(5), || updates(log).len() == 1).await;
+        assert_eq!(updates(log)[0], json!({"type": "UpdateConfiguration", "keyterms_prompt": ["Mehran Foods", "Sara Khan"], "min_turn_silence": update}), "{model}");
+    }
+    assert!(terms.session_ended("s1"));
+    for (model, _, restore, log, client, _server) in sockets {
+        wait_for("the restore", Duration::from_secs(5), || updates(&log).len() == 2).await;
+        assert_eq!(updates(&log)[1], json!({"type": "UpdateConfiguration", "keyterms_prompt": ["Acme Holdings"], "min_turn_silence": restore}), "{model}");
+        client.finish(Duration::from_secs(5)).await.unwrap();
+    }
+}
+
+#[tokio::test]
 async fn an_assemblyai_caption_stream_hears_the_session_s_names_at_its_start_and_its_own_again_at_its_end() {
     let log: Log = Arc::default();
     let server_log = log.clone();
@@ -1428,11 +1469,11 @@ async fn an_assemblyai_caption_stream_hears_the_session_s_names_at_its_start_and
     let client = start_captions_client(grant("assemblyai_v3", port, 50, vec![own.clone()]), &terms);
     wait_for("Begin", Duration::from_secs(5), || client.events().contains(&SttEvent::Started)).await;
     // A reply with no captions block (a server before 1.9.0-w, another engine): nothing is sent.
-    assert!(!terms.session_started("s0", None));
-    assert!(!terms.session_started("s0", Some(&json!({"keyterms": ["Mehran Foods"], "assemblyai": null}))));
+    assert!(!terms.session_started("s0", REC, None, None));
+    assert!(!terms.session_started("s0", REC, Some(&json!({"keyterms": ["Mehran Foods"], "assemblyai": null})), None));
     assert!(!terms.session_ended("s0"));
     // The session starts: its names, and 128 ms of silence before a line ends.
-    assert!(terms.session_started("s1", Some(&captions_block(&["Mehran Foods", "Sara Khan"]))));
+    assert!(terms.session_started("s1", REC, Some(&captions_block(&["Mehran Foods", "Sara Khan"])), None));
     wait_for("the update", Duration::from_secs(5), || updates(&log).len() == 1).await;
     assert_eq!(updates(&log)[0], json!({"type": "UpdateConfiguration", "keyterms_prompt": ["Mehran Foods", "Sara Khan"], "min_turn_silence": 128}));
     // A refresh with new names sends them; the same names again send nothing.
@@ -1457,7 +1498,7 @@ async fn a_caption_stream_that_opens_while_the_session_runs_hears_its_names_befo
     let server_log = log.clone();
     let (port, _server) = serve(move |ws| assemblyai_server(ws, server_log, Duration::from_millis(200), true, vec![])).await;
     let terms = AssistTerms::default();
-    assert!(terms.session_started("s1", Some(&captions_block(&["Mehran Foods"]))));
+    assert!(terms.session_started("s1", REC, Some(&captions_block(&["Mehran Foods"])), None));
     let client = start_captions_client(grant("assemblyai_v3", port, 50, vec![]), &terms);
     client.pcm.send(pcm_bytes(3_200, 2)).unwrap(); // before Begin
     wait_for("audio", Duration::from_secs(5), || !binaries(&log).is_empty()).await;
@@ -1465,11 +1506,12 @@ async fn a_caption_stream_that_opens_while_the_session_runs_hears_its_names_befo
     assert!(matches!(&frames[0], Frame::Text(t) if t.contains("Mehran Foods") && t.contains("\"min_turn_silence\":128")), "{frames:?}");
     assert!(matches!(frames[1], Frame::Binary(_)));
     client.finish(Duration::from_secs(5)).await.unwrap();
-    // One that opens after the session ended sends nothing: its token has the plain terms.
+    // One that opens once the server answered the session's end sends nothing: its token has the plain terms.
     let log: Log = Arc::default();
     let server_log = log.clone();
     let (port, _server) = serve(move |ws| assemblyai_server(ws, server_log, Duration::from_millis(20), true, vec![])).await;
     assert!(terms.session_ended("s1"));
+    terms.end_answered("s1");
     let client = start_captions_client(grant("assemblyai_v3", port, 50, vec![]), &terms);
     wait_for("Begin", Duration::from_secs(5), || client.events().contains(&SttEvent::Started)).await;
     client.pcm.send(pcm_bytes(1_600, 2)).unwrap();
@@ -1481,20 +1523,26 @@ async fn a_caption_stream_that_opens_while_the_session_runs_hears_its_names_befo
 #[tokio::test]
 async fn a_caption_stream_whose_token_had_the_names_hears_the_restore_when_the_session_ended_before_its_begin() {
     let terms = AssistTerms::default();
-    // Its token asked for while the session ran (the server built the names in), or just before a session that started
-    // and ended before the provider's Begin: either way its first frame puts the plain terms back.
-    for (during, id) in [(true, "s1"), (false, "s2")] {
+    // Its token asked for while the session ran (the server built the names in), just before a session that started
+    // and ended before the provider's Begin, or after the end here but before the server answered it (the server
+    // still building the names in): either way its first frame puts the plain terms back.
+    for (when, id) in [("during", "s1"), ("before", "s2"), ("after the end, unanswered", "s3")] {
         let log: Log = Arc::default();
         let server_log = log.clone();
         let (port, _server) = serve(move |ws| assemblyai_server(ws, server_log, Duration::from_millis(300), true, vec![])).await;
-        if during {
-            assert!(terms.session_started(id, Some(&captions_block(&["Mehran Foods"]))));
+        if when != "before" {
+            assert!(terms.session_started(id, REC, Some(&captions_block(&["Mehran Foods"])), None));
+        }
+        if when == "after the end, unanswered" {
+            assert!(terms.session_ended(id));
         }
         let client = start_captions_client(grant("assemblyai_v3", port, 50, vec![]), &terms);
-        if !during {
-            assert!(terms.session_started(id, Some(&captions_block(&["Mehran Foods"]))));
+        if when == "before" {
+            assert!(terms.session_started(id, REC, Some(&captions_block(&["Mehran Foods"])), None));
         }
-        assert!(terms.session_ended(id));
+        if when != "after the end, unanswered" {
+            assert!(terms.session_ended(id));
+        }
         client.pcm.send(pcm_bytes(3_200, 2)).unwrap(); // before Begin
         wait_for("audio", Duration::from_secs(5), || !binaries(&log).is_empty()).await;
         let frames = log.lock().unwrap().clone();
@@ -1502,7 +1550,84 @@ async fn a_caption_stream_whose_token_had_the_names_hears_the_restore_when_the_s
         assert!(matches!(frames[1], Frame::Binary(_)), "{id}: before any audio");
         client.finish(Duration::from_secs(5)).await.unwrap();
         assert_eq!(updates(&log).len(), 1, "{id}: the restore only, never the ended session's names");
+        terms.end_answered(id);
     }
+}
+
+#[tokio::test]
+async fn the_next_recording_s_captions_never_send_the_restore_of_a_session_whose_end_was_never_answered() {
+    let terms = AssistTerms::default();
+    let own = json!({"type": "UpdateConfiguration", "keyterms_prompt": ["Bolt Logistics"]});
+    // The session runs beside the first recording, whose captions hear its names.
+    let log: Log = Arc::default();
+    let server_log = log.clone();
+    let (port, _server) = serve(move |ws| assemblyai_server(ws, server_log, Duration::from_millis(20), true, vec![])).await;
+    assert!(terms.session_started("s1", REC, Some(&captions_block(&["Mehran Foods"])), None));
+    let first = start_captions_client(grant("assemblyai_v3", port, 50, vec![]), &terms);
+    wait_for("the names", Duration::from_secs(5), || updates(&log).len() == 1).await;
+    // The real order: the recording stops (its captions with it), then the session ends, and the server never answers
+    // that end (no connection).
+    first.finish(Duration::from_secs(5)).await.unwrap();
+    assert!(terms.session_ended("s1"));
+    // The next recording's captions begin: nothing is sent, their own project terms stay.
+    let log: Log = Arc::default();
+    let server_log = log.clone();
+    let (port, _server) = serve(move |ws| assemblyai_server(ws, server_log, Duration::from_millis(20), true, vec![])).await;
+    let next = start_captions_client_of(grant("assemblyai_v3", port, 50, vec![own.clone()]), &terms, Some("rec-2"));
+    wait_for("Begin", Duration::from_secs(5), || next.events().contains(&SttEvent::Started)).await;
+    next.pcm.send(pcm_bytes(3_200, 2)).unwrap();
+    wait_for("audio", Duration::from_secs(5), || !binaries(&log).is_empty()).await;
+    next.finish(Duration::from_secs(5)).await.unwrap();
+    assert_eq!(texts(&log)[0], own, "its own terms");
+    assert!(updates(&log).is_empty(), "never the last session's restore: {:?}", texts(&log));
+}
+
+/// An [`AskNames`] that says each time it is asked, for the test to answer as the server would.
+fn asking() -> (AskNames, tokio::sync::mpsc::UnboundedReceiver<()>) {
+    let (tx, rx) = unbounded_channel();
+    (Arc::new(move || {
+        let _ = tx.send(());
+    }), rx)
+}
+
+#[tokio::test]
+async fn a_caption_stream_that_begins_before_the_session_brought_names_asks_for_them_and_gets_its_own_back_however_soon_it_ends() {
+    let terms = AssistTerms::default();
+    let restore = json!({"type": "UpdateConfiguration", "keyterms_prompt": ["Acme Holdings"], "min_turn_silence": 80});
+    // The session started with no recording beside it (no names); the recording's captions begin on AssemblyAI while
+    // it runs, their token built with its names: they ask the session for them, once.
+    let log: Log = Arc::default();
+    let server_log = log.clone();
+    let (port, _server) = serve(move |ws| assemblyai_server(ws, server_log, Duration::from_millis(20), true, vec![])).await;
+    let (ask, mut asks) = asking();
+    assert!(!terms.session_started("s1", REC, None, Some(ask)));
+    let client = start_captions_client(grant("assemblyai_v3", port, 50, vec![]), &terms);
+    tokio::time::timeout(Duration::from_secs(5), asks.recv()).await.expect("asked at Begin").unwrap();
+    // The answer's names go to the stream; its end, long before the session's first refresh, puts its own back.
+    assert!(terms.session_refreshed("s1", Some(&captions_block(&["Mehran Foods"]))));
+    wait_for("the names", Duration::from_secs(5), || updates(&log).len() == 1).await;
+    assert_eq!(updates(&log)[0]["keyterms_prompt"], json!(["Mehran Foods"]));
+    assert!(terms.session_ended("s1"));
+    wait_for("the restore", Duration::from_secs(5), || updates(&log).len() == 2).await;
+    assert_eq!(updates(&log)[1], restore);
+    client.finish(Duration::from_secs(5)).await.unwrap();
+    assert!(asks.try_recv().is_err(), "asked once");
+    terms.end_answered("s1");
+    // The session ends before the answer comes: the answer's restore goes all the same, never its names.
+    let log: Log = Arc::default();
+    let server_log = log.clone();
+    let (port, _server) = serve(move |ws| assemblyai_server(ws, server_log, Duration::from_millis(20), true, vec![])).await;
+    let (ask, mut asks) = asking();
+    assert!(!terms.session_started("s2", REC, None, Some(ask)));
+    let client = start_captions_client(grant("assemblyai_v3", port, 50, vec![]), &terms);
+    tokio::time::timeout(Duration::from_secs(5), asks.recv()).await.expect("asked at Begin").unwrap();
+    assert!(!terms.session_ended("s2"), "nothing to put back yet");
+    assert!(terms.session_refreshed("s2", Some(&captions_block(&["Mehran Foods"]))));
+    wait_for("the restore", Duration::from_secs(5), || updates(&log).len() == 1).await;
+    client.pcm.send(pcm_bytes(1_600, 2)).unwrap();
+    wait_for("audio", Duration::from_secs(5), || !binaries(&log).is_empty()).await;
+    client.finish(Duration::from_secs(5)).await.unwrap();
+    assert_eq!(updates(&log), vec![restore]);
 }
 
 #[tokio::test]
@@ -1513,7 +1638,7 @@ async fn a_caption_stream_on_another_engine_never_hears_of_the_session_s_names()
     let terms = AssistTerms::default();
     let client = start_captions_client(grant("elevenlabs_realtime", port, 100, vec![]), &terms);
     wait_for("the session start", Duration::from_secs(5), || client.events().contains(&SttEvent::Started)).await;
-    assert!(terms.session_started("s1", Some(&captions_block(&["Mehran Foods"]))));
+    assert!(terms.session_started("s1", REC, Some(&captions_block(&["Mehran Foods"])), None));
     client.pcm.send(pcm_bytes(3_200, 5)).unwrap();
     wait_for("audio", Duration::from_secs(5), || !audio_frames(&log).is_empty()).await;
     assert!(terms.session_ended("s1"));
@@ -1685,7 +1810,7 @@ async fn a_soniox_stream_never_hears_of_a_call_assistant_session_s_names() {
     let terms = AssistTerms::default();
     let client = start_captions_client(grant("soniox_rt", port, 50, vec![soniox_config()]), &terms);
     wait_for("the start", Duration::from_secs(5), || client.events().contains(&SttEvent::Started)).await;
-    assert!(terms.session_started("s1", Some(&captions_block(&["Mehran Foods"]))));
+    assert!(terms.session_started("s1", REC, Some(&captions_block(&["Mehran Foods"])), None));
     client.pcm.send(pcm_bytes(1_600, 1)).unwrap();
     wait_for("the audio", Duration::from_secs(5), || !binaries(&log).is_empty()).await;
     assert!(terms.session_ended("s1"));

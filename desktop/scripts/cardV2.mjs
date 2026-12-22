@@ -1,8 +1,13 @@
 // CA-A2: the Call Assistant's card v2 (wireframe 7.3) in its own window (560 x 440): mid-call, with earlier answers
 // folded, and with ⋯ open; English and Urdu (right to left), light and dark, into the folder given (default
-// docs/design/screens/desktop/assist/<name>.png: the Call Assistant's card, card v2 with the launch's flags). The run
-// fails when the row is not Shorter · More detail · Go deeper · Help me now, a bracket or "…" shows, or a key word is bold.
-//   node scripts/cardV2.mjs [out-dir]
+// docs/design/screens/desktop/assist/<name>.png: the Call Assistant's card, card v2 with the launch's flags); "waiting": a
+// new question asked while I speak under its bar with Show. The window follows the card (overlay/follow.rs), at most 440
+// tall. The run fails when the row is not Shorter · More detail · Go deeper · Help me now, a bracket or "…" shows, a key
+// word is bold, the waiting view has no bar, or its bar moves the answer being read (it comes under it). "answer-help"
+// and "older-help": the same with screen help's panel under the chips, looking at the editor.
+// V23-21: "plan" is Free's card after Go deeper (the plan's line just above the chips), "plan-panel" the same with
+// screen help's panel open (the line under the chips); the run fails when the chips move as the line comes.
+//   VIEWS=answer,older,menu,waiting,answer-help,older-help,plan,plan-panel node scripts/cardV2.mjs [out-dir] [view…]
 // CA_FLAGS_ON=1: with every Call Assistant flag on, into docs/design/screens/desktop/ca-flags-on/card.
 import { createServer } from "vite";
 import { chromium } from "playwright";
@@ -11,6 +16,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { FLAGS, LAUNCH_FLAGS, caFlags, caFlagsFolder } from "../src/v2/gallery/cases.mjs";
+import { followCard } from "./followCard.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.argv[2] ? resolve(process.argv[2]) : join(desktop, "..", "docs", "design", "screens", "desktop", caFlagsFolder("card") ?? "assist");
@@ -23,21 +29,61 @@ const base = server.resolvedUrls.local[0];
 const browser = await chromium.launch();
 await mkdir(out, { recursive: true });
 const problems = [];
+// Where the answer being read starts, per language and theme (the waiting view's bar must not move it).
+const saidTop = {};
 try {
   for (const lang of ["en", "ur"]) {
     for (const theme of ["light", "dark"]) {
-      for (const view of ["answer", "older", "menu"]) {
+      const only = process.argv.slice(3);
+      for (const view of (process.env.VIEWS ?? "answer,older,menu,waiting,answer-help,older-help,plan,plan-panel").split(",").filter((v) => !only.length || only.includes(v))) {
         const name = `card-${lang}-${theme}-${view}`;
         const page = await browser.newPage({ viewport: { width: 560, height: 440 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
         const urdu = lang === "ur" ? ",v21_urdu&lang=ur&applang=ur" : "";
-        await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-v2&theme=${theme}&uiflags=${FLAGS},${caFlags(LAUNCH_FLAGS)}${urdu}${view === "older" ? "&older=1" : ""}`);
+        const older = view.startsWith("older");
+        const help = view.endsWith("-help") ? ",ca_screen_help,ca_project_folder" : view === "plan-panel" ? ",ca_screen_help" : "";
+        const editor = view.endsWith("-help") ? "&window=editor" : "";
+        const plan = view.startsWith("plan") ? `&free=1&plan=free${view === "plan-panel" ? "&panel=1" : ""}` : "";
+        await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-v2&theme=${theme}&uiflags=${FLAGS},${caFlags(LAUNCH_FLAGS)}${help}${urdu}${older ? "&older=1" : ""}${view === "waiting" ? "&waiting=1" : ""}${editor}${plan}`);
         const card = page.locator("[data-testid=assist-card]").first();
         await card.waitFor({ timeout: 60_000 });
         await page.locator("mark.el-assist__key").first().waitFor({ timeout: 10_000 });
         await page.evaluate(() => document.fonts.ready);
-        if (view === "older") await page.locator(".el-assist__disclosure").click();
+        if (older) await page.locator(".el-assist__disclosure").click();
         if (view === "menu") await page.locator(".el-assist__bar button").first().click();
+        await followCard(page, 560, 440);
+        const said = (await page.locator(".el-assist__said").first().boundingBox())?.y;
+        if (view === "answer") saidTop[`${lang}-${theme}`] = said;
+        if (view === "waiting" && said !== saidTop[`${lang}-${theme}`]) problems.push(`${name}: the answer moved from ${saidTop[`${lang}-${theme}`]} to ${said}`);
+        if (view === "waiting") {
+          const words = lang === "ur" ? UR["New question: :question"].split(":question")[0] : "New question: ";
+          const bar = page.locator("[data-testid=assist-new-question]");
+          await bar.waitFor({ timeout: 10_000 });
+          if (!(await bar.innerText()).includes(words.trim())) problems.push(`${name}: the bar says ${JSON.stringify(await bar.innerText())}`);
+        }
         await page.waitForTimeout(400);
+        if (view.startsWith("plan")) {
+          // Go deeper on Free: the relay's line comes; the chips (and the panel's first row) stay where they were.
+          if (view === "plan-panel") await page.locator(".el-sh").waitFor({ timeout: 10_000 });
+          const chips = page.locator(".el-assist__chips");
+          const before = await chips.boundingBox();
+          await page.evaluate(() => window.__planHint());
+          await page.locator("[data-testid=assist-plan-line]").waitFor({ timeout: 10_000 });
+          await page.waitForTimeout(300);
+          const after = await chips.boundingBox();
+          if (!before || !after || Math.abs(before.y - after.y) > 0.5) problems.push(`${name}: the chips moved from ${before?.y} to ${after?.y}`);
+          const order = await page.evaluate(() => {
+            const line = document.querySelector("[data-testid=assist-plan-line]").getBoundingClientRect();
+            const row = document.querySelector(".el-assist__chips").getBoundingClientRect();
+            return line.top < row.top ? "above" : "under";
+          });
+          if (order !== (view === "plan" ? "above" : "under")) problems.push(`${name}: the line is ${order} the chips`);
+          // The window follows the card as the line comes (overlay/follow.rs).
+          await followCard(page, 560, 440);
+          const card = await page.locator("[data-testid=assist-card]").boundingBox();
+          const line = await page.locator("[data-testid=assist-plan-line]").boundingBox();
+          if (!card || !line || line.y + line.height > card.y + card.height) problems.push(`${name}: the line is outside the card`);
+          console.log(`${name}: chips at ${before?.y} → ${after?.y}, line ${order}`);
+        }
         const want = lang === "ur" ? [UR["Shorter"], UR["More detail"], UR["Go deeper"], UR["Help me now"]] : ["Shorter", "More detail", "Go deeper", "Help me now"];
         const row = await page.locator(".el-assist__chips button").allTextContents();
         if (JSON.stringify(row) !== JSON.stringify(want)) problems.push(`${name}: the row is ${JSON.stringify(row)}`);

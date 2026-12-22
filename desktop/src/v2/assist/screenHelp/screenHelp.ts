@@ -227,6 +227,8 @@ export function answersReducer(state: Answers, m: { type: string }): Answers {
     const e = m as Extract<ScreenMessage, { type: "screen_error" }>;
     return { list: state.list.filter((a) => !(a.partial && a.suggestion_id === e.suggestion_id)), error: { code: e.code, message: e.message } };
   }
+  // The plan was raised since the month's looks ran out: the limit is no longer the last word.
+  if (m.type === "limit_lifted") return state.error?.code === "screen_help_limit" ? { ...state, error: null } : state;
   // A new session starts with none, and closing the card after the call forgets them.
   if (m.type === "forget" || (m.type === "ready" && (m as { resumed?: boolean }).resumed === false)) return NO_ANSWERS;
   return state;
@@ -264,10 +266,10 @@ export function stripMarks(text: string): string {
 /** A plan's change as the card says it: "new", "+2 lines" or "edit", in the window's language. */
 export function changeWords(change: string, t: (key: string, args?: Record<string, string | number>) => string): string {
   const c = change.trim().toLowerCase();
-  if (c === "new") return t("(new)");
-  if (c === "edit") return t("(edit)");
-  const lines = /^\+(\d+) lines?$/.exec(c);
-  return lines ? `+${lines[1]}` : change;
+  // Words, never a bare "+1": a new file, or one that is changed (however many lines).
+  if (c === "new") return t("screen_help_context.file_new");
+  if (c === "edit" || /^\+\d+ lines?$/.test(c)) return t("screen_help_context.file_changed");
+  return change;
 }
 
 /** The code's place as the card says it: its file, else its language. */

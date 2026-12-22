@@ -65,11 +65,14 @@ export type Prep = PrepDraft & { id: string; status: PrepStatus; documents: Prep
 
 export type AssistStarted = { session_id: string; auto_saved: boolean; mode: AssistMode | "captions_only"; allowed_modes: AssistMode[]; seconds_left: number | null };
 
-export type SuggestionKind = "answer" | "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "upgrade";
+export type SuggestionKind = "answer" | "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "upgrade"
+  /** Go deeper's answer (1.10.0): it replaces the one on the card from its first words, as any replacement does. */
+  | "deeper";
 export type SendKind = "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "cancel"
   /** Practice's Next question (V23-08). */
   | "practice_next"
-  /** Card v2: Go deeper (more detail, thought through more), Explain the question in Roman Urdu or Arabic. */
+  /** Card v2: Go deeper (more detail, thought through more; on a plan without it, Free, the relay answers with the plan's
+   * line and starts nothing, V23-21), Explain the question in Roman Urdu or Arabic. */
   | "deeper" | "translate_roman_urdu" | "translate_arabic";
 export type LiveMode = AssistMode | "captions_only";
 
@@ -95,6 +98,13 @@ export type AssistMessage =
   | { type: "suggestion_start"; suggestion_id: string; turn_id: string | null; kind: SuggestionKind; speculative: boolean; replaces: string | null; mode: LiveMode; model: string; draft: boolean }
   | { type: "token"; suggestion_id: string; text: string }
   | { type: "suggestion_end"; suggestion_id: string; status: "done" | "cancelled" | "superseded" }
+  /** A new question while I speak (1.10.0, `me_speaking`): its answer, `suggestion_id`, starts with `replaces: null` and
+   * waits beside the answer I'm reading, which finishes. */
+  | { type: "new_question"; suggestion_id: string; turn_id: string | null }
+  /** The core's: I stopped speaking (`me_speaking` off went to the relay): a new question's waiting answer takes the card. */
+  | { type: "me_stopped" }
+  /** The card's own: Show on "New question". */
+  | { type: "show_waiting" }
   | { type: "skip"; suggestion_id?: string | null; turn_id?: string | null }
   | { type: "mode_changed"; from?: LiveMode; to: LiveMode; reason: "budget" | "budget_restored" | "plan" | "assist_time" | "requested"; requested?: AssistMode | null }
   /** `answers`: the core's `practice_next` when the error answers a practice's Next question (V23-08). */
@@ -124,11 +134,15 @@ export type AssistMessage =
       words: number; wpm: number | null; fillers: number; prepared_answer?: string | null }
   /** Practice: the answer said in Urdu, as simple first-person English. */
   | { type: "practice_english"; question_id: string; text: string }
+  | { type: "screen_error"; code: string; message: string; retry: boolean; suggestion_id: string | null }
+  /** The plan stopped a Go deeper (1.10.1, V23-21): `tier_locked` (the plan has no Go deeper, or not `tier`) or
+   * `deeper_used_up` (this month's Go deeper is used up). A code; the card holds the words (card.ts, planLineWords).
+   * Screen help's own (`feature`, or its own Go deeper) stay with its panel: the core never sends them here. */
+  | { type: "upgrade_hint"; code: string; tier?: string | null; feature?: string | null }
   /** Show on my phone (V23-33): the session is offered to the person's phone, and the phone follows it now. */
   | { type: "companion"; offered: boolean; connected: boolean }
   /** The core's: Show on my phone was turned off during this call (`ca_phone_view`); the phone's view is closed. */
-  | { type: "companion_off" }
-  | { type: "screen_error"; code: string; message: string; retry: boolean; suggestion_id: string | null };
+  | { type: "companion_off" };
 
 /** How the relay asks in a practice (V23-23). */
 export type PracticeLevel = "gentle" | "real" | "tough";
@@ -192,6 +206,8 @@ export const assist = {
   /** The answer to 409 session_active that keeps the running session (also when the card is closed while it asks). */
   keepRunning: () => api.assistKeepRunning(),
   send: (kind: SendKind) => api.assistSend(kind),
+  /** The plan's line's See plans: the main window opens Plan & usage. */
+  plans: () => api.screenHelpPlans(),
   /** A practice's action (V23-23): `begin` with its level, `answered`, `retry` or `in_english` for a question. */
   practice: (kind: "begin" | "answered" | "retry" | "in_english", questionId: string | null = null, level: PracticeLevel | null = null) =>
     api.assistPractice(kind, questionId, level),
@@ -213,6 +229,8 @@ export const assist = {
   dragCard: () => api.overlayDrag(),
   /** A press on an edge or a corner of the card: the core resizes its window while it is held. */
   resizeCard: (edge: ResizeEdge) => api.overlayResize(edge),
+  /** Card v2: the window follows the card, growing only during a call (`session`), at most as tall as it was dragged. */
+  fitCard: (needed: number, menu: number | null, view: number, session: string | null, screenAnswer: boolean) => api.assistCardFit(needed, menu, view, session, screenAnswer),
   /** More › Reset position: the card back in its own place and size. */
   resetPlace: () => api.resetOverlayPlace(),
   state: () => api.assistState() as unknown as Promise<AssistSnapshot | null>,

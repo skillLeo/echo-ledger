@@ -174,6 +174,13 @@ export function progressStyle(deadlineAt: string | null, now: number): CSSProper
   return { animationDuration: `${left}s`, "--from": String(left / CARD_SECONDS) } as CSSProperties;
 }
 
+/** Whether a key went to a text field (an input that takes typing, a text area, editable text). */
+function typing(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target instanceof HTMLTextAreaElement || target.isContentEditable) return true;
+  return target instanceof HTMLInputElement && !["button", "checkbox", "radio", "range", "submit", "reset", "color", "file", "image"].includes(target.type);
+}
+
 /**
  * Esc on a floating window: what its × does (the after-call card: Save audio only). The window never takes the
  * keyboard, so the core reads Esc while the pointer is over the captions, the Live Assist card or the dictation box and
@@ -185,8 +192,9 @@ export function useEscape(on: boolean, action: () => void) {
   latest.current = action;
   useEffect(() => {
     if (!on) return;
+    // A text field's own Esc (it leaves the field) and one already taken are never the window's.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") latest.current();
+      if (e.key === "Escape" && !e.defaultPrevented && !typing(e.target)) latest.current();
     };
     window.addEventListener("keydown", onKey);
     const heard = listen("window:escape", () => latest.current()).catch(() => undefined);

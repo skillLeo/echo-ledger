@@ -139,7 +139,7 @@ function QuickQuestions({ questions, actions, spoken, recording, left, voice, li
           </li>
         ))}
       </ul>
-      <Button size="sm" variant="secondary" disabled={given.length === 0} loading={busy} loadingLabel={t("Updating…")} onClick={() => void send()}>{t("Update my preparation")}</Button>
+      <Button size="sm" variant="secondary" disabled={given.length === 0} loading={busy} loadingLabel={t("Updating…")} onClick={() => void send()}>{t("Update my prep")}</Button>
       <p className="el-caption" dir="auto">{correctionLine(left)}</p>
     </Section>
   );
@@ -345,7 +345,7 @@ export function Understood({ prep, kind, actions, error, spoken, startLabel, rea
 
       <Card className="el-understood__card">
         {sum.shown && <p className="el-body el-understood__summary" dir="auto">{other && sum.other ? sum.other : sum.shown}</p>}
-        {sum.other && <Button size="sm" variant="quiet" onClick={() => setOther((o) => !o)}>{other ? (isRtl() ? t("Show in my language") : t("Show in English")) : sum.otherLabel}</Button>}
+        {sum.other && <Button size="sm" variant="quiet" className="el-understood__switch" onClick={() => setOther((o) => !o)}>{other ? (isRtl() ? t("Show in my language") : t("Show in English")) : sum.otherLabel}</Button>}
         {!interview && list(result.asked).length > 0 && (
           <Section title={t("They asked for")}><ul className="el-understood__list">{list(result.asked).map((a) => <li key={a}><span dir="auto">{a}</span></li>)}</ul></Section>
         )}

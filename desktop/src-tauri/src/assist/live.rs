@@ -192,6 +192,53 @@ fn release_stream(app: &AppHandle, id: &str) {
     state.live.terms.session_ended(id);
 }
 
+/// The server answered session `id`'s end (`result`; already ended there counts too): a captions token asked for from
+/// now on has the recording's plain terms (V23-32). Until then, and for good when the server couldn't be told, a
+/// captions stream asked for meanwhile still gets the restore when it begins.
+fn end_answered(app: &AppHandle, id: &str, result: &AppResult<()>) {
+    let answered = match result {
+        Ok(()) => true,
+        Err(e) => e.code() == Some("session_ended"),
+    };
+    if answered {
+        app.state::<crate::AppState>().live.terms.end_answered(id);
+    }
+}
+
+/// Whether a captions stream may ask the session `answer` started for its names (pure): only one beside a recording
+/// (its start's `captions` an object; one that can never bring names never asks, each ask being a whole token with a
+/// new speech key), and only on the relay (in HTTP mode a token's `http` block is the connection's own, its address and
+/// mode, which only its own refresh takes).
+pub fn asks_for_names(answer: &AssistStartAnswer) -> bool {
+    answer.captions.as_ref().is_some_and(|captions| captions.is_object()) && !session::uses_http(answer)
+}
+
+/// Asks session `id` for its names for the recording's captions (V23-32): a fresh session token, whose plan goes to
+/// `on_plan` and whose `captions` block to `on_captions`, in the background. A captions stream of its recording that
+/// begins on AssemblyAI before the session brought any asks ([`asks_for_names`]), so the restore is known however soon
+/// the session ends.
+fn names_asker(app: &AppHandle, id: &str, on_plan: session::OnPlan, on_captions: session::OnCaptions) -> crate::stt::terms::AskNames {
+    let (app, id) = (app.clone(), id.to_string());
+    Arc::new(move || {
+        let (app, id, on_plan, on_captions) = (app.clone(), id.clone(), on_plan.clone(), on_captions.clone());
+        tauri::async_runtime::spawn(async move {
+            let answer = match app.state::<crate::AppState>().api() {
+                Ok(api) => api.assist_token(&id).await,
+                Err(e) => Err(e),
+            };
+            match answer {
+                Ok(answer) => {
+                    if let Some(plan) = answer.plan.clone() {
+                        on_plan(plan);
+                    }
+                    on_captions(answer.captions.as_ref());
+                }
+                Err(e) => eprintln!("[echoledger] asking a Live Assist session for its names for the captions: {}", e.code().unwrap_or("error")),
+            }
+        });
+    })
+}
+
 /// Practice can't start while a call records (it hears the microphone alone) or without the microphone.
 pub const PRACTICE_DURING_RECORDING: &str = "Practice starts when nothing is recording. Stop the recording first.";
 pub const PRACTICE_NO_MICROPHONE: &str = "The microphone is off for EchoLedger, so practice can't hear you. Allow it in your computer's privacy settings.";
@@ -466,13 +513,16 @@ pub fn card_style(remembered: Remembered, card_v2: bool, already_reset: bool) ->
 /// and the thinking level and the answer language not at all.
 /// `marked`: the relay announced `ready.key_words` and card v2 is on: it is asked to mark key words (`key_words:
 /// "marked"`), in every settings send; never otherwise.
+/// Every send says what the app shows itself (`app_features`, 1.10.1): the upgrade line, so a Go deeper the plan
+/// doesn't give starts nothing.
 pub fn for_relay(settings: &Settings, controls: bool, marked: bool) -> Settings {
     let key_words = marked.then(|| "marked".to_string());
+    let app_features = super::protocol::app_features();
     if controls {
-        return Settings { key_words, ..settings.clone() };
+        return Settings { key_words, app_features, ..settings.clone() };
     }
     let hint_level = settings.hint_level.as_deref().map(|level| if level == "natural" { "full" } else { level }.to_string());
-    Settings { hint_level, thinking: None, key_words, answer_language: None, ..settings.clone() }
+    Settings { hint_level, thinking: None, key_words, answer_language: None, app_features, ..settings.clone() }
 }
 
 /// What the relay's `ready` changes in what it is sent (pure): the person's settings whole again when the relay now
@@ -525,6 +575,7 @@ pub fn first_context(prep: Option<&Prep>, mode: &str, remembered: &Remembered) -
         practice_level: None,
         ui_language: None,
         answer_language: remembered.answer_language.clone(),
+        app_features: None,
     };
     // The documents' extracted text (contract 1.9.0-m), after Your preparation, all within the relay's limits.
     let documents = prep.map(|p| documents_after(pack_document(p), &p.documents)).unwrap_or_default();
@@ -762,10 +813,12 @@ pub fn settings_update(current: &Settings, change: &CardSettings, quiet: bool) -
         practice_level: current.practice_level.clone(),
         ui_language: current.ui_language.clone(),
         answer_language: current.answer_language.clone(),
+        app_features: None,
     }
 }
 
-fn emit(app: &AppHandle, message: &serde_json::Value) {
+/// Sends the card window a message (`assist:message`).
+pub(crate) fn emit(app: &AppHandle, message: &serde_json::Value) {
     let _ = app.emit(card::EVENT, message);
 }
 
@@ -773,6 +826,16 @@ fn emit(app: &AppHandle, message: &serde_json::Value) {
 /// the running session's card says so (`code`: [`card::stream_trouble_message`]), so it never runs silently.
 pub fn stream_trouble(app: &AppHandle, code: &'static str) {
     let message = card::stream_trouble_message(code);
+    let state = app.state::<crate::AppState>();
+    if state.assist.with_current(|r| r.card.record(&message)).is_some() {
+        emit(app, &message);
+    }
+}
+
+/// Screen help's own line on its panel (`code`, as [`card::screen_error_message`] says it) for the running session,
+/// when the app knows the answer without asking the relay.
+pub fn screen_line(app: &AppHandle, code: &str) {
+    let message = card::screen_error_message(&super::protocol::RelayError { code: code.to_string(), message: String::new(), retry: false, suggestion_id: None, in_reply_to: None, fatal: false });
     let state = app.state::<crate::AppState>();
     if state.assist.with_current(|r| r.card.record(&message)).is_some() {
         emit(app, &message);
@@ -1071,6 +1134,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     let on_captions: session::OnCaptions = Arc::new(move |captions| {
         terms_app.state::<crate::AppState>().live.terms.session_refreshed(&terms_id, captions);
     });
+    let ask_names = asks_for_names(&answer).then(|| names_asker(app, &answer.session.id, on_plan.clone(), on_captions.clone()));
     let handle = session::connect(api, &answer, pins, on_plan, on_captions, move |event| {
         let mut early = events.lock().unwrap_or_else(|p| p.into_inner());
         match early.id.clone() {
@@ -1113,9 +1177,10 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     handle.send(ClientMessage::ContextUpdate(Box::new(ContextUpdate { settings: Some(for_relay(&settings, false, false)), ..context })));
     // The recording's open AssemblyAI captions hear the prep's names from now on (V23-32: the start's `captions`; a
     // practice has none). Before the session is registered, so however soon it ends, its end puts them back
-    // ([`release_stream`]).
+    // ([`release_stream`]). They are the recording's beside it: only its captions hear them or owe its restore. A
+    // captions stream of it that begins before any names came asks the session for them.
     if !practice {
-        state.live.terms.session_started(&started.session_id, answer.captions.as_ref());
+        state.live.terms.session_started(&started.session_id, request.recording_session_id.as_deref(), answer.captions.as_ref(), ask_names);
     }
     state.assist.begin(Running {
         id: started.session_id.clone(),
@@ -1128,6 +1193,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
         ready: false,
         help_queued: false,
         rewrites: None,
+        plan_without_deeper: false,
         card_v2,
         marked: false,
         started_recording,
@@ -1454,6 +1520,7 @@ impl StartingCard {
         if std::mem::take(&mut self.0) {
             STARTING_CARD.store(false, Ordering::SeqCst);
             emit(app, &card::ended_message("closed", None));
+            crate::overlay::keyboard::give_back(app);
             crate::lifecycle::hide(app, WINDOW, "assist");
         }
     }
@@ -1770,6 +1837,7 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
                     }
                     r.ready = true;
                     r.rewrites = ready.rewrites.clone();
+                    r.plan_without_deeper = ready.plan_without_deeper();
                     r.help_queued = false;
                     let marked = r.card_v2 && ready.key_words == Some(true);
                     let before = (r.controls, r.marked);
@@ -1854,6 +1922,13 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
             if state.assist.with(id, |r| r.card.record(&value)).is_some() {
                 emit(app, &value);
             }
+            // A new question while the core hears the person quiet (their `me_speaking` off may have gone before it came):
+            // its answer need not wait for a stop that already happened.
+            if matches!(message, ServerMessage::NewQuestion(_))
+                && let Some(Some(stopped)) = state.assist.with(id, |r| r.card.after_new_question(r.turns.speech.me_on()))
+            {
+                emit(app, &stopped);
+            }
         }
         // The menus say when the connection drops and when it is back (`stop::Assistant::Reconnecting`).
         AssistEvent::Connected { .. } => super::stop::note_connection(id, false),
@@ -1878,7 +1953,8 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
                 send_last_turns(&app, &taken).await;
                 // A newer connection took the session over elsewhere: it is not ended here.
                 if reason != EndReason::Replaced && let Ok(api) = app.state::<crate::AppState>().api() {
-                    let _ = api.assist_end(&taken.id).await;
+                    let ended = api.assist_end(&taken.id).await;
+                    end_answered(&app, &taken.id, &ended);
                 }
             });
         }
@@ -1932,8 +2008,10 @@ async fn finish_end(app: &AppHandle, taken: super::Taken) -> AppResult<()> {
         Err(e) if e.code() == Some("session_ended") => Ok(()),
         other => other,
     };
+    end_answered(app, &taken.id, &ended);
     emit(app, &card::ended_message("closed", None));
     if hides_at_end(screen_answers) {
+        crate::overlay::keyboard::give_back(app);
         crate::lifecycle::hide(app, WINDOW, "assist");
     }
     let running = state.capture.info().map(|i| i.client_ref);
@@ -2027,6 +2105,7 @@ fn end_taken_without_last_turns(app: &AppHandle, taken: super::Taken) {
     super::screen_help::session_ended(app, &taken.id);
     release_stream(app, &taken.id);
     emit(app, &card::ended_message("closed", None));
+    crate::overlay::keyboard::give_back(app);
     crate::lifecycle::hide(app, WINDOW, "assist");
     let (app, id) = (app.clone(), taken.id);
     tauri::async_runtime::spawn(async move {
@@ -2034,7 +2113,9 @@ fn end_taken_without_last_turns(app: &AppHandle, taken: super::Taken) {
             let (app, id) = (app.clone(), id.clone());
             async move { app.state::<crate::AppState>().api()?.assist_end(&id).await }
         };
-        if let Err(e) = end_on_server(end, END_AGAIN_AFTER).await {
+        let ended = end_on_server(end, END_AGAIN_AFTER).await;
+        end_answered(&app, &id, &ended);
+        if let Err(e) = ended {
             eprintln!("[echoledger] ending Live Assist without its last turns (the server ends it by its own time): {e}");
         }
     });
@@ -2067,6 +2148,13 @@ pub fn rewrite_listed(kind: &str, rewrites: Option<&[String]>) -> bool {
     kind != "deeper" || rewrites.is_some_and(|listed| listed.iter().any(|r| r == "deeper"))
 }
 
+/// Whether a card button's message may go to this relay (pure): [`rewrite_listed`], and card v2's `deeper` on a plan
+/// without Go deeper (`free_deeper`: card v2, which shows the plan's line itself, and Free on a relay that says the
+/// plan's limits): the relay answers with that line and starts nothing (V23-21), as on the phone.
+pub fn may_send(kind: &str, rewrites: Option<&[String]>, free_deeper: bool) -> bool {
+    rewrite_listed(kind, rewrites) || (kind == "deeper" && free_deeper)
+}
+
 /// A button on the card. Help me now while screen help looks at a window sends the look instead (the answer then
 /// reads the screen).
 pub fn send(app: &AppHandle, kind: &str) -> AppResult<()> {
@@ -2085,7 +2173,7 @@ pub fn send(app: &AppHandle, kind: &str) -> AppResult<()> {
     let message = state
         .assist
         .with_current(|r| {
-            let message = send_message(kind, r.controls).filter(|_| rewrite_listed(kind, r.rewrites.as_deref()))?;
+            let message = send_message(kind, r.controls).filter(|_| may_send(kind, r.rewrites.as_deref(), r.card_v2 && r.plan_without_deeper))?;
             let (goes, queued) = help_while_connecting(kind, r.ready, r.help_queued);
             r.help_queued = queued;
             if goes {
@@ -2444,6 +2532,8 @@ pub fn card_offered(running: bool, shown: bool) -> bool {
 
 /// The card hides: a call's session goes on (the pill brings the card back); a practice's ends.
 pub fn hide_card(app: &AppHandle) {
+    // The keyboard its Ask field had goes back to the app in front first.
+    crate::overlay::keyboard::give_back(app);
     // Off the screen now (its page draws nothing and its clicks go through); the window itself goes after the grace.
     crate::lifecycle::emit(app, WINDOW, VISIBILITY, false);
     crate::overlay::make_click_through(app, WINDOW);
@@ -3009,6 +3099,16 @@ mod tests {
         assert!(!rewrite_listed("deeper", Some(&listed[..2])), "a plan or a practice without it");
         assert!(!rewrite_listed("deeper", None), "a relay before 1.9.0-t");
         assert!(rewrite_listed("shorter", None), "the other buttons as before");
+        // Free's Go deeper on card v2 (V23-21): the same `deeper` rewrite, unlisted, and the relay answers with the plan's
+        // line; nothing else goes unlisted, and a relay or card that doesn't say the plan's line never gets it.
+        assert!(send_message("go_deeper", true).is_none(), "one Go deeper message, the rewrite");
+        assert!(may_send("deeper", Some(&listed[..2]), true));
+        assert!(may_send("deeper", Some(&listed), false), "Pro and Business, as before");
+        assert!(!may_send("deeper", Some(&listed[..2]), false), "a practice, an older relay, or the classic card");
+        assert!(may_send("shorter", None, false));
+        let live = include_str!("live.rs");
+        assert!(live.contains("may_send(kind, r.rewrites.as_deref(), r.card_v2 && r.plan_without_deeper)"));
+        assert!(live.contains("r.plan_without_deeper = ready.plan_without_deeper();"));
     }
 
     #[test]
@@ -3375,9 +3475,9 @@ mod tests {
 
     #[test]
     fn a_relay_without_the_answer_controls_never_gets_them() {
-        let chosen = Settings { mode: Some("balanced".into()), hint_level: Some("natural".into()), language_help: Some("off".into()), assist: Some("on".into()), thinking: Some("more".into()), key_words: None, practice_level: None, ui_language: None, answer_language: None };
-        assert_eq!(serde_json::to_value(for_relay(&chosen, false, false)).unwrap(), json!({"mode": "balanced", "hint_level": "full", "language_help": "off", "assist": "on"}), "natural as full, no thinking");
-        assert_eq!(for_relay(&chosen, true, false), chosen, "a relay that takes them gets the choice as it is");
+        let chosen = Settings { mode: Some("balanced".into()), hint_level: Some("natural".into()), language_help: Some("off".into()), assist: Some("on".into()), thinking: Some("more".into()), key_words: None, practice_level: None, ui_language: None, answer_language: None, app_features: None };
+        assert_eq!(serde_json::to_value(for_relay(&chosen, false, false)).unwrap(), json!({"mode": "balanced", "hint_level": "full", "language_help": "off", "assist": "on", "app_features": ["upgrade_hint"]}), "natural as full, no thinking");
+        assert_eq!(for_relay(&chosen, true, false), Settings { app_features: Some(vec!["upgrade_hint".into()]), ..chosen }, "a relay that takes them gets the choice as it is");
         let live = include_str!("live.rs");
         let start = &live[live.find("async fn start_as(app: &AppHandle").unwrap()..];
         assert!(start.contains("settings: Some(for_relay(&settings, false, false))"), "the first context goes before the relay's ready");
@@ -3388,12 +3488,28 @@ mod tests {
     }
 
     #[test]
+    fn every_settings_send_says_the_app_shows_the_upgrade_line() {
+        // 1.10.1: with `app_features: ["upgrade_hint"]` a Go deeper the plan doesn't give starts nothing; the relay keeps
+        // it for the session, and every send (the first, after `ready`, each change) carries it, a reconnect's too.
+        for (controls, marked) in [(false, false), (true, false), (true, true)] {
+            let sent = serde_json::to_value(for_relay(&Settings::default(), controls, marked)).unwrap();
+            assert_eq!(sent["app_features"], json!(["upgrade_hint"]), "{controls} {marked}");
+        }
+        let live = include_str!("live.rs");
+        let code = &live[..live.find("#[cfg(test)]").unwrap()];
+        let sends: Vec<&str> = code.lines().filter(|l| l.contains("ClientMessage::ContextUpdate(") && l.contains("settings: Some(")).collect();
+        assert_eq!(sends.len(), 5);
+        assert!(sends.iter().all(|l| l.contains("settings: Some(for_relay(") || l.contains("settings: Some(now)")), "{sends:?}");
+        assert!(code.contains("let now = for_relay(&r.settings, controls, marked);"));
+    }
+
+    #[test]
     fn a_call_s_session_puts_its_names_on_the_recording_s_captions_and_takes_them_off_at_its_end() {
         // V23-32: the start's `captions` once the session runs (a practice has none), each refresh's while it runs, and
         // every way a session ends gives the captions their own terms back.
         let live = include_str!("live.rs");
         let live = &live[..live.find("#[cfg(test)]").unwrap()];
-        let named = live.find("state.live.terms.session_started(&started.session_id, answer.captions.as_ref());").expect("at the start");
+        let named = live.find("state.live.terms.session_started(&started.session_id, request.recording_session_id.as_deref(), answer.captions.as_ref(), ask_names);").expect("at the start");
         assert!(live[..named].ends_with("if !practice {\n        ") && named < live.find("state.assist.begin(Running {").unwrap(), "before the session can end");
         assert!(live.contains("terms_app.state::<crate::AppState>().live.terms.session_refreshed(&terms_id, captions);"));
         let release = &live[live.find("fn release_stream(app: &AppHandle, id: &str) {").unwrap()..];
@@ -3404,6 +3520,50 @@ mod tests {
             "the card's end, an end by itself, a practice's, a practice out of Practice time or ended on the server, and one without its last turns"
         );
         assert_eq!(live.matches("release_stream(").count(), 6);
+    }
+
+    #[test]
+    fn a_session_s_end_counts_for_new_captions_tokens_only_once_the_server_answered_it() {
+        // A captions token asked for between the end here and the server's answer may still carry the names: the
+        // answer, never the release, tells the terms (and an end not told at all, or a session taken over, never does).
+        let live = include_str!("live.rs");
+        let live = &live[..live.find("#[cfg(test)]").unwrap()];
+        let release = &live[live.find("fn release_stream(app: &AppHandle, id: &str) {").unwrap()..];
+        assert!(!release[..release.find("\n}\n").unwrap()].contains("end_answered"));
+        for (end, answered) in [
+            ("let ended = api.assist_end(&taken.id).await;", "end_answered(&app, &taken.id, &ended);"),
+            ("let ended = match state.api()?.assist_end(&taken.id).await {", "end_answered(app, &taken.id, &ended);"),
+            ("let ended = end_on_server(end, END_AGAIN_AFTER).await;", "end_answered(&app, &id, &ended);"),
+        ] {
+            let at = live.find(end).unwrap_or_else(|| panic!("{end}"));
+            let after = live[at..].find(answered).unwrap_or_else(|| panic!("{answered}"));
+            assert!(after < 400, "{answered} right after the server's answer");
+        }
+        assert_eq!(live.matches("end_answered(&app, ").count() + live.matches("end_answered(app, ").count(), 3, "a card's or the relay's end, one by itself, one without its last turns");
+        let ended = &live[live.find("fn end_answered(app: &AppHandle").unwrap()..];
+        assert!(ended[..ended.find("\n}\n").unwrap()].contains("e.code() == Some(\"session_ended\")"), "already ended there counts");
+        // A captions stream that begins before the session brought names asks it for them: a fresh session token.
+        let ask = &live[live.find("fn names_asker(").unwrap()..];
+        let ask = &ask[..ask.find("\n}\n").unwrap()];
+        assert!(ask.contains("api.assist_token(&id).await") && ask.contains("on_captions(answer.captions.as_ref());"));
+        assert!(live.contains("let ask_names = asks_for_names(&answer).then(|| names_asker(app, &answer.session.id, on_plan.clone(), on_captions.clone()));"));
+    }
+
+    #[test]
+    fn only_a_session_beside_a_recording_on_the_relay_may_be_asked_for_its_names() {
+        let answer = |captions: serde_json::Value, transport: &str| -> AssistStartAnswer {
+            let mut answer = serde_json::json!({"session": {"id": "s1", "status": "live", "mode": "balanced"}, "transport": transport, "captions": captions});
+            if transport == "http" {
+                answer["http"] = serde_json::json!({"live_url": "https://ledger.example.com/api/assist/sessions/s1/live",
+                    "ready": {"protocol": 1, "session_id": "s1", "mode": "balanced", "requested_mode": "balanced", "allowed_modes": ["balanced"],
+                              "resumed": false, "practice": false, "limits": {"max_message_bytes": 2097152, "max_turn_chars": 4000, "messages_per_second": 10}}});
+            }
+            serde_json::from_value(answer).expect("an answer")
+        };
+        let beside = serde_json::json!({"keyterms": ["Mehran Foods"], "assemblyai": null});
+        assert!(asks_for_names(&answer(beside.clone(), "relay")), "a recording beside it, no AssemblyAI names yet");
+        assert!(!asks_for_names(&answer(serde_json::Value::Null, "relay")), "no recording beside it: it can never bring names");
+        assert!(!asks_for_names(&answer(beside, "http")), "HTTP mode: a token's http block is the connection's own");
     }
 
     fn utc(text: &str) -> DateTime<Utc> {

@@ -554,6 +554,11 @@
 .el-dialog__body[data-more-above] { box-shadow: var(--el-edge-above); border-block-start-color: var(--el-role-border-default); }
 .el-dialog__body[data-more-below] { box-shadow: var(--el-edge-below); border-block-end-color: var(--el-role-border-default); }
 .el-dialog__body[data-more-above][data-more-below] { box-shadow: var(--el-edge-above), var(--el-edge-below); }
+/* And a short fade at that edge, so a line cut there fades out instead of looking sliced: the window's own colour as a
+   soft shadow of the title or the buttons over the words (no gradient, DS rule 1). */
+.el-dialog__head:has(+ .el-dialog__body[data-more-above]), .el-dialog__body[data-more-below] + .el-dialog__actions { position: relative; z-index: var(--el-layer-sticky); }
+.el-dialog__head:has(+ .el-dialog__body[data-more-above]) { box-shadow: 0 var(--el-space-12) var(--el-space-12) calc(var(--el-space-4) * -1) var(--el-role-bg-overlay); }
+.el-dialog__body[data-more-below] + .el-dialog__actions { box-shadow: 0 calc(var(--el-space-12) * -1) var(--el-space-12) calc(var(--el-space-4) * -1) var(--el-role-bg-overlay); }
 .el-dialog__actions {
   display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--el-space-8);
   padding: var(--el-space-16) var(--el-space-24) var(--el-space-24);
@@ -1430,6 +1435,10 @@ button.el-step__head { cursor: pointer; }
 }
 .el-assist__offer { display: flex; flex-direction: column; gap: var(--el-space-8); }
 .el-assist:not(.el-assist--offer, .el-assist--minimised) { block-size: 100%; }
+/* Card v2's window follows the card (overlay/follow.rs), so a short answer has no empty band under it; during a call the
+   window only grows, and the room left over stays above the chips (they never move up). While an edge is pulled every
+   card fills the window, so the resize shows. */
+.el-assist-root[data-pulled] > .el-assist { block-size: 100%; }
 .el-assist__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4); cursor: grab; }
 .el-assist__bar > .el-button--icon:last-child { margin-inline-start: auto; }
 .el-assist--minimised { gap: var(--el-space-4); }
@@ -1438,6 +1447,9 @@ button.el-step__head { cursor: pointer; }
 .el-assist__budget { flex: 1 1 var(--el-space-64); min-inline-size: var(--el-space-48); padding-inline: var(--el-space-8); }
 .el-assist__note { display: flex; align-items: center; gap: var(--el-space-8); padding: var(--el-space-8); border-radius: var(--el-radius-sm); background: var(--el-role-bg-subtle); border: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-assist__note > span { flex: 1; }
+/* The first row of a card with nothing in its bar (an offer, an error): × at its end, no empty band above it. */
+.el-assist__lead { display: flex; align-items: flex-start; gap: var(--el-space-8); }
+.el-assist__lead > :first-child { flex: 1; min-inline-size: 0; }
 /* Everything under the bar: it scrolls when the card is small. The answer gives way first, down to its question and
    one line, then the rest scrolls; overlay/place.rs's CARD_MIN is what the bar, one answer line, the actions and Thinking need. */
 .el-assist__scroll { display: flex; flex-direction: column; gap: var(--el-space-8); flex: 1 1 auto; min-block-size: 0; overflow-y: auto; }
@@ -1474,15 +1486,33 @@ button.el-step__head { cursor: pointer; }
 /* A key word: the brand's teal tint behind it, the same weight as the rest (never bold), no brackets. */
 .el-assist__key { background: color-mix(in srgb, var(--el-role-accent-default) 22%, var(--el-role-bg-overlay)); color: inherit; border-radius: var(--el-radius-sm); padding-inline: var(--el-space-2); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .el-assist__chips { align-items: center; }
+/* Urdu's Nastaliq is taller than its size: the chips take its caption line, so the words clear the border. */
+.el-assist__chips:lang(ur) .el-button { min-block-size: calc(var(--el-text-urdu-caption-line) + var(--el-space-8)); padding-block: 0; line-height: var(--el-text-urdu-caption-line); }
 .el-assist__chips > .el-assist__help { margin-inline-start: auto; }
-/* ⋯ opens over the card under its header (never pushing the row out of the window), and scrolls when the window is short. */
+/* The plan's line (V23-21, 7.8): one quiet line by the chips, its two buttons together after the words (on the next
+   row when they don't fit); it never shrinks away. */
+.el-assist__plan { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-2) var(--el-space-8); flex-shrink: 0; margin: 0; }
+.el-assist__plan > span:first-child { flex: 1 1 auto; min-inline-size: 0; }
+.el-assist__plan-actions { display: inline-flex; flex: none; align-items: center; gap: var(--el-space-4); }
+/* The three chips that change the answer above them: one group, Help me now at the row's end. */
+.el-assist__rewrites { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4); }
+/* ⋯ opens over the card under its header (never pushing the row out of the window). Its longest (screen help on, the
+   model and the minutes left) fits a 440-tall window whole; a shorter window lifts it over the header
+   (--el-assist-menu-lift, followCard's liftMenu), and only one shorter than all of it makes it scroll. */
+/* Placed in the window, not the card (a short card is shorter than ⋯): the card's root holds it (its container), the
+   card's inset and padding added; past the card it is its own hit region. */
 .el-assist__menu--v2 {
-  position: absolute; z-index: var(--el-layer-menu); inset-inline-end: var(--el-space-48); inset-block-start: calc(var(--el-space-8) + var(--el-component-button-height) + var(--el-space-2));
-  inline-size: max-content; min-inline-size: calc(var(--el-space-64) * 3); max-inline-size: calc(100% - var(--el-space-16));
-  max-block-size: calc(100% - var(--el-space-8) * 2 - var(--el-component-button-height) - var(--el-space-4)); overflow-y: auto;
+  position: fixed; z-index: var(--el-layer-menu); inset-inline-end: calc(var(--el-space-8) + var(--el-space-48));
+  inset-block-start: calc(var(--el-space-8) * 2 + var(--el-component-button-height) + var(--el-space-2) - var(--el-assist-menu-lift, var(--el-space-0)));
+  inline-size: max-content; min-inline-size: calc(var(--el-space-64) * 3); max-inline-size: calc(100% - var(--el-space-32));
+  max-block-size: calc(100% - var(--el-space-8) * 3 - var(--el-component-button-height) - var(--el-space-4) + var(--el-assist-menu-lift, var(--el-space-0))); overflow-y: auto;
   flex-direction: column; flex-wrap: nowrap; gap: 0; padding: var(--el-space-4);
   background: var(--el-role-bg-overlay); border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-lg); box-shadow: var(--el-shadow-2);
 }
+/* Its rows at the floating windows' menu height (the pill's), Urdu's on its own line (Nastaliq's height); none squeezed. */
+.el-assist__menu--v2 > * { flex: none; }
+.el-assist__menu--v2 > .el-assist__item { min-block-size: var(--el-component-pill-menu-item-height); }
+.el-assist__menu--v2:lang(ur) > .el-assist__item { line-height: var(--el-text-urdu-body-line); }
 .el-assist__item { display: flex; align-items: center; gap: var(--el-space-8); min-block-size: var(--el-component-button-height); padding: 0 var(--el-space-8); border: 0; border-radius: var(--el-radius-sm); background: transparent; color: var(--el-role-text-primary); font: inherit; text-align: start; cursor: pointer; }
 .el-assist__item:hover:not(:disabled) { background: var(--el-role-bg-subtle); }
 .el-assist__item:disabled { color: var(--el-role-text-disabled); cursor: default; }
@@ -1492,7 +1522,12 @@ button.el-step__head { cursor: pointer; }
 .el-assist__sep { display: block; block-size: var(--el-border-hairline); margin: var(--el-space-4) 0; background: var(--el-role-border-default); }
 .el-assist__info { padding: var(--el-space-2) var(--el-space-8); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); }
 .el-assist__earlier { display: flex; flex-direction: column; gap: var(--el-space-4); }
-.el-assist__disclosure { align-self: flex-start; padding: var(--el-space-2) 0; border: 0; background: transparent; color: var(--el-role-text-secondary); font: inherit; font-size: var(--el-text-caption-size); cursor: pointer; }
+/* "New question: …" with Show: the answer being read stays; one quiet line in the accent's soft colour. */
+.el-assist__waiting { display: flex; align-items: center; gap: var(--el-space-8); min-block-size: calc(var(--el-space-32) + var(--el-space-4)); padding-block: var(--el-space-4); padding-inline: var(--el-space-12) var(--el-space-4); border-radius: var(--el-radius-sm); background: var(--el-role-accent-soft); }
+.el-assist__waiting-text { flex: 1; min-inline-size: 0; margin: 0; color: var(--el-role-text-primary); overflow-wrap: anywhere; }
+.el-assist__disclosure { align-self: flex-start; display: inline-flex; align-items: center; gap: var(--el-space-4); padding: var(--el-space-2) 0; border: 0; background: transparent; color: var(--el-role-text-secondary); font: inherit; font-size: var(--el-text-caption-size); cursor: pointer; }
+/* In Urdu at the Urdu caption size, as Report beside it: Nastaliq at the Latin caption size is too small to read. */
+:lang(ur) .el-assist__disclosure { font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
 .el-assist__older { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--el-space-8); }
 .el-assist__older > li { display: flex; flex-direction: column; gap: var(--el-space-2); }
 .el-assist__older-text { margin: 0; font-size: var(--el-text-body-size); line-height: var(--el-text-body-line); color: var(--el-role-text-secondary); }
@@ -1524,6 +1559,15 @@ button.el-step__head { cursor: pointer; }
   border-radius: var(--el-radius-sm); background: var(--el-role-bg-subtle); border: var(--el-border-hairline) solid var(--el-role-border-default);
 }
 .el-assist__practice > p { margin: 0; }
+/* Practice done on card v2: the practice card's end across the card, its buttons at the card's foot. Urdu's title and
+   lines have room above and between them, so their tall letters never touch the header or each other. */
+.el-assist__practice-end { padding-block-start: var(--el-space-4); }
+.el-assist__practice-end:lang(ur) { padding-block-start: var(--el-space-12); }
+.el-assist__practice-end > .el-practice__done:lang(ur) { gap: var(--el-space-8); }
+/* Practice done on the old card: a box as wide as what it says (its title, the questions and minutes, its two buttons), not
+   a wide empty panel; Urdu's title has room above it, so its tall letters never touch the box's edge. */
+.el-assist__practice--done { align-self: flex-start; inline-size: fit-content; max-inline-size: 100%; padding-inline-end: var(--el-space-24); }
+.el-assist__practice--done:lang(ur) { padding-block-start: var(--el-space-12); }
 .el-assist__practice-question { font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-title-s-weight); overflow-wrap: anywhere; }
 .el-assist__practice-question:lang(ur) { font-family: var(--el-text-urdu-body-font); line-height: var(--el-text-urdu-body-line); }
 .el-assist__practice-title { font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-title-s-weight); }
@@ -1554,13 +1598,29 @@ div.el-assist__practice-hold > p { margin: 0; }
 .el-practice__box > p { margin: 0; }
 .el-practice__answer { margin: 0; overflow-wrap: anywhere; }
 .el-practice__keys { display: flex; flex-wrap: wrap; gap: var(--el-space-4); margin: 0; }
-/* Each line's room for its marker follows its own direction: an English question in an Urdu window keeps its dot. */
+/* Each line's marker on the page's side (an English question in an Urdu window too), its words in their own direction:
+   a block as wide as its words beside the marker; wrapped, the whole width with each line from the words' own start
+   (an English question's second line on the left in Urdu). */
 .el-practice__list { margin: 0; padding: 0; list-style: disc; display: flex; flex-direction: column; gap: var(--el-space-2); }
 .el-practice__list > li { display: list-item; margin-inline-start: var(--el-space-20); }
+.el-practice__list > li > .el-practice__line { display: block; inline-size: fit-content; max-inline-size: 100%; text-align: start; }
 /* English lines in an Urdu window (the questions, the answers) keep English's line, so the end fits the card. */
 .el-practice [lang="en"] { line-height: var(--el-text-body-line); }
 .el-practice__done { gap: var(--el-space-4); }
-.el-practice__done > div { display: flex; flex-direction: column; gap: var(--el-space-2); }
+/* The end's parts: each under a heading in the body's size, with room before it. */
+.el-practice__done > .el-practice__part { display: flex; flex-direction: column; gap: var(--el-space-4); margin-block-start: var(--el-space-8); }
+.el-practice__done > p.el-practice__part { display: block; }
+.el-practice__heading { margin: 0; font-size: var(--el-text-body-size); line-height: var(--el-text-body-line); }
+/* Urdu: the headings in Urdu's body size, with the same room before each part as English (the window scrolls). */
+:lang(ur) .el-practice__heading { font-size: var(--el-text-urdu-body-size); line-height: var(--el-text-urdu-body-line); }
+/* The English fix: its label, then its own left-to-right block. */
+.el-practice__fix { display: flex; flex-direction: column; gap: var(--el-space-2); }
+.el-practice__fix > p { margin: 0; overflow-wrap: anywhere; }
+/* The practice card's scroll area: a hairline at its top while more is above and over the buttons while more is below,
+   as a dialog's; room for both always (nothing moves). */
+.el-practice > .el-assist__scroll { border-block: var(--el-border-hairline) solid transparent; }
+.el-practice > .el-assist__scroll[data-more-above] { border-block-start-color: var(--el-role-border-default); }
+.el-practice > .el-assist__scroll[data-more-below] { border-block-end-color: var(--el-role-border-default); }
 .el-practice__foot { flex: none; align-items: center; }
 .el-practice__foot > .el-practice__end { margin-inline-start: auto; }
 /* More of the answer below: it ends at its last whole line (AssistCard's fit), a hairline under it, and scrolls. */
@@ -1610,6 +1670,9 @@ div.el-assist__practice-hold > p { margin: 0; }
 .el-feedback__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4); }
 .el-feedback__report { display: flex; flex-direction: column; gap: var(--el-space-12); }
 .el-feedback--compact { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--el-space-4); }
+/* On the card Report is a caption beside the two icons, never louder than them. */
+.el-feedback--compact .el-feedback__report-word { font-weight: var(--el-text-caption-weight); }
+.el-feedback--compact .el-feedback__report-word:lang(ur) { line-height: var(--el-text-urdu-caption-line); font-weight: var(--el-text-urdu-caption-weight); }
 .el-feedback [aria-pressed="true"] { color: var(--el-role-accent-text); }
 
 /* ---- Page layout (Library, a recording, Settings in the new look) ------------------------------------------ */
@@ -1674,30 +1737,47 @@ div.el-assist__practice-hold > p { margin: 0; }
 .el-more[open] > summary + p { margin-block-start: var(--el-space-12); }
 @media (prefers-reduced-motion: reduce) { .el-more > summary > .el-icon { transition: none; } }
 .el-home-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--el-space-12); padding: var(--el-space-16); }
+/* A recording's Recording or Paused (said aloud) with its time beside it (not said every second). */
+.el-home-strip__status { display: inline-flex; align-items: center; flex-wrap: wrap; }
+.el-home-strip__time { white-space: pre; }
 /* UX-10: Live's one line for Auto-record calls & meetings, under the title, with the panel foot's status dot: On or Off ·
    Change; Needs setup · Fix; a viewer's "Recording is off for viewers", with nothing to press. */
 .el-live-auto { margin: 0 0 var(--el-space-16); }
 .el-live-auto--problem { color: var(--el-role-text-primary); }
 .el-live-auto__action { border: 0; padding: 0; background: transparent; color: var(--el-role-accent-default); font: inherit; font-weight: 600; cursor: pointer; }
 .el-live-auto__action:hover { text-decoration: underline; text-underline-offset: var(--el-space-2); }
-/* Live's overview: four equal cards, two by two (one column when the page is too narrow for two), each its icon, name, one line and Start;
-   the Start sits at the card's foot so the four line up whatever their line's length. The icon is bare, above the
-   name, in the accent, as the Assistant page's choices have theirs (assistant.css .el-hub-choice__icon). */
+/* Tools' overview: one card of rows, as Settings' groups (never a grid that leaves one alone): each row its icon (bare,
+   in the accent, as the Assistant page's choices have theirs: assistant.css .el-hub-choice__icon), the tool's name, what
+   it does in one line and its state when it has one, and its Start at the row's end. */
 .el-live-cards {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--el-space-64) * 4)), 1fr)); gap: var(--el-space-12);
   margin: 0; padding: 0; list-style: none;
-}
-.el-live-card {
-  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr auto; row-gap: var(--el-space-8);
-  padding: var(--el-space-16);
   background: var(--el-role-bg-surface);
   border: var(--el-border-hairline) solid var(--el-role-border-default);
   border-radius: var(--el-component-card-radius);
+  overflow: hidden;
 }
-.el-live-card__icon { display: inline-flex; justify-self: start; color: var(--el-role-accent-text); }
-.el-live-card__title { margin: 0; display: flex; align-items: center; gap: var(--el-space-8); text-align: match-parent; text-align: -webkit-match-parent; }
-.el-live-card__purpose { margin: 0; text-align: match-parent; text-align: -webkit-match-parent; }
-.el-live-card__start { justify-self: start; margin-block-start: var(--el-space-4); }
+.el-live-card {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: var(--el-space-12);
+  padding: var(--el-space-12) var(--el-space-16);
+}
+.el-live-card + .el-live-card { border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
+.el-live-card__icon { display: inline-flex; align-self: start; color: var(--el-role-accent-text); }
+.el-live-card__text { display: flex; flex-direction: column; gap: var(--el-space-2); min-inline-size: 0; }
+.el-live-card__title {
+  margin: 0; display: flex; align-items: center; gap: var(--el-space-8); text-align: match-parent; text-align: -webkit-match-parent;
+  font-size: var(--el-text-body-size); line-height: var(--el-text-body-line);
+}
+:lang(ur) .el-live-card__title { font-size: var(--el-text-urdu-body-size); line-height: var(--el-text-urdu-body-line); }
+.el-live-card__purpose, .el-live-card__state { margin: 0; text-align: match-parent; text-align: -webkit-match-parent; }
+.el-live-card__state { margin-block-start: var(--el-space-2); }
+.el-live-card__start { justify-self: end; }
+/* A narrow page (--el-breakpoint-short): the Start goes under the words, at their start. The page's own width decides,
+   as the Assistant's. */
+.el-page[data-live-part="overview"] { container-type: inline-size; }
+@container (max-width: 400px) {
+  .el-live-card { grid-template-columns: auto minmax(0, 1fr); row-gap: var(--el-space-8); }
+  .el-live-card__start { grid-column: 2; justify-self: start; }
+}
 /* A tool's own page (Dictation, Captions): its cards, each a line or a switch with its actions under. */
 .el-live-tool { display: flex; flex-direction: column; gap: var(--el-space-8); padding: var(--el-space-16); margin-block-end: var(--el-space-12); }
 .el-live-tool > p { margin: 0; }
