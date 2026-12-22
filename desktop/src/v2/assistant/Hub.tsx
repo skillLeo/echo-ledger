@@ -48,23 +48,26 @@ export type HubProps = {
 };
 
 /**
- * The call's recorded time (m:ss), from the core's elapsed time and the moment it was read: it ticks each second while
- * the call records and stands still while it is paused, as the pill's timer does. A core that sent no elapsed time:
- * from when the call started.
+ * The call's recorded time (m:ss). Its elapsed time is the window's one recording clock (lib/recordedClock), the side
+ * bar's too, so it is shown as given: the two never differ by a second. A core that sent no elapsed time: from when the
+ * call started, ticking each second here and standing still while paused.
  */
 export function useCallTime(elapsedMs: number | null | undefined, paused: boolean, startedAt: string | null): string | null {
+  const given = typeof elapsedMs === "number";
   const [anchor, setAnchor] = useState<TimerAnchor | null>(null);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
+    if (given) return;
     const at = Date.now();
     const started = startedAt ? Date.parse(startedAt) : NaN;
-    const elapsed = typeof elapsedMs === "number" ? elapsedMs : Number.isFinite(started) ? Math.max(0, at - started) : null;
+    const elapsed = Number.isFinite(started) ? Math.max(0, at - started) : null;
     setAnchor(elapsed === null ? null : { elapsedMs: elapsed, at, running: !paused });
     setNow(at);
     if (elapsed === null || paused) return;
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [elapsedMs, paused, startedAt]);
+  }, [given, paused, startedAt]);
+  if (given) return clock(elapsedMs / 1000);
   return anchor ? clock(elapsedAt(anchor, now) / 1000) : null;
 }
 

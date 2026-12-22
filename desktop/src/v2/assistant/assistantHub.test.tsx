@@ -156,12 +156,26 @@ describe("the page", () => {
     const view = hub({ call: { clientRef: "rec-7", sourceApp: "zoom", startedAt, elapsedMs: 135_000, paused: false } });
     await act(flushAsync);
     expect(screen.getByText("On a call · Zoom · 2:15")).toBeInTheDocument();
+    // The window's one recording clock drives it (the side bar's too): never a second of its own.
     await act(async () => { vi.advanceTimersByTime(2_000); });
+    expect(screen.getByText("On a call · Zoom · 2:15")).toBeInTheDocument();
+    view.rerender(<Hub projects={[]} call={{ clientRef: "rec-7", sourceApp: "zoom", startedAt, elapsedMs: 137_000, paused: false }} run={(fn) => fn()} tiersOn={false} />);
     expect(screen.getByText("On a call · Zoom · 2:17")).toBeInTheDocument();
     // Paused: it stands still.
     view.rerender(<Hub projects={[]} call={{ clientRef: "rec-7", sourceApp: "zoom", startedAt, elapsedMs: 140_000, paused: true }} run={(fn) => fn()} tiersOn={false} />);
     await act(async () => { vi.advanceTimersByTime(3_000); });
     expect(screen.getByText("On a call · Zoom · 2:20")).toBeInTheDocument();
+    // A core that sent no elapsed time: from the call's start, ticking here.
+    view.rerender(<Hub projects={[]} call={{ clientRef: "rec-7", sourceApp: "zoom", startedAt, paused: false }} run={(fn) => fn()} tiersOn={false} />);
+    await act(flushAsync);
+    const seconds = () => {
+      const [m, sec] = (screen.getByText(/^On a call · Zoom · \d+:\d\d$/).textContent ?? "").split(" · ")[2].split(":").map(Number);
+      return m * 60 + sec;
+    };
+    const from = seconds();
+    expect(from).toBeGreaterThanOrEqual(600);
+    await act(async () => { vi.advanceTimersByTime(2_000); });
+    expect(seconds() - from).toBe(2);
     vi.useRealTimers();
     fireEvent.click(screen.getByRole("button", { name: "Get help on this call" }));
     await act(flushAsync);
