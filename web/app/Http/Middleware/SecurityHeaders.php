@@ -29,6 +29,8 @@ final class SecurityHeaders
 {
     public const CONSOLE_CSP = "default-src 'self'; "
         ."script-src 'self' 'unsafe-inline' 'unsafe-eval'; "
+        // Filament's file upload makes its picture previews in a Web Worker started from a blob: address.
+        ."worker-src 'self' blob:; "
         ."style-src 'self' 'unsafe-inline'; "
         ."img-src 'self' data: blob:; "
         ."font-src 'self' data:; "
