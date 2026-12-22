@@ -335,6 +335,13 @@ Server settings (`.env`):
   on for everyone), **Call Assistant**. The website, `/pricing`, the Terms and the Privacy Policy say **Call
   Assistant** (and the header's link) only once it is on for everyone; until then **Live Assist**, with the header's
   link **Interview coach**. Admin pages say Call Assistant either way.
+- **The apps' Call Assistant switches** (since 2.3): five more flags under **Interface flags**, each off until you
+  turn it on (for your lists or for everyone): `ca_project_folder` (screen help on the desktop may read the call's
+  project folder, on plans with **Project folder**), `ca_mic_prompt_v2` (the desktop's "Record?" prompt names the app
+  or website using the microphone), `ca_privacy_v2` (every EchoLedger window is private in calls by default, each with
+  its own **Show in screen shares** switch, desktop and phone), `ca_card_v2` (the Call Assistant card v2, desktop and
+  phone) and `ca_prep_v2` (the desktop Assistant page's three choices and Get ready's new result). People's apps pick
+  up a change the next time they read their settings; "Switch back to classic" leaves these as they are.
 
 ### Student offer (since 2.2)
 A person adds a university email in **Settings › Plan & billing › Student offer**; we email a link there (it works 24
