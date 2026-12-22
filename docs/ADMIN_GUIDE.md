@@ -562,8 +562,9 @@ starts, never to one already running.
   read on them (still found by search) until the next month. A copy saved with "Save to my library" takes its
   original's description and does not count.
 - **Live sessions open per person** (same section, 6 by default, 1 to 50): captions, dictation and Live Translate one
-  person may have started whose usage report has not come yet. One more is refused until a report comes or one runs
-  out (its longest length and 5 minutes); the computer app asks again by itself. Each live session is also given
+  person may have started whose usage report has not come yet, counted once per device and kind (an app's retries
+  that never connected count as one, so a dropped network never locks anyone out). One more is refused until a report
+  comes or one runs out (its longest length and 5 minutes); the computer app asks again by itself. Each live session is also given
   at most what the person has left this month (minutes, or Practice's budget for a practice) and what the server's
   monthly limit has left, plus 5 minutes, never more than 3 hours: AssemblyAI ends it there.
 - **Count a live session that never sends its usage at its full length** (same section, off by default): a live session

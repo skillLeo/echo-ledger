@@ -69,7 +69,7 @@ final class LiveTranslateTokenController extends Controller
         if ($spending['reached']) {
             $this->assertMayContinue($device, (float) $spending['used_usd'], (float) $spending['limit_usd'], $request->boolean('continue_over_budget'));
         }
-        $sttGrants->assertRoom($device);
+        $sttGrants->assertRoom($device, SttGrants::KIND_TRANSLATE);
         $key = $vault->get('soniox', 'api_key');
         if ($key === null || $key === '') {
             // Kept as it is: the phone tells this case apart by "Soniox key" (TranslateBudget.kt), and only the person who

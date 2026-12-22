@@ -137,12 +137,29 @@ describe('the length of a session', function () {
     });
 });
 
+/**
+ * Six live sessions with no report yet for the signed-in device's person, a dictation on each of six more of their
+ * devices; returns those devices' tokens. The signed-in device is left as it was.
+ *
+ * @return list<string>
+ */
+function sgSixElsewhere(object $test): array
+{
+    $tokens = [];
+    foreach (range(1, 6) as $_) {
+        [, $token] = $test->enroll($test->device->user, platform: 'windows');
+        sgDictation($test->asToken($token))->assertOk();
+        $tokens[] = $token;
+    }
+    $test->asToken($test->token);
+
+    return $tokens;
+}
+
 describe('grants with no report yet', function () {
-    it('lets a person hold six, then answers 429 live_sessions_open until one is reported or runs out', function () {
+    it('lets a person hold six live sessions, then answers 429 live_sessions_open until one is reported or runs out', function () {
         $this->freezeTime();
-        foreach (range(1, 6) as $_) {
-            sgDictation($this)->assertOk();
-        }
+        $others = sgSixElsewhere($this);
 
         $refused = sgDictation($this)->assertStatus(429)->assertJsonPath('code', 'live_sessions_open')
             ->assertJsonPath('message', SttGrants::TOO_MANY);
@@ -157,19 +174,33 @@ describe('grants with no report yet', function () {
 
         // A report closes the grant it came under: one more may start.
         $this->travel(2)->minutes();
-        sgReport($this, ['ended_at' => now()->toIso8601String()])->assertCreated();
+        sgReport($this->asToken($others[0]), ['ended_at' => now()->toIso8601String()])->assertCreated();
+        sgDictation($this->asToken($this->token))->assertOk();
+        // That device's next dictation adds no session; its Live Translate would.
         sgDictation($this)->assertOk();
-        sgDictation($this)->assertStatus(429);
+        sgTranslate($this)->assertStatus(429);
 
         // Grants that ran out no longer count, reported or not.
         $this->travel(4)->hours();
+        sgTranslate($this)->assertOk();
+    });
+
+    it('counts a device\'s grants of one kind as one session, so retries that never connected lock nobody out', function () {
+        $this->freezeTime();
+        foreach (range(1, 6) as $_) {
+            sgDictation($this)->assertOk(); // the socket never opens, and today's apps send no report for it
+        }
+
         sgDictation($this)->assertOk();
+        expect(sgGrants($this))->toHaveCount(7);
+        // Each kind of the device is one session: the person's other live sessions still start.
+        sgTranslate($this)->assertOk();
+        [, $laptop] = $this->enroll($this->device->user, platform: 'windows');
+        sgDictation($this->asToken($laptop))->assertOk();
     });
 
     it('counts one person\'s grants only: another person, or another workspace, is never held back by them', function () {
-        foreach (range(1, 6) as $_) {
-            sgDictation($this)->assertOk();
-        }
+        sgSixElsewhere($this);
         sgDictation($this)->assertStatus(429);
 
         [, $other] = $this->enroll();
@@ -178,11 +209,12 @@ describe('grants with no report yet', function () {
         expect(SttGrant::query()->where('user_id', $this->device->user_id)->count())->toBe(6);
     });
 
-    it('takes the number of grants from Admin › Settings, 1 to 50', function () {
+    it('takes the number of live sessions from Admin › Settings, 1 to 50', function () {
         app(SettingsRepository::class)->set(SttGrants::SETTING, 2);
         sgDictation($this)->assertOk();
-        sgDictation($this)->assertOk();
-        sgDictation($this)->assertStatus(429);
+        sgTranslate($this)->assertOk();
+        [, $laptop] = $this->enroll($this->device->user, platform: 'windows');
+        sgDictation($this->asToken($laptop))->assertStatus(429);
 
         app(SettingsRepository::class)->set(SttGrants::SETTING, 500);
         expect(app(SttGrants::class)->openMax())->toBe(50);

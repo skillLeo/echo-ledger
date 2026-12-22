@@ -144,7 +144,7 @@ final class SttTokenController extends Controller
         $kind = $practice !== null ? SttGrants::KIND_PRACTICE : ($useCase === SttUseCase::LiveCaptions ? SttGrants::KIND_CAPTIONS : SttGrants::KIND_DICTATION);
         $longest = null;
         if (UsageLedger::isBillable($provider)) {
-            $sttGrants->assertRoom($device);
+            $sttGrants->assertRoom($device, $kind);
             $longest = $sttGrants->sessionSeconds($device, $kind, $provider, count($channels), $practice);
         }
 

@@ -29,8 +29,8 @@ use Throwable;
  *   per channel, plus SLACK_SECONDS, and never more than MAX_SESSION_SECONDS (sessionSeconds()); AssemblyAI ends a
  *   session at that length itself. A Live Translate key is redeemable at most what its budget leaves, plus
  *   SLACK_SECONDS (translateSeconds());
- * - a person holding open_max grants or more that no report came under yet gets no new one (`429
- *   live_sessions_open`, assertRoom()) until one is reported or runs out;
+ * - a person with open_max live sessions or more that no report came under yet (one per device and kind) gets no new
+ *   one (`429 live_sessions_open`, assertRoom()) until one is reported or runs out;
  * - a report counts against the grant it came under (report()), and closes the device's older grants of that kind no
  *   report came under: an app streams one session of a kind at a time, so those were never used. A grant no report
  *   came under by its end is charged at its full length (chargeExpired(), every five minutes): its session on each
@@ -109,13 +109,18 @@ final class SttGrants
     }
 
     /**
-     * `429 live_sessions_open` while [$device]'s person holds openMax() grants or more with no report yet that have not
-     * run out, with Retry-After until the first of them does (15 seconds to 10 minutes).
+     * `429 live_sessions_open` while [$device]'s person has openMax() live sessions or more open elsewhere: grants with no
+     * report yet that have not run out, counted once per device and kind (an app streams one session of a kind at a
+     * time, so a device's retries that never connected are one session, and never lock it out). The asking device's own
+     * [$kind] is not counted: its grant adds no session. Retry-After until the first of them runs out (15 seconds to 10
+     * minutes).
      */
-    public function assertRoom(Device $device): void
+    public function assertRoom(Device $device, string $kind): void
     {
         $open = SttGrant::query()->where('user_id', $device->user_id)->whereNull('reported_at')->whereNull('charged_at')
-            ->where('open_until', '>', now())->orderBy('open_until')->limit(self::MAX_OPEN + 1)->pluck('open_until');
+            ->where('open_until', '>', now())->where(fn ($q) => $q->where('device_id', '!=', $device->id)->orWhere('kind', '!=', $kind))
+            ->groupBy('device_id', 'kind')->selectRaw('max(open_until) as last_open_until')
+            ->orderBy('last_open_until')->limit(self::MAX_OPEN + 1)->pluck('last_open_until');
         if ($open->count() < $this->openMax()) {
             return;
         }

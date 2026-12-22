@@ -86,8 +86,8 @@ final class SettingsRepository
         'arabic.dialect' => null,                         // since v1.5: gulf | egyptian | levantine | msa (a hint)
         'accuracy.double_check_clients' => true,         // since v1.4: always for recordings filed under a client
         'client_ai.monthly_usd' => 5.0,                  // since v1.4: Claude spend of client workspaces per month
-        'screens.describe' => true,
-        'screens.describe_monthly' => null,              // since launch (2.3): screens described per workspace a month; null: no limit                      // since v1.5: Claude Haiku reads each screen moment's text and describes it
+        'screens.describe' => true,                      // since v1.5: Claude Haiku reads each screen moment's text and describes it
+        'screens.describe_monthly' => null,              // since launch (2.3): screens described per workspace a month; null: no limit
         'groq.model' => 'whisper-large-v3',              // not turbo (docs: console.groq.com/docs/model/whisper-large-v3)
         'groq.plan' => GroqPacer::DEFAULT_PLAN,          // since v1.5: free | developer, the limits Groq requests are paced under
         'gemini.model' => GeminiDriver::DEFAULT_MODEL,   // since v1.5 (docs: aistudio.google.com/docs/models, 2026-11-04)

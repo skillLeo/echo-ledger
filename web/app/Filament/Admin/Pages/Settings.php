@@ -559,7 +559,7 @@ class Settings extends Page
                             // Since launch (2.3): live sessions whose usage has not come yet (SttGrants).
                             TextInput::make('open_live_sessions')->label('Live sessions open per person')
                                 ->integer()->minValue(SttGrants::MIN_OPEN)->maxValue(SttGrants::MAX_OPEN)->default(SttGrants::DEFAULT_OPEN)->required()
-                                ->helperText('Captions, dictation and Live Translate one person may have started whose usage has not come yet. One more waits until one ends. Default 6.'),
+                                ->helperText('Captions, dictation and Live Translate one person may have started whose usage has not come yet, counted once per device and kind (an app\'s retries count as one). One more waits until one ends. Default 6.'),
                             Toggle::make('charge_unreported')->label('Count a live session that never sends its usage at its full length')->columnSpanFull()
                                 ->helperText('On: once such a session has run out, it counts as the longest it could last (at most 3 hours, or what was left that month; a Live Translate key at most 10 minutes). Off (the default): only the usage the apps send counts. Today\'s apps send nothing for a session that never connected, so leave it off until they do.'),
                             Section::make('Prices (US$ per audio hour per channel)')

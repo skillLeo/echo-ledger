@@ -346,7 +346,8 @@ function produceError(object $test, string $code): TestResponse
             app(SettingsRepository::class)->set(SttGrants::SETTING, 1);
             $test->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $test->openSession()])->assertOk();
 
-            return $test->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $test->openSession()]);
+            // Another kind: the device's own captions retry would be granted (one session per device and kind).
+            return $test->postJson('/api/stt/token', ['use_case' => 'dictation']);
         case 'provider_not_configured':
             return $test->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $test->openSession()]);
         default:
