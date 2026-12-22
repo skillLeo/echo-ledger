@@ -22,6 +22,7 @@ use App\Stt\Data\WebhookEnvelope;
 use App\Stt\Data\Word;
 use App\Stt\DialectHint;
 use App\Stt\Exceptions\InvalidWebhookSignature;
+use App\Stt\Exceptions\NoTemporaryKey;
 use App\Stt\Exceptions\ProviderJobFailed;
 use App\Stt\KeytermPolicy;
 use App\Stt\LanguageChoice;
@@ -97,7 +98,7 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
                 ->throw()->json();
             $key = is_array($answer) ? ($answer['api_key'] ?? null) : null;
             if (! is_string($key) || $key === '') {
-                throw new RuntimeException('Soniox returned no temporary key.');
+                throw new NoTemporaryKey('Soniox returned no temporary key.');
             }
             $config = [
                 'api_key' => $key,

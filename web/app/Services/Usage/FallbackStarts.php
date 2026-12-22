@@ -72,7 +72,8 @@ final class FallbackStarts
 
     /**
      * New Soniox sessions a minute per device, person, workspace and for the whole site: config's whole numbers from 1,
-     * else the defaults.
+     * else the defaults. Never below StreamingStarts::ACCOUNT_MIN (2): one start of captions opens a session for each
+     * side, so a cap of 1 would turn every captions start away.
      *
      * @return array{device: int, user: int, workspace: int, site: int}
      */
@@ -81,7 +82,7 @@ final class FallbackStarts
         $limits = self::DEFAULTS;
         foreach ($limits as $scope => $default) {
             $value = config("echoledger.stt_fallback.limits.{$scope}");
-            $limits[$scope] = is_numeric($value) && (int) $value >= 1 ? (int) $value : $default;
+            $limits[$scope] = is_numeric($value) && (int) $value >= 1 ? max(StreamingStarts::ACCOUNT_MIN, (int) $value) : $default;
         }
 
         return $limits;

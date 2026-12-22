@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AdmittedStart;
+use App\Services\Usage\FallbackStarts;
 use App\Services\Usage\StreamingGrants;
 use App\Services\Usage\StreamingStarts;
 use App\Services\Workspaces\PlanLimits;
@@ -44,12 +45,16 @@ beforeEach(function () {
     // The launch account: AssemblyAI's Free plan, as the setting stays.
     app(SettingsRepository::class)->set(StreamingStarts::SETTING, 5);
     $this->sonioxDown = false;
+    $this->sonioxNoKey = false;
     $this->sonioxKeys = 0;
     Http::fake([
         'streaming.assemblyai.com/v3/token*' => Http::response(['token' => 'aai_tmp'], 200),
         'api.soniox.com/v1/auth/temporary-api-key' => function (ClientRequest $request) {
             if (test()->sonioxDown) {
                 return Http::response(['error_message' => 'unavailable'], 503);
+            }
+            if (test()->sonioxNoKey) {
+                return Http::response(['expires_at' => now()->addMinute()->toIso8601String()], 201);
             }
 
             return Http::response(['api_key' => 'temp:'.(++test()->sonioxKeys), 'expires_at' => now()->addMinutes(10)->toIso8601String()], 201);
@@ -327,6 +332,16 @@ it('keeps an older app waiting its turn past the limit, with Retry-After in the 
         ->and(capacitySent('api.soniox.com'))->toBe(0);
 });
 
+it('never caps Soniox starts below one start of captions: a cap of 1 counts as 2', function () {
+    config(['echoledger.stt_fallback.limits' => ['device' => 1, 'user' => 1, 'workspace' => 0, 'site' => 'many']]);
+    expect(FallbackStarts::limits())->toBe(['device' => 2, 'user' => 2, 'workspace' => 30, 'site' => 120]);
+
+    capacityFull();
+    $device = Device::factory()->create();
+    capacityAsk($device, capacityCaptions($device, ['protocols' => ['soniox_rt']]))->assertOk()->assertJsonPath('provider', 'soniox');
+    capacityAsk($device, capacityCaptions($device, ['protocols' => ['soniox_rt']]))->assertStatus(429)->assertJsonPath('code', 'streaming_busy');
+});
+
 it('waits its turn when Soniox cannot take the start: a language it does not take here, no key, switched off', function () {
     config(['echoledger.stt_fallback.soniox_languages' => ['en']]);
     foreach (range(1, 2) as $_) {
@@ -368,6 +383,17 @@ it('waits a few seconds, never fails, when Soniox gives no key, and logs counts 
         && ! str_contains(json_encode($context), $body['session_id']) && ! str_contains(json_encode($context), 'soniox_secret'));
 
     $this->sonioxDown = false;
+    capacityAsk($device, $body)->assertOk()->assertJsonPath('provider', 'soniox');
+});
+
+it('waits a few seconds too when Soniox answers without a key', function () {
+    capacityFull();
+    $this->sonioxNoKey = true;
+    $device = Device::factory()->create();
+    $body = capacityCaptions($device, ['protocols' => ['soniox_rt']]);
+
+    capacityAsk($device, $body)->assertStatus(429)->assertJsonPath('code', 'streaming_busy')->assertJsonPath('retry_after_ms', 5_000);
+    $this->sonioxNoKey = false;
     capacityAsk($device, $body)->assertOk()->assertJsonPath('provider', 'soniox');
 });
 

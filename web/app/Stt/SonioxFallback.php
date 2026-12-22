@@ -12,11 +12,11 @@ use App\Services\Usage\FallbackStarts;
 use App\Stt\Data\StreamingGrant;
 use App\Stt\Data\StreamingRequest;
 use App\Stt\Drivers\AssemblyAiDriver;
+use App\Stt\Exceptions\NoTemporaryKey;
 use App\Stt\Exceptions\ProviderNotConfigured;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Log;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -86,7 +86,8 @@ final class SonioxFallback
                 // The start stays counted until its minute ends.
                 Log::warning('Soniox fallback sessions not given back after a failed grant', ['sessions' => $sessions, 'error' => $giveBack::class]);
             }
-            if (! ($e instanceof RequestException || $e instanceof ConnectionException || $e instanceof ProviderNotConfigured || $e instanceof RuntimeException)) {
+            // Only Soniox giving no key: anything else is a fault of ours and is reported as one.
+            if (! ($e instanceof RequestException || $e instanceof ConnectionException || $e instanceof ProviderNotConfigured || $e instanceof NoTemporaryKey)) {
                 throw $e;
             }
             // Soniox gave no key: the start waits its turn (the app keeps "Starting…"), a little. Counts only.
