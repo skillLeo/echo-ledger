@@ -26,8 +26,8 @@ import { unlessStarting } from "../../lib/assistButton";
 /** Live's pages: the overview and each tool's own. */
 export type LivePart = "overview" | "translate" | "dictation" | "captions";
 
-/** The Call Assistant's icon: the headset with its new names, never a sparkle (V23-02). */
-const assistIcon = () => (newNames() ? Icons.HeadsetIcon : Icons.SparkleIcon);
+/** The Call Assistant's icon: the headset, with either name (V23-02); never a sparkle. */
+const assistIcon = () => Icons.HeadsetIcon;
 
 export type LiveV2Props = {
   status: AppStatus;
