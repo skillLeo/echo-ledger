@@ -43,7 +43,7 @@ pub fn section_ok(section: &str) -> bool {
 }
 
 fn id(id: &str) -> AppResult<&str> {
-    if super::live::valid_id(id) { Ok(id) } else { Err(AppError::msg("That Live Assist item can't be found.")) }
+    super::live::checked(id)
 }
 
 fn section(section: &str) -> AppResult<&str> {

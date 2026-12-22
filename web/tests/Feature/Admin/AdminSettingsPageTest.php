@@ -502,8 +502,10 @@ it('shows no monthly limit, an 80 % warning and the default price table when not
         'price__azure_mai__final_transcript' => 0.10,
     ]);
     expect(array_column(Settings::priceFields(), 2))->toContain('AssemblyAI · Live captions', 'ElevenLabs · Final transcript', 'Azure MAI · Voice notes')
-        ->and(Settings::priceFields())->toHaveCount(18) // since v1.5 Gemini's final transcripts and voice notes too
-        ->and(Settings::priceFields()['price__gemini__final_transcript'][2])->toBe('Gemini · Final transcript');
+        // since v1.5 Gemini's final transcripts and voice notes too; since 2.0.0-ba Soniox's live streams (CA-A9's fallback)
+        ->and(Settings::priceFields())->toHaveCount(20)
+        ->and(Settings::priceFields()['price__gemini__final_transcript'][2])->toBe('Gemini · Final transcript')
+        ->and(Settings::priceFields()['price__soniox__live_captions'][2])->toBe('Soniox · Live captions');
 });
 
 it('renders the monthly limit section with its labels and help text', function () {

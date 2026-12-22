@@ -19,6 +19,7 @@ beforeEach(function () {
     [$this->device, $this->token] = $this->enroll();
     $this->asToken($this->token);
     $this->configureAssemblyAi();
+    paidStreamingStarts();
     Http::fake(['streaming.assemblyai.com/v3/token*' => Http::response(['token' => 'tmp_stream_token'], 200)]);
     // Live captions need an open session of the calling device (docs/API.md, since v1.1).
     $this->sessionId = $this->openSession();

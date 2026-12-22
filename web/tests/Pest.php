@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\RetentionPolicy;
 use App\Services\SettingsRepository;
 use App\Services\Usage\StreamingGrants;
+use App\Services\Usage\StreamingStarts;
 use App\Services\Workspaces\CurrentWorkspace;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -71,6 +72,15 @@ function withoutWorkspace(User $user): User
     $user->forceFill(['current_workspace_id' => null])->save();
 
     return $user;
+}
+
+/**
+ * A paid AssemblyAI account's new live sessions a minute (200), for tests that start more of them in a minute than its
+ * Free plan's 5, the server's default since CA-A9 (tests/Feature/SttCapacityTest.php covers the limit itself).
+ */
+function paidStreamingStarts(): void
+{
+    app(SettingsRepository::class)->set(StreamingStarts::SETTING, 200);
 }
 
 /**

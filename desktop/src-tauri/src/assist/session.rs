@@ -55,17 +55,22 @@ pub fn end_word(reason: &EndReason) -> &'static str {
     }
 }
 
-/// What the window may say when a session ends by itself; none for an ordinary stop.
-pub fn end_sentence(reason: &EndReason) -> Option<&'static str> {
-    match reason {
-        EndReason::Closed => None,
-        EndReason::Replaced => Some("Live Assist moved to another window or device."),
-        EndReason::WrongSession => Some("This Live Assist session belongs to another account."),
-        EndReason::Insecure => Some(crate::net::pinning::RELAY_INSECURE),
-        EndReason::GaveUp(_) => Some("Live Assist lost its connection. Captions and the recording go on."),
-        EndReason::TokenRejected => Some("Live Assist could not renew its access. Captions and the recording go on."),
-        EndReason::AppUpdateRequired => Some(super::http::APP_UPDATE),
-    }
+/// Why a session could not reach the server's HTTP mode (a reason for the log and the end's kind, never shown: the
+/// window says `end_sentence`).
+const NO_ADDRESS: &str = "The server sent no address for the session.";
+
+/// What the window may say when a session ends by itself; none for an ordinary stop. With the assistant's name as
+/// `ca_names` says (`words::named`).
+pub fn end_sentence(reason: &EndReason) -> Option<String> {
+    Some(crate::words::named(match reason {
+        EndReason::Closed => return None,
+        EndReason::Replaced => "Call Assistant moved to another window or device.",
+        EndReason::WrongSession => "This Call Assistant session belongs to another account.",
+        EndReason::Insecure => crate::net::pinning::RELAY_INSECURE,
+        EndReason::GaveUp(_) => "Call Assistant lost its connection. Captions and the recording go on.",
+        EndReason::TokenRejected => "Call Assistant could not renew its access. Captions and the recording go on.",
+        EndReason::AppUpdateRequired => super::http::APP_UPDATE,
+    }))
 }
 
 /// Hears the assist time left that a token refresh brings.
@@ -104,7 +109,7 @@ pub async fn start(
     on_event: impl Fn(AssistEvent) + Send + Sync + 'static,
 ) -> crate::error::AppResult<(AssistStartAnswer, super::client::AssistHandle)> {
     if !super::enabled(flags) {
-        return Err(crate::error::AppError::msg("Live Assist isn't on for you yet."));
+        return Err(crate::error::AppError::msg(crate::words::named("Call Assistant isn't on for you yet.")));
     }
     let answer = api.assist_start(&request).await?;
     let handle = connect(api, &answer, pins, on_plan, on_captions, on_event);
@@ -122,7 +127,7 @@ pub fn http_refresh(api: Arc<crate::net::api::ApiClient>, id: String, on_plan: O
                 on_plan(plan);
             }
             on_captions(answer.captions.as_ref());
-            let http = answer.http.ok_or_else(|| "The server sent no Live Assist address.".to_string())?;
+            let http = answer.http.ok_or_else(|| NO_ADDRESS.to_string())?;
             Ok(super::http::HttpGrant { live_url: http.live_url, ready: http.ready })
         })
     })
@@ -156,7 +161,7 @@ pub fn connect(
     match &answer.relay {
         Some(relay) => super::client::spawn(grant(relay, &pins), refresh, super::client::Policy::default(), on_event),
         // Neither block: nothing to connect to; the session ends in plain words.
-        None => super::http::ended_at_once(on_event, EndReason::GaveUp("The server sent no Live Assist address.".into())),
+        None => super::http::ended_at_once(on_event, EndReason::GaveUp(NO_ADDRESS.into())),
     }
 }
 
@@ -184,8 +189,11 @@ mod tests {
     #[test]
     fn a_session_that_ends_by_itself_says_why_in_plain_words() {
         assert_eq!(end_sentence(&EndReason::Closed), None, "an ordinary stop says nothing");
-        assert_eq!(end_sentence(&EndReason::Insecure), Some("Live Assist could not make a secure connection."));
-        assert_eq!(end_sentence(&EndReason::GaveUp("socket error 104".into())), Some("Live Assist lost its connection. Captions and the recording go on."), "never the technical reason");
+        // Without ca_names, the old name (V23-34).
+        assert_eq!(end_sentence(&EndReason::Insecure).as_deref(), Some("Live Assist could not make a secure connection."));
+        assert_eq!(end_sentence(&EndReason::GaveUp("socket error 104".into())).as_deref(), Some("Live Assist lost its connection. Captions and the recording go on."), "never the technical reason");
+        assert_eq!(end_sentence(&EndReason::AppUpdateRequired).as_deref(), Some("Live Assist needs the latest version of the app."));
+        assert_eq!(crate::assist::stop::named(crate::net::pinning::RELAY_INSECURE, true), "Call Assistant could not make a secure connection.", "with it");
         assert_eq!(end_word(&EndReason::TokenRejected), "token_rejected");
         assert_eq!(end_word(&EndReason::Replaced), "replaced");
     }
