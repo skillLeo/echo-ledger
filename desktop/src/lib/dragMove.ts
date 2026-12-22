@@ -30,18 +30,52 @@ export function dragLabel(titles: readonly (string | null | undefined)[], lang?:
   return titles[0] ? t("Moving “:title”", { title: titles[0] }) : t("Moving “recording”");
 }
 
-let endedAt = 0;
+let dragEnded = false;
+let endings = 0;
+
+/**
+ * A release ends a drag: the click it makes is not a press on the row the drag started on (dragJustEnded). A release
+ * sends its pointerup, mouseup and click in one task, so the mark lasts until that task is over rather than for a
+ * stretch of time: however long the drop takes to draw, that click is not a press, and the next press always is.
+ */
+function releaseEndsDrag(): void {
+  dragEnded = true;
+  const ending = ++endings;
+  setTimeout(() => {
+    if (endings === ending) dragEnded = false;
+  }, 0);
+}
+
+/**
+ * Escape ended a drag with the button still down: the release that follows ends the press, so its click opens nothing
+ * either. A press that comes first means that release went where the page did not hear it.
+ */
+function nextReleaseEndsDrag(view: Window): void {
+  const stop = () => {
+    view.removeEventListener("pointerup", onRelease, true);
+    view.removeEventListener("pointercancel", stop, true);
+    view.removeEventListener("pointerdown", stop, true);
+  };
+  const onRelease = () => {
+    stop();
+    releaseEndsDrag();
+  };
+  view.addEventListener("pointerup", onRelease, true);
+  view.addEventListener("pointercancel", stop, true);
+  view.addEventListener("pointerdown", stop, true);
+}
 
 /** True for the click that ends a drag (asked once): the row it started on must not open. */
-export function dragJustEnded(now: number = Date.now()): boolean {
-  const ended = now - endedAt < 400;
-  endedAt = 0;
+export function dragJustEnded(): boolean {
+  const ended = dragEnded;
+  dragEnded = false;
   return ended;
 }
 
 /**
  * Watches a pointer pressed on a row. Past the threshold a card follows the pointer and the drop target under it is
- * marked (`drop-over`); releasing over a target calls `onDrop`, Escape or releasing elsewhere drops nothing.
+ * marked (`drop-over`); releasing over a target calls `onDrop`, Escape or releasing elsewhere drops nothing. The click
+ * of the release that ends it, after Escape too, is not a press on the row (dragJustEnded).
  */
 export function beginRecordingDrag(
   start: { clientX: number; clientY: number; button: number; pointerId?: number },
@@ -68,7 +102,6 @@ export function beginRecordingDrag(
     mark(null);
     ghost?.remove();
     doc.body.classList.remove("dragging-recordings");
-    if (moving) endedAt = Date.now();
   };
   const onMove = (e: PointerEvent) => {
     // The button was let go where the page did not hear it (over another window): nothing is dropped, ever.
@@ -99,6 +132,7 @@ export function beginRecordingDrag(
   const onUp = (e: PointerEvent) => {
     const target = moving ? dropTargetAt(e.clientX, e.clientY, doc) : null;
     const ids = moving?.ids ?? [];
+    if (moving) releaseEndsDrag();
     finish();
     if (target && ids.length > 0) onDrop(ids, target.projectId);
   };
@@ -108,6 +142,7 @@ export function beginRecordingDrag(
     e.preventDefault();
     moving = null;
     finish();
+    nextReleaseEndsDrag(view);
   };
   view.addEventListener("pointermove", onMove, true);
   view.addEventListener("pointerup", onUp, true);
@@ -147,7 +182,6 @@ export function beginReorder(
     view.removeEventListener("pointercancel", onCancel, true);
     view.removeEventListener("keydown", onKey, true);
     doc.body.classList.remove("dragging-views");
-    if (moving) endedAt = Date.now();
     if (over !== null) onOver(null);
   };
   const onMove = (e: PointerEvent) => {
@@ -170,6 +204,7 @@ export function beginReorder(
   };
   const onUp = (e: PointerEvent) => {
     const at = moving ? reorderTargetAt(e.clientX, e.clientY, doc) : null;
+    if (moving) releaseEndsDrag();
     finish();
     if (at !== null) onDrop(at);
   };
@@ -179,6 +214,7 @@ export function beginReorder(
     e.preventDefault();
     finish();
     moving = false;
+    nextReleaseEndsDrag(view);
   };
   view.addEventListener("pointermove", onMove, true);
   view.addEventListener("pointerup", onUp, true);

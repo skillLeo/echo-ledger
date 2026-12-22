@@ -52,6 +52,10 @@ check "clock in sync" "timedatectl show -p NTPSynchronized --value | grep -qx ye
 eff=$(sshd -T -C user=root,host=check.invalid,addr=203.0.113.9 2>/dev/null)
 grep -qx "permitrootlogin no" <<<"$eff" && pass "root cannot sign in" || sshwarn "root can sign in over SSH"
 grep -qx "passwordauthentication no" <<<"$eff" && pass "no password sign-in" || sshwarn "passwords accepted over SSH"
+allowed=$(awk '$1 == "allowusers" { printf "%s%s", sep, $2; sep = " " }' <<<"$eff")
+if [ -z "$allowed" ]; then sshwarn "every account with a key can sign in over SSH (no AllowUsers)"
+elif [[ "$allowed" =~ [[:space:]*?@!] || "$allowed" = root ]]; then sshwarn "AllowUsers lets more than one admin account in: $allowed"
+else pass "only $allowed may sign in over SSH"; fi
 
 # Relay
 check "relay service running" "systemctl is-active --quiet assist-relay"

@@ -1870,6 +1870,19 @@ mod tests {
         live: std::sync::atomic::AtomicUsize,
         taken: Mutex<Vec<String>>,
         changed: std::sync::Condvar,
+        /// How many shows have ended, each told through `ends` once its answer is in.
+        ended: Mutex<usize>,
+        ends: std::sync::Condvar,
+    }
+
+    impl Held {
+        /// Waits for `count` shows to have ended, told as each one ends (`within` only bounds a wait that never ends):
+        /// how many have. Counting the threads seen waiting misses one that starts late, after a look found none.
+        fn ended_by(&self, count: usize, within: Duration) -> usize {
+            let ended = lock(&self.ended);
+            let (ended, _) = self.ends.wait_timeout_while(ended, within, |ended| *ended < count).unwrap_or_else(std::sync::PoisonError::into_inner);
+            *ended
+        }
     }
 
     impl Center for Held {
@@ -1886,6 +1899,8 @@ mod tests {
             drop(taken);
             self.live.fetch_sub(1, Ordering::SeqCst);
             answered(None);
+            *lock(&self.ended) += 1;
+            self.ends.notify_all();
         }
 
         fn withdraw(&self, gone: &[(u64, Outgoing)]) {
@@ -1944,10 +1959,8 @@ mod tests {
             let n = Outgoing { stamp: format!("call-{i}"), ..n };
             post(center.clone(), waiting, n, |_| {}).unwrap();
         }
-        let until = std::time::Instant::now() + Duration::from_secs(5);
-        while (threads(&center) > MAX_WAITING || lock(waiting).len() > MAX_WAITING) && std::time::Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        // The 47 oldest were taken back as newer ones went out: their waits end, so no more than three wait.
+        assert_eq!(center.ended_by(47, Duration::from_secs(5)), 47, "the 47 older ones taken back end their waits");
         assert!(threads(&center) <= MAX_WAITING, "{} threads still wait after 50 notifications", threads(&center));
         assert_eq!(lock(waiting).len(), MAX_WAITING, "the newest three");
         // A newer one about the same call takes its place: still three.
@@ -1957,10 +1970,7 @@ mod tests {
         lock(waiting).shown.iter().for_each(|(_, n)| assert!(n.stamp != "call-49"));
         // Every wait ends once its notification is taken back (EchoLedger's windows went off the screen): none left.
         withdraw_all(center.as_ref(), waiting);
-        let until = std::time::Instant::now() + Duration::from_secs(5);
-        while (threads(&center) > 0 || !lock(waiting).is_empty()) && std::time::Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        assert_eq!(center.ended_by(51, Duration::from_secs(5)), 51, "every one of the 51 waits ends");
         assert_eq!(threads(&center), 0);
         assert!(lock(waiting).is_empty());
     }

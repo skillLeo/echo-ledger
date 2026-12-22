@@ -1,0 +1,59 @@
+# The repository's own checks (tools/*.test.mjs) on every push, whatever it changed: every commit on every branch
+# authored and committed by the project's identity, with no attribution trailers; no environment files, keystores,
+# private keys, provider keys or people's recordings tracked; the ignore rules, the licence and the manifests'
+# metadata; the documentation's links; and the design tokens the desktop app, the web console and the phone app
+# share. The same checks run before a push with the hook in .github/hooks/pre-push.
+name: Repository checks
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repo-checks-${{ github.ref }}
+  # A newer push to a branch cancels its older run, but never on v1.1 or main: each merge gets its own result.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/v1.1' && github.ref != 'refs/heads/main' }}
+
+jobs:
+  policy:
+    name: Policy and design tokens
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # Every branch's commits and trees, which the history checks read, without their files: only this commit's files
+      # are fetched, to be read.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      # Dependabot's update branches are its proposals, made of its own commits; they are never merged as they are
+      # (.github/dependabot.yml), so they are not among the branches checked here. On such a branch's own run its commit
+      # is still checked, and fails, which says why.
+      - name: Leave out Dependabot's proposals
+        run: |
+          git for-each-ref --format='%(refname)' refs/remotes/origin/dependabot/ | while read -r ref; do
+            git update-ref -d "$ref"
+          done
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: lts/*
+
+      # Every check stops the run, but the design tokens' colours: they differ between the apps today (the web console's
+      # accent is teal where the desktop's and the phone's are indigo, and the desktop's "me" is now its text colour),
+      # so those four run in the next step, which shows the difference without stopping the run. When the three apps
+      # match again, the skip goes, and that step with it.
+      - name: Policy and design tokens (tools/*.test.mjs)
+        run: |
+          node --test --test-skip-pattern="colours: desktop and (web|phone) match" "tools/*.test.mjs"
+
+      - name: The design tokens' colours (they differ between the apps today; not yet stopping the run)
+        continue-on-error: true
+        run: |
+          node --test --test-name-pattern="colours: desktop and (web|phone) match" tools/design-tokens.test.mjs

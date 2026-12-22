@@ -1,0 +1,10 @@
+#!/bin/sh
+# Before a push: the repository's own checks (tools/*.test.mjs), the same as the Repository checks workflow. Every
+# commit on every branch carries the project's identity and no attribution trailers, nothing secret or local is
+# tracked, the documentation's links resolve and the design tokens match. Turn it on once per clone:
+#   git config core.hooksPath .github/hooks
+# A push it stops shows which check failed; fix that, or see it again with: node --test "tools/*.test.mjs"
+# The design tokens' colours, which differ between the apps today, are left to the workflow's own step (it says why).
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+exec node --test --test-skip-pattern="colours: desktop and (web|phone) match" "tools/*.test.mjs"

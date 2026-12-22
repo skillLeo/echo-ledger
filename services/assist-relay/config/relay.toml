@@ -75,6 +75,10 @@ burst = 80
 # about 1 MiB, so 1000 fit in the systemd unit's 2 GB with room to spare (DEPLOY.md, LOADTEST.md); more answer 503
 # relay_busy and the app tries again.
 max_connections = 1000
+# Of those, sockets opened without the Authorization header that are still waiting (at most 5 s) for their auth message.
+# The apps send the header, so these are rare; more answer 503 relay_busy, and sockets that never sign in can't fill the
+# relay.
+max_awaiting_auth = 100
 
 [practice]
 # A practice session: the relay asks this many questions (from the brief and the documents: the job description or

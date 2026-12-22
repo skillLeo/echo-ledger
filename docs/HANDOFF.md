@@ -1268,4 +1268,4 @@ All work stopped cleanly. In short:
   `--web` line every 5 minutes; `echoledger:health --web` and deploy/check-php.sh PASS for the CLI and the web PHP;
   no new log errors; no unread `server_problem`.
 - **Still to do by the owner:** mail is `log` on production, so no alert, sign-in code or invitation email leaves the
-  server until alerts@skillleo.com is set in Admin › Settings › Email (see the mail setup note).
+  server until the alerts mailbox is set in Admin › Settings › Email (see the mail setup note).
