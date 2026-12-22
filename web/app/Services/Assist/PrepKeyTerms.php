@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services\Assist;
 
-use App\Enums\SttProviderKey;
 use App\Models\AssistPrep;
 use App\Models\AssistPrepItem;
 use App\Models\AssistSession;
@@ -14,7 +13,6 @@ use App\Services\SettingsRepository;
 use App\Stt\Drivers\AssemblyAiDriver;
 use App\Stt\KeytermPolicy;
 use App\Stt\LanguageChoice;
-use App\Stt\LanguageRouter;
 use App\Stt\SttManager;
 use Illuminate\Support\Facades\Cache;
 
@@ -65,7 +63,7 @@ final class PrepKeyTerms
         'address', 'location', 'date', 'notes',
     ];
 
-    public function __construct(private readonly SttManager $stt, private readonly LanguageRouter $router, private readonly SettingsRepository $settings) {}
+    public function __construct(private readonly SttManager $stt, private readonly SettingsRepository $settings) {}
 
     /**
      * The key terms of [$prep] alone: its names first, then the terms its preparation and files use most, at most
@@ -148,15 +146,18 @@ final class PrepKeyTerms
 
     /**
      * The `captions` block of a live Call Assistant session beside a recording (docs/API_ASSIST.md, since 1.9.0-w): its
-     * key terms, and when the recording's live captions run on AssemblyAI, the UpdateConfiguration messages that give an
-     * open captions stream the prep's terms and the assistant's turn silence (`update`) and take them back when the
-     * session ends (`restore`). Null for Practice and a session without a recording: those captions are the session's
-     * own `stt`. The engine is the one the recording's language picks (else the console's default); the device's own
-     * stream follows its language, so the apps send the messages only to streams that run on AssemblyAI. [$scan] is the
-     * prep's scan when the caller has it already.
+     * key terms, and the UpdateConfiguration messages that give an open AssemblyAI captions stream the prep's terms and
+     * the assistant's turn silence (`update`) and take them back when the session ends (`restore`). Null for Practice
+     * and a session without a recording: those captions are the session's own `stt`. Since 1.10.6 the messages come
+     * whatever engine the recording's stored language picks: each device's stream follows the language it streams in
+     * now (the chip), so a stream moved to an AssemblyAI language mid-call takes them, and its restore, too; the apps
+     * send them only to streams that run on AssemblyAI. Their turn silence is for the model of the recording's language
+     * (else the console's default); since 1.10.8 `turn_silence` gives each streaming model its own pair (`update`,
+     * `restore`), which a stream takes by the `speech_model` in its grant's address. [$scan] is the prep's scan when the
+     * caller has it already.
      *
      * @param  array{names: list<string>, terms: list<string>}|null  $scan
-     * @return array{keyterms: list<string>, assemblyai: array{update: array<string, mixed>, restore: array<string, mixed>}|null}|null
+     * @return array{keyterms: list<string>, assemblyai: array{update: array<string, mixed>, restore: array<string, mixed>, turn_silence: array<string, array{update: int, restore: int}>}}|null
      */
     public function captions(AssistSession $session, ?array $scan = null): ?array
     {
@@ -167,18 +168,22 @@ final class PrepKeyTerms
         $client = $recording?->client_id !== null ? Client::query()->withoutGlobalScopes()->where('user_id', $session->user_id)->find($recording->client_id) : null;
         $keyterms = $this->merged(self::prepOf($session), $client, $scan);
         $language = LanguageChoice::normalize($recording?->language) ?? LanguageChoice::normalize($this->settings->get('default_language'));
-        if ($this->router->live($language)->provider !== SttProviderKey::AssemblyAi) {
-            return ['keyterms' => $keyterms, 'assemblyai' => null];
-        }
         $driver = app(AssemblyAiDriver::class);
         $model = $driver->streamingModelFor($language);
         $caps = $driver->capabilities();
 
+        // Since 1.10.8: each streaming model's own pair, so a stream on either gets back exactly what its grant had.
+        $silences = [];
+        foreach ([AssemblyAiDriver::STREAMING_MODEL, AssemblyAiDriver::FAST_ENGLISH_MODEL] as $each) {
+            $silences[$each] = ['update' => (int) $driver->turnSettings($each, true)['min_turn_silence'], 'restore' => (int) $driver->turnSettings($each)['min_turn_silence']];
+        }
+
         return ['keyterms' => $keyterms, 'assemblyai' => [
             'update' => ['type' => 'UpdateConfiguration', 'keyterms_prompt' => KeytermPolicy::forProvider($keyterms, $caps, true),
-                'min_turn_silence' => (int) $driver->turnSettings($model, true)['min_turn_silence']],
+                'min_turn_silence' => $silences[$model]['update'] ?? (int) $driver->turnSettings($model, true)['min_turn_silence']],
             'restore' => ['type' => 'UpdateConfiguration', 'keyterms_prompt' => KeytermPolicy::forProvider($this->stt->keytermsFor($client), $caps, true),
-                'min_turn_silence' => (int) $driver->turnSettings($model)['min_turn_silence']],
+                'min_turn_silence' => $silences[$model]['restore'] ?? (int) $driver->turnSettings($model)['min_turn_silence']],
+            'turn_silence' => $silences,
         ]];
     }
 

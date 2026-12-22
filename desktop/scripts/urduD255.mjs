@@ -13,7 +13,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "urdu-d255");
@@ -26,7 +26,7 @@ await mkdir(out, { recursive: true });
 const problems = [];
 const root = (page) => page.evaluate(() => `${document.documentElement.lang || "-"}/${document.documentElement.dir || "-"}`);
 /** Every v2 flag but the Library's sections: the sidebar shell. */
-const SIDEBAR_FLAGS = FLAGS.split(",").filter((f) => f !== "ui_v2.library").join(",");
+const SIDEBAR_FLAGS = `${FLAGS},${LAUNCH_FLAGS}`.split(",").filter((f) => f !== "ui_v2.library").join(",");
 
 /**
  * The open search with its scope's chip: the field's box and its placeholder as drawn (from the field's start edge, its
@@ -83,7 +83,7 @@ try {
     };
 
     // The three levels: the Projects panel, from the rail.
-    let page = await open(FLAGS);
+    let page = await open(`${FLAGS},${LAUNCH_FLAGS}`);
     await page.locator('nav[data-nav="main"]').getByRole("button", { name: "پروجیکٹس", exact: true }).click();
     await page.getByTestId("nav-panel").waitFor();
     await page.mouse.move(0, 0);
@@ -106,7 +106,7 @@ try {
     if (theme === "light") {
       page = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: "light", reducedMotion: "reduce" });
       page.setDefaultTimeout(120_000);
-      await page.goto(`${base}scripts/screens/index.html?screen=library&uiflags=${FLAGS}${where}&theme=light`);
+      await page.goto(`${base}scripts/screens/index.html?screen=library&uiflags=${FLAGS},${LAUNCH_FLAGS}${where}&theme=light`);
       await page.locator('nav[data-nav="main"]').waitFor();
       await page.waitForTimeout(1000);
       if (await page.locator(".el-page__back").count()) await page.locator(".el-page__back").first().click();

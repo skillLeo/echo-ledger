@@ -360,7 +360,7 @@ mod tests {
 
     fn armed(prep_id: &str) -> crate::assist::live::Armed {
         let now = chrono::Utc::now();
-        crate::assist::live::Armed { prep_id: prep_id.into(), title: "Mehran Foods call".into(), at: now, armed_at: now, until: now + chrono::Duration::minutes(10), app: None, person: None }
+        crate::assist::live::Armed { prep_id: prep_id.into(), title: "Kestrel Foods call".into(), at: now, armed_at: now, until: now + chrono::Duration::minutes(10), app: None, person: None }
     }
 
     #[test]
@@ -407,6 +407,7 @@ mod tests {
             started: std::time::Instant::now(),
             settings: Default::default(),
             prepared: None,
+            phone: crate::assist::Phone::default(),
         });
         registry.armed().push(armed("prep-stop-kept"));
         assert_eq!(stop_in(&registry, false), Stopping::Session);

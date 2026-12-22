@@ -286,6 +286,45 @@ pub fn takes_practice_kinds(features: Option<&[String]>) -> bool {
     features.is_some_and(|f| f.iter().any(|x| x == "prep") && f.iter().any(|x| x == "practice_feedback"))
 }
 
+/// Show on my phone's flag (V23-33): the card's ⋯ menu offers it, and Settings has Let my phone press Help me now.
+pub const PHONE_FLAG: &str = "ca_phone_view";
+
+/// The relay takes Show on my phone (pure, 1.10.4): its `ready.features` lists `companion`.
+pub fn takes_companion(features: Option<&[String]>) -> bool {
+    features.is_some_and(|f| f.iter().any(|x| x == "companion"))
+}
+
+/// Show on my phone pressed on the card (pure): the offer, or its end (`on: false`), with Let my phone press Help me
+/// now as set; none to a relay that doesn't take it. An offer needs `ca_phone_view` (`flag`); its end never does, so a
+/// phone shown before the flag went off can always be stopped. What the person chose is kept for a relay that loses it.
+pub fn phone_offer(phone: &mut super::Phone, on: bool, allow: bool, flag: bool) -> Option<ClientMessage> {
+    if !phone.takes || (on && !flag) {
+        return None;
+    }
+    phone.on = on;
+    Some(ClientMessage::CompanionOffer { on, allow_companion_actions: allow })
+}
+
+/// The offer said again (pure), with Let my phone press Help me now as it is now: only while the session is offered
+/// to the phone, on a relay that takes it, and `ca_phone_view` is on.
+pub fn phone_offer_again(phone: super::Phone, allow: bool, flag: bool) -> Option<ClientMessage> {
+    (flag && phone.takes && phone.on).then_some(ClientMessage::CompanionOffer { on: true, allow_companion_actions: allow })
+}
+
+/// The offer a `ready` sends again (pure): a relay that restarted (`resumed: false`) lost it with the session; one that
+/// resumed keeps it.
+pub fn phone_offer_on_ready(phone: super::Phone, resumed: bool, allow: bool, flag: bool) -> Option<ClientMessage> {
+    if resumed { None } else { phone_offer_again(phone, allow, flag) }
+}
+
+/// `ca_phone_view` turned off during a call (pure): a session shown on the phone stops at once, once (`on: false`, the
+/// phone's view closes); nothing is offered again after it. The stop goes only to a relay that takes it: one whose
+/// latest `ready` dropped `companion` hears nothing, though the offer is cleared all the same.
+pub fn phone_flag_off(phone: &mut super::Phone) -> Option<ClientMessage> {
+    let was_on = std::mem::replace(&mut phone.on, false);
+    (was_on && phone.takes).then_some(ClientMessage::CompanionOffer { on: false, allow_companion_actions: false })
+}
+
 /// A practice's settings for a relay that takes the beginner practice (pure): its level when chosen, the window's
 /// language for the feedback's own words (`en` or `ur`), and language help on (Urdu, unless the prep chose Roman Urdu
 /// or Arabic), so a hint carries the line that explains the question for Explain in Urdu (never the answer).
@@ -1150,6 +1189,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
         practice_count: 0,
         started: Instant::now(),
         prepared: practice_prepared(prepared_context(prep.as_ref()), chosen, from.question.and_then(|n| prepared_question_at(prep.as_ref(), n)).as_deref()).map(Box::new),
+        phone: super::Phone::default(),
         settings,
     });
     // A session started: this month's minutes are not used (a used month noted earlier was the plan before a change).
@@ -1766,8 +1806,17 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
                 let me_speaking = ready.features.as_ref().is_some_and(|f| f.iter().any(|x| x == "me_speaking"));
                 let practice_kinds = takes_practice_kinds(ready.features.as_deref());
                 let window_language = crate::words::language();
+                let takes_phone = takes_companion(ready.features.as_deref());
+                let phone_actions = state.settings().assist_phone_actions;
+                let phone_flag = crate::ui_flags::cached(&state).is_on(PHONE_FLAG);
                 state.assist.with(id, |r| {
                     r.turns.me_speaking = me_speaking;
+                    // V23-33: a relay that restarted lost Show on my phone with the session; it hears it again, after
+                    // the context the connection sent again first.
+                    r.phone.takes = takes_phone;
+                    if let Some(offer) = phone_offer_on_ready(r.phone, ready.resumed, phone_actions, phone_flag) {
+                        r.handle.send(offer);
+                    }
                     r.ready = true;
                     r.rewrites = ready.rewrites.clone();
                     r.help_queued = false;
@@ -1982,31 +2031,33 @@ pub fn end_practice(app: &AppHandle) {
     }
 }
 
-/// The server refused the practice's speech token for good (API 2.0.0-ax; the stream has stopped and asks for no
-/// other). This practice only (a session started meanwhile goes on): its microphone stops, and its card stays on it,
-/// stopped, with why (`ended`'s reason, [`PracticeStop::reason`]) and Close.
+/// The server refused the speech token of practice `id` for good (API 2.0.0-ax; the stream has stopped and asks for
+/// no other). That practice only, taken as `practice_done` takes it (a session started meanwhile goes on): its
+/// microphone stops, and its card says so at once, stopped, with why (`ended`'s reason, [`PracticeStop::reason`]) and
+/// Close, never "Listening…" with the microphone off while the server is told.
 /// - [`PracticeStop::Budget`] (`402`, this month's Practice time used up): it ends as the person's own end does (its
-///   last turns, the server's end), so nothing waits on the server;
+///   last turns, the server's end), after the card's line, so nothing on the card waits on the server;
 /// - [`PracticeStop::Ended`] (`409`, the server ended it): parked as it was, nothing more sent for it (the server took
 ///   no more turns or end).
-pub fn stop_practice(app: &AppHandle, stop: crate::stt::shared::PracticeStop) {
+pub fn stop_practice(app: &AppHandle, stop: crate::stt::shared::PracticeStop, id: &str) {
     let state = app.state::<crate::AppState>();
-    let Some(taken) = state.assist.take_practice() else { return };
+    let Some(taken) = state.assist.take_session(id) else { return };
     state.stream.end_practice(app);
+    super::screen_help::session_ended(app, &taken.id);
+    release_stream(app, &taken.id);
+    emit(app, &card::ended_message(stop.reason(), None));
+    if stop != crate::stt::shared::PracticeStop::Budget {
+        return;
+    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        super::screen_help::session_ended(&app, &taken.id);
-        release_stream(&app, &taken.id);
-        if stop == crate::stt::shared::PracticeStop::Budget {
-            send_last_turns(&app, &taken).await;
-            if let Ok(api) = app.state::<crate::AppState>().api()
-                && let Err(e) = api.assist_end(&taken.id).await
-                && e.code() != Some("session_ended")
-            {
-                eprintln!("[echoledger] ending a Live Assist practice out of Practice time: {e}");
-            }
+        send_last_turns(&app, &taken).await;
+        if let Ok(api) = app.state::<crate::AppState>().api()
+            && let Err(e) = api.assist_end(&taken.id).await
+            && e.code() != Some("session_ended")
+        {
+            eprintln!("[echoledger] ending a Live Assist practice out of Practice time: {e}");
         }
-        emit(&app, &card::ended_message(stop.reason(), None));
     });
 }
 
@@ -2129,6 +2180,61 @@ pub fn practice(app: &AppHandle, kind: &str, question_id: Option<String>, level:
             Ok(())
         })
         .ok_or_else(|| AppError::msg(crate::words::named(NOT_RUNNING)))?
+}
+
+/// Show on my phone, from the card's ⋯ menu (V23-33): the running session offered to the person's phone (`on`, behind
+/// `ca_phone_view`), with Let my phone press Help me now as set, or the phone's view closed (always: the kill switch
+/// never leaves a phone showing). Only to a relay whose `ready` listed `companion`; the relay answers `companion`, which
+/// the card shows.
+pub fn phone_view(app: &AppHandle, on: bool) -> AppResult<()> {
+    let state = app.state::<crate::AppState>();
+    let flag = crate::ui_flags::cached(&state).is_on(PHONE_FLAG);
+    let allow = state.settings().assist_phone_actions;
+    state
+        .assist
+        .with_current(|r| {
+            r.handle.send(phone_offer(&mut r.phone, on, allow, flag).ok_or_else(|| AppError::msg(crate::words::named(CANT_DO)))?);
+            Ok(())
+        })
+        .ok_or_else(|| AppError::msg(crate::words::named(NOT_RUNNING)))?
+}
+
+/// Let my phone press Help me now changed in Settings (V23-33): a phone that follows the running session hears it at
+/// once (the relay tells it `companion_actions`), while `ca_phone_view` is on.
+pub fn phone_actions_changed(app: &AppHandle, allow: bool) {
+    let state = app.state::<crate::AppState>();
+    let flag = crate::ui_flags::cached(&state).is_on(PHONE_FLAG);
+    state.assist.with_current(|r| {
+        if let Some(offer) = phone_offer_again(r.phone, allow, flag) {
+            r.handle.send(offer);
+        }
+    });
+}
+
+/// `ca_phone_view` went from on to off (ui_flags::announce, never on another flag's change): the running session's
+/// phone view closes at once, and the card (whose flags were read as it opened) hears `companion_off`: Show on my phone
+/// leaves its ⋯ with its line.
+pub fn phone_flag_turned_off(app: &AppHandle) {
+    let off = app.state::<crate::AppState>().assist.with_current(|r| {
+        if let Some(stop) = phone_flag_off(&mut r.phone) {
+            r.handle.send(stop);
+        }
+        let off = card::companion_off_message();
+        r.phone.takes.then(|| {
+            r.card.record(&off);
+            off
+        })
+    });
+    if let Some(Some(off)) = off {
+        emit(app, &off);
+    }
+}
+
+/// `ca_phone_view` went from off to on during a call (ui_flags::announce): the `companion_off` kept for the card goes,
+/// so a card window opened after it follows the flags it reads (Show on my phone is back in its ⋯). Nothing is offered:
+/// the person presses Show on my phone again.
+pub fn phone_flag_turned_on(app: &AppHandle) {
+    app.state::<crate::AppState>().assist.with_current(|r| r.card.forget("companion_off"));
 }
 
 /// The longest the read-aloud voice holds a practice's microphone: a card that never says the voice stopped (its window
@@ -3024,6 +3130,95 @@ mod tests {
     }
 
     #[test]
+    fn show_on_my_phone_goes_only_to_a_relay_that_takes_it_and_is_said_again_when_lost_or_changed() {
+        use super::super::Phone;
+        let features = |list: &[&str]| list.iter().map(|f| f.to_string()).collect::<Vec<_>>();
+        assert!(takes_companion(Some(&features(&["me_speaking", "companion"]))));
+        assert!(!takes_companion(Some(&features(&["prep"]))));
+        assert!(!takes_companion(None), "an older relay");
+        let offer = |on, allow| Some(ClientMessage::CompanionOffer { on, allow_companion_actions: allow });
+        // Pressed on the card: the offer with the setting, kept; turned off, the phone's view closes.
+        let mut phone = Phone { takes: true, on: false };
+        assert_eq!(phone_offer(&mut phone, true, true, true), offer(true, true));
+        assert!(phone.on);
+        assert_eq!(phone_offer(&mut phone, false, false, true), offer(false, false));
+        assert!(!phone.on);
+        // Never to a relay that doesn't take it (nothing is kept either).
+        let mut older = Phone::default();
+        assert_eq!(phone_offer(&mut older, true, true, true), None);
+        assert_eq!(older, Phone::default());
+        // Let my phone press Help me now changed: said again only while offered.
+        assert_eq!(phone_offer_again(Phone { takes: true, on: true }, false, true), offer(true, false));
+        assert_eq!(phone_offer_again(Phone { takes: true, on: false }, false, true), None);
+        assert_eq!(phone_offer_again(Phone { takes: false, on: true }, false, true), None);
+        // A relay that restarted (`resumed: false`) lost it; one that resumed keeps it.
+        let offered = Phone { takes: true, on: true };
+        assert_eq!(phone_offer_on_ready(offered, false, true, true), offer(true, true));
+        assert_eq!(phone_offer_on_ready(offered, true, true, true), None);
+        assert_eq!(phone_offer_on_ready(Phone { takes: true, on: false }, false, true, true), None, "the first ready of a session: nothing offered yet");
+        // The ready reads the relay's features, the setting and the flag before it takes the session's lock.
+        let live = include_str!("live.rs");
+        let ready = &live[live.find("let takes_phone = takes_companion(ready.features.as_deref());").unwrap()..];
+        let locked = ready.find("state.assist.with(id, |r| {").unwrap();
+        assert!(ready.find("let phone_actions = state.settings().assist_phone_actions;").unwrap() < locked);
+        assert!(ready.find("let phone_flag = crate::ui_flags::cached(&state).is_on(PHONE_FLAG);").unwrap() < locked);
+        assert!(ready.contains("if let Some(offer) = phone_offer_on_ready(r.phone, ready.resumed, phone_actions, phone_flag) {"));
+        assert_eq!(PHONE_FLAG, "ca_phone_view");
+        assert!(crate::ui_flags::KNOWN.contains(&PHONE_FLAG));
+        let commands = include_str!("../commands.rs");
+        assert!(commands.contains("if before.assist_phone_actions != updated.assist_phone_actions {\n        crate::assist::live::phone_actions_changed(&app, updated.assist_phone_actions);"));
+        assert!(crate::settings::Settings::default().assist_phone_actions, "on by default");
+    }
+
+    #[test]
+    fn show_on_my_phone_s_kill_switch_stops_the_phone_once_and_offers_nothing_after_it() {
+        use super::super::Phone;
+        let offer = |on, allow| Some(ClientMessage::CompanionOffer { on, allow_companion_actions: allow });
+        // The flag off: no new offer from the card, but its stop always goes (a phone shown before is never stuck).
+        let mut phone = Phone { takes: true, on: false };
+        assert_eq!(phone_offer(&mut phone, true, true, false), None);
+        assert!(!phone.on, "nothing kept for later");
+        let mut showing = Phone { takes: true, on: true };
+        assert_eq!(phone_offer(&mut showing, false, true, false), offer(false, true));
+        assert!(!showing.on);
+        // Turned off mid-call: the phone's view closes once.
+        let mut showing = Phone { takes: true, on: true };
+        assert_eq!(phone_flag_off(&mut showing), offer(false, false));
+        assert_eq!(showing, Phone { takes: true, on: false });
+        assert_eq!(phone_flag_off(&mut showing), None, "once");
+        assert_eq!(phone_flag_off(&mut Phone { takes: true, on: false }), None, "nothing shown, nothing sent");
+        // A relay whose latest ready dropped `companion`: the offer is cleared, nothing is sent to it.
+        let mut dropped = Phone { takes: false, on: true };
+        assert_eq!(phone_flag_off(&mut dropped), None);
+        assert_eq!(dropped, Phone { takes: false, on: false });
+        assert_eq!(phone_offer_on_ready(Phone { takes: true, ..dropped }, false, true, true), None, "and not offered again when it takes it back");
+        // After it: a relay restart and a change of the setting offer nothing again.
+        assert_eq!(phone_offer_on_ready(showing, false, true, false), None);
+        assert_eq!(phone_offer_again(showing, false, false), None);
+        // The flag alone stops them too, were the phone still marked on.
+        let marked = Phone { takes: true, on: true };
+        assert_eq!(phone_offer_on_ready(marked, false, true, false), None, "restart with the flag off");
+        assert_eq!(phone_offer_again(marked, false, false), None, "setting changed with the flag off");
+        // Wired: the flags' announce follows it, the card's command and the setting read the flag.
+        let flags = include_str!("../ui_flags.rs");
+        assert!(flags.contains("if change.turned_off(crate::assist::live::PHONE_FLAG) {\n            crate::assist::live::phone_flag_turned_off(app);"));
+        let live = include_str!("live.rs");
+        let body = |name: &str| {
+            let from = &live[live.find(name).unwrap()..];
+            from[..from.find("\n}\n").unwrap()].to_string()
+        };
+        let follow = body("pub fn phone_flag_turned_off(app: &AppHandle)");
+        assert!(follow.contains("if let Some(stop) = phone_flag_off(&mut r.phone) {"));
+        // The card hears it too (its flags were read as it opened), kept for a card window drawn again; turned on
+        // again, that is forgotten, so a card opened after it shows Show on my phone again.
+        assert!(follow.contains("r.card.record(&off);") && follow.contains("emit(app, &off);"));
+        assert!(body("pub fn phone_flag_turned_on(app: &AppHandle)").contains("r.card.forget(\"companion_off\")"));
+        assert_eq!(card::companion_off_message(), serde_json::json!({"type": "companion_off"}));
+        assert!(body("pub fn phone_view(app: &AppHandle, on: bool)").contains("phone_offer(&mut r.phone, on, allow, flag)"));
+        assert!(body("pub fn phone_actions_changed(app: &AppHandle, allow: bool)").contains("phone_offer_again(r.phone, allow, flag)"));
+    }
+
+    #[test]
     fn the_beginner_practice_waits_for_its_level_and_goes_only_to_a_relay_that_takes_it() {
         // V23-23: a relay takes it when its ready lists both prep and practice_feedback.
         let features = |list: &[&str]| list.iter().map(|f| f.to_string()).collect::<Vec<_>>();
@@ -3256,8 +3451,11 @@ mod tests {
         assert!(live.contains("terms_app.state::<crate::AppState>().live.terms.session_refreshed(&terms_id, captions);"));
         let release = &live[live.find("fn release_stream(app: &AppHandle, id: &str) {").unwrap()..];
         assert!(release[..release.find("\n}\n").unwrap()].contains("state.live.terms.session_ended(id);"));
-        assert_eq!(live.matches("release_stream(app, &taken.id);").count(), 4, "the card's end, an end by itself, a practice's, and one without its last turns");
-        assert_eq!(live.matches("release_stream(&app, &taken.id);").count(), 1, "a practice out of Practice time or ended on the server");
+        assert_eq!(
+            live.matches("release_stream(app, &taken.id);").count(),
+            5,
+            "the card's end, an end by itself, a practice's, a practice out of Practice time or ended on the server, and one without its last turns"
+        );
         assert_eq!(live.matches("release_stream(").count(), 6);
     }
 
@@ -3415,10 +3613,10 @@ mod tests {
         assert_eq!(named_app(&prep("Zoom or Teams")), None, "two apps: none for sure");
         assert_eq!(named_app(&prep("Zoomed-out review")), None, "a word, not a part of one");
         let offer = offer_message(&armed("p1", "Weekly sync", "", "2026-12-01T10:00:00Z"), Some("Sara"), "rec-7");
-        assert_eq!(offer, json!({"type": "offer", "prep_id": "p1", "title": "Weekly sync", "caller": "Sara", "question": "Start Live Assist for Weekly sync?", "client_ref": "rec-7"}));
-        assert_eq!(offer_message(&armed("p1", " ", "", "2026-12-01T10:00:00Z"), None, "rec-7")["question"], "Start Live Assist for this call?");
+        assert_eq!(offer, json!({"type": "offer", "prep_id": "p1", "title": "Weekly sync", "caller": "Sara", "question": crate::words::old_name_now("Start Live Assist for Weekly sync?"), "client_ref": "rec-7"}));
+        assert_eq!(offer_message(&armed("p1", " ", "", "2026-12-01T10:00:00Z"), None, "rec-7")["question"], crate::words::old_name_now("Start Live Assist for this call?"));
         // The prep's title as written: only the line's own name follows ca_names.
-        assert_eq!(offer_message(&armed("p1", "Call Assistant demo", "", "2026-12-01T10:00:00Z"), None, "rec-7")["question"], "Start Live Assist for Call Assistant demo?");
+        assert_eq!(offer_message(&armed("p1", "Call Assistant demo", "", "2026-12-01T10:00:00Z"), None, "rec-7")["question"], crate::words::old_name_now("Start Live Assist for Call Assistant demo?"));
         assert!(!format!("{:?}", armed("p1", "SECRET title", "SECRET person", "2026-12-01T10:00:00Z")).contains("SECRET"));
     }
 
@@ -3500,11 +3698,11 @@ mod tests {
         let active = crate::net::models::ActiveAssist { session_id: "01JCOLD".into(), practice: false, device_id: Some("dev-1".into()) };
         let again = Again::default();
         let here = active_message(&active, Some("dev-1"), &again);
-        assert_eq!(here, json!({"type": "session_active", "session_id": "01JCOLD", "practice": false, "here": true, "text": "Live Assist is already running for you on this computer.", "action": "End it and start this one",
+        assert_eq!(here, json!({"type": "session_active", "session_id": "01JCOLD", "practice": false, "here": true, "text": crate::words::old_name_now("Live Assist is already running for you on this computer."), "action": "End it and start this one",
             "again": {"prep_id": null, "client_ref": null, "mode": "", "practice": false}}));
-        assert_eq!(active_message(&active, Some("dev-2"), &again)["text"], "Live Assist is already running for you on another device.");
+        assert_eq!(active_message(&active, Some("dev-2"), &again)["text"], crate::words::old_name_now("Live Assist is already running for you on another device."));
         let practice = crate::net::models::ActiveAssist { practice: true, ..active };
-        assert_eq!(active_message(&practice, None, &again)["text"], "A Live Assist practice is already running for you on another device.");
+        assert_eq!(active_message(&practice, None, &again)["text"], crate::words::old_name_now("A Live Assist practice is already running for you on another device."));
     }
 
     #[test]
@@ -3516,10 +3714,10 @@ mod tests {
         let message = active_message(&active, Some("dev-1"), &again);
         assert_eq!(message["again"], json!({"prep_id": "p1", "client_ref": "rec-1", "mode": "fast", "practice": false}));
         let refused = AppError::coded("session_active", message);
-        assert_eq!(refused.to_string(), "A Live Assist practice is already running for you on this computer.", "what a plain caller shows");
+        assert_eq!(refused.to_string(), crate::words::old_name_now("A Live Assist practice is already running for you on this computer."), "what a plain caller shows");
         let sent = serde_json::to_value(&refused).unwrap();
         assert_eq!(sent["code"], "session_active");
-        assert_eq!(sent["message"], "A Live Assist practice is already running for you on this computer.");
+        assert_eq!(sent["message"], crate::words::old_name_now("A Live Assist practice is already running for you on this computer."));
         assert_eq!(sent["session_id"], "01JPRAC");
         assert_eq!(sent["practice"], true);
         assert_eq!(sent["again"]["prep_id"], "p1");
@@ -3527,6 +3725,31 @@ mod tests {
         let start = &live[live.find("async fn start_as(app: &AppHandle").unwrap()..];
         let start = &start[..start.find("\n}\n").unwrap()];
         assert!(start.contains("return Err(AppError::coded(\"session_active\", message));"), "{start}");
+    }
+
+    #[test]
+    fn a_practice_refused_its_speech_token_says_so_first_and_only_that_practice_stops() {
+        // API 2.0.0-ax: the refused token names its practice (stt/shared.rs OpenFailed); that one is taken, as a finished
+        // practice is (`practice_done`), so a session started meanwhile goes on.
+        let live = include_str!("live.rs");
+        let stop = &live[live.find("pub fn stop_practice(").unwrap()..];
+        let stop = &stop[..stop.find("\n}\n").unwrap()];
+        assert!(stop.starts_with("pub fn stop_practice(app: &AppHandle, stop: crate::stt::shared::PracticeStop, id: &str) {"), "{stop}");
+        assert!(stop.contains("let Some(taken) = state.assist.take_session(id) else { return };") && !stop.contains("take_practice()"), "{stop}");
+        let done = &live[live.find("async fn practice_done(").unwrap()..];
+        assert!(done[..done.find("\n}\n").unwrap()].contains("let Some(taken) = state.assist.take_session(id) else { return };"));
+        // Out of Practice time: the card says so at once (the microphone is off), and only then are its last turns and
+        // its end sent; never "Listening…" while the server is told.
+        let said = stop.find("emit(app, &card::ended_message(stop.reason(), None));").expect("the card's line");
+        for after in ["send_last_turns(&app, &taken).await;", "api.assist_end(&taken.id).await"] {
+            assert!(said < stop.find(after).unwrap_or_else(|| panic!("{after}")), "{after} after the card's line");
+        }
+        assert!(stop.find("tauri::async_runtime::spawn(").unwrap() > said, "the line is not on the task that waits for the server");
+        // Parked (the server ended it): nothing more is sent for it.
+        assert!(stop.contains("if stop != crate::stt::shared::PracticeStop::Budget {\n        return;\n    }"), "{stop}");
+        let shared = include_str!("../stt/shared.rs");
+        assert!(shared.contains("crate::assist::live::stop_practice(self, stop, &practice);"));
+        assert!(shared.contains(".map_err(|error| OpenFailed { error, practice: practice.clone() })?;"), "the refusal carries its practice");
     }
 
     #[test]
@@ -3563,10 +3786,10 @@ mod tests {
         // The server's own text ("… Captions keep working.") is never shown: the app's sentence, with its code kept.
         let used_up = || AppError::Server { status: 402, message: "This month's Live Assist time is used up. Captions keep working.".into(), code: Some("budget_exhausted".into()), retry_after_secs: None };
         let off = refusal_without_recording(used_up(), false);
-        assert_eq!(off.to_string(), "This month's Live Assist time is used up.");
+        assert_eq!(off.to_string(), crate::words::old_name_now("This month's Live Assist time is used up."));
         assert_eq!(off.code(), Some("budget_exhausted"), "the Live Assist buttons still know it is the month's time");
         let on_a_call = refusal_without_recording(used_up(), true);
-        assert_eq!(on_a_call.to_string(), "This month's Live Assist time is used up. Captions go on.", "without ca_names, the old name");
+        assert_eq!(on_a_call.to_string(), crate::words::old_name_now("This month's Live Assist time is used up. Captions go on."), "without ca_names, the old name");
         assert!(matches!(on_a_call, AppError::Server { status: 402, .. }), "Help on every call still knows the month is used");
         assert_eq!(crate::error::assist_code_text("budget_exhausted", true).as_deref(), Some(USED_UP_CAPTIONS_GO_ON), "the same sentence as every budget_exhausted");
         assert_eq!(refusal_without_recording(AppError::msg("other"), false).to_string(), "other");

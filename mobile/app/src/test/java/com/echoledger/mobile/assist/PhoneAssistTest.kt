@@ -277,7 +277,9 @@ class PhoneAssistTest {
      */
     @Test
     fun `card v2 declares the upgrade line, and on free its go deeper goes for the relay's line`() = runBlocking {
-        acceptWith("""{"type":"ready","seq":1,"session_id":"s1","mode":"fast","rewrites":["shorter","detailed"]}""")
+        acceptWith(
+            """{"type":"ready","seq":1,"session_id":"s1","mode":"fast","rewrites":["shorter","detailed"],"features":["plan_limits"]}"""
+        )
         val free = PhoneAssist(
             "s1",
             RelayGrant(wsUrl, "t1", null, emptyList()),
@@ -311,6 +313,55 @@ class PhoneAssistTest {
         old.send(SendKind.HelpNow)
         assertEquals("Go deeper was not sent", "help_now", next().s("type"))
         old.end()
+    }
+
+    /**
+     * Free's Go deeper is the upgrade line only where the relay says it holds the plan's limits (`ready.features` lists
+     * `plan_limits`, as the desktop's card): a relay that doesn't list it, and any practice, have no Go deeper unlisted.
+     */
+    @Test
+    fun `on free go deeper stays only where the relay lists plan_limits, and never in a practice`() = runBlocking {
+        fun free(practice: Boolean) = PhoneAssist(
+            "s1",
+            RelayGrant(wsUrl, "t1", null, emptyList()),
+            null,
+            Server(),
+            scope,
+            3600,
+            elapsed = { 0 },
+            practice = practice,
+            markKeyWords = true,
+            showsUpgradeHint = true
+        )
+        // No plan_limits: no Go deeper, though the card shows the line itself.
+        acceptWith(
+            """{"type":"ready","seq":1,"session_id":"s1","mode":"fast","rewrites":["shorter","detailed"],"features":["go_deeper"]}"""
+        )
+        val unlisted = free(practice = false)
+        unlisted.start()
+        firstSettings()
+        pumpReady(unlisted)
+        assertFalse(unlisted.snapshot().filterIsInstance<AssistMessage.Ready>().single().upgradeHint)
+        unlisted.send(SendKind.Deeper)
+        unlisted.send(SendKind.HelpNow)
+        assertEquals("Go deeper was not sent", "help_now", next().s("type"))
+        unlisted.end()
+
+        // A practice: none, even from a relay that lists plan_limits.
+        acceptWith(
+            """{"type":"ready","seq":1,"session_id":"s1","mode":"fast","rewrites":["shorter","detailed"],"features":["plan_limits"]}"""
+        )
+        val practice = free(practice = true)
+        practice.start()
+        firstSettings()
+        pumpReady(practice)
+        assertFalse(practice.snapshot().filterIsInstance<AssistMessage.Ready>().single().upgradeHint)
+        practice.send(SendKind.Deeper)
+        practice.send(SendKind.HelpNow)
+        // A practice may send its own frames first: none of them is Go deeper.
+        val types = generateSequence { next().s("type") }.takeWhile { it != "help_now" }.toList()
+        assertFalse("Go deeper was not sent: $types", "deeper" in types)
+        practice.end()
     }
 
     /** A one-click start (V23-10): the card asks what kind of call it is, beginning with the one last picked. */
@@ -539,17 +590,24 @@ class PhoneAssistTest {
 
     @Test
     fun `replaced by another connection, this phone stops following without ending the session`() {
-        accept()
-        val assist = session()
-        assist.start()
-        val deadline = System.currentTimeMillis() + 5_000
-        while (sockets.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(10)
-        sockets[0].close(4409, "replaced")
-        while (!assist.ended && System.currentTimeMillis() < deadline) Thread.sleep(10)
-        assertTrue(assist.ended)
-        Thread.sleep(300)
-        assertFalse(calls.any { it.startsWith("end") })
-        assertTrue(runBlocking { assist.snapshot() }.last() == AssistMessage.Ended)
+        listOf(4409 to "replaced", 4403 to "someone else's").forEach { (code, why) ->
+            accept()
+            val assist = session()
+            val serverEnded = java.util.concurrent.atomic.AtomicBoolean(false)
+            assist.whenServerEnded = { serverEnded.set(true) }
+            val before = sockets.size
+            assist.start()
+            val deadline = System.currentTimeMillis() + 5_000
+            while (sockets.size == before && System.currentTimeMillis() < deadline) Thread.sleep(10)
+            sockets[before].close(code, why)
+            while (!assist.ended && System.currentTimeMillis() < deadline) Thread.sleep(10)
+            assertTrue(assist.ended)
+            Thread.sleep(300)
+            assertFalse(calls.any { it.startsWith("end") })
+            assertTrue(runBlocking { assist.snapshot() }.last() == AssistMessage.Ended)
+            // The session goes on elsewhere: its end isn't confirmed here (the recording's end confirms it).
+            assertFalse("$code", serverEnded.get())
+        }
     }
 
     @Test
@@ -1207,5 +1265,51 @@ class PhoneAssistTest {
         assertTrue(service.contains("com.echoledger.mobile.assist.HeadphonesWatch(this)"))
         assertTrue(service.contains("headphones.start()") && service.contains("headphones.stop()"))
         assertFalse(consume.contains("Headphones.now"))
+    }
+
+    /**
+     * A captions stream asks the session for its names (V23-32) with a whole new token each time: one ask at a time, and
+     * at least [PhoneAssist.ASK_AGAIN_AFTER_MS] between asks (the desktop's), however many streams begin.
+     */
+    @Test
+    fun `the session is asked for its names once at a time and at most once every 30 seconds`() {
+        accept()
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val counting = object : AssistServer {
+            override suspend fun token(sessionId: String): LiveGrant? {
+                asked.incrementAndGet()
+                gate.await(5, TimeUnit.SECONDS)
+                return null
+            }
+
+            override suspend fun turns(sessionId: String, rows: List<TurnRow>): Boolean = true
+
+            override suspend fun action(sessionId: String, suggestionId: String, action: String, renderMs: Long?, e2eMs: Long?) = Unit
+
+            override suspend fun end(sessionId: String) = Unit
+        }
+        var now = 1_000_000L
+        val assist = PhoneAssist("s1", RelayGrant(wsUrl, "t1", null, emptyList()), null, counting, scope, elapsed = { now })
+        fun settle(count: Int) {
+            val deadline = System.nanoTime() + 5_000_000_000L
+            while (asked.get() < count && System.nanoTime() < deadline) Thread.sleep(10)
+            Thread.sleep(100)
+        }
+        assist.askNames()
+        assist.askNames()
+        settle(1)
+        assertEquals("one at a time", 1, asked.get())
+        gate.countDown()
+        Thread.sleep(100)
+        now += PhoneAssist.ASK_AGAIN_AFTER_MS - 1
+        assist.askNames()
+        settle(1)
+        assertEquals("not again within 30 s", 1, asked.get())
+        now += 1
+        assist.askNames()
+        settle(2)
+        assertEquals("again after 30 s", 2, asked.get())
+        assist.end()
     }
 }

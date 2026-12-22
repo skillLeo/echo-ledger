@@ -1,0 +1,161 @@
+package com.echoledger.mobile.dictation
+
+import com.echoledger.mobile.net.SttCapacity
+import com.echoledger.mobile.testsupport.AppTest
+import com.echoledger.mobile.testsupport.FakeServer
+import com.echoledger.mobile.testsupport.ServerFixtures
+import com.echoledger.mobile.testsupport.bodyText
+import com.echoledger.mobile.testsupport.pairLocally
+import com.echoledger.mobile.testsupport.pumpUntil
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowAudioRecord
+
+/**
+ * Dictation on launch day (CA-A9, API 2.0.0-ba): the server's queue is waited out, and AssemblyAI refusing the stream
+ * as busy is never "unavailable": new tokens after a short wait, the words said meanwhile kept, then Soniox's stream.
+ */
+class DictationCapacityTest : AppTest() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val provider = MockWebServer()
+
+    @Before
+    fun pair() {
+        runBlocking {
+            app.pairLocally(server)
+            app.graph.settings.update { it.copy(serverApiVersion = "2.0.0", dictationSounds = false) }
+        }
+    }
+
+    @After
+    fun close() {
+        scope.cancel()
+        ShadowAudioRecord.clearSource()
+        provider.close()
+    }
+
+    private val busyAnswer =
+        """{"message":"Live captions are starting. Please wait a moment.","code":"streaming_busy","retry_after_ms":1500}"""
+
+    @Test
+    fun `a queued dictation token is waited out as the server says while it is wanted, never refused`() {
+        var asked = 0
+        server.on("POST", "/api/stt/token") { _ ->
+            if (asked++ < 2) FakeServer.json(429, busyAnswer) else FakeServer.json(200, ServerFixtures.assemblyAiGrants(listOf("me")))
+        }
+        val waited = mutableListOf<Long>()
+        val outcome = runBlocking {
+            DictationTokens(app.graph.api()!!, wait = { waited += it }, spread = { 0L }).fetch(null) {}
+        }
+        assertTrue(outcome is DictationTokens.Outcome.Token)
+        assertEquals(listOf(1_500L, 1_500L), waited)
+
+        server.on("POST", "/api/stt/token", FakeServer.json(429, busyAnswer))
+        var wanted = 3
+        val gone = runBlocking {
+            DictationTokens(app.graph.api()!!, wait = { wanted-- }, spread = { 0L }).fetch(null, stillWanted = { wanted > 0 }) {}
+        }
+        assertEquals("let go while it waited: nothing to say", DictationTokens.Outcome.Abandoned, gone)
+    }
+
+    /** A provider's stream that refuses as AssemblyAI does when its minute is full (an Error, then close 1008). */
+    private fun busyAssemblyAi() = MockResponse.Builder().webSocketUpgrade(
+        object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
+                webSocket.send("""{"type":"Error","error_code":1008,"error":"Unauthorized Connection: Too many concurrent sessions"}""")
+                webSocket.close(1008, "Unauthorized Connection: Too many concurrent sessions")
+            }
+        }
+    ).build()
+
+    @Test
+    fun `a dictation refused as busy starts again, then on Soniox, and types the words, never unavailable`() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        ShadowAudioRecord.setSource(
+            object : ShadowAudioRecord.AudioRecordSource {
+                override fun readInShortArray(audioData: ShortArray, offsetInShorts: Int, sizeInShorts: Int, isBlocking: Boolean): Int {
+                    for (i in 0 until sizeInShorts) audioData[offsetInShorts + i] = ((i % 40) * 300).toShort()
+                    Thread.sleep(sizeInShorts * 1000L / 16_000)
+                    return sizeInShorts
+                }
+            }
+        )
+        val sonioxText = CopyOnWriteArrayList<String>()
+        val sonioxAudio = AtomicInteger()
+        repeat(3) { provider.enqueue(busyAssemblyAi()) }
+        provider.enqueue(
+            MockResponse.Builder().webSocketUpgrade(
+                object : WebSocketListener() {
+                    override fun onMessage(webSocket: WebSocket, text: String) {
+                        sonioxText += text
+                        when {
+                            sonioxText.size == 1 -> webSocket.send(
+                                """{"tokens":[{"text":"Hello there.","is_final":true,"start_ms":0,"end_ms":800},{"text":"<end>","is_final":true}]}"""
+                            )
+
+                            text.isEmpty() -> webSocket.send("""{"tokens":[],"finished":true}""")
+                        }
+                    }
+
+                    override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                        sonioxAudio.incrementAndGet()
+                    }
+
+                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                        webSocket.close(code, null)
+                    }
+                }
+            ).build()
+        )
+        provider.start()
+        val ws = provider.url("/").toString().replaceFirst("http", "ws")
+        server.on("POST", "/api/stt/token") { request ->
+            FakeServer.json(
+                200,
+                if (request.bodyText().contains("\"fallback\":\"soniox\"")) {
+                    ServerFixtures.sonioxGrants(wsUrl = ws + "soniox")
+                } else {
+                    ServerFixtures.assemblyAiGrants(listOf("me"), emptyList(), wsUrl = ws + "assemblyai")
+                }
+            )
+        }
+        server.on("POST", "/api/usage", FakeServer.json(201, """{"report":{},"usage":{}}"""))
+        val typed = CopyOnWriteArrayList<String>()
+        val messages = CopyOnWriteArrayList<String?>()
+        val session =
+            DictationSession(app, scope, { typed += it }, plan = { SttCapacity.Plan(firstWaitsMs = listOf(50L, 100L, 150L, 200L)) })
+
+        session.start()
+        pumpUntil("Soniox's stream to hear the words") {
+            messages += session.ui.value.message
+            sonioxAudio.get() > 0 && session.ui.value.preview.contains("Hello there.")
+        }
+        val tokens = server.requestsTo("POST", "/api/stt/token").map { it.bodyText() }
+        assertEquals(listOf(false, false, false, true), tokens.map { it.contains("\"fallback\":\"soniox\"") })
+        assertTrue(tokens.all { it.contains("\"protocols\":[\"soniox_rt\"]") })
+        assertTrue("its configuration first", sonioxText.first().contains("stt-rt-v5"))
+        assertFalse("never unavailable: ${messages.toSet()}", messages.any { it == DictationTokens.UNAVAILABLE })
+
+        session.finish()
+        pumpUntil("the words to be typed") { typed.isNotEmpty() }
+        assertTrue(typed.single(), typed.single().contains("Hello there"))
+        assertEquals("stopping sends Soniox's end-of-audio frame", "", sonioxText.last())
+    }
+}

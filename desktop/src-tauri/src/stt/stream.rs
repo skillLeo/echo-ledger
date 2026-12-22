@@ -1,6 +1,11 @@
 //! One provider WebSocket session for one mono channel: connect with the server-minted token URL (WebPKI TLS,
 //! no pin — third-party host), send init messages after the session-start message, stream PCM frames, and on stop
-//! send the provider's terminate message and wait for the last transcript.
+//! send the provider's terminate message and wait for the last transcript. Soniox (`soniox_rt`, the CA-A9 fallback)
+//! sends nothing first: its configuration is the first frame and the audio follows at once, but the session has started
+//! only at its first reply that is no error, or [`SONIOX_GRACE`] on with neither an error nor a close. A Soniox that
+//! sends nothing for [`SONIOX_QUIET`] is pinged, and one that answers neither the ping nor anything else within half as
+//! long again has dropped (a quiet one, during silence, answers the ping). A provider that never finishes opening
+//! (its handshake) is given up after the stream's open timeout, at once when the session is stopped meanwhile.
 
 use std::time::Duration;
 
@@ -12,8 +17,8 @@ use tokio_tungstenite::tungstenite::{ClientRequestBuilder, Message, http::Uri};
 use tokio_tungstenite::{Connector, connect_async_tls_with_config};
 
 use super::protocol::{
-    ASSEMBLYAI_FORCE_ENDPOINT, ASSEMBLYAI_KEEPALIVE, ASSEMBLYAI_TERMINATE, SttEvent, assemblyai_session_seconds, elevenlabs_audio_message, parse_assemblyai, parse_elevenlabs,
-    provider_error_text,
+    ASSEMBLYAI_FORCE_ENDPOINT, ASSEMBLYAI_KEEPALIVE, ASSEMBLYAI_TERMINATE, SONIOX_END_OF_AUDIO, SONIOX_KEEPALIVE, SonioxLines, SttEvent, assemblyai_session_seconds,
+    elevenlabs_audio_message, parse_assemblyai, parse_elevenlabs, provider_error_text,
 };
 use crate::net::models::Grant;
 use crate::net::pinning::public_tls_config;
@@ -22,6 +27,8 @@ use crate::net::pinning::public_tls_config;
 pub enum Protocol {
     AssemblyAiV3,
     ElevenLabsRealtime,
+    /// Soniox's real-time stream (CA-A9): the server's fallback when AssemblyAI is busy.
+    SonioxRt,
 }
 
 impl Protocol {
@@ -29,14 +36,26 @@ impl Protocol {
         match grant.protocol.as_deref() {
             Some("assemblyai_v3") => Some(Self::AssemblyAiV3),
             Some("elevenlabs_realtime") => Some(Self::ElevenLabsRealtime),
+            Some("soniox_rt") => Some(Self::SonioxRt),
             _ => None,
         }
     }
 
+    /// One message's event (Soniox's lines need their stream's state: [`SonioxLines`]).
     fn parse(self, raw: &str) -> Option<SttEvent> {
         match self {
             Self::AssemblyAiV3 => parse_assemblyai(raw),
             Self::ElevenLabsRealtime => parse_elevenlabs(raw),
+            Self::SonioxRt => None,
+        }
+    }
+
+    /// The message that keeps a quiet session open: AssemblyAI's and Soniox's (ElevenLabs is sent silence instead).
+    fn keepalive(self) -> Option<&'static str> {
+        match self {
+            Self::AssemblyAiV3 => Some(ASSEMBLYAI_KEEPALIVE),
+            Self::SonioxRt => Some(SONIOX_KEEPALIVE),
+            Self::ElevenLabsRealtime => None,
         }
     }
 }
@@ -77,6 +96,9 @@ pub struct SessionOptions {
     /// A recording's captions (V23-32): the Call Assistant session's names to send, as they change; only an AssemblyAI
     /// socket sends them. None: nothing is ever sent (dictation, practice).
     pub terms: Option<super::terms::TermsListener>,
+    /// Soniox: after this long with nothing from it a WebSocket ping goes, and with nothing within half as long again
+    /// (not even its pong) the run has dropped ([`SONIOX_QUIET`]).
+    pub quiet: Duration,
 }
 
 impl PartialEq for SessionOptions {
@@ -93,15 +115,20 @@ impl PartialEq for SessionOptions {
             (Some(a), Some(b)) => a.same_channel(b),
             _ => false,
         };
-        self.pre_begin == other.pre_begin && self.keepalive == other.keepalive && same(&self.probe, &other.probe) && same(&self.audio, &other.audio) && same_terms
+        self.pre_begin == other.pre_begin
+            && self.keepalive == other.keepalive
+            && self.quiet == other.quiet
+            && same(&self.probe, &other.probe)
+            && same(&self.audio, &other.audio)
+            && same_terms
     }
 }
 
 impl SessionOptions {
     /// Captions and Live Assist: one second, so a provider throttled to about 1.25x real time never starts behind.
-    pub const LIVE: Self = Self { pre_begin: Duration::from_secs(1), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None };
+    pub const LIVE: Self = Self { pre_begin: Duration::from_secs(1), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET };
     /// Dictation: ten seconds, because its first words are the result.
-    pub const DICTATION: Self = Self { pre_begin: Duration::from_secs(10), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None };
+    pub const DICTATION: Self = Self { pre_begin: Duration::from_secs(10), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET };
 
     /// The same options with a latency probe.
     pub fn with_probe(self, probe: Option<std::sync::Arc<super::latency::Probe>>) -> Self {
@@ -111,6 +138,11 @@ impl SessionOptions {
     /// The same options with another KeepAlive interval.
     pub fn with_keepalive(self, keepalive: Duration) -> Self {
         Self { keepalive, ..self }
+    }
+
+    /// The same options with another wait before a quiet Soniox is pinged.
+    pub fn with_quiet(self, quiet: Duration) -> Self {
+        Self { quiet, ..self }
     }
 
     /// The same options with the one stream's audio gate.
@@ -181,9 +213,9 @@ pub async fn run_session_into(
     let url = grant.ws_url.clone().ok_or("grant has no ws_url")?;
     let uri: Uri = url.parse().map_err(|e| format!("invalid ws url: {e}"))?;
     let request = ClientRequestBuilder::new(uri).with_header("User-Agent", concat!("EchoLedger-Desktop/", env!("CARGO_PKG_VERSION")));
-    let (ws, _) = connect_async_tls_with_config(request, None, true, Some(Connector::Rustls(public_tls_config())))
-        .await
-        .map_err(|e| format!("connect: {e}"))?;
+    let connect = connect_async_tls_with_config(request, None, true, Some(Connector::Rustls(public_tls_config())));
+    // Stopped while it opens: nothing opened, nothing to close.
+    let Some((ws, _)) = open_within(connect, super::one_stream::OPEN_TIMEOUT, &stop).await? else { return Ok(()) };
     let connected = std::time::Instant::now();
     let mut provider_seconds: Option<u64> = None;
     let result = stream_socket(ws, &grant, protocol, pcm, stop, &on_event, options, &mut provider_seconds).await;
@@ -226,6 +258,23 @@ async fn stream_socket(
     let mut provider_error: Option<String> = None;
     // A Call Assistant session's names (V23-32): AssemblyAI's only; another engine never hears of them.
     let mut terms = options.terms.clone().filter(|_| protocol == Protocol::AssemblyAiV3);
+    // Soniox sends nothing first: its configuration (the grant's one init message) goes now and the audio after it, but
+    // the session has started (the stream's Started: it is live, its busy count cleared) only at Soniox's first reply
+    // that is no error, or once SONIOX_GRACE passed with neither; until then the stream's open timeout still runs.
+    let mut soniox = (protocol == Protocol::SonioxRt).then(SonioxLines::default);
+    let mut soniox_grace: Option<tokio::time::Instant> = None;
+    // The last time Soniox sent anything (a reply, a pong), and when a ping went since: nothing within `options.quiet`
+    // sends a ping, nothing within half as long again ends the run (a dropped connection).
+    let mut heard_at = tokio::time::Instant::now();
+    let mut pinged: Option<tokio::time::Instant> = None;
+    if soniox.is_some() {
+        for init in &grant.init_messages {
+            tx.send(Message::text(init.to_string())).await.map_err(|e| e.to_string())?;
+        }
+        started = true;
+        last_sent = tokio::time::Instant::now();
+        soniox_grace = Some(last_sent + SONIOX_GRACE);
+    }
 
     loop {
         tokio::select! {
@@ -267,7 +316,45 @@ async fn stream_socket(
                 }
             }
             msg = rx.next() => {
+                // Anything from Soniox (a reply, its pong) says it is there.
+                if soniox.is_some() && matches!(msg, Some(Ok(_))) {
+                    heard_at = tokio::time::Instant::now();
+                    pinged = None;
+                }
                 match msg {
+                    Some(Ok(Message::Text(text))) if soniox.is_some() => {
+                        let lines = soniox.as_mut().expect("a Soniox stream");
+                        let events = lines.take(text.as_str());
+                        // Its first reply that is no error: Soniox took the stream.
+                        if soniox_grace.is_some() && !terminating && !matches!(events.first(), Some(SttEvent::Error(_))) {
+                            soniox_grace = None;
+                            on_event(SttEvent::Started);
+                        }
+                        for event in events {
+                            match event {
+                                // An error reply ends the stream with its code (a busy Soniox is retried as a busy
+                                // AssemblyAI is: `one_stream::classify`).
+                                SttEvent::Error(error) => {
+                                    let _ = tx.send(Message::Close(None)).await;
+                                    return Err(error);
+                                }
+                                SttEvent::Terminated => {
+                                    on_event(SttEvent::Terminated);
+                                    let _ = tx.send(Message::Close(None)).await;
+                                    return Ok(());
+                                }
+                                event => {
+                                    if let SttEvent::Partial { text } | SttEvent::Final { text, .. } = &event
+                                        && !text.is_empty()
+                                        && let Some(probe) = &options.probe
+                                    {
+                                        probe.word(std::time::Instant::now());
+                                    }
+                                    on_event(event);
+                                }
+                            }
+                        }
+                    }
                     Some(Ok(Message::Text(text))) => {
                         if protocol == Protocol::AssemblyAiV3
                             && let Some(seconds) = assemblyai_session_seconds(text.as_str())
@@ -364,12 +451,29 @@ async fn stream_socket(
                     }
                 }
             }
+            // Soniox said nothing for SONIOX_GRACE after its configuration, and neither refused it nor closed: started.
+            _ = tokio::time::sleep_until(soniox_grace.unwrap_or_else(tokio::time::Instant::now)), if soniox_grace.is_some() && !terminating => {
+                soniox_grace = None;
+                on_event(SttEvent::Started);
+            }
+            // Soniox sent nothing for `options.quiet`: a ping (a quiet Soniox answers it during silence too). Nothing
+            // within half as long again, not even its pong: the run has dropped (a new one, or AssemblyAI, takes over),
+            // never shown as live with no words.
+            _ = tokio::time::sleep_until(pinged.map_or(heard_at + options.quiet, |at| at + options.quiet / 2)), if soniox.is_some() && !terminating => {
+                if pinged.is_some() {
+                    let _ = tx.send(Message::Close(None)).await;
+                    return Err(SONIOX_SILENT_ERROR.to_string());
+                }
+                tx.send(Message::Ping(Default::default())).await.map_err(|e| e.to_string())?;
+                pinged = Some(tokio::time::Instant::now());
+            }
             _ = tokio::time::sleep_until(terminate_deadline.unwrap_or_else(tokio::time::Instant::now)), if terminate_deadline.is_some() => {
                 // The provider never confirmed the end: close and return instead of holding the session open.
                 let _ = tx.send(Message::Close(None)).await;
                 return Ok(());
             }
-            _ = tokio::time::sleep_until(waits.due().unwrap_or_else(tokio::time::Instant::now)), if started && !terminating && waits.due().is_some() => {
+            // Soniox ends its lines itself (endpoint detection) and shows each word as it comes: never forced.
+            _ = tokio::time::sleep_until(waits.due().unwrap_or_else(tokio::time::Instant::now)), if started && !terminating && waits.due().is_some() && protocol != Protocol::SonioxRt => {
                 // Speech went out and nothing came back for the wait: the provider holds the turn open (music or noise
                 // under the voice keeps it from hearing a pause). Ending the turn brings its text back now.
                 let waited = waits.since.map(|at| at.elapsed().as_millis()).unwrap_or_default();
@@ -390,9 +494,9 @@ async fn stream_socket(
                     None => terms = None,
                 }
             }
-            _ = tokio::time::sleep_until(last_sent + options.keepalive), if started && !terminating && protocol == Protocol::AssemblyAiV3 => {
+            _ = tokio::time::sleep_until(last_sent + options.keepalive), if started && !terminating && protocol.keepalive().is_some() => {
                 // Silence, or audio held back: the session stays open without a new one being started (PILL-05).
-                tx.send(Message::text(ASSEMBLYAI_KEEPALIVE)).await.map_err(|e| e.to_string())?;
+                tx.send(Message::text(protocol.keepalive().unwrap_or(ASSEMBLYAI_KEEPALIVE))).await.map_err(|e| e.to_string())?;
                 last_sent = tokio::time::Instant::now();
             }
             _ = idle.tick(), if started && !terminating && protocol == Protocol::ElevenLabsRealtime => {
@@ -425,7 +529,43 @@ fn probe_sent(options: &SessionOptions, frame: &[u8]) {
 pub const KEEPALIVE_AFTER: Duration = Duration::from_secs(10);
 
 /// How long a stopped session waits for the provider's end-of-session message.
-const TERMINATE_WAIT: Duration = Duration::from_secs(3);
+pub const TERMINATE_WAIT: Duration = Duration::from_secs(3);
+
+/// Soniox's configuration went and it neither replied, refused it nor closed for this long: the stream has started.
+pub const SONIOX_GRACE: Duration = Duration::from_millis(1_500);
+
+/// A Soniox stream that sent nothing for this long is pinged; with nothing within half as long again (5 s), not even
+/// its pong, it has dropped.
+pub const SONIOX_QUIET: Duration = Duration::from_secs(10);
+
+/// How a run that [`SONIOX_QUIET`] ended ends (a dropped connection to `one_stream::classify`).
+pub const SONIOX_SILENT_ERROR: &str = "Soniox answered neither its audio nor a ping.";
+
+/// `connect` until it opens, at most `limit`: a provider that takes the connection and never finishes its handshake
+/// holds nothing (the run ends, a dropped connection to `one_stream::classify`). None when the session is stopped
+/// meanwhile, at once.
+pub async fn open_within<T, E: std::fmt::Display>(connect: impl std::future::Future<Output = Result<T, E>>, limit: Duration, stop: &watch::Receiver<bool>) -> Result<Option<T>, String> {
+    let mut stopping = stop.clone();
+    tokio::select! {
+        opened = tokio::time::timeout(limit, connect) => match opened {
+            Ok(opened) => opened.map(Some).map_err(|e| format!("connect: {e}")),
+            Err(_) => Err(format!("connect: no answer in {limit:?}")),
+        },
+        _ = stopped(&mut stopping) => Ok(None),
+    }
+}
+
+/// Resolves once the session is asked to stop (or nothing can ask any more).
+async fn stopped(stop: &mut watch::Receiver<bool>) {
+    loop {
+        if *stop.borrow_and_update() {
+            return;
+        }
+        if stop.changed().await.is_err() {
+            return;
+        }
+    }
+}
 
 /// After an answer that follows Stop's commit, how long one more in flight may take to arrive once two have come.
 const STOP_GRACE: Duration = Duration::from_millis(500);
@@ -483,6 +623,8 @@ pub fn commit_answer(protocol: Protocol, raw: &str) -> Option<Answer> {
             "commit_throttled" | "insufficient_audio_activity" => Some(Answer::Refused),
             _ => None,
         },
+        // Never asked to end a turn.
+        Protocol::SonioxRt => None,
     }
 }
 
@@ -581,6 +723,8 @@ async fn end_turn(tx: &mut WsSink, protocol: Protocol) -> Result<(), String> {
     let msg = match protocol {
         Protocol::AssemblyAiV3 => Message::text(ASSEMBLYAI_FORCE_ENDPOINT),
         Protocol::ElevenLabsRealtime => Message::text(elevenlabs_audio_message(&[], true)),
+        // Soniox's turns are never forced (its endpoint detection ends them).
+        Protocol::SonioxRt => return Ok(()),
     };
     tx.send(msg).await.map_err(|e| e.to_string())
 }
@@ -604,7 +748,7 @@ type WsSink = futures_util::stream::SplitSink<tokio_tungstenite::WebSocketStream
 
 async fn send_audio(tx: &mut WsSink, protocol: Protocol, frame: &[u8]) -> Result<(), String> {
     let msg = match protocol {
-        Protocol::AssemblyAiV3 => Message::binary(frame.to_vec()),
+        Protocol::AssemblyAiV3 | Protocol::SonioxRt => Message::binary(frame.to_vec()),
         Protocol::ElevenLabsRealtime => Message::text(elevenlabs_audio_message(frame, false)),
     };
     tx.send(msg).await.map_err(|e| e.to_string())
@@ -614,6 +758,8 @@ async fn stop_now(tx: &mut WsSink, protocol: Protocol) -> Result<(), String> {
     let msg = match protocol {
         Protocol::AssemblyAiV3 => Message::text(ASSEMBLYAI_TERMINATE),
         Protocol::ElevenLabsRealtime => Message::text(elevenlabs_audio_message(&[], true)),
+        // An empty frame: Soniox sends what it still has, then its last reply (`finished`).
+        Protocol::SonioxRt => Message::text(SONIOX_END_OF_AUDIO),
     };
     tx.send(msg).await.map_err(|e| e.to_string())
 }

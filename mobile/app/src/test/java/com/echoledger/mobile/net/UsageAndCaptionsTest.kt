@@ -223,7 +223,7 @@ class UsageAndCaptionsTest : AppTest() {
     @Test
     fun `a session that ends while the token is made is put back at the stream's Begin`() {
         val terms = AssistTerms()
-        terms.sessionStarted("as-1", names)
+        terms.sessionStarted("as-1", names, recording = ServerFixtures.SESSION_ID)
         server.on("POST", "/api/sessions", FakeServer.json(201, openAnswer))
         server.on("POST", "/api/stt/token") { _ ->
             terms.sessionEnded("as-1")
@@ -242,7 +242,7 @@ class UsageAndCaptionsTest : AppTest() {
         var asked = 0
         server.on("POST", "/api/stt/token") { _ ->
             if (asked++ == 0) {
-                terms.sessionStarted("as-1", names)
+                terms.sessionStarted("as-1", names, recording = ServerFixtures.SESSION_ID)
                 terms.sessionEnded("as-1")
                 // The server answered its end.
                 terms.sessionEndConfirmed("as-1")
@@ -255,6 +255,24 @@ class UsageAndCaptionsTest : AppTest() {
         assertNull("asked after the session ended: its token has the plain terms", after.names!!.forSocket().atBegin())
     }
 
+    /** The note is the recording's: a token for this recording owes another recording's ended session nothing. */
+    @Test
+    fun `a session that ended beside another recording owes this recording's token nothing`() {
+        val terms = AssistTerms()
+        terms.sessionStarted("as-0", names, recording = "rec-before")
+        terms.sessionEnded("as-0")
+        terms.sessionStarted("as-1", names, recording = ServerFixtures.SESSION_ID)
+        terms.sessionEnded("as-1")
+        server.on("POST", "/api/sessions", FakeServer.json(201, openAnswer))
+        server.on("POST", "/api/stt/token", FakeServer.json(200, ServerFixtures.assemblyAiGrants()))
+        val token = fetchNamed(terms) as CaptionTokens.Outcome.Token
+        val owed = token.names!!.forSocket().atBegin()
+        assertEquals("this recording's ended session is put back", false, owed?.onBegin)
+        terms.sessionEndConfirmed("as-1")
+        val next = fetchNamed(terms) as CaptionTokens.Outcome.Token
+        assertNull("the other recording's never", next.names!!.forSocket().atBegin())
+    }
+
     // ---- the server's queue of new live sessions (429 streaming_busy) ---------------------------------------------
 
     private val busyAnswer = """{"message":"Live captions are starting. Please wait a moment.","code":"streaming_busy"}"""
@@ -265,12 +283,14 @@ class UsageAndCaptionsTest : AppTest() {
         sessions: MutableList<String> = mutableListOf(),
         stillWanted: () -> Boolean = { true },
         language: () -> String? = { open.language },
+        spread: Long = 0,
+        fallback: Boolean = false,
         duringWait: () -> Unit = {}
     ) = runBlocking {
         CaptionTokens(app.graph.api()!!, wait = {
             waited += it
             duringWait()
-        }).fetch(
+        }, spread = { spread }).fetch(
             true,
             open,
             listOf("me", "client"),
@@ -279,12 +299,13 @@ class UsageAndCaptionsTest : AppTest() {
             language = language,
             onSession = { sessions += it },
             onBusy = { busy += Unit },
+            fallback = fallback,
             onClientGone = {}
         )
     }
 
     @Test
-    fun `a queued start says Connecting, waits the Retry-After the server gave, then gets its token`() {
+    fun `a queued start says Starting, waits the Retry-After the server gave, then gets its token`() {
         server.on("POST", "/api/sessions", FakeServer.json(201, openAnswer))
         var asked = 0
         server.on("POST", "/api/stt/token") { _ ->
@@ -308,19 +329,48 @@ class UsageAndCaptionsTest : AppTest() {
         assertEquals(2, server.requestsTo("POST", "/api/stt/token").size)
     }
 
+    /** CA-A9: a busy start is never a failure: it waits, "Starting…", for as long as the recording wants captions. */
     @Test
-    fun `a queue that never frees ends in the calm unavailable line, the recording untouched`() {
+    fun `a queue that doesn't free keeps the start waiting while the recording runs, never a failure`() {
         server.on("POST", "/api/sessions", FakeServer.json(201, openAnswer))
         server.on("POST", "/api/stt/token", FakeServer.json(429, busyAnswer))
         val waited = mutableListOf<Long>()
         val busy = mutableListOf<Unit>()
+        var waits = 0
 
-        val outcome = fetchQueued(waited, busy)
+        val outcome = fetchQueued(waited, busy, stillWanted = { waits < 8 }, duringWait = { waits++ })
 
-        assertEquals(CaptionTokens.Outcome.Refused(CaptionTokens.Why.UNAVAILABLE, ServerFixtures.SESSION_ID), outcome)
-        assertEquals("2 s each without a Retry-After", List(CaptionTokens.BUSY_TRIES) { 2_000L }, waited)
-        assertEquals(CaptionTokens.BUSY_TRIES, busy.size)
-        assertEquals(CaptionTokens.BUSY_TRIES + 1, server.requestsTo("POST", "/api/stt/token").size)
+        assertEquals(CaptionTokens.Outcome.Abandoned(ServerFixtures.SESSION_ID), outcome)
+        assertEquals("2 s each without a Retry-After", List(8) { 2_000L }, waited)
+        assertEquals(8, busy.size)
+        assertEquals(8, server.requestsTo("POST", "/api/stt/token").size)
+    }
+
+    @Test
+    fun `the queue's retry_after_ms is waited out first, spread a little, and the ask for Soniox goes when asked for`() {
+        server.on("POST", "/api/sessions", FakeServer.json(201, openAnswer))
+        var asked = 0
+        server.on("POST", "/api/stt/token") { _ ->
+            asked++
+            if (asked == 1) {
+                FakeServer.json(429, """{"message":"Live captions are starting.","code":"streaming_busy","retry_after_ms":4500}""")
+                    .newBuilder().setHeader("Retry-After", "5").build()
+            } else {
+                FakeServer.json(200, ServerFixtures.sonioxGrants(channels = listOf("me", "client")))
+            }
+        }
+        val waited = mutableListOf<Long>()
+
+        val outcome = fetchQueued(waited, mutableListOf(), spread = 700, fallback = true)
+
+        assertEquals("soniox", (outcome as CaptionTokens.Outcome.Token).token.provider)
+        assertEquals(listOf(5_200L), waited)
+        val bodies = server.requestsTo("POST", "/api/stt/token").map { kotlinx.serialization.json.Json.parseToJsonElement(it.bodyText()) }
+        assertTrue(
+            bodies.all {
+                it.toString().contains("\"fallback\":\"soniox\"") && it.toString().contains("\"protocols\":[\"soniox_rt\"]")
+            }
+        )
     }
 
     @Test
@@ -328,13 +378,15 @@ class UsageAndCaptionsTest : AppTest() {
         val en = com.echoledger.mobile.ui.v2.V2Testing.resources(com.echoledger.mobile.ui.v2.theme.EchoLanguage.English)
         val ur = com.echoledger.mobile.ui.v2.V2Testing.resources(com.echoledger.mobile.ui.v2.theme.EchoLanguage.Urdu)
         val ids = CaptionTokens.Why.entries.map(CaptionTokens::words) +
-            listOf(com.echoledger.mobile.R.string.v2_cap_notice_connecting, com.echoledger.mobile.R.string.v2_cap_notice_off)
+            listOf(com.echoledger.mobile.R.string.v2_cap_notice_starting, com.echoledger.mobile.R.string.v2_cap_notice_off)
         assertEquals("one sentence each", ids.size, ids.toSet().size)
         for (id in ids) {
             assertTrue(en.getString(id).isNotBlank())
             assertTrue("${en.getString(id)} has its Urdu", ur.getString(id) != en.getString(id))
         }
-        assertEquals("Connecting…", en.getString(com.echoledger.mobile.R.string.v2_cap_notice_connecting))
+        // A busy start (CA-A9) says the desktop's words: "Starting…", never a failure.
+        assertEquals("Starting…", en.getString(com.echoledger.mobile.R.string.v2_cap_notice_starting))
+        assertEquals("شروع ہو رہا ہے…", ur.getString(com.echoledger.mobile.R.string.v2_cap_notice_starting))
         // The plan's words, the same as the desktop's caption window (EN and UR).
         assertEquals(
             "Captions aren't available right now. Your recording is safe.",
@@ -342,18 +394,19 @@ class UsageAndCaptionsTest : AppTest() {
         )
         assertEquals("کیپشنز ابھی دستیاب نہیں۔ آپ کی ریکارڈنگ محفوظ ہے۔", ur.getString(CaptionTokens.words(CaptionTokens.Why.UNAVAILABLE)))
         // Calm is the feed's own field, whatever the words say.
-        val urduConnecting = ur.getString(com.echoledger.mobile.R.string.v2_cap_notice_connecting)
-        assertTrue(com.echoledger.mobile.overlay.CaptionFeed(notice = urduConnecting, calm = true).calm)
-        assertTrue(!com.echoledger.mobile.overlay.CaptionFeed(notice = "Connecting…").calm)
+        val urduStarting = ur.getString(com.echoledger.mobile.R.string.v2_cap_notice_starting)
+        assertTrue(com.echoledger.mobile.overlay.CaptionFeed(notice = urduStarting, calm = true).calm)
+        assertTrue(!com.echoledger.mobile.overlay.CaptionFeed(notice = "Starting…").calm)
         assertTrue(!com.echoledger.mobile.overlay.CaptionFeed().calm)
     }
 
     @Test
     fun `the wait stays between a second and a minute`() {
-        assertEquals(2_000L, CaptionTokens.busyWaitMs(null))
-        assertEquals(1_000L, CaptionTokens.busyWaitMs(0))
-        assertEquals(42_000L, CaptionTokens.busyWaitMs(42))
-        assertEquals(60_000L, CaptionTokens.busyWaitMs(600))
+        fun busyWaitMs(seconds: Long?) = SttCapacity.queueWaitMs(ApiException(429, "busy", "streaming_busy", retryAfterSeconds = seconds))
+        assertEquals(2_000L, busyWaitMs(null))
+        assertEquals(1_000L, busyWaitMs(0))
+        assertEquals(42_000L, busyWaitMs(42))
+        assertEquals(60_000L, busyWaitMs(600))
     }
 
     @Test

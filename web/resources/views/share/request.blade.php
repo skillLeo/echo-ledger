@@ -30,7 +30,7 @@
         .uploads li { grid-template-columns: 1fr auto; align-items: center; }
         .uploads .name { overflow-wrap: anywhere; }
         .uploads .state { font-size: 13px; color: var(--muted); text-align: end; }
-        .uploads .state.ok { color: #15803d; }
+        .uploads .state.ok { color: var(--success); }
         .uploads .state.bad { color: var(--danger); }
         .bar { grid-column: 1 / -1; height: 4px; border-radius: 4px; background: var(--line); overflow: hidden; }
         .bar > span { display: block; height: 100%; width: 0; background: var(--accent); }

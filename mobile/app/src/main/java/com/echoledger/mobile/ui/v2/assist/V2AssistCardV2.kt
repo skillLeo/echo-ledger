@@ -900,8 +900,8 @@ object CardV2 {
      * More detail with the answer controls (1.9.0-s). Go deeper only when listed.
      */
     fun chipsShown(rewrites: List<String>?, controls: Boolean, upgradeHint: Boolean = false): Chips = if (rewrites != null) {
-        // A relay of 1.10.1 lists no Go deeper on Free: a card that shows the upgrade line keeps it, and its press brings
-        // that line (CA-A10: Go deeper on Free is the upgrade line).
+        // A relay of 1.10.1 lists no Go deeper on Free: where it holds the plan's limits (outside HTTP mode and practice)
+        // the card keeps it, and its press brings the upgrade line (CA-A10: Go deeper on Free is the upgrade line).
         Chips("shorter" in rewrites, "detailed" in rewrites, "deeper" in rewrites || upgradeHint)
     } else {
         Chips(shorter = true, detailed = controls, deeper = false)

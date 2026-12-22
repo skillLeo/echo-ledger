@@ -187,7 +187,7 @@ describe("activity page (B18)", () => {
     renderPage();
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't load the activity. Network error");
     respond("activity_list", { data: ITEMS, unread_count: 1 });
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Acme kickoff")).toBeInTheDocument();
   });
 });

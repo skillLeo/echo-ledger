@@ -99,8 +99,8 @@ describe("the Record? prompt's own window (CA-A6)", () => {
 
   it("a prep that is ready: Start with Assistant is the main button", async () => {
     await renderPrompt();
-    await emitEvent("ask:show", v2({ site: "meet.google.com", product: "Google Meet", prep: { id: "p9", title: "Mehran Foods call" } }));
-    expect(second()).toHaveTextContent("Your prep “Mehran Foods call” is ready.");
+    await emitEvent("ask:show", v2({ site: "meet.google.com", product: "Google Meet", prep: { id: "p9", title: "Kestrel Foods call" } }));
+    expect(second()).toHaveTextContent("Your prep “Kestrel Foods call” is ready.");
     expect(buttons()).toEqual(["Start with Assistant", "Record", "Not now", "More choices"]);
     fireEvent.click(button("Start with Assistant"));
     await waitFor(() => expect(callsOf("ask_answer")).toEqual([{ id: "ask-1", answer: "assist" }]));
@@ -108,7 +108,7 @@ describe("the Record? prompt's own window (CA-A6)", () => {
 
   it("without the Assistant: no Record + Assistant", async () => {
     await renderPrompt();
-    await emitEvent("ask:show", v2({ assist: false, prep: { id: "p9", title: "Mehran Foods call" } }));
+    await emitEvent("ask:show", v2({ assist: false, prep: { id: "p9", title: "Kestrel Foods call" } }));
     expect(buttons()).toEqual(["Record", "Not now", "More choices"]);
   });
 
@@ -202,7 +202,7 @@ describe("the Record? prompt's own window (CA-A6)", () => {
 
   it("a test or exam page: recording only, never the Assistant, even with a prep ready", async () => {
     await renderPrompt();
-    await emitEvent("ask:show", v2({ site: "hackerrank.com", assessment: true, prep: { id: "p9", title: "Mehran Foods call" } }));
+    await emitEvent("ask:show", v2({ site: "hackerrank.com", assessment: true, prep: { id: "p9", title: "Kestrel Foods call" } }));
     expect(title()).toHaveTextContent("hackerrank.com is using your microphone");
     expect(buttons()).toEqual(["Record", "Not now", "More choices"]);
     fireEvent.click(more());

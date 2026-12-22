@@ -6,7 +6,6 @@
 // and red, Stop and delete. Every button says its name and shortcut. Paused: an amber dot and "Paused". With "At the
 // start of the call", "Recording this call · Don't record" shows under the pill for 5 s. Media controls never mirror.
 // The window never takes focus, so everything works on click; [data-hit] marks what the core keeps clickable.
-import { newNames } from "../../i18n/names";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type PointerEvent } from "react";
 import { PILL_STORAGE } from "../../lib/storage";
 import { listen } from "@tauri-apps/api/event";
@@ -471,7 +470,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
   /** Everything the face can say beside the Live Assist button, whole: the widest sets the face's one width. */
   const slotWords: Said[] = [statusOf("no_sound"), statusOf("mic"), statusOf("failed"), storageOf("urgent"), storageOf("full"), noticeOf(t("Voice note saved")), noticeOf(t("Recording saved"))];
   const said = ({ word, Icon }: Said) => <><Icon aria-hidden="true" /><span lang={urduText(word) ? "ur" : undefined}>{word}</span></>;
-  const retryWord = t("Retry");
+  const retryWord = t("Try again");
   const screens = model.screens ? screensButton(model.screens) : null;
   const call = model.call !== false;
   const keys = model.shortcuts ?? {};
@@ -671,7 +670,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
           <button type="button" className={`el-pill__assist${model.assistBusy ? " el-pill__assist--busy" : ""}`} data-testid="pill-assist" {...assistTipProps}
             aria-description={assistTip} aria-busy={model.assistBusy || undefined} aria-disabled={model.assistBusy || undefined}
             onClick={() => { if (!model.assistBusy) actions.onAssist?.(); }}>
-            {newNames() ? <Icons.HeadsetIcon aria-hidden="true" /> : <Icons.SparkleIcon aria-hidden="true" />}
+            <Icons.HeadsetIcon aria-hidden="true" />
             <span lang={urduText(assistWord) ? "ur" : undefined}>{assistWord}</span>
           </button>
         )}
@@ -714,7 +713,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
             <Icons.WarningIcon />
             <span className="el-pill-warning__text" dir="auto" lang={urduText(belowText) ? "ur" : undefined} title={belowWhole ?? undefined} {...tipFor(belowWhole ?? belowText)}>{belowText}</span>
           </span>
-          {model.problem?.retry && <Button size="sm" variant="quiet" onClick={actions.onRetry}>{retryWord}</Button>}
+          {model.problem?.retry && <Button size="sm" variant="quiet" lang={urduText(retryWord) ? "ur" : undefined} onClick={actions.onRetry}>{retryWord}</Button>}
         </div>
       )}
       {model.warning && (

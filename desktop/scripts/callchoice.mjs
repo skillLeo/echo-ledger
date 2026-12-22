@@ -9,7 +9,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1];
@@ -78,7 +78,7 @@ try {
           const name = `desktop-${tag}-${surface}-${design}-${theme}-${lang}`;
           const page = await browser.newPage({ viewport: { width: 1200, height: 1100 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
           page.on("pageerror", (e) => console.error(`${name}: ${e.message.split("\n")[0]}`));
-          const flags = design === "v2" ? `&uiflags=${FLAGS}` : "";
+          const flags = design === "v2" ? `&uiflags=${FLAGS},${LAUNCH_FLAGS}` : "";
           await page.goto(`${base}scripts/screens/index.html?screen=${screen}&theme=${theme}${lang === "ur" ? "&lang=ur" : ""}${flags}`);
           try {
             await page.waitForTimeout(900);

@@ -10,14 +10,16 @@ import kotlinx.coroutines.delay
  * Gets a live-caption token for a running recording (A5.1). A v1.1 server hands out caption tokens only for an open
  * session of the recording, so that session is opened first; a v1 server gets the old token request. Captions never
  * stop the recording: every refusal comes back as a reason for the caption bubble ([Why]). A server that queues new live
- * sessions (429 `streaming_busy`) is asked again after its Retry-After, while the bubble says "Connecting…"; [wait] is
- * the pause (a test's clock). With [terms] (the recording's captions), each token comes with the note its streams need to
- * say the Call Assistant session's names at their Begin ([Outcome.Token.names]).
+ * sessions (429 `streaming_busy`) is asked again after its wait ([SttCapacity.queueWaitMs], spread by up to
+ * [SttCapacity.QUEUE_SPREAD_MS]), for as long as the recording runs, while the bubble says "Starting…" (CA-A9: never a
+ * failure); [wait] is the pause (a test's clock). With [terms] (the recording's captions), each token comes with the
+ * note its streams need to say the Call Assistant session's names at their Begin ([Outcome.Token.names]).
  */
 class CaptionTokens(
     private val api: ApiClient,
     private val wait: suspend (Long) -> Unit = { delay(it) },
-    private val terms: AssistTerms? = null
+    private val terms: AssistTerms? = null,
+    private val spread: () -> Long = { kotlin.random.Random.nextLong(SttCapacity.QUEUE_SPREAD_MS + 1) }
 ) {
     /** Why captions are missing: the caption bubble says it in the screen's language (strings_v2_captions.xml). */
     enum class Why { BUDGET, SESSION_ENDED, UNAVAILABLE }
@@ -38,9 +40,9 @@ class CaptionTokens(
      * [existingSession] is a session already opened for this recording. [stillWanted] is checked before each request
      * and each wait (the recording still running); [language] is read before each request (the chip may change during
      * a wait); [onSession] gets the server session as soon as it opens, so a stop keeps it and a Discard deletes it;
-     * [onBusy] runs each time the server asks to wait (the caller shows "Connecting…"); [onClientGone] runs when the
-     * server no longer knows the selected client (the caller clears it in the settings) before the request is
-     * repeated without it.
+     * [onBusy] runs each time the server asks to wait (the caller shows "Starting…"); [fallback] asks for Soniox (CA-A9:
+     * AssemblyAI refused this recording's start as busy, and its two retries); [onClientGone] runs when the server no
+     * longer knows the selected client (the caller clears it in the settings) before the request is repeated without it.
      */
     suspend fun fetch(
         serverIsV1_1: Boolean,
@@ -51,12 +53,12 @@ class CaptionTokens(
         language: () -> String? = { open.language },
         onSession: (String) -> Unit = {},
         onBusy: () -> Unit = {},
+        fallback: Boolean = false,
         onClientGone: suspend () -> Unit
     ): Outcome {
         var clientId = open.clientId
         var sessionId = existingSession
         var retried = false
-        var busy = 0
         suspend fun openSession(): String =
             api.openSession(open.copy(clientId = clientId, language = language())).session.id.also(onSession)
         while (true) {
@@ -65,20 +67,21 @@ class CaptionTokens(
                 if (sessionId == null && serverIsV1_1) sessionId = openSession()
                 if (!stillWanted()) return Outcome.Abandoned(sessionId)
                 // Noted before the token is asked for: whether a Call Assistant session's names may be in it (V23-32).
-                val names = terms?.listen()
-                return Outcome.Token(api.sttToken("live_captions", channels, clientId, sessionId, language()), sessionId, names)
+                val names = terms?.listen(sessionId)
+                val token = api.sttToken("live_captions", channels, clientId, sessionId, language(), fallback = fallback)
+                return Outcome.Token(token, sessionId, names)
             } catch (e: ApiException) {
                 when {
                     e.code == "budget_exceeded" -> return Outcome.Refused(Why.BUDGET, sessionId)
 
                     e.code == "session_not_recording" -> return Outcome.Refused(Why.SESSION_ENDED, sessionId)
 
-                    // The server's queue of new live sessions: nothing was started, so wait as it says and ask again.
-                    e.code == "streaming_busy" && busy < BUSY_TRIES -> {
+                    // The server's queue of new live sessions: nothing was started, so wait as it says and ask again, for
+                    // as long as the recording runs (CA-A9: never a failure).
+                    e.code == "streaming_busy" -> {
                         if (!stillWanted()) return Outcome.Abandoned(sessionId)
-                        busy++
                         onBusy()
-                        wait(busyWaitMs(e.retryAfterSeconds))
+                        wait(SttCapacity.queueWaitMs(e) + spread())
                     }
 
                     e.code == "client_not_found" && !retried -> {
@@ -111,10 +114,12 @@ class CaptionTokens(
             Why.UNAVAILABLE -> R.string.v2_cap_notice_unavailable
         }
 
-        /** How often a queued start is asked again before captions say they are unavailable. */
-        const val BUSY_TRIES = 5
-
-        /** The wait the server asked for (its Retry-After, 2 s without one), between 1 s and a minute. */
-        fun busyWaitMs(retryAfterSeconds: Long?): Long = (retryAfterSeconds ?: 2L).coerceIn(1L, 60L) * 1_000L
+        /** The caption bubble's words while no stream is live (CA-A9, the desktop's), in the app's language. */
+        fun words(shown: SttCapacity.Shown): Int = when (shown) {
+            SttCapacity.Shown.Starting -> R.string.v2_cap_notice_starting
+            SttCapacity.Shown.Connecting -> R.string.v2_cap_notice_connecting
+            SttCapacity.Shown.Reconnecting -> R.string.v2_cap_notice_reconnecting
+            SttCapacity.Shown.Unavailable -> R.string.v2_cap_notice_unavailable
+        }
     }
 }

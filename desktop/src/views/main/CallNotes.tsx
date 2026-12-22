@@ -134,7 +134,7 @@ export function CallNotesSection({ sessionId, clientName, onSeek, notify }: {
       {error && (
         <div className="row small muted" role="status">
           <AlertIcon size={14} /><span>Couldn't load the call notes.</span>
-          <button type="button" className="btn text compact" aria-label="Retry loading the call notes" onClick={() => void load()}>Retry</button>
+          <button type="button" className="btn text compact" aria-label="Try loading the call notes again" onClick={() => void load()}>Try again</button>
         </div>
       )}
       {notes === null && (

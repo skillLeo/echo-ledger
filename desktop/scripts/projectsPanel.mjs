@@ -25,7 +25,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS as V2_FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS as V2_FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.env.PROJECTS_OUT ?? join(desktop, "..", "docs", "design", "screens", "desktop", "ux-09");
@@ -48,7 +48,7 @@ const openAt = async (width, lang, theme, extra = "") => {
   const page = await browser.newPage({ viewport: { width, height: HEIGHT }, colorScheme: theme, reducedMotion: "reduce" });
   // A busy machine serves the fixture slowly; the waits are for it to load, not a measure of anything.
   page.setDefaultTimeout(120_000);
-  await page.goto(`${base}scripts/screens/index.html?screen=projects&theme=${theme}&uiflags=${V2_FLAGS}&platform=macos&lights=1${lang === "ur" ? "&lang=ur" : ""}${extra}`);
+  await page.goto(`${base}scripts/screens/index.html?screen=projects&theme=${theme}&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}&platform=macos&lights=1${lang === "ur" ? "&lang=ur" : ""}${extra}`);
   const rail = page.locator('nav[data-nav="main"]');
   await rail.waitFor();
   await rail.getByRole("button", { name: /^Projects/ }).click();
@@ -159,7 +159,7 @@ try {
     const name = `after-files-1280-ur-${theme}`;
     const page = await browser.newPage({ viewport: { width: 1280, height: HEIGHT }, colorScheme: theme, reducedMotion: "reduce" });
     page.setDefaultTimeout(120_000);
-    await page.goto(`${base}scripts/screens/index.html?screen=projects&theme=${theme}&uiflags=${V2_FLAGS},v21_urdu&platform=macos&lights=1&applang=ur`);
+    await page.goto(`${base}scripts/screens/index.html?screen=projects&theme=${theme}&uiflags=${V2_FLAGS},${LAUNCH_FLAGS},v21_urdu&platform=macos&lights=1&applang=ur`);
     const rail = page.locator('nav[data-nav="main"]');
     await rail.waitFor();
     await rail.getByRole("button", { name: /^پروجیکٹس/ }).click();

@@ -1,7 +1,8 @@
 //! Get ready's voice notes (V23-22): the microphone goes to a temporary WAV file on this computer while the person speaks
 //! (click to start, Send to stop, at most the server's `voice_seconds`), which is uploaded to the prep and deleted at
-//! once: when it is sent, when the upload fails and on Cancel. Nothing of a note stays on this computer; the server reads
-//! it and deletes its own copy when its request ends (docs/API_ASSIST.md "Get ready").
+//! once: when it is sent, when the upload fails and on Cancel. A quick question's spoken answer is sent for its words
+//! alone (`voice-words`, 1.10.2): nothing is added to the prep. Nothing of a note stays on this computer; the server
+//! reads it and deletes its own copy when its request ends (docs/API_ASSIST.md "Get ready").
 
 use std::fs::File;
 use std::future::Future;
@@ -198,6 +199,19 @@ pub async fn send_to(app: &AppHandle, prep_id: &str, section: &str) -> AppResult
     let file = stop(recording).await?;
     let api = app.state::<crate::AppState>().api()?;
     send(file, |audio| async move { api.assist_prep_item_voice(prep_id, section, audio).await }).await
+}
+
+/// Send for its words: the note stops, its words come back for a field (a quick question's answer, `voice-words`) and
+/// its file is deleted. Nothing is added to the prep.
+pub async fn words_for(app: &AppHandle, prep_id: &str) -> AppResult<String> {
+    if !super::live::valid_id(prep_id) {
+        cancel();
+        return Err(AppError::msg("That prep can't be found."));
+    }
+    let recording = CURRENT.lock().unwrap_or_else(|p| p.into_inner()).take().ok_or_else(|| AppError::msg("No voice note is recording."))?;
+    let file = stop(recording).await?;
+    let api = app.state::<crate::AppState>().api()?;
+    send(file, |audio| async move { api.assist_prep_voice_words(prep_id, audio).await }).await
 }
 
 /// Cancel: the note stops and its file is deleted; nothing is sent.

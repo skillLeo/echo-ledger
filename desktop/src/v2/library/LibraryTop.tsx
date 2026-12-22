@@ -3,7 +3,6 @@
 // EchoLedger is for (calls, meetings or interviews), which adds that answer's step, with a sample recording to explore;
 // while the account is on its free Pro trial, a line above it says the days left. What needs the person is the sidebar's
 // Needs you now (PLAN_LIBRARY_FILTERS: it took the Library header's "6 need you" button's place).
-import { newNames } from "../../i18n/names";
 import { useEffect, useId, useState } from "react";
 import type { AppStatus, LibraryItem } from "../../lib/ipc";
 import { useReadyReport } from "../../views/main/ReadyCheck";
@@ -68,7 +67,7 @@ export type LibraryTopProps = {
 const useCases = (): readonly { id: UseCase; icon: IconType; title: string; line: string }[] => [
   { id: "calls", icon: Icons.PhoneIcon, title: t("Calls"), line: t("WhatsApp, phone and Zoom calls") },
   { id: "meetings", icon: Icons.UsersIcon, title: t("Meetings"), line: t("Teams, Meet and Zoom meetings") },
-  { id: "interviews", icon: newNames() ? Icons.BriefcaseIcon : Icons.SparkleIcon, title: t("Interviews"), line: t("Practice, and get ready for the real one") },
+  { id: "interviews", icon: Icons.BriefcaseIcon, title: t("Interviews"), line: t("Practice, and get ready for the real one") },
 ];
 
 /** The free Pro trial's line (plan.trial from the server, since 2.2): the days left, or that it ends today. */

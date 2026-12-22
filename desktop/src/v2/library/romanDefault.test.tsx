@@ -17,7 +17,7 @@ vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).
 
 const NOW = new Date(2026, 10, 17, 15, 0);
 const bilal = (views: ViewsSummary | null = null, extra: Partial<LibraryItem> = {}): LibraryItem => makeItem("bilal", {
-  title: "Bilal Qureshi", source_app: "whatsapp", source_app_label: "WhatsApp", started_at: new Date(2026, 10, 17, 11, 42).toISOString(),
+  title: "Bilal Usmani", source_app: "whatsapp", source_app_label: "WhatsApp", started_at: new Date(2026, 10, 17, 11, 42).toISOString(),
   duration_ms: 3_730_000, language: "ur", screen_count: 0,
   transcript: { final_status: "completed", final_transcript_id: "tr-bilal", live_available: false, preview: "السلام علیکم", views }, ...extra,
 });
@@ -42,7 +42,7 @@ async function open(item: LibraryItem, transcript = urduTranscript({ status: "re
   respond("transcript_detail", transcript);
   render(<LibraryV2 />);
   await act(flushAsync);
-  fireEvent.click(screen.getByRole("button", { name: "Bilal Qureshi" }));
+  fireEvent.click(screen.getByRole("button", { name: "Bilal Usmani" }));
   await act(flushAsync);
 }
 const tick = async (ms: number) => {
@@ -83,7 +83,7 @@ describe("copies in the view shown (U19)", () => {
     };
     expect(await pick("Copy with timestamps")).toMatch(/^\[0:00\] Me: Hello, yeh Sam hai\.\n\[0:12\] Bilal: Hi Sam, shukriya\./);
     const ai = await pick("Copy for AI");
-    expect(ai).toMatch(/^# Bilal Qureshi\n17 November 2026, 11:42 am · WhatsApp · 1:02:10\nPeople: Me, Bilal\nLanguage: Roman Urdu\n\nNote: \[\?word\]/);
+    expect(ai).toMatch(/^# Bilal Usmani\n17 November 2026, 11:42 am · WhatsApp · 1:02:10\nPeople: Me, Bilal\nLanguage: Roman Urdu\n\nNote: \[\?word\]/);
     expect(ai).toContain("Me: Hello, yeh Sam hai.");
     // The recording's ⋮ copies what the page shows, never a fresh read in another view.
     fireEvent.click(screen.getByRole("button", { name: "Recording actions" }));
@@ -129,7 +129,7 @@ describe("copies in the view shown (U19)", () => {
     render(<LibraryV2 />);
     await act(flushAsync);
     // From the selection bar's ⋮ (UX-22: Send to WhatsApp… left the row menu).
-    fireEvent.click(screen.getByRole("button", { name: "Bilal Qureshi" }), { metaKey: true });
+    fireEvent.click(screen.getByRole("button", { name: "Bilal Usmani" }), { metaKey: true });
     fireEvent.click(within(screen.getByRole("toolbar", { name: "Selected recordings" })).getByRole("button", { name: "More actions" }));
     fireEvent.click(menuItem("Send to WhatsApp…"));
     await act(flushAsync);

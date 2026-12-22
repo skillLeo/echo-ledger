@@ -4,6 +4,7 @@ import PillApp, { SCREEN_PRESS_WORDS, shareHideOf } from "./PillApp";
 import { callsOf, currentWindow, emitEvent, fail, flushAsync, listenerCount, resetTauriMock, respond, respondAll, respondWith, setWindowLabel } from "../../test/tauri";
 import { makeRecording, makeRecordingState, makeSettings, makeStatus } from "../../test/fixtures";
 import type { RecordingState } from "../../lib/ipc";
+import { oldNameNow } from "../../test/caFlags";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -1413,10 +1414,10 @@ describe("one layout for every recording (the new look)", () => {
     expect(pill).toHaveTextContent("Couldn't pause");
     expect(pill).not.toHaveTextContent("PermissionDenied");
     respond("pause_recording", undefined);
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await flushAsync();
     expect(callsOf("pause_recording")).toHaveLength(2);
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(pill).not.toHaveTextContent("Couldn't pause");
   });
 
@@ -1436,7 +1437,7 @@ describe("one layout for every recording (the new look)", () => {
     expect(pill).not.toHaveTextContent("Couldn't capture the screen");
     expect(pill).not.toHaveTextContent("disk full");
     respond("screens_set_automatic", makeRecordingState({ sourceApp: "zoom", screens: { on: true, reason: null, count: 3 } }));
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await flushAsync();
     expect(callsOf("screens_set_automatic")).toEqual([{ on: false }, { on: false }]);
     expect(pill).not.toHaveTextContent("Couldn't change automatic slides");
@@ -1448,7 +1449,7 @@ describe("one layout for every recording (the new look)", () => {
     await flushAsync();
     const summary = await screen.findByRole("button", { name: /Show the controls$/ });
     expect(summary).toHaveTextContent("No microphone: recording the other side only.");
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     await emitEvent("recording:state", makeRecordingState({ sourceApp: "whatsapp", deviceNote: null }));
     await flushAsync();
     expect(summary).not.toHaveTextContent("No microphone");
@@ -1464,7 +1465,7 @@ describe("one layout for every recording (the new look)", () => {
     const summary = await screen.findByRole("button", { name: /No sound is coming in\. Check the microphone\./ });
     expect(summary).toHaveTextContent("No sound coming in");
     expect(summary.querySelector(".el-pill__name--problem")).toHaveAttribute("title", "No sound is coming in. Check the microphone.");
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
   it("not hearing the other side is one calm line on the pill until it is heard again", async () => {
@@ -1576,7 +1577,7 @@ describe("the Live Assist button on a call's pill", () => {
     await renderPill(state);
     await emitEvent("pill:visibility", true);
     await flushAsync();
-    return screen.findByRole("button", { name: "Live Assist" });
+    return screen.findByRole("button", { name: oldNameNow("Live Assist") });
   };
 
   it("shows for a call while Live Assist is on for the person, and one click asks the core for the card", async () => {
@@ -1584,7 +1585,7 @@ describe("the Live Assist button on a call's pill", () => {
     fireEvent.click(await shown(call));
     await flushAsync();
     expect(callsOf("assist_open")).toHaveLength(1);
-    expect(screen.queryByText("Live Assist didn't start")).toBeNull();
+    expect(screen.queryByText(oldNameNow("Live Assist didn't start"))).toBeNull();
   });
 
   it("is not there for a voice note, nor when the core says Live Assist isn't on for the person", async () => {
@@ -1592,9 +1593,9 @@ describe("the Live Assist button on a call's pill", () => {
     await emitEvent("pill:visibility", true);
     await flushAsync();
     expect(await screen.findByTestId("recording-pill-v2")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Live Assist" })).toBeNull();
+    expect(screen.queryByRole("button", { name: oldNameNow("Live Assist") })).toBeNull();
     await emitEvent("recording:state", makeRecordingState({ recordingId: "note-1", mode: "mic_note", sourceApp: "voice_note", assistButton: true }));
-    expect(screen.queryByRole("button", { name: "Live Assist" })).toBeNull();
+    expect(screen.queryByRole("button", { name: oldNameNow("Live Assist") })).toBeNull();
   });
 
   it("a plan without Live Assist says the plan's own sentence under the pill with no Retry; a session asking on the card is no failure", async () => {
@@ -1606,23 +1607,23 @@ describe("the Live Assist button on a call's pill", () => {
     const before = face.textContent;
     expect(screen.getByTestId("pill-problem")).toHaveTextContent(sentence);
     expect(face.textContent, "the face as it was: the button stays under the pointer").toBe(before);
-    expect(screen.queryByRole("button", { name: "Retry" }), "a press again won't change the plan").toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" }), "a press again won't change the plan").toBeNull();
     // Its short row fits the closed window: the window never grows, so the captions and the card never move.
     expect(callsOf("pill_expanded").filter((c) => c.warning === true)).toEqual([]);
     // Another start under way, or this one stopped while it waited for the server's busy minute: nothing failed.
     for (const code of ["session_active", "assist_starting", "assist_start_stopped"]) {
       respondWith("assist_open", () => Promise.reject({ code, text: "x", message: "x" }));
-      fireEvent.click(screen.getByRole("button", { name: "Live Assist" }));
+      fireEvent.click(screen.getByRole("button", { name: oldNameNow("Live Assist") }));
       await flushAsync();
       expect(screen.queryByTestId("pill-problem"), code).toBeNull();
     }
     // Anything else: it didn't start, and Retry (in its row) tries again.
     fail("assist_open", "relay unavailable");
-    fireEvent.click(screen.getByRole("button", { name: "Live Assist" }));
+    fireEvent.click(screen.getByRole("button", { name: oldNameNow("Live Assist") }));
     await flushAsync();
-    expect(screen.getByTestId("pill-problem")).toHaveTextContent("Live Assist didn't start");
+    expect(screen.getByTestId("pill-problem")).toHaveTextContent(oldNameNow("Live Assist didn't start"));
     expect(face.textContent).toBe(before);
-    expect(within(screen.getByTestId("pill-problem")).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(within(screen.getByTestId("pill-problem")).getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
   it("the other side not heard is said in the face: the window never grows and the windows around the pill never move", async () => {
@@ -1678,6 +1679,6 @@ describe("the Live Assist button on a call's pill", () => {
     await flushAsync();
     expect(button).not.toHaveAttribute("aria-busy");
     await emitEvent("recording:state", { ...call, assistStarting: true });
-    expect(screen.getByRole("button", { name: "Live Assist" })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: oldNameNow("Live Assist") })).toHaveAttribute("aria-busy", "true");
   });
 });

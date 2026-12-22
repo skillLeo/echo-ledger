@@ -15,7 +15,7 @@ require_once __DIR__.'/../../Support/vendor_names.php';
  * The public Pricing page (since v2.1): on for every visitor while the classic site is on (echoledger.site.pricing),
  * Free, Pro and Business from Admin › Plans with their limits, prices in rupees in Pakistan and US dollars elsewhere
  * (a manual switch wins and is kept), a monthly/yearly switch, Business by contact outside Pakistan, the student offer
- * and the trial (marked "Coming soon" until they exist), a comparison table and an FAQ.
+ * and the trial (each left out while it is off, never "Coming soon"), a comparison table and an FAQ.
  */
 
 beforeEach(function (): void {
@@ -125,29 +125,30 @@ it('says Contact us for Business outside Pakistan', function () {
     expect(shownPrice((string) $this->get('/pricing?currency=pkr')->getContent(), 'business', 'pkr-month'))->toBe('Rs 12,499');
 });
 
-it('lists the student offer and the 7-day trial, each marked Coming soon while it is off', function () {
+it('lists the student offer and the 7-day trial only while each is on, never Coming soon', function () {
     config(['echoledger.site.trial.live' => false, 'echoledger.site.student_offer.live' => false]);
     $html = (string) $this->get('/pricing')->getContent();
-
-    expect($html)->toContain('30% off Pro')->toContain('university email')->toContain('7 days')
-        ->and(substr_count($html, 'Coming soon'))->toBe(2);
+    expect($html)->not->toContain('data-offer=')->not->toContain('class="pr-offers"')->not->toContain('30% off Pro')->not->toContain('Coming soon');
 
     // The trial is on by default (PR-H06), and Admin › Sign-up's switch wins over the config.
-    config(['echoledger.site.trial.live' => true]);
-    expect(substr_count((string) $this->get('/pricing')->getContent(), 'Coming soon'))->toBe(1);
+    config(['echoledger.site.trial.live' => true, 'echoledger.site.student_offer.live' => true]);
+    $html = (string) $this->get('/pricing')->getContent();
+    expect($html)->toContain('data-offer="student"')->toContain('30% off Pro')->toContain('university email')
+        ->toContain('data-offer="trial"')->toContain('7 days')->not->toContain('Coming soon');
     app(SettingsRepository::class)->set(Trials::SETTING, false);
-    expect(substr_count((string) $this->get('/pricing')->getContent(), 'Coming soon'))->toBe(2);
+    $html = (string) $this->get('/pricing')->getContent();
+    expect($html)->toContain('data-offer="student"')->not->toContain('data-offer="trial"')->not->toContain('Coming soon');
 });
 
 it('compares the plans in a table and answers the common questions', function () {
     $html = (string) $this->get('/pricing')->getContent();
 
     expect($html)->toContain('<table class="pr-compare"')->toContain('<th scope="col"')
-        ->toContain('Transcription minutes a month')->toContain('Live Assist during calls')->toContain('Interview practice')
+        ->toContain('Transcription minutes a month')->toContain(oldNameNow('Live Assist during calls'))->toContain('Interview practice')
         ->toContain('Storage')->toContain('Recordings kept')
         ->and(substr_count($html, '<details class="pr-faq-item"'))->toBeGreaterThanOrEqual(6)
         ->and($html)->toContain('href="'.route('site.refund').'"')
-        ->and($html)->toContain('What is Live Assist?')->not->toContain('Call Assistant');
+        ->and($html)->toContain(oldNameNow('What is Live Assist?'))->not->toContain(otherNameNow());
 
     // The assistant's new name once ca_names is on for everyone (V23-04): the row, the plans' lines and the FAQ.
     app(InterfaceFlags::class)->set(InterfaceFlags::CA_NAMES, true, 0, [], []);
@@ -181,6 +182,7 @@ describe('Call Assistant\'s counts in the comparison (V23-15, the ca_tiers flag,
         'Screen help (looks a month)', 'Best model', 'Project folder'];
 
     it('keeps the table as it was while ca_tiers is off, or on only for the admin\'s lists', function () use ($labels) {
+        app(InterfaceFlags::class)->set(InterfaceFlags::CA_TIERS, false, 0, [], [], 'off');
         $before = (string) $this->get('/pricing')->assertOk()->getContent();
         foreach ($labels as $label) {
             expect(comparisonRow($before, $label))->toBeNull();
@@ -197,6 +199,9 @@ describe('Call Assistant\'s counts in the comparison (V23-15, the ca_tiers flag,
 
     it('shows each plan\'s Get ready, Go deeper, looks, Best model and project folder once it is on for everyone', function () use ($labels) {
         app(InterfaceFlags::class)->set(InterfaceFlags::CA_TIERS, true, 0, [], []);
+        // With Screen help and the project folder on for everyone too (without them, the next test).
+        app(InterfaceFlags::class)->set(InterfaceFlags::CA_SCREEN_HELP, true, 0, [], []);
+        app(InterfaceFlags::class)->set('ca_project_folder', true, 0, [], []);
         $html = (string) $this->get('/pricing')->assertOk()->getContent();
 
         // Free, Pro and Business (shared by a team: each person their own), right after Interview practice.
@@ -221,6 +226,33 @@ describe('Call Assistant\'s counts in the comparison (V23-15, the ca_tiers flag,
             ->and(comparisonRow($html, 'Get ready (prepare from your files and voice notes)'))->toBe(['3', '12', '100 per person'])
             ->and(comparisonRow($html, 'Project folder'))->toBe([false, true, true]);
     });
+
+    it('leaves out Screen help and the project folder until their own flags are on for everyone', function () {
+        $flags = app(InterfaceFlags::class);
+        $flags->set(InterfaceFlags::CA_TIERS, true, 0, [], []);
+        $flags->set(InterfaceFlags::CA_SCREEN_HELP, false, 0, [], [], 'off');
+        $flags->set('ca_project_folder', false, 0, [], [], 'off');
+        $html = (string) $this->get('/pricing')->assertOk()->getContent();
+        expect(comparisonRow($html, 'Screen help (looks a month)'))->toBeNull()->and(comparisonRow($html, 'Project folder'))->toBeNull()
+            ->and(comparisonRow($html, 'Best model'))->toBe([false, false, true])
+            ->and(substr_count($html, '<th scope="row">'))->toBe(26);
+
+        // On for one person (and their workspace) only: the public page is everyone's, so they stay out.
+        $user = Fx::user();
+        $flags->set(InterfaceFlags::CA_SCREEN_HELP, false, 0, [(int) $user->current_workspace_id], [$user->id]);
+        $flags->set('ca_project_folder', false, 0, [(int) $user->current_workspace_id], [$user->id]);
+        $this->actingAs($user);
+        $html = (string) $this->get('/pricing')->assertOk()->getContent();
+        expect(comparisonRow($html, 'Screen help (looks a month)'))->toBeNull()->and(comparisonRow($html, 'Project folder'))->toBeNull();
+
+        // Each on for everyone: its own row.
+        $flags->set(InterfaceFlags::CA_SCREEN_HELP, true, 0, [], []);
+        $html = (string) $this->get('/pricing')->assertOk()->getContent();
+        expect(comparisonRow($html, 'Screen help (looks a month)'))->toBe(['5', '60', '200 per person'])->and(comparisonRow($html, 'Project folder'))->toBeNull();
+        $flags->set('ca_project_folder', true, 0, [], []);
+        $html = (string) $this->get('/pricing')->assertOk()->getContent();
+        expect(comparisonRow($html, 'Project folder'))->toBe([false, false, true])->and(substr_count($html, '<th scope="row">'))->toBe(28);
+    });
 });
 
 it('names no provider and uses none of the banned words', function () {
@@ -243,12 +275,12 @@ it('leads a paid plan in US dollars to Contact until card payments exist', funct
     preg_match('/<div class="pr-cta" data-show-currency="usd">(.*?)<\/div>/s', $card[0], $usd);
     preg_match('/<div class="pr-cta" data-show-currency="pkr" hidden>(.*?)<\/div>/s', $card[0], $pkr);
 
-    expect($usd[1])->toContain('href="'.route('site.contact').'"')->toContain('Get Pro')->toContain('Card payments coming soon')
-        ->and($pkr[1])->toContain('href="'.route('sign-up').'"')->not->toContain('Card payments coming soon');
+    expect($usd[1])->toContain('href="'.route('site.contact').'"')->toContain('Get Pro')->toContain('Write to us and we’ll help you pay.')
+        ->and($pkr[1])->toContain('href="'.route('sign-up').'"')->not->toContain('Write to us and we’ll help you pay.');
 
     config(['echoledger.site.card_payments' => true]);
     $later = (string) $this->get('/pricing?currency=usd')->getContent();
-    expect($later)->not->toContain('Card payments coming soon');
+    expect($later)->not->toContain('Write to us and we’ll help you pay.');
 });
 
 it('matches the prices the owner set: Pro Rs 2,999 / $12 a month, Rs 29,990 / $108 a year, Business Rs 12,499 a month', function () {
@@ -308,3 +340,17 @@ function shownPriceAny(string $html, string $plan, string $variant): ?string
 
     return trim(html_entity_decode($m[1]));
 }
+
+it('says Call Assistant, never Live Assist nor Coming soon, once the launch flags are on for everyone, in English and Urdu, on both site designs', function () {
+    foreach ([InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS] as $flag) {
+        app(InterfaceFlags::class)->set($flag, true, 0, [], []);
+    }
+    foreach ([false, true] as $v2) {
+        app(InterfaceFlags::class)->set('ui_v2.website', $v2, 0, [], []);
+        $english = (string) $this->get('/pricing?lang=en')->assertOk()->getContent();
+        $urdu = (string) $this->get('/pricing?lang=ur')->assertOk()->getContent();
+
+        expect($english)->toContain('Call Assistant')->not->toContain('Live Assist')->not->toContain('Coming soon')->not->toContain('coming soon')
+            ->and($urdu)->toContain(__('Call Assistant', [], 'ur'))->not->toContain(__('Live Assist', [], 'ur'))->not->toContain(__('Coming soon', [], 'ur'))->not->toContain(__('Card payments coming soon', [], 'ur'));
+    }
+});

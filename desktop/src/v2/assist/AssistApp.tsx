@@ -43,7 +43,9 @@ type Action =
   /** No question came for a long while (a lost connection): Next question may be pressed again. */
   | { type: "practice_wait_over" }
   /** I'm done or Make it English was pressed (V23-23): it waits for the relay's answer. */
-  | { type: "practice_waiting"; what: "feedback" | "english" };
+  | { type: "practice_waiting"; what: "feedback" | "english" }
+  /** Show on my phone pressed (V23-33): the card says so at once; the relay's `companion` follows. */
+  | { type: "phone_chosen"; on: boolean };
 
 /** How long Next question waits for a question before it may be pressed again (the relay's answer usually comes in seconds). */
 export const PRACTICE_WAIT_MS = 30_000;
@@ -66,6 +68,7 @@ export function reduce(state: CardState, a: Action): CardState {
     case "practice_wait_over":
       return state.practiceAsking || state.practiceWaiting ? { ...state, practiceAsking: false, practiceStuck: state.practiceAsking || state.practiceStuck, practiceWaiting: null } : state;
     case "practice_waiting": return { ...state, practiceWaiting: a.what, error: null };
+    case "phone_chosen": return { ...state, phone: a.on ? { offered: true, connected: state.phone?.connected ?? false } : null };
     default: return cardReducer(state, a);
   }
 }
@@ -274,6 +277,20 @@ export default function AssistApp() {
   if (!showing) return <div className="el-root el-embedded el-assist-root" />;
   // CA-A2: the card v2 (Natural first, fewer buttons) while `ca_card_v2` is on; the card before it otherwise.
   const Card = ui.flags.ca_card_v2 ? AssistCardV2 : AssistCard;
+  // Show on my phone (V23-33): in ⋯ while `ca_phone_view` is on and the session's relay takes it, until the call ends;
+  // with the flag turned off, only while the phone still shows the call (the core stops it; the item can too). A
+  // refusal takes it back and says why.
+  const phoneMenu = state.phoneTakes && !state.phoneOff && !state.ended && (ui.flags.ca_phone_view || !!state.phone) ? {
+    on: !!state.phone,
+    onToggle: () => {
+      const on = !state.phone;
+      dispatch({ type: "phone_chosen", on });
+      void assist.phoneView(on).catch((e) => {
+        dispatch({ type: "phone_chosen", on: !on });
+        dispatch({ type: "local_error", text: failureText(e) });
+      });
+    },
+  } : null;
   // The feature's name: Call Assistant with `ca_names` (D1), Live Assist before it.
   const featureName = ui.flags.ca_names ? t("Call Assistant") : t("Live Assist");
   if (beginner) {
@@ -349,6 +366,7 @@ export default function AssistApp() {
         reveal={reveal} helpWaiting={helpWaiting} name={featureName} names={!!ui.flags.ca_names}
         screenHelp={screenHelp.shown || screenHelp.afterCall ? <ScreenHelpPanel {...screenHelp.props} /> : null}
         screenHelpMenu={screenHelp.shown ? { on: screenHelp.on, onToggle: screenHelp.toggle } : null}
+        phoneMenu={phoneMenu}
         actions={{
           onCopy: (text: string) => run(() => navigator.clipboard.writeText(text)),
           registerEscape,

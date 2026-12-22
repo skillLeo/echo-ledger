@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 use App\Models\CaptureSession;
 use App\Models\Device;
+use App\Models\Plan;
 use App\Models\User;
+use App\Services\InterfaceFlags;
 use App\Services\RetentionPolicy;
 use App\Services\SettingsRepository;
 use App\Services\Usage\StreamingGrants;
@@ -93,4 +95,75 @@ function grantStreaming(Device $device, int $hoursAgo = 47): void
     Carbon::setTestNow(now()->subHours($hoursAgo));
     app(StreamingGrants::class)->note($device);
     Carbon::setTestNow($now);
+}
+
+/**
+ * The Free plan as it was before the launch's values (and as an admin may set it back, docs/ADMIN_GUIDE.md "Launch
+ * values"): no minutes of the server's engines and no Transcription on EchoLedger, so transcripts come from the
+ * person's own Groq key or the computer. For the tests of that path; a fresh install's Free has 120 minutes made on
+ * the server (2027_01_29_000001).
+ */
+function freeOnOwnKey(): void
+{
+    $free = Plan::query()->where('key', Plan::FREE)->firstOrFail();
+    $free->forceFill(['monthly_minutes' => 0, 'engines' => ['own_groq', 'on_device'], 'features' => [...(array) $free->features, 'platform_transcription' => false],
+        'description' => 'Record, organise, search and share. Transcripts with your own free Groq key, or on your computer.'])->save();
+}
+
+/**
+ * Whether this is the flags-on run (TEST_FLAGS_ON=ca_, tests/TestCase.php): every Call Assistant flag on for everyone,
+ * as at launch. A test of the flags' own defaults skips in it: `->skip(fn (): bool => flagsOnRun(), FLAGS_ON_RUN)`.
+ */
+function flagsOnRun(): bool
+{
+    return in_array(InterfaceFlags::CA_NAMES, flagsOnInRun(), true);
+}
+
+/**
+ * The flags this run turns on for everyone before each test (TEST_FLAGS_ON, a prefix: `ca_` is every Call Assistant
+ * flag); none in a normal run.
+ *
+ * @return list<string>
+ */
+function flagsOnInRun(): array
+{
+    $prefix = (string) getenv('TEST_FLAGS_ON');
+
+    return $prefix === '' ? [] : array_values(array_filter(InterfaceFlags::names(), fn (string $flag): bool => str_starts_with($flag, $prefix)));
+}
+
+const FLAGS_ON_RUN = 'a test of the flags\' defaults: every Call Assistant flag is on in the flags-on run';
+
+/**
+ * [$old], words written with the assistant's old name, as the page says them now: the same while ca_names is off, the
+ * new name once the owner turns it on for everyone (the flags-on run, and launch): Live Assist → Call Assistant,
+ * لائیو اسسٹ → کال اسسٹنٹ, and the website's link Interview coach → Call Assistant when [$site] (AssistName::site).
+ */
+function oldNameNow(string $old, bool $site = false): string
+{
+    if (! app(InterfaceFlags::class)->forEveryone(InterfaceFlags::CA_NAMES)) {
+        return $old;
+    }
+
+    return strtr($old, ['Live Assist' => 'Call Assistant', 'لائیو اسسٹ' => 'کال اسسٹنٹ', ...($site ? ['Interview coach' => 'Call Assistant'] : [])]);
+}
+
+/** The name the pages must not say now: Call Assistant while ca_names is off for everyone, else Live Assist. */
+function otherNameNow(): string
+{
+    return oldNameNow('Live Assist') === 'Live Assist' ? 'Call Assistant' : 'Live Assist';
+}
+
+/**
+ * The rows a page shows now that only [$flag] adds: [$rows] once the owner turns it on for everyone (the flags-on run,
+ * and launch), none before.
+ *
+ * @template T
+ *
+ * @param  list<T>  $rows
+ * @return list<T>
+ */
+function rowsNow(string $flag, array $rows): array
+{
+    return app(InterfaceFlags::class)->forEveryone($flag) ? $rows : [];
 }

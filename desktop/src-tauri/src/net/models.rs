@@ -660,8 +660,9 @@ pub struct AudioSpec {
     pub frame_ms: u32,
 }
 
-/// One streaming credential (docs/API.md "POST /api/stt/token"). Contains short-lived tokens only.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+/// One streaming credential (docs/API.md "POST /api/stt/token"). Contains short-lived tokens only, in its address
+/// (AssemblyAI, ElevenLabs) or its first message (Soniox's key): its Debug leaves both out, so no log ever holds one.
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Grant {
     pub channel: String,
     pub transport: String,
@@ -675,6 +676,20 @@ pub struct Grant {
     pub audio: Option<AudioSpec>,
     #[serde(default)]
     pub init_messages: Vec<serde_json::Value>,
+}
+
+impl std::fmt::Debug for Grant {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Grant")
+            .field("channel", &self.channel)
+            .field("transport", &self.transport)
+            .field("protocol", &self.protocol)
+            .field("ws_url", &self.ws_url.as_ref().map(|_| "…"))
+            .field("max_session_seconds", &self.max_session_seconds)
+            .field("audio", &self.audio)
+            .field("init_messages", &self.init_messages.len())
+            .finish()
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

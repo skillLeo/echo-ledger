@@ -6,7 +6,7 @@
 // at once, so nothing waits to be saved. Its buttons keep their places while it records: Cancel where Attach was, Send
 // where Send is. The limits come from the server, never from here.
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
-import { lineDir, t } from "../../i18n";
+import { fieldDir, lineDir, t } from "../../i18n";
 import type { LibraryFile, PrepItem, PrepSection } from "../../lib/ipc";
 import { Button, Icon, Icons, Menu, type MenuItem } from "../components";
 import { bubbleLines, clock, lookOf, pastedPictureName, type BoxSpec, type BubbleLook } from "./prep";
@@ -111,25 +111,35 @@ function Bubble({ item, boxes, actions, editing, onEditing }: {
  * A voice note being recorded: Cancel, its time (and the plan's longest when known) with the microphone's level, Send.
  * Cancel and Send sit where Attach and Send sit when it doesn't record, so nothing moves under the pointer.
  */
-export function RecordingBar({ recording, longest, busy, onCancel, onSend }: {
+export function RecordingBar({ recording, longest, busy, onCancel, onSend, answer = false }: {
   recording: Recording;
   longest: number | null;
   busy: boolean;
   onCancel: () => void;
   onSend: () => void;
+  /** A quick question's spoken answer: only its words come back, so the bar names an answer, never a voice note. */
+  answer?: boolean;
 }) {
+  const time = clock(recording.seconds);
+  // An answer's bar stands where its field was: the keyboard goes to its Done as it shows.
+  const done = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (answer) done.current?.focus();
+  }, [answer]);
   return (
     <>
-      <Button variant="quiet" icon={Icons.CloseIcon} aria-label={t("Cancel the voice note")} disabled={busy} onClick={onCancel} />
+      <Button variant="quiet" icon={Icons.CloseIcon} aria-label={answer ? t("Cancel") : t("Cancel the voice note")} disabled={busy} onClick={onCancel} />
       <span className="el-box__recording">
         <span className="el-box__dot" aria-hidden="true" />
         {/* A timer: read when asked, not every second; the times in their own order in Urdu too. */}
-        <span className="el-tabular" role="timer" dir="ltr" aria-label={t("Recording a voice note, :time", { time: clock(recording.seconds) })}>
-          {clock(recording.seconds)}{longest ? ` / ${clock(longest)}` : ""}
+        <span className="el-tabular" role="timer" dir="ltr" aria-label={answer ? t("Recording your answer, :time", { time }) : t("Recording a voice note, :time", { time })}>
+          {time}{longest ? ` / ${clock(longest)}` : ""}
         </span>
         <span className="el-box__level" aria-hidden="true"><span style={{ inlineSize: `${Math.round(Math.min(1, Math.max(0, recording.level)) * 100)}%` }} /></span>
       </span>
-      <Button variant="primary" icon={Icons.SendIcon} directional aria-label={t("Send the voice note")} loading={busy} onClick={onSend} />
+      {/* An answer's words take a moment to read: the button says so while it waits. */}
+      <Button ref={done} variant="primary" icon={answer ? Icons.CheckIcon : Icons.SendIcon} directional={!answer} loading={busy} onClick={onSend}
+        aria-label={answer ? (busy ? t("Reading your answer…") : t("Done")) : t("Send the voice note")} />
     </>
   );
 }
@@ -218,11 +228,13 @@ export function Composer({ spec, items, boxes, actions, recording, otherRecordin
           <RecordingBar recording={recording} longest={longest ?? null} busy={busy} onCancel={actions.voiceCancel} onSend={() => void actions.voiceSend()} />
         ) : (
           <>
-            <Button variant="quiet" icon={Icons.AttachIcon} aria-label={t("Attach a file to :box", { box: t(spec.label) })} disabled={busy}
+            {/* The paperclip says Attach and the mic Voice note, as the web's (its box's region names which box); empty, the
+                box reads as the window does (fieldDir), so an Urdu placeholder starts at the right and keeps its parts in order. */}
+            <Button variant="quiet" icon={Icons.AttachIcon} aria-label={t("Attach")} title={t("Attach")} disabled={busy}
               onClick={() => void actions.attach(spec.section)} />
-            <textarea ref={field} className="el-box__field" rows={1} dir="auto" value={text} placeholder={t(spec.placeholder)}
+            <textarea ref={field} className="el-box__field" rows={1} dir={fieldDir(text, t(spec.placeholder))} value={text} placeholder={t(spec.placeholder)}
               aria-label={t(spec.label)} aria-describedby={hintId} onChange={(e) => setText(e.target.value)} onKeyDown={keyDown} onPaste={paste} />
-            <Button variant="quiet" icon={Icons.MicIcon} aria-label={t("Record a voice note for :box", { box: t(spec.label) })} disabled={busy || otherRecording}
+            <Button variant="quiet" icon={Icons.MicIcon} aria-label={t("Voice note")} title={t("Voice note")} disabled={busy || otherRecording}
               onClick={() => void actions.voiceStart(spec.section)} />
             <Button variant="primary" icon={Icons.SendIcon} directional aria-label={t("Send")} disabled={!text.trim()} loading={busy && !!text.trim()} onClick={() => void send()} />
           </>

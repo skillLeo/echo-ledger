@@ -8,7 +8,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "assist-active");
@@ -25,7 +25,7 @@ try {
     const name = `card-${lang}`;
     const page = await browser.newPage({ viewport: { width: 560, height: 440 }, reducedMotion: "reduce", deviceScaleFactor: 2 });
     const urdu = lang === "ur" ? ",v21_urdu&lang=ur&applang=ur" : "";
-    await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-active&uiflags=${FLAGS}${urdu}`);
+    await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-active&uiflags=${FLAGS},${LAUNCH_FLAGS}${urdu}`);
     const card = page.locator("[data-testid=assist-card]").first();
     await card.waitFor({ timeout: 60_000 });
     await page.evaluate(() => document.fonts.ready);

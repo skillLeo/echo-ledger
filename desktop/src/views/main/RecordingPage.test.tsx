@@ -134,7 +134,7 @@ describe("Call notes of a client's recording", () => {
     const notes = within(detail()).getByRole("region", { name: "Call notes" });
     expect(within(notes).getByText("Couldn't load the call notes.")).toBeInTheDocument();
     respond("session_notes", { data: NOTES });
-    fireEvent.click(within(notes).getByRole("button", { name: "Retry loading the call notes" }));
+    fireEvent.click(within(notes).getByRole("button", { name: "Try loading the call notes again" }));
     expect(await within(notes).findByText("Build on Laravel")).toBeInTheDocument();
   });
 });

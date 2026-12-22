@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Filament\Support\SettingsContext;
+use App\Support\Brand;
 use Illuminate\Support\Carbon;
 
 /*
@@ -67,4 +68,11 @@ it('says the recording page\'s meta line in Urdu: edited, and the views being ma
 
 it('shows where focus is in the transcript\'s Find field (its box takes the ring the field leaves out)', function () {
     expect(settingsValuesPage($this, 'en', $this->pages['recording']))->toContain('.el-player .el-find:focus-within { outline: 2px solid var(--el-focus)');
+});
+
+it('names every feature of Settings › Plan\'s comparison in Urdu, the brand\'s too', function () {
+    $urdu = str_replace(["\u{2066}", "\u{2067}", "\u{2068}", "\u{2069}"], '', settingsValuesPage($this, 'ur', '/app/settings/plan'));
+    expect($urdu)->toContain('data-setting="plan.feature.platform_transcription"')
+        ->toContain(Brand::fill(__('Transcription on {brand}', [], 'ur')))->not->toContain('Transcription on '.Brand::name());
+    expect(settingsValuesPage($this, 'en', '/app/settings/plan'))->toContain('Transcription on '.Brand::name());
 });

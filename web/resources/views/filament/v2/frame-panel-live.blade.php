@@ -1,5 +1,5 @@
 {{--
-    Live's panel (docs/PLAN_NAV_3_LEVELS.md section 3): Call recording (in the phone and computer apps), Call Assistant
+    Assistant's panel (Live's until the launch polish; docs/PLAN_NAV_3_LEVELS.md section 3): Call recording (in the phone and computer apps), Call Assistant
     (Upcoming, Past reports, Practice) where the person has it, and the apps' live tools, each on the Live page.
 --}}
 @foreach (\App\Filament\Support\NavFrame::livePanel() as $group)

@@ -10,7 +10,7 @@ vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).c
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
 const ITEMS = [
-  makeItem("bilal", { title: "Bilal Qureshi · Qureshi Textiles", source_app: "whatsapp", started_at: "2026-11-17T06:42:00Z",
+  makeItem("bilal", { title: "Bilal Usmani · Qureshi Textiles", source_app: "whatsapp", started_at: "2026-11-17T06:42:00Z",
     transcript: { final_status: "completed", final_transcript_id: "t1", live_available: false, preview: "Payment terms for the March shipment" } }),
   makeItem("voice", { title: "Voice note", source_app: "voice_note", started_at: "2026-11-17T04:18:00Z", status: "uploaded",
     transcript: { final_status: null, final_transcript_id: null, live_available: false, preview: null } }),
@@ -63,7 +63,7 @@ describe("HomeV2", () => {
     expect(within(needs).getByRole("button", { name: "1 recording didn't upload" })).toBeInTheDocument();
     expect(within(needs).getByRole("button", { name: "1 short call was skipped in the last day" })).toBeInTheDocument();
 
-    fireEvent.click(within(screen.getByRole("list", { name: "Recent recordings" })).getByRole("button", { name: "Bilal Qureshi · Qureshi Textiles" }));
+    fireEvent.click(within(screen.getByRole("list", { name: "Recent recordings" })).getByRole("button", { name: "Bilal Usmani · Qureshi Textiles" }));
     expect(p.onOpenRecording).toHaveBeenCalledWith("bilal");
     expect(screen.getByRole("progressbar", { name: "Minutes used" })).toHaveAttribute("aria-valuetext", "212 of 300 minutes used this month");
   });

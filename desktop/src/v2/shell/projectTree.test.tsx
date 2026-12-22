@@ -13,7 +13,7 @@ vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).c
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
 const PROJECTS: SidebarProject[] = [
-  { id: "m", name: "Mehran Foods" },
+  { id: "m", name: "Kestrel Foods" },
   { id: "q", name: "Qureshi Textiles", pinned: true },
   { id: "q1", name: "March order", parent_id: "q" },
   { id: "q2", name: "Audit", parent_id: "q" },
@@ -34,9 +34,9 @@ describe("the projects in the sidebar", () => {
   it("DT-LIB-123: pinned first, then by name, subfolders under their project; a project opens and is marked", () => {
     const open = vi.fn();
     show(open, "q1");
-    expect(names()).toEqual(["Qureshi Textiles", "Audit", "2026", "March order", "Mehran Foods"]);
+    expect(names()).toEqual(["Qureshi Textiles", "Audit", "2026", "March order", "Kestrel Foods"]);
     expect(within(tree()).getByRole("button", { name: "March order" })).toHaveAttribute("aria-current", "page");
-    fireEvent.click(within(tree()).getByRole("button", { name: "Mehran Foods" }));
+    fireEvent.click(within(tree()).getByRole("button", { name: "Kestrel Foods" }));
     expect(open).toHaveBeenCalledWith("m");
     // Every project takes dropped recordings.
     expect(within(tree()).getByRole("button", { name: "2026" }).closest("[data-drop-project]")).toHaveAttribute("data-drop-project", "q2a");
@@ -47,12 +47,12 @@ describe("the projects in the sidebar", () => {
   it("DT-NAV-016: a project's folders fold and stay folded after a restart", () => {
     show();
     fireEvent.click(within(tree()).getByRole("button", { name: "Fold Qureshi Textiles's folders" }));
-    expect(names()).toEqual(["Qureshi Textiles", "Mehran Foods"]);
+    expect(names()).toEqual(["Qureshi Textiles", "Kestrel Foods"]);
     expect(within(tree()).getByRole("button", { name: "Show Qureshi Textiles's folders" })).toHaveAttribute("aria-expanded", "false");
     expect(JSON.parse(localStorage.getItem(FOLDS_KEY)!)).toEqual(["q"]);
     cleanup();
     show();
-    expect(names()).toEqual(["Qureshi Textiles", "Mehran Foods"]);
+    expect(names()).toEqual(["Qureshi Textiles", "Kestrel Foods"]);
     fireEvent.click(within(tree()).getByRole("button", { name: "Show Qureshi Textiles's folders" }));
     expect(names()).toContain("Audit");
     expect(JSON.parse(localStorage.getItem(FOLDS_KEY)!)).toEqual([]);

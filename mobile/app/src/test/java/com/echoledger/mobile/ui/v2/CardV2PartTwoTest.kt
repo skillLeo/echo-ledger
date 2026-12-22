@@ -307,6 +307,21 @@ class CardV2PartTwoTest : ScreenTest() {
         }
     }
 
+    /** Go deeper used up, for the month or for this call (the relay says the same for both): "for now", in the owner's words. */
+    @Test
+    fun `go deeper used up says it is for now and fast answers continue`() {
+        card(AssistCard.reduce(answered(), AssistMessage.UpgradeHint("deeper_used_up", "standard", null)))
+        compose.onNodeWithText("Go deeper is used up for now. Fast answers continue.").assertExists()
+        compose.onNodeWithText("See plans").assertExists()
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "ur-ldrtl-w411dp-h2400dp-mdpi")
+    fun `go deeper used up in urdu is for now too`() {
+        card(AssistCard.reduce(answered(), AssistMessage.UpgradeHint("deeper_used_up", "standard", null)))
+        compose.onNodeWithText("گہرائی میں فی الحال ختم ہو گیا ہے۔ تیز جوابات جاری رہیں گے۔").assertExists()
+    }
+
     /**
      * The minutes line comes just before captions only (the relay sends it first): it shows there too, and is the card's
      * reason; the captions-only note waits until it goes.

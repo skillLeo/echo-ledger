@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties } from "react";
 import { useUiFlags } from "../../v2/flags";
-import { newNames, setNewNames } from "../../i18n/names";
+import { setNewNames } from "../../i18n/names";
 import { announceReady, api, errorMessage, listenTo, subscribeCaptions, type CaptionEvent, type CaptionSize, type CaptionStyle, type ResizeEdge, type TranscriptionLanguage } from "../../lib/ipc";
 import { LANGUAGE_OPTIONS, languageLabel, menuLabel, normalizeLanguage } from "../../lib/languages";
 import { useHitRegions } from "../../lib/hitRegions";
 import { useEscape } from "../../lib/callChoice";
 import { useConcealed } from "../../lib/privacy";
 import { ShareLine, WindowShareBadge, frameOf, useShareToggle } from "../../components/ShareVisibility";
-import { CloseIcon, CopyIcon, GripIcon, LucideHeadsetIcon as HeadsetIcon, SparkleIcon } from "../../components/Icons";
+import { CloseIcon, CopyIcon, GripIcon, LucideHeadsetIcon as HeadsetIcon } from "../../components/Icons";
 import { assistButtonFailure } from "../../lib/assistButton";
 import { MoreIcon } from "../../components/ControlIcons";
 import { ResizeHandles } from "../../components/ResizeHandles";
@@ -137,6 +137,8 @@ export default function OverlayApp() {
   // Where the stream stands, in the main window's language; the window keeps its own layout for the captions.
   useKeptLanguage({ root: false });
   const { t } = useT();
+  /** Who speaks, in the window's words: the core names the two channels in English ("Me", "Client"; audio/types.rs). */
+  const whoSays = (channel: number | string) => (Number(channel) === 2 ? t("Client") : t("Me"));
   // V23-02: the Call Assistant's names on the captions while `ca_names` is on.
   const [ui] = useUiFlags(true, "captions", false);
   setNewNames(!!ui.flags.ca_names);
@@ -412,7 +414,7 @@ export default function OverlayApp() {
           {assist && (
             <button type="button" className={`overlay-assist${assistBusy ? " overlay-assist--busy" : ""}`} data-hit={hit} title={assistTip} aria-description={assistTip}
               aria-busy={assistBusy || undefined} aria-disabled={assistBusy || undefined} onClick={openAssist}>
-              {newNames() ? <HeadsetIcon size={16} /> : <SparkleIcon size={13} />}
+              <HeadsetIcon size={16} />
               <span lang={urdu(t("Live Assist"))}>{t("Live Assist")}</span>
             </button>
           )}
@@ -456,16 +458,16 @@ export default function OverlayApp() {
           {missing && <div className="caption-line small caption-message" data-testid="caption-missing">{missing}</div>}
           {state.lines.length === 0 && partials.length === 0 && !state.message && <div className="caption-line partial">{t("Listening…")}</div>}
           {state.lines.map((line) => (
-            <div className={`caption-line ch-${line.channel === 2 ? 2 : 1}`} key={line.id}><span className={`who spk-${line.channel === 2 ? 2 : 1}`}>{line.speaker}</span>{line.text}</div>
+            <div className={`caption-line ch-${line.channel === 2 ? 2 : 1}`} key={line.id}><span className={`who spk-${line.channel === 2 ? 2 : 1}`}>{whoSays(line.channel)}</span>{line.text}</div>
           ))}
           {partials.map(([channel, text]) => (
-            <div className={`caption-line partial ch-${channel === "2" ? 2 : 1}`} key={`p${channel}`}><span className={`who spk-${channel === "2" ? 2 : 1}`}>{channel === "2" ? "Client" : "Me"}</span>{text}</div>
+            <div className={`caption-line partial ch-${channel === "2" ? 2 : 1}`} key={`p${channel}`}><span className={`who spk-${channel === "2" ? 2 : 1}`}>{whoSays(channel)}</span>{text}</div>
           ))}
           {/* Where the live stream stands, below the newest words: the window follows them, so it is always in view. */}
           {state.message && (
             <div className="caption-line small caption-message caption-calm" data-testid="caption-stream" dir="auto">
               {t(state.message)}
-              {state.retry && <button type="button" className="caption-retry" onClick={() => api.retryCaptions().catch(() => undefined)}>{t("Retry")}</button>}
+              {state.retry && <button type="button" className="caption-retry" onClick={() => api.retryCaptions().catch(() => undefined)}>{t("Try again")}</button>}
             </div>
           )}
         </div>

@@ -92,7 +92,7 @@ final class SitePricing
             $cards[] = [
                 'key' => $plan->key,
                 'name' => $plan->name,
-                'description' => $description === null ? null : __($description),
+                'description' => $description === null ? null : Brand::fill(__($description)),
                 'everything' => $below !== null && $below->key !== Plan::FREE && ! str_starts_with((string) $plan->description, 'Everything in') ? $below->name : null,
                 'lines' => $lines,
                 'limits' => self::limits($plan),
@@ -162,7 +162,9 @@ final class SitePricing
     /**
      * Since V23-15: Call Assistant's rows for the pricing table and the plan page's matrix, from each plan's own counts
      * (Admin › Plans, else config/assist.php): Get ready and Go deeper a month, screen help's looks, the Best model and the
-     * project folder. A plan shared by a team says "per person": each person has their own counts.
+     * project folder. A plan shared by a team says "per person": each person has their own counts. Screen help and the
+     * project folder show only while ca_screen_help and ca_project_folder are on for everyone: no plan offers what
+     * nobody can use yet.
      *
      * @param  list<Plan>  $plans
      * @return list<array{label: string, values: list<string|bool>}>
@@ -178,16 +180,19 @@ final class SitePricing
 
             return self::shared($plan) ? __(':count per person', ['count' => number_format($value)]) : number_format($value);
         };
+        $flags = app(InterfaceFlags::class);
         $rows = [];
         foreach ([
             'prep_builds' => __('Get ready (prepare from your files and voice notes)'),
             'deeper_units' => __('Go deeper (fuller answers from a stronger model)'),
-            'screen_looks' => __('Screen help (looks a month)'),
+            ...($flags->forEveryone(InterfaceFlags::CA_SCREEN_HELP) ? ['screen_looks' => __('Screen help (looks a month)')] : []),
         ] as $key => $label) {
             $rows[] = ['label' => $label, 'values' => array_map(fn (Plan $plan): string|false => $count($plan, $key), $plans)];
         }
         $rows[] = ['label' => __('Best model'), 'values' => array_map(fn (Plan $plan): bool => in_array('best', AssistPlans::config($plan->key, $plan)['tiers'], true), $plans)];
-        $rows[] = ['label' => __('Project folder'), 'values' => array_map(fn (Plan $plan): bool => in_array('project_folder', AssistPlans::config($plan->key, $plan)['features'], true), $plans)];
+        if ($flags->forEveryone('ca_project_folder')) {
+            $rows[] = ['label' => __('Project folder'), 'values' => array_map(fn (Plan $plan): bool => in_array('project_folder', AssistPlans::config($plan->key, $plan)['features'], true), $plans)];
+        }
 
         return $rows;
     }

@@ -7,7 +7,7 @@
 // of this call's answers with Copy all. Errors read from hintCodes.ts. Off, nothing of it is on the card. Drawn from
 // props only (useScreenHelp feeds it), so the screenshots and the tests draw it as the card does.
 import { useId, useRef, useState, type FormEvent } from "react";
-import { lineDir, t, tc } from "../../../i18n";
+import { fieldDir, lineDir, t, tc } from "../../../i18n";
 import { formatTime } from "../../../lib/format";
 import { LucideFolderInputIcon } from "../../../components/Icons";
 import { Button, Icon, Icons, Segmented } from "../../components";
@@ -340,7 +340,7 @@ function Folder({ state, locked, planSaid = false, hits, changes, shown, actions
         <>
           <div className="el-input el-search" role="search">
             <label htmlFor={id} className="el-visually-hidden">{t("Search files")}</label>
-            <input id={id} dir="auto" value={query} placeholder={t("File name or code")}
+            <input id={id} dir={fieldDir(query, t("File name or code"))} value={query} placeholder={t("File name or code")}
               onChange={(e) => { setQuery(e.target.value); actions.onSearch(e.target.value); }} />
           </div>
           {hits && (
@@ -371,6 +371,7 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
   const [menu, setMenu] = useState(false);
   const [question, setQuestion] = useState("");
   const questionId = useId();
+  const askHint = state.window ? t("Ask about this window (optional)") : t("Ask for code, SQL or logic");
   const latest = answers.list[answers.list.length - 1] ?? null;
   // What the running request is: a new look (the line to say shows at once, in the last answer's place) or a chip asked
   // about the last one (that answer stays, a better one is coming). A look started by its keys is a look too.
@@ -489,8 +490,7 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
       {!hidden && (
         <form className="el-input el-sh__ask" onSubmit={look}>
           <label htmlFor={questionId} className="el-visually-hidden">{state.window ? t("Ask about this window") : t("Ask for code, SQL or logic")}</label>
-          <input id={questionId} dir="auto" value={question} onChange={(e) => setQuestion(e.target.value)}
-            placeholder={state.window ? t("Ask about this window (optional)") : t("Ask for code, SQL or logic")} />
+          <input id={questionId} dir={fieldDir(question, askHint)} value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={askHint} />
         </form>
       )}
       {state.looks_left != null && <p className="el-caption" role="status">{tc(":count screen look left|:count screen looks left", state.looks_left)}</p>}

@@ -14,7 +14,7 @@ vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).c
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
 const ITEM: LibraryItem = makeItem("bilal", {
-  title: "Bilal Qureshi", started_at: "2026-11-17T06:42:00Z", duration_ms: 100_000,
+  title: "Bilal Usmani", started_at: "2026-11-17T06:42:00Z", duration_ms: 100_000,
   transcript: { final_status: "completed", final_transcript_id: "tr-1", live_available: false, preview: "Hello" },
 });
 const SEGMENTS = [
@@ -34,7 +34,7 @@ describe("the waveform", () => {
     respond("transcript_detail", makeTranscript({ id: "tr-1", segments: SEGMENTS }));
     render(<LibraryV2 />);
     await act(flushAsync);
-    fireEvent.click(screen.getByRole("button", { name: /^Bilal Qureshi/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Bilal Usmani/ }));
     await act(flushAsync);
     const wave = screen.getByTestId("waveform");
     expect(wave).toHaveAttribute("aria-hidden", "true");

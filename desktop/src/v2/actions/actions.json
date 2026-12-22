@@ -18,7 +18,7 @@
 
     { "id": "file.newRecording", "label": "Record now", "menu": "File", "icon": "RecordIcon", "mac": "⌘N", "win": "Ctrl+N", "when": ["canRecord", "notRecording"] },
     { "id": "file.newVoiceNote", "label": "New voice note", "menu": "File", "icon": "VoiceNoteIcon", "mac": "⇧⌘N", "win": "Ctrl+Shift+N", "when": ["canRecord"] },
-    { "id": "file.newWithAssist", "label": "Start with Live Assist", "icon": "SparkleIcon", "when": ["canRecord", "notRecording"] },
+    { "id": "file.newWithAssist", "label": "Start with Live Assist", "icon": "HeadsetIcon", "when": ["canRecord", "notRecording"] },
     { "id": "file.newProject", "label": "New project…", "menu": "File", "icon": "FolderIcon" },
     { "id": "file.importAudio", "label": "Import audio files…", "menu": "File", "icon": "DownloadIcon", "mac": "⌘O", "win": "Ctrl+O", "when": ["canRecord"] },
     { "id": "file.openRecent", "label": "Open recent", "menu": "File", "submenu": true },
@@ -131,12 +131,12 @@
     { "id": "text.ask", "label": "Ask about this", "icon": "AskIcon", "when": ["hasTranscript"] },
     { "id": "text.share", "label": "Share", "icon": "ShareIcon" },
     { "id": "activity.markRead", "label": "Mark as read", "icon": "CheckIcon" },
-    { "id": "activity.retry", "label": "Retry", "icon": "RefreshIcon" },
+    { "id": "activity.retry", "label": "Try again", "icon": "RefreshIcon" },
 
     { "id": "live.stopRecording", "label": "Stop recording", "menu": "Call", "icon": "StopIcon", "mac": "⌘.", "win": "Ctrl+.", "when": ["recording"] },
     { "id": "live.pauseRecording", "label": "Pause recording", "menu": "Call", "icon": "PauseIcon", "mac": "⌥⌘.", "win": "Ctrl+Shift+.", "when": ["recording"], "state": { "key": "paused", "on": "Resume recording", "onIcon": "PlayIcon" } },
     { "id": "live.captureScreen", "label": "Capture screen now", "menu": "Call", "icon": "CameraIcon", "global": true, "mac": "⌃⌥⌘M", "win": "Ctrl+Alt+Shift+M", "when": ["recording", "screensOn", "notPaused"] },
-    { "id": "live.startAssist", "label": "Start Call Assistant…", "menu": "Call", "icon": "SparkleIcon", "when": ["assistantIdle"], "state": { "words": [
+    { "id": "live.startAssist", "label": "Start Call Assistant…", "menu": "Call", "icon": "HeadsetIcon", "when": ["assistantIdle"], "state": { "words": [
       { "key": "assistantReconnecting", "label": "Call Assistant is reconnecting…", "line": true },
       { "key": "assistantPractice", "label": "Practice is running", "line": true },
       { "key": "assistantRunning", "label": "Call Assistant is listening", "line": true },
@@ -152,7 +152,7 @@
       { "key": "assistantArmed", "label": "Stop waiting" }
     ] } },
     { "id": "live.practice", "label": "Practice an interview…", "menu": "Call" },
-    { "id": "live.openAssistant", "label": "Call Assistant", "icon": "SparkleIcon" },
+    { "id": "live.openAssistant", "label": "Call Assistant", "icon": "HeadsetIcon" },
     { "id": "live.pastReports", "label": "Past reports", "menu": "Call" },
     { "id": "live.stopAndDelete", "label": "Stop and delete", "icon": "TrashIcon", "when": ["recording"], "destructive": true },
     { "id": "live.translate", "label": "Start Live Translate", "menu": "Call", "icon": "LanguagesIcon", "state": { "key": "translating", "on": "Stop Live Translate" } },

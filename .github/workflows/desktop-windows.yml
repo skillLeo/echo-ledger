@@ -73,6 +73,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { $failed = $true }
           if ($failed) { exit 1 }
 
+      # The same tests with every Call Assistant flag (ca_*) on in every window, as the owner turns them on together
+      # (npm run test:ca-flags-on, vitest.ca-flags-on.config.ts): a screen that breaks only with the others on fails here.
+      - name: Front end tests with every Call Assistant flag on
+        run: npx vitest run --config vitest.ca-flags-on.config.ts --maxWorkers=2 --testTimeout=30000
+
+      # And with exactly the launch's Call Assistant flags, the mix that ships (npm run test:launch-flags,
+      # src/v2/caFlagsSwitch.ts LAUNCH_CA_FLAGS).
+      - name: Front end tests with the launch's Call Assistant flags
+        run: npx vitest run --config vitest.launch-flags.config.ts --maxWorkers=2 --testTimeout=30000
+
       # The Windows-only code is compiled and checked only here (and on a Windows laptop). As above: a failing test is
       # never hidden by a clean clippy.
       - name: Rust tests and clippy (Windows code)
@@ -82,6 +92,11 @@ jobs:
           $failed = $false
           cargo test --no-fail-fast
           if ($LASTEXITCODE -ne 0) { $failed = $true }
+          # The core's tests again with every Call Assistant flag on (src/ui_flags.rs ca_flags_on_in_tests): the same build.
+          $env:ECHOLEDGER_TEST_CA_FLAGS_ON = "1"
+          cargo test --lib --no-fail-fast
+          if ($LASTEXITCODE -ne 0) { $failed = $true }
+          Remove-Item Env:ECHOLEDGER_TEST_CA_FLAGS_ON
           cargo clippy --all-targets -- -D warnings
           if ($LASTEXITCODE -ne 0) { $failed = $true }
           if ($failed) { exit 1 }

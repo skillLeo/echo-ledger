@@ -10,7 +10,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS as V2_FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS as V2_FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.env.FIRST_RUN_TIPS_OUT ?? join(desktop, "..", "docs", "design", "screens", "desktop", "first-run-tips");
@@ -40,7 +40,7 @@ for (const tip of ["record", "avatar"]) {
       if (!window.sessionStorage.getItem("echoledger-first-run-tip")) window.localStorage.setItem("echoledger-first-run-tips", value);
     }, kept);
     const urdu = lang === "ur" ? ",v21_urdu&applang=ur&lang=ur" : "";
-    await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${V2_FLAGS}${urdu}${platform === "macos" ? "&platform=macos&lights=1&computer=macos" : "&platform=windows"}`);
+    await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}${urdu}${platform === "macos" ? "&platform=macos&lights=1&computer=macos" : "&platform=windows"}`);
     const shown = page.locator(".el-first-tip");
     await shown.waitFor();
     await page.mouse.move(900, 600);

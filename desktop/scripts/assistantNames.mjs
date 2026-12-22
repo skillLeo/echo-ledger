@@ -1,5 +1,6 @@
-// V23-02: the Call Assistant's names (ca_names) in the main window: the rail (Library, Projects, Assistant, Ask, Tools,
-// Activity, Settings, the headset and the wrench), the Assistant page's header and the Tools page, at 1280 × 800 and
+// V23-02: the Call Assistant's names (ca_names, with the launch's other flags: the Assistant page is its hub) in the
+// main window: the rail (Library, Projects, Assistant, Ask, Tools, Activity, Settings, the headset and the wrench), the
+// Assistant page's header and the Tools page, at 1280 × 800 and
 // 1024 × 700, English and Urdu, light and dark, into the folder given (default
 // docs/design/screens/desktop/assistant-names/<lang>-<theme>-<width>-<page>.png). The run fails when the rail's order or
 // words are not the new ones, a rail item is wider than the 72 px rail, or a page still says "Live Assist".
@@ -9,7 +10,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.argv[2] ? resolve(process.argv[2]) : join(desktop, "..", "docs", "design", "screens", "desktop", "assistant-names");
@@ -36,7 +37,7 @@ try {
         page.setDefaultTimeout(120_000);
         await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel", configurable: true }));
         const urdu = lang === "ur" ? ",v21_urdu&applang=ur&lang=ur" : "";
-        await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${FLAGS},ca_names${urdu}&platform=macos&lights=1&computer=macos`);
+        await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${FLAGS},${LAUNCH_FLAGS}${urdu}&platform=macos&lights=1&computer=macos`);
         const rail = page.locator('nav[data-nav="main"]');
         await rail.waitFor();
         await page.waitForTimeout(1000);
@@ -52,14 +53,18 @@ try {
           await page.waitForTimeout(500);
         };
         const shot = async (name) => {
+          // Every face loaded first (the Urdu one too: the screens fetch it as they start).
+          await page.evaluate(() => document.fonts.ready);
+          // No focus ring left on a picture: the rail's button keeps focus after Escape closed its flyout.
+          await page.evaluate(() => document.activeElement?.blur?.());
           await page.screenshot({ path: join(out, `${label(name)}.png`) });
           const text = await page.evaluate(() => document.body.innerText);
           if (/Live Assist/.test(text) && !/Live Assist is now Call Assistant/.test(text)) problems.push(`${label(name)}: still says Live Assist`);
         };
         await rail.locator(".el-rail__item", { hasText: w.rail[2] }).first().click();
-        await page.locator('[data-v2="coach"]').waitFor();
+        await page.locator('[data-v2="assistant"]').waitFor();
         await closeFlyout();
-        const title = (await page.locator('[data-v2="coach"] h1').first().textContent())?.trim();
+        const title = (await page.locator('[data-v2="assistant"] h1').first().textContent())?.trim();
         if (title !== w.title) problems.push(`${label("assistant")}: its title is ${title}`);
         await shot("assistant");
         await rail.locator(".el-rail__item", { hasText: w.tools }).first().click();

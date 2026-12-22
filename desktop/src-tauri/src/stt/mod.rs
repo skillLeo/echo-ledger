@@ -122,6 +122,8 @@ pub struct RunHooks {
     pub generation: u64,
     pub audio: Arc<std::sync::atomic::AtomicBool>,
     pub usage: Option<UsageAs>,
+    /// The token asks for Soniox (CA-A9: AssemblyAI refused this start as busy, and its two retries too).
+    pub fallback: bool,
 }
 
 /// What a run's token is asked for as and its usage report says it was (a practice: `practice` and its Live Assist
@@ -227,7 +229,7 @@ impl LiveCaptions {
         // Before the token is asked for: whether a Call Assistant session's names may be built into it (the session
         // beside this recording, `session_id`).
         let names = listens_for_terms(use_case).then(|| self.terms.listen(session_id.as_deref()));
-        let granted = grants_for(app, use_case, channels, session_id.as_deref(), language).await.map_err(|e| token_error(use_case, e))?;
+        let granted = grants_for(app, use_case, channels, session_id.as_deref(), language, false).await.map_err(|e| token_error(use_case, e))?;
         let provider = granted.provider.clone();
         let senders = {
             let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
@@ -268,7 +270,7 @@ impl LiveCaptions {
         let names = listens_for_terms(use_case).then(|| self.terms.listen(session_id.as_deref()));
         // The token is asked for as the run is reported (a practice's: `practice` with its session); a call's as its own.
         let (token_use_case, token_session) = reported_as(use_case, session_id.clone(), hooks.usage.as_ref());
-        let granted = grants_for(app, &token_use_case, channels, token_session.as_deref(), language).await?;
+        let granted = grants_for(app, &token_use_case, channels, token_session.as_deref(), language, hooks.fallback).await?;
         let stream = &app.state::<crate::AppState>().stream;
         let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
         // Checked under the lock the stream's Terminate also takes: a run ended meanwhile never registers.
@@ -325,12 +327,16 @@ impl LiveCaptions {
         let mut senders = Vec::new();
         let mut stops = Vec::new();
         let open = Arc::new(RunOpen::default());
+        // The run is started for the stream once every socket of it is: a busy refusal of one beside another let in
+        // still counts toward Soniox (CA-A9).
+        let set = Arc::new(one_stream::SetStarts::new(granted.grants.len()));
         for (channel, grant) in granted.grants {
             let (pcm_tx, pcm_rx) = unbounded_channel::<Vec<u8>>();
             let (stop_tx, stop_rx) = watch::channel(false);
             let handle = app.clone();
             let stream_start = Instant::now();
-            let (run, running, idle, open) = (run.clone(), self.running.clone(), self.idle.clone(), open.clone());
+            let (run, running, idle, open, set) = (run.clone(), self.running.clone(), self.idle.clone(), open.clone(), set.clone());
+            let said_started = std::sync::atomic::AtomicBool::new(false);
             let recording = record_turns.clone();
             let probe = probing.then(latency::Probe::new_registered);
             let options = options.clone().with_probe(probe.clone());
@@ -349,8 +355,15 @@ impl LiveCaptions {
                     pcm_rx,
                     stop_rx,
                     move |event| {
-                        if let (Some(generation), SttEvent::Started) = (begun, &event) {
-                            hub_app.state::<crate::AppState>().stream.started(&hub_app, generation);
+                        if let (Some(generation), SttEvent::Started) = (begun, &event)
+                            && !said_started.swap(true, Ordering::SeqCst)
+                        {
+                            let stream = &hub_app.state::<crate::AppState>().stream;
+                            if set.one_started() {
+                                stream.started(&hub_app, generation);
+                            } else {
+                                stream.started_some(&hub_app, generation);
+                            }
                         }
                         // The provider's words never reach a window: the one stream says what went wrong in its own
                         // words, and a run of its own (dictation) in plain ones.
@@ -443,9 +456,10 @@ impl LiveCaptions {
     }
 }
 
-/// A token from the server for `use_case` and the grants of `channels` (no socket opened yet). A refused token comes
-/// back as the server's error (`budget_exceeded` also blocks captions until the next config read).
-async fn grants_for(app: &AppHandle, use_case: &str, channels: &[Channel], session_id: Option<&str>, language: Option<String>) -> AppResult<Granted> {
+/// A token from the server for `use_case` and the grants of `channels` (no socket opened yet), Soniox asked for with
+/// `fallback` (CA-A9). A refused token comes back as the server's error (`budget_exceeded` also blocks captions until
+/// the next config read).
+async fn grants_for(app: &AppHandle, use_case: &str, channels: &[Channel], session_id: Option<&str>, language: Option<String>, fallback: bool) -> AppResult<Granted> {
     let state = app.state::<crate::AppState>();
     let api = state.api()?;
     let names: Vec<&'static str> = channels.iter().map(|c| c.grant_name()).collect();
@@ -454,7 +468,7 @@ async fn grants_for(app: &AppHandle, use_case: &str, channels: &[Channel], sessi
     let fetched = crate::net::api::with_client_fallback(client_id, |client| {
         let (api, names, session, language) = (api.clone(), names.clone(), session_id.clone(), language.clone());
         let use_case = use_case.to_string();
-        async move { api.stt_token(&use_case, &names, client.as_deref(), session.as_deref(), language.as_deref()).await }
+        async move { api.stt_token_with(&use_case, &names, client.as_deref(), session.as_deref(), language.as_deref(), fallback).await }
     })
     .await;
     let token = match fetched {

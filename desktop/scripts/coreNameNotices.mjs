@@ -1,10 +1,10 @@
-// The core's two notices that name the assistant (V23-34), with ca_names on and off: "practice already running"
+// The core's two notices that name the assistant (V23-34), with the launch's names (ca_names on): "practice already running"
 // (live::active_message), as the main window's notice says it when Get help on this call is refused on the Assistant
 // page (Coach without the flag), and screen help's "reconnecting" (screen_help::RECONNECTING) on the card. Each is
-// written with the new name and said through words::named, so "Live Assist" without the flag, then in the window's
-// language (words::tr, the window's t()). English and Urdu (right to left), light and dark, window-only, into
-// docs/design/screens/desktop/core-names/<notice>-<names>-<lang>-<theme>.png. The run fails when a picture with the
-// flag on shows the old name, or one with it off shows the new name in place of the old.
+// written with the new name and said through words::named, then in the window's language (words::tr, the window's
+// t()). The old name is the flag's hidden fallback, without pictures. English and Urdu (right to left), light and dark,
+// window-only, into docs/design/screens/desktop/core-names/<notice>-on-<lang>-<theme>.png. The run fails when a picture
+// shows the old name, or not the new one, or (in Urdu) the English name.
 //   node scripts/coreNameNotices.mjs
 import { createServer } from "vite";
 import { chromium } from "playwright";
@@ -12,7 +12,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "core-names");
@@ -31,7 +31,8 @@ await mkdir(out, { recursive: true });
 const problems = [];
 try {
   for (const notice of ["practice-running", "reconnecting"]) {
-    for (const names of ["on", "off"]) {
+    // The launch's names (LAUNCH_FLAGS has ca_names): the old name is a hidden fallback, without pictures.
+    for (const names of ["on"]) {
       for (const lang of ["en", "ur"]) {
         for (const theme of ["light", "dark"]) {
           const name = `${notice}-${names}-${lang}-${theme}`;
@@ -43,7 +44,7 @@ try {
             page = await browser.newPage({ viewport: { width: 1120, height: 720 }, colorScheme: theme, reducedMotion: "reduce" });
             await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel", configurable: true }));
             const urdu = lang === "ur" ? ",v21_urdu&lang=ur&applang=ur" : "";
-            await page.goto(`${base}scripts/screens/index.html?screen=library&rec=1&assiststart=practice&theme=${theme}&platform=macos&lights=1&computer=macos&uiflags=${FLAGS}${names === "on" ? ",ca_names" : ""}${urdu}`);
+            await page.goto(`${base}scripts/screens/index.html?screen=library&rec=1&assiststart=practice&theme=${theme}&platform=macos&lights=1&computer=macos&uiflags=${FLAGS},${LAUNCH_FLAGS}${urdu}`);
             const rail = page.locator('nav[data-nav="main"]');
             await rail.waitFor({ timeout: 60_000 });
             await page.waitForTimeout(2000);
@@ -70,9 +71,10 @@ try {
             text = (await card.textContent()) ?? "";
             said = (await card.getByRole("status").allTextContents()).join(" ");
           }
-          if (names === "on" && (text.includes(OLD.en) || text.includes(OLD.ur))) problems.push(`${name}: the old name with ca_names on: ${said}`);
-          if (!said.includes((names === "on" ? NEW : OLD)[lang])) problems.push(`${name}: not "${(names === "on" ? NEW : OLD)[lang]}": ${said}`);
-          if (names === "off" && said.includes(NEW[lang])) problems.push(`${name}: the new name with ca_names off: ${said}`);
+          if (text.includes(OLD.en) || text.includes(OLD.ur)) problems.push(`${name}: the old name: ${said}`);
+          if (!said.includes(NEW[lang])) problems.push(`${name}: not "${NEW[lang]}": ${said}`);
+          // An Urdu window says the name in Urdu everywhere, the card's lines around the notice too.
+          if (lang === "ur" && text.includes(NEW.en)) problems.push(`${name}: the English name in Urdu: ${text.slice(0, 200)}`);
           await page.screenshot({ path: join(out, `${name}.png`) });
           console.log(`${name}: ${said.trim().slice(0, 120)}`);
           await page.close();

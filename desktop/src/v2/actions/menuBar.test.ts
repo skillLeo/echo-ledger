@@ -98,7 +98,7 @@ describe("the Mac menu bar (FIX-05)", () => {
     // Each side of ca_privacy_v2 (the timed hide before it, Show in screen shares › with it) and of ca_names (Go ›
     // Assistant with it).
     for (const ctx of [mac, { ...mac, state: { privacyV2: true } }, { ...mac, state: { assistantNames: true } }]) {
-      for (const m of menuBarModel(ctx, { "file.openRecent": [{ value: "r1", label: "Bilal Qureshi" }] }).menus) walk(m.items);
+      for (const m of menuBarModel(ctx, { "file.openRecent": [{ value: "r1", label: "Bilal Usmani" }] }).menus) walk(m.items);
     }
     for (const id of ids) expect(ACTIONS.some((a) => a.id === id), id).toBe(true);
     for (const a of ACTIONS.filter((x) => x.menu)) expect(ids.has(a.id), `${a.id} (${a.menu}) is not in the menu bar`).toBe(true);

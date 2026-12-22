@@ -2164,7 +2164,7 @@ mod tests {
         assert_eq!(privacy.held_back(), [ASSIST.to_string()]);
         privacy.revealed(ASSIST, Reveal::Show);
         assert!(privacy.held_back().is_empty(), "the next try that holds brings it on");
-        assert_eq!(held_back_line(ASSIST), "The Live Assist card couldn't be hidden from screen shares, so it stays off.");
+        assert_eq!(held_back_line(ASSIST), crate::words::old_name_now("The Live Assist card couldn't be hidden from screen shares, so it stays off."));
         assert_eq!(held_back_line(crate::overlay::OVERLAY), "The captions couldn't be hidden from screen shares, so they stay off.");
     }
 

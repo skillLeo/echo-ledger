@@ -31,7 +31,7 @@ describe("firstSentence: a row's snippet is the first meaningful sentence (D12)"
   });
 
   it("reads labels with brackets and spaces, up to 24 characters", () => {
-    expect(firstSentence("Sara (Acme): Hi. Bilal Qureshi: The second container leaves Karachi on the 14th. Sara (Acme): Good.")).toBe("The second container leaves Karachi on the 14th.");
+    expect(firstSentence("Sara (Acme): Hi. Bilal Usmani: The second container leaves Karachi on the 14th. Sara (Acme): Good.")).toBe("The second container leaves Karachi on the 14th.");
     expect(firstSentence("Sara (Acme): Hi there. Sara (Acme): The balance is due by the end of March.")).toBe("The balance is due by the end of March.");
     expect(firstSentence("[Host]: Welcome everyone to the call. [Guest]: Thanks.")).toBe("Welcome everyone to the call.");
     // Longer than 24 before the colon: not a label, so it stays as words.

@@ -152,7 +152,7 @@ it('shows the classic pages\' last English in Urdu in the new frame, with Urdu m
         ->not->toMatch('/[٠-٩۰-۹]/u');
     // Minutes, Live Assist (PR-C02: this person has Live Assist), storage and devices.
     expect(substr_count($settings, '<span class="el-set-value" style="max-width:60%"><bdi>'))->toBe(4)
-        ->and(leftoverWords($settings))->toContain('لائیو اسسٹ')->toContain('مشق:');
+        ->and(leftoverWords($settings))->toContain(oldNameNow('لائیو اسسٹ'))->toContain('مشق:');
     $create = leftoverWords(leftoverPage($this, true, 'ur', 'project-create'));
     expect($create)->toContain('پروجیکٹ بنائیں')->toContain('بنائیں اور ایک اور بنائیں')->toContain('منسوخ کریں')->toContain('اردو (انگریزی الفاظ کے ساتھ)')
         ->not->toContain('Create')->not->toContain('Cancel');
@@ -286,6 +286,7 @@ it('shows the Upload page\'s intro and record box in Urdu, and keeps them in Eng
 });
 
 it('says a limited plan\'s meters in Urdu: amounts of their limits, the near, paused and full lines, Upgrade and the labels', function () {
+    freeOnOwnKey();
     $workspace = (int) $this->owner->current_workspace_id;
     $plan = fn (string $key) => Workspace::query()->whereKey($workspace)->update(['plan_id' => Plan::query()->where('key', $key)->value('id'),
         'plan_expires_at' => $key === 'free' ? null : now()->addDays(30)]);

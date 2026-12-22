@@ -7,7 +7,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { api, errorMessage, type SentItem, type ShareAudience, type ShareLink, type TranscriptView } from "../../lib/ipc";
 import { formatWhen } from "../../lib/format";
 import { audienceText, downloadText, expiryChoices, expiryTime, linkState, MAX_PEOPLE, parseEmails, revokeLinkQuestion, viewsText, type ExpiryChoice } from "../../lib/sharing";
-import { t, useT } from "../../i18n";
+import { fieldDir, t, useT } from "../../i18n";
 import { CopyIcon, SendIcon } from "../../components/Icons";
 import { Sheet } from "./ProjectDialogs";
 import { SharePanel } from "./TranscriptTools";
@@ -296,7 +296,7 @@ function SendPart({ target, notify, onSent }: { target: ShareTarget; notify: Not
       <textarea id={toId} className="input" rows={2} placeholder={t("ana@example.com, omar@example.com")} value={to} onChange={(e) => setTo(e.target.value)} />
       {parsed.invalid.length > 0 && <span className="small error-text">{t("Not an email: :emails", { emails: parsed.invalid.join(", ") })}</span>}
       <label htmlFor={noteId} className="small muted">{t("Note (optional)")}</label>
-      <textarea id={noteId} className="input" rows={2} maxLength={500} placeholder={t("For tomorrow's meeting")} value={note} onChange={(e) => setNote(e.target.value)} dir="auto" />
+      <textarea id={noteId} className="input" rows={2} maxLength={500} placeholder={t("For tomorrow's meeting")} value={note} onChange={(e) => setNote(e.target.value)} dir={fieldDir(note, t("For tomorrow's meeting"))} />
       {error && <div className="notice error small" role="alert">{error}</div>}
       <div className="row">
         <button type="button" className="btn primary" disabled={busy || !ready} onClick={() => void send()}><SendIcon size={16} />{busy ? t("Sending…") : t("Send")}</button>

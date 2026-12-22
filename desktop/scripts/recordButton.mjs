@@ -13,7 +13,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS as V2_FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS as V2_FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.env.RECORD_BUTTON_OUT ?? join(desktop, "..", "docs", "design", "screens", "desktop", "record-button");
@@ -30,7 +30,7 @@ const open = async ({ lang = "en", theme = "light", rec = "" }) => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 740 }, colorScheme: theme, reducedMotion: "reduce" });
   page.setDefaultTimeout(120_000);
   const urdu = lang === "ur" ? ",v21_urdu&applang=ur&lang=ur" : "";
-  await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${V2_FLAGS}${urdu}&platform=windows${rec ? `&rec=${rec}` : ""}`);
+  await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}${urdu}&platform=windows${rec ? `&rec=${rec}` : ""}`);
   await page.locator(`.el-rail__record--${rec === "paused" ? "paused" : rec ? "recording" : "idle"} button`).waitFor();
   await page.mouse.move(640, 370);
   await page.evaluate(() => document.fonts.ready);

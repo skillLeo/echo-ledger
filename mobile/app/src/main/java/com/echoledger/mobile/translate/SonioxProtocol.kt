@@ -12,6 +12,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 /** How fast Live Translate finishes a sentence (plan B1): a shorter wait after speech is faster but splits more. */
@@ -48,7 +49,9 @@ data class SonioxReply(
  */
 object SonioxProtocol {
     const val SAMPLE_RATE = 16_000
-    private const val END_TOKEN = "<end>"
+
+    /** The token that closes a sentence (endpoint detection on). */
+    const val END_TOKEN = "<end>"
 
     /** The first frame: the temporary key, the model, the audio format, the language hints and the translation. */
     fun config(token: LiveTranslateToken, speed: SpeedPreset): String = buildJsonObject {
@@ -123,4 +126,84 @@ object SonioxProtocol {
 
     /** The empty frame that tells Soniox the audio has ended (it then sends the last tokens and `finished`). */
     const val END_OF_AUDIO: String = ""
+}
+
+/**
+ * One Soniox captions stream's lines (CA-A9: the fallback for a busy AssemblyAI), its replies read token by token in
+ * order: settled words are kept until `<end>` closes the line exactly there, and the words after it start the next one.
+ */
+class SonioxLines {
+    /** A line `<end>` (or the stream's end) closed, timed from the stream's start. */
+    data class Line(val text: String, val startMs: Long?, val endMs: Long?)
+
+    /**
+     * One reply read: the lines it closed, the line now with its changing words when that changed (null: the same as
+     * before), whether it was the stream's last, or its error.
+     */
+    data class Read(
+        val finals: List<Line> = emptyList(),
+        val partial: String? = null,
+        val finished: Boolean = false,
+        val errorCode: Int? = null,
+        val errorMessage: String? = null
+    )
+
+    private val settled = StringBuilder()
+    private var startMs: Long? = null
+    private var endMs: Long? = null
+
+    /** The line so far as last told, so the same one is never told twice. */
+    private var shown = ""
+
+    /** One reply's lines ([SonioxProtocol.parse] reads its error and its end; its tokens are read here in order). */
+    fun take(frame: String): Read {
+        val reply = SonioxProtocol.parse(frame)
+        if (reply.errorCode != null) return Read(errorCode = reply.errorCode, errorMessage = reply.errorMessage)
+        val tokens = runCatching {
+            kotlinx.serialization.json.Json.parseToJsonElement(frame).jsonObject["tokens"] as? JsonArray
+        }.getOrNull().orEmpty().mapNotNull { it as? JsonObject }
+        val finals = mutableListOf<Line>()
+        val changing = StringBuilder()
+        for (token in tokens) {
+            val text = (token["text"] as? JsonPrimitive)?.contentOrNull ?: continue
+            if ((token["translation_status"] as? JsonPrimitive)?.contentOrNull == "translation") continue
+            when {
+                text == SonioxProtocol.END_TOKEN || text == FIN_TOKEN -> {
+                    close(finals)
+                    changing.clear()
+                }
+
+                (token["is_final"] as? JsonPrimitive)?.booleanOrNull == true -> {
+                    settled.append(text)
+                    startMs = startMs ?: (token["start_ms"] as? JsonPrimitive)?.longOrNull
+                    endMs = (token["end_ms"] as? JsonPrimitive)?.longOrNull ?: endMs
+                }
+
+                else -> changing.append(text)
+            }
+        }
+        if (reply.finished) {
+            close(finals)
+            changing.clear()
+        }
+        val now = (settled.toString() + changing).trim()
+        val partial = now.takeIf { it.isNotEmpty() && it != shown }?.also { shown = it }
+        return Read(finals, partial, reply.finished)
+    }
+
+    /** The line so far as a closed one (none without words); the next starts empty. */
+    private fun close(into: MutableList<Line>) {
+        val text = settled.toString().trim()
+        val line = Line(text, startMs, endMs)
+        settled.clear()
+        startMs = null
+        endMs = null
+        shown = ""
+        if (text.isNotEmpty()) into += line
+    }
+
+    private companion object {
+        /** A finished manual finalization closes the line too. */
+        const val FIN_TOKEN = "<fin>"
+    }
 }
