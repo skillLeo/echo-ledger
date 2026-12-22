@@ -1747,11 +1747,11 @@ class RecordingServiceTest : AppTest() {
             assertEquals(4, tokenAsks().size)
             assertEquals(4, provider.requestCount)
             assertEquals(unavailable, RecordingService.captionFeed.value.notice)
+            // The service's caption streams wait a set time for a provider to take the connection and answer it.
+            assertEquals(com.echoledger.mobile.net.SttStreamer.CONNECT_TIMEOUT_MS.toInt(), service.wsClient.connectTimeoutMillis)
+            assertEquals(com.echoledger.mobile.net.SttStreamer.READ_TIMEOUT_MS.toInt(), service.wsClient.readTimeoutMillis)
             stopRecording(service)
         }
-        // The service's caption streams wait a set time for a provider to connect and answer.
-        val source = java.io.File("src/main/java/com/echoledger/mobile/recording/RecordingService.kt").readText()
-        assertTrue(source.contains("private val wsClient by lazy { com.echoledger.mobile.net.SttStreamer.client() }"))
     }
 
     /**

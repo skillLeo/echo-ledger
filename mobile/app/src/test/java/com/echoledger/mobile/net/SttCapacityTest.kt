@@ -56,7 +56,7 @@ class SttCapacityTest {
     }
 
     @Test
-    fun `a stream that started clears the refusals, and a busy one then reconnects after 5, 15, 30 and 60 s`() {
+    fun `a stream that started clears the refusals, and a busy one then reconnects after 5, 15, 30 and 60 s, then no more`() {
         val plan = plan()
         repeat(3) {
             plan.granted("assemblyai")
@@ -66,7 +66,7 @@ class SttCapacityTest {
         assertTrue(plan.started(1, 0))
         assertTrue(plan.quiet())
         assertFalse(plan.fallback())
-        assertEquals(listOf(5_000L, 15_000L, 30_000L, 60_000L, 60_000L), List(5) { plan.ended(SttCapacity.End.Busy).waitMs })
+        assertEquals(listOf(5_000L, 15_000L, 30_000L, 60_000L, null), List(5) { plan.ended(SttCapacity.End.Busy).waitMs })
     }
 
     private fun next(waitMs: Long?, shown: SttCapacity.Shown) = SttCapacity.Next(waitMs, shown)
@@ -110,19 +110,65 @@ class SttCapacityTest {
         assertFalse(plan.quiet())
     }
 
+    /**
+     * Once captions went live, AssemblyAI and Soniox both busy for the rest of the call never leave the bubble saying
+     * reconnecting for ever: a busy end is a failure as a drop is (the desktop's), unavailable from the third in a row and
+     * no more tries after the last wait.
+     */
     @Test
-    fun `once captions went live a busy refusal is a reconnect, never unavailable, and the server's queue says Connecting`() {
+    fun `once captions went live a busy refusal is a failure, unavailable from the third and no more after the fourth wait`() {
         val plan = plan()
+        plan.granted("assemblyai")
         plan.opened(1, 1)
         plan.started(1, 0)
         assertEquals(SttCapacity.Shown.Connecting, plan.queued())
-        assertEquals(next(5_000, SttCapacity.Shown.Reconnecting), plan.ended(SttCapacity.End.Busy))
-        assertEquals(next(15_000, SttCapacity.Shown.Reconnecting), plan.ended(SttCapacity.End.Busy))
-        repeat(5) { plan.ended(SttCapacity.End.Busy) }
-        assertEquals(next(60_000, SttCapacity.Shown.Reconnecting), plan.ended(SttCapacity.End.Busy))
-        // Drops before it: the busy reconnect still says reconnecting, never unavailable.
-        repeat(3) { plan.ended(SttCapacity.End.Dropped) }
-        assertEquals(SttCapacity.Shown.Reconnecting, plan.ended(SttCapacity.End.Busy).shown)
+        assertEquals(
+            listOf(
+                next(5_000, SttCapacity.Shown.Reconnecting),
+                next(15_000, SttCapacity.Shown.Reconnecting),
+                next(30_000, SttCapacity.Shown.Unavailable),
+                next(60_000, SttCapacity.Shown.Unavailable),
+                next(null, SttCapacity.Shown.Unavailable)
+            ),
+            List(5) { plan.ended(SttCapacity.End.Busy) }
+        )
+        assertTrue("the busy ends still ask for Soniox", plan.fallback())
+
+        // Busy and dropped ends count together; a set that starts again clears them.
+        plan.opened(2, 1)
+        assertTrue(plan.started(2, 0))
+        plan.ended(SttCapacity.End.Dropped)
+        plan.ended(SttCapacity.End.Busy)
+        assertEquals(next(30_000, SttCapacity.Shown.Unavailable), plan.ended(SttCapacity.End.Busy))
+    }
+
+    /**
+     * Before captions first went live, a provider busy for the whole call never leaves the bubble on "Starting…": a
+     * minute after its first busy refusal it says captions aren't available, while the tries (and the server's queue) go
+     * on, and a set that starts takes the line away.
+     */
+    @Test
+    fun `before going live a busy provider says Starting for a minute from its first refusal, then unavailable as it tries on`() {
+        val plan = plan()
+        now = 500_000
+        plan.granted("assemblyai")
+        plan.ended(SttCapacity.End.Dropped)
+        now += 90_000
+        assertEquals("a drop starts no busy minute", SttCapacity.Shown.Starting, plan.queued())
+        assertEquals(next(2_000, SttCapacity.Shown.Starting), plan.ended(SttCapacity.End.Busy))
+        now += SttCapacity.BUSY_UNAVAILABLE_AFTER_MS - 1
+        assertEquals(next(4_000, SttCapacity.Shown.Starting), plan.ended(SttCapacity.End.Busy))
+        assertEquals(SttCapacity.Shown.Starting, plan.queued())
+        now += 1
+        assertEquals("a minute since the first busy refusal", next(8_000, SttCapacity.Shown.Unavailable), plan.ended(SttCapacity.End.Busy))
+        assertEquals("the server's queue says so too", SttCapacity.Shown.Unavailable, plan.queued())
+        assertEquals("the tries go on", next(15_000, SttCapacity.Shown.Unavailable), plan.ended(SttCapacity.End.Busy))
+
+        plan.opened(7, 2)
+        assertFalse(plan.started(7, 0))
+        assertTrue("captions came live", plan.started(7, 1))
+        assertTrue(plan.quiet())
+        assertEquals(SttCapacity.Shown.Connecting, plan.queued())
     }
 
     @Test

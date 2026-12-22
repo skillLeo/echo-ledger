@@ -263,7 +263,10 @@ class RecordingService : LifecycleService() {
 
     /** Whether calls play in headphones, kept on the main thread for Live Assist (the capture thread only reads it). */
     private val headphones by lazy { com.echoledger.mobile.assist.HeadphonesWatch(this) }
-    private val wsClient by lazy { com.echoledger.mobile.net.SttStreamer.client() }
+
+    /** The caption streams' client: a set time for a provider to take the connection and answer it. */
+    @androidx.annotation.VisibleForTesting
+    internal val wsClient by lazy { com.echoledger.mobile.net.SttStreamer.client() }
     private var callState: CallState = CallState.Idle
     private var armed = false
     private var inForeground = false

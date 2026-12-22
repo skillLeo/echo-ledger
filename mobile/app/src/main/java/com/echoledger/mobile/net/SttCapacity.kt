@@ -2,7 +2,7 @@ package com.echoledger.mobile.net
 
 /**
  * Speech starts on launch day (CA-A9, docs/API.md 2.0.0-ba), as the desktop's `one_stream`: the phone speaks Soniox's
- * real-time stream too, a busy provider is never a failure, and after AssemblyAI refused a start as busy (close 1008,
+ * real-time stream too, a busy provider is never an error, and after AssemblyAI refused a start as busy (close 1008,
  * "Too many concurrent sessions") and its two retries too, the next token asks for Soniox.
  */
 object SttCapacity {
@@ -47,7 +47,7 @@ object SttCapacity {
 
     /** What the caption bubble says while no stream is live (the desktop's words). */
     enum class Shown {
-        /** A busy provider (or the server's queue) holds the first start back: "Starting…", never a failure. */
+        /** A busy provider (or the server's queue) holds the first start back: "Starting…", never an error. */
         Starting,
 
         /** Trying again before captions first went live, or the server's queue holding a restart once they had. */
@@ -67,12 +67,19 @@ object SttCapacity {
     const val UNAVAILABLE_AFTER = 3
 
     /**
+     * Before captions first went live, a busy provider that has held them back this long since its first refusal: the
+     * bubble says captions aren't available (the tries go on, and a stream that starts takes the line away).
+     */
+    const val BUSY_UNAVAILABLE_AFTER_MS = 60_000L
+
+    /**
      * One speech start's ends (one recording's captions, one dictation, one practice's microphone), as the desktop's
      * `StreamPlan`: the waits before each new try and what the bubble says meanwhile, and when a token asks for Soniox.
-     * A busy provider is never a failure: before captions first went live it is waited out ("Starting…"), after that a
-     * reconnect. A dropped stream reconnects after 5, 15, 30 and 60 s, saying unavailable from its third failure in a
-     * row; a refused one isn't tried again. Each token's streams are a set ([opened]); only once every stream of the set
-     * has started ([started]) are the refusals over.
+     * Before captions first went live a busy provider is waited out ("Starting…"), and once it has held them back for
+     * [BUSY_UNAVAILABLE_AFTER_MS] the bubble says they aren't available while the tries go on. After that a busy end is a
+     * failure as a dropped stream is: it reconnects after 5, 15, 30 and 60 s, saying unavailable from its third failure
+     * in a row, and after the last no more. A refused one isn't tried again. Each token's streams are a set ([opened]);
+     * only once every stream of the set has started ([started]) are the refusals over.
      */
     class Plan(
         private val clock: () -> Long = android.os.SystemClock::elapsedRealtime,
@@ -86,6 +93,9 @@ object SttCapacity {
 
         /** A set has started all its streams since this start was asked for: a refusal now is a reconnect. */
         private var live = false
+
+        /** When the provider first refused a start as busy before captions went live (cleared once a set starts). */
+        private var firstBusyAt: Long? = null
 
         /** The last AssemblyAI start this device was given, and the one the provider last refused as busy. */
         private var startAt: Long? = null
@@ -121,6 +131,7 @@ object SttCapacity {
             held = 0
             failures = 0
             live = true
+            firstBusyAt = null
             return true
         }
 
@@ -136,31 +147,43 @@ object SttCapacity {
                 busy++
                 refusedAt = startAt
                 if (live) {
-                    // A reconnect, never given up and never said as unavailable.
-                    failures = failures.coerceIn(1, UNAVAILABLE_AFTER - 1)
-                    Next(liveWaitsMs[(busy - 1).coerceAtMost(liveWaitsMs.size - 1)], Shown.Reconnecting)
+                    // Once live, a failure as a dropped stream is: unavailable from the third, no more after the last wait.
+                    failed()
                 } else {
                     held++
-                    Next(firstWaitsMs[(held - 1).coerceAtMost(firstWaitsMs.size - 1)], Shown.Starting)
+                    val since = firstBusyAt ?: clock().also { firstBusyAt = it }
+                    Next(firstWaitsMs[(held - 1).coerceAtMost(firstWaitsMs.size - 1)], beforeLive(since))
                 }
             }
 
             End.Dropped -> {
                 busy = 0
-                failures++
-                val wait = liveWaitsMs.getOrNull(failures - 1)
-                val shown = when {
-                    wait == null || failures >= UNAVAILABLE_AFTER -> Shown.Unavailable
-                    live -> Shown.Reconnecting
-                    else -> Shown.Connecting
-                }
-                Next(wait, shown)
+                failed()
             }
         }
 
-        /** The server queues the start (`429 streaming_busy`): "Starting…" before captions first went live, else "Connecting…". */
+        /** One more failure in a row: the next wait (none after the last), unavailable from the [UNAVAILABLE_AFTER]th. */
+        private fun failed(): Next {
+            failures++
+            val wait = liveWaitsMs.getOrNull(failures - 1)
+            val shown = when {
+                wait == null || failures >= UNAVAILABLE_AFTER -> Shown.Unavailable
+                live -> Shown.Reconnecting
+                else -> Shown.Connecting
+            }
+            return Next(wait, shown)
+        }
+
+        /** Held back before going live: "Starting…", or unavailable once busy for [BUSY_UNAVAILABLE_AFTER_MS] since [since]. */
+        private fun beforeLive(since: Long?): Shown =
+            if (since != null && clock() - since >= BUSY_UNAVAILABLE_AFTER_MS) Shown.Unavailable else Shown.Starting
+
+        /**
+         * The server queues the start (`429 streaming_busy`): before captions first went live "Starting…" (unavailable
+         * once a busy provider has held them back for [BUSY_UNAVAILABLE_AFTER_MS]), else "Connecting…".
+         */
         @Synchronized
-        fun queued(): Shown = if (live) Shown.Connecting else Shown.Starting
+        fun queued(): Shown = if (live) Shown.Connecting else beforeLive(firstBusyAt)
 
         /** The next token asks for Soniox: a refusal and its two retries were refused, the last start recent enough. */
         @Synchronized
@@ -173,7 +196,10 @@ object SttCapacity {
 
     /** How a stream ended without the phone stopping it. */
     enum class End {
-        /** The provider is busy (AssemblyAI's too many sessions, Soniox's 429 or 503): never a failure, tried again. */
+        /**
+         * The provider is busy (AssemblyAI's too many sessions, Soniox's 429 or 503): never an error, tried again; once
+         * captions went live, a failure as a drop is ([Plan.ended]).
+         */
         Busy,
 
         /** Refused for good (a key, a balance, a disabled account). */

@@ -652,6 +652,58 @@ class SttStreamerTest {
         sut.stop()
     }
 
+    /**
+     * The desktop's OPEN_TIMEOUT: a provider that takes the stream and never starts it (no Begin) ends it as dropped at
+     * the limit, once, so the bubble never says "Connecting…" for ever.
+     */
+    @Test
+    fun `a stream the provider never starts ends as dropped at its open limit, once`() {
+        assertEquals(20_000L, SttStreamer.OPEN_TIMEOUT_MS)
+        upgrade(null)
+        val began = System.nanoTime()
+        val sut = SttStreamer(grant(), { events += it }, onEnd = { ends += it }, openTimeoutMs = 400)
+        sut.start()
+        assertEquals(SttCapacity.End.Dropped, awaitEnd())
+        val afterMs = (System.nanoTime() - began) / 1_000_000
+        assertTrue("ended after $afterMs ms", afterMs >= 400)
+        assertTrue("$events", events.none { it == SttEvent.Started })
+        assertTrue("its users hear it went wrong, as a drop: $events", events.any { it is SttEvent.Error })
+        Thread.sleep(300)
+        assertEquals("once, never again when its socket goes", listOf(SttCapacity.End.Dropped), ends.toList())
+        sut.stop()
+    }
+
+    @Test
+    fun `a stream started within its open limit, or stopped before it, never ends by it`() {
+        upgrade(begin)
+        val started = SttStreamer(grant(), { events += it }, onEnd = { ends += it }, openTimeoutMs = 400)
+        started.start()
+        awaitEvent { it == SttEvent.Started }
+        upgrade(null)
+        val stopped = SttStreamer(grant(), { events += it }, onEnd = { ends += it }, openTimeoutMs = 400)
+        stopped.start()
+        Thread.sleep(100)
+        stopped.stop()
+        Thread.sleep(700)
+        assertTrue("$ends", ends.isEmpty())
+        assertTrue("$events", events.none { it is SttEvent.Error })
+        started.stop()
+    }
+
+    /** Soniox says nothing first: its grace counts as its start, so a quiet Soniox stream never ends by the limit. */
+    @Test
+    fun `a quiet Soniox stream started by its grace never ends by the open limit`() {
+        upgrade(null)
+        val limit = SttCapacity.SONIOX_GRACE_MS + 500
+        val sut = SttStreamer(soniox(), { events += it }, onEnd = { ends += it }, openTimeoutMs = limit)
+        sut.start()
+        awaitEvent { it == SttEvent.Started }
+        Thread.sleep(900)
+        assertTrue("$ends", ends.isEmpty())
+        assertTrue("$events", events.none { it is SttEvent.Error })
+        sut.stop()
+    }
+
     @Test
     fun `a busy Soniox ends the stream as busy and never as an error, a refused key as refused`() {
         upgrade(null)

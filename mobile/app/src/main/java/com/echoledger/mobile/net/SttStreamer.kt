@@ -19,14 +19,17 @@ import okio.ByteString.Companion.toByteString
  * Soniox's real-time stream (`soniox_rt`, CA-A9: the server's fallback when AssemblyAI is busy) sends nothing first:
  * its configuration (the grant's one init message) is the first frame and the audio follows at once; it has started at
  * its first reply that is no error, or [SttCapacity.SONIOX_GRACE_MS] on with neither. A stream that ends without [stop]
- * says how ([onEnd]): a busy provider is never an [SttEvent.Error] for its users, only [SttCapacity.End.Busy].
+ * says how ([onEnd]): a busy provider is never an [SttEvent.Error] for its users, only [SttCapacity.End.Busy]. One the
+ * provider hasn't started [openTimeoutMs] after it was asked for (the desktop's `OPEN_TIMEOUT`) ends as dropped, so a
+ * bubble never says "Connecting…" for ever.
  */
 class SttStreamer(
     private val grant: Grant,
     private val onEvent: (SttEvent) -> Unit,
     client: OkHttpClient = client(),
     private val terms: AssistTerms.Listener? = null,
-    private val onEnd: (SttCapacity.End) -> Unit = {}
+    private val onEnd: (SttCapacity.End) -> Unit = {},
+    private val openTimeoutMs: Long = OPEN_TIMEOUT_MS
 ) {
     private val http = client
     private val elevenLabs = grant.protocol == "elevenlabs_realtime"
@@ -62,6 +65,9 @@ class SttStreamer(
     private val endTold = java.util.concurrent.atomic.AtomicBoolean(false)
     private val startTold = java.util.concurrent.atomic.AtomicBoolean(false)
 
+    /** The check that it started within [openTimeoutMs] ([start]). */
+    @Volatile private var openCheck: java.util.concurrent.ScheduledFuture<*>? = null
+
     /**
      * How long the socket was open (the provider bills streaming by open time, idle included), or the provider's own
      * billed seconds when AssemblyAI reported them at the end; 0 when the socket never opened.
@@ -77,6 +83,18 @@ class SttStreamer(
     fun start() {
         val url = grant.wsUrl ?: error("grant has no ws_url")
         socket = http.newWebSocket(Request.Builder().url(url).header("User-Agent", "EchoLedger-Android").build(), listener)
+        openCheck = openChecks.schedule(::openTimedOut, openTimeoutMs, TimeUnit.MILLISECONDS)
+    }
+
+    /** The provider started it: Begin (AssemblyAI, ElevenLabs), or Soniox's first good reply or grace. */
+    private fun providerStarted(): Boolean = if (soniox != null) startTold.get() else started
+
+    /** Not started [openTimeoutMs] after it was asked for: a dropped connection, its socket let go. */
+    private fun openTimedOut() {
+        if (closed || handedOver || endTold.get() || providerStarted()) return
+        onEvent(SttEvent.Error("the stream did not start within ${openTimeoutMs / 1_000} s"))
+        ended(SttCapacity.End.Dropped)
+        socket?.cancel()
     }
 
     private val listener = object : WebSocketListener() {
@@ -106,6 +124,7 @@ class SttStreamer(
                 // stream's model's own turn silence.
                 if (assemblyAi && !closed) terms?.begin(AssistTerms.modelOf(grant.wsUrl)) { webSocket.send(it) }
                 started = true
+                openCheck?.cancel(false)
                 flush(webSocket)
             }
             // ADM-01: AssemblyAI refused the session (its Error message comes before the close); the admin console hears.
@@ -173,11 +192,14 @@ class SttStreamer(
     }
 
     private fun startedNow() {
-        if (startTold.compareAndSet(false, true)) onEvent(SttEvent.Started)
+        if (!startTold.compareAndSet(false, true)) return
+        openCheck?.cancel(false)
+        onEvent(SttEvent.Started)
     }
 
     /** The stream ended without [stop]: said once, and never after [stop] or [handOver]. */
     private fun ended(how: SttCapacity.End) {
+        openCheck?.cancel(false)
         if (closed || handedOver || !endTold.compareAndSet(false, true)) return
         onEnd(how)
     }
@@ -242,6 +264,7 @@ class SttStreamer(
     fun stop() {
         if (closed) return
         closed = true
+        openCheck?.cancel(false)
         // No names after Terminate.
         terms?.close()
         if (openedAtMs == null) {
@@ -270,6 +293,14 @@ class SttStreamer(
         const val CONNECT_TIMEOUT_MS = 10_000L
         const val READ_TIMEOUT_MS = 15_000L
         private const val PING_MS = 20_000L
+
+        /** A stream the provider hasn't started this long after it was asked for is a dropped one (the desktop's). */
+        const val OPEN_TIMEOUT_MS = 20_000L
+
+        /** One daemon thread for every stream's [openTimedOut] check. */
+        private val openChecks = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { run ->
+            Thread(run, "el-stt-open").apply { isDaemon = true }
+        }
 
         /**
          * A client for speech streams: a provider that takes the connection and never answers ends the stream as dropped
