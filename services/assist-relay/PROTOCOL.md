@@ -64,7 +64,7 @@ arrival), `practice`, `screen_looks_left` (optional: screen-help pictures left t
 person's phone following the session read-only ("The phone's view"); absent is the session's own token; any other
 value is refused (`token_invalid`). Since 1.10.5 the role and the audience go together: `"companion"` only with `aud`
 `"assist-relay-companion"`, that audience only with it, and the session's own token is `"assist-relay"` with no role;
-anything else is refused (`token_invalid`, reason `claims`). A relay before 1.10.4 checks the audience alone, so it
+anything else is refused (`token_invalid`, reason `claims`). A relay before 1.10.5 checks the audience alone, so it
 refuses every phone token at auth (`token_invalid`, reason `audience`) and never takes one for the session's own.
 
 Plan claims (since 1.10.1, all optional; absent, the relay behaves as before):

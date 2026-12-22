@@ -3,10 +3,10 @@
 1.10.5 (Show on my phone, the phone's own token audience; built on 1.10.4): a companion token carries `aud`
 "assist-relay-companion" with `role: "companion"`; the session's own token keeps `aud` "assist-relay" and no `role`.
 The relay accepts the companion audience only with that role, and the role only with that audience (else 401
-`token_invalid`), so 1.10.4's phone token (`aud` "assist-relay" with the role) never joins. A relay before 1.10.4
-checks `aud` "assist-relay" alone and refuses every phone token at auth, so after a relay rollback no phone token can
-run a session as the desktop's, with no wait for tokens to run out. The server mints the phone's tokens with the new
-`aud`; the desktop's token, the phone's messages and everything else are unchanged.
+`token_invalid`), so 1.10.4's phone token (`aud` "assist-relay" with the role) never joins. A relay before 1.10.5
+(1.10.4 included) checks `aud` "assist-relay" alone and refuses every phone token at auth, so after a relay rollback
+no phone token can run a session as the desktop's, with no wait for tokens to run out. The server mints the phone's
+tokens with the new `aud`; the desktop's token, the phone's messages and everything else are unchanged.
 
 1.10.4 (V23-33, Show on my phone, the relay part; built on 1.10.3): the person's signed-in phone follows their running
 session read-only, as a calm second screen with larger text. The desktop offers it with `companion_offer` (relay
@@ -668,7 +668,7 @@ Since 1.10.4 `role`: `"companion"` for the phone's view of a running session (be
 token; any other value is refused. A companion token carries the session's `sid`, `sub` and `ws`; the relay reads
 none of its plan or budget claims and never lets it run or take over the session. Since 1.10.5 its `aud` is
 "assist-relay-companion", always with `role: "companion"` (the relay refuses the one without the other); a relay
-before 1.10.4 refuses that audience at auth.
+before 1.10.5 refuses that audience at auth.
 
 ## WebSocket (relay)
 
