@@ -84,20 +84,20 @@ final class SonioxFallback
                 $this->starts->giveBack($start);
             } catch (Throwable $giveBack) {
                 // The start stays counted until its minute ends.
-                Log::warning('Soniox fallback sessions not given back after a failed grant', ['sessions' => $sessions, 'error' => $giveBack::class]);
+                Log::warning('Fallback sessions not given back after a failed grant', ['sessions' => $sessions, 'error' => $giveBack::class]);
             }
             // Only Soniox giving no key: anything else is a fault of ours and is reported as one.
             if (! ($e instanceof RequestException || $e instanceof ConnectionException || $e instanceof ProviderNotConfigured || $e instanceof NoTemporaryKey)) {
                 throw $e;
             }
             // Soniox gave no key: the start waits its turn (the app keeps "Starting…"), a little. Counts only.
-            Log::warning('Live sessions held back: Soniox gave no streaming key for the fallback', ['use_case' => $request->useCase->value,
+            Log::warning('Live sessions held back: the fallback engine gave no streaming key', ['use_case' => $request->useCase->value,
                 'sessions' => $sessions, 'status' => $e instanceof RequestException ? $e->response->status() : null, 'error' => $e::class]);
 
             return max(1, min($busyFor, self::KEY_RETRY_SECONDS));
         }
         // Counts only: never a key, a session or anything said.
-        Log::info('Live sessions streamed from Soniox: AssemblyAI is busy this minute', ['use_case' => $request->useCase->value,
+        Log::info('Live sessions streamed on the fallback engine: the live engine is busy this minute', ['use_case' => $request->useCase->value,
             'sessions' => $sessions, 'asked' => $asked]);
 
         return $grant;

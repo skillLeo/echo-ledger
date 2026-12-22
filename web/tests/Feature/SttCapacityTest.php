@@ -379,7 +379,7 @@ it('waits a few seconds, never fails, when Soniox gives no key, and logs counts 
 
     $waiting->assertStatus(429)->assertJsonPath('code', 'streaming_busy')->assertJsonPath('retry_after_ms', 5_000);
     expect((int) $waiting->headers->get('Retry-After'))->toBe(5)->and(capacityCount())->toBe(4);
-    Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context): bool => str_contains($message, 'Soniox gave no streaming key')
+    Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context): bool => str_contains($message, 'the fallback engine gave no streaming key')
         && ! str_contains(json_encode($context), $body['session_id']) && ! str_contains(json_encode($context), 'soniox_secret'));
 
     $this->sonioxDown = false;

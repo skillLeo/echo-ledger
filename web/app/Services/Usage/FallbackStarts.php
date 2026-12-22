@@ -35,14 +35,14 @@ final class FallbackStarts
         try {
             return Cache::lock('fallback-starts:lock', 10)->block(StreamingStarts::LOCK_WAIT_SECONDS, function () use ($start, $limits, $sessions, $now, $noTicket): FallbackStart|int {
                 if (Cache::pull(StreamingStarts::ticketKey($start->deviceId)) === null) {
-                    Log::notice('Soniox fallback refused: this device had no start held back or refused as busy in the last minute', ['sessions' => $sessions]);
+                    Log::notice('Fallback stream refused: this device had no start held back or refused as busy in the last minute', ['sessions' => $sessions]);
 
                     return $noTicket;
                 }
                 $counts = array_map(fn (string $key): int => (int) Cache::get($key, 0), $start->keys());
                 foreach ($counts as $scope => $count) {
                     if ($count + $sessions > $limits[$scope]) {
-                        Log::notice("Soniox fallback held back: the {$scope} has started its limit this minute", ['sessions' => $sessions] + $counts);
+                        Log::notice("Fallback stream held back: the {$scope} has started its limit this minute", ['sessions' => $sessions] + $counts);
 
                         return max(1, 60 - $now % 60);
                     }
@@ -54,7 +54,7 @@ final class FallbackStarts
                 return $start;
             });
         } catch (LockTimeoutException) {
-            Log::notice('Soniox fallback held back: the start count was busy', ['sessions' => $sessions]);
+            Log::notice('Fallback stream held back: the start count was busy', ['sessions' => $sessions]);
 
             return StreamingStarts::LOCK_BUSY_RETRY;
         }
