@@ -15,6 +15,7 @@ use App\Services\Assist\AssistBudget;
 use App\Services\Assist\AssistPlans;
 use App\Services\Assist\AssistRoutes;
 use App\Services\Assist\PrepLimits;
+use App\Services\AuditLog;
 use App\Services\InterfaceFlags;
 use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
@@ -254,6 +255,25 @@ describe('the plan\'s models and the Light line (Admin › Plans)', function () 
         tierApi($this, $device)->getJson('/api/me/entitlements')->assertOk()->assertJsonPath('call_assistant.tiers', ['light', 'standard', 'best']);
     });
 
+    it('gives a plan made in Admin one default for its model tiers, Get ready\'s (Light and Standard), in the form, Go deeper and Get ready', function () {
+        $this->actingAs(Fx::superAdmin(), 'web');
+        Filament::setCurrentPanel('admin');
+        Livewire::test(Plans::class)->mountTableAction('create')
+            ->assertTableActionDataSet(['assist_tier_standard' => true, 'assist_tier_best' => false])
+            ->setTableActionData(['key' => 'team', 'name' => 'Team', 'price_usd' => 0])
+            ->callMountedTableAction()->assertHasNoTableActionErrors();
+        $team = Plan::query()->where('key', 'team')->firstOrFail();
+        expect($team->features)->toMatchArray(['tier_standard' => true, 'tier_best' => false])
+            ->and(AssistPlans::config('team', $team)['tiers'])->toBe(['light', 'standard'])
+            ->and(PrepLimits::planTiers('team', $team))->toBe(['tiers' => ['light', 'standard'], 'default' => 'standard']);
+
+        // A plan whose switches were never set (made before them): the form shows what Get ready and Go deeper use.
+        $older = Plan::query()->create(['key' => 'older', 'name' => 'Older', 'price_usd' => 0, 'features' => []]);
+        expect(AssistPlans::config('older', $older)['tiers'])->toBe(PrepLimits::planTiers('older', $older)['tiers'])->toBe(['light', 'standard']);
+        Livewire::test(Plans::class)->mountTableAction('edit', $older)
+            ->assertTableActionDataSet(['assist_tier_standard' => true, 'assist_tier_best' => false]);
+    });
+
     it('moves the Light line of live calls and of Get ready, audited, and the token follows', function () {
         $this->actingAs(Fx::superAdmin(), 'web');
         Filament::setCurrentPanel('admin');
@@ -264,7 +284,9 @@ describe('the plan\'s models and the Light line (Admin › Plans)', function () 
 
         expect(AssistPlans::lightFrom(AssistPlans::LIGHT_LIVE))->toBe(0.8)->and(AssistPlans::lightFrom(AssistPlans::LIGHT_PREP))->toBe(0.75)
             ->and(AuditEvent::query()->where('event', 'light_line_changed')->latest('id')->value('meta')['changes'] ?? [])
-            ->toBe(['live' => ['from' => 0.9, 'to' => 0.8], 'prep' => ['from' => 0.9, 'to' => 0.75]]);
+            ->toBe(['live' => ['from' => 0.9, 'to' => 0.8], 'prep' => ['from' => 0.9, 'to' => 0.75]])
+            // Named in the activity log in words, as the other events.
+            ->and(AuditLog::label('light_line_changed'))->toBe('Light line changed');
         $pro = assistPerson('pro');
         $budget = app(AssistPlans::class)->allowance($pro->workspace_id, false, $pro->user_id)['cents'];
         expect(tierClaims($this, $pro)['budget']['light_at_cents'])->toBe((int) round($budget * 0.2));
