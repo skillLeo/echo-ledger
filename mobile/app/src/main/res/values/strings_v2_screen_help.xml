@@ -12,7 +12,7 @@
     <string name="sh_sheet_line3">Apps that keep their screen private, like password managers, come out black and are never sent.</string>
     <string name="sh_not_now">Not now</string>
     <string name="sh_turn_on">Turn on</string>
-    <string name="sh_one_line">%1$s looks only when you press Look at screen. The phone can\'t check a picture for passwords or keys, so it asks before the first look of each call, and again after 10 minutes. Nothing is kept unless you press Keep.</string>
+    <string name="sh_one_line">%1$s looks only when you press Look at screen. The phone can\'t check a picture for passwords or keys, so it asks before the first look of each call, and again once your OK is over 10 minutes old. Nothing is kept unless you press Keep.</string>
     <string name="sh_look">Look at screen</string>
     <string name="sh_looking">Looking</string>
     <string name="sh_ask">Ask</string>

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.MediaStore
+import com.echoledger.mobile.assist.ScreenLooks
 import com.echoledger.mobile.calls.Decisions
 import com.echoledger.mobile.notify.NoticeWords
 import com.echoledger.mobile.recording.RecordingService
@@ -19,6 +20,7 @@ import java.io.OutputStream
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -55,7 +57,7 @@ class ScreenshotServiceTest : AppTest() {
         assertTrue(RecordingService.running)
     }
 
-    private fun take(): ScreenshotService {
+    private fun take(request: Screenshots.Request = this.request): ScreenshotService {
         val controller = buildService(
             ScreenshotService::class.java,
             ScreenshotService.intent(app, Activity.RESULT_OK, Intent("consent"), request)
@@ -208,6 +210,38 @@ class ScreenshotServiceTest : AppTest() {
         assertEquals(null, shadowOf(app).nextStartedService)
     }
 
+    /**
+     * Screen help's look carries its press's number from the press to the picture: a dialog accepted after its press
+     * was over (left open past the 60 s timeout, then a new press) gives its picture to nobody.
+     */
+    @Test
+    fun `a look's picture reaches only the press it was asked for`() {
+        val asked = mutableListOf<Int>()
+        val looks = ScreenLooks(capture = { _, number -> asked.add(number) })
+        ScreenLooks.replace(looks)
+        try {
+            looks.follow(com.echoledger.mobile.ui.v2.assist.FixtureAssistAdapter(meetingType = null, stepMs = 0))
+            looks.setOn(true)
+            looks.look("What is this error?")
+            val number = asked.single()
+            val light = IntArray(270 * 600) { android.graphics.Color.rgb(240, 240, 236) }
+            ScreenshotService.grab = ScreenGrab { _, _, _ -> Bitmap.createBitmap(light, 270, 600, Bitmap.Config.ARGB_8888) }
+            val back = Screenshots.Request.from(request.copy(look = true, press = number).into(Intent()))
+            assertEquals(Screenshots.Request(request.recordingId, request.offsetMs, request.askedAtMs, true, number), back)
+
+            take(request.copy(look = true, press = number + 1))
+            assertTrue("the press still waits for its own picture", looks.state.value.capturing)
+            assertNull(looks.state.value.ask)
+
+            take(request.copy(look = true, press = number))
+            assertFalse(looks.state.value.capturing)
+            assertEquals("its own picture: asked about before it goes", ScreenLooks.Ask.Unread, looks.state.value.ask)
+            assertTrue("a look is never saved", shadowOf(app.contentResolver).insertStatements.isEmpty())
+        } finally {
+            ScreenLooks.replace(null)
+        }
+    }
+
     /** Screen help's look (V23-28) is no screenshot: its notification says what happens, in the app's language. */
     @Test
     fun `while screen help looks, its notification says so, in English and Urdu`() {
@@ -246,7 +280,7 @@ class ScreenshotServiceTest : AppTest() {
     @Test
     fun `a kept look is saved with its recording, and taken out again when the recording went meanwhile`() {
         val jpeg = byteArrayOf(-1, -40, -1, -32, 1, 2, 3)
-        val look = com.echoledger.mobile.assist.ScreenLooks.Kept(jpeg, System.currentTimeMillis(), 12_000)
+        val look = ScreenLooks.Kept(jpeg, System.currentTimeMillis(), 12_000)
         val resolver = shadowOf(app.contentResolver)
         nextEntry(31)
         val written = ByteArrayOutputStream()

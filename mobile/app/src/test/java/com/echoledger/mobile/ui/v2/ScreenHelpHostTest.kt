@@ -77,7 +77,7 @@ class ScreenHelpHostTest : ScreenTest() {
     @Before
     fun looks() {
         looks = ScreenLooks(
-            capture = {
+            capture = { _, _ ->
                 captures++
                 true
             },

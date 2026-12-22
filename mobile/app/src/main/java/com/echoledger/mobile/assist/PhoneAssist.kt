@@ -640,6 +640,28 @@ class PhoneAssist(
 
     /** Called once when the session ended (after [AssistMessage.Ended]); the hub forgets it then. */
     @Volatile var whenFinished: (() -> Unit)? = null
+
+    /** After [whenFinished], once the server has answered the session's end (or it was never to be asked). */
+    @Volatile var whenServerEnded: (() -> Unit)? = null
+
+    /** A token refresh asked for the captions' names ([askNames]) is on its way. */
+    private val askingNames = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * The recording's captions began while this session had no names for them (it started with none beside it): a
+     * token refresh brings them, and their restore for the end (V23-32). One at a time.
+     */
+    fun askNames() {
+        if (ended || practice || !askingNames.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                fresh()
+            } finally {
+                askingNames.set(false)
+            }
+        }
+    }
+
     private var batcher: Job? = null
 
     private val relay: LiveTransport = when (grant) {
@@ -1022,8 +1044,12 @@ class PhoneAssist(
         emit(AssistMessage.Ended)
         whenFinished?.invoke()
         scope.launch {
-            sendTurns()
-            if (why != RelayEnd.Replaced && why != RelayEnd.WrongSession) runCatching { server.end(sessionId) }
+            try {
+                sendTurns()
+                if (why != RelayEnd.Replaced && why != RelayEnd.WrongSession) runCatching { server.end(sessionId) }
+            } finally {
+                whenServerEnded?.invoke()
+            }
         }
     }
 
