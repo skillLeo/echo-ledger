@@ -529,11 +529,11 @@ describe("the Live Assist button on a call's pill", () => {
   const order = () => [...screen.getByTestId("recording-pill-v2").children].map((el) =>
     el.classList.contains("el-pill__summary") ? "face" : el.classList.contains("el-pill__assist") ? "assist" : el.id === "el-pill-controls" ? "controls" : null).filter(Boolean);
 
-  it("shows its sparkle and its name on the closed pill; one click is Live Assist, with nothing to open first", () => {
+  it("shows its headset (never a sparkle) and its name on the closed pill; one click is Live Assist, with nothing to open first", () => {
     const a = { ...actions(), onAssist: vi.fn() };
     render(<RecordingPill model={LIVE} actions={a} />);
     expect(assist()).toHaveTextContent("Live Assist");
-    expect(assist().querySelector("svg"), "its sparkle").not.toBeNull();
+    expect(assist().querySelector('svg path[d^="M3 11h3a2 2"]'), "its headset, with either name").not.toBeNull();
     expect(assist()).toHaveAttribute("data-tip", "Get help on this call");
     fireEvent.click(assist());
     expect(a.onAssist).toHaveBeenCalledTimes(1);

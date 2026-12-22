@@ -107,10 +107,14 @@ describe("the Call Assistant's names (ca_names)", () => {
     expect(renameNoticeShows(false, true, null, now), "the old names").toBe(false);
   });
 
-  it("the assistant's icon is the headset with the new names, never a sparkle", () => {
-    for (const file of ["v2/shell/NavShell.tsx", "v2/live/LiveV2.tsx", "v2/live/CoachV2.tsx", "v2/controls/RecordingPill.tsx", "views/overlay/OverlayApp.tsx"]) {
+  it("the assistant's icon is the headset with either name (the old one too): the sparkle is gone, Interviews a briefcase", () => {
+    for (const file of ["v2/shell/NavShell.tsx", "v2/live/LiveV2.tsx", "v2/live/CoachV2.tsx", "v2/controls/RecordingPill.tsx", "views/overlay/OverlayApp.tsx", "v2/library/LibraryTop.tsx"]) {
       const code = readFileSync(join(src, file), "utf8");
-      expect(code, file).toMatch(/newNames\(\)\s*\?\s*(<?Icons\.HeadsetIcon|<HeadsetIcon|Icons\.HeadsetIcon)|named \? Icons\.HeadsetIcon/);
+      expect(code, file).toMatch(/Icons\.HeadsetIcon|<HeadsetIcon|Icons\.BriefcaseIcon/);
+      expect(code, file).not.toMatch(/\?\s*<?(Icons\.)?(HeadsetIcon|BriefcaseIcon)[^:]*:\s*<?(Icons\.)?SparkleIcon/);
+    }
+    for (const file of ["v2/shell/NavShell.tsx", "v2/live/LiveV2.tsx", "v2/live/CoachV2.tsx", "v2/controls/RecordingPill.tsx", "views/overlay/OverlayApp.tsx"]) {
+      expect(readFileSync(join(src, file), "utf8"), `${file}: the assistant's places`).not.toMatch(/SparkleIcon/);
     }
   });
 });

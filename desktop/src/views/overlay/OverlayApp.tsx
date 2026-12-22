@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties } from "react";
 import { useUiFlags } from "../../v2/flags";
-import { newNames, setNewNames } from "../../i18n/names";
+import { setNewNames } from "../../i18n/names";
 import { announceReady, api, errorMessage, listenTo, subscribeCaptions, type CaptionEvent, type CaptionSize, type CaptionStyle, type ResizeEdge, type TranscriptionLanguage } from "../../lib/ipc";
 import { LANGUAGE_OPTIONS, languageLabel, menuLabel, normalizeLanguage } from "../../lib/languages";
 import { useHitRegions } from "../../lib/hitRegions";
 import { useEscape } from "../../lib/callChoice";
 import { useConcealed } from "../../lib/privacy";
 import { ShareLine, WindowShareBadge, frameOf, useShareToggle } from "../../components/ShareVisibility";
-import { CloseIcon, CopyIcon, GripIcon, LucideHeadsetIcon as HeadsetIcon, SparkleIcon } from "../../components/Icons";
+import { CloseIcon, CopyIcon, GripIcon, LucideHeadsetIcon as HeadsetIcon } from "../../components/Icons";
 import { assistButtonFailure } from "../../lib/assistButton";
 import { MoreIcon } from "../../components/ControlIcons";
 import { ResizeHandles } from "../../components/ResizeHandles";
@@ -412,7 +412,7 @@ export default function OverlayApp() {
           {assist && (
             <button type="button" className={`overlay-assist${assistBusy ? " overlay-assist--busy" : ""}`} data-hit={hit} title={assistTip} aria-description={assistTip}
               aria-busy={assistBusy || undefined} aria-disabled={assistBusy || undefined} onClick={openAssist}>
-              {newNames() ? <HeadsetIcon size={16} /> : <SparkleIcon size={13} />}
+              <HeadsetIcon size={16} />
               <span lang={urdu(t("Live Assist"))}>{t("Live Assist")}</span>
             </button>
           )}

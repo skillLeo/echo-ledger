@@ -904,7 +904,7 @@ describe("the Live Assist button on the captions", () => {
   });
   const onCall = { active: true, mode: "call", language: null, assistButton: true };
 
-  it("is in the captions' header during a call while Live Assist is on for the person: its sparkle and its name, one click", async () => {
+  it("is in the captions' header during a call while Live Assist is on for the person: its headset (never a sparkle) and its name, one click", async () => {
     respond("assist_open", undefined);
     await renderOverlay();
     await emitEvent("overlay:visibility", true);
@@ -912,7 +912,7 @@ describe("the Live Assist button on the captions", () => {
     await emitEvent("recording:state", onCall);
     const button = screen.getByRole("button", { name: "Live Assist" });
     expect(button).toHaveTextContent("Live Assist");
-    expect(button.querySelector("svg"), "its sparkle").not.toBeNull();
+    expect(button.querySelector('svg path[d^="M3 11h3a2 2"]'), "its headset, with either name").not.toBeNull();
     expect(button.closest("[data-hit]"), "it takes the pointer").not.toBeNull();
     expect(button).toHaveAttribute("title", "Get help on this call");
     fireEvent.click(button);
