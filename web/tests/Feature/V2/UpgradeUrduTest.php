@@ -115,7 +115,7 @@ function upgradeUrduAs(object $test, string $language): void
 }
 
 it('renders the English Upgrade page byte for byte as before', function () {
-    expect(config('app.debug'))->toBeFalse('the saved pages need debug off: run the suite with APP_DEBUG unset');
+    expect(config('app.debug'))->toBeFalse('the saved pages need debug off, as phpunit.xml forces it');
     upgradeUrduAs($this, 'en');
     upgradeUrduGolden('upgrade-choose-en', upgradeUrduMain($this, '/app/settings/plan/upgrade'));
 });

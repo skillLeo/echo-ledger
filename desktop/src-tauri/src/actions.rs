@@ -815,7 +815,7 @@ fn help_on_every_call(app: &AppHandle, auto: bool, client_ref: &str) {
             eprintln!("[echoledger] Live Assist on an automatic call: {e}");
             let first = state.auto_help_budget.lock().unwrap_or_else(|p| p.into_inner()).refused(&e, &month);
             if first {
-                crate::notifications::send(&app, crate::notifications::Category::Usage, &crate::words::tr(ASSIST_EVERY_CALL_OFF), &crate::words::tr(&auto_help_notice(&e)));
+                crate::notifications::send(&app, crate::notifications::Category::Usage, &crate::words::tr(&crate::words::named(ASSIST_EVERY_CALL_OFF)), &crate::words::tr(&auto_help_notice(&e)));
             }
         }
     });
@@ -869,16 +869,17 @@ pub fn wants_auto_help(choice: Option<CallChoice>) -> bool {
 /// The notice's second line: for used minutes the minutes alone (no captions run for this call), else the refusal's own.
 pub fn auto_help_notice(e: &AppError) -> String {
     match e {
-        AppError::Server { status: 402, code: Some(code), .. } if code == "budget_exhausted" => ASSIST_MINUTES_USED.to_string(),
+        AppError::Server { status: 402, code: Some(code), .. } if code == "budget_exhausted" => crate::words::named(ASSIST_MINUTES_USED),
         other => other.to_string(),
     }
 }
 
-/// This month's Live Assist minutes are used, said once with ASSIST_EVERY_CALL_OFF.
-pub const ASSIST_MINUTES_USED: &str = "This month's Live Assist minutes are used up. They start again next month.";
+/// This month's Live Assist minutes are used, said once with ASSIST_EVERY_CALL_OFF (in the new name: through
+/// `words::named`).
+pub const ASSIST_MINUTES_USED: &str = "This month's Call Assistant minutes are used up. They start again next month.";
 
-/// The one calm line when Live Assist could not join a call by itself.
-pub const ASSIST_EVERY_CALL_OFF: &str = "Live Assist isn't helping on this call. The call is still recording.";
+/// The one calm line when Live Assist could not join a call by itself (through `words::named`).
+pub const ASSIST_EVERY_CALL_OFF: &str = "Call Assistant isn't helping on this call. The call is still recording.";
 
 /// Whether a call that has just started gets Live Assist by itself: recorded by itself, the setting on, Live Assist on.
 pub fn assists_every_call(auto: bool, setting: bool, live_assist: bool) -> bool {
@@ -4272,15 +4273,19 @@ mod help_on_every_call_tests {
 
     #[test]
     fn the_used_minutes_notice_says_minutes_not_captions() {
-        assert_eq!(auto_help_notice(&exhausted()), ASSIST_MINUTES_USED);
+        // Without ca_names, the old name (V23-34).
+        assert_eq!(auto_help_notice(&exhausted()), "This month's Live Assist minutes are used up. They start again next month.");
+        assert_eq!(crate::assist::stop::named(ASSIST_MINUTES_USED, true), "This month's Call Assistant minutes are used up. They start again next month.");
         assert!(!auto_help_notice(&exhausted()).contains("Captions"), "captions aren't on for this call");
         // Any other refusal keeps its own words.
         assert_eq!(auto_help_notice(&AppError::msg("Live Assist isn't on for you yet.")), "Live Assist isn't on for you yet.");
-        assert!(include_str!("../../src/i18n/coreWords.json").contains(ASSIST_MINUTES_USED));
+        for line in [ASSIST_MINUTES_USED.to_string(), crate::assist::stop::named(ASSIST_MINUTES_USED, false)] {
+            assert!(crate::words::known().contains(&line), "{line}");
+        }
         let code = include_str!("actions.rs");
         let help = &code[code.find("fn help_on_every_call(").unwrap()..];
         let help = &help[..help.find("\n}\n").unwrap()];
-        assert!(help.contains("&crate::words::tr(ASSIST_EVERY_CALL_OFF), &crate::words::tr(&auto_help_notice(&e))"));
+        assert!(help.contains("&crate::words::tr(&crate::words::named(ASSIST_EVERY_CALL_OFF)), &crate::words::tr(&auto_help_notice(&e))"));
     }
 
     #[test]
@@ -4346,7 +4351,9 @@ mod help_on_every_call_tests {
         let automatic = &live[live.find("pub async fn start_automatic(").unwrap()..];
         assert!(automatic[..automatic.find("\n}\n").unwrap()].contains("start_as(app, None, None, false, Some(client_ref), By::Automatic)"), "no prep, not practice");
         assert!(help.contains("ASSIST_EVERY_CALL_OFF"), "a refused start says so once");
-        assert!(include_str!("../../src/i18n/coreWords.json").contains(ASSIST_EVERY_CALL_OFF));
+        for line in [ASSIST_EVERY_CALL_OFF.to_string(), crate::assist::stop::named(ASSIST_EVERY_CALL_OFF, false)] {
+            assert!(crate::words::known().contains(&line), "{line}");
+        }
         // The pill's More offers "Get help on this call" on a call while no session runs and Live Assist is on.
         let commands = include_str!("commands.rs");
         let pill = &commands[commands.find("assist_help: info.as_ref()").unwrap()..];

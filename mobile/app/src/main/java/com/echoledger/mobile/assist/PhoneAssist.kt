@@ -562,7 +562,19 @@ class PhoneAssist(
     /** Started in one step without a prep (V23-10): the card asks what kind of call it is. */
     override val oneClick: Boolean = false,
     /** At a one-click start, the kind of call last picked on the card: sent at once, and changed from the card. */
-    startType: MeetingType? = null
+    startType: MeetingType? = null,
+    /**
+     * The card shows the relay's `upgrade_hint` itself (card v2): the session says so in its settings (1.10.1), and Go
+     * deeper goes to a relay that knows it (1.9.0-t) even when its plan has none (Free): the relay answers with the
+     * line and starts nothing.
+     */
+    private val showsUpgradeHint: Boolean = false,
+    /** The prep this session reads (V23-24, F2): its brief, documents and memory first, its preparation after `ready`. */
+    private val prep: PrepContext? = null,
+    /** A practice session (V23-24): no recording; the person's microphone alone, its questions read aloud on the phone. */
+    val practice: Boolean = false,
+    /** The settings beyond the card's own (a prep's mode and language help, the answer language, practice's level). */
+    extra: (AssistSettings) -> AssistSettings = { it }
 ) : AssistAdapter {
     private val lock = Any()
 
@@ -573,7 +585,27 @@ class PhoneAssist(
     private var rewrites: List<String>? = null
 
     /** The settings as the person chose them; the relay hears them as it takes them ([AssistSettings.forRelay]). */
-    private var settings = AssistSettings.first(prepHintLevel, remembered, paused = !autoSuggestions)
+    private var settings =
+        extra(AssistSettings.first(prepHintLevel, remembered, paused = !autoSuggestions)).copy(upgradeHint = showsUpgradeHint)
+
+    /** Get ready's preparation waits for a relay that lists `prep`; sent once. */
+    private var prepared: kotlinx.serialization.json.JsonObject? = prep?.prepared
+
+    /** The relay lists `prep` and `practice_feedback` (pack 2.1): it takes the practice's answers, retries and English. */
+    @Volatile private var practiceFeedback = false
+
+    private val practiceFlow = MutableSharedFlow<PracticeEvent>(extraBufferCapacity = 64)
+
+    /** A practice's questions, feedback and end, for the practice screen (V23-24). */
+    val practiceEvents: SharedFlow<PracticeEvent> = practiceFlow.asSharedFlow()
+
+    private val readyFeatures = kotlinx.coroutines.flow.MutableStateFlow<List<String>?>(null)
+
+    /** What the relay's `ready` listed (`prep`, `practice_feedback`…); null until it is ready. */
+    val features: kotlinx.coroutines.flow.StateFlow<List<String>?> = readyFeatures
+
+    /** When this session began on the phone's clock: a practice's questions and answers are timed from it. */
+    private val startedAt = elapsed()
 
     /** The relay takes the answer controls: its `ready` had `thinking` (HTTP mode: the grant's `ready`). */
     private var controls = grant is HttpGrant && grant.ready.thinking != null
@@ -633,6 +665,8 @@ class PhoneAssist(
     fun start() {
         // The settings first (paused for a mono recording, so nothing is suggested from the mixed channel).
         relay.send(synchronized(lock) { settings.forRelay(controls) })
+        // A prep's brief, documents and the project's memory (F2): the relay reads them from its first answer on.
+        prep?.let { relay.send(ClientMessage.ContextUpdate(it.first)) }
         synchronized(lock) { chosenType }?.let { type ->
             relay.send(ClientMessage.ContextUpdate(meetingTypeUpdate(type)))
             emit(AssistMessage.MeetingChosen(type))
@@ -680,6 +714,23 @@ class PhoneAssist(
     /** Practice: the next question. */
     fun practiceNext() = relay.send(ClientMessage.PracticeNext)
 
+    /** The relay takes the practice's answers, retries and English (its `ready` listed `prep` and `practice_feedback`). */
+    val takesPracticeFeedback: Boolean get() = practiceFeedback
+
+    /** Practice: the person finished answering [questionId]; false when the relay doesn't take it (nothing is sent). */
+    fun practiceAnswered(questionId: String?): Boolean =
+        practiceFeedback.also { if (it) relay.send(ClientMessage.PracticeAnswered(questionId)) }
+
+    /** Practice: the same question again; false when the relay doesn't take it. */
+    fun practiceRetry(): Boolean = practiceFeedback.also { if (it) relay.send(ClientMessage.PracticeRetry) }
+
+    /** Practice: the answer just given in Urdu or Roman Urdu, back in simple English; false when the relay doesn't take it. */
+    fun practiceInEnglish(questionId: String): Boolean =
+        practiceFeedback.also { if (it) relay.send(ClientMessage.PracticeInEnglish(questionId)) }
+
+    /** The phone's clock since this session began, for a practice's answers. */
+    fun sinceStart(): Long = (elapsed() - startedAt).coerceAtLeast(0)
+
     override suspend fun snapshot(): List<AssistMessage> = synchronized(history) { history.toList() }
 
     override fun recordLocal(message: AssistMessage) = keep(message)
@@ -696,10 +747,14 @@ class PhoneAssist(
     /** A card's request; Explain in Urdu is Urdu whatever the phone's language. */
     override fun send(kind: SendKind) {
         if (kind.needsControls && !synchronized(lock) { controls }) return
-        // Go deeper only to a relay that lists it (1.9.0-t); an older one would refuse the frame.
-        if (kind == SendKind.Deeper && synchronized(lock) { rewrites }?.contains("deeper") != true) return
+        // Go deeper only to a relay that lists it (1.9.0-t); an older one would refuse the frame. A card that shows the
+        // upgrade line sends it to one that knows it even unlisted (1.10.1 lists none on Free): the line comes back.
+        if (kind == SendKind.Deeper && !deeperTaken()) return
         relay.send(ClientMessage.Command(kind, language = kind.language))
     }
+
+    /** The relay takes Go deeper: it lists it, or (card v2 showing the upgrade line) it knows the rewrites at all. */
+    private fun deeperTaken(): Boolean = synchronized(lock) { rewrites }?.let { "deeper" in it || showsUpgradeHint } ?: false
 
     override fun setHintLevel(level: HintLevel) = choose { it.copy(hintLevel = level) }
 
@@ -767,6 +822,15 @@ class PhoneAssist(
                     settings to settings.forRelay(controls).takeIf { changed || marksChanged }
                 }
                 resend?.let(relay::send)
+                // Get ready's preparation, to a relay that takes it (in place of Your preparation as a document), once.
+                val features = event.features.orEmpty()
+                if ("prep" in
+                    features
+                ) {
+                    synchronized(lock) { prepared.also { prepared = null } }?.let { relay.send(ClientMessage.ContextUpdate(it)) }
+                }
+                practiceFeedback = "prep" in features && "practice_feedback" in features
+                readyFeatures.value = features
                 emit(
                     AssistMessage.Ready(
                         event.sessionId.ifEmpty { sessionId },
@@ -778,12 +842,25 @@ class PhoneAssist(
                         thinking = event.thinking?.let { if (resend != null) it.copy(level = now.thinking) else it },
                         hintLevel = now.hintLevel,
                         rewrites = event.rewrites,
-                        keyWords = now.keyWords
+                        keyWords = now.keyWords,
+                        upgradeHint = showsUpgradeHint
                     )
                 )
             }
 
             is RelayEvent.Card -> emit(event.message)
+
+            is RelayEvent.Practice -> {
+                event.card?.let(::emit)
+                val practiced = event.event
+                // The app posts each question with its batched turns (the relay does not): the other side's question.
+                if (practiced is PracticeEvent.Question && !http) {
+                    val at = sinceStart()
+                    val row = TurnRow(practiced.questionId, true, at, at, practiced.text, null, isQuestion = true)
+                    if (batch.add(row)) scope.launch { sendTurns() }
+                }
+                practiceFlow.tryEmit(practiced)
+            }
 
             is RelayEvent.Error -> emit(AssistMessage.Error(event.code, event.message, event.retry, event.suggestionId, event.fatal))
 

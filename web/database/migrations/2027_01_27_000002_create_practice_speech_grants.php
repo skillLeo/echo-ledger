@@ -7,7 +7,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /*
- * A practice's speech tokens (docs/API.md 2.0.0-aw, App\Services\Assist\PracticeSpeech): each `POST /api/stt/token` with
+ * A practice's speech tokens (docs/API.md 2.0.0-ax, App\Services\Assist\PracticeSpeech): each `POST /api/stt/token` with
  * use case `practice` leaves one row, the device and practice it was for, when it was minted, how long its streaming
  * may last and how much of that the device's reports have used. A report counts as practice only under one of these.
  * Times and numbers only. down() drops the table.

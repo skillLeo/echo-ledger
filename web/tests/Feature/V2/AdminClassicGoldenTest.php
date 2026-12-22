@@ -22,9 +22,9 @@ require_once __DIR__.'/Support/golden.php';
 function classicAdmin(object $test): User
 {
     Carbon::setTestNow(Carbon::parse('2026-11-17 11:42:00', 'UTC'));
-    // The saved copies were made with debug off, as in production. A shell that exports APP_DEBUG=true wins over
-    // phpunit.xml and changes every page (Filament adds an error-notification script to the Livewire effects).
-    expect(config('app.debug'))->toBeFalse('the saved pages need debug off: run the suite with APP_DEBUG unset');
+    // The saved copies were made with debug off, as in production; debug on changes every page (Filament adds an
+    // error-notification script to the Livewire effects). phpunit.xml forces it off, also over a shell's APP_DEBUG.
+    expect(config('app.debug'))->toBeFalse('the saved pages need debug off, as phpunit.xml forces it');
     // A server whose mail leaves it (W-INC-1125): the saved pages have no "mail isn't set up" callout, which the test
     // env's array mailer would add. That callout's own tests are in RequiredExtensionsTest.
     config(['mail.default' => 'smtp']);

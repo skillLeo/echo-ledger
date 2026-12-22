@@ -1,4 +1,4 @@
-# Live Assist contract — revision 1.10.4 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.4 2026-12-22)
+# Live Assist contract — revision 1.10.4 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22)
 
 1.10.4 (V23-33, Show on my phone, the relay part; built on 1.10.3): the person's signed-in phone follows their running
 session read-only, as a calm second screen with larger text. The desktop offers it with `companion_offer` (relay
@@ -11,6 +11,30 @@ audio, context or screen pictures; one phone at a time; no model cost and no usa
 services/assist-relay/PROTOCOL.md "The phone's view". The server mints the companion token (a server item of its
 own); the phone and desktop builds follow. Additions only: a relay token without `role` and an app that never sends
 `companion_offer` see no change.
+
+1.10.3 (CA-A9, speech-to-text capacity on launch day; built on 1.10.2): the recording's captions a Call Assistant
+session listens to, and a practice's speech, come from `POST /api/stt/token` (docs/API.md 2.0.0-ba). Past AssemblyAI's
+new live sessions a minute (5 on its Free plan) an app that sends `protocols: ["soniox_rt"]` gets a Soniox grant in the
+same shape (`provider: "soniox"`, `protocol: "soniox_rt"`) instead of waiting, and `fallback: "soniox"` after AssemblyAI
+refused its stream as busy (close 1008); an older app waits its turn (`429 streaming_busy`, `Retry-After`,
+`retry_after_ms`). The card says "Starting…" while it waits and never "Failed". The hint counts only within 2 minutes
+of that device's own AssemblyAI start, once; a Soniox key goes only to a device held back or refused in the last minute,
+opens its stream within 60 seconds, and Soniox has its own starts a minute per device, person, workspace and site, past
+which the start waits too. A Soniox captions stream takes no `captions.assemblyai` update (it is for AssemblyAI streams
+only); its key terms come with its grant. The session's own `stt` block was Soniox already and is unchanged. Additions
+only.
+
+1.10.2 (Get ready, built on 1.10.1): the microphone that puts spoken words into a field (a box of the composer, or
+the answer to one of Get ready's quick questions). `POST /api/assist/preps/{id}/voice-words` multipart `{audio}` →
+`200 {"text"}`: heard as a voice note is, with its refusals and one of the person's `voice_notes_month`, but nothing is
+added to the prep (no bubble, none of its `voice_notes`, no `stale` preparation) and nothing is kept. Voice notes
+(`…/items/voice`) are unaffected. The apps show this microphone only when the prep's `limits.voice_words` is `true`:
+the server can hear it now, with ffmpeg and an engine set up (also in `GET /api/me/entitlements` as
+`limits.prep.voice_words`, beside `call_assistant.server_features: ["prep_voice_words"]`). A prep also sends
+`voice_notes_added`. `GET /api/assist/preps` with no `status` lists only what is coming up and has something in it,
+armed first, then scheduled soonest first, then drafts last changed first, then scheduled meetings that are over, the
+latest first; empty drafts are never listed, so they never push a prep out of the 200. See "Get ready". Additions
+only, but for the list's rows and order.
 
 1.10.1 (V23-21, the plan rules on the relay; built on 1.10.0): the relay token gains `budget.light_at_cents`, the
 month's Light line (see "Relay token"). Past it the relay runs the card's Go deeper and screen help's on Light, quietly,
@@ -337,7 +361,17 @@ Errors added by Live Assist:
 | 409 | `session_active` | A second live session from the same person while one runs |
 
 ### Preps
-- `GET /api/assist/preps?status=` · `POST /api/assist/preps`
+- `GET /api/assist/preps?status=` · `POST /api/assist/preps`. The list (at most 200, never an item's text):
+  - Since 1.10.2, with no `status`, what is coming up: armed preps still waiting, scheduled ones, and drafts with
+    something in them (a bubble, a project file, a preparation or a field typed). Armed first, then scheduled ones
+    still to come, each soonest `scheduled_at` first (one with no time after those with one), then drafts with the
+    latest `updated_at` first, then scheduled ones whose meeting is over (more than 10 minutes, the wait of an armed
+    prep, past `scheduled_at`), the latest first: last week's meeting never sits on top. Done and cancelled preps and
+    empty drafts are left out.
+  - With a `status`, that status's preps: `draft` (never an empty one), `scheduled` and `armed` (one past its wait
+    is `cancelled`) in the same order; `done` and `cancelled` with the latest `scheduled_at`, then `created_at`, first.
+  - Before 1.10.2 the list had every prep, latest `scheduled_at` first, and the 200 were counted before a `status`
+    was applied.
 - `GET /api/assist/preps/{id}`
 - `PATCH /api/assist/preps/{id}`
 - `DELETE /api/assist/preps/{id}`
@@ -375,8 +409,13 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
             "notice": null, "corrections_used": 1, "corrections_left": 4, "result": {…}, "pack": "## Your preparation…"},
    "limits": {"files": 10, "pages": 30, "voice_notes": 10, "saved_cvs": 3, "voice_notes_month": 100, "corrections": 5, "file_mb": 20,
               "photo_mb": 10, "voice_seconds": 180, "item_chars": 20000, "tiers": ["light", "standard"],
-              "default_tier": "standard"}}
+              "default_tier": "standard", "voice_words": true},
+   "voice_notes_added": 2, "created_at": "…", "updated_at": "…"}
   ```
+  Since 1.10.2: `voice_notes_added` is how many of `limits.voice_notes` this prep has used (deleting a note gives none
+  back), `updated_at` when the prep or one of its bubbles last changed, and `limits.voice_words` whether the server
+  can put spoken words into a field now (below: ffmpeg and an engine that hears a clip are set up; absent from an
+  older server, which the apps read as `false`).
   Item `text`, `prep.result` and `prep.pack` are on the single read (and an item's own answers) only, never in lists.
   `section`: `job` | `cv` | `extra` (interview) | `client_asked` | `my_work` | `notes` (client or boss); `kind`: `text` |
   `file` | `voice` | `saved_cv` | `project`; item `status`: `ready` | `reading` (a PDF or photo waiting for the prep
@@ -386,8 +425,8 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   `prep.notice`: `prep_light_to_save` when Get ready ran on Light to save the month's budget. The apps poll `GET` every
   2 s while a bubble is `reading` or the prep is `building`.
 - At most one Get ready is built per person at a time and three files wait to be read (`429 prep_busy`, `limit`:
-  `queued_builds` or `queued_reads`); Get ready and corrections are limited to 12 a minute per person, file, voice and
-  saved-CV uploads to 30 (`429`). Every model call (each read, digest, build and correction) checks the month's prep
+  `queued_builds` or `queued_reads`); Get ready and corrections are limited to 12 a minute per person, file, voice,
+  voice-words and saved-CV uploads to 30 together (`429`). Every model call (each read, digest, build and correction) checks the month's prep
   budget just before it is made.
 - `POST /api/assist/preps/{id}/items` `{"section", "text"}` (at most 20,000 characters) → `201` item.
 - `POST /api/assist/preps/{id}/items/file` multipart `{section, file}` → `201` item. PDF, Word (.docx), text,
@@ -410,6 +449,17 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   atomically, after the note is decoded and just before the engine is asked; deleting a note or a prep gives none back.
   `422 voice_type_not_supported`, `422 voice_too_long`, `422 voice_unreadable`, `403 limit_reached` (`voice_notes`,
   `voice_notes_month`), `403 budget_exceeded` (the plan's minutes), `503 voice_not_set_up`.
+- `POST /api/assist/preps/{id}/voice-words` multipart `{audio}` (since 1.10.2, when `limits.voice_words` is `true`)
+  → `200 {"text": "…"}`: the microphone that puts spoken words into a field, for the person to read and change: a box
+  of the composer (then sent as a bubble, `POST …/items`) or the answer to one of Get ready's quick questions. Voice
+  notes (`…/items/voice`) are unaffected: they still add a bubble and take one of the prep's `voice_notes`. The audio is heard as a voice note's is (the same types, at most 3 minutes, the same engine) and
+  deleted when the request ends; the words are not kept, and nothing is added to the prep: no bubble, none of its
+  `voice_notes`, no change to `items_version`, `updated_at` or the preparation. It takes one of the person's
+  `voice_notes_month`, atomically, just before the engine is asked (nothing given back), and its minutes count as
+  transcription minutes (usage `voice_note`). `text` may be empty when nothing was heard. The same refusals as a voice
+  note: `422 voice_type_not_supported`, `422 voice_too_long`, `422 voice_unreadable`, `403 limit_reached`
+  (`voice_notes_month` only), `403 budget_exceeded` (the plan's minutes), `503 voice_not_set_up`, `429` (the uploads'
+  30 a minute); another person's or another workspace's prep, `404`.
 - `POST /api/assist/preps/{id}/items/saved` `{"section": "cv", "library_file_id"}` → `201` item: a copy of the saved CV's
   words (replacing the CV later never changes an old prep).
 - `PATCH /api/assist/preps/{id}/items/{item}` `{"text"}` (fix a transcript; the item becomes `edited`) | `{"section"}` |
@@ -443,6 +493,8 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
 - Retention: a prep, its bubbles, their originals and its preparation are deleted 180 days after its meeting (after its
   last change without one) unless `keep`; `DELETE /api/assist/preps/{id}` deletes the bubbles and originals at once.
 - The same `limits` are in `GET /api/me/entitlements` as `limits.prep`; the apps read them from there or the prep.
+  Since 1.10.2 the entitlements' `call_assistant.server_features` lists what this server's Get ready does beyond
+  1.9.0-t, whatever the plan: `prep_voice_words` (`…/voice-words`).
 
 ### Sessions
 - `POST /api/assist/sessions` — start (also "Start now" from a prep):
@@ -508,7 +560,8 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   ```
   Send `update` as a text frame on the recording's open AssemblyAI captions streams when the session starts, and
   `restore` when it ends (the project's and the server's terms and the server's own turn silence again); send them
-  only to streams that run on AssemblyAI. `assemblyai` follows the engine the recording's language picks (else the
+  only to streams that run on AssemblyAI (never to a Soniox fallback stream, since 1.10.3: its grant has the terms
+  already). `assemblyai` follows the engine the recording's language picks (else the
   server's default) and is `null` when that is another engine; the device's own stream follows its language, and a
   captions token refreshed while the session runs (`POST /api/stt/token` with the recording's `session_id`) takes the
   device's language as before and already carries the terms and the 128 ms.

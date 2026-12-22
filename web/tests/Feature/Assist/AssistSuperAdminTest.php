@@ -172,7 +172,7 @@ describe('View as (V23-15)', function () {
             ->and($claims['grace_left_secs'])->toBe(AssistPlans::config('free')['grace_seconds']);
         $api->postJson('/api/assist/sessions/'.$live->json('session.id').'/end')->assertOk();
         $entitlements = $api->getJson('/api/me/entitlements')->assertOk();
-        expect($entitlements->json('call_assistant'))->toBe(['tiers' => ['light'], 'features' => ['screen_help'], 'trial' => false, 'view_as' => 'free'])
+        expect($entitlements->json('call_assistant'))->toBe(['tiers' => ['light'], 'features' => ['screen_help'], 'trial' => false, 'view_as' => 'free', 'server_features' => ['prep_voice_words']])
             ->and($entitlements->json('limits.go_deeper.limit'))->toBe(0)->and($entitlements->json('limits.get_ready.limit'))->toBe(3);
 
         // Pro: Standard, Pro's counts; the session row keeps the plan it ran as, for the admin's numbers. (A second

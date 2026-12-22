@@ -76,8 +76,8 @@ class CardV2PartTwoTest : ScreenTest() {
 
     private val question = AssistMessage.Turn("t1", other = true, text = "Can you hold the rate at 4,200?", final = true)
 
-    private fun answered(from: CardState = CardState()) =
-        AssistCard.reduce(listOf(ready, question) + answer("g1", "t1", "Yes, ⟦4,200⟧ holds if payment stays at 45 days."), from)
+    private fun answered(from: CardState = CardState(), first: AssistMessage.Ready = ready) =
+        AssistCard.reduce(listOf(first, question) + answer("g1", "t1", "Yes, ⟦4,200⟧ holds if payment stays at 45 days."), from)
 
     private fun card(
         state: CardState,
@@ -233,6 +233,52 @@ class CardV2PartTwoTest : ScreenTest() {
         compose.onNodeWithText("Keep fast answers").performClick()
         assertEquals(1, seen[0])
         compose.onAllNodesWithText(line).assertCountEquals(0)
+    }
+
+    /**
+     * A relay of 1.10.1 lists no Go deeper on Free; the card shows the upgrade line itself (it declared so), so Go deeper
+     * stays, and its press brings only the line: nothing starts, nothing on the card changes but the line.
+     */
+    @Test
+    fun `on free go deeper stays and its press brings only the plan's line`() {
+        val sent = mutableListOf<SendKind>()
+        val free = ready.copy(rewrites = listOf("shorter", "detailed"), upgradeHint = true)
+        var state by androidx.compose.runtime.mutableStateOf(answered(first = free))
+        show { V2AssistCardV2(state, {}, { sent += it }, {}, {}, {}) }
+        val before = state.suggestions
+        compose.onNodeWithText("Go deeper").performClick()
+        assertEquals(listOf(SendKind.Deeper), sent)
+        state = AssistCard.reduce(state, AssistMessage.UpgradeHint("tier_locked", "standard", null))
+        compose.waitForIdle()
+        compose.onNodeWithText("Go deeper uses the Standard model, which comes with Pro.").assertExists()
+        compose.onNodeWithText("See plans").assertExists()
+        compose.onNodeWithText("Keep fast answers").assertExists()
+        assertEquals("nothing started", before, state.suggestions)
+        assertNull(state.problem)
+        // Open again at once: the line was the relay's answer.
+        compose.onNodeWithText("Go deeper").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Disabled))
+
+        // A card that doesn't show the line itself has no Go deeper the relay doesn't list.
+        state = answered(first = free.copy(upgradeHint = false))
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Go deeper").assertCountEquals(0)
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "ur-ldrtl-w411dp-h2400dp-mdpi")
+    fun `on free in urdu the plan's line is the urdu one`() {
+        val free = ready.copy(rewrites = listOf("shorter", "detailed"), upgradeHint = true)
+        var state by androidx.compose.runtime.mutableStateOf(answered(first = free))
+        val sent = mutableListOf<SendKind>()
+        show { V2AssistCardV2(state, {}, { sent += it }, {}, {}, {}) }
+        compose.onNodeWithText(app.getString(com.echoledger.mobile.R.string.cv2_go_deeper)).performClick()
+        assertEquals(listOf(SendKind.Deeper), sent)
+        state = AssistCard.reduce(state, AssistMessage.UpgradeHint("tier_locked", "standard", null))
+        compose.waitForIdle()
+        val line = app.getString(com.echoledger.mobile.R.string.cv2_hint_standard_locked)
+        assertTrue(line, line.contains("پرو"))
+        compose.onNodeWithText(line).assertExists()
+        compose.onNodeWithText(app.getString(com.echoledger.mobile.R.string.cv2_see_plans)).assertExists()
     }
 
     @Test

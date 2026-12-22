@@ -1,5 +1,5 @@
 {
-  "$description": "UX-21 (PLAN_V2_1_POLISH 3b): every command once, for every menu (the Mac menu bar, right-click menus, a row's ⋯, Record's menu, the avatar's menu, ⌘K, the menu-bar and tray menu, the Dock menu, the Windows Jump List). Labels are in sentence case; the Mac's Title Case is made from them (registry.ts, with the words in titleCase). '…' means the command asks for more before it acts. appliesTo: what it works on (none, one, many, oneOrMany). when: the states it needs (registry.ts CONDITIONS); greyed in the menu bar, left out of right-click menus. native: a Tauri predefined menu item (macOS draws and runs it). state: a label or a tick that follows the app (on: the label while the state is on, onIcon its glyph then, slashed, so an on/off action shows what a press does (PIN-01); check: ticked while on). Android uses the same ids and labels.",
+  "$description": "UX-21 (PLAN_V2_1_POLISH 3b): every command once, for every menu (the Mac menu bar, right-click menus, a row's ⋯, Record's menu, the avatar's menu, ⌘K, the menu-bar and tray menu, the Dock menu, the Windows Jump List). Labels are in sentence case; the Mac's Title Case is made from them (registry.ts, with the words in titleCase). '…' means the command asks for more before it acts. appliesTo: what it works on (none, one, many, oneOrMany). when: the states it needs (registry.ts CONDITIONS); greyed in the menu bar, left out of right-click menus. native: a Tauri predefined menu item (macOS draws and runs it). state: a label or a tick that follows the app (on: the label while the state is on, onIcon its glyph then, slashed, so an on/off action shows what a press does (PIN-01); check: ticked while on). global: a shortcut that works in any app (Settings › Keyboard shortcuts), its keys the core's defaults (shortcuts.rs); note: a line said with it there (the Call Assistant's keys work during calls only). Android uses the same ids and labels.",
   "titleCase": {
     "lower": ["a", "an", "and", "as", "at", "but", "by", "for", "from", "in", "into", "of", "on", "or", "the", "to", "via", "with"],
     "keep": ["EchoLedger", "Call Assistant", "Live Assist", "Live Translate", "Urdu", "Roman Urdu", "PDF", "WhatsApp", "Trash"]
@@ -174,6 +174,8 @@
     { "id": "live.showWindows", "label": "Show EchoLedger windows", "menu": "Call", "when": ["windowsHidden"] },
     { "id": "live.shareCheck", "label": "Share check…", "menu": "Call", "icon": "ScreenIcon" },
     { "id": "live.toggleRecording", "label": "Start or stop recording", "global": true, "mac": "⌃⌥⌘R", "win": "Ctrl+Alt+Shift+R" },
+    { "id": "live.helpNow", "label": "Help me now", "global": true, "mac": "⌃⌥H", "win": "Ctrl+Alt+H", "note": "Works during calls only" },
+    { "id": "live.lookAtScreen", "label": "Look at screen", "global": true, "mac": "⌃⌥⌘L", "win": "Ctrl+Alt+Shift+L", "note": "Works during calls only" },
 
     { "id": "window.minimize", "label": "Minimize", "menu": "Window", "native": "minimize", "mac": "⌘M" },
     { "id": "window.zoom", "label": "Zoom", "menu": "Window", "native": "maximize" },
