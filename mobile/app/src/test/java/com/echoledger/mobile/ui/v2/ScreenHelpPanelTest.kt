@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
@@ -53,6 +54,7 @@ import com.echoledger.mobile.ui.v2.assist.ScreenAsk
 import com.echoledger.mobile.ui.v2.assist.ScreenError
 import com.echoledger.mobile.ui.v2.assist.ScreenHelpActions
 import com.echoledger.mobile.ui.v2.assist.ScreenHelpUi
+import com.echoledger.mobile.ui.v2.assist.ScreenHelpWords
 import com.echoledger.mobile.ui.v2.assist.ScreenState
 import com.echoledger.mobile.ui.v2.assist.V2AssistCardV2
 import org.junit.Assert.assertEquals
@@ -277,6 +279,7 @@ class ScreenHelpPanelTest : ScreenTest() {
         )
         card(live, ui(kept, answered(answer)))
         compose.onNodeWithText("Code").performClick()
+        codeFirst("Where it goes")
         compose.onNodeWithText("Steps (for you, not to read out)").assertExists()
         compose.onNodeWithText("Where it goes").assertExists()
         compose.onNodeWithText("Files to change").assertDoesNotExist()
@@ -288,6 +291,46 @@ class ScreenHelpPanelTest : ScreenTest() {
         assertEquals(listOf("copy [$long]"), did)
         // What to say is under the steps, still without marks.
         compose.onNodeWithText("I'd change the plan column for those users.").assertExists()
+    }
+
+    /** The code shows first, without scrolling: where it goes and the files to change come under it. */
+    private fun codeFirst(where: String) {
+        // Where each starts in the answer's scroll, seen or not.
+        val code = compose.onNodeWithTag(SCREEN_HELP_CODE_TAG).assertIsDisplayed().fetchSemanticsNode().positionInRoot.y
+        val place = compose.onNodeWithText(where).fetchSemanticsNode().positionInRoot.y
+        assertTrue("the code ($code) above where it goes ($place)", code < place)
+        val files = compose.onNodeWithContentDescription(app.getString(com.echoledger.mobile.R.string.sh_files)).fetchSemanticsNode()
+        assertTrue("the code above the files", code < files.positionInRoot.y)
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "ur-ldrtl-w411dp-h2400dp-mdpi")
+    fun `in urdu too the code shows first, left to right, without scrolling`() {
+        val answer = ScreenAnswer(
+            "sh1",
+            intent = "code",
+            say = "میں ⟦plan⟧ کالم بدلوں گا۔",
+            where = "migrations/2026_12.sql",
+            plan = listOf(PlanItem("migrations/2026_12.sql", "new"), PlanItem("app/Models/User.php", "edit")),
+            code = listOf(CodeBlock("sql", "UPDATE users SET plan = 'pro' WHERE id = 7;", "migrations/2026_12.sql", null))
+        )
+        card(live, ui(kept, answered(answer)))
+        compose.onNodeWithText(app.getString(com.echoledger.mobile.R.string.sh_code)).performClick()
+        codeFirst(app.getString(com.echoledger.mobile.R.string.sh_where))
+        compose.onNodeWithText("UPDATE users SET plan = 'pro' WHERE id = 7;", substring = true).assertIsDisplayed()
+    }
+
+    /** After the call in Urdu, each answer's time reads as the clock does ("9:05 AM", never "AM 9:05"). */
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "ur-ldrtl-w411dp-h2400dp-mdpi")
+    fun `after the call in urdu each answer's time reads left to right`() {
+        val at = 1_766_394_300_000L
+        val ended = AssistCard.reduce(listOf(ready, AssistMessage.Ended), CardState(cardV2 = true)).let {
+            it.copy(screen = ScreenState(answers = listOf(ScreenAnswer("sh1", say = "محفوظ کریں دبائیں۔", atMs = at))))
+        }
+        card(ended, ui(ScreenLooks.State(on = false), ended.screen))
+        val time = ScreenHelpWords.time(at, android.text.format.DateFormat.is24HourFormat(app))
+        compose.onNodeWithText("\u2066$time\u2069").assertExists()
     }
 
     @Test

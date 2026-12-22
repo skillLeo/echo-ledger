@@ -47,7 +47,7 @@ class ScreenshotService : Service() {
         val data = intent?.let { projectionData(it) }
         val code = intent?.getIntExtra(EXTRA_CODE, 0) ?: 0
         // Every start came through startForegroundService: it goes foreground first, whatever follows.
-        if (!goForeground() || data == null || busy) {
+        if (!goForeground(request?.look == true) || data == null || busy) {
             if (!busy) {
                 CaptureLog.add(this, "screenshot", if (data == null) "no answer from Android to use" else "could not go foreground")
                 Screenshots.tell(this, request, Screenshots.Outcome.FAILED)
@@ -106,10 +106,13 @@ class ScreenshotService : Service() {
         if (!kept) CaptureLog.add(context, "screenshot", "not kept with its recording: it is being deleted")
     }
 
-    private fun goForeground(): Boolean = runCatching {
+    /** Foreground with a notification that says what happens: screen help looking ([look]) or a screenshot. */
+    private fun goForeground(look: Boolean): Boolean = runCatching {
         val notification = NotificationCompat.Builder(this, Notifications.CHANNEL_RECORDING)
             .setSmallIcon(R.drawable.ic_stat_rec)
-            .setContentTitle(com.echoledger.mobile.notify.NoticeWords.say(this, "Taking a screenshot"))
+            .setContentTitle(
+                com.echoledger.mobile.notify.NoticeWords.say(this, if (look) "Looking at your screen" else "Taking a screenshot")
+            )
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setSilent(true)
             .setOngoing(true)

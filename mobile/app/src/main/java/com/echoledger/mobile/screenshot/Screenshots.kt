@@ -95,12 +95,16 @@ object Screenshots {
 
     /**
      * Keep on screen help's last look (V23-28): its JPEG saved in Pictures/Screenshots as the phone's screenshots are and
-     * noted with [recordingId] at its place, unless that recording is being deleted. False when it couldn't be.
+     * noted with [recordingId] at its place, unless that recording is being deleted (or went meanwhile: the picture goes
+     * too). False when it couldn't be.
      */
     fun keepLook(context: Context, look: com.echoledger.mobile.assist.ScreenLooks.Kept, recordingId: String): Boolean {
         if (beingDeleted(context, recordingId)) return false
         val uri = saveJpeg(context, look.jpeg, look.takenAtMs) ?: return false
-        return RecordingShots.add(context, recordingId, com.echoledger.mobile.recording.Shot(uri, look.takenAtMs, look.offsetMs))
+        if (RecordingShots.add(context, recordingId, com.echoledger.mobile.recording.Shot(uri, look.takenAtMs, look.offsetMs))) return true
+        // The recording was deleted for good meanwhile: nothing of the look stays in the gallery either.
+        runCatching { context.contentResolver.delete(uri, null, null) }
+        return false
     }
 
     /** [jpeg] in Pictures/Screenshots through MediaStore, as [save] does a PNG; its URI, or null (nothing left behind). */

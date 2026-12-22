@@ -11,6 +11,7 @@ import com.echoledger.mobile.ui.v2.assist.SendKind
 import com.echoledger.mobile.ui.v2.assist.ThinkingLevel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -30,8 +31,8 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * Screen help's looks on the phone (V23-28): on only when turned on for this call; a picture only on a press, through
  * Android's dialog; a test page, a private app's black picture and a secret in the question stop it; the first picture
- * of each call (and after a new share) asks first, its OK only for this call; the chips ask again about the last request
- * for five minutes, a question alone too; Keep only into the running recording.
+ * of each call asks first, and again once its OK is ten minutes old; the call's end turns it off; the chips ask again
+ * about the last request for five minutes, a question alone too; Keep only into the running recording.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -126,20 +127,93 @@ class ScreenLooksTest {
     }
 
     @Test
-    fun `a new screen share asks again, our own picture's moment does not`() {
+    fun `an OK lasts ten minutes from when it was given, then the next picture asks again`() {
         val session = onFor()
         press()
         looks.sendAnyway()
-        // Our own look: the windows go and come back, and the share state with them.
-        looks.sharing(true)
+        now += ScreenLooks.UNREAD_OK_MS
         press()
-        assertNull("the picture's own moment is no new share", looks.state.value.ask)
+        assertNull("ten minutes on, the OK still holds", looks.state.value.ask)
         assertEquals(2, session.sent.size)
-        looks.sharing(false)
-        now += ScreenLooks.SHARE_QUIET_MS
-        looks.sharing(true)
-        press()
+        now += 1
+        press("And now?")
         assertEquals(ScreenLooks.Ask.Unread, looks.state.value.ask)
+        assertEquals("nothing goes before the answer", 2, session.sent.size)
+        looks.sendAnyway()
+        assertEquals("And now?", session.sent.last().question)
+        // The new OK counts from when it was given.
+        now += ScreenLooks.UNREAD_OK_MS - 1
+        press()
+        assertNull(looks.state.value.ask)
+        assertEquals(4, session.sent.size)
+        // A question alone has no picture to ask about, however long it has been.
+        now += ScreenLooks.UNREAD_OK_MS * 3
+        looks.ask("Which file is it in?")
+        assertNull(looks.state.value.ask)
+        assertEquals(5, session.sent.size)
+    }
+
+    /**
+     * The call ends while Android's dialog is up (AssistHub.active moves away from the session followed): screen help
+     * goes off at once, the picture that comes after is never used, and it can't be turned on for the ended call.
+     */
+    @Test
+    fun `the call ending while Android's dialog is up turns screen help off, and the picture is never used`() {
+        val active = MutableStateFlow<AssistAdapter?>(null)
+        val call = ScreenLooks(capture = { captures.add(it) }, clock = { now }, scope = scope, io = dispatcher, active = active)
+        val session = Session()
+        active.value = session
+        call.follow(session)
+        call.setOn(true)
+        scope.runCurrent()
+        call.look("What is this?")
+        assertTrue(call.state.value.capturing)
+
+        active.value = null
+        scope.runCurrent()
+        assertFalse(call.state.value.on)
+        assertFalse(call.state.value.capturing)
+        assertFalse("nothing waits for the picture", call.captured(screen(), "rec-1", 1_000))
+        call.shotEnded(taken = true, cancelled = false)
+        assertNull(call.state.value.ask)
+        assertNull(call.state.value.line)
+        assertTrue(session.sent.isEmpty())
+        call.setOn(true)
+        assertFalse("an ended call's screen help stays off", call.state.value.on)
+        call.ask("Still there?")
+        assertTrue(session.sent.isEmpty())
+
+        // Another session taking over from the one followed does the same.
+        val next = Session()
+        active.value = next
+        call.follow(next)
+        call.setOn(true)
+        scope.runCurrent()
+        assertTrue(call.state.value.on)
+        active.value = Session()
+        scope.runCurrent()
+        assertFalse(call.state.value.on)
+    }
+
+    /** A picture made ready while its press was cancelled and a new press made: used for neither. */
+    @Test
+    fun `a picture is used only for the press it was taken for`() {
+        val session = onFor()
+        press()
+        looks.sendAnyway()
+        looks.look("The first one?")
+        looks.beforeUse = {
+            looks.beforeUse = null
+            looks.shotEnded(taken = false, cancelled = true)
+            looks.look("The second one?")
+        }
+        assertFalse(looks.captured(screen(), "rec-1", 1_000))
+        assertEquals("the first press's picture never went", 1, session.sent.size)
+        assertTrue("the second press still waits for its own picture", looks.state.value.capturing)
+        assertTrue(looks.captured(screen(), "rec-1", 2_000))
+        assertEquals("The second one?", session.sent.last().question)
+        assertEquals(2, session.sent.size)
+        assertFalse(looks.state.value.capturing)
     }
 
     @Test

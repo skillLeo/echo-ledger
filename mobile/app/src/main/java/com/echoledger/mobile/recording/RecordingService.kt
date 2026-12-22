@@ -1482,13 +1482,12 @@ class RecordingService : LifecycleService() {
             recordingId,
             pill = pill != null,
             panel = panel != null,
-            assist = com.echoledger.mobile.overlay.AssistCardWindow.showing,
+            assist = com.echoledger.mobile.overlay.AssistCardWindow.hideForShot(),
             look = look
         )
         // The pill and the panel keep their objects, so they come back where they were.
         pill?.hide()
         panel?.hide()
-        com.echoledger.mobile.overlay.AssistCardWindow.hide()
         // "Recording this call" lasts 5 s and recording is what it says happens anyway: it is not brought back.
         com.echoledger.mobile.overlay.StartBanner.hide()
         return hidden
@@ -1496,7 +1495,7 @@ class RecordingService : LifecycleService() {
 
     /**
      * The windows [hidden] took away come back: the pill and captions while their recording runs, the Live Assist card
-     * while its session does.
+     * while its session runs or its screen help answers keep it (its call may have ended while Android's dialog was up).
      */
     private fun endShot(hidden: HiddenForShot) {
         main.removeCallbacks(shotTimeout)
@@ -1505,7 +1504,7 @@ class RecordingService : LifecycleService() {
             if (hidden.pill) pill?.show()
             if (hidden.panel && pillState.value.captions) panel?.show()
         }
-        hidden.assist?.takeIf { AssistHub.active.value === it }?.let { com.echoledger.mobile.overlay.AssistCardWindow.show(this, it) }
+        hidden.assist?.let { com.echoledger.mobile.overlay.AssistCardWindow.backFromShot(this, it) }
     }
 
     /**

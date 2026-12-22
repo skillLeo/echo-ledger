@@ -348,6 +348,9 @@ private fun AnswerView(answer: ScreenAnswer, asksAgain: Boolean, chipsOpen: Bool
 
                 answer.laidOut -> {
                     Text(stringResource(R.string.sh_steps), style = EchoV2.type.caption, color = c.textSecondary)
+                    // The code first, so it shows without scrolling; where it goes and the files come under it.
+                    answer.code.forEach { CodeBox(it, actions.onCopy) }
+                    if (answer.truncated) Text(stringResource(R.string.sh_cut), style = EchoV2.type.caption, color = c.textSecondary)
                     answer.where?.let {
                         Text(
                             stringResource(R.string.sh_where),
@@ -368,8 +371,6 @@ private fun AnswerView(answer: ScreenAnswer, asksAgain: Boolean, chipsOpen: Bool
                         }
                     )
                     if (answer.plan.isNotEmpty()) PlanList(answer.plan)
-                    answer.code.forEach { CodeBox(it, actions.onCopy) }
-                    if (answer.truncated) Text(stringResource(R.string.sh_cut), style = EchoV2.type.caption, color = c.textSecondary)
                     Text(
                         stringResource(R.string.sh_what_to_say),
                         style = EchoV2.type.captionStrong,
@@ -597,7 +598,8 @@ fun ScreenHelpAfterCall(answers: List<ScreenAnswer>, actions: ScreenHelpActions,
         Text(stringResource(R.string.sh_after_line), style = EchoV2.type.caption, color = c.textSecondary)
         Column(Modifier.answerScroll(), verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
             list.forEach { a ->
-                a.atMs?.let { Text(ScreenHelpWords.time(it, is24), style = EchoV2.type.caption, color = c.textSecondary) }
+                // The clock's own order in Urdu too ("9:05 AM", never "AM 9:05").
+                a.atMs?.let { Text("\u2066${ScreenHelpWords.time(it, is24)}\u2069", style = EchoV2.type.caption, color = c.textSecondary) }
                 Say(a.say, small = true)
                 a.code.forEach { CodeBox(it, actions.onCopy) }
             }

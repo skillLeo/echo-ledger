@@ -26,8 +26,9 @@ import kotlinx.coroutines.withContext
  * - Before it goes: a question naming a test or exam page is refused ([ScreenHelp.atTest]); a private app's black
  *   picture is refused ([ScreenHelp.looksPrivate]); the typed question is checked for a secret ([ScreenSecrets]), and
  *   the card asks "Send it anyway?" first. The phone can't read the picture's own words, so the first picture of each
- *   call, and the first after a new screen share Android tells the app about ([sharing]), asks whether to send a
- *   picture it couldn't check; its OK covers only this call (no "always").
+ *   call asks whether to send a picture it couldn't check, and so does the first after that OK is [UNREAD_OK_MS] old
+ *   (no "always").
+ * - The call's end turns it off ([active] moving away from the session followed), a picture still on its way too.
  * - The last request (its question and picture) is kept in memory for [ScreenHelp.KEEP_LAST_FOR_MS], so the chips and
  *   Go deeper ask again about exactly it ([again]), a question alone too; then it is gone.
  * - Keep ([keep]) stores the last look's picture with the recording it was taken in, only while that recording runs.
@@ -43,8 +44,11 @@ class ScreenLooks(
     private val liveRecording: () -> String? = { null },
     private val clock: () -> Long = System::currentTimeMillis,
     private val scope: CoroutineScope = MainScope(),
-    private val io: CoroutineDispatcher = Dispatchers.IO
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** The session running now (AssistHub.active): screen help goes off when it is no longer the one followed. */
+    private val active: StateFlow<AssistAdapter?>? = null
 ) {
+
     /** Stores a kept look's picture with its recording. */
     fun interface Keeper {
         fun keep(look: Kept, recordingId: String): Boolean
@@ -60,7 +64,7 @@ class ScreenLooks(
         /** The typed question seems to have a password or key in it. */
         Secret,
 
-        /** The picture couldn't be checked for passwords or keys (the first look of each call, and after a new share). */
+        /** The picture couldn't be checked for passwords or keys (the first look of each call, and once its OK is old). */
         Unread
     }
 
@@ -118,19 +122,33 @@ class ScreenLooks(
     private val lock = Any()
     private var adapter: AssistAdapter? = null
 
-    /** The press waiting for its picture: its question and whether it is Look closer. */
-    private var pressed: Pair<String, Boolean>? = null
+    /** A press of Look at screen or Look closer ([closer]), numbered: its picture is used for it alone. */
+    private class Press(val question: String, val closer: Boolean, val number: Int)
+
+    /** The press waiting for its picture. */
+    private var pressed: Press? = null
+    private var presses = 0
     private var held: Request? = null
     private var last: Request? = null
     private var kept = false
     private var expiry: Job? = null
 
-    /** The OK to send a picture the phone couldn't check, for this call until a new share. */
-    private var unreadOk = false
-    private var shared = false
+    /** When this call's OK to send a picture the phone couldn't check was given (null: none yet). */
+    private var unreadOkAtMs: Long? = null
 
-    /** Our own look's moment: the floating windows go and come back, so a share seen then is not a new one. */
-    private var quietUntilMs = 0L
+    /** A picture made ready, just before it is used (tests: what happens meanwhile). */
+    @androidx.annotation.VisibleForTesting
+    @Volatile
+    internal var beforeUse: (() -> Unit)? = null
+
+    init {
+        // The call ended, or another took its place: screen help goes off, and a picture still coming finds no press.
+        active?.let { sessions ->
+            scope.launch {
+                sessions.collect { now -> synchronized(lock) { if (adapter != null && now !== adapter) setOn(false) } }
+            }
+        }
+    }
 
     /**
      * The card shows [session]'s screen help: a session other than the one followed starts with screen help off and
@@ -142,8 +160,9 @@ class ScreenLooks(
         reset()
     }
 
-    /** Screen help on or off for this call. Off forgets the last look and any question waiting. */
+    /** Screen help on or off for this call (never on for a call that ended). Off forgets the last look and any question waiting. */
     fun setOn(on: Boolean) = synchronized(lock) {
+        if (on && active != null && active.value !== adapter) return@synchronized
         if (!on) {
             pressed = null
             held = null
@@ -161,7 +180,7 @@ class ScreenLooks(
             if (!_state.value.on || adapter == null) return
             if (pressed != null || held != null) return say(Line.Busy)
             if (ScreenHelp.atTest(question)) return say(Line.TestPage)
-            pressed = question to closer
+            pressed = Press(question, closer, ++presses)
             _state.update { it.copy(capturing = true, line = null) }
         }
         if (!capture(closer)) {
@@ -186,18 +205,19 @@ class ScreenLooks(
      * out black, else made ready and sent, or asked about first. False when nothing waited for it or it couldn't be used.
      */
     fun captured(bitmap: Bitmap, recordingId: String?, offsetMs: Long): Boolean {
-        val (question, closer) = synchronized(lock) { pressed } ?: return false
+        val press = synchronized(lock) { pressed } ?: return false
+        beforeUse?.invoke()
         val private = runCatching { privateApp(bitmap) }.getOrDefault(false)
-        val frame = if (private) null else runCatching { ScreenHelp.encode(bitmap, closer) }.getOrNull()
+        val frame = if (private) null else runCatching { ScreenHelp.encode(bitmap, press.closer) }.getOrNull()
         synchronized(lock) {
-            if (pressed == null) return false
+            // Only for the press it was taken for: one cancelled meanwhile (or ended with its call) has no picture.
+            if (pressed?.number != press.number) return false
             pressed = null
             _state.update { it.copy(capturing = false) }
-            quietUntilMs = clock() + SHARE_QUIET_MS
             when {
                 private -> say(Line.PrivateApp)
                 frame == null -> say(Line.CaptureFailed)
-                else -> decide(Request(question.trim().take(ScreenHelp.MAX_QUESTION), frame, recordingId, clock(), offsetMs))
+                else -> decide(Request(press.question.trim().take(ScreenHelp.MAX_QUESTION), frame, recordingId, clock(), offsetMs))
             }
         }
         return frame != null
@@ -205,22 +225,21 @@ class ScreenLooks(
 
     /** What came of Android's dialog without a picture used: cancelled says nothing, a failure says so. */
     fun shotEnded(taken: Boolean, cancelled: Boolean) = synchronized(lock) {
-        quietUntilMs = clock() + SHARE_QUIET_MS
         if (pressed == null) return@synchronized
         pressed = null
         _state.update { it.copy(capturing = false) }
         if (!taken && !cancelled) say(Line.CaptureFailed)
     }
 
-    /** Send anyway: the request asked about goes as it is (a picture the phone couldn't check: OK for this call). */
+    /** Send anyway: the request asked about goes as it is (a picture the phone couldn't check: OK for [UNREAD_OK_MS]). */
     fun sendAnyway() = synchronized(lock) {
         val request = held ?: return@synchronized
         val asked = _state.value.ask
         held = null
         _state.update { it.copy(ask = null) }
-        if (asked == Ask.Unread) unreadOk = true
+        if (asked == Ask.Unread) unreadOkAtMs = clock()
         // After the question's check, a picture still unchecked is asked about too.
-        if (asked == Ask.Secret && request.frame != null && !unreadOk) {
+        if (asked == Ask.Secret && request.frame != null && !unreadOk()) {
             held = request
             _state.update { it.copy(ask = Ask.Unread) }
             return@synchronized
@@ -278,16 +297,6 @@ class ScreenLooks(
         }
     }
 
-    /**
-     * Android says EchoLedger's windows are in a screen share or recording now, or no longer (Android 15+). A share that
-     * starts again asks before the next picture; our own picture's moment (the windows go and come back) is not one.
-     */
-    fun sharing(on: Boolean) = synchronized(lock) {
-        val was = shared
-        shared = on
-        if (on && !was && clock() >= quietUntilMs && _state.value.capturing.not()) unreadOk = false
-    }
-
     /** The card closed after the call: everything of it goes. */
     fun forget() = synchronized(lock) {
         adapter = null
@@ -301,7 +310,7 @@ class ScreenLooks(
     private fun decide(request: Request) {
         val ask = when {
             ScreenSecrets.looksSecret(request.question) -> Ask.Secret
-            request.frame != null && !unreadOk -> Ask.Unread
+            request.frame != null && !unreadOk() -> Ask.Unread
             else -> null
         }
         if (ask != null) {
@@ -311,6 +320,9 @@ class ScreenLooks(
             send(request)
         }
     }
+
+    /** This call's OK for a picture the phone couldn't check holds: given, and at most [UNREAD_OK_MS] ago. */
+    private fun unreadOk(): Boolean = unreadOkAtMs?.let { clock() - it <= UNREAD_OK_MS } == true
 
     private fun send(request: Request) {
         val session = adapter ?: return
@@ -347,7 +359,7 @@ class ScreenLooks(
         pressed = null
         held = null
         forgetLast()
-        unreadOk = false
+        unreadOkAtMs = null
         _state.value = State()
     }
 
@@ -370,15 +382,15 @@ class ScreenLooks(
         /** The black check looks at the picture this wide. */
         private const val CHECK_WIDTH = 270
 
-        /** After our own picture, the windows' share state settles for this long; a change then is ours. */
-        const val SHARE_QUIET_MS = 5_000L
+        /** An OK to send a picture the phone couldn't check holds this long; the first picture after asks again. */
+        const val UNREAD_OK_MS = 10 * 60_000L
 
         @Volatile private var instance: ScreenLooks? = null
 
         /**
          * The process's screen help: pictures through the recording service ([com.echoledger.mobile.recording
-         * .RecordingService.ACTION_SCREEN_LOOK]), kept looks with the running recording's screenshots, and Android's
-         * word on screen shares ([com.echoledger.mobile.core.ShareGuard.shared]).
+         * .RecordingService.ACTION_SCREEN_LOOK]), kept looks with the running recording's screenshots, and off when
+         * this phone's session ends ([AssistHub.active]).
          */
         fun shared(context: Context): ScreenLooks = instance ?: synchronized(this) {
             instance ?: create(context.applicationContext).also { instance = it }
@@ -405,9 +417,9 @@ class ScreenLooks(
                     }.isSuccess
                 },
                 keeper = { look, recordingId -> com.echoledger.mobile.screenshot.Screenshots.keepLook(app, look, recordingId) },
-                liveRecording = { com.echoledger.mobile.recording.RecordingService.liveId }
+                liveRecording = { com.echoledger.mobile.recording.RecordingService.liveId },
+                active = AssistHub.active
             )
-            MainScope().launch { com.echoledger.mobile.core.ShareGuard.shared.collect(looks::sharing) }
             return looks
         }
     }
