@@ -2228,7 +2228,7 @@
   ":count call waiting|:count calls waiting": ":count کال انتظار میں|:count کالز انتظار میں",
   ":count recording waiting|:count recordings waiting": ":count ریکارڈنگ انتظار میں|:count ریکارڈنگز انتظار میں",
   "oldest :day": "سب سے پرانی :day",
-  ":time total": "مجموعی :time",
+  ":time total": "مجموعی\u00a0:time",
   ":count recording made while signed in as :account waits for that account. Sign out and sign in as :account to upload it, or discard it.|:count recordings made while signed in as :account wait for that account. Sign out and sign in as :account to upload them, or discard them.": ":account سے سائن اِن ہوتے ہوئے بنی :count ریکارڈنگ اسی اکاؤنٹ کا انتظار کر رہی ہے۔ اسے اپ لوڈ کرنے کے لیے سائن آؤٹ کر کے :account سے سائن اِن کریں، یا اسے ضائع کر دیں۔|:account سے سائن اِن ہوتے ہوئے بنی :count ریکارڈنگز اسی اکاؤنٹ کا انتظار کر رہی ہیں۔ انہیں اپ لوڈ کرنے کے لیے سائن آؤٹ کر کے :account سے سائن اِن کریں، یا انہیں ضائع کر دیں۔",
   ":amount (default)": ":amount (ڈیفالٹ)",
   "Too short": "بہت مختصر",
