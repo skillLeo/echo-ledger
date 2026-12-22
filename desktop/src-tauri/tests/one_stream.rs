@@ -728,8 +728,8 @@ struct Recorder {
     shown: Mutex<Vec<Shown>>,
     refusals: Mutex<Vec<(&'static str, &'static str)>>,
     assist: Mutex<Vec<&'static str>>,
-    /// Practices stopped for good (their speech token refused).
-    stopped: Mutex<Vec<desktop_lib::stt::shared::PracticeStop>>,
+    /// Practices stopped for good (their speech token refused), each with the practice its token was asked for.
+    stopped: Mutex<Vec<(desktop_lib::stt::shared::PracticeStop, Option<String>)>>,
     pause_terminate: Mutex<Option<mpsc::Sender<()>>>,
     /// The last run's audio gate.
     gate: Mutex<Option<Arc<AtomicBool>>>,
@@ -804,8 +804,8 @@ impl Carrier for Recorder {
         self.assist.lock().unwrap().push("starting");
     }
 
-    fn practice_stopped(&self, stop: desktop_lib::stt::shared::PracticeStop) {
-        self.stopped.lock().unwrap().push(stop);
+    fn practice_stopped(&self, stop: desktop_lib::stt::shared::PracticeStop, practice: Option<String>) {
+        self.stopped.lock().unwrap().push((stop, practice));
     }
 
     fn start_ticking(&self) {}
@@ -1408,7 +1408,7 @@ fn practice_speech_is_reported_as_practice_with_its_session_never_as_dictation()
     assert_eq!(reported_as("dictation", None, None), ("dictation".to_string(), None));
     let shared = include_str!("../src/stt/shared.rs");
     let practice = &shared[shared.find("async fn open_practice_run(").unwrap()..];
-    assert!(practice.contains("usage: Some(super::UsageAs { use_case: PRACTICE_USAGE.to_string(), session_id: state.assist.practice_id() })"));
+    assert!(practice.contains("let practice = state.assist.practice_id();\n    let hooks = RunHooks { usage: Some(super::UsageAs { use_case: PRACTICE_USAGE.to_string(), session_id: practice.clone() }), ..hooks };"));
     let stt = include_str!("../src/stt/mod.rs");
     assert!(stt.contains("reported_as(use_case, session_id, hooks.as_ref().and_then(|h| h.usage.as_ref()))"));
 }
@@ -1439,15 +1439,18 @@ fn practice_asks_its_speech_token_as_practice_with_its_session_and_a_call_keeps_
 #[test]
 fn a_practice_out_of_practice_time_stops_and_an_ended_one_is_parked_never_asking_for_a_second_token() {
     use desktop_lib::error::AppError;
-    use desktop_lib::stt::shared::PracticeStop;
+    use desktop_lib::stt::shared::{OpenFailed, PracticeStop};
     let server = |status: u16, code: &str| AppError::Server { status, message: "server words".into(), code: Some(code.into()), retry_after_secs: None };
+    // The refused run names the practice its token was asked for (`hooks.usage`'s session): that practice is the one
+    // stopped, never one started since.
+    let refused_for = |error: AppError| OpenFailed { error, practice: Some("01JASSISTPRACTICE000000001".into()) };
     for (refused, stop) in [(server(402, "budget_exhausted"), PracticeStop::Budget), (server(409, "session_ended"), PracticeStop::Ended)] {
         let app = Recorder::default();
         let stream = SharedStream::default();
         stream.want(&app, Feature::Practice);
         assert_eq!(app.opens(), 1);
-        stream.open_failed(&app, app.last_open(), refused);
-        assert_eq!(*app.stopped.lock().unwrap(), vec![stop]);
+        stream.open_failed(&app, app.last_open(), refused_for(refused));
+        assert_eq!(*app.stopped.lock().unwrap(), vec![(stop, Some("01JASSISTPRACTICE000000001".to_string()))]);
         // No retry, no second token: nothing opens again, however long it waits, and the card hears no stream trouble.
         for s in [5, 30, 120, 600] {
             stream.tick(&app, Instant::now() + secs(s), false);
@@ -1457,14 +1460,40 @@ fn a_practice_out_of_practice_time_stops_and_an_ended_one_is_parked_never_asking
         assert!(app.assist.lock().unwrap().is_empty(), "{stop:?}: its own line, not \"can't hear you\"");
     }
     assert_eq!((PracticeStop::Budget.reason(), PracticeStop::Ended.reason()), ("practice_budget", "practice_parked"));
-    // A lost connection or the server's hiccup still retries, and stops nothing.
+    // A run with no practice known (none running when it asked) stops the stream and names none.
     let app = Recorder::default();
     let stream = SharedStream::default();
     stream.want(&app, Feature::Practice);
-    stream.open_failed(&app, app.last_open(), server(503, "provider_error"));
-    assert!(app.stopped.lock().unwrap().is_empty());
-    stream.tick(&app, Instant::now() + secs(120), false);
-    assert!(app.opens() > 1, "tried again");
+    stream.open_failed(&app, app.last_open(), server(402, "budget_exhausted"));
+    assert_eq!(*app.stopped.lock().unwrap(), vec![(PracticeStop::Budget, None)]);
+    // The API's other refusals (API.md, `POST /api/stt/token`) as before: the provider's failure (`502 provider_error`),
+    // a timeout, the server's throttle and a lost connection are tried again; speech not set up on the server (`503
+    // provider_not_configured`) gives up, its card saying so, and stops no practice.
+    for (failure, what) in [
+        (server(502, "provider_error"), "502 provider_error"),
+        (server(408, "timeout"), "a timeout"),
+        (AppError::Server { status: 429, message: "slow down".into(), code: Some("rate_limited".into()), retry_after_secs: Some(2) }, "429"),
+        (AppError::Network("offline".into()), "a lost connection"),
+    ] {
+        let app = Recorder::default();
+        let stream = SharedStream::default();
+        stream.want(&app, Feature::Practice);
+        stream.open_failed(&app, app.last_open(), refused_for(failure));
+        assert!(app.stopped.lock().unwrap().is_empty(), "{what}");
+        stream.tick(&app, Instant::now() + secs(120), false);
+        assert!(app.opens() > 1, "{what}: tried again");
+        assert!(stream.practicing(), "{what}");
+    }
+    let app = Recorder::default();
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Practice);
+    stream.open_failed(&app, app.last_open(), refused_for(server(503, "provider_not_configured")));
+    assert!(app.stopped.lock().unwrap().is_empty(), "the practice goes on, its card saying why it can't hear");
+    for s in [5, 30, 120, 600] {
+        stream.tick(&app, Instant::now() + secs(s), false);
+    }
+    assert_eq!(app.opens(), 1, "given up: no retry");
+    assert_eq!(*app.assist.lock().unwrap(), vec!["captions_off"], "its card says speech isn't set up, so it can't hear");
     // A recording's run never reads a 402 or 409 as a practice's.
     let app = Recorder::recording("rec-1");
     let stream = SharedStream::default();
