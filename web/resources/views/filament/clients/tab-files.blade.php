@@ -17,7 +17,7 @@
             x-on:dragover.prevent="dragging = true" x-on:dragleave="dragging = false" x-on:drop="dragging = false">
             @svg('heroicon-o-document-arrow-up', 'el-drop-icon', ['aria-hidden' => 'true'])
             <span class="el-drop-title">{!! __('Drop a document here, or :choose', ['choose' => '<span class="el-drop-link">'.e(__('choose a file')).'</span>']) !!}</span>
-            <span class="el-drop-hint">{{ __('PDF, Word (.docx), text or Markdown, up to :mb MB · kept encrypted', ['mb' => \App\Services\ClientAi\ClientWorkspace::MAX_FILE_BYTES / 1048576]) }}</span>
+            <span class="el-drop-hint">{{ __('PDF, Word (.docx), text or Markdown, up to :size · kept encrypted', ['size' => (\App\Services\ClientAi\ClientWorkspace::MAX_FILE_BYTES / 1048576).' MB']) }}</span>
             <input type="file" wire:model="upload" accept=".pdf,.docx,.txt,.md,.markdown,application/pdf,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                 class="el-sr" aria-label="{{ __('Add a document') }}">
         </label>
