@@ -22,6 +22,7 @@ import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.net.UploadWorker
 import com.echoledger.mobile.notify.AppWords
 import com.echoledger.mobile.ui.applySecureScreen
+import com.echoledger.mobile.ui.refuseObscuredTouches
 import com.echoledger.mobile.ui.v2.shell.OverlayLook
 import com.echoledger.mobile.ui.v2.shell.overlaySettings
 import java.time.Instant
@@ -60,6 +61,7 @@ class ShareImportActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.refuseObscuredTouches()
         lifecycleScope.launch {
             (application as EchoLedgerApp).graph.settings.settings.collect { settings ->
                 window.applySecureScreen(settings.blockScreens)
