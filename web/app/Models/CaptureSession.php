@@ -336,14 +336,18 @@ class CaptureSession extends Model
         return $final !== null && $final->status === TranscriptStatus::Failed && $final->error_code === TranscriptErrorCode::NoAudio->value;
     }
 
-    /** The title shown for an untitled session of this app ("WhatsApp call", "Voice note", "Recording"). */
+    /**
+     * The title shown for an untitled session of this app ("WhatsApp call", "Voice note", "Recording"), in the language
+     * of the page (the console in Urdu says "WhatsApp کال"; the API, which has no language, stays English). Shown only:
+     * never stored, so stored titles and GenericTitles stay English.
+     */
     public static function fallbackTitleFor(SourceApp $app): string
     {
         return match ($app) {
-            SourceApp::VoiceNote => 'Voice note',
-            SourceApp::PhoneCall => 'Phone call',
-            SourceApp::Other => 'Recording',
-            default => $app->getLabel().' call',
+            SourceApp::VoiceNote => __('Voice note'),
+            SourceApp::PhoneCall => __('Phone call'),
+            SourceApp::Other => __('Recording'),
+            default => __(':app call', ['app' => $app->getLabel()]),
         };
     }
 
