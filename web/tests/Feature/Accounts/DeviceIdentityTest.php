@@ -10,6 +10,7 @@ use App\Models\Device;
 use App\Models\DevicePairingCode;
 use App\Models\Plan;
 use App\Models\Workspace;
+use App\Services\Accounts\WebProof;
 use App\Services\PairingService;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
@@ -176,6 +177,7 @@ describe('statuses and the console', function () {
         $owner = Fx::user();
         $owner->forceFill(['consent_seen_at' => now()])->save();
         $this->actingAs($owner, 'web');
+        WebProof::remember();
         $page = Livewire::test(ListDevices::class)->mountAction('pair');
 
         expect($page->instance()->pairingStatus())->toBe(['state' => 'waiting', 'name' => null])

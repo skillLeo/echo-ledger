@@ -232,25 +232,51 @@ trait ManagesAccountPages
         ];
     }
 
-    /** Devices › Sign in a device: a one-time QR and code (10 minutes). */
+    /**
+     * Devices › Sign in a device: a one-time QR and code (10 minutes). The app it signs in keeps a lasting token, so the
+     * window asks "Confirm it's you" first (ConfirmItsYou) and makes the code only after it.
+     */
     public function signInDeviceAction(): Action
     {
         return Action::make('signInDevice')->label(__('Sign in a device'))
             ->modalHeading(__('Sign in a phone or computer'))
-            ->modalDescription(__('Scan the QR code in the :app app, or type the code. It works once and expires in 10 minutes.', ['app' => Brand::name()]))
-            ->fillForm(function (PairingService $pairing): array {
-                try {
-                    $code = $pairing->createCode($this->account());
-                } catch (ApiError $e) {
-                    return ['pairing' => ['error' => $e->getMessage()]];
-                }
-                $this->watchPairing($code);
-
-                return ['pairing' => ['code' => $code, 'qr' => (new QRCode)->render($pairing->qrPayload($code)), 'url' => rtrim((string) config('app.url'), '/')]];
-            })
+            ->modalDescription(fn (): string => ConfirmItsYou::done() ? __('Scan the QR code in the :app app, or type the code. It works once and expires in 10 minutes.', ['app' => Brand::name()]) : ConfirmItsYou::line())
+            ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
+            ->fillForm(fn (): array => ConfirmItsYou::done() ? $this->newPairing() : [])
             // The new frame's copy of the window's body has its words in the console's language (W-207, W-208).
-            ->schema([ViewField::make('pairing')->view(ConsoleV2::shell() ? 'filament.v2.pair-device' : 'filament.pair-device')->hiddenLabel()])
-            ->modalSubmitAction(false)->modalCancelActionLabel(__('Done'))->modalWidth('md');
+            ->schema(self::pairingSchema())
+            ->modalSubmitAction(fn (Action $action) => ConfirmItsYou::done() ? false : $action->label(__('Continue')))
+            ->modalCancelActionLabel(fn (): string => ConfirmItsYou::done() ? __('Done') : __('Cancel'))->modalWidth('md')
+            // After the proof the same window shows the code: filled in, and kept open.
+            ->action(function (array $data, Schema $schema, Action $action): void {
+                ConfirmItsYou::confirm($data, $schema);
+                $schema->fill($this->newPairing());
+                $action->halt();
+            });
+    }
+
+    /** @return array{pairing: array<string, string>} A new code for any new device, with its QR. */
+    private function newPairing(?string $deviceId = null): array
+    {
+        $pairing = app(PairingService::class);
+        try {
+            $code = $deviceId === null ? $pairing->createCode($this->account()) : $pairing->createBoundCode($this->account(), $deviceId);
+        } catch (ApiError|ValidationException $e) {
+            return ['pairing' => ['error' => $e->getMessage()]];
+        }
+        $this->watchPairing($code);
+
+        return ['pairing' => ['code' => $code, 'qr' => (new QRCode)->render($pairing->qrPayload($code)), 'url' => rtrim((string) config('app.url'), '/')]];
+    }
+
+    /** @return list<Component> The pairing window's body: the proof until it is given, then the QR and code. */
+    private static function pairingSchema(): array
+    {
+        return [
+            ConfirmItsYou::field(),
+            ViewField::make('pairing')->view(ConsoleV2::shell() ? 'filament.v2.pair-device' : 'filament.pair-device')->hiddenLabel()
+                ->visible(fn (): bool => ConfirmItsYou::done()),
+        ];
     }
 
     /** A device's sheet: rename it, sign it out, sign it in again or remove it from the list. */
@@ -287,25 +313,28 @@ trait ManagesAccountPages
             ])));
     }
 
-    /** Devices › Sign in again: a one-time code bound to one of the person's own signed-out devices. */
+    /** Devices › Sign in again: a one-time code bound to one of the person's own signed-out devices, after the proof. */
     public function signInAgainAction(): Action
     {
         return Action::make('signInAgain')
             ->modalHeading(fn (array $arguments): string => __('Sign in :name again', ['name' => $this->ownDevice($arguments)->readableName()]))
-            ->modalDescription(__('Open the :app app on that device and scan the QR code, or type the code. It works once, on that device only, and expires in 10 minutes. Its recordings and name stay.', ['app' => Brand::name()]))
-            ->fillForm(function (array $arguments, PairingService $pairing): array {
-                try {
-                    $code = $pairing->createBoundCode($this->account(), $this->ownDevice($arguments)->id);
-                } catch (ApiError|ValidationException $e) {
-                    return ['pairing' => ['error' => $e->getMessage()]];
-                }
-                $this->watchPairing($code);
+            ->modalDescription(fn (): string => ConfirmItsYou::done() ? __('Open the :app app on that device and scan the QR code, or type the code. It works once, on that device only, and expires in 10 minutes. Its recordings and name stay.', ['app' => Brand::name()]) : ConfirmItsYou::line())
+            ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
+            ->fillForm(function (array $arguments): array {
+                // Someone else's device is a 404 before anything else.
+                $device = $this->ownDevice($arguments)->id;
 
-                return ['pairing' => ['code' => $code, 'qr' => (new QRCode)->render($pairing->qrPayload($code)), 'url' => rtrim((string) config('app.url'), '/')]];
+                return ConfirmItsYou::done() ? $this->newPairing($device) : [];
             })
             // The new frame's copy of the window's body has its words in the console's language (W-207, W-208).
-            ->schema([ViewField::make('pairing')->view(ConsoleV2::shell() ? 'filament.v2.pair-device' : 'filament.pair-device')->hiddenLabel()])
-            ->modalSubmitAction(false)->modalCancelActionLabel(__('Done'))->modalWidth('md');
+            ->schema(self::pairingSchema())
+            ->modalSubmitAction(fn (Action $action) => ConfirmItsYou::done() ? false : $action->label(__('Continue')))
+            ->modalCancelActionLabel(fn (): string => ConfirmItsYou::done() ? __('Done') : __('Cancel'))->modalWidth('md')
+            ->action(function (array $data, array $arguments, Schema $schema, Action $action): void {
+                ConfirmItsYou::confirm($data, $schema);
+                $schema->fill($this->newPairing($this->ownDevice($arguments)->id));
+                $action->halt();
+            });
     }
 
     /** @param  array<string, mixed>  $arguments */
