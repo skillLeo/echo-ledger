@@ -218,7 +218,8 @@ export function Composer({ spec, items, boxes, actions, recording, otherRecordin
           <RecordingBar recording={recording} longest={longest ?? null} busy={busy} onCancel={actions.voiceCancel} onSend={() => void actions.voiceSend()} />
         ) : (
           <>
-            <Button variant="quiet" icon={Icons.AttachIcon} aria-label={t("Attach a file to :box", { box: t(spec.label) })} disabled={busy}
+            {/* The paperclip says Attach, as the web's (its box's region names which box). */}
+            <Button variant="quiet" icon={Icons.AttachIcon} aria-label={t("Attach")} title={t("Attach")} disabled={busy}
               onClick={() => void actions.attach(spec.section)} />
             <textarea ref={field} className="el-box__field" rows={1} dir="auto" value={text} placeholder={t(spec.placeholder)}
               aria-label={t(spec.label)} aria-describedby={hintId} onChange={(e) => setText(e.target.value)} onKeyDown={keyDown} onPaste={paste} />
