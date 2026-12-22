@@ -154,10 +154,12 @@ object AssistHub {
         remembered: AssistChoice = AssistChoice(),
         /** Keeps a style or thinking level picked on the card for the next call. */
         onChosen: (AssistChoice) -> Unit = {},
-        /** Card v2 (`ca_card_v2`) tints key words: the session asks a relay that marks them for the marks. */
-        markKeyWords: Boolean = false,
-        /** Card v2 shows the relay's `upgrade_hint` itself: the session says so (1.10.1). */
-        showsUpgradeHint: Boolean = false,
+        /**
+         * The session is for card v2 (`ca_card_v2`), whichever start made it (the person's, Live Assist's, or On every
+         * call): it asks a relay that marks key words for the marks, and says the card shows the relay's `upgrade_hint`
+         * itself (1.10.1), so on Free its Go deeper stays and brings the plan's line.
+         */
+        cardV2: Boolean = false,
         /**
          * Card v2 (V23-10): a start without a prep asks on the card what kind of call it is, beginning with the one last
          * picked there ([startType], sent at once).
@@ -192,8 +194,8 @@ object AssistHub {
                 prepHintLevel = prepHintLevel ?: context?.hintLevel,
                 remembered = remembered,
                 onChosen = onChosen,
-                markKeyWords = markKeyWords,
-                showsUpgradeHint = showsUpgradeHint,
+                markKeyWords = cardV2,
+                showsUpgradeHint = cardV2,
                 prep = context,
                 // Card v2: a start with no prep and no kind asks on the card what kind of call it is.
                 oneClick = askType && usePrep == null && meetingType == null,

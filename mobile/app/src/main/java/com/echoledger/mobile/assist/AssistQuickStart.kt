@@ -37,8 +37,7 @@ object AssistQuickStart {
             graph.scope,
             endOther = endOther,
             remembered = AssistChoice.of(settings.assistHintLevel, settings.assistThinking),
-            markKeyWords = cardV2,
-            showsUpgradeHint = cardV2,
+            cardV2 = cardV2,
             askType = cardV2,
             startType = if (cardV2) lastType(app) else null,
             onChosen = { choice ->

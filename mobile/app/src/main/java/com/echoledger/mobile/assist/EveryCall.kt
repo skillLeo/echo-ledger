@@ -1,8 +1,12 @@
 package com.echoledger.mobile.assist
 
 import android.content.Context
+import com.echoledger.mobile.data.AppSettings
+import com.echoledger.mobile.net.ApiClient
+import com.echoledger.mobile.ui.v2.shell.UiFlags
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlinx.coroutines.CoroutineScope
 
 /**
  * "Help on every call automatically" (as the desktop's): a call recorded by itself starts Call Assistant on that
@@ -86,6 +90,24 @@ object EveryCall {
                 }
             }
         }
+    }
+
+    /**
+     * The automatic start itself: no prep of its own (one armed for this call is used, its arm read from the server
+     * again after a restart), the style and thinking level last chosen on the card ([keep] keeps a new pick), and with
+     * card v2 the same session the person's own start makes: its key words marked, and the upgrade line shown by the
+     * card itself, so on Free its Go deeper stays and brings the plan's line.
+     */
+    suspend fun start(api: ApiClient, settings: AppSettings, scope: CoroutineScope, keep: (AssistChoice) -> Unit): AssistHub.Start {
+        AssistHub.rearmFromServer(api)
+        return AssistHub.start(
+            api,
+            settings.relayPins,
+            scope,
+            remembered = AssistChoice.of(settings.assistHintLevel, settings.assistThinking),
+            cardV2 = settings.uiFlags[UiFlags.CARD_V2] == true,
+            onChosen = keep
+        )
     }
 
     /** What [help] does on this phone, step by step. */

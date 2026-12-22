@@ -1685,25 +1685,14 @@ class RecordingService : LifecycleService() {
                         if (api == null) {
                             AssistHub.Start.Failed(com.echoledger.mobile.core.Problems.SIGN_IN)
                         } else {
-                            // A prep armed for this call is used: after a restart its arm is read again first.
-                            AssistHub.rearmFromServer(api)
-                            AssistHub.start(
-                                api,
-                                settings.relayPins,
-                                graph.scope,
-                                remembered = com.echoledger.mobile.assist.AssistChoice.of(
-                                    settings.assistHintLevel,
-                                    settings.assistThinking
-                                ),
-                                markKeyWords = settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.CARD_V2] == true,
-                                onChosen = { choice ->
-                                    graph.scope.launch {
-                                        graph.settings.update {
-                                            it.copy(assistHintLevel = choice.hintLevel?.wire, assistThinking = choice.thinking?.wire)
-                                        }
+                            // Card v2's session, as the person's own start makes it (on Free its Go deeper stays).
+                            com.echoledger.mobile.assist.EveryCall.start(api, settings, graph.scope) { choice ->
+                                graph.scope.launch {
+                                    graph.settings.update {
+                                        it.copy(assistHintLevel = choice.hintLevel?.wire, assistThinking = choice.thinking?.wire)
                                     }
                                 }
-                            )
+                            }
                         }
                     },
                     sessionEnds = { AssistHub.active.first { it == null } },
