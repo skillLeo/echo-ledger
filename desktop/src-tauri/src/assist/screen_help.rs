@@ -68,7 +68,8 @@ pub const KEEP_LAST_FOR: Duration = Duration::from_secs(5 * 60);
 const THUMB_WIDTH: u32 = 240;
 
 pub const NOT_AVAILABLE: &str = "Screen help isn't available yet.";
-pub const NOT_RUNNING: &str = "Live Assist isn't running.";
+/// With the assistant's new name, as RECONNECTING: said through `words::named` (the panel's notices all go by `note`).
+pub const NOT_RUNNING: &str = "Call Assistant isn't running.";
 pub const PICK_FIRST: &str = "Pick a window first.";
 pub const BUSY: &str = "Still looking at the last one.";
 /// The card's question when the window seems to show a secret.
@@ -77,7 +78,7 @@ pub const SECRET_QUESTION: &str = "This screen seems to show a password or key. 
 pub const UNREAD_QUESTION: &str = "Couldn't check this screen for passwords or keys. Send it anyway?";
 /// The panel's line when Help me now's keys couldn't be held.
 pub const HELP_KEYS_TAKEN: &str = "Help me now keys are taken. Pick others in Settings.";
-pub const RECONNECTING: &str = "Live Assist is reconnecting. Try again in a moment.";
+pub const RECONNECTING: &str = "Call Assistant is reconnecting. Try again in a moment.";
 pub const WINDOW_GONE: &str = "That window closed. Pick it again.";
 pub const CAPTURE_FAILED: &str = "Couldn't capture that window. Try again.";
 pub const NO_ANSWER: &str = "Screen help didn't answer. Try again.";
@@ -1313,7 +1314,8 @@ fn emit_state(app: &AppHandle) {
 }
 
 fn note(app: &AppHandle, notice: &str) -> HelpState {
-    current(app).note(notice);
+    // The assistant's name as `ca_names` says (NOT_RUNNING, RECONNECTING; the other notices don't name it).
+    current(app).note(crate::words::named(notice));
     emit_state(app);
     state(app)
 }
@@ -1348,7 +1350,7 @@ pub fn set_on(app: &AppHandle, on: bool) -> AppResult<HelpState> {
         return Err(AppError::msg(NOT_AVAILABLE));
     }
     if app.state::<crate::AppState>().assist.session_id().is_none() {
-        return Err(AppError::msg(NOT_RUNNING));
+        return Err(AppError::msg(crate::words::named(NOT_RUNNING)));
     }
     current(app).set_on(on);
     if on {

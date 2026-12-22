@@ -46,7 +46,7 @@ characters) or gives a new admin a random password and prints it once. On a serv
 | `php artisan echoledger:key` | Generate the recordings encryption key (back it up offline) |
 | `php artisan stt:reconcile` | Recover transcripts whose provider webhook never arrived |
 | `php artisan model:prune` | Apply the retention policy |
-| `php artisan test` | Run the test suite |
+| `php artisan test` | Run the test suite (debug off whatever the shell says; it stops at once, naming the packages, when `vendor/` isn't what `composer.lock` names: run `composer install`) |
 
 ## Documentation
 
