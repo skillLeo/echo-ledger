@@ -6,6 +6,10 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.Response
@@ -412,6 +416,36 @@ class SttStreamerTest {
         assertTrue("then its audio", received[1] is ByteArray)
         assertTrue("never the last session's names or restore: ${texts()}", texts().none { isRestore(it) || it.contains("Mehran Foods") })
         next.stop()
+    }
+
+    /**
+     * 1.10.8: the stream's own model, read from its address, picks its turn silence in `turn_silence`. A Fast English
+     * stream beside a session whose messages carry Universal-3.6 Pro's 128 and 80 gets its own 320 at Begin and at the end.
+     */
+    @Test
+    fun `a Fast English stream sends the session's names and its restore with its own model's turn silence`() {
+        val terms = AssistTerms()
+        val listed = Json.parseToJsonElement(
+            """{"universal-3-6-pro":{"update":128,"restore":80},"assemblyai-stt-3-7-realtime":{"update":320,"restore":320}}"""
+        )
+        val block = captions("Mehran Foods").jsonObject
+        val withModels = JsonObject(
+            block + ("assemblyai" to JsonObject(block["assemblyai"]!!.jsonObject + ("turn_silence" to listed)))
+        )
+        assertTrue(terms.sessionStarted("as-1", withModels, recording = "rec-1"))
+        upgrade(begin)
+        val url = server.url("/stream?sample_rate=16000&speech_model=assemblyai-stt-3-7-realtime").toString().replaceFirst("http", "ws")
+        val sut = SttStreamer(grant(url = url), { events += it }, terms = terms.listen("rec-1").forSocket())
+        sut.start()
+        awaitFrames(1)
+        assertTrue(texts().joinToString(), isUpdate(texts()[0], "Mehran Foods"))
+        assertEquals(320L, Json.parseToJsonElement(texts()[0]).jsonObject["min_turn_silence"]!!.jsonPrimitive.long)
+        assertTrue(terms.sessionEnded("as-1"))
+        awaitFrames(2)
+        val restore = Json.parseToJsonElement(texts()[1]).jsonObject
+        assertEquals("""["Acme Holdings"]""", restore["keyterms_prompt"].toString())
+        assertEquals("its grant's own, not the 80 of the message", 320L, restore["min_turn_silence"]!!.jsonPrimitive.long)
+        sut.stop()
     }
 
     @Test

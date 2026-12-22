@@ -102,8 +102,9 @@ class SttStreamer(
             val event = if (elevenLabs) SttProtocol.parseElevenLabs(text) else SttProtocol.parseAssemblyAi(text)
             if (event == SttEvent.Started && !started) {
                 grant.initMessages.forEach { webSocket.send(it.toString()) }
-                // The Call Assistant session's names, or the terms back, before any audio (AssemblyAI only).
-                if (assemblyAi && !closed) terms?.begin { webSocket.send(it) }
+                // The Call Assistant session's names, or the terms back, before any audio (AssemblyAI only), with this
+                // stream's model's own turn silence.
+                if (assemblyAi && !closed) terms?.begin(AssistTerms.modelOf(grant.wsUrl)) { webSocket.send(it) }
                 started = true
                 flush(webSocket)
             }
