@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import com.echoledger.mobile.R
 import com.echoledger.mobile.data.AskAnswerDto
 import com.echoledger.mobile.data.CitationDto
 import com.echoledger.mobile.overlay.ReminderBannerContent
@@ -36,12 +38,10 @@ import com.echoledger.mobile.ui.v2.ask.V2AskContent
 import com.echoledger.mobile.ui.v2.assist.AssistCard
 import com.echoledger.mobile.ui.v2.assist.AssistMessage
 import com.echoledger.mobile.ui.v2.assist.EndStatus
-import com.echoledger.mobile.ui.v2.assist.FirstWords
 import com.echoledger.mobile.ui.v2.assist.LiveMode
 import com.echoledger.mobile.ui.v2.assist.SuggestionKind
-import com.echoledger.mobile.ui.v2.assist.ThinkingInfo
-import com.echoledger.mobile.ui.v2.assist.ThinkingLevel
-import com.echoledger.mobile.ui.v2.assist.V2AssistCard
+import com.echoledger.mobile.ui.v2.assist.V2AssistCardV2
+import com.echoledger.mobile.ui.v2.components.ShareCapture
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.live.LiveStatus
 import com.echoledger.mobile.ui.v2.live.RecordingNoticeAsk
@@ -59,7 +59,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * The launch screens on the phone, in English and Urdu, light and dark, at a normal (393 dp) and a narrow (320 dp) width:
- * Ask's answer with 👍, 👎 and Report (and the report open), the Live Assist card's (and its report), the coach card and
+ * Ask's answer with 👍, 👎 and Report (and the report open), Call Assistant's card's (and its report), the coach card and
  * the recording notice on Live, the start banner and the reminder banner with "Tell them you're recording", and
  * Recording notice in Privacy & data, and the sign-in's first screen. Written to docs/design/screens/phone/launch when recording.
  */
@@ -88,18 +88,21 @@ class LaunchPhoneShotsTest : ScreenTest() {
         )
     )
 
+    /** Call Assistant's card (card v2, everyone's from launch): an answer with its key words, the chips, 👍, 👎 and Report. */
     private val card = AssistCard.reduce(
         listOf(
             AssistMessage.Ready(
                 "01JS",
                 LiveMode.Balanced,
-                listOf(LiveMode.Balanced),
+                emptyList(),
                 resumed = false,
                 meetingType = null,
-                thinking = ThinkingInfo(ThinkingLevel.Less, "fast", FirstWords(420, 1_600, 12_400, measured = true))
+                rewrites = listOf("shorter", "detailed", "deeper"),
+                keyWords = true
             ),
-            AssistMessage.SuggestionStart("s-1", null, SuggestionKind.Answer, false, null, LiveMode.Balanced, false),
-            AssistMessage.Token("s-1", "Yes, **4,200** holds for sixty cartons.\n- Confirm Thursday delivery"),
+            AssistMessage.Turn("t-1", other = true, text = "Can you hold the rate at 4,200 per carton if we order sixty?", final = true),
+            AssistMessage.SuggestionStart("s-1", "t-1", SuggestionKind.Answer, false, null, LiveMode.Balanced, false),
+            AssistMessage.Token("s-1", "Yes, ⟦4,200⟧ holds for ⟦sixty cartons⟧ if payment stays at 45 days.\nDelivery by Thursday."),
             AssistMessage.SuggestionEnd("s-1", EndStatus.Done)
         )
     )
@@ -127,19 +130,32 @@ class LaunchPhoneShotsTest : ScreenTest() {
                             )
 
                             "card" -> Column(Modifier.fillMaxSize().background(Color(0xFF3A4048)).padding(top = 48.dp)) {
-                                V2AssistCard(card, true, {
-                                }, {
-                                }, {
-                                }, Modifier.padding(horizontal = 12.dp), onFeedback = {
-                                    com.echoledger.mobile.core.AiFeedback.Outcome.Sent
-                                })
+                                V2AssistCardV2(
+                                    card,
+                                    {},
+                                    {},
+                                    {},
+                                    {},
+                                    {},
+                                    Modifier.padding(horizontal = 12.dp),
+                                    onFeedback = { com.echoledger.mobile.core.AiFeedback.Outcome.Sent },
+                                    share = ShareCapture(hidden = true) {}
+                                )
                             }
 
                             "live" -> V2LiveTab(
                                 liveAssist = true,
                                 liveTranslate = true,
                                 onOpen = {},
-                                status = LiveStatus(armed = true, canArm = true, calls = "On for WhatsApp and phone calls", onArm = {}),
+                                status = LiveStatus(
+                                    armed = true,
+                                    canArm = true,
+                                    calls = stringResource(
+                                        R.string.v2_rs_calls_armed
+                                    ),
+                                    onArm = {
+                                    }
+                                ),
                                 notice = RecordingNoticeAsk(onAnswer = {})
                             )
 

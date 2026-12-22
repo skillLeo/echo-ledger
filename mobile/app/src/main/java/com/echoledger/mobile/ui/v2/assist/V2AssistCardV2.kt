@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -200,6 +201,7 @@ private fun CardV2Body(
         }
     }
     var earlier by remember(state.sessionId) { mutableStateOf(false) }
+    var reporting by remember { mutableStateOf(false) }
     val s = state.shown
     val writing = s?.status == SuggestionStatus.Streaming
     val hasAnswer = s != null && s.text.isNotBlank() && !writing && state.rewriteOpen(pendingAt)
@@ -253,10 +255,23 @@ private fun CardV2Body(
                     TypeChooser(state.meetingType, calls.onMeetingType, onCopyConsent, screenOn = calls.screenHelp?.looks?.on == true)
                 }
                 val large = com.echoledger.mobile.ui.v2.theme.largeText()
+                // An open report gets the room it needs (the card grows while the person writes it), and comes into view.
+                val scroll = rememberScrollState()
+                LaunchedEffect(reporting) {
+                    if (reporting) {
+                        withFrameNanos { }
+                        scroll.animateScrollTo(scroll.maxValue)
+                    }
+                }
+                val answerRoom = when {
+                    reporting -> EchoTokens.Space.s64 * 8
+                    large -> EchoTokens.Space.s64 * 6
+                    else -> EchoTokens.Space.s64 * 4
+                }
                 Column(
                     Modifier
-                        .heightIn(max = if (large) EchoTokens.Space.s64 * 6 else EchoTokens.Space.s64 * 4)
-                        .verticalScroll(rememberScrollState())
+                        .heightIn(max = answerRoom)
+                        .verticalScroll(scroll)
                         .padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s4)
                         .testTag(CARD_V2_ANSWER_TAG),
                     verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
@@ -280,9 +295,9 @@ private fun CardV2Body(
                         val words = CardV2.plainAnswer(it)
                         Text(words, style = EchoV2.type.content(words, EchoV2.type.caption), color = c.textSecondary)
                     }
+                    // As the desktop's: the last answer stays when the call ends (the end said under it), and captions
+                    // only shows none.
                     when {
-                        state.ended -> Text(stringResource(R.string.v2_assist_ended), style = EchoV2.type.meta, color = c.textSecondary)
-
                         state.captionsOnly -> Unit
 
                         // TalkBack says each answer once, when it is finished ("New answer: …", [SaysNewAnswer]), never word
@@ -291,6 +306,8 @@ private fun CardV2Body(
                             SaysNewAnswer(s)
                             Column(Modifier.testTag(CARD_V2_SAID_TAG).semantics(mergeDescendants = true) {}) { Answer(s.text) }
                         }
+
+                        state.ended -> Unit
 
                         writing -> Text(stringResource(R.string.cv2_writing), style = EchoV2.type.meta, color = c.textSecondary)
 
@@ -304,15 +321,21 @@ private fun CardV2Body(
                             Text(stringResource(R.string.cv2_waiting), style = EchoV2.type.meta, color = c.textSecondary)
                         }
                     }
+                    if (state.ended) Text(stringResource(R.string.v2_assist_ended), style = EchoV2.type.meta, color = c.textSecondary)
                     problemLine(state)?.let { Text(it, style = EchoV2.type.meta, color = c.warning) }
-                    // Under the answer: how it was (thumbs and Report), then the earlier answers, folded.
-                    if (onFeedback != null && s != null && s.status == SuggestionStatus.Done && s.text.isNotBlank()) {
+                    // Under the answer shown: how it was (thumbs and Report), then the earlier answers, folded.
+                    if (onFeedback != null && !state.captionsOnly && s != null && s.status == SuggestionStatus.Done &&
+                        s.text.isNotBlank()
+                    ) {
                         EchoAnswerFeedback(
                             s.id,
                             onSend = { onFeedback(assistReport(state, s, it)) },
                             reportInset = EchoTokens.Space.s8,
                             closeRequests = closeReport,
-                            onReporting = onReporting
+                            onReporting = {
+                                reporting = it
+                                onReporting(it)
+                            }
                         )
                     }
                     if (older.isNotEmpty()) {
@@ -356,7 +379,9 @@ private fun CardV2Body(
                 val chipsShown = !(state.autoPaused && s == null)
                 // Go deeper on a plan without it: its lock says so before the press brings the plan's line.
                 val deeperLocked = state.upgradeHint && state.rewrites?.contains("deeper") != true
-                ChipsAndHelp(Modifier.padding(horizontal = EchoTokens.Space.s8).fillMaxWidth()) {
+                ChipsAndHelp(
+                    Modifier.padding(start = EchoTokens.Space.s8, top = EchoTokens.Space.s4, end = EchoTokens.Space.s8).fillMaxWidth()
+                ) {
                     if (chipsShown && chips.shorter) {
                         CardChip(stringResource(R.string.v2_assist_shorter), hasAnswer, {
                             held = R.string.cv2_help_shorter
@@ -835,9 +860,10 @@ private fun WaitingBar(state: CardState, onShow: () -> Unit) {
             .testTag(CARD_V2_WAITING_TAG),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        // In the label style, as Show beside it, so both sit on one line's middle (Urdu's taller letters too).
         Text(
-            words,
-            style = EchoV2.type.meta.copy(textDirection = TextDirection.Content),
+            EchoV2.type.latinRuns(words),
+            style = EchoV2.type.label.copy(textDirection = TextDirection.Content),
             color = c.textPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

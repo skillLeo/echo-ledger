@@ -27,8 +27,11 @@ import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.translate.BoxBackground
 import com.echoledger.mobile.translate.TranslateFeed
 import com.echoledger.mobile.ui.v2.assist.AssistCard
-import com.echoledger.mobile.ui.v2.assist.AssistFixtures
-import com.echoledger.mobile.ui.v2.assist.V2AssistCard
+import com.echoledger.mobile.ui.v2.assist.AssistMessage
+import com.echoledger.mobile.ui.v2.assist.EndStatus
+import com.echoledger.mobile.ui.v2.assist.LiveMode
+import com.echoledger.mobile.ui.v2.assist.SuggestionKind
+import com.echoledger.mobile.ui.v2.assist.V2AssistCardV2
 import com.echoledger.mobile.ui.v2.components.ShareCapture
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.settings.PrivacyPage
@@ -47,7 +50,7 @@ import org.robolectric.shadows.ShadowSettings
 
 /**
  * docs/PLAN_CALL_ASSISTANT.md CA-A4 in pictures (docs/design/screens/phone/share-toggles), at the S25's size: each
- * floating window Private (🔒, a dashed border, the green line) and Visible (👁, a solid border, the warning line), over a
+ * floating window Private (🔒, the quiet hairline border) and Visible (👁, a tinted border, the warning line), over a
  * light and a dark app, in English and in Urdu; Live Translate's box with its toolbar; and Privacy & data's note, light
  * and dark.
  */
@@ -95,10 +98,40 @@ class ShareCaptureShotsTest : ScreenTest() {
         CaptionPanelBody(CaptionFeed(urdu), "UR", CaptionStyle(), 300.dp, false, { _, _ -> }, {}, {}, share = ShareCapture(hidden) {})
     }
 
+    /** Call Assistant's card (card v2) answering [question] with [answer]: its key words, the chips and Help me now. */
+    private fun answered(question: String, answer: String) = AssistCard.reduce(
+        listOf(
+            AssistMessage.Ready(
+                "s1",
+                LiveMode.Balanced,
+                emptyList(),
+                false,
+                null,
+                rewrites = listOf("shorter", "detailed", "deeper"),
+                keyWords = true
+            ),
+            AssistMessage.Turn("t1", other = true, text = question, final = true),
+            AssistMessage.SuggestionStart("g1", "t1", SuggestionKind.Answer, false, null, LiveMode.Balanced, false),
+            AssistMessage.Token("g1", answer),
+            AssistMessage.SuggestionEnd("g1", EndStatus.Done)
+        )
+    )
+
     @Test
     fun liveAssist() = bothWays("live-assist") {
         EchoV2Theme(darkTheme = true) {
-            V2AssistCard(AssistCard.reduce(AssistFixtures.clientCall), true, {}, {}, {}, share = ShareCapture(hidden) {})
+            V2AssistCardV2(
+                answered(
+                    "Can you hold the rate at 4,200 per carton if we order sixty?",
+                    "Yes, ⟦4,200⟧ holds for ⟦sixty cartons⟧ if payment stays at 45 days.\nDelivery to the Hyderabad godown by Thursday."
+                ),
+                {},
+                {},
+                {},
+                {},
+                {},
+                share = ShareCapture(hidden) {}
+            )
         }
     }
 
@@ -106,7 +139,18 @@ class ShareCaptureShotsTest : ScreenTest() {
     @Config(qualifiers = "ur-ldrtl-w411dp-h891dp-420dpi")
     fun liveAssistUrdu() = bothWays("live-assist", suffix = "-ur") {
         EchoV2Theme(darkTheme = true, language = EchoLanguage.Urdu) {
-            V2AssistCard(AssistCard.reduce(AssistFixtures.clientCall), true, {}, {}, {}, share = ShareCapture(hidden) {})
+            V2AssistCardV2(
+                answered(
+                    "کیا آپ ساٹھ کارٹن پر 4,200 کا ریٹ رکھ سکتے ہیں؟",
+                    "جی، ⟦4,200⟧ کا ریٹ ⟦ساٹھ کارٹن⟧ پر برقرار ہے اگر ادائیگی 45 دن میں ہو۔"
+                ),
+                {},
+                {},
+                {},
+                {},
+                {},
+                share = ShareCapture(hidden) {}
+            )
         }
     }
 
