@@ -712,7 +712,8 @@ a {
 }
 
 /* A phone reads the plan comparison a feature at a time: the feature's name runs across the table, and each plan's
-   value sits under that plan's name, so nothing is cut and nothing scrolls sideways (the three plans on offer). */
+   value sits under that plan's name, so nothing is cut and nothing scrolls sideways (a column a plan on offer:
+   --pr-plans, which the page sets from its cards). */
 @media (max-width: 720px) {
     .pr-compare-plans {
         min-width: 0;
@@ -720,11 +721,21 @@ a {
 
     .pr-compare-plans tr {
         display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: repeat(var(--pr-plans, 3), minmax(0, 1fr));
     }
 
     .pr-compare-plans thead tr > :first-child {
         display: none;
+    }
+
+    /* Each value names its plan (below), so the row of names is for screen readers only here, as .sr-only. */
+    .pr-compare-plans thead tr {
+        position: absolute;
+        width: var(--el-border-hairline);
+        height: var(--el-border-hairline);
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
     }
 
     .pr-compare-plans th,
@@ -741,6 +752,19 @@ a {
 
     .pr-compare-plans tbody td {
         padding-block-start: var(--el-space-4);
+    }
+
+    /* The plans' names are off the screen a few rows down: each value carries its plan's name, small, above it. A
+       screen reader has the column's header already, so the second line keeps it silent where the browser can. */
+    .pr-compare-plans tbody td::before {
+        content: attr(data-plan-name);
+        content: attr(data-plan-name) / "";
+        display: block;
+        margin-block-end: var(--el-space-2);
+        color: var(--el-role-text-secondary);
+        font-size: var(--el-text-caption-size);
+        font-weight: var(--el-text-caption-weight);
+        line-height: var(--el-text-caption-line);
     }
 }
 

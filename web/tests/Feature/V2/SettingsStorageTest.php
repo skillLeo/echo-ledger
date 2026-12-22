@@ -150,6 +150,21 @@ it('says only what is used when the storage is Unlimited, and "kept forever" whe
     expect(storagePanelRow(storageHtml($this)))->toContain('<span class="v2-sb-note">0 MB of 2 GB used · kept 1 year</span>');
 });
 
+it('says one storage number across Settings: the panel\'s line, This month, Plan & billing and the Storage row', function () {
+    // The counter (what uploads are checked against) of the plan and add-ons; the workspace's rows alone said less.
+    storageWorld($this, 10 * STO_GB, (int) (1.2 * STO_GB));
+    St::recording($this->person, 300 * St::MB);
+    DB::table('users')->where('id', $this->person->id)->update(['used_bytes' => (int) (1.2 * STO_GB)]);
+    UserAddon::query()->create(['user_id' => $this->person->id, 'bytes' => 5 * STO_GB, 'period' => 'month', 'starts_at' => now()->subDay(), 'ends_at' => now()->addMonth()]);
+
+    $overview = storageHtml($this, '/app/settings');
+    expect(storagePanelRow($overview))->toContain('1.2 GB of 15 GB used')
+        ->and($overview)->toContain('aria-label="Storage, 1.2 GB of 15 GB used"')->not->toContain('300 MB of');
+    expect(storageHtml($this, '/app/settings/plan'))->toContain('aria-label="Storage, 1.2 GB of 15 GB used"')->not->toContain('300 MB of');
+    $context = new SettingsContext($this->person->fresh());
+    expect($context->value(['id' => 'storage']))->toBe('1.2 GB of 15 GB');
+});
+
 it('is found by "storage", "space", "اسٹوریج" and "جگہ"', function (string $query) {
     $ids = array_map(fn (array $hit): string => (string) $hit['entry']['id'], (new SettingsIndex(SettingsRegistry::entries()))->search($query)['settings']);
     expect($ids)->toContain('storage')

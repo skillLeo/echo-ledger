@@ -43,6 +43,8 @@ final class SettingsTourSeeder extends Seeder
         if (! app()->environment('local')) {
             throw new RuntimeException('SettingsTourSeeder makes sample accounts with a known password: local only.');
         }
+        // Before launch this seeder renamed Business to Ultra for the pictures: a database it ran on gets the name back.
+        Plan::query()->where('key', 'business')->where('name', 'Ultra')->update(['name' => 'Business']);
         // Sample bank details (made up), as staff would enter them under Admin → Plans → Payment details.
         app(SettingsRepository::class)->setMany(['payment.bank' => 'Example Bank', 'payment.branch' => 'Main Branch (0001)', 'payment.account_title' => 'EXAMPLE PRIVATE LIMITED',
             'payment.account_number' => '0123456789', 'payment.iban' => 'PK36SCBL0000001123456702']);
