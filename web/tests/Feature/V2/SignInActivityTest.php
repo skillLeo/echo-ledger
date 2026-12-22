@@ -95,6 +95,16 @@ it('says each event once: its name, and under it only what the name does not alr
         ->and($html)->toContain('<bdi>Galaxy S25 Ultra</bdi>');
 });
 
+it('says Console only for a failed sign-in to the console, not for one in the apps', function () {
+    signInEvent($this->owner, 'login_failed', 'system', 'Sign-in failed for saif@example.com', 30);
+    signInEvent($this->owner, 'login_failed', 'system', 'Sign-in with a passkey failed', 25);
+    // A wrong password in the desktop or phone app: written with nobody signed in yet, as the console's are, but not the console.
+    $this->postJson('/api/auth/password', ['email' => 'saif@example.com', 'password' => 'not-the-password-1', 'name' => 'S25 Ultra', 'platform' => 'android'])
+        ->assertStatus(422);
+
+    expect(array_column(signInRows(signInActivity($this)), 'actor'))->toBe(['EchoLedger', 'Console', 'Console']);
+});
+
 it('says it in Urdu: the event\'s name, the day in Urdu order and the console', function () {
     signInEvent($this->owner, 'login', 'system', 'Signed in', 30);
     signInEvent($this->owner, 'device_paired', 'system', 'Device signed in with a code: Galaxy S25 Ultra', 20);

@@ -106,11 +106,14 @@ class Security extends Page implements HasTable
     /** The sign-ins to the console: written before the browser holds the person, so their actor reads as the system. */
     private const CONSOLE_SIGN_INS = ['login', 'login_failed'];
 
+    /** How the desktop and phone apps' failed sign-in reads (DeviceSignIn): also written with nobody signed in, but not the console. */
+    private const APP_SIGN_IN_FAILED = 'App sign-in failed for ';
+
     public static function actorLabel(AuditEvent $event): string
     {
         return match (true) {
             $event->actor === 'device' => Device::query()->whereKey($event->device_id)->value('name') ?? __('A removed device'),
-            $event->actor === 'web', in_array($event->event, self::CONSOLE_SIGN_INS, true) => __('Console'),
+            $event->actor === 'web', in_array($event->event, self::CONSOLE_SIGN_INS, true) && ! str_starts_with((string) $event->summary, self::APP_SIGN_IN_FAILED) => __('Console'),
             // Since v1.5: the app the connector's call came from ("Claude").
             $event->actor === 'connector' => (string) ($event->meta['client'] ?? __('A connected app')),
             default => Brand::name(),
@@ -124,7 +127,7 @@ class Security extends Page implements HasTable
      */
     private const LEADS = [
         'device_signed_in' => ['Signed in on '],
-        'login_failed' => ['App sign-in failed for ', 'Google sign-in not confirmed for '],
+        'login_failed' => [self::APP_SIGN_IN_FAILED, 'Google sign-in not confirmed for '],
         'transcript_exported' => ['Transcript exported as '],
         'upgrade_requested' => ['Asked for the '],
         'upgrade_paid' => ['Receipt sent for '],
