@@ -20,7 +20,7 @@ vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).
 
 const catalogue = ur as Record<string, string>;
 const play = (messages: readonly AssistMessage[], from: CardState = EMPTY_CARD) => messages.reduce(cardReducer, from);
-const STARTED = { type: "started", session_id: "as-1", practice: false, mode: "balanced", allowed_modes: ["balanced"], title: "Mehran Foods call",
+const STARTED = { type: "started", session_id: "as-1", practice: false, mode: "balanced", allowed_modes: ["balanced"], title: "Kestrel Foods call",
   started_at: new Date(Date.now() - 65_000).toISOString() } as unknown as AssistMessage;
 const ready = (features: string[] | null, resumed = false) => ({ type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced",
   allowed_modes: ["balanced"], resumed, practice: false, rewrites: ["shorter", "detailed"], features }) as AssistMessage;

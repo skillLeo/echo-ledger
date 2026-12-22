@@ -620,10 +620,10 @@ mod tests {
         // Free asked for Balanced and got Fast: the card says the mode the server chose.
         let free = super::super::session::AssistStarted { session_id: "as-1".into(), auto_saved: false, mode: "fast".into(), allowed_modes: vec!["fast".into()], seconds_left: Some(900), practice: false };
         let at = DateTime::parse_from_rfc3339("2026-12-19T10:00:00Z").unwrap().with_timezone(&Utc);
-        let named = Named { title: Some("Mehran Foods call".into()), source_app: Some("whatsapp".into()), started_at: at, prep_id: Some("01JPREP".into()), opening: None, language_help: None };
+        let named = Named { title: Some("Kestrel Foods call".into()), source_app: Some("whatsapp".into()), started_at: at, prep_id: Some("01JPREP".into()), opening: None, language_help: None };
         let [started, budget] = at_start(&free, Some("interview"), &named, budget_message(Some(900), Some(900)));
         assert_eq!(started, json!({"type": "started", "session_id": "as-1", "practice": false, "mode": "fast", "allowed_modes": ["fast"], "meeting_type": "interview",
-            "title": "Mehran Foods call", "source_app": "whatsapp", "started_at": "2026-12-19T10:00:00+00:00", "prep_id": "01JPREP"}));
+            "title": "Kestrel Foods call", "source_app": "whatsapp", "started_at": "2026-12-19T10:00:00+00:00", "prep_id": "01JPREP"}));
         assert_eq!(budget["type"], "budget", "the card is on first, then the time left");
         let used_up = super::super::session::AssistStarted { mode: "captions_only".into(), allowed_modes: vec![], ..free };
         let unnamed = Named { title: None, source_app: None, started_at: at, prep_id: None, opening: None, language_help: None };
