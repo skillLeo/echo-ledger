@@ -61,10 +61,16 @@ pub fn claims(session: &str) -> Claims {
     }
 }
 
-/// A companion token for `session` (V23-33): the same person's phone following it, read-only.
+/// A companion token for `session` (V23-33): the same person's phone following it, read-only, with the phone's own
+/// audience (1.10.5).
 pub fn companion_claims(session: &str) -> Claims {
     let base = claims(session);
-    Claims { role: Some(assist_relay::auth::ROLE_COMPANION.into()), jti: Some(format!("phone-{session}-{}", base.iat)), ..base }
+    Claims {
+        aud: assist_relay::auth::COMPANION_AUDIENCE.into(),
+        role: Some(assist_relay::auth::ROLE_COMPANION.into()),
+        jti: Some(format!("phone-{session}-{}", base.iat)),
+        ..base
+    }
 }
 
 pub fn sign(claims: &Claims) -> String {

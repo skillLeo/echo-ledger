@@ -153,7 +153,10 @@ sealed interface AssistMessage {
         val rewrites: List<String>? = null,
         /** The relay marks key words (`⟦ ⟧`) in this session's answers. */
         val keyWords: Boolean = false,
-        /** The core's: the session told the relay the card shows `upgrade_hint` itself (Go deeper stays on Free). */
+        /**
+         * The core's: Go deeper stays on Free, its press bringing the upgrade line (the card shows `upgrade_hint` itself,
+         * the relay lists `plan_limits`, and the session isn't a practice).
+         */
         val upgradeHint: Boolean = false
     ) : AssistMessage
 
@@ -338,7 +341,7 @@ data class CardState(
     val rewrites: List<String>? = null,
     /** The relay marks key words in this session's answers (card v2 tints them). */
     val keyWords: Boolean = false,
-    /** The session shows the relay's `upgrade_hint` itself: Go deeper stays when the plan has none ([CardV2.chipsShown]). */
+    /** Go deeper stays when the plan has none, for the upgrade line (see [AssistMessage.Ready.upgradeHint], [CardV2.chipsShown]). */
     val upgradeHint: Boolean = false,
     /** The model the relay answers with now (its `thinking.model`); null until it says (card v2's ⋯ names it). */
     val model: String? = null,
