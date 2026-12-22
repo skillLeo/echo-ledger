@@ -70,16 +70,14 @@ impl Companion {
                     card.text.push_str(&chunk.text);
                 }
             }
-            ServerMessage::SuggestionEnd(end) => {
-                if self.card.as_ref().is_some_and(|card| card.start.suggestion_id == end.suggestion_id) {
-                    if end.status == EndStatus::Done {
-                        if let Some(card) = self.card.as_mut() {
-                            card.end = Some(end.clone());
-                        }
-                    } else {
-                        // Cancelled or replaced: what follows takes the card.
-                        self.card = None;
+            ServerMessage::SuggestionEnd(end) if self.card.as_ref().is_some_and(|card| card.start.suggestion_id == end.suggestion_id) => {
+                if end.status == EndStatus::Done {
+                    if let Some(card) = self.card.as_mut() {
+                        card.end = Some(end.clone());
                     }
+                } else {
+                    // Cancelled or replaced: what follows takes the card.
+                    self.card = None;
                 }
             }
             _ => {}
@@ -146,7 +144,7 @@ impl Engine {
             let changed = self.companion.offer.is_some_and(|was| was.actions != actions);
             self.companion.offer = Some(Offer { actions });
             if changed {
-                self.to_phone(ServerMessage::CompanionActions(CompanionActions { allowed: actions }));
+                self.tell_phone(ServerMessage::CompanionActions(CompanionActions { allowed: actions }));
             }
         } else {
             self.companion.offer = None;
@@ -191,7 +189,7 @@ impl Engine {
             expires_at: iso8601(connection.claims.exp),
         };
         self.companion.phone = Some(Phone { out: connection.out, inbound: connection.inbound, deadline });
-        self.to_phone(ServerMessage::CompanionReady(Box::new(ready)));
+        self.tell_phone(ServerMessage::CompanionReady(Box::new(ready)));
         // The card as it is now: the latest answer, its words so far and its end.
         if let Some(card) = &self.companion.card {
             let mut now = vec![ServerMessage::SuggestionStart(card.start.clone())];
@@ -202,7 +200,7 @@ impl Engine {
                 now.push(ServerMessage::SuggestionEnd(end.clone()));
             }
             for message in now {
-                self.to_phone(message);
+                self.tell_phone(message);
             }
         }
         self.companion_event(if replaced.is_some() { "replaced" } else { "joined" });
@@ -223,13 +221,13 @@ impl Engine {
         if let Some(token) = token {
             self.companion_token_refresh(&token, seq);
         } else if !is_press(&inbound.message) {
-            self.to_phone(refuse("companion_read_only", "The phone shows the session; the desktop runs it."));
+            self.tell_phone(refuse("companion_read_only", "The phone shows the session; the desktop runs it."));
         } else if !self.companion.offer.is_some_and(|offer| offer.actions) {
-            self.to_phone(refuse("companion_actions_off", "Help me now and the buttons are off on the phone. Turn them on in the desktop's settings."));
+            self.tell_phone(refuse("companion_actions_off", "Help me now and the buttons are off on the phone. Turn them on in the desktop's settings."));
         } else if self.conn.is_none() {
             // Assist time runs only while the desktop is connected; it may be back in a moment.
             let error = ErrorMessage::new("companion_desktop_away", "The desktop is reconnecting. Try again in a moment.").retry().in_reply_to(seq);
-            self.to_phone(ServerMessage::Error(error));
+            self.tell_phone(ServerMessage::Error(error));
         } else {
             self.companion.replying = true;
             self.on_message(inbound);
@@ -254,13 +252,13 @@ impl Engine {
                 ServerMessage::Error(ErrorMessage::new("token_refresh_rejected", error.to_string()).in_reply_to(seq))
             }
         };
-        self.to_phone(answer);
+        self.tell_phone(answer);
     }
 
     /// The phone's token ran out without a refresh: its view closes (`4401`); it joins again with a new token.
     pub(super) fn on_companion_token_expired(&mut self) {
         let expired = ErrorMessage::new(AuthError::Expired.code(), "The phone's token has expired. Connect again with a new token.").retry().fatal();
-        self.to_phone(ServerMessage::Error(expired));
+        self.tell_phone(ServerMessage::Error(expired));
         if let Some(phone) = self.companion.phone.take() {
             let _ = phone.out.try_send(Outbound::Close { code: close::TOKEN_EXPIRED, reason: "token expired" });
         }
@@ -279,7 +277,7 @@ impl Engine {
         if self.companion.phone.is_none() {
             return;
         }
-        self.to_phone(ServerMessage::CompanionEnd(CompanionEnd { reason }));
+        self.tell_phone(ServerMessage::CompanionEnd(CompanionEnd { reason }));
         if let Some(phone) = self.companion.phone.take() {
             let _ = phone.out.try_send(Outbound::Close { code: close::ENDED, reason });
         }
@@ -300,12 +298,12 @@ impl Engine {
         if self.companion.phone.is_some()
             && let Some(copy) = for_phone(message)
         {
-            self.to_phone(copy);
+            self.tell_phone(copy);
         }
     }
 
     /// A message to the phone; a phone that fell too far behind, or whose socket closed, is let go.
-    pub(super) fn to_phone(&mut self, message: ServerMessage) {
+    pub(super) fn tell_phone(&mut self, message: ServerMessage) {
         let Some(phone) = &self.companion.phone else {
             return;
         };

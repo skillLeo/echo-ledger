@@ -992,7 +992,7 @@ impl Engine {
         let seq = self.replying_to;
         // About a press on the phone: the phone hears it, not the desktop.
         if self.companion.replying() {
-            self.to_phone(ServerMessage::Error(error.in_reply_to(seq)));
+            self.tell_phone(ServerMessage::Error(error.in_reply_to(seq)));
             return;
         }
         self.emit(ServerMessage::Error(error.in_reply_to(seq)));

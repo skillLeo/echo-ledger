@@ -783,6 +783,11 @@ error answers. `fatal: true` means the relay closes the connection next.
 | `token_refresh_rejected` | `token_refresh` with a bad, expired, older or other token (on the desktop, also the phone's companion token) | no | Get a new token from the server |
 | `token_expired` (fatal) | The token expired without a refresh | yes | Reconnect with a new token; the session resumes |
 | `token_missing`, `token_invalid`, `wrong_session` (fatal) | A failed first-message `auth` | no | Get a new token |
+| `session_not_live` (fatal) | The phone: a companion token for a session that isn't running here (since 1.10.4) | no | Show "Not live"; try again while Live now is open |
+| `companion_not_offered` (fatal) | The phone: the desktop hasn't chosen Show on my phone yet (since 1.10.4) | yes | Show "Choose Show on my phone on the computer"; try again while Live now is open |
+| `companion_read_only` | The phone sent something other than `token_refresh`, Help me now or a chip | no | Nothing: the phone only shows the session |
+| `companion_actions_off` | The phone pressed Help me now or a chip while the desktop has them off | no | Hide the buttons (`companion_actions`) |
+| `companion_desktop_away` | The phone pressed while the desktop is reconnecting | yes | "Try again in a moment" |
 
 ## The phone's view (since 1.10.4, V23-33)
 
