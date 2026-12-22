@@ -15,6 +15,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
@@ -402,7 +403,13 @@ data class AssistSettings(
     /** Practice's `gentle` | `real` | `tough` (1.9.0-t): only to a relay that takes the answer controls. */
     val practiceLevel: String? = null,
     /** `en` | `ur`: the language of practice feedback's own words (1.9.0-t), with the same relays. */
-    val uiLanguage: String? = null
+    val uiLanguage: String? = null,
+    /**
+     * The card shows the relay's `upgrade_hint` as its one line (card v2): said in every settings frame as
+     * `app_features: ["upgrade_hint"]` (1.10.1), so a Go deeper the plan doesn't give starts nothing, and a relay that
+     * restarted hears it again with the whole context. An older relay ignores it.
+     */
+    val upgradeHint: Boolean = false
 ) {
     /**
      * The message for a relay: to one without the answer controls ([controls] false: its `ready` had no `thinking`),
@@ -419,6 +426,7 @@ data class AssistSettings(
                     put("assist", if (paused) "paused" else "on")
                     if (controls) put("thinking", thinking.wire)
                     if (keyWords) put("key_words", "marked")
+                    if (upgradeHint) put("app_features", buildJsonArray { add(JsonPrimitive(UPGRADE_HINT)) })
                     if (controls) {
                         answerLanguage?.let { put("answer_language", it) }
                         practiceLevel?.let { put("practice_level", it) }
@@ -430,6 +438,9 @@ data class AssistSettings(
     )
 
     companion object {
+        /** The app feature that says the card shows `upgrade_hint` itself (`settings.app_features`, 1.10.1). */
+        const val UPGRADE_HINT = "upgrade_hint"
+
         /**
          * A session's first settings: the prep's own style, else (Start now, or a prep without one) the one last chosen
          * on the card, else Natural (D3, V23-10). A thinking level kept from the card before is ignored: live answers
