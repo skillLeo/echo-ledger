@@ -17,6 +17,7 @@ import { Badge, Button, Card, Dialog, EmptyState, Icon, Icons, List, ListRow, Lo
 import { assist, type Prep } from "../assist/adapter";
 import { PanelToggle } from "../shell/NavRail";
 import { useAssistHelp } from "../live/offered";
+import { useRecordedMs } from "../../lib/recordedClock";
 import { RENAME_NOTICE } from "../../i18n/names";
 import { useRenameNotice } from "../live/CoachV2";
 import { HowItWorks } from "./HowItWorks";
@@ -48,11 +49,12 @@ export type HubProps = {
 };
 
 /**
- * The call's recorded time (m:ss). Its elapsed time is the window's one recording clock (lib/recordedClock), the side
- * bar's too, so it is shown as given: the two never differ by a second. A core that sent no elapsed time: from when the
- * call started, ticking each second here and standing still while paused.
+ * The call's recorded time (m:ss), on the window's one recording clock (lib/recordedClock), the side bar's too: the two
+ * never differ by a second. Without that clock (the gallery, a page's own tests): the core's elapsed time as given; a
+ * core that sent none, from when the call started, ticking each second here and standing still while paused.
  */
-export function useCallTime(elapsedMs: number | null | undefined, paused: boolean, startedAt: string | null): string | null {
+export function useCallTime(core: number | null | undefined, paused: boolean, startedAt: string | null): string | null {
+  const elapsedMs = useRecordedMs(core);
   const given = typeof elapsedMs === "number";
   const [anchor, setAnchor] = useState<TimerAnchor | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -69,6 +71,13 @@ export function useCallTime(elapsedMs: number | null | undefined, paused: boolea
   }, [given, paused, startedAt]);
   if (given) return clock(elapsedMs / 1000);
   return anchor ? clock(elapsedAt(anchor, now) / 1000) : null;
+}
+
+/** The call's row: "On a call · Zoom · 2:15", its time on the window's one clock (only this line draws again as it ticks). */
+function OnCallLine({ call }: { call: NonNullable<HubProps["call"]> }) {
+  const time = useCallTime(call.elapsedMs, !!call.paused, call.startedAt);
+  const line = [t("On a call"), sourceLabel(call.sourceApp) === "Recording" ? null : t(sourceLabel(call.sourceApp)), time].filter(Boolean).join(" · ");
+  return <span className="el-hub-now__line" dir={lineDir(line)}><Icon icon={Icons.PhoneIcon} /><span className="el-tabular">{line}</span></span>;
 }
 
 /** The three equal choices: plain buttons, each opening its Get ready; the last one chosen is marked (aria-current). */
@@ -175,7 +184,6 @@ export function Hub({ projects, call, run, practiceRequest = 0, tiersOn }: HubPr
   const [deleting, setDeleting] = useState<Prep | null>(null);
   const seq = useRef(0);
   const helpOffered = useAssistHelp(call?.clientRef ?? null);
-  const callTime = useCallTime(call?.elapsedMs, !!call?.paused, call?.startedAt ?? null);
   const named = newNames();
   const renamed = useRenameNotice(named, !!settings && (settings.assistHintLevel != null || settings.assistThinking != null || settings.assistEveryCall));
   useEffect(() => {
@@ -247,7 +255,6 @@ export function Hub({ projects, call, run, practiceRequest = 0, tiersOn }: HubPr
     });
   };
   const free = entitlements?.plan?.key === "free";
-  const onCall = call && helpOffered ? [t("On a call"), sourceLabel(call.sourceApp) === "Recording" ? null : t(sourceLabel(call.sourceApp)), callTime].filter(Boolean).join(" · ") : null;
 
   return (
     <div className="el-page el-page--narrow el-hub" data-v2="assistant">
@@ -255,9 +262,9 @@ export function Hub({ projects, call, run, practiceRequest = 0, tiersOn }: HubPr
       <p className="el-secondary el-page__line" dir="auto">{t(HUB_LINE)}</p>
       {renamed && <p className="el-secondary el-coach-renamed" role="note" dir="auto" data-testid="assist-renamed">{t(RENAME_NOTICE)}</p>}
 
-      {onCall && (
+      {call && helpOffered && (
         <Card className="el-hub-now">
-          <span className="el-hub-now__line" dir={lineDir(onCall)}><Icon icon={Icons.PhoneIcon} /><span className="el-tabular">{onCall}</span></span>
+          <OnCallLine call={call} />
           <Button size="sm" variant="primary" icon={Icons.HeadsetIcon} loading={helping} loadingLabel={t("Starting…")} onClick={() => void helpNow()}>{t("Get help on this call")}</Button>
         </Card>
       )}

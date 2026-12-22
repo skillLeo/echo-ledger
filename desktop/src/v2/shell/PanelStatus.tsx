@@ -14,6 +14,7 @@ import { useSyncClock, useSyncSpeaker } from "../library/syncClock";
 import { t, tc } from "../../i18n";
 import type { ServerNotices } from "../../lib/ipc";
 import type { ShellStatus } from "./status";
+import { RecordedTime } from "./RecordedTime";
 
 /** Why the server holds the uploads (none: they go as usual). */
 export type UploadsWait = ServerNotices["waiting"];
@@ -184,7 +185,7 @@ export function PanelStatus({ status, auto, pending, waiting, failed, syncedAt, 
           {line.time && (
             <>
               <span className="el-panel-status__sep" aria-hidden="true">{" · "}</span>
-              <span className="el-panel-status__time el-num" dir="ltr">{line.time}</span>
+              <span className="el-panel-status__time el-num" dir="ltr"><RecordedTime given={line.time} /></span>
             </>
           )}
         </span>

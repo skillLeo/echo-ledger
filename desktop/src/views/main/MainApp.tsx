@@ -44,7 +44,7 @@ import { useAvatar } from "./AccountFlows";
 import { forgetPersonPictures } from "../../v2/activity/ActorAvatar";
 import { SYNC_NOW_EVENT } from "../../lib/nativeFeel";
 import { SPEAK_EVENT } from "../../lib/speak";
-import { useRecordedClock } from "../../lib/recordedClock";
+import { createRecordedClock, RecordedClockContext } from "../../lib/recordedClock";
 import { LibraryView } from "./LibraryView";
 import type { PendingFocus } from "./LibraryQueue";
 import { SettingsView } from "./SettingsView";
@@ -203,8 +203,10 @@ export default function MainApp() {
   // The storage the status carries, for the rows that only need the plan's days (the upload queue's held line).
   useEffect(() => noteStorage(status?.storage), [status?.storage]);
   // One clock for a recording's time in this window: the side bar, Home and the Assistant page's call row show the same
-  // second (lib/recordedClock).
-  const recordedMs = useRecordedClock(!!status?.recording, !!status?.paused, status?.elapsedMs ?? 0);
+  // second (lib/recordedClock). Only they draw again as it ticks, and it stands while the window is hidden.
+  const [recordedClock] = useState(createRecordedClock);
+  useLayoutEffect(() => recordedClock.feed({ active: !!status?.recording, paused: !!status?.paused, elapsedMs: status?.elapsedMs ?? 0 }),
+    [recordedClock, status?.recording, status?.paused, status?.elapsedMs]);
   // Signed out (or another account next): the warning closed and the full sheet's day were the account's before.
   const pairedNow = status?.paired;
   const wasPaired = useRef(false);
@@ -1424,7 +1426,7 @@ export default function MainApp() {
       {tab === "record" && ui.flags["ui_v2.home"] && (
         <Suspense fallback={null}>
           <div className="el-root el-embedded">
-            <HomeV2 status={{ ...status, elapsedMs: recordedMs }} onRecord={canRecord && !status.recording ? record : undefined} onStop={status.recording ? record : undefined}
+            <HomeV2 status={status} onRecord={canRecord && !status.recording ? record : undefined} onStop={status.recording ? record : undefined}
               onSetup={() => openAccount(ui.flags["ui_v2.settings"] && ui.flags["ui_v2.setup_health"] ? "setup_health" : "mic")}
               onReadyCheck={() => openAccount(ui.flags["ui_v2.settings"] && ui.flags["ui_v2.setup_health"] ? "setup_health" : "mic")}
               onOpenRecording={(id) => openRecording(id)} onLibrary={() => openFolder(null)} onPlan={() => openAccount("plan")}
@@ -1566,14 +1568,14 @@ export default function MainApp() {
   // The new app shell (ui_v2.shell): the five modules around today's pages, without the classic sidebar and top bar.
   if (ui.flags["ui_v2.shell"]) {
     return (
-      <>
+      <RecordedClockContext.Provider value={recordedClock}>
         {/* macOS, a normal window, the classic sidebar: the empty strip for the window's own buttons, which drags and zooms
             the window (D-214, lib/titlebar.ts); in full screen it is not drawn and the classic strip below keeps 2.0.12's
             window. The three levels have their title row instead (UX-20): the buttons sit in the rail's top cell. */}
         {!ui.flags["ui_v2.library"] && <div className="el-titlebar" data-tauri-drag-region aria-hidden="true" data-testid="titlebar-strip" />}
         {!ui.flags["ui_v2.library"] && <div className="titlebar-drag" data-tauri-drag-region aria-hidden="true" />}
         <Suspense fallback={null}>
-          <ShellV2 tab={tab} onGo={goTo} status={shellChip({ ...status, elapsedMs: recordedMs, canRecord }, (app) => sourceAppLabel(app))}
+          <ShellV2 tab={tab} onGo={goTo} status={shellChip({ ...status, canRecord }, (app) => sourceAppLabel(app))}
             rail={collapsed} onRail={toggleSidebar} width={sidebarWidth} onWidth={resizeSidebar} uploading={uploadingIn()} uploadsWait={!!waitingFor}
             workspace={shellWorkspace} activity={needsYou} activityTone={activityBadge.tone} recording={!!status.recording} onRecord={canRecord ? () => run(status.recording ? api.stopRecording : api.recordNow) : undefined} onVoiceNote={canRecord ? voiceNote : undefined}
             onSetup={() => openAccount(ui.flags["ui_v2.settings"] && ui.flags["ui_v2.setup_health"] ? "setup_health" : "mic")}
@@ -1711,7 +1713,7 @@ export default function MainApp() {
                 {/* V23-22: the Assistant page (three choices, Get ready) while ca_prep_v2 is on; Coach otherwise. */}
                 {ui.flags.ca_prep_v2
                   ? <AssistantHub projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))}
-                    call={status.recording?.mode === "call" ? { ...status.recording, elapsedMs: recordedMs, paused: status.paused } : null} run={run} practiceRequest={coachPractice} tiersOn={ui.flags.ca_tiers} />
+                    call={status.recording?.mode === "call" ? { ...status.recording, elapsedMs: status.elapsedMs, paused: status.paused } : null} run={run} practiceRequest={coachPractice} tiersOn={ui.flags.ca_tiers} />
                   : <CoachV2 projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))}
                     recordingRef={status.recording?.mode === "call" ? status.recording.clientRef : null} run={run} practiceRequest={coachPractice} />}
               </div></Suspense>
@@ -1723,7 +1725,7 @@ export default function MainApp() {
           </ShellV2>
         </Suspense>
         {overlays}
-      </>
+      </RecordedClockContext.Provider>
     );
   }
 
