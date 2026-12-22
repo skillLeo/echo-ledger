@@ -1427,6 +1427,39 @@ fn updates(log: &Log) -> Vec<Value> {
 }
 
 #[tokio::test]
+async fn each_assemblyai_caption_stream_gets_its_own_model_s_turn_silence_with_the_names_and_back_at_the_end() {
+    // API_ASSIST 1.10.8: `turn_silence` keyed by the `speech_model` in each grant's `ws_url`. A Universal-3.6 Pro
+    // stream gets 128 ms while the assistant listens and its 80 again after; a Fast English one 320 both times; a
+    // model the server didn't name gets the messages as they came.
+    let mut block = captions_block(&["Mehran Foods", "Sara Khan"]);
+    block["assemblyai"]["turn_silence"] = json!({"universal-3-6-pro": {"update": 128, "restore": 80},
+                                                  "assemblyai-stt-3-7-realtime": {"update": 320, "restore": 320}});
+    let terms = AssistTerms::default();
+    let mut sockets = Vec::new();
+    for (model, update, restore) in [("universal-3-6-pro", 128, 80), ("assemblyai-stt-3-7-realtime", 320, 320), ("universal-streaming-multilingual", 128, 80)] {
+        let log: Log = Arc::default();
+        let server_log = log.clone();
+        let (port, server) = serve(move |ws| assemblyai_server(ws, server_log, Duration::from_millis(20), true, vec![])).await;
+        let mut g = grant("assemblyai_v3", port, 50, vec![]);
+        g.ws_url = Some(format!("ws://127.0.0.1:{port}/stream?speech_model={model}&encoding=pcm_s16le&token=short-lived"));
+        let client = start_captions_client(g, &terms);
+        wait_for("Begin", Duration::from_secs(5), || client.events().contains(&SttEvent::Started)).await;
+        sockets.push((model, update, restore, log, client, server));
+    }
+    assert!(terms.session_started("s1", REC, Some(&block), None));
+    for (model, update, _, log, _, _) in &sockets {
+        wait_for("the update", Duration::from_secs(5), || updates(log).len() == 1).await;
+        assert_eq!(updates(log)[0], json!({"type": "UpdateConfiguration", "keyterms_prompt": ["Mehran Foods", "Sara Khan"], "min_turn_silence": update}), "{model}");
+    }
+    assert!(terms.session_ended("s1"));
+    for (model, _, restore, log, client, _server) in sockets {
+        wait_for("the restore", Duration::from_secs(5), || updates(&log).len() == 2).await;
+        assert_eq!(updates(&log)[1], json!({"type": "UpdateConfiguration", "keyterms_prompt": ["Acme Holdings"], "min_turn_silence": restore}), "{model}");
+        client.finish(Duration::from_secs(5)).await.unwrap();
+    }
+}
+
+#[tokio::test]
 async fn an_assemblyai_caption_stream_hears_the_session_s_names_at_its_start_and_its_own_again_at_its_end() {
     let log: Log = Arc::default();
     let server_log = log.clone();

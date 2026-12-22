@@ -256,8 +256,10 @@ async fn stream_socket(
     let mut last_sent = tokio::time::Instant::now();
     // The provider's own words for an error, kept for the close that follows it (its reason is only "See Error message").
     let mut provider_error: Option<String> = None;
-    // A Call Assistant session's names (V23-32): AssemblyAI's only; another engine never hears of them.
+    // A Call Assistant session's names (V23-32): AssemblyAI's only; another engine never hears of them. Each with this
+    // socket's streaming model's own turn silence (API_ASSIST 1.10.8).
     let mut terms = options.terms.clone().filter(|_| protocol == Protocol::AssemblyAiV3);
+    let model = grant.ws_url.as_deref().and_then(super::terms::speech_model);
     // Soniox sends nothing first: its configuration (the grant's one init message) goes now and the audio after it, but
     // the session has started (the stream's Started: it is live, its busy count cleared) only at Soniox's first reply
     // that is no error, or once SONIOX_GRACE passed with neither; until then the stream's open timeout still runs.
@@ -393,7 +395,7 @@ async fn stream_socket(
                                     // them from the start; one whose token was made with them hears the restore of a
                                     // session that ended before it began.
                                     if let Some(frame) = terms.as_mut().and_then(|t| t.at_begin()) {
-                                        tx.send(Message::text(frame.text.to_string())).await.map_err(|e| e.to_string())?;
+                                        tx.send(Message::text(frame.text_for(model).to_string())).await.map_err(|e| e.to_string())?;
                                     }
                                     // Whole frames only: AssemblyAI ends the session (3007) on a chunk shorter than
                                     // 50 ms, so a remainder waits in `pending` for the next audio (A6.DR1).
@@ -486,7 +488,7 @@ async fn stream_socket(
                 match changed {
                     // A Call Assistant session started, its names changed, or it ended (their restore).
                     Some(Some(frame)) => {
-                        tx.send(Message::text(frame.text.to_string())).await.map_err(|e| e.to_string())?;
+                        tx.send(Message::text(frame.text_for(model).to_string())).await.map_err(|e| e.to_string())?;
                         last_sent = tokio::time::Instant::now();
                     }
                     Some(None) => {}

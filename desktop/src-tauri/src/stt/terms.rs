@@ -12,8 +12,13 @@
 //! - A socket that begins while its recording's session runs with no names here yet asks the session for them
 //!   ([`AskNames`]), so its restore is known however soon the session ends.
 //!
+//! - Each socket sends its own streaming model's turn silence (`turn_silence`, API_ASSIST 1.10.8, keyed by the
+//!   `speech_model` in its grant's `ws_url`), so a Fast English stream and a Universal-3.6 Pro one each get back exactly
+//!   what their grant had; a model the server didn't name sends the messages as they came.
+//!
 //! Dictation and practice never listen, and a reply with no such block changes nothing.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -23,14 +28,38 @@ use tokio::sync::watch;
 pub const ASSIST_TURN_SILENCE_MS: u64 = 128;
 
 /// A frame for the captions sockets of `recording` (the server session of the recording beside the Call Assistant
-/// session): its text, and whether a socket that begins after it came sends it too (an `update` does, so a stream that
-/// opens during the session hears the names from its first words; a `restore` doesn't, a new socket's token having the
-/// plain terms already).
+/// session): its text as the server wrote it and for each streaming model it named ([`TermsFrame::text_for`]), and
+/// whether a socket that begins after it came sends it too (an `update` does, so a stream that opens during the session
+/// hears the names from its first words; a `restore` doesn't, a new socket's token having the plain terms already).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TermsFrame {
     pub text: Arc<str>,
+    pub by_model: Arc<BTreeMap<String, Arc<str>>>,
     pub on_begin: bool,
     pub recording: Option<Arc<str>>,
+}
+
+impl TermsFrame {
+    /// What a socket on `model` (the `speech_model` of its grant's `ws_url`, [`speech_model`]) sends: the message with
+    /// that model's own turn silence, or as the server wrote it for a model it didn't name.
+    pub fn text_for(&self, model: Option<&str>) -> &str {
+        model.and_then(|m| self.by_model.get(m)).unwrap_or(&self.text)
+    }
+}
+
+/// One `UpdateConfiguration` for the captions sockets ([`configurations`]): as the server wrote it, and for each
+/// streaming model its `turn_silence` names, with that model's own `min_turn_silence`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Configuration {
+    pub text: Arc<str>,
+    pub by_model: Arc<BTreeMap<String, Arc<str>>>,
+}
+
+/// The AssemblyAI streaming model of a socket (pure): the `speech_model` in its grant's `ws_url`. None for a URL
+/// without one.
+pub fn speech_model(ws_url: &str) -> Option<&str> {
+    let query = ws_url.split_once('?')?.1;
+    query.split('&').find_map(|pair| pair.strip_prefix("speech_model=")).filter(|model| !model.is_empty())
 }
 
 /// Asks the server for the running session's names: a fresh session token (`POST …/token`), whose `captions` block goes
@@ -120,12 +149,34 @@ pub fn assemblyai_frames(captions: Option<&serde_json::Value>) -> Option<(String
     Some((update.to_string(), restore.to_string()))
 }
 
+/// A reply's `update` and `restore` for each socket (pure): [`assemblyai_frames`], and for each streaming model named
+/// in `captions.assemblyai.turn_silence` (API_ASSIST 1.10.8) the same message with that model's own `min_turn_silence`
+/// (its `update` at least [`ASSIST_TURN_SILENCE_MS`] too). A model named without a number for one of them keeps that
+/// message's own.
+pub fn configurations(captions: Option<&serde_json::Value>) -> Option<(Configuration, Configuration)> {
+    let (update, restore) = assemblyai_frames(captions)?;
+    let silences = captions?.get("assemblyai")?.get("turn_silence").and_then(|t| t.as_object());
+    let each_model = |text: String, kind: &str, least: u64| {
+        let mut by_model = BTreeMap::new();
+        if let (Some(silences), Ok(message)) = (silences, serde_json::from_str::<serde_json::Value>(&text)) {
+            for (model, own) in silences {
+                let Some(silence) = own.get(kind).and_then(|ms| ms.as_u64()) else { continue };
+                let mut message = message.clone();
+                message["min_turn_silence"] = silence.max(least).into();
+                by_model.insert(model.clone(), Arc::from(message.to_string()));
+            }
+        }
+        Configuration { text: text.into(), by_model: Arc::new(by_model) }
+    };
+    Some((each_model(update, "update", ASSIST_TURN_SILENCE_MS), each_model(restore, "restore", 0)))
+}
+
 /// The session whose names the captions hear, the recording beside it, and the frame that puts them back.
 #[derive(Default)]
 struct Kept {
     session: Option<String>,
     recording: Option<Arc<str>>,
-    restore: Option<String>,
+    restore: Option<Configuration>,
     /// How to ask the running session for its names, and when it last was.
     ask: Option<AskNames>,
     asked: Option<Instant>,
@@ -160,7 +211,7 @@ fn lock(kept: &Mutex<Kept>) -> std::sync::MutexGuard<'_, Kept> {
     kept.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// The recording's captions sockets and the Call Assistant session's names ([`assemblyai_frames`]). Every change is
+/// The recording's captions sockets and the Call Assistant session's names ([`configurations`]). Every change is
 /// checked and sent under the one `kept` guard, so an end's restore is always the last frame its session sends.
 pub struct AssistTerms {
     frame: watch::Sender<Option<TermsFrame>>,
@@ -209,7 +260,7 @@ impl AssistTerms {
         let mut kept = self.kept();
         let recording: Option<Arc<str>> = recording.map(Arc::from);
         let earlier = std::mem::replace(&mut *kept, Kept { session: Some(id.to_string()), recording: recording.clone(), ask, ..Kept::default() });
-        let frames = assemblyai_frames(captions);
+        let frames = configurations(captions);
         match frames {
             Some(frames) => self.apply(&mut kept, frames),
             None => earlier.restore.is_some_and(|restore| self.put_back(restore, earlier.recording)),
@@ -232,7 +283,7 @@ impl AssistTerms {
                 gap();
             }
         }
-        let Some(frames) = assemblyai_frames(captions) else { return false };
+        let Some(frames) = configurations(captions) else { return false };
         self.apply(&mut kept, frames)
     }
 
@@ -267,7 +318,7 @@ impl AssistTerms {
     /// its recording now. Under the `kept` guard.
     fn restore_late(&self, kept: &mut Kept, id: &str, captions: Option<&serde_json::Value>) -> bool {
         let Some(ending) = kept.ending.as_mut().filter(|e| e.id == id && !e.restored) else { return false };
-        let Some((_, restore)) = assemblyai_frames(captions) else { return false };
+        let Some((_, restore)) = configurations(captions) else { return false };
         ending.restored = true;
         let recording = ending.recording.clone();
         self.put_back(restore, recording)
@@ -275,9 +326,9 @@ impl AssistTerms {
 
     /// Sends a reply's `update` (its `frames`) to the session's recording when it differs from what the sockets have,
     /// keeping its `restore`; under the `kept` guard.
-    fn apply(&self, kept: &mut Kept, (update, restore): (String, String)) -> bool {
+    fn apply(&self, kept: &mut Kept, (update, restore): (Configuration, Configuration)) -> bool {
         kept.restore = Some(restore);
-        let next = TermsFrame { text: update.into(), on_begin: true, recording: kept.recording.clone() };
+        let next = TermsFrame { text: update.text, by_model: update.by_model, on_begin: true, recording: kept.recording.clone() };
         self.frame.send_if_modified(|now| {
             if now.as_ref() == Some(&next) {
                 return false;
@@ -289,8 +340,8 @@ impl AssistTerms {
 
     /// Sends `restore` to `recording`'s sockets; only under the `kept` guard, so no session's update can follow it
     /// unseen.
-    fn put_back(&self, restore: String, recording: Option<Arc<str>>) -> bool {
-        self.frame.send_replace(Some(TermsFrame { text: restore.into(), on_begin: false, recording }));
+    fn put_back(&self, restore: Configuration, recording: Option<Arc<str>>) -> bool {
+        self.frame.send_replace(Some(TermsFrame { text: restore.text, by_model: restore.by_model, on_begin: false, recording }));
         true
     }
 
@@ -344,6 +395,77 @@ mod tests {
         assert_eq!(assemblyai_frames(Some(&half)), None, "never names it can't put back");
     }
 
+    /// The models of API_ASSIST 1.10.8's example, and one it doesn't name.
+    const PRO: Option<&str> = Some("universal-3-6-pro");
+    const FAST_ENGLISH: Option<&str> = Some("assemblyai-stt-3-7-realtime");
+    const UNNAMED: Option<&str> = Some("universal-streaming-multilingual");
+
+    /// [`captions`] with each model's own turn silence (API_ASSIST 1.10.8).
+    fn captions_per_model() -> Value {
+        let mut captions = captions();
+        captions["assemblyai"]["turn_silence"] = json!({"universal-3-6-pro": {"update": 128, "restore": 80},
+                                                         "assemblyai-stt-3-7-realtime": {"update": 320, "restore": 320}});
+        captions
+    }
+
+    #[test]
+    fn a_socket_s_model_is_the_speech_model_in_its_grant_s_url() {
+        assert_eq!(speech_model("wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&token=t"), PRO);
+        assert_eq!(speech_model("wss://streaming.assemblyai.com/v3/ws?sample_rate=16000&speech_model=assemblyai-stt-3-7-realtime"), FAST_ENGLISH);
+        assert_eq!(speech_model("wss://streaming.assemblyai.com/v3/ws?sample_rate=16000&token=t"), None);
+        assert_eq!(speech_model("wss://streaming.assemblyai.com/v3/ws?speech_model=&token=t"), None);
+        assert_eq!(speech_model("wss://streaming.assemblyai.com/v3/ws"), None);
+    }
+
+    #[test]
+    fn a_universal_3_6_pro_socket_sends_its_own_turn_silence_128_then_80() {
+        let (update, restore) = configurations(Some(&captions_per_model())).unwrap();
+        let (update, restore) = (sent(update.by_model.get(PRO.unwrap()).unwrap()), sent(restore.by_model.get(PRO.unwrap()).unwrap()));
+        assert_eq!(update, json!({"type": "UpdateConfiguration", "keyterms_prompt": ["Mehran Foods", "Sara Khan"], "min_turn_silence": 128}));
+        assert_eq!(restore, json!({"type": "UpdateConfiguration", "keyterms_prompt": ["Acme Holdings"], "min_turn_silence": 80}));
+    }
+
+    #[test]
+    fn a_fast_english_socket_sends_its_own_turn_silence_320_while_the_assistant_listens_and_after() {
+        let (update, restore) = configurations(Some(&captions_per_model())).unwrap();
+        let (update, restore) = (sent(update.by_model.get(FAST_ENGLISH.unwrap()).unwrap()), sent(restore.by_model.get(FAST_ENGLISH.unwrap()).unwrap()));
+        assert_eq!(update, json!({"type": "UpdateConfiguration", "keyterms_prompt": ["Mehran Foods", "Sara Khan"], "min_turn_silence": 320}));
+        assert_eq!(restore, json!({"type": "UpdateConfiguration", "keyterms_prompt": ["Acme Holdings"], "min_turn_silence": 320}), "exactly what its grant had");
+    }
+
+    #[test]
+    fn a_model_the_server_didn_t_name_keeps_the_messages_own_turn_silence() {
+        let terms = AssistTerms::default();
+        assert!(terms.session_started("s1", R1, Some(&captions_per_model()), None));
+        let update = terms.frame().unwrap();
+        assert_eq!(sent(update.text_for(PRO))["min_turn_silence"], 128);
+        assert_eq!(sent(update.text_for(FAST_ENGLISH))["min_turn_silence"], 320);
+        for model in [UNNAMED, None] {
+            assert_eq!(update.text_for(model), &*update.text, "{model:?}");
+            assert_eq!(sent(update.text_for(model))["min_turn_silence"], 128);
+        }
+        assert!(terms.session_ended("s1"));
+        let restore = terms.frame().unwrap();
+        assert_eq!(sent(restore.text_for(PRO))["min_turn_silence"], 80);
+        assert_eq!(sent(restore.text_for(FAST_ENGLISH))["min_turn_silence"], 320);
+        assert_eq!(sent(restore.text_for(UNNAMED))["min_turn_silence"], 80);
+        // A server before 1.10.8 (no `turn_silence`): every model sends the messages as they came.
+        let (update, restore) = configurations(Some(&captions())).unwrap();
+        assert!(update.by_model.is_empty() && restore.by_model.is_empty());
+        // A model named with only one of its numbers, or none: the other message keeps its own.
+        let mut half = captions();
+        half["assemblyai"]["turn_silence"] = json!({"assemblyai-stt-3-7-realtime": {"restore": 320}, "universal-3-6-pro": "fast"});
+        let (update, restore) = configurations(Some(&half)).unwrap();
+        assert!(update.by_model.is_empty());
+        assert_eq!(restore.by_model.keys().collect::<Vec<_>>(), [FAST_ENGLISH.unwrap()]);
+        // A model's update is still at least 128 ms while the assistant listens; its restore is the server's own.
+        let mut quick = captions();
+        quick["assemblyai"]["turn_silence"] = json!({"universal-3-6-pro": {"update": 64, "restore": 40}});
+        let (update, restore) = configurations(Some(&quick)).unwrap();
+        assert_eq!(sent(&update.by_model[PRO.unwrap()])["min_turn_silence"], ASSIST_TURN_SILENCE_MS);
+        assert_eq!(sent(&restore.by_model[PRO.unwrap()])["min_turn_silence"], 40);
+    }
+
     #[test]
     fn a_session_s_names_go_at_its_start_and_its_restore_at_its_end() {
         let terms = AssistTerms::default();
@@ -374,7 +496,7 @@ mod tests {
         // A session whose end never came here: the next one's names replace its own, or with none, its restore goes.
         assert!(terms.session_started("s3", R1, Some(&more), None));
         assert!(terms.session_started("s4", R1, None, None));
-        assert_eq!(terms.frame().unwrap(), TermsFrame { text: assemblyai_frames(Some(&more)).unwrap().1.into(), on_begin: false, recording: R1.map(Arc::from) });
+        assert_eq!(terms.frame().unwrap(), TermsFrame { text: assemblyai_frames(Some(&more)).unwrap().1.into(), by_model: Arc::default(), on_begin: false, recording: R1.map(Arc::from) });
         assert!(!terms.session_ended("s3"), "s3 is over");
         assert!(!terms.session_ended("s4"), "s4 brought no names to put back");
     }
