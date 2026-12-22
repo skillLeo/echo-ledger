@@ -19,6 +19,7 @@ import { GOAL_GROUPS, entryOf, groupOf } from "./groups";
 import * as Icons from "../components/icons";
 import { resetLanguageForTests, setLanguage } from "../../i18n";
 import ur from "../../i18n/ur.json";
+import { RENAMED } from "../../i18n/names";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -53,6 +54,14 @@ describe("Storage is a group of its own", () => {
     expect(privacy.ids).toEqual(["privacy", "lock"]);
     expect(privacy.description).not.toMatch(/kept|how long|storage/i);
     expect(privacy.description).toMatch(/app lock/);
+  });
+
+  it("the sweep opens every group the panel lists, Storage too, by the names the launch gives them", () => {
+    const sweep = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "gallery", "sweep.mjs"), "utf8");
+    const listed = /const GROUPS = \[([^\]]+)\]/.exec(sweep)?.[1];
+    expect(listed).toBeTruthy();
+    const groups = [...listed!.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    expect(groups).toEqual(GOAL_GROUPS.map((g) => RENAMED[g.title] ?? g.title));
   });
 
   it("the panel lists it right after Privacy & data, and its row opens the Storage page", async () => {
