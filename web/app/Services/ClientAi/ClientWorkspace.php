@@ -28,8 +28,10 @@ use App\Services\Storage\RecordingFiles;
 use App\Services\Storage\StorageAccount;
 use App\Services\TranscriptEditor;
 use App\Services\Usage\AiPause;
+use App\Services\Usage\UnusableAnswer;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\SttManager;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
@@ -136,6 +138,19 @@ final class ClientWorkspace
             throw new ApiError(403, 'ai_budget_reached', app(PlanLimits::class)->aiCredits($workspaceId) !== null
                 ? sprintf("This month's AI credits (\$%.2f) are used up. They come back next month, or with a bigger plan.", $budget['budget_usd'])
                 : sprintf("This month's AI budget (\$%.2f) is used up. Raise it in Settings → AI.", $budget['budget_usd']));
+        }
+    }
+
+    /**
+     * Bills an answer that came and was paid for but cannot be used ([$e] an UnusableAnswer, with its tokens): it counts
+     * against the month's AI budget like any other. Anything else cost nothing, or PaidCall counted it.
+     *
+     * @param  Closure(array{input_tokens: int, output_tokens: int, model: string}): void  $bill
+     */
+    private function billUnusable(Throwable $e, Closure $bill): void
+    {
+        if ($e instanceof UnusableAnswer) {
+            $bill($e->usage);
         }
     }
 
@@ -260,6 +275,7 @@ final class ClientWorkspace
         try {
             $result = $this->ai->callNotes($client->name, $brief?->toApi()['sections'] ?? [], $lines, $note->language);
         } catch (Throwable $e) {
+            $this->billUnusable($e, fn (array $usage) => $this->bill($client, 'notes', $usage, $session->id));
             $note->fill(['status' => 'failed', 'error' => mb_substr($e->getMessage(), 0, 300)])->save();
 
             return $note;
@@ -360,6 +376,7 @@ final class ClientWorkspace
             }
             $result = $this->ai->suggestFixes($client->name, array_slice($terms, 0, 200), $lines);
         } catch (Throwable $e) {
+            $this->billUnusable($e, fn (array $usage) => $this->bill($client, 'fixes', $usage, $transcript->capture_session_id));
             Log::info('Suggested fixes skipped', ['transcript' => $transcript->id, 'error' => mb_substr($e->getMessage(), 0, 200)]);
 
             return;
@@ -440,6 +457,7 @@ final class ClientWorkspace
             $this->assertCanWriteNotes($client->workspace_id);
             $result = $this->ai->brief($client->name, $documents, $notes);
         } catch (Throwable $e) {
+            $this->billUnusable($e, fn (array $usage) => $this->bill($client, 'brief', $usage));
             $brief->fill(['sections' => $brief->sections ?? ClientBrief::emptySections(), 'status' => 'failed', 'error' => mb_substr($e->getMessage(), 0, 300)])->save();
 
             return $brief;
@@ -584,6 +602,7 @@ final class ClientWorkspace
             }
             $file->forceFill(['status' => 'ready', 'error' => null])->save();
         } catch (Throwable $e) {
+            $this->billUnusable($e, fn (array $usage) => $this->bill($client, 'file', $usage));
             $file->forceFill(['status' => 'failed', 'error' => mb_substr($e->getMessage(), 0, 300)])->save();
 
             return;
@@ -664,10 +683,9 @@ final class ClientWorkspace
         $brief = ClientBrief::query()->withoutGlobalScopes()->where('client_id', $client->id)->first();
         $memory = ClientMemoryItem::query()->withoutGlobalScopes()->ofProjectMaker($client)->orderByDesc('pinned')->orderBy('happened_on')
             ->limit(200)->get()->map(fn (ClientMemoryItem $m): string => '- '.ucfirst($m->kind).($m->happened_on ? ' ('.$m->happened_on->toDateString().')' : '').': '.$m->text)->all();
-        [$answer, $usage] = $this->answer($client->name, $brief?->toApi()['sections'] ?? ClientBrief::emptySections(), array_values($memory), $passages, $question, $language);
-        $this->bill($client, 'ask', $usage);
 
-        return $answer;
+        return $this->answer(fn (array $usage) => $this->bill($client, 'ask', $usage),
+            $client->name, $brief?->toApi()['sections'] ?? ClientBrief::emptySections(), array_values($memory), $passages, $question, $language);
     }
 
     /**
@@ -686,10 +704,9 @@ final class ClientWorkspace
         }
         $note = CallNote::query()->withoutGlobalScopes()->where('capture_session_id', $session->id)->where('status', 'ready')->first();
         $memory = $note instanceof CallNote ? [$this->noteText($note->setRelation('captureSession', $session))] : [];
-        [$answer, $usage] = $this->answer($session->displayTitle(), ClientBrief::emptySections(), $memory, $passages, $question, $language, ClientAi::ASK_RECORDING);
-        $this->charge($session->user_id, $session->workspace_id, $session->client_id, 'ask', $usage, $session->id);
 
-        return $answer;
+        return $this->answer(fn (array $usage) => $this->charge($session->user_id, $session->workspace_id, $session->client_id, 'ask', $usage, $session->id),
+            $session->displayTitle(), ClientBrief::emptySections(), $memory, $passages, $question, $language, ClientAi::ASK_RECORDING);
     }
 
     /**
@@ -716,21 +733,23 @@ final class ClientWorkspace
         if ($passages === []) {
             throw new ApiError(409, 'no_transcript', 'None of your recordings has a transcript to ask about yet.');
         }
-        [$answer, $usage] = $this->answer('your recordings', ClientBrief::emptySections(), [], $passages, $question, $language, ClientAi::ASK_RECORDINGS);
-        $this->charge($userId, $workspaceId, null, 'ask', $usage);
 
-        return $answer;
+        return $this->answer(fn (array $usage) => $this->charge($userId, $workspaceId, null, 'ask', $usage),
+            'your recordings', ClientBrief::emptySections(), [], $passages, $question, $language, ClientAi::ASK_RECORDINGS);
     }
 
     /**
      * Claude's answer from the passages, with each citation as a call and its moment or a file and its page.
      *
+     * [$bill] writes its usage to the ledger, also for an answer that came but cannot be used.
+     *
+     * @param  Closure(array{input_tokens: int, output_tokens: int, model: string}): void  $bill
      * @param  array<string, mixed>  $brief
      * @param  list<string>  $memory
      * @param  list<array<string, mixed>>  $passages
-     * @return array{0: array{answer: string, citations: list<array<string, mixed>>}, 1: array{input_tokens: int, output_tokens: int, model: string}}
+     * @return array{answer: string, citations: list<array<string, mixed>>}
      */
-    private function answer(string $name, array $brief, array $memory, array $passages, string $question, string $language, string $scope = ClientAi::ASK_PROJECT): array
+    private function answer(Closure $bill, string $name, array $brief, array $memory, array $passages, string $question, string $language, string $scope = ClientAi::ASK_PROJECT): array
     {
         try {
             $result = $this->ai->ask(
@@ -743,8 +762,11 @@ final class ClientWorkspace
                 $scope,
             );
         } catch (Throwable $e) {
+            $this->billUnusable($e, $bill);
+
             throw new ApiError(502, 'provider_error', 'The AI could not answer right now. Try again in a minute.');
         }
+        $bill(['input_tokens' => $result['input_tokens'], 'output_tokens' => $result['output_tokens'], 'model' => $result['model']]);
         $citations = [];
         foreach ($result['citations'] as $citation) {
             $passage = $passages[$citation['passage']] ?? null;
@@ -758,8 +780,7 @@ final class ClientWorkspace
             $citations[json_encode([$entry['type'], $passage['id'], $where])] = $entry;
         }
 
-        return [['answer' => $result['answer'], 'citations' => array_values($citations)],
-            ['input_tokens' => $result['input_tokens'], 'output_tokens' => $result['output_tokens'], 'model' => $result['model']]];
+        return ['answer' => $result['answer'], 'citations' => array_values($citations)];
     }
 
     /** "Copy for AI": the brief, the memory and the last [$notes] call notes, ready to paste into a chat project. */

@@ -585,6 +585,10 @@ starts, never to one already running.
   edited for this long, so many edits in a row make them once. 0 makes them after every edit. Each run of the views is
   counted in Usage before it asks the model, at its worst case, and set right after, so a run that stopped half way is
   counted too.
+- An AI answer that came but cannot be used (the model declined, stopped at its output limit, or did not answer in the
+  asked form) is paid for all the same, so Usage counts it against the same limits: views, screen descriptions and
+  project AI. Each project AI request asks for no more than its purpose needs: Ask 1,500 output tokens, a brief 4,000,
+  suggested fixes 2,000, notes 3,000 growing with the call up to 16,000, a PDF's text 16,000.
 - Plan minutes count the transcripts still being made: when several recordings are uploaded at once near the limit,
   the ones that would pass it stop with "The monthly transcription limit was reached." (Retry once there is room)
   instead of all going through.
