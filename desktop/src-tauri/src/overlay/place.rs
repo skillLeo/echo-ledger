@@ -379,8 +379,8 @@ pub fn reset<R: Runtime>(app: &AppHandle<R>, label: &str) {
     } else {
         super::ASSIST_SIZE
     };
-    // `set_size` and the frame read back for placing go through the same event-loop queue, in order.
-    let _ = window.set_size(tauri::LogicalSize::new(size.0, size.1));
+    // The size, then the frame read back for placing: in order (`overlay::resize`).
+    super::resize(&window, size);
     if crate::lifecycle::on_screen(app, super::PILL) {
         super::restack_later(app);
     } else if label == OVERLAY {
@@ -674,7 +674,7 @@ mod tests {
         // The capsule is never resized: back beside the pill (its stack), or top-centre with no pill.
         let capsule = &reset[reset.find("if label == DICTATION {").expect("the capsule's own way")..];
         let capsule = &capsule[..capsule.find("return;").unwrap()];
-        assert!(!capsule.contains("set_size") && capsule.contains("super::restack_later(app);") && capsule.contains("super::place_dictation_at(&window, None, settings.overlay_corner);"), "{capsule}");
-        assert!(reset.find("if label == DICTATION {").unwrap() < reset.find("set_size").unwrap(), "{reset}");
+        assert!(!capsule.contains("resize(") && capsule.contains("super::restack_later(app);") && capsule.contains("super::place_dictation_at(&window, None, settings.overlay_corner);"), "{capsule}");
+        assert!(reset.find("if label == DICTATION {").unwrap() < reset.find("super::resize(&window, size);").unwrap(), "{reset}");
     }
 }

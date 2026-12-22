@@ -527,6 +527,42 @@ pub fn set_frame<R: Runtime>(window: &WebviewWindow<R>, at: (i32, i32), size: (f
     });
 }
 
+/// Puts a window's top-left at `at` (points, y going down from the primary display's top), as a task on the main thread
+/// in the queue every frame read (`outer_position`, `outer_size`) goes through: a read asked for after it reads where
+/// the window went. tao's own move (`set_position`) is handed on to the main dispatch queue and lands after the reads
+/// already queued: on a busy Intel Mac the after-call window went beside the pill where the pill was built (the middle
+/// of the screen) and a restack read windows before their moves landed, leaving the captions over the after-call
+/// window (smoke runs 50427600186 and 51068797593) and the Live Assist card over the Record? prompt (51036953231).
+pub fn set_top_left<R: Runtime>(window: &WebviewWindow<R>, at: (i32, i32)) {
+    let target = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let (Some(mtm), Ok(pointer)) = (MainThreadMarker::new(), target.ns_window()) else { return };
+        // SAFETY: as in `keep_above_everything`.
+        let ns_window: &NSWindow = unsafe { &*(pointer as *const NSWindow) };
+        let Some(primary) = NSScreen::screens(mtm).iter().next().map(|s| s.frame()) else { return };
+        let top = primary.origin.y + primary.size.height - f64::from(at.1);
+        ns_window.setFrameTopLeftPoint(objc2_core_foundation::CGPoint::new(f64::from(at.0), top));
+    });
+}
+
+/// Gives a window the inner `size` (points), its top-left staying where it is (as on Windows), as a main-thread task in
+/// order with the frame reads ([`set_top_left`]): tao's `set_size` is handed on to the main dispatch queue too, and
+/// AppKit's `setContentSize:` keeps the bottom-left, so a window grown there moved up after its place was worked out.
+pub fn set_inner_size<R: Runtime>(window: &WebviewWindow<R>, size: (f64, f64)) {
+    let target = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let Ok(pointer) = target.ns_window() else { return };
+        // SAFETY: as in `keep_above_everything`.
+        let ns_window: &NSWindow = unsafe { &*(pointer as *const NSWindow) };
+        let before = ns_window.frame();
+        let content = objc2_core_foundation::CGRect::new(objc2_core_foundation::CGPoint::new(0.0, 0.0), objc2_core_foundation::CGSize::new(size.0, size.1));
+        let frame = ns_window.frameRectForContentRect(content);
+        let top = before.origin.y + before.size.height;
+        let origin = objc2_core_foundation::CGPoint::new(before.origin.x, top - frame.size.height);
+        ns_window.setFrame_display(objc2_core_foundation::CGRect::new(origin, frame.size), true);
+    });
+}
+
 /// Orders a window out (it stays open and keeps its page), or back in front without making it key or bringing
 /// EchoLedger forward (`orderFrontRegardless`): the privacy service's hide and show.
 pub fn order<R: Runtime>(window: &WebviewWindow<R>, front: bool) {
