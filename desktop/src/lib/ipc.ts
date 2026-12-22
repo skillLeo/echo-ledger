@@ -2844,7 +2844,8 @@ export const api = {
   overlayResize: (edge: ResizeEdge) => invoke<void>("overlay_resize", { edge }),
   /** Card v2's window follows its card: how tall the card needs to be (CSS px, of a view `view` tall), in `session`'s
    *  call or none (overlay/follow.rs). */
-  assistCardFit: (needed: number, view: number, session: string | null) => invoke<void>("assist_card_fit", { needed, view, session }),
+  assistCardFit: (needed: number, menu: number | null, view: number, session: string | null, screenAnswer: boolean) =>
+    invoke<void>("assist_card_fit", { needed, menu, view, session, screenAnswer }),
   /** "Reset position": the captions or the card go back to their own place and size, the dictation capsule beside the pill. */
   resetOverlayPlace: () => invoke<void>("overlay_reset_place"),
   pauseRecording: () => invoke<AppStatus>("pause_recording"),

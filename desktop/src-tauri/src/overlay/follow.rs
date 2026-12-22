@@ -3,8 +3,10 @@
 //! windows around the pill are put in order as after any resize, kept clear of it. During a call it only grows, never
 //! shrinks, so the chips and Help me now never move up under the pointer; between calls it follows the card both ways,
 //! back to the size of what it shows. The height the person drags it to is the most it grows to (kept with its place,
-//! `place`; else the card's own [`super::ASSIST_SIZE`]), and the size they let go of stays until the next call. While
-//! they drag or resize it, the page's reports wait (it fills the window then, so the resize shows).
+//! `place`; else the card's own [`super::ASSIST_SIZE`], or [`SCREEN_ANSWER_MOST`] while screen help shows an answer), and
+//! the size they let go of stays until the next call. ⋯ open is a need of its own: the window grows for it only while it
+//! is open, and is back to the card's height when it closes. While they drag or resize it, the page's reports wait (it
+//! fills the window then, so the resize shows).
 //!
 //! Its top stays as it grows, unless it sits over the pill in the pill's stack: then its bottom does (the stack puts it
 //! there), and either way it stays wholly on its display.
@@ -20,6 +22,10 @@ use super::{ASSIST, ASSIST_SIZE};
 
 /// Under this (logical px) a report says nothing: the page has not laid the card out yet.
 pub const LEAST: f64 = 48.0;
+
+/// The most the card's window grows to while screen help shows an answer, unless the person set its height (logical
+/// px): the answer and its chips above the fold (its tallest, a change's steps in Urdu, needs 607).
+pub const SCREEN_ANSWER_MOST: f64 = 620.0;
 
 /// How tall the card's window is to be, from the page's reports (pure but for what it keeps between them).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -38,8 +44,9 @@ impl Follow {
 
     /// The window's height for a card that needs `needed` logical px in `session`'s call (none: no call), at most `most`:
     /// during a call never lower than it has been in it; with no call what the card needs (or the height the person let
-    /// go of). None for a report that says nothing.
-    pub fn height(&mut self, needed: f64, session: Option<&str>, most: f64) -> Option<f64> {
+    /// go of). ⋯ open (`menu`, what it needs) makes it taller while it is open and never raises the call's least height.
+    /// None for a report that says nothing.
+    pub fn height(&mut self, needed: f64, menu: Option<f64>, session: Option<&str>, most: f64) -> Option<f64> {
         if !needed.is_finite() || needed < LEAST || !most.is_finite() {
             return None;
         }
@@ -52,7 +59,8 @@ impl Follow {
         if session.is_some() {
             self.floor = height;
         }
-        Some(height)
+        let menu = menu.filter(|m| m.is_finite()).map_or(0.0, |m| m.ceil().min(most));
+        Some(height.max(menu))
     }
 
     /// The person let go of a resize that moved the card's top or bottom at `height`: it stays that tall until the call
@@ -65,9 +73,10 @@ impl Follow {
 static FOLLOW: Mutex<Follow> = Mutex::new(Follow::new());
 
 /// The most the card's window grows to (pure): the height the person dragged it to (kept with its place), else the card's
-/// own; never taller than its display's `room` (logical px).
-pub fn most(kept: Option<WindowPlace>, room: f64) -> f64 {
-    kept.map_or(ASSIST_SIZE.1, |p| p.h).min(room)
+/// own, or [`SCREEN_ANSWER_MOST`] while screen help shows an answer (`screen_answer`); never taller than its display's
+/// `room` (logical px).
+pub fn most(kept: Option<WindowPlace>, room: f64, screen_answer: bool) -> f64 {
+    kept.map_or(if screen_answer { SCREEN_ANSWER_MOST } else { ASSIST_SIZE.1 }, |p| p.h).min(room)
 }
 
 /// The height kept with the card's place (pure): what the person dragged it to from an edge that moves its top or bottom
@@ -95,11 +104,11 @@ pub fn dragged(edge: Edge, height: f64) {
     }
 }
 
-/// The card's page says how tall its card needs to be: `needed` CSS px in a view `view` CSS px tall, in `session`'s call
-/// (none: no call). The window takes the height [`Follow`] gives, at most [`most`], placed by [`grown_frame`]; then the
-/// windows around the pill are put in order. Nothing while the person drags or resizes it. Call from an async command
-/// (it waits for the main thread).
-pub fn card_needs<R: Runtime>(app: &AppHandle<R>, needed: f64, view: f64, session: Option<&str>) {
+/// The card's page says how tall its card needs to be: `needed` CSS px (and `menu`, ⋯ open) in a view `view` CSS px tall,
+/// in `session`'s call (none: no call), screen help showing an answer or not (`screen_answer`). The window takes the
+/// height [`Follow`] gives, at most [`most`], placed by [`grown_frame`]; then the windows around the pill are put in
+/// order. Nothing while the person drags or resizes it. Call from an async command (it waits for the main thread).
+pub fn card_needs<R: Runtime>(app: &AppHandle<R>, needed: f64, menu: Option<f64>, view: f64, session: Option<&str>, screen_answer: bool) {
     if super::drag::holds(ASSIST) || view.is_nan() || view <= 0.0 {
         return;
     }
@@ -110,10 +119,11 @@ pub fn card_needs<R: Runtime>(app: &AppHandle<R>, needed: f64, view: f64, sessio
     let unit = super::frame_scale(&window);
     let (area, _) = desk.holding((x + w as i32 / 2, y));
     let settings = app.try_state::<crate::AppState>().map(|s| s.settings()).unwrap_or_default();
-    let most = most(super::place::saved(&settings, ASSIST), f64::from(area.h) / unit);
+    let most = most(super::place::saved(&settings, ASSIST), f64::from(area.h) / unit, screen_answer);
     // CSS px to the window's logical px (a web view zoomed with the text size draws fewer CSS px to a point).
     let wanted = needed * logical.1 / view;
-    let Some(height) = FOLLOW.lock().unwrap_or_else(|p| p.into_inner()).height(wanted, session, most) else { return };
+    let menu = menu.map(|m| m * logical.1 / view);
+    let Some(height) = FOLLOW.lock().unwrap_or_else(|p| p.into_inner()).height(wanted, menu, session, most) else { return };
     if (height - logical.1).abs() <= 1.0 {
         return;
     }
@@ -139,41 +149,70 @@ mod tests {
     fn during_a_call_the_window_only_grows_and_between_calls_it_follows_the_card() {
         let mut follow = Follow::new();
         let call = Some("as-1");
-        assert_eq!(follow.height(180.0, call, 360.0), Some(180.0), "Starting…: as tall as the card");
-        assert_eq!(follow.height(262.4, call, 360.0), Some(263.0), "an answer: taller");
-        assert_eq!(follow.height(200.0, call, 360.0), Some(263.0), "a shorter one: never shorter, the chips stay put");
-        assert_eq!(follow.height(900.0, call, 360.0), Some(360.0), "never past the most");
-        assert_eq!(follow.height(150.0, None, 360.0), Some(150.0), "the call ended: back to what it shows");
-        assert_eq!(follow.height(120.0, None, 360.0), Some(120.0), "and it follows it both ways");
-        assert_eq!(follow.height(170.0, Some("as-2"), 360.0), Some(170.0), "the next call starts from its own card");
-        assert_eq!(follow.height(160.0, Some("as-2"), 360.0), Some(170.0));
+        assert_eq!(follow.height(180.0, None, call, 360.0), Some(180.0), "Starting…: as tall as the card");
+        assert_eq!(follow.height(262.4, None, call, 360.0), Some(263.0), "an answer: taller");
+        assert_eq!(follow.height(200.0, None, call, 360.0), Some(263.0), "a shorter one: never shorter, the chips stay put");
+        assert_eq!(follow.height(900.0, None, call, 360.0), Some(360.0), "never past the most");
+        assert_eq!(follow.height(150.0, None, None, 360.0), Some(150.0), "the call ended: back to what it shows");
+        assert_eq!(follow.height(120.0, None, None, 360.0), Some(120.0), "and it follows it both ways");
+        assert_eq!(follow.height(170.0, None, Some("as-2"), 360.0), Some(170.0), "the next call starts from its own card");
+        assert_eq!(follow.height(160.0, None, Some("as-2"), 360.0), Some(170.0));
         // A report that says nothing changes nothing.
-        assert_eq!(follow.height(f64::NAN, Some("as-2"), 360.0), None);
-        assert_eq!(follow.height(10.0, Some("as-2"), 360.0), None, "not laid out yet");
-        assert_eq!(follow.height(160.0, Some("as-2"), 360.0), Some(170.0));
+        assert_eq!(follow.height(f64::NAN, None, Some("as-2"), 360.0), None);
+        assert_eq!(follow.height(10.0, None, Some("as-2"), 360.0), None, "not laid out yet");
+        assert_eq!(follow.height(160.0, None, Some("as-2"), 360.0), Some(170.0));
     }
 
     #[test]
     fn the_height_the_person_drags_it_to_is_the_most_it_grows_to() {
         let kept = |h: f64| Some(WindowPlace { x: 10, y: 40, w: 560.0, h });
-        assert_eq!(most(None, 875.0), ASSIST_SIZE.1, "never dragged: the card's own size");
-        assert_eq!(most(kept(300.0), 875.0), 300.0);
-        assert_eq!(most(kept(700.0), 875.0), 700.0, "taller when they made it taller");
-        assert_eq!(most(kept(1_200.0), 875.0), 875.0, "never past its display");
+        assert_eq!(most(None, 875.0, false), ASSIST_SIZE.1, "never dragged: the card's own size");
+        assert_eq!(most(kept(300.0), 875.0, false), 300.0);
+        assert_eq!(most(kept(700.0), 875.0, false), 700.0, "taller when they made it taller");
+        assert_eq!(most(kept(1_200.0), 875.0, false), 875.0, "never past its display");
         let mut follow = Follow::new();
-        assert_eq!(follow.height(500.0, Some("as-1"), most(kept(300.0), 875.0)), Some(300.0));
+        assert_eq!(follow.height(500.0, None, Some("as-1"), most(kept(300.0), 875.0, false)), Some(300.0));
         // Let go of a pull at 420 during the call: it stays that tall, whatever the card needs, up to that.
         follow.dragged(420.0);
-        assert_eq!(follow.height(200.0, Some("as-1"), most(kept(420.0), 875.0)), Some(420.0));
-        assert_eq!(follow.height(900.0, Some("as-1"), most(kept(420.0), 875.0)), Some(420.0));
+        assert_eq!(follow.height(200.0, None, Some("as-1"), most(kept(420.0), 875.0, false)), Some(420.0));
+        assert_eq!(follow.height(900.0, None, Some("as-1"), most(kept(420.0), 875.0, false)), Some(420.0));
         // Dragged smaller than it had grown: the person's height wins.
         follow.dragged(250.0);
-        assert_eq!(follow.height(400.0, Some("as-1"), most(kept(250.0), 875.0)), Some(250.0));
+        assert_eq!(follow.height(400.0, None, Some("as-1"), most(kept(250.0), 875.0, false)), Some(250.0));
         // Between calls the height let go of stays too, until a call starts.
         let mut idle = Follow::new();
         idle.dragged(400.0);
-        assert_eq!(idle.height(150.0, None, 400.0), Some(400.0));
-        assert_eq!(idle.height(150.0, Some("as-3"), 400.0), Some(150.0));
+        assert_eq!(idle.height(150.0, None, None, 400.0), Some(400.0));
+        assert_eq!(idle.height(150.0, None, Some("as-3"), 400.0), Some(150.0));
+    }
+
+    #[test]
+    fn menu_open_grows_the_window_only_while_it_is_open_and_never_raises_the_call_s_least_height() {
+        let mut follow = Follow::new();
+        let call = Some("as-1");
+        assert_eq!(follow.height(200.0, None, call, 440.0), Some(200.0), "a short card");
+        assert_eq!(follow.height(200.0, Some(392.4), call, 440.0), Some(393.0), "⋯ open: as tall as it needs");
+        assert_eq!(follow.height(200.0, Some(900.0), call, 440.0), Some(440.0), "never past the most");
+        assert_eq!(follow.height(200.0, None, call, 440.0), Some(200.0), "⋯ closed: back to the card's height, no empty band");
+        // The card grows meanwhile: that is the call's least height; ⋯ adds nothing to it.
+        assert_eq!(follow.height(260.0, Some(392.0), call, 440.0), Some(392.0));
+        assert_eq!(follow.height(230.0, None, call, 440.0), Some(260.0));
+        assert_eq!(follow.height(260.0, Some(f64::NAN), call, 440.0), Some(260.0), "a menu report that says nothing");
+        // Between calls the same.
+        assert_eq!(follow.height(150.0, Some(380.0), None, 440.0), Some(380.0));
+        assert_eq!(follow.height(150.0, None, None, 440.0), Some(150.0));
+    }
+
+    #[test]
+    fn while_screen_help_shows_an_answer_the_window_may_grow_taller_unless_the_person_set_its_height() {
+        let kept = |h: f64| Some(WindowPlace { x: 10, y: 40, w: 560.0, h });
+        assert_eq!(most(None, 875.0, true), SCREEN_ANSWER_MOST);
+        assert!(SCREEN_ANSWER_MOST > ASSIST_SIZE.1);
+        assert_eq!(most(None, 500.0, true), 500.0, "never past its display");
+        assert_eq!(most(kept(420.0), 875.0, true), 420.0, "the height they dragged it to wins");
+        let mut follow = Follow::new();
+        assert_eq!(follow.height(547.0, None, Some("as-1"), most(None, 875.0, true)), Some(547.0), "the answer and its chips whole");
+        assert_eq!(follow.height(547.0, None, Some("as-1"), most(None, 875.0, false)), Some(360.0));
     }
 
     #[test]

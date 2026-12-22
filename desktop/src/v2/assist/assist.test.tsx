@@ -1024,8 +1024,14 @@ describe("screen help on the card's window (V23-18)", () => {
     await act(flushAsync);
     const greyed = screen.getByTestId("screen-help-chips");
     expect(within(greyed).getAllByRole("button").every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
+    // What brings them back, said under them and with each.
+    expect(screen.getByTestId("screen-help-chips-note")).toHaveTextContent("Look again to change this answer");
+    expect(greyed).toHaveAccessibleDescription("Look again to change this answer");
+    for (const chip of within(greyed).getAllByRole("button")) expect(chip).toHaveAccessibleDescription("Look again to change this answer");
     expect(within(screen.getByTestId("assist-chips")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Help me now"]);
     await act(() => emitEvent("screen_help:state", HELD));
+    expect(screen.queryByTestId("screen-help-chips-note"), "held again: ready, no note").toBeNull();
+    expect(screen.getByTestId("screen-help-chips")).not.toHaveAttribute("aria-describedby");
     // A suggestion that starts after it takes the card: the three are the call's answer's again, and ⋯ has no Screen answer in Urdu.
     await act(() => emitEvent("assist:message", { type: "suggestion_start", suggestion_id: "s1", turn_id: "t1", kind: "answer", replaces: null, draft: false, speculative: false, model: "" } as AssistMessage));
     await act(() => emitEvent("assist:message", { type: "token", suggestion_id: "s1", text: "Thursday works." } as AssistMessage));

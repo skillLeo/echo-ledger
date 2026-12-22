@@ -1,7 +1,9 @@
 // Screen help on the Call Assistant card's window (CA-C1, CA-C2, CA-C4; wireframe 7.7; V23-18), for screenshots: the
 // real card v2 (AssistCardV2) with a client call's answer and the real screen help panel (ScreenHelpPanel) under its
 // chips, drawn from sample data. scripts/screenHelpShots.mjs takes the pictures.
-//   screenHelp.html?scene=explain|kept|looking|change|sql|error|secrets|limits|sheet|after|folder|upgrade|reconnecting&theme=light|dark&lang=en|ur[&names=on]
+//   screenHelp.html?scene=explain|kept|looking|change|sql|error|secrets|limits|sheet|after|folder|upgrade|reconnecting|menu&theme=light|dark&lang=en|ur[&names=on]
+// "menu": the explanation with this month's minutes known, for ⋯ at its longest (screen help's own items, the model and
+// the minutes left).
 // The assistant's name follows "&names=on" (ca_names: Call Assistant, else Live Assist), as the card window says it.
 // "reconnecting": the core's notice while the relay reconnects (screen_help::RECONNECTING, through words::named), as
 // the panel says it (t()); scripts/coreNameNotices.mjs takes its pictures.
@@ -14,7 +16,7 @@ import { setNewNames } from "../../src/i18n/names";
 import { assistantName } from "../../src/lib/assistantName";
 import { AssistCardV2 } from "../../src/v2/assist/AssistCardV2";
 import { EMPTY_CARD, cardReducer } from "../../src/v2/assist/card";
-import { neededHeight } from "../../src/v2/assist/followCard";
+import { menuHeight, neededHeight } from "../../src/v2/assist/followCard";
 import type { AssistMessage } from "../../src/v2/assist/adapter";
 import { ScreenHelpPanel, panelChips, type ScreenHelpActions, type ScreenHelpPanelProps } from "../../src/v2/assist/screenHelp/ScreenHelpPanel";
 import { screenChipsFor } from "../../src/v2/assist/screenHelp/useScreenHelp";
@@ -37,11 +39,12 @@ const SESSION: AssistMessage[] = [
   { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced", "fast"], resumed: false, practice: false, meeting_type: "existing_client",
     rewrites: ["regenerate", "shorter", "detailed", "deeper", "translate"] } as AssistMessage,
   { type: "turn", turn_id: "t1", channel: "other", text: "Can you walk me through what this orders page does?", final: true },
-  { type: "suggestion_start", suggestion_id: "s1", turn_id: "t1", kind: "answer", speculative: false, replaces: null, mode: "balanced", model: "m", draft: false },
+  { type: "suggestion_start", suggestion_id: "s1", turn_id: "t1", kind: "answer", speculative: false, replaces: null, mode: "balanced", model: "claude-haiku-5-5", draft: false },
   { type: "token", suggestion_id: "s1", text: "Sure, I'll walk you through the orders page from the top." },
   { type: "suggestion_end", suggestion_id: "s1", status: "done" },
   { type: "turn", turn_id: "t2", channel: "me", text: "Sure, let me open it.", final: true },
 ];
+if (scene === "menu") SESSION.push({ type: "budget", seconds_left: 14_400, seconds_total: 18_000 } as AssistMessage);
 const live = SESSION.reduce(cardReducer, EMPTY_CARD);
 
 const BASE = { where: null, plan: [], code: [], open_next: null, scroll_down: false, estimate: null, looks_left: null };
@@ -145,10 +148,15 @@ const heard = shown.answers.list.reduce((state, answer) => cardReducer(state, { 
 const card = scene === "after" ? cardReducer(heard, { type: "ended" } as AssistMessage) : heard;
 const screenChips = card.screenLast ? screenChipsFor(!shown.ended, shown.state, latest, noop) : null;
 
-// How tall the card needs its window to be (card v2's window follows it): scripts/followCard.mjs sizes the window so.
+// Whether screen help shows an answer (the window may grow taller then, overlay/follow.rs): scripts/screenHelpShots.mjs.
+(window as unknown as { __screenAnswer: boolean }).__screenAnswer = shown.answers.list.length > 0;
+
+// How tall the card needs its window to be (card v2's window follows it, ⋯ open too): scripts/followCard.mjs sizes the
+// window so.
 (window as unknown as { __neededHeight: () => number | null }).__neededHeight = () => {
   const root = document.querySelector<HTMLElement>(".el-assist-root");
-  return root ? neededHeight(root) : null;
+  const needed = root ? neededHeight(root) : null;
+  return needed === null ? null : Math.max(needed, (root && menuHeight(root)) ?? 0);
 };
 
 void (urdu ? setLanguage("ur") : Promise.resolve()).then(() => {

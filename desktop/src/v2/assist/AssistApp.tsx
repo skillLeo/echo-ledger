@@ -232,7 +232,9 @@ export default function AssistApp() {
   const showing = !(hidden || concealed || (!fixture && readFor === null) || !on || (state.ended && !state.offer && !state.practiceDone && !screenHelp.afterCall));
   // Card v2's window follows its card (overlay/follow.rs): only growing during a call, filled while an edge is pulled.
   const pulled = usePulled();
-  useCardFollows(cardV2 && showing, state.ended ? null : state.sessionId, pulled);
+  // While screen help shows an answer it may grow taller (the answer and its chips above the fold).
+  const screenAnswer = (screenHelp.shown || screenHelp.afterCall) && screenHelp.props.answers.list.length > 0;
+  useCardFollows(cardV2 && showing, state.ended ? null : state.sessionId, pulled, screenAnswer);
   // The card's own screen-share toggle (in its header), its line (at its foot) and its frame: dashed while hidden.
   const share = useShareToggle(null);
   // CA-A5 on a Mac that failed the Share Check or never ran it: a tip once per session before a whole-screen share, and

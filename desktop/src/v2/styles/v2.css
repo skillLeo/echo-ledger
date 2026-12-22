@@ -1460,17 +1460,23 @@ button.el-step__head { cursor: pointer; }
 .el-assist__chips > .el-assist__help { margin-inline-start: auto; }
 /* The three chips that change the answer above them: one group, Help me now at the row's end. */
 .el-assist__rewrites { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4); }
-/* ⋯ opens over the card under its header (never pushing the row out of the window), and scrolls when the window is short. */
+/* ⋯ opens over the card under its header (never pushing the row out of the window). Its longest (screen help on, the
+   model and the minutes left) fits a 440-tall window whole; a shorter window lifts it over the header
+   (--el-assist-menu-lift, followCard's liftMenu), and only one shorter than all of it makes it scroll. */
 /* Placed in the window, not the card (a short card is shorter than ⋯): the card's root holds it (its container), the
    card's inset and padding added; past the card it is its own hit region. */
 .el-assist__menu--v2 {
   position: fixed; z-index: var(--el-layer-menu); inset-inline-end: calc(var(--el-space-8) + var(--el-space-48));
-  inset-block-start: calc(var(--el-space-8) * 2 + var(--el-component-button-height) + var(--el-space-2));
+  inset-block-start: calc(var(--el-space-8) * 2 + var(--el-component-button-height) + var(--el-space-2) - var(--el-assist-menu-lift, 0px));
   inline-size: max-content; min-inline-size: calc(var(--el-space-64) * 3); max-inline-size: calc(100% - var(--el-space-32));
-  max-block-size: calc(100% - var(--el-space-8) * 3 - var(--el-component-button-height) - var(--el-space-4)); overflow-y: auto;
+  max-block-size: calc(100% - var(--el-space-8) * 3 - var(--el-component-button-height) - var(--el-space-4) + var(--el-assist-menu-lift, 0px)); overflow-y: auto;
   flex-direction: column; flex-wrap: nowrap; gap: 0; padding: var(--el-space-4);
   background: var(--el-role-bg-overlay); border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-lg); box-shadow: var(--el-shadow-2);
 }
+/* Its rows at the floating windows' menu height (the pill's), Urdu's on its own line (Nastaliq's height); none squeezed. */
+.el-assist__menu--v2 > * { flex: none; }
+.el-assist__menu--v2 > .el-assist__item { min-block-size: var(--el-component-pill-menu-item-height); }
+.el-assist__menu--v2:lang(ur) > .el-assist__item { line-height: var(--el-text-urdu-body-line); }
 .el-assist__item { display: flex; align-items: center; gap: var(--el-space-8); min-block-size: var(--el-component-button-height); padding: 0 var(--el-space-8); border: 0; border-radius: var(--el-radius-sm); background: transparent; color: var(--el-role-text-primary); font: inherit; text-align: start; cursor: pointer; }
 .el-assist__item:hover:not(:disabled) { background: var(--el-role-bg-subtle); }
 .el-assist__item:disabled { color: var(--el-role-text-disabled); cursor: default; }

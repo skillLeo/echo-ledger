@@ -209,6 +209,7 @@ function AnswerView({ answer, state, checks, confirming, actions, onAgain, worki
   const hasCode = answer.code.length > 0 || answer.plan.length > 0;
   const [view, setView] = useState<"say" | "code">("say");
   const stepsId = useId();
+  const greyedId = useId();
   const shown = hasCode ? view : "say";
   const laidOut = !!answer.where || answer.plan.length > 0;
   const cut = answer.truncated && <p className="el-caption" role="note">{t("The code may be cut off: ask again for the rest")}</p>;
@@ -262,12 +263,14 @@ function AnswerView({ answer, state, checks, confirming, actions, onAgain, worki
       {/* Only while the look it answered is still held (five minutes): the chips ask about exactly that one. Card v2's
           three are here while this answer is the latest (D3: one row), greyed once its look is no longer held. */}
       {((chips === "own" && held) || chips === "here") && (
-        <div className="el-sh__chips" role="group" aria-label={t("Change this answer")} data-testid="screen-help-chips">
+        <div className="el-sh__chips" role="group" aria-label={t("Change this answer")} aria-describedby={held ? undefined : greyedId} data-testid="screen-help-chips">
           {(chips === "here" ? ROW_CHIPS : CHIPS).map((chip) => (
-            <Button key={chip.kind} size="sm" disabled={!held || !!answer.partial || state.busy} onClick={() => onAgain(chip.kind)}>{chip.words()}</Button>
+            <Button key={chip.kind} size="sm" disabled={!held || !!answer.partial || state.busy} aria-describedby={held ? undefined : greyedId} onClick={() => onAgain(chip.kind)}>{chip.words()}</Button>
           ))}
         </div>
       )}
+      {/* Greyed: its look is no longer held, so only a new look can change it. */}
+      {chips === "here" && !held && <p id={greyedId} className="el-caption el-sh__chips-note" data-testid="screen-help-chips-note">{t("Look again to change this answer")}</p>}
       {/* Under the chips, so nothing above them moves while a chip's answer is coming. */}
       {working && <p className="el-caption el-sh__working" role="status">{t("Working on a better answer…")}</p>}
     </div>

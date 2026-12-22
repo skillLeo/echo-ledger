@@ -253,6 +253,21 @@ describe("card v2's ⋯", () => {
     expect(a.onCopyConsent).toHaveBeenCalled();
   });
 
+  it("puts the model and the minutes left first, as information, so a short window never cuts them; its rows at the floating menus' height, Urdu's on its own line", () => {
+    render(<AssistCardV2 state={{ ...play(SESSION), budget: { left: 240 * 60, total: 300 * 60 } }} hint="natural" muted={false} actions={actions()} />);
+    openMenu();
+    const kids = [...screen.getByRole("menu").children];
+    expect(kids.slice(0, 3).map((k) => k.getAttribute("data-testid") ?? k.getAttribute("role"))).toEqual(["assist-model", "assist-minutes", "separator"]);
+    expect(kids[3]).toHaveAccessibleName("New answer");
+    expect(screen.getByTestId("assist-minutes")).toHaveTextContent("240 Live Assist minutes left this month");
+    expect(screen.getByRole("menuitem", { name: "New answer" }), "the keyboard goes to the first item, past the information").toHaveFocus();
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
+    expect(css).toContain(".el-assist__menu--v2 > .el-assist__item { min-block-size: var(--el-component-pill-menu-item-height); }");
+    expect(css).toContain(".el-assist__menu--v2:lang(ur) > .el-assist__item { line-height: var(--el-text-urdu-body-line); }");
+    expect(css).toContain(".el-assist__menu--v2 > * { flex: none; }");
+    expect(css, "lifted over the header in a short window").toContain("- var(--el-assist-menu-lift, 0px));");
+  });
+
   it("says the minutes left by the assistant's name: 240 Call Assistant minutes left this month", () => {
     const left = { ...play(SESSION), budget: { left: 240 * 60, total: 300 * 60 } };
     setNewNames(true);
@@ -449,6 +464,26 @@ describe("a new question while I speak (1.10.0 new_question)", () => {
     expect(document.activeElement, "the focus goes to the answer, not lost with the bar").toBe(screen.getByTestId("assist-answer"));
     expect(screen.getByRole("button", { name: /Earlier answers \(1\)/ }), "the waiting answer is not counted").toBeInTheDocument();
     expect(play([{ type: "show_waiting" }], waiting).shownId).toBe("s2");
+  });
+
+  it("the bar going by itself while the keyboard is on Show puts the focus on the answer; on anything else it stays there", () => {
+    const a = { ...actions(), onShowWaiting: vi.fn() };
+    const before = play([STARTED, READY, QUESTION, ...answered("s1", ANSWER)], V2);
+    const waiting = play([...ASKED, { type: "suggestion_end", suggestion_id: "s2", status: "done" }], before);
+    const shownByItself = play([{ type: "show_waiting" }], waiting);
+    const view = card(waiting, a);
+    within(screen.getByTestId("assist-new-question")).getByRole("button", { name: "Show" }).focus();
+    // I stopped speaking: the answer shows without Show, and the bar with its button goes.
+    view.rerender(<AssistCardV2 state={shownByItself} hint="natural" muted={false} actions={a} />);
+    expect(screen.queryByTestId("assist-new-question")).toBeNull();
+    expect(document.activeElement, "never lost to the page").toBe(screen.getByTestId("assist-answer"));
+    // The keyboard elsewhere (⋯): it stays there.
+    view.rerender(<AssistCardV2 state={waiting} hint="natural" muted={false} actions={a} />);
+    const more = screen.getByRole("button", { name: "More" });
+    within(screen.getByTestId("assist-new-question")).getByRole("button", { name: "Show" }).focus();
+    more.focus();
+    view.rerender(<AssistCardV2 state={shownByItself} hint="natural" muted={false} actions={a} />);
+    expect(document.activeElement).toBe(more);
   });
 
   it("the bar comes under the answer and its feedback row, in the scroll area: nothing being read moves for it", () => {

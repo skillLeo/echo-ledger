@@ -35,7 +35,7 @@ function over(box: HTMLElement): number {
 
 /**
  * How tall the window must be to show all of its card, in CSS px (the window's root and its padding included), or null
- * with no card. ⋯ open counts too (it is placed in the window, over the card).
+ * with no card. ⋯ is not counted: it is a need of its own while it is open ([`menuHeight`]).
  */
 export function neededHeight(root: HTMLElement): number | null {
   const card = root.querySelector<HTMLElement>(":scope > .el-assist");
@@ -44,13 +44,38 @@ export function neededHeight(root: HTMLElement): number | null {
   const below = px(getComputedStyle(root).paddingBottom);
   let natural = card.offsetHeight + over(card);
   for (const box of Array.from(card.querySelectorAll<HTMLElement>(GIVES))) natural += over(box);
-  let needed = card.getBoundingClientRect().top - top + natural + below;
-  const menu = card.querySelector<HTMLElement>(".el-assist__menu--v2");
-  if (menu) {
-    const frame = menu.offsetHeight - menu.clientHeight;
-    needed = Math.max(needed, menu.getBoundingClientRect().top - top + menu.scrollHeight + frame + below);
-  }
-  return Math.ceil(needed);
+  return Math.ceil(card.getBoundingClientRect().top - top + natural + below);
+}
+
+/**
+ * How tall the window must be for ⋯ whole under the card's header (it is placed in the window, over the card), in CSS
+ * px, or null while it is closed. The window grows for it only while it is open (overlay/follow.rs).
+ */
+export function menuHeight(root: HTMLElement): number | null {
+  const menu = root.querySelector<HTMLElement>(":scope > .el-assist .el-assist__menu--v2");
+  if (!menu) return null;
+  const top = root.getBoundingClientRect().top;
+  const below = px(getComputedStyle(root).paddingBottom);
+  // Where it opens under the header: lifted over it only while the window can't grow that far (liftMenu).
+  const frame = menu.offsetHeight - menu.clientHeight;
+  const lift = parseFloat(menu.style.getPropertyValue(MENU_LIFT)) || 0;
+  return Math.ceil(menu.getBoundingClientRect().top + lift - top + menu.scrollHeight + frame + below);
+}
+
+/** The CSS property that lifts ⋯ over the card's header ([`liftMenu`]): its `top` goes up and its room grows by it. */
+export const MENU_LIFT = "--el-assist-menu-lift";
+
+/**
+ * ⋯ (`menu`) whole in a window too short for all of it under the card's header: it rises over the header (as a menu at a
+ * screen's edge moves to stay whole), never above the header's top; only past that does it scroll. Returns the lift, px.
+ */
+export function liftMenu(menu: HTMLElement): number {
+  menu.style.removeProperty(MENU_LIFT);
+  const bar = menu.closest(".el-assist")?.querySelector<HTMLElement>(".el-assist__bar");
+  const room = bar ? menu.getBoundingClientRect().top - bar.getBoundingClientRect().top : 0;
+  const lift = Math.max(0, Math.min(menu.scrollHeight - menu.clientHeight, room));
+  if (lift > 0) menu.style.setProperty(MENU_LIFT, `${lift}px`);
+  return lift;
 }
 
 /**
@@ -67,10 +92,11 @@ export function usePulled(): boolean {
 }
 
 /**
- * Tells the core how tall the card in `.el-assist-root` needs to be whenever that changes (what it shows, the window's
- * size, the language), with the call it is about (`session`: none before or after one). Not while `pulled`.
+ * Tells the core how tall the card in `.el-assist-root` needs to be whenever that changes (what it shows, ⋯ open or
+ * closed, the window's size, the language), with the call it is about (`session`: none before or after one) and whether
+ * screen help shows an answer (`screenAnswer`: the window may then grow taller). Not while `pulled`.
  */
-export function useCardFollows(on: boolean, session: string | null, pulled: boolean): void {
+export function useCardFollows(on: boolean, session: string | null, pulled: boolean, screenAnswer = false): void {
   useLayoutEffect(() => {
     if (!on || pulled) return;
     let last = "";
@@ -79,12 +105,13 @@ export function useCardFollows(on: boolean, session: string | null, pulled: bool
       frame = 0;
       const root = document.querySelector<HTMLElement>(".el-assist-root");
       const needed = root ? neededHeight(root) : null;
+      const menu = root ? menuHeight(root) : null;
       const view = window.innerHeight;
       if (needed === null || !(view > 0)) return;
-      const key = `${needed}|${view}|${session ?? ""}`;
+      const key = `${needed}|${menu ?? ""}|${view}|${session ?? ""}|${screenAnswer}`;
       if (key === last) return;
       last = key;
-      void assist.fitCard(needed, view, session).catch(() => undefined);
+      void assist.fitCard(needed, menu, view, session, screenAnswer).catch(() => undefined);
     };
     // On the next frame, never inside an observer's own delivery (the window resized meanwhile is a change it watches).
     const schedule = () => {
@@ -102,5 +129,5 @@ export function useCardFollows(on: boolean, session: string | null, pulled: bool
       window.removeEventListener("resize", schedule);
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [on, session, pulled]);
+  }, [on, session, pulled, screenAnswer]);
 }

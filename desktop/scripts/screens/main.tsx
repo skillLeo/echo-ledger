@@ -747,10 +747,10 @@ const commands: Record<string, (args: Args) => unknown> = {
     if (review) review.style.height = `${Math.min(Math.max(Number(needed), review.offsetHeight), 480)}px`;
     return null;
   },
-  // Card v2 says how tall its card needs to be (overlay/follow.rs): kept for scripts/followCard.mjs, which sizes the
-  // window to it as the core does.
-  assist_card_fit: ({ needed }) => {
-    (window as unknown as { __assistNeeded?: number }).__assistNeeded = Number(needed);
+  // Card v2 says how tall its card needs to be (overlay/follow.rs), ⋯ open a need of its own: kept for
+  // scripts/followCard.mjs, which sizes the window to the taller as the core does.
+  assist_card_fit: ({ needed, menu }) => {
+    (window as unknown as { __assistNeeded?: number }).__assistNeeded = Math.max(Number(needed), Number(menu ?? 0));
     return null;
   },
   // "&anchor=left|right" (UX-12): the pill near that side of its screen, drawn against that side of its window, as the
@@ -1228,7 +1228,11 @@ async function render() {
         await emit("assist:visibility", true);
         await emit("assist:message", { type: "stream_starting" });
         if (params.get("then") === "active") {
-          await emit("assist:message", { type: "session_active", session_id: "as-other", practice: false, text: "Another Live Assist session is running.",
+          // The core's own words (assist::live::active_message: its name as ca_names says, in the window's language).
+          const names = (params.get("uiflags") ?? "").split(",").includes("ca_names");
+          const line = `${names ? "Call Assistant" : "Live Assist"} is already running for you on another device.`;
+          const text = params.get("lang") === "ur" ? (urCatalogue as Record<string, string>)[line] ?? line : line;
+          await emit("assist:message", { type: "session_active", session_id: "as-other", practice: false, text,
             action: "End it and start this one", again: { prep_id: null, client_ref: "rec-1", mode: null, practice: false } });
         }
       })();

@@ -18,6 +18,7 @@ import type { HintLevel, SendKind } from "./adapter";
 import type { AssistCardActions } from "./AssistCard";
 import { fitWholeLines } from "./AssistCard";
 import { PracticeArea, PracticeHold } from "./PracticeArea";
+import { liftMenu } from "./followCard";
 import { errorText, modeNote, newQuestion, offerQuestion, practiceHolds, sessionActiveWords, shown, type CardState, type Suggestion } from "./card";
 
 /** The marks a key word comes in (⟦ ⟧, CA-A3) or, from an older relay, bold (`**`). */
@@ -106,10 +107,19 @@ export function scriptLang(text: string): "en" | undefined {
  * say it again); the answer itself is read by the answer's own live region when it takes the card. It comes under the
  * answer, so nothing being read moves when it comes or goes (as on the phone).
  */
-function WaitingBar({ state, onShow }: { state: CardState; onShow?: () => void }) {
+function WaitingBar({ state, onShow, onFocusLost }: { state: CardState; onShow?: () => void; onFocusLost: () => void }) {
   const lang = useLanguage();
   const said = useRef<{ key: string; words: string } | null>(null);
+  // The keyboard was on the bar (its Show) when it went (the answer showed by itself): it goes to the answer, never lost
+  // to the page. Cleared only when it moved to something else.
+  const held = useRef(false);
   const asked = newQuestion(state);
+  const showing = !!asked;
+  useLayoutEffect(() => {
+    if (showing || !held.current) return;
+    held.current = false;
+    if (!document.activeElement || document.activeElement === document.body) onFocusLost();
+  }, [showing]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!asked) {
     said.current = null;
     return null;
@@ -121,7 +131,8 @@ function WaitingBar({ state, onShow }: { state: CardState; onShow?: () => void }
     said.current = { key, words: question ? t("New question: :question", { question }) : t("New question") };
   }
   return (
-    <div className="el-assist__waiting" data-testid="assist-new-question">
+    <div className="el-assist__waiting" data-testid="assist-new-question" onFocus={() => (held.current = true)}
+      onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node)) held.current = false; }}>
       <p className="el-assist__waiting-text el-caption" role="status" dir="auto">{said.current.words}</p>
       <Button size="sm" variant="quiet" onClick={onShow}>{t("Show")}</Button>
     </div>
@@ -240,6 +251,16 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
     window.addEventListener("pointerdown", outside, true);
     return () => window.removeEventListener("pointerdown", outside, true);
   }, [menu]);
+  // ⋯ in a window too short for all of it under the header rises over the header (liftMenu), again as the window's size
+  // changes (it follows the card, ⋯ included).
+  useLayoutEffect(() => {
+    const el = menuEl.current;
+    if (!menu || !el) return;
+    const fit = () => void liftMenu(el);
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [menu, lang]);
   const menuOpen = useRef(false);
   menuOpen.current = menu !== null;
   useEffect(() => {
@@ -400,6 +421,10 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
         <div ref={menuEl} className="el-assist__menu el-assist__menu--v2" role="menu" aria-label={t("More")} onKeyDown={arrows} data-hit>
           {menu === "main" ? (
             <>
+              {/* Information only, never a button: first, so the minutes left are never the part a short window cuts. */}
+              {model && <span className="el-assist__info" role="none" data-testid="assist-model">{model}</span>}
+              {minutesLeft != null && <span className="el-assist__info" role="none" data-testid="assist-minutes">{tc(":count Live Assist minute left this month|:count Live Assist minutes left this month", minutesLeft)}</span>}
+              {(model || minutesLeft != null) && <span className="el-assist__sep" role="separator" />}
               <button type="button" role="menuitem" className="el-assist__item" disabled={!hasAnswer || captionsOnly} onClick={pick(() => send("regenerate"))}>{t("New answer")}</button>
               <button type="button" role="menuitem" className="el-assist__item" aria-haspopup="menu" disabled={captionsOnly} onClick={() => setMenu("style")}>
                 {t("Style")}<span className="el-assist__more" aria-hidden="true"> ›</span>
@@ -425,10 +450,6 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
                 </button>
               )}
               {actions.onResetPlace && <button type="button" role="menuitem" className="el-assist__item" onClick={pick(() => actions.onResetPlace?.())}>{t("Reset position")}</button>}
-              {/* Information only: never a button. */}
-              {(model || minutesLeft != null) && <span className="el-assist__sep" role="separator" />}
-              {model && <span className="el-assist__info" role="none" data-testid="assist-model">{model}</span>}
-              {minutesLeft != null && <span className="el-assist__info" role="none">{tc(":count Live Assist minute left this month|:count Live Assist minutes left this month", minutesLeft)}</span>}
             </>
           ) : menu === "style" ? (
             <>
@@ -517,7 +538,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
               </ol>
             )}
           </div>}
-          <WaitingBar state={state} onShow={showWaiting} />
+          <WaitingBar state={state} onShow={showWaiting} onFocusLost={() => body.current?.focus()} />
         </div>
         {/* After the call nothing here asks the relay: only what stays (screen help's list) is under the answer. */}
         {!captionsOnly && !state.ended && !done && (

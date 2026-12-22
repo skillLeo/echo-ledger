@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render } from "@testing-library/react";
 import { callsOf, emitEvent, flushAsync, resetTauriMock, respond } from "../../test/tauri";
-import { neededHeight, useCardFollows, usePulled } from "./followCard";
+import { MENU_LIFT, liftMenu, menuHeight, neededHeight, useCardFollows, usePulled } from "./followCard";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -21,14 +21,14 @@ function box(el: HTMLElement, top: number, height: number, inner = height) {
  */
 function laidOut(window: number, held: number, menu?: { top: number; content: number }) {
   document.body.innerHTML = `<div class="el-assist-root" style="padding-bottom: 8px"><section class="el-assist">
-    <div class="bar"></div><div class="el-assist__scroll"><div class="el-assist__body"><div class="said"></div></div></div><div class="chips"></div>
+    <div class="el-assist__bar"></div><div class="el-assist__scroll"><div class="el-assist__body"><div class="said"></div></div></div><div class="chips"></div>
     ${menu ? '<div class="el-assist__menu--v2" style="position: fixed"></div>' : ""}</section></div>`;
   const $ = (s: string) => document.querySelector<HTMLElement>(s)!;
   const card = window - 16;
   const scroll = card - 40 - 40 - 16;
   box($(".el-assist-root"), 0, window);
   box($(".el-assist"), 8, card);
-  box($(".bar"), 9, 40);
+  box($(".el-assist__bar"), 9, 40);
   box($(".el-assist__scroll"), 57, scroll);
   box($(".el-assist__body"), 57, scroll);
   box($(".said"), 57, held);
@@ -56,9 +56,29 @@ describe("what the card needs", () => {
     expect(neededHeight(laidOut(440, 328)), "all of it shows: as it is").toBe(440);
   });
 
-  it("⋯ open counts: the window holds the whole menu", () => {
-    expect(neededHeight(laidOut(240, 40, { top: 64, content: 320 }))).toBe(64 + 320 + 8);
-    expect(neededHeight(laidOut(440, 328, { top: 64, content: 200 })), "a menu that fits changes nothing").toBe(440);
+  it("⋯ open is a need of its own: the card's stays as it is, and the menu's is all of it under the header", () => {
+    expect(neededHeight(laidOut(240, 40, { top: 64, content: 320 })), "the card's, as with ⋯ closed").toBe(neededHeight(laidOut(240, 40)));
+    expect(menuHeight(laidOut(240, 40, { top: 64, content: 320 }))).toBe(64 + 320 + 8);
+    expect(menuHeight(laidOut(440, 328, { top: 64, content: 200 }))).toBe(64 + 200 + 8);
+    expect(menuHeight(laidOut(440, 328)), "closed: no need").toBeNull();
+  });
+
+  it("⋯ in a window too short for it rises over the header, never above it, and still asks for all of its height", () => {
+    // 240 tall: under the header at 64 it has 168 of its 320; the header's top is at 9, so it rises 55.
+    const root = laidOut(240, 40, { top: 64, content: 320 });
+    const menu = root.querySelector<HTMLElement>(".el-assist__menu--v2")!;
+    expect(liftMenu(menu)).toBe(55);
+    expect(menu.style.getPropertyValue(MENU_LIFT)).toBe("55px");
+    // Where it opens is what it asks for (the window grows that far when it may, and then it comes down again).
+    box(menu, 64 - 55, 168 + 55);
+    expect(menuHeight(root)).toBe(64 + 320 + 8);
+    // Room for it whole: no lift.
+    const roomy = laidOut(440, 100, { top: 64, content: 300 }).querySelector<HTMLElement>(".el-assist__menu--v2")!;
+    expect(liftMenu(roomy)).toBe(0);
+    expect(roomy.style.getPropertyValue(MENU_LIFT)).toBe("");
+    // A little short: only as much as it needs.
+    const short = laidOut(360, 100, { top: 64, content: 300 }).querySelector<HTMLElement>(".el-assist__menu--v2")!;
+    expect(liftMenu(short)).toBe(300 - (360 - 64 - 8));
   });
 
   it("no card: nothing to say", () => {
@@ -73,9 +93,9 @@ const frames = () => act(async () => {
   for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(() => r(undefined)));
 });
 
-function Following({ session, on = true }: { session: string | null; on?: boolean }) {
+function Following({ session, on = true, screenAnswer = false }: { session: string | null; on?: boolean; screenAnswer?: boolean }) {
   const pulled = usePulled();
-  useCardFollows(on, session, pulled);
+  useCardFollows(on, session, pulled, screenAnswer);
   return <span data-pulled={pulled || undefined} />;
 }
 
@@ -94,7 +114,7 @@ describe("telling the core", () => {
     const root = laidOut(440, 100);
     const view = render(<Following session="as-1" />, { container: document.body.appendChild(document.createElement("div")) });
     await act(flushAsync);
-    expect(callsOf("assist_card_fit")).toEqual([{ needed: 212, view: 440, session: "as-1" }]);
+    expect(callsOf("assist_card_fit")).toEqual([{ needed: 212, menu: null, view: 440, session: "as-1", screenAnswer: false }]);
     // The same again: nothing new to say.
     root.querySelector(".said")!.setAttribute("data-x", "1");
     await frames();
@@ -103,11 +123,11 @@ describe("telling the core", () => {
     box(root.querySelector<HTMLElement>(".said")!, 57, 300);
     root.querySelector(".said")!.setAttribute("data-x", "2");
     await frames();
-    expect(callsOf("assist_card_fit").at(-1)).toEqual({ needed: 412, view: 440, session: "as-1" });
+    expect(callsOf("assist_card_fit").at(-1)).toEqual({ needed: 412, menu: null, view: 440, session: "as-1", screenAnswer: false });
     // The call ended: the same card, with no call (the core lets the window come down).
     view.rerender(<Following session={null} />);
     await act(flushAsync);
-    expect(callsOf("assist_card_fit").at(-1)).toEqual({ needed: 412, view: 440, session: null });
+    expect(callsOf("assist_card_fit").at(-1)).toEqual({ needed: 412, menu: null, view: 440, session: null, screenAnswer: false });
   });
 
   it("while an edge is pulled it waits, and says it again once let go", async () => {
@@ -124,7 +144,32 @@ describe("telling the core", () => {
     await act(() => emitEvent("overlay:resize", null));
     await act(flushAsync);
     expect(document.querySelector("[data-pulled]")).toBeNull();
-    expect(callsOf("assist_card_fit").at(-1)).toEqual({ needed: 412, view: 440, session: "as-1" });
+    expect(callsOf("assist_card_fit").at(-1)).toEqual({ needed: 412, menu: null, view: 440, session: "as-1", screenAnswer: false });
+  });
+
+  it("⋯ opened on a short card is said as a need of its own, and closing it says the card's height alone again", async () => {
+    laidOut(440, 100);
+    render(<Following session="as-1" />, { container: document.body.appendChild(document.createElement("div")) });
+    await act(flushAsync);
+    const card = document.querySelector<HTMLElement>(".el-assist")!;
+    const menu = card.appendChild(document.createElement("div"));
+    menu.className = "el-assist__menu--v2";
+    box(menu, 64, 340);
+    Object.defineProperty(menu, "scrollHeight", { configurable: true, value: 340 });
+    await frames();
+    expect(callsOf("assist_card_fit").at(-1)).toEqual({ needed: 212, menu: 64 + 340 + 8, view: 440, session: "as-1", screenAnswer: false });
+    menu.remove();
+    await frames();
+    expect(callsOf("assist_card_fit").at(-1), "the card's own height: the window comes back to it").toEqual({ needed: 212, menu: null, view: 440, session: "as-1", screenAnswer: false });
+  });
+
+  it("says when screen help shows an answer (the window may grow taller then)", async () => {
+    laidOut(440, 100);
+    const view = render(<Following session="as-1" />, { container: document.body.appendChild(document.createElement("div")) });
+    await act(flushAsync);
+    view.rerender(<Following session="as-1" screenAnswer />);
+    await act(flushAsync);
+    expect(callsOf("assist_card_fit").at(-1)).toEqual({ needed: 212, menu: null, view: 440, session: "as-1", screenAnswer: true });
   });
 
   it("the card before v2 never asks", async () => {

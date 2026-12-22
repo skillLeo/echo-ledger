@@ -216,7 +216,7 @@ export const assist = {
   /** A press on an edge or a corner of the card: the core resizes its window while it is held. */
   resizeCard: (edge: ResizeEdge) => api.overlayResize(edge),
   /** Card v2: the window follows the card, growing only during a call (`session`), at most as tall as it was dragged. */
-  fitCard: (needed: number, view: number, session: string | null) => api.assistCardFit(needed, view, session),
+  fitCard: (needed: number, menu: number | null, view: number, session: string | null, screenAnswer: boolean) => api.assistCardFit(needed, menu, view, session, screenAnswer),
   /** More › Reset position: the card back in its own place and size. */
   resetPlace: () => api.resetOverlayPlace(),
   state: () => api.assistState() as unknown as Promise<AssistSnapshot | null>,
