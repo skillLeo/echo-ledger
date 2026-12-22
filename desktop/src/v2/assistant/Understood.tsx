@@ -85,12 +85,18 @@ function QuickQuestions({ questions, actions, spoken, recording, left, voice, li
     actions.spokenUsed?.();
   }, [spoken?.n]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each spoken answer
   // The keyboard follows the recording: to its Done as it starts (the bar draws it focused), back to the question's
-  // field when the bar goes (Done, Cancel, a refusal, speaking turned off).
+  // field when the bar goes (Done, Cancel, a refusal, speaking turned off). Only from nowhere (the Done went with the
+  // bar) or from that question's row: a keyboard taken elsewhere meanwhile ("Something wrong? Tell me", another
+  // question) stays there.
   const recordedKey = useRef<string | null>(null);
   useEffect(() => {
     const was = recordedKey.current;
     recordedKey.current = recording?.key ?? null;
-    if (was && was !== recording?.key) document.getElementById(`quick-${was}`)?.focus();
+    if (!was || was === recording?.key) return;
+    const field = document.getElementById(`quick-${was}`);
+    const active = document.activeElement;
+    const free = !active || active === document.body || !active.isConnected || !!field?.closest("li")?.contains(active);
+    if (free) field?.focus();
   }, [recording?.key]);
   const given = questions.filter((q) => (answers[q.key] ?? "").trim());
   const send = async () => {

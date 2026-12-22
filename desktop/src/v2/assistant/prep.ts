@@ -118,8 +118,9 @@ export const SPEAKING_OFF = "Speaking isn't available right now. Type your answe
 
 /**
  * A quick answer's words refused (pure): `off` when the server can't hear spoken words now (`503 voice_not_set_up`:
- * the microphone goes, quietly, and typing still answers); the unheard line for audio it couldn't read; else none (the
- * refusal's own words: a limit, the month's minutes, too long).
+ * the microphones go, that question says to type its answer instead (`SPEAKING_OFF`, a note, never an error), and
+ * typing still answers); the unheard line for audio it couldn't read; else none (the refusal's own words: a limit, the
+ * month's minutes, too long).
  */
 export function spokenRefusal(e: unknown): "off" | "unheard" | null {
   const code = refusalOf(e).code;
