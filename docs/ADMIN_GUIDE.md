@@ -298,7 +298,8 @@ reports.
 
   A new server starts with these values (Free's 120 minutes are made on the server's Groq engine, with **Transcription
   on EchoLedger** on), and Free's description says so: "Record, organise, search and share. Transcription on
-  EchoLedger: 120 minutes a month." A plan you set by hand keeps its values when the server is updated. Live Assist's
+  EchoLedger: 120 minutes a month." (In the box it reads `{brand}` where the product's name goes; the apps and the
+  website show the name.) A plan you set by hand keeps its values when the server is updated. Live Assist's
   minutes stop at whichever runs out first, the time or the AI budget; captions keep working. If the costs need to go
   back, the earlier values were: Free 0 minutes (own Groq key or on the computer, engines own Groq key and on the
   computer, Transcription on EchoLedger off, description "Record, organise, search and share. Transcripts with your

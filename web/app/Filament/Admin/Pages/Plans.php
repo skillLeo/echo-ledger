@@ -443,7 +443,7 @@ class Plans extends Page implements HasTable
                 TextInput::make('trial_minutes')->label('Trial minutes')->integer()->minValue(0)->maxValue(100000)->required()
                     ->helperText('Transcription on '.Brand::name().' a person may try once without that feature.'),
             ]),
-            Textarea::make('description')->maxLength(500)->rows(2),
+            Textarea::make('description')->maxLength(500)->rows(2)->helperText('Write {brand} where the product\'s name goes: the apps and the website show the name.'),
             Grid::make(['default' => 2])->schema([
                 Toggle::make('on_offer')->label('On offer')->helperText('Listed in the apps\' plan comparison.'),
                 Toggle::make('is_default')->label('Default for sign-ups')->helperText('New accounts get it, and a plan that ends falls back to it.'),

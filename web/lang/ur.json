@@ -2937,9 +2937,9 @@
     ":minutes transcription minutes a month, free.": ":minutes ٹرانسکرپشن منٹ ہر مہینے، مفت۔",
     "Assistant": "اسسٹنٹ",
     "Library, Projects, Assistant, Ask, Activity, Settings": "لائبریری، پروجیکٹس، اسسٹنٹ، پوچھیں، سرگرمی، ترتیبات",
-    "Record, organise, search and share. Transcription on EchoLedger: 120 minutes a month.": "ریکارڈ کریں، منظم کریں، تلاش کریں اور شیئر کریں۔ EchoLedger پر ٹرانسکرپشن: ہر مہینے 120 منٹ۔",
     ":hours h": ":hours گھنٹے",
     ":minutes min": ":minutes منٹ",
     ":seconds s": ":seconds سیکنڈ",
-    ":came of :total question came up|:came of :total questions came up": ":total میں سے :came سوال پوچھا گیا|:total میں سے :came سوال پوچھے گئے"
+    ":came of :total question came up|:came of :total questions came up": ":total میں سے :came سوال پوچھا گیا|:total میں سے :came سوال پوچھے گئے",
+    "Record, organise, search and share. Transcription on {brand}: 120 minutes a month.": "ریکارڈ کریں، منظم کریں، تلاش کریں اور شیئر کریں۔ {brand} پر ٹرانسکرپشن: ہر مہینے 120 منٹ۔"
 }

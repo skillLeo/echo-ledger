@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\Plan;
+use App\Support\Brand;
 use App\Support\SitePlans;
 use Illuminate\Support\Facades\DB;
 
@@ -30,13 +31,14 @@ function launchRow(string $key): array
 
 it('makes Free and Business as the launch set them on a fresh install, and the pricing page says Free\'s minutes', function () {
     expect(launchRow('free'))->toBe(['monthly_minutes' => 120, 'seats' => 1, 'engines' => ['own_groq', 'on_device', 'groq'], 'platform_transcription' => true,
-        'description' => 'Record, organise, search and share. Transcription on EchoLedger: 120 minutes a month.'])
+        'description' => 'Record, organise, search and share. Transcription on {brand}: 120 minutes a month.'])
         ->and(launchRow('business'))->toMatchArray(['monthly_minutes' => 3000, 'seats' => 5])
         ->and(launchRow('pro'))->toMatchArray(['monthly_minutes' => 600, 'seats' => 1]);
     $free = Plan::query()->where('key', 'free')->firstOrFail();
     expect($free->allows('platform_transcription'))->toBeTrue()
-        ->and(SitePlans::description($free))->toBe('Record, organise, search and share. Transcription on EchoLedger: 120 minutes a month.')
-        ->and(__('Record, organise, search and share. Transcription on EchoLedger: 120 minutes a month.', [], 'ur'))->toContain('120')->toContain('ٹرانسکرپشن');
+        ->and(SitePlans::description($free))->toBe('Record, organise, search and share. Transcription on {brand}: 120 minutes a month.')
+        // Stored with the product's name as Brand::TOKEN, said with the name wherever it is shown, in Urdu too.
+        ->and(Brand::fill(__('Record, organise, search and share. Transcription on {brand}: 120 minutes a month.', [], 'ur')))->toContain('120')->toContain('EchoLedger پر ٹرانسکرپشن');
 
     $this->get('/pricing')->assertOk()->assertSee('Transcription on EchoLedger: 120 minutes a month.')
         ->assertSee('<p class="pr-desc" dir="auto">', false);
@@ -64,7 +66,7 @@ it('leaves a plan set by hand as it is, and goes back only from exactly the laun
     // Production on 16 Dec: Free's numbers by hand, its description as the default plans migration wrote it.
     DB::table('plans')->where('key', 'free')->update(['monthly_minutes' => 120, 'engines' => json_encode(['own_groq', 'on_device', 'groq'])]);
     $text->up();
-    expect(launchRow('free')['description'])->toBe('Record, organise, search and share. Transcription on EchoLedger: 120 minutes a month.');
+    expect(launchRow('free')['description'])->toBe('Record, organise, search and share. Transcription on {brand}: 120 minutes a month.');
     // A description edited in Admin › Plans stays.
     DB::table('plans')->where('key', 'free')->update(['description' => 'Our own words.']);
     $text->down();
