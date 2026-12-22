@@ -237,14 +237,15 @@ async fn go_deeper_takes_a_stronger_model_where_the_plan_allows_and_splits_off_i
 }
 
 #[tokio::test(start_paused = true)]
-async fn go_deeper_on_fast_only_stays_on_the_fast_model_with_more_room() {
+async fn go_deeper_on_light_stays_on_the_fast_model_with_more_room() {
+    // A plan with Go deeper, Light chosen (Free has no Go deeper at all: tests/budget.rs).
     let h = harness(RelayConfig::built_in());
     let mut token = claims("s-deeper-fast");
-    token.modes = vec![assist_relay::domain::Mode::Fast];
-    token.plan = assist_relay::domain::Plan::Free;
+    token.modes = vec![assist_relay::domain::Mode::Fast, assist_relay::domain::Mode::Balanced];
+    token.plan = assist_relay::domain::Plan::Pro;
     let mut s = h.connect(token);
     assert_eq!(s.next().await["type"], "ready");
-    s.send(json!({"type": "context_update", "settings": {"mode": "fast"}})).await;
+    s.send(json!({"type": "context_update", "settings": {"mode": "fast", "deeper": "light"}})).await;
     s.send(final_turn("o-1", "other", QUESTION)).await;
     s.until("suggestion_end").await;
     tokio::time::sleep(std::time::Duration::from_millis(1600)).await;

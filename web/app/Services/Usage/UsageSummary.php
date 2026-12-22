@@ -71,7 +71,7 @@ final class UsageSummary
             ->when($workspaceId !== null, fn ($q) => $q->where('workspace_id', $workspaceId))
             ->where('billable', true)
             // Live Translate has its own monthly budget (LiveTranslateBudget): a game night never stops call transcripts. A
-            // practice's speech (since 2.0.0-aw) counts in the spend with no billed minutes: Practice's budget is its own,
+            // practice's speech (since 2.0.0-ax) counts in the spend with no billed minutes: Practice's budget is its own,
             // the server's spending stop still sees what it cost.
             ->whereNotIn('use_case', LiveTranslateBudget::useCases())
             ->where('occurred_at', '>=', $period['start'])

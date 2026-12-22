@@ -26,7 +26,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $outcome
  * @property string|null $error the code the app got, when it ended with one
  * @property string|null $refusal the provider's refusal category, lower case
- * @property float|null $deeper_units a Go deeper's units once shown: 1, or 2.5 on Best
+ * @property float|null $deeper_units a Go deeper's units (1, or 2.5 on Best): held while it is pending, kept once its words were shown, else 0
  * @property bool $grace since V23-15: answered in the grace after the month's live minutes ran out
  * @property array<string, mixed>|null $latency the relay's latency stages in ms (AssistStats::STAGES)
  * @property string $cost_usd

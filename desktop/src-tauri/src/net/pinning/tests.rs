@@ -428,7 +428,8 @@ fn the_relay_is_reached_only_with_its_pinned_key() {
     // No pins, or none usable: no connection at all, in plain words.
     for pins in [vec![], vec!["sha256/@@@".to_string()]] {
         assert_eq!(relay_verifier(&pins, roots.clone()).err().as_deref(), Some(RELAY_INSECURE));
-        assert_eq!(relay_tls_config(&pins).err().as_deref(), Some("Live Assist could not make a secure connection."));
+        // The reason the connection gives (the person reads assist::session::end_sentence, in the name ca_names says).
+        assert_eq!(relay_tls_config(&pins).err().as_deref(), Some("Call Assistant could not make a secure connection."));
     }
     assert_eq!(relay_tls_config(&[pin(c.leaf_pin)]).unwrap().alpn_protocols, vec![b"http/1.1".to_vec()], "HTTP/1.1 for the upgrade");
 }

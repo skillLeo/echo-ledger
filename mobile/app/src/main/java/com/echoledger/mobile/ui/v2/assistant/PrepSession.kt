@@ -1,0 +1,590 @@
+package com.echoledger.mobile.ui.v2.assistant
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.content.res.Resources
+import com.echoledger.mobile.R
+import com.echoledger.mobile.assist.AssistHub
+import com.echoledger.mobile.core.Problems
+import com.echoledger.mobile.net.ApiException
+import java.io.File
+import java.time.Instant
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+
+/** The prep page's two views: the boxes, or "Here's what I understood". */
+enum class PrepView { Boxes, Result }
+
+/** A voice note being recorded for [section]; [quick]: the quick question it answers on the result. */
+data class VoiceRec(val section: String, val startedMs: Long, val quick: String? = null)
+
+/** One prep page's state ([PrepSession] moves it). Errors and the busy step are kept by their place on the page. */
+data class PrepPage(
+    val kind: CallKind,
+    val prep: Prep? = null,
+    val view: PrepView = PrepView.Boxes,
+    val who: Who = Who.Client,
+    val name: String = "",
+    /** Pick a time (else Now) and the time picked (epoch ms). */
+    val later: Boolean = false,
+    val atMs: Long? = null,
+    val answerLanguage: AnswerLanguage = AnswerLanguage.English,
+    /** The plan's tiers (with `ca_tiers`), and the one chosen. */
+    val tiers: List<Tier>? = null,
+    val tier: Tier? = null,
+    val level: PracticeLevel = PracticeLevel.Gentle,
+    val errors: Map<String, String> = emptyMap(),
+    val busy: String? = null,
+    val recording: VoiceRec? = null,
+    /** Armed for the next call on this phone ("Ready for your call"). */
+    val armed: Boolean = false,
+    /** The saved CVs (an interview's About you offers them). */
+    val library: List<LibraryFile> = emptyList(),
+    /** A box's file limit the server answered with (`files_per_box`). */
+    val perBox: Long? = null,
+    /** A quick question answered by voice: its words, for its field. */
+    val spoken: Map<String, String> = emptyMap(),
+    /** When this page last asked Get ready (for its progress line). */
+    val buildAskedMs: Long? = null
+) {
+    val items: List<PrepItem> get() = prep?.items.orEmpty()
+
+    override fun toString(): String = "PrepPage($kind, $prep, $view, busy $busy, ${errors.keys})"
+}
+
+/** What the page keeps on this phone between visits (not the person's words): its choices. */
+class AssistantPrefs(private val prefs: SharedPreferences) {
+    constructor(context: Context) : this(context.getSharedPreferences(FILE, Context.MODE_PRIVATE))
+
+    var lastKind: CallKind?
+        get() = CallKind.of(prefs.getString(KIND, null))
+        set(value) = prefs.edit().putString(KIND, value?.wire).apply()
+
+    var tier: String?
+        get() = prefs.getString(TIER, null)
+        set(value) = prefs.edit().putString(TIER, value).apply()
+
+    var howSeen: Boolean
+        get() = prefs.getBoolean(HOW, false)
+        set(value) = prefs.edit().putBoolean(HOW, value).apply()
+
+    var answerLanguage: AnswerLanguage
+        get() = AnswerLanguage.of(prefs.getString(LANGUAGE, null))
+        set(value) = prefs.edit().putString(LANGUAGE, value.wire).apply()
+
+    var level: PracticeLevel
+        get() = PracticeLevel.of(prefs.getString(LEVEL, null))
+        set(value) = prefs.edit().putString(LEVEL, value.wire).apply()
+
+    companion object {
+        const val FILE = "assistant_page"
+        private const val KIND = "kind"
+        private const val TIER = "tier"
+        private const val HOW = "how_seen"
+        private const val LANGUAGE = "answer_language"
+        private const val LEVEL = "practice_level"
+    }
+}
+
+/**
+ * One prep page (V23-24, the desktop's PrepForm): the kind's boxes and what is under them, Get ready and its result.
+ * The prep is made on the server the first time something is sent, so an empty page leaves nothing behind. Every limit
+ * and refusal is the server's ([PrepRules]); a voice note's file is deleted once it was sent, failed or cancelled.
+ */
+class PrepSession(
+    kind: CallKind,
+    given: Prep?,
+    private val data: GetReady,
+    private val scope: CoroutineScope,
+    private val res: Resources,
+    private val prefs: AssistantPrefs,
+    private val voice: VoiceNote,
+    plan: AssistantPlan?,
+    tiersOn: Boolean,
+    profileName: String = "",
+    /** A plan's name by its key, for "Best comes with Business". */
+    private val planName: (String) -> String = { it },
+    private val clock: () -> Long = System::currentTimeMillis
+) {
+    private val state = MutableStateFlow(first(kind, given, plan, tiersOn, profileName))
+    val page: StateFlow<PrepPage> = state.asStateFlow()
+
+    private var plan: AssistantPlan? = plan
+    private val tiersOn = tiersOn
+    private var creating: Deferred<Prep>? = null
+    private var polling: Job? = null
+
+    private fun first(kind: CallKind, given: Prep?, plan: AssistantPlan?, tiersOn: Boolean, profileName: String): PrepPage {
+        val limits = PrepRules.limitsOf(given, plan)
+        val tiers = if (tiersOn) PrepRules.planTiers(limits, plan) else null
+        return PrepPage(
+            kind = kind,
+            prep = given,
+            view = if (given != null && PrepRules.readyState(given) != ReadyState.None) PrepView.Result else PrepView.Boxes,
+            who = if (given?.meetingType == "boss") Who.Boss else Who.Client,
+            name = given?.myName?.ifBlank { null } ?: profileName,
+            later = given?.scheduledAt != null,
+            atMs = PrepRules.epochOf(given?.scheduledAt),
+            answerLanguage = prefs.answerLanguage,
+            tiers = tiers,
+            tier = PrepRules.firstTier(tiers, prefs.tier, limits),
+            level = prefs.level,
+            armed = given?.status == "armed" || (given != null && AssistHub.isArmed(given.id))
+        )
+    }
+
+    /** Opened: the saved CVs for an interview, and the polling a prep being read or built needs. */
+    fun open() {
+        val now = state.value
+        if (now.kind == CallKind.Interview) {
+            scope.launch {
+                runCatching { data.library() }.getOrNull()?.let { list ->
+                    state.update {
+                        it.copy(
+                            library = list.filter { f ->
+                                f.status !=
+                                    "failed"
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        if (plan == null) {
+            scope.launch { runCatching { data.plan() }.getOrNull()?.let(::planCame) }
+        }
+        pollIfNeeded()
+    }
+
+    /** The entitlements came: the limits and tiers they say, unless the prep has its own. */
+    fun planCame(p: AssistantPlan) {
+        plan = p
+        state.update { page ->
+            val limits = PrepRules.limitsOf(page.prep, p)
+            val tiers = if (tiersOn) PrepRules.planTiers(limits, p) else null
+            page.copy(
+                tiers = tiers,
+                tier =
+                    page.tier?.takeIf { tiers != null && it in tiers } ?: PrepRules.firstTier(tiers, prefs.tier, limits)
+            )
+        }
+    }
+
+    val limits: PrepLimits? get() = PrepRules.limitsOf(state.value.prep, plan)
+
+    // ---- the prep on the server ------------------------------------------------------------------------------------
+
+    /** The prep, made on the server the first time it is needed (once, however many boxes ask together). */
+    suspend fun ensure(): Prep {
+        state.value.prep?.let { return it }
+        val made = creating ?: scope.async {
+            val page = state.value
+            val draft = PrepRules.draftOf(page.kind, page.who, page.tier?.mode ?: "balanced")
+            val p = data.create(draft)
+            val named = page.name.trim().takeIf { it.isNotEmpty() }?.let { name ->
+                runCatching { data.patch(p.id, fields("my_name" to JsonPrimitive(name))) }.getOrNull()?.let { merged(p, it) }
+            } ?: p
+            keep(named)
+            named
+        }.also { creating = it }
+        return try {
+            made.await()
+        } catch (e: Exception) {
+            if (creating === made) creating = null
+            throw e
+        }
+    }
+
+    private fun keep(p: Prep) {
+        state.update { page -> page.copy(prep = p, armed = page.armed || p.status == "armed") }
+        pollIfNeeded()
+    }
+
+    /** A PATCH answers without the bubbles' words or the result: those are kept from the prep shown. */
+    private fun merged(current: Prep, fresh: Prep): Prep = fresh.copy(
+        items = current.items,
+        build = current.build?.let { b -> fresh.build?.let { b.copy(status = it.status) } ?: b } ?: fresh.build,
+        limits = fresh.limits ?: current.limits,
+        documents = current.documents
+    )
+
+    private fun putItem(item: PrepItem?) {
+        item ?: return
+        val p = state.value.prep ?: return
+        keep(p.copy(items = p.items.filter { it.id != item.id } + item, build = staled(p.build)))
+    }
+
+    /** A bubble changed after Get ready: its result is stale until it runs again (as the server says on the next read). */
+    private fun staled(b: PrepBuild?): PrepBuild? = b?.takeIf { it.status == "ready" }?.copy(status = "stale") ?: b
+
+    /** Asks again every 2 s while a bubble is read or Get ready runs. */
+    private fun pollIfNeeded() {
+        if (polling?.isActive == true || !PrepRules.needsPolling(state.value.prep)) return
+        polling = scope.launch {
+            while (PrepRules.needsPolling(state.value.prep)) {
+                delay(PrepRules.POLL_MS)
+                val id = state.value.prep?.id ?: break
+                val fresh = try {
+                    data.prep(id)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    continue
+                }
+                state.update { if (it.prep?.id == id) it.copy(prep = fresh, armed = it.armed || fresh.status == "armed") else it }
+            }
+        }
+    }
+
+    // ---- steps ------------------------------------------------------------------------------------------------------
+
+    /** Runs [block] as the page's [key] step: busy meanwhile, and its failure in words under it. */
+    private suspend fun <T> step(key: String, block: suspend () -> T): T? {
+        state.update { it.copy(busy = key, errors = it.errors - key) }
+        return try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error(key, words(e))
+            null
+        } finally {
+            state.update { if (it.busy == key) it.copy(busy = null) else it }
+        }
+    }
+
+    fun error(key: String, line: String?) {
+        state.update { if (line == null) it.copy(errors = it.errors - key) else it.copy(errors = it.errors + (key to line)) }
+    }
+
+    /** A failure in words: the server's refusal with its numbers, else the phone's own words. */
+    fun words(e: Throwable): String = PrepRules.refusalWords(res, e, limits, planName) { fallback(res, e) }
+
+    // ---- the boxes --------------------------------------------------------------------------------------------------
+
+    /** Typed words as a bubble: true once it was taken (the field empties then). */
+    suspend fun addText(section: String, text: String): Boolean {
+        val words = text.trim()
+        if (words.isEmpty()) return false
+        return step(section) {
+            putItem(data.addText(ensure().id, section, words))
+            true
+        } == true
+    }
+
+    /** A file or photo for [section]; its copy is deleted once sent or refused. */
+    fun addFile(section: String, file: Attachment) {
+        // Started whatever happens next, so its copy is always deleted.
+        scope.launch(start = CoroutineStart.ATOMIC) { sendFile(section, file) }
+    }
+
+    /**
+     * Sends a file or photo for [section] and waits for the server (files one after another, each checked against the
+     * limits first); its copy is deleted whatever happened. False when it was refused.
+     */
+    suspend fun sendFile(section: String, file: Attachment): Boolean {
+        try {
+            filesFull(section)?.let {
+                error(section, it)
+                return false
+            }
+            return step(section) {
+                try {
+                    Attachments.send(file) { putItem(data.addFile(ensure().id, section, it)) }
+                } catch (e: ApiException) {
+                    val r = PrepRules.refusalOf(e)
+                    if (r?.code == "limit_reached" && r.limit == "files_per_box" &&
+                        r.value != null
+                    ) {
+                        state.update { it.copy(perBox = r.value) }
+                    }
+                    throw e
+                }
+                true
+            } == true
+        } finally {
+            file.file.delete()
+        }
+    }
+
+    /** Why another file is refused in [section] now, or null. */
+    fun filesFull(section: String): String? = PrepRules.filesFull(res, state.value.items, section, limits, state.value.perBox)
+
+    /** The largest file the plan takes, in bytes (null: the server checks). */
+    fun maxBytes(photo: Boolean): Long? = (if (photo) limits?.photoMb else limits?.fileMb)?.let { it * 1024 * 1024 }
+
+    fun addSaved(section: String, cv: LibraryFile) {
+        scope.launch { step(section) { putItem(data.addSaved(ensure().id, section, cv.id)) } }
+    }
+
+    /** A typed bubble or a voice note's words, changed: true once it was taken (or nothing changed). */
+    suspend fun edit(item: PrepItem, text: String): Boolean {
+        val words = text.trim()
+        if (words.isEmpty()) return false
+        if (words == item.text?.trim()) return true
+        return step(item.section) {
+            putItem(data.changeItem(ensure().id, item.id, text = words)?.let { it.copy(text = it.text ?: words) })
+            true
+        } == true
+    }
+
+    fun move(item: PrepItem, section: String) {
+        if (section == item.section) return
+        scope.launch {
+            step(item.section) {
+                putItem(
+                    data.changeItem(ensure().id, item.id, section = section)?.let {
+                        it.copy(
+                            text =
+                                it.text ?: item.text
+                        )
+                    }
+                )
+            }
+        }
+    }
+
+    fun remove(item: PrepItem) {
+        scope.launch {
+            step(item.section) {
+                val p = ensure()
+                data.deleteItem(p.id, item.id)
+                state.value.prep?.let { now -> keep(now.copy(items = now.items.filter { it.id != item.id }, build = staled(now.build))) }
+            }
+        }
+    }
+
+    // ---- voice notes ------------------------------------------------------------------------------------------------
+
+    /** Why another voice note is refused now, or null. */
+    fun voiceFull(): String? = PrepRules.voiceFull(res, state.value.items, limits)
+
+    /**
+     * Starts a voice note for [section] ([quick]: the quick question it answers). The prep is made first, so the note
+     * has somewhere to go; at the plan's longest it is sent by itself.
+     */
+    fun startVoice(section: String, quick: String? = null) {
+        val key = if (quick != null) RESULT else section
+        if (state.value.recording != null) return
+        voiceFull()?.let { return error(key, it) }
+        if (!voice.start(limits?.voiceSeconds) { scope.launch { sendVoice() } }) {
+            return error(key, res.getString(R.string.ca_voice_no_mic))
+        }
+        state.update { it.copy(recording = VoiceRec(section, clock(), quick), errors = it.errors - key) }
+    }
+
+    /** The level for the recording bar (0..1). */
+    fun level(): Float = voice.level()
+
+    /** Sends the note being recorded; its file is deleted whether it was sent or not. */
+    fun sendVoice() {
+        val rec = state.value.recording ?: return
+        state.update { it.copy(recording = null) }
+        val note: File = voice.finish() ?: return
+        val key = if (rec.quick != null) RESULT else rec.section
+        // Started whatever happens next, so the note is always deleted.
+        scope.launch(start = CoroutineStart.ATOMIC) {
+            try {
+                step(key) {
+                    val item = VoiceNote.send(note) { data.addVoice(ensure().id, rec.section, it) }
+                    putItem(item)
+                    val words = item?.text?.trim().orEmpty()
+                    if (rec.quick != null && words.isNotEmpty()) state.update { it.copy(spoken = it.spoken + (rec.quick to words)) }
+                }
+            } finally {
+                note.delete()
+            }
+        }
+    }
+
+    /** Drops the note being recorded (its file goes too). */
+    fun cancelVoice() {
+        if (state.value.recording == null) return
+        voice.cancel()
+        state.update { it.copy(recording = null) }
+    }
+
+    // ---- under the boxes --------------------------------------------------------------------------------------------
+
+    fun setName(name: String) = state.update { it.copy(name = name) }
+
+    /** The name is kept when the field is left (on a prep that exists; a new one takes it as it is made). */
+    fun saveName() {
+        val p = state.value.prep ?: return
+        val name = state.value.name.trim()
+        if (name == p.myName) return
+        scope.launch {
+            step(NAME) { data.patch(p.id, fields("my_name" to JsonPrimitive(name)))?.let { keep(merged(state.value.prep ?: p, it)) } }
+        }
+    }
+
+    fun chooseWho(who: Who) {
+        state.update { it.copy(who = who) }
+        val p = state.value.prep ?: return
+        val type = PrepRules.meetingTypeOf(CallKind.Client, who)
+        scope.launch {
+            step(WHO) { data.patch(p.id, fields("meeting_type" to JsonPrimitive(type)))?.let { keep(merged(state.value.prep ?: p, it)) } }
+        }
+    }
+
+    /** A field of the prep (the project, More options' fields, Language help), kept at once. */
+    fun saveField(key: String, value: JsonElement) {
+        scope.launch {
+            step(MORE) {
+                val p = ensure()
+                data.patch(p.id, fields(key to value))?.let { keep(merged(state.value.prep ?: p, it)) }
+            }
+        }
+    }
+
+    fun setProject(id: String?) = saveField("project_id", id?.let(::JsonPrimitive) ?: JsonNull)
+
+    fun setUseProject(on: Boolean) = saveField("use_project", JsonPrimitive(on))
+
+    fun setLater(later: Boolean) = state.update { it.copy(later = later) }
+
+    fun setAt(ms: Long) = state.update { it.copy(atMs = ms, later = true) }
+
+    fun chooseLanguage(language: AnswerLanguage) {
+        prefs.answerLanguage = language
+        state.update { it.copy(answerLanguage = language) }
+    }
+
+    fun chooseTier(tier: Tier) {
+        prefs.tier = tier.wire
+        state.update { it.copy(tier = tier) }
+    }
+
+    fun chooseLevel(level: PracticeLevel) {
+        prefs.level = level
+        state.update { it.copy(level = level) }
+    }
+
+    fun show(view: PrepView) = state.update { it.copy(view = view) }
+
+    // ---- Get ready --------------------------------------------------------------------------------------------------
+
+    /** Get ready (with the tier chosen, when the plan's tiers show); already building: its progress shows. */
+    fun prepare() {
+        scope.launch {
+            step(GO) {
+                val p = ensure()
+                try {
+                    data.prepare(p.id, state.value.tier?.wire)
+                } catch (e: ApiException) {
+                    if (PrepRules.refusalOf(e)?.code != "prep_building") throw e
+                }
+                state.update { it.copy(buildAskedMs = clock()) }
+                keep(data.prep(p.id))
+                show(PrepView.Result)
+            }
+        }
+    }
+
+    /** "Something wrong? Tell me": true once it was taken (Get ready writes again). */
+    suspend fun correct(text: String): Boolean {
+        val words = text.trim()
+        if (words.isEmpty()) return false
+        return step(RESULT) {
+            val p = ensure()
+            data.correct(p.id, words)
+            state.update { it.copy(buildAskedMs = clock()) }
+            keep(data.prep(p.id))
+            true
+        } == true
+    }
+
+    /** Prepared answer [n] in the person's own words. */
+    suspend fun ownAnswer(n: Int, text: String): Boolean {
+        val words = text.trim()
+        if (words.isEmpty()) return false
+        return step(RESULT) {
+            val p = ensure()
+            data.answer(p.id, n, words)
+            keep(data.prep(p.id))
+            true
+        } == true
+    }
+
+    /** The quick questions answered ("Update my preparation"): sent as one fix. */
+    suspend fun answerQuick(answers: List<Pair<String, String>>): Boolean {
+        val text = answers.filter { it.second.isNotBlank() }.joinToString("\n\n") { (q, a) -> "$q\n${a.trim()}" }
+        return correct(text)
+    }
+
+    /**
+     * Start with no call recording: the prep waits for the call on this phone (now, or at the time picked). The
+     * server arms it at once when that is now; a later time waits on the phone until 10 minutes after it.
+     */
+    fun armForCall() {
+        scope.launch {
+            step(RESULT) {
+                val p = ensure()
+                val now = clock()
+                val page = state.value
+                val at = if (page.later) page.atMs ?: now else now
+                data.patch(
+                    p.id,
+                    fields(
+                        "scheduled_at" to JsonPrimitive(Instant.ofEpochMilli(at).toString()),
+                        "status" to JsonPrimitive("scheduled")
+                    )
+                )
+                    ?.let { keep(merged(state.value.prep ?: p, it)) }
+                // Its window: from 2 minutes before its time (now, when that is sooner) until 10 minutes after it. A
+                // later time waits on this phone; the server arms it at once when that is now.
+                if (at - now <= ARM_EARLY_MS) {
+                    val until = runCatching { data.arm(p.id) }.getOrNull() ?: (at + ARM_WAIT_MS)
+                    AssistHub.arm(p.id, minOf(now, at - ARM_EARLY_MS), until)
+                } else {
+                    AssistHub.arm(p.id, at - ARM_EARLY_MS, at + ARM_WAIT_MS)
+                }
+                state.update { it.copy(armed = true) }
+            }
+        }
+    }
+
+    /** Leaving the page: a note still recording is dropped (its file too); polling stops. */
+    fun close() {
+        cancelVoice()
+        polling?.cancel()
+    }
+
+    private fun fields(vararg pairs: Pair<String, JsonElement>): JsonObject = buildJsonObject { pairs.forEach { (k, v) -> put(k, v) } }
+
+    companion object {
+        const val RESULT = "result"
+        const val GO = "go"
+        const val MORE = "more"
+        const val NAME = "name"
+        const val WHO = "who"
+
+        /** The server arms a prep 2 minutes before its time and it waits 10 minutes after (docs/API_ASSIST.md). */
+        const val ARM_EARLY_MS = 2 * 60_000L
+        const val ARM_WAIT_MS = 10 * 60_000L
+
+        /** The phone's own words for a failure that isn't a refusal. */
+        fun fallback(res: Resources, e: Throwable): String = when ((e as? IllegalStateException)?.message ?: Problems.text(e, "")) {
+            Problems.OFFLINE -> res.getString(R.string.v2_assist_offline)
+            Problems.SERVER -> res.getString(R.string.v2_assist_server)
+            Problems.SIGN_IN -> res.getString(R.string.v2_vm_sign_in_first)
+            Problems.CERTIFICATE -> res.getString(R.string.v2_assist_certificate)
+            else -> res.getString(R.string.ca_err_offline)
+        }
+    }
+}

@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
 /**
- * One speech token a device was given for a practice (App\Services\Assist\PracticeSpeech, docs/API.md 2.0.0-aw): the
+ * One speech token a device was given for a practice (App\Services\Assist\PracticeSpeech, docs/API.md 2.0.0-ax): the
  * device's reports of use case `practice` count against it, up to [$lifetime_ms] in all and only until [$open_until]
  * (the token's lifetime plus a grace). Times and numbers only. Kept KEEP_DAYS after it closed, then pruned by
  * `model:prune`; it goes earlier with its practice, device or person.

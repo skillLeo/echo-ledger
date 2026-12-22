@@ -12,6 +12,7 @@ import {
 } from "./practice";
 import { practiceFrom, replacePractice, startPractice } from "../assistant/practiceEntry";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
+import { setNewNames } from "../../i18n/names";
 import ur from "../../i18n/ur.json";
 import AssistApp, { reduce } from "./AssistApp";
 
@@ -55,6 +56,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   cleanup();
+  setNewNames(false);
 });
 
 describe("the pure rules", () => {
@@ -252,9 +254,12 @@ describe("the practice card", () => {
     expect(screen.queryByText(/more responsibility/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Explain in Urdu" }));
     expect(screen.getByTestId("practice-explain")).toHaveTextContent("وہ پوچھ رہے ہیں کہ آپ موجودہ نوکری کیوں چھوڑنا چاہتے ہیں۔");
+    // Read out when it comes: the explanation and the hint are in live regions.
+    expect(screen.getByTestId("practice-explain").closest("[aria-live=polite]")).toHaveAttribute("data-testid", "practice-explain-live");
     expect(screen.queryByText(/room to grow/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Show a hint" }));
     const hint = screen.getByTestId("practice-hint");
+    expect(hint).toHaveAttribute("aria-live", "polite");
     expect(within(hint).getAllByText(/more responsibility|bigger team/).map((m) => m.textContent)).toEqual(["more responsibility", "bigger team"]);
     fireEvent.click(screen.getByRole("button", { name: "Show more" }));
     expect(hint).toHaveTextContent("I want more responsibility and a bigger team.");
@@ -273,16 +278,33 @@ describe("the practice card", () => {
     const asked = play([STARTED, READY, question(1, "Why this company?", { prepared: true })]);
     const { rerender } = render(<PracticeCard state={asked} muted={false} actions={a} />);
     fireEvent.click(screen.getByRole("button", { name: "Show a hint" }));
-    expect(screen.getByText("Finding a hint…")).toBeInTheDocument();
+    // "Finding a hint…" and then the hint, in the same live region, so the hint itself is read out.
+    expect(screen.getByText("Finding a hint…").closest("[aria-live=polite]")).toBe(screen.getByTestId("practice-hint"));
     fireEvent.click(screen.getByRole("button", { name: "Show more" }));
     fireEvent.click(screen.getByRole("button", { name: "Explain in Urdu" }));
+    // "Explaining…" and then the explanation, in one live region.
+    const explaining = screen.getByText("Explaining…");
+    expect(explaining.closest("[aria-live=polite]")).toBe(screen.getByTestId("practice-explain-live"));
+    expect(explaining.closest("[role=status]")).toBeNull();
     expect(a.onHint).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("Because you export to the Gulf.")).toBeNull();
     const done = play([mine("m-1", "I like your products."), feedback({ prepared_answer: "Because you export to the Gulf." })], asked);
     rerender(<PracticeCard state={done} muted={false} actions={a} />);
     expect(screen.queryByText("Because you export to the Gulf.")).toBeNull();
+    // The better answer opens into view (a small window hides it below the feedback).
+    const into = vi.fn();
+    Element.prototype.scrollIntoView = into;
     fireEvent.click(screen.getByRole("button", { name: "Show a better answer" }));
-    const better = screen.getByTestId("practice-better");
+    let better = screen.getByTestId("practice-better");
+    expect(into).toHaveBeenCalledTimes(1);
+    expect(into).toHaveBeenCalledWith({ block: "nearest" });
+    expect(into.mock.contexts[0]).toBe(better);
+    fireEvent.click(screen.getByRole("button", { name: "Hide the better answer" }));
+    expect(into, "closing scrolls nothing").toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Show a better answer" }));
+    expect(into).toHaveBeenCalledTimes(2);
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+    better = screen.getByTestId("practice-better");
     expect(better).toHaveTextContent("Your prepared answer");
     expect(better).toHaveTextContent("Because you export to the Gulf.");
     expect(better).toHaveTextContent("I want to grow in field sales");
@@ -326,14 +348,29 @@ describe("the practice card", () => {
     fireEvent.click(screen.getByRole("button", { name: "Say it in Urdu first" }));
     expect(a.onUrduMode, "the microphone listens in Urdu meanwhile").toHaveBeenCalledWith(true);
     expect(screen.getByText("Say your answer in Urdu. Then press Make it English.")).toBeInTheDocument();
+    // While its run reopens in Urdu the card says it starts, not to answer yet; heard again, the Urdu line is back.
+    const reopening = play([{ type: "stream_starting" } as AssistMessage], asked);
+    rerender(<PracticeCard state={reopening} muted={false} actions={a} />);
+    expect(screen.getByText("Starting…")).toBeInTheDocument();
+    expect(screen.queryByText("Say your answer in Urdu. Then press Make it English.")).toBeNull();
+    rerender(<PracticeCard state={play([{ type: "hearing" } as AssistMessage], reopening)} muted={false} actions={a} />);
+    expect(screen.queryByText("Starting…")).toBeNull();
+    expect(screen.getByText("Say your answer in Urdu. Then press Make it English.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Make it English" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "I'm done" }), "no feedback on the Urdu answer").toBeDisabled();
     const spoke = play([mine("m-1", "مجھے لوگوں سے بات کرنا اچھا لگتا ہے")], asked);
     rerender(<PracticeCard state={spoke} muted={false} actions={a} />);
     fireEvent.click(screen.getByRole("button", { name: "Make it English" }));
     expect(a.onInEnglish).toHaveBeenCalledWith("pq-1");
-    rerender(<PracticeCard state={play([{ type: "practice_english", question_id: "pq-1", text: "I like talking to people." }], spoke)} muted={false} actions={a} />);
+    // "Putting it into English…" and then the English, in one live region, so the English itself is read out.
+    rerender(<PracticeCard state={{ ...spoke, practiceWaiting: "english" }} muted={false} actions={a} />);
+    const live = screen.getByTestId("practice-english-live");
+    expect(live).toHaveAttribute("aria-live", "polite");
+    expect(live).toHaveTextContent("Putting it into English…");
+    rerender(<PracticeCard state={play([{ type: "practice_english", question_id: "pq-1", text: "I like talking to people." }], { ...spoke, practiceWaiting: "english" })} muted={false} actions={a} />);
+    expect(screen.getByTestId("practice-english-live")).toBe(live);
     expect(screen.getByTestId("practice-english")).toHaveTextContent("In English:I like talking to people.");
+    expect(live).not.toHaveTextContent("Putting it into English…");
     fireEvent.click(screen.getByRole("button", { name: "Try again in English" }));
     expect(a.onRetry).toHaveBeenCalledWith("pq-1");
     // The try in English keeps the English to read, back in English, and Try again in English goes once its question came.
@@ -368,6 +405,7 @@ describe("the practice card", () => {
   });
 
   it("the end: what went well, two to practise again, the pace and filler words against last time; no score", async () => {
+    setNewNames(true);
     localStorage.setItem("echoledger-practice-fillers", JSON.stringify({ pr1: 15 }));
     const a = actions();
     const state = play([STARTED, READY,
@@ -390,7 +428,7 @@ describe("the practice card", () => {
     expect(a.onPracticeAgain).toHaveBeenCalledWith([{ q: "Why this company?", answer: "", type: "prepared" }, { q: "Your weakness?", answer: "", type: "likely" }]);
     fireEvent.click(screen.getByRole("button", { name: "Start the call" }));
     expect(a.onStartCall).toHaveBeenCalledTimes(1);
-    expect(await screen.findByText("It will start when your call starts.")).toBeInTheDocument();
+    expect(await screen.findByText("Call Assistant will start when your call starts.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start the call" })).toBeDisabled();
     expect(a.onHide, "the card stays until Done").not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));

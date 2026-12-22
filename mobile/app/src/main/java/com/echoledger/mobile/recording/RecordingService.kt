@@ -190,6 +190,15 @@ class RecordingService : LifecycleService() {
         const val ACTION_UNDO_DISCARD = "com.echoledger.mobile.UNDO_DISCARD"
         const val ACTION_SHOW_CONTROLS = "com.echoledger.mobile.SHOW_CONTROLS"
 
+        /** The notification's Get help on this call or Show assistant card (V23-10, card v2). */
+        const val ACTION_ASSIST = "com.echoledger.mobile.ASSIST"
+
+        /** The switches that bring that action. */
+        private val ASSIST_FLAGS = listOf(
+            com.echoledger.mobile.ui.v2.shell.UiFlags.CARD_V2,
+            com.echoledger.mobile.ui.v2.shell.UiFlags.LIVE_ASSIST
+        )
+
         /** Where a Stop or Record tap came from (notification, widget, tile, app), for the capture log. */
         const val EXTRA_FROM = "from"
 
@@ -298,10 +307,17 @@ class RecordingService : LifecycleService() {
                 // Picked games: their mixes are armed before the game plays, and they are never call apps.
                 graph.helper.setGames(it.liveTranslate.game.games.toSet())
                 val notice = com.echoledger.mobile.calls.CallChoice.setting(it) != com.echoledger.mobile.calls.CallChoice.setting(settings)
+                val assistFlags = ASSIST_FLAGS.any { flag -> it.uiFlags[flag] != settings.uiFlags[flag] }
                 settings = it
                 // After each call changed while armed and idle: the notification says what happens to calls now.
                 if (notice && armed && capture == null) goForeground(mic = false, title = "", detail = "")
+                // The recording notification's Call Assistant action comes and goes with the new card (V23-10).
+                if (assistFlags) capture?.let { session -> refresh(session) }
             }
+        }
+        // ... and says Show assistant card while a session runs, Get help on this call while none does.
+        lifecycleScope.launch {
+            AssistHub.active.collect { capture?.let { session -> refresh(session) } }
         }
         // Game translate starts with a picked game's voice chat and stops a minute after the game has gone (plan B3).
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -459,6 +475,8 @@ class RecordingService : LifecycleService() {
                 settle()
             }
 
+            ACTION_ASSIST -> if (capture != null) assist() else settle()
+
             ACTION_SCREENSHOT -> screenshotAnswered(
                 com.echoledger.mobile.screenshot.Screenshots.Outcome.of(intent.getStringExtra(EXTRA_SHOT_OUTCOME)),
                 intent.getStringExtra(EXTRA_SHOT_RECORDING)
@@ -486,7 +504,8 @@ class RecordingService : LifecycleService() {
                 // The clock shows recorded time (paused stretches left out).
                 startedAtMs = capture?.let { System.currentTimeMillis() - it.recordedMs() },
                 discarding = pillState.value.discarding,
-                call = capture?.fromCall == true
+                call = capture?.fromCall == true,
+                assist = assistAction()
             )
         }
         val type = when {
@@ -508,6 +527,44 @@ class RecordingService : LifecycleService() {
             }
         }
     }
+
+    /** The notification's Call Assistant action for the recording under way, by the state (V23-10). */
+    private fun assistAction(): com.echoledger.mobile.assist.AssistQuickStart.NoticeAction? {
+        val session = capture ?: return null
+        return com.echoledger.mobile.assist.AssistQuickStart.noticeAction(
+            settings,
+            voiceNote = session.sourceApp == SourceApp.VOICE_NOTE.wire && !session.fromCall,
+            running = AssistHub.active.value != null
+        )
+    }
+
+    /**
+     * Get help on this call: Call Assistant starts on the recording under way and its card shows over the call; while
+     * a session runs, the card comes back. What stopped a start is said in a toast (Android keeps a notification's tap
+     * from opening the app from here).
+     */
+    private fun assist() {
+        AssistHub.active.value?.let { running ->
+            com.echoledger.mobile.overlay.AssistCardWindow.show(this, running)
+            return
+        }
+        // A second tap while a start is on its way does nothing (the server would refuse a second start as busy).
+        assistStart.run(lifecycleScope) {
+            val result = com.echoledger.mobile.assist.AssistQuickStart.start(application as com.echoledger.mobile.EchoLedgerApp)
+            CaptureLog.add(this@RecordingService, "assist", "notification start: ${result::class.simpleName}")
+            if (result is AssistHub.Start.Started) {
+                com.echoledger.mobile.overlay.AssistCardWindow.show(this@RecordingService, result.assist)
+            } else {
+                val res = com.echoledger.mobile.notify.AppWords.resources(this@RecordingService)
+                com.echoledger.mobile.assist.AssistQuickStart.failureWords(res, result)?.let {
+                    android.widget.Toast.makeText(this@RecordingService, it, android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    /** Get help on this call's start, one at a time. */
+    private val assistStart = com.echoledger.mobile.assist.AssistQuickStart.OneAtATime()
 
     /** "Recording call with Omar" once the call app's notification named the caller (since v1.3), else [title]. */
     private fun callTitle(title: String): String {
@@ -941,6 +998,8 @@ class RecordingService : LifecycleService() {
         session.title = if (phone) "Recording phone call" else "Recording call"
         session.detail = "Both sides · ${if (fromCall) "auto" else "manual"}"
         capture = session
+        // A practice hears the microphone alone: it ends before the recording's own microphone opens (V23-24).
+        AssistHub.recordingStarting()
         if (!goForeground(mic = false, title = session.title, detail = session.detail)) {
             session.cancel()
             capture = null
@@ -1107,6 +1166,8 @@ class RecordingService : LifecycleService() {
         session.title = if (sourceApp == SourceApp.VOICE_NOTE.wire) "Voice note" else "Recording"
         session.detail = "Microphone"
         capture = session
+        // A practice hears the microphone alone: it ends before the recording's own microphone opens (V23-24).
+        AssistHub.recordingStarting()
         if (!goForeground(mic = true, title = session.title, detail = session.detail)) {
             session.cancel()
             capture = null
