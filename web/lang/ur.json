@@ -2949,5 +2949,6 @@
     ":minutes min": ":minutes منٹ",
     ":seconds s": ":seconds سیکنڈ",
     ":came of :total question came up|:came of :total questions came up": ":total میں سے :came سوال پوچھا گیا|:total میں سے :came سوال پوچھے گئے",
-    "Record, organise, search and share. Transcription on {brand}: 120 minutes a month.": "ریکارڈ کریں، منظم کریں، تلاش کریں اور شیئر کریں۔ {brand} پر ٹرانسکرپشن: ہر مہینے 120 منٹ۔"
+    "Record, organise, search and share. Transcription on {brand}: 120 minutes a month.": "ریکارڈ کریں، منظم کریں، تلاش کریں اور شیئر کریں۔ {brand} پر ٹرانسکرپشن: ہر مہینے 120 منٹ۔",
+    "Desktop on Windows 10: Their voice recorded from the speaker or headphones the call app plays on (on by default)": "ڈیسک ٹاپ، Windows 10: ان کی آواز اسی اسپیکر یا ہیڈفون سے ریکارڈ ہوتی ہے جس پر کال ایپ کی آواز آتی ہے (شروع سے آن)"
 }
