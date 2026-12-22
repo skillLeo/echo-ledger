@@ -16,6 +16,8 @@ export const DESKTOP_OVERRIDES: Readonly<Record<string, string>> = {
     "STO-C: the phone's words (اسٹوریج تقریباً بھر گئی) on the Record button and the pill, where the web says بھر چکی ہے.",
   "About":
     "The app's About page (its version and licences: معلومات), where the web's About is the site's page about the company (ہمارے بارے میں).",
+  ":time total":
+    "The waiting calls' line ends in their time beside a date (· سب سے پرانی 21 دسمبر · مجموعی 2:00): مجموعی, where the web's کل could read as yesterday or tomorrow next to a day.",
   "Recordings kept":
     "A setting's name here (how long recordings are to be kept: رہیں), where the web's line describes its plans (رہتی ہیں).",
   ":used minutes used this month":
