@@ -20,7 +20,7 @@ import { PlanBadge } from "../../views/main/Upgrade";
 import { LiveTranslateV2 } from "./LiveTranslateV2";
 import { UNAVAILABLE_WORDS } from "../../lib/translate";
 import { useAssistHelp, useLiveTranslate } from "./offered";
-import { t, useLanguage } from "../../i18n";
+import { lineDir, t, useLanguage } from "../../i18n";
 import { unlessStarting } from "../../lib/assistButton";
 
 /** Live's pages: the overview and each tool's own. */
@@ -76,8 +76,9 @@ function LiveCard({ icon, title, purpose, state, action, onAction, busy, badge, 
       <span className="el-live-card__icon" aria-hidden="true"><Icon icon={icon} size="md" /></span>
       <span className="el-live-card__text">
         <h2 className="el-body-strong el-live-card__title" id={id} dir="auto">{title}{badge}</h2>
-        <span className="el-secondary el-live-card__purpose" id={`${id}-purpose`} dir="auto">{purpose}</span>
-        {state && <span className="el-caption el-live-card__state" id={`${id}-state`} dir="auto"><Status kind={state.kind}>{state.text}</Status></span>}
+        <span className="el-secondary el-live-card__purpose" id={`${id}-purpose`} dir={lineDir(purpose)}>{purpose}</span>
+        {/* In Urdu right to left even when a name comes first ("macOS 14.2 …"). */}
+        {state && <span className="el-caption el-live-card__state" id={`${id}-state`} dir={lineDir(state.text)}><Status kind={state.kind}>{state.text}</Status></span>}
       </span>
       <Button size="sm" variant={primary ? "primary" : "secondary"} className="el-live-card__start" loading={busy} loadingLabel={t("Starting…")}
         aria-describedby={[`${id}-purpose`, state ? `${id}-state` : null].filter(Boolean).join(" ")} onClick={onAction}>{action}</Button>

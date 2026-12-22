@@ -308,6 +308,17 @@ describe("Live in Urdu", () => {
     expect(screen.getByRole("status")).toHaveTextContent("آپ کے پلان میں نہیں");
   });
 
+  it("on Tools, an older Mac's state reads right to left with macOS in its place; its line says what it does", async () => {
+    await urdu();
+    respond("live_translate_status", { available: false, reason: "platform" });
+    render(<LiveV2 status={makeStatus({ platform: "macos", plan: { ...makeStatus().plan, liveTranslate: true } })} assistOn={false} projects={[]} {...liveProps()} />);
+    await act(flushAsync);
+    const state = document.querySelector(".el-live-card__state")!;
+    expect(stripIsolates(state.textContent ?? "")).toBe("macOS 14.2 یا بعد کا ورژن چاہیے");
+    expect(state).toHaveAttribute("dir", "rtl");
+    expect(state.closest(".el-live-card")?.querySelector(".el-live-card__purpose")).toHaveTextContent("گیم یا ویڈیو کی آواز کا ساتھ ساتھ ترجمہ");
+  });
+
   it("the words its helper gives: Auto-record's line, in the window's language", async () => {
     const lines = () => [autoRecordLine({ autoMode: true, callsReady: true }), autoRecordLine({ autoMode: false, callsReady: true }), autoRecordLine({ autoMode: true, callsReady: false }),
       autoRecordLine({ autoMode: false, callsReady: false }), autoRecordLine({ autoMode: true, callsReady: true }, false)];

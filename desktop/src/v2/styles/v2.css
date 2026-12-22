@@ -1533,10 +1533,10 @@ div.el-assist__practice-hold > p { margin: 0; }
 .el-practice [lang="en"] { line-height: var(--el-text-body-line); }
 .el-practice__done { gap: var(--el-space-4); }
 /* The end's parts: each under a heading in the body's size, with room before it. */
-.el-practice__part { display: flex; flex-direction: column; gap: var(--el-space-4); margin-block-start: var(--el-space-8); }
-p.el-practice__part { display: block; }
+.el-practice__done > .el-practice__part { display: flex; flex-direction: column; gap: var(--el-space-4); margin-block-start: var(--el-space-8); }
+.el-practice__done > p.el-practice__part { display: block; }
 .el-practice__heading { margin: 0; font-size: var(--el-text-body-size); line-height: var(--el-text-body-line); }
-:lang(ur) .el-practice__heading { line-height: var(--el-text-urdu-body-line); }
+:lang(ur) .el-practice__heading { font-size: var(--el-text-urdu-body-size); line-height: var(--el-text-urdu-body-line); }
 /* The English fix: its label, then its own left-to-right block. */
 .el-practice__fix { display: flex; flex-direction: column; gap: var(--el-space-2); }
 .el-practice__fix > p { margin: 0; overflow-wrap: anywhere; }
@@ -1678,13 +1678,18 @@ p.el-practice__part { display: block; }
 .el-live-card + .el-live-card { border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-live-card__icon { display: inline-flex; align-self: start; padding-block-start: var(--el-space-2); color: var(--el-role-text-secondary); }
 .el-live-card__text { display: flex; flex-direction: column; gap: var(--el-space-2); min-inline-size: 0; }
-.el-live-card__title { margin: 0; display: flex; align-items: center; gap: var(--el-space-8); text-align: match-parent; text-align: -webkit-match-parent; }
+.el-live-card__title {
+  margin: 0; display: flex; align-items: center; gap: var(--el-space-8); text-align: match-parent; text-align: -webkit-match-parent;
+  font-size: var(--el-text-body-size); line-height: var(--el-text-body-line);
+}
+:lang(ur) .el-live-card__title { font-size: var(--el-text-urdu-body-size); line-height: var(--el-text-urdu-body-line); }
 .el-live-card__purpose, .el-live-card__state { margin: 0; text-align: match-parent; text-align: -webkit-match-parent; }
 .el-live-card__state { margin-block-start: var(--el-space-2); }
 .el-live-card__start { justify-self: end; }
-/* A narrow page: the Start goes under the words, at their start. The page's own width decides, as the Assistant's. */
+/* A narrow page (--el-breakpoint-short): the Start goes under the words, at their start. The page's own width decides,
+   as the Assistant's. */
 .el-page[data-live-part="overview"] { container-type: inline-size; }
-@container (max-width: 420px) {
+@container (max-width: 400px) {
   .el-live-card { grid-template-columns: auto minmax(0, 1fr); row-gap: var(--el-space-8); }
   .el-live-card__start { grid-column: 2; justify-self: start; }
 }

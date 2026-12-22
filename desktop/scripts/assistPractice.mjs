@@ -3,7 +3,7 @@
 // have ("answered": the hint shows) and Practice done (Practice again, Close); card v2 and the card before it,
 // English and Urdu (right to left), light and dark, into the folder given (default
 // docs/design/screens/desktop/assist-practice/<name>.png). The run fails when a state's words or buttons are missing.
-//   node scripts/assistPractice.mjs [out-dir]
+//   node scripts/assistPractice.mjs [out-dir]        (CARDS=v2 takes card v2's alone)
 import { createServer } from "vite";
 import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
@@ -25,7 +25,8 @@ const browser = await chromium.launch();
 await mkdir(out, { recursive: true });
 const problems = [];
 try {
-  for (const card of ["v2", "v1"]) {
+  // CARDS=v2 takes card v2's alone.
+  for (const card of process.env.CARDS ? process.env.CARDS.split(",") : ["v2", "v1"]) {
     for (const lang of ["en", "ur"]) {
       for (const theme of ["light", "dark"]) {
         for (const state of ["question", "answered", "done"]) {

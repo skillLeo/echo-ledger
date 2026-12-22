@@ -11,7 +11,7 @@ export function HowItWorks({ onOk, onPractice }: { onOk: () => void; onPractice:
   const id = useId();
   return (
     <section className="el-card el-how" aria-labelledby={id} data-testid="how-it-works">
-      <h2 className="el-body-strong" id={id} dir="auto">{t("How Call Assistant works")}</h2>
+      <h2 className="el-title-s" id={id} dir="auto">{t("How Call Assistant works")}</h2>
       <ol className="el-how__steps">
         {HOW_IT_WORKS_STEPS.map((step) => <li key={step} dir="auto">{t(step)}</li>)}
       </ol>
