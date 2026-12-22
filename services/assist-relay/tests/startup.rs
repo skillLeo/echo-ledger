@@ -1,6 +1,7 @@
 //! The relay binary at start, as systemd runs it: the `listening` line names the instruction pack in use (the built-in
 //! 2.2.0), and a pack setting that can't be used stops it with exit code 2 (a settings error, which systemd doesn't
-//! restart) and a line that says what is wrong and how to go back to the built-in pack.
+//! restart) and a JSON `startup_failed` line that says what is wrong and how to go back to the built-in pack, whether
+//! the environment setting itself is wrong or the folder it names.
 
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
@@ -62,19 +63,36 @@ fn the_listening_line_names_the_built_in_pack_2_2_0() {
     assert_eq!(listening["providers"], "mock", "{listening}");
 }
 
+/// The one JSON `startup_failed` line on standard output (the journal), at level ERROR, and its reason.
+fn startup_failed(stdout: &str, stderr: &str) -> String {
+    let lines: Vec<Value> = stdout.lines().map(|line| serde_json::from_str(line).unwrap_or_else(|_| panic!("a JSON line: {line}"))).collect();
+    let failed: Vec<&Value> = lines.iter().filter(|line| line["event"] == "startup_failed").collect();
+    assert_eq!(failed.len(), 1, "{stdout}{stderr}");
+    assert_eq!(failed[0]["level"], "ERROR");
+    assert!(lines.iter().all(|line| line["event"] != "listening"), "{stdout}");
+    assert!(stderr.is_empty(), "nothing but the JSON lines: {stderr}");
+    failed[0]["reason"].as_str().expect("a reason").to_owned()
+}
+
 #[test]
 fn an_empty_pack_setting_stops_the_relay_with_exit_code_2_and_says_how_to_go_back() {
     let mut command = relay();
     command.env("RELAY_PACK_DIR", "");
     let (code, stdout, stderr) = run_to_exit(command);
     assert_eq!(code, Some(2), "{stdout}{stderr}");
-    assert!(
-        stderr.contains(
-            "RELAY_PACK_DIR is not valid: it is set but empty; delete the line to use the pack built into the relay, or name a pack folder"
-        ),
-        "{stderr}"
+    assert_eq!(
+        startup_failed(&stdout, &stderr),
+        "RELAY_PACK_DIR is not valid: it is set but empty; delete the line to use the pack built into the relay, or name a pack folder"
     );
-    assert!(!stdout.contains("listening"), "{stdout}");
+
+    // Any wrong environment setting is the same JSON line, even with RELAY_LOG asking for errors only.
+    let mut command = relay();
+    command.env("RELAY_SECRET", "too-short").env("RELAY_LOG", "error");
+    let (code, stdout, stderr) = run_to_exit(command);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    let reason = startup_failed(&stdout, &stderr);
+    assert!(reason.contains("RELAY_SECRET"), "{reason}");
+    assert!(!stdout.contains("too-short"), "never the secret itself: {stdout}");
 }
 
 #[test]
@@ -86,13 +104,11 @@ fn an_empty_pack_folder_stops_the_relay_with_exit_code_2_and_says_how_to_go_back
     let (code, stdout, stderr) = run_to_exit(command);
     std::fs::remove_dir_all(&empty).expect("removed");
     assert_eq!(code, Some(2), "{stdout}{stderr}");
-    let failed = stdout.lines().find(|line| line.contains("startup_failed")).unwrap_or_else(|| panic!("a startup_failed line: {stdout}{stderr}"));
-    assert!(
-        failed.contains(&format!(
+    assert_eq!(
+        startup_failed(&stdout, &stderr),
+        format!(
             "RELAY_PACK_DIR {}: the folder holds no instruction pack (no manifest.json). Leave RELAY_PACK_DIR out to use the pack built into the relay (2.2.0).",
             empty.display()
-        )),
-        "{failed}"
+        )
     );
-    assert!(!stdout.contains("listening"), "{stdout}");
 }

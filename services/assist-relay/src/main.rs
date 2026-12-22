@@ -16,7 +16,10 @@ fn main() -> ExitCode {
     let settings = match Settings::from_env() {
         Ok(settings) => settings,
         Err(error) => {
-            eprintln!("assist-relay: {error}");
+            // A JSON line like every other start failure (DEPLOY.md's journal check finds them all as one event), at
+            // the level RELAY_LOG asks for even when another setting is the wrong one.
+            assist_relay::logging::init(&std::env::var("RELAY_LOG").unwrap_or_default());
+            tracing::error!(event = "startup_failed", reason = %error);
             return ExitCode::from(2);
         }
     };
