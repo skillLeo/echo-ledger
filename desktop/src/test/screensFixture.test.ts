@@ -32,19 +32,23 @@ describe("the pictures' test data", () => {
     for (const company of companies) expect(company).toMatch(/^Kestrel\b/);
   });
 
-  it("the top plan is called Business, as the product sells it; its key stays ultra (the claim it brings)", () => {
-    const e = sampleEntitlements("ultra");
-    expect(e.plan).toMatchObject({ key: "ultra", name: "Business" });
-    const top = e.plans.find((p) => p.key === "ultra")!;
+  it("the top plan is Business by the key and name the server sends for it, and no lowest plan is remapped", () => {
+    const e = sampleEntitlements("business");
+    expect(e.plan).toMatchObject({ key: "business", name: "Business" });
+    const top = e.plans.find((p) => p.key === "business")!;
     expect(planName(top)).toBe("Business");
     expect(badgeText(top)).toBe("Business");
+    expect(e.plans.map((p) => p.key)).toEqual(["free", "pro", "business"]);
+    // A feature's lowest plan is one of the plans on offer, by the same key.
+    const lowest = new Set(Object.values(e.features).map((f) => f.lowest_plan).filter(Boolean));
+    expect([...lowest].sort()).toEqual(["business", "pro"]);
     // The screens' plan change from the top plan says its name too (the plan dialog's "You're on Business").
     const main = readFileSync(join(scripts, "screens", "main.tsx"), "utf8");
-    expect(main).toMatch(/current: \{ key: "ultra", name: "Business"/);
-    expect(main).not.toMatch(/name: "Ultra"/);
-    // A plan that comes with no name says its key's, and the top plan's is Business whichever key it has.
+    expect(main).toMatch(/current: \{ key: "business", name: "Business"/);
+    expect(main).not.toMatch(/name: "Ultra"|key: "ultra"|"ultra" \?|\("ultra"\)/);
+    // A plan that comes with no name says its key's.
     expect(planName({ key: "business", name: null })).toBe("Business");
-    expect(planName({ key: "ultra", name: " " })).toBe("Business");
+    expect(planName({ key: "business", name: " " })).toBe("Business");
     // Nothing the app says calls it Ultra, in English or in Urdu.
     expect(Object.entries(ur).filter(([en, said]) => /\bUltra\b/i.test(en) || /\bUltra\b/i.test(said))).toEqual([]);
   });

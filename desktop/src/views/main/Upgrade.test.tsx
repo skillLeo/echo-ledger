@@ -61,9 +61,9 @@ describe("words and numbers", () => {
   });
 
   it("offers only the plans above the current one, with prices in rupees", () => {
-    expect(plansAbove(sampleEntitlements("free")).map((p) => p.key)).toEqual(["pro", "ultra"]);
-    expect(plansAbove(sampleEntitlements("pro")).map((p) => p.key)).toEqual(["ultra"]);
-    expect(plansAbove(sampleEntitlements("ultra"))).toEqual([]);
+    expect(plansAbove(sampleEntitlements("free")).map((p) => p.key)).toEqual(["pro", "business"]);
+    expect(plansAbove(sampleEntitlements("pro")).map((p) => p.key)).toEqual(["business"]);
+    expect(plansAbove(sampleEntitlements("business"))).toEqual([]);
     expect(priceText({ price: null, price_pkr: 2999, price_text: null })).toBe("Rs 2,999 a month");
     expect(priceText({ price: "Rs 2,000 / month", price_pkr: null, price_text: null })).toBe("Rs 2,000 a month");
     expect(priceText({ price: "Ask for the price", price_pkr: null, price_text: null })).toBeNull();
@@ -104,7 +104,7 @@ describe("the profile card and the state row", () => {
   it("writes the plan's line: minutes on Pro, paid until on Business, nothing on Free", () => {
     expect(planLine(sampleEntitlements("free"))).toBeNull();
     expect(planLine(sampleEntitlements("pro"))).toBe("230 of 600 min this month");
-    expect(planLine(sampleEntitlements("ultra"))).toBe("Paid until 9 Dec 2026");
+    expect(planLine(sampleEntitlements("business"))).toBe("Paid until 9 Dec 2026");
   });
 
   it("gives a team's members no button, and says who manages the plan", () => {
@@ -121,7 +121,7 @@ describe("the profile card and the state row", () => {
     expect(stateRow({ ...base, e: withRequest("awaiting_payment") })?.text).toBe("Pro requested. Waiting for your payment");
     expect(stateRow({ ...base, e: withRequest("in_review") })?.text).toBe("Checking your payment for Pro");
     expect(stateRow({ ...base, e: sampleEntitlements("free") })?.text).toBe("Set up free transcription (2 minutes)");
-    expect(stateRow({ ...base, e: sampleEntitlements("ultra") })).toBeNull();
+    expect(stateRow({ ...base, e: sampleEntitlements("business") })).toBeNull();
     const ending = { ...sampleEntitlements("pro"), plan: { ...sampleEntitlements("pro").plan!, expires_at: new Date(Date.now() + 3 * 86_400_000).toISOString() } };
     expect(stateRow({ ...base, e: ending })?.key).toBe("ending");
     expect(stateRow({ ...base, accountFailed: true, e: sampleEntitlements("free") })?.text).toBe("Couldn't load your account.");
@@ -143,7 +143,7 @@ describe("Plan & usage", () => {
     expect(screen.getByTestId("meter-devices")).toHaveTextContent("1 of 2");
     expect(screen.getByText("Every plan can record, organise, search, share links and export.")).toBeInTheDocument();
     expect(screen.getByTestId("plan-pro")).toHaveTextContent("ProRs 2,999 a month");
-    expect(screen.getByTestId("plan-ultra")).toHaveTextContent("Everything in Pro, plus:");
+    expect(screen.getByTestId("plan-business")).toHaveTextContent("Everything in Pro, plus:");
     expect(screen.getByRole("button", { name: "Choose Pro" })).toHaveClass("outline");
     expect(screen.queryByTestId("plan-free")).not.toBeInTheDocument();
     expect(screen.queryByText(/✦|Current plan/)).not.toBeInTheDocument();
@@ -160,7 +160,7 @@ describe("Plan & usage", () => {
     expect(screen.getByTestId("meter-monthly_minutes")).toHaveTextContent("Resets 1 Dec");
     expect(screen.getByRole("meter", { name: /Transcription, 230 of 600 minutes used, resets 1 December/ })).toBeInTheDocument();
     expect(screen.queryByTestId("plan-pro")).not.toBeInTheDocument();
-    expect(screen.getByTestId("plan-ultra")).toBeInTheDocument();
+    expect(screen.getByTestId("plan-business")).toBeInTheDocument();
     expect(screen.getByText(/Your plan stops on 9 December 2026\. There is nothing to cancel\./)).toBeInTheDocument();
     expect(screen.queryByText(/\$|ai_usd|AI this month/)).not.toBeInTheDocument();
   });
@@ -179,7 +179,7 @@ describe("Plan & usage", () => {
   });
 
   it("draws no empty bar for minutes without a monthly limit: what was used and that there is no limit", () => {
-    const e = sampleEntitlements("ultra");
+    const e = sampleEntitlements("business");
     e.limits.monthly_minutes = { limit: null, used: 651, resets_at: "2026-12-01" };
     page(e);
     const minutes = screen.getByTestId("meter-monthly_minutes");
@@ -191,7 +191,7 @@ describe("Plan & usage", () => {
   });
 
   it("Business: no Plans and no button, the top plan's line, and a team's members meter", () => {
-    page(sampleEntitlements("ultra"));
+    page(sampleEntitlements("business"));
     expect(screen.getByText("You're on our top plan.")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Plans" })).not.toBeInTheDocument();
     expect(document.querySelectorAll(".btn.primary")).toHaveLength(0);

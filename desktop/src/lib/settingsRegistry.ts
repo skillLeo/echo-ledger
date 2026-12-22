@@ -400,9 +400,9 @@ export const SETTINGS: readonly SettingEntry[] = [
 
   { id: "plan", title: "Plan & usage", page: null, root: "Account", kind: "page", requires: { plans: true },
     keywords: ["plan", "package", "subscription", "billing", "usage", "limits", "minutes"], ru: ["package", "pakage", "plan", "qeemat", "keemat"], ur: ["پلان", "پیکج"] },
-  { id: "plan.current", title: "Current plan", page: "plan", kind: "info", requires: { plans: true }, keywords: ["free", "pro", "ultra", "my plan"], ru: ["mera plan"] },
+  { id: "plan.current", title: "Current plan", page: "plan", kind: "info", requires: { plans: true }, keywords: ["free", "pro", "business", "ultra", "my plan"], ru: ["mera plan"] },
   { id: "plan.upgrade", title: "Upgrade", page: "plan", kind: "action", requires: { plans: true },
-    keywords: ["upgrade", "buy", "premium", "pro", "ultra", "price", "pricing", "subscribe"], ru: ["khareedo", "upgrade"], ur: ["اپ گریڈ", "خریدیں"] },
+    keywords: ["upgrade", "buy", "premium", "pro", "business", "ultra", "price", "pricing", "subscribe"], ru: ["khareedo", "upgrade"], ur: ["اپ گریڈ", "خریدیں"] },
   { id: "plan.usage.minutes", title: "Transcription", page: "plan", section: "This month", kind: "info", requires: { plans: true }, aliases: ["Transcription minutes"], keywords: ["minutes left", "limit", "usage", "quota"], ru: ["minute", "had"], ur: ["منٹ"] },
   { id: "plan.usage.storage", title: "Storage", page: "plan", section: "This month", kind: "info", requires: { plans: true }, keywords: ["storage limit", "gb"], ru: ["jagah"] },
   { id: "plan.usage.devices", title: "Devices", page: "plan", section: "This month", kind: "info", requires: { plans: true }, keywords: ["device limit"] },

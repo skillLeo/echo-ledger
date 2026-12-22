@@ -107,21 +107,24 @@ function titleCase(key: string): string {
   return key ? key.charAt(0).toUpperCase() + key.slice(1).toLowerCase() : key;
 }
 
-/** The plan that brings `feature`: the answer's lowest plan, from the plans on offer (or made from its key). */
+/**
+ * The plan that brings `feature`: the answer's lowest plan, from the plans on offer, or a stand-in with only its key
+ * (no name of its own, so planName says how it reads).
+ */
 export function lowestPlan(e: Entitlements | null | undefined, feature: string): OfferedPlan | null {
   const key = e?.features[feature]?.lowest_plan ?? e?.plans.find((p) => p.features.includes(feature))?.key;
   if (!key) return null;
-  return e?.plans.find((p) => p.key === key) ?? { key, name: titleCase(key), badge: null, color: null, price: null, description: null, features: [feature], limits: {} };
+  return e?.plans.find((p) => p.key === key) ?? { key, name: "", badge: null, color: null, price: null, description: null, features: [feature], limits: {} };
 }
 
 /**
  * A plan's name as people read it ("Pro", "Business"): its display name, never its key or a badge in capitals. With no
- * name, its key's; the top plan is Business by either key ("ultra" is the claim it brings).
+ * name, its key's ("business" reads Business: the key the server sends for the top plan).
  */
 export function planName(plan: Pick<OfferedPlan, "name" | "key"> | null | undefined): string {
   if (!plan) return "";
   const name = plan.name?.trim();
-  return name || titleCase(plan.key === "ultra" ? "business" : plan.key);
+  return name || titleCase(plan.key);
 }
 
 /** The one tag text for a paid plan: its name in sentence case ("Pro"), with no sparkle, lock or capitals. */

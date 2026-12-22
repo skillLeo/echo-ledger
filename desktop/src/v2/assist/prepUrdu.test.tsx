@@ -231,12 +231,12 @@ describe("the prep screen in Urdu", () => {
 
   it("the start's refusals: the core's sentence as it comes, a running session in Urdu, another device's, a brief too long", async () => {
     respond("assist_prep_save", { ...PREP, id: "pr9", status: "draft" });
-    fail("assist_start", "Deep is in the Ultra plan.");
+    fail("assist_start", "Deep is in the Business plan.");
     await urdu();
     const first = render(<PrepScreen projects={[]} onBack={vi.fn()} onStarted={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "ابھی شروع کریں" }));
     await act(flushAsync);
-    expect(screen.getByRole("alert")).toHaveTextContent("Deep is in the Ultra plan.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Deep is in the Business plan.");
     expect(screen.getByRole("alert")).toHaveAttribute("dir", "ltr");
     first.unmount();
 

@@ -135,8 +135,9 @@ let inPersonRecording = false;
 const LISTED = inPersonNow ? [{ ...CALLED[0], id: "r12", title: "Standup in the office", source_app: "other", source_app_label: "Other", client: null,
   source_device: "desktop", source_device_label: "Desktop", duration_ms: 1_260_000, pinned: false, screen_count: 0 }, ...CALLED] : CALLED;
 // v1.6: "-free" is an account on the Free plan (badges, Plan & usage, the own Groq key); "sign-in…" a computer signed out.
-// v1.7: or `&plan=free|pro|ultra`, with `&request=<stage>` (an upgrade request at that stage), `&near=1` (Pro near its
-// minutes), `&round=1` (two receipts added and not sent yet) and `&deleting=1` (the account is being deleted).
+// v1.7: or `&plan=free|pro|business` (`ultra`, the older word for the top plan, still works), with `&request=<stage>`
+// (an upgrade request at that stage), `&near=1` (Pro near its minutes), `&round=1` (two receipts added and not sent yet)
+// and `&deleting=1` (the account is being deleted).
 const planParam = params.get("plan");
 
 // v1.8.1 Screen-share privacy: "settings-share" (Windows 11), "settings-share-mac" (Zoom installed, the per-app lines),
@@ -225,7 +226,7 @@ function privacyStatus() {
   };
 }
 const free = planParam === "free" || screen.endsWith("-free");
-const ultra = planParam === "ultra" || screen.endsWith("-ultra");
+const business = planParam === "business" || planParam === "ultra" || screen.endsWith("-ultra");
 const pro = planParam === "pro";
 const requestStage = params.get("request") as Parameters<typeof makeUpgradeRequest>[0] | null;
 const near = params.get("near") === "1";
@@ -247,8 +248,8 @@ function receiptPicture(): string {
 
 /** The entitlements of the plan asked for, with its request. */
 function entitlementsHere() {
-  if (!free && !ultra && !pro) return null;
-  const e = sampleEntitlements(free ? "free" : pro ? "pro" : "ultra");
+  if (!free && !business && !pro) return null;
+  const e = sampleEntitlements(free ? "free" : pro ? "pro" : "business");
   if (near && e.limits.monthly_minutes) e.limits.monthly_minutes = { ...e.limits.monthly_minutes, used: 552 };
   // `&unlimited=1`: minutes without a monthly limit (the Business account in the owner's screenshots).
   if (params.get("unlimited") === "1") e.limits.monthly_minutes = { limit: null, used: 651, resets_at: "2026-12-01" };
@@ -265,7 +266,7 @@ function entitlementsHere() {
   if (requestStage) {
     // A decided request shows for a few days after its decision (requestShown): decided this morning, so it always does.
     const decided = requestStage === "approved" || requestStage === "declined" ? { decided_at: new Date(new Date().setHours(9, 0, 0, 0)).toISOString() } : {};
-    const r = makeUpgradeRequest(requestStage, { plan: pro ? "ultra" : "pro", amount_due: pro ? "Rs 12,499" : "Rs 2,999", amount_due_pkr: pro ? 12499 : 2999, ...decided });
+    const r = makeUpgradeRequest(requestStage, { plan: pro ? "business" : "pro", amount_due: pro ? "Rs 12,499" : "Rs 2,999", amount_due_pkr: pro ? 12499 : 2999, ...decided });
     if (params.get("round") === "1" && r.payment) {
       r.payment.proofs = [
         ...r.payment.proofs,
@@ -288,7 +289,7 @@ function entitlementsHere() {
     const DESCRIPTION_UR: Record<string, string> = {
       pro: "آپ کے لیے ٹرانسکرپٹس، رومن اردو اور انگریزی انداز، دوہری جانچ، اسکرین کے لمحات اور اے آئی اسسٹنٹ سے پوچھنا۔",
     };
-    e.plans = e.plans.map((p) => ({ ...p, change: p.key === "ultra" ? "current" : "lower",
+    e.plans = e.plans.map((p) => ({ ...p, change: p.key === "business" ? "current" : "lower",
       description: accountLanguage === "ur" && DESCRIPTION_UR[p.key] ? DESCRIPTION_UR[p.key] : p.description }));
     e.limits.storage_bytes = { limit: 107374182400, used: 32212254720 };
     e.limits.monthly_minutes = { limit: 3000, used: 820, resets_at: "2026-12-01" };
@@ -306,7 +307,7 @@ function planChangePreview(plan: string) {
   const e = entitlementsHere();
   const card = e?.plans.find((p) => p.key === plan) ?? null;
   return {
-    plan: card, change: "lower", current: { key: "ultra", name: "Business", expires_at: PLAN_END },
+    plan: card, change: "lower", current: { key: "business", name: "Business", expires_at: PLAN_END },
     allowed: params.get("planmember") !== "1", payment: !free, needs_confirm: true, starts_at: PLAN_END, waiting: null,
     storage: { used_bytes: 30 * GiB, total_bytes: (free ? 1 : 20) * GiB, over: true, over_bytes: (free ? 29 : 10) * GiB, addons_lost: free },
     monthly_minutes: { used: 820, limit: free ? 0 : 600, over: !free },

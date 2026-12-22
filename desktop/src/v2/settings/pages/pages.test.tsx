@@ -864,7 +864,7 @@ describe("Plan & usage v2", () => {
     fireEvent.click(screen.getByRole("button", { name: "Upgrade" }));
     expect(screen.getByTestId("sheet")).toHaveTextContent("pro|");
     expect(screen.getByTestId("plan-pro")).toHaveTextContent("Choose Pro");
-    expect(screen.getByTestId("plan-ultra")).toHaveTextContent("Everything in Pro, plus:");
+    expect(screen.getByTestId("plan-business")).toHaveTextContent("Everything in Pro, plus:");
     fireEvent.click(screen.getByRole("button", { name: /^See every feature/ }));
     expect(screen.getByRole("table", { name: "Every feature" })).toBeInTheDocument();
     expect(within(screen.getByRole("table", { name: "Every feature" })).getAllByRole("columnheader").map((c) => c.textContent)).toEqual(["Feature", "Free (yours)", "Pro", "Business"]);
@@ -884,7 +884,7 @@ describe("Plan & usage v2", () => {
     expect(screen.getByTestId("meter-monthly_minutes")).toHaveTextContent("You've used 85% of your minutes.");
     expect(screen.getByTestId("meter-storage_bytes")).toHaveTextContent("New recordings can't upload until you free up space or upgrade.");
     fireEvent.click(within(screen.getByTestId("meter-storage_bytes")).getByRole("button", { name: "upgrade" }));
-    expect(screen.getByTestId("sheet")).toHaveTextContent("ultra|");
+    expect(screen.getByTestId("sheet")).toHaveTextContent("business|");
   });
 
   it("an open request: its card has the main button, no Upgrade anywhere, and Cancel request asks first", async () => {
@@ -1150,12 +1150,12 @@ describe("parity with today's Settings pages, in every state", () => {
     busy.limits.storage_bytes = { limit: 21474836480, used: 21474836480 };
     busy.limits.devices = { limit: 5, used: 5 };
     busy.limits.uploads_per_day = { limit: 200, used: 190 };
-    const unlimited = sampleEntitlements("ultra");
+    const unlimited = sampleEntitlements("business");
     unlimited.limits.monthly_minutes = { limit: null, used: 1200 };
     const keyed = sampleEntitlements("free");
     keyed.transcription_key = { provider: "groq", set: true, last4: "9xQ2" };
     return [
-      ["Free", sampleEntitlements("free"), null], ["Free, key added", keyed, null], ["Pro", sampleEntitlements("pro"), null], ["Business, the top plan", sampleEntitlements("ultra"), null],
+      ["Free", sampleEntitlements("free"), null], ["Free, key added", keyed, null], ["Pro", sampleEntitlements("pro"), null], ["Business, the top plan", sampleEntitlements("business"), null],
       ["Pro, near and at its limits", busy, null], ["Business, minutes without a limit", unlimited, null],
       ["Pro, a team's member", sampleEntitlements("pro"), "member"], ["Pro, a team's admin", sampleEntitlements("pro"), "admin"],
       ["Free, request waiting for payment", at("free", "awaiting_payment"), null], ["Free, request in review", at("free", "in_review"), null],

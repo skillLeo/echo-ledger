@@ -822,7 +822,7 @@ describe("LibraryView transcript", () => {
       }
     } finally {
       act(() => {
-        resetEntitlementsForTests(sampleEntitlements("ultra"));
+        resetEntitlementsForTests(sampleEntitlements("business"));
         closeUpgradeSheet();
       });
     }

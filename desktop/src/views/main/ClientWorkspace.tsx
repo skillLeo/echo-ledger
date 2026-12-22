@@ -22,7 +22,7 @@ import { NotesSections } from "./CallNotes";
 import { ClientAvatar, clientSummary } from "./ClientAvatar";
 import { MenuButton, type MenuItem } from "./MenuButton";
 import { BadgeMark, LockedChip, PlanBadge, useLocked } from "./Upgrade";
-import { featureWords, lowestPlan, openUpgradeSheet, useEntitlements } from "../../lib/entitlements";
+import { featureWords, lowestPlan, openUpgradeSheet, planName, useEntitlements } from "../../lib/entitlements";
 import { ProjectScreens } from "./ScreenMoments";
 import { NO_TARGET, type Notify } from "../../lib/notice";
 import { confirmAction } from "../../lib/confirm";
@@ -216,7 +216,7 @@ export function ClientWorkspace({ client, projects = [client], items, notify, on
           const feature = lockedTab[id];
           return feature ? (
             <button key={id} type="button" role="tab" id={`ws-tab-${id}`} className="tab locked" aria-selected={false} aria-disabled="true"
-              aria-label={`${label}, ${featureWords(entitlements, feature, "en").name} is in the ${lowestPlan(entitlements, feature)?.name ?? "paid"} plan`}
+              aria-label={`${label}, ${featureWords(entitlements, feature, "en").name} is in the ${planName(lowestPlan(entitlements, feature)) || "paid"} plan`}
               data-testid={`locked-tab-${id}`} onClick={() => openUpgradeSheet(feature)}>
               {label}<BadgeMark feature={feature} lang="en" />
             </button>

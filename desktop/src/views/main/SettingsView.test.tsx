@@ -130,15 +130,15 @@ describe("the Overview and who you are", () => {
     expect(within(card).getByRole("button", { name: "Upgrade" })).toHaveClass("outline");
     expect(within(card).getByText("230 of 600 min this month")).toBeInTheDocument();
     pro.unmount();
-    await setup({ e: sampleEntitlements("ultra") });
-    const ultra = await screen.findByTestId("profile-card");
-    expect(within(ultra).queryByRole("button", { name: "Upgrade" })).not.toBeInTheDocument();
-    expect(within(ultra).getByText("Paid until 9 Dec 2026")).toBeInTheDocument();
-    expect(within(ultra).getByText("Business")).toBeInTheDocument();
+    await setup({ e: sampleEntitlements("business") });
+    const business = await screen.findByTestId("profile-card");
+    expect(within(business).queryByRole("button", { name: "Upgrade" })).not.toBeInTheDocument();
+    expect(within(business).getByText("Paid until 9 Dec 2026")).toBeInTheDocument();
+    expect(within(business).getByText("Business")).toBeInTheDocument();
   });
 
   it("shows no Upgrade while a request is open, and the state row carries it instead", async () => {
-    const e = { ...sampleEntitlements("pro"), upgrade_request: makeUpgradeRequest("awaiting_payment", { plan: "ultra" }) };
+    const e = { ...sampleEntitlements("pro"), upgrade_request: makeUpgradeRequest("awaiting_payment", { plan: "business" }) };
     await setup({ e });
     const overview = screen.getByTestId("settings-overview");
     expect(within(overview).queryByText("Upgrade")).not.toBeInTheDocument();

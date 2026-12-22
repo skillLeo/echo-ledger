@@ -585,7 +585,7 @@ describe("MainApp top bar (v1.6, P4.3)", () => {
 
   it("opens the workspace in the browser from Invite people when the plan has teams", async () => {
     resetEntitlementsForTests();
-    respond("entitlements_get", sampleEntitlements("ultra"));
+    respond("entitlements_get", sampleEntitlements("business"));
     respond("account_get", account());
     await renderPaired();
     await waitFor(() => expect(callsOf("entitlements_get")).toHaveLength(1));
@@ -1265,7 +1265,7 @@ describe("MainApp and what the plan allows (v1.6)", () => {
 
   it("offers Upgrade in the avatar menu on Free, and Plan & usage on Business with no Upgrade anywhere (v1.7)", async () => {
     resetEntitlementsForTests();
-    respond("entitlements_get", sampleEntitlements("ultra"));
+    respond("entitlements_get", sampleEntitlements("business"));
     respond("upgrade_request_latest", null);
     respond("account_get", SAM);
     await renderPaired();

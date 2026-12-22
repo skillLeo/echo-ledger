@@ -452,8 +452,20 @@ describe("Notes", () => {
     }
   });
 
+  it("names a locked tab's plan by its key when the answer does not offer it, never as an empty name", async () => {
+    resetEntitlementsForTests({ ...sampleEntitlements("free"), plans: [] });
+    try {
+      respond("client_screens", null);
+      await renderProjects({ aiNotesInPlan: false });
+      expect(screen.getByTestId("locked-tab-ai_notes")).toHaveAccessibleName("AI notes, AI notes is in the Business plan");
+      expect(screen.getByTestId("locked-tab-screens")).toHaveAccessibleName("Screens, Screen moments is in the Pro plan");
+    } finally {
+      act(() => resetEntitlementsForTests());
+    }
+  });
+
   it("keeps the tabs as they were when the plan has the features or the server sends no entitlements", async () => {
-    resetEntitlementsForTests(sampleEntitlements("ultra"));
+    resetEntitlementsForTests(sampleEntitlements("business"));
     try {
       await renderProjects();
       expect(screen.queryByTestId("locked-tab-ai_notes")).not.toBeInTheDocument();

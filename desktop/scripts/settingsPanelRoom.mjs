@@ -203,7 +203,7 @@ const sweep = async (lang, pinned) => {
 
 /** Change plan's rows: each line (a name, the line under it) at the row's start edge; what is wrong. */
 const changePlan = async (width, lang) => {
-  const page = await open(width, lang, `${V2_FLAGS},${LAUNCH_FLAGS},v21_panel_flyout`, "&plan=ultra&plandown=1");
+  const page = await open(width, lang, `${V2_FLAGS},${LAUNCH_FLAGS},v21_panel_flyout`, "&plan=business&plandown=1");
   await page.waitForTimeout(1000);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("echoledger:open-settings-section", { detail: "plan" })));
   await page.locator("#plans-below [data-testid=plan-pro] button").first().click();

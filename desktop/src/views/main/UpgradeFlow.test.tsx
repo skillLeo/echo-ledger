@@ -116,7 +116,7 @@ describe("step 1: Upgrade", () => {
   it("applies a promo code: the struck price, the line under it, and the code sent; another plan's code says so", async () => {
     respondWith("promo_code_check", ({ code }) => (code === "SAVE50"
       ? { result: "valid", check: { code: "SAVE50", plan: "pro", plan_name: "Pro", percent: 50, price: "Rs 2,999 a month", final_price: "Rs 1,500 a month", free: false, months: 1 } }
-      : { result: "other_plan", plan: "ultra", message: "This code is for Business." }));
+      : { result: "other_plan", plan: "business", message: "This code is for Business." }));
     respond("upgrade_request_create", makeUpgradeRequest("awaiting_payment"));
     const sheet = open(sampleEntitlements("free"));
     fireEvent.click(within(sheet()).getByRole("button", { name: /^Promo code/ }));
