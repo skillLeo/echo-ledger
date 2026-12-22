@@ -38,9 +38,9 @@ class AssistSessions extends Page implements HasTable
     use LiveAssistOnly;
 
     /**
-     * Since docs/PLAN_NAV_3_LEVELS.md (Live's panel and Call Assistant's tabs), with the three levels only: the Show filter
-     * in the address, as a list page keeps it, so Past reports (calls) and Practice are links of their own and Back keeps
-     * them. Without them the page's address stays as it was.
+     * Since docs/PLAN_NAV_3_LEVELS.md (Live's panel), with the three levels only: the Show filter in the address, as a list
+     * page keeps it, so the panel's Past reports (calls) and Practice are links of their own and Back keeps them. Without
+     * them the page's address stays as it was. (The page's own tabs repeating the panel went in the launch polish.)
      *
      * @return array<string, array{as: string}>
      */
@@ -112,12 +112,16 @@ class AssistSessions extends Page implements HasTable
                 TextColumn::make('practice')->label(__('Kind'))->badge()
                     ->state(fn (AssistSession $s): string => $s->practice ? __('Practice') : __('Call'))
                     ->color(fn (AssistSession $s): string => $s->practice ? 'info' : 'gray'),
-                TextColumn::make('platform')->label(__('assist_context.col_platform'))->formatStateUsing(fn (string $state): string => ['desktop' => __('Computer'), 'android' => __('Phone'), 'ios' => __('iPhone'), 'web' => __('Web')][$state] ?? $state),
+                TextColumn::make('platform')->label(__('Device'))->formatStateUsing(fn (string $state): string => ['desktop' => __('Computer'), 'android' => __('Phone'), 'ios' => __('iPhone'), 'web' => __('Web')][$state] ?? $state),
                 TextColumn::make('seconds_used')->label(__('Length'))->state(fn (AssistSession $s): string => AssistRecords::duration($s->seconds())),
                 TextColumn::make('report_status')->label(__('Report'))->badge()
                     ->state(fn (AssistSession $s): string => $s->ended() ? (isset(self::REPORT_LABELS[$s->report_status]) ? __(self::REPORT_LABELS[$s->report_status]) : '—') : __('On now'))
                     ->color(fn (AssistSession $s): string => ! $s->ended() ? 'warning' : ($s->report_status === 'ready' ? 'success' : 'gray')),
             ])
+            // The filter button's badge shows once a filter is on, not as a 0 (see the theme); its name says the count too.
+            ->filtersTriggerAction(fn (Action $action, Table $table): Action => $action
+                ->extraAttributes(fn (): array => ['data-active-filters' => (string) $table->getActiveFiltersCount()])
+                ->label(fn (): string => __('Filters (:count active)', ['count' => $table->getActiveFiltersCount()])))
             ->filters([
                 SelectFilter::make('kind')->label(__('Show'))->options(['call' => __('Calls'), 'practice' => __('Practice')])->placeholder(__('All'))
                     ->query(fn (Builder $q, array $data): Builder => match ($data['value'] ?? null) {

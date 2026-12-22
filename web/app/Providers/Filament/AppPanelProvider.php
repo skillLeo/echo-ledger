@@ -10,8 +10,6 @@ use App\Filament\Auth\EmailVerificationPrompt;
 use App\Filament\Auth\Login;
 use App\Filament\Auth\Register;
 use App\Filament\Auth\RequestPasswordReset;
-use App\Filament\Pages\LiveAssist\AssistPreps;
-use App\Filament\Pages\LiveAssist\AssistSessions;
 use App\Filament\Pages\WorkspaceSettings;
 use App\Filament\Resources\Devices\Pages\ListDevices;
 use App\Filament\Support\CommandPalette;
@@ -91,10 +89,6 @@ class AppPanelProvider extends PanelProvider
         // The page pattern (P4.4): the section above the title and a one-line subtitle, where a page has neither.
         FilamentView::registerRenderHook(PanelsRenderHook::PAGE_HEADER_HEADING_BEFORE, fn (): View|HtmlString|string => self::pageHeader('crumbs'));
         FilamentView::registerRenderHook(PanelsRenderHook::PAGE_HEADER_HEADING_AFTER, fn (): View|HtmlString|string => self::pageHeader('subtitle'));
-        // Since docs/PLAN_NAV_3_LEVELS.md section 4: Call Assistant's page tabs (Upcoming · Past reports · Practice) under
-        // its heading, with the three levels.
-        FilamentView::registerRenderHook(PanelsRenderHook::PAGE_HEADER_WIDGETS_BEFORE, fn (): View|string => ConsoleV2::frame() ? view('filament.v2.page-tabs', ['tabs' => NavFrame::liveAssistTabs(Livewire::current())]) : '',
-            scopes: [AssistSessions::class, AssistPreps::class]);
         // Shared as one place (UX-05): With me · By me, and under By me its kinds (My links · Request links · Sent to people).
         FilamentView::registerRenderHook(PanelsRenderHook::PAGE_HEADER_WIDGETS_BEFORE, fn (): View|string => ConsoleV2::frame() ? view('filament.v2.shared-tabs', ['page' => Livewire::current()]) : '',
             scopes: SharedTabs::pages());

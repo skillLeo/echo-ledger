@@ -477,25 +477,6 @@ final class NavFrame
         return $groups;
     }
 
-    /**
-     * Call Assistant's page tabs (section 4): Upcoming (the preps), Past reports (the calls) and Practice, from the page
-     * being drawn (its table's Show filter on the sessions page).
-     *
-     * @return list<array{key: string, label: string, url: string, active: bool}>
-     */
-    public static function liveAssistTabs(mixed $page): array
-    {
-        // With no Show filter the page lists calls and Practice together: neither tab is the open one then.
-        $value = $page instanceof AssistSessions && is_array($page->tableFilters['kind'] ?? null) ? ($page->tableFilters['kind']['value'] ?? null) : null;
-        $kind = is_string($value) ? $value : null;
-
-        return [
-            ['key' => 'upcoming', 'label' => __('Upcoming'), 'url' => AssistPreps::getUrl(), 'active' => $page instanceof AssistPreps],
-            ['key' => 'reports', 'label' => __('Past reports'), 'url' => self::assistSessionsUrl('call'), 'active' => $kind === 'call'],
-            ['key' => 'practice', 'label' => __('Practice'), 'url' => self::assistSessionsUrl('practice'), 'active' => $kind === 'practice'],
-        ];
-    }
-
     /** Call Assistant's sessions with one kind shown: past reports of calls, or Practice. */
     public static function assistSessionsUrl(string $kind): string
     {

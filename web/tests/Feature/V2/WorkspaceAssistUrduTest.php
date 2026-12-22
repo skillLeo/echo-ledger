@@ -128,7 +128,7 @@ it('has an Urdu line for every word of the Workspace and Live Assist pages', fun
 it('keeps a short word\'s general meaning in ur.json and its narrower one in a group file, English unchanged', function () {
     // ur.json is global, so a one-word key means what a toggle or a plain list would; a page that means something
     // narrower reads a context key, whose English is the same word.
-    $context = ['assist_context.col_platform' => 'On', 'assist_context.relay_up' => 'Up', 'assist_context.relay_down' => 'Down', 'assist_context.suggestion_used' => 'Used',
+    $context = ['assist_context.relay_up' => 'Up', 'assist_context.relay_down' => 'Down', 'assist_context.suggestion_used' => 'Used',
         'assist_context.with_person' => 'With', 'assist_context.outage_from' => 'From', 'assist_context.outage_to' => 'To', 'assist_context.outage_why' => 'Why',
         'workspace_context.col_sent' => 'Sent'];
     $urdu = json_decode((string) file_get_contents(lang_path('ur.json')), true, 512, JSON_THROW_ON_ERROR);
