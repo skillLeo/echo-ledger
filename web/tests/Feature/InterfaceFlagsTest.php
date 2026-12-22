@@ -28,9 +28,11 @@ function uiFlagsOf(User $user): array
     return [$answer->json('ui_flags'), $answer->json('ui_classic')];
 }
 
-/** Every flag false but [$on]. */
+/** Every flag false but [$on], and the ones the run turns on for everyone (every ca_ flag in the flags-on run). */
 function flagsWith(array $on = []): array
 {
+    $on = [...$on, ...flagsOnInRun()];
+
     return array_combine(InterfaceFlags::names(), array_map(fn (string $f): bool => in_array($f, $on, true), InterfaceFlags::names()));
 }
 
@@ -57,7 +59,7 @@ it('answers every flag, off, by default, in the contract\'s order', function () 
         // Since 2.0.0-bd: the Call Assistant's switches the apps read.
         'ca_project_folder', 'ca_mic_prompt_v2', 'ca_privacy_v2', 'ca_card_v2', 'ca_prep_v2',
     ])->and($classic)->toBeFalse();
-})->skip(fn (): bool => flagsOnRun(), FLAGS_ON_RUN);
+});
 
 it('lists every ca_ flag on the admin page with a plain description, off or everyone, never opt-in, off by default', function () {
     $ca = array_values(array_filter(InterfaceFlags::names(), fn (string $f): bool => str_starts_with($f, 'ca_')));
@@ -70,6 +72,16 @@ it('lists every ca_ flag on the admin page with a plain description, off or ever
             ->and($flags[$flag])->toBeFalse();
     }
 })->skip(fn (): bool => flagsOnRun(), FLAGS_ON_RUN);
+
+it('turns every ca_ flag on for everyone in the flags-on run, in the server and in GET /api/config', function () {
+    $ca = array_values(array_filter(InterfaceFlags::names(), fn (string $f): bool => str_starts_with($f, 'ca_')));
+    [$flags] = uiFlagsOf(Fx::user());
+
+    expect($ca)->not->toBe([])->and(flagsOnInRun())->toBe($ca);
+    foreach ($ca as $flag) {
+        expect(app(InterfaceFlags::class)->forEveryone($flag))->toBeTrue($flag)->and($flags[$flag] ?? null)->toBeTrue($flag);
+    }
+})->skip(fn (): bool => ! flagsOnRun(), 'only in the flags-on run (TEST_FLAGS_ON=ca_)');
 
 describe('the v2.1 flags (contract 2.0.0-r)', function () {
     it('starts each off with empty lists, so it is off for everyone until the admin lists someone', function () {
@@ -93,7 +105,7 @@ describe('the v2.1 flags (contract 2.0.0-r)', function () {
             ->and(uiFlagsOf($other)[0])->toBe(flagsWith());
         app(InterfaceFlags::class)->set('v21_zoom', true, 0, [], []);
         expect(uiFlagsOf($other)[0])->toBe(flagsWith(['v21_zoom']));
-    })->skip(fn (): bool => flagsOnRun(), FLAGS_ON_RUN);
+    });
 
     it('has v21_urdu, the desktop\'s Urdu: off or everyone like the others, never opt-in (2.0.0-v, an addition)', function () {
         expect(InterfaceFlags::V21)->toContain('v21_urdu')
@@ -107,7 +119,7 @@ describe('the v2.1 flags (contract 2.0.0-r)', function () {
         expect(uiFlagsOf($admin)[0])->toBe(flagsWith(['v21_urdu']))->and(uiFlagsOf($other)[0])->toBe(flagsWith());
         app(InterfaceFlags::class)->set('v21_urdu', true, 0, [], []);
         expect(uiFlagsOf($other)[0])->toBe(flagsWith(['v21_urdu']));
-    })->skip(fn (): bool => flagsOnRun(), FLAGS_ON_RUN);
+    });
 
     it('has no opt-in, and the person\'s design choice neither turns one on nor off', function () {
         $flags = app(InterfaceFlags::class);
@@ -133,7 +145,7 @@ describe('the v2.1 flags (contract 2.0.0-r)', function () {
         $ui = test()->api(Fx::token(Fx::device($owner, ['workspace_id' => $owner->current_workspace_id])))->getJson('/api/account/ui')->assertOk()->json('ui_flags');
 
         expect($ui)->toBe(flagsWith(['v21_aftercall_card']))->and($ui['v21_aftercall_card'] ?? null)->toBeTrue();
-    })->skip(fn (): bool => flagsOnRun(), FLAGS_ON_RUN);
+    });
 });
 
 it('turns a flag on for everyone', function () {
@@ -141,7 +153,7 @@ it('turns a flag on for everyone', function () {
 
     expect(uiFlagsOf(Fx::user())[0])->toBe(flagsWith(['ui_v2.home']))
         ->and(uiFlagsOf(Fx::user())[0])->toBe(flagsWith(['ui_v2.home']));
-})->skip(fn (): bool => flagsOnRun(), FLAGS_ON_RUN);
+});
 
 it('turns a flag on for one person only', function () {
     [$sana, $omar] = [Fx::user(), Fx::user()];
@@ -149,7 +161,7 @@ it('turns a flag on for one person only', function () {
 
     expect(uiFlagsOf($sana)[0])->toBe(flagsWith(['ui_v2.library']))
         ->and(uiFlagsOf($omar)[0])->toBe(flagsWith());
-})->skip(fn (): bool => flagsOnRun(), FLAGS_ON_RUN);
+});
 
 it('turns a flag on for one workspace, by the device\'s workspace', function () {
     [$sana, $omar] = [Fx::user(), Fx::user()];
@@ -157,7 +169,7 @@ it('turns a flag on for one workspace, by the device\'s workspace', function () 
 
     expect(uiFlagsOf($sana)[0])->toBe(flagsWith(['live_assist']))
         ->and(uiFlagsOf($omar)[0])->toBe(flagsWith());
-})->skip(fn (): bool => flagsOnRun(), FLAGS_ON_RUN);
+});
 
 it('turns a flag on for a share of accounts, the same accounts every time', function () {
     $people = collect(range(1, 40))->map(fn () => Fx::user());
@@ -214,7 +226,7 @@ it('ignores a flag it does not know', function () {
 
     expect(uiFlagsOf(Fx::user())[0])->toBe(flagsWith())
         ->and($flags->active('ui_v3.everything', Fx::user()))->toBeFalse();
-})->skip(fn (): bool => flagsOnRun(), FLAGS_ON_RUN);
+});
 
 it('needs config:read to switch back to classic', function () {
     $device = Fx::device();

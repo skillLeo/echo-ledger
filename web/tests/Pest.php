@@ -116,9 +116,20 @@ function freeOnOwnKey(): void
  */
 function flagsOnRun(): bool
 {
+    return in_array(InterfaceFlags::CA_NAMES, flagsOnInRun(), true);
+}
+
+/**
+ * The flags this run turns on for everyone before each test (TEST_FLAGS_ON, a prefix: `ca_` is every Call Assistant
+ * flag); none in a normal run.
+ *
+ * @return list<string>
+ */
+function flagsOnInRun(): array
+{
     $prefix = (string) getenv('TEST_FLAGS_ON');
 
-    return $prefix !== '' && str_starts_with(InterfaceFlags::CA_NAMES, $prefix);
+    return $prefix === '' ? [] : array_values(array_filter(InterfaceFlags::names(), fn (string $flag): bool => str_starts_with($flag, $prefix)));
 }
 
 const FLAGS_ON_RUN = 'a test of the flags\' defaults: every Call Assistant flag is on in the flags-on run';
