@@ -570,7 +570,8 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         channels: List<String>,
         clientId: String?,
         sessionId: String? = null,
-        language: String? = null
+        language: String? = null,
+        fallback: Boolean = false
     ): SttTokenResponse {
         val body = buildJsonObject {
             put("use_case", useCase)
@@ -580,6 +581,9 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
             put("channels", buildJsonArray { channels.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
             clientId?.let { put("client_id", it) }
             put("sample_rate", 16_000)
+            // CA-A9 (2.0.0-ba): the phone speaks Soniox's stream, and asks for it after a busy AssemblyAI.
+            put("protocols", buildJsonArray { SttCapacity.PROTOCOLS.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
+            if (fallback) put("fallback", SttCapacity.FALLBACK)
         }.toString().toRequestBody(jsonType)
         return call(request("stt/token").post(body).build(), SttTokenResponse.serializer())!!
     }

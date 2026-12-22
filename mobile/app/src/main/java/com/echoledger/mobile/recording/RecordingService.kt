@@ -186,6 +186,11 @@ class RecordingService : LifecycleService() {
         /** Caption lines kept for the Live view (the oldest go first). */
         private const val MAX_CAPTION_LINES = 500
 
+        /** Each recording's captions ride out a busy provider with their own plan (CA-A9; tests shorten its waits). */
+        @androidx.annotation.VisibleForTesting
+        @Volatile
+        internal var capacityPlan: () -> com.echoledger.mobile.net.SttCapacity.Plan = { com.echoledger.mobile.net.SttCapacity.Plan() }
+
         const val ACTION_CAPTIONS = "com.echoledger.mobile.CAPTIONS"
         const val ACTION_DISCARD_NOW = "com.echoledger.mobile.DISCARD_NOW"
         const val ACTION_UNDO_DISCARD = "com.echoledger.mobile.UNDO_DISCARD"
@@ -1675,8 +1680,10 @@ class RecordingService : LifecycleService() {
                 session.serverSessionId = id
                 if (!stillWanted()) thread(name = "el-late-session") { lateCaptionSession(session.id, id, session.discarded) }
             },
-            // The server queuing new live sessions (429 streaming_busy): "Connecting…" until it lets this one start.
-            onBusy = { notice(captionWords(R.string.v2_cap_notice_connecting), true) }
+            // The server queuing new live sessions (429 streaming_busy): "Starting…" until it lets this one start.
+            onBusy = { notice(captionWords(R.string.v2_cap_notice_starting), true) },
+            // CA-A9: AssemblyAI refused this recording's start as busy, and its two retries: this token asks for Soniox.
+            fallback = session.capacity.fallback()
         ) {
             graph.settings.update { it.copy(clientId = null) }
         }
@@ -1685,7 +1692,10 @@ class RecordingService : LifecycleService() {
         if (capture === session) AssistHub.recordingSession(outcome.sessionId, bothSides = session.channels == 2)
         val token = when (outcome) {
             is CaptionTokens.Outcome.Token -> {
-                main.post { if (captionFeed.value.calm) captionFeed.value = captionFeed.value.copy(notice = null, calm = false) }
+                // A start a busy provider refused says "Starting…" until a stream has started.
+                if (!session.capacity.busy()) {
+                    main.post { if (captionFeed.value.calm) captionFeed.value = captionFeed.value.copy(notice = null, calm = false) }
+                }
                 outcome.token
             }
 
@@ -1700,15 +1710,54 @@ class RecordingService : LifecycleService() {
         }
         if (token.mode != "cloud") return
         if (run != session.captionsRun || !session.captionsStarted) return
+        session.capacity.granted(token.provider)
+        val earlierProvider = session.provider
         session.provider = token.provider
+        val set = ++session.streamSet
+        val replaced = mutableListOf<SttStreamer>()
         for (grant in token.grants) {
-            if (grant.protocol !in setOf("assemblyai_v3", "elevenlabs_realtime")) continue
+            if (grant.protocol !in com.echoledger.mobile.net.SttCapacity.STREAMS) continue
             val channel = if (grant.channel == "client") 2 else 1
-            // Only AssemblyAI streams hear the session's names (never ElevenLabs).
+            // Only AssemblyAI streams hear the session's names (never ElevenLabs, nor Soniox in a busy AssemblyAI's place).
             val names = (outcome as? CaptionTokens.Outcome.Token)?.names?.takeIf { grant.protocol == "assemblyai_v3" }?.forSocket()
-            val streamer = SttStreamer(grant, { event -> onCaption(session, channel, event) }, wsClient, terms = names)
+            val streamer = SttStreamer(
+                grant,
+                { event -> onCaption(session, channel, event) },
+                wsClient,
+                terms = names,
+                onEnd = { end -> captionStreamEnded(session, set, end) }
+            )
+            // A stream a busy provider ended hands the audio it held to this one, which sends it first (CA-A9).
+            session.streamers.put(channel, streamer)?.let { earlier ->
+                streamer.carry(earlier.handOver())
+                earlier.stop()
+                replaced += earlier
+            }
             streamer.start()
-            session.streamers[channel] = streamer
+        }
+        if (replaced.isNotEmpty()) thread(name = "el-captions-busy") { session.reportUsage(replaced, earlierProvider) }
+    }
+
+    /**
+     * A caption stream ended without being stopped (CA-A9, launch day): a busy provider is never a failure. "Starting…"
+     * while the plan's wait runs, then the recording's streams start again on a new token, which asks for Soniox after a
+     * refusal and its two retries; the audio they held goes to the new ones. Any other end is left as it was.
+     */
+    private fun captionStreamEnded(session: Capture, set: Int, end: com.echoledger.mobile.net.SttCapacity.End) {
+        if (end != com.echoledger.mobile.net.SttCapacity.End.Busy || capture !== session || !session.active) return
+        if (!session.restarting(set)) return
+        val wait = session.capacity.refused()
+        CaptureLog.add(this, "captions", "busy: starting again in $wait ms")
+        main.post {
+            if (capture === session && session.active) {
+                captionFeed.value = captionFeed.value.copy(notice = captionWords(R.string.v2_cap_notice_starting), calm = true)
+            }
+        }
+        val run = session.captionsRun
+        lifecycleScope.launch {
+            kotlinx.coroutines.delay(wait)
+            if (capture !== session || !session.active || run != session.captionsRun || set != session.streamSet) return@launch
+            startCaptions(session, session.clientId)
         }
     }
 
@@ -2007,6 +2056,18 @@ class RecordingService : LifecycleService() {
     private fun onCaption(session: Capture, channel: Int, event: SttEvent) {
         val speaker = Speakers.forChannel(channel, session.channels == 2)
         when (event) {
+            // A stream started: a busy provider's refusals are over, and "Starting…" goes (CA-A9).
+            SttEvent.Started -> {
+                session.capacity.started()
+                main.post {
+                    if (capture === session &&
+                        captionFeed.value.calm
+                    ) {
+                        captionFeed.value = captionFeed.value.copy(notice = null, calm = false)
+                    }
+                }
+            }
+
             // Display only: Hindi letters from an engine that guessed Hindi are shown in Urdu script.
             is SttEvent.Partial -> {
                 // Live Assist of this phone, when one runs: the other side (or one mixed channel) is what it answers.
@@ -2420,6 +2481,20 @@ class RecordingService : LifecycleService() {
         /** Counts the times the captions were stopped while running, so a start still waiting starts nothing. */
         @Volatile var captionsRun = 0
         val streamers = ConcurrentHashMap<Int, SttStreamer>()
+
+        /** The captions' busy refusals (CA-A9); each token's set of streams by number, and the set starting again. */
+        val capacity = capacityPlan()
+
+        @Volatile var streamSet = 0
+        private var restartingSet = -1
+        private val restartLock = Any()
+
+        /** The first busy end of streams set [set] starts it again; the other channel's, or an older set's, doesn't. */
+        fun restarting(set: Int): Boolean = synchronized(restartLock) {
+            if (set != streamSet || restartingSet == set) return false
+            restartingSet = set
+            true
+        }
         val segments = mutableListOf<SegmentDto>()
 
         @Volatile var provider: String? = null
@@ -2619,8 +2694,11 @@ class RecordingService : LifecycleService() {
             CaptureLog.add(this@RecordingService, "levels", levels.describe())
         }
 
-        /** One usage report per captions run (A5.4); a v1 server has no usage endpoint, so nothing is queued. */
-        fun reportUsage(run: Collection<SttStreamer> = streamers.values) {
+        /**
+         * One usage report per captions run (A5.4), as [streamProvider]'s (a run a busy provider ended is its own
+         * engine's); a v1 server has no usage endpoint, so nothing is queued.
+         */
+        fun reportUsage(run: Collection<SttStreamer> = streamers.values, streamProvider: String? = provider) {
             val opened = run.filter { it.opened() }
             if (opened.isEmpty() || !settings.serverIsV1_1) return
             UsageWorker.report(
@@ -2628,7 +2706,7 @@ class RecordingService : LifecycleService() {
                 UsageReport(
                     reportId = UUID.randomUUID().toString(),
                     useCase = "live_captions",
-                    provider = provider ?: "assemblyai",
+                    provider = streamProvider ?: "assemblyai",
                     sessionId = serverSessionId,
                     streamedMs = opened.maxOf { it.streamedMs() }.coerceAtMost(86_400_000),
                     channels = opened.size.coerceIn(1, 2),

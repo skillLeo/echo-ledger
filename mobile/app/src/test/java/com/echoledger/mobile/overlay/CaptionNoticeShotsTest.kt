@@ -29,9 +29,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The server queuing a caption start (429 streaming_busy) and captions unavailable for now are calm: "Connecting…" and
- * the unavailable line are drawn muted in the caption bubble and in the Live view, light and dark, never in the warning
- * colour, in English and in Urdu (right to left). Recorded to docs/design/screens/phone/pill-05/
+ * The server queuing a caption start (429 streaming_busy) or a busy provider (CA-A9), and captions unavailable for now,
+ * are calm: "Starting…" and the unavailable line are drawn muted in the caption bubble and in the Live view, light and
+ * dark, never in the warning colour, in English and in Urdu (right to left). Recorded to docs/design/screens/phone/pill-05/
  * (`-Proborazzi.test.record=true`); a plain run renders them.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -48,7 +48,7 @@ class CaptionNoticeShotsTest {
     private var where by mutableStateOf("panel")
 
     @Test
-    fun `Connecting and unavailable for now are muted in the caption bubble and the Live view, light and dark`() {
+    fun `Starting and unavailable for now are muted in the caption bubble and the Live view, light and dark`() {
         shots(suffix = "")
     }
 
@@ -62,7 +62,7 @@ class CaptionNoticeShotsTest {
     private fun shots(suffix: String) {
         val words = ApplicationProvider.getApplicationContext<Application>().resources
         val feeds = listOf(
-            "connecting" to CaptionFeed(notice = words.getString(R.string.v2_cap_notice_connecting), calm = true),
+            "starting" to CaptionFeed(notice = words.getString(R.string.v2_cap_notice_starting), calm = true),
             "unavailable" to CaptionFeed(notice = words.getString(R.string.v2_cap_notice_unavailable), calm = true)
         )
         compose.setContent {

@@ -44,6 +44,9 @@ class SttStreamer(
 
     @Volatile private var closed = false
 
+    /** Its audio went to the next stream ([handOver]): it takes no more and says nothing more, but [stop] still closes it. */
+    @Volatile private var handedOver = false
+
     @Volatile private var openedAtMs: Long? = null
 
     @Volatile private var closedAtMs: Long? = null
@@ -174,14 +177,14 @@ class SttStreamer(
 
     /** The stream ended without [stop]: said once, and never after [stop] or [handOver]. */
     private fun ended(how: SttCapacity.End) {
-        if (closed || !endTold.compareAndSet(false, true)) return
+        if (closed || handedOver || !endTold.compareAndSet(false, true)) return
         onEnd(how)
     }
 
     /** Queue PCM; frames are sent once the provider has started the session. */
     @Synchronized
     fun sendPcm(bytes: ByteArray) {
-        if (closed) return
+        if (closed || handedOver) return
         pending.write(bytes)
         capPending()
         socket?.let { if (started) flush(it) }
@@ -210,12 +213,12 @@ class SttStreamer(
     }
 
     /**
-     * A stream that ended busy hands its audio not yet sent to the next one (CA-A9): it takes no more after this, and
-     * says nothing more.
+     * A stream that ended busy hands its audio not yet sent to the next one (CA-A9): it takes no more after this and says
+     * nothing more of how it ended; [stop] still closes it.
      */
     @Synchronized
     fun handOver(): ByteArray {
-        closed = true
+        handedOver = true
         terms?.close()
         val waiting = pending.toByteArray()
         pending.reset()
@@ -225,7 +228,7 @@ class SttStreamer(
     /** The audio an earlier stream of this channel had not sent ([handOver]): it goes before this one's own. */
     @Synchronized
     fun carry(audio: ByteArray) {
-        if (closed || audio.isEmpty()) return
+        if (closed || handedOver || audio.isEmpty()) return
         val own = pending.toByteArray()
         pending.reset()
         pending.write(audio)

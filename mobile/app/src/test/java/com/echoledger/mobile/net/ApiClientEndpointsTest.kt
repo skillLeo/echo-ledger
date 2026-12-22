@@ -205,6 +205,28 @@ class ApiClientEndpointsTest {
         assertEquals(1, grant.initMessages.size)
     }
 
+    /** CA-A9 (2.0.0-ba): every token says the phone speaks Soniox's stream; the ask for it goes only when asked for. */
+    @Test
+    fun `sttToken says the phone speaks Soniox's stream, asks for it after a busy AssemblyAI and reads its grant`() = runBlocking {
+        server.on("POST", "/api/stt/token", FakeServer.json(200, ServerFixtures.sonioxGrants()))
+
+        client().sttToken("live_captions", listOf("me"), null, sessionId = "S1")
+        val soniox = client().sttToken("dictation", listOf("me"), null, fallback = true)
+
+        val bodies = server.requestsTo("POST", "/api/stt/token").map { it.bodyJson() }
+        for (body in bodies) assertEquals(listOf("soniox_rt"), body["protocols"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(null, bodies[0]["fallback"])
+        assertEquals("soniox", bodies[1]["fallback"]!!.jsonPrimitive.content)
+
+        assertEquals("soniox", soniox.provider)
+        val grant = soniox.grants.single()
+        assertEquals("soniox_rt", grant.protocol)
+        assertEquals("wss://stt-rt.soniox.com/transcribe-websocket", grant.wsUrl)
+        assertEquals(null, grant.maxSessionSeconds)
+        assertEquals(50, grant.audio!!.frameMs)
+        assertEquals("stt-rt-v5", grant.initMessages.single().jsonObject["model"]!!.jsonPrimitive.content)
+    }
+
     @Test
     fun `sttToken sends the recording language chip only when one is chosen`() = runBlocking {
         server.on("POST", "/api/stt/token", FakeServer.json(200, ServerFixtures.assemblyAiGrants()))

@@ -7,6 +7,7 @@ import com.echoledger.mobile.calls.DiscardLaterWorker
 import com.echoledger.mobile.capture.ICallListener
 import com.echoledger.mobile.capture.ICaptureHelper
 import com.echoledger.mobile.testsupport.AppTest
+import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.tile.TileTrampolineActivity
 import kotlinx.coroutines.runBlocking
@@ -1489,5 +1490,125 @@ class RecordingServiceTest : AppTest() {
         val handedOn = "if (!stillWanted()) thread(name = \"el-late-session\") { lateCaptionSession(session.id, id, session.discarded) }"
         assertTrue(source.contains(handedOn))
         assertTrue(source.contains("session.serverSessionId = outcome.sessionId\n        if (!stillWanted()) return"))
+    }
+
+    // ---- CA-A9: captions on launch day ------------------------------------------------------------------------------
+
+    /** A provider's stream that refuses as AssemblyAI does when its minute is full (an Error, then close 1008). */
+    private fun busyAssemblyAi() = mockwebserver3.MockResponse.Builder().webSocketUpgrade(
+        object : okhttp3.WebSocketListener() {
+            override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
+                webSocket.send("""{"type":"Error","error_code":1008,"error":"Unauthorized Connection: Too many concurrent sessions"}""")
+                webSocket.close(1008, "Unauthorized Connection: Too many concurrent sessions")
+            }
+        }
+    ).build()
+
+    /**
+     * Through the service's own captions: AssemblyAI refusing the start as busy is never a failure. "Starting…" while
+     * each new token's stream is tried again; after a refusal and its two retries the token asks for Soniox, whose
+     * stream gets its configuration first, then the audio, gives the lines, and is reported as Soniox's.
+     */
+    @Test
+    fun `captions refused as busy start again with new tokens, then on Soniox, saying Starting and never a failure`() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        toneMicrophone()
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
+        runBlocking {
+            app.pairLocally(server)
+            app.graph.settings.update { it.copy(serverApiVersion = "2.0.0", captionsEnabled = true) }
+        }
+        val before = RecordingService.capacityPlan
+        RecordingService.capacityPlan = { com.echoledger.mobile.net.SttCapacity.Plan(firstWaitsMs = listOf(100L, 200L, 300L, 400L)) }
+        val provider = mockwebserver3.MockWebServer()
+        val sonioxText = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val sonioxAudio = java.util.concurrent.atomic.AtomicInteger()
+        repeat(3) { provider.enqueue(busyAssemblyAi()) }
+        provider.enqueue(
+            mockwebserver3.MockResponse.Builder().webSocketUpgrade(
+                object : okhttp3.WebSocketListener() {
+                    override fun onMessage(webSocket: okhttp3.WebSocket, text: String) {
+                        sonioxText += text
+                        if (sonioxText.size == 1) {
+                            webSocket.send(
+                                """{"tokens":[{"text":"Salaam","is_final":true,"start_ms":0,"end_ms":400},{"text":"<end>","is_final":true}]}"""
+                            )
+                        }
+                    }
+
+                    override fun onMessage(webSocket: okhttp3.WebSocket, bytes: okio.ByteString) {
+                        sonioxAudio.incrementAndGet()
+                    }
+                }
+            ).build()
+        )
+        provider.start()
+        val ws = provider.url("/").toString().replaceFirst("http", "ws")
+        val opened = """{"session":${com.echoledger.mobile.testsupport.ServerFixtures.libraryItem(
+            com.echoledger.mobile.testsupport.ServerFixtures.SESSION_ID
+        )},"recordings":[],"required_artifacts":["primary"]}"""
+        server.on("POST", "/api/sessions", com.echoledger.mobile.testsupport.FakeServer.json(201, opened))
+        server.on("POST", "/api/stt/token") { request ->
+            val body = request.body?.utf8().orEmpty()
+            com.echoledger.mobile.testsupport.FakeServer.json(
+                200,
+                if (body.contains("\"fallback\":\"soniox\"")) {
+                    com.echoledger.mobile.testsupport.ServerFixtures.sonioxGrants(wsUrl = ws + "soniox")
+                } else {
+                    com.echoledger.mobile.testsupport.ServerFixtures.assemblyAiGrants(listOf("me"), emptyList(), wsUrl = ws + "assemblyai")
+                }
+            )
+        }
+        server.on("POST", "/api/usage", com.echoledger.mobile.testsupport.FakeServer.json(201, """{"report":{},"usage":{}}"""))
+        val notices = java.util.concurrent.CopyOnWriteArrayList<String?>()
+        try {
+            val service = created()
+            startVoiceNote(service, startId = 1)
+            service.onPillEvent(PillEvent.ToggleCaptions)
+            try {
+                pumpUntil("Soniox's stream to take the audio and give its line") {
+                    // The main looper's clock moves on, so the waits between the starts run out.
+                    org.robolectric.shadows.ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    notices += RecordingService.captionFeed.value.notice
+                    sonioxAudio.get() > 0 && RecordingService.captionFeed.value.lines.any { it.text == "Salaam" }
+                }
+            } catch (e: AssertionError) {
+                val log = java.io.File(app.filesDir, "capture-log.txt").takeIf { it.exists() }?.readText().orEmpty().takeLast(3_000)
+                throw AssertionError(
+                    "tokens ${server.requestsTo("POST", "/api/stt/token").size}, streams ${provider.requestCount}, " +
+                        "Soniox frames ${sonioxText.size} audio ${sonioxAudio.get()}, lines ${RecordingService.captionFeed.value.lines}, " +
+                        "notices ${notices.toSet()}, paths ${server.requests.map { it.url.encodedPath }}\n$log",
+                    e
+                )
+            }
+            val tokens = server.requestsTo("POST", "/api/stt/token").map { it.body?.utf8().orEmpty() }
+            assertEquals(4, tokens.size)
+            assertTrue(tokens.all { it.contains("\"protocols\":[\"soniox_rt\"]") })
+            assertEquals(
+                "a refusal, its two retries, then the ask for Soniox",
+                listOf(false, false, false, true),
+                tokens.map { it.contains("\"fallback\":\"soniox\"") }
+            )
+            assertTrue("its configuration first", sonioxText.first().contains("stt-rt-v5"))
+            assertTrue("Starting… while it waited: ${notices.toSet()}", "Starting…" in notices)
+            assertFalse("never the unavailable line", notices.any { it == "Captions aren't available right now. Your recording is safe." })
+            pumpUntil("the line to go once Soniox's stream started") { RecordingService.captionFeed.value.notice == null }
+
+            service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_STOP, from = "test"), 0, 2)
+            pumpUntil("the recording to end") { !RecordingService.isRecording }
+            // Each stream's time, queued or already sent: the refused ones as AssemblyAI's, Soniox's as its own.
+            fun reported(): List<Pair<String, String>> =
+                com.echoledger.mobile.net.UsageQueue.of(app).all().map { it.provider to it.useCase } +
+                    server.requestsTo("POST", "/api/usage").map { request ->
+                        val body = kotlinx.serialization.json.Json.parseToJsonElement(request.body?.utf8().orEmpty()).toString()
+                        (if (body.contains("\"provider\":\"soniox\"")) "soniox" else "assemblyai") to "live_captions"
+                    }
+            pumpUntil("Soniox's stream to be reported") { ("soniox" to "live_captions") in reported() }
+            assertEquals("Soniox's stream once, as Soniox's", 1, reported().count { it.first == "soniox" })
+            assertTrue(reported().all { it.second == "live_captions" })
+        } finally {
+            RecordingService.capacityPlan = before
+            provider.close()
+        }
     }
 }
