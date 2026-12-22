@@ -2,22 +2,28 @@
 
 declare(strict_types=1);
 
+use Anthropic\Client;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Filament\Admin\Pages\Settings;
 use App\Jobs\MakeTranscriptViewsJob;
+use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
 use App\Services\TranscriptEditor;
+use App\Services\Views\ClaudeTranscriptConverter;
 use App\Services\Views\SoundCheck;
 use App\Services\Views\TranscriptConverter;
 use App\Services\Views\TranscriptViews;
 use Filament\Facades\Filament;
+use GuzzleHttp\Exception\NetworkTimeoutException;
+use GuzzleHttp\Psr7\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
+use Psr\Http\Message\RequestInterface;
 use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -215,6 +221,37 @@ describe('the usage row of a run', function () {
         app(TranscriptViews::class)->make($call);
 
         expect(UsageLedgerEntry::query()->where('use_case', 'show_as')->count())->toBe(0)
+            ->and($call->fresh()->meta['views']['status'])->toBe('failed');
+    });
+
+    it('counts a request that timed out once, as the job\'s lost try, and keeps nothing of its own worst case', function () {
+        // The real converter, with Anthropic timing out after the request went out: it may be billed (PaidCall).
+        $converter = new class(app(CredentialVault::class), app(SettingsRepository::class)) extends ClaudeTranscriptConverter
+        {
+            public int $sent = 0;
+
+            protected function client(string $key): Client
+            {
+                return new Client(apiKey: $key, requestOptions: ['middleware' => [function (RequestInterface $request): Response {
+                    $this->sent++;
+
+                    throw new NetworkTimeoutException('Operation timed out', $request);
+                }]]);
+            }
+        };
+        app()->instance(TranscriptConverter::class, $converter);
+        $call = viewsLimitsCall($this);
+        $session = CaptureSession::query()->withoutGlobalScopes()->findOrFail($call->capture_session_id);
+
+        (new MakeTranscriptViewsJob($call->id))->handle(app(TranscriptViews::class));
+
+        $row = UsageLedgerEntry::query()->withoutGlobalScopes()->where('use_case', 'show_as')->sole();
+        expect($converter->sent)->toBe(1)
+            ->and($row->report_id)->toStartWith('lost/')
+            ->and($row->only(['user_id', 'workspace_id', 'capture_session_id']))->toBe(['user_id' => $session->user_id, 'workspace_id' => $session->workspace_id, 'capture_session_id' => $session->id])
+            ->and((float) $row->cost_usd)->toBeGreaterThan(0.0)
+            // It counts against the workspace's views budget as a run does.
+            ->and(TranscriptViews::spentThisMonth((int) $session->workspace_id))->toEqualWithDelta((float) $row->cost_usd, 1e-9)
             ->and($call->fresh()->meta['views']['status'])->toBe('failed');
     });
 });
