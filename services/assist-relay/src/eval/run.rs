@@ -156,6 +156,7 @@ impl Runner {
             iat: now,
             exp: now + 900,
             jti: Some(format!("eval-{}", case.id)),
+            role: None,
         }
     }
 

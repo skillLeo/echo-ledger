@@ -1,4 +1,16 @@
-# Live Assist contract — revision 1.10.3 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22)
+# Live Assist contract — revision 1.10.4 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22)
+
+1.10.4 (V23-33, Show on my phone, the relay part; built on 1.10.3): the person's signed-in phone follows their running
+session read-only, as a calm second screen with larger text. The desktop offers it with `companion_offer` (relay
+`ready.features` lists `companion`) and hears `companion` when the phone joins or leaves. The phone connects to the
+same relay address with a companion token: the relay token's claims for the session, the same user and workspace,
+and `role: "companion"` (see "Relay token"). It gets `companion_ready`, then the card's answers, chips' results and
+hints at the same moment as the desktop, and `companion_end` when the session ends or the desktop stops it. It may
+press Help me now and the chips while the desktop allows it (`allow_companion_actions`, on by default), never send
+audio, context or screen pictures; one phone at a time; no model cost and no usage of its own. Details:
+services/assist-relay/PROTOCOL.md "The phone's view". The server mints the companion token (a server item of its
+own); the phone and desktop builds follow. Additions only: a relay token without `role` and an app that never sends
+`companion_offer` see no change.
 
 1.10.3 (CA-A9, speech-to-text capacity on launch day; built on 1.10.2): the recording's captions a Call Assistant
 session listens to, and a practice's speech, come from `POST /api/stt/token` (docs/API.md 2.0.0-ba). Past AssemblyAI's
@@ -644,6 +656,9 @@ admin's token has every tier and feature, a large `screen_looks_left`, and no `d
 Since 1.10.1 `budget.light_at_cents`: the month's Light line in US cents left (config/assist.php `light_from`, 0.9, of
 the live budget spent), at or below which the relay runs the deep jobs on Light and sends `budget_light`; HTTP mode
 switches at the same point (1.10.0). None in Practice, on a plan with no tier above Light (Free), or for the super admin.
+Since 1.10.4 `role`: `"companion"` for the phone's view of a running session (below); absent for the session's own
+token; any other value is refused. A companion token carries the session's `sid`, `sub` and `ws`; the relay reads
+none of its plan or budget claims and never lets it run or take over the session.
 
 ## WebSocket (relay)
 
@@ -773,6 +788,32 @@ Rules: a suggestion is never triggered from the `me` channel; a speculative star
 like a question (≥ 128 ms of silence) is cancelled and restarted if they keep talking within 700 ms; a balanced draft
 is replaced by its upgrade only if the person has not started speaking; captions never stop when the budget runs out.
 The relay's own draft of these messages is `services/assist-relay/PROTOCOL.md`; this file wins where they differ.
+
+### Show on my phone (since 1.10.4, V23-33)
+
+- **Desktop:** `companion_offer` `{"on": true, "allow_companion_actions": true}` (both default `true`) once the person
+  chooses Show on my phone, only to a relay whose `ready.features` lists `companion`. Answer and updates: `companion`
+  `{"offered", "connected"}`, also when the phone joins or leaves and after `ready` on a reconnect. `on: false`
+  closes the phone's view. The offer lasts the session.
+- **Phone:** connects to `relay.url` with its companion token (`Authorization: Bearer`, or the first-message `auth`).
+  Refused: `409 session_not_live` (close `4404`) when the session isn't running, `403 wrong_session` (close `4403`)
+  for another person's or another workspace's session, `error companion_not_offered` (`fatal`, `retry: true`, close
+  `4404`) before the desktop offers it. Then `companion_ready` (`session_id`, `mode`, `practice`, `actions`,
+  `rewrites`, `key_words`, `expires_at`), the card as it is when it joins mid-call (the latest answer's start, its
+  words or screen help's Say sentences and answer so far, its end, and a `better_ready` offered for it; nothing after
+  a SKIP or an error), and from then on `suggestion_start`, `token`, `suggestion_end`, `skip`, `better_ready`,
+  `new_question`, `upgrade_hint`, `notice`, `mode_changed`, `say_delta`, `screen_answer` (never its `edits`: they
+  come from the person's own files and only the desktop applies them), the practice messages, and a failed
+  suggestion's `error`, in the same moment as the desktop. A phone 512 messages behind is let go (`companion`
+  `connected: false` to the desktop, its socket closed within about 2 s); it reconnects.
+- **The phone sends** `token_refresh` with its next companion token; while `actions` is on `help_now`, the rewrites
+  and `go_deeper` (as the desktop's, charged the same; errors about them go to the phone); nothing else
+  (`companion_read_only`). `companion_actions {"allowed"}` when the desktop changes it; `companion_actions_off`,
+  `companion_desktop_away` (`retry: true`) when a press can't run.
+- **Closing:** `companion_end` (`session_ended`, or `stopped` by the desktop), then close `4410` (don't reconnect);
+  a newer phone replaces an older one (`4409`); an expired companion token closes `4401` (join again with a new
+  one); a relay restart `1012`.
+- **Cost:** none of its own: no model call, no usage row, no assist time.
 
 ### Screen help (since 1.9.0-t)
 
