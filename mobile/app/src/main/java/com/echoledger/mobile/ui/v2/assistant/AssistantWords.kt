@@ -32,6 +32,11 @@ object AssistantWords {
     fun whenOf(iso: String, locale: Locale, is24: Boolean, zone: ZoneId = ZoneId.systemDefault()): String? =
         PrepRules.epochOf(iso)?.let { whenOf(it, locale, is24, zone) }
 
+    /** "22 Dec" in the screen's language with 0-9 digits, in this phone's time zone; null when it can't be read. */
+    fun dayOf(iso: String, locale: Locale, zone: ZoneId = ZoneId.systemDefault()): String? = PrepRules.epochOf(iso)?.let {
+        LibraryModel.latinDigits(Instant.ofEpochMilli(it).atZone(zone).format(DateTimeFormatter.ofPattern("d MMM", locale)))
+    }
+
     /** A prep's time as the hub shows it. */
     @Composable
     fun whenOf(iso: String): String? {
@@ -46,6 +51,7 @@ object AssistantWords {
         AssistHub.Start.NotSetUp -> res.getString(R.string.v2_assist_error_not_set_up)
         AssistHub.Start.UpdateApp -> res.getString(R.string.v2_assist_error_update_app)
         AssistHub.Start.CantConnect -> res.getString(R.string.v2_assist_error_cant_connect)
+        AssistHub.Start.CaptionsOff -> res.getString(R.string.v2_assist_captions_off)
         is AssistHub.Start.Refused -> own(res, result.words)
         is AssistHub.Start.Failed -> own(res, result.words)
     }
