@@ -63,9 +63,9 @@ class RelayHealth
     }
 
     /**
-     * True when the relay set now takes a phone's token (V23-33): its last report, under a minute old (asking it now if
-     * needed), names contract 1.10.5 or newer, or names no contract and lists the `companion` feature. A named contract
-     * decides: a 1.10.4 relay knows the phone's view yet refuses the phone's audience. An older relay would refuse the
+     * True when the relay set now takes a phone's token (V23-33, docs/API_ASSIST.md 1.10.5): its last report, under a
+     * minute old (asking it now if needed), lists the `companion` feature and, when it names a contract, names 1.10.5 or
+     * newer (a 1.10.4 relay knows the phone's view yet refuses the phone's audience). Anything else would refuse the
      * phone's token anyway: the phone hears so from the server instead.
      */
     public function offersCompanion(): bool
@@ -74,11 +74,9 @@ class RelayHealth
             return false;
         }
         $report = $this->recent() ?? $this->check();
-        if ($report['contract'] !== null) {
-            return version_compare($report['contract'], self::COMPANION_CONTRACT, '>=');
-        }
 
-        return in_array(self::COMPANION_FEATURE, $report['features'], true);
+        return in_array(self::COMPANION_FEATURE, $report['features'], true)
+            && ($report['contract'] === null || version_compare($report['contract'], self::COMPANION_CONTRACT, '>='));
     }
 
     /**

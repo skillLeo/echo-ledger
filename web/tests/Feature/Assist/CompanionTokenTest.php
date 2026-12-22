@@ -200,7 +200,9 @@ it('answers 409 companion_not_offered from a relay that does not say it knows th
     // A relay before 1.10.4 reports its version only.
     app(RelayHealth::class)->record(['ok' => true, 'version' => '1.0.2']);
     $api->postJson('/api/assist/companion')->assertStatus(409)->assertJsonPath('code', 'companion_not_offered');
-    foreach ([['contract' => '1.10.3'], ['contract' => '1.9.9'], ['features' => ['screen_help']], ['contract' => 'later'], ['features' => 'companion']] as $report) {
+    // A newer contract without the feature (the phone's view turned off there), or the feature with an older contract.
+    foreach ([['contract' => '1.10.3'], ['contract' => '1.9.9'], ['features' => ['screen_help']], ['contract' => 'later'], ['features' => 'companion'],
+        ['contract' => '1.10.5'], ['contract' => '2.0.0', 'features' => ['screen_help']], ['contract' => '1.10.3', 'features' => ['companion']]] as $report) {
         companionRelay($report);
         $api->postJson('/api/assist/companion')->assertStatus(409)->assertJsonPath('code', 'companion_not_offered');
     }
@@ -208,7 +210,8 @@ it('answers 409 companion_not_offered from a relay that does not say it knows th
     cache()->flush();
     $api->postJson('/api/assist/companion')->assertStatus(409)->assertJsonPath('code', 'companion_not_offered');
 
-    foreach ([['contract' => '1.10.5'], ['contract' => '1.10.12'], ['contract' => '1.11.0'], ['contract' => '2.0.0'], ['features' => ['screen_help', 'companion']]] as $report) {
+    foreach (['1.10.5', '1.10.12', '1.11.0', '2.0.0', null] as $contract) {
+        $report = ['contract' => $contract, 'features' => ['screen_help', 'companion']];
         companionRelay($report);
         expect(relayClaims((string) $api->postJson('/api/assist/companion')->assertOk()->json('relay.token'))['role'])->toBe('companion');
     }
