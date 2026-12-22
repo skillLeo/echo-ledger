@@ -12,16 +12,24 @@
 //! - clean shutdown: SIGTERM with every session open; each app gets close 1012 and the relay exits 0 in time;
 //! - nothing anyone said in the relay's log, and no suggestion that no question asked for.
 //!
+//! `--launch` runs the sessions as launch day has them, everything on: the plans' tokens as the server mints them
+//! (Free, Pro, Business, and Pro past the month's Light line), every app declaring `upgrade_hint`, a Go deeper after the
+//! last question (Standard on Pro, Best on Business, Light past the line, `upgrade_hint` and nothing started on Free),
+//! and the person's phone following every other session (Show on my phone). It adds Go deeper's first word, the
+//! phone's first word against the desktop's, the upgrade lines and the Light notices to the targets.
+//!
 //!   cargo build --release
 //!   target/release/assist-relay-loadtest                      # 50 sessions, 8 questions each
 //!   target/release/assist-relay-loadtest --sessions 200 --questions 5
+//!   target/release/assist-relay-loadtest --launch --relay-threads 2
 //!
 //! Options: --sessions N, --questions N, --modes fast,balanced,deep, --think-ms N (pause between questions),
 //! --ramp-ms N (connects spread over this long), --relay PATH (the relay binary; default: next to this one),
-//! --relay-threads N (the relay's worker threads, e.g. 2 for a 2-vCPU VPS).
+//! --relay-threads N (the relay's worker threads, e.g. 2 for a 2-vCPU VPS), --launch (everything on; `--modes` then
+//! follows the plans).
 //! Exit code 0 when every target passes. Unix only (resident memory from `ps`, SIGTERM from `kill`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::io::{BufRead, BufReader};
@@ -32,7 +40,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use assist_relay::auth::{AUDIENCE, BudgetClaim, Claims, TokenSigner};
+use assist_relay::auth::{AUDIENCE, BudgetClaim, Claims, ROLE_COMPANION, TokenSigner};
 use assist_relay::config::Secret;
 use assist_relay::domain::{Mode, Plan};
 use assist_relay::time::unix_now;
@@ -71,6 +79,11 @@ fn ttft_target_ms(mode: &str) -> Option<f64> {
     }
 }
 const OVERHEAD_P95_TARGET_MS: f64 = 30.0;
+/// Go deeper's first word, p50, mocked: L9's Deep target.
+const DEEPER_P50_TARGET_MS: f64 = 3000.0;
+/// The phone's first word after the desktop's, p95: the same budget as the relay's own overhead (the relay sends both
+/// together, so anything more is a delay of the phone's own).
+const PHONE_LAG_P95_TARGET_MS: f64 = 30.0;
 /// The relay waits up to 5 s for sessions to close after SIGTERM.
 const SHUTDOWN_TARGET: Duration = Duration::from_secs(6);
 
@@ -83,6 +96,8 @@ struct Options {
     relay: PathBuf,
     /// The relay's worker threads (`TOKIO_WORKER_THREADS`), to approximate a small VPS; default: one per core.
     relay_threads: Option<u64>,
+    /// Everything on, as launch day has it (`Profile::LAUNCH`).
+    launch: bool,
 }
 
 fn options() -> Result<Options, String> {
@@ -94,6 +109,7 @@ fn options() -> Result<Options, String> {
         ramp: Duration::from_millis(2000),
         relay: std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("assist-relay"),
         relay_threads: None,
+        launch: false,
     };
     let mut args = std::env::args().skip(1);
     while let Some(flag) = args.next() {
@@ -107,6 +123,7 @@ fn options() -> Result<Options, String> {
             "--ramp-ms" => o.ramp = Duration::from_millis(number(value()?)?),
             "--relay" => o.relay = PathBuf::from(value()?),
             "--relay-threads" => o.relay_threads = Some(number(value()?)?),
+            "--launch" => o.launch = true,
             _ => return Err(format!("unknown option {flag}")),
         }
     }
@@ -127,9 +144,59 @@ fn run_secret() -> String {
     digest.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn token(signer: &TokenSigner, session: &str) -> String {
+/// A session's plan, as its token and settings carry it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Profile {
+    /// The plan's original run: an Ultra token without the plan rules, the mode from `--modes`.
+    Classic,
+    /// Free: Fast only and no Go deeper (`upgrade_hint` `tier_locked`, nothing started).
+    Free,
+    /// Pro: Fast and Balanced, Go deeper on Standard (Claude Sonnet 5.5), 30 units a month.
+    Pro,
+    /// Business: every mode, Go deeper on Best (Claude Opus 5.5), 100 units a month.
+    Business,
+    /// Pro past the month's Light line (90 % of the budget spent): Fast with `notice budget_light` after `ready`, and
+    /// Go deeper on Light, quietly.
+    ProPastLight,
+}
+
+impl Profile {
+    const LAUNCH: [Profile; 4] = [Profile::Free, Profile::Pro, Profile::Business, Profile::ProPastLight];
+
+    fn name(self) -> &'static str {
+        match self {
+            Profile::Classic => "classic",
+            Profile::Free => "free",
+            Profile::Pro => "pro",
+            Profile::Business => "business",
+            Profile::ProPastLight => "pro past the Light line",
+        }
+    }
+
+    /// The mode the app asks for, and the one that runs (its target applies).
+    fn modes(self) -> (&'static str, &'static str) {
+        match self {
+            Profile::Classic | Profile::Free => ("fast", "fast"),
+            Profile::Pro => ("balanced", "balanced"),
+            Profile::Business => ("deep", "deep"),
+            Profile::ProPastLight => ("balanced", "fast"),
+        }
+    }
+
+    /// The Go deeper tier the app asks for, and the model it must run on (none: `upgrade_hint` and nothing starts).
+    fn deeper(self) -> (&'static str, Option<&'static str>) {
+        match self {
+            Profile::Classic | Profile::Free => ("standard", None),
+            Profile::Pro => ("standard", Some("claude-sonnet-5-5")),
+            Profile::Business => ("best", Some("claude-opus-5-5")),
+            Profile::ProPastLight => ("best", Some("claude-haiku-5-5")),
+        }
+    }
+}
+
+fn claims(session: &str, profile: Profile) -> Claims {
     let now = unix_now();
-    signer.sign(&Claims {
+    let mut claims = Claims {
         iss: "echoledger".into(),
         aud: AUDIENCE.into(),
         sub: format!("user-{session}"),
@@ -149,7 +216,39 @@ fn token(signer: &TokenSigner, session: &str) -> String {
         exp: now + 900,
         jti: Some(format!("load-{session}-{now}")),
         role: None,
-    })
+    };
+    let tiers = |names: &[&str]| Some(names.iter().map(|t| (*t).to_owned()).collect());
+    match profile {
+        Profile::Classic => {}
+        Profile::Free => {
+            claims.plan = Plan::Free;
+            claims.modes = vec![Mode::Fast];
+            claims.models = vec!["claude-haiku-5-5".into(), "openai/gpt-oss-120b".into()];
+            claims.budget = BudgetClaim { seconds_left: 1_800, cents_left: 2_000, light_at_cents: None };
+        }
+        Profile::Pro | Profile::ProPastLight => {
+            claims.plan = Plan::Pro;
+            claims.modes = vec![Mode::Fast, Mode::Balanced];
+            claims.tiers = tiers(&["light", "standard"]);
+            claims.deeper_left = Some(30.0);
+            claims.budget = if profile == Profile::Pro {
+                BudgetClaim { seconds_left: 36_000, cents_left: 100_000, light_at_cents: Some(10_000) }
+            } else {
+                BudgetClaim { seconds_left: 36_000, cents_left: 1_000, light_at_cents: Some(1_000) }
+            };
+        }
+        Profile::Business => {
+            claims.tiers = tiers(&["light", "standard", "best"]);
+            claims.deeper_left = Some(100.0);
+            claims.budget = BudgetClaim { seconds_left: 36_000, cents_left: 100_000, light_at_cents: Some(10_000) };
+        }
+    }
+    claims
+}
+
+/// The same person's phone following the session (V23-33): the session's claims with the companion role.
+fn phone_claims(desktop: &Claims) -> Claims {
+    Claims { role: Some(ROLE_COMPANION.to_owned()), jti: Some(format!("phone-{}-{}", desktop.sid, desktop.iat)), ..desktop.clone() }
 }
 
 /// The relay's resident memory in KiB.
@@ -164,7 +263,13 @@ fn free_port() -> std::io::Result<SocketAddr> {
 
 /// One answered question.
 struct Sample {
+    /// The mode (or, with `--launch`, the plan and the mode that runs).
+    group: String,
+    /// The mode whose first-word target applies.
     mode: String,
+    suggestion_id: String,
+    /// When its first word reached the desktop.
+    first_at: Instant,
     /// Sending `turn_final` -> the first `token`, on the app's clock.
     ttft_ms: f64,
     /// The relay's `latency.relay_overhead_ms`.
@@ -174,13 +279,37 @@ struct Sample {
     total_ms: f64,
 }
 
+/// One Go deeper (`--launch`): pressed after the last answer.
+struct DeeperSample {
+    profile: Profile,
+    suggestion_id: String,
+    /// Sending `go_deeper` -> its first `token`, on the app's clock.
+    ttft_ms: f64,
+    first_at: Instant,
+}
+
+/// The phone following a session (`--launch`): when each answer's first word reached it, and how it was closed.
+#[derive(Default)]
+struct PhoneResult {
+    ready: bool,
+    first: HashMap<String, Instant>,
+    errors: Vec<String>,
+    close_code: Option<u16>,
+}
+
 #[derive(Default)]
 struct SessionResult {
     ready: bool,
     samples: Vec<Sample>,
+    deeper: Vec<DeeperSample>,
     errors: Vec<String>,
     unexpected: u64,
     close_code: Option<u16>,
+    /// `upgrade_hint` and `notice budget_light` messages the desktop got.
+    hints: Vec<String>,
+    light_notices: u64,
+    phone_task: Option<tokio::task::JoinHandle<PhoneResult>>,
+    phone: Option<PhoneResult>,
 }
 
 fn percentile(values: &mut [f64], p: f64) -> f64 {
@@ -220,6 +349,9 @@ async fn send(socket: &mut Socket, value: Value) -> Result<(), String> {
 struct Run {
     addr: SocketAddr,
     token: String,
+    /// The phone's token when a phone follows this session (`--launch`).
+    phone_token: Option<String>,
+    profile: Profile,
     session: String,
     mode: String,
     questions: usize,
@@ -231,7 +363,7 @@ struct Run {
 async fn run_session(run: Run, all_done: Arc<Barrier>, mut stopping: watch::Receiver<bool>) -> SessionResult {
     let mut result = SessionResult::default();
     tokio::time::sleep(run.start_after).await;
-    let mut socket = match connect(&run).await {
+    let mut socket = match connect(run.addr, &run.token).await {
         Ok(socket) => socket,
         Err(error) => {
             result.errors.push(format!("{}: {error}", run.session));
@@ -255,12 +387,70 @@ async fn run_session(run: Run, all_done: Arc<Barrier>, mut stopping: watch::Rece
             Err(_) => break,
         }
     }
+    if let Some(task) = result.phone_task.take() {
+        result.phone = Some(task.await.unwrap_or_default());
+    }
     result
 }
 
-async fn connect(run: &Run) -> Result<Socket, String> {
-    let mut request = format!("ws://{}/v1/assist", run.addr).into_client_request().map_err(|e| e.to_string())?;
-    let bearer = format!("Bearer {}", run.token).parse().map_err(|_| "header".to_owned())?;
+/// The phone: joins with its companion token, then notes when each answer's first word arrives, until the relay
+/// closes it.
+async fn run_phone(addr: SocketAddr, token: String) -> PhoneResult {
+    let mut result = PhoneResult::default();
+    let mut socket = match connect(addr, &token).await {
+        Ok(socket) => socket,
+        Err(error) => {
+            result.errors.push(format!("phone: {error}"));
+            return result;
+        }
+    };
+    loop {
+        match receive(&mut socket, Duration::from_secs(120)).await {
+            Ok(Frame::Json(message)) => match message["type"].as_str() {
+                Some("companion_ready") => result.ready = true,
+                Some("token") => {
+                    let id = message["suggestion_id"].as_str().unwrap_or_default().to_owned();
+                    result.first.entry(id).or_insert_with(Instant::now);
+                }
+                Some("error") => result.errors.push(format!("phone: error {}", message["code"])),
+                _ => {}
+            },
+            Ok(Frame::Closed(code)) => {
+                result.close_code = Some(code);
+                return result;
+            }
+            Err(error) => {
+                result.errors.push(format!("phone: {error}"));
+                return result;
+            }
+        }
+    }
+}
+
+/// Counts the lines the plan rules send (`upgrade_hint`, `notice budget_light`).
+fn observe(message: &Value, result: &mut SessionResult) {
+    match message["type"].as_str() {
+        Some("upgrade_hint") => result.hints.push(message["code"].as_str().unwrap_or_default().to_owned()),
+        Some("notice") if message["code"] == "budget_light" => result.light_notices += 1,
+        _ => {}
+    }
+}
+
+/// The desktop's own lines until `wanted` arrives (`companion` status updates for the phone), counted as they pass.
+async fn until(socket: &mut Socket, wanted: impl Fn(&Value) -> bool, result: &mut SessionResult) -> Result<Value, String> {
+    loop {
+        match receive(socket, Duration::from_secs(10)).await? {
+            Frame::Json(message) if wanted(&message) => return Ok(message),
+            Frame::Json(message) if message["type"] == "error" => return Err(format!("error {}", message["code"])),
+            Frame::Json(message) => observe(&message, result),
+            Frame::Closed(code) => return Err(format!("closed {code}")),
+        }
+    }
+}
+
+async fn connect(addr: SocketAddr, token: &str) -> Result<Socket, String> {
+    let mut request = format!("ws://{addr}/v1/assist").into_client_request().map_err(|e| e.to_string())?;
+    let bearer = format!("Bearer {token}").parse().map_err(|_| "header".to_owned())?;
     request.headers_mut().insert("authorization", bearer);
     // No Nagle on the app side either, as the apps should: the partial and the final go out back to back.
     let (socket, _) = tokio_tungstenite::connect_async_with_config(request, None, true).await.map_err(|e| format!("connect: {e}"))?;
@@ -268,26 +458,41 @@ async fn connect(run: &Run) -> Result<Socket, String> {
 }
 
 async fn converse(run: &Run, socket: &mut Socket, result: &mut SessionResult) -> Result<(), String> {
-    match receive(socket, Duration::from_secs(10)).await? {
-        Frame::Json(ready) if ready["type"] == "ready" => result.ready = true,
+    let features = match receive(socket, Duration::from_secs(10)).await? {
+        Frame::Json(ready) if ready["type"] == "ready" => {
+            result.ready = true;
+            ready["features"].as_array().cloned().unwrap_or_default()
+        }
         Frame::Json(other) => return Err(format!("first message {}", other["type"])),
         Frame::Closed(code) => return Err(format!("closed {code} before ready")),
-    }
+    };
     let cv = format!("Built and ran the {CV_MARKER} service: refunds, payouts, fraud checks and reports. ").repeat(60);
     send(
         socket,
         json!({"type": "context_update", "seq": 1,
             "brief": {"meeting_type": "interview", "title": "Backend developer", "counterpart": "Sara", "company": "Acme",
                       "goals": "Show the payments work", "to_discuss": "Notice period, start date"},
-            "settings": {"mode": run.mode, "hint_level": "outline", "language_help": "off"},
+            "settings": {"mode": run.mode, "hint_level": "outline", "language_help": "off", "deeper": run.profile.deeper().0,
+                         "app_features": ["upgrade_hint"]},
             "documents": [{"id": "cv", "title": "CV", "text": cv}],
             "memory": "Second round; the role is remote.",
             "facts": [{"id": "f1", "text": "Me: four years of backend work"}]}),
     )
     .await?;
+    let mut seq = 1u64;
+    if let Some(phone_token) = &run.phone_token {
+        // Show on my phone: the desktop offers the session, the phone joins, the desktop hears it.
+        if !features.contains(&json!("companion")) {
+            return Err("the relay has no companion feature".into());
+        }
+        seq += 1;
+        send(socket, json!({"type": "companion_offer", "seq": seq})).await?;
+        until(socket, |m| m["type"] == "companion" && m["offered"] == true, result).await?;
+        result.phone_task = Some(tokio::spawn(run_phone(run.addr, phone_token.clone())));
+        until(socket, |m| m["type"] == "companion" && m["connected"] == true, result).await?;
+    }
     // Let the context settle (and the cache warm) before the first question, as a real call does.
     tokio::time::sleep(Duration::from_millis(500)).await;
-    let mut seq = 1u64;
     let mut audio_ms = 10_000u64;
     for q in 0..run.questions {
         let question = QUESTIONS[q % QUESTIONS.len()];
@@ -303,7 +508,7 @@ async fn converse(run: &Run, socket: &mut Socket, result: &mut SessionResult) ->
             "language": "en", "start_ms": audio_ms, "end_ms": audio_ms + 2500});
         let sent_at = Instant::now();
         send(socket, final_turn).await?;
-        let sample = answer(socket, &turn, &run.mode, sent_at, result).await?;
+        let sample = answer(socket, &turn, run, sent_at, result).await?;
         result.samples.push(sample);
         audio_ms += 3000;
         seq += 1;
@@ -323,15 +528,58 @@ async fn converse(run: &Run, socket: &mut Socket, result: &mut SessionResult) ->
                     } else if message["type"] == "error" {
                         return Err(format!("error {}", message["code"]));
                     }
+                    observe(&message, result);
                 }
             }
         }
     }
+    if run.profile != Profile::Classic {
+        seq += 1;
+        go_deeper(socket, run.profile, seq, result).await?;
+    }
+    Ok(())
+}
+
+/// Go deeper on the card's last answer: its first word on the plan's tier, or (Free) the upgrade line and nothing.
+async fn go_deeper(socket: &mut Socket, profile: Profile, seq: u64, result: &mut SessionResult) -> Result<(), String> {
+    send(socket, json!({"type": "go_deeper", "seq": seq})).await?;
+    let sent_at = Instant::now();
+    let Some(model) = profile.deeper().1 else {
+        until(socket, |m| m["type"] == "upgrade_hint", result).await.map(|hint| observe(&hint, result))?;
+        // Nothing starts.
+        let quiet_until = Instant::now() + Duration::from_secs(1);
+        while let Some(left) = quiet_until.checked_duration_since(Instant::now()) {
+            match receive(socket, left).await {
+                Err(_) => break,
+                Ok(Frame::Closed(code)) => return Err(format!("closed {code} after Go deeper")),
+                Ok(Frame::Json(message)) if message["type"] == "suggestion_start" => return Err("Go deeper started on Free".into()),
+                Ok(Frame::Json(message)) => observe(&message, result),
+            }
+        }
+        return Ok(());
+    };
+    let start = until(socket, |m| m["type"] == "suggestion_start", result).await?;
+    if start["kind"] != "deeper" || start["model"] != model {
+        return Err(format!("Go deeper ran {} on {}, not deeper on {model}", start["kind"], start["model"]));
+    }
+    let id = start["suggestion_id"].as_str().unwrap_or_default().to_owned();
+    until(socket, |m| m["type"] == "token" && m["suggestion_id"] == id.as_str(), result).await?;
+    let first_at = Instant::now();
+    let end = until(socket, |m| m["type"] == "suggestion_end" && m["suggestion_id"] == id.as_str(), result).await?;
+    if end["status"] != "done" {
+        return Err(format!("Go deeper ended {}", end["status"]));
+    }
+    result.deeper.push(DeeperSample {
+        profile,
+        suggestion_id: id,
+        ttft_ms: first_at.saturating_duration_since(sent_at).as_secs_f64() * 1000.0,
+        first_at,
+    });
     Ok(())
 }
 
 /// Reads until the suggestion for `turn` ends; the first `token` is the app's first-token time.
-async fn answer(socket: &mut Socket, turn: &str, mode: &str, sent_at: Instant, result: &mut SessionResult) -> Result<Sample, String> {
+async fn answer(socket: &mut Socket, turn: &str, run: &Run, sent_at: Instant, result: &mut SessionResult) -> Result<Sample, String> {
     let mut id: Option<String> = None;
     let mut first: Option<Instant> = None;
     loop {
@@ -357,8 +605,15 @@ async fn answer(socket: &mut Socket, turn: &str, mode: &str, sent_at: Instant, r
                 let shown_ms = latency["end_of_turn_to_first_token_ms"].as_f64().ok_or("no first-token latency")?;
                 let relay_ms = latency["relay_overhead_ms"].as_f64().ok_or("no relay overhead")?;
                 let model_ms = shown_ms - relay_ms;
+                let (group, mode) = match run.profile {
+                    Profile::Classic => (run.mode.clone(), run.mode.clone()),
+                    profile => (format!("{} ({})", profile.name(), profile.modes().1), profile.modes().1.to_owned()),
+                };
                 return Ok(Sample {
-                    mode: mode.to_owned(),
+                    group,
+                    mode,
+                    suggestion_id: id.clone().unwrap_or_default(),
+                    first_at: first,
                     ttft_ms,
                     relay_overhead_ms: latency["relay_overhead_ms"].as_f64().ok_or("no relay overhead")?,
                     app_overhead_ms: ttft_ms - model_ms,
@@ -367,7 +622,7 @@ async fn answer(socket: &mut Socket, turn: &str, mode: &str, sent_at: Instant, r
             }
             Some("skip") if mine => return Err("SKIP for a question".into()),
             Some("error") => return Err(format!("error {}", message["code"])),
-            _ => {}
+            _ => observe(&message, result),
         }
     }
 }
@@ -407,6 +662,113 @@ fn start_relay(path: &PathBuf, addr: SocketAddr, secret: &str, threads: Option<u
         }
     });
     Ok(Relay { child, log, log_reader })
+}
+
+/// The launch profile's own targets: Go deeper on each plan's tier, the upgrade lines, the Light notices, and the
+/// phones (their first words with the desktop's, every answer, and a clean close).
+fn launch_targets(
+    o: &Options,
+    results: &[SessionResult],
+    deepers: &[&DeeperSample],
+    phones: &[&PhoneResult],
+    phone_errors: &[&String],
+) -> bool {
+    let mut pass = true;
+    println!();
+    println!("| Go deeper | Presses | Model | First token p50 ms | First token p95 ms |");
+    println!("|---|---|---|---|---|");
+    for profile in Profile::LAUNCH {
+        let sessions = results.iter().enumerate().filter(|(i, _)| Profile::LAUNCH[i % Profile::LAUNCH.len()] == profile).count();
+        let of: Vec<&&DeeperSample> = deepers.iter().filter(|d| d.profile == profile).collect();
+        let mut ttft: Vec<f64> = of.iter().map(|d| d.ttft_ms).collect();
+        match profile.deeper().1 {
+            None => println!("| {} | {sessions} | none: upgrade_hint | - | - |", profile.name()),
+            Some(model) => println!(
+                "| {} | {} | {model} | {:.1} | {:.1} |",
+                profile.name(),
+                of.len(),
+                percentile(&mut ttft, 50.0),
+                percentile(&mut ttft, 95.0)
+            ),
+        }
+    }
+    println!();
+    println!("| Target | Plan | Result | Pass |");
+    println!("|---|---|---|---|");
+    let free_sessions = (0..o.sessions).filter(|i| Profile::LAUNCH[i % Profile::LAUNCH.len()] == Profile::Free).count();
+    let ran = deepers.len();
+    let expected_runs = o.sessions - free_sessions;
+    let mut deeper_ttft: Vec<f64> = deepers.iter().map(|d| d.ttft_ms).collect();
+    let p50 = percentile(&mut deeper_ttft, 50.0);
+    pass &= line(
+        "Go deeper on the plan's tier (Standard, Best, Light past the line)",
+        &format!("{expected_runs} runs on the right model, p50 <= {DEEPER_P50_TARGET_MS:.0} ms (mocked)"),
+        &format!("{ran} runs, p50 {p50:.1} ms, p95 {:.1} ms", percentile(&mut deeper_ttft, 95.0)),
+        ran == expected_runs && p50 <= DEEPER_P50_TARGET_MS,
+    );
+    let free_hints: usize = results
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| Profile::LAUNCH[i % Profile::LAUNCH.len()] == Profile::Free)
+        .map(|(_, r)| r.hints.iter().filter(|h| *h == "tier_locked").count())
+        .sum();
+    let other_hints: usize = results
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| Profile::LAUNCH[i % Profile::LAUNCH.len()] != Profile::Free)
+        .map(|(_, r)| r.hints.len())
+        .sum();
+    pass &= line(
+        "Free's Go deeper: the upgrade line, nothing started",
+        &format!("{free_sessions} tier_locked, none on the other plans"),
+        &format!("{free_hints} tier_locked; {other_hints} on the other plans"),
+        free_hints == free_sessions && other_hints == 0,
+    );
+    let light: Vec<(bool, u64)> = results
+        .iter()
+        .enumerate()
+        .map(|(i, r)| (Profile::LAUNCH[i % Profile::LAUNCH.len()] == Profile::ProPastLight, r.light_notices))
+        .collect();
+    let past = light.iter().filter(|(past, _)| *past).count();
+    let once = light.iter().filter(|(past, n)| *past && *n == 1).count();
+    let elsewhere: u64 = light.iter().filter(|(past, _)| !*past).map(|(_, n)| n).sum();
+    pass &= line(
+        "The month's Light line: notice budget_light once",
+        &format!("{past} sessions past the line, once each; none elsewhere"),
+        &format!("{once} once; {elsewhere} elsewhere"),
+        once == past && elsewhere == 0,
+    );
+
+    // The phone's first word for each answer against the desktop's.
+    let mut lags = Vec::new();
+    let mut missed = 0usize;
+    for (result, phone) in results.iter().filter_map(|r| r.phone.as_ref().map(|p| (r, p))) {
+        let firsts = result.samples.iter().map(|s| (&s.suggestion_id, s.first_at)).chain(result.deeper.iter().map(|d| (&d.suggestion_id, d.first_at)));
+        for (id, desktop_at) in firsts {
+            match phone.first.get(id) {
+                Some(phone_at) => {
+                    let lag = if *phone_at >= desktop_at {
+                        phone_at.duration_since(desktop_at).as_secs_f64()
+                    } else {
+                        -desktop_at.duration_since(*phone_at).as_secs_f64()
+                    };
+                    lags.push(lag * 1000.0);
+                }
+                None => missed += 1,
+            }
+        }
+    }
+    let joined = phones.iter().filter(|p| p.ready).count();
+    let (lag50, lag95) = (percentile(&mut lags, 50.0), percentile(&mut lags, 95.0));
+    pass &= line(
+        "The phone's first word after the desktop's",
+        &format!("p95 <= {PHONE_LAG_P95_TARGET_MS:.0} ms, every answer"),
+        &format!("{joined} phones, {} answers, {missed} missed, p50 {lag50:.2} ms, p95 {lag95:.2} ms", lags.len()),
+        joined == phones.len() && !phones.is_empty() && missed == 0 && lag95 <= PHONE_LAG_P95_TARGET_MS && phone_errors.is_empty(),
+    );
+    let phone_closes = phones.iter().filter(|p| p.close_code == Some(1012)).count();
+    pass &= line("Phones closed on SIGTERM", &format!("{} x 1012", phones.len()), &format!("{phone_closes} x 1012"), phone_closes == phones.len());
+    pass
 }
 
 fn line(name: &str, target: &str, result: &str, pass: bool) -> bool {
@@ -472,10 +834,14 @@ async fn load(o: Options) -> Result<bool, String> {
     };
 
     println!(
-        "Relay pid {pid} on {addr}: {} sessions, {} questions each, modes {}, think {} ms, ramp {} ms, relay threads {}.",
+        "Relay pid {pid} on {addr}: {} sessions, {} questions each, {}, think {} ms, ramp {} ms, relay threads {}.",
         o.sessions,
         o.questions,
-        o.modes.join(","),
+        if o.launch {
+            "launch profile (Free, Pro, Business, Pro past the Light line; upgrade_hint; Go deeper; a phone on every other session)".to_owned()
+        } else {
+            format!("modes {}", o.modes.join(","))
+        },
         o.think.as_millis(),
         o.ramp.as_millis(),
         o.relay_threads.map_or("one per core".to_owned(), |n| n.to_string())
@@ -486,11 +852,17 @@ async fn load(o: Options) -> Result<bool, String> {
     let mut tasks = Vec::with_capacity(o.sessions);
     for i in 0..o.sessions {
         let session = format!("load-{i:04}");
+        let profile = if o.launch { Profile::LAUNCH[i % Profile::LAUNCH.len()] } else { Profile::Classic };
+        let desktop = claims(&session, profile);
+        // A phone on every other session; the plans take turns, so every plan has sessions with and without one.
+        let phone_token = (o.launch && (i / Profile::LAUNCH.len()).is_multiple_of(2)).then(|| signer.sign(&phone_claims(&desktop)));
         let run = Run {
             addr,
-            token: token(&signer, &session),
+            token: signer.sign(&desktop),
+            phone_token,
+            profile,
             session,
-            mode: o.modes[i % o.modes.len()].clone(),
+            mode: if o.launch { profile.modes().0.to_owned() } else { o.modes[i % o.modes.len()].clone() },
             questions: o.questions,
             think: o.think,
             start_after: o.ramp.mul_f64(i as f64 / o.sessions as f64),
@@ -540,6 +912,9 @@ async fn load(o: Options) -> Result<bool, String> {
         *closes.entry(r.close_code.map_or("none".into(), |c| c.to_string())).or_default() += 1;
     }
     let samples: Vec<&Sample> = results.iter().flat_map(|r| &r.samples).collect();
+    let deepers: Vec<&DeeperSample> = results.iter().flat_map(|r| &r.deeper).collect();
+    let phones: Vec<&PhoneResult> = results.iter().filter_map(|r| r.phone.as_ref()).collect();
+    let phone_errors: Vec<&String> = phones.iter().flat_map(|p| &p.errors).collect();
     let mut relay_overhead: Vec<f64> = samples.iter().map(|s| s.relay_overhead_ms).collect();
     let mut app_overhead: Vec<f64> = samples.iter().map(|s| s.app_overhead_ms).collect();
     let leaked = log.iter().any(|l| l.contains(CV_MARKER) || l.contains(&secret) || QUESTIONS.iter().any(|q| l.contains(q)) || l.contains(REPLY));
@@ -551,8 +926,15 @@ async fn load(o: Options) -> Result<bool, String> {
     println!();
     println!("| Mode | Answers | TTFT p50 ms | TTFT p95 ms | Relay overhead p50 / p95 ms | App-side overhead p50 / p95 ms | Total p50 ms |");
     println!("|---|---|---|---|---|---|---|");
-    for mode in &o.modes {
-        let of: Vec<&&Sample> = samples.iter().filter(|s| &s.mode == mode).collect();
+    let mut groups: Vec<String> = Vec::new();
+    for sample in &samples {
+        if !groups.contains(&sample.group) {
+            groups.push(sample.group.clone());
+        }
+    }
+    groups.sort();
+    for mode in &groups {
+        let of: Vec<&&Sample> = samples.iter().filter(|s| &s.group == mode).collect();
         let mut ttft: Vec<f64> = of.iter().map(|s| s.ttft_ms).collect();
         let mut relay_o: Vec<f64> = of.iter().map(|s| s.relay_overhead_ms).collect();
         let mut app_o: Vec<f64> = of.iter().map(|s| s.app_overhead_ms).collect();
@@ -576,15 +958,17 @@ async fn load(o: Options) -> Result<bool, String> {
     pass &= line(
         "Concurrent sessions",
         &format!("{} sessions, every question answered, no errors", o.sessions),
-        &format!("{ready} ready, {answered}/{expected} answered, {} errors", errors.len()),
-        ready == o.sessions && answered == expected && errors.is_empty(),
+        &format!("{ready} ready, {answered}/{expected} answered, {} errors", errors.len() + phone_errors.len()),
+        ready == o.sessions && answered == expected && errors.is_empty() && phone_errors.is_empty(),
     );
-    for mode in &o.modes {
-        let mut ttft: Vec<f64> = samples.iter().filter(|s| &s.mode == mode).map(|s| s.ttft_ms).collect();
+    for group in &groups {
+        let of: Vec<&&Sample> = samples.iter().filter(|s| &s.group == group).collect();
+        let mut ttft: Vec<f64> = of.iter().map(|s| s.ttft_ms).collect();
         let (p50, p95) = (percentile(&mut ttft, 50.0), percentile(&mut ttft, 95.0));
+        let mode = of.first().map_or(group.as_str(), |s| s.mode.as_str());
         if let Some(target) = ttft_target_ms(mode) {
             pass &= line(
-                &format!("First token, {mode}"),
+                &format!("First token, {group}"),
                 &format!("p50 <= {target:.0} ms (mocked)"),
                 &format!("p50 {p50:.1} ms, p95 {p95:.1} ms"),
                 p50 <= target,
@@ -600,6 +984,9 @@ async fn load(o: Options) -> Result<bool, String> {
         &format!("p95 {app_p95:.2} ms"),
         app_p95 <= OVERHEAD_P95_TARGET_MS,
     );
+    if o.launch {
+        pass &= launch_targets(&o, &results, &deepers, &phones, &phone_errors);
+    }
     let per_session = peak_kib.saturating_sub(idle_kib) as f64 / o.sessions as f64;
     println!(
         "| Memory per session | no target in the plan (reported) | idle {:.1} MiB, {} sessions open {:.1} MiB, peak {:.1} MiB; {per_session:.0} KiB per session | - |",
@@ -632,7 +1019,7 @@ async fn load(o: Options) -> Result<bool, String> {
         &format!("{} ({suggestions_logged} suggestion records checked)", if leaked { "leaked" } else { "0 lines" }),
         !leaked,
     );
-    for error in errors.iter().take(10) {
+    for error in errors.iter().chain(phone_errors.iter()).take(10) {
         println!("error: {error}");
     }
     println!();

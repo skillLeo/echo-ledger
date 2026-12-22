@@ -186,8 +186,9 @@ sudo systemd-analyze security assist-relay        # should rate it "OK" or bette
 journalctl -u assist-relay -n 20 -o cat           # "listening", then "providers_fetched"
 ```
 
-Memory: the load test measured about 200 KiB per session. The worst case is **estimated**, not measured, at about
-1 MiB per session (the longest turns, the transcript at its cap and the most documents). `MemoryMax=2G` leaves the
+Memory: the load test measured 0.25 to 0.5 MiB per session (with launch day's everything on: a phone on every other
+session and a Go deeper each; less per session the more there are). The worst case is **estimated**, not measured, at
+about 1 MiB per session (the longest turns, the transcript at its cap and the most documents). `MemoryMax=2G` leaves the
 rest of a 4 GB VPS to nginx and the system. See LOADTEST.md.
 
 ## 6. nginx and TLS
@@ -261,9 +262,9 @@ sudo nginx -t && sudo systemctl reload nginx
   connections and 30 new ones a minute (bursts of 20) per address leave room for an office or a mobile network
   where many people share one public address (carrier NAT is common in Pakistan), while one address can't hold the
   relay's capacity. Beyond them nginx answers `429` before the relay sees anything. The relay has its own ceiling for
-  everyone together, `max_connections` in `[limits]` (1000; `503 relay_busy` beyond it). Each session needs about
-  0.2 MiB measured and, estimated, at most about 1 MiB, so 1000 sessions fit in the unit's `MemoryMax=2G`. Raise both
-  together, with the VPS's memory, if real traffic comes close.
+  everyone together, `max_connections` in `[limits]` (1000, phones included; `503 relay_busy` beyond it). Each
+  session needs 0.25 to 0.5 MiB measured and, estimated, at most about 1 MiB, so 1000 fit in the unit's
+  `MemoryMax=2G`. Raise both together, with the VPS's memory, if real traffic comes close.
 - nginx sets `TCP_NODELAY` on WebSocket proxying by default (`tcp_nodelay on`). Keep it on. Without it, small frames
   wait for acknowledgements and add tens of milliseconds per suggestion (LOADTEST.md).
 - `--reuse-key` keeps the TLS key across renewals, so a public-key pin stays valid. If the apps pin the relay's key as

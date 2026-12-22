@@ -13,6 +13,7 @@ cargo build --release
 target/release/assist-relay-loadtest                                   # the plan's 50 sessions
 target/release/assist-relay-loadtest --relay-threads 2                 # the relay on 2 worker threads (about a 2-vCPU VPS)
 target/release/assist-relay-loadtest --relay-threads 2 --sessions 500 --questions 4 --ramp-ms 10000
+target/release/assist-relay-loadtest --launch --relay-threads 2                 # launch day: everything on
 ```
 
 Options: `--sessions N` (50), `--questions N` (8), `--modes fast,balanced,deep`, `--think-ms N` (800, the pause after
@@ -109,6 +110,74 @@ right after another waited for the first one's acknowledgement. The relay now se
 (`e2e90a38`); the gap fell to 3–12 ms p95, and the rest is scheduling on a busy machine. **The apps should set
 `TCP_NODELAY` on their side too** (the load test's client does): a partial and a final sent back to back hit the same
 delay in the other direction.
+
+## Launch profile: everything on (2026-12-22)
+
+`--launch` runs the sessions as launch day has them. The plans take turns: **Free** (Fast, no Go deeper), **Pro**
+(Balanced, Go deeper on Standard, 30 units), **Business** (Deep, Go deeper on Best, 100 units) and **Pro past the
+month's Light line** (`budget.light_at_cents` reached: Fast, `notice budget_light` after `ready`). Every app declares
+`app_features: ["upgrade_hint"]`. After the last answer each session presses Go deeper: Free must get `upgrade_hint`
+`tier_locked` and nothing started; the others must run on their tier's model (Claude Sonnet 5.5, Claude Opus 5.5,
+or Light, Claude Haiku 5.5, past the line). Every other session has the person's phone following it (Show on my
+phone, contract 1.10.4): the desktop offers it, the phone joins with its companion token, and the phone's first word
+of every answer, Go deeper's included, is held against the desktop's. At SIGTERM every phone must get `1012` too.
+Speech-to-text capacity (CA-A9, the second captions provider when the first is busy) is the web server's alone: the
+relay's part of a session is unchanged, so it is not in this run (the web suite covers it).
+
+Since contract 1.10.0 every live answer runs on the answer route (Claude Haiku 5.5) whatever the mode, so every
+plan's first word is Haiku's mocked 350 ms plus the relay; only Go deeper uses the heavier models.
+
+Run on 2026-12-22 on `fix/relay-launch-check` (v1.1 with V23-33 merged), release build, relay on 2 worker
+threads, on an Apple M3 Pro (11 cores, 36 GB), macOS 27.2, rustc 1.99.1, shared with other work (load average 51 to
+60). All targets passed in all three runs.
+
+### 50 sessions × 8 questions (400 answers, 26 phones)
+
+| Plan (mode that runs) | Answers | First token p50 / p95 ms | Relay overhead, relay's measure p50 / p95 ms | App-side overhead p50 / p95 ms |
+|---|---|---|---|---|
+| Free (fast) | 104 | 352.4 / 363.5 | 0.30 / 0.40 | 0.58 / 11.29 |
+| Pro (balanced) | 104 | 352.3 / 361.3 | 0.30 / 0.40 | 0.58 / 10.45 |
+| Business (deep) | 96 | 352.1 / 370.3 | 0.30 / 0.40 | 0.60 / 19.08 |
+| Pro past the Light line (fast) | 96 | 352.7 / 370.6 | 0.30 / 0.40 | 0.67 / 19.23 |
+
+| Go deeper | Presses | Model | First token p50 / p95 ms (from the press) |
+|---|---|---|---|
+| Free | 13 | none: `upgrade_hint` `tier_locked`, nothing started | - |
+| Pro | 13 | Claude Sonnet 5.5 (Standard) | 702.6 / 731.4 |
+| Business | 12 | Claude Opus 5.5 (Best) | 1103.1 / 1126.9 |
+| Pro past the Light line | 12 | Claude Haiku 5.5 (Light, quietly) | 352.2 / 355.0 |
+
+| Target | Result | Pass |
+|---|---|---|
+| 50 sessions, every question answered, no errors | 50 ready, 400/400, 0 errors (desktops and phones) | pass |
+| First token p50 per plan (mocked: Fast 1.5 s, Balanced 2 s, Deep 3 s) | 352.1 to 352.7 ms; p95 361.3 to 370.6 ms | pass |
+| Relay overhead p95 ≤ 30 ms | relay's measure 0.40 ms; app-side 14.70 ms | pass |
+| Go deeper on the plan's tier, p50 ≤ 3 s (mocked) | 37/37 on the right model; p50 702.6 ms, p95 1124.6 ms | pass |
+| Free's Go deeper: the upgrade line, nothing started | 13/13 `tier_locked`; 0 on the other plans | pass |
+| The Light line: `notice budget_light` once | 12/12 once; 0 elsewhere | pass |
+| The phone's first word after the desktop's, p95 ≤ 30 ms, every answer | 26 phones, 227 answers, 0 missed; p50 0.00 ms, p95 0.08 ms | pass |
+| Clean shutdown | 50 desktops and 26 phones × 1012, exit 0, 78 ms | pass |
+| Nothing unasked; no content or secret in the log | 0; 0 lines (437 suggestion records) | pass |
+| Memory (reported) | idle 8.7 MiB, peak 34.1 MiB: about 519 KiB per session with its phone and Go deeper | - |
+
+### Headroom (relay on 2 threads)
+
+| Sessions × questions | Answers | First token p95 ms, worst plan | App-side overhead p95 ms | Go deeper p50 / p95 ms | Phone after desktop p50 / p95 ms | Memory peak, per session | Shutdown |
+|---|---|---|---|---|---|---|---|
+| 50 × 8 | 400/400 | 370.6 | 14.70 | 702.6 / 1124.6 | 0.00 / 0.08 (227) | 34.1 MiB, 519 KiB | 76 × 1012, 78 ms |
+| 200 × 5 | 1000/1000 | 369.2 | 14.82 | 702.4 / 1103.7 | 0.02 / 0.29 (575) | 92.0 MiB, 426 KiB | 300 × 1012, 82 ms |
+| 500 × 4 | 2000/2000 | 363.8 | 10.24 | 702.7 / 1105.0 | 0.03 / 0.58 (1197) | 137.5 MiB, 264 KiB | 752 × 1012, 108 ms |
+
+The same build without `--launch` (the plan's 50 sessions, Ultra tokens): first token p50 352.1 to 352.4 ms, p95 363.5
+to 372.4 ms, app-side overhead p95 17.96 ms, 438 KiB per session. The plan rules, Go deeper and the phones add nothing
+measurable to the first word: the phone gets each word in the same moment as the desktop (the relay sends both from
+the same step), well under a millisecond apart even at 500 sessions. Memory per session falls as sessions grow (the
+relay's own buffers are shared); it stays far inside the unit's `MemoryMax=2G` at the 1000-connection ceiling.
+
+Nothing needed fixing for launch. One finding, not a launch risk: the speakable-text filter (src/spoken.rs) re-reads
+the current word on every character, so a single "word" thousands of characters long (no space in it) costs time
+quadratic in its length. Live answers are capped at 120 to 350 tokens, so no answer comes near it; a test that streamed
+2,000-character words found it.
 
 ## What this does not measure
 
