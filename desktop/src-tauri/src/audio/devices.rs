@@ -29,6 +29,12 @@ pub const STALL_AFTER: Duration = Duration::from_secs(4);
 pub const FIRST_PACKET_WITHIN: Duration = Duration::from_secs(10);
 /// How long "Microphone changed to …" stays.
 pub const MOVED_NOTE_FOR: Duration = Duration::from_secs(8);
+/// What the pill says for a few seconds when a recording of their voice moves to the device the call app plays on
+/// (Windows 10, `sound_route`): the device's friendly name in its place, isolated in a right-to-left language
+/// (`words::tr_with`).
+pub const FOLLOWED_LINE: &str = "Now using :device for their voice";
+/// How long it stays.
+pub const FOLLOWED_NOTE_FOR: Duration = Duration::from_secs(3);
 /// A recording counts as getting no sound after this long without a single packet of audio (since its start, its last
 /// resume or its last packet): a device that opens and delivers nothing records nothing, and is said at once.
 pub const NO_SOUND_AFTER: Duration = Duration::from_secs(5);
@@ -87,6 +93,13 @@ pub enum DeviceNotice {
     Lost { channel: Channel },
     /// A lost channel has a device again.
     Back { channel: Channel, name: Option<String> },
+    /// Their voice is recorded from the device the call app plays on now (Windows 10, `sound_route`), moved there while
+    /// the recording ran. Its kind is for the log only.
+    Followed {
+        name: Option<String>,
+        #[serde(skip)]
+        device_kind: super::sound_route::DeviceKind,
+    },
 }
 
 impl DeviceNotice {
@@ -96,6 +109,7 @@ impl DeviceNotice {
             DeviceNotice::Moved { channel, .. } => format!("{channel:?} capture moved to another device; the recording goes on"),
             DeviceNotice::Lost { channel } => format!("{channel:?} capture has no device; the recording goes on without it"),
             DeviceNotice::Back { channel, .. } => format!("{channel:?} capture has a device again"),
+            DeviceNotice::Followed { device_kind, .. } => format!("System capture moved to the device the call app plays on ({device_kind}); the recording goes on"),
         }
     }
 }
@@ -152,6 +166,15 @@ impl Reopener {
         let moved = self.device != id;
         self.device = id;
         self.opened(now, name).filter(|notice| moved || matches!(notice, DeviceNotice::Back { .. }))
+    }
+
+    /// The stream is open again on the device the call app plays on (Windows 10, `sound_route`), moved there from a
+    /// running stream: its own news, never "changed" or "back". None when it is the device it was on already.
+    pub fn followed_to(&mut self, now: Instant, id: Option<String>, name: Option<String>, device_kind: super::sound_route::DeviceKind) -> Option<DeviceNotice> {
+        let moved = self.device != id;
+        self.device = id;
+        let _ = self.opened(now, None);
+        moved.then_some(DeviceNotice::Followed { name, device_kind })
     }
 
     /// An open stream delivered nothing for its whole limit. Once may be a hiccup; streams that keep delivering nothing
@@ -446,6 +469,14 @@ pub struct DeviceNote {
     /// both devices, or no sound from this computer); none for news. The pill's short status says it with its icon.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub device: Option<&'static str>,
+    /// News that their voice now comes from the device the call app plays on ([`FOLLOWED_LINE`]): the pill says it
+    /// under itself in either look, with its sound icon.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub followed: bool,
+    /// The device's name as `text` says it (the follow's news): when the line is longer than its row, the pill cuts the
+    /// name, never the sentence round it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// Which device a warning line is about (pure): the microphone's two lines are `mic`; every other is `sound`.
@@ -456,7 +487,7 @@ pub fn device_of(line: &str) -> &'static str {
 impl DeviceNote {
     /// A warning: the line in the window's language, its few words when it has them, and the device it is about.
     fn warned(line: &'static str, short: Option<&'static str>) -> Self {
-        DeviceNote { text: crate::words::tr(line), short: short.map(crate::words::tr), warning: true, device: Some(device_of(line)) }
+        DeviceNote { text: crate::words::tr(line), short: short.map(crate::words::tr), warning: true, device: Some(device_of(line)), followed: false, name: None }
     }
 }
 
@@ -465,7 +496,8 @@ impl DeviceNote {
 #[derive(Clone, Debug, Default)]
 pub struct DeviceStatus {
     lost: [bool; 2],
-    news: Option<(String, Instant)>,
+    /// The line, when it was said, how long it stays, and the device's name when it is [`FOLLOWED_LINE`].
+    news: Option<News>,
     /// No audio at all is coming in ([`no_sound_line`]): said before anything else, until sound comes in.
     no_sound: Option<(&'static str, bool)>,
 }
@@ -484,24 +516,30 @@ impl DeviceStatus {
 
     pub fn apply(&mut self, notice: &DeviceNotice, now: Instant) {
         match notice {
-            DeviceNotice::Moved { channel, name } => self.tell(*channel, name.as_deref(), now),
+            DeviceNotice::Moved { channel, name } => self.tell(*channel, News::moved(*channel, name.as_deref(), now)),
             DeviceNotice::Lost { channel } => {
                 self.lost[channel.index()] = true;
                 self.news = None;
             }
             DeviceNotice::Back { channel, name } => {
                 self.lost[channel.index()] = false;
-                self.tell(*channel, name.as_deref(), now);
+                self.tell(*channel, News::moved(*channel, name.as_deref(), now));
+            }
+            // A device with no name to say is only logged.
+            DeviceNotice::Followed { name, .. } => {
+                if let Some(news) = News::followed(name.as_deref(), now) {
+                    self.tell(Channel::System, news);
+                }
             }
         }
     }
 
     /// One line of news. A headset that takes over both sides at once is told by its microphone, which is what the
     /// person is speaking into.
-    fn tell(&mut self, channel: Channel, name: Option<&str>, now: Instant) {
-        let same_moment = self.news.as_ref().is_some_and(|(_, at)| *at == now);
+    fn tell(&mut self, channel: Channel, news: News) {
+        let same_moment = self.news.as_ref().is_some_and(|said| said.at == news.at);
         if channel == Channel::Mic || !same_moment {
-            self.news = Some((moved_sentence(channel, name), now));
+            self.news = Some(news);
         }
     }
 
@@ -511,8 +549,8 @@ impl DeviceStatus {
         let news = self
             .news
             .as_ref()
-            .filter(|(_, at)| now.saturating_duration_since(*at) < MOVED_NOTE_FOR)
-            .map(|(text, _)| DeviceNote { text: text.clone(), short: None, warning: false, device: None });
+            .filter(|news| now.saturating_duration_since(news.at) < news.lasts)
+            .map(|news| DeviceNote { text: news.text.clone(), short: None, warning: false, device: None, followed: news.name.is_some(), name: news.name.clone() });
         let (mic, system) = (self.lost[Channel::Mic.index()], self.lost[Channel::System.index()]);
         let warning = match (mic, system) {
             (true, true) => Some(NO_DEVICES),
@@ -527,6 +565,28 @@ impl DeviceStatus {
             return news.or_else(|| Some(DeviceNote::warned(text, Some(NO_SOUND_SHORT))));
         }
         warning.map(|text| DeviceNote::warned(text, None)).or(news)
+    }
+}
+
+/// One line of news about the devices, for as long as it stays.
+#[derive(Clone, Debug)]
+struct News {
+    text: String,
+    at: Instant,
+    lasts: Duration,
+    /// [`FOLLOWED_LINE`]'s device, as the line names it; none for any other news.
+    name: Option<String>,
+}
+
+impl News {
+    fn moved(channel: Channel, name: Option<&str>, at: Instant) -> Self {
+        News { text: moved_sentence(channel, name), at, lasts: MOVED_NOTE_FOR, name: None }
+    }
+
+    /// [`FOLLOWED_LINE`] in the window's language, for its 3 s; none without a name to put in it.
+    fn followed(name: Option<&str>, at: Instant) -> Option<Self> {
+        let name = name.map(str::trim).filter(|n| !n.is_empty())?;
+        Some(News { text: crate::words::tr_with(FOLLOWED_LINE, &[("device", name)]), at, lasts: FOLLOWED_NOTE_FOR, name: Some(name.to_string()) })
     }
 }
 
@@ -589,10 +649,10 @@ mod tests {
         status.apply(&DeviceNotice::Lost { channel: Channel::Mic }, now);
         status.set_no_sound(Some((NO_SOUND_MIC, false)));
         let note = status.note(now).expect("said");
-        assert_eq!(note, DeviceNote { text: "No sound is coming in. Check the microphone.".into(), short: Some("No sound coming in".into()), warning: true, device: Some("mic") });
+        assert_eq!(note, DeviceNote { text: "No sound is coming in. Check the microphone.".into(), short: Some("No sound coming in".into()), warning: true, device: Some("mic"), followed: false, name: None });
         // Sound came in: the line goes, and what is still lost is said again.
         status.set_no_sound(None);
-        assert_eq!(status.note(now), Some(DeviceNote { text: "No microphone: recording the other side only.".into(), short: None, warning: true, device: Some("mic") }));
+        assert_eq!(status.note(now), Some(DeviceNote { text: "No microphone: recording the other side only.".into(), short: None, warning: true, device: Some("mic"), followed: false, name: None }));
         // A call (both sides): a lost device is the true line (the other side may simply be quiet).
         let mut call = DeviceStatus::default();
         call.apply(&DeviceNotice::Lost { channel: Channel::Mic }, now);
@@ -1050,9 +1110,80 @@ mod tests {
     }
 
     #[test]
+    fn a_move_to_where_the_call_plays_is_its_own_line_for_3_s_and_only_when_the_device_changed() {
+        use crate::audio::sound_route::{Bus, DeviceKind};
+        let t0 = Instant::now();
+        let usb_headset = DeviceKind { form_factor: Some(5), bus: Bus::Usb };
+        let mut r = Reopener::new(Channel::System);
+        assert_eq!(r.opened_on(t0, Some("{speakers}".into()), Some("Speakers (Realtek Audio)".into())), None, "the first open");
+        // Moved while it ran (no failure, no wait): its own news, never "Sound output changed".
+        let moved = r.followed_to(t0 + Duration::from_secs(30), Some("{headset}".into()), Some("Headset (Jabra Evolve2)".into()), usb_headset);
+        assert_eq!(moved, Some(DeviceNotice::Followed { name: Some("Headset (Jabra Evolve2)".into()), device_kind: usb_headset }));
+        assert_eq!(r.failures(), 0, "not a failure: the next real one waits only the first wait");
+        assert_eq!(r.failed(t0 + Duration::from_secs(60)).0, FIRST_RETRY);
+        // Onto the device it is on already: nothing to say.
+        let mut same = Reopener::new(Channel::System);
+        let _ = same.opened_on(t0, Some("{headset}".into()), None);
+        assert_eq!(same.followed_to(t0 + Duration::from_secs(1), Some("{headset}".into()), Some("Headset".into()), usb_headset), None);
+
+        // The pill says it for 3 s, as news (no warning, no device to check), marked as the follow's.
+        let mut status = DeviceStatus::default();
+        status.apply(moved.as_ref().unwrap(), t0);
+        let note = status.note(t0 + Duration::from_millis(2_900)).expect("said");
+        assert_eq!(
+            note,
+            DeviceNote {
+                text: "Now using Headset (Jabra Evolve2) for their voice".into(),
+                short: None,
+                warning: false,
+                device: None,
+                followed: true,
+                name: Some("Headset (Jabra Evolve2)".into()),
+            }
+        );
+        assert_eq!(status.note(t0 + FOLLOWED_NOTE_FOR), None, "gone after 3 s");
+        assert_eq!(FOLLOWED_NOTE_FOR, Duration::from_secs(3));
+        let json = serde_json::to_value(&note).unwrap();
+        assert_eq!(json["followed"], true, "the pill reads it");
+        assert_eq!(json["name"], "Headset (Jabra Evolve2)", "the pill cuts the name, not the sentence");
+        let other = serde_json::to_value(DeviceNote { followed: false, name: None, ..note.clone() }).unwrap();
+        assert!(other.get("followed").is_none() && other.get("name").is_none(), "other notes as before");
+        // Every other news says no name: the pill shows it as before.
+        let mut moved_status = DeviceStatus::default();
+        moved_status.apply(&DeviceNotice::Moved { channel: Channel::System, name: Some("Speakers".into()) }, t0);
+        let said = moved_status.note(t0).unwrap();
+        assert!(!said.followed && said.name.is_none(), "{said:?}");
+        // A device without a name to say: logged, nothing on the pill.
+        let mut quiet = DeviceStatus::default();
+        quiet.apply(&DeviceNotice::Followed { name: Some("  ".into()), device_kind: usb_headset }, t0);
+        assert_eq!(quiet.note(t0), None);
+        // A lost side is still the line while it is lost.
+        status.apply(&DeviceNotice::Lost { channel: Channel::System }, t0);
+        assert!(status.note(t0).unwrap().warning);
+        // Never the words the person isn't shown, in either language.
+        for word in ["output", "endpoint", "loopback"] {
+            assert!(!FOLLOWED_LINE.to_lowercase().contains(word), "{word}");
+        }
+    }
+
+    #[test]
+    fn the_follow_line_is_said_in_urdu_with_the_device_s_name_isolated() {
+        let catalogue: std::collections::HashMap<String, String> = serde_json::from_str(include_str!("../../../src/i18n/ur.json")).unwrap();
+        assert!(crate::words::KNOWN.contains(&format!("{FOLLOWED_LINE:?}")), "in src/i18n/coreWords.json");
+        let ur = crate::words::accept("ur", [(FOLLOWED_LINE.to_string(), catalogue[FOLLOWED_LINE].clone())].into());
+        let name = "Headset (Jabra Evolve2)";
+        // The whole name in one isolate (U+2068 … U+2069), so its brackets and numbers keep their place in the line.
+        assert_eq!(crate::words::tr_with_in(&ur, FOLLOWED_LINE, &[("device", name)]), "ان کی آواز کے لیے اب \u{2068}Headset (Jabra Evolve2)\u{2069} استعمال ہو رہا ہے");
+        assert_eq!(crate::words::tr_with_in(&crate::words::Words::default(), FOLLOWED_LINE, &[("device", name)]), "Now using Headset (Jabra Evolve2) for their voice");
+    }
+
+    #[test]
     fn the_log_never_names_a_device() {
         let line = DeviceNotice::Moved { channel: Channel::Mic, name: Some("Ayesha's AirPods".into()) }.log_line();
         assert!(line.contains("Mic") && !line.contains("Ayesha"), "{line}");
+        let kind = crate::audio::sound_route::DeviceKind { form_factor: Some(3), bus: crate::audio::sound_route::Bus::Bluetooth };
+        let line = DeviceNotice::Followed { name: Some("Ayesha's AirPods".into()), device_kind: kind }.log_line();
+        assert_eq!(line, "System capture moved to the device the call app plays on (Bluetooth headphones); the recording goes on");
         let log = DeviceLog::default();
         log.push(DeviceNotice::Lost { channel: Channel::Mic });
         assert_eq!(log.take().len(), 1);
