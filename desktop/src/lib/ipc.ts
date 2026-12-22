@@ -943,6 +943,12 @@ export interface DeviceNote {
   /** Which device a warning is about: `mic` (the microphone) or `sound` (this computer's sound, both devices, or no sound
    * from this computer); none for news. */
   device?: "mic" | "sound" | null;
+  /** News that their voice now comes from the device the call app plays on (Windows 10, for 3 s): the pill says it
+   * under itself in either look, with the sound icon. Missing for any other note. */
+  followed?: boolean;
+  /** The device's name as `text` says it (the follow's news): a row too short for the line cuts the name, never the
+   * sentence round it (lib/controls aroundName). Missing for any other note. */
+  name?: string;
 }
 
 /** Help & diagnostics → Run Mac check (since v1.5). */

@@ -250,6 +250,10 @@
 .mark-tray.note svg { flex: none; color: var(--ctl-muted); }
 .mark-done { flex: none; font-weight: 600; white-space: nowrap; margin-right: 2px; }
 .mark-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); }
+/* The follow's news with its device's name: the words round the name whole (their spaces kept), the name cut. */
+.mark-text--named { display: flex; align-items: baseline; }
+.mark-words { flex: none; white-space: pre; }
+.mark-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mark-tags { display: flex; gap: 2px; min-width: 0; overflow: hidden; }
 .mark-tag {
   flex: none;

@@ -1682,3 +1682,62 @@ describe("the Live Assist button on a call's pill", () => {
     expect(screen.getByRole("button", { name: oldNameNow("Live Assist") })).toHaveAttribute("aria-busy", "true");
   });
 });
+
+describe("their voice following the device the call app plays on (Windows 10)", () => {
+  beforeEach(() => {
+    resetTauriMock();
+    setWindowLabel("pill");
+    vi.stubGlobal("ResizeObserver", NoopResizeObserver);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  const followed = { text: "Now using Headset (Jabra Evolve2) for their voice", warning: false, followed: true, name: "Headset (Jabra Evolve2)" };
+  const moved = { text: "Sound output changed to Speakers. Still recording.", warning: false };
+  const call = (over: Partial<RecordingState> = {}) => makeRecordingState({ recordingId: "call-1", mode: "call", sourceApp: "whatsapp", ...over });
+
+  it("the classic pill says it in its tray with the sound icon, the name its own piece; any other news as before", async () => {
+    respondAll({ overlay_set_hit_regions: undefined, pill_expanded: undefined });
+    await renderPill(call({ deviceNote: followed }));
+    await emitEvent("pill:visibility", true);
+    const tray = screen.getByTestId("device-notice");
+    expect(tray).toHaveClass("note");
+    expect(tray).toHaveAttribute("role", "status");
+    expect(tray).toHaveTextContent(followed.text);
+    expect(tray.querySelector("bdi")).toHaveTextContent(followed.name);
+    expect(tray.querySelector(".mark-text")).toHaveAttribute("dir", "ltr");
+    expect(tray.querySelector("svg path")?.getAttribute("d"), "the sound icon").toBe("M2 10v3");
+    await emitEvent("recording:state", call({ deviceNote: moved }));
+    const before = screen.getByTestId("device-notice");
+    expect(before).toHaveTextContent(moved.text);
+    expect(before.querySelector("bdi")).toBeNull();
+    expect(before.querySelector(".mark-text")?.hasAttribute("dir"), "the line as it was").toBe(false);
+    expect(before.querySelector("svg path")?.getAttribute("d")).not.toBe("M2 10v3");
+  });
+
+  it("the new look says it in one quiet row under the pill while the core does; the window never grows for it", async () => {
+    respondAll({ ui_flags: { ui_flags: { "ui_v2.recording_controls": true } }, window_ready: null, pill_anchor: null, overlay_set_hit_regions: undefined, pill_expanded: undefined });
+    await renderPill(call());
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    expect(await screen.findByTestId("recording-pill-v2")).toBeInTheDocument();
+    const sized = callsOf("pill_expanded").length;
+    await emitEvent("recording:state", call({ deviceNote: followed }));
+    const row = screen.getByTestId("pill-news");
+    expect(row).toHaveTextContent(followed.text);
+    expect(row.querySelector("bdi")).toHaveTextContent(followed.name);
+    expect(screen.queryByTestId("pill-problem")).toBeNull();
+    // Other news (a Mac's, Windows 11's) stays out of the row, as before.
+    await emitEvent("recording:state", call({ deviceNote: moved }));
+    expect(screen.queryByTestId("pill-news")).toBeNull();
+    // A lost device's warning is the line while it lasts.
+    await emitEvent("recording:state", call({ deviceNote: { text: "No computer sound: recording your voice only.", warning: true, device: "sound" } }));
+    expect(screen.queryByTestId("pill-news")).toBeNull();
+    await emitEvent("recording:state", call({ deviceNote: followed }));
+    expect(screen.getByTestId("pill-news")).toBeInTheDocument();
+    // Gone when the core's 3 s are over.
+    await emitEvent("recording:state", call({ deviceNote: null }));
+    expect(screen.queryByTestId("pill-news")).toBeNull();
+    expect(callsOf("pill_expanded").slice(sized), "no resize, no restack").toEqual([]);
+  });
+});
