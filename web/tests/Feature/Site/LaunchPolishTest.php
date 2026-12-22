@@ -49,6 +49,15 @@ it('opens with the card on a call, light and dark as the system is, in the visit
         ->toContain('src="'.asset('images/site/call-card-ur-light.webp').'" width="544" height="284"')
         ->toContain(oldNameNow('alt="کلائنٹ کال پر لائیو اسسٹ کا کارڈ:'))->not->toContain('call-card-en-');
 
+    // Every picture the page shows is there, in either language.
+    foreach ([$en, $ur] as $html) {
+        preg_match_all('#'.preg_quote(asset('images/'), '#').'([^"\s]+)#', $html, $pictures);
+        expect($pictures[1])->not->toBe([]);
+        foreach ($pictures[1] as $picture) {
+            expect(public_path('images/'.$picture))->toBeFile();
+        }
+    }
+
     // The card as tall as its answer (the window follows the card), at twice the size it shows; light and dark alike.
     foreach (['en' => 510, 'ur' => 568] as $language => $height) {
         foreach (['light', 'dark'] as $theme) {
