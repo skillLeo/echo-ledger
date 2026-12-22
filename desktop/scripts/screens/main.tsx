@@ -913,9 +913,10 @@ if (params.get("assistant") === "1") {
         corrections_used: 1, corrections_left: 2,
         result: {
           ...result,
-          asked: ["Guest checkout by Friday", "Estimate for phase two"],
-          done: ["Login", "Product pages"],
-          not_done: [{ item: "Payments", status: "70%", reason: "Waiting for the API keys", date: "Friday" }],
+          // In the summary's language: an Urdu window's prep has its bullets in Urdu too.
+          asked: urdu ? ["جمعہ تک گیسٹ چیک آؤٹ", "فیز ٹو کا تخمینہ"] : ["Guest checkout by Friday", "Estimate for phase two"],
+          done: urdu ? ["لاگ اِن", "پروڈکٹ کے صفحات"] : ["Login", "Product pages"],
+          not_done: [urdu ? { item: "پیمنٹس", status: "70%", reason: "API کیز کا انتظار ہے", date: "جمعہ" } : { item: "Payments", status: "70%", reason: "Waiting for the API keys", date: "Friday" }],
           opening: "Hi Bilal. Quick update: login is done and payments are at 70%. Guest checkout is on track for Friday once the API keys come.",
           questions: [
             { q: "When will payments be live?", answer: "Two days after the API keys arrive. I will test on staging the same day." },
