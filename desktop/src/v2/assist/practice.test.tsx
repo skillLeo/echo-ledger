@@ -214,7 +214,7 @@ describe("the practice card", () => {
     const { rerender } = render(<PracticeCard state={state} muted={false} actions={actions()} />);
     expect(screen.queryByText(/It's fine to pause/)).toBeNull();
     act(() => void vi.advanceTimersByTime(3_000));
-    expect(screen.getByText("It's fine to pause. You can say \"Let me think for a second.\"")).toBeInTheDocument();
+    expect(screen.getByText("It's fine to pause. You can say “Let me think for a second.”")).toBeInTheDocument();
     rerender(<PracticeCard state={play([mine("m-1", "So I", false)], state)} muted={false} actions={actions()} />);
     expect(screen.queryByText(/It's fine to pause/)).toBeNull();
   });
@@ -319,7 +319,11 @@ describe("the practice card", () => {
     expect(f).toHaveTextContent("Try: End with why this job fits you.");
     expect(f).toHaveTextContent("Pace: calm · 40 seconds");
     expect(f).not.toHaveTextContent("Filler words", "2 in 84 words is below the line");
-    expect(f).toHaveTextContent("English: \"I am working there since 2024\" → \"I've worked there since 2024\"");
+    // The English fix in its own left-to-right block under its label, its quotes and arrow in order in any window.
+    const fix = within(f).getByText("\"I am working there since 2024\" → \"I've worked there since 2024\"");
+    expect(fix).toHaveAttribute("dir", "ltr");
+    expect(fix).toHaveAttribute("lang", "en");
+    expect(fix.previousElementSibling).toHaveTextContent("English:");
     noScore();
     // Next question, the main one, at the end; Show a better answer in the feedback itself.
     const foot = screen.getByRole("button", { name: "Try again" }).parentElement!;

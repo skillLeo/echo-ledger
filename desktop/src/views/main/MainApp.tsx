@@ -1086,7 +1086,7 @@ export default function MainApp() {
   // One way for every control (the tray's, the core's auto_record_set): while the account's call rules are kept, its
   // After each call; status.autoMode says whether calls record by themselves either way.
   // Its message names it as Live's line and Record's menu do (UX-10: one name).
-  const toggleAutoRecord = () => void run(() => api.autoRecordSet(!status.autoMode), status.autoMode ? t("Auto-record calls & meetings: Off") : t("Auto-record calls & meetings: On"));
+  const toggleAutoRecord = () => void run(() => api.autoRecordSet(!status.autoMode), status.autoMode ? t("Auto-record calls and meetings: Off") : t("Auto-record calls and meetings: On"));
   /** The Library on a smart folder (null: every recording). */
   const openFolder = (folder: SmartFolder | null) => {
     setTab("library");

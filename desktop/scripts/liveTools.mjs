@@ -31,7 +31,7 @@ const CASES = [
   { platform: "windows", theme: "light", lang: "en", width: 1024 },
 ];
 const WANT = {
-  en: { on: "Auto-record calls & meetings: On · Change", setup: "Auto-record calls & meetings: Needs setup · Fix", viewer: "Recording is off for viewers", change: "Change", fix: "Fix", live: "Live" },
+  en: { on: "Auto-record calls and meetings: On · Change", setup: "Auto-record calls and meetings: Needs setup · Fix", viewer: "Recording is off for viewers", change: "Change", fix: "Fix", live: "Live" },
   ur: { on: "کالز اور میٹنگز کی خودکار ریکارڈنگ: آن · بدلیں", change: "بدلیں", live: "لائیو" },
 };
 const strip = (s) => (s ?? "").replace(/[⁦-⁩‎‏]/g, "").replace(/\s+/g, " ").trim();

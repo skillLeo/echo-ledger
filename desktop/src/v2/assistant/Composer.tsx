@@ -191,6 +191,8 @@ export function Composer({ spec, items, boxes, actions, recording, otherRecordin
     if (!name) return actions.photoRefused(spec.section);
     void readAsBase64(picture).then((data) => actions.photo(spec.section, name, data));
   };
+  const placeholder = t(spec.placeholder);
+  const placeholderDir = lineDir(placeholder);
   const cvOffer = (savedCvs ?? []).filter((cv) => cv.status !== "failed" && !items.some((i) => i.library_file_id === cv.id));
   const recordingHere = recording?.section === spec.section;
   return (
@@ -220,8 +222,9 @@ export function Composer({ spec, items, boxes, actions, recording, otherRecordin
           <>
             <Button variant="quiet" icon={Icons.AttachIcon} aria-label={t("Attach a file to :box", { box: t(spec.label) })} disabled={busy}
               onClick={() => void actions.attach(spec.section)} />
-            <textarea ref={field} className="el-box__field" rows={1} dir="auto" value={text} placeholder={t(spec.placeholder)}
-              aria-label={t(spec.label)} aria-describedby={hintId} onChange={(e) => setText(e.target.value)} onKeyDown={keyDown} onPaste={paste} />
+            {/* Empty, it reads as its placeholder does (in Urdu right to left, its English example in place); typed, as its words do. */}
+            <textarea ref={field} className="el-box__field" rows={1} dir={text ? "auto" : placeholderDir} value={text} placeholder={placeholder}
+              aria-label={t(spec.label)} aria-describedby={footer ? hintId : undefined} onChange={(e) => setText(e.target.value)} onKeyDown={keyDown} onPaste={paste} />
             <Button variant="quiet" icon={Icons.MicIcon} aria-label={t("Record a voice note for :box", { box: t(spec.label) })} disabled={busy || otherRecording}
               onClick={() => void actions.voiceStart(spec.section)} />
             <Button variant="primary" icon={Icons.SendIcon} directional aria-label={t("Send")} disabled={!text.trim()} loading={busy && !!text.trim()} onClick={() => void send()} />
@@ -229,9 +232,8 @@ export function Composer({ spec, items, boxes, actions, recording, otherRecordin
         )}
       </div>
       {error && <p className="el-field__error el-box__error" role="alert" dir={lineDir(error)}>{error}</p>}
-      <p className="el-caption el-box__hint" id={hintId} dir="auto">
-        {[t("Any language is fine."), footer].filter(Boolean).join(" · ")}
-      </p>
+      {/* Only the counts: that any language is fine is said once, under the page's title. */}
+      {footer && <p className="el-caption el-box__hint" id={hintId} dir={lineDir(footer)}>{footer}</p>}
     </section>
   );
 }

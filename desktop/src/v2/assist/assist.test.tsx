@@ -1035,7 +1035,9 @@ describe("practice on the card (V23-08)", () => {
       rerender(<Card state={play([DONE, { type: "ended", reason: "practice_done" }], state)} hint="full" muted={false} actions={a} />);
       const done = screen.getByTestId("practice-done");
       expect(done).toHaveTextContent("Practice done");
-      expect(done).toHaveTextContent("Questions asked: 8");
+      // The practice card's summary: questions (and minutes once the session said when it started).
+      expect(done).toHaveTextContent("8 questions");
+      expect(done).not.toHaveTextContent("Practice these again");
       expect(screen.queryByRole("button", { name: "Help me now" })).toBeNull();
       expect(screen.queryByText("Say what you like about the team.")).toBeNull();
       fireEvent.click(within(done).getByRole("button", { name: "Practice again" }));
@@ -1200,7 +1202,7 @@ describe("practice on the card (V23-08)", () => {
       rerender(<AssistCardV2 state={play([DONE], state)} hint="full" muted={false} actions={cardActions()} />);
       const done = screen.getByTestId("practice-done");
       expect(done).toHaveTextContent("مشق مکمل");
-      expect(stripIsolates(done.textContent ?? "")).toContain("پوچھے گئے سوال: 8");
+      expect(stripIsolates(done.textContent ?? "")).toContain("8 سوال");
       expect(within(done).getByRole("button", { name: "دوبارہ مشق کریں" })).toBeInTheDocument();
       expect(within(done).getByRole("button", { name: "بند کریں" })).toBeInTheDocument();
     } finally {

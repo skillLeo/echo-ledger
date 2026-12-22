@@ -1,6 +1,6 @@
 // The Assistant page (V23-22, CA-B1), in place of Coach while `ca_prep_v2` is on: "Call Assistant" and its line;
-// during a call with no assistant on it, "On a call · WhatsApp · 2:15 [Get help on this call]"; on the first visit,
-// how it works; three equal choices (Client or boss meeting, Job interview, Practice), none marked the first time and
+// during a call with no assistant on it, "On a call · WhatsApp · 2:15 [Get help on this call]"; on the first visit
+// (never during a call), how it works; three equal choices (Client or boss meeting, Job interview, Practice), none marked the first time and
 // the last one marked after, "Free" on Practice only on the Free plan; More types; Coming up (the scheduled, the armed
 // and the drafts with something in them), Past sessions, and the "On every call" switch. A choice opens its Get ready
 // (PrepForm) with one click.
@@ -259,7 +259,8 @@ export function Hub({ projects, call, run, practiceRequest = 0, tiersOn }: HubPr
         </Card>
       )}
 
-      {!howSeen && <HowItWorks onOk={seeHow} onPractice={() => { seeHow(); choose("practice"); }} />}
+      {/* The first time only, and never during a call: then the call's row is what matters. */}
+      {!howSeen && !call && <HowItWorks onOk={seeHow} onPractice={() => { seeHow(); choose("practice"); }} />}
 
       <Choices chosen={chosen} free={free} onChoose={(kind) => choose(kind)} />
       <p className="el-hub-more" dir="auto">

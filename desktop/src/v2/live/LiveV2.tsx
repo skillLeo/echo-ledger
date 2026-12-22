@@ -1,7 +1,7 @@
 // The Live tab in the new look (ui_v2.live, IA 3), the live tools (UX-10): one line on top for Auto-record calls &
 // meetings (On or Off with Change, which opens Calls & meetings; Needs setup with Fix; for a viewer, that recording is
-// off for viewers), then the overview: four equal cards (Live Assist while live_assist is on, Live Translate, Dictation,
-// Captions), each with what it does in one line and its one Start. Each tool is a page of its own (Live's panel chooses
+// off for viewers), then the overview: one card of rows (Live Assist without the new names, Live Translate, Dictation,
+// Captions), each with a plain icon, what it does in one line, its state when it has one and its one Start. Each tool is a page of its own (Live's panel chooses
 // it): Live Translate's form is only on its page. Each button says what it does: Dictation's opens how to dictate, and
 // Captions' turns them on only while a recording runs (else its settings). During a call with no Live Assist on it,
 // Live Assist's is "Get help on this call", Live Assist on that recording with no prep; with Live Assist on it, "Show
@@ -56,24 +56,31 @@ export type LiveV2Props = {
  */
 export function autoRecordLine(status: Pick<AppStatus, "autoMode" | "callsReady">, canRecord = true): { text: string; action: "fix" | "change" | null; kind: StatusKind } {
   if (!canRecord) return { text: t("Recording is off for viewers"), action: null, kind: "idle" };
-  if (!status.autoMode) return { text: t("Auto-record calls & meetings: Off"), action: "change", kind: "idle" };
-  if (status.callsReady === false) return { text: t("Auto-record calls & meetings: Needs setup"), action: "fix", kind: "setup" };
-  return { text: t("Auto-record calls & meetings: On"), action: "change", kind: "ready" };
+  if (!status.autoMode) return { text: t("Auto-record calls and meetings: Off"), action: "change", kind: "idle" };
+  if (status.callsReady === false) return { text: t("Auto-record calls and meetings: Needs setup"), action: "fix", kind: "setup" };
+  return { text: t("Auto-record calls and meetings: On"), action: "change", kind: "ready" };
 }
 
-/** One of the overview's cards: its icon, name, what it does in one line, and its Start. */
-function LiveCard({ icon, title, purpose, action, onAction, busy, badge, primary }: {
-  icon: IconType; title: string; purpose: string; action: string; onAction: () => void; busy?: boolean; badge?: ReactNode; primary?: boolean;
+/**
+ * One of the overview's rows: its plain icon, name, what it does in one line, a state only when there is one (On for
+ * this recording; a requirement this computer doesn't meet), and its Start at the row's end.
+ */
+function LiveCard({ icon, title, purpose, state, action, onAction, busy, badge, primary }: {
+  icon: IconType; title: string; purpose: string; state?: { kind: StatusKind; text: string } | null; action: string; onAction: () => void;
+  busy?: boolean; badge?: ReactNode; primary?: boolean;
 }) {
   const id = useId();
-  // The Start says which tool it is and what it does: "Start translating", described by its line.
+  // The Start says which tool it is and what it does: "Start translating", described by its line and its state.
   return (
     <li className="el-live-card" aria-labelledby={id}>
       <span className="el-live-card__icon" aria-hidden="true"><Icon icon={icon} size="md" /></span>
-      <h2 className="el-title-s el-live-card__title" id={id} dir="auto">{title}{badge}</h2>
-      <p className="el-secondary el-live-card__purpose" id={`${id}-purpose`} dir="auto">{purpose}</p>
+      <span className="el-live-card__text">
+        <h2 className="el-body-strong el-live-card__title" id={id} dir="auto">{title}{badge}</h2>
+        <span className="el-secondary el-live-card__purpose" id={`${id}-purpose`} dir="auto">{purpose}</span>
+        {state && <span className="el-caption el-live-card__state" id={`${id}-state`} dir="auto"><Status kind={state.kind}>{state.text}</Status></span>}
+      </span>
       <Button size="sm" variant={primary ? "primary" : "secondary"} className="el-live-card__start" loading={busy} loadingLabel={t("Starting…")}
-        aria-describedby={`${id}-purpose`} onClick={onAction}>{action}</Button>
+        aria-describedby={[`${id}-purpose`, state ? `${id}-state` : null].filter(Boolean).join(" ")} onClick={onAction}>{action}</Button>
     </li>
   );
 }
@@ -127,6 +134,8 @@ export function LiveV2({ status, assistOn, projects, onCaptions, onSettings, onS
   };
   const captionsAction = status.captionsLive ? t("Turn off captions") : t("Turn on captions");
   const captionsLine = status.recording ? (status.captionsLive ? t("On for this recording") : t("Off for this recording")) : t("Live text while you record");
+  // On the overview the line says what Captions do; whether they are on for this recording is its state.
+  const captionsState = status.recording ? { kind: (status.captionsLive ? "ready" : "idle") as StatusKind, text: captionsLine } : null;
   const saveSetting = (patch: Partial<Settings>) => void run(async () => setSettings(await api.updateSettings(patch)));
 
   if (shown === "translate" && translateShown) {
@@ -207,16 +216,18 @@ export function LiveV2({ status, assistOn, projects, onCaptions, onSettings, onS
           <LiveCard icon={assistIcon()} title={t("Live Assist")} purpose={t("Hints on what to say, for a call you prepare")}
             action={t("Prepare a call")} onAction={() => setPrep(true)} />
         ))}
+        {/* What it does, always; what it needs (a newer Mac, another plan) is its state, never its line. */}
         {translateShown && (
-          <LiveCard icon={Icons.LanguagesIcon} title={t("Live Translate")}
-            purpose={translate.reason ? t(UNAVAILABLE_WORDS[translate.reason]) : t("Translate what a game or video says, as it is said")}
+          <LiveCard icon={Icons.LanguagesIcon} title={t("Live Translate")} purpose={t("Translate what a game or video says, as it is said")}
+            state={translate.reason === "platform" ? { kind: "idle", text: t("Needs macOS 14.2 or later") }
+              : translate.reason === "plan" ? { kind: "idle", text: t(UNAVAILABLE_WORDS.plan) } : null}
             badge={translate.reason === "plan" ? <PlanBadge feature="live_translate" /> : undefined}
             action={t("Start translating")} onAction={() => go("translate")} />
         )}
         <LiveCard icon={Icons.KeyboardIcon} title={t("Dictation")} purpose={t("Speak, and the words are typed where you are")}
           action={t("How to dictate")} onAction={() => go("dictation")} />
         {/* Turn on (or off) only while a recording runs: it does that, in place. Otherwise its settings page. */}
-        <LiveCard icon={Icons.CaptionsIcon} title={t("Captions")} purpose={captionsLine}
+        <LiveCard icon={Icons.CaptionsIcon} title={t("Captions")} purpose={t("Live text while you record")} state={captionsState}
           action={status.recording ? captionsAction : t("Captions settings")} onAction={status.recording ? onCaptions : () => go("captions")} />
       </ul>
     </div>

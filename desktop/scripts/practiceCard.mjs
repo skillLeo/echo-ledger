@@ -22,8 +22,8 @@ const say = (lang, english) => (lang === "ur" ? UR[english] : english);
 // What each state must show (its words) and offer (its buttons), and what it presses first.
 const STATES = {
   levels: { words: ["How should they ask?", "Gentle", "Real", "Tough"], buttons: ["Start practice"] },
-  question: { words: ["The interviewer asks:"], buttons: ["Repeat", "Explain in Urdu", "Show more", "Say it in Urdu first", "I'm done"], press: ["Explain in Urdu", "Show a hint"] },
-  listening: { words: ["Listening. Answer when you're ready.", "It's fine to pause. You can say \"Let me think for a second.\""], buttons: ["Show a hint", "I'm done"], wait: 3_400 },
+  question: { words: ["The interviewer asks:", "Words to use"], buttons: ["Repeat", "Explain in Urdu", "Show more", "Say it in Urdu first", "I'm done"], press: ["Explain in Urdu", "Show a hint"] },
+  listening: { words: ["Listening. Answer when you're ready.", "It's fine to pause. You can say “Let me think for a second.”"], buttons: ["Show a hint", "I'm done"], wait: 3_400 },
   feedback: { words: ["Good:", "Try:", "Pace: calm", "English:", "A better answer"], buttons: ["Try again", "Next question", "Hide the better answer"], press: ["Show a better answer"] },
   end: { words: ["Practice done", "What went well", "Practice these again"], buttons: ["Practice these :count again", "Start the call", "Done"] },
 };
@@ -46,6 +46,8 @@ try {
         await card.waitFor({ timeout: 60_000 });
         await page.waitForSelector(state === "levels" ? "[data-testid=practice-levels]" : state === "end" ? "[data-testid=practice-done]" : state === "feedback" ? "[data-testid=practice-feedback]" : "[data-testid=practice-question]", { timeout: 30_000 });
         for (const button of want.press ?? []) await card.getByRole("button", { name: say(lang, button) }).click();
+        // The pointer off the card: a button pressed in place (Show a hint becomes Show more) is not drawn hovered.
+        await page.mouse.move(0, 0);
         await page.evaluate(() => document.fonts.ready);
         await page.waitForTimeout(want.wait ?? 400);
         const text = (await card.innerText()).replace(/[\u2066-\u2069]/g, "");

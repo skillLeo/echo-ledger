@@ -39,6 +39,9 @@ export const KIND_WORDS: Readonly<Record<CallKind, { name: string; line: string 
   general: { name: "Other meeting", line: "Any other call you want help with." },
 };
 
+/** Get ready's line under its title, said once for all its boxes (never under each). */
+export const PREP_INTRO = "Tell it what you know: type, attach files or send a voice note. Any language is fine.";
+
 export type BoxSpec = { section: PrepSection; label: string; placeholder: string };
 
 const CLIENT_ASKED: BoxSpec = {
@@ -336,10 +339,13 @@ export function progressLine(prep: AssistPrepV2, kind: CallKind, ranMs: number):
 export type Tier = "light" | "standard" | "best";
 export const TIERS: readonly Tier[] = ["light", "standard", "best"];
 
-/** Each tier's line (CA-A10) and the mode a session asks for with it. */
+/** The tier row's name, the same on the web console's Get ready: Quality, with Light, Standard and Best. */
+export const QUALITY_LABEL = "Quality";
+
+/** Each tier's line (CA-A10), the same on the web console, and the mode a session asks for with it. */
 export const TIER_WORDS: Readonly<Record<Tier, { line: string; mode: AssistMode }>> = {
   light: { line: "Fastest. Good for most calls.", mode: "fast" },
-  standard: { line: "Smarter on 'why' and 'how' questions.", mode: "balanced" },
+  standard: { line: "Smarter on “why” and “how” questions.", mode: "balanced" },
   best: { line: "Strongest for hard technical rounds.", mode: "deep" },
 };
 

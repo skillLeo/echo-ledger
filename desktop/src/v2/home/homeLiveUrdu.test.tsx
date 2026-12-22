@@ -312,8 +312,8 @@ describe("Live in Urdu", () => {
     const lines = () => [autoRecordLine({ autoMode: true, callsReady: true }), autoRecordLine({ autoMode: false, callsReady: true }), autoRecordLine({ autoMode: true, callsReady: false }),
       autoRecordLine({ autoMode: false, callsReady: false }), autoRecordLine({ autoMode: true, callsReady: true }, false)];
     expect(lines()).toEqual([
-      { text: "Auto-record calls & meetings: On", action: "change", kind: "ready" }, { text: "Auto-record calls & meetings: Off", action: "change", kind: "idle" },
-      { text: "Auto-record calls & meetings: Needs setup", action: "fix", kind: "setup" }, { text: "Auto-record calls & meetings: Off", action: "change", kind: "idle" },
+      { text: "Auto-record calls and meetings: On", action: "change", kind: "ready" }, { text: "Auto-record calls and meetings: Off", action: "change", kind: "idle" },
+      { text: "Auto-record calls and meetings: Needs setup", action: "fix", kind: "setup" }, { text: "Auto-record calls and meetings: Off", action: "change", kind: "idle" },
       { text: "Recording is off for viewers", action: null, kind: "idle" }]);
     await urdu();
     expect(lines().map((l) => l.text)).toEqual(["کالز اور میٹنگز کی خودکار ریکارڈنگ: آن", "کالز اور میٹنگز کی خودکار ریکارڈنگ: آف",
@@ -324,7 +324,7 @@ describe("Live in Urdu", () => {
     render(<LiveV2 status={makeStatus({ autoMode: false, callsReady: true })} assistOn projects={[]} {...liveProps()} />);
     await act(flushAsync);
     expect(screen.getByRole("heading", { level: 1, name: "Live" })).toBeInTheDocument();
-    expect(screen.getByTestId("live-auto-record")).toHaveTextContent("Auto-record calls & meetings: Off · Change");
+    expect(screen.getByTestId("live-auto-record")).toHaveTextContent("Auto-record calls and meetings: Off · Change");
     expect(within(screen.getByRole("list", { name: "Live tools" })).getByRole("button", { name: "Prepare a call" })).toBeInTheDocument();
     expect(screen.getByText("Translate what a game or video says, as it is said")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/[؀-ۿ⁦-⁩]/);

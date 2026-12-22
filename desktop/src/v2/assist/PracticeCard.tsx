@@ -10,16 +10,18 @@ import { ResizeHandles } from "../../components/ResizeHandles";
 import { dragsFromHeader } from "../../lib/floatingDrag";
 import { formatTimer } from "../../lib/controls";
 import type { ResizeEdge } from "../../lib/ipc";
-import { lineDir, t, tc, useLanguage } from "../../i18n";
+import { lineDir, t, useLanguage } from "../../i18n";
 import { Button, Icons, RadioGroup, Segmented } from "../components";
 import type { PracticeLevel, PracticeQuestionSpec } from "./adapter";
 import { errorText, parseSuggestion, practiceHint, streamTrouble, type CardState } from "./card";
 import { scriptLang } from "./AssistCardV2";
 import {
-  PAUSE_LINE_MS, PRACTICE_LEVELS, SILENCE_AFTER_SPEECH_MS, SLOWER_RATE, againQuestions, askerWords, canReadAloud, endFillerWords,
-  hintShown, hintText, lastFillerRate, numbersLine, practiceSummary, readAloud, rememberFillerRate, rememberLevel, rememberVoice,
+  PAUSE_LINE_MS, PRACTICE_LEVELS, SILENCE_AFTER_SPEECH_MS, SLOWER_RATE, againQuestions, askerWords, canReadAloud,
+  hintShown, hintText, numbersLine, practiceSummary, readAloud, rememberLevel, rememberVoice,
   rememberedLevel, rememberedVoice, type HintStep, type Voice,
 } from "./practice";
+import { PracticeEnd, practiceMinutes } from "./PracticeEnd";
+import { useScrollEdges } from "../components/scrollEdges";
 
 export type PracticeCardActions = {
   /** The bar's ×: ends the practice. */
@@ -169,6 +171,7 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
   const [urdu, setUrdu] = useState(false);
   const [better, setBetter] = useState(false);
   const [armed, setArmed] = useState(false);
+  const [scroll, edges] = useScrollEdges();
   useEffect(() => {
     setStep(0);
     setExplain(false);
@@ -253,13 +256,13 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
     </div>
   ) : null;
   const pause = pauseLine && !quiet && (
-    <p className="el-caption el-practice__pause" role="status">{t("It's fine to pause. You can say \"Let me think for a second.\"")}</p>
+    <p className="el-caption el-practice__pause" role="status">{t("It's fine to pause. You can say “Let me think for a second.”")}</p>
   );
 
   let body: ReactNode;
   let foot: ReactNode = null;
   if (state.practiceDone) {
-    const minutes = state.startedAt ? Math.max(1, Math.round((Date.now() - state.startedAt) / 60_000)) : null;
+    const minutes = practiceMinutes(state.startedAt);
     body = (
       <>
         <PracticeEnd state={state} minutes={minutes} />
@@ -280,7 +283,8 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
         {state.prepId && actions.onStartCall && (
           <Button size="sm" disabled={armed} onClick={() => void actions.onStartCall!().then((ok) => ok && setArmed(true))}>{t("Start the call")}</Button>
         )}
-        <Button size="sm" variant="quiet" className="el-practice__end" onClick={actions.onHide}>{t("Done")}</Button>
+        {/* With the others, never alone at the far edge. */}
+        <Button size="sm" variant="quiet" onClick={actions.onHide}>{t("Done")}</Button>
       </div>
     );
   } else if (!q && !state.connected) {
@@ -347,7 +351,7 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
         <p className="el-assist__practice-question" dir="auto" lang={scriptLang(q.text)} aria-live="polite">{q.text}</p>
         <div className="el-practice__tools">
           <Button size="sm" variant="quiet" icon={Icons.RefreshIcon} disabled={!canReadAloud()} onClick={() => read(q.text)}>{t("Repeat")}</Button>
-          <Button size="sm" variant="quiet" aria-expanded={explain} onClick={() => { setExplain(true); askHint(); }}>{explainWords(state.practiceLanguage)}</Button>
+          <Button size="sm" variant="quiet" icon={Icons.LanguagesIcon} aria-expanded={explain} onClick={() => { setExplain(true); askHint(); }}>{explainWords(state.practiceLanguage)}</Button>
           <span className="el-practice__grow" />
           <Segmented label={t("Voice")} value={voice} onChange={(v) => { setVoice(v); rememberVoice(v); }}
             options={[{ value: "normal", label: t("Normal") }, { value: "slower", label: t("Slower") }]} />
@@ -397,7 +401,10 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
             ) : (
               <>
                 {showing.words.length > 0 && (
-                  <p className="el-practice__keys" lang={scriptLang(showing.words.join(" "))} dir="auto">{showing.words.map((w) => <mark key={w} className="el-assist__key">{w}</mark>)}</p>
+                  <>
+                    <p className="el-caption">{t("Words to use")}</p>
+                    <p className="el-practice__keys" lang={scriptLang(showing.words.join(" "))} dir="auto">{showing.words.map((w) => <mark key={w} className="el-assist__key">{w}</mark>)}</p>
+                  </>
                 )}
                 {showing.sentence && !showing.answer && <p className="el-practice__answer" lang={scriptLang(showing.sentence)} dir="auto">{showing.sentence}</p>}
                 {showing.answer && <p className="el-practice__answer" lang={scriptLang(showing.answer)} dir="auto">{showing.answer}</p>}
@@ -447,7 +454,8 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
         <span className="el-assist__privacy">{badge}</span>
         <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("End practice")} title={t("End practice")} onClick={actions.onHide} />
       </div>
-      <div className="el-assist__scroll">{body}</div>
+      {/* Scrolled, a hairline under the bar: a line cut there reads as scrolled. */}
+      <div ref={scroll} className={`el-assist__scroll${edges.above ? " el-practice__scroll--above" : ""}`}>{body}</div>
       {foot}
       {shareLine}
       {actions.onResize && <ResizeHandles onResize={actions.onResize} />}
@@ -470,7 +478,13 @@ function Feedback({ feedback, earlierWpm, lastFillers, better, onBetter }: {
       {feedback.good && <p dir="auto"><strong>{t("Good:")}</strong> <bdi>{feedback.good}</bdi></p>}
       {feedback.tip && <p dir="auto"><strong>{t("Try:")}</strong> <bdi>{feedback.tip}</bdi></p>}
       {numbers && <p className="el-caption" dir="auto">{numbers}</p>}
-      {feedback.englishFix && <p dir="auto"><strong>{t("English:")}</strong> <bdi lang="en">{feedback.englishFix}</bdi></p>}
+      {/* The English fix in a block of its own, left to right, so its words and quotes keep their order in Urdu too. */}
+      {feedback.englishFix && (
+        <div className="el-practice__fix">
+          <p className="el-body-strong" dir="auto">{t("English:")}</p>
+          <p lang="en" dir="ltr">{feedback.englishFix}</p>
+        </div>
+      )}
       {(feedback.betterAnswer || feedback.preparedAnswer) && (
         <div>
           <Button size="sm" variant="quiet" aria-expanded={better} onClick={onBetter}>{better ? t("Hide the better answer") : t("Show a better answer")}</Button>
@@ -492,41 +506,6 @@ function Feedback({ feedback, earlierWpm, lastFillers, better, onBetter }: {
           )}
         </div>
       )}
-    </div>
-  );
-}
-
-/** The end: how many questions and minutes, what went well, the two to practise again, the pace and filler words against last time. */
-function PracticeEnd({ state, minutes }: { state: CardState; minutes: number | null }) {
-  // Last time's rate is read once, before this practice's is kept for the next.
-  const [last] = useState(() => lastFillerRate(state.prepId));
-  const summary = practiceSummary(state.practiceLog, minutes ?? 0, last);
-  useEffect(() => {
-    if (summary.fillerRate != null) rememberFillerRate(state.prepId, summary.fillerRate);
-    // Once, when the practice is done.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const asked = state.practiceDone?.asked ?? summary.asked;
-  const head = [tc(":count question|:count questions", asked), minutes != null ? tc(":count minute|:count minutes", minutes) : null].filter(Boolean).join(" · ");
-  const pace = summary.pace === "calm" ? t("Your pace stayed calm.") : summary.pace === "fast" ? t("Your pace was a bit fast.") : summary.pace === "slow" ? t("Your pace was a bit slow.") : null;
-  const fillers = endFillerWords(summary.fillerRate, summary.lastFillerRate);
-  return (
-    <div className="el-practice__done" data-testid="practice-done" role="status">
-      <p className="el-assist__practice-title">{t("Practice done")}</p>
-      <p className="el-caption">{head}</p>
-      {summary.wentWell.length > 0 && (
-        <div>
-          <p className="el-caption">{t("What went well")}</p>
-          <ul className="el-practice__list">{summary.wentWell.map((w, i) => <li key={i} dir="auto">{w}</li>)}</ul>
-        </div>
-      )}
-      {summary.again.length > 0 && (
-        <div>
-          <p className="el-caption">{t("Practice these again")}</p>
-          <ul className="el-practice__list">{summary.again.map((r) => <li key={r.id} dir="auto" lang={scriptLang(r.text)}>{r.text}</li>)}</ul>
-        </div>
-      )}
-      {(pace || fillers) && <p dir="auto">{[pace, fillers].filter(Boolean).join(" ")}</p>}
     </div>
   );
 }

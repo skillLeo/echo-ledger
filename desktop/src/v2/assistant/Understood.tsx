@@ -202,6 +202,8 @@ function TellMe({ actions, correctionsLeft, used: refused, interview, held }: { 
     }
   };
   const used = correctionsLeft === 0 || refused;
+  // Empty, the field reads as its example does (right to left in Urdu); typed, as its words do.
+  const example = interview ? t("e.g. I left that job in March.") : t("e.g. The payment page is done now.");
   return (
     <div className="el-understood__tell">
       <label className="el-field__label" htmlFor="understood-tell" dir="auto">{t("Something wrong? Tell me")}</label>
@@ -212,7 +214,7 @@ function TellMe({ actions, correctionsLeft, used: refused, interview, held }: { 
         </span>
       ) : (
         <span className="el-understood__quick-input">
-          <input id="understood-tell" className="el-input el-understood__quick-field" dir="auto" value={text} placeholder={interview ? t("e.g. I left that job in March.") : t("e.g. The payment page is done now.")}
+          <input id="understood-tell" className="el-input el-understood__quick-field" dir={text ? "auto" : lineDir(example)} value={text} placeholder={example}
             onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && text.trim()) void send(); }} />
           <Button size="sm" variant="secondary" loading={busy} disabled={!text.trim()} onClick={() => void send()}>{t("Send")}</Button>
         </span>
@@ -304,7 +306,7 @@ export function Understood({ prep, kind, actions, error, spoken, startLabel, rea
 
       <Card className="el-understood__card">
         {sum.shown && <p className="el-body el-understood__summary" dir="auto">{other && sum.other ? sum.other : sum.shown}</p>}
-        {sum.other && <Button size="sm" variant="quiet" onClick={() => setOther((o) => !o)}>{other ? (isRtl() ? t("Show in my language") : t("Show in English")) : sum.otherLabel}</Button>}
+        {sum.other && <Button size="sm" variant="quiet" className="el-understood__switch" onClick={() => setOther((o) => !o)}>{other ? (isRtl() ? t("Show in my language") : t("Show in English")) : sum.otherLabel}</Button>}
         {!interview && list(result.asked).length > 0 && (
           <Section title={t("They asked for")}><ul className="el-understood__list">{list(result.asked).map((a) => <li key={a}><span dir="auto">{a}</span></li>)}</ul></Section>
         )}

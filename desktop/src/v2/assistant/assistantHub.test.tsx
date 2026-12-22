@@ -13,7 +13,7 @@ import { resetEntitlementsForTests } from "../../lib/entitlements";
 import type { AssistPrepV2, Entitlements, PrepItem, PrepResult } from "../../lib/ipc";
 import { Hub, HUB_LINE, HUB_TITLE, type HubProps } from "./Hub";
 import { PrepForm } from "./PrepForm";
-import { HOW_IT_WORKS_KEY, KIND_KEY, remember } from "./prep";
+import { HOW_IT_WORKS_KEY, KIND_KEY, PREP_INTRO, remember } from "./prep";
 import { assistantPlanRows } from "./planRows";
 import { CONSENT_LINE } from "../assist/adapter";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
@@ -125,7 +125,11 @@ describe("the page", () => {
     const { unmount } = hub();
     await act(flushAsync);
     const how = screen.getByRole("region", { name: "How Call Assistant works" });
-    expect(how.textContent?.split(/\s+/).length).toBeLessThan(110);
+    // A plain card: its title, three short steps and two quiet buttons (OK is no second accent button by the page's).
+    expect(within(how).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Tell it about the call.", "Get ready.", "Start the call. It listens and helps."]);
+    expect(how.textContent?.split(/\s+/).length).toBeLessThan(30);
+    expect(within(how).getByRole("button", { name: "OK" })).not.toHaveClass("el-button--primary");
+    expect(how.querySelector(".el-how__icon")).toBeNull();
     fireEvent.click(within(how).getByRole("button", { name: "OK" }));
     expect(screen.queryByRole("region", { name: "How Call Assistant works" })).toBeNull();
     expect(localStorage.getItem(HOW_IT_WORKS_KEY)).toBe("1");
@@ -135,6 +139,13 @@ describe("the page", () => {
     await act(flushAsync);
     fireEvent.click(screen.getByRole("button", { name: "Try a practice first" }));
     expect(screen.getByRole("heading", { level: 1, name: "Practice" })).toBeInTheDocument();
+  });
+
+  it("How it works never shows during a call, even the first time", async () => {
+    hub({ call: { clientRef: "rec-7", sourceApp: "zoom", startedAt: new Date().toISOString(), elapsedMs: 0, paused: false } });
+    await act(flushAsync);
+    expect(screen.queryByRole("region", { name: "How Call Assistant works" })).toBeNull();
+    expect(localStorage.getItem(HOW_IT_WORKS_KEY)).toBeNull();
   });
 
   it("during a call with no assistant: 'On a call · Zoom · m:ss' and Get help on this call, on that recording", async () => {
@@ -274,6 +285,26 @@ describe("the boxes (CA-B2)", () => {
     expect(job).toHaveValue("");
   });
 
+  it("says once, under the title, that any language is fine; under the boxes only the counts", async () => {
+    form({ prep: prep({ limits: { files: 10, voice_notes: 10 } }) });
+    await act(flushAsync);
+    expect(document.querySelector(".el-prep > .el-page__line")).toHaveTextContent(PREP_INTRO);
+    expect(document.body.textContent?.split("Any language is fine.").length).toBe(2);
+    const hints = [...document.querySelectorAll(".el-box__hint")].map((p) => p.textContent);
+    expect(hints).toEqual(["0 of 10 files · 0 of 10 voice notes"]);
+    // A box with no line under it isn't described by one.
+    const fields = screen.getAllByRole("textbox").filter((f) => f.classList.contains("el-box__field"));
+    expect(fields.map((f) => !!f.getAttribute("aria-describedby"))).toEqual([false, true]);
+  });
+
+  it("More options opens with the app's chevron, not the browser's triangle", async () => {
+    form();
+    await act(flushAsync);
+    const more = screen.getByText("More options").closest("summary")!;
+    expect(more.closest("details")).toHaveClass("el-more");
+    expect(more.querySelector("svg")).not.toBeNull();
+  });
+
   it("the footer says each plan's own limits: two payloads, two lines", async () => {
     const { unmount } = render(<PrepForm kind="interview" prep={prep({ items: [item({ kind: "file", name: "cv.pdf", section: "cv" })], limits: { files: 10, voice_notes: 10 } })}
       projects={[]} callRef={null} entitlements={makeEntitlements()} tiersOn={false} profileName="" onBack={vi.fn()} onStarted={vi.fn()} />);
@@ -374,13 +405,13 @@ describe("the boxes (CA-B2)", () => {
     const e: Entitlements = makeEntitlements({ call_assistant: { tiers: ["light", "standard", "best"], features: [], trial: null } });
     const { unmount } = form({ entitlements: e, tiersOn: true });
     await act(flushAsync);
-    const tiers = screen.getByRole("group", { name: "Go deeper and Get ready use" });
+    const tiers = screen.getByRole("group", { name: "Quality" });
     expect(within(tiers).getAllByRole("radio").map((r) => r.getAttribute("value"))).toEqual(["light", "standard", "best"]);
     expect(tiers.textContent).not.toMatch(/2\.5|Counts as/);
     unmount();
     form({ entitlements: makeEntitlements(), tiersOn: true });
     await act(flushAsync);
-    expect(screen.queryByRole("group", { name: "Go deeper and Get ready use" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Quality" })).toBeNull();
   });
 });
 
@@ -606,7 +637,7 @@ describe("Get ready's details", () => {
     remember("echoledger.assistantTier", "light");
     form({ prep: prep({ items: [item()], mode: "balanced" }), entitlements: e, tiersOn: true });
     await act(flushAsync);
-    const radios = within(screen.getByRole("group", { name: "Go deeper and Get ready use" })).getAllByRole("radio") as HTMLInputElement[];
+    const radios = within(screen.getByRole("group", { name: "Quality" })).getAllByRole("radio") as HTMLInputElement[];
     expect(radios.find((r) => r.checked)?.value).toBe("standard");
     const other = radios.find((r) => r.value === "light") as HTMLInputElement;
     fireEvent.click(other);
@@ -774,6 +805,26 @@ describe("in Urdu", () => {
     const data = [RESULT.summary, RESULT.intro, ...(RESULT.questions ?? []).flatMap((q) => [q.q, q.answer]), ...(RESULT.missing_info ?? []).map((m) => m.question), ...(RESULT.ask_them ?? [])];
     expect(latinLines(data as string[])).toEqual([]);
     expect(screen.getByRole("heading", { name: "میں نے یہ سمجھا" })).toBeInTheDocument();
+  });
+
+  it("an empty box reads right to left, its English example in its place; typed, it reads as its words", async () => {
+    await urdu();
+    form({ kind: "client" });
+    await act(flushAsync);
+    const field = screen.getAllByRole("textbox").find((f) => f.classList.contains("el-box__field") && /API/.test(f.getAttribute("placeholder") ?? ""))!;
+    expect(field).toHaveAttribute("dir", "rtl");
+    fireEvent.change(field, { target: { value: "Login done" } });
+    expect(field).toHaveAttribute("dir", "auto");
+  });
+
+  it("Here's what I understood's own field reads right to left while empty, too", async () => {
+    await urdu();
+    const view = render(<PrepForm kind="interview" prep={ready()} projects={[]} callRef={null} entitlements={makeEntitlements()} tiersOn={false} profileName="Sara" onBack={vi.fn()} onStarted={vi.fn()} />);
+    await act(flushAsync);
+    const tell = view.container.querySelector<HTMLInputElement>("#understood-tell")!;
+    expect(tell).toHaveAttribute("dir", "rtl");
+    fireEvent.change(tell, { target: { value: "I left in March" } });
+    expect(tell).toHaveAttribute("dir", "auto");
   });
 
   it("the plan rows in Urdu", async () => {
