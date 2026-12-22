@@ -4,7 +4,8 @@
 // the secrets question, the limits line, the first-time sheet, the list after the call, the project folder's search,
 // the plan's upgrade line, and a small card (the card's answer whole, the panel scrolling under it); the project folder
 // (V23-29): a change's plan with the folder connected, its diff before Apply, the change applied with Undo, looks without
-// files when no Go deeper is left, the folder's upgrade line on Pro, a long change's Show all, and an applied change's
+// files when no Go deeper is left, looks without files on a plan without the folder (its line with See plans), the
+// folder's upgrade line on Pro, a long change's Show all, and an applied change's
 // Undo kept after the next look; English and Urdu, light and dark, into
 // docs/design/screens/desktop/screen-help/<scene>-<lang>-<theme>.png. The run fails when a scene misses its main words.
 //   node scripts/screenHelpShots.mjs [scene-prefix]   (a prefix takes only those scenes, e.g. project-)
@@ -44,6 +45,7 @@ const SCENES = [
   ["project-diff", CODE, "Writes only these files in shop. Undo puts them back.", null, true],
   ["project-applied", CODE, "Applied to your project", null, true],
   ["project-files-off", null, "No Go deeper left: looks go without your files."],
+  ["project-locked", null, "Connect project folder isn't in your plan."],
   ["project-upgrade", null, "Connect project folder comes with Business."],
   ["project-long", CODE, "Show all of the change to apply it.", null, true],
   ["project-kept", null, "Applied to your project: app/Http/Controllers/OrderController.php"],

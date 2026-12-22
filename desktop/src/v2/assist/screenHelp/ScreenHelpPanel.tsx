@@ -151,7 +151,7 @@ function ApplyRow({ answer, state, changes, actions }: { answer: ScreenAnswer; s
   }
   return (
     <ProjectChange id={id} folder={state.folder.name} edits={edits} preview={changes.previews[id]} applied={state.applied.includes(id)}
-      confirming={changes.confirming === id} busy={changes.busy === id} error={changes.errors[id] ?? null} onApply={(hash, confirmed) => actions.onApply(id, hash, confirmed)}
+      confirming={changes.confirming === id} busy={changes.busy != null} error={changes.errors[id] ?? null} onApply={(hash, confirmed) => actions.onApply(id, hash, confirmed)}
       onUndo={() => actions.onUndo(id)} onCopy={actions.onCopy} />
   );
 }
@@ -294,7 +294,7 @@ function AfterCall({ answers, actions }: { answers: Answers; actions: ScreenHelp
   );
 }
 
-function Folder({ state, locked, hits, changes, shown, actions }: { state: ScreenHelpState; locked: { plan: string } | null; hits: FileHit[] | null; changes: ProjectChanges; shown: string | null; actions: ScreenHelpActions }) {
+function Folder({ state, locked, planSaid = false, hits, changes, shown, actions }: { state: ScreenHelpState; locked: { plan: string } | null; planSaid?: boolean; hits: FileHit[] | null; changes: ProjectChanges; shown: string | null; actions: ScreenHelpActions }) {
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
   const id = useId();
@@ -321,9 +321,20 @@ function Folder({ state, locked, hits, changes, shown, actions }: { state: Scree
         <Button size="sm" variant="quiet" icon={Icons.SearchIcon} aria-expanded={searching} onClick={() => setSearching((s) => !s)}>{t("Search files")}</Button>
         <Button size="sm" variant="quiet" onClick={actions.onForgetFolder}>{t("Disconnect")}</Button>
       </div>
-      <p className="el-caption" role={state.files_off ? "status" : undefined}>
-        {state.files_off ? t("No Go deeper left: looks go without your files.") : t("When a look sends your files, it uses one Go deeper.")}
-      </p>
+      {/* The plan has no project folder (the relay said so): its line with See plans, never "No Go deeper left"; not
+          while the look's own error line says it. */}
+      {state.folder_locked ? (
+        !planSaid && (
+          <p className="el-sh__upgrade" role="status">
+            <span>{t("Connect project folder isn't in your plan.")}</span>
+            <Button size="sm" variant="quiet" onClick={actions.onPlans}>{t("See plans")}</Button>
+          </p>
+        )
+      ) : (
+        <p className="el-caption" role={state.files_off ? "status" : undefined}>
+          {state.files_off ? t("No Go deeper left: looks go without your files.") : t("When a look sends your files, it uses one Go deeper.")}
+        </p>
+      )}
       <AppliedChanges changes={state.applied_changes ?? []} shown={shown} busy={changes.busy ?? null} errors={changes.errors} onUndo={actions.onUndo} />
       {searching && (
         <>
@@ -492,7 +503,7 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
           {latest && <AnswerView key={latest.suggestion_id} answer={latest} state={state} changes={changes} actions={actions} onAgain={again} working={running?.kind === "again"} />}
         </>
       )}
-      {folderShown && <Folder state={state} locked={folderLocked} hits={hits} changes={changes} actions={actions}
+      {folderShown && <Folder state={state} locked={folderLocked} planSaid={answers.error?.code === "folder_locked"} hits={hits} changes={changes} actions={actions}
         shown={latest && state.folder && state.appliable.includes(editsId(latest)) ? editsId(latest) : null} />}
     </section>
   );

@@ -6,7 +6,7 @@
 // A long change shows its first rows, then how many more with Show all (Apply waits for it); an applied change keeps
 // its Undo under the folder after the next look.
 //   screenHelp.html?scene=explain|kept|looking|change|sql|error|secrets|limits|sheet|after|folder|upgrade|project-plan|
-//     project-diff|project-applied|project-files-off|project-upgrade|project-long|project-kept&theme=light|dark&lang=en|ur
+//     project-diff|project-applied|project-files-off|project-locked|project-upgrade|project-long|project-kept&theme=light|dark&lang=en|ur
 import React from "react";
 import ReactDOM from "react-dom/client";
 import "../../src/styles.css";
@@ -179,6 +179,8 @@ function props(): ScreenHelpPanelProps {
       return { ...base, state: { ...connected, applied: [PROJECT.suggestion_id] }, answers: answered(PROJECT), changes, folderShown: true };
     case "project-files-off":
       return { ...base, state: { ...connected, appliable: [], files_off: true }, answers: answered(EXPLAIN), folderShown: true };
+    case "project-locked":
+      return { ...base, state: { ...connected, appliable: [], files_off: true, folder_locked: true }, answers: answered(EXPLAIN), folderShown: true };
     case "project-long":
       return { ...base, state: connected, answers: answered(PROJECT), changes: { ...NO_CHANGES, previews: { [PROJECT.suggestion_id]: LONG } }, folderShown: true };
     case "project-kept":

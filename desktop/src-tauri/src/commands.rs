@@ -4313,9 +4313,10 @@ pub async fn screen_help_folder_connect(app: AppHandle) -> AppResult<crate::assi
     Err(AppError::msg("Connecting a project folder isn't available on this system."))
 }
 
+/// Disconnect, on a worker thread: it waits for an Apply or an Undo writing to the folder.
 #[tauri::command]
-pub fn screen_help_folder_forget(app: AppHandle) -> crate::assist::screen_help::HelpState {
-    crate::assist::screen_help::forget_folder(&app)
+pub async fn screen_help_folder_forget(app: AppHandle) -> AppResult<crate::assist::screen_help::HelpState> {
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::forget_folder(&app)).await.map_err(|e| AppError::msg(e.to_string()))
 }
 
 /// Files of the connected folder by name, then by what they hold.

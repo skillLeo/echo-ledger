@@ -27,7 +27,7 @@ use base64::Engine;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
-use super::project::{Applied, Folder, Hit};
+use super::project::{Applied, Folder, Hit, NotApplied};
 use super::protocol::{ClientMessage, Edit, EndStatus, ScreenAnswer, ScreenFrame, ScreenHelp, ScreenProject, ServerMessage, SuggestionKind};
 use crate::error::{AppError, AppResult};
 use crate::screens::detect::Luma;
@@ -387,10 +387,12 @@ pub struct Picked {
     pub app: String,
 }
 
-/// What the person last applied, for Undo.
+/// What the person last applied, for Undo, with the folder it was written to (its real place): its Undo shows and
+/// goes only while that folder is connected, and comes back when it is connected again this call.
 #[derive(Clone, Debug)]
 struct Done {
     id: String,
+    root: std::path::PathBuf,
     applied: Applied,
 }
 
@@ -452,8 +454,12 @@ pub struct Helper {
     /// Help me now's keys couldn't be held ([`HELP_KEYS_TAKEN`]).
     help_keys_taken: bool,
     /// No Go deeper is left for a look with the folder's files (`deeper_used_up`, or none during the grace after the
-    /// month's minutes): from then on this call's looks go without them, as plain looks.
+    /// month's minutes), or the plan has no project folder (`folder_locked`): from then on this call's looks go
+    /// without them, as plain looks.
     files_off: bool,
+    /// The plan has no project folder (a look with the files was refused `folder_locked`): the panel says so with See
+    /// plans, never "No Go deeper left".
+    folder_locked: bool,
     /// The last look sent, in memory only, for [`KEEP_LAST_FOR`].
     last: Option<LastLook>,
     /// The answers that rewrite an earlier one: (the new answer, the one it rewrites, how).
@@ -636,6 +642,8 @@ pub struct HelpState {
     pub unread: bool,
     /// Looks go without the connected folder's files: no Go deeper is left for them this call.
     pub files_off: bool,
+    /// Looks go without the folder's files because the plan has no project folder: the panel's line is the plan's.
+    pub folder_locked: bool,
     /// Help me now's keys couldn't be held: another app or action has them ([`HELP_KEYS_TAKEN`]).
     pub help_keys_taken: bool,
     /// The Look at screen shortcut as people read it, while it is held.
@@ -1071,8 +1079,11 @@ impl Helper {
                 let shown = super::card::screen_error_message(&super::protocol::RelayError { code: code.to_string(), ..error.clone() });
                 if folder && matches!(code, "deeper_used_up" | "deeper_unavailable_in_grace" | "folder_locked") {
                     self.files_off = true;
-                    // The same look goes again at once without the files, as a plain look (the error only when it can't).
-                    if self.last.as_ref().is_some_and(|l| l.message.project.is_some()) {
+                    // Not in the plan: its upgrade line, and the person decides; the look never goes again on its own.
+                    self.folder_locked |= code == "folder_locked";
+                    // None left: the same look goes again at once without the files, as a plain look (the error only
+                    // when it can't).
+                    if code != "folder_locked" && self.last.as_ref().is_some_and(|l| l.message.project.is_some()) {
                         return Route::Plain(shown);
                     }
                 }
@@ -1161,6 +1172,22 @@ impl Helper {
         }
     }
 
+    /// The applied changes made in the folder connected now (none without one).
+    fn done_here(&self) -> impl Iterator<Item = &Done> {
+        let root = self.folder.as_ref().map(|f| f.root().to_path_buf());
+        self.done.iter().filter(move |d| root.as_ref() == Some(&d.root))
+    }
+
+    /// Keeps an applied change's Undo, only while `folder` (the one it was written to) is still the one connected.
+    fn keep_applied(&mut self, folder: &Arc<Folder>, id: &str, applied: Applied) -> bool {
+        if !self.folder.as_ref().is_some_and(|now| Arc::ptr_eq(now, folder)) {
+            return false;
+        }
+        self.done.retain(|d| d.id != id);
+        self.done.push(Done { id: id.to_string(), root: folder.root().to_path_buf(), applied });
+        true
+    }
+
     pub fn state(&self, permission: bool) -> HelpState {
         HelpState {
             session_id: self.session.clone(),
@@ -1170,8 +1197,8 @@ impl Helper {
             busy: self.busy.is_some(),
             folder: self.folder.as_ref().map(|f| FolderView { name: f.name().to_string(), files: f.files().len(), capped: f.capped }),
             pinned: self.pinned.clone(),
-            applied: self.done.iter().map(|d| d.id.clone()).collect(),
-            applied_changes: self.done.iter().map(|d| AppliedView { id: d.id.clone(), files: d.applied.written() }).collect(),
+            applied: self.done_here().map(|d| d.id.clone()).collect(),
+            applied_changes: self.done_here().map(|d| AppliedView { id: d.id.clone(), files: d.applied.written() }).collect(),
             appliable: if self.folder.is_some() { self.edits.iter().map(|(id, _)| id.clone()).collect() } else { Vec::new() },
             looks_left: self.looks_left.filter(|n| *n <= FEW_LOOKS),
             notice: self.notice.clone(),
@@ -1181,6 +1208,7 @@ impl Helper {
             unread: self.held.as_ref().is_some_and(|h| h.ask == Ask::Unread),
             help_keys_taken: self.on && self.help_keys_taken,
             files_off: self.files_off && self.folder.is_some(),
+            folder_locked: self.folder_locked && self.folder.is_some(),
             hotkey: self.hotkey.clone(),
             permission,
             looked: self.last(Instant::now()).filter(|l| l.message.frame.is_some()).map(|l| LookedView {
@@ -2160,27 +2188,33 @@ pub fn connect_folder(app: &AppHandle, path: &std::path::Path) -> AppResult<Help
         return Err(AppError::msg(NOT_AVAILABLE));
     }
     let folder = Folder::index(path).map_err(AppError::msg)?;
-    // Undo copies a month old are no help any more.
-    folder.prune_undo(UNDO_KEPT_DAYS);
     {
+        // Never while an Apply or an Undo writes to the folder connected now.
+        let _one = WRITING.lock().unwrap_or_else(|p| p.into_inner());
+        // Undo copies a month old are no help any more.
+        folder.prune_undo(UNDO_KEPT_DAYS);
         let mut h = current(app);
+        // The same folder again: its edits stay. Another one: the last one's are not for it. Each Undo shows only with
+        // the folder it was written to (`Helper::done_here`), so it comes back when that folder is connected again.
+        if !h.folder.as_ref().is_some_and(|f| f.root() == folder.root()) {
+            h.edits.clear();
+        }
         h.folder = Some(Arc::new(folder));
         h.pinned.clear();
-        // Another folder: the edits and the undo of the last one are not for it.
-        h.edits.clear();
-        h.done.clear();
         h.notice = None;
     }
     emit_state(app);
     Ok(state(app))
 }
 
+/// Disconnect: the folder goes, never while an Apply or an Undo writes to it. Its Undo stays for when it is connected
+/// again this call.
 pub fn forget_folder(app: &AppHandle) -> HelpState {
     {
+        let _one = WRITING.lock().unwrap_or_else(|p| p.into_inner());
         let mut h = current(app);
         h.folder = None;
         h.pinned.clear();
-        h.done.clear();
     }
     emit_state(app);
     state(app)
@@ -2264,13 +2298,19 @@ pub fn apply(app: &AppHandle, request_id: &str, shown: &str, confirmed: bool) ->
     if !confirmed && folder.edits_need_confirm(&edits) {
         return Err(AppError::msg(CONFIRM));
     }
-    let applied = folder.apply_shown(&edits, request_id, shown).map_err(AppError::msg)?;
+    let applied = match folder.apply_shown(&edits, request_id, shown) {
+        Ok(applied) => applied,
+        Err(NotApplied { why, left }) => {
+            // Stopped part-way with files it couldn't put back: their Undo stays, to be pressed again.
+            if let Some(left) = left {
+                current(app).keep_applied(&folder, request_id, left);
+                emit_state(app);
+            }
+            return Err(AppError::msg(why));
+        }
+    };
     let written = applied.written();
-    {
-        let mut h = current(app);
-        h.done.retain(|d| d.id != request_id);
-        h.done.push(Done { id: request_id.to_string(), applied });
-    }
+    current(app).keep_applied(&folder, request_id, applied);
     emit_state(app);
     Ok(written)
 }
@@ -2283,7 +2323,8 @@ pub fn undo(app: &AppHandle, request_id: &str) -> AppResult<()> {
     let (folder, done) = {
         let h = current(app);
         let folder = h.folder.clone().ok_or_else(|| AppError::msg("Connect your project folder first."))?;
-        let done = h.done.iter().find(|d| d.id == request_id).cloned().ok_or_else(|| AppError::msg("There's nothing to undo."))?;
+        // Only in the folder it was written to.
+        let done = h.done_here().find(|d| d.id == request_id).cloned().ok_or_else(|| AppError::msg("There's nothing to undo."))?;
         (folder, done)
     };
     folder.undo(&done.applied).map_err(AppError::msg)?;
@@ -3216,7 +3257,6 @@ mod tests {
             (true, "frame_invalid", false),
             (true, "deeper_used_up", true),
             (true, "deeper_unavailable_in_grace", true),
-            (true, "tier_locked", true),
         ] {
             let mut h = on_helper();
             h.folder = Some(Arc::new(folder.clone()));
@@ -3230,6 +3270,22 @@ mod tests {
             assert!(if off { matches!(routed, Route::Plain(_)) } else { matches!(routed, Route::Screen(_)) }, "{code}: {routed:?}");
             assert_eq!((h.files_off, h.state(true).files_off), (off, off), "{code} with the folder: {with_folder}");
         }
+        // Not in the plan: the plan's line (with See plans), the files off without "No Go deeper left", and the look
+        // never goes again on its own.
+        let mut h = on_helper();
+        h.folder = Some(Arc::new(folder.clone()));
+        h.begin(Instant::now()).unwrap();
+        h.with_files(vec!["routes/web.php".into()]);
+        h.remember(request("What does this route do?", None, None, with_files.clone()), None, None, Instant::now());
+        h.sent_as(15);
+        let Route::Screen(shown) = h.route(&error("tier_locked", None)) else { panic!("the error shows") };
+        assert_eq!(shown["code"], "folder_locked");
+        let state = h.state(true);
+        assert_eq!((h.files_off, state.files_off, state.folder_locked), (true, true, true));
+        assert!(!h.is_busy());
+        // The next call starts with the files on again.
+        h.follow(Some("as-3"));
+        assert!(!h.folder_locked && !h.files_off);
         // Refused with nothing held to send again: the error, and the files off.
         let mut h = on_helper();
         h.folder = Some(Arc::new(folder.clone()));
@@ -3297,19 +3353,29 @@ mod tests {
         assert!(h.edits("s31").is_none(), "never a change of its own");
     }
 
+    fn applied(id: &str, files: &[&str]) -> Applied {
+        Applied {
+            id: id.into(),
+            snapshot: format!("20261222-101500-0a1b2c3d-{id}"),
+            files: files.iter().map(|p| super::super::project::AppliedFile { path: (*p).into(), before: None, after: "x".into() }).collect(),
+        }
+    }
+
+    fn a_folder(name: &str) -> (tempfile::TempDir, Arc<Folder>) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(name).join("routes")).unwrap();
+        std::fs::write(dir.path().join(name).join("routes/web.php"), "<?php\n").unwrap();
+        let folder = Arc::new(Folder::index(&dir.path().join(name)).unwrap());
+        (dir, folder)
+    }
+
     #[test]
     fn every_change_applied_this_call_is_on_the_state_with_its_files_until_undone() {
         let mut h = on_helper();
-        let applied = |id: &str, files: &[&str]| Done {
-            id: id.into(),
-            applied: Applied {
-                id: id.into(),
-                snapshot: format!("20261222-101500-0a1b2c3d-{id}"),
-                files: files.iter().map(|p| super::super::project::AppliedFile { path: (*p).into(), before: None, after: "x".into() }).collect(),
-            },
-        };
-        h.done.push(applied("s1", &["routes/web.php"]));
-        h.done.push(applied("s2", &["app/Order.php", "resources/views/orders.blade.php"]));
+        let (_dir, folder) = a_folder("shop");
+        h.folder = Some(folder.clone());
+        assert!(h.keep_applied(&folder, "s1", applied("s1", &["routes/web.php"])));
+        assert!(h.keep_applied(&folder, "s2", applied("s2", &["app/Order.php", "resources/views/orders.blade.php"])));
         let state = h.state(true);
         assert_eq!(state.applied, ["s1", "s2"]);
         assert_eq!(
@@ -3322,6 +3388,47 @@ mod tests {
         // The call ends: none.
         h.follow(Some("as-2"));
         assert!(h.state(true).applied_changes.is_empty());
+    }
+
+    #[test]
+    fn an_undo_stays_with_the_folder_it_was_written_to_and_comes_back_when_that_folder_is_connected_again() {
+        let (_one, shop) = a_folder("shop");
+        let (_two, blog) = a_folder("blog");
+        let mut h = on_helper();
+        h.folder = Some(shop.clone());
+        assert!(h.keep_applied(&shop, "s1", applied("s1", &["routes/web.php"])));
+        assert_eq!(h.state(true).applied, ["s1"]);
+        // Disconnected, or another folder connected: no Undo for it shows, and Undo finds none there.
+        h.folder = None;
+        assert!(h.state(true).applied.is_empty());
+        h.folder = Some(blog.clone());
+        assert!(h.state(true).applied.is_empty() && h.done_here().next().is_none());
+        // The same folder connected again (listed again: another Folder, the same real place): its Undo is back.
+        h.folder = Some(Arc::new(Folder::index(shop.root()).unwrap()));
+        assert_eq!(h.state(true).applied, ["s1"]);
+        assert_eq!(h.done_here().map(|d| d.root.clone()).collect::<Vec<_>>(), [shop.root().to_path_buf()]);
+        // An Apply that finished after its folder went: its Undo is never put on another folder.
+        assert!(!h.keep_applied(&shop, "s2", applied("s2", &["routes/web.php"])), "not the folder connected now");
+        h.folder = Some(blog.clone());
+        assert!(!h.keep_applied(&shop, "s3", applied("s3", &["routes/web.php"])));
+        assert!(h.done.iter().all(|d| d.id == "s1"));
+    }
+
+    #[test]
+    fn connecting_and_disconnecting_wait_for_an_apply_or_undo_and_an_apply_keeps_what_it_left() {
+        let code = include_str!("screen_help.rs");
+        let body = |head: &str| {
+            let at = &code[code.find(head).unwrap()..];
+            at[..at.find("\n}\n").unwrap()].to_string()
+        };
+        for head in ["pub fn connect_folder(", "pub fn forget_folder(", "pub fn apply(app: &AppHandle", "pub fn undo(app: &AppHandle"] {
+            assert!(body(head).contains("WRITING.lock()"), "{head}");
+        }
+        let forget = body("pub fn forget_folder(");
+        assert!(!forget.contains("done.clear()"), "an Undo stays for when the folder is connected again");
+        let apply = body("pub fn apply(app: &AppHandle");
+        assert!(apply.contains("Err(NotApplied { why, left })") && apply.contains("keep_applied(&folder, request_id, left)"), "an Apply stopped part-way keeps its Undo");
+        assert!(!apply.contains("done.push("), "only through keep_applied, which checks the folder");
     }
 
     #[test]

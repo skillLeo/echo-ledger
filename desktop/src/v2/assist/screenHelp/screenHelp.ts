@@ -34,6 +34,8 @@ export type ScreenHelpState = {
   unread: boolean;
   /** Looks go without the connected folder's files: no Go deeper is left for them this call. */
   files_off?: boolean;
+  /** Looks go without the folder's files because the plan has no project folder: the panel says so, with See plans. */
+  folder_locked?: boolean;
   /** Help me now's keys couldn't be held: another app or action has them. */
   help_keys_taken: boolean;
   /** Screen looks left, only when few. */
@@ -93,7 +95,7 @@ export type ScreenMessage =
   | { type: "screen_error"; code: string; message: string; retry: boolean; suggestion_id: string | null };
 
 export const OFF_STATE: ScreenHelpState = {
-  session_id: null, on: false, supported: null, window: null, busy: false, folder: null, pinned: [], applied: [], applied_changes: [], appliable: [], files_off: false, nudge: false, system_picker: false, secret_pending: false, unread: false, help_keys_taken: false, looks_left: null, notice: null, hotkey: null, permission: true,
+  session_id: null, on: false, supported: null, window: null, busy: false, folder: null, pinned: [], applied: [], applied_changes: [], appliable: [], files_off: false, folder_locked: false, nudge: false, system_picker: false, secret_pending: false, unread: false, help_keys_taken: false, looks_left: null, notice: null, hotkey: null, permission: true,
 };
 
 /** The core's line when Apply needs the second click (screen_help.rs CONFIRM). */
