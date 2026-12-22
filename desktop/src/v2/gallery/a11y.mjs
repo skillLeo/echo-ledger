@@ -50,7 +50,7 @@ const SCREENS = [
   ["a-live", app("library"), nav("Tools")],
   ["a-live-translate", app("library"), async (page) => { await nav("Tools")(page); await page.getByRole("button", { name: "Live Translate", exact: true }).click(); await page.waitForTimeout(800); }],
   ["a-live-translate-ended", `${app("library")}&translate=ended`, async (page) => { await nav("Tools")(page); await page.getByRole("button", { name: "Live Translate", exact: true }).click(); await page.waitForTimeout(800); }],
-  ["a-prep", app("library"), async (page) => { await nav("Assistant")(page); await page.locator('.el-hub-choice[data-kind="client"]').click(); await page.waitForTimeout(800); }],
+  ["a-prep", app("library"), async (page) => { await page.locator('nav[data-nav="main"] [data-place="coach"]').click(); await page.waitForTimeout(1200); await page.locator('.el-hub-choice[data-kind="client"]').click(); await page.waitForTimeout(800); }],
   ["a-ask", app("library"), nav("Ask")],
   ["a-project", app("project"), project],
   ["a-project-memory", app("project"), async (page) => { await project(page); await page.getByRole("tab", { name: "Memory & instructions" }).click(); await page.waitForTimeout(800); }],
