@@ -585,7 +585,8 @@ class PhoneAssist(
     private var rewrites: List<String>? = null
 
     /** The settings as the person chose them; the relay hears them as it takes them ([AssistSettings.forRelay]). */
-    private var settings = extra(AssistSettings.first(prepHintLevel, remembered, paused = !autoSuggestions)).copy(upgradeHint = showsUpgradeHint)
+    private var settings =
+        extra(AssistSettings.first(prepHintLevel, remembered, paused = !autoSuggestions)).copy(upgradeHint = showsUpgradeHint)
 
     /** Get ready's preparation waits for a relay that lists `prep`; sent once. */
     private var prepared: kotlinx.serialization.json.JsonObject? = prep?.prepared
