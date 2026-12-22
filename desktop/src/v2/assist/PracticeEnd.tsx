@@ -13,6 +13,11 @@ export function practiceMinutes(startedAt: number | null, now: number = Date.now
   return startedAt ? Math.max(1, Math.round((now - startedAt) / 60_000)) : null;
 }
 
+/** A practice's minutes as its end shows them: from its start to when the end came, standing still from then on. */
+export function endMinutes(state: Pick<CardState, "startedAt" | "practiceDone">): number | null {
+  return practiceMinutes(state.startedAt, state.practiceDone?.endedAt ?? Date.now());
+}
+
 /**
  * The end. `again` lists the questions to practise again (the practice card, whose answers had feedback); a card's
  * practice area, which has no feedback to choose them by, leaves them out and puts its buttons under it (`children`).

@@ -20,7 +20,7 @@ import {
   hintShown, hintText, numbersLine, practiceSummary, readAloud, rememberLevel, rememberVoice,
   rememberedLevel, rememberedVoice, type HintStep, type Voice,
 } from "./practice";
-import { PracticeEnd, practiceMinutes } from "./PracticeEnd";
+import { endMinutes, PracticeEnd } from "./PracticeEnd";
 import { useScrollEdges } from "../components/scrollEdges";
 
 export type PracticeCardActions = {
@@ -262,7 +262,7 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
   let body: ReactNode;
   let foot: ReactNode = null;
   if (state.practiceDone) {
-    const minutes = practiceMinutes(state.startedAt);
+    const minutes = endMinutes(state);
     body = (
       <>
         <PracticeEnd state={state} minutes={minutes} />

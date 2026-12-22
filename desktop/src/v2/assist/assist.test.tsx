@@ -1108,9 +1108,15 @@ describe("practice on the card (V23-08)", () => {
         rerender(<Card state={{ ...state, startedAt: Date.now() - 65_000 }} hint="full" muted={false} actions={a} />);
         expect(screen.getByTestId("assist-session").querySelector(".el-assist__live:not(.el-assist__live--off)")).not.toBeNull();
         expect(screen.getByTestId("assist-session").querySelector(".el-assist__time")).toHaveTextContent("1:05");
-        rerender(<Card state={play([DONE, { type: "ended", reason: "practice_done" }], { ...state, startedAt: Date.now() - 65_000 })} hint="full" muted={false} actions={a} />);
+        const ended = play([DONE, { type: "ended", reason: "practice_done" }], { ...state, startedAt: Date.now() - 65_000 });
+        rerender(<Card state={ended} hint="full" muted={false} actions={a} />);
         expect(screen.getByTestId("assist-session").querySelector(".el-assist__live, .el-assist__time")).toBeNull();
         expect(screen.getByTestId("practice-done")).toHaveTextContent("8 questions · 1 minute");
+        // Its minutes stand at when it ended: ten minutes on, drawn again, still 1.
+        const later = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 10 * 60_000);
+        rerender(<Card state={{ ...ended }} hint="full" muted={false} actions={a} />);
+        expect(screen.getByTestId("practice-done")).toHaveTextContent("8 questions · 1 minute");
+        later.mockRestore();
       }
     });
   }
@@ -1290,6 +1296,10 @@ describe("practice on the card (V23-08)", () => {
     const two = play([PRACTICE_STARTED, PRACTICE_READY, question(1, "Tell me about yourself?"), question(2, "Why this role?")]);
     const asking = reduce(two, { type: "practice_asked" });
     expect(play([BUDGET], asking)).toMatchObject({ ended: true, practiceQuestion: null, practiceAsking: false, practiceDone: { asked: 2, stopped: "budget" } });
+    // When it ended is kept as it came: a stop after Practice done keeps the end's time, never a later one.
+    expect(play([BUDGET], asking).practiceDone?.endedAt).toEqual(expect.any(Number));
+    const doneAt = { ...two, practiceDone: { asked: 2, endedAt: 1_000 } };
+    expect(play([BUDGET], doneAt).practiceDone).toEqual({ asked: 2, stopped: "budget", endedAt: 1_000 });
     expect(play([PARKED], two)).toMatchObject({ ended: true, practiceDone: { asked: 2, stopped: "ended" } });
     // A call's session never reads them as a practice's; any other end stays as it was.
     const call = play([{ ...PRACTICE_STARTED, practice: false } as AssistMessage, { ...PRACTICE_READY, practice: false }]);

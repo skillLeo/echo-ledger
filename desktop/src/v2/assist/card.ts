@@ -100,9 +100,10 @@ export type CardState = {
    */
   thinking: { level: Thinking; waits: FirstWords | null };
   /** Practice (V23-08): the question to answer now, and once every one was asked, how many; or once the server refused
-   * its speech for good (API 2.0.0-ax), how many were asked and why it `stopped`. */
+   * its speech for good (API 2.0.0-ax), how many were asked and why it `stopped`. `endedAt` (ms) is when its end came:
+   * its minutes stand at that, never growing while the end shows. */
   practiceQuestion: { id: string; turnId: string | null; index: number; total: number; text: string } | null;
-  practiceDone: { asked: number; stopped?: PracticeStopped } | null;
+  practiceDone: { asked: number; stopped?: PracticeStopped; endedAt?: number } | null;
   /** Next question was pressed: its button waits for the relay's answer (a question, done, or an error that answers it). */
   practiceAsking: boolean;
   /** The question didn't come (an error that answers Next question): before question 1, Next question is offered. */
@@ -390,7 +391,7 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       const stopped = state.practice ? practiceStoppedBy(m.reason) : null;
       if (stopped) {
         return { ...state, ended: true, starting: false, practiceAsking: false, practiceStuck: false, practiceWaiting: null, practiceQuestion: null,
-          practiceDone: { asked: state.practiceDone?.asked ?? state.practiceLog.length, stopped } };
+          practiceDone: { asked: state.practiceDone?.asked ?? state.practiceLog.length, stopped, endedAt: state.practiceDone?.endedAt ?? Date.now() } };
       }
       return { ...state, ended: true, starting: false, practiceAsking: false };
     }
@@ -429,7 +430,7 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       if (m.question_id && state.practiceQuestion && m.question_id !== state.practiceQuestion.id) return state;
       return { ...state, practiceEnglish: m.text, practiceEnglishAttempt: state.practiceAttempt, practiceWaiting: null };
     case "practice_done":
-      return { ...state, practiceQuestion: null, practiceDone: { asked: m.asked }, practiceAsking: false, practiceStuck: false, practiceWaiting: null };
+      return { ...state, practiceQuestion: null, practiceDone: { asked: m.asked, endedAt: Date.now() }, practiceAsking: false, practiceStuck: false, practiceWaiting: null };
     // Screen help's (screenHelp/): its own panel reads them.
     case "screen_answer":
     case "say_delta":

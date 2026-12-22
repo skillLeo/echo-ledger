@@ -3,7 +3,7 @@
 // microphone alone hears them (no recording), and their words go to the relay as their turns.
 import type { CardState } from "./card";
 import { Button } from "../components";
-import { PracticeEnd, practiceMinutes } from "./PracticeEnd";
+import { endMinutes, PracticeEnd } from "./PracticeEnd";
 import { t } from "../../i18n";
 
 export type PracticeActions = { onNext: () => void; onAgain: () => void; onClose: () => void };
@@ -16,7 +16,7 @@ export type PracticeActions = { onNext: () => void; onAgain: () => void; onClose
 export function PracticeDone({ state }: { state: CardState }) {
   return (
     <div className="el-assist__practice-end">
-      <PracticeEnd state={state} minutes={practiceMinutes(state.startedAt)} again={false} />
+      <PracticeEnd state={state} minutes={endMinutes(state)} again={false} />
     </div>
   );
 }
@@ -40,7 +40,7 @@ export function PracticeArea({ state, actions }: { state: CardState; actions: Pr
     const stopped = state.practiceDone.stopped;
     return (
       <div className="el-assist__practice el-assist__practice--done">
-        <PracticeEnd state={state} minutes={practiceMinutes(state.startedAt)} again={false}>
+        <PracticeEnd state={state} minutes={endMinutes(state)} again={false}>
           <div className="el-assist__practice-actions">
             {stopped !== "budget" && <Button size="sm" variant="primary" onClick={actions.onAgain}>{t("Practice again")}</Button>}
             <Button size="sm" variant="quiet" onClick={actions.onClose}>{t("Close")}</Button>
