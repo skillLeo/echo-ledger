@@ -133,13 +133,15 @@ class V2ProfileCardParityTest {
     }
 
     @Test
-    fun theStorageLineSaysHowLongAudioIsKept() {
+    fun theCardLeavesStorageToTheStorageRow() {
         compose.setContent {
             EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
                 ProfileCardSlot(ProfileState.Ready(profile.copy(retentionDays = 30)), {}, {})
             }
         }
-        compose.onNodeWithText("Audio kept: 2.1 GB in 31 recordings · cleaned up automatically after 30 days").assertExists()
+        // Settings' Storage row says the space used and how long recordings are kept: the card doesn't say it twice.
+        compose.onAllNodesWithText("GB", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("recordings", substring = true).assertCountEquals(0)
     }
 
     @Test

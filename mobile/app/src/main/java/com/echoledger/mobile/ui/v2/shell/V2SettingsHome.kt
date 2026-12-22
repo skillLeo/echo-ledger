@@ -40,7 +40,7 @@ import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
-/** The profile card's content: who is signed in, the plan and the month's minutes, and the storage. */
+/** The profile card's content: who is signed in, the plan and the month's minutes (storage is Settings' Storage row's). */
 data class Profile(
     val name: String?,
     val email: String?,
@@ -276,26 +276,6 @@ private fun ProfileCard(profile: Profile, onUpgrade: () -> Unit, modifier: Modif
                 } else if (showMinutes && profile.usedMinutes != null && profile.monthlyMinutes != null) {
                     Text(
                         EchoV2.type.latinRuns(text.minutesUsed(profile.usedMinutes, profile.monthlyMinutes)),
-                        style = EchoV2.type.meta,
-                        color = c.textSecondary
-                    )
-                }
-                if (profile.storageBytes != null && profile.recordings != null) {
-                    val used = text.storageUsed(com.echoledger.mobile.core.StorageRules.size(profile.storageBytes), profile.recordings)
-                    // "Audio kept: 2.1 GB in 318 recordings · cleaned up automatically after N days" (classic's line).
-                    Text(
-                        EchoV2.type.latinRuns(
-                            profile.retentionDays?.let { days ->
-                                androidx.compose.ui.res.stringResource(
-                                    com.echoledger.mobile.R.string.v2_set_audio_kept,
-                                    used,
-                                    com.echoledger.mobile.ui.v2.library.daysWords(
-                                        androidx.compose.ui.platform.LocalContext.current.resources,
-                                        days
-                                    )
-                                )
-                            } ?: used
-                        ),
                         style = EchoV2.type.meta,
                         color = c.textSecondary
                     )

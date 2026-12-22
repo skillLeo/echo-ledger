@@ -6,7 +6,7 @@
     <string name="v2_set_desc_live">Captions, games and videos on screen</string>
     <string name="v2_set_desc_privacy">App lock and sharing</string>
     <string name="v2_set_desc_storage">Space used and how to free it</string>
-    <string name="v2_set_desc_notifications">What tells you, and quiet hours</string>
+    <string name="v2_set_desc_notifications">Alerts and quiet hours</string>
     <string name="v2_set_desc_appearance">Theme, colours, font, text size and language</string>
     <string name="v2_set_desc_account">Your profile, plan, sign-in &amp; security and devices</string>
     <string name="v2_set_desc_setup">Call recording setup and checks</string>

@@ -703,7 +703,7 @@ class RetentionSettingTest : ScreenTest() {
             com.echoledger.mobile.net.StorageWatch.info.value,
             null
         )!!
-        assertEquals("1.2 GB of 10 GB used · kept 60 days", line.text)
+        assertEquals("1.2\u00A0GB of 10\u00A0GB used · kept 60 days", line.text)
     }
 
     @Test
