@@ -26,14 +26,47 @@ export const SHOW_ALL_FIRST = "Show all of the change to apply it.";
 /** A file's diff shows this many rows at first; the rest after its Show all. */
 export const SHOWN_LINES = 400;
 
+/** The scripts whose letters join, where a zero-width non-joiner or joiner between two of them is part of the word:
+ * Arabic (Urdu, Persian), Syriac, N'Ko, Mongolian, and the Indic scripts (after a virama). Script extensions, so the
+ * Arabic vowel marks count. */
+const JOINING_SCRIPT = /[\p{scx=Arabic}\p{scx=Syriac}\p{scx=Nko}\p{scx=Mongolian}\p{scx=Devanagari}\p{scx=Bengali}\p{scx=Gurmukhi}\p{scx=Gujarati}\p{scx=Oriya}\p{scx=Tamil}\p{scx=Telugu}\p{scx=Kannada}\p{scx=Malayalam}\p{scx=Sinhala}]/u;
+const LETTER = /\p{L}/u;
+const MARK = /\p{M}/u;
+const PICTOGRAPH = /\p{Extended_Pictographic}/u;
+/** What may come between an emoji and the joiner of its sequence: the emoji presentation selector or a skin tone. */
+const EMOJI_TAIL = /[\uFE0F\u{1F3FB}-\u{1F3FF}]/u;
+const FORMAT = /\p{Cf}/u;
+const ZWNJ = "\u200C";
+const ZWJ = "\u200D";
+
+/** Whether the joiner at `i` is part of what it sits in: between two letters of a joining script (the one before may be
+ * its mark, a virama), or, a ZWJ, inside an emoji sequence (an emoji, maybe with its selector or skin tone, before it;
+ * an emoji after it). */
+function joinerInPlace(chars: string[], i: number): boolean {
+  const [before, after] = [chars[i - 1], chars[i + 1]];
+  if (!before || !after) return false;
+  const joining = (c: string) => JOINING_SCRIPT.test(c);
+  if (joining(before) && (LETTER.test(before) || MARK.test(before)) && joining(after) && LETTER.test(after)) return true;
+  if (chars[i] !== ZWJ || !PICTOGRAPH.test(after)) return false;
+  return PICTOGRAPH.test(before) || (EMOJI_TAIL.test(before) && i >= 2 && PICTOGRAPH.test(chars[i - 2]));
+}
+
 /**
  * Characters that change how text reads without being seen (bidi controls, zero-width spaces, tag characters and the
- * other format characters) made visible as their code ("⟨U+202E⟩"), so a change never hides what it writes. The
- * zero-width non-joiner and joiner (U+200C, U+200D) stay as they are: Urdu and Persian words and emoji are written
- * with them (pure).
+ * other format characters) made visible as their code ("⟨U+202E⟩"), so a change never hides what it writes. A
+ * zero-width non-joiner or joiner (U+200C, U+200D) stays as it is only where the words need it: between two letters of
+ * a joining script (Urdu, Persian, the Indic scripts) or inside an emoji sequence. Next to Latin letters, digits or
+ * anything else, and anywhere in a file's path (`path`), it shows as its code too (pure).
  */
-export function visible(text: string): string {
-  return text.replace(/(?![\u200C\u200D])\p{Cf}/gu, (c) => `⟨U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟩`);
+export function visible(text: string, { path = false }: { path?: boolean } = {}): string {
+  if (!FORMAT.test(text)) return text;
+  const chars = Array.from(text);
+  const code = (c: string) => `⟨U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟩`;
+  return chars.map((c, i) => {
+    if (!FORMAT.test(c)) return c;
+    const kept = !path && (c === ZWNJ || c === ZWJ) && joinerInPlace(chars, i);
+    return kept ? c : code(c);
+  }).join("");
 }
 
 export type ProjectChangeProps = {
@@ -86,7 +119,7 @@ function FileDiff({ file, index, whole, onShowAll }: { file: FileChange; index: 
   return (
     <figure className="el-sh__file el-pc__file" aria-label={t("Change to :file", { file: file.path })}>
       <figcaption className="el-sh__file-head">
-        <span className="el-sh__file-name" dir="ltr">{visible(file.path)}</span>
+        <span className="el-sh__file-name" dir="ltr">{visible(file.path, { path: true })}</span>
         <bdi className={`el-pc__counts el-caption${file.new ? " el-pc__counts--words" : ""}`} dir={file.new ? undefined : "ltr"}>{counts}</bdi>
       </figcaption>
       {/* Focus comes here after Show all (the rows it brought are read from here). */}
@@ -106,7 +139,7 @@ function CopyEdit({ edit, onCopy }: { edit: Edit; onCopy: (text: string) => void
   return (
     <figure className="el-sh__file">
       <figcaption className="el-sh__file-head">
-        <span className="el-sh__file-name" dir="ltr">{visible(edit.path)}</span>
+        <span className="el-sh__file-name" dir="ltr">{visible(edit.path, { path: true })}</span>
         <Button size="sm" variant="quiet" icon={Icons.CopyIcon} onClick={() => onCopy(edit.replace)}>{t("Copy")}</Button>
       </figcaption>
       <pre className="el-sh__code el-sh__diff" dir="ltr">

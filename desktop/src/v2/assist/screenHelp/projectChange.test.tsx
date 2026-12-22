@@ -141,11 +141,28 @@ describe("a change to the project folder", () => {
   it("characters that change how text reads without being seen show as their codes, in the diff and the Copy-only edits", () => {
     expect(visible("let ok = 1;\u202E // ;1 = ko\u200B")).toBe("let ok = 1;⟨U+202E⟩ // ;1 = ko⟨U+200B⟩");
     expect(visible("plain code, اردو")).toBe("plain code, اردو");
-    // Bidi controls, zero-width spaces and tag characters show as codes; the joiners Urdu words and emoji need stay.
+    // Bidi controls, zero-width spaces and tag characters show as codes.
     expect(visible("a\u2067b\u200E\uFEFF\u{E0041}")).toBe("a⟨U+2067⟩b⟨U+200E⟩⟨U+FEFF⟩⟨U+E0041⟩");
-    expect(visible("نمی\u200Cخواهم 👩\u200D💻")).toBe("نمی\u200Cخواهم 👩\u200D💻");
+    // The joiners stay only where the words need them: Urdu and Persian words, an Indic conjunct, emoji sequences.
+    for (const kept of ["نمی\u200Cخواهم", "// اردو میں\u200Cلکھا ہے", "क्\u200Dष", "👩\u200D💻", "👩🏽\u200D💻", "🏳️\u200D🌈", "❤️\u200D🔥"]) {
+      expect(visible(kept), kept).toBe(kept);
+    }
+    // Anywhere else, the code: inside a name or a word in Latin letters, beside digits, next to an Urdu word but not
+    // inside it, between two emoji with a non-joiner, and in a file's path whatever is around it.
+    expect(visible("const pass\u200Dword = 1;")).toBe("const pass⟨U+200D⟩word = 1;");
+    expect(visible("if (isAdmin\u200C)")).toBe("if (isAdmin⟨U+200C⟩)");
+    expect(visible("1\u200D2")).toBe("1⟨U+200D⟩2");
+    expect(visible("user\u200Cاردو")).toBe("user⟨U+200C⟩اردو");
+    expect(visible("\u200Dاردو")).toBe("⟨U+200D⟩اردو");
+    expect(visible("👩\u200C💻")).toBe("👩⟨U+200C⟩💻");
+    expect(visible("app/Http/User\u200DController.php", { path: true })).toBe("app/Http/User⟨U+200D⟩Controller.php");
+    expect(visible("docs/نمی\u200Cخواهم.md", { path: true })).toBe("docs/نمی⟨U+200C⟩خواهم.md");
     draw({ preview: { ...PREVIEW, files: [{ ...PREVIEW.files[1], lines: [{ kind: "added", line: 1, text: "if (isAdmin\u2066) {" }] }] } });
     expect(document.querySelector(".el-pc__text")).toHaveTextContent("if (isAdmin⟨U+2066⟩) {");
+    cleanup();
+    // A file's path on the diff: a joiner shows as its code there.
+    draw({ preview: { ...PREVIEW, files: [{ ...PREVIEW.files[1], path: "app/pass\u200Dword.php" }] } });
+    expect(screen.getByRole("figure", { name: "Change to app/pass\u200Dword.php" })).toHaveTextContent("app/pass⟨U+200D⟩word.php");
     cleanup();
     draw({ edits: [{ path: "a.js", find: "x\u202E", replace: "y" }], preview: { hash: "", files: [], reason: "A file has changed since, so nothing was written." } });
     expect(document.querySelector(".el-sh__line--removed")).toHaveTextContent("x⟨U+202E⟩");
