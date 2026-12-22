@@ -157,8 +157,28 @@ describe("Change plan", () => {
     expect(await screen.findByText("Only the owner or an admin can change this workspace's plan.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Request Pro" })).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
+    // The plans to read: no radios, none marked chosen, each with its price.
+    const dialog = screen.getByRole("dialog", { name: "Change plan" });
+    expect(within(dialog).queryByRole("radio")).toBeNull();
+    expect(within(dialog).queryByRole("radiogroup")).toBeNull();
+    expect(dialog.querySelector(".el-plan-pick--chosen, .el-plan-pick")).toBeNull();
+    expect(within(dialog).getAllByTestId("change-plan-read").flatMap((l) => within(l).getAllByRole("listitem"))).toHaveLength(3);
+    expect(within(dialog).getByTestId("plan-row-free")).toHaveTextContent("FreeTranscripts use your own free Groq key.");
     fireEvent.click(screen.getAllByRole("button", { name: "Close" }).at(-1)!);
     expect(screen.queryByRole("dialog", { name: "Change plan" })).toBeNull();
+  });
+
+  it("a member (said by their role) reads the plans from the start, never a radio while the server is asked", async () => {
+    respond("account_get", { name: "Ayesha", email: "ayesha@example.test", email_verified: true, two_factor: false, google: false, created_at: null, deletes_at: null,
+      workspace: { id: "w1", name: "Acme", role: "member" } });
+    respondWith("plan_change_preview", () => new Promise(() => undefined));
+    show(onBusiness(), "pro");
+    expect(await screen.findByText("Only the owner or an admin can change this workspace's plan.")).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: "Change plan" });
+    expect(within(dialog).queryByRole("radio")).toBeNull();
+    expect(within(dialog).getByTestId("plan-row-pro")).toBeInTheDocument();
+    expect(within(dialog).queryByText("Loading what changes")).toBeNull();
+    expect(within(dialog).getAllByRole("button").map((b) => b.textContent || b.getAttribute("aria-label"))).not.toContain("Request Pro");
   });
 
   it("the server's refusals: the box first, then a change already waiting", async () => {
@@ -171,8 +191,13 @@ describe("Change plan", () => {
     show(onBusiness(), "pro");
     const ask = await screen.findByRole("button", { name: "Request Pro" });
     fireEvent.click(ask);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Tick the box to say you have read what happens to older recordings.");
-    const box = screen.getByRole("checkbox", { name: "I understand that older recordings will move to Trash." });
+    const box = await screen.findByRole("checkbox", { name: "I understand that older recordings will move to Trash." });
+    // The keyboard goes to the box, and what to do is under it, read with it (not a line at the foot of the list).
+    await waitFor(() => expect(document.activeElement).toBe(box));
+    const tick = "Tick the box to say you have read what happens to older recordings.";
+    expect(box).toHaveAccessibleDescription(tick);
+    expect(box.closest("[data-testid=change-plan-confirm]")).toHaveTextContent(tick);
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(ask).toBeDisabled();
     // The box sits in the footer, over the button it holds back: it never scrolls away from it.
     const foot = box.closest(".el-dialog__actions") as HTMLElement;
@@ -181,6 +206,9 @@ describe("Change plan", () => {
     expect(box.compareDocumentPosition(ask) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByTestId("change-plan").contains(box)).toBe(false);
     fireEvent.click(box);
+    // Ticked: the line has done its work.
+    expect(screen.queryByText(tick)).toBeNull();
+    expect(box).not.toHaveAccessibleDescription(tick);
     fireEvent.click(ask);
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Your plan moves to Free on 1 February 2027. To choose another plan, cancel that change on Plan & usage first."));
     expect(callsOf("plan_change_request")).toEqual([{ plan: "pro", confirmRetention: false }, { plan: "pro", confirmRetention: true }]);
