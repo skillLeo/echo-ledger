@@ -162,8 +162,9 @@ fun AssistantHub(ui: HubUi, actions: HubActions, modifier: Modifier = Modifier) 
             onStart = null,
             onRetry = actions::retry
         )
-        // Not on a plan with no Call Assistant minutes on calls: it could never start.
-        ui.everyCall?.takeIf { ui.liveInPlan != false }?.let { on -> EveryCallSwitch(on, actions::everyCall) }
+        // Not offered on a plan with no Call Assistant minutes on calls (it could never start), but kept while it is on,
+        // so it can be turned off.
+        ui.everyCall?.takeIf { on -> on || ui.liveInPlan != false }?.let { on -> EveryCallSwitch(on, actions::everyCall) }
     }
 }
 

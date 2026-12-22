@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
@@ -548,5 +549,17 @@ class AssistantScreenTest : ScreenTest() {
         compose.onNodeWithText("On every call").assertDoesNotExist()
         ui = ui.copy(liveInPlan = true)
         compose.onNodeWithTag(EVERY_CALL_TAG).assertExists()
+    }
+
+    @Test
+    fun onEveryCallLeftOnOnAPlanWithNoMinutesCanBeTurnedOff() {
+        var ui by mutableStateOf(HubUi(everyCall = true, liveInPlan = false))
+        v2 { AssistantHub(ui, hubActions) }
+        // Turned on before the plan changed: still shown, so it can be turned off.
+        compose.onNodeWithTag(EVERY_CALL_TAG).assertIsOn().performClick()
+        assertEquals(listOf(false), everyCall)
+        // Off: it could never start again on this plan, so it goes.
+        ui = ui.copy(everyCall = false)
+        compose.onNodeWithTag(EVERY_CALL_TAG).assertDoesNotExist()
     }
 }
