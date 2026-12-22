@@ -71,7 +71,7 @@
     <string name="v2_act_empty_title">You\'re all caught up</string>
     <string name="v2_act_empty_body">Finished transcripts, problems and calls waiting for Transcribe or Delete show up here.</string>
     <string name="v2_act_error">Couldn\'t load activity. Check the connection.</string>
-    <string name="v2_act_retry">Retry</string>
+    <string name="v2_act_retry">Try again</string>
     <string name="v2_act_dismiss">Dismiss</string>
     <string name="v2_act_update">Update</string>
     <!-- Activity titles of the server's kinds, for a screen not in English (English shows the server's own). -->
