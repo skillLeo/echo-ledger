@@ -329,7 +329,7 @@ async fn a_practice_s_speech_token_names_practice_and_its_session_and_its_refusa
     client(&server).stt_token("practice", &["me"], None, Some("01JASSISTPRACTICE000000001"), Some("ur")).await.unwrap();
     assert_eq!(
         server.requests()[0].json(),
-        json!({"use_case": "practice", "session_id": "01JASSISTPRACTICE000000001", "channels": ["me"], "client_id": null, "sample_rate": 16000, "language": "ur"})
+        json!({"use_case": "practice", "session_id": "01JASSISTPRACTICE000000001", "channels": ["me"], "client_id": null, "sample_rate": 16000, "language": "ur", "protocols": ["soniox_rt"]})
     );
     // Out of Practice time: a stop. The practice ended on the server: parked. Asked once each.
     let refusals = [

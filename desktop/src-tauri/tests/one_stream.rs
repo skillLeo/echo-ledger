@@ -647,7 +647,7 @@ impl Recorder {
     }
 
     fn last_open(&self) -> u64 {
-        self.log().iter().rev().find_map(|l| l.strip_prefix("open ")?.parse().ok()).expect("a run opened")
+        self.log().iter().rev().find_map(|l| l.strip_prefix("open ")?.split(' ').next()?.parse().ok()).expect("a run opened")
     }
 
     fn opens(&self) -> usize {
@@ -821,6 +821,9 @@ fn each_kind_of_refusal_is_reported_once_a_recording_and_only_for_assemblyai() {
         stream.tick(&app, at, false);
     }
     assert_eq!(app.opens(), 4, "tried again each time: {:?}", app.log());
+    let asked: Vec<String> = app.log().into_iter().filter(|l| l.starts_with("open ")).collect();
+    assert_eq!(asked[3], format!("open {} soniox", app.last_open()), "after the refusal and its two retries, Soniox (CA-A9): {asked:?}");
+    assert!(asked[..3].iter().all(|l| !l.ends_with(" soniox")), "{asked:?}");
     assert_eq!(*app.refusals.lock().unwrap(), vec![("too_many", "captions")]);
     // Another kind in the same recording is told too.
     stream.session_ended(&app, app.last_open(), AAI, Err(balance.into()));

@@ -477,7 +477,7 @@ pub fn classify(error: &str) -> Ended {
     if let Some(code) = super::protocol::soniox_code(error) {
         return match code {
             429 | 503 => Ended::TooManySessions,
-            400 | 401 | 402 | 403 => Ended::Refused,
+            400..=403 => Ended::Refused,
             _ => Ended::Dropped,
         };
     }
