@@ -31,7 +31,9 @@ class ObscuredTouchesTest : AppTest() {
     @Test
     fun `the share screens drop them too`() {
         assertDropsObscuredTaps(buildActivity(ShareImportActivity::class.java, shared("A voice note")).create().get().window.decorView)
-        assertDropsObscuredTaps(buildActivity(ShareIntoPrepActivity::class.java, shared("The job: senior designer")).create().get().window.decorView)
+        assertDropsObscuredTaps(
+            buildActivity(ShareIntoPrepActivity::class.java, shared("The job: senior designer")).create().get().window.decorView
+        )
     }
 }
 

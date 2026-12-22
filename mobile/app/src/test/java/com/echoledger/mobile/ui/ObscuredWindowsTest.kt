@@ -10,9 +10,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
@@ -48,58 +45,77 @@ import org.robolectric.shadows.ShadowDialog
  */
 @OptIn(ExperimentalMaterial3Api::class)
 class ObscuredWindowsTest : ScreenTest() {
-    private class Kind(val name: String, val words: String, val window: @Composable () -> Unit)
-
     private val atTheTop = object : PopupPositionProvider {
-        override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize) =
-            IntOffset.Zero
+        override fun calculatePosition(
+            anchorBounds: IntRect,
+            windowSize: IntSize,
+            layoutDirection: LayoutDirection,
+            popupContentSize: IntSize
+        ) = IntOffset.Zero
     }
 
     @Composable
     private fun V2(content: @Composable () -> Unit) = EchoV2Theme(darkTheme = false, language = EchoLanguage.English, content = content)
 
-    private val kinds = listOf(
-        Kind("the v2 dialog", "Delete this recording?") {
-            V2 { EchoDialog("Delete this recording?", "It stays in Trash for 30 days.", "Delete", {}, "Cancel", {}, destructive = true) }
-        },
-        Kind("the v2 sheet", "Link to the transcript") {
-            V2 { EchoBottomSheet(onDismiss = {}, title = "Share") { Text("Link to the transcript") } }
-        },
-        Kind("an alert", "Sign out everywhere?") {
-            AlertDialog(onDismissRequest = {}, confirmButton = { Text("Sign out") }, title = { Text("Sign out everywhere?") })
-        },
-        Kind("a sheet", "Import a recording") { ModalBottomSheet(onDismissRequest = {}) { Text("Import a recording") } },
-        Kind("a dialog", "The full picture") { Dialog(onDismissRequest = {}) { Text("The full picture") } },
-        Kind("a menu", "Move to trash") {
-            Box { DropdownMenu(expanded = true, onDismissRequest = {}) { DropdownMenuItem(text = { Text("Move to trash") }, onClick = {}) } }
-        },
-        Kind("a pop-up", "Your account is here") { Popup(atTheTop) { Text("Your account is here") } },
-        Kind("a date picker", "Pick a day") {
-            DatePickerDialog(onDismissRequest = {}, confirmButton = { Text("Save") }) { Text("Pick a day") }
-        },
-        Kind("the rename dialog", "Rename") { RenameDialog("Call with Sam", onRename = {}, onDismiss = {}) }
-    )
-
     /** The root view of the window [words] are drawn in. */
     private fun windowRootOf(words: String): View =
         (compose.onAllNodes(hasText(words)).onFirst().fetchSemanticsNode().root as ViewRootForTest).view.rootView
 
-    @Test
-    fun `each kind of window the app opens drops taps through another app's window in its own window`() {
-        var shown by mutableStateOf(0)
+    /** Shows [window] over a page: its own window (where [words] are), not the page's, drops taps through another app's. */
+    private fun assertOwnWindowDropsObscuredTaps(words: String, window: @Composable () -> Unit) {
         show {
             Text("Recordings")
-            kinds[shown].window()
+            window()
         }
-        val page = windowRootOf("Recordings")
-        val problems = kinds.indices.flatMap { i ->
-            shown = i
-            compose.waitForIdle()
-            val root = windowRootOf(kinds[i].words)
-            val own = if (root === page) listOf("is drawn in the page's window") else emptyList()
-            (own + obscuredTapProblems(root)).map { "${kinds[i].name} $it" }
+        val root = windowRootOf(words)
+        assertNotSame("drawn in a window of its own", windowRootOf("Recordings"), root)
+        assertDropsObscuredTaps(root)
+    }
+
+    @Test
+    fun `the v2 dialog drops taps through another app's window in its own window`() =
+        assertOwnWindowDropsObscuredTaps("Delete this recording?") {
+            V2 { EchoDialog("Delete this recording?", "It stays in Trash for 30 days.", "Delete", {}, "Cancel", {}, destructive = true) }
         }
-        assertEquals(emptyList<String>(), problems)
+
+    @Test
+    fun `the v2 sheet drops them in its own window`() = assertOwnWindowDropsObscuredTaps("Link to the transcript") {
+        V2 { EchoBottomSheet(onDismiss = {}, title = "Share") { Text("Link to the transcript") } }
+    }
+
+    @Test
+    fun `an alert drops them in its own window`() = assertOwnWindowDropsObscuredTaps("Sign out everywhere?") {
+        AlertDialog(onDismissRequest = {}, confirmButton = { Text("Sign out") }, title = { Text("Sign out everywhere?") })
+    }
+
+    @Test
+    fun `a sheet drops them in its own window`() = assertOwnWindowDropsObscuredTaps("Import a recording") {
+        ModalBottomSheet(onDismissRequest = {}) { Text("Import a recording") }
+    }
+
+    @Test
+    fun `a dialog drops them in its own window`() = assertOwnWindowDropsObscuredTaps("The full picture") {
+        Dialog(onDismissRequest = {}) { Text("The full picture") }
+    }
+
+    @Test
+    fun `a menu drops them in its own window`() = assertOwnWindowDropsObscuredTaps("Move to trash") {
+        Box { DropdownMenu(expanded = true, onDismissRequest = {}) { DropdownMenuItem(text = { Text("Move to trash") }, onClick = {}) } }
+    }
+
+    @Test
+    fun `a pop-up drops them in its own window`() = assertOwnWindowDropsObscuredTaps("Your account is here") {
+        Popup(atTheTop) { Text("Your account is here") }
+    }
+
+    @Test
+    fun `a date picker drops them in its own window`() = assertOwnWindowDropsObscuredTaps("Pick a day") {
+        DatePickerDialog(onDismissRequest = {}, confirmButton = { Text("Save") }) { Text("Pick a day") }
+    }
+
+    @Test
+    fun `one of the app's own dialogs drops them in its own window`() = assertOwnWindowDropsObscuredTaps("Cancel this request?") {
+        CancelRequestDialog(onKeep = {}, onCancel = {})
     }
 
     @Test
@@ -157,12 +173,13 @@ class ObscuredWindowsTest : ScreenTest() {
 
 /** Compose's and Material's window openers, which ui/design/Dialogs.kt wraps. */
 private val opener = Regex(
-    """\bandroidx\.compose\.(?:material3\.(?:AlertDialog|BasicAlertDialog|ModalBottomSheet|DropdownMenu|DatePickerDialog|TimePickerDialog)""" +
-        """|ui\.window\.(?:Dialog|Popup))\b"""
+    """\bandroidx\.compose\.(?:material3\.(?:AlertDialog|BasicAlertDialog|ModalBottomSheet|DropdownMenu""" +
+        """|DatePickerDialog|TimePickerDialog)|ui\.window\.(?:Dialog|Popup))\b"""
 )
 
 /** The platform's dialogs; each is shown with showRefusingObscuredTouches(). */
-private val platformDialog = Regex("""\b(?:android\.app|androidx\.appcompat\.app)\.(?:Dialog|AlertDialog|DatePickerDialog|TimePickerDialog|ProgressDialog)\b""")
+private val platformDialog =
+    Regex("""\b(?:android\.app|androidx\.appcompat\.app)\.(?:Dialog|AlertDialog|DatePickerDialog|TimePickerDialog|ProgressDialog)\b""")
 private val madeDialog = Regex("""\b(?:DatePickerDialog|TimePickerDialog|ProgressDialog|AlertDialog\.Builder)\(""")
 private val guardedShow = Regex("""\.showRefusingObscuredTouches\(\)""")
 
