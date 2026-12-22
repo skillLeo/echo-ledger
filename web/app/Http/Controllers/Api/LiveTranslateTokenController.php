@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\SttProviderKey;
+use App\Enums\SttUseCase;
 use App\Exceptions\ApiError;
 use App\Http\Controllers\Controller;
 use App\Models\Device;
@@ -11,6 +13,7 @@ use App\Services\CredentialVault;
 use App\Services\LiveTranslate\LiveTranslateBudget;
 use App\Services\SettingsRepository;
 use App\Services\Usage\StreamingGrants;
+use App\Services\Usage\SttGrants;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Http\Client\ConnectionException;
@@ -29,10 +32,16 @@ use Illuminate\Validation\Rule;
  * Live Translate has its own monthly budget (LiveTranslateBudget, apart from the transcription limit): at 100 % no key
  * is given, unless an owner or admin of the workspace chose "Continue this month anyway" on the phone
  * (`continue_over_budget`), and past twice the budget to nobody.
+ *
+ * Since launch (2.3): each key is kept (App\Services\Usage\SttGrants): it is redeemable at most what the budget leaves
+ * plus 5 minutes (EXPIRES_IN_SECONDS at most), no key is given while too many of the person's live sessions have no
+ * usage report yet (429 live_sessions_open with Retry-After), and a key no report came under is charged at its
+ * lifetime once it ran out.
  */
 final class LiveTranslateTokenController extends Controller
 {
-    public const EXPIRES_IN_SECONDS = 600;
+    /** The longest a key is redeemable (SttGrants::TRANSLATE_KEY_SECONDS); less when the budget is nearly used. */
+    public const EXPIRES_IN_SECONDS = SttGrants::TRANSLATE_KEY_SECONDS;
 
     /** "Continue this month anyway" goes up to this many times the budget. */
     public const OVER_BUDGET_CAP = 2;
@@ -44,7 +53,7 @@ final class LiveTranslateTokenController extends Controller
 
     private const TEMPORARY_KEY_URL = 'https://api.soniox.com/v1/auth/temporary-api-key';
 
-    public function __invoke(Request $request, CredentialVault $vault, SettingsRepository $settings, LiveTranslateBudget $budget, StreamingGrants $grants): JsonResponse
+    public function __invoke(Request $request, CredentialVault $vault, SettingsRepository $settings, LiveTranslateBudget $budget, StreamingGrants $grants, SttGrants $sttGrants): JsonResponse
     {
         /** @var Device $device */
         $device = $request->user();
@@ -60,6 +69,7 @@ final class LiveTranslateTokenController extends Controller
         if ($spending['reached']) {
             $this->assertMayContinue($device, (float) $spending['used_usd'], (float) $spending['limit_usd'], $request->boolean('continue_over_budget'));
         }
+        $sttGrants->assertRoom($device);
         $key = $vault->get('soniox', 'api_key');
         if ($key === null || $key === '') {
             // Kept as it is: the phone tells this case apart by "Soniox key" (TranslateBudget.kt), and only the person who
@@ -68,9 +78,13 @@ final class LiveTranslateTokenController extends Controller
             // (v1.8.1, TranslateBudget.tokenProblem).
             throw new ApiError(503, 'provider_not_configured', self::NEEDS_KEY);
         }
+        // What the month's budget leaves (twice it once someone chose to continue), plus 5 minutes.
+        $useCase = $data['mode'] === 'game' ? SttUseCase::GameTranslate : SttUseCase::WatchTranslate;
+        $limit = $spending['limit_usd'];
+        $lengths = $sttGrants->translateSeconds((float) $spending['used_usd'], $limit === null ? null : ($spending['reached'] ? $limit * self::OVER_BUDGET_CAP : $limit), $useCase);
         try {
             $answer = Http::withToken($key)->acceptJson()->connectTimeout(10)->timeout(15)
-                ->post(self::TEMPORARY_KEY_URL, ['usage_type' => 'transcribe_websocket', 'expires_in_seconds' => self::EXPIRES_IN_SECONDS])
+                ->post(self::TEMPORARY_KEY_URL, ['usage_type' => 'transcribe_websocket', 'expires_in_seconds' => $lengths['key_seconds']])
                 ->throw()
                 ->json();
         } catch (RequestException $e) {
@@ -90,11 +104,12 @@ final class LiveTranslateTokenController extends Controller
 
         // What this device reports with POST /api/usage counts from here on.
         $grants->note($device);
+        $sttGrants->note($device, SttGrants::KIND_TRANSLATE, $useCase->value, SttProviderKey::Soniox->value, 1, $lengths['key_seconds'], $lengths['key_seconds'] + $lengths['stream_seconds']);
 
         return response()->json([
             'provider' => 'soniox',
             'api_key' => $temporary,
-            'expires_at' => is_string($answer['expires_at'] ?? null) ? $answer['expires_at'] : now()->addSeconds(self::EXPIRES_IN_SECONDS)->toAtomString(),
+            'expires_at' => is_string($answer['expires_at'] ?? null) ? $answer['expires_at'] : now()->addSeconds($lengths['key_seconds'])->toAtomString(),
             'websocket_url' => self::WEBSOCKET_URL,
             'model' => (string) $settings->get('live_translate.model', 'stt-rt-v5'),
             'translation' => ['type' => 'one_way', 'target_language' => $data['target_language']],

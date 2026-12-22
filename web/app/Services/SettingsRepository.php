@@ -151,6 +151,10 @@ final class SettingsRepository
         // Since launch (2.3): the AI features (views, screen descriptions, project AI, Live Assist) stop at this share of
         // the US$ limit, so the rest of the month is kept for transcription (BudgetGuard::aiStopped). 1-100.
         'budget.ai_stop_percent' => 90,
+        // Since launch (2.3), live sessions (App\Services\Usage\SttGrants): how many one person may have started whose
+        // usage report has not come (1-50), and whether one whose report never comes is counted at its full length.
+        'streaming.open_grants' => 6,
+        'streaming.charge_unreported' => true,
         // US$ per audio hour per channel; pairs that are missing price 0 (provider list prices, 2026-10).
         'budget.prices' => [
             'assemblyai' => ['live_captions' => 0.45, 'dictation' => 0.45, 'final_transcript' => 0.26, 'voice_note' => 0.26],

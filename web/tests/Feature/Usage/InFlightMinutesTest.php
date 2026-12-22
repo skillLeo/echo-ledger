@@ -78,13 +78,13 @@ it('lets a recording through that fits what is left after those on their way', f
     expect($fits->fresh()->status)->toBe(TranscriptStatus::Submitted);
 });
 
-it('refuses a live session once the minutes used and those on their way reach the plan\'s', function () {
+it('refuses a live session once the minutes used and those on their way reach the plan\'s, and caps one by what is left', function () {
     Http::fake(['streaming.assemblyai.com/v3/token*' => Http::response(['token' => 'tmp_stream_token'], 200)]);
     inFlightUsed($this, 10);
     $sent = inFlightRecording($this, 12, TranscriptStatus::Processing);
 
-    // 30 − 10 − 12 = 8 minutes left.
-    $this->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertOk();
+    // 30 − 10 − 12 = 8 minutes left, one channel.
+    expect($this->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertOk()->json('grants.0.max_session_seconds'))->toBe(8 * 60 + 300);
 
     inFlightRecording($this, 8, TranscriptStatus::Submitted);
     $this->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertForbidden()

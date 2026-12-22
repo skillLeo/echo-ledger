@@ -399,6 +399,7 @@ describe('secrecy', function () {
 describe('limits', function () {
     it('allows thirty requests a minute per device and then answers 429', function () {
         $this->freezeTime();
+        manyOpenGrants();
         foreach (range(1, 30) as $_) {
             $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->sessionId])->assertOk();
         }
@@ -411,6 +412,7 @@ describe('limits', function () {
 
     it('does not let one device\'s requests use up another\'s budget', function () {
         $this->freezeTime();
+        manyOpenGrants();
         foreach (range(1, 30) as $_) {
             $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->sessionId])->assertOk();
         }

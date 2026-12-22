@@ -31,6 +31,7 @@ use App\Services\SettingsTransfer;
 use App\Services\Staff\StaffAccess;
 use App\Services\TextReplacements;
 use App\Services\Usage\StreamingStarts;
+use App\Services\Usage\SttGrants;
 use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Services\Workspaces\PlanLimits;
@@ -248,6 +249,9 @@ class Settings extends Page
             'monthly_usd' => (is_int($usd) || is_float($usd)) && $usd >= 0.01 ? $usd : null,
             'warn_percent' => is_int($warn) && $warn >= 1 && $warn <= 100 ? $warn : 80,
             'ai_stop_percent' => is_int($aiStop) && $aiStop >= 1 && $aiStop <= 100 ? $aiStop : 90,
+            'open_live_sessions' => is_numeric($all[SttGrants::SETTING] ?? null)
+                ? max(SttGrants::MIN_OPEN, min(SttGrants::MAX_OPEN, (int) $all[SttGrants::SETTING])) : SttGrants::DEFAULT_OPEN,
+            'charge_unreported' => (bool) ($all[SttGrants::CHARGE_SETTING] ?? true),
         ];
         $stored = is_array($all['budget.prices'] ?? null) ? $all['budget.prices'] : [];
         foreach (self::priceFields() as $field => [$provider, $useCase]) {
@@ -543,6 +547,12 @@ class Settings extends Page
                             TextInput::make('ai_stop_percent')->label('AI stops at (% of the US$ limit)')
                                 ->integer()->minValue(1)->maxValue(100)->default(90)->required()
                                 ->helperText('Views, screen descriptions, project AI and Live Assist pause for everyone when this month\'s cost reaches this share of the limit in US$; recording and transcription go on until the limit itself. 100: they stop with transcription. Default 90.'),
+                            // Since launch (2.3): live sessions whose usage has not come yet (SttGrants).
+                            TextInput::make('open_live_sessions')->label('Live sessions open per person')
+                                ->integer()->minValue(SttGrants::MIN_OPEN)->maxValue(SttGrants::MAX_OPEN)->default(SttGrants::DEFAULT_OPEN)->required()
+                                ->helperText('Captions, dictation and Live Translate one person may have started whose usage has not come yet. One more waits until one ends. Default 6.'),
+                            Toggle::make('charge_unreported')->label('Count a live session that never sends its usage at its full length')->columnSpanFull()
+                                ->helperText('On: once such a session has run out, it counts as the longest it could last (at most 3 hours, or what was left that month; a Live Translate key at most 10 minutes). Off: only the usage the apps send counts.'),
                             Section::make('Prices (US$ per audio hour per channel)')
                                 ->description('Defaults follow the providers\' list prices. Edit them when you change model or plan.')
                                 ->collapsible()->collapsed()->columns(2)->columnSpanFull()
@@ -941,6 +951,9 @@ class Settings extends Page
             'budget.monthly_usd' => filled($state['monthly_usd'] ?? null) ? round((float) $state['monthly_usd'], 2) : null,
             'budget.warn_percent' => filled($state['warn_percent'] ?? null) ? (int) $state['warn_percent'] : 80,
             'budget.ai_stop_percent' => filled($state['ai_stop_percent'] ?? null) ? max(1, min(100, (int) $state['ai_stop_percent'])) : 90,
+            SttGrants::SETTING => filled($state['open_live_sessions'] ?? null)
+                ? max(SttGrants::MIN_OPEN, min(SttGrants::MAX_OPEN, (int) $state['open_live_sessions'])) : SttGrants::DEFAULT_OPEN,
+            SttGrants::CHARGE_SETTING => (bool) ($state['charge_unreported'] ?? true),
             'budget.prices' => self::pricesFromState($state),
             'markers.tags' => SessionMarkers::presets($state['marker_tags'] ?? []),
             'live_translate.game_target' => array_key_exists($state['live_translate_game_target'] ?? '', self::LIVE_TRANSLATE_LANGUAGES) ? $state['live_translate_game_target'] : 'en',

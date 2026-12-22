@@ -16,6 +16,7 @@ use App\Services\PairingService;
 use App\Services\Screens\ScreenStore;
 use App\Services\SettingsRepository;
 use App\Services\Usage\StreamingStarts;
+use App\Services\Usage\SttGrants;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Http\UploadedFile;
@@ -338,6 +339,14 @@ function produceError(object $test, string $code): TestResponse
             $test->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $test->openSession()])->assertOk();
 
             return $test->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $test->openSession()]);
+        case 'live_sessions_open':
+            $test->configureAssemblyAi();
+            Http::fake(['streaming.assemblyai.com/*' => Http::response(['token' => 'tmp_tok'], 200)]);
+            app(SettingsRepository::class)->set(StreamingStarts::SETTING, 200);
+            app(SettingsRepository::class)->set(SttGrants::SETTING, 1);
+            $test->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $test->openSession()])->assertOk();
+
+            return $test->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $test->openSession()]);
         case 'provider_not_configured':
             return $test->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $test->openSession()]);
         default:
@@ -362,7 +371,7 @@ it('produces each documented code with its status, a message and nothing interna
     // names its key (`limit`) and feature_not_in_plan the plan that has it (`lowest_plan`); since 2.0.0-m list_exists names
     // the list that has the name (`name`); since 2.0.0-al storage_full the person's storage in bytes, the level, the days a
     // device keeps a recording and what the app offers (`actions`); since 2.0.0-ba streaming_busy its wait in the body
-    // (`retry_after_ms`).
+    // (`retry_after_ms`), and since 2.0.0-bf live_sessions_open too.
     expect(array_diff(array_keys($response->json()), ['message', 'code', 'errors', 'missing_chunks', 'session_id', 'client_id', 'client_name', 'feature', 'lowest_plan', 'limit', 'name',
         'used_bytes', 'total_bytes', 'incoming_bytes', 'level', 'full_device_days', 'actions', 'retry_after_ms']))->toBe([]);
     expectNoInternals($response);
@@ -370,7 +379,7 @@ it('produces each documented code with its status, a message and nothing interna
 
 it('reads every row of the documented table', function () {
     expect(array_keys(documentedErrorCodes()))->toContain('unauthenticated', 'rate_limited', 'session_required', ...ENVELOPE_PENDING_CODES)
-        ->and(count(documentedErrorCodes()))->toBe(65);
+        ->and(count(documentedErrorCodes()))->toBe(66);
 });
 
 it('answers 403 budget_exceeded when the monthly limit is reached', function () {

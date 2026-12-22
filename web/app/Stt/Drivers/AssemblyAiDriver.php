@@ -127,10 +127,12 @@ final class AssemblyAiDriver implements SttProvider
 
     public function streamingGrant(StreamingRequest $request): StreamingGrant
     {
+        // Since launch (2.3): a session lasts at most what the person has left (SttGrants), AssemblyAI's minimum 60 s.
+        $longest = max(60, min(self::MAX_SESSION_SECONDS, $request->maxSessionSeconds ?? self::MAX_SESSION_SECONDS));
         $response = $this->http()->timeout(10)
             ->get('https://'.self::STREAM_HOST.'/v3/token', [
                 'expires_in_seconds' => self::REDEEM_SECONDS,
-                'max_session_duration_seconds' => self::MAX_SESSION_SECONDS,
+                'max_session_duration_seconds' => $longest,
             ]);
         // ADM-01: no credit or a key AssemblyAI does not accept is the admin's to fix: counted for the console's alert
         // (the kind only, never AssemblyAI's words), and answered as any refused request.
@@ -183,7 +185,7 @@ final class AssemblyAiDriver implements SttProvider
             'protocol' => 'assemblyai_v3',
             'ws_url' => $wsUrl,
             'redeem_by' => $expires->toAtomString(),
-            'max_session_seconds' => self::MAX_SESSION_SECONDS,
+            'max_session_seconds' => $longest,
             'audio' => ['encoding' => 'pcm_s16le', 'sample_rate' => $request->sampleRate, 'channels' => 1, 'frame_ms' => 50],
             'init_messages' => $init,
         ], $request->channels);
