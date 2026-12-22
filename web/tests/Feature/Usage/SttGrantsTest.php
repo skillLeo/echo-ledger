@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Exceptions\ApiError;
 use App\Filament\Admin\Pages\Settings;
 use App\Models\SttGrant;
 use App\Models\UsageLedgerEntry;
@@ -209,6 +210,32 @@ describe('grants with no report yet', function () {
         expect(SttGrant::query()->where('user_id', $this->device->user_id)->count())->toBe(6);
     });
 
+    it('still counts the live sessions of a device that was removed, each as one', function () {
+        app(SettingsRepository::class)->set(SttGrants::SETTING, 2);
+        foreach (range(1, 2) as $_) {
+            [$laptop, $token] = $this->enroll($this->device->user, platform: 'windows');
+            sgDictation($this->asToken($token))->assertOk();
+            $laptop->delete();
+        }
+
+        sgDictation($this->asToken($this->token))->assertStatus(429);
+        expect(SttGrant::query()->whereNull('device_id')->count())->toBe(2);
+    });
+
+    it('refuses the later of two token requests that passed the check at the same moment', function () {
+        app(SettingsRepository::class)->set(SttGrants::SETTING, 1);
+        [$laptop] = $this->enroll($this->device->user, platform: 'windows');
+        $grants = app(SttGrants::class);
+        // Both pass: neither grant is kept yet.
+        $grants->assertRoom($this->device, SttGrants::KIND_DICTATION);
+        $grants->assertRoom($laptop, SttGrants::KIND_DICTATION);
+
+        $grants->note($this->device, SttGrants::KIND_DICTATION, 'dictation', 'assemblyai', 1, 600, 900);
+        expect(fn () => $grants->note($laptop, SttGrants::KIND_DICTATION, 'dictation', 'assemblyai', 1, 600, 900))
+            ->toThrow(fn (ApiError $e) => expect($e->getStatusCode())->toBe(429));
+        expect(SttGrant::query()->pluck('device_id')->all())->toBe([$this->device->id]);
+    });
+
     it('takes the number of live sessions from Admin › Settings, 1 to 50', function () {
         app(SettingsRepository::class)->set(SttGrants::SETTING, 2);
         sgDictation($this)->assertOk();
@@ -281,6 +308,40 @@ describe('the charge of a grant whose report never came', function () {
             ->and($grant->fresh()->reported_ms)->toBe(50 * 60_000);
         // Another report under it, later still, is billed in full: the charge is used up.
         sgReport($this, ['streamed_ms' => 60_000])->assertCreated()->assertJsonPath('report.billed_ms', 60_000);
+    });
+
+    it('matches a report that comes after its grant was charged to that grant, never to a newer one', function () {
+        $this->freezeTime();
+        app(SettingsRepository::class)->set('budget.monthly_minutes', 1000);
+        sgSpent($this, 960);
+        sgDictation($this)->assertOk();
+        $asleep = sgGrants($this)->sole();
+        $began = now()->copy();
+        // The laptop sleeps with the session's report still queued: its grant is charged meanwhile (45 minutes).
+        $this->travelTo($asleep->open_until->copy()->addHour());
+        $this->artisan('stt:charge-unreported')->assertSuccessful();
+        // It wakes, and dictation starts again (the admin raised the limit the charge used up): a newer grant.
+        app(SettingsRepository::class)->set('budget.monthly_minutes', 5000);
+        sgDictation($this)->assertOk();
+        $newer = sgGrants($this)->last();
+
+        // Then the queued report comes: 30 minutes that ended long before the newer grant, all within the charge.
+        sgReport($this, ['streamed_ms' => 30 * 60_000, 'ended_at' => $began->copy()->addMinutes(31)->toIso8601String()])
+            ->assertCreated()->assertJsonPath('report.billed_ms', 0);
+        expect($asleep->fresh()->reported_ms)->toBe(30 * 60_000)
+            ->and($newer->fresh()->reported_at)->toBeNull();
+    });
+
+    it('still charges a grant whose device was removed before its report came', function () {
+        $this->freezeTime();
+        sgDictation($this)->assertOk();
+        $grant = sgGrants($this)->sole();
+        $this->device->delete();
+
+        $this->travel(5)->hours();
+        $this->artisan('stt:charge-unreported')->assertSuccessful();
+        expect($grant->fresh()->device_id)->toBeNull()
+            ->and(UsageLedgerEntry::query()->where('report_id', 'grant/'.$grant->id)->sole()->user_id)->toBe($grant->user_id);
     });
 
     it('closes a reported grant and the device\'s older grants of that kind, which were never used, with nothing to charge', function () {

@@ -118,8 +118,10 @@ final class SttGrants
     public function assertRoom(Device $device, string $kind): void
     {
         $open = SttGrant::query()->where('user_id', $device->user_id)->whereNull('reported_at')->whereNull('charged_at')
-            ->where('open_until', '>', now())->where(fn ($q) => $q->where('device_id', '!=', $device->id)->orWhere('kind', '!=', $kind))
-            ->groupBy('device_id', 'kind')->selectRaw('max(open_until) as last_open_until')
+            ->where('open_until', '>', now())
+            ->where(fn ($q) => $q->whereNull('device_id')->orWhere('device_id', '!=', $device->id)->orWhere('kind', '!=', $kind))
+            // A removed device's grants (device_id null) count one each, so removing a device frees nothing.
+            ->groupByRaw('coalesce(device_id, id), kind')->selectRaw('max(open_until) as last_open_until')
             ->orderBy('last_open_until')->limit(self::MAX_OPEN + 1)->pluck('last_open_until');
         if ($open->count() < $this->openMax()) {
             return;
@@ -202,8 +204,7 @@ final class SttGrants
     public function note(Device $device, string $kind, string $useCase, string $provider, int $channels, int $lengthSeconds, int $openSeconds): SttGrant
     {
         $now = now();
-
-        return SttGrant::query()->create([
+        $grant = SttGrant::query()->create([
             'user_id' => $device->user_id,
             'workspace_id' => $device->workspace_id,
             'device_id' => $device->id,
@@ -215,6 +216,18 @@ final class SttGrants
             'minted_at' => $now,
             'open_until' => $now->copy()->addSeconds(max(1, $openSeconds) + self::GRACE_SECONDS),
         ]);
+        // Checked again once it is kept: two token requests at once from the person's devices may both have passed
+        // assertRoom(). Each sees the other's grant here, so they cannot both go past openMax() (the later one, or
+        // both, is refused, and its token is never handed out).
+        try {
+            $this->assertRoom($device, $kind);
+        } catch (ApiError $e) {
+            $grant->delete();
+
+            throw $e;
+        }
+
+        return $grant;
     }
 
     /**
@@ -247,9 +260,12 @@ final class SttGrants
         try {
             return DB::transaction(function () use ($device, $kinds, $provider, $streamedMs, $countedMs, $endedAt): int {
                 $start = $endedAt->copy()->subMilliseconds(max(0, $streamedMs));
+                // All the kinds' grants in one query, locked in the index's order whatever order [$kinds] names them
+                // in: a dictation report and a practice's report at once never wait on each other.
+                $all = SttGrant::query()->where('device_id', $device->id)->whereIn('kind', $kinds)
+                    ->where('minted_at', '>=', now()->subHours(StreamingGrants::WINDOW_HOURS))->orderBy('kind')->orderBy('minted_at')->lockForUpdate()->get();
                 foreach ($kinds as $kind) {
-                    $grants = SttGrant::query()->where('device_id', $device->id)->where('kind', $kind)
-                        ->where('minted_at', '>=', now()->subHours(StreamingGrants::WINDOW_HOURS))->orderBy('minted_at')->lockForUpdate()->get();
+                    $grants = $all->filter(fn (SttGrant $g): bool => $g->kind === $kind)->sortBy([['minted_at', 'asc'], ['id', 'asc']])->values();
                     $grant = $this->underWhich($grants->filter(fn (SttGrant $g): bool => $g->provider === $provider)->values(), $start);
                     if ($grant === null) {
                         continue;
@@ -278,18 +294,20 @@ final class SttGrants
     }
 
     /**
-     * The grant a report that began at [$start] came under: of those no report came under yet (oldest first in
-     * [$grants]), the one given last before its start (with SKEW_SECONDS for the device's clock), else the oldest; else
-     * one charged already with charged time no report took yet (a report that came late).
+     * The grant a report that began at [$start] came under: of all of [$grants] (oldest first), reported or charged ones
+     * included, the one given last before its start whose streaming could still have begun then (SKEW_SECONDS either
+     * side for the device's clock), so a report that comes after its grant was charged finds that grant, never a newer
+     * one. Else the oldest no report came under yet; else one charged already with charged time no report took yet.
      *
      * @param  Collection<int, SttGrant>  $grants
      */
     private function underWhich(Collection $grants, Carbon $start): ?SttGrant
     {
-        $open = $grants->filter(fn (SttGrant $g): bool => $g->unsettled());
+        $earliest = $start->copy()->subSeconds(self::SKEW_SECONDS);
+        $latest = $start->copy()->addSeconds(self::SKEW_SECONDS);
 
-        return $open->filter(fn (SttGrant $g): bool => $g->minted_at->lte($start->copy()->addSeconds(self::SKEW_SECONDS)))->last()
-            ?? $open->first()
+        return $grants->filter(fn (SttGrant $g): bool => $g->minted_at->lte($latest) && $g->open_until->gte($earliest))->last()
+            ?? $grants->first(fn (SttGrant $g): bool => $g->unsettled())
             ?? $grants->first(fn (SttGrant $g): bool => $g->charged_at !== null && $g->charged_ms > $g->reported_ms);
     }
 

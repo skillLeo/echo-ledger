@@ -21,7 +21,8 @@ return new class extends Migration
             $table->ulid('id')->primary();
             $table->foreignId('user_id')->constrained()->cascadeOnDelete();
             $table->foreignId('workspace_id')->constrained()->cascadeOnDelete();
-            $table->foreignUlid('device_id')->constrained()->cascadeOnDelete();
+            // Kept when the device is removed, so a grant no report came under is still charged.
+            $table->foreignUlid('device_id')->nullable()->constrained()->nullOnDelete();
             $table->string('kind', 16);
             $table->string('use_case', 32);
             $table->string('provider', 32);

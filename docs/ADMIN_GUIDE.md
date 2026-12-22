@@ -553,7 +553,8 @@ starts, never to one already running.
   project AI (notes, briefs, memory, Ask, suggested fixes, reading PDFs), automatic titles (a recording keeps its first words as its title),
   Get ready, new Live Assist and Practice sessions, suggestions and Ask during a call, and call reports. Recording,
   captions, dictation and transcripts go on until the limit itself, so the end of the month is kept for them. An answer
-  already on its way finishes. People see "… is paused for now: this month's AI limit is reached. Try again later."
+  already on its way finishes. A screen shared during the pause is not described later: it keeps the text the device
+  read on it. People see "… is paused for now: this month's AI limit is reached. Try again later."
   (during a call: "Suggestions are paused for now … Captions continue."). Raise the limit or the share to resume at
   once. 100 stops AI with transcription. Live Translate has its own budget and is not paused. Without a limit in US$
   nothing pauses.

@@ -1021,7 +1021,8 @@ final class TranscriptViews
         }
         [$in, $out] = self::PRICES[$model ?? ''] ?? self::PRICES['claude-opus-5-5'];
         $cost = round(($tokens['input'] * $in + $tokens['output'] * $out) / 1_000_000, 6);
-        UsageLedgerEntry::query()->withoutGlobalScopes()->updateOrCreate(['user_id' => $session->user_id, 'report_id' => $reportId], [
+        $row = UsageLedgerEntry::query()->withoutGlobalScopes()->firstOrNew(['user_id' => $session->user_id, 'report_id' => $reportId]);
+        $row->fill([
             'workspace_id' => $session->workspace_id,
             'device_id' => $session->device_id,
             'capture_session_id' => $session->id,
@@ -1038,8 +1039,9 @@ final class TranscriptViews
             'cost_usd' => $cost,
             'billable' => true,
             'model' => $model !== null ? mb_substr($model, 0, 64) : null,
-            'occurred_at' => now(),
-        ]);
+            // When the run began: a run that goes past midnight at the end of a month stays in the month it began in.
+            'occurred_at' => $row->occurred_at ?? now(),
+        ])->save();
     }
 
     /**

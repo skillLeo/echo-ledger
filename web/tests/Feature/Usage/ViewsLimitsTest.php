@@ -214,6 +214,29 @@ describe('the usage row of a run', function () {
             ->and($row->cost_usd)->toEqualWithDelta((1000 * 4 + 2000 * 20) / 1_000_000, 1e-9);
     });
 
+    it('stays in the month its run began in, when the run goes past midnight at the end of a month', function () {
+        $this->travelTo(Carbon::parse('2026-12-31 23:59:00', 'UTC'));
+        $inner = viewsLimitsConverter();
+        app()->instance(TranscriptConverter::class, new class($inner) implements TranscriptConverter
+        {
+            public function __construct(private readonly TranscriptConverter $inner) {}
+
+            public function convert(array $lines, string $language, array $views): array
+            {
+                Carbon::setTestNow(Carbon::parse('2027-01-01 00:03:00', 'UTC'));
+
+                return $this->inner->convert($lines, $language, $views);
+            }
+        });
+        $call = viewsLimitsCall($this);
+
+        app(TranscriptViews::class)->make($call);
+
+        $row = UsageLedgerEntry::query()->where('use_case', 'show_as')->sole();
+        expect($row->output_tokens)->toBe(2000)
+            ->and($row->occurred_at->utc()->toDateTimeString())->toBe('2026-12-31 23:59:00');
+    });
+
     it('goes when the first request used nothing', function () {
         viewsLimitsConverter(new RuntimeException('The AI service could not be reached.'));
         $call = viewsLimitsCall($this);

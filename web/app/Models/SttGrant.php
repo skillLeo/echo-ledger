@@ -20,7 +20,7 @@ use Illuminate\Support\Carbon;
  * @property string $id
  * @property int $user_id
  * @property int $workspace_id
- * @property string $device_id
+ * @property string|null $device_id null once the device was removed (its grants are still charged)
  * @property string $kind captions | dictation | practice | translate
  * @property string $use_case the usage ledger's use case a charge is written as
  * @property string $provider
