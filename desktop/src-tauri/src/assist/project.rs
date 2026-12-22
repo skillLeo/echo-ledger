@@ -70,15 +70,20 @@ const BINARY: [&str; 44] = [
 ];
 
 /// Whether a file's name says it holds a secret: `.env` files (`.env.example` is a template and stays), keys and
-/// certificates, credentials files.
+/// certificates (`.p8` signing keys, `.asc` and `.gpg` keys included), credentials and password files, and secrets
+/// files (`secrets.yml`, `secrets.json`), whatever their case or alias ([`comparable`]).
 pub fn is_secret(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
+    let lower = comparable(name);
     if lower == ".env" || (lower.starts_with(".env.") && !matches!(lower.as_str(), ".env.example" | ".env.sample" | ".env.dist")) {
         return true;
     }
     let ext = lower.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
-    matches!(ext, "pem" | "key" | "p12" | "pfx" | "jks" | "keystore" | "crt" | "cer" | "der" | "kdbx" | "ppk")
-        || matches!(lower.as_str(), "id_rsa" | "id_dsa" | "id_ecdsa" | "id_ed25519" | "credentials.json" | "service-account.json" | ".npmrc" | ".pypirc" | ".netrc" | "auth.json")
+    matches!(ext, "pem" | "key" | "p12" | "p8" | "pfx" | "jks" | "keystore" | "crt" | "cer" | "der" | "kdbx" | "ppk" | "asc" | "gpg")
+        || matches!(
+            lower.as_str(),
+            "id_rsa" | "id_dsa" | "id_ecdsa" | "id_ed25519" | "credentials" | "credentials.json" | "service-account.json" | ".npmrc" | ".pypirc" | ".netrc"
+                | "auth.json" | ".htpasswd" | ".git-credentials" | "secrets.yml" | "secrets.yaml" | "secrets.json"
+        )
 }
 
 fn is_binary(name: &str) -> bool {
@@ -86,9 +91,11 @@ fn is_binary(name: &str) -> bool {
     lower.rsplit_once('.').is_some_and(|(_, ext)| BINARY.contains(&ext)) || lower.ends_with(".min.js") || lower.ends_with(".lock") || lower == "package-lock.json"
 }
 
-/// A path part as Windows reads it, for comparing: lower case, without the trailing dots and spaces Windows drops.
+/// A path part as a case-blind disk reads it, for comparing: without the trailing dots and spaces Windows drops, and
+/// case-folded the way APFS and NTFS match names, so an alias reads as the name it reaches (`NODE_MODULES`, and
+/// `node_moduleſ` with the long s, are `node_modules`; the Kelvin sign is `k`).
 fn comparable(part: &str) -> String {
-    part.trim_end_matches(['.', ' ']).to_lowercase()
+    part.trim_end_matches(['.', ' ']).to_uppercase().to_lowercase()
 }
 
 fn left_out_dir(name: &str) -> bool {
@@ -99,19 +106,38 @@ fn left_out_dir(name: &str) -> bool {
 /// Folders tools run code from (git hooks, editor tasks, CI, commit hooks, package binaries): never written by Apply.
 const RUN_CODE_DIRS: [&str; 6] = [".git", ".vscode", ".github", ".husky", ".idea", ".bin"];
 
-/// Windows' reserved device names, with or without an ending (`CON`, `nul.txt`, `COM1.log`).
+/// Windows' reserved device names, with or without an ending (`CON`, `nul.txt`, `COM1.log`, `CONIN$`, `CONOUT$`, and
+/// `COM¹` to `LPT³` with the superscript digits Windows reads as ports too).
 fn is_device_name(part: &str) -> bool {
-    let stem = part.split('.').next().unwrap_or(part).trim_end_matches(' ').to_ascii_uppercase();
-    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || ((stem.starts_with("COM") || stem.starts_with("LPT")) && stem.len() == 4 && stem.as_bytes()[3].is_ascii_digit() && stem.as_bytes()[3] != b'0')
+    let stem = part.split('.').next().unwrap_or(part).trim_end_matches(' ').to_uppercase();
+    if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") {
+        return true;
+    }
+    let mut chars = stem.chars();
+    let head: String = chars.by_ref().take(3).collect();
+    let rest: Vec<char> = chars.collect();
+    (head == "COM" || head == "LPT") && matches!(rest.as_slice(), ['1'..='9' | '¹' | '²' | '³'])
+}
+
+/// Characters that change how text reads without being seen: bidi embeddings, overrides, isolates and marks, zero-width
+/// and joiner characters, the byte order mark, soft hyphen, Arabic and other format signs, and tag characters (Unicode
+/// format, `Cf`). A path with one is refused: it could show as another name than it writes.
+pub fn is_format_char(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}' | '\u{0600}'..='\u{0605}' | '\u{061C}' | '\u{06DD}' | '\u{070F}' | '\u{08E2}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206F}' | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}' | '\u{110BD}' | '\u{110CD}' | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D173}'..='\u{1D17A}' | '\u{E0001}' | '\u{E0020}'..='\u{E007F}'
+    )
 }
 
 /// A path the relay named, made safe to join to the folder (pure): relative, `/` or `\` between parts; no root, drive,
-/// UNC path, stream (`:`), home folder (`~`) or control character; no `..`; no part Windows would read differently (ending in a dot or a
-/// space, a device name like `CON.txt`); no part in a left-out folder, whatever its case; and no secret's name.
-/// `None` otherwise.
+/// UNC path, stream (`:`), `~` anywhere (a home folder, or a Windows short name such as `VSCODE~1` for `.vscode`),
+/// control or format character (bidi, zero-width); no `..`; no part Windows would read differently (ending in a dot
+/// or a space, a device name like `CON.txt`); no part in a left-out folder, whatever its case or alias; and no
+/// secret's name. `None` otherwise. The disk's own names are checked again when writing ([`Folder::apply`]).
 pub fn safe_relative(path: &str) -> Option<PathBuf> {
-    if path.is_empty() || path.starts_with(['/', '\\', '~']) || path.contains(':') || path.chars().any(char::is_control) {
+    if path.is_empty() || path.starts_with(['/', '\\']) || path.contains([':', '~']) || path.chars().any(|c| c.is_control() || is_format_char(c)) {
         return None;
     }
     let parts: Vec<&str> = path.split(['/', '\\']).filter(|p| !p.is_empty() && *p != ".").collect();
@@ -222,53 +248,222 @@ fn walk_dir(root: &Path, dir: &Path, create: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Writes `text` to `full` (inside `root`): its folders made and checked ([`ensure_dir`]), a new temporary file
-/// beside it under a random name opened with `create_new` (never an existing file or a link), then renamed over the
-/// target only after the target was checked again not to be a link or a folder.
-fn write_safely(root: &Path, full: &Path, text: &str) -> Result<(), String> {
-    use std::io::Write;
+/// The file's permission bits (Unix), to keep on a file written in its place and on its undo copy (`artisan`,
+/// `gradlew` and scripts stay runnable).
+fn mode_of(meta: &fs::Metadata) -> Option<u32> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        Some(meta.permissions().mode() & 0o7777)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        None
+    }
+}
+
+/// Writes `text` over the plain file `full` (inside `root`): a new temporary file beside it under a random name, made
+/// on its own name relative to a checked folder handle (macOS `openat` with `O_EXCL | O_NOFOLLOW`; Windows created,
+/// then its real place read from its own handle), with the target's permissions (or `mode`), then renamed over the
+/// target (macOS `renameat` on that handle) right after the target was read again: still a plain file and, when
+/// `expected` is given, still holding exactly that text. Anything else: the temporary file goes and nothing changes.
+fn write_safely(root: &Path, full: &Path, text: &str, expected: Option<&str>, mode: Option<u32>) -> Result<(), String> {
+    use std::io::{Read, Write};
     let cant = || "The project folder can't be written.".to_string();
+    let link = || "A file is a link out of the project folder, so nothing was written.".to_string();
     let parent = full.parent().ok_or_else(cant)?;
     ensure_dir(root, parent)?;
-    // Replacing a file: it must be there, a plain file (a new one goes through `create_safely`, never a rename).
-    if !fs::symlink_metadata(full).is_ok_and(|m| m.is_file() && !m.file_type().is_symlink()) {
-        return Err("A file has changed since, so nothing was written.".to_string());
-    }
-    let temp = parent.join(format!(".echoledger-{}.tmp", uuid::Uuid::new_v4().simple()));
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
+    let temp_name = format!(".echoledger-{}.tmp", uuid::Uuid::new_v4().simple());
     #[cfg(target_os = "macos")]
     {
-        use std::os::unix::fs::OpenOptionsExt;
-        // O_NOFOLLOW (macOS): create_new already refuses an existing name, a link included; this says so twice.
-        options.custom_flags(0x0100);
+        use std::os::fd::{AsRawFd, FromRawFd};
+        use std::os::unix::ffi::OsStrExt;
+        let dir = checked_dir(root, parent)?;
+        let name = std::ffi::CString::new(full.file_name().ok_or_else(cant)?.as_bytes()).map_err(|_| cant())?;
+        let temp = std::ffi::CString::new(temp_name).map_err(|_| cant())?;
+        let plain = |stat: &mut libc::stat| {
+            // SAFETY: a stat of `name` inside the open folder, never following a link.
+            unsafe { libc::fstatat(dir.as_raw_fd(), name.as_ptr(), stat, libc::AT_SYMLINK_NOFOLLOW) == 0 && stat.st_mode & libc::S_IFMT == libc::S_IFREG }
+        };
+        // SAFETY: a zeroed stat is a valid value for fstatat to fill.
+        let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+        if !plain(&mut stat) {
+            return Err(link());
+        }
+        let mode = mode.unwrap_or(u32::from(stat.st_mode) & 0o7777);
+        // SAFETY: a new file named `temp` inside the open folder, never following a link; the fd is owned by the File.
+        let fd = unsafe { libc::openat(dir.as_raw_fd(), temp.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC, 0o600 as libc::c_uint) };
+        if fd < 0 {
+            return Err(cant());
+        }
+        let mut file = unsafe { fs::File::from_raw_fd(fd) };
+        // SAFETY: removes the temporary file by its name inside the open folder.
+        let drop_temp = || unsafe { libc::unlinkat(dir.as_raw_fd(), temp.as_ptr(), 0) };
+        // SAFETY: fchmod on the File's own fd.
+        let chmod = || if unsafe { libc::fchmod(file.as_raw_fd(), mode as libc::mode_t) } == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) };
+        if chmod().and_then(|_| file.write_all(text.as_bytes())).and_then(|_| file.sync_all()).is_err() {
+            drop(file);
+            drop_temp();
+            return Err(cant());
+        }
+        drop(file);
+        if let Some(expected) = expected {
+            // SAFETY: opens `name` inside the open folder for reading, never following a link, never waiting.
+            let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC) };
+            let mut now = String::new();
+            let read = fd >= 0 && unsafe { fs::File::from_raw_fd(fd) }.read_to_string(&mut now).is_ok();
+            if !read || now != expected {
+                drop_temp();
+                return Err(CHANGED_SINCE.to_string());
+            }
+        }
+        let mut again: libc::stat = unsafe { std::mem::zeroed() };
+        // SAFETY: renames inside the one open folder.
+        if !plain(&mut again) || unsafe { libc::renameat(dir.as_raw_fd(), temp.as_ptr(), dir.as_raw_fd(), name.as_ptr()) } != 0 {
+            drop_temp();
+            return Err(cant());
+        }
+        Ok(())
     }
-    let written = options.open(&temp).and_then(|mut file| file.write_all(text.as_bytes()).and_then(|_| file.sync_all()));
-    if written.is_err() {
-        let _ = fs::remove_file(&temp);
-        return Err(cant());
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        let _ = mode;
+        let outside = || "A file is outside the project folder, so nothing was written.".to_string();
+        // The target: a plain file whose real place is inside the folder, never through a link.
+        let target_ok = |want: Option<&str>| -> Result<(), String> {
+            let mut file = fs::OpenOptions::new().read(true).custom_flags(OPEN_REPARSE_POINT).open(full).map_err(|_| link())?;
+            let plain = file.metadata().is_ok_and(|m| m.is_file() && !m.file_type().is_symlink());
+            if !plain || !final_path(&file).is_some_and(|real| real.starts_with(root)) {
+                return Err(link());
+            }
+            if let Some(want) = want {
+                let mut now = String::new();
+                if file.read_to_string(&mut now).is_err() || now != want {
+                    return Err(CHANGED_SINCE.to_string());
+                }
+            }
+            Ok(())
+        };
+        target_ok(None)?;
+        let temp = parent.join(&temp_name);
+        let mut file = fs::OpenOptions::new().create_new(true).write(true).access_mode(GENERIC_WRITE | DELETE_ACCESS).custom_flags(OPEN_REPARSE_POINT).open(&temp).map_err(|_| cant())?;
+        if !final_path(&file).is_some_and(|real| real.starts_with(root)) {
+            delete_by_handle(&file);
+            return Err(outside());
+        }
+        if file.write_all(text.as_bytes()).and_then(|_| file.sync_all()).is_err() {
+            delete_by_handle(&file);
+            return Err(cant());
+        }
+        if let Err(why) = target_ok(expected) {
+            delete_by_handle(&file);
+            return Err(why);
+        }
+        drop(file);
+        if fs::rename(&temp, full).is_err() {
+            let _ = fs::remove_file(&temp);
+            return Err(cant());
+        }
+        Ok(())
     }
-    let target_ok = fs::symlink_metadata(full).is_ok_and(|meta| meta.is_file() && !meta.file_type().is_symlink());
-    if !target_ok || fs::rename(&temp, full).is_err() {
-        let _ = fs::remove_file(&temp);
-        return Err(if target_ok { cant() } else { "A file is a link out of the project folder, so nothing was written.".to_string() });
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let target = |want: Option<&str>| -> Result<fs::Metadata, String> {
+            let meta = fs::symlink_metadata(full).ok().filter(|m| m.is_file() && !m.file_type().is_symlink()).ok_or_else(link)?;
+            if let Some(want) = want {
+                let mut now = String::new();
+                if fs::File::open(full).and_then(|mut f| f.read_to_string(&mut now)).is_err() || now != want {
+                    return Err(CHANGED_SINCE.to_string());
+                }
+            }
+            Ok(meta)
+        };
+        let meta = target(None)?;
+        let temp = parent.join(&temp_name);
+        let written = fs::OpenOptions::new().write(true).create_new(true).open(&temp).and_then(|mut file| {
+            if let Some(mode) = mode.or_else(|| mode_of(&meta)) {
+                use std::os::unix::fs::PermissionsExt;
+                file.set_permissions(fs::Permissions::from_mode(mode))?;
+            }
+            file.write_all(text.as_bytes()).and_then(|_| file.sync_all())
+        });
+        if written.is_err() {
+            let _ = fs::remove_file(&temp);
+            return Err(cant());
+        }
+        if let Err(why) = target(expected) {
+            let _ = fs::remove_file(&temp);
+            return Err(why);
+        }
+        if fs::rename(&temp, full).is_err() {
+            let _ = fs::remove_file(&temp);
+            return Err(cant());
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Creates a new file `full` (inside `root`) with `text`: its folders made and checked, then the file created on its
-/// own name relative to a checked handle ([`open_new_checked`]): never an existing file or a link, never outside.
-fn create_safely(root: &Path, full: &Path, text: &str) -> Result<(), String> {
+/// own name relative to a checked handle ([`open_new_checked`]): never an existing file or a link, never outside. With
+/// `mode` (an undo copy: the original's permissions), those permissions.
+fn create_safely(root: &Path, full: &Path, text: &str, mode: Option<u32>) -> Result<(), String> {
     use std::io::Write;
     let cant = || "The project folder can't be written.".to_string();
     ensure_dir(root, full.parent().ok_or_else(cant)?)?;
     let mut file = open_new_checked(root, full)?;
-    if file.write_all(text.as_bytes()).and_then(|_| file.sync_all()).is_err() {
+    #[cfg(unix)]
+    let moded = match mode {
+        Some(mode) => {
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(fs::Permissions::from_mode(mode))
+        }
+        None => Ok(()),
+    };
+    #[cfg(not(unix))]
+    let moded: std::io::Result<()> = {
+        let _ = mode;
+        Ok(())
+    };
+    if moded.and_then(|_| file.write_all(text.as_bytes())).and_then(|_| file.sync_all()).is_err() {
         drop(file);
         let _ = remove_safely(root, full);
         return Err(cant());
     }
     Ok(())
+}
+
+/// The real place of `path` as the disk names it, never through a link at its end: macOS reads it back from an open
+/// handle (`F_GETPATH`, which gives each part its own name on the disk: `NODE_MODULES` and `node_moduleſ` come back as
+/// `node_modules`), Windows from the handle's final path (long names: `VSCODE~1` comes back as `.vscode`).
+fn real_path(path: &Path) -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::fd::AsRawFd;
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::OpenOptionsExt;
+        // O_NONBLOCK: a pipe's name never waits for a writer. A folder opens for reading too.
+        let file = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path).ok()?;
+        let mut buf = vec![0u8; libc::PATH_MAX as usize];
+        // SAFETY: F_GETPATH writes at most PATH_MAX bytes, NUL-terminated, into `buf`.
+        if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETPATH, buf.as_mut_ptr()) } == -1 {
+            return None;
+        }
+        let end = buf.iter().position(|b| *b == 0).unwrap_or(buf.len());
+        Some(PathBuf::from(std::ffi::OsStr::from_bytes(&buf[..end])))
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Attributes only; a folder opens with backup semantics; a link at the end is opened itself, never followed.
+        let file = fs::OpenOptions::new().access_mode(READ_ATTRIBUTES).custom_flags(BACKUP_SEMANTICS | OPEN_REPARSE_POINT).open(path).ok()?;
+        final_path(&file)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        fs::canonicalize(path).ok()
+    }
 }
 
 /// The folder `parent` (inside `root`) opened, never through a link, and its real place read from the open handle and
@@ -321,6 +516,10 @@ const GENERIC_WRITE: u32 = 0x4000_0000;
 const DELETE_ACCESS: u32 = 0x0001_0000;
 #[cfg(windows)]
 const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+#[cfg(windows)]
+const BACKUP_SEMANTICS: u32 = 0x0200_0000;
+#[cfg(windows)]
+const READ_ATTRIBUTES: u32 = 0x0080;
 
 /// Opens the new file `full` (inside `root`) for writing: created on its own name (an existing name, a link included,
 /// refuses), relative to a checked folder handle on macOS (`openat` with `O_EXCL | O_NOFOLLOW`), and on Windows checked
@@ -483,6 +682,8 @@ impl Folder {
         if root.parent().is_none() || dirs_home().is_some_and(|home| home == root) {
             return Err("Pick your project's own folder, not a whole disk or your home folder.".into());
         }
+        // The folder as the disk names it (its own case), so every real place read later compares with it.
+        let root = real_path(&root).unwrap_or(root);
         let name = root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "project".into());
         let mut files = Vec::new();
         let mut capped = false;
@@ -626,6 +827,9 @@ impl Folder {
                 }
             }
             let full = self.root.join(&rel);
+            // The path as the disk names it: an alias of a left-out folder, of a folder tools run code from, or of a
+            // secret's file (another case, a long s, a short name) is refused like the name it reaches.
+            self.resolved(&full, true)?;
             let index = match out.iter().position(|p| p.full == full) {
                 Some(i) => i,
                 None => {
@@ -636,6 +840,7 @@ impl Folder {
                         Err(_) => return Err(unreadable()),
                         Ok(meta) if meta.file_type().is_symlink() => return Err("A file is a link out of the project folder, so nothing was written.".to_string()),
                         Ok(meta) if !meta.is_file() => return Err(unreadable()),
+                        Ok(meta) if meta.len() > MAX_FILE_BYTES => return Err(TOO_LARGE.to_string()),
                         Ok(_) => {
                             let bytes = fs::read(&full).map_err(|_| unreadable())?;
                             Some(String::from_utf8(bytes).map_err(|_| "A file isn't a text file, so nothing was written.".to_string())?)
@@ -670,7 +875,66 @@ impl Folder {
                 _ => return Err("The text to change is in a file more than once, so nothing was written.".to_string()),
             }
         }
+        if out.iter().any(|p| p.after.len() as u64 > MAX_FILE_BYTES) {
+            return Err(TOO_LARGE.to_string());
+        }
         Ok(out)
+    }
+
+    /// `full` (inside the folder) as the disk names it, relative to the folder with `/` between parts: the deepest part
+    /// that exists read back from the disk ([`real_path`]), the rest as written (Apply makes them with those names).
+    /// Refused when its real place is outside the folder or behind a link, or any part is a left-out folder, a secret's
+    /// name, or (`writing`) a folder tools run code from, whatever case or alias named it.
+    fn resolved(&self, full: &Path, writing: bool) -> Result<String, String> {
+        let outside = || "A file is outside the project folder, so nothing was written.".to_string();
+        let mut existing = full.to_path_buf();
+        let mut tail: Vec<String> = Vec::new();
+        while fs::symlink_metadata(&existing).is_err() {
+            tail.push(existing.file_name().ok_or_else(outside)?.to_string_lossy().to_string());
+            if !existing.pop() || !existing.starts_with(&self.root) {
+                return Err(outside());
+            }
+        }
+        let real = real_path(&existing).ok_or_else(|| "A file can't be read, so nothing was written.".to_string())?;
+        let inside = real.strip_prefix(&self.root).map_err(|_| outside())?;
+        let parts: Vec<String> = inside.components().map(|c| c.as_os_str().to_string_lossy().to_string()).chain(tail.into_iter().rev()).collect();
+        if parts.is_empty() {
+            return Err(outside());
+        }
+        let refused = |part: &String| left_out_dir(part) || is_secret(part) || (writing && RUN_CODE_DIRS.contains(&comparable(part).as_str()));
+        if parts.iter().any(refused) {
+            return Err(NOT_WRITTEN_THERE.to_string());
+        }
+        Ok(parts.join("/"))
+    }
+
+    /// Whether any of the edits needs the person's second click ([`needs_confirm`]), by the path as written and by the
+    /// path as the disk names it (a short name or another case never passes for a plain file).
+    pub fn edits_need_confirm(&self, edits: &[Edit]) -> bool {
+        edits.iter().any(|e| {
+            needs_confirm(&e.path)
+                || writable_relative(&e.path).map(|rel| self.root.join(rel)).is_none_or(|full| self.resolved(&full, true).is_ok_and(|real| needs_confirm(&real)))
+        })
+    }
+
+    /// Undo copies older than `days` days, removed when the folder is connected: only real folders (never a link)
+    /// named as Apply names them (`<time>-…`) inside the folder's own `.echoledger/undo`.
+    pub fn prune_undo(&self, days: i64) -> usize {
+        let undo = self.root.join(UNDO_ROOT).join("undo");
+        if existing_dir(&self.root, &undo).is_err() {
+            return 0;
+        }
+        let Ok(entries) = fs::read_dir(&undo) else { return 0 };
+        let cutoff = chrono::Utc::now() - chrono::Duration::days(days);
+        let mut removed = 0;
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            let Some(at) = name.get(..15).and_then(|t| chrono::NaiveDateTime::parse_from_str(t, SNAPSHOT_TIME).ok()) else { continue };
+            if at.and_utc() < cutoff && entry.file_type().is_ok_and(|t| t.is_dir() && !t.is_symlink()) && fs::remove_dir_all(entry.path()).is_ok() {
+                removed += 1;
+            }
+        }
+        removed
     }
 
     /// Whether the edits can be applied as they are now; the reason when not.
@@ -707,38 +971,43 @@ impl Folder {
         self.write_planned(planned, id)
     }
 
-    /// The writing half of [`Folder::apply`]: the undo copies, then each file (a new one with `create_new`, a changed
-    /// one through a temporary file, only while it still holds the text the edits were checked against); when one can't
-    /// be written, the ones written before it are put back.
+    /// The writing half of [`Folder::apply`]: the undo copies (each with its original's permissions), then each file
+    /// (a new one with `create_new`, a changed one through a temporary file with the file's permissions, only while it
+    /// still holds the text the edits were checked against, read again just before it is replaced). When one can't be
+    /// written, the ones written before it are put back; the undo copy goes only when every one of them is back, else it
+    /// stays and the person is told which files changed and where their copies are.
     pub(crate) fn write_planned(&self, planned: Vec<Planned>, id: &str) -> Result<Applied, String> {
         if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
             return Err("There's nothing to apply.".into());
         }
-        let cant = |_| "The project folder can't be written.".to_string();
-        // The undo copy, named by the time and the answer: every folder on its way checked (never a link), an earlier
-        // copy of the same name removed.
-        let snapshot = format!("{}-{id}", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
+        let cant = || "The project folder can't be written.".to_string();
+        // The undo copy, named by the time, a random part and the answer, so two Applies never share one: every folder
+        // on its way checked (never a link); one that is there already refuses (never removed).
+        let random = uuid::Uuid::new_v4().simple().to_string();
+        let snapshot = format!("{}-{}-{id}", chrono::Utc::now().format(SNAPSHOT_TIME), &random[..8]);
         let undo_dir = self.root.join(UNDO_ROOT).join("undo").join(&snapshot);
         ensure_dir(&self.root, &self.root.join(UNDO_ROOT).join("undo"))?;
         if fs::symlink_metadata(&undo_dir).is_ok() {
-            fs::remove_dir_all(&undo_dir).map_err(cant)?;
+            return Err(cant());
         }
         ensure_dir(&self.root, &undo_dir)?;
         let ignore = self.root.join(UNDO_ROOT).join(".gitignore");
         match fs::symlink_metadata(&ignore) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => create_safely(&self.root, &ignore, "*\n")?,
-            Ok(meta) if meta.is_file() && !meta.file_type().is_symlink() => write_safely(&self.root, &ignore, "*\n")?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => create_safely(&self.root, &ignore, "*\n", None)?,
+            Ok(meta) if meta.is_file() && !meta.file_type().is_symlink() => write_safely(&self.root, &ignore, "*\n", None, None)?,
             _ => return Err("A file is a link out of the project folder, so nothing was written.".to_string()),
         }
         let mut files = Vec::new();
         for planned in planned {
             if let Some(before) = &planned.before {
                 // Changed by someone else since it was checked: the edits were made for the text it had.
-                let copied = if fs::read_to_string(&planned.full).ok().as_deref() != Some(before.as_str()) {
+                let meta = fs::symlink_metadata(&planned.full).ok().filter(|m| m.is_file() && !m.file_type().is_symlink());
+                let copied = if meta.is_none() || fs::read_to_string(&planned.full).ok().as_deref() != Some(before.as_str()) {
                     Err(CHANGED_SINCE.to_string())
                 } else {
-                    let rel = safe_relative(&planned.path).ok_or_else(|| "The project folder can't be written.".to_string());
-                    rel.and_then(|rel| create_safely(&self.root, &undo_dir.join(rel), before))
+                    let mode = meta.as_ref().and_then(mode_of);
+                    let rel = safe_relative(&planned.path).ok_or_else(cant);
+                    rel.and_then(|rel| create_safely(&self.root, &undo_dir.join(rel), before, mode))
                 };
                 if let Err(why) = copied {
                     let _ = fs::remove_dir_all(&undo_dir);
@@ -748,44 +1017,64 @@ impl Folder {
             files.push(AppliedFile { path: planned.path, before: planned.before, after: planned.after });
         }
         for (i, file) in files.iter().enumerate() {
-            let full = self.root.join(writable_relative(&file.path).ok_or("The project folder can't be written.")?);
-            let written = match &file.before {
-                Some(_) => write_safely(&self.root, &full, &file.after),
-                None => create_safely(&self.root, &full, &file.after),
-            };
+            let full = self.root.join(writable_relative(&file.path).ok_or_else(cant)?);
+            // Checked again just before it is written: its real place, whatever names it now.
+            let written = self.resolved(&full, true).and_then(|_| match &file.before {
+                Some(before) => write_safely(&self.root, &full, &file.after, Some(before), None),
+                None => create_safely(&self.root, &full, &file.after, None),
+            });
             if let Err(why) = written {
                 // All or none: what was written before this one goes back as it was.
-                for done in &files[..i] {
-                    let done_full = self.root.join(&done.path);
-                    let _ = match &done.before {
-                        Some(before) => write_safely(&self.root, &done_full, before),
-                        None => remove_safely(&self.root, &done_full),
-                    };
+                let not_back: Vec<String> = files[..i].iter().filter(|done| self.put_back(done).is_err()).map(|done| done.path.clone()).collect();
+                if not_back.is_empty() {
+                    let _ = fs::remove_dir_all(&undo_dir);
+                    return Err(why);
                 }
-                let _ = fs::remove_dir_all(&undo_dir);
-                return Err(why);
+                return Err(not_put_back(&not_back, &snapshot));
             }
         }
         Ok(Applied { id: id.to_string(), snapshot, files })
     }
 
-    /// Puts the files back as they were before `applied` (its undo copy; new files removed), unless one changed since
-    /// or became a link: then nothing is touched. The undo copy is removed after.
+    /// One file put back as it was before an Apply, only while it holds exactly what the Apply wrote: its text before
+    /// (with its permissions), or a new file removed.
+    fn put_back(&self, file: &AppliedFile) -> Result<(), String> {
+        let full = self.root.join(writable_relative(&file.path).ok_or("The project folder can't be written.")?);
+        match &file.before {
+            Some(before) => write_safely(&self.root, &full, before, Some(&file.after), None),
+            None => {
+                if fs::read_to_string(&full).ok().as_deref() != Some(file.after.as_str()) {
+                    return Err(UNDO_CHANGED.to_string());
+                }
+                remove_safely(&self.root, &full)
+            }
+        }
+    }
+
+    /// Puts the files back as they were before `applied` (its undo copy; new files removed). A file that changed
+    /// since (neither as Apply wrote it nor as it was), or became a link: nothing is touched. A file already back is
+    /// left as it is, so an Undo that stopped part-way can be pressed again. One that can't be written is skipped and
+    /// the rest go on; then the undo copy stays and the person is told which files and where the copies are. Else the
+    /// undo copy is removed.
     pub fn undo(&self, applied: &Applied) -> Result<(), String> {
+        let mut pending = Vec::new();
         for file in &applied.files {
             let full = self.root.join(writable_relative(&file.path).ok_or("The project folder can't be written.")?);
             let is_link = fs::symlink_metadata(&full).is_ok_and(|m| m.file_type().is_symlink());
             let parent_ok = full.parent().is_some_and(|p| existing_dir(&self.root, p).is_ok());
-            if is_link || !parent_ok || fs::read_to_string(&full).ok().as_deref() != Some(file.after.as_str()) {
-                return Err("A file has changed since, so nothing was undone.".to_string());
+            if is_link || !parent_ok || self.resolved(&full, true).is_err() {
+                return Err(UNDO_CHANGED.to_string());
+            }
+            let now = fs::read_to_string(&full).ok();
+            if now.as_deref() == Some(file.after.as_str()) {
+                pending.push(file);
+            } else if now.as_deref() != file.before.as_deref() {
+                return Err(UNDO_CHANGED.to_string());
             }
         }
-        for file in &applied.files {
-            let full = self.root.join(writable_relative(&file.path).ok_or("The project folder can't be written.")?);
-            match &file.before {
-                Some(before) => write_safely(&self.root, &full, before)?,
-                None => remove_safely(&self.root, &full)?,
-            }
+        let failed: Vec<String> = pending.into_iter().filter(|file| self.put_back(file).is_err()).map(|file| file.path.clone()).collect();
+        if !failed.is_empty() {
+            return Err(not_put_back(&failed, &applied.snapshot));
         }
         let undo_dir = self.root.join(UNDO_ROOT).join("undo").join(&applied.snapshot);
         if fs::symlink_metadata(&undo_dir).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink()) {
@@ -859,6 +1148,22 @@ impl Folder {
 
 /// Apply's line when a file is no longer as it was checked or shown.
 pub const CHANGED_SINCE: &str = "A file has changed since, so nothing was written.";
+/// Undo's line when a file is neither as Apply wrote it nor as it was.
+pub const UNDO_CHANGED: &str = "A file has changed since, so nothing was undone.";
+/// A file larger than [`MAX_FILE_BYTES`], now or after the change.
+pub const TOO_LARGE: &str = "A file is too large to change here, so nothing was written.";
+/// A path whose real place is a left-out folder, a folder tools run code from, or a secret's file.
+pub const NOT_WRITTEN_THERE: &str = "A file is in a folder Apply never writes to, so nothing was written.";
+/// Files an Apply or an Undo couldn't put back: their copies stay in the undo folder.
+pub const NOT_PUT_BACK: &str = "Some files couldn't be put back: :files. Their copies are in :folder.";
+/// How an undo copy's folder name starts (UTC).
+const SNAPSHOT_TIME: &str = "%Y%m%d-%H%M%S";
+
+/// [`NOT_PUT_BACK`] for these files and that undo copy, in the window's language.
+fn not_put_back(files: &[String], snapshot: &str) -> String {
+    let folder = format!("{UNDO_ROOT}/undo/{snapshot}");
+    crate::words::tr_with(NOT_PUT_BACK, &[("files", &files.join(", ")), ("folder", &folder)])
+}
 
 /// A change as the panel shows it before Apply ([`Folder::preview`]): each file's diff, and the hash Apply names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -933,8 +1238,6 @@ impl Applied {
 
 /// Unchanged lines shown around each change.
 pub const DIFF_CONTEXT: usize = 3;
-/// At most this many lines of one file's change are shown (a long new file: its first lines, then how many more).
-pub const DIFF_LINES: usize = 400;
 /// The changed middle of a file is compared line by line up to this many line pairs; a larger one shows as its old
 /// lines removed and its new lines added.
 const DIFF_CELLS: usize = 1_000_000;
@@ -1029,7 +1332,8 @@ fn diff_ops(old: &[&str], new: &[&str]) -> Vec<Op> {
 }
 
 /// The steps as the panel shows them (pure): every added and removed line with [`DIFF_CONTEXT`] kept lines around it,
-/// the kept lines between changes as one gap, [`DIFF_LINES`] lines at most (then one gap for the rest).
+/// and the kept lines between changes as one gap. Never cut: Apply writes every line, so every line is there to show
+/// (the panel shows a long one's first rows, then how many more, with Show all, and Apply waits for it).
 fn shown(ops: &[Op], old: &[&str], new: &[&str]) -> Vec<DiffLine> {
     let changed: Vec<usize> = ops.iter().enumerate().filter(|(_, o)| !matches!(o, Op::Same(..))).map(|(k, _)| k).collect();
     let near = |k: usize| changed.iter().any(|c| c.abs_diff(k) <= DIFF_CONTEXT);
@@ -1053,11 +1357,6 @@ fn shown(ops: &[Op], old: &[&str], new: &[&str]) -> Vec<DiffLine> {
     }
     if gap > 0 && !out.is_empty() {
         out.push(DiffLine::Gap { lines: gap });
-    }
-    if out.len() > DIFF_LINES {
-        let rest: u32 = out[DIFF_LINES..].iter().map(|l| if let DiffLine::Gap { lines } = l { *lines } else { 1 }).sum();
-        out.truncate(DIFF_LINES);
-        out.push(DiffLine::Gap { lines: rest });
     }
     out
 }
@@ -1156,8 +1455,11 @@ mod tests {
             Edit { path: "app/Chat/ChatController.php".into(), find: String::new(), replace: "<?php\n".into() },
         ];
         let applied = folder.apply(&edits, "sh-4").unwrap();
-        let (time, id) = applied.snapshot.split_at(15);
-        assert!(time.len() == 15 && time.as_bytes()[8] == b'-' && time.chars().filter(char::is_ascii_digit).count() == 14 && id == "-sh-4", "{}", applied.snapshot);
+        // Named by the time, a random part and the answer: two Applies never share one.
+        let (time, rest) = applied.snapshot.split_at(15);
+        let random = &rest[1..9];
+        assert!(time.as_bytes()[8] == b'-' && time.chars().filter(char::is_ascii_digit).count() == 14, "{}", applied.snapshot);
+        assert!(random.chars().all(|c| c.is_ascii_hexdigit()) && &rest[9..] == "-sh-4", "{}", applied.snapshot);
         let snapshot = root.join(".echoledger/undo").join(&applied.snapshot);
         assert_eq!(fs::read_to_string(snapshot.join("routes/web.php")).unwrap(), routes_before, "the copy before the change");
         assert!(!snapshot.join("app/Chat/ChatController.php").exists(), "a new file has nothing to copy");
@@ -1181,11 +1483,182 @@ mod tests {
             "Node_Modules/left-pad/index.js", "NODE_MODULES/x.js", ".GIT/config", "src. /a.php", "src./a.php", "src /a.php", "a.php.", "a.php ",
             "CON.txt", "con", "Aux.json", "nul.tar.gz", "COM1", "lpt9.log", "app/PRN/x.php", "..\\x", "..", "...", "\\\\server\\share\\x.php",
             "//server/share/x.php", "C:x.php", "c:/x.php", "a.php:secret", "app/.ECHOLEDGER/undo/x", "a\u{0}b.php",
+            // Windows' console devices and the ports it reads in superscript digits.
+            "CONIN$", "conout$.txt", "COM\u{b9}", "lpt\u{b3}.log", "com\u{b2}/x.js",
         ] {
             assert_eq!(safe_relative(bad), None, "{bad:?}");
         }
         assert!(safe_relative("app/console.php").is_some(), "a name that only starts like a device is fine");
         assert!(safe_relative("src/com10.ts").is_some());
+    }
+
+    #[test]
+    fn aliases_of_left_out_folders_folders_tools_run_and_secrets_are_refused_like_the_names_they_reach() {
+        // ~ anywhere (a home folder, or a Windows short name), the long s and other case-fold aliases, and format
+        // characters that would show a path as another one.
+        for bad in [
+            "~/x.php", "app/~/x.php", "VSCODE~1/tasks.json", "GITHUB~1/workflows/ci.yml", "GIT~1/hooks/pre-commit", "NODE_M~1/x.js", "x~.php",
+            "node_module\u{17f}/left-pad/index.js", "vendor/../x.php", "app/\u{202e}php.x", "app/a\u{200b}.php", "\u{2066}routes/web.php", "a\u{feff}.php",
+        ] {
+            assert_eq!(writable_relative(bad), None, "{bad:?}");
+        }
+        assert!(left_out_dir("node_module\u{17f}") && left_out_dir("NODE_MODULES") && left_out_dir("Pods"));
+        assert!(RUN_CODE_DIRS.contains(&comparable(".VSCODE").as_str()) && RUN_CODE_DIRS.contains(&comparable(".Git. ").as_str()));
+        // Secrets, whatever their case: the new ones too.
+        for secret in [
+            ".ENV", "AuthKey_AB12.p8", "release.ASC", "backup.gpg", ".htpasswd", ".git-credentials", "credentials", "config/secrets.yml", "secrets.JSON",
+            "secrets.yaml",
+        ] {
+            assert!(safe_relative(secret).is_none(), "{secret}");
+            assert!(is_secret(secret.rsplit('/').next().unwrap()), "{secret}");
+        }
+        assert!(!is_secret("secrets_test.php") && !is_secret("credentials_controller.rb") && !is_secret("README.asciidoc"));
+    }
+
+    #[test]
+    fn the_disk_s_own_names_are_checked_for_new_and_existing_files_and_for_the_second_click() {
+        let (dir, folder) = project();
+        let root = dir.path().join("acme-api");
+        fs::create_dir_all(root.join("Tools/Bin")).unwrap();
+        fs::write(root.join("Tools/Bin/deploy.php"), "<?php\n").unwrap();
+        // A folder named like a secret, anywhere on the way: never written, new file or existing.
+        fs::create_dir_all(root.join("credentials")).unwrap();
+        fs::write(root.join("credentials/notes.md"), "x\n").unwrap();
+        let new_there = Edit { path: "credentials/more.md".into(), find: String::new(), replace: "y".into() };
+        let change_there = Edit { path: "credentials/notes.md".into(), find: "x".into(), replace: "z".into() };
+        assert_eq!(folder.preview(&[new_there]).unwrap_err(), NOT_WRITTEN_THERE);
+        assert_eq!(folder.preview(&[change_there]).unwrap_err(), NOT_WRITTEN_THERE);
+        assert_eq!(fs::read_to_string(root.join("credentials/notes.md")).unwrap(), "x\n");
+        // A case-blind disk reads a name in another case as the one it holds: the real name comes back, and the second
+        // click is asked by it (`Bin` is a tool's folder whatever its case).
+        let case_blind = fs::symlink_metadata(root.join("TOOLS")).is_ok();
+        if case_blind {
+            let real = folder.root().to_path_buf();
+            assert_eq!(folder.resolved(&real.join("tools/bin/deploy.php"), true).unwrap(), "Tools/Bin/deploy.php");
+            assert_eq!(folder.resolved(&real.join("tools/bin/new/x.php"), true).unwrap(), "Tools/Bin/new/x.php", "the rest as written");
+            assert!(folder.resolved(&real.join("NODE_MODULES/left-pad/index.js"), false).is_err(), "node_modules on the disk");
+        }
+        let edit = Edit { path: "tools/bin/deploy.php".into(), find: "<?php".into(), replace: "<?php // x".into() };
+        assert!(folder.edits_need_confirm(std::slice::from_ref(&edit)));
+        let plain = Edit { path: "app/Http/Controllers/UserController.php".into(), find: "index".into(), replace: "list".into() };
+        assert!(!folder.edits_need_confirm(&[plain]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn apply_and_undo_keep_each_file_s_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, folder) = project();
+        let root = dir.path().join("acme-api");
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o7777;
+        fs::write(root.join("artisan"), "#!/usr/bin/env php\n<?php\nrequire 'vendor/autoload.php';\n").unwrap();
+        fs::set_permissions(root.join("artisan"), fs::Permissions::from_mode(0o755)).unwrap();
+        fs::create_dir_all(root.join("scripts")).unwrap();
+        fs::write(root.join("scripts/deploy.sh"), "#!/bin/sh\necho deploy\n").unwrap();
+        fs::set_permissions(root.join("scripts/deploy.sh"), fs::Permissions::from_mode(0o750)).unwrap();
+        fs::set_permissions(root.join("README.md"), fs::Permissions::from_mode(0o600)).unwrap();
+        let edits = [
+            Edit { path: "artisan".into(), find: "require".into(), replace: "require_once".into() },
+            Edit { path: "scripts/deploy.sh".into(), find: "echo deploy".into(), replace: "echo deploying".into() },
+            Edit { path: "README.md".into(), find: "# Acme API".into(), replace: "# Acme".into() },
+        ];
+        let applied = folder.apply(&edits, "sh-m").unwrap();
+        assert_eq!((mode(&root.join("artisan")), mode(&root.join("scripts/deploy.sh")), mode(&root.join("README.md"))), (0o755, 0o750, 0o600));
+        let copy = root.join(".echoledger/undo").join(&applied.snapshot);
+        assert_eq!((mode(&copy.join("artisan")), mode(&copy.join("scripts/deploy.sh"))), (0o755, 0o750), "the undo copies keep them too");
+        folder.undo(&applied).unwrap();
+        assert!(fs::read_to_string(root.join("artisan")).unwrap().contains("require 'vendor"));
+        assert_eq!((mode(&root.join("artisan")), mode(&root.join("scripts/deploy.sh")), mode(&root.join("README.md"))), (0o755, 0o750, 0o600));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_undo_that_stops_part_way_keeps_its_copy_says_which_files_and_can_be_pressed_again() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, folder) = project();
+        let root = dir.path().join("acme-api");
+        let edits = [
+            Edit { path: "routes/web.php".into(), find: "Route::get".into(), replace: "Route::post".into() },
+            Edit { path: "app/Http/Controllers/UserController.php".into(), find: "dashboard".into(), replace: "home".into() },
+        ];
+        let before = fs::read_to_string(root.join("app/Http/Controllers/UserController.php")).unwrap();
+        let applied = folder.apply(&edits, "sh-u").unwrap();
+        let copy = root.join(".echoledger/undo").join(&applied.snapshot);
+        // The controllers' folder can't be written now: routes goes back, the controller can't, and the copy stays.
+        let locked = root.join("app/Http/Controllers");
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+        let said = folder.undo(&applied).unwrap_err();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(said.contains("app/Http/Controllers/UserController.php") && !said.contains("routes/web.php"), "{said}");
+        assert!(said.contains(&format!(".echoledger/undo/{}", applied.snapshot)), "{said}");
+        assert!(copy.join("app/Http/Controllers/UserController.php").exists(), "the copy stays");
+        assert!(fs::read_to_string(root.join("routes/web.php")).unwrap().contains("Route::get"), "the rest went on");
+        // Pressed again: the file already back is left, the other goes back, and the copy goes.
+        folder.undo(&applied).unwrap();
+        assert_eq!(fs::read_to_string(root.join("app/Http/Controllers/UserController.php")).unwrap(), before);
+        assert!(!copy.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_apply_that_can_t_write_one_file_puts_the_others_back_and_drops_its_copy() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, folder) = project();
+        let root = dir.path().join("acme-api");
+        let routes = fs::read_to_string(root.join("routes/web.php")).unwrap();
+        fs::create_dir_all(root.join("app/Locked")).unwrap();
+        let edits = [
+            Edit { path: "routes/web.php".into(), find: "Route::get".into(), replace: "Route::post".into() },
+            Edit { path: "app/Locked/New.php".into(), find: String::new(), replace: "<?php\n".into() },
+        ];
+        let planned = folder.planned(&edits).unwrap();
+        fs::set_permissions(root.join("app/Locked"), fs::Permissions::from_mode(0o555)).unwrap();
+        let written = folder.write_planned(planned, "sh-r");
+        fs::set_permissions(root.join("app/Locked"), fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(written.is_err());
+        assert_eq!(fs::read_to_string(root.join("routes/web.php")).unwrap(), routes, "put back");
+        let undo = root.join(".echoledger/undo");
+        assert_eq!(fs::read_dir(&undo).map(|d| d.count()).unwrap_or(0), 0, "every file back: no copy left");
+    }
+
+    #[test]
+    fn a_file_too_large_is_never_changed() {
+        let (dir, folder) = project();
+        let root = dir.path().join("acme-api");
+        let big = "x".repeat(MAX_FILE_BYTES as usize + 1);
+        fs::write(root.join("big.sql"), &big).unwrap();
+        let edit = Edit { path: "big.sql".into(), find: "xxxx".into(), replace: "y".into() };
+        assert_eq!(folder.preview(&[edit]).unwrap_err(), TOO_LARGE);
+        // Or made too large by the change.
+        let grow = Edit { path: "README.md".into(), find: "# Acme API".into(), replace: "z".repeat(MAX_FILE_BYTES as usize + 1) };
+        assert_eq!(folder.preview(&[grow]).unwrap_err(), TOO_LARGE);
+        assert_eq!(fs::read_to_string(root.join("big.sql")).unwrap().len(), big.len());
+    }
+
+    #[test]
+    fn undo_copies_a_month_old_go_when_the_folder_is_connected() {
+        let (dir, folder) = project();
+        let root = dir.path().join("acme-api");
+        let undo = root.join(".echoledger/undo");
+        let old = (chrono::Utc::now() - chrono::Duration::days(31)).format(SNAPSHOT_TIME).to_string();
+        let recent = (chrono::Utc::now() - chrono::Duration::days(29)).format(SNAPSHOT_TIME).to_string();
+        for name in [format!("{old}-0a1b2c3d-sh-1"), format!("{recent}-0a1b2c3d-sh-2"), "notes".to_string()] {
+            fs::create_dir_all(undo.join(name).join("routes")).unwrap();
+        }
+        fs::write(undo.join(format!("{old}-file")), "a file, not a copy").unwrap();
+        assert_eq!(folder.prune_undo(30), 1);
+        let left: HashSet<String> = fs::read_dir(&undo).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
+        assert_eq!(left, HashSet::from([format!("{recent}-0a1b2c3d-sh-2"), "notes".to_string(), format!("{old}-file")]));
+        #[cfg(unix)]
+        {
+            // A link named like an old copy is never followed.
+            let outside = dir.path().join("outside");
+            fs::create_dir_all(&outside).unwrap();
+            fs::write(outside.join("keep.txt"), "keep").unwrap();
+            std::os::unix::fs::symlink(&outside, undo.join(format!("{old}-0a1b2c3d-sh-3"))).unwrap();
+            folder.prune_undo(30);
+            assert!(outside.join("keep.txt").exists());
+        }
     }
 
     #[test]
@@ -1349,11 +1822,13 @@ mod tests {
     }
 
     #[test]
-    fn a_long_new_file_shows_its_first_lines_and_a_huge_change_still_shows() {
+    fn a_long_change_comes_whole_never_counted_as_unchanged_and_a_huge_change_still_shows() {
+        // Apply writes every line, so every line comes to the panel: none of a new file's lines is ever a gap.
         let long: String = (1..=1000).map(|n| format!("{n}\n")).collect();
         let new = FileChange::of("big.sql".into(), None, &long);
-        assert_eq!((new.new, new.added, new.lines.len()), (true, 1000, DIFF_LINES + 1));
-        assert_eq!(new.lines.last(), Some(&DiffLine::Gap { lines: 1000 - DIFF_LINES as u32 }));
+        assert_eq!((new.new, new.added, new.lines.len()), (true, 1000, 1000));
+        assert!(new.lines.iter().all(|l| matches!(l, DiffLine::Added { .. })));
+        assert_eq!(new.lines.last(), Some(&DiffLine::Added { line: 1000, text: "1000".into() }));
         // Past the line-by-line limit: the middle removed, then added.
         let a: String = (0..1500).map(|n| format!("a{n}\n")).collect();
         let b: String = (0..1500).map(|n| format!("b{n}\n")).collect();
