@@ -1,6 +1,7 @@
 {{-- SHA-256 fed slice by slice, shared by the console's Upload and the public request page (/r/…): the browser's own
      (SubtleCrypto) needs the whole file in memory, and plain-http pages do not have it at all. --}}
-<script>
+{{-- The public request page's policy runs inline scripts with its nonce only; the console has none. --}}
+<script @if (\Illuminate\Support\Facades\Vite::cspNonce()) nonce="{{ \Illuminate\Support\Facades\Vite::cspNonce() }}" @endif>
     window.ElSha256 = window.ElSha256 || (() => {
         const K = new Uint32Array([
             0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,

@@ -52,8 +52,8 @@ final class DeviceSignInController extends Controller
             'email' => $user->email,
             'workspace' => app(Workspaces::class)->current($user)?->name,
         ]);
-        // The approval form sends the browser on to the app's own link; the console's policy allows only this site.
-        $response->headers->set('Content-Security-Policy', str_replace("form-action 'self'", "form-action 'self' echoledger:", SecurityHeaders::CONSOLE_CSP));
+        // The approval form sends the browser on to the app's own link; the page's policy allows only this site.
+        $response->headers->set('Content-Security-Policy', str_replace("form-action 'self'", "form-action 'self' echoledger:", SecurityHeaders::publicCsp()));
 
         return $response;
     }
