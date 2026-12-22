@@ -22,6 +22,16 @@ it('draws Filament\'s grey and outlined buttons as a hairline without a fill', f
         ->toContain(".fi-body .fi-btn.fi-outlined:not(.fi-color):not(.fi-disabled):not([disabled]):hover {\n    background-color: var(--el-role-bg-subtle);\n}");
 });
 
+it('draws the line on Filament\'s plain buttons too, whose ring the theme takes away', function () {
+    // The Filament theme draws plain and grey buttons as filled pills without a ring (box-shadow: none), so without
+    // the fill they would read as text: Invite link, Rename and Hand over on Workspace, Add photo on Settings.
+    expect((string) file_get_contents(resource_path('css/filament/admin/theme.css')))->toContain(".fi-btn:not(.fi-outlined):not(.fi-color) {\n    background-color: var(--surface-2);\n    color: var(--text);\n    box-shadow: none;");
+    expect(secondaryCss())->toContain(".fi-body .fi-btn.fi-color-gray:not(.fi-outlined),\n.fi-body .fi-btn:not(.fi-outlined):not(.fi-color) {\n"
+        ."    outline: var(--el-border-hairline) solid var(--el-role-border-default);\n    outline-offset: 0;\n}")
+        // The focus outline comes later, so it takes the hairline's place on a keyboard focus.
+        ->and(strpos(secondaryCss(), ".fi-body .fi-btn:not(.fi-outlined):not(.fi-color) {\n    outline:"))->toBeLessThan(strpos(secondaryCss(), ".fi-body .fi-btn:not(.fi-color):focus-visible,"));
+});
+
 it('gives the v2 buttons, the player\'s buttons and the action chips the same line', function () {
     expect(secondaryCss())->toContain(".v2-btn-secondary {\n    border-color: var(--el-role-border-default);\n    background-color: transparent;\n")
         ->toContain("html .fi-body .el-player .el-btn:not(.el-btn-text) {\n    border: var(--el-border-hairline) solid var(--el-btn-border);\n    background: transparent;\n}")

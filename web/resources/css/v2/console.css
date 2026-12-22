@@ -1883,6 +1883,14 @@ html.dark .v2-library .fi-ta-record.is-last-opened {
     background-color: var(--el-role-bg-subtle);
 }
 
+/* The theme draws the plain and grey kinds as filled pills without that ring, so without their fill they take the line
+   as an outline, where the ring of the outlined kind sits: no change of size, and the focus outline takes its place. */
+.fi-body .fi-btn.fi-color-gray:not(.fi-outlined),
+.fi-body .fi-btn:not(.fi-outlined):not(.fi-color) {
+    outline: var(--el-border-hairline) solid var(--el-role-border-default);
+    outline-offset: 0;
+}
+
 /* The recording's action chips (Project, Language, Labels, Pin, Keep) are buttons too: the same line, until one is
    on. */
 .fi-body .el-chip:not(.el-on):not([aria-pressed='true']) {
