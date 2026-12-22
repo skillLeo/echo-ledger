@@ -141,6 +141,56 @@ function Answer({ text, rtlWindow }: { text: string; rtlWindow: boolean }) {
   );
 }
 
+/**
+ * The plan's line by the chips (7.8): its words, See plans, and Keep fast answers when it offers them. It says while the
+ * pointer or focus is in it (`onHold`), so its time waits; Keep fast answers, or the line going with focus in it, puts
+ * focus `back` on the chips, never on the page. The card's status box reads it out, never the line itself.
+ */
+function PlanLineBox({ words, onPlans, onKeepFast, onHold, back }: {
+  words: { text: string; keepFast: boolean };
+  onPlans?: () => void;
+  onKeepFast?: () => void;
+  onHold?: (held: boolean) => void;
+  back: () => void;
+}) {
+  const el = useRef<HTMLParagraphElement>(null);
+  const inside = useRef({ pointer: false, focus: false, said: false });
+  const latest = useRef({ onHold, back });
+  useLayoutEffect(() => {
+    latest.current = { onHold, back };
+  });
+  const tell = (next: { pointer?: boolean; focus?: boolean }) => {
+    const now = Object.assign(inside.current, next);
+    const held = now.pointer || now.focus;
+    if (held === now.said) return;
+    now.said = held;
+    latest.current.onHold?.(held);
+  };
+  // Going: React runs this before the line leaves the page, so focus in it is still there to move.
+  useLayoutEffect(() => () => {
+    const line = el.current;
+    if (line && line.contains(document.activeElement)) latest.current.back();
+    if (inside.current.said) {
+      inside.current.said = false;
+      latest.current.onHold?.(false);
+    }
+  }, []);
+  return (
+    <p ref={el} className="el-assist__plan el-caption" data-testid="assist-plan-line"
+      onPointerEnter={() => tell({ pointer: true })} onPointerLeave={() => tell({ pointer: false })}
+      onFocus={() => tell({ focus: true })}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) tell({ focus: false }); }}>
+      <span dir={lineDir(words.text)}>{words.text}</span>
+      <span className="el-assist__plan-actions">
+        {onPlans && <Button size="sm" variant="quiet" onClick={onPlans}>{t("See plans")}</Button>}
+        {words.keepFast && onKeepFast && (
+          <Button size="sm" variant="quiet" onClick={() => { onKeepFast(); back(); }}>{t("Keep fast answers")}</Button>
+        )}
+      </span>
+    </p>
+  );
+}
+
 function dragStart(e: PointerEvent, actions: AssistCardActions) {
   if (dragsFromHeader(e.target, e.button)) actions.onDragStart?.();
 }
@@ -151,6 +201,8 @@ export type AssistCardV2Actions = AssistCardActions & {
   /** The plan's line: See plans (Plan & usage in the main window), and Keep fast answers, which puts it away. */
   onPlans?: () => void;
   onKeepFast?: () => void;
+  /** The pointer or focus came into the plan's line (true) or left it, or the line went (false): its time waits meanwhile. */
+  onPlanLineHold?: (held: boolean) => void;
   /** The card's Esc before the window's: closes ⋯ first (true when it did). The window asks it before hiding the card. */
   registerEscape?: (first: (() => boolean) | null) => void;
 };
@@ -255,6 +307,8 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
   // chips, taking the panel's room, else just above them, taking the answer's. Either way the chips never move under
   // the pointer when it comes or goes.
   const cardEl = useRef<HTMLElement>(null);
+  const chipsRow = useRef<HTMLDivElement>(null);
+  const deeperChip = useRef<HTMLButtonElement>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   useLayoutEffect(() => {
     const open = [...(cardEl.current?.children ?? [])].some((child) => child.classList.contains("el-sh"));
@@ -330,16 +384,15 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
   const hasAnswer = !!s?.text && !writing;
   const chips = chipsShown(state.rewrites, controls, state.features, state.practice);
   // The plan stopped a Go deeper: one quiet line by the chips (never in the answer, never a warning), read out as it
-  // comes; the answer and the chips stay as they were.
-  const planWords = state.planLine ? planLineWords(state.planLine, tierPlans) : null;
+  // comes from the card's status box; the answer and the chips stay as they were.
+  const planWords = state.planLine && !captionsOnly && !state.ended && !done ? planLineWords(state.planLine, tierPlans) : null;
+  const backToChips = () => {
+    const row = chipsRow.current;
+    const to = [deeperChip.current, ...(row ? Array.from(row.querySelectorAll("button")) : [])].find((b) => b && b.isConnected && !b.disabled);
+    to?.focus();
+  };
   const planLine = planWords && (
-    <p className="el-assist__plan el-caption" role="status" data-testid="assist-plan-line">
-      <span dir={lineDir(planWords.text)}>{planWords.text}</span>
-      <span className="el-assist__plan-actions">
-        {actions.onPlans && <Button size="sm" variant="quiet" onClick={actions.onPlans}>{t("See plans")}</Button>}
-        {planWords.keepFast && actions.onKeepFast && <Button size="sm" variant="quiet" onClick={actions.onKeepFast}>{t("Keep fast answers")}</Button>}
-      </span>
-    </p>
+    <PlanLineBox words={planWords} onPlans={actions.onPlans} onKeepFast={actions.onKeepFast} onHold={actions.onPlanLineHold} back={backToChips} />
   );
   const asked = Object.keys(state.turns).length > 0;
   const styles = OLDER_STYLE[hint] ? [...STYLES, { level: hint, words: OLDER_STYLE[hint]! }] : STYLES;
@@ -418,6 +471,11 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
           )}
         </div>
       )}
+      {/* The plan's line is read out from here: a status box there from the start (one that comes with its words is
+          often not read), holding the line's words while it is on, minimised or not. */}
+      <p className="el-visually-hidden" role="status" data-testid="assist-plan-status">
+        {planWords && <span dir={lineDir(planWords.text)}>{planWords.text}</span>}
+      </p>
       {minimised ? sessionActive : <>
         <div className="el-assist__scroll">
           {shareNote}
@@ -483,18 +541,18 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
           </div>}
         </div>
         {/* After the call nothing here asks the relay: only what stays (screen help's list) is under the answer. */}
-        {!captionsOnly && !state.ended && !done && !panelOpen && planLine}
+        {!panelOpen && planLine}
         {!captionsOnly && !state.ended && !done && (
-          <div className="el-assist__actions el-assist__chips">
+          <div ref={chipsRow} className="el-assist__actions el-assist__chips">
             {/* Only the rewrites this relay takes (its ready.rewrites); each waits for an answer. On Free, Go deeper
                 is the same rewrite: the relay answers with the plan's line and starts nothing (no "writing" either). */}
             {chips.shorter && <Button size="sm" disabled={!hasAnswer} onClick={() => send("shorter")}>{t("Shorter")}</Button>}
             {chips.detailed && <Button size="sm" disabled={!hasAnswer} onClick={() => send("detailed")}>{t("More detail")}</Button>}
-            {chips.deeper && <Button size="sm" disabled={!hasAnswer} onClick={() => send("deeper")}>{t("Go deeper")}</Button>}
+            {chips.deeper && <Button ref={deeperChip} size="sm" disabled={!hasAnswer} onClick={() => send("deeper")}>{t("Go deeper")}</Button>}
             <Button size="sm" variant="primary" className="el-assist__help" disabled={helpWaiting || held} onClick={() => send("help_now")}>{t("Help me now")}</Button>
           </div>
         )}
-        {!captionsOnly && !state.ended && !done && panelOpen && planLine}
+        {panelOpen && planLine}
         {screenHelp}
         {shareLine}
         {actions.onResize && <ResizeHandles onResize={actions.onResize} />}

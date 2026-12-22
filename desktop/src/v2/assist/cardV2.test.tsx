@@ -357,7 +357,9 @@ describe("the plan's line for Go deeper (V23-21)", () => {
     const state = play([...FREE, HINT]);
     render(<AssistCardV2 state={state} hint="natural" muted={false} actions={a} tierPlans={tierPlans(PLANS)} />);
     const line = planLine()!;
-    expect(line).toHaveAttribute("role", "status");
+    // Read out from the card's own status box, there before the line came; the line itself is not a second one.
+    expect(screen.getByTestId("assist-plan-status")).toHaveTextContent("Go deeper uses the Standard model, which comes with Pro.");
+    expect(line).not.toHaveAttribute("role");
     expect(line).not.toHaveClass("el-field__error");
     expect(line.querySelector("span")).toHaveTextContent("Go deeper uses the Standard model, which comes with Pro.");
     fireEvent.click(within(line).getByRole("button", { name: "See plans" }));
@@ -390,6 +392,59 @@ describe("the plan's line for Go deeper (V23-21)", () => {
       expect(catalogue[words], words).toBeTruthy();
       expect(catalogue[words].replace(":plan", "")).not.toMatch(/[A-Za-z]/);
     }
+  });
+
+  it("is read out from a status box the card always has, which holds the line's words only while it shows", () => {
+    const view = render(<AssistCardV2 state={play(FREE)} hint="natural" muted={false} actions={actions()} tierPlans={{ standard: "Pro" }} />);
+    const status = screen.getByTestId("assist-plan-status");
+    expect(status).toHaveAttribute("role", "status");
+    expect(status).toHaveClass("el-visually-hidden");
+    expect(status).toHaveTextContent(/^$/);
+    view.rerender(<AssistCardV2 state={play([...FREE, HINT])} hint="natural" muted={false} actions={actions()} tierPlans={{ standard: "Pro" }} />);
+    expect(screen.getByTestId("assist-plan-status"), "the same box, so its change is read out").toBe(status);
+    expect(status).toHaveTextContent("Go deeper uses the Standard model, which comes with Pro.");
+    view.rerender(<AssistCardV2 state={play(FREE)} hint="natural" muted={false} actions={actions()} tierPlans={{ standard: "Pro" }} />);
+    expect(screen.getByTestId("assist-plan-status")).toBe(status);
+    expect(status).toHaveTextContent(/^$/);
+    // Minimised, the box stays (the line comes all the same).
+    fireEvent.click(screen.getByRole("button", { name: "Minimize the card" }));
+    view.rerender(<AssistCardV2 state={play([...FREE, HINT])} hint="natural" muted={false} actions={actions()} tierPlans={{ standard: "Pro" }} />);
+    expect(screen.getByTestId("assist-plan-status")).toHaveTextContent("Go deeper uses the Standard model, which comes with Pro.");
+  });
+
+  it("says when the pointer or focus is in the line; Keep fast answers, or the line going with focus in it, moves focus to Go deeper", () => {
+    const a = { ...actions(), onPlans: vi.fn(), onKeepFast: vi.fn(), onPlanLineHold: vi.fn() };
+    const shown = (s: CardState) => <AssistCardV2 state={s} hint="natural" muted={false} actions={a} tierPlans={{ standard: "Pro" }} />;
+    const view = render(shown(play([...FREE, HINT])));
+    const held = () => a.onPlanLineHold.mock.calls.map((c) => c[0]);
+    fireEvent.pointerEnter(planLine()!);
+    fireEvent.pointerLeave(planLine()!);
+    expect(held()).toEqual([true, false]);
+    a.onPlanLineHold.mockClear();
+    const plans = within(planLine()!).getByRole("button", { name: "See plans" });
+    const keep = within(planLine()!).getByRole("button", { name: "Keep fast answers" });
+    act(() => plans.focus());
+    act(() => keep.focus());
+    expect(held(), "moving between its buttons keeps it held").toEqual([true]);
+    const shorter = within(row()).getByRole("button", { name: "Shorter" });
+    act(() => shorter.focus());
+    expect(held()).toEqual([true, false]);
+    // The line goes with focus elsewhere: focus stays where it is.
+    view.rerender(shown(play(FREE)));
+    expect(document.activeElement).toBe(shorter);
+    // The line goes with focus in it: focus goes to Go deeper, never to the page.
+    view.rerender(shown(play([...FREE, HINT])));
+    act(() => within(planLine()!).getByRole("button", { name: "See plans" }).focus());
+    view.rerender(shown(play(FREE)));
+    expect(planLine()).toBeNull();
+    expect(document.activeElement).toBe(within(row()).getByRole("button", { name: "Go deeper" }));
+    expect(held().at(-1), "a line that goes is no longer held").toBe(false);
+    // Keep fast answers puts focus on Go deeper too, pressed with the pointer (the button never took focus).
+    view.rerender(shown(play([...FREE, HINT])));
+    act(() => shorter.focus());
+    fireEvent.click(within(planLine()!).getByRole("button", { name: "Keep fast answers" }));
+    expect(a.onKeepFast).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(within(row()).getByRole("button", { name: "Go deeper" }));
   });
 
   it("sits just above the chips, taking the answer's room; with screen help's panel open, under them, taking the panel's", () => {
@@ -445,11 +500,32 @@ describe("the plan's line for Go deeper (V23-21)", () => {
       expect(planLine()).not.toBeNull();
       act(() => void vi.advanceTimersByTime(100));
       expect(planLine()).toBeNull();
-      // Keep fast answers puts the next one away at once.
+      // The pointer in the line stops its time; it goes on from where it stopped when the pointer leaves.
+      await act(() => emitEvent("assist:message", { type: "upgrade_hint", code: "tier_locked", tier: "standard" }));
+      await flushAsync();
+      act(() => void vi.advanceTimersByTime(3_000));
+      fireEvent.pointerEnter(planLine()!);
+      act(() => void vi.advanceTimersByTime(30_000));
+      expect(planLine(), "held by the pointer").not.toBeNull();
+      fireEvent.pointerLeave(planLine()!);
+      act(() => void vi.advanceTimersByTime(PLAN_LINE_MS - 3_000 - 100));
+      expect(planLine()).not.toBeNull();
+      act(() => void vi.advanceTimersByTime(100));
+      expect(planLine()).toBeNull();
+      // Focus in it holds it too; Keep fast answers puts it away at once and focus goes to Go deeper.
       await act(() => emitEvent("assist:message", { type: "upgrade_hint", code: "tier_locked", tier: "best" }));
       await flushAsync();
       expect(planLine()).toHaveTextContent("Go deeper uses the Best model, which comes with Business.");
+      act(() => within(planLine()!).getByRole("button", { name: "See plans" }).focus());
+      act(() => void vi.advanceTimersByTime(30_000));
+      expect(planLine(), "held by focus").not.toBeNull();
       fireEvent.click(within(planLine()!).getByRole("button", { name: "Keep fast answers" }));
+      expect(planLine()).toBeNull();
+      expect(document.activeElement).toBe(within(row()).getByRole("button", { name: "Go deeper" }));
+      // The next line has its own 8 s, held or not before.
+      await act(() => emitEvent("assist:message", HINT));
+      await flushAsync();
+      act(() => void vi.advanceTimersByTime(PLAN_LINE_MS));
       expect(planLine()).toBeNull();
     } finally {
       vi.useRealTimers();

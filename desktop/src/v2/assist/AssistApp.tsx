@@ -162,16 +162,33 @@ export default function AssistApp() {
     const timer = setTimeout(() => dispatch({ type: "practice_wait_over" }), PRACTICE_WAIT_MS);
     return () => clearTimeout(timer);
   }, [state.practiceAsking, state.practiceWaiting, dispatch]);
-  // The plan's line goes after PLAN_LINE_MS from when it came (7.8), shown or not. The plans on offer name the plan
-  // each tier comes with: read again when a line comes.
+  // The plan's line goes after PLAN_LINE_MS from when it came (7.8), shown or not; its time waits while the pointer or
+  // focus is in it, and goes on from where it stopped. The plans on offer name the plan each tier comes with: read
+  // again when a line comes.
   const entitlements = useEntitlements();
   const planLineN = state.planLine?.n ?? null;
+  const [planHeld, setPlanHeld] = useState(false);
+  const planLeft = useRef<{ line: string; ms: number } | null>(null);
   useEffect(() => {
-    if (planLineN === null) return;
-    void refreshEntitlements();
-    const timer = setTimeout(() => dispatch({ type: "plan_line_gone", n: planLineN }), PLAN_LINE_MS);
-    return () => clearTimeout(timer);
-  }, [planLineN, state.sessionId, dispatch]);
+    if (planLineN !== null) void refreshEntitlements();
+  }, [planLineN, state.sessionId]);
+  useEffect(() => {
+    if (planLineN === null) {
+      planLeft.current = null;
+      return;
+    }
+    // A line is its session's n-th: a new session counts from 1 again.
+    const line = `${state.sessionId ?? ""}:${planLineN}`;
+    if (planLeft.current?.line !== line) planLeft.current = { line, ms: PLAN_LINE_MS };
+    if (planHeld) return;
+    const left = planLeft.current;
+    const from = Date.now();
+    const timer = setTimeout(() => dispatch({ type: "plan_line_gone", n: planLineN }), left.ms);
+    return () => {
+      clearTimeout(timer);
+      left.ms = Math.max(0, left.ms - (Date.now() - from));
+    };
+  }, [planLineN, planHeld, state.sessionId, dispatch]);
   useEffect(() => {
     if (local.mutedUntil <= now) return;
     const t = window.setTimeout(() => setNow(Date.now()), local.mutedUntil - now);
@@ -370,6 +387,7 @@ export default function AssistApp() {
           // The plan's line: See plans opens Plan & usage in the main window; Keep fast answers puts the line away.
           onPlans: () => run(() => assist.plans()),
           onKeepFast: () => { if (state.planLine) dispatch({ type: "plan_line_gone", n: state.planLine.n }); },
+          onPlanLineHold: setPlanHeld,
           onSend: (kind: SendKind) => {
             if (kind === "help_now" && state.sessionId && !state.connected) {
               if (helpWaiting) return;
