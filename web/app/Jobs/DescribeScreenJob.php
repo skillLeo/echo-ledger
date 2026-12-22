@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Models\CaptureSession;
 use App\Models\Screen;
 use App\Services\Screens\ScreenDescriptions;
+use App\Services\Usage\PaidCall;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
@@ -27,7 +29,9 @@ final class DescribeScreenJob implements ShouldQueue
     {
         $screen = Screen::query()->withoutGlobalScopes()->find($this->screenId);
         if ($screen instanceof Screen && $screen->described_at === null) {
-            $descriptions->describe($screen, $this->copyOf);
+            // A try that may have cost without an answer is billed to the recording's owner (PaidCall).
+            $session = CaptureSession::withTrashed()->withoutGlobalScopes()->find($screen->capture_session_id);
+            PaidCall::forSession($session, fn () => $descriptions->describe($screen, $this->copyOf));
         }
     }
 }
