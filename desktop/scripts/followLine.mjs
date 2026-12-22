@@ -4,7 +4,9 @@
 // docs/design/screens/desktop/follow-line/pill-<design>-<lang>-<theme>.png; and with a name too long for the row
 // (pill-<design>-<lang>-long.png, dark), where the name is cut and the words round it stay whole.
 // The run fails when the line is missing, says its device's name without the isolates in Urdu, cuts the sentence,
-// takes clicks in the new look, or doesn't fit the closed window.
+// cuts a usual name, leaves a space or a bracket before a cut name's "…", reads Urdu left to right (its row too, the
+// icon at its start), leaves the classic tray less room at its end than at its start, takes clicks in the new look, or
+// doesn't fit the closed window.
 //   node scripts/followLine.mjs
 import { createServer } from "vite";
 import { chromium } from "playwright";
@@ -58,16 +60,34 @@ try {
       const name = row.querySelector("bdi");
       const words = [...row.querySelectorAll(".el-pill-news__words, .mark-words")];
       const text = row.querySelector(".el-pill-news__text, .mark-text");
+      const hidden = row.querySelector(".el-visually-hidden, .sr-only");
+      const style = getComputedStyle(row);
       return {
-        name: name ? { text: name.textContent, cut: name.scrollWidth > name.clientWidth + 1 } : null,
+        name: name ? { text: name.textContent, overflows: name.scrollWidth > name.clientWidth + 1, hidden: name.getAttribute("aria-hidden") === "true" } : null,
+        said: hidden?.textContent ?? null,
         words: words.map((w) => ({ text: w.textContent, ...box(w) })),
         room: box(text ?? row),
         row: box(row),
+        icon: box(row.querySelector("svg")),
+        direction: style.direction,
+        paddingEnd: parseFloat(style.paddingInlineEnd),
       };
     });
-    if (parts.name?.text !== named) problems.push(`${name}: the name is not its own element (${JSON.stringify(parts.name)})`);
-    // A usual name fits the English row whole; a long one is cut (Urdu's longer words leave a usual name less room).
-    if (device === "long" ? !parts.name?.cut : lang === "en" && parts.name?.cut) problems.push(`${name}: the name is ${parts.name?.cut ? "" : "not "}cut`);
+    // Whole, or cut by the line itself to a word's end and "…", the whole name said to screen readers instead.
+    const cut = parts.name?.text !== named;
+    if (cut && !(parts.name?.text?.endsWith("…") && named.startsWith(parts.name.text.slice(0, -1)) && parts.name.hidden && parts.said === named)) {
+      problems.push(`${name}: the name is neither whole nor cut as it should be (${JSON.stringify(parts.name)}, said ${parts.said})`);
+    }
+    if (cut && /[\s([{\-–—,/:;]…$/u.test(parts.name.text)) problems.push(`${name}: "${parts.name.text}" has a loose end before its "…"`);
+    if (parts.name?.overflows) problems.push(`${name}: the name runs past its room (${parts.name.text})`);
+    // A usual name fits the row whole, in English and in Urdu; a long one is cut.
+    if (device === "long" ? !cut : cut) problems.push(`${name}: the name is ${cut ? "" : "not "}cut (${parts.name?.text})`);
+    // Urdu right to left, its row too: the icon at the row's start (its right).
+    if (parts.direction !== (lang === "ur" ? "rtl" : "ltr")) problems.push(`${name}: the row reads ${parts.direction}`);
+    const iconAtStart = lang === "ur" ? parts.row.right - parts.icon.right < parts.icon.left - parts.row.left : parts.icon.left - parts.row.left < parts.row.right - parts.icon.right;
+    if (!iconAtStart) problems.push(`${name}: the icon is not at the row's start`);
+    // The classic tray has no button: the same room at its end as at its start.
+    if (design === "classic" && parts.paddingEnd < 12) problems.push(`${name}: the tray's end has ${parts.paddingEnd} px of room`);
     if (parts.words.length !== 2) problems.push(`${name}: ${parts.words.length} pieces of words round the name`);
     for (const words of parts.words) {
       if (words.left < parts.room.left - 0.5 || words.right > parts.room.right + 0.5) problems.push(`${name}: "${words.text}" is cut`);
@@ -78,7 +98,7 @@ try {
       problems.push(`${name}: the line is outside the closed window (${JSON.stringify(box)} in ${JSON.stringify(room)})`);
     }
     await page.locator(".screens-window").first().screenshot({ path: join(out, `${name}.png`) });
-    console.log(`${name}: ${text}${parts.name?.cut ? " (name cut)" : ""}`);
+    console.log(`${name}: ${cut ? `${parts.name.text} (cut)` : text}`);
     await page.close();
   }
 } finally {

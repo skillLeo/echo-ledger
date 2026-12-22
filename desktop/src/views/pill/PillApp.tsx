@@ -9,6 +9,7 @@ import { useHitRegions } from "../../lib/hitRegions";
 import { usePillMaterial } from "./material";
 import { useConcealed } from "../../lib/privacy";
 import { PrivacyBadge } from "../../components/PrivacyBadge";
+import { CutName } from "../../components/CutName";
 import { ShareLine, ShareToggle, useShareToggle, useShareWindows } from "../../components/ShareVisibility";
 import { fillHeight } from "../../lib/motion";
 import { languageChip, languageLabel, nextLanguage } from "../../lib/languages";
@@ -881,7 +882,8 @@ export default function PillApp() {
         </div>
       )}
       {tray === "device" && deviceNote && (
-        <div className={`mark-tray ${deviceNote.warning ? "warn" : "note"}`} data-hit data-testid="device-notice" role={deviceNote.warning ? "alert" : "status"} title={deviceNote.text}>
+        <div className={`mark-tray mark-device ${deviceNote.warning ? "warn" : "note"}`} dir={URDU.test(deviceNote.text) ? "rtl" : undefined} lang={URDU.test(deviceNote.text) ? "ur" : undefined}
+          data-hit data-testid="device-notice" role={deviceNote.warning ? "alert" : "status"} title={deviceNote.text}>
           {deviceNote.warning ? <WarningIcon size={14} /> : deviceNote.followed ? <LucideAudioLinesIcon size={14} /> : <MicIcon size={14} />}
           <DeviceLine note={deviceNote} />
         </div>
@@ -913,9 +915,9 @@ export default function PillApp() {
 }
 
 /**
- * The core's device line in the tray. The follow's news (in the window's language, words.rs) reads in its own direction,
- * Urdu right to left, and when it is too long its device's name is cut, never the words round it. Every other line as
- * it was.
+ * The core's device line in the tray (its row right to left when the line is Urdu). The follow's news (in the window's
+ * language, words.rs) reads in its own direction, and when it is too long its device's name is cut (CutName), never the
+ * words round it. Every other line as it was.
  */
 function DeviceLine({ note }: { note: DeviceNote }) {
   const parts = note.followed ? aroundName(note.text, note.name) : null;
@@ -925,7 +927,7 @@ function DeviceLine({ note }: { note: DeviceNote }) {
   return (
     <span className="mark-text mark-text--named" dir={urdu ? "rtl" : "ltr"} lang={urdu ? "ur" : undefined}>
       {before && <span className="mark-words">{before}</span>}
-      <bdi className="mark-name">{device}</bdi>
+      <CutName name={device} className="mark-name" hidden="sr-only" />
       {after && <span className="mark-words">{after}</span>}
     </span>
   );

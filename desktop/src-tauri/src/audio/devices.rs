@@ -1173,7 +1173,7 @@ mod tests {
         let ur = crate::words::accept("ur", [(FOLLOWED_LINE.to_string(), catalogue[FOLLOWED_LINE].clone())].into());
         let name = "Headset (Jabra Evolve2)";
         // The whole name in one isolate (U+2068 … U+2069), so its brackets and numbers keep their place in the line.
-        assert_eq!(crate::words::tr_with_in(&ur, FOLLOWED_LINE, &[("device", name)]), "ان کی آواز کے لیے اب \u{2068}Headset (Jabra Evolve2)\u{2069} استعمال ہو رہا ہے");
+        assert_eq!(crate::words::tr_with_in(&ur, FOLLOWED_LINE, &[("device", name)]), "ان کی آواز اب \u{2068}Headset (Jabra Evolve2)\u{2069} سے");
         assert_eq!(crate::words::tr_with_in(&crate::words::Words::default(), FOLLOWED_LINE, &[("device", name)]), "Now using Headset (Jabra Evolve2) for their voice");
     }
 

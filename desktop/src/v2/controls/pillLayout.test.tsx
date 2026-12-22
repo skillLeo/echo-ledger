@@ -845,17 +845,21 @@ describe("their voice following the device the call app plays on (Windows 10)", 
     expect(screen.getByTestId("recording-pill-v2").contains(row()), "under the pill, not in it").toBe(false);
     expect(document.querySelector(".el-pill__summary"), "the face as it was").toHaveTextContent("1:40Muneeb · WhatsApp");
     // The name its own isolated piece, the words round it whole: a row too short cuts the name, never the sentence.
+    expect(row().hasAttribute("dir"), "the row in the page's direction").toBe(false);
     expect(line()).toHaveAttribute("dir", "ltr");
     expect(line().querySelector("bdi")).toHaveTextContent(NEWS.name);
     expect([...line().querySelectorAll(".el-pill-news__words")].map((w) => w.textContent)).toEqual(["Now using ", " for their voice"]);
   });
 
-  it("in Urdu reads right to left, the name isolated by its own element in place of the core's marks", () => {
-    const text = "ان کی آواز کے لیے اب \u2068Headset (Jabra Evolve2)\u2069 استعمال ہو رہا ہے";
+  it("in Urdu reads right to left, its row too (the icon at its start), the name isolated by its own element in place of the core's marks", () => {
+    const text = "ان کی آواز اب \u2068Headset (Jabra Evolve2)\u2069 سے";
     render(<RecordingPill model={{ ...CALL, news: { text, name: NEWS.name } }} actions={actions()} />);
+    expect(row()).toHaveAttribute("dir", "rtl");
+    expect(row()).toHaveAttribute("lang", "ur");
+    expect(row().firstElementChild?.tagName.toLowerCase(), "the icon first, at the right").toBe("svg");
     expect(line()).toHaveAttribute("dir", "rtl");
     expect(line()).toHaveAttribute("lang", "ur");
-    expect(line().textContent).toBe("ان کی آواز کے لیے اب Headset (Jabra Evolve2) استعمال ہو رہا ہے");
+    expect(line().textContent).toBe("ان کی آواز اب Headset (Jabra Evolve2) سے");
     expect(line().querySelector("bdi")).toHaveTextContent(NEWS.name);
   });
 

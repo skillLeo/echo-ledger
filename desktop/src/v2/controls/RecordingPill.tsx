@@ -12,6 +12,7 @@ import { listen } from "@tauri-apps/api/event";
 import { CLOSED, expansion, prefersReducedMotion, shrinkDelay, timerFor, type Expansion, type ExpansionEvent } from "../../views/pill/expansion";
 import { api, type CallChoice, type HideFor, type PillAnchor, type PinnedWindow, type ScreenHoldReason, type ShareWindows, type WindowShareView } from "../../lib/ipc";
 import { ShareLine, ShareToggle } from "../../components/ShareVisibility";
+import { CutName } from "../../components/CutName";
 
 /** How long the line stays under the pill after its lock is pressed (CA-A4: the pill is too small for one). */
 export const SHARE_LINE_MS = 2000;
@@ -758,7 +759,8 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
       ) : model.news && !model.warning && !belowText ? (
         // One quiet row inside the closed window (it never grows for a line that lasts seconds), passed through by the
         // pointer: the window behind it stays where a click lands.
-        <div className="el-pill-news" data-material role="status" data-testid="pill-news">
+        <div className="el-pill-news" dir={urduText(model.news.text) ? "rtl" : undefined} lang={urduText(model.news.text) ? "ur" : undefined}
+          data-material role="status" data-testid="pill-news">
           <Icons.WaveIcon aria-hidden="true" />
           <NewsLine text={model.news.text} name={model.news.name} />
         </div>
@@ -768,9 +770,9 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
 }
 
 /**
- * The follow's line under the pill: the sentence in its own direction (Urdu right to left), the device's name isolated
- * in it and cut with an ellipsis when the row is too short, so the words round it stay whole. A line without the name
- * in it is shown whole, cut at its end.
+ * The follow's line under the pill: the sentence in its own direction (Urdu right to left, its row too), the device's
+ * name isolated in it and cut with an ellipsis when the row is too short (CutName), so the words round it stay whole.
+ * A line without the name in it is shown whole, cut at its end.
  */
 function NewsLine({ text, name }: { text: string; name?: string | null }) {
   const urdu = urduText(text);
@@ -780,7 +782,7 @@ function NewsLine({ text, name }: { text: string; name?: string | null }) {
   return (
     <span className="el-pill-news__text el-pill-news__text--named" dir={urdu ? "rtl" : "ltr"} lang={urdu ? "ur" : undefined}>
       {before && <span className="el-pill-news__words">{before}</span>}
-      <bdi className="el-pill-news__name">{device}</bdi>
+      <CutName name={device} className="el-pill-news__name" hidden="el-visually-hidden" />
       {after && <span className="el-pill-news__words">{after}</span>}
     </span>
   );

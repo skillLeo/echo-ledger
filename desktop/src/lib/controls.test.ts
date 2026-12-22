@@ -193,7 +193,7 @@ describe("a line that names a device (the follow's news)", () => {
   it("splits round the name so the name is cut, never the sentence; the core's isolates go with it", () => {
     const name = "Headset (Jabra Evolve2)";
     expect(aroundName(`Now using ${name} for their voice`, name)).toEqual(["Now using ", name, " for their voice"]);
-    expect(aroundName(`ان کی آواز کے لیے اب \u2068${name}\u2069 استعمال ہو رہا ہے`, name)).toEqual(["ان کی آواز کے لیے اب ", name, " استعمال ہو رہا ہے"]);
+    expect(aroundName(`ان کی آواز اب \u2068${name}\u2069 سے`, name)).toEqual(["ان کی آواز اب ", name, " سے"]);
     expect(aroundName(`${name} now`, name)).toEqual(["", name, " now"]);
   });
 

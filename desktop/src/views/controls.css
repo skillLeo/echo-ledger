@@ -244,6 +244,8 @@
   animation-duration: var(--motion-fast);
   animation-timing-function: ease-out;
 }
+/* The device's news has no button at its end: the same room at both ends. */
+.mark-tray.mark-device { padding-inline: var(--space-3); }
 .mark-tray.warn { color: var(--ctl-text); }
 .mark-tray.warn svg { flex: none; color: var(--ctl-paused); }
 .mark-tray.note { color: var(--ctl-text); }

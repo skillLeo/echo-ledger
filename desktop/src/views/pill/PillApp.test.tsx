@@ -1715,6 +1715,31 @@ describe("their voice following the device the call app plays on (Windows 10)", 
     expect(before.querySelector("svg path")?.getAttribute("d")).not.toBe("M2 10v3");
   });
 
+  it("in Urdu the classic tray reads right to left, its icon at the start, with room at both ends (it has no button)", async () => {
+    respondAll({ overlay_set_hit_regions: undefined, pill_expanded: undefined });
+    const urdu = { ...followed, text: "ان کی آواز اب \u2068Headset (Jabra Evolve2)\u2069 سے" };
+    await renderPill(call({ deviceNote: urdu }));
+    await emitEvent("pill:visibility", true);
+    const tray = screen.getByTestId("device-notice");
+    expect(tray).toHaveAttribute("dir", "rtl");
+    expect(tray).toHaveAttribute("lang", "ur");
+    expect(tray.firstElementChild?.tagName.toLowerCase(), "the icon first, at the right").toBe("svg");
+    expect(tray.querySelector(".mark-text")).toHaveAttribute("dir", "rtl");
+    expect(tray.querySelector("bdi")).toHaveTextContent(followed.name);
+    expect(within(tray).queryByRole("button")).toBeNull();
+    expect(tray).toHaveClass("mark-device");
+    // An English line keeps the page's direction.
+    await emitEvent("recording:state", call({ deviceNote: followed }));
+    expect(screen.getByTestId("device-notice").hasAttribute("dir")).toBe(false);
+    const { readFileSync } = await import("node:fs");
+    const { dirname, join } = await import("node:path");
+    const { fileURLToPath } = await import("node:url");
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "controls.css"), "utf8");
+    // The other trays end with a button: this one has the same room at its end as at its start, either way round.
+    expect(css).toContain("\n.mark-tray.mark-device { padding-inline: var(--space-3); }");
+    expect(css.indexOf(".mark-tray.mark-device"), "after the tray's own padding").toBeGreaterThan(css.indexOf("padding: 0 4px 0 var(--space-3);"));
+  });
+
   it("the new look says it in one quiet row under the pill while the core does; the window never grows for it", async () => {
     respondAll({ ui_flags: { ui_flags: { "ui_v2.recording_controls": true } }, window_ready: null, pill_anchor: null, overlay_set_hit_regions: undefined, pill_expanded: undefined });
     await renderPill(call());
