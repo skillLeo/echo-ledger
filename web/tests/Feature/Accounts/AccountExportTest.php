@@ -85,7 +85,8 @@ it('makes one ZIP of the account: audio, every view as .txt and .json, screens, 
     $url = (string) $status->json('url');
     expect($url)->toContain('/account/export/')->toContain('signature=')
         ->and($status->json('expires_at'))->not->toBeNull();
-    Mail::assertQueued(ExportReadyMail::class, fn (ExportReadyMail $mail): bool => $mail->hasTo('keeper@example.test') && $mail->url === $url);
+    // The email opens Privacy & data (signed in, "Confirm it's you"), never the ZIP itself.
+    Mail::assertQueued(ExportReadyMail::class, fn (ExportReadyMail $mail): bool => $mail->hasTo('keeper@example.test') && $mail->url === EditProfile::settingsUrl('privacy', 'privacy.export'));
 
     // Stored encrypted, with nothing readable on the disk.
     $export = AccountExport::query()->findOrFail($started->json('id'));
@@ -167,7 +168,7 @@ it('starts an export from the profile and offers the download once it is ready',
 
     $export = AccountExport::query()->where('user_id', $user->id)->sole();
     expect($export->status)->toBe('ready');
-    Livewire::test(EditProfile::class, ['subpage' => 'privacy'])->assertSee('Ready until')->assertSeeHtml('href="'.e((string) $export->fresh()->downloadUrl()).'"')->assertSee('Delete my account');
+    Livewire::test(EditProfile::class, ['subpage' => 'privacy'])->assertSee('Ready until')->assertSeeHtml('/account/export/'.$export->id.'/download?')->assertSee('Delete my account');
 });
 
 it('includes a recording\'s other engines and live captions, never trial runs', function () {

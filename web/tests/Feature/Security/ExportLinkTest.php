@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Filament\Auth\EditProfile;
 use App\Mail\ExportReadyMail;
+use App\Models\AccountExport;
 use Illuminate\Support\Facades\Mail;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -61,4 +63,21 @@ it('serves the ZIP from a link that lives for minutes and works once', function 
     expect((int) ($query['expires'] ?? PHP_INT_MAX))->toBeLessThanOrEqual(now()->addMinutes(10)->timestamp)
         ->and($first->getStatusCode())->toBe(200)
         ->and($second->getStatusCode() === 200 && str_contains((string) $second->headers->get('Content-Type'), 'zip'))->toBeFalse();
+});
+
+it('sends a used link to Privacy & data, where the owner gets a new one, and never lets a link outlive the export', function () {
+    $user = Fx::user();
+    [$id, $token] = secStartExport($this, $user);
+    $url = fn (): string => (string) $this->asToken($token)->getJson('/api/account/export/'.$id)->assertOk()->json('url');
+    $used = $url();
+    $this->app['auth']->forgetGuards();
+    $this->flushHeaders();
+    $this->get($used)->assertOk();
+
+    $this->get($used)->assertRedirect(EditProfile::settingsUrl('privacy', 'privacy.export'));
+    $this->get($url())->assertOk()->assertHeader('Content-Type', 'application/zip');
+
+    AccountExport::query()->whereKey($id)->update(['expires_at' => now()->addMinutes(3)]);
+    parse_str((string) parse_url($url(), PHP_URL_QUERY), $query);
+    expect((int) $query['expires'])->toBe(now()->addMinutes(3)->timestamp);
 });
