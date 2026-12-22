@@ -1,0 +1,196 @@
+// The workflows' supply chain and signing, from the pre-launch audit: every action runs from a full commit with its
+// version beside it, and Dependabot moves the pins (CI-PIN); the repository's own checks run on every push and before
+// one (CI-SCAN); and only main, v1.1 and v* tags are ever handed a signing secret (SIGN-REF).
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+import { afterEach, describe, expect, it } from "vitest";
+
+const root = resolve(__dirname, "../..");
+const github = join(root, ".github");
+const read = (path: string) => readFileSync(join(github, path), "utf8");
+const workflows = readdirSync(join(github, "workflows")).filter((name) => /\.ya?ml$/.test(name));
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+const scratch = (prefix: string) => {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  dirs.push(dir);
+  return dir;
+};
+
+/** A workflow's steps, every job's, each with its name or action and its own `if:`. */
+function steps(workflow: string) {
+  const blocks = [...workflow.matchAll(/\n {4}steps:\n([\s\S]*?)(?=\n {2}[\w-]+:\n|$)/g)].map((block) => `\n${block[1]}`);
+  return blocks.flatMap((block) => block.split("\n      - ").slice(1)).map((text) => ({
+    text,
+    name: text.match(/^(?:name: (.+)|uses: (\S+))/)?.slice(1).find(Boolean) ?? "",
+    guard: text.match(/^ {8}if: (.+)$/m)?.[1] ?? "true",
+  }));
+}
+
+/**
+ * Whether a step's `if:` lets it run with these `env` values. The guards here compare env values, joined by && and ||,
+ * with always(); any other kind fails the test, so a new one is read by a person rather than guessed.
+ */
+function runs(guard: string, env: Record<string, string>): boolean {
+  return guard.split("||").some((any) =>
+    any.split("&&").every((part) => {
+      const atom = part.trim();
+      if (atom === "true" || atom === "always()") return true;
+      const comparison = atom.match(/^env\.(\w+) (==|!=) '([^']*)'$/);
+      if (!comparison) throw new Error(`a guard this test can't read: ${atom}`);
+      const [, name, op, value] = comparison;
+      return ((env[name] ?? "") === value) === (op === "==");
+    }),
+  );
+}
+
+describe("every action a workflow runs is pinned to a full commit (CI-PIN)", () => {
+  it("each `uses:` names a 40-character commit, its version in a comment beside it", () => {
+    expect(workflows).toEqual(expect.arrayContaining(["desktop-mac.yml", "desktop-windows.yml", "web.yml", "repo-checks.yml"]));
+    for (const name of workflows) {
+      const uses = [...read(`workflows/${name}`).matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)(.*)$/gm)];
+      expect(uses.length, name).toBeGreaterThan(0);
+      for (const [, action, comment] of uses) {
+        expect(action, `${name}: ${action}`).toMatch(/^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/);
+        expect(comment, `${name}: ${action}`).toMatch(/^ # \S+$/);
+      }
+    }
+  });
+
+  it("Dependabot moves the pins: GitHub Actions, once a week, in one grouped pull request against v1.1", () => {
+    const dependabot = read("dependabot.yml");
+    expect(dependabot).toMatch(/^version: 2$/m);
+    for (const line of ["- package-ecosystem: github-actions", "directory: /", "target-branch: v1.1", "interval: weekly", "groups:", "- '*'"]) {
+      expect(dependabot).toContain(line);
+    }
+  });
+});
+
+describe("the repository's own checks run on every push and before one (CI-SCAN)", () => {
+  const checks = read("workflows/repo-checks.yml");
+  const hook = read("hooks/pre-push");
+  const command = 'node --test --test-skip-pattern="colours: desktop and (web|phone) match" "tools/*.test.mjs"';
+
+  it("on every branch's push, whatever it changed, reading every branch's history, with no write access", () => {
+    expect(checks).toMatch(/\non:\n {2}push:\n {4}branches: \['\*\*'\]\n {2}workflow_dispatch:\n/);
+    expect(checks).not.toMatch(/^\s+paths:/m);
+    for (const line of ["fetch-depth: 0", "filter: blob:none", "persist-credentials: false"]) expect(checks).toContain(line);
+    expect(checks).toMatch(/\npermissions:\n {2}contents: read\n/);
+    expect(checks).not.toMatch(/contents: write|secrets\./);
+  });
+
+  it("the hook runs what the workflow runs; only the colours the apps don't share yet run apart, without stopping the run", () => {
+    expect(checks).toContain(command);
+    expect(hook).toMatch(new RegExp(`\\nexec ${command.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\n$`));
+    const colours = steps(checks).find((step) => step.name.startsWith("The design tokens' colours"));
+    expect(colours?.text).toContain("continue-on-error: true");
+    expect(colours?.text).toContain('node --test --test-name-pattern="colours: desktop and (web|phone) match" tools/design-tokens.test.mjs');
+    expect(checks.match(/continue-on-error/g)).toHaveLength(1);
+  });
+
+  it.runIf(process.platform !== "win32")("the hook stops the push when a check fails, and runs from the repository's top folder", () => {
+    expect(statSync(join(github, "hooks/pre-push")).mode & 0o111, "executable").not.toBe(0);
+    const bin = scratch("pre-push-");
+    // A stand-in for node: says where it ran and with what, and fails when FAIL says so.
+    writeFileSync(join(bin, "node"), `#!/bin/sh\npwd -P > "${bin}/where"\nprintf '%s\\n' "$@" > "${bin}/args"\nexit "\${FAIL:-0}"\n`);
+    chmodSync(join(bin, "node"), 0o755);
+    const push = (fail: string) =>
+      spawnSync("sh", [join(github, "hooks/pre-push"), "origin", "https://example.test/repo.git"], {
+        cwd: __dirname,
+        encoding: "utf8",
+        input: "",
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAIL: fail },
+      });
+    expect(push("1").status, "a failing check stops the push").toBe(1);
+    expect(push("0").status).toBe(0);
+    expect(readFileSync(join(bin, "where"), "utf8").trim()).toBe(realpathSync(root));
+    expect(readFileSync(join(bin, "args"), "utf8").trim().split("\n")).toEqual(["--test", "--test-skip-pattern=colours: desktop and (web|phone) match", "tools/*.test.mjs"]);
+  });
+});
+
+describe("only main, v1.1 and v* tags are handed a signing secret (SIGN-REF)", () => {
+  const SIGNING_REF = "SIGNING_REF: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1' || startsWith(github.ref, 'refs/tags/v') }}";
+  const SIGNING_SECRETS = [
+    "APPLE_CERTIFICATE", "APPLE_CERTIFICATE_PASSWORD", "APPLE_ID", "APPLE_PASSWORD", "APPLE_TEAM_ID", "MACOS_SELF_SIGNED_P12",
+    "MACOS_SELF_SIGNED_P12_PASSWORD", "WINDOWS_CERTIFICATE", "WINDOWS_CERTIFICATE_PASSWORD", "TAURI_SIGNING_PRIVATE_KEY", "TAURI_SIGNING_PRIVATE_KEY_PASSWORD",
+  ];
+  /** Every secret there, on a branch that is not main, v1.1 or a v* tag. */
+  const branch = { HAS_APPLE_SIGNING: "true", HAS_SELF_SIGNING: "true", HAS_WINDOWS_CERTIFICATE: "true", HAS_UPDATER_KEY: "true", SIGNING_REF: "false" };
+
+  for (const name of ["desktop-mac.yml", "desktop-windows.yml"]) {
+    it(`${name}: on any other branch no step that runs is given a signing secret, even with every secret there`, () => {
+      const workflow = read(`workflows/${name}`);
+      expect(workflow).toContain(SIGNING_REF);
+      let given = 0;
+      for (const step of steps(workflow)) {
+        for (const [whole, secret] of step.text.matchAll(/\$\{\{[^}]*?secrets\.(\w+)[^}]*?\}\}/g)) {
+          if (!SIGNING_SECRETS.includes(secret)) continue;
+          given += 1;
+          // Either the step doesn't run there, or the secret comes only on those refs.
+          if (runs(step.guard, branch)) expect(whole, `${step.name}: ${secret}`).toBe(`\${{ env.SIGNING_REF == 'true' && secrets.${secret} || '' }}`);
+        }
+      }
+      expect(given, "the signing secrets are still passed somewhere").toBeGreaterThan(name === "desktop-mac.yml" ? 8 : 3);
+    });
+  }
+
+  it("the Mac builds once, whatever the secrets and the ref: with the Developer ID only on main, v1.1 and v* tags", () => {
+    const builds = steps(read("workflows/desktop-mac.yml")).filter((step) => step.text.includes("uses: tauri-apps/tauri-action@"));
+    expect(builds).toHaveLength(2);
+    const developerId = builds.find((step) => step.text.includes("secrets.APPLE_CERTIFICATE }}"))!;
+    for (const apple of ["true", "false"]) {
+      for (const ref of ["true", "false"]) {
+        const env = { ...branch, HAS_APPLE_SIGNING: apple, SIGNING_REF: ref };
+        expect(builds.filter((step) => runs(step.guard, env)), `Apple secrets ${apple}, release ref ${ref}`).toHaveLength(1);
+        expect(runs(developerId.guard, env)).toBe(apple === "true" && ref === "true");
+      }
+    }
+  });
+
+  it.runIf(process.platform !== "win32")("the Mac checks the Developer ID signature only where it signs; elsewhere the summary says why it is ad hoc", () => {
+    const check = steps(read("workflows/desktop-mac.yml")).find((step) => step.name === "Check the signature and the notarization")!;
+    const body = check.text.slice(check.text.indexOf("run: |") + "run: |".length).split("\n").map((line) => line.replace(/^ {10}/, "")).join("\n");
+    const run = (apple: string, ref: string) => {
+      const dir = scratch("mac-check-");
+      const bin = join(dir, "bin");
+      mkdirSync(join(dir, "desktop", "scripts"), { recursive: true });
+      mkdirSync(bin);
+      // Stand-ins: the signature script and Apple's tools say they were asked; codesign answers nothing.
+      writeFileSync(join(dir, "desktop", "scripts", "check-mac-signature.sh"), `echo "check $*" >> "${dir}/asked"\n`);
+      for (const tool of ["codesign", "spctl", "xcrun"]) {
+        writeFileSync(join(bin, tool), `#!/bin/sh\necho "${tool} $*" >> "${dir}/asked"\n`);
+        chmodSync(join(bin, tool), 0o755);
+      }
+      const result = spawnSync("sh", ["-e", "-c", body], {
+        cwd: dir,
+        encoding: "utf8",
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_WORKSPACE: dir, GITHUB_STEP_SUMMARY: join(dir, "summary"), HAS_APPLE_SIGNING: apple, HAS_SELF_SIGNING: "true", SIGNING_REF: ref },
+      });
+      expect(result.status, result.stderr).toBe(0);
+      const asked = (() => { try { return readFileSync(join(dir, "asked"), "utf8"); } catch { return ""; } })();
+      return { asked, summary: readFileSync(join(dir, "summary"), "utf8") };
+    };
+    const released = run("true", "true");
+    expect(released.asked).toContain("check macos/EchoLedger.app\n");
+    expect(released.asked).toContain("xcrun stapler validate macos/EchoLedger.app");
+    expect(released.summary).toContain("Signed with the Developer ID certificate and notarized.");
+    const other = run("true", "false");
+    expect(other.asked).not.toMatch(/^check |^spctl |^xcrun /m);
+    expect(other.summary).toContain("Ad hoc build: the signing identities sign only main, v1.1 and v* tags");
+  });
+
+  it("Windows imports the code-signing certificate, and checks the installer's signature, only on main, v1.1 and v* tags", () => {
+    const windows = read("workflows/desktop-windows.yml");
+    const imports = steps(windows).find((step) => step.name === "Import the code-signing certificate")!;
+    expect(runs(imports.guard, branch)).toBe(false);
+    expect(runs(imports.guard, { ...branch, SIGNING_REF: "true" })).toBe(true);
+    const check = steps(windows).find((step) => step.name === "Check the installer's signature")!;
+    expect(check.text).toContain("if ($env:HAS_WINDOWS_CERTIFICATE -eq 'true' -and $env:SIGNING_REF -eq 'true') {");
+    expect(check.text).toContain('"Unsigned build: the code-signing certificate signs only main, v1.1 and v* tags (docs/SIGNING.md)."');
+  });
+});
