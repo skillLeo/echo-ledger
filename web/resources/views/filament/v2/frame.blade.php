@@ -1,6 +1,6 @@
 {{--
     The console's three levels of navigation (docs/PLAN_NAV_3_LEVELS.md, the desktop's layout): the RAIL (the logo, which
-    opens Home; ● Record; Library, Projects, Live, Ask and Activity; at its foot Help, Settings and the avatar; Setup &
+    opens Home; ● Record; Library, Projects, Assistant, Ask and Activity; at its foot Help, Settings and the avatar; Setup &
     health is one of Settings' groups, DES-07), then the PANEL of the place you are in (its views and collections; ⊟ or
     ⌘\ hides it, its edge sets its width, and both are remembered for each place), then the page with its own tabs.
     Under the flyout width (--el-breakpoint-flyout) the panel folds away and a rail icon opens it over the page, closing

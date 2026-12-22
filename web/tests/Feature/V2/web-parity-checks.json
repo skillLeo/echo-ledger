@@ -38,7 +38,7 @@
   "type": "control",
   "page": "library",
   "scope": "sidebar",
-  "key": "a|live"
+  "key": "a|assistant"
  },
  "WEB-NAV-008": {
   "type": "html",

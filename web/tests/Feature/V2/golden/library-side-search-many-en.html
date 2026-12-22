@@ -3582,7 +3582,7 @@
         data-style="soft"
         data-place="library"
     >
-        <div class="v2-frame-inner" x-data="elV2Frame(JSON.parse('{\u0022place\u0022:\u0022library\u0022,\u0022panels\u0022:[\u0022library\u0022,\u0022projects\u0022,\u0022live\u0022,\u0022ask\u0022,\u0022activity\u0022,\u0022settings\u0022],\u0022homes\u0022:{\u0022library\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/sessions\u0022,\u0022projects\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/clients\u0022,\u0022live\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/live\u0022,\u0022ask\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/ask\u0022,\u0022activity\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/activity\u0022,\u0022settings\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/settings\u0022},\u0022scope\u0022:\u00223ab479b10a73.b7ca28a7\u0022,\u0022edge\u0022:{\u0022min\u0022:200,\u0022max\u0022:360,\u0022close\u0022:160,\u0022usual\u0022:260},\u0022edges\u0022:{\u0022library\u0022:\u0022Resize the Library panel\u0022,\u0022projects\u0022:\u0022Resize the Projects panel\u0022,\u0022live\u0022:\u0022Resize the Live panel\u0022,\u0022ask\u0022:\u0022Resize the Ask panel\u0022,\u0022activity\u0022:\u0022Resize the Activity panel\u0022,\u0022settings\u0022:\u0022Resize the Settings panel\u0022}}'))" x-bind:class="{ 'is-flyout': flyout !== null, 'is-narrow': narrow }"
+        <div class="v2-frame-inner" x-data="elV2Frame(JSON.parse('{\u0022place\u0022:\u0022library\u0022,\u0022panels\u0022:[\u0022library\u0022,\u0022projects\u0022,\u0022live\u0022,\u0022ask\u0022,\u0022activity\u0022,\u0022settings\u0022],\u0022homes\u0022:{\u0022library\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/sessions\u0022,\u0022projects\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/clients\u0022,\u0022live\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/live\u0022,\u0022ask\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/ask\u0022,\u0022activity\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/activity\u0022,\u0022settings\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/settings\u0022},\u0022scope\u0022:\u00223ab479b10a73.b7ca28a7\u0022,\u0022edge\u0022:{\u0022min\u0022:200,\u0022max\u0022:360,\u0022close\u0022:160,\u0022usual\u0022:260},\u0022edges\u0022:{\u0022library\u0022:\u0022Resize the Library panel\u0022,\u0022projects\u0022:\u0022Resize the Projects panel\u0022,\u0022live\u0022:\u0022Resize the Assistant panel\u0022,\u0022ask\u0022:\u0022Resize the Ask panel\u0022,\u0022activity\u0022:\u0022Resize the Activity panel\u0022,\u0022settings\u0022:\u0022Resize the Settings panel\u0022}}'))" x-bind:class="{ 'is-flyout': flyout !== null, 'is-narrow': narrow }"
             data-settings-url="https://echoledger.test/app/settings"
             x-on:keydown.escape.window="if (flyout !== null && ! inDialog($event.target)) closeFlyout('escape')"
             x-on:click.outside="if (! inDialog($event.target)) closeFlyout('outside')"
@@ -3694,12 +3694,12 @@
         <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->    </a>
 <!--[if ENDBLOCK]><![endif]-->                        </li>
                                                                     <li>
-                            <!--[if BLOCK]><![endif]-->    <a href="https://echoledger.test/app/live" class="v2-rail-item"         title="Live (Ctrl 3)" data-module="live" data-rail="live" data-rail-shortcut="3" tabindex="-1"
+                            <!--[if BLOCK]><![endif]-->    <a href="https://echoledger.test/app/live" class="v2-rail-item"         title="Assistant (Ctrl 3)" data-module="live" data-rail="live" data-rail-shortcut="3" tabindex="-1"
         x-on:click="railClick($event, 'live')" x-effect="expanded($el, 'live')">
         <span class="v2-rail-icon"><svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
 </span>
-        <span class="v2-rail-label">Live</span>
+        <span class="v2-rail-label">Assistant</span>
         <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->    </a>
 <!--[if ENDBLOCK]><![endif]-->                        </li>
                                                                     <li>
@@ -4103,9 +4103,9 @@
 <!--[if ENDBLOCK]><![endif]-->                            </div>
                         </section>
                                                                     
-                        <section class="v2-panel" data-panel="live" aria-label="Live"  hidden                             x-bind:hidden="shown() !== 'live'" id="v2-panel-live">
+                        <section class="v2-panel" data-panel="live" aria-label="Assistant"  hidden                             x-bind:hidden="shown() !== 'live'" id="v2-panel-live">
                             <header class="v2-panel-head">
-                                <h2 class="v2-panel-title"><a href="https://echoledger.test/app/live" data-panel-home="live">Live</a></h2>
+                                <h2 class="v2-panel-title"><a href="https://echoledger.test/app/live" data-panel-home="live">Assistant</a></h2>
                                 <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                                
                                 <button type="button" class="v2-icon-btn v2-panel-hide" x-on:click="togglePanel()" data-panel-toggle
                                     aria-label="Hide the panel" title="Hide the panel (Ctrl \)"
@@ -6302,7 +6302,7 @@ Request link</span>
                         <dl>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl K</kbd></dt><dd>Search recordings, transcripts, pages and settings, or type a command</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">/</kbd></dt><dd>Search the list on this page</dd></div>
-                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl 1…6</kbd></dt><dd>Library, Projects, Live, Ask, Activity, Settings</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl 1…6</kbd></dt><dd>Library, Projects, Assistant, Ask, Activity, Settings</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Alt 1…9</kbd></dt><dd>The panel&#039;s first nine (the Library&#039;s views, then My views)</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl \  [</kbd></dt><dd>Hide or show the panel</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl [  Ctrl ]</kbd></dt><dd>Back and forward</dd></div>
@@ -6531,7 +6531,7 @@ Request link</span>
                                                 <a href="https://echoledger.test/app/live" class="v2-bn-item"  data-bottom="live">
                     <svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
-                    <span>Live</span>
+                    <span>Assistant</span>
                 </a>
                                                 <a href="https://echoledger.test/app/ask" class="v2-bn-item"  data-bottom="ask">
                     <svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"

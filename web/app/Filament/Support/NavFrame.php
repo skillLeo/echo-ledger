@@ -27,7 +27,7 @@ use App\Support\AssistName;
 
 /**
  * The console's three levels of navigation (docs/PLAN_NAV_3_LEVELS.md, the desktop's layout on the web): the rail of
- * places (Library, Projects, Live, Ask, Activity; at its foot Help, Settings and the avatar), each place's panel of
+ * places (Library, Projects, Assistant, Ask, Activity; at its foot Help, Settings and the avatar), each place's panel of
  * views and collections, and the page's own tabs. Settings has two levels (UX-11): the panel's groups, then the group's
  * page. Setup & health is one of Settings' groups (DES-07, as on the desktop), and Settings carries its dot when
  * something needs setting up. Under ui_v2.shell with ui_v2.library (ConsoleV2::frame()); the earlier sidebar stays
