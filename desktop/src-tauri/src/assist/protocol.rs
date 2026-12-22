@@ -271,16 +271,11 @@ pub enum ClientMessage {
         #[serde(skip_serializing_if = "Option::is_none")]
         suggestion_id: Option<String>,
     },
-    /// Go deeper (1.9.0-t): sent only to a relay whose `ready.rewrites` lists it.
+    /// Go deeper (1.9.0-t): sent to a relay whose `ready.rewrites` lists it, and from card v2 on a plan without it (Free,
+    /// which a 1.10.1 relay leaves out of its rewrites): the relay answers `upgrade_hint` and starts nothing.
     Deeper {
         #[serde(skip_serializing_if = "Option::is_none")]
         suggestion_id: Option<String>,
-    },
-    /// Go deeper on the card's answer (V23-06), only to a relay whose `ready.features` lists `go_deeper`: on a plan
-    /// without Go deeper the card's chip sends it, and the relay answers `upgrade_hint` and starts nothing.
-    GoDeeper {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        turn_id: Option<String>,
     },
     Translate {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -390,7 +385,6 @@ impl ClientMessage {
             Self::Detailed { .. } => "detailed",
             Self::Humanize { .. } => "humanize",
             Self::Deeper { .. } => "deeper",
-            Self::GoDeeper { .. } => "go_deeper",
             Self::Translate { .. } => "translate",
             Self::Cancel { .. } => "cancel",
             Self::PracticeNext => "practice_next",
@@ -887,13 +881,13 @@ mod tests {
     }
 
     #[test]
-    fn the_app_says_it_shows_the_upgrade_line_and_free_s_go_deeper_goes_as_go_deeper() {
+    fn the_app_says_it_shows_the_upgrade_line_and_free_s_go_deeper_goes_as_the_deeper_rewrite() {
         let settings = Settings { mode: Some("fast".into()), app_features: app_features(), ..Settings::default() };
         let update = serde_json::to_value(ContextUpdate { settings: Some(settings), ..ContextUpdate::default() }).unwrap();
         assert_eq!(update["settings"], json!({"mode": "fast", "app_features": ["upgrade_hint"]}));
         assert!(serde_json::to_value(Settings::default()).unwrap().get("app_features").is_none(), "only when set");
-        assert_eq!(sent(&ClientMessage::GoDeeper { turn_id: None }, 12), json!({"type": "go_deeper", "seq": 12}));
-        assert_eq!(ClientMessage::GoDeeper { turn_id: None }.kind(), "go_deeper");
+        assert_eq!(sent(&ClientMessage::Deeper { suggestion_id: None }, 12), json!({"type": "deeper", "seq": 12}));
+        assert!(!include_str!("protocol.rs").contains(&["Go", "Deeper {"].concat()), "one Go deeper message, the rewrite");
         // Free on a 1.10.1 relay: its limits said, no `deeper` among the rewrites, outside a practice.
         let ready = |value: serde_json::Value| serde_json::from_value::<Ready>(value).unwrap();
         assert!(ready(json!({"rewrites": ["shorter", "detailed"], "features": ["go_deeper", "plan_limits"]})).plan_without_deeper());

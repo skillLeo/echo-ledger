@@ -136,8 +136,9 @@ export type CardState = {
   practiceLanguage: string | null;
   /** The prep the session started from (the core's `started`): Practice again starts it again. */
   prepId: string | null;
-  /** What the relay takes beyond protocol 1 (its `ready.features`): `go_deeper` and `plan_limits` let Free's card show
-   * Go deeper, whose press answers with the plan's line (V23-21). Null from an older relay or before its `ready`. */
+  /** What the relay takes beyond protocol 1 (its `ready.features`): `plan_limits` lets Free's card show Go deeper, whose
+   * press (the `deeper` rewrite) the relay answers with the plan's line (V23-21). Null from an older relay or before its
+   * `ready`. */
   features: string[] | null;
   /** The plan stopped a Go deeper (`upgrade_hint`): its line by the chips until it goes ([`PLAN_LINE_MS`], or Keep fast
    * answers). Null when there is none. */
@@ -291,6 +292,8 @@ export function errorWords(code: string, retry: boolean, _message = "", lang?: L
     case "captions_off": return t("Live captions are off on this server, so Live Assist can't hear the call.");
     case "captions_unavailable": return t("Live Assist can't hear the call right now. Your recording is safe.");
     case "bad_message": return null;
+    // The plan's answer to a Go deeper: its own line by the chips (upgrade_hint) says it, never an error as well.
+    case "tier_locked": return null;
     case "token_expired": return retry ? null : t("Live Assist stopped: sign in again to start a new session.");
     default: return t("Something went wrong with Live Assist.");
   }

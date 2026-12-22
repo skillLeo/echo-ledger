@@ -1145,9 +1145,7 @@ export interface PracticeFrom {
 export type AssistSendKind = "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "cancel"
   | "deeper" | "translate_roman_urdu" | "translate_arabic"
   /** Practice's Next question (V23-08). */
-  | "practice_next"
-  /** Card v2's Go deeper on a plan without it (V23-21): the relay answers with the plan's line. */
-  | "go_deeper";
+  | "practice_next";
 export interface AssistCardSettings {
   mode?: AssistMode;
   hint_level?: AssistHintLevel;

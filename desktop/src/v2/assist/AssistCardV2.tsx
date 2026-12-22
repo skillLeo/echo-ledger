@@ -71,16 +71,16 @@ const STYLES: readonly { level: HintLevel; words: () => string }[] = [
 const OLDER_STYLE: Partial<Record<HintLevel, () => string>> = { outline: () => t("Outline") };
 
 /** Which of the three chips the relay takes (pure): the ones its `ready.rewrites` lists; from an older relay, Shorter,
- * and More detail with the answer controls (1.9.0-s). Go deeper when listed, and on a plan without it (Free) when the
- * relay says the plan's limits and takes `go_deeper` (V23-21): then its press (`upgrade`) asks `go_deeper`, and the
- * relay answers with the plan's line, starting nothing. Never in a practice whose relay leaves it out. */
-export function chipsShown(rewrites: readonly string[] | null, controls: boolean, features: readonly string[] | null = null, practice = false): { shorter: boolean; detailed: boolean; deeper: boolean; upgrade: boolean } {
+ * and More detail with the answer controls (1.9.0-s). Go deeper when listed, and on a plan without it (Free, which a
+ * 1.10.1 relay leaves out of its rewrites) when the relay says the plan's limits (V23-21): its press is the same
+ * `deeper` rewrite, and the relay answers with the plan's line, starting nothing (as on the phone). Never in a practice
+ * whose relay leaves it out. */
+export function chipsShown(rewrites: readonly string[] | null, controls: boolean, features: readonly string[] | null = null, practice = false): { shorter: boolean; detailed: boolean; deeper: boolean } {
   if (rewrites) {
-    const listed = rewrites.includes("deeper");
-    const upgrade = !listed && !practice && !!features?.includes("go_deeper") && features.includes("plan_limits");
-    return { shorter: rewrites.includes("shorter"), detailed: rewrites.includes("detailed"), deeper: listed || upgrade, upgrade };
+    const free = !practice && !!features?.includes("plan_limits");
+    return { shorter: rewrites.includes("shorter"), detailed: rewrites.includes("detailed"), deeper: rewrites.includes("deeper") || free };
   }
-  return { shorter: true, detailed: controls, deeper: false, upgrade: false };
+  return { shorter: true, detailed: controls, deeper: false };
 }
 
 /** The session's time, ticking a second at a time on its own (the rest of the card draws only when it changes). */
@@ -487,10 +487,10 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
         {!captionsOnly && !state.ended && !done && (
           <div className="el-assist__actions el-assist__chips">
             {/* Only the rewrites this relay takes (its ready.rewrites); each waits for an answer. On Free, Go deeper
-                asks the relay, which answers with the plan's line and starts nothing (no "writing" either). */}
+                is the same rewrite: the relay answers with the plan's line and starts nothing (no "writing" either). */}
             {chips.shorter && <Button size="sm" disabled={!hasAnswer} onClick={() => send("shorter")}>{t("Shorter")}</Button>}
             {chips.detailed && <Button size="sm" disabled={!hasAnswer} onClick={() => send("detailed")}>{t("More detail")}</Button>}
-            {chips.deeper && <Button size="sm" disabled={!hasAnswer} onClick={() => send(chips.upgrade ? "go_deeper" : "deeper")}>{t("Go deeper")}</Button>}
+            {chips.deeper && <Button size="sm" disabled={!hasAnswer} onClick={() => send("deeper")}>{t("Go deeper")}</Button>}
             <Button size="sm" variant="primary" className="el-assist__help" disabled={helpWaiting || held} onClick={() => send("help_now")}>{t("Help me now")}</Button>
           </div>
         )}

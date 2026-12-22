@@ -339,8 +339,6 @@ pub fn send_message(kind: &str, controls: bool) -> Option<ClientMessage> {
         "humanize" if controls => ClientMessage::Humanize { suggestion_id: None },
         "translate" => ClientMessage::Translate { suggestion_id: None, language: "urdu".into() },
         "deeper" => ClientMessage::Deeper { suggestion_id: None },
-        // Card v2's Go deeper on a plan without it: the relay answers with the upgrade line's code, nothing starts.
-        "go_deeper" => ClientMessage::GoDeeper { turn_id: None },
         // Card v2's ⋯ › Explain the question in Roman Urdu or Arabic.
         "translate_roman_urdu" => ClientMessage::Translate { suggestion_id: None, language: "roman_urdu".into() },
         "translate_arabic" => ClientMessage::Translate { suggestion_id: None, language: "arabic".into() },
@@ -1088,7 +1086,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
         ready: false,
         help_queued: false,
         rewrites: None,
-        features: None,
+        plan_without_deeper: false,
         card_v2,
         marked: false,
         started_recording,
@@ -1704,7 +1702,7 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
                     r.turns.me_speaking = me_speaking;
                     r.ready = true;
                     r.rewrites = ready.rewrites.clone();
-                    r.features = ready.features.clone();
+                    r.plan_without_deeper = ready.plan_without_deeper();
                     r.help_queued = false;
                     let marked = r.card_v2 && ready.key_words == Some(true);
                     let before = (r.controls, r.marked);
@@ -1972,10 +1970,11 @@ pub fn rewrite_listed(kind: &str, rewrites: Option<&[String]>) -> bool {
     kind != "deeper" || rewrites.is_some_and(|listed| listed.iter().any(|r| r == "deeper"))
 }
 
-/// Whether a card button's message may go to this relay (pure): [`rewrite_listed`], and `go_deeper` only to a relay
-/// whose `ready.features` lists it.
-pub fn may_send(kind: &str, rewrites: Option<&[String]>, features: Option<&[String]>) -> bool {
-    rewrite_listed(kind, rewrites) && (kind != "go_deeper" || features.is_some_and(|listed| listed.iter().any(|f| f == "go_deeper")))
+/// Whether a card button's message may go to this relay (pure): [`rewrite_listed`], and card v2's `deeper` on a plan
+/// without Go deeper (`free_deeper`: card v2, which shows the plan's line itself, and Free on a relay that says the
+/// plan's limits): the relay answers with that line and starts nothing (V23-21), as on the phone.
+pub fn may_send(kind: &str, rewrites: Option<&[String]>, free_deeper: bool) -> bool {
+    rewrite_listed(kind, rewrites) || (kind == "deeper" && free_deeper)
 }
 
 /// A button on the card. Help me now while screen help looks at a window sends the look instead (the answer then
@@ -1996,7 +1995,7 @@ pub fn send(app: &AppHandle, kind: &str) -> AppResult<()> {
     let message = state
         .assist
         .with_current(|r| {
-            let message = send_message(kind, r.controls).filter(|_| may_send(kind, r.rewrites.as_deref(), r.features.as_deref()))?;
+            let message = send_message(kind, r.controls).filter(|_| may_send(kind, r.rewrites.as_deref(), r.card_v2 && r.plan_without_deeper))?;
             let (goes, queued) = help_while_connecting(kind, r.ready, r.help_queued);
             r.help_queued = queued;
             if goes {
@@ -2865,14 +2864,16 @@ mod tests {
         assert!(!rewrite_listed("deeper", Some(&listed[..2])), "a plan or a practice without it");
         assert!(!rewrite_listed("deeper", None), "a relay before 1.9.0-t");
         assert!(rewrite_listed("shorter", None), "the other buttons as before");
-        // Free's Go deeper (V23-21): `go_deeper`, only to a relay that lists it.
-        assert_eq!(frame(send_message("go_deeper", true).unwrap()), json!({"type": "go_deeper", "seq": 1}));
-        let features = vec!["go_deeper".to_string(), "plan_limits".into()];
-        assert!(may_send("go_deeper", Some(&listed[..2]), Some(&features)));
-        assert!(!may_send("go_deeper", Some(&listed[..2]), Some(&features[1..])), "a relay without it");
-        assert!(!may_send("go_deeper", Some(&listed[..2]), None), "an older relay");
-        assert!(!may_send("deeper", Some(&listed[..2]), Some(&features)), "the rewrite still needs its listing");
-        assert!(may_send("shorter", None, None));
+        // Free's Go deeper on card v2 (V23-21): the same `deeper` rewrite, unlisted, and the relay answers with the plan's
+        // line; nothing else goes unlisted, and a relay or card that doesn't say the plan's line never gets it.
+        assert!(send_message("go_deeper", true).is_none(), "one Go deeper message, the rewrite");
+        assert!(may_send("deeper", Some(&listed[..2]), true));
+        assert!(may_send("deeper", Some(&listed), false), "Pro and Business, as before");
+        assert!(!may_send("deeper", Some(&listed[..2]), false), "a practice, an older relay, or the classic card");
+        assert!(may_send("shorter", None, false));
+        let live = include_str!("live.rs");
+        assert!(live.contains("may_send(kind, r.rewrites.as_deref(), r.card_v2 && r.plan_without_deeper)"));
+        assert!(live.contains("r.plan_without_deeper = ready.plan_without_deeper();"));
     }
 
     #[test]

@@ -69,10 +69,9 @@ export type SuggestionKind = "answer" | "help_now" | "regenerate" | "shorter" | 
 export type SendKind = "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "cancel"
   /** Practice's Next question (V23-08). */
   | "practice_next"
-  /** Card v2: Go deeper (more detail, thought through more), Explain the question in Roman Urdu or Arabic. */
-  | "deeper" | "translate_roman_urdu" | "translate_arabic"
-  /** Card v2's Go deeper on a plan without it (Free, V23-21): the relay answers with the plan's line and starts nothing. */
-  | "go_deeper";
+  /** Card v2: Go deeper (more detail, thought through more; on a plan without it, Free, the relay answers with the plan's
+   * line and starts nothing, V23-21), Explain the question in Roman Urdu or Arabic. */
+  | "deeper" | "translate_roman_urdu" | "translate_arabic";
 export type LiveMode = AssistMode | "captions_only";
 
 /** What the card receives: the relay's messages it needs (1.9.0-f) and three of the core's own. */

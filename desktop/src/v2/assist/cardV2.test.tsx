@@ -82,7 +82,8 @@ describe("card v2's row and header", () => {
     for (const name of ["Shorter", "More detail", "Go deeper"]) expect(within(row()).getByRole("button", { name })).toBeDisabled();
     expect(within(row()).getByRole("button", { name: "Help me now" })).toBeEnabled();
     view.unmount();
-    // Free or a practice: its relay leaves Go deeper out, so it never shows.
+    // A relay that leaves Go deeper out without saying the plan's limits (before 1.10.1): it never shows (Free on a
+    // 1.10.1 relay keeps it, below).
     const free = { ...READY, rewrites: ["regenerate", "shorter", "detailed"] } as AssistMessage;
     const freeView = card(play([STARTED, free, QUESTION, ...answered("s1", ANSWER)]));
     expect(within(row()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Shorter", "More detail", "Help me now"]);
@@ -96,7 +97,7 @@ describe("card v2's row and header", () => {
     const oldestView = card(play([STARTED, oldest, QUESTION, ...answered("s1", ANSWER)]));
     expect(within(row()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Shorter", "Help me now"]);
     oldestView.unmount();
-    expect(chipsShown(["deeper"], false)).toEqual({ shorter: false, detailed: false, deeper: true, upgrade: false });
+    expect(chipsShown(["deeper"], false)).toEqual({ shorter: false, detailed: false, deeper: true });
     const captions = play([...SESSION, { type: "mode_changed", from: "balanced", to: "captions_only", reason: "budget" }]);
     render(<AssistCardV2 state={captions} hint="natural" muted={false} actions={actions()} />);
     expect(document.querySelector(".el-assist__chips")).toBeNull();
@@ -316,8 +317,9 @@ describe("card v2 in Urdu", () => {
   });
 });
 
-// V23-21: Free's card shows Go deeper on a 1.10.1 relay; its press asks `go_deeper`, and the relay's `upgrade_hint` is one
-// quiet line by the chips (never in the answer), which goes after 8 s or with Keep fast answers.
+// V23-21: Free's card shows Go deeper on a 1.10.1 relay (which leaves `deeper` out of its rewrites on Free); its press sends
+// the `deeper` rewrite, as on the phone, and the relay's `upgrade_hint` is one quiet line by the chips (never in the
+// answer, never an error, nothing writing), which goes after 8 s or with Keep fast answers.
 const FREE_READY = { ...READY, rewrites: ["regenerate", "shorter", "detailed", "translate"], features: ["go_deeper", "plan_limits", "prep"] } as AssistMessage;
 const FREE = [STARTED, FREE_READY, QUESTION, ...answered("s1", ANSWER)];
 const HINT: AssistMessage = { type: "upgrade_hint", code: "tier_locked", tier: "standard" };
@@ -327,12 +329,12 @@ const ENTITLEMENTS = { plan: null, features: {}, limits: {}, engines: [], transc
 const planLine = () => screen.queryByTestId("assist-plan-line");
 
 describe("the plan's line for Go deeper (V23-21)", () => {
-  it("Free on a relay that says the plan's limits shows Go deeper, and its press asks go_deeper; Pro's stays the rewrite", () => {
+  it("Free on a relay that says the plan's limits shows Go deeper, and its press sends the deeper rewrite, as Pro's does", () => {
     const a = actions();
     const view = card(play(FREE), a);
     expect(within(row()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Shorter", "More detail", "Go deeper", "Help me now"]);
     fireEvent.click(within(row()).getByRole("button", { name: "Go deeper" }));
-    expect(a.onSend.mock.calls.map((c) => c[0])).toEqual(["go_deeper"]);
+    expect(a.onSend.mock.calls.map((c) => c[0])).toEqual(["deeper"]);
     view.unmount();
     // Without an answer it waits, as every chip does (the relay has nothing to go deeper on).
     const waiting = card(play([STARTED, FREE_READY]));
@@ -342,8 +344,12 @@ describe("the plan's line for Go deeper (V23-21)", () => {
     expect(chipsShown(["shorter"], true, ["go_deeper", "plan_limits"], true).deeper).toBe(false);
     expect(chipsShown(["shorter"], true, ["go_deeper"], false).deeper).toBe(false);
     expect(chipsShown(["shorter"], true, null, false).deeper).toBe(false);
-    expect(chipsShown(["shorter"], true, ["go_deeper", "plan_limits"], false)).toEqual({ shorter: true, detailed: false, deeper: true, upgrade: true });
-    expect(chipsShown(["shorter", "deeper"], true, ["go_deeper", "plan_limits"], false)).toEqual({ shorter: true, detailed: false, deeper: true, upgrade: false });
+    expect(chipsShown(null, true, ["go_deeper", "plan_limits"], false).deeper).toBe(false);
+    expect(chipsShown(["shorter"], true, ["go_deeper", "plan_limits"], false)).toEqual({ shorter: true, detailed: false, deeper: true });
+    expect(chipsShown(["shorter", "deeper"], true, ["go_deeper", "plan_limits"], false)).toEqual({ shorter: true, detailed: false, deeper: true });
+    // The chip is one button whatever the plan: the same rewrite, the relay decides.
+    const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "AssistCardV2.tsx"), "utf8");
+    expect(source).not.toContain("go_deeper");
   });
 
   it("the line says the tier and the plan it comes with, and offers See plans and Keep fast answers; nothing writes meanwhile", () => {
@@ -404,7 +410,7 @@ describe("the plan's line for Go deeper (V23-21)", () => {
     expect(follows(planLine()!, row())).toBe(true);
   });
 
-  it("in the window: the press goes as go_deeper, the line names the plan on offer, See plans opens them, and it goes after 8 s", async () => {
+  it("in the window: the press goes as the deeper rewrite, the line comes once (no error, nothing writing), names the plan on offer, See plans opens them, and it goes after 8 s", async () => {
     vi.useFakeTimers();
     try {
       resetEntitlementsForTests(ENTITLEMENTS);
@@ -419,10 +425,19 @@ describe("the plan's line for Go deeper (V23-21)", () => {
       for (const m of FREE) await act(() => emitEvent("assist:message", m));
       fireEvent.click(within(row()).getByRole("button", { name: "Go deeper" }));
       await flushAsync();
-      expect(callsOf("assist_send")).toEqual([{ kind: "go_deeper" }]);
+      expect(callsOf("assist_send")).toEqual([{ kind: "deeper" }]);
       await act(() => emitEvent("assist:message", HINT));
       await flushAsync();
       expect(planLine()).toHaveTextContent("Go deeper uses the Standard model, which comes with Pro.");
+      // One line, the answer as it was: nothing writing, no error, the chips open (an error tier_locked after it, as
+      // screen help gets, says nothing more).
+      await act(() => emitEvent("assist:message", { type: "error", code: "tier_locked", message: "", retry: false, suggestion_id: null, in_reply_to: null, fatal: false }));
+      await flushAsync();
+      expect(screen.getAllByTestId("assist-plan-line")).toHaveLength(1);
+      expect(screen.queryByText("Writing a suggestion")).toBeNull();
+      expect(screen.queryByText("Something went wrong with Live Assist.")).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(within(row()).getByRole("button", { name: "Go deeper" })).toBeEnabled();
       fireEvent.click(within(planLine()!).getByRole("button", { name: "See plans" }));
       await flushAsync();
       expect(callsOf("screen_help_plans")).toHaveLength(1);
