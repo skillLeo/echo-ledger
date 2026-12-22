@@ -152,7 +152,9 @@ sealed interface AssistMessage {
         /** The rewrites the relay takes (1.9.0-t); null from a relay before it. */
         val rewrites: List<String>? = null,
         /** The relay marks key words (`⟦ ⟧`) in this session's answers. */
-        val keyWords: Boolean = false
+        val keyWords: Boolean = false,
+        /** The core's: the session told the relay the card shows `upgrade_hint` itself (Go deeper stays on Free). */
+        val upgradeHint: Boolean = false
     ) : AssistMessage
 
     /** The thinking level and each level's wait, after a change of level or mode (1.9.0-s). */
@@ -312,6 +314,8 @@ data class CardState(
     val rewrites: List<String>? = null,
     /** The relay marks key words in this session's answers (card v2 tints them). */
     val keyWords: Boolean = false,
+    /** The session shows the relay's `upgrade_hint` itself: Go deeper stays when the plan has none ([CardV2.chipsShown]). */
+    val upgradeHint: Boolean = false,
     /** The model the relay answers with now (its `thinking.model`); null until it says (card v2's ⋯ names it). */
     val model: String? = null,
     /** The answer style the session uses (the prep's, or the one last chosen on the card). */
@@ -493,6 +497,7 @@ object AssistCard {
                 hintLevel = m.hintLevel ?: state.hintLevel,
                 rewrites = m.rewrites,
                 keyWords = m.keyWords,
+                upgradeHint = m.upgradeHint,
                 model = m.thinking?.model?.takeIf { it.isNotBlank() } ?: state.model
             )
         }

@@ -27,6 +27,15 @@ final class Uptime
 
     public const QUEUE_LATE_SECONDS = 900;
 
+    /** A queue's worker's last beat (workerBeat), by queue name: `healthz:worker:assist-prep`. */
+    public const WORKER = 'healthz:worker:';
+
+    /** A worker writes its beat at most this often (it waits for jobs every second or so). */
+    public const WORKER_BEAT_SECONDS = 30;
+
+    /** @var array<string, int> when this process's worker last wrote each queue's beat */
+    private static array $workerBeats = [];
+
     /** @return array<string, string> */
     public function checks(): array
     {
@@ -74,6 +83,27 @@ final class Uptime
         } catch (Throwable) {
             return false;
         }
+    }
+
+    /**
+     * A queue worker waiting for jobs (the Looping event, each turn of `queue:work`, also when the queue is empty) marks
+     * each of its queues alive, at most every 30 seconds: the deploy preflight (echoledger:preflight) reads it.
+     */
+    public static function workerBeat(string $queues): void
+    {
+        $now = now()->getTimestamp();
+        foreach (array_filter(array_map('trim', explode(',', $queues))) as $queue) {
+            if ($now - (self::$workerBeats[$queue] ?? 0) >= self::WORKER_BEAT_SECONDS) {
+                self::$workerBeats[$queue] = $now;
+                Cache::put(self::WORKER.$queue, $now, now()->addDay());
+            }
+        }
+    }
+
+    /** Forgets this process's beats (tests). */
+    public static function forgetWorkerBeats(): void
+    {
+        self::$workerBeats = [];
     }
 
     /** The database queue's oldest job waiting to run: late after 15 minutes. Another queue driver is not checked. */
