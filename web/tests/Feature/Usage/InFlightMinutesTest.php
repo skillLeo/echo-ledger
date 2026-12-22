@@ -1,0 +1,108 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\TranscriptErrorCode;
+use App\Enums\TranscriptKind;
+use App\Enums\TranscriptStatus;
+use App\Jobs\TranscribeFinalJob;
+use App\Models\Transcript;
+use App\Models\UsageLedgerEntry;
+use App\Services\SettingsRepository;
+use App\Services\Workspaces\PlanLimits;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Http;
+use Tests\Feature\Api\Support\Fixtures;
+use Tests\Feature\Api\Support\InteractsWithDeviceApi;
+
+uses(InteractsWithDeviceApi::class);
+
+/*
+ * Minutes on their way (since launch, 2.3): the plan's check counts the transcripts started and not finished yet, so
+ * recordings sent at once near the limit, or a live session started meanwhile, cannot all pass. Of two sent at once the
+ * first runs, and the second counts the first.
+ */
+
+beforeEach(function () {
+    $this->travelTo(Carbon::parse('2026-12-10 10:00:00', 'UTC'));
+    [$this->device, $this->token] = $this->enroll(platform: 'windows');
+    $this->asToken($this->token);
+    $this->configureAssemblyAi();
+    paidStreamingStarts();
+    app(PlanLimits::class)->plan($this->device->workspace_id)->forceFill(['monthly_minutes' => 30])->save();
+});
+
+/** A one-channel recording of [$minutes] sent for its final transcript on AssemblyAI, not started yet. */
+function inFlightRecording(object $test, int $minutes, TranscriptStatus $status = TranscriptStatus::Pending): Transcript
+{
+    $session = $test->makeReadySession($test->device, Fixtures::audio(4000), ['final_provider' => 'assemblyai', 'language' => 'en', 'duration_ms' => $minutes * 60_000],
+        ['channels' => 1, 'duration_ms' => $minutes * 60_000]);
+
+    return $session->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'assemblyai', 'status' => $status, 'language' => 'en']);
+}
+
+/** Minutes the workspace used this month already. */
+function inFlightUsed(object $test, int $minutes): void
+{
+    UsageLedgerEntry::query()->create([
+        'user_id' => $test->device->user_id, 'workspace_id' => $test->device->workspace_id, 'source' => 'server', 'report_id' => 'seed-'.bin2hex(random_bytes(6)),
+        'use_case' => 'final_transcript', 'provider' => 'assemblyai', 'duration_ms' => $minutes * 60_000, 'channels' => 1, 'billed_ms' => $minutes * 60_000,
+        'unit_price_usd' => 0.26, 'cost_usd' => 0.01, 'billable' => true, 'occurred_at' => now(),
+    ]);
+}
+
+it('sends the first of two recordings sent at once near the limit and stops the second, whichever job runs first', function () {
+    $this->fakeAssemblyAi();
+    $first = inFlightRecording($this, 20);
+    $this->travel(1)->seconds();
+    $second = inFlightRecording($this, 20);
+
+    // The second's job runs first: the first was sent before it and counts.
+    dispatch_sync(new TranscribeFinalJob($second->id));
+    dispatch_sync(new TranscribeFinalJob($first->id));
+
+    expect($second->fresh()->status)->toBe(TranscriptStatus::Failed)
+        ->and($second->fresh()->error_code)->toBe(TranscriptErrorCode::BudgetExceeded->value)
+        ->and($first->fresh()->status)->toBe(TranscriptStatus::Submitted);
+    Http::assertSentCount(2); // the first's upload and its job, nothing of the second's
+});
+
+it('lets a recording through that fits what is left after those on their way', function () {
+    $this->fakeAssemblyAi();
+    inFlightRecording($this, 10, TranscriptStatus::Submitted);
+    inFlightUsed($this, 5);
+
+    $fits = inFlightRecording($this, 15);
+    dispatch_sync(new TranscribeFinalJob($fits->id));
+
+    expect($fits->fresh()->status)->toBe(TranscriptStatus::Submitted);
+});
+
+it('refuses a live session once the minutes used and those on their way reach the plan\'s, and caps one by what is left', function () {
+    Http::fake(['streaming.assemblyai.com/v3/token*' => Http::response(['token' => 'tmp_stream_token'], 200)]);
+    inFlightUsed($this, 10);
+    $sent = inFlightRecording($this, 12, TranscriptStatus::Processing);
+
+    // 30 − 10 − 12 = 8 minutes left, one channel.
+    expect($this->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertOk()->json('grants.0.max_session_seconds'))->toBe(8 * 60 + 300);
+
+    inFlightRecording($this, 8, TranscriptStatus::Submitted);
+    $this->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertForbidden()
+        ->assertJson(['code' => 'budget_exceeded', 'message' => PlanLimits::MINUTES_MESSAGE]);
+
+    // One finishes for fewer minutes than it was counted at: room again.
+    $sent->forceFill(['status' => TranscriptStatus::Completed])->save();
+    inFlightUsed($this, 3);
+    $this->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertOk();
+});
+
+it('counts nothing on its way for the person\'s own key or another workspace', function () {
+    inFlightRecording($this, 25)->forceFill(['meta' => ['own_key' => true]])->save();
+    [$stranger] = $this->enroll();
+    $theirs = $this->makeReadySession($stranger, Fixtures::audio(4000), ['final_provider' => 'assemblyai'], ['channels' => 1, 'duration_ms' => 25 * 60_000]);
+    $theirs->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'assemblyai', 'status' => TranscriptStatus::Submitted, 'language' => 'en']);
+    app(SettingsRepository::class)->set('budget.monthly_minutes', null);
+
+    expect(app(PlanLimits::class)->minutesInFlight($this->device->workspace_id))->toBe(0)
+        ->and(app(PlanLimits::class)->minutesLeft($this->device->workspace_id, $this->device->user_id))->toEqual(30.0);
+});

@@ -66,11 +66,17 @@ class ClaudeScreenDescriber implements ScreenDescriber
             outputConfig: ['effort' => 'low', 'format' => ['type' => 'json_schema', 'schema' => self::schema()]],
             requestOptions: ['timeout' => 120.0, 'maxRetries' => 0],
         ), ScreenDescriptions::USE_CASE, ScreenDescriptions::PROVIDER, self::MODEL, self::PRICES[self::MODEL], self::IMAGE_TOKENS + PaidCall::tokensOf(self::SYSTEM), self::MAX_OUTPUT);
+        // Every answer that came is paid for, the ones that cannot be used included.
+        $usage = [
+            'input_tokens' => $message->usage->inputTokens + (int) $message->usage->cacheReadInputTokens + (int) $message->usage->cacheCreationInputTokens,
+            'output_tokens' => $message->usage->outputTokens,
+            'model' => (string) $message->model,
+        ];
         if ($message->stopReason === 'refusal') {
-            throw new RuntimeException('The AI declined to read this screen.');
+            throw new UnusableAnswer('The AI declined to read this screen.', $usage);
         }
         if ($message->stopReason === 'max_tokens') {
-            throw new RuntimeException('The text of this screen did not fit in one answer.');
+            throw new UnusableAnswer('The text of this screen did not fit in one answer.', $usage);
         }
         $json = '';
         foreach ($message->content as $block) {
@@ -80,15 +86,13 @@ class ClaudeScreenDescriber implements ScreenDescriber
         }
         $data = json_decode($json, true);
         if (! is_array($data) || ! is_string($data['ocr_text'] ?? null) || ! is_string($data['description'] ?? null)) {
-            throw new RuntimeException('The AI did not return the screen in the expected form.');
+            throw new UnusableAnswer('The AI did not return the screen in the expected form.', $usage);
         }
 
         return [
             'ocr_text' => mb_substr(trim($data['ocr_text']), 0, self::MAX_TEXT),
             'description' => self::oneSentence($data['description']),
-            'input_tokens' => $message->usage->inputTokens + (int) $message->usage->cacheReadInputTokens + (int) $message->usage->cacheCreationInputTokens,
-            'output_tokens' => $message->usage->outputTokens,
-            'model' => (string) $message->model,
+            ...$usage,
         ];
     }
 
