@@ -5,7 +5,7 @@
 <resources>
     <string name="share_private">Private</string>
     <string name="share_visible">Visible</string>
-    <string name="share_private_line">Private · only you can see this</string>
+    <string name="share_private_line">Private · hidden from screen shares</string>
     <!-- Android 15 and later, until a whole-screen share and the phone's own recorder are measured there: no Private claim. -->
     <string name="share_not_checked_line">Private · not yet checked on this phone</string>
     <string name="share_visible_line">Visible · others can see this in screen shares and recordings</string>

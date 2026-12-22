@@ -8,7 +8,7 @@ import org.junit.Test
 /**
  * The phone never promises more privacy than it gives: a private window is hidden in a screen share, but people in the
  * room, a camera or another app can still see the screen. So no sentence says that only the person sees something, or
- * that it is invisible, in any language.
+ * that it is invisible, in any language: a Private window's line says "hidden from screen shares", as on the desktop.
  */
 class PrivacyClaimsTest {
     private val forbidden = listOf(
@@ -26,22 +26,33 @@ class PrivacyClaimsTest {
                 .map { "${file.parentFile.name}/${it.groupValues[1]}" to it.groupValues[2] }.toList()
         }.toMap()
 
-    /**
-     * The one exception is the owner's own wording for a Private window's line (docs/PLAN_CALL_ASSISTANT.md CA-A4 and D10,
-     * 2026-12-19), word for word, under the window it describes; no other sentence may say it.
-     */
-    private val ownersLine = "values/share_private_line" to "Private · only you can see this"
-    private val ownersUrduLine = "values-ur/share_private_line" to "نجی · صرف آپ اسے دیکھ سکتے ہیں"
-
     @Test
     fun noPhoneStringClaimsOnlyThePersonSeesItOrThatItIsInvisible() {
         val all = strings()
         assertTrue("the phone's strings were found", all.size > 500)
-        assertEquals("the exception is exactly the plan's line", ownersLine.second, all[ownersLine.first])
-        assertEquals("and its Urdu", ownersUrduLine.second, all[ownersUrduLine.first])
-        val allowed = setOf(ownersLine.first, ownersUrduLine.first)
-        val claims = all.filter { (key, text) -> key !in allowed && forbidden.any { it.containsMatchIn(text) } }.keys
+        val claims = all.filter { (_, text) -> forbidden.any { it.containsMatchIn(text) } }.keys
         assertEquals(emptySet<String>(), claims)
+    }
+
+    /** A Private window's line says what it does, the same words as the desktop's: hidden from screen shares. */
+    @Test
+    fun aPrivateWindowsLineSaysHiddenFromScreenShares() {
+        val all = strings()
+        assertEquals("Private · hidden from screen shares", all["values/share_private_line"])
+        assertEquals("نجی · اسکرین شیئرز سے چھپا ہوا", all["values-ur/share_private_line"])
+    }
+
+    /** As on the desktop, the v2 screens' code says neither, comments included, so the words never come back by copy. */
+    @Test
+    fun noV2SourceSaysOnlyYouCanSeeOrInvisible() {
+        val sources = File("src/main/java/com/echoledger/mobile/ui/v2").walkTopDown().filter { it.extension == "kt" }.toList()
+        assertTrue("the v2 sources were found", sources.size > 50)
+        val found = sources.flatMap { file ->
+            file.readLines().mapIndexedNotNull { i, line ->
+                "${file.name}:${i + 1}".takeIf { forbidden.any { it.containsMatchIn(line) } }
+            }
+        }
+        assertEquals(emptyList<String>(), found)
     }
 
     @Test

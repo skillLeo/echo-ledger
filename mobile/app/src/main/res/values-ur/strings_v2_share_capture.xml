@@ -5,7 +5,7 @@
 <resources>
     <string name="share_private">نجی</string>
     <string name="share_visible">سب کو نظر آتا ہے</string>
-    <string name="share_private_line">نجی · صرف آپ اسے دیکھ سکتے ہیں</string>
+    <string name="share_private_line">نجی · اسکرین شیئرز سے چھپا ہوا</string>
     <!-- Android 15 and later, until a whole-screen share and the phone's own recorder are measured there: no Private claim. -->
     <string name="share_not_checked_line">نجی · اس فون پر ابھی جانچ نہیں ہوئی</string>
     <string name="share_visible_line">سب کو نظر آتا ہے · دوسرے اسے اسکرین شیئرز اور ریکارڈنگز میں دیکھ سکتے ہیں</string>

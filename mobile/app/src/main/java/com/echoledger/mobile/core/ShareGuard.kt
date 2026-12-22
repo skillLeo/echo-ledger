@@ -64,7 +64,7 @@ object ShareGuard {
     fun blocksScreenshots(hideLive: Boolean, detects: Boolean): Boolean = hideLive && !detects
 
     /**
-     * Whether a Private window may say "Private · only you can see this". On Android 14 and older a Private window carries
+     * Whether a Private window may say "Private · hidden from screen shares". On Android 14 and older a Private window carries
      * FLAG_SECURE whenever it is open (measured on the S25, docs/SCREEN_SHARE_MATRIX.md). From Android 15 it relies on the
      * share callback and Android's own screen-share protection, not yet measured for a whole-screen Meet share or the
      * phone's own recorder (docs/MANUAL_QA.md, M1 and M2): until then it says "Private · not yet checked on this phone".
