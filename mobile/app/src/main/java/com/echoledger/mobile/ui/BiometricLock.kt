@@ -1,6 +1,7 @@
 package com.echoledger.mobile.ui
 
 import android.app.Activity
+import android.app.Dialog
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.ContextWrapper
@@ -31,12 +32,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -210,6 +213,23 @@ private fun Window.refreshSecure() {
  */
 fun Window.refuseObscuredTouches() {
     decorView.filterTouchesWhenObscured = true
+}
+
+/**
+ * The window this is composed in drops taps that come through another app's window, like the app's screens
+ * ([refuseObscuredTouches]). Dialogs, sheets, menus and pop-ups open windows of their own, which the screen's setting
+ * doesn't reach: the app opens them through the ones in ui/design/Dialogs.kt, which call this in their content.
+ */
+@Composable
+fun RefuseObscuredTouches() {
+    val view = LocalView.current
+    SideEffect { view.rootView.filterTouchesWhenObscured = true }
+}
+
+/** Shows a dialog of the platform's own (the date and time pickers) whose window drops taps through another app's window. */
+fun Dialog.showRefusingObscuredTouches() {
+    show()
+    window?.refuseObscuredTouches()
 }
 
 /** Hides the window's content in Recents and blocks screenshots and screen recording while [secure] is true. */
