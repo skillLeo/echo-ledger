@@ -12,8 +12,8 @@
         .pr-faq-item { border-bottom: 1px solid var(--line); }
         .pr-faq-item summary { display: flex; justify-content: space-between; gap: 16px; padding: 16px 0; cursor: pointer; font-weight: 600; list-style: none; }
         .pr-faq-item summary::-webkit-details-marker { display: none; }
-        .pr-faq-item summary::after { content: '+' / ''; color: var(--muted); font-weight: 400; }
-        .pr-faq-item[open] summary::after { content: '\2212' / ''; }
+        .pr-faq-item summary::after { content: '+'; content: '+' / ''; color: var(--muted); font-weight: 400; }
+        .pr-faq-item[open] summary::after { content: '\2212'; content: '\2212' / ''; }
         .pr-faq-item p { max-width: 680px; margin: 0 0 18px; color: var(--muted); }
         .pr-more { margin: 20px 0 0; color: var(--muted); }
     </style>

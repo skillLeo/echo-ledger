@@ -77,8 +77,8 @@ it('marks the questions open or closed with + and − at the line\'s end, not th
     $site = (string) file_get_contents(resource_path('css/v2/site.css'));
     expect($site)->toMatch('/\.pr-faq-item summary \{[^}]*justify-content: space-between;[^}]*list-style: none;/')
         ->toContain(".pr-faq-item summary::-webkit-details-marker {\n    display: none;")
-        ->toContain(".pr-faq-item summary::after {\n    content: '+' / '';")
-        ->toContain(".pr-faq-item[open] summary::after {\n    content: '\\2212' / '';");
+        ->toContain(".pr-faq-item summary::after {\n    content: '+';\n    content: '+' / '';")
+        ->toContain(".pr-faq-item[open] summary::after {\n    content: '\\2212';\n    content: '\\2212' / '';");
 });
 
 it('links Pricing from the new frame only where the pricing page shows', function () {
@@ -200,13 +200,15 @@ it('says the same words in the classic and the new site\'s header and footer: Do
 });
 
 it('hides the questions\' + and − from screen readers, on the new site and the classic one', function () {
+    // A plain sign comes first: a browser without alternative text for generated content (Safari before 17.4, Firefox
+    // before 128) drops the second line and keeps the first, so the sign still shows.
     $site = (string) file_get_contents(resource_path('css/v2/site.css'));
-    expect($site)->toContain(".pr-faq-item summary::after {\n    content: '+' / '';")
-        ->toContain(".pr-faq-item[open] summary::after {\n    content: '\\2212' / '';");
+    expect($site)->toContain(".pr-faq-item summary::after {\n    content: '+';\n    content: '+' / '';")
+        ->toContain(".pr-faq-item[open] summary::after {\n    content: '\\2212';\n    content: '\\2212' / '';");
     foreach (['home', 'pricing'] as $view) {
         $page = (string) file_get_contents(resource_path("views/site/{$view}.blade.php"));
-        expect($page)->toContain(".pr-faq-item summary::after { content: '+' / '';")
-            ->toContain(".pr-faq-item[open] summary::after { content: '\\2212' / ''; }");
+        expect($page)->toContain(".pr-faq-item summary::after { content: '+'; content: '+' / '';")
+            ->toContain(".pr-faq-item[open] summary::after { content: '\\2212'; content: '\\2212' / ''; }");
     }
 });
 
