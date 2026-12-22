@@ -1413,12 +1413,12 @@ class RecordingServiceTest : AppTest() {
             assertEquals("no EchoLedger window in the picture", emptyList<android.view.View>(), windows())
         }
 
-        fun answer(press: Int) {
+        fun answer(press: Int, look: Boolean = true) {
             service.onStartCommand(
                 RecordingService.intent(app, RecordingService.ACTION_SCREENSHOT)
                     .putExtra(RecordingService.EXTRA_SHOT_OUTCOME, com.echoledger.mobile.screenshot.Screenshots.Outcome.LOOKED.wire)
                     .putExtra(RecordingService.EXTRA_SHOT_RECORDING, id)
-                    .putExtra(RecordingService.EXTRA_SHOT_LOOK, true)
+                    .putExtra(RecordingService.EXTRA_SHOT_LOOK, look)
                     .putExtra(RecordingService.EXTRA_SHOT_PRESS, press),
                 0,
                 99
@@ -1435,6 +1435,8 @@ class RecordingServiceTest : AppTest() {
         look(5)
         answer(4)
         assertEquals("the new look's dialog is still up", emptyList<android.view.View>(), windows())
+        answer(0, look = false)
+        assertEquals("a pill screenshot's late answer is not the look's either", emptyList<android.view.View>(), windows())
         answer(5)
         assertEquals(1, pills().size)
         assertTrue(RecordingService.isRecording)

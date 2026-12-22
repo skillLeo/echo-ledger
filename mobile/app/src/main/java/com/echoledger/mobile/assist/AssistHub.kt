@@ -303,10 +303,16 @@ object AssistHub {
         val terms = com.echoledger.mobile.net.AssistTerms.shared.takeIf { !practice }
         terms?.sessionStarted(started.session.id, started.captions)
         val assist = build(server, grant, started.session.id, started.plan?.secondsLeft)
+        // A captions stream that begins while this session has no names here yet asks its token for them.
+        val wantsNames: (String) -> Unit = { id -> if (id == started.session.id) assist.askNames() }
+        terms?.wantsNames = wantsNames
         assist.whenFinished = {
             current.compareAndSet(assist, null)
             terms?.sessionEnded(started.session.id)
+            if (terms != null && terms.wantsNames === wantsNames) terms.wantsNames = null
         }
+        // Until the server has answered the end, a captions token may still carry the names: Begin puts them back.
+        assist.whenServerEnded = { terms?.sessionEndConfirmed(started.session.id) }
         current.value = assist
         assist.start()
         return Start.Started(assist)

@@ -1557,10 +1557,10 @@ class RecordingService : LifecycleService() {
         press: Int = 0
     ) {
         val hidden = shot
-        // An earlier look's late answer (its dialog left open past the timeout, then accepted): the windows stay away
-        // for the picture asked now.
-        if (look && hidden != null && (!hidden.look || (press != 0 && hidden.press != press))) {
-            CaptureLog.add(this, "screenshot", "a late answer of an earlier look")
+        // An answer that isn't for the picture waiting now (an earlier one's, its dialog left open past the timeout,
+        // then accepted): the windows stay away for the picture asked now.
+        if (hidden != null && (hidden.look != look || (look && press != 0 && hidden.press != press))) {
+            CaptureLog.add(this, "screenshot", "a late answer of an earlier picture")
             return
         }
         try {

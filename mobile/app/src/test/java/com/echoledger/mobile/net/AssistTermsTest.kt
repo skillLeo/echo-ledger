@@ -134,7 +134,8 @@ class AssistTermsTest {
         assertNotNull("the restore", restore)
         assertFalse(restore!!.onBegin)
         assertEquals(80, silence(restore.text))
-        // Asked for after the end: its token has the plain terms, nothing to send.
+        // Asked for after the server answered the end: its token has the plain terms, nothing to send.
+        terms.sessionEndConfirmed("s1")
         assertNull(terms.listen().atBegin())
         // Asked for with no session, one that started and ended before it began: maybe in its token, so the restore.
         val between = terms.listen()
@@ -169,5 +170,64 @@ class AssistTermsTest {
         socket.close()
         assertTrue(terms.sessionStarted("s2", captions()))
         assertEquals(3, heard.size)
+    }
+
+    @Test
+    fun `a session that started without an AssemblyAI block takes a refresh's block and puts the terms back last`() {
+        val terms = AssistTerms()
+        val heard = mutableListOf<String>()
+        terms.listen().begin { heard += it }
+        assertFalse(terms.sessionStarted("s1", null))
+        assertTrue(terms.sessionRefreshed("s1", captions("Laravel")))
+        assertTrue(terms.sessionEnded("s1"))
+        assertEquals(listOf(128L, 80L), heard.map(::silence))
+        assertEquals("""["Laravel"]""", names(heard[0]))
+    }
+
+    @Test
+    fun `a stream that begins while a session has no names yet asks for them, once a stream`() {
+        val terms = AssistTerms()
+        val asked = mutableListOf<String>()
+        terms.wantsNames = { asked += it }
+        terms.listen().begin {}
+        assertEquals("no session: nothing to ask", emptyList<String>(), asked)
+        terms.sessionStarted("s1", null)
+        terms.listen().begin {}
+        assertEquals(listOf("s1"), asked)
+        // A session with its names has its restore: nothing to ask.
+        terms.sessionRefreshed("s1", captions())
+        terms.listen().begin {}
+        assertEquals(listOf("s1"), asked)
+        terms.sessionEnded("s1")
+        terms.listen().begin {}
+        assertEquals(listOf("s1"), asked)
+    }
+
+    /**
+     * Ended here, the session still runs on the server until its end is answered: a token asked then has its names, so
+     * the stream puts the terms back at its Begin; once the server answered, a token has the plain terms.
+     */
+    @Test
+    fun `a token asked before the server answered the session's end gets the restore at Begin`() {
+        val terms = AssistTerms()
+        terms.sessionStarted("s1", captions())
+        terms.sessionEnded("s1")
+        val window = terms.listen()
+        terms.sessionEndConfirmed("s1")
+        assertEquals(false, window.atBegin()?.onBegin)
+        assertNull("asked after the server's answer", terms.listen().atBegin())
+        terms.sessionEndConfirmed("s2")
+    }
+
+    @Test
+    fun `a stream closed before its Begin never begins`() {
+        val terms = AssistTerms()
+        val heard = mutableListOf<String>()
+        val socket = terms.listen()
+        terms.sessionStarted("s1", captions())
+        socket.close()
+        socket.begin { heard += it }
+        terms.sessionEnded("s1")
+        assertEquals(emptyList<String>(), heard)
     }
 }

@@ -36,6 +36,10 @@ class AssistTermsHubTest {
     private val heard = CopyOnWriteArrayList<String>()
     private val before = AssistTerms.shared
 
+    /** The server's answer to the session's end waits for this (null: answers at once). */
+    @Volatile private var endGate: java.util.concurrent.CountDownLatch? = null
+    private val endsAnswered = java.util.concurrent.atomic.AtomicInteger()
+
     @Before
     fun setUp() {
         AssistHub.reset()
@@ -77,6 +81,12 @@ class AssistTermsHubTest {
                         """{"transport":"http","http":$http,"stt":null,"captions":${refreshNames?.let(::captions) ?: "null"},
                             "plan":{"modes":["balanced"],"seconds_left":1100}}"""
                     )
+
+                    path == "/api/assist/sessions/a1/end" -> {
+                        endGate?.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                        endsAnswered.incrementAndGet()
+                        json(200, "{}")
+                    }
 
                     path.endsWith("/live") && request.method == "GET" -> if (ends) {
                         MockResponse.Builder().code(
@@ -152,5 +162,43 @@ class AssistTermsHubTest {
         Thread.sleep(200)
         assertEquals(emptyList<String>(), heard)
         assertNull(terms.frame())
+    }
+
+    /**
+     * A session that started with no names (no recording beside it then) learns them from a token refresh when the
+     * recording's captions stream begins, so its end puts the terms back even before its first refresh.
+     */
+    @Test
+    fun `a stream that begins during a session with no names asks the session's token for them, and its end puts them back`() =
+        runBlocking {
+            AssistHub.recordingSession("rec-1")
+            val started = AssistHub.start(server(startNames = null, refreshNames = "Laravel", ends = false), emptyList(), scope)
+            assertTrue("$started", started is AssistHub.Start.Started)
+            assertEquals(emptyList<String>(), heard)
+            terms.listen().begin {}
+            awaitHeard(1)
+            assertTrue(heard[0], heard[0].contains("Laravel"))
+            AssistHub.end()
+            awaitHeard(2)
+            assertTrue("the restore is last", heard[1].contains("Acme Holdings"))
+        }
+
+    /** Until the server has answered the session's end, a captions token still carries its names: Begin puts them back. */
+    @Test
+    fun `a token asked before the server answered the end gets the restore at its Begin, one asked after doesn't`() = runBlocking {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        endGate = gate
+        AssistHub.recordingSession("rec-1")
+        val started = AssistHub.start(server(startNames = "Mehran Foods", ends = false), emptyList(), scope)
+        assertTrue("$started", started is AssistHub.Start.Started)
+        AssistHub.end()
+        awaitHeard(2)
+        val window = terms.listen()
+        gate.countDown()
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (terms.listen().atBegin() != null && System.nanoTime() < deadline) Thread.sleep(10)
+        assertEquals(1, endsAnswered.get())
+        assertEquals("asked while the end was on its way", false, window.atBegin()?.onBegin)
+        assertNull("asked after the server's answer", terms.listen().atBegin())
     }
 }

@@ -35,6 +35,15 @@ class AssistTerms {
     /** The streams that began, in the order they did. */
     private val begun = LinkedHashSet<Listener>()
 
+    /** Sessions ended here whose end the server hasn't answered yet: a token asked meanwhile still has their names. */
+    private val ending = HashSet<String>()
+
+    /**
+     * A captions stream began while session (the argument) ran with no names here yet (it started with no recording
+     * beside it): a token refresh of that session brings them, and so its restore for its end.
+     */
+    @Volatile var wantsNames: ((String) -> Unit)? = null
+
     /** Runs between a refresh's check of its session and its send (tests: an end landing there). */
     @androidx.annotation.VisibleForTesting
     @Volatile
@@ -48,21 +57,33 @@ class AssistTerms {
         private var seen = listenedAt
         private var send: ((String) -> Unit)? = null
 
+        /** Stopped or broken: it never begins after. */
+        private var closed = false
+
         /** The same note for another stream of the same token request (each stream says its own frames). */
         fun forSocket(): Listener = Listener(named, listenedAt)
 
         /** What this stream owes at its Begin (null: nothing). */
         fun atBegin(): Frame? = synchronized(lock) { owed() }
 
-        /** The stream began: it says what it owes at once ([send], before any audio), then each frame as it goes. */
-        fun begin(send: (String) -> Unit) = synchronized(lock) {
-            owed()?.let { send(it.text) }
-            this.send = send
-            begun += this
+        /**
+         * The stream began: it says what it owes at once ([send], before any audio), then each frame as it goes. A
+         * session running with no names here yet is asked for them ([wantsNames]). Nothing once [close]d.
+         */
+        fun begin(send: (String) -> Unit) {
+            val unnamed = synchronized(lock) {
+                if (closed) return
+                owed()?.let { send(it.text) }
+                this.send = send
+                begun += this
+                session.takeIf { restore == null }
+            }
+            unnamed?.let { id -> wantsNames?.invoke(id) }
         }
 
-        /** The stream stopped or broke: it hears no more. */
+        /** The stream stopped or broke: it hears no more, and never begins after. */
         fun close() = synchronized(lock) {
+            closed = true
             begun -= this
             send = null
         }
@@ -81,8 +102,13 @@ class AssistTerms {
         }
     }
 
-    /** The note a stream takes before it asks for its token. */
-    fun listen(): Listener = synchronized(lock) { Listener(named = frame?.onBegin == true, listenedAt = version) }
+    /**
+     * The note a stream takes before it asks for its token: a session's names may be in it while one runs, and while
+     * one ended here but the server hasn't answered its end yet.
+     */
+    fun listen(): Listener = synchronized(lock) {
+        Listener(named = frame?.onBegin == true || ending.isNotEmpty(), listenedAt = version)
+    }
 
     /** The last frame sent (tests). */
     fun frame(): Frame? = synchronized(lock) { frame }
@@ -107,20 +133,30 @@ class AssistTerms {
     fun sessionRefreshed(id: String, captions: JsonElement?): Boolean {
         val frames = assemblyAiFrames(captions) ?: return false
         return synchronized(lock) {
-            if (session != id || restore == null) return@synchronized false
+            // Also a session that started with no names (none beside it then): its end puts these back.
+            if (session != id) return@synchronized false
             gap?.invoke()
             restore = frames.second
             apply(Frame(frames.first, onBegin = true))
         }
     }
 
-    /** Session [id] ended: its restore goes, once, after everything it sent. True when it went. */
+    /**
+     * Session [id] ended: its restore goes, once, after everything it sent. Until the server has answered its end
+     * ([sessionEndConfirmed]) a new token may still carry its names. True when the restore went.
+     */
     fun sessionEnded(id: String): Boolean = synchronized(lock) {
         if (session != id) return@synchronized false
         session = null
+        ending += id
         val back = restore ?: return@synchronized false
         restore = null
         apply(Frame(back, onBegin = false), always = true)
+    }
+
+    /** The server answered session [id]'s end (or was never to be asked): its tokens have the plain terms now. */
+    fun sessionEndConfirmed(id: String) {
+        synchronized(lock) { ending -= id }
     }
 
     /** [next] to every stream that began, unless it is what they heard last ([always]: a restore goes anyway). */

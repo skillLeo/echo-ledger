@@ -244,6 +244,8 @@ class UsageAndCaptionsTest : AppTest() {
             if (asked++ == 0) {
                 terms.sessionStarted("as-1", names)
                 terms.sessionEnded("as-1")
+                // The server answered its end.
+                terms.sessionEndConfirmed("as-1")
             }
             FakeServer.json(200, ServerFixtures.assemblyAiGrants())
         }
