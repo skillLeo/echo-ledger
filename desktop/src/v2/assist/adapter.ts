@@ -87,7 +87,8 @@ export type AssistMessage =
   | { type: "ready"; session_id: string; mode: LiveMode; requested_mode: AssistMode; allowed_modes: AssistMode[]; resumed: boolean; practice: boolean; meeting_type?: MeetingType; hint_level?: HintLevel; thinking?: ThinkingInfo | null;
       /** The rewrites the relay takes (1.9.0-t); none from an older relay. Card v2 shows only the chips it names. */
       rewrites?: string[] | null;
-      /** What the relay takes beyond the protocol (`prep` and `practice_feedback`: the beginner practice, V23-23). */
+      /** What the relay takes beyond the protocol (`prep` and `practice_feedback`: the beginner practice, V23-23;
+       * `companion`: Show on my phone, V23-33). */
       features?: string[] | null }
   /** The thinking level and each level's wait, after a change of level or mode (1.9.0-s). */
   | ({ type: "thinking" } & ThinkingInfo)
@@ -123,6 +124,10 @@ export type AssistMessage =
       words: number; wpm: number | null; fillers: number; prepared_answer?: string | null }
   /** Practice: the answer said in Urdu, as simple first-person English. */
   | { type: "practice_english"; question_id: string; text: string }
+  /** Show on my phone (V23-33): the session is offered to the person's phone, and the phone follows it now. */
+  | { type: "companion"; offered: boolean; connected: boolean }
+  /** The core's: Show on my phone was turned off during this call (`ca_phone_view`); the phone's view is closed. */
+  | { type: "companion_off" }
   | { type: "screen_error"; code: string; message: string; retry: boolean; suggestion_id: string | null };
 
 /** How the relay asks in a practice (V23-23). */
@@ -194,6 +199,8 @@ export const assist = {
   practiceVoice: (on: boolean) => api.assistPracticeVoice(on),
   /** Say it in Urdu first is on or over: practice listens in Urdu with English meanwhile. */
   practiceLanguage: (urdu: boolean) => api.assistPracticeLanguage(urdu),
+  /** Show on my phone (V23-33): the running session offered to the person's phone, or no longer. */
+  phoneView: (on: boolean) => api.assistPhoneView(on),
   set: (settings: { mode?: AssistMode; hint_level?: HintLevel; thinking?: Thinking; paused?: boolean; muted_seconds?: number }) =>
     api.assistSet(settings) as unknown as Promise<AssistSnapshot>,
   feedback: (suggestionId: string, action: "used" | "dismissed") => api.assistFeedback(suggestionId, action),

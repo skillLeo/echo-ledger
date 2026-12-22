@@ -23,21 +23,30 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
+import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoCard
+import com.echoledger.mobile.ui.v2.components.EchoDialog
 import com.echoledger.mobile.ui.v2.components.EchoGroupCard
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoListRow
@@ -46,7 +55,9 @@ import com.echoledger.mobile.ui.v2.components.EchoSkeletonList
 import com.echoledger.mobile.ui.v2.components.EchoStatus
 import com.echoledger.mobile.ui.v2.components.EchoStatusKind
 import com.echoledger.mobile.ui.v2.components.EchoSwitch
+import com.echoledger.mobile.ui.v2.library.MenuRow
 import com.echoledger.mobile.ui.v2.theme.EchoV2
+import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
 /** What the hub shows (the host fills it; the screenshots give their own). */
@@ -73,7 +84,9 @@ data class HubUi(
     /** "Help on every call automatically"; null until the phone's settings are read. */
     val everyCall: Boolean? = null,
     /** The plan has Call Assistant on calls (false: no live minutes, so no On every call); null until it is read. */
-    val liveInPlan: Boolean? = null
+    val liveInPlan: Boolean? = null,
+    /** The prep a Delete is under way for. */
+    val deleting: String? = null
 )
 
 /** What the hub's taps do. */
@@ -87,6 +100,9 @@ interface HubActions {
 
     /** "Help on every call automatically" turned on or off. */
     fun everyCall(on: Boolean) {}
+
+    /** Coming up's Delete, once the person said so. */
+    fun delete(prep: Prep) {}
 }
 
 /**
@@ -111,6 +127,10 @@ fun AssistantHub(ui: HubUi, actions: HubActions, modifier: Modifier = Modifier) 
         Choices(ui.chosen, ui.free, actions::choose)
         MoreTypes(actions::choose)
         ui.problem?.let { Problem(it, Modifier.padding(horizontal = margin, vertical = EchoTokens.Space.s8)) }
+        // A Coming up row's long press opens its menu (Delete), as the list rows' does; Delete asks first. The row each
+        // is for is kept by its id, so a turn of the phone keeps the menu or the question.
+        var menuFor by rememberSaveable { mutableStateOf<String?>(null) }
+        var asking by rememberSaveable { mutableStateOf<String?>(null) }
         Sessions(
             title = stringResource(R.string.ca_coming_up),
             rows = ui.comingUp,
@@ -118,8 +138,34 @@ fun AssistantHub(ui: HubUi, actions: HubActions, modifier: Modifier = Modifier) 
             starting = ui.starting,
             onOpen = actions::open,
             onStart = actions::start,
-            onRetry = actions::retry
+            onRetry = actions::retry,
+            onMenu = { menuFor = it.id },
+            onDelete = { asking = it.id },
+            deleting = ui.deleting
         )
+        ui.comingUp?.firstOrNull { it.id == menuFor }?.let { p ->
+            EchoBottomSheet(onDismiss = { menuFor = null }, title = rowTitle(p)) {
+                MenuRow(EchoIcons.Delete, stringResource(R.string.ca_delete), {
+                    menuFor = null
+                    asking = p.id
+                }, danger = true)
+            }
+        }
+        ui.comingUp?.firstOrNull { it.id == asking }?.let { p ->
+            EchoDialog(
+                title = stringResource(R.string.ca_delete_session_title),
+                text = stringResource(R.string.ca_delete_session_body),
+                confirmLabel = stringResource(R.string.ca_delete),
+                onConfirm = {
+                    asking = null
+                    actions.delete(p)
+                },
+                dismissLabel = stringResource(R.string.ca_cancel),
+                onDismiss = { asking = null },
+                destructive = true,
+                confirmModifier = Modifier.testTag(DELETE_CONFIRM_TAG)
+            )
+        }
         Sessions(
             title = stringResource(R.string.ca_past),
             rows = ui.past,
@@ -130,8 +176,9 @@ fun AssistantHub(ui: HubUi, actions: HubActions, modifier: Modifier = Modifier) 
             onStart = null,
             onRetry = actions::retry
         )
-        // Not on a plan with no Call Assistant minutes on calls: it could never start.
-        ui.everyCall?.takeIf { ui.liveInPlan != false }?.let { on -> EveryCallSwitch(on, actions::everyCall) }
+        // Not offered on a plan with no Call Assistant minutes on calls (it could never start), but kept while it is on,
+        // so it can be turned off.
+        ui.everyCall?.takeIf { on -> on || ui.liveInPlan != false }?.let { on -> EveryCallSwitch(on, actions::everyCall) }
     }
 }
 
@@ -320,7 +367,10 @@ private fun MoreTypes(onChoose: (CallKind) -> Unit) {
     }
 }
 
-/** Coming up (with Start or Continue) or Past sessions; an empty one isn't shown. */
+/**
+ * Coming up (with Start or Continue; a long press opens the row's menu ([onMenu]), and screen readers offer Delete
+ * ([onDelete]) on the row itself) or Past sessions; an empty one isn't shown.
+ */
 @Composable
 private fun Sessions(
     title: String,
@@ -329,7 +379,10 @@ private fun Sessions(
     starting: String?,
     onOpen: (Prep) -> Unit,
     onStart: ((Prep) -> Unit)?,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onMenu: ((Prep) -> Unit)? = null,
+    onDelete: ((Prep) -> Unit)? = null,
+    deleting: String? = null
 ) {
     if (rows?.isEmpty() == true || (rows == null && !failed && onStart == null)) return
     EchoSectionHeader(title)
@@ -346,25 +399,48 @@ private fun Sessions(
 
             rows == null -> EchoSkeletonList(2, avatar = false)
 
-            else -> rows.forEachIndexed { i, p -> SessionRow(p, starting == p.id, i < rows.lastIndex, onOpen, onStart) }
+            else -> rows.forEachIndexed { i, p ->
+                SessionRow(p, starting == p.id, i < rows.lastIndex, onOpen, onStart, onMenu, onDelete, deleting)
+            }
         }
     }
 }
 
 @Composable
-private fun SessionRow(p: Prep, starting: Boolean, divider: Boolean, onOpen: (Prep) -> Unit, onStart: ((Prep) -> Unit)?) {
+private fun SessionRow(
+    p: Prep,
+    starting: Boolean,
+    divider: Boolean,
+    onOpen: (Prep) -> Unit,
+    onStart: ((Prep) -> Unit)?,
+    onMenu: ((Prep) -> Unit)?,
+    onDelete: ((Prep) -> Unit)?,
+    deleting: String?
+) {
     val c = EchoV2.colors
     val kind = CallKind.ofMeeting(p.meetingType)
     val kindName = stringResource(kind.nameRes)
-    // The time first, so a narrow row never cuts it off; kept in its own direction on the Urdu screens.
-    val meta = listOfNotNull(
-        p.scheduledAt?.let { AssistantWords.whenOf(it) }?.let(::isolated),
-        kindName.takeIf { p.title.isNotBlank() },
-        p.counterpart.ifBlank { null }?.let(::isolated)
+    val title = rowTitle(p)
+    val locale = screenLocale()
+    val is24 = android.text.format.DateFormat.is24HourFormat(LocalContext.current)
+    val res = LocalContext.current.resources
+    // The time first, so a narrow row never cuts it off; times, names and file names keep their own direction on the
+    // Urdu screens. An untitled draft says its first file's name, else when it was saved.
+    val meta = PrepRules.comingUpMeta(
+        p,
+        kindName,
+        whenOf = { iso -> AssistantWords.whenOf(iso, locale, is24)?.let(::isolated) },
+        saved = { iso -> AssistantWords.dayOf(iso, locale)?.let { res.getString(R.string.ca_saved_on, isolated(it)) } },
+        own = ::isolated
     ).joinToString(" · ").ifEmpty { null }
     val armed = p.status == "armed"
+    // Delete only while no other Delete, nor this row's Start, is under way.
+    val menu = onMenu?.takeIf { deleting == null && !starting }
+    val ask = onDelete?.takeIf { deleting == null && !starting }
+    val deleteWord = stringResource(R.string.ca_delete)
+    val moreWord = stringResource(R.string.ca_more_options)
     EchoListRow(
-        title = p.title.ifBlank { kindName },
+        title = title,
         meta = meta,
         status = if (armed) ({ EchoStatus(stringResource(R.string.ca_ready), EchoStatusKind.Success) }) else null,
         leading = {
@@ -398,10 +474,27 @@ private fun SessionRow(p: Prep, starting: Boolean, divider: Boolean, onOpen: (Pr
             }
         },
         divider = divider,
-        modifier = Modifier.testTag("$SESSION_TAG-${p.id}"),
+        modifier = Modifier.testTag("$SESSION_TAG-${p.id}").then(
+            ask?.let { delete ->
+                Modifier.semantics {
+                    customActions = listOf(
+                        CustomAccessibilityAction(deleteWord) {
+                            delete(p)
+                            true
+                        }
+                    )
+                }
+            } ?: Modifier
+        ),
+        onLongClickLabel = menu?.let { moreWord },
+        onLongClick = menu?.let { open -> { open(p) } },
         onClick = { onOpen(p) }
     )
 }
+
+/** A prep's name on its row and its menu: its title, else its kind's name. */
+@Composable
+private fun rowTitle(p: Prep): String = p.title.trim().ifEmpty { stringResource(CallKind.ofMeeting(p.meetingType).nameRes) }
 
 /** A line saying why something didn't happen. */
 @Composable
@@ -414,6 +507,7 @@ internal fun Problem(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+const val DELETE_CONFIRM_TAG = "assistant-session-delete-confirm"
 const val HUB_TAG = "assistant-hub"
 const val HOW_TAG = "assistant-how"
 const val ON_CALL_TAG = "assistant-on-call"
