@@ -6,6 +6,7 @@ namespace App\Services\Screens;
 
 use Anthropic\Client;
 use App\Services\CredentialVault;
+use App\Services\Usage\PaidCall;
 use App\Services\Views\TranscriptViews;
 use RuntimeException;
 
@@ -24,6 +25,12 @@ class ClaudeScreenDescriber implements ScreenDescriber
     public const MAX_TEXT = 4000;
 
     public const MAX_DESCRIPTION = 200;
+
+    /** The most one picture costs as input: Anthropic scales a larger one down to about 1.15 megapixels (about 1 600 tokens). */
+    private const IMAGE_TOKENS = 1600;
+
+    /** The longest answer: the screen's text and one sentence. */
+    private const MAX_OUTPUT = 8000;
 
     private const SYSTEM = <<<'TXT'
         You read one picture of a screen that was shared in a business call or meeting (a web page, a document, a
@@ -44,9 +51,10 @@ class ClaudeScreenDescriber implements ScreenDescriber
         if ($key === null || $key === '') {
             throw new RuntimeException(TranscriptViews::missingKeyMessage());
         }
-        $message = $this->client($key)->beta->messages->create(
+        // Sent once (PaidCall): a timed-out request may already be billed.
+        $message = PaidCall::send(fn () => $this->client($key)->beta->messages->create(
             model: self::MODEL,
-            maxTokens: 8000,
+            maxTokens: self::MAX_OUTPUT,
             system: [['type' => 'text', 'text' => self::SYSTEM]],
             messages: [[
                 'role' => 'user',
@@ -56,8 +64,8 @@ class ClaudeScreenDescriber implements ScreenDescriber
                 ],
             ]],
             outputConfig: ['effort' => 'low', 'format' => ['type' => 'json_schema', 'schema' => self::schema()]],
-            requestOptions: ['timeout' => 120.0, 'maxRetries' => 2],
-        );
+            requestOptions: ['timeout' => 120.0, 'maxRetries' => 0],
+        ), ScreenDescriptions::USE_CASE, ScreenDescriptions::PROVIDER, self::MODEL, self::PRICES[self::MODEL], self::IMAGE_TOKENS + PaidCall::tokensOf(self::SYSTEM), self::MAX_OUTPUT);
         if ($message->stopReason === 'refusal') {
             throw new RuntimeException('The AI declined to read this screen.');
         }
