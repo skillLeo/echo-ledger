@@ -105,3 +105,92 @@ pub fn provider_error_text(raw: &str) -> Option<String> {
 
 /// AssemblyAI v3: ends the current turn now, so its text comes back as a final (docs/research/stt-assemblyai.md 2.6).
 pub const ASSEMBLYAI_FORCE_ENDPOINT: &str = r#"{"type":"ForceEndpoint"}"#;
+
+/// Soniox's real-time stream (`soniox_rt`, the CA-A9 fallback when AssemblyAI is busy): the stream Live Translate
+/// speaks (`translate::protocol`), without translation. It sends nothing first: its configuration goes as the first
+/// text frame, then binary PCM; KeepAlive while no audio goes; an empty text frame ends the stream.
+pub const SONIOX_KEEPALIVE: &str = crate::translate::protocol::KEEPALIVE;
+pub const SONIOX_END_OF_AUDIO: &str = crate::translate::protocol::END_OF_AUDIO;
+
+/// One Soniox stream's lines, its reply's tokens read in order: settled (final) tokens are kept until `<end>` (or `<fin>`)
+/// closes the line exactly there, as a Final; the words after it start the next line. The line so far with the changing
+/// tokens is the Partial. A translation's tokens are never this stream's (it asks for none).
+#[derive(Debug, Default)]
+pub struct SonioxLines {
+    settled: String,
+    start_ms: Option<u64>,
+    end_ms: Option<u64>,
+    shown: String,
+}
+
+impl SonioxLines {
+    /// The events of one reply: an error ends the stream with its code ([`soniox_error`]); else each line `<end>` closes
+    /// as its Final, the line now as its Partial when it changed, and Terminated with the last reply (`finished`).
+    pub fn take(&mut self, raw: &str) -> Vec<SttEvent> {
+        let Ok(reply) = serde_json::from_str::<Value>(raw) else {
+            return vec![SttEvent::Error(soniox_error(-1, "Soniox sent something that is not JSON."))];
+        };
+        if let Some(code) = reply.get("error_code").and_then(Value::as_i64) {
+            return vec![SttEvent::Error(soniox_error(code, reply.get("error_message").and_then(Value::as_str).unwrap_or("")))];
+        }
+        let mut events = Vec::new();
+        let mut changing = String::new();
+        for token in reply.get("tokens").and_then(Value::as_array).into_iter().flatten() {
+            let Some(text) = token.get("text").and_then(Value::as_str) else { continue };
+            if token.get("translation_status").and_then(Value::as_str) == Some("translation") {
+                continue;
+            }
+            if text == "<end>" || text == "<fin>" {
+                self.close(&mut events);
+                changing.clear();
+            } else if token.get("is_final").and_then(Value::as_bool).unwrap_or(false) {
+                self.settled.push_str(text);
+                let at = |key: &str| token.get(key).and_then(Value::as_u64);
+                self.start_ms = self.start_ms.or_else(|| at("start_ms"));
+                self.end_ms = at("end_ms").or(self.end_ms);
+            } else {
+                changing.push_str(text);
+            }
+        }
+        let finished = reply.get("finished").and_then(Value::as_bool).unwrap_or(false);
+        if finished {
+            self.close(&mut events);
+            changing.clear();
+        }
+        let partial = format!("{}{changing}", self.settled).trim().to_string();
+        if !partial.is_empty() && partial != self.shown {
+            self.shown = partial.clone();
+            events.push(SttEvent::Partial { text: partial });
+        }
+        if finished {
+            events.push(SttEvent::Terminated);
+        }
+        events
+    }
+
+    /// The line so far as its Final (none when it has no words), and the next one starts empty.
+    fn close(&mut self, events: &mut Vec<SttEvent>) {
+        let text = self.settled.trim().to_string();
+        let (start_ms, end_ms) = (self.start_ms.take(), self.end_ms.take());
+        self.settled.clear();
+        self.shown.clear();
+        if !text.is_empty() {
+            events.push(SttEvent::Final { text, start_ms, end_ms });
+        }
+    }
+}
+
+const SONIOX_REFUSED: &str = "soniox refused the stream (";
+
+/// A Soniox error reply as the stream's end (pure): its code first, so [`soniox_code`] and `one_stream::classify` read
+/// it (a busy Soniox, 429 or 503, is retried like a busy AssemblyAI); its words are kept for the logs only.
+pub fn soniox_error(code: i64, message: &str) -> String {
+    format!("{SONIOX_REFUSED}{code}): {}", message.trim())
+}
+
+/// The code of a Soniox error end ([`soniox_error`]); None for any other end.
+pub fn soniox_code(error: &str) -> Option<i64> {
+    let lower = error.to_ascii_lowercase();
+    let rest = &lower[lower.find(SONIOX_REFUSED)? + SONIOX_REFUSED.len()..];
+    rest[..rest.find(')')?].trim().parse().ok()
+}

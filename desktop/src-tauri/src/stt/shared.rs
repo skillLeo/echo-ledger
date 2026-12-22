@@ -44,9 +44,10 @@ pub trait Carrier {
     /// Ends the run registered with the sockets: `end` moves the stream's number on under the sockets' lock and returns
     /// the run it ends (a newer run is never ended by it).
     fn terminate(&self, end: &dyn Fn() -> u64);
-    /// Opens run `generation` (server session, token, sockets), its audio behind `gate`. A failure comes back through
-    /// [`SharedStream::open_failed`], the provider's Begin through [`SharedStream::started`].
-    fn open(&self, generation: u64, gate: Arc<AtomicBool>);
+    /// Opens run `generation` (server session, token, sockets), its audio behind `gate`; with `fallback` its token asks
+    /// for Soniox (CA-A9, [`StreamPlan::fallback`]). A failure comes back through [`SharedStream::open_failed`], the
+    /// provider's Begin through [`SharedStream::started`].
+    fn open(&self, generation: u64, gate: Arc<AtomicBool>, fallback: bool);
     /// Tells the caption windows where the stream stands (`line` is none while live; nothing reaches them while
     /// captions are off).
     fn announce(&self, shown: Shown, line: Option<String>);
@@ -531,7 +532,8 @@ impl SharedStream {
                 }
             }
             match open_failure(&e) {
-                OpenFailure::Queued(wait) => plan.queued(now, wait),
+                // Spread a little, so the devices the server queued together don't all ask again at once.
+                OpenFailure::Queued(wait) => plan.queued(now, queue_wait(wait, uuid::Uuid::new_v4().as_u128())),
                 OpenFailure::Throttled(wait) => plan.throttled(now, wait),
                 OpenFailure::Dropped => plan.ended(Ended::Dropped, now),
                 OpenFailure::Note(note) => {
@@ -617,10 +619,13 @@ impl SharedStream {
                 }
                 Step::Open => {
                     let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
-                    let listening = self.plan().listening();
+                    let (listening, fallback) = {
+                        let plan = self.plan();
+                        (plan.listening(), plan.fallback(Instant::now()))
+                    };
                     let gate = Arc::new(AtomicBool::new(self.audio_open(listening)));
                     *lock(&self.audio) = gate.clone();
-                    app.open(generation, gate);
+                    app.open(generation, gate, fallback);
                 }
                 Step::Audio(on) => {
                     let open = self.audio_open(on);
@@ -678,10 +683,10 @@ impl Carrier for AppHandle {
         // Practice's microphone: the stream parks or stops it with this Terminate (SharedStream::apply).
     }
 
-    fn open(&self, generation: u64, gate: Arc<AtomicBool>) {
+    fn open(&self, generation: u64, gate: Arc<AtomicBool>, fallback: bool) {
         let app = self.clone();
         tauri::async_runtime::spawn(async move {
-            if let Err(e) = open_run(&app, RunHooks { generation, audio: gate, usage: None }).await {
+            if let Err(e) = open_run(&app, RunHooks { generation, audio: gate, usage: None, fallback }).await {
                 app.state::<crate::AppState>().stream.open_failed(&app, generation, e);
             }
         });
@@ -771,6 +776,15 @@ pub enum OpenFailure {
     Dropped,
     /// Refused for good: the server's own plain sentence when it has one (else "aren't available").
     Note(Option<String>),
+}
+
+/// The most a queued start's wait is spread by (CA-A9, launch day): the server's queue answers many devices alike.
+pub const QUEUE_SPREAD: Duration = Duration::from_secs(3);
+
+/// A start the server queued waits this long (pure): its Retry-After and 0 to [`QUEUE_SPREAD`] more, picked by `seed`
+/// (random in the app). Only the queue's waits are spread; its throttle's and the provider's are as they are.
+pub fn queue_wait(wait: Duration, seed: u128) -> Duration {
+    wait + Duration::from_millis((seed % (QUEUE_SPREAD.as_millis() + 1)) as u64)
 }
 
 /// Reads a failed open (pure): the server's queue (`429 streaming_busy`) waits for `Retry-After`; its throttle (any

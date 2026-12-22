@@ -36,14 +36,14 @@ it('opens with the card on a call, light and dark as the system is, in the visit
     $en = (string) $this->get('/interview-coach')->getContent();
     expect($en)->toContain('<source media="(prefers-color-scheme: dark)" srcset="'.asset('images/site/call-card-en-dark.webp').'">')
         ->toContain('src="'.asset('images/site/call-card-en-light.webp').'" width="544" height="255"')
-        ->toContain('alt="The Live Assist card on a client call: the question just asked, and a short answer to put in your own words."');
+        ->toContain(oldNameNow('alt="The Live Assist card on a client call: the question just asked, and a short answer to put in your own words."'));
     // Above the steps.
     expect(strpos($en, 'data-coach-card'))->toBeLessThan(strpos($en, 'class="s-point"'));
 
     $ur = (string) $this->get('/interview-coach?lang=ur')->getContent();
     expect($ur)->toContain(asset('images/site/call-card-ur-dark.webp'))->toContain(asset('images/site/call-card-ur-light.webp'))
         ->toContain('src="'.asset('images/site/call-card-ur-light.webp').'" width="544" height="284"')
-        ->toContain('alt="کلائنٹ کال پر لائیو اسسٹ کا کارڈ:')->not->toContain('call-card-en-');
+        ->toContain(oldNameNow('alt="کلائنٹ کال پر لائیو اسسٹ کا کارڈ:'))->not->toContain('call-card-en-');
 
     // The card as tall as its answer (the window follows the card), at twice the size it shows; light and dark alike.
     foreach (['en' => 510, 'ur' => 568] as $language => $height) {

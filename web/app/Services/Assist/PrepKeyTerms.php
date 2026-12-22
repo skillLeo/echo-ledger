@@ -152,11 +152,12 @@ final class PrepKeyTerms
      * whatever engine the recording's stored language picks: each device's stream follows the language it streams in
      * now (the chip), so a stream moved to an AssemblyAI language mid-call takes them, and its restore, too; the apps
      * send them only to streams that run on AssemblyAI. Their turn silence is for the model of the recording's language
-     * (else the console's default): a Fast English stream never ends a line before 320 ms whatever it is sent. [$scan]
-     * is the prep's scan when the caller has it already.
+     * (else the console's default); since 1.10.8 `turn_silence` gives each streaming model its own pair (`update`,
+     * `restore`), which a stream takes by the `speech_model` in its grant's address. [$scan] is the prep's scan when the
+     * caller has it already.
      *
      * @param  array{names: list<string>, terms: list<string>}|null  $scan
-     * @return array{keyterms: list<string>, assemblyai: array{update: array<string, mixed>, restore: array<string, mixed>}}|null
+     * @return array{keyterms: list<string>, assemblyai: array{update: array<string, mixed>, restore: array<string, mixed>, turn_silence: array<string, array{update: int, restore: int}>}}|null
      */
     public function captions(AssistSession $session, ?array $scan = null): ?array
     {
@@ -171,11 +172,18 @@ final class PrepKeyTerms
         $model = $driver->streamingModelFor($language);
         $caps = $driver->capabilities();
 
+        // Since 1.10.8: each streaming model's own pair, so a stream on either gets back exactly what its grant had.
+        $silences = [];
+        foreach ([AssemblyAiDriver::STREAMING_MODEL, AssemblyAiDriver::FAST_ENGLISH_MODEL] as $each) {
+            $silences[$each] = ['update' => (int) $driver->turnSettings($each, true)['min_turn_silence'], 'restore' => (int) $driver->turnSettings($each)['min_turn_silence']];
+        }
+
         return ['keyterms' => $keyterms, 'assemblyai' => [
             'update' => ['type' => 'UpdateConfiguration', 'keyterms_prompt' => KeytermPolicy::forProvider($keyterms, $caps, true),
-                'min_turn_silence' => (int) $driver->turnSettings($model, true)['min_turn_silence']],
+                'min_turn_silence' => $silences[$model]['update'] ?? (int) $driver->turnSettings($model, true)['min_turn_silence']],
             'restore' => ['type' => 'UpdateConfiguration', 'keyterms_prompt' => KeytermPolicy::forProvider($this->stt->keytermsFor($client), $caps, true),
-                'min_turn_silence' => (int) $driver->turnSettings($model)['min_turn_silence']],
+                'min_turn_silence' => $silences[$model]['restore'] ?? (int) $driver->turnSettings($model)['min_turn_silence']],
+            'turn_silence' => $silences,
         ]];
     }
 

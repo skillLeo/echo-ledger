@@ -79,7 +79,7 @@ describe('the order of the rules', function () {
         consoleFlags('opt_in');
 
         expect(app(InterfaceFlags::class)->for(Fx::user()))->each->toBeFalse();
-    });
+    })->skip(fn (): bool => flagsOnRun(), FLAGS_ON_RUN);
 
     it('keeps Live Assist out of the design switch: no opt-in, and choosing v2 does not turn it on', function () {
         app(InterfaceFlags::class)->set('live_assist', false, 0, [], [], 'opt_in');
