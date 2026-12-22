@@ -240,7 +240,7 @@ fn a_file_changed_after_the_diff_was_shown_is_never_written_over() {
     // The person saves the file after the diff was shown; the edit still fits it, but it isn't the file shown.
     let theirs = "// cached\nexport async function getProducts() {\n  const res = await fetch(\"/api/products\");\n  return res.json();\n}\n";
     fs::write(root.join("lib/api.ts"), theirs).unwrap();
-    assert_eq!(folder.apply_shown(&edits, "sh-1", &shown.hash).unwrap_err(), "A file has changed since, so nothing was written.");
+    assert_eq!(folder.apply_shown(&edits, "sh-1", &shown.hash).unwrap_err().why, "A file has changed since, so nothing was written.");
     assert_eq!(fs::read_to_string(root.join("lib/api.ts")).unwrap(), theirs);
     assert!(!root.join(UNDO_ROOT).join("undo").exists() || fs::read_dir(root.join(UNDO_ROOT).join("undo")).unwrap().count() == 0, "no undo copy for nothing");
     // Shown again, it applies.

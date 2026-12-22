@@ -2846,6 +2846,8 @@
   "A file is in a folder Apply never writes to, so nothing was written.": "ایک فائل ایسے فولڈر میں ہے جہاں کبھی کچھ نہیں لکھا جاتا، اس لیے کچھ نہیں لکھا گیا۔",
   "A file the change is for didn't go with the question, so it can't be applied.": "جس فائل کے لیے یہ تبدیلی ہے وہ سوال کے ساتھ نہیں گئی تھی، اس لیے اسے لگایا نہیں جا سکتا۔",
   "Some files couldn't be put back: :files. Their copies are in :folder.": "کچھ فائلیں واپس پہلے جیسی نہیں ہو سکیں: :files۔ ان کی کاپیاں :folder میں ہیں۔",
+  "A file is read-only, so nothing was written.": "ایک فائل صرف پڑھنے کے لیے ہے، اس لیے کچھ نہیں لکھا گیا۔",
+  "Some new files couldn't be removed: :files. Remove these if you don't want them.": "کچھ نئی فائلیں ہٹائی نہیں جا سکیں: :files۔ اگر آپ کو ان کی ضرورت نہیں تو انہیں خود ہٹا دیں۔",
   "Live Assist isn't in your plan. Captions go on.": "لائیو اسسٹ آپ کے پلان میں شامل نہیں۔ کیپشنز چلتے رہیں گے۔",
   "This month's assist hours are used. Assist is paused; captions go on.": "اس مہینے کے اسسٹ کے گھنٹے ختم ہو گئے۔ اسسٹ رکا ہوا ہے؛ کیپشنز چلتے رہیں گے۔",
   "Switched to :mode to stay within your assist hours.": "اسسٹ کے گھنٹوں میں رہنے کے لیے :mode پر منتقل کر دیا۔",

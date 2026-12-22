@@ -263,11 +263,13 @@ fn mode_of(meta: &fs::Metadata) -> Option<u32> {
     }
 }
 
-/// Writes `text` over the plain file `full` (inside `root`): a new temporary file beside it under a random name, made
-/// on its own name relative to a checked folder handle (macOS `openat` with `O_EXCL | O_NOFOLLOW`; Windows created,
-/// then its real place read from its own handle), with the target's permissions (or `mode`), then renamed over the
-/// target (macOS `renameat` on that handle) right after the target was read again: still a plain file and, when
-/// `expected` is given, still holding exactly that text. Anything else: the temporary file goes and nothing changes.
+/// Writes `text` over the plain file `full` (inside `root`), which must be writable ([`READ_ONLY`] else): a new
+/// temporary file beside it under a random name, made on its own name relative to a checked folder handle (macOS
+/// `openat` with `O_EXCL | O_NOFOLLOW`; Windows created, then its real place read from its own handle), with the
+/// target's permissions (or `mode`), then renamed over the target right after the target was read again: still a plain
+/// file and, when `expected` is given, still holding exactly that text. The rename never goes by path: macOS `renameat`
+/// on the checked folder handle, Windows through the temporary file's own handle into the checked folder's handle
+/// ([`rename_by_handle`]). Anything else: the temporary file goes and nothing changes.
 fn write_safely(root: &Path, full: &Path, text: &str, expected: Option<&str>, mode: Option<u32>) -> Result<(), String> {
     use std::io::{Read, Write};
     let cant = || "The project folder can't be written.".to_string();
@@ -290,6 +292,11 @@ fn write_safely(root: &Path, full: &Path, text: &str, expected: Option<&str>, mo
         let mut stat: libc::stat = unsafe { std::mem::zeroed() };
         if !plain(&mut stat) {
             return Err(link());
+        }
+        // SAFETY: an access check of `name` inside the open folder: the plain file checked just above.
+        if unsafe { libc::faccessat(dir.as_raw_fd(), name.as_ptr(), libc::W_OK, 0) } != 0 {
+            let read_only = matches!(std::io::Error::last_os_error().raw_os_error(), Some(libc::EACCES | libc::EPERM | libc::EROFS));
+            return Err(if read_only { READ_ONLY.to_string() } else { cant() });
         }
         let mode = mode.unwrap_or(u32::from(stat.st_mode) & 0o7777);
         // SAFETY: a new file named `temp` inside the open folder, never following a link; the fd is owned by the File.
@@ -331,12 +338,17 @@ fn write_safely(root: &Path, full: &Path, text: &str, expected: Option<&str>, mo
         use std::os::windows::fs::OpenOptionsExt;
         let _ = mode;
         let outside = || "A file is outside the project folder, so nothing was written.".to_string();
-        // The target: a plain file whose real place is inside the folder, never through a link.
+        // The target: a plain file whose real place is inside the folder, never through a link, and writable: neither
+        // marked read-only nor refused for writing to this person.
         let target_ok = |want: Option<&str>| -> Result<(), String> {
             let mut file = fs::OpenOptions::new().read(true).custom_flags(OPEN_REPARSE_POINT).open(full).map_err(|_| link())?;
-            let plain = file.metadata().is_ok_and(|m| m.is_file() && !m.file_type().is_symlink());
-            if !plain || !final_path(&file).is_some_and(|real| real.starts_with(root)) {
+            let meta = file.metadata().ok().filter(|m| m.is_file() && !m.file_type().is_symlink()).ok_or_else(link)?;
+            if names_another_place(&file) || !final_path(&file).is_some_and(|real| real.starts_with(root)) {
                 return Err(link());
+            }
+            let refused = || fs::OpenOptions::new().write(true).custom_flags(OPEN_REPARSE_POINT).open(full).is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied);
+            if meta.permissions().readonly() || refused() {
+                return Err(READ_ONLY.to_string());
             }
             if let Some(want) = want {
                 let mut now = String::new();
@@ -347,6 +359,13 @@ fn write_safely(root: &Path, full: &Path, text: &str, expected: Option<&str>, mo
             Ok(())
         };
         target_ok(None)?;
+        // The folder the file is in, opened itself (never through a link) and its real place checked: the temporary
+        // file is renamed into this handle, never by a path.
+        let name = full.file_name().ok_or_else(cant)?;
+        let dir = fs::OpenOptions::new().read(true).custom_flags(BACKUP_SEMANTICS | OPEN_REPARSE_POINT).open(parent).map_err(|_| cant())?;
+        if !dir.metadata().is_ok_and(|m| m.is_dir()) || names_another_place(&dir) || !final_path(&dir).is_some_and(|real| real.starts_with(root)) {
+            return Err(outside());
+        }
         let temp = parent.join(&temp_name);
         let mut file = fs::OpenOptions::new().create_new(true).write(true).access_mode(GENERIC_WRITE | DELETE_ACCESS).custom_flags(OPEN_REPARSE_POINT).open(&temp).map_err(|_| cant())?;
         if !final_path(&file).is_some_and(|real| real.starts_with(root)) {
@@ -361,9 +380,8 @@ fn write_safely(root: &Path, full: &Path, text: &str, expected: Option<&str>, mo
             delete_by_handle(&file);
             return Err(why);
         }
-        drop(file);
-        if fs::rename(&temp, full).is_err() {
-            let _ = fs::remove_file(&temp);
+        if !rename_by_handle(&file, &dir, name) {
+            delete_by_handle(&file);
             return Err(cant());
         }
         Ok(())
@@ -381,6 +399,9 @@ fn write_safely(root: &Path, full: &Path, text: &str, expected: Option<&str>, mo
             Ok(meta)
         };
         let meta = target(None)?;
+        if meta.permissions().readonly() {
+            return Err(READ_ONLY.to_string());
+        }
         let temp = parent.join(&temp_name);
         let written = fs::OpenOptions::new().write(true).create_new(true).open(&temp).and_then(|mut file| {
             if let Some(mode) = mode.or_else(|| mode_of(&meta)) {
@@ -516,6 +537,36 @@ fn names_another_place(file: &fs::File) -> bool {
     // SAFETY: `info` lives for the call and is the size given; the handle is the open file's.
     let read = unsafe { GetFileInformationByHandleEx(HANDLE(file.as_raw_handle()), FileAttributeTagInfo, (&raw mut info).cast(), std::mem::size_of::<FILE_ATTRIBUTE_TAG_INFO>() as u32) };
     read.is_err() || (info.FileAttributes & REPARSE_POINT != 0 && info.ReparseTag & NAME_SURROGATE != 0)
+}
+
+/// Renames the file an open handle (opened with DELETE access) names to `name` inside the folder `dir` is open on,
+/// replacing a file of that name (Windows `FILE_RENAME_INFO` with `ReplaceIfExists` and `RootDirectory`): neither
+/// side by a path, so a folder swapped for a link meanwhile is never followed.
+#[cfg(windows)]
+fn rename_by_handle(file: &fs::File, dir: &fs::File, name: &std::ffi::OsStr) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{FILE_RENAME_INFO, FileRenameInfo, SetFileInformationByHandle};
+    let name: Vec<u16> = name.encode_wide().collect();
+    if name.is_empty() || name.iter().any(|c| *c == u16::from(b'\\') || *c == u16::from(b'/')) {
+        return false;
+    }
+    let head = std::mem::offset_of!(FILE_RENAME_INFO, FileName);
+    let size = head + (name.len() + 1) * std::mem::size_of::<u16>();
+    // Whole u64 words: aligned for the struct (it holds a handle), zeroed (the name ends with a NUL).
+    let mut buf = vec![0u64; size.div_ceil(std::mem::size_of::<u64>())];
+    let info = buf.as_mut_ptr().cast::<FILE_RENAME_INFO>();
+    // SAFETY: `buf` is at least `size` bytes, aligned for FILE_RENAME_INFO, and lives for the call; the name goes in
+    // after the header, inside `buf`; both handles are the open files'.
+    unsafe {
+        // The one byte ReplaceIfExists is (the rest of `buf` stays zero).
+        std::ptr::addr_of_mut!((*info).Anonymous.ReplaceIfExists).write(true);
+        (*info).RootDirectory = HANDLE(dir.as_raw_handle());
+        (*info).FileNameLength = (name.len() * std::mem::size_of::<u16>()) as u32;
+        std::ptr::copy_nonoverlapping(name.as_ptr(), info.cast::<u8>().add(head).cast::<u16>(), name.len());
+        SetFileInformationByHandle(HANDLE(file.as_raw_handle()), FileRenameInfo, info.cast_const().cast(), size as u32).is_ok()
+    }
 }
 
 /// Removes the file an open handle (opened with DELETE access) names (Windows), whatever its name has become.
@@ -973,10 +1024,10 @@ impl Folder {
     /// The person's Apply of the change the panel showed: only while every file it touches is still as it was then
     /// (`shown`, the preview's [`Shown::hash`]); a file saved since, even one the edits still fit, is never written
     /// over. Then as [`Folder::apply`].
-    pub fn apply_shown(&self, edits: &[Edit], id: &str, shown: &str) -> Result<Applied, String> {
+    pub fn apply_shown(&self, edits: &[Edit], id: &str, shown: &str) -> Result<Applied, NotApplied> {
         let planned = self.planned(edits)?;
         if shown_hash(edits, &planned) != shown {
-            return Err(CHANGED_SINCE.to_string());
+            return Err(CHANGED_SINCE.to_string().into());
         }
         self.write_planned(planned, id)
     }
@@ -985,7 +1036,7 @@ impl Folder {
     /// (with a `.gitignore` so it is never committed), then each file through a temporary file beside it, renamed over
     /// it. What was written and what it replaced come back for [`Folder::undo`]. Nothing is ever written outside the
     /// folder.
-    pub fn apply(&self, edits: &[Edit], id: &str) -> Result<Applied, String> {
+    pub fn apply(&self, edits: &[Edit], id: &str) -> Result<Applied, NotApplied> {
         let planned = self.planned(edits)?;
         self.write_planned(planned, id)
     }
@@ -993,11 +1044,17 @@ impl Folder {
     /// The writing half of [`Folder::apply`]: the undo copies (each with its original's permissions), then each file
     /// (a new one with `create_new`, a changed one through a temporary file with the file's permissions, only while it
     /// still holds the text the edits were checked against, read again just before it is replaced). When one can't be
-    /// written, the ones written before it are put back; the undo copy goes only when every one of them is back, else it
-    /// stays and the person is told which files changed and where their copies are.
-    pub(crate) fn write_planned(&self, planned: Vec<Planned>, id: &str) -> Result<Applied, String> {
+    /// written, the ones written before it are put back; the undo copy goes only when every one of them is back. Else
+    /// it stays, the person is told which files are still changed (where their copies are, and which new files to
+    /// remove), and those files come back as [`NotApplied::left`]: their Undo can be pressed again.
+    pub(crate) fn write_planned(&self, planned: Vec<Planned>, id: &str) -> Result<Applied, NotApplied> {
+        self.write_planned_with(planned, id, |file| self.put_back(file))
+    }
+
+    /// [`Folder::write_planned`], each file written before one that couldn't be put back by `put_back`.
+    fn write_planned_with(&self, planned: Vec<Planned>, id: &str, put_back: impl Fn(&AppliedFile) -> Result<(), String>) -> Result<Applied, NotApplied> {
         if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-            return Err("There's nothing to apply.".into());
+            return Err("There's nothing to apply.".to_string().into());
         }
         let cant = || "The project folder can't be written.".to_string();
         // The undo copy, named by the time, a random part and the answer, so two Applies never share one: every folder
@@ -1007,14 +1064,14 @@ impl Folder {
         let undo_dir = self.root.join(UNDO_ROOT).join("undo").join(&snapshot);
         ensure_dir(&self.root, &self.root.join(UNDO_ROOT).join("undo"))?;
         if fs::symlink_metadata(&undo_dir).is_ok() {
-            return Err(cant());
+            return Err(cant().into());
         }
         ensure_dir(&self.root, &undo_dir)?;
         let ignore = self.root.join(UNDO_ROOT).join(".gitignore");
         match fs::symlink_metadata(&ignore) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => create_safely(&self.root, &ignore, "*\n", None)?,
             Ok(meta) if meta.is_file() && !meta.file_type().is_symlink() => write_safely(&self.root, &ignore, "*\n", None, None)?,
-            _ => return Err("A file is a link out of the project folder, so nothing was written.".to_string()),
+            _ => return Err("A file is a link out of the project folder, so nothing was written.".to_string().into()),
         }
         let mut files = Vec::new();
         for planned in planned {
@@ -1030,7 +1087,7 @@ impl Folder {
                 };
                 if let Err(why) = copied {
                     let _ = fs::remove_dir_all(&undo_dir);
-                    return Err(why);
+                    return Err(why.into());
                 }
             }
             files.push(AppliedFile { path: planned.path, before: planned.before, after: planned.after });
@@ -1044,12 +1101,14 @@ impl Folder {
             });
             if let Err(why) = written {
                 // All or none: what was written before this one goes back as it was.
-                let not_back: Vec<String> = files[..i].iter().filter(|done| self.put_back(done).is_err()).map(|done| done.path.clone()).collect();
+                let not_back: Vec<AppliedFile> = files[..i].iter().filter(|done| put_back(done).is_err()).cloned().collect();
                 if not_back.is_empty() {
                     let _ = fs::remove_dir_all(&undo_dir);
-                    return Err(why);
+                    return Err(why.into());
                 }
-                return Err(not_put_back(&not_back, &snapshot));
+                // Still changed: named (with their copies, or as new files to remove), and their Undo stays.
+                let why = not_put_back(&not_back.iter().collect::<Vec<_>>(), &snapshot);
+                return Err(NotApplied { why, left: Some(Applied { id: id.to_string(), snapshot, files: not_back }) });
             }
         }
         Ok(Applied { id: id.to_string(), snapshot, files })
@@ -1091,7 +1150,7 @@ impl Folder {
                 return Err(UNDO_CHANGED.to_string());
             }
         }
-        let failed: Vec<String> = pending.into_iter().filter(|file| self.put_back(file).is_err()).map(|file| file.path.clone()).collect();
+        let failed: Vec<&AppliedFile> = pending.into_iter().filter(|file| self.put_back(file).is_err()).collect();
         if !failed.is_empty() {
             return Err(not_put_back(&failed, &applied.snapshot));
         }
@@ -1169,19 +1228,54 @@ impl Folder {
 pub const CHANGED_SINCE: &str = "A file has changed since, so nothing was written.";
 /// Undo's line when a file is neither as Apply wrote it nor as it was.
 pub const UNDO_CHANGED: &str = "A file has changed since, so nothing was undone.";
+/// A file marked read-only, or one this person may not write: never replaced.
+pub const READ_ONLY: &str = "A file is read-only, so nothing was written.";
 /// A file larger than [`MAX_FILE_BYTES`], now or after the change.
 pub const TOO_LARGE: &str = "A file is too large to change here, so nothing was written.";
 /// A path whose real place is a left-out folder, a folder tools run code from, or a secret's file.
 pub const NOT_WRITTEN_THERE: &str = "A file is in a folder Apply never writes to, so nothing was written.";
 /// Files an Apply or an Undo couldn't put back: their copies stay in the undo folder.
 pub const NOT_PUT_BACK: &str = "Some files couldn't be put back: :files. Their copies are in :folder.";
+/// New files an Apply or an Undo couldn't remove: they have no copy, so the person removes them.
+pub const NOT_REMOVED: &str = "Some new files couldn't be removed: :files. Remove these if you don't want them.";
 /// How an undo copy's folder name starts (UTC).
 const SNAPSHOT_TIME: &str = "%Y%m%d-%H%M%S";
 
-/// [`NOT_PUT_BACK`] for these files and that undo copy, in the window's language.
-fn not_put_back(files: &[String], snapshot: &str) -> String {
+/// What is said about files an Apply or an Undo couldn't put back, in the window's language: [`NOT_PUT_BACK`] for the
+/// ones that had a copy (in that undo copy), [`NOT_REMOVED`] for the new ones, which have none.
+fn not_put_back(files: &[&AppliedFile], snapshot: &str) -> String {
     let folder = format!("{UNDO_ROOT}/undo/{snapshot}");
-    crate::words::tr_with(NOT_PUT_BACK, &[("files", &files.join(", ")), ("folder", &folder)])
+    let named = |new: bool| files.iter().filter(|f| f.before.is_none() == new).map(|f| f.path.as_str()).collect::<Vec<_>>().join(", ");
+    let (copied, new) = (named(false), named(true));
+    let mut said = Vec::new();
+    if !copied.is_empty() {
+        said.push(crate::words::tr_with(NOT_PUT_BACK, &[("files", &copied), ("folder", &folder)]));
+    }
+    if !new.is_empty() {
+        said.push(crate::words::tr_with(NOT_REMOVED, &[("files", &new)]));
+    }
+    said.join(" ")
+}
+
+/// Why an Apply wrote nothing; or, when it stopped part-way and some files it wrote couldn't be put back, those files
+/// (`left`, with the undo copy that holds what they replaced): their Undo can be pressed again.
+#[derive(Debug, PartialEq, Eq)]
+pub struct NotApplied {
+    pub why: String,
+    pub left: Option<Applied>,
+}
+
+impl From<String> for NotApplied {
+    fn from(why: String) -> Self {
+        NotApplied { why, left: None }
+    }
+}
+
+/// What is said: the reason (the paths of what it left are in it, never the code).
+impl std::fmt::Display for NotApplied {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.why)
+    }
 }
 
 /// A change as the panel shows it before Apply ([`Folder::preview`]): each file's diff, and the hash Apply names.
@@ -1599,23 +1693,28 @@ mod tests {
         let edits = [
             Edit { path: "routes/web.php".into(), find: "Route::get".into(), replace: "Route::post".into() },
             Edit { path: "app/Http/Controllers/UserController.php".into(), find: "dashboard".into(), replace: "home".into() },
+            Edit { path: "app/Http/Controllers/HomeController.php".into(), find: String::new(), replace: "<?php\n".into() },
         ];
         let before = fs::read_to_string(root.join("app/Http/Controllers/UserController.php")).unwrap();
         let applied = folder.apply(&edits, "sh-u").unwrap();
-        let copy = root.join(".echoledger/undo").join(&applied.snapshot);
         // The controllers' folder can't be written now: routes goes back, the controller can't, and the copy stays.
         let locked = root.join("app/Http/Controllers");
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
         let said = folder.undo(&applied).unwrap_err();
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
-        assert!(said.contains("app/Http/Controllers/UserController.php") && !said.contains("routes/web.php"), "{said}");
-        assert!(said.contains(&format!(".echoledger/undo/{}", applied.snapshot)), "{said}");
-        assert!(copy.join("app/Http/Controllers/UserController.php").exists(), "the copy stays");
+        // The changed file with its copy, the new one to remove (it has no copy).
+        let copy = format!(".echoledger/undo/{}", applied.snapshot);
+        assert_eq!(
+            said,
+            format!("Some files couldn't be put back: app/Http/Controllers/UserController.php. Their copies are in {copy}. Some new files couldn't be removed: app/Http/Controllers/HomeController.php. Remove these if you don't want them.")
+        );
+        assert!(root.join(&copy).join("app/Http/Controllers/UserController.php").exists(), "the copy stays");
         assert!(fs::read_to_string(root.join("routes/web.php")).unwrap().contains("Route::get"), "the rest went on");
         // Pressed again: the file already back is left, the other goes back, and the copy goes.
         folder.undo(&applied).unwrap();
         assert_eq!(fs::read_to_string(root.join("app/Http/Controllers/UserController.php")).unwrap(), before);
-        assert!(!copy.exists());
+        assert!(!root.join("app/Http/Controllers/HomeController.php").exists());
+        assert!(!root.join(&copy).exists());
     }
 
     #[cfg(unix)]
@@ -1638,6 +1737,149 @@ mod tests {
         assert_eq!(fs::read_to_string(root.join("routes/web.php")).unwrap(), routes, "put back");
         let undo = root.join(".echoledger/undo");
         assert_eq!(fs::read_dir(&undo).map(|d| d.count()).unwrap_or(0), 0, "every file back: no copy left");
+    }
+
+    #[test]
+    fn an_apply_whose_put_back_fails_keeps_what_it_left_for_undo_and_names_new_files_to_remove() {
+        let (dir, folder) = project();
+        let root = dir.path().join("acme-api");
+        let routes = fs::read_to_string(root.join("routes/web.php")).unwrap();
+        let edits = [
+            Edit { path: "routes/web.php".into(), find: "Route::get".into(), replace: "Route::post".into() },
+            Edit { path: "app/Fresh.php".into(), find: String::new(), replace: "<?php\n".into() },
+            Edit { path: "app/Taken.php".into(), find: String::new(), replace: "<?php\n".into() },
+        ];
+        let planned = folder.planned(&edits).unwrap();
+        // Someone else makes the third file meanwhile, so it can't be written; and neither of the first two goes back.
+        fs::write(root.join("app/Taken.php"), "theirs").unwrap();
+        let refused = folder.write_planned_with(planned, "sh-p", |_| Err("The project folder can't be written.".to_string())).unwrap_err();
+        let left = refused.left.clone().expect("what it left comes back, for its Undo");
+        assert_eq!((left.id.as_str(), left.written()), ("sh-p", vec!["routes/web.php".to_string(), "app/Fresh.php".to_string()]));
+        // The changed file with its copy; the new one named to remove, never promised a copy.
+        let copy = format!("{UNDO_ROOT}/undo/{}", left.snapshot);
+        assert_eq!(
+            refused.why,
+            format!("Some files couldn't be put back: routes/web.php. Their copies are in {copy}. Some new files couldn't be removed: app/Fresh.php. Remove these if you don't want them.")
+        );
+        assert!(root.join(&copy).join("routes/web.php").exists(), "the copy stays");
+        assert!(!root.join(&copy).join("app/Fresh.php").exists(), "a new file has no copy");
+        // Its Undo, pressed: both back, the copy gone, the other person's file untouched.
+        folder.undo(&left).unwrap();
+        assert_eq!(fs::read_to_string(root.join("routes/web.php")).unwrap(), routes);
+        assert!(!root.join("app/Fresh.php").exists());
+        assert!(!root.join(&copy).exists());
+        assert_eq!(fs::read_to_string(root.join("app/Taken.php")).unwrap(), "theirs");
+        // Every file put back: nothing left, and the copy goes.
+        let late = Edit { path: "app/Late.php".into(), find: String::new(), replace: "<?php\n".into() };
+        let planned = folder.planned(&[edits[0].clone(), late]).unwrap();
+        fs::write(root.join("app/Late.php"), "theirs").unwrap();
+        let refused = folder.write_planned(planned, "sh-q").unwrap_err();
+        assert_eq!(refused.left, None);
+        assert!(refused.why.contains("already exists"), "{}", refused.why);
+        assert_eq!(fs::read_to_string(root.join("routes/web.php")).unwrap(), routes);
+        assert_eq!(fs::read_dir(root.join(".echoledger/undo")).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_read_only_file_is_never_replaced() {
+        let (dir, folder) = project();
+        let root = dir.path().join("acme-api");
+        let routes = root.join("routes/web.php");
+        let before = fs::read_to_string(&routes).unwrap();
+        let mut read_only = fs::metadata(&routes).unwrap().permissions();
+        read_only.set_readonly(true);
+        fs::set_permissions(&routes, read_only.clone()).unwrap();
+        let edit = Edit { path: "routes/web.php".into(), find: "Route::get".into(), replace: "Route::post".into() };
+        let refused = folder.apply(std::slice::from_ref(&edit), "sh-ro");
+        let shown = folder.preview(std::slice::from_ref(&edit)).map(|s| s.hash).unwrap();
+        let refused_shown = folder.apply_shown(std::slice::from_ref(&edit), "sh-ro2", &shown);
+        read_only.set_readonly(false);
+        fs::set_permissions(&routes, read_only).unwrap();
+        assert_eq!(refused.unwrap_err().why, READ_ONLY);
+        assert_eq!(refused_shown.unwrap_err().why, READ_ONLY);
+        assert_eq!(fs::read_to_string(&routes).unwrap(), before);
+        let undo = root.join(".echoledger/undo");
+        assert_eq!(fs::read_dir(&undo).map(|d| d.count()).unwrap_or(0), 0, "no copy left");
+        // Writable again: applied.
+        folder.apply(&[edit], "sh-rw").unwrap();
+        assert!(fs::read_to_string(&routes).unwrap().contains("Route::post"));
+    }
+
+    /// The short name the disk gives `path`'s last part (Windows `GetShortPathNameW`), when it has one.
+    #[cfg(windows)]
+    fn short_name(path: &Path) -> Option<String> {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::Win32::Storage::FileSystem::GetShortPathNameW;
+        use windows::core::PCWSTR;
+        let long: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let mut buf = vec![0u16; 32_768];
+        // SAFETY: `long` is NUL-terminated and lives for the call; the call writes at most `buf.len()` units.
+        let n = unsafe { GetShortPathNameW(PCWSTR(long.as_ptr()), Some(&mut buf)) } as usize;
+        if n == 0 || n >= buf.len() {
+            return None;
+        }
+        let short = PathBuf::from(String::from_utf16_lossy(&buf[..n]));
+        let name = short.file_name()?.to_string_lossy().to_string();
+        (Some(name.as_str()) != path.file_name().and_then(|n| n.to_str())).then_some(name)
+    }
+
+    /// A junction at `link` to the folder `target` (Windows `mklink /J`).
+    #[cfg(windows)]
+    fn junction(link: &Path, target: &Path) {
+        let made = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(link).arg(target).output().unwrap();
+        assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_short_name_for_a_folder_tools_run_code_from_is_refused() {
+        let (dir, folder) = project();
+        let root = dir.path().join("acme-api");
+        fs::create_dir_all(root.join(".vscode")).unwrap();
+        fs::write(root.join(".vscode/settings.json"), "{}\n").unwrap();
+        // A short name set by hand has no ~ in it: only the disk's own name for it says it is .vscode. Where the disk
+        // can't set one, the one it made is checked.
+        let _ = std::process::Command::new("fsutil").args(["file", "setshortname"]).arg(root.join(".vscode")).arg("VSC").output();
+        let Some(short) = short_name(&root.join(".vscode")) else {
+            eprintln!("this disk keeps no short names: nothing to check");
+            return;
+        };
+        let change = Edit { path: format!("{short}/settings.json"), find: "{}".into(), replace: "{\"x\": 1}".into() };
+        let new = Edit { path: format!("{short}/tasks.json"), find: String::new(), replace: "{}".into() };
+        for (edit, name) in [(change, "settings.json"), (new, "tasks.json")] {
+            assert!(folder.preview(std::slice::from_ref(&edit)).is_err(), "{}", edit.path);
+            assert!(folder.apply(std::slice::from_ref(&edit), "sh-s").is_err(), "{}", edit.path);
+            // Below the path's own check: the disk's name for it is .vscode.
+            assert_eq!(folder.resolved(&folder.root.join(&short).join(name), true), Err(NOT_WRITTEN_THERE.to_string()), "{}", edit.path);
+        }
+        assert_eq!(fs::read_to_string(root.join(".vscode/settings.json")).unwrap(), "{}\n");
+        assert!(!root.join(".vscode/tasks.json").exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn writing_through_a_junction_as_the_parent_is_refused_and_nothing_is_written_outside() {
+        let (dir, folder) = project();
+        let outside = dir.path().join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("web.php"), "Route::get").unwrap();
+        junction(&dir.path().join("acme-api").join("linked"), &outside);
+        let before = everything_under(&outside, Path::new("|"));
+        let linked = folder.root.join("linked");
+        assert!(write_safely(&folder.root, &linked.join("web.php"), "WRITTEN", Some("Route::get"), None).is_err());
+        assert!(write_safely(&folder.root, &linked.join("web.php"), "WRITTEN", None, None).is_err());
+        assert!(create_safely(&folder.root, &linked.join("New.php"), "WRITTEN", None).is_err());
+        assert!(create_safely(&folder.root, &linked.join("deeper").join("New.php"), "WRITTEN", None).is_err());
+        // And through Apply.
+        let edits = [
+            Edit { path: "linked/web.php".into(), find: "Route::get".into(), replace: "WRITTEN".into() },
+            Edit { path: "linked/New.php".into(), find: String::new(), replace: "WRITTEN".into() },
+        ];
+        for edit in edits {
+            assert!(folder.apply(&[edit], "sh-j").is_err());
+        }
+        assert_eq!(everything_under(&outside, Path::new("|")), before, "nothing written outside");
+        assert!(fs::read_dir(&outside).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with(".echoledger-")), "no temporary file left");
     }
 
     #[test]
@@ -1719,8 +1961,8 @@ mod tests {
         fs::set_permissions(&routes, fs::Permissions::from_mode(0o000)).unwrap();
         let as_new = Edit { path: "routes/web.php".into(), find: String::new(), replace: "WRITTEN".into() };
         let changed = Edit { path: "routes/web.php".into(), find: "Route::get".into(), replace: "WRITTEN".into() };
-        let new_err = folder.apply(&[as_new], "sh-1").unwrap_err();
-        let change_err = folder.apply(&[changed], "sh-2").unwrap_err();
+        let new_err = folder.apply(&[as_new], "sh-1").unwrap_err().why;
+        let change_err = folder.apply(&[changed], "sh-2").unwrap_err().why;
         fs::set_permissions(&routes, fs::Permissions::from_mode(0o644)).unwrap();
         assert!(new_err.contains("can't be read") || new_err.contains("already exists"), "{new_err}");
         assert!(change_err.contains("can't be read"), "{change_err}");
@@ -1739,7 +1981,7 @@ mod tests {
         let racing = dir.path().join("acme-api/app/Chat/ChatController.php");
         fs::create_dir_all(racing.parent().unwrap()).unwrap();
         fs::write(&racing, "<?php // theirs\n").unwrap();
-        assert!(folder.write_planned(planned, "sh-3").unwrap_err().contains("already exists"));
+        assert!(folder.write_planned(planned, "sh-3").unwrap_err().why.contains("already exists"));
         assert_eq!(fs::read_to_string(&racing).unwrap(), "<?php // theirs\n", "never written over");
         assert!(fs::read_to_string(dir.path().join("acme-api/routes/web.php")).unwrap().contains("Route::get"), "all or none: the other file is back");
     }
@@ -1798,7 +2040,7 @@ mod tests {
         // Saved since it was shown (the edit still fits): another hash, and Apply as shown is refused.
         fs::write(root.join("routes/web.php"), format!("{}// mine\n", fs::read_to_string(root.join("routes/web.php")).unwrap())).unwrap();
         assert_ne!(folder.preview(&edits).unwrap().hash, shown.hash);
-        assert_eq!(folder.apply_shown(&edits, "sh-1", &shown.hash).unwrap_err(), CHANGED_SINCE);
+        assert_eq!(folder.apply_shown(&edits, "sh-1", &shown.hash).unwrap_err().why, CHANGED_SINCE);
         let stale = Edit { path: "routes/web.php".into(), find: "Route::post".into(), replace: "x".into() };
         assert_eq!(folder.preview(&[stale]).unwrap_err(), "A file has changed since, so nothing was written.");
     }
@@ -1812,7 +2054,7 @@ mod tests {
         // The person saves the file between the check and the write.
         let theirs = "<?php\nRoute::get('/dashboard', [UserController::class, 'index']);\n// mine\n";
         fs::write(&routes, theirs).unwrap();
-        assert!(folder.write_planned(planned, "sh-1").unwrap_err().contains("changed since"));
+        assert!(folder.write_planned(planned, "sh-1").unwrap_err().why.contains("changed since"));
         assert_eq!(fs::read_to_string(&routes).unwrap(), theirs);
         assert_eq!(fs::read_dir(dir.path().join("acme-api/.echoledger/undo")).unwrap().count(), 0, "no undo copy left for nothing");
     }
@@ -1921,7 +2163,7 @@ mod tests {
             let folder = Folder::index(&dir.path().join("acme-api")).unwrap();
             assert!(!folder.files().iter().any(|f| f.starts_with("linked")));
             let edit = Edit { path: "linked/private.txt".into(), find: "SECRET".into(), replace: "x".into() };
-            assert!(folder.apply(&[edit], "sh-1").unwrap_err().contains("link out of the project folder"));
+            assert!(folder.apply(&[edit], "sh-1").unwrap_err().why.contains("link out of the project folder"));
             assert_eq!(fs::read_to_string(outside.join("private.txt")).unwrap(), "SECRET");
         }
     }
@@ -1980,7 +2222,7 @@ mod tests {
         let controller = dir.path().join("acme-api/app/Http/Controllers/UserController.php");
         let good = Edit { path: "app/Http/Controllers/UserController.php".into(), find: "return view('dashboard');".into(), replace: "return view('dashboard', ['team' => 1]);".into() };
         let stale = Edit { path: "routes/web.php".into(), find: "Route::post".into(), replace: "x".into() };
-        assert_eq!(folder.apply(&[good.clone(), stale], "sh-1").unwrap_err(), "A file has changed since, so nothing was written.");
+        assert_eq!(folder.apply(&[good.clone(), stale], "sh-1").unwrap_err().why, "A file has changed since, so nothing was written.");
         assert!(fs::read_to_string(&controller).unwrap().contains("return view('dashboard');"), "nothing written when one edit can't be");
         let new_file = Edit { path: "app/Policies/TeamPolicy.php".into(), find: String::new(), replace: "<?php\n".into() };
         let applied = folder.apply(&[good, new_file], "sh-2").unwrap();
@@ -1988,7 +2230,7 @@ mod tests {
         assert!(fs::read_to_string(&controller).unwrap().contains("['team' => 1]"));
         assert_eq!(fs::read_to_string(dir.path().join("acme-api/app/Policies/TeamPolicy.php")).unwrap(), "<?php\n");
         let again = Edit { path: "app/Policies/TeamPolicy.php".into(), find: String::new(), replace: "x".into() };
-        assert!(folder.apply(&[again], "sh-3").unwrap_err().contains("already exists"));
+        assert!(folder.apply(&[again], "sh-3").unwrap_err().why.contains("already exists"));
         assert!(fs::read_dir(controller.parent().unwrap()).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with(".echoledger-")), "no temporary file left");
     }
 
@@ -1997,10 +2239,10 @@ mod tests {
         let (dir, folder) = project();
         fs::write(dir.path().join("acme-api/README.md"), "a\na\n").unwrap();
         let twice = Edit { path: "README.md".into(), find: "a".into(), replace: "b".into() };
-        assert!(folder.apply(&[twice], "sh-1").unwrap_err().contains("more than once"));
+        assert!(folder.apply(&[twice], "sh-1").unwrap_err().why.contains("more than once"));
         for path in [".env", "../outside.txt", "/etc/hosts"] {
             let edit = Edit { path: path.into(), find: String::new(), replace: "x".into() };
-            assert!(folder.apply(&[edit], "sh-1").unwrap_err().contains("outside the project folder"), "{path}");
+            assert!(folder.apply(&[edit], "sh-1").unwrap_err().why.contains("outside the project folder"), "{path}");
         }
         assert_eq!(fs::read_to_string(dir.path().join("acme-api/.env")).unwrap(), "DB_PASSWORD=SECRET");
         assert!(folder.apply(&[], "sh-1").is_err());

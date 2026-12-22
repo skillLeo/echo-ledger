@@ -717,6 +717,24 @@ describe("the screen help panel", () => {
     expect(screen.queryByText("When a look sends your files, it uses one Go deeper.")).toBeNull();
   });
 
+  it("a plan without the project folder: its line with See plans, said once, never \"No Go deeper left\"", () => {
+    const refused = answersReducer(NO_ANSWERS, { type: "screen_error", code: "folder_locked", message: "Connect project folder isn't in your plan.", retry: false, suggestion_id: null } as never);
+    // The look's own error says it, with See plans: the folder row doesn't say it again.
+    let a = panel({ folderShown: true, answers: refused, state: { ...ON, folder: FOLDER, files_off: true, folder_locked: true } });
+    expect(screen.getAllByText("Connect project folder isn't in your plan.")).toHaveLength(1);
+    expect(screen.queryByText("No Go deeper left: looks go without your files.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "See plans" }));
+    expect(a.onPlans).toHaveBeenCalledTimes(1);
+    cleanup();
+    // Later looks: the folder row keeps the plan's line.
+    a = panel({ folderShown: true, state: { ...ON, folder: FOLDER, files_off: true, folder_locked: true } });
+    expect(screen.getAllByText("Connect project folder isn't in your plan.")).toHaveLength(1);
+    expect(screen.queryByText("No Go deeper left: looks go without your files.")).toBeNull();
+    expect(screen.queryByText("When a look sends your files, it uses one Go deeper.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "See plans" }));
+    expect(a.onPlans).toHaveBeenCalledTimes(1);
+  });
+
   it("the project folder: connect, search, pin a file for the next question; Business only", () => {
     let a = panel({ folderShown: true });
     fireEvent.click(screen.getByRole("button", { name: "Connect project folder" }));
@@ -754,6 +772,7 @@ describe("the screen help panel", () => {
       "Screen help couldn't answer this time. Try again.", "Screen help couldn't help with this one.", "Screen help isn't in your plan.",
       "That app is kept out of screens, so screen help can't look at it.", "Screen help can't use that window. Pick another one.",
       "A file has changed since, so nothing was written.", "The text to change is in a file more than once, so nothing was written.",
+      "A file is read-only, so nothing was written.", "Some new files couldn't be removed: :files. Remove these if you don't want them.",
       "That picture couldn't be read. Press Look at screen to take a new one.", "Press Look at screen to send the window.",
       "You've used this month's screen looks.", "Ask a question or pick a window first.", ...Object.values(SCREEN_CODES).map((c) => c.line),
       ...SHEET_LINES, ONE_LINE, "Turn on screen help?", "Looks at: :window", "Change", "Change what screen help looks at", "Pick a window", "Looked at: :window",
