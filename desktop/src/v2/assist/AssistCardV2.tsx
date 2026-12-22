@@ -61,17 +61,6 @@ export function modelLine(model: string | null): string | null {
   return t("Model: :name", { name: model });
 }
 
-/** The room ⋯ keeps from the card's edges, in px (--el-space-8). */
-const MENU_EDGE = 8;
-
-/** Where ⋯ opens (pure), in px from the card's top: null under its button (`under`, the stylesheet's place) when its
- * whole `height` fits above the card's bottom edge; else moved up just enough to end there, over the bar as a native
- * menu does, but never above the card's top edge. The rows are tight enough that the smallest card holds it whole. */
-export function menuTop(height: number, card: number, under: number, edge: number): number | null {
-  if (under + height <= card - edge) return null;
-  return Math.max(edge, card - edge - height);
-}
-
 /** Card v2's three styles, as the relay names them: Professional is the full answer. */
 const STYLES: readonly { level: HintLevel; words: () => string }[] = [
   { level: "natural", words: () => t("Natural") },
@@ -230,25 +219,6 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
     });
     return () => actions.registerEscape?.(null);
   }, [actions.registerEscape]);
-  // ⋯ whole in its window, never a scroll: under its button, or moved up as far as it needs (menuTop); again when the
-  // window is resized while it is open.
-  useLayoutEffect(() => {
-    const el = menuEl.current;
-    if (!el) return;
-    const place = () => {
-      el.style.insetBlockStart = "";
-      el.style.maxBlockSize = "";
-      const card = el.offsetParent as HTMLElement | null;
-      if (!card) return;
-      const top = menuTop(el.scrollHeight + el.offsetHeight - el.clientHeight, card.clientHeight, el.offsetTop, MENU_EDGE);
-      if (top == null) return;
-      el.style.insetBlockStart = `${top}px`;
-      el.style.maxBlockSize = `${card.clientHeight - MENU_EDGE - top}px`;
-    };
-    place();
-    window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
-  });
   const arrows = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Home" && e.key !== "End") return;
     const items = [...(menuEl.current?.querySelectorAll<HTMLElement>("[role^=menuitem]:not([disabled])") ?? [])];

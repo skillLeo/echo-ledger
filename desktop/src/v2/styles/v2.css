@@ -1451,20 +1451,13 @@ button.el-step__head { cursor: pointer; }
 .el-assist__key { background: color-mix(in srgb, var(--el-role-accent-default) 22%, var(--el-role-bg-overlay)); color: inherit; border-radius: var(--el-radius-sm); padding-inline: var(--el-space-2); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .el-assist__chips { align-items: center; }
 .el-assist__chips > .el-assist__help { margin-inline-start: auto; }
-/* ⋯ opens over the card under its header (never pushing the row out of the window), whole: see its rows below. */
+/* ⋯ opens over the card under its header (never pushing the row out of the window), and scrolls when the window is short. */
 .el-assist__menu--v2 {
   position: absolute; z-index: var(--el-layer-menu); inset-inline-end: var(--el-space-48); inset-block-start: calc(var(--el-space-8) + var(--el-component-button-height) + var(--el-space-2));
   inline-size: max-content; min-inline-size: calc(var(--el-space-64) * 3); max-inline-size: calc(100% - var(--el-space-16));
   max-block-size: calc(100% - var(--el-space-8) * 2 - var(--el-component-button-height) - var(--el-space-4)); overflow-y: auto;
   flex-direction: column; flex-wrap: nowrap; gap: 0; padding: var(--el-space-4);
   background: var(--el-role-bg-overlay); border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-lg); box-shadow: var(--el-shadow-2);
-}
-/* Its rows tighter than a button's, as a native menu's, so every item fits under ⋯ in the card as it opens; a short card
-   (to --el-breakpoint-short) tightens them once more and ⋯ moves up over the bar as far as it needs (AssistCardV2's
-   menuTop): whole in the smallest card too, never a scroll. */
-.el-assist__menu--v2 > .el-assist__item { min-block-size: var(--el-space-32); }
-@container assist-card (max-height: 400px) {
-  .el-assist__menu--v2 > .el-assist__item { min-block-size: calc(var(--el-space-24) + var(--el-space-4)); }
 }
 .el-assist__item { display: flex; align-items: center; gap: var(--el-space-8); min-block-size: var(--el-component-button-height); padding: 0 var(--el-space-8); border: 0; border-radius: var(--el-radius-sm); background: transparent; color: var(--el-role-text-primary); font: inherit; text-align: start; cursor: pointer; }
 .el-assist__item:hover:not(:disabled) { background: var(--el-role-bg-subtle); }
