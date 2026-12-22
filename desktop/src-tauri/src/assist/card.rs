@@ -519,7 +519,7 @@ mod tests {
         let off = RelayError { retry: false, ..error("budget_exhausted") };
         assert_eq!(relay_message(&ServerMessage::Error(off), None).unwrap()["message"], crate::words::old_name_now("Suggestions are off: this month's Live Assist time is used up. Captions go on."));
         // With ca_names, the new name (written so: words::named gives the old one without it).
-        assert_eq!(crate::assist::stop::named(&error_sentence("captions_off", false), true), "Live captions are off on this server, so Live Assist can't hear the call.", "the flag is off in tests");
+        assert_eq!(crate::assist::stop::named(&error_sentence("captions_off", false), true), crate::words::old_name_now("Live captions are off on this server, so Live Assist can't hear the call."), "the name as the flag is in tests");
         assert!(include_str!("card.rs").contains("\"captions_off\" => \"Live captions are off on this server, so Call Assistant can't hear the call.\","));
         assert_eq!(relay_message(&ServerMessage::TokenRefreshed { expires_at: "x".into() }, None), None);
         assert_eq!(relay_message(&ServerMessage::Unknown, None), None);
