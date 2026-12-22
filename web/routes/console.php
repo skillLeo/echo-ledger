@@ -63,6 +63,10 @@ Schedule::command('echoledger:health --report --web')->everyFiveMinutes()->witho
 // Since QA-H10: the scheduler's heartbeat for /healthz, and the outside dead-man's switch when HEALTHCHECK_PING_URL is set.
 Schedule::command('echoledger:heartbeat')->everyMinute();
 
+// Since QA-H10: the deploy preflight every hour, run as the workers run; a check that still fails a minute later goes to
+// the error alerts (at once when what fails changes, else once a day) and so does "passes again" (Preflight --report).
+Schedule::command('echoledger:preflight --report')->hourlyAt(45)->withoutOverlapping(10)->runInBackground();
+
 // Since QA-H01: the nightly backup, the database and (to an off-site target) the recordings (docs/ADMIN_GUIDE.md "Backups").
 Schedule::command('echoledger:backup')->dailyAt('02:00')->timezone('Asia/Karachi')->withoutOverlapping(720)->runInBackground();
 

@@ -653,6 +653,10 @@ Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
   the recordings too (see "Backups" below).
 - `php artisan echoledger:heartbeat` every minute: marks the scheduler alive for `/healthz` and pings
   `HEALTHCHECK_PING_URL` when it is set (see "Uptime and error alerts" below).
+- `php artisan echoledger:preflight --report` every hour at :45 (since 2.3): the checks of "Before turning on flags"
+  (section 7e), run as the workers run. A check that still fails a minute later goes to the error alerts with its line:
+  at once when what fails changes, once a day while the same checks fail, and "Preflight passes again" once they all
+  pass. The log gets only the failing checks' names. With no alert address set, nothing is sent.
 
 ## 7b. Retention and storage (since 2.2.0)
 
@@ -786,7 +790,8 @@ Owner steps (UptimeRobot, free: 50 monitors, a check every 5 minutes):
 
 ### Error alerts
 
-An error the app reports (a 500), a queued job that failed for good, and a backup that did not finish go to:
+An error the app reports (a 500), a queued job that failed for good, a backup that did not finish and a preflight check
+that fails (the hourly run, section 7e) go to:
 
 - `ERROR_ALERT_WEBHOOK_URL`: a webhook. Easiest on a phone: install the free **ntfy** app, subscribe to a long random
   topic name (for example `echoledger-` and 20 random letters; anyone who knows the name can read it), and set
@@ -822,7 +827,8 @@ cd /var/www/echoledger/web && sudo -u www-data php artisan echoledger:preflight
 ```
 
 It prints one line per check, `OK` or `MISSING` with what to do, and ends with `Ready` (exit 0) or `Not ready`
-(exit 1), so a deploy script can stop there. It says whether a key is set, never the key itself, and never prints a
+(exit 1), so a deploy script can stop there. The scheduler also runs it every hour with `--report`, which sends a check
+that fails to the error alerts (section 7d), so a server that stops being ready between deploys says so. It says whether a key is set, never the key itself, and never prints a
 file's contents. A check that can't run (the database or the cache not answering) says "could not be checked"; the log
 gets only the kind of error.
 
