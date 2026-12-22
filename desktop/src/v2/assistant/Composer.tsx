@@ -144,7 +144,10 @@ export function RecordingBar({ recording, longest, busy, onCancel, onSend, answe
   }, [answer]);
   return (
     <>
-      <Button variant="quiet" icon={Icons.CloseIcon} aria-label={answer ? t("Cancel") : t("Cancel the voice note")} disabled={busy} onClick={onCancel} />
+      {/* An answer's bar says its two words, Cancel and Done: nothing in it is a voice note. */}
+      {answer
+        ? <Button variant="quiet" size="sm" disabled={busy} onClick={onCancel}>{t("Cancel")}</Button>
+        : <Button variant="quiet" icon={Icons.CloseIcon} aria-label={t("Cancel the voice note")} disabled={busy} onClick={onCancel} />}
       <span className="el-box__recording">
         <span className="el-box__dot" aria-hidden="true" />
         {/* A timer: read when asked, not every second; the times in their own order in Urdu too. */}
@@ -154,8 +157,9 @@ export function RecordingBar({ recording, longest, busy, onCancel, onSend, answe
         <LevelBars level={recording.level} />
       </span>
       {/* An answer's words take a moment to read: the button says so while it waits. */}
-      <Button ref={done} variant="primary" icon={answer ? Icons.CheckIcon : Icons.SendIcon} directional={!answer} loading={busy} onClick={onSend}
-        aria-label={answer ? (busy ? t("Reading your answer…") : t("Done")) : t("Send the voice note")} />
+      {answer
+        ? <Button ref={done} variant="primary" size="sm" icon={Icons.CheckIcon} loading={busy} loadingLabel={t("Reading your answer…")} onClick={onSend}>{t("Done")}</Button>
+        : <Button variant="primary" icon={Icons.SendIcon} directional loading={busy} onClick={onSend} aria-label={t("Send the voice note")} />}
     </>
   );
 }

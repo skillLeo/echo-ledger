@@ -111,6 +111,8 @@
   background: transparent; border: 0; outline: none;
 }
 .el-box__field::placeholder { color: var(--el-role-text-secondary); }
+/* A quick answer's bar: Cancel, the time and Done (worded buttons) on one middle line. */
+.el-box__input--recording { align-items: center; }
 .el-box__recording { flex: 1; display: flex; align-items: center; gap: var(--el-space-12); min-block-size: var(--el-component-field-height); padding-inline: var(--el-space-8); }
 .el-box__dot { inline-size: var(--el-space-8); block-size: var(--el-space-8); border-radius: var(--el-radius-full); background: var(--el-role-record-default); }
 /* The microphone's level: five small bars, the middle tallest, lit from the first as it hears (a meter, not progress). */

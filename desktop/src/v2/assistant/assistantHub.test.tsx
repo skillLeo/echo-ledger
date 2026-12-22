@@ -585,7 +585,11 @@ describe("Get ready's details", () => {
     check.unmount();
     // The bar names an answer: its words come back, no voice note is kept.
     expect(within(row).getByRole("timer")).toHaveAccessibleName("Recording your answer, 0:00");
-    expect(within(row).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    // Its two buttons say their words (Cancel, Done), never a voice note.
+    expect(within(row).getByRole("button", { name: "Cancel" })).toHaveTextContent("Cancel");
+    expect(done).toHaveTextContent("Done");
+    expect(row.textContent).not.toMatch(/voice note/i);
+    for (const b of within(row).getAllByRole("button")) expect(b.getAttribute("aria-label") ?? "").not.toMatch(/voice note/i);
     expect(within(row).queryByRole("button", { name: "Send the voice note" })).toBeNull();
     expect(within(row).queryByRole("textbox")).toBeNull();
     // The other questions' microphones wait, and the page stays while it records: its words would be lost.
