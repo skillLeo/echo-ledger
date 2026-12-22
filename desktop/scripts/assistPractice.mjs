@@ -2,17 +2,17 @@
 // 8" with Next question at its end, the question, its hint held back until the person has answered), the same once they
 // have ("answered": the hint shows), Practice done (Practice again, Close), stopped with this month's Practice time used
 // up (Close only) and parked after the server ended it (Practice again, Close), each end with a short log (what went
-// well, the pace); card v2 and the card before it,
-// English and Urdu (right to left), light and dark, into the folder given (default
+// well, the pace); card v2 with the launch's flags (the card before it is a hidden fallback, without pictures), English
+// and Urdu (right to left), light and dark, into the folder given (default
 // docs/design/screens/desktop/assist-practice/<name>.png). The run fails when a state's words or buttons are missing.
-//   node scripts/assistPractice.mjs [out-dir]        (CARDS=v2 takes card v2's alone; ONLY=budget,parked takes those states)
+//   node scripts/assistPractice.mjs [out-dir]     (ONLY=budget,parked takes those states)
 import { createServer } from "vite";
 import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.argv[2] ? resolve(process.argv[2]) : join(desktop, "..", "docs", "design", "screens", "desktop", "assist-practice");
@@ -27,8 +27,7 @@ const browser = await chromium.launch();
 await mkdir(out, { recursive: true });
 const problems = [];
 try {
-  // CARDS=v2 takes card v2's alone.
-  for (const card of process.env.CARDS ? process.env.CARDS.split(",") : ["v2", "v1"]) {
+  for (const card of ["v2"]) {
     for (const lang of ["en", "ur"]) {
       for (const theme of ["light", "dark"]) {
         for (const state of ["question", "answered", "done", "budget", "parked"]) {
@@ -37,7 +36,7 @@ try {
           const name = `practice-${card}-${lang}-${theme}-${state}`;
           const page = await browser.newPage({ viewport: { width: 560, height: 440 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
           const urdu = lang === "ur" ? ",v21_urdu&lang=ur&applang=ur" : "";
-          const flags = `${FLAGS},ca_names${card === "v2" ? ",ca_card_v2" : ""}`;
+          const flags = `${FLAGS},${LAUNCH_FLAGS}`;
           await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-practice&theme=${theme}&uiflags=${flags}${urdu}${state === "done" ? "&done=1" : state === "answered" ? "&answered=1" : state === "budget" || state === "parked" ? `&stopped=${state}` : ""}`);
           const area = page.locator(`[data-testid=practice-${ended ? "done" : "question"}]`).first();
           await area.waitFor({ timeout: 60_000 });

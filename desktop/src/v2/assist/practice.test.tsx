@@ -29,7 +29,7 @@ vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).
 
 const catalogue = ur as Record<string, string>;
 const play = (messages: readonly AssistMessage[], from: CardState = EMPTY_CARD) => messages.reduce(cardReducer, from);
-const STARTED = { type: "started", session_id: "as-p", practice: true, mode: "fast", allowed_modes: ["fast"], meeting_type: "interview", prep_id: "pr1", title: "Mehran Foods" } as unknown as AssistMessage;
+const STARTED = { type: "started", session_id: "as-p", practice: true, mode: "fast", allowed_modes: ["fast"], meeting_type: "interview", prep_id: "pr1", title: "Kestrel Foods" } as unknown as AssistMessage;
 /** A relay that takes the beginner practice: its ready lists `prep` and `practice_feedback`. */
 const READY = { type: "ready", session_id: "as-p", mode: "fast", requested_mode: "fast", allowed_modes: ["fast"], resumed: false, practice: true, meeting_type: "interview",
   features: ["prep", "prepared", "practice_feedback"] } as AssistMessage;
@@ -193,7 +193,7 @@ describe("the practice card", () => {
     unmount();
     render(<PracticeCard state={play([STARTED, READY])} muted={false} actions={actions()} />);
     expect(screen.getByRole("radio", { name: "Tough" })).toBeChecked();
-    expect(screen.getByTestId("practice-session")).toHaveTextContent("Practice · Mehran Foods");
+    expect(screen.getByTestId("practice-session")).toHaveTextContent("Practice · Kestrel Foods");
   });
 
   it("the question as text with Repeat, Explain in Urdu and the voice; listening with its time; no score", () => {
@@ -492,14 +492,14 @@ describe("the practice card", () => {
       const state = play([STARTED, READY, question(1, "Tell me about yourself."), { type: "practice_done", asked: 1 }, { type: "ended", reason: "practice_done" } as AssistMessage]);
       render(<PracticeCard state={state} muted={false} actions={actions()} />);
       const scroll = screen.getByTestId("practice-done").closest(".el-assist__scroll") as HTMLElement;
-      expect(scroll).toHaveClass("el-practice__scroll--below");
-      expect(scroll).not.toHaveClass("el-practice__scroll--above");
+      expect(scroll).toHaveAttribute("data-more-below");
+      expect(scroll).not.toHaveAttribute("data-more-above");
       act(() => {
         scroll.scrollTop = 300;
         fireEvent.scroll(scroll);
       });
-      expect(scroll).toHaveClass("el-practice__scroll--above");
-      expect(scroll).not.toHaveClass("el-practice__scroll--below");
+      expect(scroll).toHaveAttribute("data-more-above");
+      expect(scroll).not.toHaveAttribute("data-more-below");
     } finally {
       for (const name of ["scrollHeight", "clientHeight"] as const) delete (HTMLElement.prototype as Partial<Record<typeof name, number>>)[name];
     }

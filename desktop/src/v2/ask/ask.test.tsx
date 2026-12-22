@@ -8,7 +8,7 @@ import { AskV2, OFFLINE, TRY_AGAIN, askFailureWords, citationValue } from "./Ask
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
-const PROJECTS = [{ id: "c1", name: "Qureshi Textiles" }, { id: "c2", name: "Mehran Foods" }];
+const PROJECTS = [{ id: "c1", name: "Qureshi Textiles" }, { id: "c2", name: "Kestrel Foods" }];
 const ANSWER = {
   data: {
     answer: "Bilal agreed to 40% in advance and the balance against the bill of lading.",
@@ -48,7 +48,7 @@ describe("Ask v2 (as on the phone)", () => {
     const p = props();
     render(<AskV2 projects={PROJECTS} {...p} />);
     fireEvent.click(screen.getByRole("combobox", { name: /Ask about/ }));
-    fireEvent.click(screen.getByRole("option", { name: "Mehran Foods" }));
+    fireEvent.click(screen.getByRole("option", { name: "Kestrel Foods" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Your question" }), { target: { value: "What did Bilal agree on payment?" } });
     fireEvent.click(screen.getByRole("radio", { name: "Roman Urdu" }));
     fireEvent.click(screen.getByRole("button", { name: "Ask" }));
@@ -97,7 +97,7 @@ describe("Ask v2 (as on the phone)", () => {
     await act(flushAsync);
     expect(screen.getByText(ANSWER.data.answer)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("combobox", { name: /Ask about/ }));
-    fireEvent.click(screen.getByRole("option", { name: "Mehran Foods" }));
+    fireEvent.click(screen.getByRole("option", { name: "Kestrel Foods" }));
     expect(screen.queryByText(ANSWER.data.answer)).toBeNull();
     expect(screen.getByRole("region", { name: "Ask your recordings" })).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Your question" })).toHaveValue("When is the delivery?");

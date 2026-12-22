@@ -1,8 +1,8 @@
-// Live Assist in one click during a call: the Live Assist button on a call's pill (closed; the pointer resting on it,
+// The Call Assistant in one click during a call: its button on a call's pill (closed; the pointer resting on it,
 // which opens nothing; the controls opened from the face, in its place; a click that started nothing, its line under
-// the pill) and in the captions' header, in English and Urdu windows, light and dark; and the card the
-// moment Live Assist turns on, before the relay is ready and with nothing heard (Listening…, Connecting, Help me now),
-// light and dark.
+// the pill) and in the captions' header, in English and Urdu windows, light and dark; and the card the moment it turns
+// on, before the relay is ready and with nothing heard (Listening…, Connecting, Help me now), light and dark. With the
+// launch's flags (cases.mjs FLAGS): the new name, its headset and card v2.
 // Each picture is the window alone, at the size the core gives it, into the folder given (default
 // docs/design/screens/desktop/assist-one-click/<name>.png). The run fails when a button is missing, cut, not in its
 // language, or moves when the controls open.
@@ -13,7 +13,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.argv[2] ? resolve(process.argv[2]) : join(desktop, "..", "docs", "design", "screens", "desktop", "assist-one-click");
@@ -26,12 +26,12 @@ const base = server.resolvedUrls.local[0];
 const browser = await chromium.launch();
 await mkdir(out, { recursive: true });
 const problems = [];
-const word = (lang) => (lang === "ur" ? UR["Live Assist"] : "Live Assist");
+const word = (lang) => (lang === "ur" ? UR["Call Assistant"] : "Call Assistant");
 try {
   for (const lang of ["en", "ur"]) {
     for (const theme of ["light", "dark"]) {
       const page = await browser.newPage({ viewport: { width: 1200, height: 1100 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
-      await page.goto(`${base}scripts/screens/index.html?screen=controls&theme=${theme}&uiflags=${FLAGS}&assist=on${lang === "ur" ? "&applang=ur" : ""}`);
+      await page.goto(`${base}scripts/screens/index.html?screen=controls&theme=${theme}&uiflags=${FLAGS},${LAUNCH_FLAGS}&assist=on${lang === "ur" ? "&applang=ur" : ""}`);
       const pill = page.locator("[data-testid=recording-pill-v2]").first();
       await pill.waitFor({ timeout: 60_000 });
       // The pill window closed, as the core sizes it (overlay::PILL_SIZE, 352 x 84).
@@ -133,7 +133,7 @@ try {
   // No face says a word cut short, in any picture: its text never ends in an ellipsis, and nothing in it overflows.
   for (const lang of ["en", "ur"]) {
     const page = await browser.newPage({ viewport: { width: 1200, height: 1100 }, reducedMotion: "reduce", deviceScaleFactor: 1 });
-    await page.goto(`${base}scripts/screens/index.html?screen=controls&uiflags=${FLAGS}&assist=on${lang === "ur" ? "&applang=ur" : ""}`);
+    await page.goto(`${base}scripts/screens/index.html?screen=controls&uiflags=${FLAGS},${LAUNCH_FLAGS}&assist=on${lang === "ur" ? "&applang=ur" : ""}`);
     await page.locator("[data-testid=recording-pill-v2]").first().waitFor({ timeout: 60_000 });
     await page.evaluate(() => document.fonts.ready);
     for (const [step, emit] of [["name", null], ["no-sound", ["capture:far_side", { silent: true, seconds: 30 }]]]) {
@@ -154,7 +154,7 @@ try {
       const name = `card-${lang}-${theme}-${ready ? "listening" : "connecting"}`;
       const page = await browser.newPage({ viewport: { width: 560, height: 440 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
       const urdu = lang === "ur" ? ",v21_urdu&lang=ur&applang=ur" : "";
-      await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-listening&theme=${theme}&uiflags=${FLAGS}${urdu}${ready ? "&ready=1" : ""}`);
+      await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-listening&theme=${theme}&uiflags=${FLAGS},${LAUNCH_FLAGS}${urdu}${ready ? "&ready=1" : ""}`);
       const card = page.locator("[data-testid=assist-card]").first();
       await card.waitFor({ timeout: 60_000 });
       await page.evaluate(() => document.fonts.ready);

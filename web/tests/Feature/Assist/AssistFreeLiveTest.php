@@ -21,7 +21,12 @@ uses(ApiClient::class);
  * card hears the minutes left and the month's total at the start and with every token.
  */
 
-beforeEach(fn () => assistRelaySetUp());
+beforeEach(function (): void {
+    assistRelaySetUp();
+    // A running session's time counts from its start to now: with the clock stopped, a start reads its whole allowance
+    // even when a second ticks over during the request.
+    $this->freezeTime();
+});
 
 /** What [$sessionId] cost, as the relay reports a suggestion. */
 function freeLiveSpend(AssistSession|string $session, float $usd, string $id): void

@@ -22,6 +22,7 @@ import type { AfterCallState, SmartFolder, UploadItem } from "../../src/lib/ipc"
 import conf from "../../src-tauri/tauri.conf.json";
 import { applyTitlebar, applyWinTitlebar, titlebarMode, watchTitlebar } from "../../src/lib/titlebar";
 import { assistantName } from "../../src/lib/assistantName";
+import { preloadArabicScriptFonts } from "../../src/lib/fonts";
 import urCatalogue from "../../src/i18n/ur.json";
 
 const params = new URLSearchParams(location.search);
@@ -125,7 +126,7 @@ const opened = screen === "library-backup" ? "r2" : "r5";
 // `&untitled=1`: the opened recording has no title (D-031: it is called Recording everywhere).
 const UNTITLED = params.get("untitled") === "1" ? ITEMS.map((i) => (i.id === opened ? { ...i, title: null, title_auto: false } : i)) : ITEMS;
 // `&callrules=1`: the first call's caller is known (its window named him), for "Always for <name>" (contract 2.0.0-w).
-const CALLED = params.get("callrules") === "1" ? UNTITLED.map((i) => (i.id === "r1" ? { ...i, caller: { name: "Bilal Qureshi", number: null, source: "window_title" } } : i)) : UNTITLED;
+const CALLED = params.get("callrules") === "1" ? UNTITLED.map((i) => (i.id === "r1" ? { ...i, caller: { name: "Bilal Usmani", number: null, source: "window_title" } } : i)) : UNTITLED;
 // `&inperson=1` (REC-02): Record now's recording in the room is in the list (Source other: the Recordings tab), and one
 // records once `window.startInPerson()` is called ("Recording · in person · 1:40"): after the window has its design, which
 // a recording at the start would hold back (useUiFlags).
@@ -631,6 +632,11 @@ const commands: Record<string, (args: Args) => unknown> = {
   // What the core chose: the Zoom call earlier today, not recorded because its switch is off, not the filter (D-014).
   mic_last_not_recorded: () => ({ user: makeMicUser({ name: "zoom.us", app: "zoom", site: null, decision: "ignored", reason: "app_off" }), at: new Date(new Date().setHours(9, 40, 0, 0)).toISOString() }),
   translate_apps: () => [{ pid: 4242, name: "Valorant" }, { pid: 77, name: "Chrome" }],
+  // As the core answers: a Mac new enough for Live Translate (14.2 and later), so Tools' overview says what it does as
+  // its own page does; "&translate=unsupported" an older one (its requirement as the state); the Free plan without it
+  // (the plan that has it on its tag).
+  live_translate_status: () => (params.get("translate") === "unsupported" ? { available: false, reason: "platform" }
+    : free ? { available: false, reason: "plan" } : { available: true, reason: null }),
   // "&translate=ended": a Live Translate session that ended on its own (core batch 5), its reason in the notice.
   translate_status: () => params.get("translate") === "ended"
     ? { mode: "game", app: "Valorant", locked: true, hidden: false, status: "ended", notice: null, partial: "", original: "", text: "" }
@@ -889,11 +895,11 @@ if (params.get("assistant") === "1") {
     id: "i", section: "job", kind: "text", name: null, mime: null, size_bytes: null, pages: null, duration_ms: null, library_file_id: null, language: null,
     status: "ready", error: null, edited: null, position: 0, text: null, ...over,
   });
-  const english = "Weekly call with Bilal at Mehran Foods. Guest checkout is due Friday; payments wait for the API keys.";
-  const result = { summary: urdu ? "مہران فوڈز کے بلال کے ساتھ ہفتہ وار کال۔ گیسٹ چیک آؤٹ جمعہ تک دینا ہے؛ پیمنٹس API کیز کے انتظار میں ہیں۔" : english, summary_en: english };
+  const english = "Weekly call with Bilal at Kestrel Foods. Guest checkout is due Friday; payments wait for the API keys.";
+  const result = { summary: urdu ? "کیسٹرل فوڈز کے بلال کے ساتھ ہفتہ وار کال۔ گیسٹ چیک آؤٹ جمعہ تک دینا ہے؛ پیمنٹس API کیز کے انتظار میں ہیں۔" : english, summary_en: english };
   const PREPS: Record<string, Record<string, unknown>> = {
     "p-int": {
-      ...base, id: "p-int", meeting_type: "interview", title: "Frontend developer", company: "Systems Ltd", scheduled_at: iso(26 * 3600_000), status: "armed",
+      ...base, id: "p-int", meeting_type: "interview", title: "Frontend developer", company: "Kestrel Labs", scheduled_at: iso(26 * 3600_000), status: "armed",
       items: [
         item({ id: "a1", section: "job", text: "Frontend developer (React). 2+ years. Lahore, on site. Testing with Jest. Good English." }),
         item({ id: "a2", section: "cv", kind: "file", name: "Ayesha Khan CV.pdf", mime: "application/pdf", pages: 2, library_file_id: "cv1" }),
@@ -901,7 +907,7 @@ if (params.get("assistant") === "1") {
       ],
     },
     "p-client": {
-      ...base, id: "p-client", meeting_type: "existing_client", title: "Mehran Foods weekly", counterpart: "Bilal Qureshi", scheduled_at: iso(3 * 3600_000),
+      ...base, id: "p-client", meeting_type: "existing_client", title: "Kestrel Foods weekly", counterpart: "Bilal Usmani", scheduled_at: iso(3 * 3600_000),
       // "&voicewords=1": a server that reads a spoken answer's words without keeping a voice note (the quick questions' mic).
       limits: params.get("voicewords") === "1" || params.get("voicewords") === "off" ? { voice_words: true } : null,
       items: [
@@ -1010,6 +1016,8 @@ if (inPersonNow) {
 }
 
 async function render() {
+  // The Urdu and Arabic faces before the first picture, as the card's window does (src/lib/fonts.ts).
+  void preloadArabicScriptFonts();
   const root = ReactDOM.createRoot(document.getElementById("root")!);
   if (!controls) {
     const { default: MainApp } = await import("../../src/views/main/MainApp");
@@ -1063,8 +1071,15 @@ async function render() {
   if (screen === "controls-assist-v2") {
     // CA-A2: the Call Assistant's card v2 (with ca_card_v2 in uiflags) mid-call: the session in its header, the question,
     // the answer with its key words tinted, the row. "&older=1" has two earlier answers folded; "&menu=1" opens ⋯;
-    // "&lang=ur": the main window keeps Urdu.
+    // "&lang=ur": the main window keeps Urdu. V23-33 (with ca_phone_view in uiflags): "&phone=takes" a relay that takes
+    // Show on my phone, "&phone=offered" offered and the phone still to open, "&phone=on" the phone following the call.
     if (params.get("lang") === "ur") localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
+    // With ca_screen_help in uiflags (every Call Assistant flag on: CA_FLAGS_ON=1 node scripts/cardV2.mjs), screen help is
+    // on for the call with the meeting's window picked, as such a call shows the card.
+    if ((params.get("uiflags") ?? "").split(",").includes("ca_screen_help")) {
+      const { OFF_STATE } = await import("../../src/v2/assist/screenHelp/screenHelp");
+      commands.screen_help_state = () => ({ ...OFF_STATE, session_id: "as-1", on: true, supported: true, window: { kind: "meeting", title: "Kestrel Foods call", app: "Google Meet" } });
+    }
     const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
     const { emit } = await import("@tauri-apps/api/event");
     document.documentElement.dataset.window = "assist";
@@ -1080,12 +1095,14 @@ async function render() {
         await emit("assist:visibility", true);
         const messages: unknown[] = [
           { type: "started", session_id: "as-1", practice: false, mode: "balanced", allowed_modes: ["balanced", "fast"], meeting_type: "existing_client",
-            title: "Mehran Foods call", source_app: "google_meet", started_at: new Date(Date.now() - 355_000).toISOString() },
+            title: "Kestrel Foods call", source_app: "google_meet", started_at: new Date(Date.now() - 355_000).toISOString() },
           { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced", "fast"], resumed: false, practice: false,
             meeting_type: "existing_client", thinking: { level: "less", model: "claude-haiku-5-5", first_words_ms: { less: 800, medium: 1500, more: 3000, measured: false } },
-            rewrites: ["regenerate", "shorter", "detailed", "deeper", "translate"] },
+            rewrites: ["regenerate", "shorter", "detailed", "deeper", "translate"], ...(params.get("phone") ? { features: ["me_speaking", "companion"] } : {}) },
           { type: "budget", seconds_left: 14_400, seconds_total: 18_000 },
         ];
+        const phone = params.get("phone");
+        if (phone === "offered" || phone === "on") messages.push({ type: "companion", offered: true, connected: phone === "on" });
         if (params.get("older") === "1") {
           messages.push({ type: "turn", turn_id: "t0", channel: "other", text: "Can you also add export to Excel?", final: true },
             ...answer("s0", "t0", "Sure, that's doable. It's not in this sprint, so I'd add it after ⟦payments⟧. It's about ⟦two days⟧ of work."),
@@ -1251,7 +1268,7 @@ async function render() {
         await emit("assist:visibility", true);
         await emit("assist:message", { type: "stream_starting" });
         if (params.get("then") === "active") {
-          await emit("assist:message", { type: "session_active", session_id: "as-other", practice: false, text: "Another Live Assist session is running.",
+          await emit("assist:message", { type: "session_active", session_id: "as-other", practice: false, text: "Call Assistant is already running for you on another device.",
             action: "End it and start this one", again: { prep_id: null, client_ref: "rec-1", mode: null, practice: false } });
         }
       })();
@@ -1336,7 +1353,7 @@ async function render() {
       canRule: true, ai: false, assessment: false, v2: true, assist: true, prep: null as { id: string; title: string } | null, seconds: 600 };
     const payload = mic === "app" ? { ...base, name: "com.tinyspeck.slackmacgap", app: "Slack", browser: false, mark: "slack" }
       : mic === "meet" ? { ...base, site: "meet.google.com", product: "Google Meet", mark: "google_meet" }
-        : mic === "prep" ? { ...base, site: "meet.google.com", product: "Google Meet", mark: "google_meet", prep: { id: "p1", title: "Mehran Foods call" } }
+        : mic === "prep" ? { ...base, site: "meet.google.com", product: "Google Meet", mark: "google_meet", prep: { id: "p1", title: "Kestrel Foods call" } }
           : mic === "site" || mic === "never" || mic === "never_failed" ? { ...base, site: "claude.ai", ai: true }
             : mic === "exam" ? { ...base, site: "hackerrank.com", assessment: true }
             : { ...base, canRule: false };

@@ -78,7 +78,7 @@ export type RowState = { key: RowStateKey; text: string; tone: "quiet" | "danger
 export const STATE_WORDS: Record<RowStateKey, string> = {
   get audio_only() { return t("Audio only"); },
   get transcribing() { return t("Transcribing…"); },
-  get failed() { return t("Failed · Retry"); },
+  get failed() { return t("Failed · Try again"); },
   get no_audio() { return t("No audio"); },
   get waiting_to_upload() { return t("Waiting to upload"); },
   get waiting() { return t("Waiting"); },

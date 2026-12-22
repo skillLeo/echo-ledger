@@ -18,7 +18,7 @@ vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).
 
 const NOW = new Date(2026, 10, 17, 15, 0);
 const call = (extra: Partial<LibraryItem> = {}, transcript: Partial<NonNullable<LibraryItem["transcript"]>> = {}): LibraryItem => makeItem("bilal", {
-  title: "Bilal Qureshi", started_at: new Date(2026, 10, 17, 11, 42).toISOString(), duration_ms: 3_730_000, language: "ur", screen_count: 0,
+  title: "Bilal Usmani", started_at: new Date(2026, 10, 17, 11, 42).toISOString(), duration_ms: 3_730_000, language: "ur", screen_count: 0,
   transcript: { final_status: "completed", final_transcript_id: "tr-bilal", live_available: false, preview: "Hello", ...transcript },
   ...extra,
 });
@@ -32,7 +32,7 @@ async function open(item: LibraryItem, transcript: TranscriptDetail | null = mak
   if (transcript) respond("transcript_detail", transcript);
   render(<LibraryV2 />);
   await act(flushAsync);
-  fireEvent.click(screen.getByRole("button", { name: "Bilal Qureshi" }));
+  fireEvent.click(screen.getByRole("button", { name: "Bilal Usmani" }));
   await act(flushAsync);
 }
 const toast = () => screen.getByRole("status", { name: "Notifications" });

@@ -32,4 +32,6 @@ export const DESKTOP_OVERRIDES: Readonly<Record<string, string>> = {
     "A verb here (the Live Assist card's Report: tell us about a bad answer, شکایت کریں), where the web's Report is a document (رپورٹ).",
   "Try:":
     "A tip to try here (a practice answer's feedback: یہ آزمائیں), where the web's Try: is a phrasing to say (the report's better answer: یوں کہیں).",
+  ":time total":
+    "The waiting calls' total length (Desktop Urdu D4: مجموعی :time), where the web's کل :time can also be read as yesterday or tomorrow beside the oldest call's date.",
 };

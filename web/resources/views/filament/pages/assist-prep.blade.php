@@ -11,7 +11,10 @@
     $full = $files >= $limits['files'];
     $kindIcon = ['file' => 'heroicon-o-document-text', 'voice' => 'heroicon-o-microphone', 'saved_cv' => 'heroicon-o-identification', 'project' => 'heroicon-o-folder'];
     $clock = fn (int $ms): string => sprintf('%d:%02d', intdiv(intdiv($ms, 1000), 60), intdiv($ms, 1000) % 60);
-    $meta = function (\App\Models\AssistPrepItem $item) use ($clock): string {
+    // A file's size is one isolate in Urdu, so the right-to-left line reads "0.2 MB" as written, never "MB 0.2".
+    $size = fn (int $bytes): string => \App\Support\Translation\IsolatingTranslator::isRtl(app()->getLocale())
+        ? \App\Support\Translation\IsolatingTranslator::isolate(Formats::size($bytes)) : Formats::size($bytes);
+    $meta = function (\App\Models\AssistPrepItem $item) use ($clock, $size): string {
         $parts = [];
         if ($item->kind === 'voice') {
             $parts[] = __('Voice note');
@@ -28,7 +31,7 @@
                 $parts[] = $item->pages === 1 ? __(':n page', ['n' => 1]) : __(':n pages', ['n' => $item->pages]);
             }
             if ($item->size_bytes) {
-                $parts[] = Formats::size((int) $item->size_bytes);
+                $parts[] = $size((int) $item->size_bytes);
             }
         }
         if ($item->edited) {
@@ -175,7 +178,7 @@
                         @elseif (! $hasWords)
                             {{ __('Add something first: type, paste or attach.') }}
                         @else
-                            {{ __(':used of :limit files · PDF, Word, text or a photo, up to :mb MB each', ['used' => $files, 'limit' => $limits['files'], 'mb' => $limits['file_mb']]) }}
+                            {{ __(':used of :limit files · PDF, Word, text or a photo, up to :size each', ['used' => $files, 'limit' => $limits['files'], 'size' => $limits['file_mb'].' MB']) }}
                         @endif
                     </p>
                 </div>

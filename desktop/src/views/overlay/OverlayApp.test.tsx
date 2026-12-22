@@ -6,6 +6,7 @@ import { callsOf, currentWindow, emitEvent, fail, listen, listenerCount, pushCha
 import { makeSettings } from "../../test/fixtures";
 import { language, resetLanguageForTests } from "../../i18n";
 import { KEPT_LANGUAGE_KEY } from "../../i18n/language";
+import { oldNameNow } from "../../test/caFlags";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -153,14 +154,14 @@ describe("caption overlay", () => {
     await renderOverlay();
     await pushChannelMessage({ kind: "status", live: false, recording: true, provider: null, message: "Connecting…" });
     expect(screen.getByText("Connecting…")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
     await pushChannelMessage({ kind: "status", live: false, recording: true, provider: null, message: "Captions paused · reconnecting", retry: true });
     expect(screen.getByText("Captions paused · reconnecting")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(callsOf("retry_captions")).toHaveLength(1));
     await pushChannelMessage({ kind: "status", live: true, recording: true, provider: "assemblyai", message: null });
     expect(screen.queryByText("Captions paused · reconnecting")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 
   it("connecting, reconnecting and unavailable are all calm lines, never the error red", async () => {
@@ -204,11 +205,35 @@ describe("caption overlay", () => {
     }
   });
 
+  it("says who speaks in the main window's language (Urdu: میں, کلائنٹ), for the words still coming too", async () => {
+    localStorage.setItem(KEPT_LANGUAGE_KEY, JSON.stringify({ on: true, account: "ur" }));
+    try {
+      const { container } = await renderOverlay();
+      await waitFor(() => expect(language()).toBe("ur"));
+      // The core names the channels in English (audio/types.rs): the captions say them in the window's words.
+      await pushChannelMessage(final(2, "Client", "Can you send the estimate?"));
+      await pushChannelMessage(final(1, "Me", "Yes, on Monday."));
+      await pushChannelMessage({ kind: "partial", channel: 2, speaker: "Client", text: "One change" });
+      const who = [...container.querySelectorAll(".caption-line .who")].map((w) => w.textContent);
+      expect(who).toEqual(["کلائنٹ", "میں", "کلائنٹ"]);
+    } finally {
+      localStorage.removeItem(KEPT_LANGUAGE_KEY);
+      resetLanguageForTests();
+    }
+  });
+
+  it("the words still coming read in the glass's muted colour, never faded with opacity (about 5:1 in both themes)", () => {
+    const css = readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../../styles.css`, "utf8");
+    const rule = /\n\.caption-line\.partial \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(rule).toMatch(/color: var\(--glass-muted\)/);
+    expect(rule).not.toMatch(/opacity: 0\.[0-7]/);
+  });
+
   it("swallows a failing retry_captions call", async () => {
     fail("retry_captions", "window is gone");
     await renderOverlay();
     await pushChannelMessage({ kind: "status", live: false, recording: true, provider: null, message: "Captions aren't available right now. Your recording is safe.", retry: true });
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(callsOf("retry_captions")).toHaveLength(1));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.getByText("Captions aren't available right now. Your recording is safe.")).toBeInTheDocument();
@@ -901,34 +926,34 @@ describe("the Live Assist button on the captions", () => {
   });
   const onCall = { active: true, mode: "call", language: null, assistButton: true };
 
-  it("is in the captions' header during a call while Live Assist is on for the person: its sparkle and its name, one click", async () => {
+  it("is in the captions' header during a call while Live Assist is on for the person: its headset (never a sparkle) and its name, one click", async () => {
     respond("assist_open", undefined);
     await renderOverlay();
     await emitEvent("overlay:visibility", true);
-    expect(screen.queryByRole("button", { name: "Live Assist" }), "nothing records yet").toBeNull();
+    expect(screen.queryByRole("button", { name: oldNameNow("Live Assist") }), "nothing records yet").toBeNull();
     await emitEvent("recording:state", onCall);
-    const button = screen.getByRole("button", { name: "Live Assist" });
-    expect(button).toHaveTextContent("Live Assist");
-    expect(button.querySelector("svg"), "its sparkle").not.toBeNull();
+    const button = screen.getByRole("button", { name: oldNameNow("Live Assist") });
+    expect(button).toHaveTextContent(oldNameNow("Live Assist"));
+    expect(button.querySelector('svg path[d^="M3 11h3a2 2"]'), "its headset, with either name").not.toBeNull();
     expect(button.closest("[data-hit]"), "it takes the pointer").not.toBeNull();
     expect(button).toHaveAttribute("title", "Get help on this call");
     fireEvent.click(button);
     await waitFor(() => expect(callsOf("assist_open")).toHaveLength(1));
     await emitEvent("recording:state", { ...onCall, assistRunning: true });
-    expect(screen.getByRole("button", { name: "Live Assist" }), "the same words while it runs").toHaveAttribute("title", "Show Live Assist card");
+    expect(screen.getByRole("button", { name: oldNameNow("Live Assist") }), "the same words while it runs").toHaveAttribute("title", oldNameNow("Show Live Assist card"));
   });
 
   it("not for a voice note, nor when Live Assist isn't on for the person, nor once the recording ends", async () => {
     await renderOverlay();
     await emitEvent("overlay:visibility", true);
     await emitEvent("recording:state", { ...onCall, mode: "mic_note" });
-    expect(screen.queryByRole("button", { name: "Live Assist" })).toBeNull();
+    expect(screen.queryByRole("button", { name: oldNameNow("Live Assist") })).toBeNull();
     await emitEvent("recording:state", { ...onCall, assistButton: false });
-    expect(screen.queryByRole("button", { name: "Live Assist" })).toBeNull();
+    expect(screen.queryByRole("button", { name: oldNameNow("Live Assist") })).toBeNull();
     await emitEvent("recording:state", onCall);
-    expect(screen.getByRole("button", { name: "Live Assist" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: oldNameNow("Live Assist") })).toBeInTheDocument();
     await emitEvent("recording:state", { active: false });
-    expect(screen.queryByRole("button", { name: "Live Assist" })).toBeNull();
+    expect(screen.queryByRole("button", { name: oldNameNow("Live Assist") })).toBeNull();
   });
 
   it("a plan without Live Assist says the plan's sentence in the captions; another device's session asks on the card, no line here", async () => {
@@ -937,15 +962,15 @@ describe("the Live Assist button on the captions", () => {
     await renderOverlay();
     await emitEvent("overlay:visibility", true);
     await emitEvent("recording:state", onCall);
-    fireEvent.click(screen.getByRole("button", { name: "Live Assist" }));
+    fireEvent.click(screen.getByRole("button", { name: oldNameNow("Live Assist") }));
     expect(await screen.findByText(sentence)).toBeInTheDocument();
     respondWith("assist_open", () => Promise.reject({ code: "session_active", text: "x", message: "x" }));
-    fireEvent.click(screen.getByRole("button", { name: "Live Assist" }));
+    fireEvent.click(screen.getByRole("button", { name: oldNameNow("Live Assist") }));
     await waitFor(() => expect(screen.queryByText(sentence)).toBeNull());
-    expect(screen.queryByText("Live Assist didn't start")).toBeNull();
+    expect(screen.queryByText(oldNameNow("Live Assist didn't start"))).toBeNull();
     fail("assist_open", "relay unavailable");
-    fireEvent.click(screen.getByRole("button", { name: "Live Assist" }));
-    expect(await screen.findByText("Live Assist didn't start")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: oldNameNow("Live Assist") }));
+    expect(await screen.findByText(oldNameNow("Live Assist didn't start"))).toBeInTheDocument();
   });
 
   it("in Urdu the whole header is Urdu: Live, the captions language and its choices, the tools and Jump to live", async () => {
@@ -1010,12 +1035,12 @@ describe("the Live Assist button on the captions", () => {
     await renderOverlay();
     await emitEvent("overlay:visibility", true);
     await emitEvent("recording:state", onCall);
-    const button = screen.getByRole("button", { name: "Live Assist" });
+    const button = screen.getByRole("button", { name: oldNameNow("Live Assist") });
     expect(button).toHaveAttribute("aria-description", "Get help on this call");
     fireEvent.click(button);
     fireEvent.click(button);
     await waitFor(() => expect(button).toHaveAttribute("aria-busy", "true"));
-    expect(button).toHaveTextContent("Live Assist");
+    expect(button).toHaveTextContent(oldNameNow("Live Assist"));
     expect(callsOf("assist_open"), "a double click starts once").toHaveLength(1);
     await act(async () => { answer(); });
     await waitFor(() => expect(button).not.toHaveAttribute("aria-busy"));
@@ -1037,7 +1062,7 @@ describe("the Live Assist button on the captions", () => {
     expect(button).toHaveAttribute("aria-description", "Starting…");
     expect(button).not.toHaveAttribute("aria-busy");
     await emitEvent("recording:state", { ...onCall, assistRunning: true });
-    expect(button).toHaveAttribute("aria-description", "Show Live Assist card");
+    expect(button).toHaveAttribute("aria-description", oldNameNow("Show Live Assist card"));
   });
 
   it("a refusal is said in Urdu in an Urdu window: the core's plan sentence as it comes, and the app's own line", async () => {
@@ -1049,11 +1074,11 @@ describe("the Live Assist button on the captions", () => {
       await waitFor(() => expect(language()).toBe("ur"));
       await emitEvent("overlay:visibility", true);
       await emitEvent("recording:state", onCall);
-      fireEvent.click(screen.getByRole("button", { name: "لائیو اسسٹ" }));
+      fireEvent.click(screen.getByRole("button", { name: oldNameNow("لائیو اسسٹ") }));
       expect(await screen.findByTestId("caption-assist")).toHaveTextContent(plan);
       fail("assist_open", "relay unavailable");
-      fireEvent.click(screen.getByRole("button", { name: "لائیو اسسٹ" }));
-      await waitFor(() => expect(screen.getByTestId("caption-assist")).toHaveTextContent("لائیو اسسٹ شروع نہیں ہوا"));
+      fireEvent.click(screen.getByRole("button", { name: oldNameNow("لائیو اسسٹ") }));
+      await waitFor(() => expect(screen.getByTestId("caption-assist")).toHaveTextContent(oldNameNow("لائیو اسسٹ شروع نہیں ہوا")));
     } finally {
       localStorage.removeItem(KEPT_LANGUAGE_KEY);
       resetLanguageForTests();
@@ -1067,7 +1092,7 @@ describe("the Live Assist button on the captions", () => {
       await waitFor(() => expect(language()).toBe("ur"));
       await emitEvent("overlay:visibility", true);
       await emitEvent("recording:state", onCall);
-      const button = screen.getByRole("button", { name: "لائیو اسسٹ" });
+      const button = screen.getByRole("button", { name: oldNameNow("لائیو اسسٹ") });
       expect(button.textContent).not.toMatch(/[A-Za-z]/);
       expect(button.getAttribute("title")).not.toMatch(/[A-Za-z]/);
       expect(button.querySelector("[lang=ur]")).not.toBeNull();

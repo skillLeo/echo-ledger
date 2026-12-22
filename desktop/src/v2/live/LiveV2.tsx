@@ -26,8 +26,8 @@ import { unlessStarting } from "../../lib/assistButton";
 /** Live's pages: the overview and each tool's own. */
 export type LivePart = "overview" | "translate" | "dictation" | "captions";
 
-/** The Call Assistant's icon: the headset with its new names, never a sparkle (V23-02). */
-const assistIcon = () => (newNames() ? Icons.HeadsetIcon : Icons.SparkleIcon);
+/** The Call Assistant's icon: the headset, with either name (V23-02); never a sparkle. */
+const assistIcon = () => Icons.HeadsetIcon;
 
 export type LiveV2Props = {
   status: AppStatus;
@@ -73,7 +73,7 @@ function LiveCard({ icon, title, purpose, state, action, onAction, busy, badge, 
   // The Start says which tool it is and what it does: "Start translating", described by its line and its state.
   return (
     <li className="el-live-card" aria-labelledby={id}>
-      <span className="el-live-card__icon" aria-hidden="true"><Icon icon={icon} size="md" /></span>
+      <span className="el-live-card__icon" aria-hidden="true"><Icon icon={icon} size="lg" /></span>
       <span className="el-live-card__text">
         <h2 className="el-body-strong el-live-card__title" id={id} dir="auto">{title}{badge}</h2>
         <span className="el-secondary el-live-card__purpose" id={`${id}-purpose`} dir={lineDir(purpose)}>{purpose}</span>

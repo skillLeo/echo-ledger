@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode, type RefO
 import { Button } from "./Button";
 import { CloseIcon } from "./icons";
 import { lineDir, t } from "../../i18n";
-import { useScrollEdges } from "./scrollEdges";
+import { edgeAttributes, useScrollEdges } from "./scrollEdges";
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -81,7 +81,9 @@ function Panel({ kind, title, description, onClose, closeLabel, actions, childre
   const id = useId();
   const panel = useRef<HTMLDivElement>(null);
   const trap = useFocusTrap(panel, initialFocus);
-  const [body, edges] = useScrollEdges();
+  // A body taller than the dialog scrolls: its edges say where there is more (as the side bar's middle does).
+  const body = useRef<HTMLDivElement>(null);
+  const edges = useScrollEdges(body, !!children);
   const keyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Escape") {
       e.stopPropagation();
@@ -92,9 +94,7 @@ function Panel({ kind, title, description, onClose, closeLabel, actions, childre
   };
   return (
     <div className={`el-scrim${kind === "sheet" ? " el-scrim--sheet" : ""}`} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      {/* A body that scrolls has a hairline at each edge with more beyond it: under the title, over the buttons. */}
-      <div ref={panel} className={[kind === "sheet" ? "el-sheet" : `el-dialog${wide ? " el-dialog--wide" : ""}`, edges.above && "el-dialog--above", edges.below && "el-dialog--below"].filter(Boolean).join(" ")}
-        role={alert ? "alertdialog" : "dialog"} aria-modal="true"
+      <div ref={panel} className={kind === "sheet" ? "el-sheet" : `el-dialog${wide ? " el-dialog--wide" : ""}`} role={alert ? "alertdialog" : "dialog"} aria-modal="true"
         aria-labelledby={`${id}-title`} aria-describedby={description ? `${id}-desc` : undefined} tabIndex={-1} onKeyDown={keyDown}>
         <div className="el-dialog__head">
           <div className="el-dialog__titles">
@@ -103,7 +103,7 @@ function Panel({ kind, title, description, onClose, closeLabel, actions, childre
           </div>
           <Button variant="quiet" icon={CloseIcon} aria-label={closeLabel} data-close="true" onClick={onClose} />
         </div>
-        {children && <div ref={body} className="el-dialog__body">{children}</div>}
+        {children && <div ref={body} className="el-dialog__body" {...edgeAttributes(edges)}>{children}</div>}
         {actions && <div className="el-dialog__actions">{actions}</div>}
       </div>
     </div>

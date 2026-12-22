@@ -228,14 +228,14 @@ it('words the Workspace page\'s windows and notices in Urdu, and keeps them in E
 it('shows Live Assist preps in Urdu in the new frame, and in English otherwise', function () {
     $url = AssistPreps::getUrl(panel: 'app');
     $ur = workspaceAssistPage($this, $url, 'ur');
-    expect($ur)->toContain('لائیو اسسٹ کی تیاریاں')
+    expect($ur)->toContain(oldNameNow('لائیو اسسٹ کی تیاریاں'))
         ->toContain('یہاں میٹنگ کی تیاری کریں، پھر اسے کمپیوٹر یا فون ایپ سے شروع کریں۔')
         ->toContain('نئی تیاری')
         ->toContain('نوکری کا انٹرویو · Sara کے ساتھ')
         ->toContain('اشارے')->toContain('خاکہ')->not->toContain('اشارے: خاکہ')
         ->toContain('مسودہ')
         ->toContain('وقت طے نہیں')
-        ->not->toContain('Live Assist preps')
+        ->not->toContain(oldNameNow('Live Assist preps'))
         ->not->toContain('Get ready for a meeting here')
         ->not->toContain('New prep')
         ->not->toContain('Job interview · with Sara')
@@ -243,7 +243,7 @@ it('shows Live Assist preps in Urdu in the new frame, and in English otherwise',
         ->not->toContain('Not scheduled');
 
     $en = workspaceAssistPage($this, $url, 'en');
-    expect($en)->toContain('Live Assist preps')
+    expect($en)->toContain(oldNameNow('Live Assist preps'))
         ->toContain('Get ready for a meeting here, then start it from the desktop or phone app.')
         ->toContain('New prep')
         ->toContain('Job interview · with Sara')
@@ -272,4 +272,32 @@ it('shows the Get ready page in Urdu in the new frame, and in English otherwise'
     $en = workspaceAssistPage($this, $url, 'en');
     expect($en)->toContain('The job (optional)')->toContain('About you')->toContain('Get ready')->toContain('Attach')
         ->not->toContain('نوکری (اختیاری)');
+});
+
+it('keeps a file\'s size and the size limit on the Get ready page in their own direction in Urdu, the English as before', function () {
+    $prep = AssistPrep::query()->withoutGlobalScopes()->where('user_id', $this->owner->id)->sole();
+    $prep->items()->create(['workspace_id' => $prep->workspace_id, 'user_id' => $prep->user_id, 'section' => 'cv', 'kind' => 'file',
+        'name' => 'Sana-Malik-CV.pdf', 'mime' => 'application/pdf', 'pages' => 2, 'size_bytes' => 210_000, 'text' => 'Five years of PHP.',
+        'status' => 'ready', 'tokens' => 10]);
+    $url = AssistPrepPage::getUrl(['prep' => $prep->id], panel: 'app');
+
+    // The whole "0.2 MB" and "20 MB" sit inside one isolate each, so the right-to-left line never shows "MB 0.2".
+    workspaceAssistAs($this, 'ur');
+    $ur = (string) $this->get($url)->assertOk()->getContent();
+    expect($ur)->toContain("\u{2068}0.2 MB\u{2069}")->toMatch('/ہر ایک \x{2068}\d+ MB\x{2069} تک/u')->not->toMatch('/\x{2069} MB/u');
+
+    workspaceAssistAs($this, 'en');
+    $en = (string) $this->get($url)->assertOk()->getContent();
+    expect($en)->toContain('PDF · 2 pages · 0.2 MB')->toMatch('/PDF, Word, text or a photo, up to \d+ MB each/')
+        ->not->toContain("\u{2068}0.2 MB");
+});
+
+it('never leaves a size\'s unit outside its number in an Urdu line', function () {
+    // "ہر ایک :mb MB تک" isolates the number alone, and the right-to-left line then reads "تک MB 20": the unit goes
+    // inside the replacement ("up to :size each") so the translator isolates "20 MB" whole.
+    $urdu = json_decode((string) file_get_contents(lang_path('ur.json')), true, flags: JSON_THROW_ON_ERROR);
+    foreach ($urdu as $english => $line) {
+        expect($line)->not->toMatch('/:[a-z_]+\s*(KB|MB|GB|TB)\b/', "Unit after a number in: {$english}")
+            ->not->toMatch('/\b(KB|MB|GB|TB)\s*:[a-z_]+/', "Unit before a number in: {$english}");
+    }
 });

@@ -716,6 +716,7 @@ fn running(handle: client::AssistHandle) -> desktop_lib::assist::Running {
         started: std::time::Instant::now(),
         settings: Default::default(),
         prepared: None,
+        phone: desktop_lib::assist::Phone::default(),
     }
 }
 

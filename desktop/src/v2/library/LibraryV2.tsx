@@ -2119,7 +2119,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
           {top && scope.kind === "view" && scope.view === "all" && !filtersOn && !query && !choosing && <LibraryTop {...top} items={items} synced={synced} />}
           {!trash && syncError && items && (
             <Banner tone="danger" icon={Icons.ErrorIcon} testId="library-sync"
-              action={<Button size="sm" loading={syncing} loadingLabel={t("Syncing…")} onClick={() => void sync()}>{t("Retry")}</Button>}>
+              action={<Button size="sm" loading={syncing} loadingLabel={t("Syncing…")} onClick={() => void sync()}>{t("Try again")}</Button>}>
               {t("Couldn't sync with the server. Showing what is saved on this computer.")}
             </Banner>
           )}

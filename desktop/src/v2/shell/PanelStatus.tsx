@@ -65,7 +65,7 @@ export function panelLine(s: PanelLineInput): PanelLine {
   return { tone: "ok", text: s.auto === null ? t("Synced") : s.auto ? t("Synced · Auto-record on") : t("Synced · Auto-record off") };
 }
 
-const ACTION_WORDS = { fix: "Fix", retry: "Retry", sync: "Retry", update: "Update" } as const;
+const ACTION_WORDS = { fix: "Fix", retry: "Try again", sync: "Try again", update: "Update" } as const;
 
 /**
  * Whether the line can show how a sync went (pure): nothing above a sync on it, as a recording, a setup problem, failed
@@ -148,7 +148,7 @@ export function PanelStatus({ status, auto, pending, waiting, failed, syncedAt, 
   }, [key, line.text, clock.answered]);
   const act = { fix: onFix, retry, sync: onSync, update: onUpdate };
   const details: MenuItem[] = [
-    ...(line.action === "retry" ? [{ label: t("Retry"), icon: Icons.RefreshIcon, onPick: retry, disabled: retrying }] : []),
+    ...(line.action === "retry" ? [{ label: t("Try again"), icon: Icons.RefreshIcon, onPick: retry, disabled: retrying }] : []),
     ...(line.action === "update" ? [{ label: t("Update"), icon: Icons.RefreshIcon, onPick: onUpdate }] : []),
     ...(line.action === "fix" ? [{ label: t("Fix"), icon: Icons.ReadyIcon, onPick: onFix }] : []),
     { label: t("Sync now"), icon: Icons.RefreshIcon, onPick: onSync, disabled: clock.asked && clock.syncing },

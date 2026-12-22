@@ -219,8 +219,8 @@ test('a menu draws its glyphs from its own set, never from the other set on the 
     assert.equal(asked.at(-1), '[data-v2-menu-icons="object"] template[data-icon="Pin] *[x="]');
 });
 
-test('an Activity item: Open · Mark as read | Retry, each only where it fits', () => {
-    assert.deepEqual(shown(core.objectMenu(objects, 'activity', { id: 'n1' })), ['Open', 'Mark as read', '| Retry']);
+test('an Activity item: Open · Mark as read | Try again, each only where it fits', () => {
+    assert.deepEqual(shown(core.objectMenu(objects, 'activity', { id: 'n1' })), ['Open', 'Mark as read', '| Try again']);
     // Read, about nothing to open, not an upload that failed: no menu at all.
     assert.deepEqual(shown(core.objectMenu(objects, 'activity', { id: 'n2', not: ['place.open', 'activity.markRead', 'activity.retry'] })), []);
 });

@@ -222,7 +222,7 @@ it('words the Upgrade page\'s promo code and its answers in Urdu, and keeps thei
 
     expect($answers('ur'))->toBe([
         'ہم یہ کوڈ نہیں پہچانتے۔ ہجے چیک کریں۔',
-        upgradeUrduIsolated('SAVE50').': '.upgradeUrduIsolated('Pro').' پر '.upgradeUrduIsolated('50').'% رعایت، '.upgradeUrduIsolated('3').' مہینوں کے لیے',
+        upgradeUrduIsolated('SAVE50').': '.upgradeUrduIsolated('Pro').' پر '.upgradeUrduIsolated('50%').' رعایت، '.upgradeUrduIsolated('3').' مہینوں کے لیے',
         'پہلے '.upgradeUrduIsolated('3').' مہینوں کے لیے',
         'یہ کوڈ '.upgradeUrduIsolated('Business').' کے لیے ہے۔',
     ])->and($answers('en'))->toBe([

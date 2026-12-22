@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Enums\UploadStatus;
+use App\Filament\Pages\Activity;
 use App\Models\CaptureSession;
 use App\Models\UsageLedgerEntry;
 use App\Models\User;
@@ -14,6 +15,7 @@ use Illuminate\Notifications\DatabaseNotification;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
 use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
+use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 uses(InteractsWithDeviceApi::class, AdminTestHelpers::class);
 
@@ -145,5 +147,27 @@ describe('the console bell', function () {
         DatabaseNotification::query()->where('data', 'like', '%Old unread%')->update(['created_at' => now()->subDays(181)]);
 
         expect(ActivityFeed::prune())->toBe(2)->and($this->owner->notifications()->sole()->data['title'])->toBe('Fresh');
+    });
+});
+
+describe('the Activity page', function () {
+    it('lets a line that ends with its point wrap rather than cut it, and keeps the others to one line', function () {
+        $user = Fx::user();
+        $feed = app(ActivityFeed::class);
+        $feed->post($user, 'transcript_failed', ActivityFeed::line('Transcription failed'), ActivityFeed::failedLine('Supplier call', 'no_audio'), null, 'heroicon-o-exclamation-triangle');
+        $feed->post($user, 'upload_failed', ActivityFeed::line('Upload failed — retry'), ActivityFeed::line(':title did not finish uploading. The device that recorded it can send it again.', ['title' => 'Board call']), null, 'heroicon-o-arrow-up-tray');
+        $feed->post($user, 'budget_reached', ActivityFeed::line('Monthly transcription limit reached'), ActivityFeed::line('New transcripts wait until the limit is raised in Settings or the month ends.'), null, 'heroicon-o-no-symbol');
+        $feed->post($user, 'transcript_ready', ActivityFeed::line('Transcript ready'), 'Weekly sync', null, 'heroicon-o-document-text');
+        $this->actingAs($user, 'web');
+
+        // Why it failed is at the end of a failed transcript's line, what to do at a failed upload's and a reached
+        // limit's, as why it was missed is at a missed recording's and the sums at a Call Assistant budget alert's
+        // (AssistBudgetAlertTest): every red item's line.
+        $html = (string) $this->get('/app/activity')->assertOk()->getContent();
+        expect(Activity::LINE_WRAPS)->toBe(['missed_recording', 'transcript_failed', 'upload_failed', 'budget_reached', 'assist_budget'])
+            ->and($html)->toMatch('#<span class="el-row-meta el-row-meta-wraps">Supplier call: [^<]+</span>#')
+            ->and($html)->toContain('<span class="el-row-meta el-row-meta-wraps">Board call did not finish uploading. The device that recorded it can send it again.</span>')
+            ->and($html)->toContain('<span class="el-row-meta el-row-meta-wraps">New transcripts wait until the limit is raised in Settings or the month ends.</span>')
+            ->and($html)->toContain('<span class="el-row-meta">Weekly sync</span>');
     });
 });

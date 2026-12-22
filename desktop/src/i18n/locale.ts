@@ -92,6 +92,11 @@ function textOf(node: unknown): string | null {
  * - an RLM or ALM (or an LRM) before any letter says it outright;
  * - a line with no letter outside its isolates, or drawn with more than text, stays "auto".
  */
+export function fieldDir(value: unknown, placeholder: unknown, lang: Lang = current): "rtl" | "ltr" | "auto" {
+  if (!isRtl(lang) || value === undefined || value === null || String(value) !== "") return "auto";
+  return lineDir(placeholder, lang) === "ltr" ? "ltr" : "rtl";
+}
+
 export function lineDir(line: unknown, lang: Lang = current): "rtl" | "ltr" | "auto" {
   if (!isRtl(lang)) return "auto";
   const text = textOf(line);

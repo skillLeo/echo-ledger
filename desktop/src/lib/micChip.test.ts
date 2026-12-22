@@ -37,8 +37,8 @@ describe("the prompt's title and second line", () => {
   });
 
   it("says the prep that is ready, only when the Assistant can start", () => {
-    const prep = { id: "p1", title: "Mehran Foods call" };
-    expect(chipSecondLine(ask({ prep }))).toBe("Your prep “Mehran Foods call” is ready.");
+    const prep = { id: "p1", title: "Kestrel Foods call" };
+    expect(chipSecondLine(ask({ prep }))).toBe("Your prep “Kestrel Foods call” is ready.");
     expect(chipSecondLine(ask({ prep, assist: false }))).toBe("in Google Chrome · Record this call?");
   });
 
@@ -71,7 +71,7 @@ describe("the prompt's choices", () => {
   });
 
   it("a prep that is ready starts the Assistant with it", () => {
-    const choices = chipChoices(ask({ prep: { id: "p1", title: "Mehran Foods call" } }));
+    const choices = chipChoices(ask({ prep: { id: "p1", title: "Kestrel Foods call" } }));
     expect(choices.buttons.map((c) => c.answer)).toEqual(["assist", "record", "ignore"]);
   });
 

@@ -15,7 +15,7 @@ import { chromium } from "playwright";
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const shots = join(desktop, "..", "docs", "design", "screens", "desktop");
@@ -36,7 +36,7 @@ if (!openHeight) problems.push("PILL_OPEN_SIZE not found in overlay/mod.rs");
 
 const open = async (theme, screens, extra = "") => {
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
-  await page.goto(`${base}scripts/screens/index.html?screen=controls&theme=${theme}&screens=${screens}${extra}&uiflags=${FLAGS}`);
+  await page.goto(`${base}scripts/screens/index.html?screen=controls&theme=${theme}&screens=${screens}${extra}&uiflags=${FLAGS},${LAUNCH_FLAGS}`);
   await page.getByTestId("recording-pill-v2").waitFor({ timeout: 60_000 });
   await page.waitForTimeout(600);
   return page;

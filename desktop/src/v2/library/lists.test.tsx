@@ -23,7 +23,7 @@ vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).
 
 const at = (day: number, hour: number) => new Date(2026, 10, day, hour).toISOString();
 const ITEMS: LibraryItem[] = [
-  makeItem("bilal", { title: "Bilal Qureshi", started_at: at(17, 11), labels: ["Clients"], opened: false, important: true }),
+  makeItem("bilal", { title: "Bilal Usmani", started_at: at(17, 11), labels: ["Clients"], opened: false, important: true }),
   makeItem("ayesha", { title: "Ayesha call", started_at: at(17, 10), labels: ["clients", "Home"], opened: true }),
   makeItem("usman", { title: "Usman Chaudhry", started_at: at(17, 9), opened: false }),
 ];
@@ -257,7 +257,7 @@ describe("labels in the sidebar and the Library", () => {
   it("Labels ▸ New label… makes the label and puts the recording in it; the Library stays where it was", async () => {
     respond("list_create", { key: "suppliers", name: "Suppliers", color: "#8e8a80", position: 3, count: 0 });
     await show();
-    fireEvent.click(screen.getByRole("button", { name: "More for Bilal Qureshi" }));
+    fireEvent.click(screen.getByRole("button", { name: "More for Bilal Usmani" }));
     fireEvent.click(menuItem("Labels"));
     fireEvent.click(menuItem("New label…"));
     const dialog = screen.getByRole("dialog", { name: "New label" });

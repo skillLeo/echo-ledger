@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\SessionStatus;
 use App\Enums\SourceDevice;
+use App\Filament\Support\Tokens;
 use App\Filament\Widgets\SessionsChart;
 use App\Filament\Widgets\SourceStatsOverview;
 use App\Models\CaptureSession;
@@ -187,6 +188,15 @@ it('leaves out sessions older than 14 days and other admins\' sessions from the 
     foreach ($data['datasets'] as $dataset) {
         expect(array_sum($dataset['data']))->toBe(0);
     }
+});
+
+it('draws the chart in the brand\'s colours in the classic console too, with no indigo', function () {
+    $this->signInAsAdmin();
+
+    $colours = collect(adminWidgetData(new SessionsChart, 'getData')['datasets'])->mapWithKeys(fn (array $d): array => [$d['label'] => $d['backgroundColor']]);
+    expect($colours->all())->toBe([
+        'Phone' => Tokens::colour('success-default'), 'Desktop' => Tokens::colour('accent-default'), 'Web' => Tokens::colour('text-secondary'),
+    ])->and($colours['Desktop'])->toBe('#0F6E6A')->and($colours->values()->map(fn (string $c): string => strtoupper($c))->all())->not->toContain('#3E63DD');
 });
 
 it('renders a bar chart canvas on the dashboard', function () {

@@ -5,17 +5,19 @@
 //!
 //! AssemblyAI limits how many NEW streaming sessions an account opens per minute, and refuses the next ones with close
 //! code 1008 and "Unauthorized Connection: Too many concurrent sessions". Only that refusal is retried; any other 1008
-//! (key, balance, disabled account) is never retried. Before the stream has started once (CA-A9, launch-day traffic) it
-//! is no failure: the windows say "Starting…" and it tries again after 2, 4 and 8 s, then every 15 s, for about a minute
-//! ([`CAPACITY_WINDOW`]), and only then gives up, calmly. Once it has started, a refusal is a reconnect, after 5, 15, 30
-//! and 60 s. Starts the person asks for (captions on,
-//! Retry, a language change) are held to [`STARTS_PER_WINDOW`] a minute on top of that. The person never reads the
+//! (key, balance, disabled account) is never retried. A busy provider is never a failure (CA-A9, launch-day traffic):
+//! before the stream has started once the windows say "Starting…" and it tries again after 2, 4 and 8 s, then every
+//! 15 s, for as long as it is wanted; once it has started, a refusal is a reconnect, after 5, 15, 30 and then every 60 s.
+//! After a refusal and its two retries were refused too, the next start asks the server for Soniox instead
+//! ([`StreamPlan::fallback`]); the server's queue (`429 streaming_busy`) is waited out, "Starting…" too. Starts the
+//! person asks for (captions on, Retry, a language change) are held to [`STARTS_PER_WINDOW`] a minute on top of that. The person never reads the
 //! provider's words: "Connecting…", "Captions paused · reconnecting", then "Captions aren't available right now. Your
 //! recording is safe." The recording never stops because captions failed.
 //!
 //! This file is the plan only (pure, the clock passed in); `stt::shared` carries its steps out.
 
 use std::collections::{BTreeSet, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 /// What needs the live words of the recording.
@@ -84,10 +86,16 @@ pub const LINGER: Duration = Duration::from_secs(60);
 /// The waits before each new try after a refusal for too many sessions or a dropped connection; then no more.
 pub const BACKOFF: [Duration; 4] = [Duration::from_secs(5), Duration::from_secs(15), Duration::from_secs(30), Duration::from_secs(60)];
 
-/// Before the first start, the waits after the provider's limit on new sessions refused it (the last repeats)…
+/// Before the first start, the waits after the provider's limit on new sessions refused it (the last repeats, for as
+/// long as the stream is wanted: a busy provider is never a failure).
 pub const CAPACITY_WAITS: [Duration; 4] = [Duration::from_secs(2), Duration::from_secs(4), Duration::from_secs(8), Duration::from_secs(15)];
-/// …for this long from the first refusal: then it gives up, calmly.
-pub const CAPACITY_WINDOW: Duration = Duration::from_secs(60);
+
+/// The provider's busy refusals in a row after which the next start asks the server for Soniox (CA-A9: a refusal, then
+/// its two retries)…
+pub const FALLBACK_AFTER: u32 = 3;
+/// …as long as the start it last refused was this recent (the server gives Soniox only within 2 minutes of an
+/// AssemblyAI start).
+pub const FALLBACK_WITHIN: Duration = Duration::from_secs(120);
 
 /// From this many failures in a row on, the window says captions aren't available (a last try may still follow).
 pub const UNAVAILABLE_AFTER: u32 = 3;
@@ -100,6 +108,25 @@ pub const START_WINDOW: Duration = Duration::from_secs(60);
 /// A session the provider has not started (its Begin) this long after it was asked for counts as a dropped connection:
 /// the window never says "Connecting…" for ever.
 pub const OPEN_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// The streams of one set (a run's sockets, one per channel) that have started (their Begin), each counted once: the
+/// plan hears [`StreamPlan::started`] only from the last of them, [`StreamPlan::started_some`] before that.
+#[derive(Debug)]
+pub struct SetStarts {
+    streams: usize,
+    started: AtomicUsize,
+}
+
+impl SetStarts {
+    pub fn new(streams: usize) -> Self {
+        Self { streams, started: AtomicUsize::new(0) }
+    }
+
+    /// One more stream of the set started (each stream says so once): whether every one now has.
+    pub fn one_started(&self) -> bool {
+        self.started.fetch_add(1, Ordering::SeqCst) + 1 >= self.streams
+    }
+}
 
 /// What the stream is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,20 +150,28 @@ pub enum Phase {
 pub struct StreamPlan {
     wanted: BTreeSet<Feature>,
     phase: Phase,
-    /// Failed tries in a row (refusals for too many sessions and dropped connections); a session that starts clears it.
+    /// Failed tries in a row (refusals for too many sessions and dropped connections); a session whose every stream
+    /// starts clears it.
     failures: u32,
     /// When sessions were started within the last [`START_WINDOW`].
     starts: VecDeque<Instant>,
     opened_total: u32,
     /// The stream has started (the provider's Begin) since a feature first wanted it: a refusal now is a reconnect.
     went_live: bool,
-    /// The provider's limit refused the first start since then (CA-A9): when it first did, and how many times.
-    capacity: Option<(Instant, u32)>,
+    /// The provider's limit (or the server's queue) held the first start back since then (CA-A9): how many times.
+    capacity: Option<u32>,
+    /// The provider's busy refusals in a row (1008 "Too many concurrent sessions", a busy Soniox) since every stream of
+    /// a set last started: from [`FALLBACK_AFTER`] on, a start asks for Soniox.
+    busy: u32,
+    /// When the last session was asked for, and when the one the provider last refused as busy was (the start the
+    /// server's Soniox counts its 2 minutes from).
+    last_open: Option<Instant>,
+    refused_start: Option<Instant>,
 }
 
 impl Default for StreamPlan {
     fn default() -> Self {
-        Self { wanted: BTreeSet::new(), phase: Phase::Idle, failures: 0, starts: VecDeque::new(), opened_total: 0, went_live: false, capacity: None }
+        Self { wanted: BTreeSet::new(), phase: Phase::Idle, failures: 0, starts: VecDeque::new(), opened_total: 0, went_live: false, capacity: None, busy: 0, last_open: None, refused_start: None }
     }
 }
 
@@ -148,6 +183,13 @@ impl StreamPlan {
     /// Sessions this plan has opened (every [`Step::Open`]).
     pub fn opened_total(&self) -> u32 {
         self.opened_total
+    }
+
+    /// Whether the session opened now asks the server for Soniox (`fallback: "soniox"`): the provider refused a start
+    /// as busy and its two retries too, in a row, the last of them started within [`FALLBACK_WITHIN`] (the server
+    /// ignores the hint later).
+    pub fn fallback(&self, now: Instant) -> bool {
+        self.busy >= FALLBACK_AFTER && self.refused_start.is_some_and(|at| now.saturating_duration_since(at) <= FALLBACK_WITHIN)
     }
 
     pub fn wants(&self, feature: Feature) -> bool {
@@ -227,12 +269,28 @@ impl StreamPlan {
         }
     }
 
-    /// The provider started the session (its Begin).
+    /// The provider started the session (its Begin): every stream of its set (one per channel) has.
     pub fn started(&mut self, now: Instant) -> Vec<Step> {
+        self.began(now, true)
+    }
+
+    /// One stream of the session's set started and another has not yet: live only. The provider's busy refusals still
+    /// count toward Soniox and the failed tries in a row toward "Captions aren't available": a channel always let in
+    /// beside one always refused as busy, or always dropped before it starts, clears neither, so they reach
+    /// [`FALLBACK_AFTER`] and [`UNAVAILABLE_AFTER`] instead of both streams being replaced every [`BACKOFF`] for ever.
+    pub fn started_some(&mut self, now: Instant) -> Vec<Step> {
+        self.began(now, false)
+    }
+
+    fn began(&mut self, now: Instant, every: bool) -> Vec<Step> {
+        // The set's last stream to start (the first may have made it live already).
+        if every && self.running() {
+            self.busy = 0;
+            self.failures = 0;
+        }
         if !matches!(self.phase, Phase::Opening { .. }) {
             return Vec::new();
         }
-        self.failures = 0;
         self.went_live = true;
         self.capacity = None;
         if self.wanted.is_empty() {
@@ -254,9 +312,18 @@ impl StreamPlan {
             return vec![Step::Terminate];
         }
         match how {
-            Ended::Refused => self.phase = Phase::GaveUp,
-            Ended::TooManySessions if !self.went_live => self.phase = self.capacity_wait(now),
-            Ended::TooManySessions | Ended::Dropped => {
+            Ended::Refused => {
+                self.busy = 0;
+                self.phase = Phase::GaveUp;
+            }
+            // Busy (CA-A9): never a failure, never given up; before the first start "Starting…", after it a reconnect.
+            Ended::TooManySessions => {
+                self.busy += 1;
+                self.refused_start = self.last_open;
+                self.phase = if self.went_live { self.busy_reconnect(now) } else { self.capacity_wait(now) };
+            }
+            Ended::Dropped => {
+                self.busy = 0;
                 self.failures += 1;
                 self.phase = match BACKOFF.get(self.failures as usize - 1) {
                     Some(wait) => Phase::Waiting { until: now + *wait },
@@ -267,25 +334,30 @@ impl StreamPlan {
         vec![Step::Terminate]
     }
 
-    /// The server's limit on asking (its throttle, `429` with Retry-After) refused the start: a failure as a dropped
-    /// connection is (the window says reconnecting), its wait at least what the server asked for. Before the stream has
-    /// started once it is the busy minute of a first start (CA-A9: "Starting…"), never a failure, and its wait never
-    /// runs past that minute: the last try is at its end, then the calm line.
+    /// The server's limit on asking (its throttle, `429` with Retry-After) refused the start: once the stream has
+    /// started, a failure as a dropped connection is (the window says reconnecting), its wait at least what the server
+    /// asked for. Before that it is the server holding a first start back (CA-A9): "Starting…", never a failure, its
+    /// wait the server's and never shorter than the next of [`CAPACITY_WAITS`].
     pub fn throttled(&mut self, now: Instant, wait: Duration) -> Vec<Step> {
-        let how = if self.went_live { Ended::Dropped } else { Ended::TooManySessions };
-        let steps = self.ended(how, now);
-        let wait = match self.capacity {
-            Some((since, _)) if !self.went_live => wait.min(CAPACITY_WINDOW.saturating_sub(now.saturating_duration_since(since))),
-            _ => wait,
-        };
+        if !self.went_live {
+            let next = CAPACITY_WAITS[(self.capacity.unwrap_or(0) as usize).min(CAPACITY_WAITS.len() - 1)];
+            return self.held(now, wait.max(next));
+        }
+        let steps = self.ended(Ended::Dropped, now);
         if let Phase::Waiting { until } = self.phase {
             self.phase = Phase::Waiting { until: until.max(now + wait) };
         }
         steps
     }
 
-    /// The server holds the start back for `wait` (its queue of new sessions): not a failure.
+    /// The server holds the start back for `wait` (its queue of new sessions, `429 streaming_busy`): not a failure, and
+    /// before the stream has started once it says "Starting…" (CA-A9).
     pub fn queued(&mut self, now: Instant, wait: Duration) -> Vec<Step> {
+        self.held(now, wait)
+    }
+
+    /// A start the server held back for `wait`: waited out, never counted as a failure.
+    fn held(&mut self, now: Instant, wait: Duration) -> Vec<Step> {
         if !self.running() {
             return Vec::new();
         }
@@ -293,6 +365,9 @@ impl StreamPlan {
             self.phase = Phase::Idle;
             self.forget();
             return vec![Step::Terminate];
+        }
+        if !self.went_live {
+            self.capacity = Some(self.capacity.unwrap_or(0) + 1);
         }
         self.phase = Phase::Waiting { until: now + wait };
         vec![Step::Terminate]
@@ -333,7 +408,7 @@ impl StreamPlan {
             return Vec::new();
         }
         self.failures = 0;
-        // A new start the person asked for: a new minute of tries if the provider is busy.
+        // A new start the person asked for: its waits for a busy provider start again from the shortest.
         if !self.went_live {
             self.capacity = None;
         }
@@ -379,25 +454,29 @@ impl StreamPlan {
         if was_running { vec![Step::Terminate] } else { Vec::new() }
     }
 
-    /// Nothing carried over to the next start: failures, whether it went live, the provider's busy minute.
+    /// Nothing carried over to the next start: failures, whether it went live, the provider's busy refusals.
     fn forget(&mut self) {
         self.failures = 0;
         self.went_live = false;
         self.capacity = None;
+        self.busy = 0;
+        self.last_open = None;
+        self.refused_start = None;
     }
 
-    /// Where the provider's limit on new sessions leaves a first start (CA-A9): waiting [`CAPACITY_WAITS`] (the last
-    /// repeating), never past [`CAPACITY_WINDOW`] from its first refusal; given up once that is over.
+    /// Where the provider's limit on new sessions leaves a first start (CA-A9): waiting [`CAPACITY_WAITS`], the last
+    /// repeating for as long as the stream is wanted.
     fn capacity_wait(&mut self, now: Instant) -> Phase {
-        let (since, tries) = self.capacity.unwrap_or((now, 0));
-        self.capacity = Some((since, tries + 1));
-        let elapsed = now.saturating_duration_since(since);
-        if elapsed >= CAPACITY_WINDOW {
-            self.failures = UNAVAILABLE_AFTER;
-            return Phase::GaveUp;
-        }
-        let wait = CAPACITY_WAITS[(tries as usize).min(CAPACITY_WAITS.len() - 1)].min(CAPACITY_WINDOW - elapsed);
-        Phase::Waiting { until: now + wait }
+        let tries = self.capacity.unwrap_or(0);
+        self.capacity = Some(tries + 1);
+        Phase::Waiting { until: now + CAPACITY_WAITS[(tries as usize).min(CAPACITY_WAITS.len() - 1)] }
+    }
+
+    /// Where the provider's limit leaves a stream that was live: a reconnect after [`BACKOFF`], the last repeating, never
+    /// given up (the window says reconnecting).
+    fn busy_reconnect(&mut self, now: Instant) -> Phase {
+        self.failures = self.failures.clamp(1, UNAVAILABLE_AFTER - 1);
+        Phase::Waiting { until: now + BACKOFF[(self.busy as usize - 1).min(BACKOFF.len() - 1)] }
     }
 
     /// A start the person asked for: now if the window allows, else when it does.
@@ -415,6 +494,7 @@ impl StreamPlan {
 
     fn open(&mut self, now: Instant) -> Vec<Step> {
         self.starts.push_back(now);
+        self.last_open = Some(now);
         self.opened_total += 1;
         self.phase = Phase::Opening { since: now };
         vec![Step::Open]
@@ -427,6 +507,15 @@ pub fn classify(error: &str) -> Ended {
     let lower = error.to_ascii_lowercase();
     if lower.contains("too many concurrent sessions") {
         return Ended::TooManySessions;
+    }
+    // Soniox's error replies (the CA-A9 fallback): busy (429, 503) as a busy AssemblyAI; its key, its plan or the
+    // request refused for good; anything else (a timeout, its own trouble) a dropped connection.
+    if let Some(code) = super::protocol::soniox_code(error) {
+        return match code {
+            429 | 503 => Ended::TooManySessions,
+            400..=403 => Ended::Refused,
+            _ => Ended::Dropped,
+        };
     }
     // A token that expired before it was used: a new one fixes it.
     if lower.contains("signature has expired") {

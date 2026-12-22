@@ -6,7 +6,7 @@
 // at once, so nothing waits to be saved. Its buttons keep their places while it records: Cancel where Attach was, Send
 // where Send is. The limits come from the server, never from here.
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
-import { lineDir, t } from "../../i18n";
+import { fieldDir, lineDir, t } from "../../i18n";
 import { meterLevel } from "../../lib/controls";
 import type { LibraryFile, PrepItem, PrepSection } from "../../lib/ipc";
 import { Button, Icon, Icons, Menu, type MenuItem } from "../components";
@@ -229,7 +229,6 @@ export function Composer({ spec, items, boxes, actions, recording, otherRecordin
     void readAsBase64(picture).then((data) => actions.photo(spec.section, name, data));
   };
   const placeholder = t(spec.placeholder);
-  const placeholderDir = lineDir(placeholder);
   const cvOffer = (savedCvs ?? []).filter((cv) => cv.status !== "failed" && !items.some((i) => i.library_file_id === cv.id));
   const recordingHere = recording?.section === spec.section;
   return (
@@ -257,12 +256,13 @@ export function Composer({ spec, items, boxes, actions, recording, otherRecordin
           <RecordingBar recording={recording} longest={longest ?? null} busy={busy} onCancel={actions.voiceCancel} onSend={() => void actions.voiceSend()} />
         ) : (
           <>
-            <Button variant="quiet" icon={Icons.AttachIcon} aria-label={t("Attach a file to :box", { box: t(spec.label) })} disabled={busy}
+            {/* The paperclip says Attach and the mic Voice note, as the web's (its box's region names which box); empty, the
+                box reads as the window does (fieldDir), so an Urdu placeholder starts at the right and keeps its parts in order. */}
+            <Button variant="quiet" icon={Icons.AttachIcon} aria-label={t("Attach")} title={t("Attach")} disabled={busy}
               onClick={() => void actions.attach(spec.section)} />
-            {/* Empty, it reads as its placeholder does (in Urdu right to left, its English example in place); typed, as its words do. */}
-            <textarea ref={field} className="el-box__field" rows={1} dir={text ? "auto" : placeholderDir} value={text} placeholder={placeholder}
+            <textarea ref={field} className="el-box__field" rows={1} dir={fieldDir(text, placeholder)} value={text} placeholder={placeholder}
               aria-label={t(spec.label)} aria-describedby={footer ? hintId : undefined} onChange={(e) => setText(e.target.value)} onKeyDown={keyDown} onPaste={paste} />
-            <Button variant="quiet" icon={Icons.MicIcon} aria-label={t("Record a voice note for :box", { box: t(spec.label) })} disabled={busy || otherRecording}
+            <Button variant="quiet" icon={Icons.MicIcon} aria-label={t("Voice note")} title={t("Voice note")} disabled={busy || otherRecording}
               onClick={() => void actions.voiceStart(spec.section)} />
             <Button variant="primary" icon={Icons.SendIcon} directional aria-label={t("Send")} disabled={!text.trim()} loading={busy && !!text.trim()} onClick={() => void send()} />
           </>

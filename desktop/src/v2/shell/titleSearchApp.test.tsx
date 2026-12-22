@@ -10,7 +10,7 @@ import { resetEntitlementsForTests } from "../../lib/entitlements";
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
-const ITEMS = [makeItem("a", { title: "Bilal Qureshi" }), makeItem("b", { title: "Weekly Zoom", preview: "the invoice is due" })];
+const ITEMS = [makeItem("a", { title: "Bilal Usmani" }), makeItem("b", { title: "Weekly Zoom", preview: "the invoice is due" })];
 const settle = async () => {
   await act(flushAsync);
   await act(flushAsync);
@@ -73,7 +73,7 @@ describe("the title row's search in the app (UX-20)", () => {
 
   it("/ from a row of the list goes to the title row's search, as ⌘F does (FIX-06: no Tabs back up)", async () => {
     await app();
-    const first = await screen.findByRole("button", { name: /^Bilal Qureshi/ });
+    const first = await screen.findByRole("button", { name: /^Bilal Usmani/ });
     act(() => first.focus());
     fireEvent.keyDown(first, { key: "/" });
     await settle();

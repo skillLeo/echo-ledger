@@ -256,7 +256,7 @@ it('queues every account email and draws it in the console theme', function (Acc
     expect($mail)->toBeInstanceOf(ShouldQueue::class);
 
     $html = $mail->render();
-    expect($html)->toContain($text)->toContain('#3E63DD')->toContain('EchoLedger');
+    expect($html)->toContain($text)->toContain('#0F6E6A')->not->toContain('#3E63DD')->toContain('EchoLedger');
 })->with([
     'verify email' => [new VerifyEmailMail('https://ledger.test/verify/1'), 'https://ledger.test/verify/1'],
     'reset password' => [new ResetPasswordMail('https://ledger.test/reset/1'), 'https://ledger.test/reset/1'],

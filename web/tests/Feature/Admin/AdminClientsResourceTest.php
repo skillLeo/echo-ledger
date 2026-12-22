@@ -101,10 +101,10 @@ it('creates a client owned by the signed-in admin', function () {
         ->and($client->notes)->toBe('Prefers voice notes.');
 });
 
-it('defaults a new client to the violet accent colour', function () {
+it('defaults a new project to the brand\'s teal accent, not the old violet', function () {
     $this->signInAsAdmin();
 
-    $this->panelComponent(CreateClient::class)->assertFormSet(['color' => '#8B5CF6']);
+    $this->panelComponent(CreateClient::class)->assertFormSet(['color' => '#0F6E6A']);
 });
 
 it('requires a client name', function () {

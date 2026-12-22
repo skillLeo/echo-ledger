@@ -275,29 +275,38 @@ export function blockTitle(code: CodeBlock): string {
   return code.file_hint || code.language || "text";
 }
 
+/**
+ * The core's state as the card reads it (pure): what it sent over OFF_STATE, so a part it left out (none at all, or a
+ * field this card knows and that core doesn't) reads as off, never undefined. Read defensively like the flags (flags.ts):
+ * a state the card couldn't read once blanked the whole card.
+ */
+export function readState(raw: unknown): ScreenHelpState {
+  return raw && typeof raw === "object" && !Array.isArray(raw) ? { ...OFF_STATE, ...(raw as Partial<ScreenHelpState>) } : OFF_STATE;
+}
+
 /** The core's screen help commands (lib/ipc.ts) and its two events, typed for the panel. */
 export const screenHelp = {
-  state: () => api.screenHelpState() as Promise<ScreenHelpState>,
-  set: (on: boolean) => api.screenHelpSet(on) as Promise<ScreenHelpState>,
+  state: () => api.screenHelpState().then(readState),
+  set: (on: boolean) => api.screenHelpSet(on).then(readState),
   windows: () => api.screenHelpWindows() as Promise<Pickable[]>,
-  pick: (id: number) => api.screenHelpPick(id) as Promise<ScreenHelpState>,
-  pickWithSystem: () => api.screenHelpPickSystem() as Promise<ScreenHelpState>,
+  pick: (id: number) => api.screenHelpPick(id).then(readState),
+  pickWithSystem: () => api.screenHelpPickSystem().then(readState),
   look: (question: string, trigger: "button" | "hotkey" = "button", options: { closer?: boolean; sendAnyway?: boolean } = {}) =>
-    api.screenHelpLook(question, trigger, options.closer ?? false, options.sendAnyway ?? false) as Promise<ScreenHelpState>,
+    api.screenHelpLook(question, trigger, options.closer ?? false, options.sendAnyway ?? false).then(readState),
   /** Don't send: the look the card asked about is forgotten. */
-  dropLook: () => api.screenHelpDropLook() as Promise<ScreenHelpState>,
+  dropLook: () => api.screenHelpDropLook().then(readState),
   /** Go deeper on the last look, or a chip on answer `of`: the same picture again. */
-  again: (kind: Again, of: string) => api.screenHelpAgain(kind, of) as Promise<ScreenHelpState>,
+  again: (kind: Again, of: string) => api.screenHelpAgain(kind, of).then(readState),
   /** Keep: the last look's picture as a screen moment of the running recording. */
-  keep: () => api.screenHelpKeep() as Promise<ScreenHelpState>,
-  connectFolder: () => api.screenHelpFolderConnect() as Promise<ScreenHelpState>,
-  forgetFolder: () => api.screenHelpFolderForget() as Promise<ScreenHelpState>,
+  keep: () => api.screenHelpKeep().then(readState),
+  connectFolder: () => api.screenHelpFolderConnect().then(readState),
+  forgetFolder: () => api.screenHelpFolderForget().then(readState),
   search: (query: string) => api.screenHelpSearch(query) as Promise<FileHit[]>,
-  pin: (path: string, pinned: boolean) => api.screenHelpPin(path, pinned) as Promise<ScreenHelpState>,
+  pin: (path: string, pinned: boolean) => api.screenHelpPin(path, pinned).then(readState),
   apply: (requestId: string, shown: string, confirmed = false) => api.screenHelpApply(requestId, shown, confirmed),
   undo: (requestId: string) => api.screenHelpUndo(requestId),
   plans: () => api.screenHelpPlans(),
   defaultOn: () => api.screenHelpDefault(),
   setDefaultOn: (on: boolean) => api.screenHelpDefaultSet(on),
-  onState: (cb: (s: ScreenHelpState) => void) => listen<ScreenHelpState>("screen_help:state", (e) => cb(e.payload)),
+  onState: (cb: (s: ScreenHelpState) => void) => listen<unknown>("screen_help:state", (e) => cb(readState(e.payload))),
 };

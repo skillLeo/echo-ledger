@@ -14,7 +14,7 @@ vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).c
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
 const ITEM: LibraryItem = makeItem("bilal", {
-  title: "Bilal Qureshi", started_at: "2026-11-17T06:00:00Z", duration_ms: 60_000, screen_count: 0,
+  title: "Bilal Usmani", started_at: "2026-11-17T06:00:00Z", duration_ms: 60_000, screen_count: 0,
   transcript: { final_status: "completed", final_transcript_id: "tr-1", live_available: false, preview: "Hello" },
 });
 
@@ -27,7 +27,7 @@ async function open() {
   respond("transcript_detail", makeTranscript({ id: "tr-1" }));
   render(<LibraryV2 />);
   await act(flushAsync);
-  fireEvent.click(screen.getByRole("button", { name: /^Bilal Qureshi/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Bilal Usmani/ }));
   await act(flushAsync);
 }
 

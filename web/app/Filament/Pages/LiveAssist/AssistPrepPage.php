@@ -433,7 +433,7 @@ class AssistPrepPage extends Page
                 'saved_cvs' => __('Your plan keeps :n saved CVs.', ['n' => $value]),
                 default => __('You have reached a limit of your plan.'),
             },
-            'file_too_large' => $value > 0 ? __('This file is too large. The most is :mb MB.', ['mb' => $value]) : __('This file is too large.'),
+            'file_too_large' => $value > 0 ? __('This file is too large. The most is :size.', ['size' => $value.' MB']) : __('This file is too large.'),
             'file_type_not_supported' => __('Add a PDF, Word, text file or a photo.'),
             'file_unreadable' => __('This file could not be read.'),
             'pdf_pages_unknown' => __('This PDF could not be read. It may be locked.'),

@@ -494,6 +494,16 @@ final class UpgradeFlow
         $time = fn (int $minutes): string => SitePricing::duration($minutes);
         // The name as the ca_names flag says for the person (Live Assist until then).
         $name = fn (string $new, array $replace = []): string => AssistName::t($new, $replace, $context->user);
+        // The super admin has no time limit (AssistPlans::hasNoLimit()): said in words, as Call Assistant sessions says it,
+        // not as the thousands of hours a limit without an end comes to.
+        if ($plans->hasNoLimit((int) $context->user->id)) {
+            $live = $plan['live_modes'] !== [];
+            $practice = __('Practice: No time limit');
+
+            return ['id' => 'plan.usage.live_assist', 'title' => AssistName::key('Call Assistant', $context->user), 'value' => $live ? __('No time limit') : $practice,
+                'percent' => null, 'tone' => 'neutral', 'line' => $live ? $practice : $name('Call Assistant in calls is not in your plan'), 'link' => null, 'after' => null,
+                'label' => $live ? $name('Call Assistant in calls, :value', ['value' => __('No time limit')]) : $name('Call Assistant, :value', ['value' => $practice])];
+        }
         $practiceTotal = intdiv($plan['practice']['seconds'], 60);
         $practice = $practiceTotal > 0 ? __('Practice: :time left', ['time' => $time($left(true))]) : null;
         $liveTotal = $plan['live_modes'] === [] ? 0 : intdiv($plan['seconds'], 60);

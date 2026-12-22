@@ -177,7 +177,7 @@ export const PENDING: PendingItem[] = [
 export const CALL_RULES = {
   after_call: "always_audio", ask_when: "after_call", short_calls: "dont_keep", short_call_seconds: 30, version: 12, updated_at: null, declined: [],
   rules: [
-    { id: "c1", kind: "contact", name: "Bilal Qureshi", number: null, group: null, source_app: null, action: "always_transcribe" },
+    { id: "c1", kind: "contact", name: "Bilal Usmani", number: null, group: null, source_app: null, action: "always_transcribe" },
     { id: "c2", kind: "contact", name: "Omar Khan", number: null, group: null, source_app: null, action: "dont_record" },
     { id: "g1", kind: "group", name: null, number: null, group: "favourites", source_app: null, action: "always_transcribe" },
     { id: "s1", kind: "source", name: null, number: null, group: null, source_app: "zoom", action: "dont_record" },
@@ -200,8 +200,8 @@ export const ACTIVITY: ActivityItem[] = [
 export const ACTIVITY_PEOPLE: ActivityItem[] = [
   { id: "p1", kind: "shared_with_you", title: "Ayesha Khan sent you Budget review with Acme", body: "Please check the numbers before Monday", session_id: "r10", read: false, at: at(0, 11, 5),
     actor: { id: 12, name: "Ayesha Khan", avatar_url: "https://ledger.example.com/api/avatars/12/1763700000?signature=fixture", avatar_version: 1763700000, avatar_color: 1 } },
-  { id: "p2", kind: "upgrade_requested", title: "Bilal Qureshi asked to upgrade to Pro", body: "A workspace member's request", session_id: null, read: false, at: at(0, 10, 50),
-    actor: { id: 7, name: "Bilal Qureshi", avatar_url: null, avatar_version: null, avatar_color: 4 } },
+  { id: "p2", kind: "upgrade_requested", title: "Bilal Usmani asked to upgrade to Pro", body: "A workspace member's request", session_id: null, read: false, at: at(0, 10, 50),
+    actor: { id: 7, name: "Bilal Usmani", avatar_url: null, avatar_version: null, avatar_color: 4 } },
   { id: "p3", kind: "upgrade_receipt_requested", title: "Sara Ahmed asked for your receipt", body: "Send it from Plan to finish the upgrade", session_id: null, read: false, at: at(0, 10, 40),
     actor: { id: 9, name: "Sara Ahmed", avatar_url: null, avatar_version: null, avatar_color: 2 } },
 ];

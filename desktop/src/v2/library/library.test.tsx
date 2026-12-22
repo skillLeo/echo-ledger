@@ -25,7 +25,7 @@ const at = (day: number, hour: number, minute = 0) => new Date(2026, 10, day, ho
 
 const ITEMS: LibraryItem[] = [
   makeItem("bilal", {
-    title: "Bilal Qureshi · Qureshi Textiles", source_app: "whatsapp", source_app_label: "WhatsApp", started_at: at(17, 11, 42), duration_ms: 1_104_000, screen_count: 3,
+    title: "Bilal Usmani · Qureshi Textiles", source_app: "whatsapp", source_app_label: "WhatsApp", started_at: at(17, 11, 42), duration_ms: 1_104_000, screen_count: 3,
     transcript: { final_status: "completed", final_transcript_id: "tr-bilal", live_available: false, preview: "Payment terms for the March shipment" },
   }),
   makeItem("voice", {
@@ -62,11 +62,11 @@ describe("the Library's rules", () => {
   });
 
   it("a row: who, the first words or the state in the glossary's words, when, and how long (UX-06)", () => {
-    expect(rowModel(ITEMS[0], NOW)).toMatchObject({ title: "Bilal Qureshi · Qureshi Textiles", meta: "Payment terms for the March shipment", state: null, when: "11:42 am", duration: "18m 24s", app: "whatsapp", kind: "call" });
+    expect(rowModel(ITEMS[0], NOW)).toMatchObject({ title: "Bilal Usmani · Qureshi Textiles", meta: "Payment terms for the March shipment", state: null, when: "11:42 am", duration: "18m 24s", app: "whatsapp", kind: "call" });
     expect(rowModel(ITEMS[0], NOW).screens).toBe(3);
     // docs/PLAN_V2_1_POLISH.md section 1: Audio only, Transcribing…, Failed · Retry (the only red), Waiting to upload.
     expect(rowModel(ITEMS[1], NOW)).toMatchObject({ title: "Voice note", meta: "Audio only", state: { key: "audio_only", tone: "quiet" }, screens: 0, kind: "voice_note" });
-    expect(rowModel(ITEMS[2], NOW)).toMatchObject({ meta: "Failed · Retry", state: { key: "failed", tone: "danger" } });
+    expect(rowModel(ITEMS[2], NOW)).toMatchObject({ meta: "Failed · Try again", state: { key: "failed", tone: "danger" } });
     const transcribing = makeItem("t", { status: "processing", transcript: { final_status: "processing", final_transcript_id: null, live_available: false, preview: null } });
     expect(rowModel(transcribing, NOW)).toMatchObject({ meta: "Transcribing…", state: { key: "transcribing" }, kind: "meeting" });
     expect(rowModel(makeItem("u", { status: "uploading", transcript: { final_status: null, final_transcript_id: null, live_available: false, preview: null } }), NOW)).toMatchObject({ meta: "Waiting to upload", state: { key: "waiting_to_upload", tone: "quiet" } });
@@ -152,7 +152,7 @@ describe("LibraryV2", () => {
   it("shows the recordings as rows under day headings, from the core's list", async () => {
     await show();
     const list = screen.getByRole("list", { name: "Recordings" });
-    const row = within(list).getByRole("button", { name: "Bilal Qureshi · Qureshi Textiles" });
+    const row = within(list).getByRole("button", { name: "Bilal Usmani · Qureshi Textiles" });
     // LIST-07: the mark counts screen moments, and says so.
     expect(row).toHaveAccessibleDescription(/^3 screen moments Payment terms for the March shipment.*11:42 am.*18m 24s/);
     // The screens mark only on a recording with screens.
@@ -214,13 +214,13 @@ describe("LibraryV2", () => {
 
   describe("its screens (meeting assets)", () => {
     const SCREENS = [
-      makeScreen(1, 4_000, { description: "The proforma invoice", ocr_text: "PROFORMA 40,000 m", file_name: "S01_0-04_the-proforma-invoice.webp", said: "Me: Here is the proforma.\nBilal Qureshi: Forty thousand metres." }),
+      makeScreen(1, 4_000, { description: "The proforma invoice", ocr_text: "PROFORMA 40,000 m", file_name: "S01_0-04_the-proforma-invoice.webp", said: "Me: Here is the proforma.\nBilal Usmani: Forty thousand metres." }),
       makeScreen(2, 7_000, { description: "The bank's LC form" }),
       makeScreen(3, 60_000),
     ];
     const open = async () => {
       forgetPictures();
-      respond("session_detail", { playback_url: "https://ledger.example.com/a.m4a", speaker_names: { Client: "Bilal Qureshi" } });
+      respond("session_detail", { playback_url: "https://ledger.example.com/a.m4a", speaker_names: { Client: "Bilal Usmani" } });
       respond("transcript_detail", makeTranscript({
         id: "tr-bilal",
         segments: [
@@ -231,7 +231,7 @@ describe("LibraryV2", () => {
       respond("session_screens", { data: SCREENS });
       respondWith("screen_image", ({ url }) => `data:image/webp;base64,${btoa(String(url))}`);
       await show();
-      fireEvent.click(screen.getByRole("button", { name: "Bilal Qureshi · Qureshi Textiles" }));
+      fireEvent.click(screen.getByRole("button", { name: "Bilal Usmani · Qureshi Textiles" }));
       await act(flushAsync);
     };
 
@@ -259,7 +259,7 @@ describe("LibraryV2", () => {
       expect(within(viewer).getByRole("img", { name: "The proforma invoice" })).toBeInTheDocument();
       const said = within(viewer).getByRole("region", { name: "What was said" });
       expect(said).toHaveTextContent("Me: Here is the proforma.");
-      expect(said).toHaveTextContent("Bilal Qureshi: Forty thousand metres.");
+      expect(said).toHaveTextContent("Bilal Usmani: Forty thousand metres.");
       expect(within(viewer).getByText("PROFORMA 40,000 m")).toBeInTheDocument();
       expect(viewer).toHaveTextContent("S01_0-04_the-proforma-invoice.webp");
       expect(within(viewer).getByRole("button", { name: "Previous screen" })).toBeDisabled();
@@ -267,7 +267,7 @@ describe("LibraryV2", () => {
       // A server without `said` yet: worked out from the transcript (within 15 s), with the speakers' names.
       fireEvent.click(within(viewer).getByRole("button", { name: "Next screen" }));
       const second = screen.getByRole("dialog", { name: "Screen 2 · 0:07" });
-      expect(within(second).getByRole("region", { name: "What was said" })).toHaveTextContent("Me: Assalam o alaikum, Bilal sahib.Bilal Qureshi: Walaikum assalam. The fabric is ready.");
+      expect(within(second).getByRole("region", { name: "What was said" })).toHaveTextContent("Me: Assalam o alaikum, Bilal sahib.Bilal Usmani: Walaikum assalam. The fabric is ready.");
       // No file name until the server sends one: never a name the meeting folder won't use.
       expect(second).not.toHaveTextContent("File name");
       fireEvent.keyDown(within(second).getByRole("region", { name: "What was said" }), { key: "ArrowRight" });
@@ -314,7 +314,7 @@ describe("LibraryV2", () => {
   });
 
   it("opens a recording: the player, the transcript with speakers, and back", async () => {
-    respond("session_detail", { playback_url: "https://ledger.example.com/a.m4a", speaker_names: { Client: "Bilal Qureshi" } });
+    respond("session_detail", { playback_url: "https://ledger.example.com/a.m4a", speaker_names: { Client: "Bilal Usmani" } });
     respond("transcript_detail", makeTranscript({
       id: "tr-bilal",
       segments: [
@@ -323,12 +323,12 @@ describe("LibraryV2", () => {
       ],
     }));
     await show();
-    fireEvent.click(screen.getByRole("button", { name: "Bilal Qureshi · Qureshi Textiles" }));
+    fireEvent.click(screen.getByRole("button", { name: "Bilal Usmani · Qureshi Textiles" }));
     await act(flushAsync);
-    expect(screen.getByRole("heading", { level: 1, name: "Bilal Qureshi · Qureshi Textiles" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Bilal Usmani · Qureshi Textiles" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
     const transcript = screen.getByRole("list", { name: "Transcript" });
-    expect(within(transcript).getByText("Bilal Qureshi")).toBeInTheDocument();
+    expect(within(transcript).getByText("Bilal Usmani")).toBeInTheDocument();
     expect(within(transcript).getByText("Walaikum assalam. The fabric is ready.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Library" }));
     expect(screen.getByRole("list", { name: "Recordings" })).toBeInTheDocument();
@@ -392,7 +392,7 @@ describe("LibraryV2", () => {
     respond("delete_session", null);
     respondWith("session_restore", () => ({ data: ITEMS[0] }));
     await show();
-    fireEvent.click(screen.getByRole("button", { name: "Bilal Qureshi · Qureshi Textiles" }));
+    fireEvent.click(screen.getByRole("button", { name: "Bilal Usmani · Qureshi Textiles" }));
     await act(flushAsync);
     respond("library_list", ITEMS.slice(1));
     fireEvent.click(screen.getByRole("button", { name: "Recording actions" }));
@@ -402,17 +402,17 @@ describe("LibraryV2", () => {
     // The deleted recording's place goes to the next one in the list.
     expect(screen.getByRole("button", { name: "Voice note" })).toHaveFocus();
     const toast = screen.getByRole("status", { name: "Notifications" });
-    expect(toast).toHaveTextContent('"Bilal Qureshi · Qureshi Textiles" moved to Trash');
-    expect(screen.queryByRole("button", { name: "Bilal Qureshi · Qureshi Textiles" })).toBeNull();
+    expect(toast).toHaveTextContent('"Bilal Usmani · Qureshi Textiles" moved to Trash');
+    expect(screen.queryByRole("button", { name: "Bilal Usmani · Qureshi Textiles" })).toBeNull();
     respond("library_list", ITEMS);
     // From the keyboard: focus on Undo, which leaves with the toast.
     act(() => within(toast).getByRole("button", { name: "Undo" }).focus());
     fireEvent.click(within(toast).getByRole("button", { name: "Undo" }));
     await act(flushAsync);
     expect(callsOf("session_restore")).toEqual([{ id: "bilal" }]);
-    expect(screen.getByRole("button", { name: "Bilal Qureshi · Qureshi Textiles" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Bilal Usmani · Qureshi Textiles" })).toBeInTheDocument();
     // Keyboard focus comes back to the recording, never lost on the page.
-    expect(screen.getByRole("button", { name: "Bilal Qureshi · Qureshi Textiles" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Bilal Usmani · Qureshi Textiles" })).toHaveFocus();
   });
 
   it("moves focus once after Delete: a later reload never takes it from where it was put", async () => {
@@ -420,7 +420,7 @@ describe("LibraryV2", () => {
     respond("transcript_detail", makeTranscript({ id: "tr-bilal" }));
     respond("delete_session", null);
     await show();
-    fireEvent.click(screen.getByRole("button", { name: "Bilal Qureshi · Qureshi Textiles" }));
+    fireEvent.click(screen.getByRole("button", { name: "Bilal Usmani · Qureshi Textiles" }));
     await act(flushAsync);
     respond("library_list", ITEMS.slice(1));
     fireEvent.click(screen.getByRole("button", { name: "Recording actions" }));
@@ -445,7 +445,7 @@ describe("LibraryV2", () => {
     respond("delete_session", null);
     respondWith("session_restore", () => ({ data: ITEMS[0] }));
     await show();
-    fireEvent.click(screen.getByRole("button", { name: "Bilal Qureshi · Qureshi Textiles" }));
+    fireEvent.click(screen.getByRole("button", { name: "Bilal Usmani · Qureshi Textiles" }));
     await act(flushAsync);
     respond("library_list", ITEMS.slice(1));
     fireEvent.click(screen.getByRole("button", { name: "Recording actions" }));
@@ -544,7 +544,7 @@ describe("LibraryV2", () => {
       respondWith("transcript_detail", () => new Promise((_, no) => { answer = no; }));
       respond("save_audio", "/Users/a/Downloads/call.m4a");
       await show();
-      fireEvent.click(screen.getByRole("button", { name: "Bilal Qureshi · Qureshi Textiles" }));
+      fireEvent.click(screen.getByRole("button", { name: "Bilal Usmani · Qureshi Textiles" }));
       await act(flushAsync);
       expect(screen.getByText("Loading the transcript")).toBeInTheDocument();
       await act(async () => answer("The server is out of reach"));
@@ -606,7 +606,7 @@ describe("LibraryV2", () => {
     respond("session_restore", { data: ITEMS[0] });
     respond("sessions_bulk", 1);
     await show();
-    fireEvent.click(screen.getByRole("button", { name: "Bilal Qureshi · Qureshi Textiles" }));
+    fireEvent.click(screen.getByRole("button", { name: "Bilal Usmani · Qureshi Textiles" }));
     await act(flushAsync);
     respond("library_list", ITEMS.slice(1));
     fireEvent.click(screen.getByRole("button", { name: "Recording actions" }));
@@ -616,7 +616,7 @@ describe("LibraryV2", () => {
     fireEvent.click(within(screen.getByRole("status", { name: "Notifications" })).getByRole("button", { name: "Undo" }));
     await act(flushAsync);
     const toast = screen.getByRole("status", { name: "Notifications" });
-    expect(toast).toHaveTextContent('"Bilal Qureshi · Qureshi Textiles" restored');
+    expect(toast).toHaveTextContent('"Bilal Usmani · Qureshi Textiles" restored');
     fireEvent.click(within(toast).getByRole("button", { name: "Keep forever" }));
     await act(flushAsync);
     expect(callsOf("sessions_bulk")).toEqual([{ ids: ["bilal"], action: "keep", clientId: null, label: null }]);

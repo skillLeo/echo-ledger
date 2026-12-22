@@ -60,7 +60,7 @@ describe("TextField and SearchField", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     expect(box).toHaveValue("");
     expect(box).toHaveFocus();
-    fireEvent.change(box, { target: { value: "Mehran" } });
+    fireEvent.change(box, { target: { value: "Kestrel" } });
     fireEvent.keyDown(box, { key: "Escape" });
     expect(box).toHaveValue("");
     expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();

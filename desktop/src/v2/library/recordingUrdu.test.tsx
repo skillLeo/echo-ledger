@@ -34,12 +34,12 @@ const URDU_OR_ISOLATE = /[؀-ۿ⁦-⁩]/;
 const ACME = { id: "p1", name: "Acme" } as LibraryItem["client"];
 const STARTED = new Date(2026, 10, 17, 11, 42).toISOString();
 const call = (extra: Partial<LibraryItem> = {}, transcript: Partial<NonNullable<LibraryItem["transcript"]>> = {}): LibraryItem => makeItem("bilal", {
-  title: "Bilal Qureshi", source_app: "whatsapp", source_app_label: "WhatsApp", started_at: STARTED, duration_ms: 3_730_000, language: "ur", screen_count: 0,
+  title: "Bilal Usmani", source_app: "whatsapp", source_app_label: "WhatsApp", started_at: STARTED, duration_ms: 3_730_000, language: "ur", screen_count: 0,
   transcript: { final_status: "completed", final_transcript_id: "tr-bilal", live_available: false, preview: "Hello", final_language: "ur", ...transcript },
   ...extra,
 });
 
-async function open(item: LibraryItem, transcript: TranscriptDetail | null = makeTranscript({ id: "tr-bilal" }), detail: Record<string, unknown> = {}, row: RegExp = /^Bilal Qureshi/) {
+async function open(item: LibraryItem, transcript: TranscriptDetail | null = makeTranscript({ id: "tr-bilal" }), detail: Record<string, unknown> = {}, row: RegExp = /^Bilal Usmani/) {
   respond("library_list", [item]);
   respond("library_refresh", [item]);
   respond("bin_list", { data: [] });
@@ -73,7 +73,7 @@ describe("the recording page in Urdu", () => {
   it("its head: back, the meta line in the window's direction, the badges, Transcribed in, the project, Share and the ⋮ with Export ▸", async () => {
     await open(call({ client: ACME, title_auto: true, labels: ["Invoices"] }));
     expect(screen.getByRole("button", { name: "لائبریری" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Bilal Qureshi" })).toHaveAttribute("title", "نام بدلیں");
+    expect(screen.getByRole("button", { name: "Bilal Usmani" })).toHaveAttribute("title", "نام بدلیں");
     expect(screen.getByText("ریکارڈنگ کا نام بدلنے کے لیے عنوان دبائیں")).toHaveClass("el-visually-hidden");
     // The pieces joined by dots read right to left, the date lib/format's own run.
     const meta = [...document.querySelectorAll(".el-page__meta span")].find((s) => s.textContent?.startsWith("WhatsApp"))!;
@@ -145,7 +145,7 @@ describe("the recording page in Urdu", () => {
     expect(toast()).toHaveTextContent("اے آئی کے لیے کاپی ہو گیا، غیر یقینی الفاظ کے نوٹ کے ساتھ");
     // What goes to the assistant keeps the web's English header, and never an isolate.
     const copied = (writeText.mock.calls.at(-1) as unknown as [string])[0];
-    expect(copied).toMatch(/^# Bilal Qureshi\n/);
+    expect(copied).toMatch(/^# Bilal Usmani\n/);
     expect(copied).toContain("\n\nNote: [?word]");
     expect(copied).toContain("People: Me, Bilal");
     expect(copied).toContain("Language: ur");

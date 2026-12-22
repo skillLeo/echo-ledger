@@ -12,8 +12,8 @@ namespace App\Mail;
  */
 final class StorageAlertMail extends AccountMail
 {
-    /** The bar's colour per level. */
-    public const COLORS = ['notice' => '#2563eb', 'warning' => '#d97706', 'urgent' => '#dc2626', 'full' => '#dc2626'];
+    /** The bar's colour per level, from the brand's tokens (resources/css/tokens.css): accent, warning, then danger. */
+    public const COLORS = ['notice' => '#0F6E6A', 'warning' => '#B54708', 'urgent' => '#B42318', 'full' => '#B42318'];
 
     public function __construct(
         public readonly string $level,

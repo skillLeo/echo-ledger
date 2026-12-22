@@ -84,7 +84,7 @@ describe("All projects in English, as it always was", () => {
     rerender(<ProjectsListV2 projects={FOLDERS} error="The server didn't answer." onRetry={() => undefined} items={ITEMS} expanded={new Set(["p1"])}
       onToggle={() => undefined} onOpen={() => undefined} onNew={() => undefined} onRequest={() => undefined} />);
     expect(screen.getByTestId("projects-error")).toHaveTextContent("Couldn't load the projects. The server didn't answer.");
-    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Projects" })).toBeInTheDocument();
     expect(screen.getByText(/^Calls, files, a brief and notes together, for each client or piece of work\./)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Hide the folders in Acme" })).toBeInTheDocument();

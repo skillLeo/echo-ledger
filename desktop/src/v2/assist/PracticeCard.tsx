@@ -21,7 +21,7 @@ import {
   rememberedLevel, rememberedVoice, type HintStep, type Voice,
 } from "./practice";
 import { endMinutes, PracticeEnd } from "./PracticeEnd";
-import { useScrollEdges } from "../components/scrollEdges";
+import { edgeAttributes, useScrollEdges } from "../components/scrollEdges";
 
 export type PracticeCardActions = {
   /** The bar's ×: ends the practice. */
@@ -171,7 +171,8 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
   const [urdu, setUrdu] = useState(false);
   const [better, setBetter] = useState(false);
   const [armed, setArmed] = useState(false);
-  const [scroll, edges] = useScrollEdges();
+  const scroll = useRef<HTMLDivElement>(null);
+  const edges = useScrollEdges(scroll);
   useEffect(() => {
     setStep(0);
     setExplain(false);
@@ -460,7 +461,7 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
           title={state.practiceDone ? t("Close") : t("End practice")} onClick={actions.onHide} />
       </div>
       {/* Scrolled, a hairline under the bar, and over the buttons while more is below: a line cut there reads as scrolled. */}
-      <div ref={scroll} className={["el-assist__scroll", edges.above && "el-practice__scroll--above", edges.below && "el-practice__scroll--below"].filter(Boolean).join(" ")}>{body}</div>
+      <div ref={scroll} className="el-assist__scroll" {...edgeAttributes(edges)}>{body}</div>
       {foot}
       {shareLine}
       {actions.onResize && <ResizeHandles onResize={actions.onResize} />}
