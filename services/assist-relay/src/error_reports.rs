@@ -1,6 +1,7 @@
 //! Error reports to Sentry (docs/runbooks/MONITORING.md): panics and `error` log events, only when `SENTRY_DSN` is set.
-//! A report carries what the JSON log line carries (event names, ids, numbers, fixed labels) plus the stack of a panic:
-//! never words, prompts, answers, tokens or keys, and no breadcrumbs, user, request, extra data or host name.
+//! A report carries the kind of error, its stack and place, a log event's fixed `event` label, the OS and the Rust
+//! version: never the text of a panic or an error (it can quote what it was working on), other log fields,
+//! breadcrumbs, user, request, extra data or the host name.
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -40,8 +41,26 @@ pub fn options(dsn: Option<&str>) -> Option<ClientOptions> {
     Some(options)
 }
 
-/// What leaves the relay: the error's kind, message and stack, the release and the OS name. Everything else goes.
+/// The log fields' context the tracing layer adds to a report.
+const FIELDS: &str = "Rust Tracing Fields";
+
+/// The contexts that go out: the OS, the Rust version and the log call's place in the code (module, file, line).
+const KEPT_CONTEXTS: [&str; 3] = ["os", "rust", "Rust Tracing Location"];
+
+/// What leaves the relay: the error's kind and stack, a log event's `event` label, the release, the OS and the Rust
+/// version. Everything else goes.
 pub fn scrub(mut event: Event<'static>) -> Event<'static> {
+    // A panic's text can quote its data (slicing a string prints the string), and so can an error's Display.
+    for exception in &mut event.exception.values {
+        exception.value = None;
+    }
+    // A log event's message and fields can be free text: only its fixed `event` label stays, as the message.
+    let label = match event.contexts.get(FIELDS) {
+        Some(Context::Other(fields)) => fields.get("event").and_then(|value| value.as_str()).map(str::to_owned),
+        _ => None,
+    };
+    event.message = label;
+    event.contexts.retain(|name, _| KEPT_CONTEXTS.contains(&name.as_str()));
     event.user = None;
     event.request = None;
     event.server_name = None;
@@ -138,7 +157,10 @@ mod tests {
     fn a_report_keeps_no_person_request_host_breadcrumbs_or_extra_data() {
         let kept = Arc::new(Kept::default());
         let hub = hub(&kept);
-        let mut event = Event { message: Some("provider_failed".to_owned()), ..Event::default() };
+        let mut event = Event { message: Some("message words".to_owned()), ..Event::default() };
+        let fields = [("event", "provider_failed".into()), ("reason", "reason words".into()), ("code", 503.into())];
+        let fields = fields.into_iter().map(|(name, value)| (name.to_owned(), value)).collect();
+        event.contexts.insert(FIELDS.to_owned(), Context::Other(fields));
         event.user = Some(User { email: Some("ali.khan@example.com".to_owned()), ..User::default() });
         let url = "https://relay.invalid/v1/assist?token=query-secret".parse().ok();
         event.request = Some(Request { url, ..Request::default() });
@@ -154,10 +176,38 @@ mod tests {
 
         let events = kept.events();
         assert_eq!(events.len(), 1);
-        for secret in ["ali.khan", "query-secret", "vps-host-name", "breadcrumb words", "extra words", "tag words"] {
+        let secrets = ["ali.khan", "query-secret", "vps-host-name", "breadcrumb words", "extra words", "tag words"];
+        for secret in secrets.into_iter().chain(["message words", "reason words"]) {
             assert!(!events[0].contains(secret), "{secret} was sent: {}", events[0]);
         }
-        assert!(events[0].contains("provider_failed"));
+        assert!(events[0].contains("\"message\":\"provider_failed\""));
+        assert!(!events[0].contains(FIELDS) && !events[0].contains("503"));
+    }
+
+    #[test]
+    fn a_panic_is_sent_without_its_text() {
+        let kept = Arc::new(Kept::default());
+        let hub = hub(&kept);
+        let caught = Arc::new(Mutex::new(None));
+        let previous = std::panic::take_hook();
+        let into = caught.clone();
+        std::panic::set_hook(Box::new(move |info| {
+            let event = sentry::integrations::panic::PanicIntegration::new().event_from_panic_info(info);
+            *into.lock().unwrap() = Some(event);
+        }));
+        // `unwrap` on an error that carries data: the panic message quotes it.
+        let failed: Result<(), String> = Err("panic words of a person".to_owned());
+        let _ = std::panic::catch_unwind(|| failed.clone().unwrap());
+        std::panic::set_hook(previous);
+
+        let event = caught.lock().unwrap().take().expect("the panic was seen");
+        assert!(event.exception.values[0].value.as_deref().unwrap_or_default().contains("panic words"));
+        hub.capture_event(event);
+
+        let events = kept.events();
+        assert_eq!(events.len(), 1);
+        assert!(!events[0].contains("panic words") && !events[0].contains("person"), "{}", events[0]);
+        assert!(events[0].contains("\"type\":\"panic\""));
     }
 
     #[test]
@@ -170,13 +220,15 @@ mod tests {
             Hub::run(hub.clone(), || {
                 tracing::info!(event = "session_started", words = "info words");
                 tracing::warn!(event = "provider_slow", words = "warn words");
-                tracing::error!(event = "provider_failed", code = 503);
+                tracing::error!(event = "provider_failed", code = 503, reason = "reason words", "message words {}", 1);
             });
         });
 
         let events = kept.events();
         assert_eq!(events.len(), 1, "{events:?}");
-        assert!(events[0].contains("provider_failed"));
-        assert!(!events[0].contains("info words") && !events[0].contains("warn words"));
+        assert!(events[0].contains("\"message\":\"provider_failed\""), "{}", events[0]);
+        for words in ["info words", "warn words", "reason words", "message words"] {
+            assert!(!events[0].contains(words), "{words} was sent: {}", events[0]);
+        }
     }
 }
