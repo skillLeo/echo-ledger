@@ -710,8 +710,9 @@ then `php artisan config:cache`.
   `BACKUP_ENCRYPTION_KEY` set, encrypted. The newest 7 stay on the server in `storage/app/backups/db/`
   (`BACKUP_LOCAL_KEEP`; `0` turns the local copy off; `BACKUP_LOCAL_PATH` puts them elsewhere).
 - **Off the server**, once a target is set: the same database file (only encrypted: without the key it is not sent and
-  the run fails), kept 30 days (`ECHOLEDGER_BACKUP_DAYS`), and the stored recordings, screens, project files and
-  payment receipts, which are encrypted already with the recordings key. Only those encrypted files go: upload parts
+  the run fails), kept 30 days (`ECHOLEDGER_BACKUP_DAYS`), and the stored recordings, screens, project files,
+  payment receipts, profile pictures and the Call Assistant's saved documents and prep files, which are encrypted
+  already with the recordings key. Only those encrypted files go: upload parts
   still arriving (plaintext until the whole file is in), exports and temp files never leave the server. Each night copies only
   what is new or changed. A file erased here moves in the copy to `removed/<date>/` and goes 30 days later, so one
   erased by mistake can still be brought back. A run never moves more than a fifth of the copy at once (at least 50
