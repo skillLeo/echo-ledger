@@ -40,7 +40,7 @@ fn twenty_looks_leave_no_picture_anywhere() {
     for n in 0..20 {
         // Every look the way a press takes it (the fake window captured, its text read on this computer, checked,
         // encoded), Look closer every fifth time; one that asks first is sent anyway, as the person's Send anyway does.
-        let looked = take_look(&System, Some((Target::Window(1), &window)), false, "What does this do?", &[], None, n % 5 == 4, &read_pixels_whole);
+        let looked = take_look(&System, Some((Target::Window(1), &window)), false, "What does this do?", None, n % 5 == 4, &read_pixels_whole);
         let ready = match looked {
             Looked::Ready(ready) | Looked::AskFirst(_, ready) => ready,
             Looked::Refused(why) => panic!("{why}"),

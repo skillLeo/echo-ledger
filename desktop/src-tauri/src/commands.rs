@@ -4315,9 +4315,10 @@ pub async fn screen_help_folder_connect(app: AppHandle) -> AppResult<crate::assi
     Err(AppError::msg("Connecting a project folder isn't available on this system."))
 }
 
+/// Disconnect, on a worker thread: it waits for an Apply or an Undo writing to the folder.
 #[tauri::command]
-pub fn screen_help_folder_forget(app: AppHandle) -> crate::assist::screen_help::HelpState {
-    crate::assist::screen_help::forget_folder(&app)
+pub async fn screen_help_folder_forget(app: AppHandle) -> AppResult<crate::assist::screen_help::HelpState> {
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::forget_folder(&app)).await.map_err(|e| AppError::msg(e.to_string()))
 }
 
 /// Files of the connected folder by name, then by what they hold.
@@ -4332,10 +4333,10 @@ pub fn screen_help_pin(app: AppHandle, path: String, pinned: bool) -> crate::ass
     crate::assist::screen_help::pin(&app, &path, pinned)
 }
 
-/// Why an answer's edits can't be applied now; none when they can.
+/// What Apply would write for an answer, as a diff of each file now and after (shown before Apply; writes nothing).
 #[tauri::command]
-pub async fn screen_help_check(app: AppHandle, request_id: String) -> Option<String> {
-    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::check(&app, &request_id)).await.unwrap_or(None)
+pub async fn screen_help_preview(app: AppHandle, request_id: String) -> AppResult<crate::assist::screen_help::Preview> {
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::preview(&app, &request_id)).await.map_err(|e| AppError::msg(e.to_string()))?
 }
 
 /// Apply to my project: the answer's edits written to the connected folder, all or none, with Undo.
