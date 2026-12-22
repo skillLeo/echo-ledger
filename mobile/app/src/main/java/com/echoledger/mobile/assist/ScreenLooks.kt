@@ -36,8 +36,8 @@ import kotlinx.coroutines.withContext
  * Its state is the card's ([state]); the answers themselves come through the session's messages.
  */
 class ScreenLooks(
-    /** Starts Android's dialog for one picture ([closer]: Look closer); false when it couldn't be asked. */
-    private val capture: (closer: Boolean) -> Boolean,
+    /** Starts Android's dialog for one picture ([closer]: Look closer) for press number [press]; false when it couldn't be asked. */
+    private val capture: (closer: Boolean, press: Int) -> Boolean,
     /** Stores a kept picture with its recording; false when it couldn't. */
     private val keeper: Keeper = Keeper { _, _ -> false },
     /** The recording running now (Keep goes only into it). */
@@ -176,15 +176,18 @@ class ScreenLooks(
      * once for a test or exam page named in it.
      */
     fun look(question: String, closer: Boolean = false) {
-        synchronized(lock) {
+        val number = synchronized(lock) {
             if (!_state.value.on || adapter == null) return
             if (pressed != null || held != null) return say(Line.Busy)
             if (ScreenHelp.atTest(question)) return say(Line.TestPage)
-            pressed = Press(question, closer, ++presses)
+            val press = Press(question, closer, ++presses)
+            pressed = press
             _state.update { it.copy(capturing = true, line = null) }
+            press.number
         }
-        if (!capture(closer)) {
+        if (!capture(closer, number)) {
             synchronized(lock) {
+                if (pressed?.number != number) return
                 pressed = null
                 _state.update { it.copy(capturing = false) }
                 say(Line.CaptureFailed)
@@ -201,31 +204,37 @@ class ScreenLooks(
     }
 
     /**
-     * The picture Android allowed (on the screenshot service's thread; [bitmap] is the caller's): refused when it came
-     * out black, else made ready and sent, or asked about first. False when nothing waited for it or it couldn't be used.
+     * The picture Android allowed (on the screenshot service's thread; [bitmap] is the caller's) for press number [press]
+     * (null: the press waiting now): refused when it came out black, else made ready and sent, or asked about first.
+     * False when that press no longer waits for it (a dialog accepted after its timeout and a new press) or it couldn't
+     * be used.
      */
-    fun captured(bitmap: Bitmap, recordingId: String?, offsetMs: Long): Boolean {
-        val press = synchronized(lock) { pressed } ?: return false
+    fun captured(bitmap: Bitmap, recordingId: String?, offsetMs: Long, press: Int? = null): Boolean {
+        val asked = synchronized(lock) { pressed }?.takeIf { press == null || it.number == press } ?: return false
         beforeUse?.invoke()
         val private = runCatching { privateApp(bitmap) }.getOrDefault(false)
-        val frame = if (private) null else runCatching { ScreenHelp.encode(bitmap, press.closer) }.getOrNull()
+        val frame = if (private) null else runCatching { ScreenHelp.encode(bitmap, asked.closer) }.getOrNull()
         synchronized(lock) {
             // Only for the press it was taken for: one cancelled meanwhile (or ended with its call) has no picture.
-            if (pressed?.number != press.number) return false
+            if (pressed?.number != asked.number) return false
             pressed = null
             _state.update { it.copy(capturing = false) }
             when {
                 private -> say(Line.PrivateApp)
                 frame == null -> say(Line.CaptureFailed)
-                else -> decide(Request(press.question.trim().take(ScreenHelp.MAX_QUESTION), frame, recordingId, clock(), offsetMs))
+                else -> decide(Request(asked.question.trim().take(ScreenHelp.MAX_QUESTION), frame, recordingId, clock(), offsetMs))
             }
         }
         return frame != null
     }
 
-    /** What came of Android's dialog without a picture used: cancelled says nothing, a failure says so. */
-    fun shotEnded(taken: Boolean, cancelled: Boolean) = synchronized(lock) {
-        if (pressed == null) return@synchronized
+    /**
+     * What came of Android's dialog for press number [press] (null: the press waiting now) without a picture used:
+     * cancelled says nothing, a failure says so. An earlier press's late answer changes nothing.
+     */
+    fun shotEnded(taken: Boolean, cancelled: Boolean, press: Int? = null) = synchronized(lock) {
+        val waiting = pressed ?: return@synchronized
+        if (press != null && waiting.number != press) return@synchronized
         pressed = null
         _state.update { it.copy(capturing = false) }
         if (!taken && !cancelled) say(Line.CaptureFailed)
@@ -406,13 +415,13 @@ class ScreenLooks(
 
         private fun create(app: Context): ScreenLooks {
             val looks = ScreenLooks(
-                capture = { _ ->
+                capture = { _, press ->
                     runCatching {
                         app.startService(
                             com.echoledger.mobile.recording.RecordingService.intent(
                                 app,
                                 com.echoledger.mobile.recording.RecordingService.ACTION_SCREEN_LOOK
-                            )
+                            ).putExtra(com.echoledger.mobile.recording.RecordingService.EXTRA_LOOK_PRESS, press)
                         )
                     }.isSuccess
                 },

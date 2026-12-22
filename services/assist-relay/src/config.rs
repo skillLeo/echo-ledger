@@ -30,6 +30,19 @@ pub enum ConfigError {
     Missing { name: &'static str },
     #[error("{name} is not valid: {reason}")]
     BadValue { name: &'static str, reason: &'static str },
+    /// The instruction-pack folder `RELAY_PACK_DIR` names is not usable: the folder, why, and the way back.
+    #[error("RELAY_PACK_DIR {dir}: {reason}. Leave RELAY_PACK_DIR out to use the pack built into the relay ({built_in}).")]
+    Pack { dir: String, reason: String, built_in: &'static str },
+}
+
+impl ConfigError {
+    /// What is wrong, without the settings file's wording around it.
+    pub fn detail(&self) -> String {
+        match self {
+            ConfigError::Read(detail) | ConfigError::Parse(detail) | ConfigError::Invalid(detail) => detail.clone(),
+            other => other.to_string(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -849,10 +862,22 @@ impl Settings {
                 Some(url)
             }
         };
+        // `RELAY_PACK_DIR=` with nothing after it (an environment file's line left empty) is a mistake, not the
+        // built-in pack: the relay says so instead of looking for a pack in its working folder.
+        let pack_dir = match lookup("RELAY_PACK_DIR") {
+            None => None,
+            Some(dir) if dir.trim().is_empty() => {
+                return Err(ConfigError::BadValue {
+                    name: "RELAY_PACK_DIR",
+                    reason: "it is set but empty; delete the line to use the pack built into the relay, or name a pack folder",
+                });
+            }
+            Some(dir) => Some(PathBuf::from(dir)),
+        };
         Ok(Settings {
             bind,
             config_path: lookup("RELAY_CONFIG").map(PathBuf::from),
-            pack_dir: lookup("RELAY_PACK_DIR").map(PathBuf::from),
+            pack_dir,
             providers,
             secrets,
             token_issuer: lookup("RELAY_TOKEN_ISSUER").unwrap_or_else(|| "echoledger".to_owned()),
@@ -944,6 +969,22 @@ mod tests {
         assert_eq!(settings.bind.to_string(), "127.0.0.1:8787");
         assert_eq!(settings.server_url, None);
         assert!(!format!("{settings:?}").contains(&secret));
+    }
+
+    #[test]
+    fn an_empty_pack_folder_setting_is_refused_with_its_name_and_the_way_back() {
+        let secret = "s".repeat(40);
+        let with = |dir: &str| Settings::from_lookup(env(&[("RELAY_SECRET", &secret), ("RELAY_PACK_DIR", dir)]));
+        for empty in ["", "  "] {
+            let error = with(empty).unwrap_err();
+            assert!(matches!(error, ConfigError::BadValue { name: "RELAY_PACK_DIR", .. }), "{error}");
+            assert_eq!(
+                error.to_string(),
+                "RELAY_PACK_DIR is not valid: it is set but empty; delete the line to use the pack built into the relay, or name a pack folder"
+            );
+        }
+        assert_eq!(with("/etc/assist-relay/pack").unwrap().pack_dir, Some(PathBuf::from("/etc/assist-relay/pack")));
+        assert_eq!(Settings::from_lookup(env(&[("RELAY_SECRET", &secret)])).unwrap().pack_dir, None);
     }
 
     #[test]
