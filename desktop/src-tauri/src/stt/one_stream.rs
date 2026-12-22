@@ -428,6 +428,15 @@ pub fn classify(error: &str) -> Ended {
     if lower.contains("too many concurrent sessions") {
         return Ended::TooManySessions;
     }
+    // Soniox's error replies (the CA-A9 fallback): busy (429, 503) as a busy AssemblyAI; its key, its plan or the
+    // request refused for good; anything else (a timeout, its own trouble) a dropped connection.
+    if let Some(code) = super::protocol::soniox_code(error) {
+        return match code {
+            429 | 503 => Ended::TooManySessions,
+            400 | 401 | 402 | 403 => Ended::Refused,
+            _ => Ended::Dropped,
+        };
+    }
     // A token that expired before it was used: a new one fixes it.
     if lower.contains("signature has expired") {
         return Ended::Dropped;
