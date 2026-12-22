@@ -16,6 +16,7 @@ pub mod project;
 pub mod protocol;
 pub mod screen_help;
 pub mod session;
+pub mod setup_check;
 pub mod stop;
 pub mod turns;
 pub mod voice_note;
@@ -103,6 +104,8 @@ pub struct Running {
     /// Get ready's preparation as `context_update.prep`, sent once the relay's `ready` says it takes it; none without a
     /// ready prep, or once sent.
     pub prepared: Option<Box<protocol::ContextUpdate>>,
+    /// The card's lines for the other side unheard, the connection down and headphones (V23-27).
+    pub watch: live::Watch,
     /// Show on my phone (V23-33): whether the relay takes it and whether the person turned it on.
     pub phone: Phone,
 }

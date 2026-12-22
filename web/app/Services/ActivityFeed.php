@@ -42,6 +42,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -803,6 +804,26 @@ final class ActivityFeed
             'title' => is_array($lines) && $valid($lines['title'] ?? null) ? self::text($lines['title']) : $payload['title'],
             'body' => is_array($lines) && $valid($lines['body'] ?? null) ? self::text($lines['body']) : $payload['body'],
         ];
+    }
+
+    /**
+     * Which of localized()'s words are not said in [$locale]: words kept as they were written (a recording's title as
+     * typed, or a notification made before W-218 in English), or a line [$locale] has no words for. The page lets them
+     * take their own direction, so in Urdu an English full stop stays at the end of its sentence and an Urdu title still
+     * reads right to left.
+     *
+     * @return array{title: bool, body: bool}
+     */
+    public static function notSaidIn(DatabaseNotification $n, string $locale): array
+    {
+        $lines = $n->data['viewData']['lines'] ?? null;
+        $asWritten = function (string $field) use ($lines, $locale): bool {
+            $line = is_array($lines) ? ($lines[$field] ?? null) : null;
+
+            return ! is_array($line) || ! is_string($line['key'] ?? null) || ! Lang::has($line['key'], $locale, false);
+        };
+
+        return ['title' => $asWritten('title'), 'body' => $asWritten('body')];
     }
 
     /** @return array<string, mixed> */

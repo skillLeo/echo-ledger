@@ -12,12 +12,13 @@ use Laravel\Pennant\Feature;
 
 /**
  * The interface flags (since 2.0.0-a, docs/API.md "Interface flags" and, since 2.0.0-g, "The design switch"): the
- * redesigned screens and Call Assistant, off by default. Since 2.0.0-g each flag has an availability (off: the admin's
- * lists only; opt_in: whoever chose the new design, and the lists; everyone) and each person a design choice (classic,
- * v2 or none), decided in decide()'s order. The super admin turns one on for everyone, for a share of accounts (the same accounts every time), for a
- * workspace or for a person (Admin → Interface flags). A person's "Switch back to classic" turns every ui_v2.* flag off
- * for them; live_assist is not a screen and stays as it is. Decided with Laravel Pennant (in memory, per request); the
- * rules are the interface_flags rows. A row for a flag not listed here is ignored.
+ * redesigned screens and Call Assistant, off by default (since 2.0.0-be the ON_BY_DEFAULT ones start on). Since 2.0.0-g
+ * each flag has an availability (off: the admin's lists only; opt_in: whoever chose the new design, and the lists;
+ * everyone) and each person a design choice (classic, v2 or none), decided in decide()'s order. The super admin turns
+ * one on for everyone, for a share of accounts (the same accounts every time), for a workspace or for a person (Admin →
+ * Interface flags). A person's "Switch back to classic" turns every ui_v2.* flag off for them; live_assist is not a
+ * screen and stays as it is. Decided with Laravel Pennant (in memory, per request); the rules are the interface_flags
+ * rows. A row for a flag not listed here is ignored.
  */
 final class InterfaceFlags
 {
@@ -75,6 +76,20 @@ final class InterfaceFlags
      */
     public const CA_PHONE_VIEW = 'ca_phone_view';
 
+    /**
+     * Since 2.0.0-be: the desktop on Windows 10 records Their voice (the other side of the call) from the speaker or
+     * headphones the call app plays on, not only from the default one. Off (the admin's lists) or everyone, like V21,
+     * but on until the admin says otherwise (ON_BY_DEFAULT), as the desktop reads it when it is missing: turning it
+     * off is the way back if the fix misbehaves. Not a Call Assistant flag, and the design choice does not change it.
+     */
+    public const AUD_WIN10_FOLLOW = 'aud_win10_follow';
+
+    /**
+     * Since 2.0.0-be: the flags on for everyone while they have no row, until the admin saves them otherwise. Every
+     * other flag starts off.
+     */
+    public const ON_BY_DEFAULT = [self::AUD_WIN10_FOLLOW];
+
     /** The nine console flags: "the new design" a person can try, and what `ui_design.current` reads. */
     public const CONSOLE = [
         'ui_v2.shell', 'ui_v2.home', 'ui_v2.library', 'ui_v2.recording_controls', 'ui_v2.after_call', 'ui_v2.live',
@@ -126,6 +141,8 @@ final class InterfaceFlags
         'ca_prep_v2' => 'Call Assistant desktop: the Assistant page with three equal choices and Get ready\'s new result',
         // Since 2.0.0-bb.
         'ca_phone_view' => 'Call Assistant: Show on my phone (the phone follows the running session, read-only)',
+        // Since 2.0.0-be (in Urdu too, lang/ur.json).
+        'aud_win10_follow' => 'Desktop on Windows 10: Their voice recorded from the speaker or headphones the call app plays on (on by default)',
     ];
 
     /** @var array<string, InterfaceFlag>|null */
@@ -134,7 +151,14 @@ final class InterfaceFlags
     /** @return list<string> every flag, in the contract's order */
     public static function names(): array
     {
-        return [...self::UI_V2, self::LIVE_ASSIST, ...self::V21, self::CALL_RULES, self::CA_SCREEN_HELP, self::CA_NAMES, self::CA_TIERS, ...self::CA_APPS, self::CA_PHONE_VIEW];
+        return [...self::UI_V2, self::LIVE_ASSIST, ...self::V21, self::CALL_RULES, self::CA_SCREEN_HELP, self::CA_NAMES, self::CA_TIERS, ...self::CA_APPS, self::CA_PHONE_VIEW,
+            self::AUD_WIN10_FOLLOW];
+    }
+
+    /** What [$flag] is while it has no row (since 2.0.0-be): everyone for ON_BY_DEFAULT, else off. */
+    public static function defaultAvailability(string $flag): string
+    {
+        return in_array($flag, self::ON_BY_DEFAULT, true) ? 'everyone' : 'off';
     }
 
     /** Whether [$flag] can be opt-in: only the design's ui_v2.* flags; live_assist and the v21 flags are off or everyone. */
@@ -188,7 +212,8 @@ final class InterfaceFlags
 
     /**
      * The rule of one flag, for [$scope] (contract 2.0.0-g), the first that applies: the person chose classic → off;
-     * on for everyone → on; the person chose v2 and the flag is opt-in → on; the admin's lists → on; else off.
+     * no row yet → the flag's default (off, but ON_BY_DEFAULT on, since 2.0.0-be); on for everyone → on; the person
+     * chose v2 and the flag is opt-in → on; the admin's lists → on; else off.
      */
     public function decide(string $flag, FlagScope $scope): bool
     {
@@ -198,7 +223,7 @@ final class InterfaceFlags
         }
         $rule = $this->rules()[$flag] ?? null;
         if ($rule === null) {
-            return false;
+            return self::defaultAvailability($flag) === 'everyone';
         }
         $availability = self::availabilityOf($rule);
         if ($availability === 'everyone') {
@@ -246,7 +271,7 @@ final class InterfaceFlags
             return;
         }
         if ($availability === null || ! in_array($availability, self::AVAILABILITIES, true)) {
-            $current = isset($this->rules()[$flag]) ? self::availabilityOf($this->rules()[$flag]) : 'off';
+            $current = isset($this->rules()[$flag]) ? self::availabilityOf($this->rules()[$flag]) : self::defaultAvailability($flag);
             $availability = $everyone ? 'everyone' : ($current === 'everyone' ? 'off' : $current);
         }
         if ($availability === 'opt_in' && ! self::hasOptIn($flag)) {
@@ -331,7 +356,9 @@ final class InterfaceFlags
     /** Whether [$flag] is on for everyone (the public website, whose visitors are not signed in, follows only this). */
     public function forEveryone(string $flag): bool
     {
-        return (bool) ($this->rules()[$flag]->everyone ?? false);
+        $rule = $this->rules()[$flag] ?? null;
+
+        return $rule !== null ? (bool) $rule->everyone : self::defaultAvailability($flag) === 'everyone';
     }
 
     /** Drops what this request already decided, after a change. */

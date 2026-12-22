@@ -363,6 +363,14 @@ Server settings (`.env`):
   its own **Show in screen shares** switch, desktop and phone), `ca_card_v2` (the Call Assistant card v2, desktop and
   phone) and `ca_prep_v2` (the desktop Assistant page's three choices and Get ready's new result). People's apps pick
   up a change the next time they read their settings; "Switch back to classic" leaves these as they are.
+- **Their voice on Windows 10** (since 2.3): **Interface flags › Desktop on Windows 10: Their voice recorded from the
+  speaker or headphones the call app plays on** (`aud_win10_follow`) is the one flag that is on until you turn it off.
+  With it, the desktop on a Windows 10 computer records the other side of the call from the speaker or headphones the
+  call app plays on, so a call heard on a headset that isn't the computer's default one still has both sides. If
+  recordings on Windows 10 start missing the other side, set it to **Off — only the lists below**: the desktop goes
+  back to the default speaker the next time it reads its settings, and the people and workspaces on your lists keep
+  the fix, for testing. An older server that doesn't send it leaves the fix on. It isn't a Call Assistant flag:
+  "Switch back to classic" leaves it as it is.
 
 ### Student offer (since 2.2)
 A person adds a university email in **Settings › Plan & billing › Student offer**; we email a link there (it works 24
@@ -828,7 +836,7 @@ gets only the kind of error.
 
 | Check | What it needs |
 |---|---|
-| PDF reader (qpdf) | qpdf installed in `/usr/bin` or `/bin` (cron's PATH, where a worker the scheduler starts looks), or `ASSIST_QPDF_BINARY` in `web/.env` set to its full path. |
+| PDF reader (qpdf) | qpdf installed in `/usr/bin` or `/bin` (cron's PATH, where a worker the scheduler starts looks), or `ASSIST_QPDF_BINARY` in `web/.env` set to its full path. Shared hosting, with no sudo: the official Linux build in the account's home, as in [web/DEPLOY.md](../web/DEPLOY.md) "qpdf on shared hosting (no sudo)". |
 | Relay prompt pack | Read from the relay's `/etc/assist-relay/relay.env` when it is on this server (the last `RELAY_PACK_DIR` line counts, as for systemd), else from `web/.env`. Not set is fine: the relay uses the pack it carries. Set, it must name a 2.x pack with nothing wrong in it. Then check the relay itself: its start line in the journal (`journalctl -u assist-relay -o cat \| grep '"listening"' \| tail -n 1`) names the pack it runs, which must be a 2.x one: `"pack":"2.2.0"`, say. |
 | Voice notes and voice words | ffmpeg installed (or `FFMPEG_PATH`), and a speech engine that hears a short clip (Soniox, Groq, Gemini or ElevenLabs) with its key in Admin › API Credentials. |
 | Soniox key | Admin › API Credentials › Soniox: the captions fallback. |

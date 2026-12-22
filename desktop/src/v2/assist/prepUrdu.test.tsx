@@ -399,7 +399,9 @@ describe("the Live Assist card in Urdu", () => {
     expect(screen.getByText("جواب کی ضرورت نہیں")).toBeInTheDocument();
 
     view.rerender(<AssistCard state={play([READY, { type: "mode_changed", from: "fast", to: "captions_only", reason: "budget" }])} hint="full" muted={false} actions={actions()} />);
-    expect(screen.getByRole("status")).toHaveTextContent("اس مہینے کے اسسٹ کے گھنٹے ختم ہو گئے۔ اسسٹ رکا ہوا ہے؛ کیپشنز چلتے رہیں گے۔");
+    // The mode's line (the card's call lines keep their own live region, empty here).
+    const [mode] = screen.getAllByRole("status").filter((el) => el.textContent);
+    expect(mode).toHaveTextContent("اس مہینے کے اسسٹ کے گھنٹے ختم ہو گئے۔ اسسٹ رکا ہوا ہے؛ کیپشنز چلتے رہیں گے۔");
     expect(screen.getByRole("button", { name: `موڈ: ${iso("صرف کیپشنز")}` })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "ابھی مدد کریں" })).toBeNull();
 

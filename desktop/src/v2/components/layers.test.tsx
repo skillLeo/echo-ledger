@@ -84,9 +84,10 @@ describe.each([["Dialog", Dialog], ["Sheet", Sheet]] as const)("%s", (_name, Lay
       height.mockRestore();
       client.mockRestore();
     }
-    // The same edges as the side bar's middle (a hairline over whatever the body holds, and its soft shade).
+    // The same edges as the side bar's middle (a hairline over whatever the body holds, and its soft shade), one
+    // definition for every scroller that has them (the card's Your notes too).
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
-    expect(css).toMatch(/\n\.el-sidebar__middle, \.el-dialog__body \{\n  --el-edge-shade:/);
+    expect(css).toMatch(/\n\.el-sidebar__middle, \.el-dialog__body(, \.[\w-]+)* \{\n  --el-edge-shade:/);
     expect(css).toMatch(/\n\.el-dialog__body\[data-more-above\] \{ box-shadow: var\(--el-edge-above\); border-block-start-color: var\(--el-role-border-default\); \}/);
     expect(css).toMatch(/\n\.el-dialog__body\[data-more-below\] \{ box-shadow: var\(--el-edge-below\); border-block-end-color: var\(--el-role-border-default\); \}/);
     expect(css).toMatch(/\n\.el-dialog__body\[data-more-above\]\[data-more-below\] \{ box-shadow: var\(--el-edge-above\), var\(--el-edge-below\); \}/);
