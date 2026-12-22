@@ -1,7 +1,7 @@
 // The workflows' supply chain and signing, from the pre-launch audit: every action runs from a full commit with its
 // version beside it, and Dependabot moves the pins (CI-PIN); the repository's own checks run on every push and before
 // one (CI-SCAN); and only main, v1.1 and v* tags are ever handed a signing secret (SIGN-REF).
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -192,5 +192,95 @@ describe("only main, v1.1 and v* tags are handed a signing secret (SIGN-REF)", (
     const check = steps(windows).find((step) => step.name === "Check the installer's signature")!;
     expect(check.text).toContain("if ($env:HAS_WINDOWS_CERTIFICATE -eq 'true' -and $env:SIGNING_REF -eq 'true') {");
     expect(check.text).toContain('"Unsigned build: the code-signing certificate signs only main, v1.1 and v* tags (docs/SIGNING.md)."');
+  });
+});
+
+describe("a branch runs the heavy jobs only when it changed what they check since it left v1.1 (CI-QUEUE)", () => {
+  const HEAVY: Record<string, string[]> = { "desktop-mac.yml": ["build"], "desktop-windows.yml": ["build"], "web.yml": ["tests"] };
+  const ALWAYS = "ALWAYS: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1' || startsWith(github.ref, 'refs/tags/v') }}";
+  /** The workflow's jobs, each name with its own lines. */
+  const jobs = (workflow: string) =>
+    [...workflow.slice(workflow.indexOf("\njobs:\n")).matchAll(/\n {2}([\w-]+):\n([\s\S]*?)(?=\n {2}[\w-]+:\n|$)/g)].map(([, name, text]) => ({ name, text }));
+  /** The push trigger's paths, as the workflow lists them. */
+  const paths = (workflow: string) =>
+    [...workflow.slice(workflow.indexOf("\n    paths:\n"), workflow.indexOf("\n  workflow_dispatch:")).matchAll(/\n {6}- '([^']+)'/g)].map((m) => m[1]);
+
+  for (const [name, heavy] of Object.entries(HEAVY)) {
+    it(`${name}: the heavy jobs wait for the comparison and run only when it says so; the others follow them`, () => {
+      const workflow = read(`workflows/${name}`);
+      const all = jobs(workflow);
+      expect(all[0].name).toBe("changes");
+      for (const line of ["fetch-depth: 0", "filter: blob:none", "persist-credentials: false", ALWAYS, `WORKFLOW_FILE: .github/workflows/${name}`]) {
+        expect(all[0].text).toContain(line);
+      }
+      for (const job of all.slice(1)) {
+        if (heavy.includes(job.name)) expect(job.text, job.name).toMatch(/^ {4}name: .+\n {4}needs: changes\n {4}if: needs\.changes\.outputs\.run == 'true'\n/);
+        else expect(job.text, `${job.name} needs a heavy job, so it is skipped with it`).toMatch(new RegExp(`\\n {4}needs: (\\[[^\\]]*\\b)?(${heavy.join("|")})\\b`));
+      }
+    });
+  }
+
+  it.runIf(process.platform !== "win32")("the comparison reads the workflow's own paths and compares with where the branch left v1.1, not with its tip", () => {
+    for (const name of Object.keys(HEAVY)) {
+      const workflow = read(`workflows/${name}`);
+      const text = jobs(workflow)[0].text;
+      const script = text.slice(text.indexOf("        run: |\n") + "        run: |\n".length).split("\n").map((line) => line.replace(/^ {10}/, "")).join("\n");
+      const repo = scratch("ci-changes-");
+      const git = (...args: string[]) => {
+        const done = spawnSync("git", ["-c", "user.name=ci", "-c", "user.email=ci@example.test", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", ...args], { cwd: repo, encoding: "utf8" });
+        expect(done.status, `git ${args.join(" ")}: ${done.stderr}`).toBe(0);
+        return done.stdout.trim();
+      };
+      const write = (file: string, text = `${file}\n`) => {
+        mkdirSync(join(repo, file, ".."), { recursive: true });
+        writeFileSync(join(repo, file), text);
+      };
+      // A new file, or a line more at the end of one that is there (the workflow itself stays whole).
+      const commit = (...files: string[]) => {
+        for (const file of files) {
+          const there = existsSync(join(repo, file)) ? readFileSync(join(repo, file), "utf8") : "";
+          write(file, `${there}# ${Math.random()}\n`);
+        }
+        git("add", "-A");
+        git("commit", "-q", "-m", files.join(" "));
+      };
+      const verdict = (always = "false") => {
+        const output = join(repo, "..", `${repo.split("/").pop()}.out`);
+        writeFileSync(output, "");
+        const done = spawnSync("bash", ["-e", "-c", script], {
+          cwd: repo,
+          encoding: "utf8",
+          env: { ...process.env, ALWAYS: always, WORKFLOW_FILE: `.github/workflows/${name}`, GITHUB_OUTPUT: output },
+        });
+        expect(done.status, `${done.stdout}${done.stderr}`).toBe(0);
+        const said = readFileSync(output, "utf8");
+        rmSync(output);
+        return said.match(/^run=(true|false)$/m)?.[1];
+      };
+      git("init", "-q", "-b", "v1.1");
+      write(`.github/workflows/${name}`, workflow);
+      commit("README.md");
+      const left = git("rev-parse", "HEAD");
+      // v1.1 moves on with changes every workflow checks; a branch that left it before only changes a runbook.
+      git("checkout", "-q", "v1.1");
+      commit("desktop/src/later.ts", "web/app/Later.php");
+      git("update-ref", "refs/remotes/origin/v1.1", "HEAD");
+      git("checkout", "-q", "-b", "runbook", left);
+      commit("docs/runbook.md", "desktop-notes.md");
+      expect(verdict(), `${name}: a runbook-only branch`).toBe("false");
+      expect(verdict("true"), `${name}: main, v1.1, v* tags and runs by hand always run`).toBe("true");
+      // Each of the workflow's own paths, alone on a branch, runs it.
+      const listed = paths(workflow);
+      expect(listed.length).toBeGreaterThan(2);
+      for (const path of listed) {
+        git("checkout", "-q", "-B", "probe", left);
+        commit(path.replace(/\*\*$/, "deep/file.txt"));
+        expect(verdict(), `${name}: ${path}`).toBe("true");
+      }
+      // Without v1.1 to compare with, it runs.
+      git("checkout", "-q", "runbook");
+      git("update-ref", "-d", "refs/remotes/origin/v1.1");
+      expect(verdict(), `${name}: no v1.1`).toBe("true");
+    }
   });
 });

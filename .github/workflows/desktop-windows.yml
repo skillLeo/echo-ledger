@@ -33,8 +33,52 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/v1.1' && github.ref != 'refs/heads/main' }}
 
 jobs:
+  # GitHub compares a new branch's first push with main, which is far behind v1.1, so every workflow used to start
+  # whatever the branch changed. This job compares the push with the commit where the branch left v1.1 instead,
+  # against this file's own paths above (read from the file, so the two lists never differ). The jobs below run only
+  # when that diff touches them, and always on main, v1.1, v* tags and runs by hand.
+  changes:
+    name: What changed since v1.1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Compare with where the branch left v1.1
+        id: diff
+        env:
+          ALWAYS: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1' || startsWith(github.ref, 'refs/tags/v') }}
+          WORKFLOW_FILE: .github/workflows/desktop-windows.yml
+        run: |
+          if [ "$ALWAYS" = true ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          paths=()
+          while IFS= read -r path; do
+            paths+=(":(glob)$path")
+          done < <(sed -n "/^    paths:\$/,/^  [a-z_]*:\$/s/^      - '\(.*\)'\$/\1/p" "$WORKFLOW_FILE")
+          if [ "${#paths[@]}" -eq 0 ]; then
+            echo "::error::No paths read from $WORKFLOW_FILE"
+            exit 1
+          fi
+          # No merge-base (or any git error) runs everything.
+          if base=$(git merge-base HEAD origin/v1.1) && git diff --quiet "$base" HEAD -- "${paths[@]}"; then
+            echo "Nothing this workflow checks changed since the branch left v1.1 at $base."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     name: Windows x64
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: windows-latest
     env:
       # Secrets cannot be read in a step's `if`: only whether they are set is passed on.
