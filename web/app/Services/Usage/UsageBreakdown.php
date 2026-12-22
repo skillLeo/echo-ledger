@@ -51,7 +51,7 @@ final class UsageBreakdown
         'watch_translate' => 'Watch translate',
         // Since v1.9 (L1): what the relay's suggestions cost.
         'live_assist' => 'Call Assistant',
-        // Since 2.0.0-aw: the speech a practice's answers were heard with.
+        // Since 2.0.0-ax: the speech a practice's answers were heard with.
         'practice' => 'Practice',
     ];
 

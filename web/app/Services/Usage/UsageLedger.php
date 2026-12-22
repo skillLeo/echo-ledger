@@ -62,7 +62,7 @@ final class UsageLedger
      * Stores one streaming report, idempotent on (owner, report_id): a repeat returns the stored row unchanged. Since v1.5
      * it counts only for streaming the device was granted (StreamingGrants): past that, with what was left, down to 0.
      *
-     * A [$practice]'s speech (PracticeSpeech::report, since 2.0.0-aw) is priced as dictation on one channel and kept as
+     * A [$practice]'s speech (PracticeSpeech::report, since 2.0.0-ax) is priced as dictation on one channel and kept as
      * use case `practice` in the practice's workspace, with its time but no billed minutes: its cost comes off the
      * Practice budget (and counts in the server's monthly spend), never the person's transcription minutes.
      *
