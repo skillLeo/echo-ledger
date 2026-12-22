@@ -215,7 +215,7 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
           {failed.map((item) => (
             <UploadRow key={item.id} item={item} meta={meta(item, item.startedAt, item.durationMs, item.lastError)}
               control={<span className="el-page__actions">
-                <Button size="sm" variant="primary" disabled={busy === item.id} onClick={() => void q.retry(item)}>{t("Retry")}</Button>
+                <Button size="sm" variant="primary" disabled={busy === item.id} onClick={() => void q.retry(item)}>{t("Try again")}</Button>
                 <Button size="sm" disabled={busy === item.id} onClick={() => void q.discardUpload(item)}>{t("Discard")}</Button>
               </span>} />
           ))}

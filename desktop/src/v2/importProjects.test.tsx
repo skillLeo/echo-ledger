@@ -211,7 +211,7 @@ describe("the Projects page", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Loading projects");
     rerender(<ProjectsListV2 projects={null} {...p} error="The server didn't answer." />);
     expect(screen.getByTestId("projects-error")).toHaveTextContent("Couldn't load the projects. The server didn't answer.");
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(p.onRetry).toHaveBeenCalled();
     rerender(<ProjectsListV2 projects={[]} {...p} onRequest={null} />);
     // UX-09 changed its words: one empty state saying what a project is for, with the ways to start (no second New

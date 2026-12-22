@@ -467,7 +467,7 @@ export default function OverlayApp() {
           {state.message && (
             <div className="caption-line small caption-message caption-calm" data-testid="caption-stream" dir="auto">
               {t(state.message)}
-              {state.retry && <button type="button" className="caption-retry" onClick={() => api.retryCaptions().catch(() => undefined)}>{t("Retry")}</button>}
+              {state.retry && <button type="button" className="caption-retry" onClick={() => api.retryCaptions().catch(() => undefined)}>{t("Try again")}</button>}
             </div>
           )}
         </div>

@@ -231,7 +231,7 @@ export function ClientWorkspace({ client, projects = [client], items, notify, on
         {error && !ws && tab !== "recordings" && tab !== "screens" && (
           <div className="notice error sync-error" role="alert">
             <span>Couldn't load {client.name}'s workspace. {error}</span>
-            <button type="button" className="btn compact" onClick={() => void load()}>Retry</button>
+            <button type="button" className="btn compact" onClick={() => void load()}>Try again</button>
           </div>
         )}
         {!ws && !error && tab !== "recordings" && tab !== "screens" && (
@@ -252,7 +252,7 @@ export function ClientWorkspace({ client, projects = [client], items, notify, on
         ) : screensRead?.error ? (
           <div className="notice error sync-error" role="alert">
             <span>Couldn't load {client.name}'s screens. {screensRead.error}</span>
-            <button type="button" className="btn compact" onClick={() => setScreensAttempt((n) => n + 1)}>Retry</button>
+            <button type="button" className="btn compact" onClick={() => setScreensAttempt((n) => n + 1)}>Try again</button>
           </div>
         ) : (
           <div aria-busy="true">

@@ -66,7 +66,7 @@ describe("the Library's rules", () => {
     expect(rowModel(ITEMS[0], NOW).screens).toBe(3);
     // docs/PLAN_V2_1_POLISH.md section 1: Audio only, Transcribing…, Failed · Retry (the only red), Waiting to upload.
     expect(rowModel(ITEMS[1], NOW)).toMatchObject({ title: "Voice note", meta: "Audio only", state: { key: "audio_only", tone: "quiet" }, screens: 0, kind: "voice_note" });
-    expect(rowModel(ITEMS[2], NOW)).toMatchObject({ meta: "Failed · Retry", state: { key: "failed", tone: "danger" } });
+    expect(rowModel(ITEMS[2], NOW)).toMatchObject({ meta: "Failed · Try again", state: { key: "failed", tone: "danger" } });
     const transcribing = makeItem("t", { status: "processing", transcript: { final_status: "processing", final_transcript_id: null, live_available: false, preview: null } });
     expect(rowModel(transcribing, NOW)).toMatchObject({ meta: "Transcribing…", state: { key: "transcribing" }, kind: "meeting" });
     expect(rowModel(makeItem("u", { status: "uploading", transcript: { final_status: null, final_transcript_id: null, live_available: false, preview: null } }), NOW)).toMatchObject({ meta: "Waiting to upload", state: { key: "waiting_to_upload", tone: "quiet" } });

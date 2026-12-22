@@ -112,7 +112,7 @@ const LAYOUT_KEY = "echoledger-library-layout";
 const VIEW_LINE: Record<LibraryViewKey, string> = {
   waiting: "waiting for Keep or Discard.",
   pinned: "pinned.",
-  failed: "that did not upload or transcribe. Retry or delete each.",
+  failed: "that did not upload or transcribe. Try again or delete each.",
 };
 
 /** The row's time: the clock for today, the day before that (the day group names the rest). */
@@ -1345,7 +1345,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
           {/* Offline (a state, v1.6.1 Notices): no timer; a click tries again; closed until the next problem. */}
           {syncError && (
             <StateBanner id="library-sync" state={syncError} tone="danger" role="alert" className="sync-error" onOpen={() => void refresh()} openLabel="Couldn't sync with the server. Try again"
-              actions={<button type="button" className="btn compact" onClick={refresh} disabled={loading}>Retry</button>}>
+              actions={<button type="button" className="btn compact" onClick={refresh} disabled={loading}>Try again</button>}>
               <span>Couldn't sync with the server. Showing what is saved on this computer.</span>
             </StateBanner>
           )}
@@ -1761,7 +1761,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                   transcriptError ? (
                     <div className="notice error" role="alert" style={{ marginTop: 12 }}>
                       Couldn't load the transcript. Check the connection and try again.{" "}
-                      <button type="button" className="btn compact" onClick={() => setTranscriptAttempt((n) => n + 1)}>Retry</button>
+                      <button type="button" className="btn compact" onClick={() => setTranscriptAttempt((n) => n + 1)}>Try again</button>
                     </div>
                   ) : readingTranscript ? (
                     <div className="empty" role="status" aria-busy="true" data-testid="transcript-loading"><span className="spinner" aria-hidden="true" /> Loading the transcript…</div>

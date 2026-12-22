@@ -1414,10 +1414,10 @@ describe("one layout for every recording (the new look)", () => {
     expect(pill).toHaveTextContent("Couldn't pause");
     expect(pill).not.toHaveTextContent("PermissionDenied");
     respond("pause_recording", undefined);
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await flushAsync();
     expect(callsOf("pause_recording")).toHaveLength(2);
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(pill).not.toHaveTextContent("Couldn't pause");
   });
 
@@ -1437,7 +1437,7 @@ describe("one layout for every recording (the new look)", () => {
     expect(pill).not.toHaveTextContent("Couldn't capture the screen");
     expect(pill).not.toHaveTextContent("disk full");
     respond("screens_set_automatic", makeRecordingState({ sourceApp: "zoom", screens: { on: true, reason: null, count: 3 } }));
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await flushAsync();
     expect(callsOf("screens_set_automatic")).toEqual([{ on: false }, { on: false }]);
     expect(pill).not.toHaveTextContent("Couldn't change automatic slides");
@@ -1449,7 +1449,7 @@ describe("one layout for every recording (the new look)", () => {
     await flushAsync();
     const summary = await screen.findByRole("button", { name: /Show the controls$/ });
     expect(summary).toHaveTextContent("No microphone: recording the other side only.");
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     await emitEvent("recording:state", makeRecordingState({ sourceApp: "whatsapp", deviceNote: null }));
     await flushAsync();
     expect(summary).not.toHaveTextContent("No microphone");
@@ -1465,7 +1465,7 @@ describe("one layout for every recording (the new look)", () => {
     const summary = await screen.findByRole("button", { name: /No sound is coming in\. Check the microphone\./ });
     expect(summary).toHaveTextContent("No sound coming in");
     expect(summary.querySelector(".el-pill__name--problem")).toHaveAttribute("title", "No sound is coming in. Check the microphone.");
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
   it("not hearing the other side is one calm line on the pill until it is heard again", async () => {
@@ -1607,7 +1607,7 @@ describe("the Live Assist button on a call's pill", () => {
     const before = face.textContent;
     expect(screen.getByTestId("pill-problem")).toHaveTextContent(sentence);
     expect(face.textContent, "the face as it was: the button stays under the pointer").toBe(before);
-    expect(screen.queryByRole("button", { name: "Retry" }), "a press again won't change the plan").toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" }), "a press again won't change the plan").toBeNull();
     // Its short row fits the closed window: the window never grows, so the captions and the card never move.
     expect(callsOf("pill_expanded").filter((c) => c.warning === true)).toEqual([]);
     // Another start under way, or this one stopped while it waited for the server's busy minute: nothing failed.
@@ -1623,7 +1623,7 @@ describe("the Live Assist button on a call's pill", () => {
     await flushAsync();
     expect(screen.getByTestId("pill-problem")).toHaveTextContent(oldNameNow("Live Assist didn't start"));
     expect(face.textContent).toBe(before);
-    expect(within(screen.getByTestId("pill-problem")).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(within(screen.getByTestId("pill-problem")).getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
   it("the other side not heard is said in the face: the window never grows and the windows around the pill never move", async () => {

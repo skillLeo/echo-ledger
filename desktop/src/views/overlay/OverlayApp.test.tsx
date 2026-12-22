@@ -154,14 +154,14 @@ describe("caption overlay", () => {
     await renderOverlay();
     await pushChannelMessage({ kind: "status", live: false, recording: true, provider: null, message: "Connecting…" });
     expect(screen.getByText("Connecting…")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
     await pushChannelMessage({ kind: "status", live: false, recording: true, provider: null, message: "Captions paused · reconnecting", retry: true });
     expect(screen.getByText("Captions paused · reconnecting")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(callsOf("retry_captions")).toHaveLength(1));
     await pushChannelMessage({ kind: "status", live: true, recording: true, provider: "assemblyai", message: null });
     expect(screen.queryByText("Captions paused · reconnecting")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 
   it("connecting, reconnecting and unavailable are all calm lines, never the error red", async () => {
@@ -233,7 +233,7 @@ describe("caption overlay", () => {
     fail("retry_captions", "window is gone");
     await renderOverlay();
     await pushChannelMessage({ kind: "status", live: false, recording: true, provider: null, message: "Captions aren't available right now. Your recording is safe.", retry: true });
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(callsOf("retry_captions")).toHaveLength(1));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.getByText("Captions aren't available right now. Your recording is safe.")).toBeInTheDocument();

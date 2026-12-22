@@ -255,7 +255,7 @@ describe("uploads at the top of the v2 Library", () => {
     await show([], [makeUploadItem("u1", { state: "failed", title: "Zoom call", lastError: "The server could not verify this upload." }), makeUploadItem("u2", { state: "failed", title: "Board call" })]);
     expect(screen.getByRole("heading", { name: "Uploads that need you · 2" })).toBeInTheDocument();
     expect(rowOf("Zoom call")).toHaveTextContent("The server could not verify this upload.");
-    fireEvent.click(within(rowOf("Zoom call")).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(rowOf("Zoom call")).getByRole("button", { name: "Try again" }));
     await act(flushAsync);
     expect(callsOf("upload_retry")).toEqual([{ id: "u1" }]);
     fireEvent.click(within(rowOf("Board call")).getByRole("button", { name: "Discard" }));

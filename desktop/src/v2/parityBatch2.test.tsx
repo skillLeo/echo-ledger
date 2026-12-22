@@ -160,7 +160,7 @@ describe("the Library (parity batch 2)", () => {
     expect(banner).toHaveTextContent("Couldn't sync with the server. Showing what is saved on this computer.");
     expect(screen.getByRole("button", { name: /^Bilal Qureshi/ })).toBeInTheDocument();
     respond("library_refresh", [item()]);
-    fireEvent.click(within(banner).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(banner).getByRole("button", { name: "Try again" }));
     await act(flushAsync);
     expect(screen.queryByTestId("library-sync")).toBeNull();
   });

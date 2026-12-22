@@ -959,7 +959,9 @@ button.el-step__head { cursor: pointer; }
 .el-pill__slot > .el-pill__name { max-inline-size: calc(var(--el-space-64) * 2); }
 /* A failed control's short row under the pill: one line, cut with an ellipsis, Retry beside it, inside the closed window. */
 .el-pill-problem { max-inline-size: 100%; white-space: nowrap; }
-.el-pill-problem .el-pill-warning__text:lang(ur) { font-family: var(--el-component-pill-text-urdu-font); line-height: var(--el-text-body-line); }
+/* Its Try again says it as the message does: the same size and weight, in Urdu the same face. */
+.el-pill-problem > .el-button { font-size: inherit; font-weight: inherit; }
+.el-pill-problem .el-pill-warning__text:lang(ur), .el-pill-problem > .el-button:lang(ur) { font-family: var(--el-component-pill-text-urdu-font); line-height: var(--el-text-body-line); }
 /* Starting: the same chip, its sparkle breathing (still under Reduce motion); a click does nothing meanwhile. */
 .el-pill__assist--busy { cursor: progress; }
 .el-pill__assist--busy > svg { animation: el-pulse var(--el-motion-pulse) ease-in-out infinite; }

@@ -54,7 +54,7 @@ describe("the panel's Retry in the app (UX-05)", () => {
     let answer: (a: unknown) => void = () => undefined;
     respondWith("activity_retry_all", () => new Promise((r) => { answer = r; }));
     const line = await app(makeStatus({ failedUploads: 2 }));
-    const retry = within(line).getByRole("button", { name: "Retry" });
+    const retry = within(line).getByRole("button", { name: "Try again" });
     fireEvent.click(retry);
     fireEvent.click(retry);
     await act(async () => {

@@ -166,7 +166,7 @@ describe("parity with today's project page", () => {
     ["button: Open", { tab: M, role: "button", name: "Open Payment terms for the March shipment" }],
     ["button: 0:3140% advance", { tab: M, role: "button", name: "0:3140% advance" }],
     ["button: Screen 1 · 1:00", { tab: "Files", role: "button", name: "Screen 1 · 1:00" }],
-    ["button: Retry", { tab: M, role: "button", name: "Try again", state: "failed" }],
+    ["button: Try again", { tab: M, role: "button", name: "Try again", state: "failed" }],
   ];
 
   const fixtures = () => {

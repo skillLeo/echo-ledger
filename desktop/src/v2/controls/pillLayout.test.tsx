@@ -140,7 +140,7 @@ describe("one layout for every recording", () => {
     expect(summary).toHaveAccessibleName(/^Recording 1:40, Couldn't pause\./);
     expect(summary).not.toHaveTextContent("Muneeb");
     expect(summary.querySelector(".el-pill__name")).toHaveClass("el-pill__name--problem");
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(a.onRetry).toHaveBeenCalledTimes(1);
     expect(summary, "Retry is not a press on the pill").toHaveAttribute("aria-expanded", "false");
   });
@@ -148,7 +148,7 @@ describe("one layout for every recording", () => {
   it("a problem the app deals with on its own is said with no button", () => {
     render(<RecordingPill model={{ ...CALL, problem: { text: "No microphone: recording the other side only.", retry: false } }} actions={actions()} />);
     expect(screen.getByRole("button", { name: /Show the controls$/ })).toHaveTextContent("No microphone: recording the other side only.");
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
   it("a voice note opens to Pause, Stop and More only", () => {
@@ -401,7 +401,7 @@ describe("the buttons never move under the pointer", () => {
       const face = screen.getByRole("button", { name: /Hide the controls$|Keep the controls open$/ });
       expect(face.style.minInlineSize, "the face's width when they opened").toBe("120px");
       rerender(<div className="pill-root" style={{ padding: "4px" }}><RecordingPill model={{ ...NOTE, problem: { text: "Couldn't stop", retry: true } }} actions={actions()} /></div>);
-      const retry = screen.getByRole("button", { name: /Retry/ });
+      const retry = screen.getByRole("button", { name: /Try again/ });
       expect(retry.compareDocumentPosition(face) & Node.DOCUMENT_POSITION_FOLLOWING, "Retry ahead of the face").toBeTruthy();
       expect(face.style.minInlineSize).toBe("120px");
     } finally {
@@ -463,9 +463,9 @@ describe("the buttons never move under the pointer", () => {
       expect(name).toHaveAttribute("lang", "ur");
       expect(document.querySelector(".el-pill__summary")).toHaveAttribute("data-tip", ur["Couldn't stop"]);
       // A round button: its name (and tooltip) in Urdu, so it fits beside a call's controls in Urdu too.
-      const retry = screen.getByRole("button", { name: ur["Retry"] });
+      const retry = screen.getByRole("button", { name: ur["Try again"] });
       expect(retry).toHaveClass("el-pill__retry");
-      expect(retry).toHaveAttribute("data-tip", ur["Retry"]);
+      expect(retry).toHaveAttribute("data-tip", ur["Try again"]);
     } finally {
       resetLanguageForTests();
     }
@@ -677,6 +677,22 @@ describe("the Live Assist button on a call's pill", () => {
     expect(before()).toEqual(parts);
   });
 
+  it("in Urdu the row's Try again says it at the message's size and weight, in the same Urdu face", async () => {
+    const ur = UR as Record<string, string>;
+    resetLanguageForTests(ur);
+    try {
+      await act(async () => { await setLanguage("ur", { root: false }); });
+      render(<RecordingPill model={{ ...LIVE, problem: { text: "Live Assist didn't start", retry: true, click: true } }} actions={actions()} />);
+      const again = within(screen.getByTestId("pill-problem")).getByRole("button", { name: ur["Try again"] });
+      expect(again).toHaveAttribute("lang", "ur");
+      const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
+      expect(css).toMatch(/\n\.el-pill-problem > \.el-button \{ font-size: inherit; font-weight: inherit; \}/);
+      expect(css).toMatch(/\n\.el-pill-problem \.el-pill-warning__text:lang\(ur\), \.el-pill-problem > \.el-button:lang\(ur\) \{ font-family: var\(--el-component-pill-text-urdu-font\); line-height: var\(--el-text-body-line\); \}/);
+    } finally {
+      resetLanguageForTests();
+    }
+  });
+
   it("a failed control is one short row under the pill with Retry; with a warning there, the warning keeps the one row", () => {
     const a = { ...actions(), onRetry: vi.fn() };
     const failed = { text: "Live Assist didn't start", retry: true, click: true };
@@ -688,12 +704,12 @@ describe("the Live Assist button on a call's pill", () => {
     expect(screen.getByTestId("recording-pill-v2").contains(row), "outside the pill").toBe(false);
     expect(face(), "the face says the name").toHaveTextContent("Muneeb · WhatsApp");
     expect(screen.getByTestId("recording-pill-v2").querySelector(".el-pill__retry"), "no Retry before the face").toBeNull();
-    fireEvent.click(within(row).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Try again" }));
     expect(a.onRetry).toHaveBeenCalledTimes(1);
     // A refusal a press again won't change (the plan's): the same row, no Retry.
     rerender(<RecordingPill model={{ ...LIVE, problem: { text: "Live Assist is in the Pro plan.", retry: false, click: true } }} actions={a} />);
     expect(screen.getByTestId("pill-problem")).toHaveTextContent("Live Assist is in the Pro plan.");
-    expect(within(screen.getByTestId("pill-problem")).queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(within(screen.getByTestId("pill-problem")).queryByRole("button", { name: "Try again" })).toBeNull();
     // Both: the other side not recorded (its two buttons) and a failed control. One row under the pill, the warning's.
     const warning = { text: "Other side not recorded", sentence: "The other side isn't being recorded.", notRecorded: true };
     rerender(<RecordingPill model={{ ...LIVE, problem: failed, warning }} actions={a} />);

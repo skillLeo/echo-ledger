@@ -131,7 +131,7 @@
     { "id": "text.ask", "label": "Ask about this", "icon": "AskIcon", "when": ["hasTranscript"] },
     { "id": "text.share", "label": "Share", "icon": "ShareIcon" },
     { "id": "activity.markRead", "label": "Mark as read", "icon": "CheckIcon" },
-    { "id": "activity.retry", "label": "Retry", "icon": "RefreshIcon" },
+    { "id": "activity.retry", "label": "Try again", "icon": "RefreshIcon" },
 
     { "id": "live.stopRecording", "label": "Stop recording", "menu": "Call", "icon": "StopIcon", "mac": "⌘.", "win": "Ctrl+.", "when": ["recording"] },
     { "id": "live.pauseRecording", "label": "Pause recording", "menu": "Call", "icon": "PauseIcon", "mac": "⌥⌘.", "win": "Ctrl+Shift+.", "when": ["recording"], "state": { "key": "paused", "on": "Resume recording", "onIcon": "PlayIcon" } },
