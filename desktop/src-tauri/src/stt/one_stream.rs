@@ -150,7 +150,8 @@ pub enum Phase {
 pub struct StreamPlan {
     wanted: BTreeSet<Feature>,
     phase: Phase,
-    /// Failed tries in a row (refusals for too many sessions and dropped connections); a session that starts clears it.
+    /// Failed tries in a row (refusals for too many sessions and dropped connections); a session whose every stream
+    /// starts clears it.
     failures: u32,
     /// When sessions were started within the last [`START_WINDOW`].
     starts: VecDeque<Instant>,
@@ -273,9 +274,10 @@ impl StreamPlan {
         self.began(now, true)
     }
 
-    /// One stream of the session's set started and another has not yet: live, but the provider's busy refusals still
-    /// count toward Soniox. A channel always let in beside one always refused as busy never clears them, so the
-    /// refusals reach [`FALLBACK_AFTER`] instead of both streams being replaced every [`BACKOFF`] for ever.
+    /// One stream of the session's set started and another has not yet: live only. The provider's busy refusals still
+    /// count toward Soniox and the failed tries in a row toward "Captions aren't available": a channel always let in
+    /// beside one always refused as busy, or always dropped before it starts, clears neither, so they reach
+    /// [`FALLBACK_AFTER`] and [`UNAVAILABLE_AFTER`] instead of both streams being replaced every [`BACKOFF`] for ever.
     pub fn started_some(&mut self, now: Instant) -> Vec<Step> {
         self.began(now, false)
     }
@@ -284,11 +286,11 @@ impl StreamPlan {
         // The set's last stream to start (the first may have made it live already).
         if every && self.running() {
             self.busy = 0;
+            self.failures = 0;
         }
         if !matches!(self.phase, Phase::Opening { .. }) {
             return Vec::new();
         }
-        self.failures = 0;
         self.went_live = true;
         self.capacity = None;
         if self.wanted.is_empty() {
