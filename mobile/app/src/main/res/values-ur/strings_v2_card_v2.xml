@@ -40,7 +40,7 @@
     <string name="cv2_hint_best_locked">\'گہرائی میں\' بہترین ماڈل استعمال کرتا ہے، جو بزنس پلان کے ساتھ آتا ہے۔</string>
     <string name="cv2_hint_screen_help_locked">اسکرین مدد آپ کے پلان میں شامل نہیں۔</string>
     <string name="cv2_hint_project_locked">پروجیکٹ فولڈر آپ کے پلان میں شامل نہیں۔</string>
-    <string name="cv2_hint_deeper_used_up">اس مہینے کا \'گہرائی میں\' ختم ہو گیا ہے۔ تیز جوابات جاری رہیں گے۔</string>
+    <string name="cv2_hint_deeper_used_up">گہرائی میں فی الحال ختم ہو گیا ہے۔ تیز جوابات جاری رہیں گے۔</string>
     <string name="cv2_hint_deeper_grace">اس کال کے باقی حصے میں \'گہرائی میں\' بند ہے۔ تیز جوابات جاری رہیں گے۔</string>
     <string name="cv2_hint_budget_light">اس مہینے آپ کے گھنٹے بچانے کے لیے تیز جوابات استعمال ہو رہے ہیں۔</string>
     <string name="cv2_hint_live_minutes_used">اس مہینے کے آپ کے لائیو منٹ ختم ہو گئے ہیں۔ آپ کے نوٹس یہیں رہیں گے۔</string>
