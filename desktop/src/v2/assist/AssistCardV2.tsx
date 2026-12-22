@@ -18,7 +18,7 @@ import type { HintLevel, SendKind } from "./adapter";
 import type { AssistCardActions } from "./AssistCard";
 import { fitWholeLines } from "./AssistCard";
 import { PracticeArea, PracticeHold } from "./PracticeArea";
-import { errorText, modeNote, offerQuestion, practiceHolds, sessionActiveWords, shown, type CardState, type Suggestion } from "./card";
+import { errorText, modeNote, offerQuestion, planLineWords, practiceHolds, sessionActiveWords, shown, type CardState, type Suggestion, type TierPlans } from "./card";
 
 /** The marks a key word comes in (⟦ ⟧, CA-A3) or, from an older relay, bold (`**`). */
 const KEY = /(⟦[^⟦⟧]+⟧|\*\*[^*]+\*\*)/;
@@ -71,11 +71,16 @@ const STYLES: readonly { level: HintLevel; words: () => string }[] = [
 const OLDER_STYLE: Partial<Record<HintLevel, () => string>> = { outline: () => t("Outline") };
 
 /** Which of the three chips the relay takes (pure): the ones its `ready.rewrites` lists; from an older relay, Shorter,
- * and More detail with the answer controls (1.9.0-s). Go deeper only when listed: never on a plan or in a practice
- * whose relay leaves it out. */
-export function chipsShown(rewrites: readonly string[] | null, controls: boolean): { shorter: boolean; detailed: boolean; deeper: boolean } {
-  if (rewrites) return { shorter: rewrites.includes("shorter"), detailed: rewrites.includes("detailed"), deeper: rewrites.includes("deeper") };
-  return { shorter: true, detailed: controls, deeper: false };
+ * and More detail with the answer controls (1.9.0-s). Go deeper when listed, and on a plan without it (Free) when the
+ * relay says the plan's limits and takes `go_deeper` (V23-21): then its press (`upgrade`) asks `go_deeper`, and the
+ * relay answers with the plan's line, starting nothing. Never in a practice whose relay leaves it out. */
+export function chipsShown(rewrites: readonly string[] | null, controls: boolean, features: readonly string[] | null = null, practice = false): { shorter: boolean; detailed: boolean; deeper: boolean; upgrade: boolean } {
+  if (rewrites) {
+    const listed = rewrites.includes("deeper");
+    const upgrade = !listed && !practice && !!features?.includes("go_deeper") && features.includes("plan_limits");
+    return { shorter: rewrites.includes("shorter"), detailed: rewrites.includes("detailed"), deeper: listed || upgrade, upgrade };
+  }
+  return { shorter: true, detailed: controls, deeper: false, upgrade: false };
 }
 
 /** The session's time, ticking a second at a time on its own (the rest of the card draws only when it changes). */
@@ -143,11 +148,14 @@ function dragStart(e: PointerEvent, actions: AssistCardActions) {
 export type AssistCardV2Actions = AssistCardActions & {
   /** ⋯ › Copy answer: the answer's words, without its marks. */
   onCopy: (text: string) => void;
+  /** The plan's line: See plans (Plan & usage in the main window), and Keep fast answers, which puts it away. */
+  onPlans?: () => void;
+  onKeepFast?: () => void;
   /** The card's Esc before the window's: closes ⋯ first (true when it did). The window asks it before hiding the card. */
   registerEscape?: (first: (() => boolean) | null) => void;
 };
 
-export function AssistCardV2({ state, hint, muted, paused = false, badge, offerBadge = false, shareLine, shareNote, frame = null, screenHelp, screenHelpMenu = null, actions, reveal = 0, helpWaiting = false, name, names = false }: {
+export function AssistCardV2({ state, hint, muted, paused = false, badge, offerBadge = false, shareLine, shareNote, frame = null, screenHelp, screenHelpMenu = null, actions, reveal = 0, helpWaiting = false, name, names = false, tierPlans = {} }: {
   state: CardState;
   hint: HintLevel;
   muted: boolean;
@@ -174,6 +182,8 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
   screenHelp?: ReactNode;
   /** Screen help on or off for this call, in the menu (shown while screen help may be used). */
   screenHelpMenu?: { on: boolean; onToggle: () => void } | null;
+  /** The plan each Go deeper tier comes with, for the plan's line ("…, which comes with Pro."). */
+  tierPlans?: TierPlans;
 }) {
   const framed = frame ? ` el-share-frame el-share-frame--${frame}` : "";
   const lang = useLanguage();
@@ -240,6 +250,15 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
     const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
     resized?.observe(el);
     return () => resized?.disconnect();
+  });
+  // Screen help's panel is open under the chips (it renders nothing while off): the plan's line then goes under the
+  // chips, taking the panel's room, else just above them, taking the answer's. Either way the chips never move under
+  // the pointer when it comes or goes.
+  const cardEl = useRef<HTMLElement>(null);
+  const [panelOpen, setPanelOpen] = useState(false);
+  useLayoutEffect(() => {
+    const open = [...(cardEl.current?.children ?? [])].some((child) => child.classList.contains("el-sh"));
+    setPanelOpen((was) => (was === open ? was : open));
   });
 
   // A practice's answer to its question waits until the person has said theirs (V23-08): nothing of it shows before.
@@ -309,13 +328,25 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
   const model = modelLine(state.model);
   const minutesLeft = state.budget.left != null ? Math.round(state.budget.left / 60) : null;
   const hasAnswer = !!s?.text && !writing;
-  const chips = chipsShown(state.rewrites, controls);
+  const chips = chipsShown(state.rewrites, controls, state.features, state.practice);
+  // The plan stopped a Go deeper: one quiet line by the chips (never in the answer, never a warning), read out as it
+  // comes; the answer and the chips stay as they were.
+  const planWords = state.planLine ? planLineWords(state.planLine, tierPlans) : null;
+  const planLine = planWords && (
+    <p className="el-assist__plan el-caption" role="status" data-testid="assist-plan-line">
+      <span dir={lineDir(planWords.text)}>{planWords.text}</span>
+      <span className="el-assist__plan-actions">
+        {actions.onPlans && <Button size="sm" variant="quiet" onClick={actions.onPlans}>{t("See plans")}</Button>}
+        {planWords.keepFast && actions.onKeepFast && <Button size="sm" variant="quiet" onClick={actions.onKeepFast}>{t("Keep fast answers")}</Button>}
+      </span>
+    </p>
+  );
   const asked = Object.keys(state.turns).length > 0;
   const styles = OLDER_STYLE[hint] ? [...STYLES, { level: hint, words: OLDER_STYLE[hint]! }] : STYLES;
   const send = (kind: SendKind) => actions.onSend(kind);
 
   return (
-    <section className={`el-assist el-assist--v2${minimised ? " el-assist--minimised" : ""}${framed}`} data-hit aria-label={featureName} data-testid="assist-card">
+    <section ref={cardEl} className={`el-assist el-assist--v2${minimised ? " el-assist--minimised" : ""}${framed}`} data-hit aria-label={featureName} data-testid="assist-card">
       <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
         {/* ● 5:55 · the session's name: what this card is about, never a button. */}
         <span className="el-assist__session" data-testid="assist-session">
@@ -452,15 +483,18 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
           </div>}
         </div>
         {/* After the call nothing here asks the relay: only what stays (screen help's list) is under the answer. */}
+        {!captionsOnly && !state.ended && !done && !panelOpen && planLine}
         {!captionsOnly && !state.ended && !done && (
           <div className="el-assist__actions el-assist__chips">
-            {/* Only the rewrites this relay takes (its ready.rewrites); each waits for an answer. */}
+            {/* Only the rewrites this relay takes (its ready.rewrites); each waits for an answer. On Free, Go deeper
+                asks the relay, which answers with the plan's line and starts nothing (no "writing" either). */}
             {chips.shorter && <Button size="sm" disabled={!hasAnswer} onClick={() => send("shorter")}>{t("Shorter")}</Button>}
             {chips.detailed && <Button size="sm" disabled={!hasAnswer} onClick={() => send("detailed")}>{t("More detail")}</Button>}
-            {chips.deeper && <Button size="sm" disabled={!hasAnswer} onClick={() => send("deeper")}>{t("Go deeper")}</Button>}
+            {chips.deeper && <Button size="sm" disabled={!hasAnswer} onClick={() => send(chips.upgrade ? "go_deeper" : "deeper")}>{t("Go deeper")}</Button>}
             <Button size="sm" variant="primary" className="el-assist__help" disabled={helpWaiting || held} onClick={() => send("help_now")}>{t("Help me now")}</Button>
           </div>
         )}
+        {!captionsOnly && !state.ended && !done && panelOpen && planLine}
         {screenHelp}
         {shareLine}
         {actions.onResize && <ResizeHandles onResize={actions.onResize} />}

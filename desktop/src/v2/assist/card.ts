@@ -13,6 +13,7 @@
 // The app's words are in the window's language (D-264), or in English where a caller asks for it (classic's prep).
 import { PDI, isRtl, language, numberLocale, wordsIn, type Lang } from "../../i18n";
 import type { AssistMessage, AssistMode, FirstWords, LiveMode, MeetingType, SessionActive, SuggestionKind, Thinking } from "./adapter";
+import { planName } from "../../lib/entitlements";
 
 export type Suggestion = {
   id: string;
@@ -135,7 +136,23 @@ export type CardState = {
   practiceLanguage: string | null;
   /** The prep the session started from (the core's `started`): Practice again starts it again. */
   prepId: string | null;
+  /** What the relay takes beyond protocol 1 (its `ready.features`): `go_deeper` and `plan_limits` let Free's card show
+   * Go deeper, whose press answers with the plan's line (V23-21). Null from an older relay or before its `ready`. */
+  features: string[] | null;
+  /** The plan stopped a Go deeper (`upgrade_hint`): its line by the chips until it goes ([`PLAN_LINE_MS`], or Keep fast
+   * answers). Null when there is none. */
+  planLine: PlanLine | null;
 };
+
+/** The plan's line about Go deeper: what stopped it, the tier that would have answered, and `n`, which tells one line
+ * from the next (its time runs from when it came). */
+export type PlanLine = { code: "tier_locked" | "deeper_used_up"; tier: "standard" | "best"; n: number };
+
+/** The plan names each Go deeper tier comes with (the plans on offer), for the line; none when the app doesn't know. */
+export type TierPlans = { standard?: string; best?: string };
+
+/** How long the plan's line stays (the owner's 7.8: one line under the chips, never a pop-up, gone after 8 s). */
+export const PLAN_LINE_MS = 8_000;
 
 export const EMPTY_CARD: CardState = {
   sessionId: null, rewrites: null, title: null, sourceApp: null, startedAt: null, model: null, connected: false, practice: false, meetingType: null, mode: "balanced", requestedMode: null, allowedModes: [], suggestions: [], shownId: null, turns: {},
@@ -143,8 +160,32 @@ export const EMPTY_CARD: CardState = {
   offer: null, sessionActive: null, pendingStart: null, thinking: { level: "less", waits: null }, practiceQuestion: null, practiceDone: null,
   practiceAsking: false, practiceStuck: false, practiceSpoke: false, practiceEarlier: [], prepId: null,
   practiceKinds: false, practiceAttempt: 1, practicePrepared: false, practiceFeedback: null, practiceEnglish: null, practiceWaiting: null, practiceLog: [],
-  practiceBefore: [], practiceOpening: null, practiceEnglishAttempt: 0, practiceLanguage: null,
+  practiceBefore: [], practiceOpening: null, practiceEnglishAttempt: 0, practiceLanguage: null, features: null, planLine: null,
 };
+
+/**
+ * The plan's line in words (pure), in the window's language, or in `lang`: Go deeper's tier and the plan it comes with
+ * (the CA-A10 names), or that this month's Go deeper is used up. `keepFast`: the line also offers Keep fast answers,
+ * which puts it away (7.8); every line offers See plans.
+ */
+export function planLineWords(line: Pick<PlanLine, "code" | "tier">, plans: TierPlans, lang?: Lang): { text: string; keepFast: boolean } {
+  const { t } = wordsIn(lang);
+  if (line.code === "deeper_used_up") return { text: t("This month's Go deeper is used up. Fast answers continue."), keepFast: false };
+  const plan = plans[line.tier];
+  if (line.tier === "best") {
+    return { text: plan ? t("Go deeper uses the Best model, which comes with :plan.", { plan }) : t("The Best model isn't in your plan."), keepFast: true };
+  }
+  return { text: plan ? t("Go deeper uses the Standard model, which comes with :plan.", { plan }) : t("Go deeper isn't in your plan."), keepFast: true };
+}
+
+/** The first plan on offer with each Go deeper tier, by its name (pure): the plans come cheapest first. */
+export function tierPlans(plans: readonly { key: string; name: string; call_assistant?: { tiers: string[] } | null }[] | null | undefined): TierPlans {
+  const named = (tier: string) => {
+    const plan = plans?.find((p) => Array.isArray(p.call_assistant?.tiers) && p.call_assistant.tiers.includes(tier));
+    return plan ? planName(plan) || undefined : undefined;
+  };
+  return { standard: named("standard"), best: named("best") };
+}
 
 /** A thinking level's name, in the window's language. */
 export function thinkingWords(level: Thinking, lang?: Lang): string {
@@ -289,6 +330,7 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
         thinking: m.thinking ? { level: m.thinking.level, waits: m.thinking.first_words_ms } : state.thinking,
         model: m.thinking?.model || state.model,
         practiceKinds: m.practice === true && !!m.features?.includes("prep") && !!m.features.includes("practice_feedback"),
+        features: Array.isArray(m.features) ? m.features : null,
       };
     }
     case "thinking":
@@ -406,6 +448,12 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       return { ...state, practiceEnglish: m.text, practiceEnglishAttempt: state.practiceAttempt, practiceWaiting: null };
     case "practice_done":
       return { ...state, practiceQuestion: null, practiceDone: { asked: m.asked }, practiceAsking: false, practiceStuck: false, practiceWaiting: null };
+    // The plan stopped a Go deeper (V23-21): one line by the chips, never in the answer, which stays as it is. Screen
+    // help's own never come here (the core keeps them for its panel); a code without words here shows nothing.
+    case "upgrade_hint": {
+      if (m.feature || (m.code !== "tier_locked" && m.code !== "deeper_used_up")) return state;
+      return { ...state, planLine: { code: m.code, tier: m.tier === "best" ? "best" : "standard", n: (state.planLine?.n ?? 0) + 1 } };
+    }
     // Screen help's (screenHelp/): its own panel reads them.
     case "screen_answer":
     case "say_delta":

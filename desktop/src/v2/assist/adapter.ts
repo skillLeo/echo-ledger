@@ -70,7 +70,9 @@ export type SendKind = "help_now" | "regenerate" | "shorter" | "formal" | "detai
   /** Practice's Next question (V23-08). */
   | "practice_next"
   /** Card v2: Go deeper (more detail, thought through more), Explain the question in Roman Urdu or Arabic. */
-  | "deeper" | "translate_roman_urdu" | "translate_arabic";
+  | "deeper" | "translate_roman_urdu" | "translate_arabic"
+  /** Card v2's Go deeper on a plan without it (Free, V23-21): the relay answers with the plan's line and starts nothing. */
+  | "go_deeper";
 export type LiveMode = AssistMode | "captions_only";
 
 /** What the card receives: the relay's messages it needs (1.9.0-f) and three of the core's own. */
@@ -123,7 +125,11 @@ export type AssistMessage =
       words: number; wpm: number | null; fillers: number; prepared_answer?: string | null }
   /** Practice: the answer said in Urdu, as simple first-person English. */
   | { type: "practice_english"; question_id: string; text: string }
-  | { type: "screen_error"; code: string; message: string; retry: boolean; suggestion_id: string | null };
+  | { type: "screen_error"; code: string; message: string; retry: boolean; suggestion_id: string | null }
+  /** The plan stopped a Go deeper (1.10.1, V23-21): `tier_locked` (the plan has no Go deeper, or not `tier`) or
+   * `deeper_used_up` (this month's Go deeper is used up). A code; the card holds the words (card.ts, planLineWords).
+   * Screen help's own (`feature`, or its own Go deeper) stay with its panel: the core never sends them here. */
+  | { type: "upgrade_hint"; code: string; tier?: string | null; feature?: string | null };
 
 /** How the relay asks in a practice (V23-23). */
 export type PracticeLevel = "gentle" | "real" | "tough";
@@ -187,6 +193,8 @@ export const assist = {
   /** The answer to 409 session_active that keeps the running session (also when the card is closed while it asks). */
   keepRunning: () => api.assistKeepRunning(),
   send: (kind: SendKind) => api.assistSend(kind),
+  /** The plan's line's See plans: the main window opens Plan & usage. */
+  plans: () => api.screenHelpPlans(),
   /** A practice's action (V23-23): `begin` with its level, `answered`, `retry` or `in_english` for a question. */
   practice: (kind: "begin" | "answered" | "retry" | "in_english", questionId: string | null = null, level: PracticeLevel | null = null) =>
     api.assistPractice(kind, questionId, level),

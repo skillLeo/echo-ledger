@@ -1449,6 +1449,11 @@ button.el-step__head { cursor: pointer; }
 .el-assist__key { background: color-mix(in srgb, var(--el-role-accent-default) 22%, var(--el-role-bg-overlay)); color: inherit; border-radius: var(--el-radius-sm); padding-inline: var(--el-space-2); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .el-assist__chips { align-items: center; }
 .el-assist__chips > .el-assist__help { margin-inline-start: auto; }
+/* The plan's line (V23-21, 7.8): one quiet line by the chips, its two buttons together after the words (on the next
+   row when they don't fit); it never shrinks away. */
+.el-assist__plan { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-2) var(--el-space-8); flex-shrink: 0; margin: 0; }
+.el-assist__plan > span:first-child { flex: 1 1 auto; min-inline-size: 0; }
+.el-assist__plan-actions { display: inline-flex; flex: none; align-items: center; gap: var(--el-space-4); }
 /* ⋯ opens over the card under its header (never pushing the row out of the window), and scrolls when the window is short. */
 .el-assist__menu--v2 {
   position: absolute; z-index: var(--el-layer-menu); inset-inline-end: var(--el-space-48); inset-block-start: calc(var(--el-space-8) + var(--el-component-button-height) + var(--el-space-2));
