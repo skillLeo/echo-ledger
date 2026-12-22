@@ -1266,4 +1266,50 @@ class PhoneAssistTest {
         assertTrue(service.contains("headphones.start()") && service.contains("headphones.stop()"))
         assertFalse(consume.contains("Headphones.now"))
     }
+
+    /**
+     * A captions stream asks the session for its names (V23-32) with a whole new token each time: one ask at a time, and
+     * at least [PhoneAssist.ASK_AGAIN_AFTER_MS] between asks (the desktop's), however many streams begin.
+     */
+    @Test
+    fun `the session is asked for its names once at a time and at most once every 30 seconds`() {
+        accept()
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val counting = object : AssistServer {
+            override suspend fun token(sessionId: String): LiveGrant? {
+                asked.incrementAndGet()
+                gate.await(5, TimeUnit.SECONDS)
+                return null
+            }
+
+            override suspend fun turns(sessionId: String, rows: List<TurnRow>): Boolean = true
+
+            override suspend fun action(sessionId: String, suggestionId: String, action: String, renderMs: Long?, e2eMs: Long?) = Unit
+
+            override suspend fun end(sessionId: String) = Unit
+        }
+        var now = 1_000_000L
+        val assist = PhoneAssist("s1", RelayGrant(wsUrl, "t1", null, emptyList()), null, counting, scope, elapsed = { now })
+        fun settle(count: Int) {
+            val deadline = System.nanoTime() + 5_000_000_000L
+            while (asked.get() < count && System.nanoTime() < deadline) Thread.sleep(10)
+            Thread.sleep(100)
+        }
+        assist.askNames()
+        assist.askNames()
+        settle(1)
+        assertEquals("one at a time", 1, asked.get())
+        gate.countDown()
+        Thread.sleep(100)
+        now += PhoneAssist.ASK_AGAIN_AFTER_MS - 1
+        assist.askNames()
+        settle(1)
+        assertEquals("not again within 30 s", 1, asked.get())
+        now += 1
+        assist.askNames()
+        settle(2)
+        assertEquals("again after 30 s", 2, asked.get())
+        assist.end()
+    }
 }

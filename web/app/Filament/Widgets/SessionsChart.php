@@ -59,13 +59,10 @@ class SessionsChart extends ChartWidget
             $dayIndex[$day->format('Y-m-d')] = $i;
         }
 
-        // The phone's palette: green for phones, indigo for computers, slate for web uploads.
-        $colors = [SourceDevice::Phone->value => '#30A46C', SourceDevice::Desktop->value => '#3E63DD', SourceDevice::Web->value => '#8B8D98'];
-        // Since v2.0 (ui_v2.shell) the design values' roles, read from tokens.css: no indigo.
-        if (ConsoleV2::shell()) {
-            $colors = [SourceDevice::Phone->value => Tokens::colour('success-default'), SourceDevice::Desktop->value => Tokens::colour('accent-default'),
-                SourceDevice::Web->value => Tokens::colour('text-secondary')];
-        }
+        // The design values' roles, read from tokens.css, in both frames (the classic console has the brand's teal too): green
+        // for phones, the accent for computers, the secondary text colour for web uploads. No indigo.
+        $colors = [SourceDevice::Phone->value => Tokens::colour('success-default'), SourceDevice::Desktop->value => Tokens::colour('accent-default'),
+            SourceDevice::Web->value => Tokens::colour('text-secondary')];
         $datasets = [];
         foreach (SourceDevice::cases() as $device) {
             $series = array_fill(0, 14, 0);

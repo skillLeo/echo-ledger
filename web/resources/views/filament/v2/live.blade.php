@@ -1,6 +1,6 @@
 {{-- Live (v2.0): grouped rows, one icon family, the value or the reason at the end of each row. --}}
 <x-filament-panels::page>
-    <div class="v2-page v2-stack">
+    <div class="v2-page v2-stack v2-live">
         @foreach ($sections as $section)
             <section class="v2-group" aria-labelledby="live-{{ $loop->index }}">
                 <h2 class="v2-group-title" id="live-{{ $loop->index }}">{{ $section['title'] }}</h2>

@@ -16,6 +16,7 @@ use function Illuminate\Support\enum_value;
  * and does not reorder the words around it ("Call with Ahmed Khan" in an Urdu sentence). Applies to __(), trans(),
  * trans_choice() and @lang alike, wherever the line's locale is right to left; every other locale is exactly Laravel's.
  * Every value is wrapped, even one already in an isolate; closures (`<tag>` replacements) are not values and are untouched.
+ * A `%` written right after a replacement (":saving%") is the value's own sign and is isolated with it.
  *
  * Not covered: Laravel's validation messages fill :attribute, :min and the like with str_replace in the Validator, not
  * through the translator, so they are not isolated. They only appear in the console (the API is always English), and
@@ -95,9 +96,13 @@ final class IsolatingTranslator extends Translator
                     : enum_value($value);
             }
             $value = (string) ($value ?? '');
-            $shouldReplace[':'.Str::ucfirst($key)] = self::isolate(Str::ucfirst($value));
-            $shouldReplace[':'.Str::upper($key)] = self::isolate(Str::upper($value));
-            $shouldReplace[':'.$key] = self::isolate($value);
+            // A percent sign right after the value goes inside its isolate ("25%" whole): left outside, it is a neutral
+            // beside a number and a right-to-left line shows it before the digits ("%25"). strtr() takes the longer match.
+            foreach (['%', ''] as $sign) {
+                $shouldReplace[':'.Str::ucfirst($key).$sign] = self::isolate(Str::ucfirst($value).$sign);
+                $shouldReplace[':'.Str::upper($key).$sign] = self::isolate(Str::upper($value).$sign);
+                $shouldReplace[':'.$key.$sign] = self::isolate($value.$sign);
+            }
         }
 
         return strtr($line, $shouldReplace);

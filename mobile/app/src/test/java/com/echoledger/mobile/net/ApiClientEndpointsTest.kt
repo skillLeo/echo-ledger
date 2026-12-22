@@ -205,6 +205,43 @@ class ApiClientEndpointsTest {
         assertEquals(1, grant.initMessages.size)
     }
 
+    /** CA-A9 (2.0.0-ba): every token says the phone speaks Soniox's stream; the ask for it goes only when asked for. */
+    @Test
+    fun `sttToken says the phone speaks Soniox's stream, asks for it after a busy AssemblyAI and reads its grant`() = runBlocking {
+        server.on("POST", "/api/stt/token", FakeServer.json(200, ServerFixtures.sonioxGrants()))
+
+        client().sttToken("live_captions", listOf("me"), null, sessionId = "S1")
+        val soniox = client().sttToken("dictation", listOf("me"), null, fallback = true)
+
+        val bodies = server.requestsTo("POST", "/api/stt/token").map { it.bodyJson() }
+        for (body in bodies) assertEquals(listOf("soniox_rt"), body["protocols"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(null, bodies[0]["fallback"])
+        assertEquals("soniox", bodies[1]["fallback"]!!.jsonPrimitive.content)
+
+        assertEquals("soniox", soniox.provider)
+        val grant = soniox.grants.single()
+        assertEquals("soniox_rt", grant.protocol)
+        assertEquals("wss://stt-rt.soniox.com/transcribe-websocket", grant.wsUrl)
+        assertEquals(null, grant.maxSessionSeconds)
+        assertEquals(50, grant.audio!!.frameMs)
+        assertEquals("stt-rt-v5", grant.initMessages.single().jsonObject["model"]!!.jsonPrimitive.content)
+    }
+
+    /** A token's address holds its key (AssemblyAI's `token=`), and Soniox's configuration its temporary key: never printed. */
+    @Test
+    fun `a speech token and its grants never print their address or configuration`() {
+        val json = Json { ignoreUnknownKeys = true }
+        for (body in listOf(ServerFixtures.sonioxGrants(listOf("me", "client")), ServerFixtures.assemblyAiGrants())) {
+            val token = json.decodeFromString(com.echoledger.mobile.data.SttTokenResponse.serializer(), body)
+            for (printed in listOf(token.toString(), token.grants.first().toString(), "${token.grants}")) {
+                assertFalse(printed, printed.contains("temp:") || printed.contains("token=") || printed.contains("wss://"))
+                assertFalse(printed, printed.contains("api_key") || printed.contains("keyterms_prompt") || printed.contains("stt-rt-v5"))
+            }
+            assertTrue(token.toString(), token.toString().contains(token.provider!!) && token.toString().contains("2 grants"))
+            assertTrue(token.grants.first().toString(), token.grants.first().toString().contains(token.grants.first().protocol!!))
+        }
+    }
+
     @Test
     fun `sttToken sends the recording language chip only when one is chosen`() = runBlocking {
         server.on("POST", "/api/stt/token", FakeServer.json(200, ServerFixtures.assemblyAiGrants()))

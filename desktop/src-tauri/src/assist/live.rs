@@ -1980,31 +1980,33 @@ pub fn end_practice(app: &AppHandle) {
     }
 }
 
-/// The server refused the practice's speech token for good (API 2.0.0-ax; the stream has stopped and asks for no
-/// other). This practice only (a session started meanwhile goes on): its microphone stops, and its card stays on it,
-/// stopped, with why (`ended`'s reason, [`PracticeStop::reason`]) and Close.
+/// The server refused the speech token of practice `id` for good (API 2.0.0-ax; the stream has stopped and asks for
+/// no other). That practice only, taken as `practice_done` takes it (a session started meanwhile goes on): its
+/// microphone stops, and its card says so at once, stopped, with why (`ended`'s reason, [`PracticeStop::reason`]) and
+/// Close, never "Listening…" with the microphone off while the server is told.
 /// - [`PracticeStop::Budget`] (`402`, this month's Practice time used up): it ends as the person's own end does (its
-///   last turns, the server's end), so nothing waits on the server;
+///   last turns, the server's end), after the card's line, so nothing on the card waits on the server;
 /// - [`PracticeStop::Ended`] (`409`, the server ended it): parked as it was, nothing more sent for it (the server took
 ///   no more turns or end).
-pub fn stop_practice(app: &AppHandle, stop: crate::stt::shared::PracticeStop) {
+pub fn stop_practice(app: &AppHandle, stop: crate::stt::shared::PracticeStop, id: &str) {
     let state = app.state::<crate::AppState>();
-    let Some(taken) = state.assist.take_practice() else { return };
+    let Some(taken) = state.assist.take_session(id) else { return };
     state.stream.end_practice(app);
+    super::screen_help::session_ended(app, &taken.id);
+    release_stream(app, &taken.id);
+    emit(app, &card::ended_message(stop.reason(), None));
+    if stop != crate::stt::shared::PracticeStop::Budget {
+        return;
+    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        super::screen_help::session_ended(&app, &taken.id);
-        release_stream(&app, &taken.id);
-        if stop == crate::stt::shared::PracticeStop::Budget {
-            send_last_turns(&app, &taken).await;
-            if let Ok(api) = app.state::<crate::AppState>().api()
-                && let Err(e) = api.assist_end(&taken.id).await
-                && e.code() != Some("session_ended")
-            {
-                eprintln!("[echoledger] ending a Live Assist practice out of Practice time: {e}");
-            }
+        send_last_turns(&app, &taken).await;
+        if let Ok(api) = app.state::<crate::AppState>().api()
+            && let Err(e) = api.assist_end(&taken.id).await
+            && e.code() != Some("session_ended")
+        {
+            eprintln!("[echoledger] ending a Live Assist practice out of Practice time: {e}");
         }
-        emit(&app, &card::ended_message(stop.reason(), None));
     });
 }
 
@@ -3396,8 +3398,11 @@ mod tests {
         assert!(live.contains("terms_app.state::<crate::AppState>().live.terms.session_refreshed(&terms_id, captions);"));
         let release = &live[live.find("fn release_stream(app: &AppHandle, id: &str) {").unwrap()..];
         assert!(release[..release.find("\n}\n").unwrap()].contains("state.live.terms.session_ended(id);"));
-        assert_eq!(live.matches("release_stream(app, &taken.id);").count(), 4, "the card's end, an end by itself, a practice's, and one without its last turns");
-        assert_eq!(live.matches("release_stream(&app, &taken.id);").count(), 1, "a practice out of Practice time or ended on the server");
+        assert_eq!(
+            live.matches("release_stream(app, &taken.id);").count(),
+            5,
+            "the card's end, an end by itself, a practice's, a practice out of Practice time or ended on the server, and one without its last turns"
+        );
         assert_eq!(live.matches("release_stream(").count(), 6);
     }
 
@@ -3623,6 +3628,31 @@ mod tests {
         let start = &live[live.find("async fn start_as(app: &AppHandle").unwrap()..];
         let start = &start[..start.find("\n}\n").unwrap()];
         assert!(start.contains("return Err(AppError::coded(\"session_active\", message));"), "{start}");
+    }
+
+    #[test]
+    fn a_practice_refused_its_speech_token_says_so_first_and_only_that_practice_stops() {
+        // API 2.0.0-ax: the refused token names its practice (stt/shared.rs OpenFailed); that one is taken, as a finished
+        // practice is (`practice_done`), so a session started meanwhile goes on.
+        let live = include_str!("live.rs");
+        let stop = &live[live.find("pub fn stop_practice(").unwrap()..];
+        let stop = &stop[..stop.find("\n}\n").unwrap()];
+        assert!(stop.starts_with("pub fn stop_practice(app: &AppHandle, stop: crate::stt::shared::PracticeStop, id: &str) {"), "{stop}");
+        assert!(stop.contains("let Some(taken) = state.assist.take_session(id) else { return };") && !stop.contains("take_practice()"), "{stop}");
+        let done = &live[live.find("async fn practice_done(").unwrap()..];
+        assert!(done[..done.find("\n}\n").unwrap()].contains("let Some(taken) = state.assist.take_session(id) else { return };"));
+        // Out of Practice time: the card says so at once (the microphone is off), and only then are its last turns and
+        // its end sent; never "Listening…" while the server is told.
+        let said = stop.find("emit(app, &card::ended_message(stop.reason(), None));").expect("the card's line");
+        for after in ["send_last_turns(&app, &taken).await;", "api.assist_end(&taken.id).await"] {
+            assert!(said < stop.find(after).unwrap_or_else(|| panic!("{after}")), "{after} after the card's line");
+        }
+        assert!(stop.find("tauri::async_runtime::spawn(").unwrap() > said, "the line is not on the task that waits for the server");
+        // Parked (the server ended it): nothing more is sent for it.
+        assert!(stop.contains("if stop != crate::stt::shared::PracticeStop::Budget {\n        return;\n    }"), "{stop}");
+        let shared = include_str!("../stt/shared.rs");
+        assert!(shared.contains("crate::assist::live::stop_practice(self, stop, &practice);"));
+        assert!(shared.contains(".map_err(|error| OpenFailed { error, practice: practice.clone() })?;"), "the refusal carries its practice");
     }
 
     #[test]

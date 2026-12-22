@@ -65,7 +65,7 @@ final class MeetingPack
     /** The console's bar above the page (hidden in print): how to keep a PDF, and the Print button. */
     private const PRINT_BAR = '<div class="noprint" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin:0 0 24px;padding:10px 14px;border:1px solid #ddd;border-radius:10px;font-size:14px;color:#444">'
         .'<span>To keep a PDF, choose “Save as PDF” as the printer.</span>'
-        .'<button type="button" onclick="window.print()" style="font:inherit;padding:6px 14px;border:0;border-radius:8px;background:#3e63dd;color:#fff;cursor:pointer">Print or save as PDF</button></div>';
+        .'<button type="button" onclick="window.print()" style="font:inherit;padding:6px 14px;border:0;border-radius:8px;background:#0F6E6A;color:#fff;cursor:pointer">Print or save as PDF</button></div>';
 
     /**
      * Writes the pack. `409 nothing_to_export` while the recording has no finished final transcript. `$printBar`
@@ -175,7 +175,7 @@ final class MeetingPack
         if ($parts === 1) {
             return self::PRINT_BAR;
         }
-        $link = fn (int $n, string $label): string => '<a href="'.htmlspecialchars(route('admin.sessions.pack', array_filter(['session' => $session->id, 'format' => 'html', 'view' => $view, 'part' => $n])), ENT_QUOTES).'" style="color:#3e63dd">'.$label.'</a>';
+        $link = fn (int $n, string $label): string => '<a href="'.htmlspecialchars(route('admin.sessions.pack', array_filter(['session' => $session->id, 'format' => 'html', 'view' => $view, 'part' => $n])), ENT_QUOTES).'" style="color:#0F6E6A">'.$label.'</a>';
         $nav = '<span style="display:flex;gap:12px;align-items:center">Part '.$part.' of '.$parts
             .($part > 1 ? ' · '.$link($part - 1, '← Part '.($part - 1)) : '').($part < $parts ? ' · '.$link($part + 1, 'Part '.($part + 1).' →') : '').'</span>';
 
@@ -245,7 +245,7 @@ final class MeetingPack
                 .'.facts{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;margin:0}.facts dt{color:#666}.facts dd{margin:0}'
                 .'.note{color:#666;margin:24px 0 0}p.line{margin:0 0 10px}'
                 .'.at{color:#888;font-variant-numeric:tabular-nums;margin-inline-end:10px}.who{font-weight:600;margin-inline-end:6px}'
-                .'.spk-1{color:#3a5bc7}.spk-2{color:#007563}'
+                .'.spk-1{color:#0F6E6A}.spk-2{color:#1A1A1A}'
                 .'p.line[dir=rtl] .text{font-family:"'.$font.'",serif;font-size:18px;line-height:2.1}'
                 .'figure.screen{margin:18px 0 22px;break-inside:avoid;page-break-inside:avoid}'
                 .'figure.screen img{display:block;max-width:100%;height:auto;border:1px solid #ddd;border-radius:8px}'

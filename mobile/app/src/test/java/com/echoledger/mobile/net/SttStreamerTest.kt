@@ -6,6 +6,10 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.Response
@@ -380,6 +384,70 @@ class SttStreamerTest {
         assertEquals("once", 1, received.size)
     }
 
+    /**
+     * The real order of a call's end (as the desktop's test): the recording stops, its captions socket with it, then the
+     * session ends and the server never answers that end. The next recording's captions socket says nothing of it: its
+     * own terms, then its audio, never the last session's restore.
+     */
+    @Test
+    fun `the next recording's socket sends nothing of a session whose end was never answered, in the real order`() {
+        val terms = AssistTerms()
+        assertTrue(terms.sessionStarted("as-1", captions("Mehran Foods"), recording = "rec-1"))
+        upgrade(begin)
+        val first = SttStreamer(grant(), { events += it }, terms = terms.listen("rec-1").forSocket())
+        first.start()
+        awaitFrames(1)
+        assertTrue(received[0] as String, isUpdate(received[0] as String, "Mehran Foods"))
+        // The recording stops (its captions with it) and ends; then the session ends, never answered.
+        first.stop()
+        awaitFrames(2)
+        terms.recordingEnded("rec-1")
+        assertTrue("its restore goes to its own recording's sockets", terms.sessionEnded("as-1"))
+
+        received.clear()
+        upgrade(begin)
+        val own = """{"type":"UpdateConfiguration","keyterms_prompt":["Bolt Logistics"]}"""
+        val next = SttStreamer(grant(initMessages = listOf(own)), { events += it }, terms = terms.listen("rec-2").forSocket())
+        next.sendPcm(ByteArray(1_600) { 4 })
+        next.start()
+        awaitFrames(2)
+        Thread.sleep(200)
+        assertEquals("its own terms first", Json.parseToJsonElement(own), Json.parseToJsonElement(received[0] as String))
+        assertTrue("then its audio", received[1] is ByteArray)
+        assertTrue("never the last session's names or restore: ${texts()}", texts().none { isRestore(it) || it.contains("Mehran Foods") })
+        next.stop()
+    }
+
+    /**
+     * 1.10.8: the stream's own model, read from its address, picks its turn silence in `turn_silence`. A Fast English
+     * stream beside a session whose messages carry Universal-3.6 Pro's 128 and 80 gets its own 320 at Begin and at the end.
+     */
+    @Test
+    fun `a Fast English stream sends the session's names and its restore with its own model's turn silence`() {
+        val terms = AssistTerms()
+        val listed = Json.parseToJsonElement(
+            """{"universal-3-6-pro":{"update":128,"restore":80},"assemblyai-stt-3-7-realtime":{"update":320,"restore":320}}"""
+        )
+        val block = captions("Mehran Foods").jsonObject
+        val withModels = JsonObject(
+            block + ("assemblyai" to JsonObject(block["assemblyai"]!!.jsonObject + ("turn_silence" to listed)))
+        )
+        assertTrue(terms.sessionStarted("as-1", withModels, recording = "rec-1"))
+        upgrade(begin)
+        val url = server.url("/stream?sample_rate=16000&speech_model=assemblyai-stt-3-7-realtime").toString().replaceFirst("http", "ws")
+        val sut = SttStreamer(grant(url = url), { events += it }, terms = terms.listen("rec-1").forSocket())
+        sut.start()
+        awaitFrames(1)
+        assertTrue(texts().joinToString(), isUpdate(texts()[0], "Mehran Foods"))
+        assertEquals(320L, Json.parseToJsonElement(texts()[0]).jsonObject["min_turn_silence"]!!.jsonPrimitive.long)
+        assertTrue(terms.sessionEnded("as-1"))
+        awaitFrames(2)
+        val restore = Json.parseToJsonElement(texts()[1]).jsonObject
+        assertEquals("""["Acme Holdings"]""", restore["keyterms_prompt"].toString())
+        assertEquals("its grant's own, not the 80 of the message", 320L, restore["min_turn_silence"]!!.jsonPrimitive.long)
+        sut.stop()
+    }
+
     @Test
     fun `ElevenLabs and a stream without the session's names never get them`() {
         val terms = AssistTerms()
@@ -445,7 +513,9 @@ class SttStreamerTest {
         reporting {
             upgrade("""{"type":"Error","error_code":1008,"error":"Unauthorized Connection: Too many concurrent sessions"}""")
             streamer(grant()).start()
-            awaitEvent { it is SttEvent.Error }
+            // Busy is no error for the stream's users (CA-A9): only the report says it.
+            val deadline = System.nanoTime() + 5_000_000_000L
+            while (kinds.isEmpty() && System.nanoTime() < deadline) Thread.sleep(10)
             assertEquals(listOf("too_many"), kinds)
         }
         events.clear()
@@ -503,5 +573,230 @@ class SttStreamerTest {
         while (events.count { it is SttEvent.Error } < 2 && System.nanoTime() < deadline) Thread.sleep(10)
         assertEquals(2, events.count { it is SttEvent.Error })
         assertEquals(listOf(SttRefusals.BAD_KEY), kinds)
+    }
+
+    // ---- CA-A9: Soniox's real-time stream, and a busy provider -----------------------------------------------------
+
+    private val ends = CopyOnWriteArrayList<SttCapacity.End>()
+
+    private fun ending(grant: Grant, terms: AssistTerms.Listener? = null) =
+        SttStreamer(grant, { events += it }, terms = terms, onEnd = { ends += it })
+
+    private val sonioxConfig =
+        """{"api_key":"temp:""" + "k".repeat(12) + """","model":"stt-rt-v5","audio_format":"pcm_s16le","sample_rate":16000,""" +
+            """"num_channels":1,"enable_endpoint_detection":true,"language_hints":["ur","en"],"context":{"terms":["Acme Holdings"]}}"""
+
+    private fun soniox() = grant(protocol = SttCapacity.SONIOX, initMessages = listOf(sonioxConfig))
+
+    private fun awaitEnd(): SttCapacity.End {
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (ends.isEmpty() && System.nanoTime() < deadline) Thread.sleep(10)
+        assertTrue("the stream never ended", ends.isNotEmpty())
+        return ends.first()
+    }
+
+    @Test
+    fun `a Soniox stream sends its configuration first, then the audio as binary frames, never the session's names`() {
+        upgrade(null)
+        val terms = AssistTerms()
+        terms.sessionStarted("as-1", captions("Mehran Foods"))
+        val sut = ending(soniox(), terms.listen().forSocket())
+        sut.sendPcm(ByteArray(1_600) { 1 })
+        sut.start()
+        awaitFrames(2)
+        sut.sendPcm(ByteArray(1_600) { 2 })
+        awaitFrames(3)
+        assertEquals(Json.parseToJsonElement(sonioxConfig), Json.parseToJsonElement(received[0] as String))
+        assertTrue(received.drop(1).all { it is ByteArray && it.size == 1_600 })
+        assertEquals("no names to Soniox", 1, texts().size)
+        sut.stop()
+    }
+
+    @Test
+    fun `Soniox's replies become caption lines, and its last reply ends the stream`() {
+        upgrade(null)
+        val sut = ending(soniox())
+        sut.start()
+        awaitFrames(1)
+        serverSocket!!.send(
+            """{"tokens":[{"text":"Hello","is_final":true,"start_ms":100,"end_ms":400},{"text":" the","is_final":false}]}"""
+        )
+        awaitEvent { it == SttEvent.Partial("Hello the") }
+        assertEquals("its first reply: the stream has started", SttEvent.Started, events.first())
+        serverSocket!!.send(
+            """{"tokens":[{"text":" there.","is_final":true,"start_ms":420,"end_ms":900},{"text":"<end>","is_final":true}]}"""
+        )
+        awaitEvent { it is SttEvent.Final }
+        assertEquals(SttEvent.Final("Hello there.", 100, 900), events.filterIsInstance<SttEvent.Final>().single())
+        sut.stop()
+        awaitFrames(2)
+        assertEquals("stopping sends Soniox's empty end-of-audio frame", "", texts().last())
+        serverSocket!!.send("""{"tokens":[],"finished":true}""")
+        awaitEvent { it == SttEvent.Terminated }
+        assertTrue(ends.isEmpty())
+    }
+
+    @Test
+    fun `a Soniox stream that hears nothing back has started after a moment, never before it`() {
+        upgrade(null)
+        var startedAt = 0L
+        val sut = SttStreamer(soniox(), {
+            if (it == SttEvent.Started) startedAt = System.nanoTime()
+            events += it
+        }, onEnd = { ends += it })
+        val began = System.nanoTime()
+        sut.start()
+        awaitEvent { it == SttEvent.Started }
+        val afterMs = (startedAt - began) / 1_000_000
+        assertTrue("started after $afterMs ms", afterMs >= SttCapacity.SONIOX_GRACE_MS)
+        sut.stop()
+    }
+
+    /**
+     * The desktop's OPEN_TIMEOUT: a provider that takes the stream and never starts it (no Begin) ends it as dropped at
+     * the limit, once, so the bubble never says "Connecting…" for ever.
+     */
+    @Test
+    fun `a stream the provider never starts ends as dropped at its open limit, once`() {
+        assertEquals(20_000L, SttStreamer.OPEN_TIMEOUT_MS)
+        upgrade(null)
+        val began = System.nanoTime()
+        val sut = SttStreamer(grant(), { events += it }, onEnd = { ends += it }, openTimeoutMs = 400)
+        sut.start()
+        assertEquals(SttCapacity.End.Dropped, awaitEnd())
+        val afterMs = (System.nanoTime() - began) / 1_000_000
+        assertTrue("ended after $afterMs ms", afterMs >= 400)
+        assertTrue("$events", events.none { it == SttEvent.Started })
+        assertTrue("its users hear it went wrong, as a drop: $events", events.any { it is SttEvent.Error })
+        Thread.sleep(300)
+        assertEquals("once, never again when its socket goes", listOf(SttCapacity.End.Dropped), ends.toList())
+        sut.stop()
+    }
+
+    @Test
+    fun `a stream started within its open limit, or stopped before it, never ends by it`() {
+        upgrade(begin)
+        val started = SttStreamer(grant(), { events += it }, onEnd = { ends += it }, openTimeoutMs = 400)
+        started.start()
+        awaitEvent { it == SttEvent.Started }
+        upgrade(null)
+        val stopped = SttStreamer(grant(), { events += it }, onEnd = { ends += it }, openTimeoutMs = 400)
+        stopped.start()
+        Thread.sleep(100)
+        stopped.stop()
+        Thread.sleep(700)
+        assertTrue("$ends", ends.isEmpty())
+        assertTrue("$events", events.none { it is SttEvent.Error })
+        started.stop()
+    }
+
+    /** Soniox says nothing first: its grace counts as its start, so a quiet Soniox stream never ends by the limit. */
+    @Test
+    fun `a quiet Soniox stream started by its grace never ends by the open limit`() {
+        upgrade(null)
+        val limit = SttCapacity.SONIOX_GRACE_MS + 500
+        val sut = SttStreamer(soniox(), { events += it }, onEnd = { ends += it }, openTimeoutMs = limit)
+        sut.start()
+        awaitEvent { it == SttEvent.Started }
+        Thread.sleep(900)
+        assertTrue("$ends", ends.isEmpty())
+        assertTrue("$events", events.none { it is SttEvent.Error })
+        sut.stop()
+    }
+
+    @Test
+    fun `a busy Soniox ends the stream as busy and never as an error, a refused key as refused`() {
+        upgrade(null)
+        ending(soniox()).start()
+        awaitFrames(1)
+        serverSocket!!.send("""{"error_code":503,"error_message":"Service unavailable."}""")
+        assertEquals(SttCapacity.End.Busy, awaitEnd())
+        // Past the grace: a refused stream never started.
+        Thread.sleep(SttCapacity.SONIOX_GRACE_MS + 300)
+        assertTrue("$events", events.none { it is SttEvent.Error })
+        assertTrue("$events", events.none { it == SttEvent.Started })
+
+        ends.clear()
+        received.clear()
+        upgrade(null)
+        ending(soniox()).start()
+        awaitFrames(1)
+        events.clear()
+        serverSocket!!.send("""{"error_code":401,"error_message":"Invalid API key."}""")
+        assertEquals(SttCapacity.End.Refused, awaitEnd())
+        awaitEvent { it is SttEvent.Error }
+        Thread.sleep(SttCapacity.SONIOX_GRACE_MS + 300)
+        assertTrue("$events", events.none { it == SttEvent.Started })
+    }
+
+    /** A provider that takes the connection and never answers: its socket, and the [ServerSocket] that accepted it. */
+    private fun <T> silentProvider(block: (url: String, accepted: () -> java.net.Socket) -> T): T =
+        java.net.ServerSocket(0).use { listening ->
+            listening.soTimeout = 5_000
+            block("ws://127.0.0.1:${listening.localPort}/stream") { listening.accept().apply { soTimeout = 3_000 } }
+        }
+
+    @Test
+    fun `a stream stopped before it opened lets go of its connection at once and says no end`() = silentProvider { url, accepted ->
+        val sut = ending(grant(url = url))
+        sut.start()
+        val socket = accepted()
+        sut.stop()
+        val began = System.nanoTime()
+        // The phone closes the connection: the provider reads the request, then its end, well before any timeout.
+        val buffer = ByteArray(4_096)
+        socket.getInputStream().use { input -> while (input.read(buffer) >= 0) Unit }
+        assertTrue("let go after ${(System.nanoTime() - began) / 1_000_000} ms", System.nanoTime() - began < 2_000_000_000L)
+        Thread.sleep(200)
+        assertTrue("a stop is no end: $ends", ends.isEmpty())
+        socket.close()
+    }
+
+    @Test
+    fun `a provider that takes the connection and never answers ends the stream as dropped`() {
+        silentProvider { url, accepted ->
+            val sut = SttStreamer(grant(url = url), { events += it }, SttStreamer.client(readTimeoutMs = 300), onEnd = { ends += it })
+            sut.start()
+            val socket = accepted()
+            assertEquals(SttCapacity.End.Dropped, awaitEnd())
+            socket.close()
+        }
+        // The phone's clients wait a set time for a provider to connect and to answer, and ping an open stream.
+        val client = SttStreamer.client()
+        assertEquals(SttStreamer.CONNECT_TIMEOUT_MS, client.connectTimeoutMillis.toLong())
+        assertEquals(SttStreamer.READ_TIMEOUT_MS, client.readTimeoutMillis.toLong())
+        assertEquals(20_000, client.pingIntervalMillis)
+        assertTrue(SttStreamer.CONNECT_TIMEOUT_MS in 1..15_000 && SttStreamer.READ_TIMEOUT_MS in 1..20_000)
+    }
+
+    @Test
+    fun `AssemblyAI's too many sessions ends the stream as busy, never as an error`() {
+        upgrade(
+            """{"type":"Error","error_code":1008,"error":"Unauthorized Connection: Too many concurrent sessions"}""",
+            thenClose = 1008 to "Unauthorized Connection: Too many concurrent sessions"
+        )
+        ending(grant()).start()
+        assertEquals(SttCapacity.End.Busy, awaitEnd())
+        Thread.sleep(200)
+        assertTrue("$events", events.none { it is SttEvent.Error })
+        assertEquals("ended once", 1, ends.size)
+    }
+
+    @Test
+    fun `a refused stream's waiting audio goes to the next one, before its own and in order`() {
+        upgrade(begin)
+        val refused = ending(grant())
+        refused.sendPcm(ByteArray(1_600) { 1 })
+        val next = ending(grant())
+        next.sendPcm(ByteArray(1_600) { 2 })
+        next.carry(refused.handOver())
+        refused.sendPcm(ByteArray(1_600) { 9 })
+        next.start()
+        awaitFrames(2)
+        Thread.sleep(200)
+        val audio = received.filterIsInstance<ByteArray>()
+        assertEquals(listOf<Byte>(1, 2), audio.map { it.first() })
+        assertTrue("handed over: it takes no more", refused.handOver().isEmpty())
+        next.stop()
     }
 }

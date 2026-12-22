@@ -17,6 +17,7 @@ import com.echoledger.mobile.data.UsageReport
 import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.net.ApiException
 import com.echoledger.mobile.net.NotPairedException
+import com.echoledger.mobile.net.SttCapacity
 import com.echoledger.mobile.net.SttEvent
 import com.echoledger.mobile.net.SttStreamer
 import com.echoledger.mobile.net.UsageWorker
@@ -25,6 +26,7 @@ import java.io.IOException
 import java.time.Instant
 import java.util.UUID
 import kotlin.concurrent.thread
+import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -39,18 +41,30 @@ import kotlinx.coroutines.withContext
  * A dictation token (B14): `use_case: dictation`, the microphone only and never a session, so dictating never makes a
  * recording or asks to keep one. Every refusal comes back as a short message for the keyboard.
  */
-class DictationTokens(private val api: ApiClient) {
+class DictationTokens(
+    private val api: ApiClient,
+    private val wait: suspend (Long) -> Unit = { delay(it) },
+    private val spread: () -> Long = { Random.nextLong(0, SttCapacity.QUEUE_SPREAD_MS + 1) }
+) {
     sealed interface Outcome {
         data class Token(val token: SttTokenResponse) : Outcome
 
         data class Refused(val message: String) : Outcome
+
+        /** Let go while the server's queue was waited out: nothing to say. */
+        object Abandoned : Outcome
     }
 
-    suspend fun fetch(clientId: String?, onClientGone: suspend () -> Unit): Outcome {
+    suspend fun fetch(
+        clientId: String?,
+        fallback: Boolean = false,
+        stillWanted: () -> Boolean = { true },
+        onClientGone: suspend () -> Unit
+    ): Outcome {
         var client = clientId
         while (true) {
             try {
-                val token = api.sttToken("dictation", listOf("me"), client)
+                val token = api.sttToken("dictation", listOf("me"), client, fallback = fallback)
                 return if (token.mode == "cloud" &&
                     token.grants.any { it.protocol in PROTOCOLS }
                 ) {
@@ -61,6 +75,13 @@ class DictationTokens(private val api: ApiClient) {
             } catch (e: ApiException) {
                 when {
                     e.code == "budget_exceeded" -> return Outcome.Refused(BUDGET)
+
+                    // The server's queue (CA-A9): waited out as it says while the dictation is wanted, never refused.
+                    e.code == "streaming_busy" -> {
+                        if (!stillWanted()) return Outcome.Abandoned
+                        wait(SttCapacity.queueWaitMs(e) + spread())
+                        if (!stillWanted()) return Outcome.Abandoned
+                    }
 
                     e.code == "client_not_found" && client != null -> {
                         onClientGone()
@@ -78,7 +99,7 @@ class DictationTokens(private val api: ApiClient) {
     }
 
     companion object {
-        val PROTOCOLS = setOf("assemblyai_v3", "elevenlabs_realtime")
+        val PROTOCOLS = SttCapacity.STREAMS
         const val BUDGET = "Monthly limit reached — raise it in Settings"
         const val UNAVAILABLE = "Dictation is unavailable right now"
         const val OFFLINE = "No connection. Try again when you are online."
@@ -127,8 +148,17 @@ data class DictationUi(
  * One dictation from the voice keyboard: microphone → provider stream → text. [finish] hands the composed text to
  * [onText] (the keyboard types it into the focused field), saves it in the history and reports the streamed time.
  * Nothing is recorded or uploaded, and no Keep / Discard prompt ever appears.
+ *
+ * A busy provider is never "unavailable" (CA-A9): the server's queue is waited out, and a stream refused as busy opens
+ * again on a new token after [plan]'s wait, the words said meanwhile going first; after a refusal and its two retries
+ * the token asks for Soniox.
  */
-class DictationSession(private val context: Context, private val scope: CoroutineScope, private val onText: (String) -> Unit) {
+class DictationSession(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val onText: (String) -> Unit,
+    private val plan: () -> SttCapacity.Plan = { SttCapacity.Plan() }
+) {
     private val graph get() = (context.applicationContext as EchoLedgerApp).graph
     private val _ui = MutableStateFlow(DictationUi())
     val ui: StateFlow<DictationUi> = _ui.asStateFlow()
@@ -137,9 +167,21 @@ class DictationSession(private val context: Context, private val scope: Coroutin
 
     @Volatile private var reading = false
     private var reader: Thread? = null
-    private var streamer: SttStreamer? = null
-    private var provider: String? = null
+
+    @Volatile private var streamer: SttStreamer? = null
+
+    @Volatile private var provider: String? = null
     private var turns = DictationTurns()
+
+    /** This dictation's busy refusals (CA-A9). */
+    @Volatile private var capacity = SttCapacity.Plan()
+
+    /**
+     * The number of the stream in use, under [streams]: a stream that ended busy opens again only while it is the one in
+     * use, and a new dictation or its end makes every earlier one's new start void.
+     */
+    private val streams = Any()
+    private var streamSet = 0
     private var tones: ToneGenerator? = null
 
     fun hasMicPermission(): Boolean =
@@ -149,6 +191,8 @@ class DictationSession(private val context: Context, private val scope: Coroutin
         if (_ui.value.active) return
         stopRequested = false
         turns = DictationTurns()
+        capacity = plan()
+        val set = synchronized(streams) { ++streamSet }
         _ui.value = DictationUi(DictationPhase.Connecting)
         scope.launch {
             val settings = graph.settings.current()
@@ -159,16 +203,20 @@ class DictationSession(private val context: Context, private val scope: Coroutin
                 else -> null
             }
             if (message != null || api == null) return@launch fail(message ?: DictationTokens.NOT_PAIRED)
-            val outcome = DictationTokens(api).fetch(settings.clientId) { graph.settings.update { it.copy(clientId = null) } }
-            if (outcome is DictationTokens.Outcome.Refused) return@launch fail(outcome.message)
-            val token = (outcome as DictationTokens.Outcome.Token).token
-            if (stopRequested) return@launch idle() // let go before the connection was ready: nothing to insert
-            val grant = token.grants.first { it.protocol in DictationTokens.PROTOCOLS }
-            provider = token.provider
-            streamer = SttStreamer(grant, ::onEvent).also { it.start() }
+            val outcome = DictationTokens(api).fetch(settings.clientId, stillWanted = { !stopRequested }) { forgetClient() }
+            val token = when (outcome) {
+                is DictationTokens.Outcome.Refused -> return@launch fail(outcome.message)
+                DictationTokens.Outcome.Abandoned -> return@launch idle()
+                is DictationTokens.Outcome.Token -> outcome.token
+            }
+            // Let go before the connection was ready: nothing to insert.
+            if (stopRequested || !open(token, set, settings)) return@launch idle()
             if (!openMic()) {
-                streamer?.stop()
-                streamer = null
+                synchronized(streams) {
+                    streamSet++
+                    streamer?.stop()
+                    streamer = null
+                }
                 return@launch fail(MIC_UNAVAILABLE)
             }
             beep(settings, start = true)
@@ -176,7 +224,73 @@ class DictationSession(private val context: Context, private val scope: Coroutin
         }
     }
 
-    private fun onEvent(event: SttEvent) {
+    private suspend fun forgetClient() {
+        graph.settings.update { it.copy(clientId = null) }
+    }
+
+    /**
+     * Opens [token]'s stream in place of stream [set] (the one in use), the audio that one had not sent going first, and
+     * reports the replaced one's time as its own engine's. False when [set] is no longer the one in use.
+     */
+    private fun open(token: SttTokenResponse, set: Int, settings: AppSettings): Boolean {
+        val grant = token.grants.first { it.protocol in DictationTokens.PROTOCOLS }
+        val earlier: SttStreamer?
+        val earlierProvider: String?
+        synchronized(streams) {
+            if (set != streamSet) return false
+            capacity.granted(token.provider)
+            val mine = ++streamSet
+            capacity.opened(mine, 1)
+            val next = SttStreamer(grant, { onEvent(it, mine) }, onEnd = { ended(mine, it) })
+            earlier = streamer
+            earlierProvider = provider
+            streamer = next
+            provider = token.provider
+            earlier?.let {
+                next.carry(it.handOver())
+                it.stop()
+            }
+            next.start()
+        }
+        earlier?.let { report(it, settings, earlierProvider) }
+        return true
+    }
+
+    /** Stream [set] is still the one in use, and the dictation still wants it. */
+    private fun wanted(set: Int): Boolean = synchronized(streams) { set == streamSet } && !stopRequested &&
+        _ui.value.phase.let { it == DictationPhase.Connecting || it == DictationPhase.Listening }
+
+    /**
+     * Stream [set] ended without being stopped: refused as busy it opens again after the plan's wait, on a new token
+     * (Soniox's once the plan says so), listening on meanwhile; anything else leaves it to the person's finish.
+     */
+    private fun ended(set: Int, end: SttCapacity.End) {
+        if (end != SttCapacity.End.Busy || !wanted(set)) return
+        // Busy is always tried again: its wait is never null.
+        val wait = capacity.ended(end).waitMs ?: return
+        scope.launch {
+            delay(wait)
+            if (!wanted(set)) return@launch
+            val api = graph.api() ?: return@launch
+            val settings = graph.settings.current()
+            val outcome = DictationTokens(api).fetch(
+                settings.clientId,
+                fallback = capacity.fallback(),
+                stillWanted = { wanted(set) }
+            ) { forgetClient() }
+            when (outcome) {
+                is DictationTokens.Outcome.Token -> open(outcome.token, set, settings)
+
+                // Refused for good now: what was heard is typed, and the keyboard says why it stopped.
+                is DictationTokens.Outcome.Refused -> if (wanted(set)) complete(insert = true, said = outcome.message)
+
+                DictationTokens.Outcome.Abandoned -> Unit
+            }
+        }
+    }
+
+    private fun onEvent(event: SttEvent, set: Int) {
+        if (event == SttEvent.Started) capacity.started(set, 0)
         turns.on(event)
         if (event is SttEvent.Error &&
             _ui.value.phase == DictationPhase.Listening
@@ -244,18 +358,28 @@ class DictationSession(private val context: Context, private val scope: Coroutin
         if (_ui.value.phase == DictationPhase.Listening) scope.launch { complete(insert = false) }
     }
 
-    private suspend fun complete(insert: Boolean) {
-        _ui.update { it.copy(phase = DictationPhase.Finishing, level = 0f) }
+    private suspend fun complete(insert: Boolean, said: String? = null) {
+        // Once: a finish and a refused new start may both come.
+        while (true) {
+            val now = _ui.value
+            if (now.phase != DictationPhase.Listening) return
+            if (_ui.compareAndSet(now, now.copy(phase = DictationPhase.Finishing, level = 0f))) break
+        }
         reading = false
         withContext(Dispatchers.IO) { reader?.join(2_000) }
         reader = null
-        val stream = streamer
+        // A busy stream's new start, still waiting, is void now.
+        val stream = synchronized(streams) {
+            streamSet++
+            streamer
+        }
+        val streamProvider = provider
         stream?.stop()
         delay(FLUSH_MS) // the provider sends the last turn
-        streamer = null
+        synchronized(streams) { if (streamer === stream) streamer = null }
         val settings = graph.settings.current()
         beep(settings, start = false)
-        report(stream, settings)
+        report(stream, settings, streamProvider)
         val text = DictationText.compose(
             turns.finished(),
             settings.dictationCleanup,
@@ -266,10 +390,10 @@ class DictationSession(private val context: Context, private val scope: Coroutin
             DictationHistory.of(context).add(Instant.now().toString(), text)
             withContext(Dispatchers.Main) { onText(text) }
         }
-        idle()
+        if (said != null) fail(said) else idle()
     }
 
-    private fun report(stream: SttStreamer?, settings: AppSettings) {
+    private fun report(stream: SttStreamer?, settings: AppSettings, provider: String?) {
         if (stream == null || !stream.opened() || !settings.serverIsV1_1) return
         UsageWorker.report(
             context,

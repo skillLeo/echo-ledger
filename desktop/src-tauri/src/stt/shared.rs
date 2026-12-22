@@ -68,9 +68,10 @@ pub trait Carrier {
     }
     /// Starts the stream's once-a-second ticker: [`SharedStream::tick`] until it answers false.
     fn start_ticking(&self);
-    /// The server refused practice's speech token for good ([`PracticeStop`]): the practice stops or is parked, with
-    /// its own line on the card. The stream has stopped already and never asks for another token.
-    fn practice_stopped(&self, _stop: PracticeStop) {}
+    /// The server refused practice's speech token for good ([`PracticeStop`]): the practice `practice` (the session its
+    /// token was asked for, none when it had none) stops or is parked, with its own line on the card; a session started
+    /// meanwhile goes on. The stream has stopped already and never asks for another token.
+    fn practice_stopped(&self, _stop: PracticeStop, _practice: Option<String>) {}
 }
 
 #[derive(Default)]
@@ -482,9 +483,15 @@ impl SharedStream {
         });
     }
 
-    /// The provider started run `generation` (its Begin).
+    /// The provider started run `generation` (its Begin): every socket of the run has.
     pub fn started(&self, app: &impl Carrier, generation: u64) {
         self.change_for(app, generation, |plan| plan.started(Instant::now()));
+    }
+
+    /// One socket of run `generation` started and another has not yet ([`StreamPlan::started_some`]: live, its busy
+    /// refusals still counting toward Soniox).
+    pub fn started_some(&self, app: &impl Carrier, generation: u64) {
+        self.change_for(app, generation, |plan| plan.started_some(Instant::now()));
     }
 
     /// A socket of run `generation` (on `provider`'s engine) ended. One we did not end is a failure of the run: the
@@ -515,8 +522,9 @@ impl SharedStream {
 
     /// Run `generation` could not open (no token, no server session, or its sockets). The server's queue waits, a lost
     /// connection backs off, and a refusal with plain words of the server's own shows them. A run that found its
-    /// recording gone ends the stream.
-    pub fn open_failed(&self, app: &impl Carrier, generation: u64, e: AppError) {
+    /// recording gone ends the stream. A practice's run says which practice it asked its token for ([`OpenFailed`]).
+    pub fn open_failed(&self, app: &impl Carrier, generation: u64, failed: impl Into<OpenFailed>) {
+        let OpenFailed { error: e, practice } = failed.into();
         let mut practice_stop = None;
         let current = self.change_for(app, generation, |plan| {
             eprintln!("[echoledger] live stream: run {generation} did not open ({})", e.code().unwrap_or("error"));
@@ -548,9 +556,10 @@ impl SharedStream {
         if current {
             self.stop_practice_mic();
         }
-        // Outside the stream's order: stopping the practice ends its part of the plan too.
+        // Outside the stream's order: stopping the practice ends its part of the plan too. The practice the refused token
+        // was for, never one started since.
         if let Some(stop) = practice_stop {
-            app.practice_stopped(stop);
+            app.practice_stopped(stop, practice);
         }
     }
 
@@ -723,8 +732,11 @@ impl Carrier for AppHandle {
         crate::assist::live::stream_starting(self);
     }
 
-    fn practice_stopped(&self, stop: PracticeStop) {
-        crate::assist::live::stop_practice(self, stop);
+    fn practice_stopped(&self, stop: PracticeStop, practice: Option<String>) {
+        // A token asked for with no practice stops none.
+        if let Some(practice) = practice {
+            crate::assist::live::stop_practice(self, stop, &practice);
+        }
     }
 
     fn practice_ms(&self) -> u64 {
@@ -816,6 +828,21 @@ pub const PRACTICE_USE_CASE: &str = "dictation";
 /// (`POST /api/usage`), with its Live Assist practice session: Practice's budget, never the person's minutes.
 pub const PRACTICE_USAGE: &str = "practice";
 
+/// A run that did not open: why, and for a practice's run the practice its token was asked for (`hooks.usage`'s
+/// session), so what its refusal stops is that practice alone ([`Carrier::practice_stopped`]). A recording's run, or a
+/// failure before the practice was known, has none.
+#[derive(Debug)]
+pub struct OpenFailed {
+    pub error: AppError,
+    pub practice: Option<String>,
+}
+
+impl From<AppError> for OpenFailed {
+    fn from(error: AppError) -> Self {
+        Self { error, practice: None }
+    }
+}
+
 /// Why the server refused practice's speech token for good (API 2.0.0-ax), so it never asks for another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PracticeStop {
@@ -849,7 +876,7 @@ impl PracticeStop {
 /// alone (`audio::mic_only`: no recording, no file), with a token asked for as [`PRACTICE_USAGE`] for the practice's
 /// session (refused for good: [`PracticeStop`]). Its words go to Live Assist as the person's turns ([`PRACTICE_RUN`]);
 /// its usage goes as [`PRACTICE_USAGE`] with the practice's session.
-async fn open_practice_run(app: &AppHandle, hooks: RunHooks) -> Result<(), AppError> {
+async fn open_practice_run(app: &AppHandle, hooks: RunHooks) -> Result<(), OpenFailed> {
     let state = app.state::<crate::AppState>();
     let generation = hooks.generation;
     // Say it in Urdu first listens in Urdu with English meanwhile.
@@ -857,8 +884,14 @@ async fn open_practice_run(app: &AppHandle, hooks: RunHooks) -> Result<(), AppEr
     // Its words are timed from the practice's start, as its questions are (the report puts each answer after its own);
     // after a change of language, from where the audio kept in the gap starts.
     let since_start = state.stream.practice_parked_since().unwrap_or_else(|| state.assist.practice_ms().unwrap_or(0));
-    let hooks = RunHooks { usage: Some(super::UsageAs { use_case: PRACTICE_USAGE.to_string(), session_id: state.assist.practice_id() }), ..hooks };
-    let senders = state.live.start_shared(app, PRACTICE_USE_CASE, &[Channel::Mic], &[], since_start, None, language, hooks, PRACTICE_RUN.to_string()).await?;
+    let practice = state.assist.practice_id();
+    let hooks = RunHooks { usage: Some(super::UsageAs { use_case: PRACTICE_USAGE.to_string(), session_id: practice.clone() }), ..hooks };
+    let senders = state
+        .live
+        .start_shared(app, PRACTICE_USE_CASE, &[Channel::Mic], &[], since_start, None, language, hooks, PRACTICE_RUN.to_string())
+        .await
+        // Its refusal names the practice the token was asked for.
+        .map_err(|error| OpenFailed { error, practice: practice.clone() })?;
     if !state.stream.is_current(generation) {
         return Ok(());
     }
@@ -921,7 +954,7 @@ pub fn want_steps(plan: &mut StreamPlan, feature: Feature, recording: Option<&st
 
 /// Opens run `hooks.generation` for the running recording: its server session (a v1.1 server gives tokens only for an
 /// open one), a token and one socket per channel, attached to the capture.
-async fn open_run(app: &AppHandle, hooks: RunHooks) -> Result<(), AppError> {
+async fn open_run(app: &AppHandle, hooks: RunHooks) -> Result<(), OpenFailed> {
     let state = app.state::<crate::AppState>();
     let info = state.capture.info();
     match run_kind(info.is_some(), state.stream.practicing(), state.stream.call_wants()) {
@@ -933,10 +966,10 @@ async fn open_run(app: &AppHandle, hooks: RunHooks) -> Result<(), AppError> {
             state.stream.end_practice(app);
             return Ok(());
         }
-        RunKind::Stale => return Err(AppError::msg(STALE_RUN)),
+        RunKind::Stale => return Err(AppError::msg(STALE_RUN).into()),
         RunKind::Recording => {}
     }
-    let Some(info) = info else { return Err(AppError::msg(STALE_RUN)) };
+    let Some(info) = info else { return Err(AppError::msg(STALE_RUN).into()) };
     let channels = match state.server_caption_channels().as_str() {
         "client_only" => vec![Channel::System],
         _ => vec![Channel::Mic, Channel::System],
