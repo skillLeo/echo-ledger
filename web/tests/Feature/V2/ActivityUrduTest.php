@@ -131,18 +131,21 @@ it('lets words not said in Urdu take their own direction, so an English full sto
     };
 
     $ur = $page('ur');
-    expect($ur)->toContain('<span dir="auto">480 of 600 minutes used this month.</span>')
+    // The line under a title is its own box (where a long one is cut), so a cut English title loses its end, not its start.
+    $line = fn (string $words): string => '/<span class="el-row-meta[^"]*" dir="auto">'.preg_quote($words, '/').'<\/span>/u';
+    expect($ur)->toMatch($line('480 of 600 minutes used this month.'))
         ->toContain('<span dir="auto">Minutes almost used</span>')
-        ->toContain('<span dir="auto">540 of 600 minutes used, said nowhere else.</span>')
-        ->toContain('<span dir="auto">Supplier call: the engine could not read the audio.</span>')
-        ->toContain('<span dir="auto">قیمتوں پر بات</span>')
+        ->toMatch($line('540 of 600 minutes used, said nowhere else.'))
+        ->toMatch($line('Supplier call: the engine could not read the audio.'))
+        ->toMatch($line('قیمتوں پر بات'))
         ->not->toContain('lang="en" dir="ltr"')
         // Only words stored in English: the ones said in the reader's language keep the page's direction.
         ->toContain('اس مہینے '.W218_FSI.'412'.W218_PDI.' منٹ استعمال ہوئے۔')
-        ->not->toMatch('/<span dir="auto">[^<]*(?:منٹ|ٹرانسکرپشن|Weekly sync)/u');
+        ->not->toMatch('/dir="auto">[^<]*(?:منٹ|ٹرانسکرپشن|Weekly sync)/u');
 
     // In English nothing changes.
-    expect($page('en'))->not->toContain('<span dir="auto">')->toContain('480 of 600 minutes used this month.');
+    expect($page('en'))->not->toMatch('/el-row-meta[^"]*" dir="auto"/')->not->toContain('<span dir="auto">')
+        ->toContain('480 of 600 minutes used this month.');
 });
 
 it('shows the bell\'s cards in the reader\'s language, escaped', function () {

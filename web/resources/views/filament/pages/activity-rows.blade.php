@@ -6,7 +6,8 @@
      while unread ends with a quiet Mark as read; plain PHP picks its tags, so an item that opens is the same bytes.
      Words not said in the console's language, in any but English (a title as typed, words stored before W-218, a line
      it has no words for), take their own direction: an English full stop stays at the end, an Urdu title reads right
-     to left. Plain PHP again, so every other row is the same bytes. --}}
+     to left. The line takes it on its own box, where a long one is cut, so a cut English title loses its end. Plain PHP
+     again, so every other row is the same bytes. --}}
 <ul class="el-rows" role="list">
     @foreach ($items as $item)
         <li class="el-row-item">
@@ -19,7 +20,7 @@
                         </span>
                         <time class="el-row-time" datetime="{{ $item['at'] }}" title="{{ $item['full_time'] }}">{{ $item['time'] }}</time>
                     </span>
-                    <span class="el-row-sub"><span @class(['el-row-meta', 'el-row-meta-wraps' => $item['wraps'] ?? false])><?php if ($item['own_direction']['body'] ?? false): ?><span dir="auto">{{ $item['body'] }}</span><?php else: ?>{{ $item['body'] }}<?php endif; ?></span></span>
+                    <span class="el-row-sub"><span @class(['el-row-meta', 'el-row-meta-wraps' => $item['wraps'] ?? false])<?php if ($item['own_direction']['body'] ?? false): ?> dir="auto"<?php endif; ?>>{{ $item['body'] }}</span></span>
                 </span>
 <?php if (! ($item['opens'] ?? true) && ! $item['read']): ?>                <button type="button" class="el-text-btn" wire:click="markRead('{{ $item['id'] }}')">{{ __('Mark as read') }}</button>
 <?php endif; ?>            </{{ ($item['opens'] ?? true) ? 'button' : 'div' }}>
