@@ -411,6 +411,8 @@ mod tests {
             crate::permissions::REFUSALS[2],
             crate::assist::live::PRACTICE_DURING_RECORDING,
             crate::assist::live::PRACTICE_NO_MICROPHONE,
+            crate::assist::project::NOT_PUT_BACK,
+            crate::assist::project::NOT_REMOVED,
             // Said as tr(&named(…)), in both names.
             crate::assist::live::USED_UP,
             crate::assist::live::STARTING,

@@ -40,7 +40,7 @@
     <string name="cv2_hint_best_locked">Go deeper uses the Best model, which comes with Business.</string>
     <string name="cv2_hint_screen_help_locked">Screen help isn\'t in your plan.</string>
     <string name="cv2_hint_project_locked">Project folders aren\'t in your plan.</string>
-    <string name="cv2_hint_deeper_used_up">This month\'s Go deeper is used up. Fast answers continue.</string>
+    <string name="cv2_hint_deeper_used_up">Go deeper is used up for now. Fast answers continue.</string>
     <string name="cv2_hint_deeper_grace">Go deeper is off for the rest of this call. Fast answers continue.</string>
     <string name="cv2_hint_budget_light">Using fast answers to save your hours this month.</string>
     <string name="cv2_hint_live_minutes_used">Your live minutes for this month are used. Your notes stay here.</string>

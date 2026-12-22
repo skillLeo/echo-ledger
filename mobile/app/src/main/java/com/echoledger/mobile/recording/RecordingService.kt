@@ -214,11 +214,17 @@ class RecordingService : LifecycleService() {
         /** The answer is screen help's look (V23-28): the pill says nothing of it, the card does. */
         const val EXTRA_SHOT_LOOK = "shot_look"
 
+        /** The look's press number ([com.echoledger.mobile.assist.ScreenLooks]): its answer is for that press alone. */
+        const val EXTRA_SHOT_PRESS = "shot_press"
+
         /**
          * Screen help's Look at screen on the card (V23-28): one picture through Android's own dialog, with every floating
          * window off the screen, for the card's screen help in memory ([com.echoledger.mobile.assist.ScreenLooks]).
          */
         const val ACTION_SCREEN_LOOK = "com.echoledger.mobile.SCREEN_LOOK"
+
+        /** [ACTION_SCREEN_LOOK]'s press number, carried to Android's dialog and back (0: none). */
+        const val EXTRA_LOOK_PRESS = "look_press"
 
         /** The floating windows come back by then even when no answer came (the dialog left open, the activity lost). */
         internal const val SHOT_TIMEOUT_MS = 60_000L
@@ -495,13 +501,24 @@ class RecordingService : LifecycleService() {
             ACTION_SCREENSHOT -> screenshotAnswered(
                 com.echoledger.mobile.screenshot.Screenshots.Outcome.of(intent.getStringExtra(EXTRA_SHOT_OUTCOME)),
                 intent.getStringExtra(EXTRA_SHOT_RECORDING),
-                look = intent.getBooleanExtra(EXTRA_SHOT_LOOK, false)
+                look = intent.getBooleanExtra(EXTRA_SHOT_LOOK, false),
+                press = intent.getIntExtra(EXTRA_SHOT_PRESS, 0)
             )
 
-            ACTION_SCREEN_LOOK -> capture?.let { captureScreen(it, look = true) } ?: run {
-                // No recording runs (the session ended meanwhile): nothing is taken, and the card is told.
-                com.echoledger.mobile.assist.ScreenLooks.current()?.shotEnded(taken = false, cancelled = false)
-                settle()
+            ACTION_SCREEN_LOOK -> {
+                val press = intent.getIntExtra(EXTRA_LOOK_PRESS, 0)
+                capture?.let { captureScreen(it, look = true, press = press) } ?: run {
+                    // No recording runs (the session ended meanwhile): nothing is taken, and the card is told.
+                    com.echoledger.mobile.assist.ScreenLooks.current()?.shotEnded(
+                        taken = false,
+                        cancelled = false,
+                        press = press.takeIf {
+                            it >
+                                0
+                        }
+                    )
+                    settle()
+                }
             }
 
             else -> settle()
@@ -1431,7 +1448,9 @@ class RecordingService : LifecycleService() {
         val panel: Boolean,
         val assist: com.echoledger.mobile.ui.v2.assist.AssistAdapter?,
         /** Screen help's look (V23-28), not the pill's screenshot. */
-        val look: Boolean = false
+        val look: Boolean = false,
+        /** The look's press number (0: none). */
+        val press: Int = 0
     )
 
     /** A Take a screenshot waiting for its answer (one at a time). */
@@ -1441,7 +1460,16 @@ class RecordingService : LifecycleService() {
     private val shotTimeout = Runnable {
         shot?.let {
             CaptureLog.add(this@RecordingService, "screenshot", "no answer in time; the windows are back")
-            if (it.look) com.echoledger.mobile.assist.ScreenLooks.current()?.shotEnded(taken = false, cancelled = true)
+            if (it.look) {
+                com.echoledger.mobile.assist.ScreenLooks.current()?.shotEnded(
+                    taken = false,
+                    cancelled = true,
+                    press = it.press.takeIf { n ->
+                        n >
+                            0
+                    }
+                )
+            }
             endShot(it)
         }
     }
@@ -1452,17 +1480,27 @@ class RecordingService : LifecycleService() {
      * activity starts while the pill still shows: Android 15 lets an app that draws over other apps start an activity
      * from the background only while one of its windows is on screen. Never touches the recording.
      */
-    private fun captureScreen(session: Capture, look: Boolean = false) {
+    private fun captureScreen(session: Capture, look: Boolean = false, press: Int = 0) {
         if (shot != null) {
             // One picture at a time: a look asked meanwhile is told it wasn't taken.
-            if (look) com.echoledger.mobile.assist.ScreenLooks.current()?.shotEnded(taken = false, cancelled = false)
+            if (look) {
+                com.echoledger.mobile.assist.ScreenLooks.current()?.shotEnded(
+                    taken = false,
+                    cancelled = false,
+                    press = press.takeIf {
+                        it >
+                            0
+                    }
+                )
+            }
             return
         }
         val request = com.echoledger.mobile.screenshot.Screenshots.Request(
             session.id,
             session.recordedMs(),
             System.currentTimeMillis(),
-            look
+            look,
+            press
         )
         val asked = runCatching {
             startActivity(com.echoledger.mobile.screenshot.ScreenshotActivity.intent(this, request))
@@ -1470,26 +1508,27 @@ class RecordingService : LifecycleService() {
         if (asked.isFailure) {
             CaptureLog.add(this, "screenshot", "could not ask Android: ${asked.exceptionOrNull()?.javaClass?.simpleName}")
             if (look) {
-                com.echoledger.mobile.assist.ScreenLooks.current()?.shotEnded(taken = false, cancelled = false)
+                com.echoledger.mobile.assist.ScreenLooks.current()?.shotEnded(taken = false, cancelled = false, press = request.pressNumber)
             } else {
                 main.post { if (capture === session) onPillEvent(PillEvent.Captured(false)) }
             }
             return
         }
         CaptureLog.add(this, "screenshot", "asked ${if (look) "by screen help" else "on the pill"} at ${session.ageMs()} ms")
-        shot = hideForShot(session.id, look)
+        shot = hideForShot(session.id, look, press)
         main.removeCallbacks(shotTimeout)
         main.postDelayed(shotTimeout, SHOT_TIMEOUT_MS)
     }
 
     /** Every EchoLedger floating window off the screen: the pill, captions, the Live Assist card and the start banner. */
-    private fun hideForShot(recordingId: String, look: Boolean = false): HiddenForShot {
+    private fun hideForShot(recordingId: String, look: Boolean = false, press: Int = 0): HiddenForShot {
         val hidden = HiddenForShot(
             recordingId,
             pill = pill != null,
             panel = panel != null,
             assist = com.echoledger.mobile.overlay.AssistCardWindow.hideForShot(),
-            look = look
+            look = look,
+            press = press
         )
         // The pill and the panel keep their objects, so they come back where they were.
         pill?.hide()
@@ -1520,9 +1559,16 @@ class RecordingService : LifecycleService() {
     private fun screenshotAnswered(
         outcome: com.echoledger.mobile.screenshot.Screenshots.Outcome?,
         recordingId: String?,
-        look: Boolean = false
+        look: Boolean = false,
+        press: Int = 0
     ) {
         val hidden = shot
+        // An answer that isn't for the picture waiting now (an earlier one's, its dialog left open past the timeout,
+        // then accepted): the windows stay away for the picture asked now.
+        if (hidden != null && (hidden.look != look || (look && press != 0 && hidden.press != press))) {
+            CaptureLog.add(this, "screenshot", "a late answer of an earlier picture")
+            return
+        }
         try {
             CaptureLog.add(this, "screenshot", outcome?.wire ?: "answer not understood")
             val session = capture
@@ -1615,7 +1661,8 @@ class RecordingService : LifecycleService() {
         val notice = { words: String, calm: Boolean ->
             main.post { if (stillWanted()) captionFeed.value = captionFeed.value.copy(notice = words, calm = calm) }
         }
-        val outcome = CaptionTokens(api).fetch(
+        // The Call Assistant session's names reach these captions (V23-32): noted before the token is asked for.
+        val outcome = CaptionTokens(api, terms = com.echoledger.mobile.net.AssistTerms.shared).fetch(
             settings.serverIsV1_1,
             open,
             channels,
@@ -1658,7 +1705,9 @@ class RecordingService : LifecycleService() {
         for (grant in token.grants) {
             if (grant.protocol !in setOf("assemblyai_v3", "elevenlabs_realtime")) continue
             val channel = if (grant.channel == "client") 2 else 1
-            val streamer = SttStreamer(grant, { event -> onCaption(session, channel, event) }, wsClient)
+            // Only AssemblyAI streams hear the session's names (never ElevenLabs).
+            val names = (outcome as? CaptionTokens.Outcome.Token)?.names?.takeIf { grant.protocol == "assemblyai_v3" }?.forSocket()
+            val streamer = SttStreamer(grant, { event -> onCaption(session, channel, event) }, wsClient, terms = names)
             streamer.start()
             session.streamers[channel] = streamer
         }

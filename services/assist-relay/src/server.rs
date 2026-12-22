@@ -72,14 +72,22 @@ pub fn router(state: AppState) -> Router {
     Router::new().route("/healthz", get(health)).route("/v1/assist", get(connect)).fallback(not_found).with_state(state)
 }
 
+/// The Live Assist contract revision this relay serves (docs/API_ASSIST.md), as `/healthz` names it.
+pub const CONTRACT: &str = "1.10.5";
+/// What `/healthz` says this relay can take, for the server before it mints a token for it: `companion`, a phone's
+/// token (its own audience since 1.10.5). An older relay names none, and the server mints no phone token for it.
+pub const HEALTH_FEATURES: [&str; 1] = ["companion"];
+
 #[derive(Serialize)]
 struct Health {
     status: &'static str,
     version: &'static str,
+    contract: &'static str,
+    features: &'static [&'static str],
 }
 
 async fn health() -> Response {
-    json(StatusCode::OK, &Health { status: "ok", version: env!("CARGO_PKG_VERSION") })
+    json(StatusCode::OK, &Health { status: "ok", version: env!("CARGO_PKG_VERSION"), contract: CONTRACT, features: &HEALTH_FEATURES })
 }
 
 #[derive(Serialize)]

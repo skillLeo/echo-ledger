@@ -9,11 +9,12 @@ import { t } from "../../../i18n";
 import { Button } from "../../components";
 import { assist } from "../adapter";
 import {
-  CONFIRM_LINE, FEATURE, FLAG, FOLDER_FEATURE, FOLDER_FLAG, NO_ANSWERS, OFF_STATE, ONE_LINE, answersReducer, screenHelp, stamped,
+  FEATURE, FLAG, FOLDER_FEATURE, FOLDER_FLAG, NO_ANSWERS, editsId, OFF_STATE, ONE_LINE, answersReducer, screenHelp, stamped,
   type FileHit, type Pickable, type ScreenHelpState,
 } from "./screenHelp";
 import type { ScreenHelpPanelProps } from "./ScreenHelpPanel";
 import { introSeen, rememberIntro } from "./ScreenHelpSheet";
+import { useProjectChanges } from "./ProjectChange";
 
 export { INTRO_KEY } from "./ScreenHelpSheet";
 
@@ -38,10 +39,8 @@ export function useScreenHelp(sessionId: string | null, flags: Record<string, bo
   // The ⋯ was pressed on a plan without screen help: its upgrade line shows (never a dead switch).
   const [askedLocked, setAskedLocked] = useState(false);
   const [windows, setWindows] = useState<Pickable[] | null>(null);
-  const [checks, setChecks] = useState<Record<string, string | null>>({});
   const [hits, setHits] = useState<FileHit[] | null>(null);
   const [localNotice, setLocalNotice] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<string | null>(null);
   const entitlements = useEntitlements();
   const shown = !!flags[FLAG] && !!sessionId && !ended;
 
@@ -65,17 +64,10 @@ export function useScreenHelp(sessionId: string | null, flags: Record<string, bo
     };
   }, [shown, sessionId]);
 
-  // Whether the newest answer's new files can be added as the folder is now.
+  // The newest answer's change, as Apply would write it to the folder now (read again after its Undo).
   const latest = answers.list[answers.list.length - 1];
-  const latestEdits = latest && state.appliable.includes(latest.suggestion_id) ? latest.suggestion_id : null;
-  useEffect(() => {
-    if (!latestEdits || !state.folder) return;
-    let alive = true;
-    screenHelp.check(latestEdits).then((reason) => alive && setChecks((c) => ({ ...c, [latestEdits]: reason })), () => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [latestEdits, state.folder, state.applied.length]);
+  const latestEdits = latest && state.appliable.includes(editsId(latest)) ? editsId(latest) : null;
+  const changes = useProjectChanges(latestEdits, !!state.folder, !!latestEdits && state.applied.includes(latestEdits));
 
   const run = useCallback((fn: () => Promise<unknown>) => {
     setLocalNotice(null);
@@ -102,9 +94,8 @@ export function useScreenHelp(sessionId: string | null, flags: Record<string, bo
     ended,
     name: flags.ca_names ? t("Call Assistant") : t("Live Assist"),
     windows,
-    checks,
+    changes,
     hits,
-    confirming,
     actions: {
       onTurnOff: () => run(() => screenHelp.set(false)),
       onSheetDone: (on) => {
@@ -144,15 +135,8 @@ export function useScreenHelp(sessionId: string | null, flags: Record<string, bo
       },
       onPin: (path, pinned) => run(() => screenHelp.pin(path, pinned)),
       onCopy: (text) => void navigator.clipboard?.writeText(text).catch(() => undefined),
-      onApply: (id, shown, confirmed = false) => {
-        setConfirming(null);
-        screenHelp.apply(id, shown, confirmed).then(() => setChecks((c) => ({ ...c, [id]: null })), (e) => {
-          // A file other tools can run on their own: the warning and Apply anyway, never written on the first click.
-          if (errorMessage(e) === CONFIRM_LINE) setConfirming(id);
-          else setChecks((c) => ({ ...c, [id]: errorMessage(e) }));
-        });
-      },
-      onUndo: (id) => run(() => screenHelp.undo(id)),
+      onApply: (id, shown, confirmed = false) => changes.apply(id, shown, confirmed),
+      onUndo: (id) => changes.undo(id),
       onPlans: () => void screenHelp.plans().catch(() => undefined),
     },
   };

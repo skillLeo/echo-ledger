@@ -12,6 +12,9 @@ use App\Services\Assist\AssistRecords;
 use App\Services\Assist\PrepKeyTerms;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
+use App\Services\Usage\AdmittedStart;
+use App\Services\Usage\StreamingStarts;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Tests\Feature\Security\Support\ApiClient;
@@ -61,6 +64,37 @@ function keytermQuery(string $url): array
 function keytermRecording(Device $device, array $extra = []): CaptureSession
 {
     return CaptureSession::factory()->open()->create(['user_id' => $device->user_id, 'device_id' => $device->id, 'workspace_id' => $device->workspace_id, ...$extra]);
+}
+
+/** The speech engines answer: AssemblyAI's and ElevenLabs' tokens, and Soniox's temporary keys (in place of the default fakes). */
+function keytermEngines(): void
+{
+    Http::swap(new HttpFactory);
+    Http::fake([
+        'https://streaming.assemblyai.com/*' => Http::response(['token' => 'tmp_tok'], 200),
+        'https://api.elevenlabs.io/v1/single-use-token/*' => Http::response(['token' => 'el_tmp'], 200),
+        'https://api.soniox.com/*' => Http::response(['api_key' => 'soniox_tmp', 'expires_at' => now()->addMinutes(15)->toAtomString()], 201),
+    ]);
+    app(CredentialVault::class)->put('elevenlabs', 'api_key', 'el_test_key');
+}
+
+/** [$device]'s running Call Assistant session beside [$recording], from a prep naming Mehran Foods and Sara Khan. */
+function keytermNamedSession(Device $device, CaptureSession $recording): string
+{
+    $prep = keytermPrep($device, ['company' => 'Mehran Foods', 'counterpart' => 'Sara Khan'], [], [KEYTERM_CV]);
+
+    return (string) test()->api(Fx::token($device))->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'fast', 'prep_id' => $prep->id,
+        'recording_session_id' => $recording->id])->assertCreated()->json('session.id');
+}
+
+/** The recording's project, with a key term of its own (the project's terms go to every engine, as before). */
+function keytermProject(Device $device, CaptureSession $recording): Client
+{
+    $client = Client::factory()->create(['user_id' => $device->user_id, 'workspace_id' => $device->workspace_id]);
+    $client->keyterms()->create(['term' => 'Acme Holdings']);
+    $recording->forceFill(['client_id' => $client->id])->save();
+
+    return $client;
 }
 
 /** A CV and a job post, as people add them to a prep. */
@@ -276,6 +310,79 @@ describe('the speech token of a call the Call Assistant listens to', function ()
     });
 });
 
+describe('the engine that hears the prep\'s names', function () {
+    it('gives them only to an AssemblyAI captions token, whose stream takes them back at the end; ElevenLabs gets the project\'s terms only', function () {
+        keytermEngines();
+        $device = assistPerson('pro');
+        $api = $this->api(Fx::token($device));
+        $recording = keytermRecording($device);
+        $project = keytermProject($device, $recording);
+        keytermNamedSession($device, $recording);
+        $captions = fn (array $extra = []): array => $api->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $recording->id,
+            'client_id' => $project->id, 'channels' => ['me', 'client'], ...$extra])->assertOk()->json();
+
+        // AssemblyAI: the names, in the token and its first message, and the assistant's turn silence.
+        $assemblyai = $captions();
+        expect($assemblyai['provider'])->toBe('assemblyai')->and(array_slice($assemblyai['keyterms'], 0, 2))->toBe(['Mehran Foods', 'Sara Khan'])
+            ->and($assemblyai['keyterms'])->toContain('Acme Holdings');
+
+        // ElevenLabs carries its terms in the stream's address, for the whole stream: the project's and the server's only.
+        app(SettingsRepository::class)->set('provider.live_captions', 'elevenlabs');
+        $elevenlabs = $captions();
+        expect($elevenlabs['provider'])->toBe('elevenlabs')->and($elevenlabs['keyterms'])->toBe(['Acme Holdings']);
+        foreach ($elevenlabs['grants'] as $grant) {
+            expect((array) keytermQuery($grant['ws_url'])['keyterms'])->toBe(['Acme Holdings']);
+        }
+    });
+
+    it('gives a Soniox stream that takes over from a busy AssemblyAI the project\'s terms only', function () {
+        keytermEngines();
+        $device = assistPerson('pro');
+        $api = $this->api(Fx::token($device));
+        $recording = keytermRecording($device);
+        $project = keytermProject($device, $recording);
+        keytermNamedSession($device, $recording);
+        // AssemblyAI's minute is used up: an app that speaks Soniox's stream streams from Soniox.
+        Cache::put(AdmittedStart::accountKey('assemblyai', intdiv(now()->getTimestamp(), 60)), (int) app(SettingsRepository::class)->get(StreamingStarts::SETTING), 120);
+
+        $soniox = $api->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $recording->id, 'client_id' => $project->id,
+            'channels' => ['me', 'client'], 'protocols' => ['soniox_rt']])
+            ->assertOk()->assertJsonPath('provider', 'soniox')->json();
+        expect($soniox['keyterms'])->toBe(['Acme Holdings']);
+        foreach ($soniox['grants'] as $grant) {
+            expect($grant['init_messages'][0]['context']['terms'] ?? null)->toBe(['Acme Holdings']);
+        }
+    });
+
+    it('never puts a prep\'s name in a token of any engine but AssemblyAI', function () {
+        keytermEngines();
+        $device = assistPerson('pro');
+        $api = $this->api(Fx::token($device));
+        $recording = keytermRecording($device);
+        keytermNamedSession($device, $recording);
+        $names = ['Mehran Foods', 'Mehran', 'Sara Khan', 'Sara', 'Laravel', 'Karachi'];
+        $ask = fn (array $extra = []) => $api->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $recording->id, 'channels' => ['me', 'client'], ...$extra])->assertOk();
+
+        $tokens = [];
+        app(SettingsRepository::class)->set('provider.live_captions', 'elevenlabs');
+        $tokens['elevenlabs'] = $ask();
+        $tokens['elevenlabs, Urdu'] = $ask(['language' => 'ur']);
+        app(SettingsRepository::class)->set('provider.live_captions', 'assemblyai');
+        Cache::put(AdmittedStart::accountKey('assemblyai', intdiv(now()->getTimestamp(), 60)), (int) app(SettingsRepository::class)->get(StreamingStarts::SETTING), 120);
+        $tokens['soniox'] = $ask(['protocols' => ['soniox_rt']]);
+        foreach ($tokens as $engine => $response) {
+            expect($response->json('provider'))->not->toBe('assemblyai', $engine);
+            $body = rawurldecode((string) $response->getContent());
+            foreach ($names as $name) {
+                expect(str_contains($body, $name))->toBeFalse("{$engine} carries {$name}");
+            }
+        }
+        // AssemblyAI's own token has them (the control).
+        Cache::forget(AdmittedStart::accountKey('assemblyai', intdiv(now()->getTimestamp(), 60)));
+        expect($ask()->assertJsonPath('provider', 'assemblyai')->json('keyterms'))->toContain('Mehran Foods')->toContain('Sara Khan');
+    });
+});
+
 describe('the session\'s captions block', function () {
     it('gives a live session beside a recording the terms, and the messages for an open AssemblyAI stream', function () {
         $device = assistPerson('pro');
@@ -300,10 +407,11 @@ describe('the session\'s captions block', function () {
         expect($withProject['assemblyai']['restore']['keyterms_prompt'])->toBe(['Acme Holdings'])
             ->and($withProject['keyterms'])->toContain('Acme Holdings')->and($withProject['keyterms'][0])->toBe('Mehran Foods');
 
-        // Captions on another engine: the terms only, no AssemblyAI messages.
+        // The recording's language on another engine: the AssemblyAI messages all the same, for a stream the device
+        // moves to an AssemblyAI language (the chip); the apps send them only to AssemblyAI streams.
         app(SettingsRepository::class)->set('provider.live_captions', 'elevenlabs');
         $api->postJson('/api/assist/sessions/'.$start->json('session.id').'/token')->assertOk()
-            ->assertJsonPath('captions.keyterms', $withProject['keyterms'])->assertJsonPath('captions.assemblyai', null);
+            ->assertJsonPath('captions.keyterms', $withProject['keyterms'])->assertJsonPath('captions.assemblyai', $withProject['assemblyai']);
     });
 
     it('is null for Practice and a session without a recording, whose own captions carry the terms', function () {
@@ -317,5 +425,29 @@ describe('the session\'s captions block', function () {
 
         $practice = $api->postJson('/api/assist/sessions', ['platform' => 'desktop', 'practice' => true, 'prep_id' => $prep->id])->assertCreated();
         expect($practice->json('captions'))->toBeNull();
+    });
+
+    it('gives the AssemblyAI messages whatever language the recording was stored in, so a switch to an AssemblyAI language gets its restore', function () {
+        keytermEngines();
+        $device = assistPerson('pro');
+        $api = $this->api(Fx::token($device));
+        // Urdu on ElevenLabs, English on AssemblyAI (the console's routes): the recording was started in Urdu.
+        app(SettingsRepository::class)->set('routing.live', ['ur' => ['elevenlabs'], 'en' => ['assemblyai']]);
+        $recording = keytermRecording($device, ['language' => 'ur']);
+        $id = keytermNamedSession($device, $recording);
+
+        foreach (['/api/assist/sessions/'.$id.'/token'] as $refresh) {
+            $captions = $api->postJson($refresh)->assertOk()->json('captions');
+            expect($captions['assemblyai'])->not->toBeNull()
+                ->and($captions['assemblyai']['update']['keyterms_prompt'])->toContain('Mehran Foods')->toContain('Sara Khan')
+                ->and($captions['assemblyai']['update']['min_turn_silence'])->toBe(128)
+                ->and($captions['assemblyai']['restore'])->toBe(['type' => 'UpdateConfiguration', 'keyterms_prompt' => [], 'min_turn_silence' => 80]);
+        }
+        // The device's own Urdu stream is ElevenLabs, without the names; switched to English, it is AssemblyAI with them,
+        // and the block above takes them back at the end.
+        $urdu = $api->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $recording->id, 'language' => 'ur'])->assertOk();
+        expect($urdu->json('provider'))->toBe('elevenlabs')->and($urdu->json('keyterms'))->not->toContain('Mehran Foods');
+        $english = $api->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $recording->id, 'language' => 'en'])->assertOk();
+        expect($english->json('provider'))->toBe('assemblyai')->and($english->json('keyterms'))->toContain('Mehran Foods');
     });
 });
