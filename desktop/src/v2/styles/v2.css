@@ -959,7 +959,7 @@ button.el-step__head { cursor: pointer; }
 .el-pill__slot > .el-pill__name { max-inline-size: calc(var(--el-space-64) * 2); }
 /* A failed control's short row under the pill: one line, cut with an ellipsis, Retry beside it, inside the closed window. */
 .el-pill-problem { max-inline-size: 100%; white-space: nowrap; }
-/* Its Try again says it as the message does: the same size and weight, in Urdu the same face. */
+/* Its Try again at the message's size and weight, in Urdu its face (its teal and hairline with the pill's colours). */
 .el-pill-problem > .el-button { font-size: inherit; font-weight: inherit; }
 .el-pill-problem .el-pill-warning__text:lang(ur), .el-pill-problem > .el-button:lang(ur) { font-family: var(--el-component-pill-text-urdu-font); line-height: var(--el-text-body-line); }
 /* Starting: the same chip, its sparkle breathing (still under Reduce motion); a click does nothing meanwhile. */
@@ -1393,6 +1393,15 @@ button.el-step__head { cursor: pointer; }
 :is(.el-pill-warning, .el-pill-banner) .el-button { color: var(--el-role-hud-text); }
 :is(.el-pill-warning, .el-pill-banner) .el-button:hover:not(:disabled) { background: var(--el-role-hud-hover); }
 :is(.el-pill-warning, .el-pill-banner) .el-button:active:not(:disabled) { background: var(--el-role-hud-pressed); }
+/* A failed control's Try again is the pill's action, not more of its sentence: the pill's teal, its hover fill, and a
+   gap with a hairline before it. In Urdu the message's face, never bold. */
+.el-pill-problem > .el-button { position: relative; margin-inline-start: var(--el-space-8); color: var(--el-role-hud-accent); }
+.el-pill-problem > .el-button::before {
+  content: ""; position: absolute; inset-block: var(--el-space-4); inset-inline-start: calc(var(--el-space-4) * -1 - var(--el-border-hairline));
+  border-inline-start: var(--el-border-hairline) solid var(--el-role-hud-separator);
+}
+.el-pill-problem > .el-button:hover:not(:disabled) { background: var(--el-role-hud-hover); }
+.el-pill-problem > .el-button:lang(ur) { font-weight: var(--el-component-pill-text-urdu-weight); }
 /* Right to left too: the words' side keeps the wider inset, and a key reads left to right. */
 .el-pill-banner, .el-pill-warning:not(.el-pill-warning--stacked) { padding: var(--el-space-2) var(--el-space-4); padding-inline-start: var(--el-space-12); }
 .el-pill-menu__key { direction: ltr; unicode-bidi: isolate; }

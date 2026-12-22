@@ -693,6 +693,30 @@ describe("the Live Assist button on a call's pill", () => {
     }
   });
 
+  it("the row's Try again is the pill's action, not more of the sentence: its teal, its hover fill, a gap and a hairline before it; in Urdu never bold", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
+    // A selector's last rule (the colours come after the warning row's own).
+    const at = (selector: string) => {
+      const i = css.lastIndexOf(`\n${selector} {`);
+      expect(i, selector).toBeGreaterThan(-1);
+      return { i, body: css.slice(i, css.indexOf("}", i)) };
+    };
+    // After the warning row's own button colour (the pill's text), so the teal is what it says.
+    const plain = at(":is(.el-pill-warning, .el-pill-banner) .el-button");
+    const action = at(".el-pill-problem > .el-button");
+    expect(action.i).toBeGreaterThan(plain.i);
+    expect(action.body).toMatch(/color: var\(--el-role-hud-accent\)/);
+    expect(action.body).toMatch(/margin-inline-start: var\(--el-space-8\)/);
+    expect(action.body).toMatch(/position: relative/);
+    const line = at(".el-pill-problem > .el-button::before").body;
+    expect(line).toMatch(/content: ""/);
+    expect(line).toMatch(/border-inline-start: var\(--el-border-hairline\) solid var\(--el-role-hud-separator\)/);
+    expect(at(".el-pill-problem > .el-button:hover:not(:disabled)").body).toMatch(/background: var\(--el-role-hud-hover\)/);
+    expect(at(".el-pill-problem > .el-button:lang(ur)").body).toMatch(/font-weight: var\(--el-component-pill-text-urdu-weight\)/);
+    // Its size stays the message's.
+    expect(css).toMatch(/\n\.el-pill-problem > \.el-button \{ font-size: inherit; font-weight: inherit; \}/);
+  });
+
   it("a failed control is one short row under the pill with Retry; with a warning there, the warning keeps the one row", () => {
     const a = { ...actions(), onRetry: vi.fn() };
     const failed = { text: "Live Assist didn't start", retry: true, click: true };
