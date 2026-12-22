@@ -288,13 +288,15 @@ class EchoV2Type(private val family: FontFamily, val latin: FontFamily, private 
 
     /**
      * [text] with each run of Latin letters in the Latin face where the screen is Urdu ("EchoLedger", "Pro", a name,
-     * "GB"): the Nastaliq font's own Latin letters are serif and look broken beside the app's. Elsewhere, as it is.
+     * "GB"): the Nastaliq font's own Latin letters are serif and look broken beside the app's. The " · " between a line's
+     * parts too: Nastaliq's spaces are a hair wide ("30·1.4 GB"), the Latin face's a word's gap, as in English.
+     * Elsewhere, as it is.
      */
     fun latinRuns(text: String): AnnotatedString {
-        if (!urdu || !LATIN_RUN.containsMatchIn(text)) return AnnotatedString(text)
+        if (!urdu || !LATIN_OR_GAP.containsMatchIn(text)) return AnnotatedString(text)
         return buildAnnotatedString {
             var at = 0
-            LATIN_RUN.findAll(text).forEach { m ->
+            LATIN_OR_GAP.findAll(text).forEach { m ->
                 append(text.substring(at, m.range.first))
                 withStyle(SpanStyle(fontFamily = latin)) { append(m.value) }
                 at = m.range.last + 1
@@ -534,6 +536,9 @@ private const val URDU_LETTERS = "\u0679\u0688\u0691\u06BA\u06D2\u06C1\u06BE\u06
 
 /** A run of Latin words: letters, then letters, digits and the marks inside names and addresses, spaces between words. */
 private val LATIN_RUN = Regex("""[A-Za-z][A-Za-z0-9@._'’&+\-]*(?: [A-Za-z][A-Za-z0-9@._'’&+\-]*)*""")
+
+/** A run of Latin letters, or the " · " between a line's parts (its spaces plain or no-break). */
+private val LATIN_OR_GAP = Regex("${LATIN_RUN.pattern}|[ \u00A0]+·[ \u00A0]+")
 
 internal fun scriptOf(text: String): Script {
     if (text.none { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.ARABIC }) return Script.Latin
