@@ -23,7 +23,7 @@
 {{ $freeUpLabel }}
 </x-mail::button>
 
-<x-mail::button :url="$moreUrl" color="success">
+<x-mail::button :url="$moreUrl" color="secondary">
 {{ $moreLabel }}
 </x-mail::button>
 

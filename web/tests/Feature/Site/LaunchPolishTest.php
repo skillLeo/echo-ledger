@@ -173,6 +173,10 @@ it('draws the share pages and every email in the brand\'s teal tokens, with the 
     $storage = (new StorageAlertMail('warning', 'en', 'Storage at 92%', 'You have used 92 MB of 100 MB.', 'Free up space now.', '92 MB of 100 MB used', 92.0, 'https://ledger.test/a', 'https://ledger.test/b', 'Get more storage'))->render();
     expect(launchIndigoIn($storage))->toBe([])->and($storage)->toContain('background: #E4E4E0')->toContain('background: #B54708')
         ->not->toContain('#e5e7eb')->not->toContain('#2563eb');
+    // Its second way is the soft secondary, not a second green next to the teal (as the retention warning's).
+    expect($storage)->toMatch('/class="button button-secondary"[^>]*background-color: #E6F2F1;[^>]*color: #0F6E6A;/')
+        ->not->toContain('button-success')
+        ->and((string) file_get_contents(resource_path('views/mail/retention-warning.blade.php')))->toContain('color="secondary"')->not->toContain('color="success"');
 });
 
 it('says the same words in the classic and the new site\'s header and footer: Download, and Get started', function () {
