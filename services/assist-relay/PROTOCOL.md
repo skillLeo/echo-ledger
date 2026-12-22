@@ -26,7 +26,7 @@ Authorization: Bearer <assist token>
   | 401 | `token_missing`, `token_invalid`, `token_expired` | No token, a bad one (signature, audience, claims, an algorithm other than HS256, older than the newest this session used), or an expired one |
   | 403 | `wrong_session` | The session belongs to someone else (for a companion token: another person's, or another workspace's) |
   | 409 | `session_not_live` | A companion token for a session that isn't running on this relay (since 1.10.4) |
-  | 503 | `relay_busy` | The relay holds `max_connections` sockets already: try again with backoff |
+  | 503 | `relay_busy` | The relay holds `max_connections` sockets already, or (without the header) `max_awaiting_auth` sockets still waiting for their `auth`: try again with backoff |
   | 429 | (from nginx) | The per-address limits in front of the relay (DEPLOY.md) |
 
   A failed first-message `auth` is an `error` with `fatal: true` (one of the codes above), then close `4401` (`4403`

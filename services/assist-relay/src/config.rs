@@ -326,10 +326,18 @@ pub struct Limits {
     /// Open WebSockets the relay holds at once (signed in or still waiting for `auth`); more get `503 relay_busy`.
     #[serde(default = "default_max_connections")]
     pub max_connections: usize,
+    /// Of those, sockets opened without the header and still waiting for their `auth` message (at most 5 s each):
+    /// more get `503 relay_busy`, so sockets that never sign in can't take the places signed-in apps need.
+    #[serde(default = "default_max_awaiting_auth")]
+    pub max_awaiting_auth: usize,
 }
 
 fn default_max_connections() -> usize {
     1000
+}
+
+fn default_max_awaiting_auth() -> usize {
+    100
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -75,3 +75,40 @@ async fn a_message_above_the_limit_closes_with_1009() {
     let closed = receive_until(&mut socket, "close").await;
     assert_eq!(closed.last().unwrap()["code"], 1009, "{closed:?}");
 }
+
+#[tokio::test]
+async fn sockets_waiting_for_auth_have_their_own_cap_so_they_never_take_a_signed_in_apps_place() {
+    let mut config = RelayConfig::built_in();
+    config.limits.max_connections = 4;
+    config.limits.max_awaiting_auth = 2;
+    let relay = listen(config).await;
+    // Two sockets without the header may wait for their `auth`; a third is turned away though the relay has room.
+    let mut waiting = open(relay.addr, None).await.expect("first waiting");
+    let _silent = open(relay.addr, None).await.expect("second waiting");
+    match open(relay.addr, None).await {
+        Err(tungstenite::Error::Http(response)) => {
+            assert_eq!(response.status().as_u16(), 503);
+            let body = String::from_utf8(response.body().clone().unwrap_or_default()).unwrap();
+            assert!(body.contains("relay_busy"), "{body}");
+        }
+        other => panic!("expected 503, got {:?}", other.map(|_| "a socket")),
+    }
+    // An app with the header still gets in.
+    let mut app = open(relay.addr, Some(&sign(&claims("s-wait-app")))).await.expect("signed-in app");
+    assert_eq!(receive(&mut app).await["type"], "ready");
+
+    // Once a waiting socket signs in, its place among the waiting is free again.
+    send(&mut waiting, json!({"type": "auth", "seq": 1, "token": sign(&claims("s-wait-1"))})).await;
+    assert_eq!(receive(&mut waiting).await["type"], "ready");
+    let mut next = None;
+    for _ in 0..50 {
+        if let Ok(socket) = open(relay.addr, None).await {
+            next = Some(socket);
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let mut next = next.expect("a waiting place came free");
+    send(&mut next, json!({"type": "auth", "seq": 1, "token": sign(&claims("s-wait-2"))})).await;
+    assert_eq!(receive(&mut next).await["type"], "ready");
+}
