@@ -5,7 +5,7 @@
 // the plan's upgrade line, and a small card (the card's answer whole, the panel scrolling under it); English and Urdu,
 // light and dark, into docs/design/screens/desktop/screen-help/<scene>-<lang>-<theme>.png. The run fails when a scene
 // misses its main words.
-//   node scripts/screenHelpShots.mjs
+//   node scripts/screenHelpShots.mjs [scene …]
 import { createServer } from "vite";
 import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
@@ -17,11 +17,15 @@ const out = join(desktop, "..", "docs", "design", "screens", "desktop", "screen-
 const server = await createServer({ root: desktop, logLevel: "error", server: { port: 5271, strictPort: false } });
 await server.listen();
 const base = server.resolvedUrls.local[0];
-const browser = await chromium.launch();
+// Scrollbars drawn as the app draws them (headless hides every scrollbar by default), so a long code line shows its own.
+const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
 await mkdir(out, { recursive: true });
 /** Each scene, the button pressed before the picture (if any), words it must show in English, and its fixed height
  * (else the window is as tall as the card needs). */
 const CODE = ["radio", "Code", "کوڈ"];
+/** The tallest window a scene gets before it is cut to the card's height: a change shows its steps, both files and the
+ * chips under them whole (in Urdu too); the list after the call scrolls. */
+const tallest = (scene) => (scene === "change" ? 1200 : 960);
 const SEARCH = ["button", "Search files", "فائلیں تلاش کریں"];
 const SCENES = [
   ["explain", null, "Look closer"],
@@ -39,12 +43,15 @@ const SCENES = [
   ["folder", SEARCH, "routes/web.php"],
   ["upgrade", null, "See plans"],
 ];
+// Only the scenes named on the command line, if any (node scripts/screenHelpShots.mjs change code).
+const only = process.argv.slice(2);
 const problems = [];
 try {
   for (const lang of ["en", "ur"]) {
     for (const theme of ["light", "dark"]) {
       for (const [scene, press, words, height] of SCENES) {
-        const page = await browser.newPage({ viewport: { width: 560, height: height ?? 900 }, reducedMotion: "reduce", deviceScaleFactor: 2 });
+        if (only.length && !only.includes(scene)) continue;
+        const page = await browser.newPage({ viewport: { width: 560, height: height ?? tallest(scene) }, reducedMotion: "reduce", deviceScaleFactor: 2 });
         await page.goto(`${base}scripts/screens/screenHelp.html?scene=${scene === "code" || scene === "small" ? "explain" : scene}&theme=${theme}&lang=${lang}`);
         await page.locator('[data-ready="true"]').waitFor({ timeout: 60_000 });
         await page.evaluate(() => document.fonts.ready);
@@ -69,12 +76,17 @@ try {
           if (!whole) problems.push(`${scene}-${lang}-${theme}: the card's answer is cut, or the panel doesn't scroll`);
         }
         if (slack > 0) {
-          await page.setViewportSize({ width: 560, height: 900 - slack });
+          await page.setViewportSize({ width: 560, height: tallest(scene) - slack });
           await page.waitForTimeout(150);
         }
         const name = `${scene}-${lang}-${theme}`;
         const text = await page.locator("[data-testid=assist-card]").textContent();
         if (lang === "en" && !text?.includes(words)) problems.push(`${name}: "${words}" missing`);
+        // The card's one chip row as a relay that takes every rewrite shows it (the call's card after it ends has none).
+        const chips = await page.locator(".el-assist__chips, [data-testid=assist-chips]").first().textContent().catch(() => "");
+        if (lang === "en" && scene !== "after" && !["Shorter", "More detail", "Go deeper"].every((w) => (chips || text || "").includes(w))) {
+          problems.push(`${name}: the card's three chips aren't all there`);
+        }
         await page.screenshot({ path: join(out, `${name}.png`) });
         console.log(name);
         await page.close();

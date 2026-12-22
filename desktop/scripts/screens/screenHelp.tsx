@@ -24,7 +24,9 @@ document.documentElement.dataset.window = "assist";
 document.body.style.background = "#3b4250";
 
 const SESSION: AssistMessage[] = [
-  { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced", "fast"], resumed: false, practice: false, meeting_type: "existing_client" },
+  { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced", "fast"], resumed: false, practice: false, meeting_type: "existing_client",
+    // A relay that takes every rewrite: the card's one chip row, Shorter · More detail · Go deeper.
+    rewrites: ["regenerate", "shorter", "detailed", "deeper", "translate"] },
   { type: "turn", turn_id: "t1", channel: "other", text: "Can you walk me through what this orders page does?", final: true },
   { type: "suggestion_start", suggestion_id: "s1", turn_id: "t1", kind: "answer", speculative: false, replaces: null, mode: "balanced", model: "m", draft: false },
   { type: "token", suggestion_id: "s1", text: "Sure, I'll walk you through the orders page from the top." },
