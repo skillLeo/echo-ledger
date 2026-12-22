@@ -66,6 +66,7 @@ const ISO_API_BYPASS = [
     'api.internal.assist.suggestions' => 'the relay: a suggestion\'s words, found by the session id of its signed token',
     'api.internal.assist.facts' => 'the relay: the facts ledger, found by the session id of its signed token',
     'api.internal.assist.summary' => 'the relay: the running summary, found by the session id of its signed token',
+    'api.internal.assist.uncharged' => 'the relay: seconds a session lost to our own failures, found by the session id of its signed token',
 ];
 
 /** Named web routes outside Filament, each with the reason it is safe without a workspace. */
@@ -558,6 +559,8 @@ function isoApiCases(array $b): array
         'api.assist.preps.items.store' => ['POST', "/api/assist/preps/{$b['assistPrep']->id}/items", ['section' => 'job', 'text' => 'HIJACK'], 404],
         'api.assist.preps.items.file' => ['POST', "/api/assist/preps/{$b['assistPrep']->id}/items/file", ['section' => 'job'], fn (TestResponse $r): bool => in_array($r->status(), [404, 422], true)],
         'api.assist.preps.items.voice' => ['POST', "/api/assist/preps/{$b['assistPrep']->id}/items/voice", ['section' => 'job'], fn (TestResponse $r): bool => in_array($r->status(), [404, 422], true)],
+        // Since 1.10.2: words spoken into a field of Bob's prep.
+        'api.assist.preps.voice_words' => ['POST', "/api/assist/preps/{$b['assistPrep']->id}/voice-words", [], 404],
         'api.assist.preps.items.saved' => ['POST', "/api/assist/preps/{$b['assistPrep']->id}/items/saved", ['section' => 'cv', 'library_file_id' => $b['assistLibraryFile']->id], 404],
         'api.assist.preps.items.update' => ['PATCH', "/api/assist/preps/{$b['assistPrep']->id}/items/{$b['assistPrepItem']->id}", ['text' => 'HIJACK'], 404],
         'api.assist.preps.items.destroy' => ['DELETE', "/api/assist/preps/{$b['assistPrep']->id}/items/{$b['assistPrepItem']->id}", [], 404],

@@ -12,6 +12,7 @@ use App\Filament\Support\UpgradeFlow;
 use App\Models\Plan;
 use App\Models\UpgradeRequest;
 use App\Models\User;
+use App\Services\Assist\AssistPlans;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\Features;
 use App\Services\Entitlements\PaymentProofs;
@@ -19,8 +20,10 @@ use App\Services\Entitlements\PromoCodes;
 use App\Services\Entitlements\StudentOffer;
 use App\Services\Entitlements\Trials;
 use App\Services\Entitlements\UpgradeRequests;
+use App\Services\InterfaceFlags;
 use App\Support\Brand;
 use App\Support\Formats;
+use App\Support\SitePricing;
 use Filament\Actions\Action;
 use Filament\Forms\Components\TextInput;
 use Filament\Support\Exceptions\Halt;
@@ -113,7 +116,14 @@ trait ManagesPlanPage
             'matrixPlans' => array_map(fn (Plan $p): array => ['key' => $p->key, 'name' => $p->name, 'yours' => $p->is($plan),
                 'features' => array_values(array_filter(Features::keys(), fn (string $f): bool => $p->allows($f))), 'plan' => $p], $matrixPlans),
             'features' => array_map(fn (string $key): array => ['key' => $key, 'name' => Features::all()[$key]['name'], 'has' => (bool) ($features[$key] ?? false)], Features::keys()),
+            // Since V23-15 (contract 2.0.0-aw): Call Assistant's counts and tiers in the matrix, for the people ca_tiers is
+            // on for; none (the matrix as before) for everyone else.
+            'assistRows' => app(InterfaceFlags::class)->active(InterfaceFlags::CA_TIERS, $context->user, $context->workspaceId() ?: null)
+                ? SitePricing::callAssistantRows($matrixPlans) : [],
             'student' => $context->flag('student_offer') ? $this->studentData($context->user) : null,
+            // Since V23-15: the super admin's "View Call Assistant as", to test a plan's models, counts and minutes.
+            'viewAs' => $context->user->is_super_admin
+                ? ['current' => app(AssistPlans::class)->viewAs($context->user->id), 'choices' => AssistPlans::viewAsChoices()] : null,
             'history' => $history->map(fn (UpgradeRequest $r): array => [
                 'id' => $r->id, 'title' => __(':plan, 1 month', ['plan' => $planNames[(string) $r->plan] ?? UpgradeFlow::planName(null)]), 'value' => UpgradeFlow::amount($r),
                 'line' => match (UpgradeFlow::stage($r)) {
@@ -127,6 +137,21 @@ trait ManagesPlanPage
                 'url' => UpgradeFlow::statusUrl($r),
             ])->all(),
         ];
+    }
+
+    /**
+     * Since V23-15, Settings › Plan › View Call Assistant as (the super admin only): [$planKey], a plan on offer, or
+     * '' for everything with no limits. Their usage is still recorded. True once saved.
+     */
+    public function viewAssistAs(string $planKey): bool
+    {
+        $user = $this->context()->user;
+        if (! $user->is_super_admin || ($planKey !== '' && ! array_key_exists($planKey, AssistPlans::viewAsChoices()))) {
+            return false;
+        }
+        app(AssistPlans::class)->setViewAs($user, $planKey === '' ? null : $planKey);
+
+        return true;
     }
 
     /**

@@ -1,27 +1,49 @@
 /* ---- Screen help on the Call Assistant card (wireframe 7.7) -------------------------------------------------- */
-/* One block under the answer, a hairline above it: the chip and Look at screen on one row, then the answer's Say and
-   Code, then the project folder. Tokens only, so light, dark and Urdu follow the card. */
+/* One block under the chips, a hairline above it, only while screen help is on for the call: Look at screen with what
+   it looks at, the last look, then the answer's Say and Code, then the project folder. Tokens only, so light, dark and
+   Urdu follow the card. */
 .el-sh { display: flex; flex-direction: column; gap: var(--el-space-8); padding-block-start: var(--el-space-8); border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-sh > * { flex-shrink: 0; }
+/* In the card it takes the height the card's own answer leaves and scrolls when the card is small (never cut off). The
+   card's answer keeps its whole height while the panel shows (only a very long one, past half the card, scrolls in its
+   own place). A little room at its sides keeps the button's ring and the focus rings whole inside the scroll. */
+.el-assist:has(> .el-sh) > .el-assist__scroll { flex: 0 0 auto; max-block-size: 50%; }
+.el-assist > .el-sh { flex: 1 1 auto; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; padding-inline: var(--el-space-4); margin-inline: calc(var(--el-space-4) * -1); }
 .el-sh__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4) var(--el-space-8); }
 .el-sh__spacer { flex: 1 1 0; }
-.el-sh__chip { max-inline-size: 100%; }
-.el-sh__chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-inline-size: calc(var(--el-space-64) * 3); }
-/* "Screen help on": a small badge with the success dot, never a colour alone. */
-.el-sh__badge {
-  display: inline-flex; align-items: center; gap: var(--el-space-4); padding: var(--el-space-2) var(--el-space-8);
-  border-radius: var(--el-radius-full); background: var(--el-role-success-soft); color: var(--el-role-text-primary);
-  font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); font-weight: var(--el-text-body-strong-weight);
-}
-:lang(ur) .el-sh__badge { font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
-.el-sh__dot { inline-size: var(--el-space-8); block-size: var(--el-space-8); border-radius: 50%; background: var(--el-role-success-default); }
+/* Look at screen keeps its place (first in the row) and its width: its labels share one cell, the one shown visible, so
+   Looking never makes it narrower. What it looks at follows, Change a quiet link-like button. */
+.el-sh__look { flex: none; }
+.el-sh__look-label { display: inline-grid; }
+.el-sh__look-label > * { grid-area: 1 / 1; text-align: center; }
+.el-sh__look-label > :not([data-shown]) { visibility: hidden; }
+/* They asked about the screen: a soft ring of the accent around the button, never a picture taken. */
+.el-sh__look--nudge { box-shadow: 0 0 0 var(--el-space-4) var(--el-role-accent-soft); }
+.el-sh__looks { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-2) var(--el-space-4); min-inline-size: 0; }
+.el-sh__looks > bdi { overflow-wrap: anywhere; }
+.el-sh__change { padding-inline: var(--el-space-4); }
+.el-sh__one-line { margin: 0; }
 .el-sh__key-hint {
   font-family: var(--el-font-family-mono); font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line);
   color: var(--el-role-text-secondary); padding: 0 var(--el-space-4); border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-sm);
 }
 .el-sh__menu { flex-direction: column; align-items: stretch; }
 .el-sh__menu > .el-button { justify-content: flex-start; text-align: start; }
-.el-sh__intro { align-items: flex-start; flex-wrap: wrap; }
+/* The first-time sheet on the card: a titled panel, its three lines, Not now and Turn on at its end. */
+.el-sh__sheet { display: flex; flex-direction: column; gap: var(--el-space-8); padding: var(--el-space-12); border-radius: var(--el-radius-md); background: var(--el-role-bg-subtle); }
+.el-sh__sheet-title { margin: 0; font-size: var(--el-text-body-size); line-height: var(--el-text-body-line); font-weight: var(--el-text-body-strong-weight); }
+.el-sh__sheet-lines { margin: 0; padding-inline-start: var(--el-space-20); display: flex; flex-direction: column; gap: var(--el-space-4); }
+.el-sh__sheet-actions { display: flex; justify-content: flex-end; gap: var(--el-space-8); }
+/* The last look: a small picture (larger on a press), what and when, Keep and Look closer. */
+.el-sh__looked-block { display: flex; flex-direction: column; gap: var(--el-space-8); }
+.el-sh__looked-words { flex: 1 1 0; min-inline-size: 0; }
+/* Kept, in Keep's place. */
+.el-sh__kept { flex: none; display: inline-flex; align-items: center; gap: var(--el-space-4); color: var(--el-role-text-secondary); }
+.el-sh__thumb { flex: none; padding: 0; border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-sm); background: none; cursor: zoom-in; overflow: hidden; display: inline-flex; }
+.el-sh__thumb[aria-expanded="true"] { cursor: zoom-out; }
+.el-sh__thumb > img { display: block; inline-size: calc(var(--el-space-64) * 0.75); block-size: auto; }
+.el-sh__thumb:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-space-2); }
+.el-sh__picture { display: block; max-inline-size: 100%; border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-sm); }
 .el-sh__upgrade { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); margin: 0; }
 .el-sh__ask { margin: 0; }
 .el-sh__ask > input { inline-size: 100%; }
@@ -30,7 +52,16 @@
 .el-sh__answer { display: flex; flex-direction: column; gap: var(--el-space-8); }
 .el-sh__tabs { display: flex; align-items: center; gap: var(--el-space-8); }
 .el-sh__tabs > .el-button { margin-inline-start: auto; }
-.el-sh__say { margin: 0; font-size: var(--el-text-body-size); line-height: var(--el-text-body-line); }
+/* What to say: large, as the card's answer. */
+.el-sh__say { margin: 0; font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); }
+.el-sh__say:lang(ur), :lang(ur) .el-sh__say { line-height: var(--el-text-urdu-body-line); }
+.el-sh__say--small { font-size: var(--el-text-body-size); line-height: var(--el-text-body-line); }
+.el-sh__said { display: flex; flex-direction: column; gap: var(--el-space-4); }
+.el-sh__said h3 { margin: 0; font-weight: var(--el-text-body-strong-weight); }
+.el-sh__steps-label { margin: 0; }
+/* The chips under an answer, as the card's own. */
+.el-sh__chips { display: flex; flex-wrap: wrap; gap: var(--el-space-8); }
+.el-sh__working { margin: 0; }
 /* ⟦Key words⟧: tinted, never only by colour (they are bold too). */
 .el-sh__key {
   background: var(--el-role-accent-soft); color: inherit; font-weight: var(--el-text-body-strong-weight); border-radius: var(--el-radius-sm); padding-inline: var(--el-space-2);
@@ -45,15 +76,22 @@
 .el-sh__steps p { margin: 0; }
 .el-sh__plan { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--el-space-2) var(--el-space-12); }
 
-/* A code block: always left to right in the mono face; long lines wrap in the narrow card (Copy keeps them whole). */
+/* A code block: always left to right in the mono face, never wrapped (it scrolls sideways); Copy keeps it whole. */
 .el-sh__file { margin: 0; border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-sm); background: var(--el-role-bg-subtle); overflow: hidden; }
 .el-sh__file-head { display: flex; align-items: center; gap: var(--el-space-8); padding: var(--el-space-2) var(--el-space-4) var(--el-space-2) var(--el-space-8); border-block-end: var(--el-border-hairline) solid var(--el-role-border-default); }
+.el-sh__lang { flex: none; font-family: var(--el-font-family-mono); font-size: var(--el-text-caption-size); color: var(--el-role-text-secondary); text-transform: lowercase; }
 .el-sh__file-name { flex: 1 1 0; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--el-font-family-mono); font-size: var(--el-text-caption-size); color: var(--el-role-text-secondary); }
 .el-sh__code {
   margin: 0; padding: var(--el-space-8); overflow: auto; max-block-size: calc(var(--el-space-64) * 3.5);
   font-family: var(--el-text-mono-font, var(--el-font-family-mono)); font-size: var(--el-text-mono-size, var(--el-text-caption-size)); line-height: var(--el-text-mono-line, var(--el-text-caption-line));
   color: var(--el-role-text-primary); text-align: left; tab-size: 4; white-space: pre-wrap; overflow-wrap: anywhere;
 }
+/* An answer's code: its first lines, then Show all shows every line (the panel scrolls, never the block). */
+.el-sh__code--nowrap { white-space: pre; overflow-wrap: normal; overflow-x: auto; max-block-size: none; }
+.el-sh__more { margin-inline: var(--el-space-4); align-self: flex-start; }
+/* Check it before running it: grey, and amber (with its words, never the colour alone) for code that changes data. */
+.el-sh__check { margin: 0; padding: var(--el-space-4) var(--el-space-8); color: var(--el-role-text-secondary); border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
+.el-sh__check--data { color: var(--el-role-text-primary); background: var(--el-role-warning-soft); font-weight: var(--el-text-body-strong-weight); }
 /* Code keeps the mono face whatever the window's language sets on its lines. */
 .el-root .el-sh .el-sh__code, .el-root .el-sh .el-sh__code * { font-family: var(--el-font-family-mono); }
 .el-sh__apply { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
@@ -72,3 +110,11 @@
 .el-sh__line--added { background: var(--el-role-success-soft); }
 .el-sh__line--removed { background: var(--el-role-danger-soft); text-decoration: line-through; text-decoration-color: var(--el-role-text-secondary); }
 .el-sh__note { margin: 0; padding: var(--el-space-4) var(--el-space-8) 0; }
+
+/* After the call: this call's answers, Copy all. */
+.el-sh--after { border-block-start: 0; padding-block-start: 0; }
+.el-sh__after-title { margin: 0; font-size: var(--el-text-body-size); line-height: var(--el-text-body-line); font-weight: var(--el-text-body-strong-weight); }
+.el-sh__after { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--el-space-12); }
+.el-sh__after > li { display: flex; flex-direction: column; gap: var(--el-space-4); }
+.el-sh__after > li + li { padding-block-start: var(--el-space-12); border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
+.el-sh__after p { margin: 0; }

@@ -4274,6 +4274,20 @@ pub fn screen_help_drop_look(app: AppHandle) -> crate::assist::screen_help::Help
     crate::assist::screen_help::drop_held(&app)
 }
 
+/// Go deeper on the last look, or one of its answer's chips (`kind`: deeper, shorter, detailed, urdu; `of`: the answer
+/// a chip rewrites): the same picture again, never a new capture.
+#[tauri::command]
+pub fn screen_help_again(app: AppHandle, kind: String, of: Option<String>) -> crate::assist::screen_help::HelpState {
+    crate::assist::screen_help::again(&app, &kind, of.as_deref().unwrap_or(""))
+}
+
+/// Keep: the last look's picture as a screen moment of the running recording.
+#[tauri::command]
+pub async fn screen_help_keep(app: AppHandle) -> AppResult<crate::assist::screen_help::HelpState> {
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::keep(&handle)).await.map_err(|e| AppError::msg(e.to_string()))?
+}
+
 /// The prep's switch: screen help on as each call starts (off by default).
 #[tauri::command]
 pub fn screen_help_default(app: AppHandle) -> bool {

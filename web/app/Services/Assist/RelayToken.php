@@ -70,8 +70,8 @@ final class RelayToken
      */
     public function claims(AssistSession $session, int $issuedAt, int $expiresAt): array
     {
-        $plan = $this->plans->for($session->workspace_id);
-        $modes = $this->plans->modes($session->workspace_id, $session->practice);
+        $plan = $this->plans->for($session->workspace_id, $session->user_id);
+        $modes = $this->plans->modes($session->workspace_id, $session->practice, $session->user_id);
 
         $claims = [
             'iss' => self::ISSUER,
@@ -92,12 +92,29 @@ final class RelayToken
         // Since CA-A10: screen help's looks left this month (the relay allows no more, and fewer when its per-session
         // count is lower). The relay takes no picture without it, so the super admin's carries a large number.
         $claims['screen_looks_left'] = $this->plans->screenLooksLeft($session->workspace_id, $session->user_id);
+        // Since V23-15 (PROTOCOL.md "Plan claims"): the Go deeper tiers and features the plan gives, the month's Go
+        // deeper units left, and the grace left after the month's live minutes (0 once used, and in Practice: then the
+        // relay answers no more past the minutes and the session goes on with captions). The super admin's token has
+        // every tier and feature and no counts (the relay counts nothing without them).
+        $claims['tiers'] = $this->plans->tiers($session->workspace_id, $session->user_id);
+        $claims['features'] = $this->plans->features($session->workspace_id, $session->user_id);
+        if (! $this->plans->hasNoLimit($session->user_id)) {
+            $claims['deeper_left'] = (float) $this->plans->deeperLeft($session->workspace_id, $session->user_id);
+            $claims['grace_left_secs'] = $this->plans->graceLeft($session->workspace_id, $session->user_id, $session->practice);
+        }
+        // Since 1.10.1: the month's Light line (CA-A10, 90% of the live budget spent), from the one setting HTTP mode
+        // reads too; none where nothing switches (Practice, Free, the super admin).
+        $line = $this->plans->lightAtCents($session->workspace_id, $session->user_id, $session->practice);
+        if ($line !== null) {
+            $claims['budget']['light_at_cents'] = $line;
+        }
 
         return $claims;
     }
 
     /**
-     * Every model the relay may use for [$modes]: each one's primary, fallback and upgrade.
+     * Every model the relay may use for [$modes]: each one's primary, fallback and upgrade, and (V23-07) the routes'
+     * models on the Go deeper tiers the modes give (Free: Light only).
      *
      * @param  list<string>  $modes
      * @return list<string>
@@ -114,7 +131,7 @@ final class RelayToken
             }
         }
 
-        return array_values(array_unique($models));
+        return array_values(array_unique([...$models, ...AssistRoutes::models(AssistRoutes::tiers($modes))]));
     }
 
     /**

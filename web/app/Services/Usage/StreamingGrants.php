@@ -24,14 +24,28 @@ final class StreamingGrants
 
     private const HOUR_SECONDS = 3600;
 
-    /** A token was given to the device. */
-    public function note(Device $device): void
+    /**
+     * A token was given to the device; a speech token's [$channels] are remembered as its latest (a report that names a
+     * practice but is billed as dictation counts at least that many, PracticeSpeech::dictationChannels()).
+     */
+    public function note(Device $device, ?int $channels = null): void
     {
-        $this->change($device, function (array $state, int $now): array {
+        $this->change($device, function (array $state, int $now) use ($channels): array {
             $state['grants'][intdiv($now, self::HOUR_SECONDS)] ??= $now;
+            if ($channels !== null) {
+                $state['channels'] = $channels;
+            }
 
             return [$state, null];
         });
+    }
+
+    /** The channels of the latest speech token the device was given in the window, null when none. */
+    public function latestChannels(Device $device): ?int
+    {
+        $state = Cache::get('streaming-grants:'.$device->id);
+
+        return is_array($state) && is_int($state['channels'] ?? null) ? $state['channels'] : null;
     }
 
     /** How much of a report of [$streamedMs] counts, 0 to all of it; what counts is taken from what the device has left. */
@@ -56,7 +70,7 @@ final class StreamingGrants
      * Reads the device's state without what has left the window, changes it, stores it. One change at a time per device,
      * so two reports at once cannot both spend what is left.
      *
-     * @param  Closure(array{grants: array<int, int>, reports: array<int, int>}, int): array{0: array{grants: array<int, int>, reports: array<int, int>}, 1: int|null}  $change
+     * @param  Closure(array{grants: array<int, int>, reports: array<int, int>, channels?: int}, int): array{0: array{grants: array<int, int>, reports: array<int, int>, channels?: int}, 1: int|null}  $change
      */
     private function change(Device $device, Closure $change): ?int
     {
@@ -65,7 +79,7 @@ final class StreamingGrants
         return Cache::lock($key.':lock', 10)->block(3, function () use ($key, $change): ?int {
             $now = now()->getTimestamp();
             $oldest = $now - self::WINDOW_HOURS * self::HOUR_SECONDS;
-            /** @var array{grants: array<int, int>, reports: array<int, int>} $state */
+            /** @var array{grants: array<int, int>, reports: array<int, int>, channels?: int} $state */
             $state = Cache::get($key, ['grants' => [], 'reports' => []]);
             $state['grants'] = array_filter($state['grants'], fn (int $at): bool => $at >= $oldest);
             $state['reports'] = array_filter($state['reports'], fn (int $hour): bool => $hour >= intdiv($oldest, self::HOUR_SECONDS), ARRAY_FILTER_USE_KEY);

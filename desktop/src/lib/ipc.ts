@@ -1094,6 +1094,8 @@ export interface PrepLimits {
   item_chars?: number;
   tiers?: string[];
   default_tier?: string;
+  /** The server reads a spoken answer's words without keeping a voice note (`voice-words`). */
+  voice_words?: boolean;
 }
 /** A prep with Get ready's parts (1.9.0-t). */
 export type AssistPrepV2 = AssistPrep & {
@@ -1103,6 +1105,11 @@ export type AssistPrepV2 = AssistPrep & {
   items: PrepItem[];
   prep: PrepBuild | null;
   limits: PrepLimits | null;
+  /** The voice notes ever added to this prep (the server's count: a deleted one gives none back); none from a server
+   *  that doesn't say, when the bubbles are counted. */
+  voice_notes_added?: number | null;
+  /** When the prep last changed (RFC 3339): Coming up's drafts, newest first. */
+  updated_at?: string | null;
 };
 /** A saved CV ("My documents"). */
 export interface LibraryFile {
@@ -3055,6 +3062,10 @@ export const api = {
   /** `closer`: Look closer (a larger picture, one more look); `sendAnyway`: after the secrets question. */
   screenHelpLook: (question: string, trigger: "button" | "hotkey", closer = false, sendAnyway = false) => invoke<unknown>("screen_help_look", { question, trigger, closer, sendAnyway }),
   screenHelpDropLook: () => invoke<unknown>("screen_help_drop_look"),
+  /** Go deeper on the last look, or a chip on its answer (`of`): the same picture again. */
+  screenHelpAgain: (kind: "deeper" | "shorter" | "detailed" | "urdu", of: string) => invoke<unknown>("screen_help_again", { kind, of }),
+  /** Keep: the last look's picture as a screen moment of the running recording. */
+  screenHelpKeep: () => invoke<unknown>("screen_help_keep"),
   screenHelpDefault: () => invoke<boolean>("screen_help_default"),
   screenHelpDefaultSet: (on: boolean) => invoke<boolean>("screen_help_default_set", { on }),
   screenHelpFolderConnect: () => invoke<unknown>("screen_help_folder_connect"),

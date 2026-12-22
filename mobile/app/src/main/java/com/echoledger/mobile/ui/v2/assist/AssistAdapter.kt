@@ -32,6 +32,9 @@ import kotlinx.coroutines.flow.Flow
  * - [answerFeedback]: `POST /api/v1/ai-feedback` with the card's thumb or report (`live_assist`, or `practice`) and
  *   how it went.
  * - [meetingType]: the prep's meeting type (null without a prep), for the interview reminder and the consent line.
+ * - [oneClick] and [setMeetingType] (V23-10): a session started without a prep asks on the card what kind of call it
+ *   is; the choice goes as the brief's `meeting_type` and the card hears it back as [AssistMessage.MeetingChosen].
+ * - [recordLocal] (V23-10): the card's own steps (Show, the plan's line gone) in the history a reopened card replays.
  * - Text only, no Accessibility API, and the card follows the private-window rules of the S5 overlays (hidden in a
  *   screen share).
  */
@@ -39,8 +42,20 @@ interface AssistAdapter {
     val messages: Flow<AssistMessage>
     val meetingType: MeetingType?
 
+    /** Started in one step, without a prep: the card asks Interview or Client meeting. */
+    val oneClick: Boolean get() = false
+
+    /** The kind of call, picked on the card (or the last one used, at a one-click start). */
+    fun setMeetingType(type: MeetingType) {}
+
     /** The messages so far, for a card opened in the middle of a session. */
     suspend fun snapshot(): List<AssistMessage>
+
+    /**
+     * The card's own step ([AssistMessage.ShowWaiting], [AssistMessage.HintSeen]), already on the card that took it: kept
+     * in [snapshot]'s history only (never sent to [messages] again), so a card opened later replays it in its place.
+     */
+    fun recordLocal(message: AssistMessage) {}
 
     fun send(kind: SendKind)
 

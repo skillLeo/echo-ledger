@@ -15,17 +15,35 @@ return [
     // budget (US cents). `practice`: Practice's own allowance (since 1.9.0-h), counted apart from the live one: Practice
     // sessions, their questions, facts, summary and report are billed to it. `screen_looks`: screen help's pictures a
     // month per person (plan CA-A10: Free 5, Pro 60, Business 200), the relay token's `screen_looks_left`.
+    // Since V23-15 (docs/API_ASSIST.md "Plans"), also per person a month, as plan CA-A10 sets them: `deeper_units`, Go
+    // deeper's units (Free 0, Pro 30, Business 100; the card's, the `deeper` rewrite and screen help's share them; a
+    // Standard answer is 1, a Best one 2.5), the relay token's `deeper_left`; `prep_builds`, Get ready's builds (Free 3,
+    // Pro 30, Business 100; a Best build counts 2.5); `grace_seconds`, the grace after the month's live minutes run out
+    // during a call (the token's `grace_left_secs`); and `features`, of `screen_help` and `project_folder` (the token's
+    // `features`), for a plan with no row. The Go deeper tiers follow `live_modes`: Light always, Standard with balanced,
+    // Best with deep. Admin › Plans' own counts and features win over these (AssistPlans::config). The owner's rule
+    // (CA-A10): at 90% of the month's budget the deep jobs switch to Light, whatever is left of the counts, live Go
+    // deeper included. Get ready switches at assist_prep.light_from; live calls at `light_from` below, which the relay
+    // reads from its token (`budget.light_at_cents`, AssistPlans::lightAtCents) and the HTTP answers read directly.
     'plans' => [
         // Since the owner's decision of 2026-12-16: 15 live minutes a month in Fast (one call or several), $0.25 of model
         // budget, as Admin › Plans has it on the server.
-        'free' => ['claim' => 'free', 'live_modes' => ['fast'], 'seconds' => 15 * 60, 'cents' => 25, 'practice' => ['seconds' => 30 * 60, 'cents' => 100], 'screen_looks' => 5],
+        'free' => ['claim' => 'free', 'live_modes' => ['fast'], 'seconds' => 15 * 60, 'cents' => 25, 'practice' => ['seconds' => 30 * 60, 'cents' => 100], 'screen_looks' => 5,
+            'deeper_units' => 0, 'prep_builds' => 3, 'grace_seconds' => 600, 'features' => ['screen_help']],
         // The owner's decision of 2026-12-16 (before it, Pro had $15 live and $5 Practice, Business 10 hours and $60):
         // Pro 5 hours of live Live Assist with $3 of model budget and $1 for Practice; Business 3 hours and $3 per person
         // and $1 for Practice. Each plan's own values in Admin › Plans win over these (AssistPlans::config).
-        'pro' => ['claim' => 'pro', 'live_modes' => ['fast', 'balanced'], 'seconds' => 5 * 3600, 'cents' => 300, 'practice' => ['seconds' => 5 * 3600, 'cents' => 100], 'screen_looks' => 60],
-        'business' => ['claim' => 'ultra', 'live_modes' => ['fast', 'balanced', 'deep', 'max'], 'seconds' => 3 * 3600, 'cents' => 300, 'practice' => ['seconds' => 10 * 3600, 'cents' => 100], 'screen_looks' => 200],
-        'personal' => ['claim' => 'ultra', 'live_modes' => ['fast', 'balanced', 'deep', 'max'], 'seconds' => 40 * 3600, 'cents' => 6000, 'practice' => ['seconds' => 10 * 3600, 'cents' => 1000], 'screen_looks' => 200],
+        'pro' => ['claim' => 'pro', 'live_modes' => ['fast', 'balanced'], 'seconds' => 5 * 3600, 'cents' => 300, 'practice' => ['seconds' => 5 * 3600, 'cents' => 100], 'screen_looks' => 60,
+            'deeper_units' => 30, 'prep_builds' => 30, 'grace_seconds' => 600, 'features' => ['screen_help']],
+        'business' => ['claim' => 'ultra', 'live_modes' => ['fast', 'balanced', 'deep', 'max'], 'seconds' => 3 * 3600, 'cents' => 300, 'practice' => ['seconds' => 10 * 3600, 'cents' => 100], 'screen_looks' => 200,
+            'deeper_units' => 100, 'prep_builds' => 100, 'grace_seconds' => 600, 'features' => ['screen_help', 'project_folder']],
+        'personal' => ['claim' => 'ultra', 'live_modes' => ['fast', 'balanced', 'deep', 'max'], 'seconds' => 40 * 3600, 'cents' => 6000, 'practice' => ['seconds' => 10 * 3600, 'cents' => 1000], 'screen_looks' => 200,
+            'deeper_units' => 100, 'prep_builds' => 100, 'grace_seconds' => 600, 'features' => ['screen_help', 'project_folder']],
     ],
+
+    // The share of the month's live budget after which the deep jobs run on Light (CA-A10): the relay token's
+    // `budget.light_at_cents` (AssistPlans::lightAtCents), and HTTP mode's switch. One value for both.
+    'light_from' => 0.9,
 
     // The model budget, in US cents, a super admin's relay token carries: they have no Live Assist or Practice limit
     // (AssistPlans::hasNoLimit), and a finite sum keeps the token's budget a plain number. Their usage is still recorded.
@@ -33,6 +51,32 @@ return [
     // Screen help's looks a super admin's relay token carries (`screen_looks_left`): the relay takes no picture without
     // the claim, so "no limit" is a large number there; the apps and the console still say no limit.
     'super_admin_screen_looks' => (int) env('ASSIST_SUPER_ADMIN_SCREEN_LOOKS', 100_000),
+
+    // Since V23-15: the 7-day Pro trial's own counts (Workspace trial_ends_at), in place of the plan's while it runs;
+    // Admin › Plans › Trial changes them (settings `assist.trial.*`).
+    'trial' => ['prep_builds' => 5, 'deeper_units' => 5, 'screen_looks' => 10],
+
+    // A Go deeper answer or a Get ready build on each tier, in units (services/assist-relay/PROTOCOL.md "Plan claims").
+    'tier_units' => ['light' => 1.0, 'standard' => 1.0, 'best' => 2.5],
+
+    // Since V23-15: which budget each usage kind draws from (docs/API_ASSIST.md "Budgets per usage kind"). `live`: the
+    // plan's live cents (a Practice session's own usage draws from `practice` whatever its kind); `practice`: Practice's
+    // cents; `prep`: Get ready's money (prep_usd); `report`: the post-call report's and Ask's, booked to the session.
+    // Every kind in `usage_kinds` is in exactly one (AssistBudgetKindsTest).
+    'budgets' => [
+        'live' => ['suggestion', 'answer', 'help_now', 'regenerate', 'shorter', 'formal', 'detailed', 'humanize', 'deeper', 'simpler', 'translate', 'upgrade', 'facts', 'summary', 'screen_help'],
+        'practice' => ['practice_question', 'practice_feedback', 'practice_english'],
+        'prep' => ['prep_read', 'prep_build', 'prep_update'],
+        'report' => ['report', 'ask'],
+    ],
+
+    // The worst a month can cost per person (docs/API_ASSIST.md "Worst case per person"), in US$ a unit: a live minute
+    // after V23-25, a screen look, a Go deeper unit (Sonnet's answer; Opus's is 2.5 units at less a unit), and a Get
+    // ready build on each tier. AssistBudgetKindsTest checks that every plan's counts fit its budgets.
+    'worst_usd' => [
+        'live_minute' => 0.0023, 'grace_minutes' => 10, 'look' => 0.0008, 'deeper_unit' => 0.035,
+        'prep_build' => ['light' => 0.017, 'standard' => 0.045, 'best' => 0.045],
+    ],
 
     // A Practice session runs this mode on every plan, Free included, within the plan's assist time.
     'practice_modes' => ['fast'],
@@ -46,6 +90,68 @@ return [
         'deep' => ['primary' => 'claude-sonnet-5-5', 'fallback' => 'claude-haiku-5-5', 'transcript' => 'full', 'max_output_tokens' => 500],
         'max' => ['primary' => 'claude-opus-5-5', 'fallback' => 'claude-sonnet-5-5', 'transcript' => 'full', 'max_output_tokens' => 600],
     ],
+
+    // Routes, not modes (V23-06/V23-07; relay.toml [routes]): which model each kind of request runs on, per Go deeper
+    // tier (`light`, `standard`, `best`), with its effort and thinking pinned. The plan's tiers come from its modes
+    // (AssistRoutes::tiers): `balanced` gives Standard, `deep` Best. The relay gets `answer` and `deeper` from the
+    // providers endpoint (AssistRoutes::forRelay), which replaces its own: the kill switch without an app update.
+    //
+    // - answer: every answer, help now and the rewrites, on one fast model whatever the tier (the open point "live
+    //   answers always Light" is a change here). Its effort and thinking are the model's own pinned `options` (Haiku:
+    //   effort low, thinking disabled), never per-route ones: they would also go to the Groq fallback. Streamed; a
+    //   refusal after words ends that answer and the fallback replaces it.
+    // - rewrite: the card's rewrites, on the answer route.
+    // - deeper: Go deeper, streamed (`hold_until_complete` false), with the provider's server-side fallback for refusals
+    //   (`fallbacks` "default" and the `beta` header), adaptive thinking at effort medium and its prefix cached an hour.
+    //   `thinking_tokens` is room for the thinking on top of the visible cap. Light runs the answer model and its
+    //   fallback with the Go deeper task.
+    // - screen and screen_deeper: screen help's plain looks (Sonnet on Standard and Best, Haiku on Light; the lead's
+    //   decision of 19 Dec, plan CA-C2) and its Go deeper (Opus only on Best), each with Haiku as its fallback and
+    //   streamed sentence by sentence even from a held model (relay.toml [screen_help] `stream_held_models`, which
+    //   replaces a refusal at the end with a calm line). The relay reads relay.toml's lists, which match these; the
+    //   catalog never changes them, and the token's models allow them.
+    'routes' => [
+        'answer' => [
+            'models' => ['light' => 'claude-haiku-5-5', 'standard' => 'claude-haiku-5-5', 'best' => 'claude-haiku-5-5'],
+            'fallback' => 'openai/gpt-oss-120b',
+            'options' => [],
+            'max_output_tokens' => 300,
+        ],
+        'rewrite' => [
+            'models' => ['light' => 'claude-haiku-5-5', 'standard' => 'claude-haiku-5-5', 'best' => 'claude-haiku-5-5'],
+            'fallback' => 'openai/gpt-oss-120b',
+            'options' => [],
+            'max_output_tokens' => 300,
+        ],
+        'deeper' => [
+            'models' => ['light' => 'claude-haiku-5-5', 'standard' => 'claude-sonnet-5-5', 'best' => 'claude-opus-5-5'],
+            'hold_until_complete' => false,
+            'options' => ['effort' => 'medium', 'thinking' => 'adaptive', 'fallbacks' => 'default', 'cache_ttl' => '1h'],
+            'beta' => 'server-side-fallback-2026-07-01',
+            'max_output_tokens' => 1500,
+            'thinking_tokens' => 2048,
+            'first_token_timeout_ms' => 6000,
+        ],
+        'screen' => [
+            'models' => ['light' => 'claude-haiku-5-5', 'standard' => 'claude-sonnet-5-5', 'best' => 'claude-sonnet-5-5'],
+            'fallback' => 'claude-haiku-5-5',
+        ],
+        'screen_deeper' => [
+            'models' => ['light' => 'claude-haiku-5-5', 'standard' => 'claude-sonnet-5-5', 'best' => 'claude-opus-5-5'],
+            'fallback' => 'claude-haiku-5-5',
+            'hold_until_complete' => false,
+        ],
+    ],
+
+    // The routes' timing (relay.toml [routes]): ask the answer's fallback too when the model has sent nothing after
+    // `hedge_after_ms` (0: never); Go deeper at most every `deeper_gap_ms`; refresh the answer model's cached prefix after
+    // `idle_refresh_secs` of quiet, and Go deeper's (cached an hour) after `deeper_refresh_secs`.
+    'route_timing' => ['hedge_after_ms' => 1200, 'deeper_gap_ms' => 5000, 'idle_refresh_secs' => 270, 'deeper_refresh_secs' => 3000],
+
+    // Go deeper on a heavier model per session, the card's and screen help's together (relay.toml [screen_help]
+    // `deeper_per_session`, by the plan's Live Assist tier); past it, `upgrade_hint` `deeper_used_up`. HTTP mode keeps
+    // the same count.
+    'deeper' => ['per_session' => ['free' => 0, 'pro' => 10, 'ultra' => 20]],
 
     'models' => [
         'claude-haiku-5-5' => [
@@ -129,8 +235,10 @@ return [
     'context' => ['block_tokens' => 1500, 'recent_turns' => 8, 'max_transcript_tokens' => 40000],
 
     // A question is hard when it has at least this many words or contains one of these phrases: in Balanced it also goes
-    // to the upgrade model.
+    // to the upgrade model, when the automatic upgrade is on (relay.toml [upgrade] `automatic`; off: Go deeper is asked
+    // for instead). Its answer comes as `better_ready` for the draft, never in its place.
     'upgrade' => [
+        'automatic' => false,
         'min_words' => 14,
         'phrases' => [
             'why', 'how would', 'how do you', 'explain', 'describe', 'walk me through', 'tell me about a time',

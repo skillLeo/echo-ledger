@@ -52,9 +52,15 @@ pub fn screen_error_sentence(code: &str, retry: bool) -> &'static str {
         "screen_help_unavailable" | "bad_message" => "Screen help isn't available yet.",
         "frame_invalid" => "That picture couldn't be read. Press Look at screen to take a new one.",
         "frame_skipped" => "Press Look at screen to send the window.",
-        "screen_help_limit" => "No screen looks are left on your plan. Questions without the screen still work.",
+        "screen_help_limit" => "You've used this month's screen looks.",
         "nothing_to_answer" => "Ask a question or pick a window first.",
-        "deeper_used_up" => "You've used this call's Go deeper looks. Plain looks still work.",
+        "deeper_used_up" => "Go deeper is used up for now. Plain looks still work.",
+        "deeper_unavailable_in_grace" => "Go deeper is paused while you use your extra minutes. Plain looks still work.",
+        // The core names what a refusal for the plan was about (`Helper::route`): Go deeper, the folder or screen help.
+        "deeper_locked" => "Go deeper on the screen isn't in your plan.",
+        "folder_locked" => "Connect project folder isn't in your plan.",
+        "screen_help_not_in_plan" | "tier_locked" => "Screen help isn't in your plan.",
+        "screen_http_unavailable" => "Screen help can't look at your screen on this connection.",
         "project_too_large" => "The pinned files are too large. Unpin some, then try again.",
         "rate_limited" => "Still looking at the last one.",
         "budget_exhausted" if retry => "Live Assist is busy. Try again in a moment.",
@@ -220,6 +226,12 @@ pub struct Card {
 impl Card {
     pub fn new(meeting_type: Option<String>, hint_level: Option<String>) -> Self {
         Card { messages: VecDeque::new(), hint_level: hint_level.unwrap_or_else(|| "outline".into()), thinking: "less".into(), paused: false, muted_until: None, meeting_type }
+    }
+
+    /// The kind of suggestion `id` as its `suggestion_start` said (`answer`, `help_now`, `shorter`…); none for one the
+    /// card never had (a screen look's) or no longer keeps.
+    pub fn kind_of(&self, id: &str) -> Option<String> {
+        self.messages.iter().rev().find(|m| m["type"] == "suggestion_start" && m["suggestion_id"] == id).and_then(|m| m["kind"].as_str()).map(str::to_string)
     }
 
     /// Keeps a message for later windows. A finished suggestion's tokens become one; past [`MAX_KEPT`] the oldest go
@@ -533,10 +545,15 @@ mod tests {
         for (code, said) in [
             ("frame_invalid", "That picture couldn't be read. Press Look at screen to take a new one."),
             ("frame_skipped", "Press Look at screen to send the window."),
-            ("screen_help_limit", "No screen looks are left on your plan. Questions without the screen still work."),
+            ("screen_help_limit", "You've used this month's screen looks."),
             ("screen_help_unavailable", "Screen help isn't available yet."),
             ("nothing_to_answer", "Ask a question or pick a window first."),
-            ("deeper_used_up", "You've used this call's Go deeper looks. Plain looks still work."),
+            ("deeper_used_up", "Go deeper is used up for now. Plain looks still work."),
+            ("deeper_unavailable_in_grace", "Go deeper is paused while you use your extra minutes. Plain looks still work."),
+            ("deeper_locked", "Go deeper on the screen isn't in your plan."),
+            ("folder_locked", "Connect project folder isn't in your plan."),
+            ("screen_help_not_in_plan", "Screen help isn't in your plan."),
+            ("screen_http_unavailable", "Screen help can't look at your screen on this connection."),
             ("project_too_large", "The pinned files are too large. Unpin some, then try again."),
             ("bad_message", "Screen help isn't available yet."),
             ("provider_timeout", "Screen help couldn't answer this time. Try again."),

@@ -9,6 +9,7 @@ export const RENAMED: Readonly<Record<string, string>> = {
   "Coach": "Assistant",
   "Show Live Assist card": "Show the assistant card",
   "Live Assist didn't start": "Call Assistant didn't start",
+  "Live Assist will start when your call starts.": "Call Assistant will start when your call starts.",
   "Live Assist is on for this call": "Call Assistant is on for this call",
   "Live Assist: No time limit": "Call Assistant: No time limit",
   "Live Assist: :left of :limit minutes left": "Call Assistant: :left of :limit minutes left",

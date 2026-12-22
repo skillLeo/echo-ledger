@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { PrepItem, PrepLimits } from "../../lib/ipc";
 import { makeEntitlements } from "../../test/fixtures";
 import {
-  boxesOf, bubbleLines, clock, filesFull, firstTier, KIND_KEY, kindOf, lastKind, limitsLine, limitsOf, meetingTypeOf, planTiers, progressLine,
-  refusalWords, remember, sizesOf, voiceFull,
+  boxesOf, bubbleLines, clock, comingUp, comingUpMeta, filesFull, firstTier, hasContent, KIND_KEY, kindOf, lastKind, limitsLine, limitsOf, localInput,
+  meetingTypeOf, pastedPictureName, planTiers, quickVoiceOn, progressLine, refusalWords, remember, sizesOf, tierOfMode, voiceFull, voiceNotesUsed,
 } from "./prep";
 
 const item = (over: Partial<PrepItem> = {}): PrepItem => ({
@@ -52,6 +52,22 @@ describe("limits, from the server only", () => {
     expect(limitsLine(items, null)).toBeNull();
   });
 
+  it("voice notes used are the server's count when it says: a deleted note (a quick answer's) still counts", () => {
+    const one = [item({ kind: "voice" })];
+    expect(voiceNotesUsed({ items: one })).toBe(1);
+    expect(voiceNotesUsed({ items: one, voice_notes_added: 3 })).toBe(3);
+    expect(voiceNotesUsed({ items: one, voice_notes_added: null })).toBe(1);
+    expect(voiceNotesUsed({ items: [...one, ...one], voice_notes_added: 1 }), "never fewer than are there").toBe(2);
+    expect(voiceNotesUsed(null)).toBe(0);
+    expect(quickVoiceOn({ voice_words: true }), "the server reads a spoken answer without a voice note").toBe(true);
+    expect(quickVoiceOn({ voice_notes: 3 })).toBe(false);
+    expect(quickVoiceOn(null)).toBe(false);
+    expect(voiceNotesUsed({ items: one }, 2), "the ones removed here still count").toBe(3);
+    expect(voiceNotesUsed({ items: one, voice_notes_added: 4 }, 2), "the server's count has them already").toBe(4);
+    expect(voiceFull(voiceNotesUsed({ items: [], voice_notes_added: 3 }), { voice_notes: 3 })).toBe("This prep takes 3 voice notes.");
+    expect(limitsLine([], { voice_notes: 3 }, voiceNotesUsed({ items: [], voice_notes_added: 2 }))).toBe("2 of 3 voice notes");
+  });
+
   it("the prep's own limits first, then the entitlements' limits.prep; none when neither came", () => {
     const e = makeEntitlements({ prep_limits: { files: 7 } });
     expect(limitsOf({ limits: { files: 3 } }, e)).toEqual({ files: 3 });
@@ -68,8 +84,9 @@ describe("limits, from the server only", () => {
     // No files_per_box from the server: none in the app either, until a refusal says it.
     expect(filesFull(files(6), "job", { files: 10 }, null)).toBeNull();
     expect(filesFull(files(6), "job", { files: 10 }, 6)).toBe("One box takes 6 files.");
-    expect(voiceFull([item({ kind: "voice" })], { voice_notes: 1 })).toBe("This prep takes 1 voice note.");
-    expect(voiceFull([item({ kind: "voice" })], {})).toBeNull();
+    expect(voiceFull(1, { voice_notes: 1 })).toBe("This prep takes 1 voice note.");
+    expect(voiceFull(0, { voice_notes: 1 })).toBeNull();
+    expect(voiceFull(1, {})).toBeNull();
     expect(sizesOf({ file_mb: 20 })).toEqual({ fileMb: 20, photoMb: null });
     expect(sizesOf(null)).toBeNull();
   });
@@ -105,6 +122,73 @@ describe("tiers (CA-A10)", () => {
     expect(firstTier(["light", "standard"], "best", { default_tier: "standard" })).toBe("standard");
     expect(firstTier(["light", "standard"], null, null)).toBe("light");
     expect(firstTier(null, "best", null)).toBeNull();
+  });
+
+  it("a saved prep opens with its own tier (its mode) when the plan has it; the kept one is only for a new prep", () => {
+    expect([tierOfMode("fast"), tierOfMode("balanced"), tierOfMode("deep"), tierOfMode("max"), tierOfMode(null)]).toEqual(["light", "standard", "best", null, null]);
+    expect(firstTier(["light", "standard", "best"], "light", null, { mode: "deep" })).toBe("best");
+    expect(firstTier(["light", "standard", "best"], "best", null, { mode: "fast" })).toBe("light");
+    // Its tier isn't in this plan: the server's default, never the kept one.
+    expect(firstTier(["light", "standard"], "standard", { default_tier: "light" }, { mode: "deep" })).toBe("light");
+    expect(firstTier(["light", "standard"], "standard", null, { mode: "max" })).toBe("light");
+  });
+});
+
+describe("Coming up", () => {
+  const listed = (over: Record<string, unknown>) => ({
+    status: "draft", title: "", counterpart: "", company: "", goals: "", done: "", not_done: "", to_discuss: "", instructions: "", scheduled_at: null,
+    documents: [], items: [], prep: { status: "none" }, updated_at: null, ...over,
+  }) as Parameters<typeof hasContent>[0] & { id?: string };
+
+  it("a draft with nothing in it is left out: the server's Get ready that never ran (status none) is nothing", () => {
+    expect(hasContent(listed({}))).toBe(false);
+    expect(hasContent(listed({ prep: null }))).toBe(false);
+    expect(hasContent(listed({ prep: { status: "ready" } }))).toBe(true);
+    expect(hasContent(listed({ items: [{ name: null }] }))).toBe(true);
+    expect(hasContent(listed({ goals: " A React job " }))).toBe(true);
+  });
+
+  it("armed first, then the soonest scheduled, then the drafts last changed first", () => {
+    const rows = comingUp([
+      listed({ id: "d-old", updated_at: "2026-12-01T09:00:00Z", goals: "x" }),
+      listed({ id: "s-late", status: "scheduled", scheduled_at: "2026-12-30T10:00:00Z" }),
+      listed({ id: "empty" }),
+      listed({ id: "a", status: "armed", scheduled_at: "2026-12-22T10:00:00Z" }),
+      listed({ id: "d-new", updated_at: "2026-12-20T09:00:00Z", goals: "y" }),
+      listed({ id: "s-soon", status: "scheduled", scheduled_at: "2026-12-23T10:00:00Z" }),
+      listed({ id: "done", status: "done", goals: "z" }),
+    ]);
+    expect(rows.map((r) => r.id)).toEqual(["a", "s-soon", "s-late", "d-new", "d-old"]);
+  });
+
+  it("an untitled row isn't named by its kind twice: who and when, else its first file, else when it was saved", () => {
+    const when = (iso: string) => `when ${iso.slice(0, 10)}`;
+    const day = (iso: string) => `day ${iso.slice(5, 10)}`;
+    expect(comingUpMeta(listed({ title: "Acme", counterpart: "Bilal" }), "Client meeting", when, day)).toEqual(["Client meeting", "Bilal"]);
+    expect(comingUpMeta(listed({ counterpart: "Bilal", scheduled_at: "2026-12-30T10:00:00Z" }), "Client meeting", when, day)).toEqual(["Bilal", "when 2026-12-30"]);
+    expect(comingUpMeta(listed({ items: [{ name: null }, { name: "job-post.pdf" }], updated_at: "2026-12-03T10:00:00Z" }), "Job interview", when, day)).toEqual(["job-post.pdf"]);
+    expect(comingUpMeta(listed({ updated_at: "2026-12-03T10:00:00Z" }), "Job interview", when, day)).toEqual(["Saved day 12-03"]);
+    expect(comingUpMeta(listed({}), "Job interview", when, day)).toEqual([]);
+  });
+});
+
+describe("times and pasted pictures", () => {
+  it("a meeting's UTC time fills the field with the local time it is here", () => {
+    const local = localInput("2026-12-23T10:00:00Z");
+    const at = new Date("2026-12-23T10:00:00Z");
+    const two = (n: number) => String(n).padStart(2, "0");
+    expect(local).toBe(`${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}T${two(at.getHours())}:${two(at.getMinutes())}`);
+    expect(new Date(local).toISOString()).toBe("2026-12-23T10:00:00.000Z");
+    expect(localInput(null)).toBe("");
+    expect(localInput("not a time")).toBe("");
+  });
+
+  it("a pasted picture's extension comes from its type; only JPEG, PNG and WebP", () => {
+    expect(pastedPictureName("image/png", "")).toBe("Pasted picture.png");
+    expect(pastedPictureName("image/jpeg", "image.png")).toBe("image.jpg");
+    expect(pastedPictureName("image/webp", "shot")).toBe("shot.webp");
+    expect(pastedPictureName("image/gif", "a.gif")).toBeNull();
+    expect(pastedPictureName("image/heic", "a.heic")).toBeNull();
   });
 });
 

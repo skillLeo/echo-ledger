@@ -2876,6 +2876,15 @@
     "Call Assistant: :left of :limit minutes left": "کال اسسٹنٹ: :limit میں سے :left منٹ باقی ہیں",
     "Live Assist: help in interviews and client calls": "لائیو اسسٹ: انٹرویوز اور کلائنٹ کالز میں مدد",
     "In the Mac and Windows apps, the Live Assist card and captions stay out of the screen you share; each window has its own switch in Settings.": "Mac اور Windows ایپس میں لائیو اسسٹ کا کارڈ اور کیپشنز اس اسکرین میں نہیں آتے جو آپ شیئر کرتے ہیں؛ ہر ونڈو کا اپنا سوئچ ترتیبات میں ہے۔",
+    ":count per person": ":count فی فرد",
+    "Get ready (prepare from your files and voice notes)": "تیاری کریں (اپنی فائلوں اور وائس نوٹس سے تیاری)",
+    "Go deeper (fuller answers from a stronger model)": "گہرائی میں (زیادہ مضبوط ماڈل سے مکمل جوابات)",
+    "Screen help (looks a month)": "اسکرین مدد (ہر مہینے کتنی بار)",
+    "Best model": "بہترین ماڈل",
+    "Project folder": "پروجیکٹ فولڈر",
+    "View as": "بطور دیکھیں",
+    "Super admin, no limits": "سپر ایڈمن، کوئی حد نہیں",
+    "Try the Assistant with a plan's models, counts and minutes. Your use is still counted.": "اسسٹنٹ کو کسی پلان کے ماڈلز، گنتی اور منٹوں کے ساتھ آزمائیں۔ آپ کا استعمال پھر بھی گنا جاتا ہے۔",
     "Speed and cost by route": "روٹ کے لحاظ سے رفتار اور لاگت",
     "First word p50 / p90: from the end of their question to the first word (the relay), and to the first word on screen (the apps).": "پہلا لفظ p50 / p90: ان کے سوال کے ختم ہونے سے پہلے لفظ تک (ریلے)، اور اسکرین پر پہلے لفظ تک (ایپس)۔",
     "No Call Assistant in this period.": "اس مدت میں کال اسسٹنٹ استعمال نہیں ہوا۔",
@@ -2911,5 +2920,6 @@
     "Opening": "آغاز",
     "Prepared answer": "تیار جواب",
     "Facts": "حقائق",
-    "Live calls": "لائیو کالز"
+    "Live calls": "لائیو کالز",
+    "Super admin": "سپر ایڈمن"
 }

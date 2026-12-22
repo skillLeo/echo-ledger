@@ -19,11 +19,24 @@ use Illuminate\Support\Facades\Log;
  * that misbehaves) can never shut everyone else out. A start whose grant then fails is given back.
  *
  * Counted per clock minute in the cache. Only counts are logged: never a session, a token or anything said.
+ *
+ * Since CA-A9 a start held back here streams from Soniox instead when the app speaks Soniox's stream
+ * (App\Stt\SonioxFallback, SttTokenController); an older app waits its turn. A start held back here, or one AssemblyAI
+ * refused as busy (refused()), leaves its device a fallback ticket: only a device with one may get a Soniox key, once
+ * (App\Services\Usage\FallbackStarts). When AssemblyAI still refuses a stream as busy (its own count can run ahead of
+ * this one: another server on the account, or a window that isn't this clock minute), the app asks again with
+ * `fallback: "soniox"`; that counts only within HINT_WINDOW_SECONDS of a start this device was admitted to here, once
+ * per start, against the device's and the person's own share, and raises the account's count by that start's sessions
+ * at most once per REFUSAL_EVERY_SECONDS for each device and each person, never past the limit. So no device can fill
+ * the minute and shut everyone else out.
  */
 final class StreamingStarts
 {
-    /** AssemblyAI's starting limit for a paid account; Admin › Settings › AssemblyAI sets the account's own (Free: 5). */
-    public const ACCOUNT_DEFAULT = 200;
+    /**
+     * The account's limit when Admin › Settings › AssemblyAI has none: AssemblyAI's Free plan, 5 new sessions a minute
+     * (CA-A9; a paid account starts at 200, set there once the account is paid).
+     */
+    public const ACCOUNT_DEFAULT = 5;
 
     public const ACCOUNT_MAX = 10000;
 
@@ -37,6 +50,18 @@ final class StreamingStarts
     public const LOCK_BUSY_RETRY = 2;
 
     public const SETTING = 'assemblyai.streaming_starts_per_minute';
+
+    /**
+     * How long after a start admitted here its device may say AssemblyAI refused it as busy (`fallback: "soniox"`): the
+     * token's minute to open the stream and the app's two retries.
+     */
+    public const HINT_WINDOW_SECONDS = 120;
+
+    /** How long a start held back or refused here may still stream from Soniox instead: once, within this. */
+    public const FALLBACK_TICKET_SECONDS = 60;
+
+    /** A device's or a person's busy refusals raise the account's count at most once in this many seconds. */
+    public const REFUSAL_EVERY_SECONDS = 600;
 
     public function __construct(private readonly SettingsRepository $settings) {}
 
@@ -101,17 +126,88 @@ final class StreamingStarts
             if ($ownShare || $accountStarts + $sessions > $limit) {
                 Log::notice($ownShare ? 'Live sessions held back: this device or person has started their share this minute'
                     : 'Live sessions held back: the account has started its limit this minute', $counts);
+                Cache::put(self::ticketKey($start->deviceId), $sessions, self::FALLBACK_TICKET_SECONDS);
 
                 return max(1, 60 - $now % 60);
             }
             foreach ($start->keys() as $key) {
                 Cache::put($key, (int) Cache::get($key, 0) + $sessions, 120);
             }
+            Cache::put(self::admittedKey($provider, $start->deviceId), $sessions, self::HINT_WINDOW_SECONDS);
             Log::info('Live sessions started', ['device_starts' => $deviceStarts + $sessions, 'user_starts' => $userStarts + $sessions,
                 'account_starts' => $accountStarts + $sessions] + $counts);
 
             return $start;
         });
+    }
+
+    /** Seconds until the next clock minute, when the counts start again (at least 1). */
+    public static function secondsLeftInMinute(): int
+    {
+        return max(1, 60 - now()->getTimestamp() % 60);
+    }
+
+    /**
+     * [$provider] refused device [$deviceId]'s stream as busy although this count let it through (the app said so with
+     * `fallback: "soniox"`): the seconds until the next minute, and the device may stream from Soniox once (its fallback
+     * ticket). Counts only within HINT_WINDOW_SECONDS of a start this device was admitted to here, and once per start;
+     * otherwise null and the hint is ignored (the request is admitted as any other). The refused start counts against
+     * the device's and the person's own share again, and raises the account's count by its sessions (so the next starts
+     * don't meet the same refusal) at most once per REFUSAL_EVERY_SECONDS for each device and each person, never past
+     * the limit. While the count is busy past LOCK_WAIT_SECONDS: null.
+     */
+    public function refused(int $userId, string $deviceId, string $provider): ?int
+    {
+        $now = now()->getTimestamp();
+        $limit = $this->accountLimit();
+        try {
+            return Cache::lock("streaming-starts:{$provider}:lock", 10)->block(self::LOCK_WAIT_SECONDS, function () use ($userId, $deviceId, $provider, $now, $limit): ?int {
+                $sessions = Cache::pull(self::admittedKey($provider, $deviceId));
+                if (! is_int($sessions) || $sessions < 1) {
+                    Log::notice('Live sessions: a busy refusal with no recent start of this device here was ignored', ['provider' => $provider]);
+
+                    return null;
+                }
+                [$deviceKey, $userKey, $accountKey] = (new AdmittedStart(intdiv($now, 60), $userId, $deviceId, $provider, $sessions))->keys();
+                foreach ([$deviceKey, $userKey] as $key) {
+                    Cache::put($key, (int) Cache::get($key, 0) + $sessions, 120);
+                }
+                $marks = ["streaming-starts:refusal:{$provider}:device:{$deviceId}", "streaming-starts:refusal:{$provider}:user:{$userId}"];
+                $raised = ! Cache::has($marks[0]) && ! Cache::has($marks[1]);
+                $accountStarts = (int) Cache::get($accountKey, 0);
+                if ($raised) {
+                    $accountStarts = max($accountStarts, min($limit, $accountStarts + $sessions));
+                    Cache::put($accountKey, $accountStarts, 120);
+                    foreach ($marks as $mark) {
+                        Cache::put($mark, true, self::REFUSAL_EVERY_SECONDS);
+                    }
+                }
+                Cache::put(self::ticketKey($deviceId), $sessions, self::FALLBACK_TICKET_SECONDS);
+                Log::notice('Live sessions: the provider refused one as busy', ['provider' => $provider, 'sessions' => $sessions,
+                    'account_starts' => $accountStarts, 'limit' => $limit, 'account_raised' => $raised]);
+
+                return max(1, 60 - $now % 60);
+            });
+        } catch (LockTimeoutException) {
+            Log::notice('Live sessions: the start count was busy; a busy refusal waits for the next request', ['provider' => $provider]);
+
+            return null;
+        }
+    }
+
+    /** Cache: the sessions of device [$deviceId]'s last start admitted on [$provider], for HINT_WINDOW_SECONDS. */
+    public static function admittedKey(string $provider, string $deviceId): string
+    {
+        return "streaming-starts:admitted:{$provider}:{$deviceId}";
+    }
+
+    /**
+     * Cache: device [$deviceId] had a start held back or refused in the last FALLBACK_TICKET_SECONDS, so it may stream
+     * from Soniox once (taken by FallbackStarts::admit()).
+     */
+    public static function ticketKey(string $deviceId): string
+    {
+        return "streaming-starts:fallback-ticket:{$deviceId}";
     }
 
     /** The grant of an admitted start failed: its sessions never opened, so they no longer count. */
@@ -121,6 +217,8 @@ final class StreamingStarts
             foreach ($start->keys() as $key) {
                 Cache::put($key, max(0, (int) Cache::get($key, 0) - $start->sessions), 120);
             }
+            // No stream opened, so AssemblyAI can't have refused one.
+            Cache::forget(self::admittedKey($start->provider, $start->deviceId));
         });
     }
 }

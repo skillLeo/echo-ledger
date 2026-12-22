@@ -6,3 +6,6 @@ parameters:
     paths:
         - app/
     tmpDir: storage/framework/cache/phpstan
+    # Only on the packages composer.lock names (an older vendor/ has no mPDF, an older Filament): it stops at once.
+    bootstrapFiles:
+        - tests/vendor-lock.php

@@ -327,7 +327,7 @@ export function AssistCard({ state, hint, muted, paused = false, badge, offerBad
           <PracticeHold starting={state.starting} muted={muted || paused} onUnmute={actions.onUnmute} />
         ) : state.skipped ? (
           <p className="el-caption">{t("No reply needed")}</p>
-        ) : !state.error ? (
+        ) : !state.error && !state.ended ? (
           <>
             {/* Nothing heard yet: it says it listens, never a blank card; before the relay is ready, that it connects. */}
             {(heardNothing || state.starting) && <p className="el-assist__listening" role="status"><span className="el-assist__listening-dot" aria-hidden="true" />{state.starting ? t("Starting…") : t("Listening…")}</p>}
@@ -345,7 +345,8 @@ export function AssistCard({ state, hint, muted, paused = false, badge, offerBad
       )}
       </div>}
 
-      {!captionsOnly && !done && (
+      {/* After the call nothing here asks the relay: only what stays (screen help's list) is under the answer. */}
+      {!captionsOnly && !state.ended && !done && (
         <div className="el-assist__actions">
           <Button size="sm" variant="primary" disabled={helpWaiting || held} onClick={() => actions.onSend("help_now")}>{t("Help me now")}</Button>
           {(controls && !moreRewrites ? rewrites.slice(0, IN_ROW) : rewrites).map((r) => (

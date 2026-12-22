@@ -51,6 +51,13 @@ pub enum RecordingMode {
     MicNote,
 }
 
+/// A moment of a recording: which one (`client_ref`), and its own clock then (paused time left out).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Moment {
+    pub recording: String,
+    pub elapsed_ms: u64,
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordingInfo {
@@ -245,6 +252,11 @@ impl CaptureController {
 
     pub fn info(&self) -> Option<RecordingInfo> {
         self.lock().as_ref().map(|a| a.info.clone())
+    }
+
+    /// The current recording and its recorded time now, read together; none when idle.
+    pub fn moment(&self) -> Option<Moment> {
+        self.lock().as_ref().map(|a| Moment { recording: a.info.client_ref.clone(), elapsed_ms: a.clock.elapsed_ms(Instant::now()) })
     }
 
     pub fn levels(&self) -> [f32; 2] {

@@ -46,7 +46,7 @@ pub fn claims(session: &str) -> Claims {
         plan: Plan::Ultra,
         modes: Mode::LADDER.to_vec(),
         models: ALL_MODELS.iter().map(|m| (*m).to_owned()).collect(),
-        budget: BudgetClaim { seconds_left: 36_000, cents_left: 10_000 },
+        budget: BudgetClaim { seconds_left: 36_000, cents_left: 10_000, light_at_cents: None },
         practice: false,
         // The server's month count of screen-help looks: plenty.
         screen_looks_left: Some(1000),

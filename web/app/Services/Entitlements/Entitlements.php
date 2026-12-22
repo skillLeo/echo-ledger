@@ -13,6 +13,7 @@ use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Assist\AssistPlans;
+use App\Services\Assist\AssistPrepWork;
 use App\Services\Assist\PrepLimits;
 use App\Services\SettingsRepository;
 use App\Services\Storage\StorageAlerts;
@@ -326,6 +327,21 @@ final class Entitlements
                 'screen_looks' => $meters['screen_looks'],
                 // Since 1.9.0-t (Get ready, V23-14): the prep limits, the same as every prep payload's `limits`.
                 'prep' => app(PrepLimits::class)->for($workspaceId, $user->id),
+                // Since V23-15: the month's Go deeper units (a Best answer counts 2.5) and Get ready builds per person, the
+                // trial's own while it runs; `limit: null` for the super admin.
+                'go_deeper' => app(AssistPlans::class)->counterMeter($workspaceId, $user->id, 'deeper_units'),
+                'get_ready' => app(AssistPlans::class)->counterMeter($workspaceId, $user->id, 'prep_builds'),
+            ],
+            // Since V23-15: Call Assistant's Go deeper tiers and features on this plan, as the relay token has them;
+            // `view_as`: the plan the super admin is testing it as (Settings › Plan), null otherwise.
+            'call_assistant' => [
+                'tiers' => app(AssistPlans::class)->tiers($workspaceId, $user->id),
+                'features' => app(AssistPlans::class)->features($workspaceId, $user->id),
+                'trial' => app(AssistPlans::class)->counts($workspaceId, $user->id)['trial'],
+                'view_as' => app(AssistPlans::class)->viewAs($user->id),
+                // Since 1.10.2 (docs/API_ASSIST.md): what this server's Get ready does beyond 1.9.0-t, whatever the plan;
+                // the apps offer a feature only where it is listed.
+                'server_features' => AssistPrepWork::SERVER_FEATURES,
             ],
             'engines' => $this->engines($workspaceId, $user->id),
             'transcription_key' => app(TranscriptionKeys::class)->describe($user),

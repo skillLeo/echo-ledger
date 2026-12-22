@@ -21,11 +21,17 @@ use Illuminate\Support\Facades\DB;
  *   after sending) and goes into the month's usage ledger;
  * - release(): a call that was never sent (or never billed) gives its reservation back.
  *
+ * A Go deeper reserves its units of the person's month the same way (reserveDeeper()): checked and written on its
+ * pending row in the same lock, so two sessions of one person never both take the last unit.
+ *
  * A reservation whose process died stays at its worst case: never less than was spent.
  */
 final class AssistBudget
 {
     public const PENDING = 'pending';
+
+    /** reserveDeeper(): the person's Go deeper units this month can't take the tier's. */
+    public const UNITS_USED_UP = 'units_used_up';
 
     public function __construct(private readonly AssistPlans $plans) {}
 
@@ -36,9 +42,36 @@ final class AssistBudget
      */
     public function reserve(AssistSession $session, string $kind, string $model, int $cents, string $id, ?string $mode = null, int $keepCents = 0): ?AssistUsage
     {
-        return DB::transaction(function () use ($session, $kind, $model, $cents, $id, $mode, $keepCents): ?AssistUsage {
+        $row = $this->book($session, $kind, $model, $cents, $id, $mode, $keepCents, 0.0);
+
+        return $row instanceof AssistUsage ? $row : null;
+    }
+
+    /**
+     * Reserves a Go deeper of [$session]: [$cents] as reserve() does, and [$units] of the person's Go deeper units this
+     * month (AssistPlans::deeperLeft, which counts every row's, the pending ones' too), written on the pending row. The
+     * units go back with the row (release()) or when the settled record carries 0 (SuggestionEngine::marks(): no words
+     * shown); a request killed on the way keeps them (the sweep settles its row as it is).
+     *
+     * @return AssistUsage|self::UNITS_USED_UP|null null: the cents do not fit what is left
+     */
+    public function reserveDeeper(AssistSession $session, string $kind, string $model, int $cents, string $id, string $mode, float $units): AssistUsage|string|null
+    {
+        return $this->book($session, $kind, $model, $cents, $id, $mode, 0, $units);
+    }
+
+    /** @return AssistUsage|self::UNITS_USED_UP|null */
+    private function book(AssistSession $session, string $kind, string $model, int $cents, string $id, ?string $mode, int $keepCents, float $units): AssistUsage|string|null
+    {
+        return DB::transaction(function () use ($session, $kind, $model, $cents, $id, $mode, $keepCents, $units): AssistUsage|string|null {
             // One person's reservations one at a time, whichever device or job asks.
             User::query()->whereKey($session->user_id)->lockForUpdate()->first();
+            if ($units > 0) {
+                $left = $this->plans->deeperLeft($session->workspace_id, $session->user_id);
+                if ($left !== null && $left < $units) {
+                    return self::UNITS_USED_UP;
+                }
+            }
             if ($cents + $keepCents > $this->plans->left($session->workspace_id, $session->user_id, $session->practice)['cents_left']) {
                 return null;
             }
@@ -46,9 +79,9 @@ final class AssistBudget
             return AssistUsage::query()->create([
                 'assist_session_id' => $session->id, 'workspace_id' => $session->workspace_id, 'user_id' => $session->user_id,
                 'suggestion_id' => $id, 'provider' => (string) config("assist.models.{$model}.provider", 'anthropic'), 'model' => $model,
-                'mode' => $mode ?? $session->mode, 'plan' => $session->plan ?? $this->plans->for($session->workspace_id)['key'],
+                'mode' => $mode ?? $session->mode, 'plan' => $session->plan ?? $this->plans->for($session->workspace_id, $session->user_id)['key'],
                 'kind' => $kind, 'trigger' => $kind, 'outcome' => self::PENDING, 'estimated' => true,
-                'cost_usd' => round($cents / 100, 6), 'occurred_at' => now(),
+                'cost_usd' => round($cents / 100, 6), 'deeper_units' => $units > 0 ? $units : null, 'occurred_at' => now(),
             ]);
         });
     }
@@ -86,12 +119,15 @@ final class AssistBudget
      * an attempt given up for the fallback), and is counted in the month's usage ledger. [$costUsd] is the sum, priced
      * by the caller from the catalog; [$model] is the model that answered.
      *
+     * [$marks] are the record's route, Go deeper units, refusal category and error code, when it has them (V23-31).
+     *
      * @param  array{input: int, cached: int, written: int, output: int}  $tokens
      * @param  array<string, float|null>|null  $latency
+     * @param  array{route?: string, deeper_units?: float, refusal?: string, error?: string}  $marks
      */
-    public function settleCall(AssistUsage $reservation, string $model, array $tokens, float $costUsd, bool $estimated, string $outcome, bool $fallback = false, ?array $latency = null): void
+    public function settleCall(AssistUsage $reservation, string $model, array $tokens, float $costUsd, bool $estimated, string $outcome, bool $fallback = false, ?array $latency = null, array $marks = []): void
     {
-        DB::transaction(function () use ($reservation, $model, $tokens, $costUsd, $estimated, $outcome, $fallback, $latency): void {
+        DB::transaction(function () use ($reservation, $model, $tokens, $costUsd, $estimated, $outcome, $fallback, $latency, $marks): void {
             $reservation = AssistUsage::query()->whereKey($reservation->id)->lockForUpdate()->first();
             if (! $reservation instanceof AssistUsage || $reservation->outcome !== self::PENDING) {
                 return;
@@ -101,6 +137,10 @@ final class AssistBudget
                 'estimated' => $estimated, 'fallback' => $fallback, 'latency' => $latency !== null ? array_filter($latency, 'is_numeric') : null,
                 'input_tokens' => $tokens['input'], 'cached_tokens' => $tokens['cached'], 'written_tokens' => $tokens['written'], 'output_tokens' => $tokens['output'],
                 'cost_usd' => round($costUsd, 6),
+                // Go deeper's units come with the marks (SuggestionEngine::marks(): its tier's once its first words were
+                // shown, whatever the outcome, else 0, which gives the reserved ones back); without them the
+                // reservation's stay as they are (a killed request's, settled by the sweep, keep them).
+                ...array_intersect_key($marks, array_flip(['route', 'deeper_units', 'refusal', 'error'])),
             ])->save();
             $session = AssistSession::query()->withoutGlobalScopes()->withTrashed()->findOrFail($reservation->assist_session_id);
             InternalAssistController::ledger($session, [

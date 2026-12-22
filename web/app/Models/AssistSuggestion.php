@@ -28,7 +28,7 @@ use Illuminate\Support\Carbon;
  */
 final class AssistSuggestion extends Model
 {
-    public const ACTIONS = ['used', 'dismissed', 'regenerated', 'shorter', 'formal', 'detailed', 'humanized', 'translated'];
+    public const ACTIONS = ['used', 'dismissed', 'regenerated', 'shorter', 'formal', 'detailed', 'humanized', 'translated', 'deepened'];
 
     protected $fillable = ['assist_session_id', 'suggestion_id', 'turn_id', 'kind', 'mode', 'model', 'replaces', 'text', 'action', 'action_at', 'shown_at', 'render_ms', 'e2e_ms'];
 
