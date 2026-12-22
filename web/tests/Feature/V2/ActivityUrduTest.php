@@ -8,6 +8,7 @@ use App\Livewire\ActivityBell;
 use App\Models\CaptureSession;
 use App\Models\MissedRecording;
 use App\Services\ActivityFeed;
+use App\Services\LibraryOrganiser;
 use App\Services\SettingsRepository;
 use Filament\Facades\Filament;
 use Illuminate\Notifications\DatabaseNotification;
@@ -176,9 +177,14 @@ it('says the calls waiting for Keep or Discard in Urdu, and in English as before
         'started_at' => Carbon::parse('2026-10-29 21:30:00', 'UTC'), 'duration_ms' => 42_000]);
 
     $ur = str_replace([W218_FSI, W218_PDI], '', w218Activity($this, 'ur'));
-    expect($ur)->toContain('رکھیں یا ہٹا دیں؟')->toContain('دیکھیں')->toContain('1 کال فیصلے کی منتظر · 30 اکتوبر · کل 0:42')
+    // The length reads "مجموعی" (in all), as on the computer: next to a date, "کل" would also read as tomorrow or yesterday.
+    expect($ur)->toContain('رکھیں یا ہٹا دیں؟')->toContain('دیکھیں')->toContain('1 کال فیصلے کی منتظر · 30 اکتوبر · مجموعی 0:42')
         ->toContain('جس فون یا کمپیوٹر نے انہیں ریکارڈ کیا، وہی رکھنے یا ہٹانے کا فیصلہ کرتا ہے۔')
-        ->not->toContain('Keep or discard?')->not->toContain('call waiting')->not->toContain('Oct 30');
+        ->not->toContain('Keep or discard?')->not->toContain('call waiting')->not->toContain('Oct 30')->not->toContain('کل 0:42');
+    // A no-break space keeps the word with its length, in its own isolate, when the line wraps on a phone.
+    app()->setLocale('ur');
+    expect(app(LibraryOrganiser::class)->waitingSummary((int) $this->owner->current_workspace_id))->toEndWith(" · مجموعی\u{00A0}\u{2068}0:42\u{2069}");
+    app()->setLocale('en');
 
     $en = w218Activity($this, 'en');
     expect($en)->toContain('Keep or discard?')->toContain('Review')->toContain('1 call waiting · Oct 30 · 0:42 total')

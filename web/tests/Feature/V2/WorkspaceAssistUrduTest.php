@@ -301,3 +301,16 @@ it('never leaves a size\'s unit outside its number in an Urdu line', function ()
             ->not->toMatch('/\b(KB|MB|GB|TB)\s*:[a-z_]+/', "Unit before a number in: {$english}");
     }
 });
+
+it('never leaves a written percentage outside an isolate in an Urdu line', function () {
+    // A right-to-left line reads a bare "70%" as "%70": a number with its percent sign goes in one isolate (U+2068 …
+    // U+2069), as the translator puts a `:percent%` replacement. Placeholders are left to the translator.
+    $urdu = json_decode((string) file_get_contents(lang_path('ur.json')), true, flags: JSON_THROW_ON_ERROR);
+    foreach ($urdu as $english => $line) {
+        $outside = (string) preg_replace('/\x{2068}[^\x{2069}]*\x{2069}/u', '', $line);
+        expect($outside)->not->toMatch('/\d\s*%|%\s*\d/u', "A percentage outside an isolate in: {$english}");
+    }
+    expect(__('e.g. Login done. Payments 70%. Waiting for the API keys.', [], 'ur'))->toContain("\u{2068}70%\u{2069}")
+        ->and(__('Owners get a notification at :warn% and at 100%. At the limit, live captions and new transcripts stop until the limit is raised or the month ends.', ['warn' => 80], 'ur'))
+        ->toContain("\u{2068}80%\u{2069}")->toContain("\u{2068}100%\u{2069}");
+});

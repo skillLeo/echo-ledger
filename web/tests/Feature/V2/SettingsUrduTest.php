@@ -111,6 +111,8 @@ dataset('settings pages', [
     'help' => ['/app/settings/help', [
         '<h2 class="el-set-head">سوالات</h2>', '<h2 class="el-set-head">Questions</h2>',
         '#help.article.dark_mode' => ['ڈارک موڈ کیسے آن کروں؟', 'How do I turn on dark mode?'],
+        // The paid plans by their launch names: Pro or Business, never the old Ultra.
+        '#help.article.pay' => ['Pro یا Business کی ادائیگی کیسے کروں؟', 'How do I pay for Pro or Business?'],
         '>تھیم کھولیں</a>', '>Open Theme</a>',
     ]],
     'shortcuts' => ['/app/settings/shortcuts', [
