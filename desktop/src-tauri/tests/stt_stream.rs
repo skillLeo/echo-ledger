@@ -1810,7 +1810,7 @@ async fn a_soniox_stream_never_hears_of_a_call_assistant_session_s_names() {
     let terms = AssistTerms::default();
     let client = start_captions_client(grant("soniox_rt", port, 50, vec![soniox_config()]), &terms);
     wait_for("the start", Duration::from_secs(5), || client.events().contains(&SttEvent::Started)).await;
-    assert!(terms.session_started("s1", Some(&captions_block(&["Mehran Foods"]))));
+    assert!(terms.session_started("s1", REC, Some(&captions_block(&["Mehran Foods"])), None));
     client.pcm.send(pcm_bytes(1_600, 1)).unwrap();
     wait_for("the audio", Duration::from_secs(5), || !binaries(&log).is_empty()).await;
     assert!(terms.session_ended("s1"));
