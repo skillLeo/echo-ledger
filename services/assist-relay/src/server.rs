@@ -338,22 +338,26 @@ async fn read_loop(
             Ok(Some(Ok(frame))) => frame,
         };
         let received_at = Instant::now();
+        // Every data frame counts against the rate limit, binary ones too (they are never used, but a client could
+        // send them to be answered without limit); control frames don't.
         let text = match frame {
-            Message::Text(text) => text,
-            Message::Binary(_) => {
-                reply(ErrorMessage::new("bad_message", "Send JSON text frames; binary frames are not used."));
-                continue;
-            }
+            Message::Text(text) => Some(text),
+            Message::Binary(_) => None,
             Message::Ping(_) | Message::Pong(_) => continue,
             Message::Close(_) => break,
         };
         if !bucket.take(received_at) {
             if last_limit_notice.is_none_or(|at| received_at.saturating_duration_since(at) >= Duration::from_secs(1)) {
                 last_limit_notice = Some(received_at);
-                reply(ErrorMessage::new("rate_limited", "Too many messages; some were dropped.").retry().in_reply_to(seq_of(text.as_str())));
+                let seq = text.as_ref().and_then(|text| seq_of(text.as_str()));
+                reply(ErrorMessage::new("rate_limited", "Too many messages; some were dropped.").retry().in_reply_to(seq));
             }
             continue;
         }
+        let Some(text) = text else {
+            reply(ErrorMessage::new("bad_message", "Send JSON text frames; binary frames are not used."));
+            continue;
+        };
         // Parse errors are answered with a fixed sentence: the parser's own message can quote the text.
         let Ok(ClientEnvelope { seq, message }) = serde_json::from_str::<ClientEnvelope>(text.as_str()) else {
             reply(ErrorMessage::new("bad_message", "The message is not JSON of a known type.").in_reply_to(seq_of(text.as_str())));
