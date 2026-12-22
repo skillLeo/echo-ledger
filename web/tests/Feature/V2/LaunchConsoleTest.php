@@ -113,6 +113,21 @@ describe('Live Assist time left (PR-C02)', function () {
         expect($html)->not->toContain('setting-plan.usage.live_assist')->not->toContain('Practice:');
     });
 
+    it('says the super admin has no time limit, as Call Assistant sessions does, not a number of hours', function () {
+        $user = assistPerson('free')->user;
+        $user->forceFill(['is_super_admin' => true])->save();
+        launchConsoleAs($this, $user, 'en');
+
+        $plan = launchConsoleWords((string) $this->get(EditProfile::settingsUrl('plan'))->assertOk()->getContent());
+        expect($plan)->toContain('No time limit')->toContain('Practice: No time limit')->not->toContain('hours left')
+            ->not->toMatch('/Practice: [\d,]+ (hours?|minutes?)/')->not->toMatch('/[\d,]+ (hours?|minutes?) of [\d,]+ (hours?|minutes?) left/');
+
+        launchConsoleAs($this, $user, 'ur');
+        $plan = launchConsoleWords((string) $this->get(EditProfile::settingsUrl('plan'))->assertOk()->getContent());
+        expect($plan)->toContain('وقت کی کوئی حد نہیں')->toContain('مشق: وقت کی کوئی حد نہیں')->not->toContain('گھنٹے باقی')
+            ->not->toMatch('/مشق: [\d,]+/u');
+    });
+
     it('reads in Urdu', function () {
         launchConsoleAs($this, assistPerson('free')->user, 'ur');
 

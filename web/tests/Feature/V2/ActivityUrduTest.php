@@ -5,10 +5,13 @@ declare(strict_types=1);
 use App\Enums\TranscriptErrorCode;
 use App\Filament\Support\Notice;
 use App\Livewire\ActivityBell;
+use App\Models\CaptureSession;
 use App\Models\MissedRecording;
 use App\Services\ActivityFeed;
+use App\Services\SettingsRepository;
 use Filament\Facades\Filament;
 use Illuminate\Notifications\DatabaseNotification;
+use Illuminate\Support\Carbon;
 
 /*
  * W-218: Activity's notifications are stored in English, so in an Urdu console they read in English with their full
@@ -61,7 +64,7 @@ it('shows the notifications in Urdu, with the names isolated and the full stop a
     expect($words)->toContain('ٹرانسکرپشن نہیں ہو سکی')
         ->toContain(W218_FSI.'Call with <b>Omar</b>'.W218_PDI.': '.W218_FSI.'اس ریکارڈنگ میں کچھ سنائی نہیں دیا۔'.W218_PDI)
         ->toContain(W218_FSI.'Weekly sync'.W218_PDI.' کی اپ لوڈ مکمل نہیں ہوئی۔ جس ڈیوائس نے اسے ریکارڈ کیا وہ اسے دوبارہ بھیج سکتی ہے۔')
-        ->toContain('ٹرانسکرپشن ماہانہ حد کے '.W218_FSI.'80'.W218_PDI.'% پر')
+        ->toContain('ٹرانسکرپشن ماہانہ حد کے '.W218_FSI.'80%'.W218_PDI.' پر')
         ->toContain('اس مہینے '.W218_FSI.'412'.W218_PDI.' منٹ استعمال ہوئے۔')
         ->not->toContain('did not finish uploading')->not->toContain('minutes used this month')->not->toContain('Nothing could be heard');
 });
@@ -165,4 +168,19 @@ it('has Urdu for every line the feed writes, read from the code itself', functio
             expect(str_ends_with($form, '.'))->toBeFalse("{$line} ends with a Latin full stop in Urdu");
         }
     }
+});
+
+it('says the calls waiting for Keep or Discard in Urdu, and in English as before', function () {
+    app(SettingsRepository::class)->set('display.timezone', 'Asia/Karachi');
+    CaptureSession::factory()->open()->create(['user_id' => $this->owner->id, 'workspace_id' => $this->owner->current_workspace_id,
+        'started_at' => Carbon::parse('2026-10-29 21:30:00', 'UTC'), 'duration_ms' => 42_000]);
+
+    $ur = str_replace([W218_FSI, W218_PDI], '', w218Activity($this, 'ur'));
+    expect($ur)->toContain('رکھیں یا ہٹا دیں؟')->toContain('دیکھیں')->toContain('1 کال فیصلے کی منتظر · 30 اکتوبر · کل 0:42')
+        ->toContain('جس فون یا کمپیوٹر نے انہیں ریکارڈ کیا، وہی رکھنے یا ہٹانے کا فیصلہ کرتا ہے۔')
+        ->not->toContain('Keep or discard?')->not->toContain('call waiting')->not->toContain('Oct 30');
+
+    $en = w218Activity($this, 'en');
+    expect($en)->toContain('Keep or discard?')->toContain('Review')->toContain('1 call waiting · Oct 30 · 0:42 total')
+        ->toContain('The phone or computer that recorded them decides Keep or Discard.');
 });

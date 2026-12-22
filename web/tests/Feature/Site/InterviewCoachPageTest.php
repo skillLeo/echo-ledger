@@ -82,6 +82,14 @@ it('has its own section on both home pages, and a link in every site header and 
         ->and($v2)->toContain('href="'.route('site.interview-coach').'"');
 });
 
+it('marks the home card\'s three steps with the coach page\'s icons, not numbered badges', function () {
+    $home = (string) $this->get('/')->getContent();
+    preg_match('/<section class="home-coach".*?<\/section>/s', $home, $section);
+
+    expect(substr_count($section[0], 'class="v2-icon home-coach-icon"'))->toBe(3)
+        ->and($home)->not->toContain('counter(coach)')->not->toContain('counter-reset: coach');
+});
+
 it('names no provider and none of the words we never use', function () {
     $page = (string) $this->get('/interview-coach')->getContent();
     // The home page names the AI assistants it connects to; its coach section names none.

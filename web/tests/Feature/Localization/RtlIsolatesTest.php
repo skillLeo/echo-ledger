@@ -62,6 +62,19 @@ it('isolates every replacement in Urdu, translated or not', function () {
         ->and(__(':Name / :NAME', ['name' => 'ahmed']))->toBe(FSI.'Ahmed'.PDI.' / '.FSI.'AHMED'.PDI);
 });
 
+it('keeps a percent sign with its number, inside the isolate, so a right-to-left line never reads "%25"', function () {
+    app()->setLocale('ur');
+
+    expect(__('Save up to :saving%', ['saving' => 25]))->toBe(FSI.'25%'.PDI.' تک بچت')
+        ->and(__('Storage :percent% full', ['percent' => 92]))->toBe('اسٹوریج '.FSI.'92%'.PDI.' بھر چکی ہے')
+        // Laravel's case changes still apply, and a lone :value without a sign is as before.
+        ->and(__(':Name%', ['name' => 'a']))->toBe(FSI.'A%'.PDI)
+        ->and(__('page :n', ['n' => 12]))->toBe('صفحہ '.FSI.'12'.PDI);
+
+    app()->setLocale('en');
+    expect(__('Save up to :saving%', ['saving' => 25]))->toBe('Save up to 25%');
+});
+
 it('isolates trans_choice counts and @lang in Blade', function () {
     app()->setLocale('ur');
 
