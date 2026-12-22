@@ -48,7 +48,7 @@ try {
   for (const c of CASES) {
     const label = `${c.platform}-${c.theme}-${c.lang}${c.width ? `-${c.width}` : ""}${c.setup ? "-setup" : c.viewer ? "-viewer" : ""}`;
     const words = WANT[c.lang];
-    const page = await browser.newPage({ viewport: { width: c.width ?? 1280, height: 800 }, colorScheme: c.theme, reducedMotion: "reduce" });
+    const page = await browser.newPage({ viewport: { width: c.width ?? 1280, height: 800 }, colorScheme: c.theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
     page.setDefaultTimeout(120_000);
     // The computer the browser says it runs on, as the shot's platform: the title row reads it for its keys.
     await page.addInitScript((name) => Object.defineProperty(Navigator.prototype, "platform", { get: () => name, configurable: true }),

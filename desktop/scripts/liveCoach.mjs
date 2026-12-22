@@ -23,6 +23,9 @@ const WORDS = {
   ur: { live: "ٹولز", coach: "اسسٹنٹ", translate: "ترجمہ شروع کریں", dictation: "ڈکٹیشن کیسے کریں", captions: "کیپشنز کی ترتیبات" },
 };
 const NEVER = /undetectable|stealth|cheat/i;
+// The page's clock stands still (its timers still run): a call's time reads the same in the rail and on the Assistant
+// page, whenever each was drawn.
+const FIXED_NOW = new Date("2026-12-15T10:30:00Z");
 
 const server = await createServer({ root: desktop, logLevel: "error", server: { port: 5264, strictPort: false } });
 await server.listen();
@@ -50,6 +53,7 @@ try {
         const label = (name) => `${lang}-${size.width}-${name}`;
         const page = await browser.newPage({ viewport: { width: size.width, height: size.height }, colorScheme: "light", reducedMotion: "reduce", deviceScaleFactor: 2 });
         page.setDefaultTimeout(120_000);
+        await page.clock.setFixedTime(FIXED_NOW);
         await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel", configurable: true }));
         const urdu = lang === "ur" ? ",v21_urdu&applang=ur&lang=ur" : "";
         await page.goto(`${base}scripts/screens/index.html?screen=library&theme=light&uiflags=${FLAGS},${LAUNCH_FLAGS}${urdu}&platform=macos&lights=1&computer=macos${rec ? "&rec=1" : ""}`);
@@ -108,6 +112,10 @@ try {
           await page.locator('[data-v2="assistant"]').waitFor();
           await closeFlyout();
           await shot("coach-call");
+          // One call, one time: the rail's Record and the Assistant page's call line say the same.
+          const railTime = (await page.locator(".el-rail__record").first().innerText()).match(/\d+:\d\d/)?.[0];
+          const lineTime = (await page.locator(".el-hub-now").first().innerText()).match(/\d+:\d\d/)?.[0];
+          if (!railTime || railTime !== lineTime) problems.push(`${label("coach-call")}: the rail says ${railTime ?? "no time"}, the call line ${lineTime ?? "no time"}`);
         }
         console.log(`${lang} ${size.width}${rec ? " during a call" : ""}: done`);
         await page.close();
