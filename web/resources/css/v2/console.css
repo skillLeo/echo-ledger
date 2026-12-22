@@ -1094,8 +1094,8 @@ button.v2-row:hover {
 }
 
 .v2-btn-secondary {
-    border-color: var(--el-role-border-strong);
-    background-color: var(--el-role-bg-surface);
+    border-color: var(--el-role-border-default);
+    background-color: transparent;
     color: var(--el-role-text-primary);
 }
 
@@ -1862,6 +1862,41 @@ html.dark .v2-library .fi-ta-record.is-last-opened {
     padding: 0;
 }
 
+/* Secondary buttons (RD-0): a hairline in the buttons' line colour and no fill, the same on every kind of button the
+   console draws (Filament's grey and outlined buttons, the v2 buttons, the transcript player's); a hover fills them
+   with the subtle surface. The one teal primary per place and the red destructive ones keep their own look. */
+.fi-body .fi-btn.fi-color-gray:not(.fi-outlined),
+.fi-body .fi-btn:not(.fi-outlined):not(.fi-color),
+.fi-body .fi-btn.fi-outlined.fi-color-gray,
+.fi-body .fi-btn.fi-outlined:not(.fi-color) {
+    /* Filament draws their edge as a 1 px ring: it takes the line colour, and the outlined kind loses its drop shadow. */
+    --tw-ring-color: var(--el-role-border-default);
+    --tw-shadow: 0 0 transparent;
+    background-color: transparent;
+    color: var(--el-role-text-primary);
+}
+
+.fi-body .fi-btn.fi-color-gray:not(.fi-outlined):not(.fi-disabled):not([disabled]):hover,
+.fi-body .fi-btn:not(.fi-outlined):not(.fi-color):not(.fi-disabled):not([disabled]):hover,
+.fi-body .fi-btn.fi-outlined.fi-color-gray:not(.fi-disabled):not([disabled]):hover,
+.fi-body .fi-btn.fi-outlined:not(.fi-color):not(.fi-disabled):not([disabled]):hover {
+    background-color: var(--el-role-bg-subtle);
+}
+
+/* The recording's action chips (Project, Language, Labels, Pin, Keep) are buttons too: the same line, until one is
+   on. */
+.fi-body .el-chip:not(.el-on):not([aria-pressed='true']) {
+    border-color: var(--el-role-border-default);
+}
+
+/* The hairline takes the place of Filament's focus ring, so the keyboard focus is drawn as an outline (RD-0). */
+.fi-body .fi-btn.fi-color-gray:focus-visible,
+.fi-body .fi-btn:not(.fi-color):focus-visible,
+html .fi-body .el-player .el-btn:not(.el-btn-text):focus-visible {
+    outline: var(--el-focus-width) solid var(--el-role-accent-focus);
+    outline-offset: var(--el-focus-offset);
+}
+
 .fi-ac-btn-action.fi-outlined.fi-color-danger,
 .fi-btn.fi-outlined.fi-color-danger {
     border-color: var(--el-role-danger-default);
@@ -1882,7 +1917,7 @@ html.dark .fi-body .el-player {
     --el-active: var(--el-role-accent-soft);
     --el-bar: var(--el-role-accent-default);
     --el-focus: var(--el-role-accent-focus);
-    --el-btn-border: var(--el-role-border-strong);
+    --el-btn-border: var(--el-role-border-default);
     --el-btn-bg: var(--el-role-bg-subtle);
     --el-btn-hover: var(--el-role-border-default);
     --el-word: var(--el-role-warning-soft);
@@ -1903,6 +1938,18 @@ html .fi-body .el-player .el-btn,
 html .fi-body .el-player .el-find,
 html .fi-body .el-player .el-chip {
     border-radius: var(--el-radius-sm);
+}
+
+/* The player's buttons are secondary buttons too: the hairline instead of a fill (text buttons stay bare; the find
+   box and the switches keep their track). */
+html .fi-body .el-player .el-btn:not(.el-btn-text) {
+    border: var(--el-border-hairline) solid var(--el-btn-border);
+    background: transparent;
+}
+
+html .fi-body .el-player .el-btn:not(.el-btn-text):hover,
+html .fi-body .el-player .el-btn:not(.el-btn-text)[aria-pressed='true'] {
+    background: var(--el-role-bg-subtle);
 }
 
 .fi-body .el-player .el-block-1 .el-avatar,
