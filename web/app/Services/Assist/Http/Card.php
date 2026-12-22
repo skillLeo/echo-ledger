@@ -16,6 +16,10 @@ use Illuminate\Support\Facades\Cache;
  *
  * A record is `{id, status, kind, turn_id, model, mode, input_tokens, started_at}`; `status` is `writing`, `done`,
  * `skipped`, `failed`, or what ended it (`superseded`, `cancelled`). Numbers and ids only: never the call's words.
+ *
+ * While Me speaks, a new question's answer takes the card *beside* the one Me is reading (`new_question`): that one
+ * is let finish instead of being superseded, and is kept in the card's `beside` list until its writer ends it. The next
+ * suggestion that takes the card the usual way supersedes both, and a cancel ends both.
  */
 class Card
 {
@@ -38,33 +42,58 @@ class Card
      * card is taken only while that suggestion is on it in the status [$onlyStatus] (`done` for an upgrade; `writing`
      * for the fallback that takes over from its own suggestion).
      *
+     * With [$beside] (a new question while Me speaks) the one being written is let finish beside it instead.
+     *
      * @param  array<string, mixed>  $record  the new suggestion, status `writing`
-     * @return array{claimed: bool, ended: array<string, mixed>|null}
+     * @return array{claimed: bool, ended: array<string, mixed>|null, also: list<array<string, mixed>>}
      */
-    public function claim(AssistSession $session, array $record, ?string $only = null, string $onlyStatus = 'done'): array
+    public function claim(AssistSession $session, array $record, ?string $only = null, string $onlyStatus = 'done', bool $beside = false): array
     {
-        return $this->locked($session, function () use ($session, $record, $only, $onlyStatus): array {
+        return $this->locked($session, function () use ($session, $record, $only, $onlyStatus, $beside): array {
             $old = $this->current($session);
             if ($only !== null && ($old === null || $old['id'] !== $only || $old['status'] !== $onlyStatus)) {
-                return ['claimed' => false, 'ended' => null];
+                return ['claimed' => false, 'ended' => null, 'also' => []];
             }
             $ended = null;
-            if ($old !== null && $old['status'] === 'writing') {
-                $ended = [...$old, 'status' => 'superseded'];
-                Cache::put(self::endKey($session, (string) $old['id']), 'superseded', 900);
+            $also = [];
+            $besides = $this->besides($session);
+            if ($beside) {
+                if ($old !== null && $old['status'] === 'writing') {
+                    $besides[] = $old;
+                }
+            } else {
+                if ($old !== null && $old['status'] === 'writing') {
+                    $ended = [...$old, 'status' => 'superseded'];
+                    Cache::put(self::endKey($session, (string) $old['id']), 'superseded', 900);
+                }
+                foreach ($besides as $other) {
+                    $also[] = [...$other, 'status' => 'superseded'];
+                    Cache::put(self::endKey($session, (string) $other['id']), 'superseded', 900);
+                }
+                $besides = [];
             }
             Cache::put(self::key($session), $record, self::TTL_SECONDS);
+            Cache::put(self::besideKey($session), $besides, self::TTL_SECONDS);
 
-            return ['claimed' => true, 'ended' => $ended];
+            return ['claimed' => true, 'ended' => $ended, 'also' => $also];
         });
     }
 
-    /** Whether [$id] is still the suggestion being written on the card (nobody has ended it). */
+    /** Whether [$id] is still being written: the card's suggestion, or one let finish beside it (nobody has ended it). */
     public function writing(AssistSession $session, string $id): bool
     {
         $record = $this->current($session);
+        if ($record !== null && $record['id'] === $id && $record['status'] === 'writing') {
+            return true;
+        }
 
-        return $record !== null && $record['id'] === $id && $record['status'] === 'writing';
+        return in_array($id, array_column($this->besides($session), 'id'), true);
+    }
+
+    /** Whether something is being written on the card now (its own answer, or one let finish beside it). */
+    public function busy(AssistSession $session): bool
+    {
+        return ($this->current($session)['status'] ?? null) === 'writing' || $this->besides($session) !== [];
     }
 
     /** Whether [$id] is on the card, finished (the draft an upgrade may replace). */
@@ -82,6 +111,13 @@ class Card
     public function finish(AssistSession $session, string $id, string $status): bool
     {
         return $this->locked($session, function () use ($session, $id, $status): bool {
+            $besides = $this->besides($session);
+            if (in_array($id, array_column($besides, 'id'), true)) {
+                // One Me was reading while a newer question came: it is done now, off the card's list.
+                Cache::put(self::besideKey($session), array_values(array_filter($besides, fn (array $r): bool => $r['id'] !== $id)), self::TTL_SECONDS);
+
+                return true;
+            }
             $record = $this->current($session);
             if ($record === null || $record['id'] !== $id || $record['status'] !== 'writing') {
                 return false;
@@ -108,6 +144,31 @@ class Card
             $ended = [...$record, 'status' => $status];
             Cache::put(self::key($session), $ended, self::TTL_SECONDS);
             Cache::put(self::endKey($session, (string) $record['id']), $status, 900);
+
+            return $ended;
+        });
+    }
+
+    /**
+     * Ends the suggestions let finish beside the card ([$id], or all of them when null) as [$status] (a cancel ends
+     * every shown one): the returned records are what the caller sends the ends for.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function endBeside(AssistSession $session, ?string $id, string $status): array
+    {
+        return $this->locked($session, function () use ($session, $id, $status): array {
+            $ended = [];
+            $kept = [];
+            foreach ($this->besides($session) as $record) {
+                if ($id === null || $record['id'] === $id) {
+                    $ended[] = [...$record, 'status' => $status];
+                    Cache::put(self::endKey($session, (string) $record['id']), $status, 900);
+                } else {
+                    $kept[] = $record;
+                }
+            }
+            Cache::put(self::besideKey($session), $kept, self::TTL_SECONDS);
 
             return $ended;
         });
@@ -149,6 +210,15 @@ class Card
     public function forget(AssistSession $session): void
     {
         Cache::forget(self::key($session));
+        Cache::forget(self::besideKey($session));
+    }
+
+    /** @return list<array<string, mixed>> the suggestions let finish beside the card */
+    private function besides(AssistSession $session): array
+    {
+        $list = Cache::get(self::besideKey($session));
+
+        return is_array($list) ? array_values(array_filter($list, 'is_array')) : [];
     }
 
     /**
@@ -169,6 +239,11 @@ class Card
     private static function key(AssistSession $session): string
     {
         return 'assist.live.card.'.$session->id;
+    }
+
+    private static function besideKey(AssistSession $session): string
+    {
+        return 'assist.live.card.beside.'.$session->id;
     }
 
     private static function endKey(AssistSession $session, string $id): string

@@ -40,6 +40,19 @@ final class Features
         'ai_notes' => ['name' => 'AI notes', 'description' => 'Project notes, memory and Ask about a project.', 'cost' => self::PAID],
     ];
 
+    /**
+     * Since V23-15 (plan CA-A10): the Call Assistant's own features a plan can leave out, kept in the plan's `features`
+     * with the others and switched in Admin › Plans' Call Assistant section. Apart from ALL: they reach the apps in the
+     * relay token and `call_assistant.features` (AssistPlans), not in the features list, the plan cards or the upgrade
+     * lines. A plan that never set one has the server's default for it (config/assist.php `plans.*.features`).
+     *
+     * @var array<string, array{name: string, description: string, cost: string}>
+     */
+    public const CALL_ASSISTANT = [
+        'screen_help' => ['name' => 'Screen help', 'description' => 'The Assistant looks at one window the person chooses, when they ask. Free tries it with its few looks a month.', 'cost' => self::PAID],
+        'project_folder' => ['name' => 'Project folder', 'description' => 'The Assistant reads a folder of the person\'s project files (Business and Personal by default).', 'cost' => self::PAID],
+    ];
+
     /** The limits a plan sets, with the plan column each one is kept in. */
     public const LIMITS = [
         'monthly_minutes' => 'monthly_minutes',

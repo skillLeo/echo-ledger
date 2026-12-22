@@ -1,10 +1,12 @@
 package com.echoledger.mobile.ui.v2.assist
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -29,18 +33,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
@@ -50,8 +59,11 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.LayoutDirection
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.AiFeedback
 import com.echoledger.mobile.ui.v2.components.EchoAnswerFeedback
@@ -77,6 +89,12 @@ import kotlinx.coroutines.delay
  * Everything else is in ⋯: New answer, Style, Explain the question in, Copy answer, Copy recording notice, and the
  * minutes left. No interview reminder (D9). Older answers fold under "Earlier answers (n)". It floats over the call, so it
  * uses the dark roles.
+ *
+ * Part 2 (V23-10): a one-click start asks the kind of call (Interview · Client meeting, the last one picked selected;
+ * Client meeting brings the recording notice to say, with Copy). Under the chips, where nothing above moves: "New
+ * question" or "Better answer ready" with Show (the answer being read is never swapped), and the plan's one line from
+ * [HintCodes] (a Go deeper on Free says what it needs, with See plans and Keep fast answers), in captions-only too.
+ * TalkBack says "New answer" and the answer once it is finished ([CardV2Speech]); focus on it reads only the answer.
  */
 @Composable
 fun V2AssistCardV2(
@@ -93,7 +111,15 @@ fun V2AssistCardV2(
     share: ShareCapture? = null,
     /** The card's first use on this phone: each chip's line shows until one is pressed ([onHelpSeen]). */
     firstUse: Boolean = false,
-    onHelpSeen: () -> Unit = {}
+    onHelpSeen: () -> Unit = {},
+    /** The kind of call picked on a one-click start's card. */
+    onMeetingType: (MeetingType) -> Unit = {},
+    /** Show on "New question" or "Better answer ready". */
+    onShowWaiting: () -> Unit = {},
+    /** Keep fast answers on the plan's line: it goes (the host also puts it away after its time). */
+    onHintSeen: () -> Unit = {},
+    /** See plans on the plan's line: the app's Plan page. */
+    onSeePlans: () -> Unit = {}
 ) {
     CompositionLocalProvider(LocalEchoV2Colors provides EchoV2Colors.Dark) {
         CardV2Body(
@@ -109,10 +135,19 @@ fun V2AssistCardV2(
             closeReport,
             share,
             firstUse,
-            onHelpSeen
+            onHelpSeen,
+            CardV2Calls(onMeetingType, onShowWaiting, onHintSeen, onSeePlans)
         )
     }
 }
+
+/** Card v2's part 2 answers (V23-10), together so the body's list stays short. */
+private class CardV2Calls(
+    val onMeetingType: (MeetingType) -> Unit,
+    val onShowWaiting: () -> Unit,
+    val onHintSeen: () -> Unit,
+    val onSeePlans: () -> Unit
+)
 
 @Composable
 private fun CardV2Body(
@@ -128,7 +163,8 @@ private fun CardV2Body(
     closeReport: Int,
     share: ShareCapture?,
     firstUse: Boolean,
-    onHelpSeen: () -> Unit
+    onHelpSeen: () -> Unit,
+    calls: CardV2Calls
 ) {
     val c = EchoV2.colors
     // One line inside the card for each chip and Help me now: all of them on first use (until one is pressed), and
@@ -177,91 +213,131 @@ private fun CardV2Body(
             .testTag(CARD_V2_TAG)
     ) {
         Column(Modifier.padding(bottom = EchoTokens.Space.s8)) {
-            Header(state, onExpand, send, onCopyConsent, { s?.let { onCopyAnswer(CardV2.plainAnswer(it.text)) } }, onHint, hasAnswer, share)
-            val large = com.echoledger.mobile.ui.v2.theme.largeText()
+            Header(
+                state,
+                onExpand,
+                send,
+                onCopyConsent,
+                { s?.let { onCopyAnswer(CardV2.plainAnswer(it.text)) } },
+                onHint,
+                hasAnswer,
+                share,
+                calls.onMeetingType
+            )
+            // A one-click start asks what kind of call it is until the first answer, once; then ⋯ keeps the question.
+            val asking = state.oneClick && !state.typeAsked && !state.ended && !state.captionsOnly
+            // The question's room stays when it goes, so the chips under it don't jump up as the first answer comes.
+            var room by remember(state.sessionId) { mutableIntStateOf(0) }
+            val roomDp = with(LocalDensity.current) { room.toDp() }
             Column(
                 Modifier
-                    .heightIn(max = if (large) EchoTokens.Space.s64 * 6 else EchoTokens.Space.s64 * 4)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s4)
-                    .testTag(CARD_V2_ANSWER_TAG),
-                verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
+                    .onSizeChanged { if (asking) room = it.height }
+                    .then(if (asking) Modifier else Modifier.heightIn(min = roomDp))
             ) {
-                state.modeChange?.let { change -> modeNote(change)?.let { Text(it, style = EchoV2.type.meta, color = c.textSecondary) } }
-                if (state.autoPaused) {
-                    Text(
-                        stringResource(R.string.v2_assist_auto_paused),
-                        style = EchoV2.type.meta,
-                        color = c.textSecondary
-                    )
+                if (asking) {
+                    TypeChooser(state.meetingType, calls.onMeetingType, onCopyConsent)
                 }
-                val question = s?.turnId?.let { state.turns[it] }
-                question?.let {
-                    Text(it, style = EchoV2.type.contentCaption.copy(textDirection = TextDirection.Content), color = c.textSecondary)
-                }
-                when {
-                    state.ended -> Text(stringResource(R.string.v2_assist_ended), style = EchoV2.type.meta, color = c.textSecondary)
-
-                    state.captionsOnly -> Unit
-
-                    // Only the answer is a live region: TalkBack says a new answer, never the notes around it.
-                    s != null && s.text.isNotBlank() -> Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) { Answer(s.text) }
-
-                    writing -> Text(stringResource(R.string.cv2_writing), style = EchoV2.type.meta, color = c.textSecondary)
-
-                    state.skipped -> Text(stringResource(R.string.cv2_no_reply), style = EchoV2.type.meta, color = c.textSecondary)
-
-                    state.problem == null -> {
-                        if (state.turns.isEmpty()) {
-                            Text(stringResource(R.string.cv2_listening), style = EchoV2.type.meta, color = c.textSecondary)
-                        }
-                        Text(stringResource(R.string.cv2_waiting), style = EchoV2.type.meta, color = c.textSecondary)
+                val large = com.echoledger.mobile.ui.v2.theme.largeText()
+                Column(
+                    Modifier
+                        .heightIn(max = if (large) EchoTokens.Space.s64 * 6 else EchoTokens.Space.s64 * 4)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s4)
+                        .testTag(CARD_V2_ANSWER_TAG),
+                    verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
+                ) {
+                    // The plan's line says it already (a V23-21 relay sends both): the mode's own note stays away.
+                    state.modeChange?.takeUnless { HintCodes.coversModeChange(state.hint) }?.let { change ->
+                        modeNote(change)?.let { Text(it, style = EchoV2.type.meta, color = c.textSecondary) }
                     }
-                }
-                problemLine(state)?.let { Text(it, style = EchoV2.type.meta, color = c.warning) }
-                // Under the answer: how it was (thumbs and Report), then the earlier answers, folded.
-                if (onFeedback != null && s != null && s.status == SuggestionStatus.Done && s.text.isNotBlank()) {
-                    EchoAnswerFeedback(
-                        s.id,
-                        onSend = { onFeedback(assistReport(state, s, it)) },
-                        reportInset = EchoTokens.Space.s8,
-                        closeRequests = closeReport,
-                        onReporting = onReporting
-                    )
-                }
-                if (older.isNotEmpty()) {
-                    val words = stringResource(R.string.cv2_earlier, older.size)
-                    val foldState = stringResource(if (earlier) R.string.cv2_open else R.string.cv2_closed)
-                    Row(
-                        Modifier
-                            .clickable(role = Role.Button) { earlier = !earlier }
-                            .padding(vertical = EchoTokens.Space.s8)
-                            .semantics(mergeDescendants = true) { stateDescription = foldState },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // The arrow points along the reading direction (it mirrors in Urdu), down while open.
-                        Icon(
-                            if (earlier) EchoIcons.Expand else EchoIcons.Unfold,
-                            null,
-                            Modifier.size(EchoTokens.Icon.sm),
-                            tint = c.textSecondary
+                    if (state.autoPaused) {
+                        Text(
+                            stringResource(R.string.v2_assist_auto_paused),
+                            style = EchoV2.type.meta,
+                            color = c.textSecondary
                         )
-                        Text(words, style = EchoV2.type.label, color = c.textSecondary)
                     }
-                    if (earlier) {
-                        older.forEach { o ->
-                            Text(
-                                keyed(CardV2.answerLines(o.text).joinToString(" ") { it.text }, c.accentText),
-                                style = EchoV2.type.meta.copy(textDirection = TextDirection.Content),
-                                color = c.textSecondary
+                    val question = s?.turnId?.let { state.turns[it] }
+                    question?.let {
+                        Text(
+                            CardV2.plainAnswer(it),
+                            style = EchoV2.type.contentCaption.copy(textDirection = TextDirection.Content),
+                            color = c.textSecondary
+                        )
+                    }
+                    when {
+                        state.ended -> Text(stringResource(R.string.v2_assist_ended), style = EchoV2.type.meta, color = c.textSecondary)
+
+                        state.captionsOnly -> Unit
+
+                        // TalkBack says each answer once, when it is finished ("New answer: …", [SaysNewAnswer]), never word
+                        // by word as it comes and never the notes around it; focus on it reads the answer alone.
+                        s != null && s.text.isNotBlank() -> {
+                            SaysNewAnswer(s)
+                            Column(Modifier.testTag(CARD_V2_SAID_TAG).semantics(mergeDescendants = true) {}) { Answer(s.text) }
+                        }
+
+                        writing -> Text(stringResource(R.string.cv2_writing), style = EchoV2.type.meta, color = c.textSecondary)
+
+                        state.skipped -> Text(stringResource(R.string.cv2_no_reply), style = EchoV2.type.meta, color = c.textSecondary)
+
+                        state.problem == null -> {
+                            if (state.turns.isEmpty()) {
+                                Text(stringResource(R.string.cv2_listening), style = EchoV2.type.meta, color = c.textSecondary)
+                            }
+                            Text(stringResource(R.string.cv2_waiting), style = EchoV2.type.meta, color = c.textSecondary)
+                        }
+                    }
+                    problemLine(state)?.let { Text(it, style = EchoV2.type.meta, color = c.warning) }
+                    // Under the answer: how it was (thumbs and Report), then the earlier answers, folded.
+                    if (onFeedback != null && s != null && s.status == SuggestionStatus.Done && s.text.isNotBlank()) {
+                        EchoAnswerFeedback(
+                            s.id,
+                            onSend = { onFeedback(assistReport(state, s, it)) },
+                            reportInset = EchoTokens.Space.s8,
+                            closeRequests = closeReport,
+                            onReporting = onReporting
+                        )
+                    }
+                    if (older.isNotEmpty()) {
+                        val words = stringResource(R.string.cv2_earlier, older.size)
+                        val foldState = stringResource(if (earlier) R.string.cv2_open else R.string.cv2_closed)
+                        Row(
+                            Modifier
+                                .clickable(role = Role.Button) { earlier = !earlier }
+                                .padding(vertical = EchoTokens.Space.s8)
+                                .semantics(mergeDescendants = true) { stateDescription = foldState },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // The arrow points along the reading direction (it mirrors in Urdu), down while open.
+                            Icon(
+                                if (earlier) EchoIcons.Expand else EchoIcons.Unfold,
+                                null,
+                                Modifier.size(EchoTokens.Icon.sm),
+                                tint = c.textSecondary
                             )
+                            Text(words, style = EchoV2.type.label, color = c.textSecondary)
+                        }
+                        if (earlier) {
+                            older.forEach { o ->
+                                Text(
+                                    keyed(CardV2.answerLines(o.text).joinToString(" ") { it.text }, c.accentText),
+                                    style = EchoV2.type.meta.copy(textDirection = TextDirection.Content),
+                                    color = c.textSecondary
+                                )
+                            }
                         }
                     }
                 }
             }
-            if (!state.captionsOnly && !state.ended) {
+            val live = !state.captionsOnly && !state.ended
+            if (live) {
                 // The chips wrap on a narrow phone; Help me now keeps its own slot at the end, in every state.
-                Row(Modifier.padding(horizontal = EchoTokens.Space.s8).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.padding(horizontal = EchoTokens.Space.s8).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     FlowRow(
                         Modifier.weight(1f),
                         horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4),
@@ -292,6 +368,12 @@ private fun CardV2Body(
                         modifier = Modifier.testTag(CARD_V2_HELP_TAG)
                     ) { send(SendKind.HelpNow) }
                 }
+                // Under the chips, so nothing above them moves: the waiting answer's bar, then the plan's line.
+                WaitingBar(state, calls.onShowWaiting)
+            }
+            // In captions-only too: the minutes line comes just before it, and is the card's reason for it.
+            PlanLine(state.hint, calls.onHintSeen, calls.onSeePlans)
+            if (live) {
                 val lines = when {
                     held != null -> listOf(held!!)
 
@@ -304,13 +386,23 @@ private fun CardV2Body(
 
                     else -> emptyList()
                 }
-                if (lines.isNotEmpty()) {
-                    Column(
-                        Modifier.padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s4).testTag(CARD_V2_CHIP_HELP_TAG),
-                        verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s2)
-                    ) {
-                        lines.forEach { Text(stringResource(it), style = EchoV2.type.meta, color = c.textSecondary) }
-                    }
+                // Always there (empty when no line shows), so TalkBack says a line that comes as it comes.
+                Column(
+                    Modifier
+                        .then(
+                            if (lines.isNotEmpty()) {
+                                Modifier.padding(
+                                    horizontal = EchoTokens.Space.s16,
+                                    vertical = EchoTokens.Space.s4
+                                ).testTag(CARD_V2_CHIP_HELP_TAG)
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s2)
+                ) {
+                    lines.forEach { Text(stringResource(it), style = EchoV2.type.meta, color = c.textSecondary) }
                 }
             }
             if (share != null) {
@@ -338,7 +430,8 @@ private fun Header(
     onCopyAnswer: () -> Unit,
     onHint: (HintLevel) -> Unit,
     hasAnswer: Boolean,
-    share: ShareCapture?
+    share: ShareCapture?,
+    onMeetingType: (MeetingType) -> Unit
 ) {
     val c = EchoV2.colors
     var menu by remember { mutableStateOf<String?>(null) }
@@ -382,6 +475,24 @@ private fun Header(
                         }
                     }
 
+                    "type" -> {
+                        CardV2.TYPES.forEach { (type, words) ->
+                            val chosen = state.meetingType == type
+                            DropdownMenuItem(
+                                text = { Text(stringResource(words)) },
+                                onClick = { pick { onMeetingType(type) } },
+                                leadingIcon = {
+                                    if (chosen) {
+                                        Icon(EchoIcons.Check, null, Modifier.size(EchoTokens.Icon.md))
+                                    } else {
+                                        Box(Modifier.size(EchoTokens.Icon.md))
+                                    }
+                                },
+                                modifier = Modifier.semantics { selected = chosen }
+                            )
+                        }
+                    }
+
                     "explain" -> {
                         listOf(
                             SendKind.Translate to R.string.cv2_urdu,
@@ -405,6 +516,14 @@ private fun Header(
                             enabled = live,
                             onClick = { menu = "style" }
                         )
+                        // A one-click start's kind of call, changed after its first answer.
+                        if (state.oneClick && live) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.cv2_type_label)) },
+                                trailingIcon = { Icon(EchoIcons.Next, null, Modifier.size(EchoTokens.Icon.md)) },
+                                onClick = { menu = "type" }
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.cv2_explain)) },
                             trailingIcon = { Icon(EchoIcons.Next, null, Modifier.size(EchoTokens.Icon.md)) },
@@ -452,6 +571,7 @@ private fun CardChip(
 ) {
     val c = EchoV2.colors
     val shape = RoundedCornerShape(EchoTokens.Component.cardRadius / 2)
+    // A chip waiting for an answer still says what it does on a long-press: only its press is off (and it says so).
     Box(
         modifier
             .heightIn(min = EchoTokens.Layout.controlTouchMin)
@@ -464,13 +584,16 @@ private fun CardChip(
                 }
             )
             .combinedClickable(
-                enabled = enabled,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = if (enabled) LocalIndication.current else null,
                 role = Role.Button,
                 onLongClickLabel = stringResource(R.string.cv2_show_help),
                 onLongClick = onLongClick,
-                onClick = onClick
+                onClick = { if (enabled) onClick() }
             )
-            .padding(horizontal = EchoTokens.Space.s16),
+            .semantics { if (!enabled) disabled() }
+            // Narrow sides, so the three chips share one row beside Help me now on a phone.
+            .padding(horizontal = EchoTokens.Space.s8),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -482,6 +605,177 @@ private fun CardChip(
                 else -> c.textPrimary
             }
         )
+    }
+}
+
+/**
+ * A one-click start's question (V23-10): Interview · Client meeting, the last one picked selected. Client meeting brings
+ * the recording notice to say, with Copy; Interview has no line (D9).
+ */
+@Composable
+private fun TypeChooser(chosen: MeetingType?, onPick: (MeetingType) -> Unit, onCopyConsent: () -> Unit) {
+    val c = EchoV2.colors
+    val label = stringResource(R.string.cv2_type_label)
+    Column(
+        Modifier.padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s4).testTag(CARD_V2_TYPE_TAG),
+        verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
+    ) {
+        Text(label, style = EchoV2.type.caption, color = c.textSecondary)
+        val shape = RoundedCornerShape(EchoTokens.Component.cardRadius / 2)
+        // The label above names the group: the row itself says nothing more.
+        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
+            CardV2.TYPES.forEach { (type, words) ->
+                val on = chosen == type
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .heightIn(min = EchoTokens.Layout.controlTouchMin)
+                        .clip(shape)
+                        .background(if (on) c.accentSoft else c.clear, shape)
+                        .border(EchoTokens.Border.hairline, if (on) c.accent else c.borderDefault, shape)
+                        .selectable(selected = on, role = Role.RadioButton) { onPick(type) }
+                        // A long name wraps to two lines at large text, never shortened (D4's names).
+                        .padding(horizontal = EchoTokens.Space.s8, vertical = EchoTokens.Space.s4),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        stringResource(words),
+                        style = EchoV2.type.label,
+                        color = if (on) c.accentText else c.textPrimary,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+        if (chosen != null && chosen != MeetingType.Interview) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.v2_assist_consent_label),
+                    style = EchoV2.type.caption,
+                    color = c.textSecondary,
+                    modifier = Modifier.weight(1f)
+                )
+                EchoButton(stringResource(R.string.v2_assist_copy), onCopyConsent, kind = EchoButtonKind.Quiet)
+            }
+            // The sentence to say is English in every language: laid out left to right as a whole, so on an Urdu
+            // screen its "?" stays at the end of the last line.
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Text(
+                    stringResource(R.string.v2_assist_consent),
+                    style = EchoV2.type.metaLatin.copy(textDirection = TextDirection.Ltr),
+                    color = c.textPrimary,
+                    textAlign = TextAlign.Left,
+                    modifier = Modifier.fillMaxWidth().testTag(CARD_V2_CONSENT_TAG)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * "New question: …" or "Better answer ready", with Show: the answer being read stays until the person asks for the
+ * other (a new question's wins when both wait; Show on it leaves the better answer of the old one behind).
+ */
+@Composable
+private fun WaitingBar(state: CardState, onShow: () -> Unit) {
+    val c = EchoV2.colors
+    val asked = state.newQuestion
+    val words = when {
+        asked != null -> (asked.turnId ?: state.waitingTurn)?.let { state.turns[it] }?.let(CardV2::plainAnswer)?.takeIf { it.isNotBlank() }
+            ?.let { stringResource(R.string.cv2_new_question, it.replace('\n', ' ')) }
+            ?: stringResource(R.string.cv2_new_question_plain)
+
+        state.betterOffer != null -> stringResource(R.string.cv2_better_ready)
+
+        else -> return
+    }
+    val shape = RoundedCornerShape(EchoTokens.Component.cardRadius / 2)
+    Row(
+        Modifier
+            .padding(horizontal = EchoTokens.Space.s8, vertical = EchoTokens.Space.s4)
+            .fillMaxWidth()
+            .heightIn(min = EchoTokens.Layout.controlTouchMin)
+            .background(c.accentSoft, shape)
+            .testTag(CARD_V2_WAITING_TAG),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            words,
+            style = EchoV2.type.meta.copy(textDirection = TextDirection.Content),
+            color = c.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = EchoTokens.Space.s12)
+                .semantics { liveRegion = LiveRegionMode.Polite }
+        )
+        EchoButton(stringResource(R.string.cv2_show), onShow, kind = EchoButtonKind.Quiet)
+    }
+}
+
+/**
+ * The plan's one line (V23-10, [HintCodes]): plain words in the card's quiet colour, never a warning (D9), until the
+ * host puts it away ([HintCodes.LINE_MS] from when it came); See plans when a bigger plan is the answer, and Keep fast
+ * answers on Go deeper's upgrade line ([onSeen]: it goes). An unknown code shows nothing.
+ */
+@Composable
+private fun PlanLine(hint: CardHint?, onSeen: () -> Unit, onSeePlans: () -> Unit) {
+    val c = EchoV2.colors
+    val words = hint?.let { HintCodes.words(it) }
+    Row(
+        Modifier
+            .then(
+                if (words != null) {
+                    Modifier.padding(start = EchoTokens.Space.s16, end = EchoTokens.Space.s8).fillMaxWidth().testTag(CARD_V2_PLAN_TAG)
+                } else {
+                    Modifier
+                }
+            )
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (hint == null || words == null) return@Row
+        if (HintCodes.keepFast(hint)) {
+            // Go deeper's upgrade line: its words, then [See plans] [Keep fast answers] at the end (7.8).
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(words), style = EchoV2.type.meta, color = c.textSecondary)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    EchoButton(stringResource(R.string.cv2_see_plans), onSeePlans, kind = EchoButtonKind.Quiet)
+                    EchoButton(stringResource(R.string.cv2_keep_fast), onSeen, kind = EchoButtonKind.Quiet)
+                }
+            }
+        } else {
+            Text(stringResource(words), style = EchoV2.type.meta, color = c.textSecondary, modifier = Modifier.weight(1f))
+            if (HintCodes.seePlans(hint)) EchoButton(stringResource(R.string.cv2_see_plans), onSeePlans, kind = EchoButtonKind.Quiet)
+        }
+    }
+}
+
+/**
+ * Says "New answer: …" once when the answer on the card is finished (never word by word as it comes). An answer already
+ * finished when the card opens is not said again.
+ */
+@Composable
+private fun SaysNewAnswer(s: Suggestion) {
+    val view = LocalView.current
+    val done = s.status == SuggestionStatus.Done
+    val words = stringResource(R.string.cv2_new_answer_said, CardV2.plainAnswer(s.text).replace('\n', ' '))
+    var said by remember { mutableStateOf(s.id.takeIf { done }) }
+    LaunchedEffect(s.id, done) {
+        if (done && said != s.id) {
+            said = s.id
+            CardV2Speech.say(view, words)
+        }
+    }
+}
+
+/** How card v2 speaks to TalkBack (a test listens in). */
+object CardV2Speech {
+    @androidx.annotation.VisibleForTesting
+    var say: (android.view.View, String) -> Unit = { view, words ->
+        @Suppress("DEPRECATION")
+        view.announceForAccessibility(words)
     }
 }
 
@@ -551,11 +845,20 @@ object CardV2 {
     const val PREFS = "card_v2"
     const val HELP_SEEN = "help_seen"
 
+    /** The kind of call last picked on the card (a one-click start begins with it). */
+    const val LAST_TYPE = "last_meeting_type"
+
     /** Card v2's three styles, as the relay names them: Professional is the full answer. */
     val STYLES: List<Pair<HintLevel, Int>> = listOf(
         HintLevel.Natural to R.string.cv2_style_natural,
         HintLevel.Keywords to R.string.cv2_style_keywords,
         HintLevel.Full to R.string.cv2_style_professional
+    )
+
+    /** The kinds of call a one-click start asks about, as the owner's D4 and the Assistant page name and order them. */
+    val TYPES: List<Pair<MeetingType, Int>> = listOf(
+        MeetingType.ExistingClient to R.string.cv2_type_client,
+        MeetingType.Interview to R.string.cv2_type_interview
     )
 
     data class Chips(val shorter: Boolean, val detailed: Boolean, val deeper: Boolean)
@@ -615,3 +918,8 @@ const val CARD_V2_TAG = "assist-card-v2"
 const val CARD_V2_ANSWER_TAG = "assist-card-v2-answer"
 const val CARD_V2_HELP_TAG = "assist-card-v2-help"
 const val CARD_V2_CHIP_HELP_TAG = "assist-card-v2-chip-help"
+const val CARD_V2_SAID_TAG = "assist-card-v2-said"
+const val CARD_V2_TYPE_TAG = "assist-card-v2-type"
+const val CARD_V2_CONSENT_TAG = "assist-card-v2-consent"
+const val CARD_V2_WAITING_TAG = "assist-card-v2-waiting"
+const val CARD_V2_PLAN_TAG = "assist-card-v2-plan"

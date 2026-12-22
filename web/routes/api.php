@@ -448,4 +448,6 @@ Route::middleware(['throttle:assist-relay', VerifyAssistRelay::class])->prefix('
     Route::post('suggestions', [InternalAssistController::class, 'suggestions'])->name('api.internal.assist.suggestions');
     Route::post('facts', [InternalAssistController::class, 'facts'])->name('api.internal.assist.facts');
     Route::post('summary', [InternalAssistController::class, 'summary'])->name('api.internal.assist.summary');
+    // Since V23-15: seconds lost to our own failures, which the month's time leaves out.
+    Route::post('uncharged', [InternalAssistController::class, 'uncharged'])->name('api.internal.assist.uncharged');
 });

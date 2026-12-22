@@ -189,7 +189,8 @@ internal fun assistReport(state: CardState, on: Suggestion, verdict: AnswerVerdi
     rating = verdict.rating,
     reason = verdict.reason,
     note = verdict.note,
-    excerpt = on.text.takeIf { verdict.reason != null }
+    // The words as they were read: card v2's key-word marks are never part of them.
+    excerpt = on.text.takeIf { verdict.reason != null }?.replace("⟦", "")?.replace("⟧", "")
 )
 
 /**

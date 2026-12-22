@@ -46,7 +46,7 @@ final class AssistBudget
             return AssistUsage::query()->create([
                 'assist_session_id' => $session->id, 'workspace_id' => $session->workspace_id, 'user_id' => $session->user_id,
                 'suggestion_id' => $id, 'provider' => (string) config("assist.models.{$model}.provider", 'anthropic'), 'model' => $model,
-                'mode' => $mode ?? $session->mode, 'plan' => $session->plan ?? $this->plans->for($session->workspace_id)['key'],
+                'mode' => $mode ?? $session->mode, 'plan' => $session->plan ?? $this->plans->for($session->workspace_id, $session->user_id)['key'],
                 'kind' => $kind, 'trigger' => $kind, 'outcome' => self::PENDING, 'estimated' => true,
                 'cost_usd' => round($cents / 100, 6), 'occurred_at' => now(),
             ]);
@@ -86,12 +86,15 @@ final class AssistBudget
      * an attempt given up for the fallback), and is counted in the month's usage ledger. [$costUsd] is the sum, priced
      * by the caller from the catalog; [$model] is the model that answered.
      *
+     * [$marks] are the record's route, Go deeper units, refusal category and error code, when it has them (V23-31).
+     *
      * @param  array{input: int, cached: int, written: int, output: int}  $tokens
      * @param  array<string, float|null>|null  $latency
+     * @param  array{route?: string, deeper_units?: float, refusal?: string, error?: string}  $marks
      */
-    public function settleCall(AssistUsage $reservation, string $model, array $tokens, float $costUsd, bool $estimated, string $outcome, bool $fallback = false, ?array $latency = null): void
+    public function settleCall(AssistUsage $reservation, string $model, array $tokens, float $costUsd, bool $estimated, string $outcome, bool $fallback = false, ?array $latency = null, array $marks = []): void
     {
-        DB::transaction(function () use ($reservation, $model, $tokens, $costUsd, $estimated, $outcome, $fallback, $latency): void {
+        DB::transaction(function () use ($reservation, $model, $tokens, $costUsd, $estimated, $outcome, $fallback, $latency, $marks): void {
             $reservation = AssistUsage::query()->whereKey($reservation->id)->lockForUpdate()->first();
             if (! $reservation instanceof AssistUsage || $reservation->outcome !== self::PENDING) {
                 return;
@@ -101,6 +104,9 @@ final class AssistBudget
                 'estimated' => $estimated, 'fallback' => $fallback, 'latency' => $latency !== null ? array_filter($latency, 'is_numeric') : null,
                 'input_tokens' => $tokens['input'], 'cached_tokens' => $tokens['cached'], 'written_tokens' => $tokens['written'], 'output_tokens' => $tokens['output'],
                 'cost_usd' => round($costUsd, 6),
+                // Go deeper's units come with the marks (SuggestionEngine::marks(), from its first words, whatever the
+                // outcome); without them the reservation's stay as they are.
+                ...array_intersect_key($marks, array_flip(['route', 'deeper_units', 'refusal', 'error'])),
             ])->save();
             $session = AssistSession::query()->withoutGlobalScopes()->withTrashed()->findOrFail($reservation->assist_session_id);
             InternalAssistController::ledger($session, [

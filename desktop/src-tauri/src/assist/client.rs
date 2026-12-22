@@ -258,6 +258,8 @@ pub fn nodelay(socket: &Socket) -> bool {
 pub struct AssistHandle {
     outgoing: mpsc::UnboundedSender<ClientMessage>,
     stop: Arc<watch::Sender<bool>>,
+    /// HTTP mode ([`super::http`]): every message is posted to the server, so a picture never goes.
+    http: bool,
 }
 
 impl std::fmt::Debug for AssistHandle {
@@ -281,13 +283,18 @@ impl AssistHandle {
     pub fn is_running(&self) -> bool {
         !self.outgoing.is_closed()
     }
+
+    /// Whether the session runs in HTTP mode, where screen help sends nothing.
+    pub fn over_http(&self) -> bool {
+        self.http
+    }
 }
 
 /// Starts a session's connection task. `on_event` hears everything; it ends with exactly one `Ended`.
 impl AssistHandle {
     /// A handle on another transport's task ([`super::http`]): the messages it takes, and its stop.
     pub(crate) fn from_parts(outgoing: mpsc::UnboundedSender<ClientMessage>, stop: watch::Sender<bool>) -> Self {
-        AssistHandle { outgoing, stop: Arc::new(stop) }
+        AssistHandle { outgoing, stop: Arc::new(stop), http: true }
     }
 }
 
@@ -295,7 +302,7 @@ pub fn spawn(grant: RelayGrant, refresh: Refresh, policy: Policy, on_event: impl
     let (outgoing, rx) = mpsc::unbounded_channel();
     let (stop, stopped) = watch::channel(false);
     tokio::spawn(run(grant, refresh, policy, rx, stopped, Arc::new(on_event)));
-    AssistHandle { outgoing, stop: Arc::new(stop) }
+    AssistHandle { outgoing, stop: Arc::new(stop), http: false }
 }
 
 /// How one connection ended, and whether the relay said `ready` on it.

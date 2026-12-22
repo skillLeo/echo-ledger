@@ -49,6 +49,9 @@ use Illuminate\Support\Carbon;
  * @property bool $addons_allowed since STO-B: whether people on the plan may buy storage add-ons
  * @property int $full_device_days since STO-B: days a device keeps new calls while the account is full (0 = off, 1 to 14)
  * @property int|null $screen_looks since CA-A10: screen help's pictures a month per person (null = config/assist.php's)
+ * @property int|null $prep_builds since V23-15: Get ready builds a month per person (null = config/assist.php's)
+ * @property int|null $deeper_units since V23-15: Go deeper units a month per person (null = config/assist.php's)
+ * @property string|null $prep_usd since V23-15: preparing's money a month per person, US$ (null = config/assist_prep.php's)
  */
 class Plan extends Model
 {
@@ -118,6 +121,8 @@ class Plan extends Model
         'assist_minutes', 'assist_usd', 'practice_minutes', 'practice_usd',
         // Since CA-A10: screen help's looks a month per person; empty is config/assist.php's value.
         'screen_looks',
+        // Since V23-15: Get ready builds and Go deeper units a month per person, and preparing's money (US$).
+        'prep_builds', 'deeper_units', 'prep_usd',
         // Since STO-B (docs/PLAN_STORAGE.md §6): storage add-ons and the device's safety net when full.
         'addons_allowed', 'full_device_days'];
 
@@ -248,6 +253,17 @@ class Plan extends Model
         return ! is_array($features) || ($features[$feature] ?? true) !== false;
     }
 
+    /**
+     * Since V23-15: one of the Call Assistant's features (Features::CALL_ASSISTANT) as the plan set it in Admin › Plans,
+     * or [$default] (the server's, config/assist.php) when it never did.
+     */
+    public function assistFeature(string $feature, bool $default): bool
+    {
+        $value = is_array($this->features) ? ($this->features[$feature] ?? null) : null;
+
+        return is_bool($value) ? $value : $default;
+    }
+
     /** @return array<string, bool> every feature a plan can leave out, on or off */
     public function featureMap(): array
     {
@@ -304,7 +320,7 @@ class Plan extends Model
             'max_file_minutes' => 'integer', 'uploads_per_day' => 'integer', 'engines' => 'array', 'retention_from' => 'datetime',
             'max_retention_days' => 'integer', 'default_retention_days' => 'integer', 'never_delete_allowed' => 'boolean',
             'archived_at' => 'datetime', 'price_amount' => 'decimal:2', 'price_pkr' => 'integer',
-            'assist_minutes' => 'integer', 'assist_usd' => 'decimal:2', 'practice_minutes' => 'integer', 'practice_usd' => 'decimal:2', 'screen_looks' => 'integer',
+            'assist_minutes' => 'integer', 'assist_usd' => 'decimal:2', 'practice_minutes' => 'integer', 'practice_usd' => 'decimal:2', 'screen_looks' => 'integer', 'prep_builds' => 'integer', 'deeper_units' => 'integer', 'prep_usd' => 'decimal:2',
             'addons_allowed' => 'boolean', 'full_device_days' => 'integer',
         ];
     }

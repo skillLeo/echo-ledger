@@ -206,9 +206,12 @@ class AssistCardTest {
                 File(System.getProperty("screenshots.dir") ?: "../../docs/design/screens").parentFile!!.parentFile,
                 "v2/assist-card-sequences.json"
             )
-        val sequences = Json.parseToJsonElement(file.readText()).jsonObject["sequences"]!!.jsonArray
-        assertTrue(sequences.size >= 16)
-        for (sequence in sequences) {
+        val all = Json.parseToJsonElement(file.readText()).jsonObject
+        assertTrue(all["sequences"]!!.jsonArray.size >= 16)
+        // Since V23-10 part 2 the phone also plays the prepared answer, the opening and better_ready (pack 2.1).
+        val prep = all["prep_sequences"]!!.jsonArray
+        assertTrue(prep.size >= 3)
+        for (sequence in all["sequences"]!!.jsonArray + prep) {
             val name = sequence.jsonObject["name"]!!.jsonPrimitive.content
             var state = CardState()
             sequence.jsonObject["steps"]!!.jsonArray.forEachIndexed { i, step ->
@@ -247,7 +250,8 @@ class AssistCardTest {
             "suggestion_start" -> SuggestionStart(
                 str("suggestion_id")!!,
                 str("turn_id"),
-                SuggestionKind.valueOf(camel(str("kind")!!)),
+                // A kind this card has no button for (prepared, opening) is an answer, as the core reads it.
+                SuggestionKind.entries.firstOrNull { it.name == camel(str("kind")!!) } ?: SuggestionKind.Answer,
                 speculative = bool("speculative"),
                 replaces = str("replaces"),
                 mode = LiveMode.from(str("mode")),
@@ -261,6 +265,14 @@ class AssistCardTest {
             "skip" -> Skip(str("suggestion_id"), str("turn_id"))
 
             "error" -> Error(str("code")!!, str("message").orEmpty(), bool("retry"), str("suggestion_id"), bool("fatal"))
+
+            "better_ready" -> AssistMessage.BetterReady(str("suggestion_id")!!, str("for_suggestion")!!, str("text")!!)
+
+            "new_question" -> AssistMessage.NewQuestion(str("suggestion_id")!!, str("turn_id"))
+
+            "upgrade_hint" -> AssistMessage.UpgradeHint(str("code")!!, str("tier"), str("feature"))
+
+            "notice" -> AssistMessage.Notice(str("code")!!)
 
             else -> error("No such message in the sequences: ${str("type")}")
         }
@@ -429,5 +441,195 @@ class AssistCardTest {
         assertEquals("Shall I send the quote?", p.sayNext)
         assertEquals("Urdu" to "وہ ریٹ پوچھ رہے ہیں", p.language)
         assertEquals(listOf("Yes, " to false, "4,200" to true, " holds." to false), SuggestionText.boldParts(p.first))
+    }
+
+    @Test
+    fun thePlansLinesComeFromCodesAndAGoDeeperRefusedIsALineNotAProblem() {
+        val answered = play(ready, start("s-1"), Token("s-1", "We ship weekly."), SuggestionEnd("s-1", EndStatus.Done))
+        val locked = AssistCard.reduce(answered, AssistMessage.UpgradeHint("tier_locked", "standard", null))
+        assertEquals("tier_locked", locked.hint?.code)
+        assertEquals("standard", locked.hint?.tier)
+        assertEquals("the relay answered the Go deeper: the chips open again", answered.replies + 1, locked.replies)
+        assertEquals("the answer on the card stays", "We ship weekly.", locked.shown?.text)
+        // The same line again is a new line (its 8 s start again).
+        val again = AssistCard.reduce(locked, AssistMessage.UpgradeHint("tier_locked", "standard", null))
+        assertTrue(again.hint!!.serial > locked.hint!!.serial)
+        // In the grace a Go deeper is refused with an error: a line, never a problem.
+        val grace = AssistCard.reduce(answered, Error("deeper_unavailable_in_grace", "x", false, null, false))
+        assertEquals("deeper_unavailable_in_grace", grace.hint?.code)
+        assertNull(grace.problem)
+        assertEquals("budget_light", AssistCard.reduce(answered, AssistMessage.Notice("budget_light")).hint?.code)
+        assertNull(AssistCard.reduce(locked, AssistMessage.HintSeen).hint)
+    }
+
+    @Test
+    fun aBetterAnswerIsOfferedOnlyForTheAnswerOnTheCardAndNeverSwappedIn() {
+        val answered = play(ready, start("s-1"), Token("s-1", "About 40 shops."), SuggestionEnd("s-1", EndStatus.Done))
+        val offered = AssistCard.reduce(answered, AssistMessage.BetterReady("s-2", "s-1", "About forty shops, every week."))
+        assertEquals("s-1", offered.shownId)
+        assertEquals("s-2", offered.betterOffer?.suggestionId)
+        // Show: the better one on the card, the one before among the earlier answers.
+        val shown = AssistCard.reduce(offered, AssistMessage.ShowWaiting)
+        assertEquals("s-2", shown.shownId)
+        assertEquals("About forty shops, every week.", shown.shown?.text)
+        assertEquals(SuggestionStatus.Done, shown.shown?.status)
+        assertEquals("About 40 shops.", shown.suggestions.first { it.id == "s-1" }.text)
+        assertNull(shown.betterOffer)
+        // For an answer no longer on the card: dropped, and an offer whose answer left the card goes with it.
+        assertNull(AssistCard.reduce(answered, AssistMessage.BetterReady("s-9", "s-0", "Old")).betterOffer)
+        val moved = play(start("s-3", turn = "t-2"), from = offered)
+        assertNull(moved.betterOffer)
+    }
+
+    @Test
+    fun aNewQuestionWaitsOffTheCardWhileTheAnswerIsReadUntilShow() {
+        // Card v2 has the bar with Show.
+        val reading =
+            play(
+                ready,
+                start("s-1"),
+                Token("s-1", "We ship weekly."),
+                SuggestionEnd("s-1", EndStatus.Done),
+                from = CardState(cardV2 = true)
+            )
+        val asked = play(
+            AssistMessage.Turn("o-13", other = true, text = "And the price?", final = true),
+            AssistMessage.NewQuestion("s-2", "o-13"),
+            start("s-2", turn = "o-13"),
+            Token("s-2", "It is 40 dollars."),
+            from = reading
+        )
+        assertEquals("what is being read stays", "s-1", asked.shownId)
+        assertEquals("s-2", asked.newQuestion?.id)
+        assertEquals("o-13", asked.waitingTurn)
+        val shown = AssistCard.reduce(asked, AssistMessage.ShowWaiting)
+        assertEquals("s-2", shown.shownId)
+        assertNull(shown.newQuestion)
+        // A waiting answer that goes without words takes its bar with it.
+        val gone = play(
+            AssistMessage.NewQuestion("s-2", "o-13"),
+            start("s-2", turn = "o-13"),
+            SuggestionEnd("s-2", EndStatus.Cancelled),
+            from = reading
+        )
+        assertNull(gone.newQuestion)
+        assertNull(gone.waitingId)
+        // With nothing on the card to read, the new answer takes it at once.
+        val empty = play(ready, AssistMessage.NewQuestion("s-1", "t-1"), start("s-1"), from = CardState(cardV2 = true))
+        assertEquals("s-1", empty.shownId)
+        assertNull(empty.newQuestion)
+        // A better answer for the one being read and a new question both wait: the card shows the new question's bar,
+        // so Show opens the new question, and the better answer of the old one goes with it.
+        val both = AssistCard.reduce(asked, AssistMessage.BetterReady("s-3", "s-1", "We ship every Monday."))
+        assertEquals("s-3", both.betterOffer?.suggestionId)
+        val opened = AssistCard.reduce(both, AssistMessage.ShowWaiting)
+        assertEquals("s-2", opened.shownId)
+        assertNull(opened.betterOffer)
+        assertNull(opened.better)
+    }
+
+    /** The old card (flag off) has no Show: a new question's answer takes the card as it starts, as before part 2. */
+    @Test
+    fun onTheOldCardANewQuestionsAnswerTakesTheCardAsItStarts() {
+        val reading = play(ready, start("s-1"), Token("s-1", "We ship weekly."), SuggestionEnd("s-1", EndStatus.Done))
+        val asked = play(AssistMessage.NewQuestion("s-2", "o-13"), start("s-2", turn = "o-13"), Token("s-2", "40 dollars."), from = reading)
+        assertEquals("s-2", asked.shownId)
+        assertEquals("40 dollars.", asked.shown?.text)
+        assertNull(asked.waitingId)
+        assertNull(asked.newQuestion)
+        // A session whose answers come marked is drawn on card v2 with the flag off too: there it waits.
+        val marked = play(ready.copy(keyWords = true), start("s-1"), Token("s-1", "We ship weekly."), SuggestionEnd("s-1", EndStatus.Done))
+        assertEquals("s-1", play(AssistMessage.NewQuestion("s-2", "o-13"), start("s-2", turn = "o-13"), from = marked).shownId)
+    }
+
+    /** PROTOCOL.md `new_question`: the card keeps what I'm reading and shows the new one when I stop. */
+    @Test
+    fun whenThePersonStopsSpeakingTheWaitingNewQuestionTakesTheCard() {
+        val reading =
+            play(
+                ready,
+                start("s-1"),
+                Token("s-1", "We ship weekly."),
+                SuggestionEnd("s-1", EndStatus.Done),
+                from = CardState(cardV2 = true)
+            )
+        val asked = play(AssistMessage.NewQuestion("s-2", "o-13"), start("s-2", turn = "o-13"), Token("s-2", "40 dollars."), from = reading)
+        assertEquals("s-1", asked.shownId)
+        val stopped = AssistCard.reduce(asked, AssistMessage.MeStopped)
+        assertEquals("s-2", stopped.shownId)
+        assertNull(stopped.waitingId)
+        // Nothing waiting: stopping changes nothing; a better answer still waits for Show (never swapped in).
+        assertEquals(reading, AssistCard.reduce(reading, AssistMessage.MeStopped))
+        val better = AssistCard.reduce(reading, AssistMessage.BetterReady("s-3", "s-1", "Every Monday."))
+        assertEquals("s-1", AssistCard.reduce(better, AssistMessage.MeStopped).shownId)
+    }
+
+    /** A new question's answer still being written when the connection dropped is cleared, and its bar with it. */
+    @Test
+    fun aResumedReadyOrALostStreamTakesAWaitingAnswerStillBeingWritten() {
+        val reading =
+            play(
+                ready,
+                start("s-1"),
+                Token("s-1", "We ship weekly."),
+                SuggestionEnd("s-1", EndStatus.Done),
+                from = CardState(cardV2 = true)
+            )
+        val asked = play(AssistMessage.NewQuestion("s-2", "o-13"), start("s-2", turn = "o-13"), Token("s-2", "40"), from = reading)
+        for (gone in listOf(ready.copy(resumed = true), AssistMessage.Lost(setOf("s-2")))) {
+            val after = AssistCard.reduce(asked, gone)
+            assertNull("$gone", after.waitingId)
+            assertNull("$gone", after.waitingTurn)
+            assertNull("$gone", after.newQuestion)
+            assertEquals("$gone", "s-1", after.shownId)
+        }
+        // A finished one waits on: it has its whole answer.
+        val finished = AssistCard.reduce(asked, SuggestionEnd("s-2", EndStatus.Done))
+        assertEquals("s-2", AssistCard.reduce(finished, ready.copy(resumed = true)).newQuestion?.id)
+    }
+
+    /** Saving hours' line says why the mode changed: that change gets no note of its own, then or after the line goes. */
+    @Test
+    fun savingHoursCoversItsModeChangeForGoodInEitherOrder() {
+        val answered = play(ready, start("s-1"), Token("s-1", "We ship weekly."), SuggestionEnd("s-1", EndStatus.Done))
+        val budget = AssistMessage.ModeChanged(LiveMode.Fast, ModeReason.Budget)
+        for (order in listOf(listOf(AssistMessage.Notice("budget_light"), budget), listOf(budget, AssistMessage.Notice("budget_light")))) {
+            val lined = AssistCard.reduce(order, answered)
+            assertEquals(LiveMode.Fast, lined.mode)
+            assertNull("$order", lined.modeChange)
+            assertNull("$order", AssistCard.reduce(lined, AssistMessage.HintSeen).modeChange)
+        }
+        // The minutes line covers captions-only's note only while it shows: then the card says why suggestions stopped.
+        val minutes = AssistCard.reduce(
+            listOf(AssistMessage.Notice("live_minutes_used"), AssistMessage.ModeChanged(LiveMode.CaptionsOnly, ModeReason.AssistTime)),
+            answered
+        )
+        assertEquals(LiveMode.CaptionsOnly to ModeReason.AssistTime, minutes.modeChange)
+        assertEquals("live_minutes_used", minutes.hint?.code)
+        // Another budget change later, with no line about it, has its note.
+        assertEquals(LiveMode.Fast to ModeReason.Budget, AssistCard.reduce(answered, budget).modeChange)
+    }
+
+    /** A one-click start asks the kind of call once: an answer that leaves the card never brings the question back. */
+    @Test
+    fun theKindOfCallIsAskedOnce() {
+        val oneClick = CardState(oneClick = true)
+        assertFalse(play(ready, from = oneClick).typeAsked)
+        val answered = play(ready, start("s-1"), Token("s-1", "We ship weekly."), from = oneClick)
+        assertTrue(answered.typeAsked)
+        val cancelled = AssistCard.reduce(answered, SuggestionEnd("s-1", EndStatus.Cancelled))
+        assertNull(cancelled.shownId)
+        assertTrue(cancelled.typeAsked)
+    }
+
+    @Test
+    fun aMeetingTypeChosenOnTheCardIsTheSessions() {
+        // A one-click start has no prep, so its ready names no meeting type.
+        val noPrep = ready.copy(meetingType = null)
+        val chosen = play(noPrep, AssistMessage.MeetingChosen(MeetingType.Interview), from = CardState(oneClick = true))
+        assertEquals(MeetingType.Interview, chosen.meetingType)
+        assertTrue(chosen.oneClick)
+        // A later ready (a reconnect) keeps it.
+        assertEquals(MeetingType.Interview, AssistCard.reduce(chosen, noPrep.copy(resumed = true)).meetingType)
     }
 }

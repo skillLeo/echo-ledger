@@ -1,4 +1,83 @@
-# Live Assist contract — revision 1.9.0-u (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20)
+# Live Assist contract — revision 1.10.1 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22)
+
+1.10.1 (V23-21, the plan rules on the relay; built on 1.10.0): the relay token gains `budget.light_at_cents`, the
+month's Light line (see "Relay token"). Past it the relay runs the card's Go deeper and screen help's on Light, quietly,
+and sends `notice budget_light` once; a session that starts past the line gets it right after `ready` (whose mode is
+`fast` already), with no `mode_changed`. A plan with no Go deeper (Free): Go deeper answers `upgrade_hint`
+(`tier_locked`); an app that declares `context_update.settings.app_features: ["upgrade_hint"]` then starts nothing, an
+older app still gets its Light answer. Screen help's Go deeper on Free: `upgrade_hint`, then `error tier_locked`. HTTP
+mode switches at the same point (1.10.0) and has no Light answer for older apps. `ready.rewrites` lists `deeper` only
+when the plan has Go deeper and the session isn't Practice. Deploy the relay before the apps that declare
+`upgrade_hint`. Additions only.
+
+1.10.0: routes, not modes (the relay since V23-06, HTTP mode and the server's route catalog since V23-07). Every live
+answer and rewrite runs on the answer route (Claude Haiku 5.5, `openai/gpt-oss-120b` its fallback) whatever the mode,
+streamed, with the whole transcript; a refusal after words were shown is replaced by the fallback's answer as before.
+The mode still sets the budget ladder and caps Go deeper's tier. `GET /api/internal/assist/providers` adds `routes`
+(each route's model per tier, its fallback, pinned options, `hold_until_complete`, caps and Go deeper's first-token
+timeout and beta): the relay takes them in place of its own, so a route changes without an app update; the relay
+token's `models` are those of the plan's tiers. New messages, the same on the relay and in HTTP mode:
+- **`go_deeper`** (with an optional `turn_id`; the `deeper` rewrite names a `suggestion_id`): the card's answer made
+  fuller on the plan's heavier model, **streamed** as a replacement (`kind: "deeper"`, `replaces` the card's answer):
+  Standard (Claude Sonnet 5.5, plans with `balanced`) or Best (Claude Opus 5.5, plans with `deep`), chosen by
+  `context_update.settings.deeper` (`light` | `standard` default | `best`), with adaptive thinking (never shown), the
+  provider's server-side fallback for refusals and an hour-long cache. A plan with no Go deeper (Free) gets
+  **`upgrade_hint`** `{"code": "tier_locked", "tier": "standard"}` and nothing starts (answers go on), for `go_deeper`
+  and the `deeper` rewrite alike. A plan without the tier asked for gets the one it has and `upgrade_hint`
+  `{"code": "tier_locked", "tier": "best"}`; a budget that stepped the mode down lowers the tier quietly, and past the
+  month's Light line (CA-A10: 90% of the live budget spent, `assist.light_from`; none on Free, in Practice or for the
+  super admin) Go deeper runs on Light quietly and counts nothing. The month's Go deeper units (Pro 30, Business 100,
+  the plan's own in Admin › Plans; Standard 1, Best 2.5): Best steps to Standard when fewer than 2.5 are left, and
+  with fewer than the tier's, `upgrade_hint` `{"code": "deeper_used_up", "tier"}` and nothing starts. Heavier Go
+  deepers per session: Free 0, Pro 10, Business 20; past it, `deeper_used_up` too. One at a time and at least 5 s
+  from the last start, else `error rate_limited` (`retry: true`); while one is being written a rewrite (Shorter,
+  Formal, …) answers `rate_limited` "One change at a time: try again in a moment." too, so nothing cuts it short; no
+  finished answer: `error nothing_to_rewrite`; with no `suggestion_id` while a newer answer is still being written:
+  `nothing_to_rewrite` with `retry: true`. An answer only offered as `better_ready` is never its target. A refusal with
+  no fallback left ends it `superseded` and the card keeps the answer it replaces. Usage kind `deeper`,
+  `route: "go_deeper"`, `deeper_units` 1 (Standard) or 2.5 (Best) once its first words were shown, whatever the
+  outcome (0 on Light); action `deepened` for a used one.
+- **`notice`** `{"code": "budget_light"}` (HTTP mode too): once while the deep jobs run on Light, past the month's
+  Light line or because the budget stepped the mode down to Fast; past the line the mode asked for steps down to Fast
+  (`mode_changed` reason `budget`). It may come again once the money is back.
+- **`me_speaking`** `{"on": true | false}` (refreshed every 2 s or so; lapses 4 s after the last): while on, nothing
+  carries `replaces`. A new question's answer is announced with **`new_question`** `{"suggestion_id", "turn_id"}` and
+  starts with `replaces: null`, and the answer on the card is let finish; Go deeper and rewrites start with
+  `replaces: null`; a fallback's answer after a broken one is written unseen and comes as **`better_ready`**
+  `{"suggestion_id", "for_suggestion", "text"}` for the broken one.
+- The automatic upgrade (a hard Balanced question also asked of the upgrade model) is **off by default**; when on, its
+  answer comes complete as `better_ready` for the draft, never in its place.
+- `ready.features` lists what a relay does beyond protocol 1 (`go_deeper`, `me_speaking`, `task_lines_v2`,
+  `plan_limits`, `prep`, `prepared`, `opening`, `practice_feedback`); an app sends `go_deeper` and `me_speaking` only
+  where they are listed. HTTP mode's `http.ready` has `features` (all but `plan_limits`) and `rewrites` too.
+- Costs: a cancelled answer is charged the input side the provider counted when the stream opened, plus the words so
+  far as an estimate, and on Go deeper's heavier tiers the route's whole thinking room (never seen, so billed as used);
+  with server-side fallback every attempt the provider opened is billed at its own model's price (one the catalog
+  doesn't know, or a handoff that names none, at the dearest it knows), also when the answer is cut short after a
+  handoff or the last attempt refuses too, and a refusal on the way is kept as the usage record's `refusal` category.
+  A mode is priced from its routes as the relay prices it: an answer on the answer route and a share of one on the
+  mode's Go deeper model (the automatic upgrade's share only while it is on), and at worst an answer with its
+  fallback and a Go deeper with its thinking room. A tech check's instant reply is kept for neither the report nor
+  the rewrites.
+
+The card's sequences for these are `deeper_sequences` in docs/v2/assist-card-sequences.json. An app that knows none of
+this loses nothing: it gets answers as before, and no `new_question` or `better_ready` unless it sends `me_speaking`
+(or the upgrade is turned on).
+
+1.9.0-w (V23-32, names heard right; built on 1.9.0-v): the session's start and token refresh gain `captions` (see
+"Captions that hear the prep's names"), and the session's own `stt` block gains `keyterms`: the prep's names and terms,
+merged with its project's and the server's own key terms, at most 100. `POST /api/stt/token` for the recording a
+running Call Assistant session sits beside carries them too, and on AssemblyAI ends a line after at least 128 ms of
+silence instead of 80. Additions only: an app that ignores them loses nothing.
+
+1.9.0-v (V23-15, plans and tiers): the relay token gains the plan claims of services/assist-relay/PROTOCOL.md "Plan
+claims": `tiers`, `features`, `deeper_left` and `grace_left_secs` (see "Relay token"). The relay's usage records may
+carry `deeper`, `deeper_units`, `grace`, `route`, `error` and `refusal`; the server keeps `deeper_units`, `grace` and
+`route` and counts Go deeper from them. New `POST /api/internal/assist/uncharged`. Each plan has, per person a month, Go
+deeper units, Get ready builds and preparing's money, the 7-day trial its own counts; `GET /api/me/entitlements` gains
+`limits.go_deeper`, `limits.get_ready` and `call_assistant` (see "Plans"). Get ready past the month's builds answers `403
+limit_reached` (`limit: prep_builds`, `lowest_plan`). The super admin may view Call Assistant as a plan on offer
+(`call_assistant.view_as`). Additions only: older apps and relays are unaffected.
 
 1.9.0-u: spoken answers (pack 2.2.0: V23-05's pack 2.0 with V23-19's preparation of pack 2.1; Me's preparation
 sits in its own tag too). The rules are plain sentences in XML tags; every piece of the
@@ -140,10 +219,86 @@ body, another workspace's ids answer `404`, errors as `{"message", "code"}`.
 |---|---|---|---|
 | Free | `fast` | yes | 15 live minutes, AI budget $0.25; 30 minutes of Practice, AI budget $1 |
 | Pro (Rs 2,999) | `fast`, `balanced` | yes | 5 assist-hours, AI budget $3; Practice AI budget $1 |
-| Ultra (Rs 12,499) | `fast`, `balanced`, `deep`, `max` | yes | 10 assist-hours, AI budget $60 |
+| Business (Rs 12,499) | `fast`, `balanced`, `deep`, `max` | yes | 10 assist-hours, AI budget $60 |
 
 Every LLM and STT call goes through the per-user budget and usage ledger (feature `live_assist`). An assist-hour is
-wall-clock session time while the session is on, whichever transport carries it.
+wall-clock session time while the session is on, whichever transport carries it, less the seconds the relay reports as
+lost to our own failures (`POST /api/internal/assist/uncharged`, at most 30 minutes a session).
+
+### Tiers and counts per person (since 1.9.0-v, V23-15)
+
+Go deeper answers on a tier the plan gives: Light (the fast model) on every plan, Standard (Sonnet) with `balanced`,
+Best (Opus) with `deep`. The super admin has every tier and no counts (their usage is still recorded). The counts are a
+month's, per person (two people on one Business team each have their own), editable in Admin › Plans (empty: the
+default), and the 7-day Pro trial has its own (Admin › Plans › Trial) in place of Pro's while it runs, counted from
+its start. After it, the plan's month counts from the later of the 1st and the trial's end (or, for a plan bought
+during the trial, when that plan was switched on), so a trial that turns into a plan starts it fresh:
+
+| | Free | Pro | Business | Personal | Trial |
+|---|---|---|---|---|---|
+| Go deeper (units; a Best answer 2.5; screen help's Go deeper shares it) | 0 | 30 | 100 | 100 | 5 |
+| Get ready (builds; a Best build 2.5) | 3 (Light) | 30 | 100 | 100 | 5 |
+| Screen help looks | 5 | 60 | 200 | 200 | 10 |
+| Preparing's money (prep_usd) | $0.15 | $1.50 | $2.00 | $5.00 | Pro's |
+| Grace after the live minutes, during a call | 10 min | 10 min | 10 min | 10 min | Pro's |
+| Features | screen help | screen help | screen help, project folder | screen help, project folder | Pro's |
+
+The features are switches per plan in Admin › Plans (the Call Assistant section; a plan that never set one has the
+default above). A plan without screen help has no looks (`screen_looks_left` 0, `limits.screen_looks.limit` 0).
+
+A Go deeper counts the `deeper_units` of the relay's usage record, whatever its `outcome`: the relay sends them once
+the answer's words were shown (1 on Standard, 2.5 on Best, none on Light), and a card has no partial outcome, so one
+cancelled after its first words counts. A Get ready
+build counts when it is written (`prep_build`, outcome `done`); at the month's builds a new one answers `403
+limit_reached` (`limit: prep_builds`, `value`, `lowest_plan`), and a Best one takes Standard when only that fits. The
+grace is the live time past the month's minutes in a month the relay answered in it (`grace: true`), at most the plan's.
+
+`GET /api/me/entitlements` carries `limits.go_deeper` and `limits.get_ready` (`{"limit", "used", "resets_at"}`, `used`
+in units, never above `limit`; `limit: null` for the super admin) and `call_assistant` `{"tiers", "features",
+"trial", "view_as"}`. The apps and the console show the counts in their plan comparisons while the `ca_tiers` interface
+flag is on for the person (contract 2.0.0-aw); the website's Pricing once it is on for everyone. The counts apply
+either way.
+
+**View as.** To test a plan, the super admin chooses one under Settings › Plan › View as (the console only; kept in
+their `console_preferences`). Until they set it back, every Call Assistant answer for them is that plan's: the modes a
+session may run, the minutes and budgets, the counts, the grace, the tiers and features in the relay token and in
+`GET /api/me/entitlements` (`call_assistant.view_as` names the plan; null otherwise), and the session's `plan`. Their
+usage is recorded and counted as anyone's, but kept out of the plans' numbers in the admin's Call Assistant stats (a
+`super_admin` row and column of its own) and of the 80% budget alert; each switch is in the activity log
+(`assist_view_as_changed`). Nobody else can choose it.
+
+### Budgets per usage kind (since 1.9.0-v)
+
+Each usage kind draws from one budget (config/assist.php `budgets`; a test keeps every kind in exactly one):
+
+| Budget | Kinds |
+|---|---|
+| Live (the plan's live AI budget) | `suggestion`, `answer`, `help_now`, `regenerate`, `shorter`, `formal`, `detailed`, `humanize`, `deeper`, `simpler`, `translate`, `upgrade`, `facts`, `summary`, `screen_help`, and the grace's answers |
+| Practice (its own budget; a Practice session's every kind) | `practice_question`, `practice_feedback`, `practice_english` |
+| Preparing (prep_usd) | `prep_read`, `prep_build`, `prep_update` |
+| The session's (live or Practice, as before) | `report`, `ask` |
+
+Voice notes for Get ready count against the plan's transcription minutes. At 90% of a month's money the relay steps
+deep jobs down to Light and the app gets the code `budget_light` (the apps hold the sentence): the line is the relay
+token's `budget.light_at_cents`, from `assist.light_from` (see "Relay token").
+
+### Worst case per person (estimates)
+
+A live minute about US$0.0023 (after V23-25), a screen look about US$0.0008, a Go deeper unit up to US$0.035 (a
+Standard answer; a Best one is 2.5 units, up to US$0.075), a Get ready build US$0.017 on Light and US$0.045 on Standard.
+The counts (owner plan CA-A10) may cost more than a month's money at these costs. The 90% switch is the safety net:
+until 90% of a budget is spent, everything runs at full strength; after it, Go deeper and Get ready run on Light; at
+the budget, Get ready answers `402 budget_exhausted` and live help keeps the captions. A test checks that each plan's
+live minutes, grace and looks fit in 90% of its live budget, and how many Go deeper and Get ready run at full strength
+before the switch:
+
+| Plan | Live budget | Worst live month (before the switch) | Preparing budget | Worst preparing month (before the switch) |
+|---|---|---|---|---|
+| Free | $0.25 | 15 min 0.035 + grace 0.023 + 5 looks 0.004 = about $0.06 | $0.15 | 3 on Light 0.05 |
+| Pro | $3.00 | 300 min 0.69 + grace 0.023 + 60 looks 0.05 + 30 Go deeper 1.05 = about $1.81 | $1.50 | 30 on Standard 1.35 |
+| Business | $3.00 | 180 min 0.41 + grace 0.023 + 200 looks 0.16 = $0.60, then 60 of the 100 Go deeper (2.10) before Light | $2.00 | 40 of the 100 on Standard (1.80), then Light |
+| Personal | $60.00 | 2,400 min 5.52 + 100 units 3.50 + looks 0.16 = about $9.20 | $5.00 | 100 on Standard 4.50 |
+| Trial | Pro's | Pro's live + 5 Go deeper 0.18 + 10 looks 0.01 | Pro's | 5 builds 0.23 |
 
 ## REST (server)
 
@@ -277,7 +432,9 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
    "transport": "relay",
    "relay": {"url": "wss://relay.example/v1/assist", "token": "…", "expires_at": "…"},
    "http": null,
-   "stt": {"provider": "soniox", "ws_url": "…", "token": "…", "expires_at": "…", "translate_other": true},
+   "stt": {"provider": "soniox", "ws_url": "…", "token": "…", "expires_at": "…", "translate_other": true,
+           "keyterms": ["Mehran Foods", "Sara Khan", "Laravel"]},
+   "captions": null,
    "plan": {"modes": ["fast", "balanced"], "seconds_left": 31200, "seconds_total": 36000}}
   ```
   `plan`: the session's modes and its allowance, live or Practice's: `seconds_left` this month (this session's time so
@@ -307,9 +464,33 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   `auto_saved` is true when the session started from a prep: that call gets no after-call card. `recording_session_id`
   links the recording made at the same time (a session in status `recording` of this device). Practice:
   `"practice": true` without `recording_session_id`; the AI asks the questions.
+  **Captions that hear the prep's names (since 1.9.0-w, V23-32).** Names, company names and tool words are the words
+  most often misheard. The server takes up to 100 key terms from the prep: its names first (the company, the
+  interviewer or client, how the person introduces themself; only the people are split on "and", "&", "or", a company
+  stays whole), then its project's and the server's own key terms, then the names and terms its typed fields,
+  preparation and files use most (Laravel, React, AWS, Node.js, Karachi), each once (case aside), each at most 50
+  characters and 5 words. Never a sentence or any other words of the person's files: from the files only tool words
+  and the words alone on a line or in a list (a skills list, "Karachi, Pakistan"); any other name there, of one word
+  or several (a referee or a colleague on a CV, "I worked with Bilal"), only when the person typed it in the prep too.
+  In the files' text no word with a digit but a short tool form of at most 2 digits (S3, EC2, Vue3, Java17), and no
+  word over 20 characters; the names the person typed keep theirs ("10Pearls", "i2c Inc", "Zong 4G"). `stt.keyterms`
+  carries them for the session's own captions (pass them to the provider's key terms where it takes them; without a
+  prep, the server's own key terms only). A live session beside a recording gets `captions` (else `null`; Practice is
+  always `null`):
+  ```json
+  "captions": {"keyterms": ["Mehran Foods", "Sara Khan", "Acme Holdings", "Laravel"],
+               "assemblyai": {"update": {"type": "UpdateConfiguration", "keyterms_prompt": ["Mehran Foods", "…"], "min_turn_silence": 128},
+                              "restore": {"type": "UpdateConfiguration", "keyterms_prompt": ["Acme Holdings"], "min_turn_silence": 80}}}
+  ```
+  Send `update` as a text frame on the recording's open AssemblyAI captions streams when the session starts, and
+  `restore` when it ends (the project's and the server's terms and the server's own turn silence again); send them
+  only to streams that run on AssemblyAI. `assemblyai` follows the engine the recording's language picks (else the
+  server's default) and is `null` when that is another engine; the device's own stream follows its language, and a
+  captions token refreshed while the session runs (`POST /api/stt/token` with the recording's `session_id`) takes the
+  device's language as before and already carries the terms and the 128 ms.
 - Final turns: for the `other` channel the apps send the relay's `turn_id` as the turn's `client_ref`, so the report
   pairs each hint with its question; `me` turns use the app's own ref.
-- `POST /api/assist/sessions/{id}/token` → `200` with new `relay` and `stt` blocks and (since 1.9.0-r) `plan`, as at the
+- `POST /api/assist/sessions/{id}/token` → `200` with new `relay` and `stt` blocks, (since 1.9.0-w) `captions` and (since 1.9.0-r) `plan`, as at the
   start with what is left now (`stt` may be `null` when captions
   are down right now; the refresh still succeeds and the app asks again in 30 s, showing that captions are paused) (tokens last at most 15 minutes;
   apps refresh 2 minutes early and on a relay `error.code = "token_expired"`). In HTTP mode it answers `transport`,
@@ -365,7 +546,10 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
 Signed with HMAC-SHA256 over `timestamp + "\n" + method + "\n" + path + "\n" + body` in `X-Assist-Signature`, with
 `X-Assist-Timestamp` (±60 s); the secret is generated in Admin → API Credentials (`assist_relay`) and given to the relay
 at deploy time. Never reachable with a device token.
-- `GET /api/internal/assist/providers` → models, mode → model map, prices, provider keys (memory only on the relay).
+- `GET /api/internal/assist/providers` → models, mode → model map, prices, provider keys (memory only on the relay),
+  and since 1.10.0 `routes` (answer, rewrite, deeper, screen, screen_deeper: a model per tier, the fallback, pinned
+  options, `hold_until_complete`, caps, Go deeper's `thinking_tokens`, first-token timeout and beta), which the relay
+  takes in place of its own.
 - `POST /api/internal/assist/usage` — per suggestion: session, model, tokens (input / cached / written / output),
   cost, latency stages; idempotent per `suggestion_id`. Since V23-31 also `route`, `error`, `refusal` (codes: lower
   case letters, digits, `_`, `-`, `.`; at most 24, 40 and 32 characters) and `deeper_units` (0 to 10), stored for the
@@ -373,6 +557,10 @@ at deploy time. Never reachable with a device token.
   is left out and the record (its cost) is kept.
 - `POST /api/internal/assist/suggestions` — the final text of each suggestion (for the report).
 - `POST /api/internal/assist/facts` · `POST /api/internal/assist/summary` — the facts ledger and the running summary.
+- `POST /api/internal/assist/uncharged` (since 1.9.0-v) `{"id", "session_id", "seconds", "reason", "at"}` — seconds of
+  a session lost to our own failures (`reason` `provider_outage` | `relay_restart`), which the month's assist time
+  leaves out; once per `id` (`{"stored": false}` for a repeat), at most 1,800 s a session in all; `404` for a session
+  the server does not know, `422` for another reason or more than 1,800 s.
 
 ## Relay token (claims)
 
@@ -380,6 +568,15 @@ A compact signed token (HS256, the `assist_relay` secret): `iss` "echoledger", `
 `ws` workspace id, `sid` assist session id, `plan`, `modes` (allowed), `models` (allowed ids), `budget`
 (`seconds_left`, `cents_left`), `practice`, `iat`, `exp` (≤ 15 minutes), `jti`. The relay rejects a bad signature, a
 wrong `aud`, an expired token, or a token whose `sid` does not match the socket's session.
+
+Since CA-A10 `screen_looks_left`; since 1.9.0-v the plan claims (services/assist-relay/PROTOCOL.md "Plan claims"):
+`tiers` (of `light`, `standard`, `best`), `features` (of `screen_help`, `project_folder`), `deeper_left` (the month's
+Go deeper units left, a number such as 28.5) and `grace_left_secs` (the month's grace left after the live minutes; 0
+once used, and always 0 in Practice: then the relay answers no more past the minutes and captions go on). The super
+admin's token has every tier and feature, a large `screen_looks_left`, and no `deeper_left` or `grace_left_secs`.
+Since 1.10.1 `budget.light_at_cents`: the month's Light line in US cents left (config/assist.php `light_from`, 0.9, of
+the live budget spent), at or below which the relay runs the deep jobs on Light and sends `budget_light`; HTTP mode
+switches at the same point (1.10.0). None in Practice, on a plan with no tier above Light (Free), or for the super admin.
 
 ## WebSocket (relay)
 
@@ -441,10 +638,12 @@ downgrade: `max → deep → balanced → fast → captions_only`, with `reason`
   has `replaces: null`). A suggestion that fails ends with an `error` carrying its `suggestion_id`, with no
   `suggestion_end`.
 - `mode_changed.reason`: `budget`, `budget_restored`, `plan`, `assist_time`, `requested` (the app asked for the mode).
-- Refusals: a model whose answers are held until complete (Sonnet and Opus, `hold_until_complete` in the model
-  catalog) never shows refused text; the fallback answers. For a streamed model (Haiku, Groq), a refusal after words
-  were shown ends that suggestion at once with `status: superseded`, and the app clears its text from the card at
-  that moment, before the fallback's first token.
+- Refusals: a model whose answers are held until complete (`hold_until_complete` in the model catalog or the route)
+  never shows refused text; the fallback answers. For a streamed model (Haiku, Groq), a refusal after words were shown
+  ends that suggestion at once with `status: superseded`, and the app clears its text from the card at that moment,
+  before the fallback's first token. Since 1.10.0 answers and rewrites stream on the answer route, and Go deeper
+  streams with the provider's server-side fallback (nothing shown is taken back); the upgrade comes as `better_ready`
+  (above).
 
 ### Practice, facts and summary (since 1.9.0-h)
 
@@ -529,8 +728,8 @@ The full shape is `services/assist-relay/PROTOCOL.md`, sections `screen_help`, `
 - Edits: the app refuses an empty-`find` edit for a file that exists and never writes outside the connected folder.
 - Claims: `screen_looks_left` (the month's looks left; without it no picture is taken) and `deeper_left`. Usage
   records: `trigger` `screen_look` | `screen_repeat` | `screen_text`, `deeper: true` for a Go deeper; a look is a
-  `screen_look` with `outcome` `done` or `partial`, and only `deeper` records with `outcome` `done` or `partial`
-  count as a Go deeper.
+  `screen_look` with `outcome` `done` or `partial`, and a Go deeper counts the `deeper_units` its record carries
+  (sent once shown), whatever the `outcome`.
 - Errors (codes; the apps hold the sentences): `frame_invalid`, `frame_skipped`, `screen_help_limit`,
   `screen_help_unavailable`, `nothing_to_answer`, `project_too_large`, `deeper_used_up`.
 - Pictures, project files, questions and `screen_answer` text are never stored, logged or posted to the server.
@@ -542,14 +741,16 @@ hosting). Everything under "WebSocket (relay)" holds unless this section says ot
 
 - **One POST per app message:** `POST {http.live_url}` — `sessions:write`, the device token (no relay token),
   `Accept: text/event-stream`, the body one app message exactly as on the WebSocket (`context_update`, `turn_final`,
-  `turn_partial`, `help_now`, `regenerate`, `shorter`, `formal`, `translate`, `cancel`, `practice_next`, since
-  1.9.0-t `practice_answered`, `practice_retry`, `practice_in_english`; `screen_help` answers `error`
+  `turn_partial`, `help_now`, `regenerate`, `shorter`, `formal`, `detailed`, `humanize`, `simpler`, `translate`,
+  `cancel`, `practice_next`, since 1.9.0-t `practice_answered`, `practice_retry`, `practice_in_english`, since 1.10.0
+  `go_deeper`, `deeper` and `me_speaking` (it answers just `end`); `screen_help` answers `error`
   `screen_http_unavailable` with no message (the apps hold the words; screen help needs the relay); no `auth`,
   `token_refresh` or `seq` needed). Before the stream starts the usual REST errors apply (`401`, `404`,
   `409 session_ended`, `422`, `429`, `426 app_update_required` on a session whose transport is `relay`).
 - **The answer is a stream** of server-sent events, `200 text/event-stream`, one relay message per event:
   `event: <type>` and `data: <the message as JSON>`, the same JSON as on the WebSocket (`suggestion_start`, `token`,
-  `suggestion_end`, `skip`, `mode_changed`, `practice_question`, `practice_done`, `error`); `seq` counts per stream
+  `suggestion_end`, `skip`, `mode_changed`, `practice_question`, `practice_done`, `error`, since 1.10.0
+  `new_question`, `better_ready` and `upgrade_hint`); `seq` counts per stream
   from 1. The stream ends when the work for that message is done (`event: end`, `data: {}`, then the response closes).
   A message with nothing to say (a `me` turn, `context_update`) answers just `end`. Lines starting with `:` are
   keep-alives. A stream lasts at most 60 s.
@@ -559,6 +760,13 @@ hosting). Everything under "WebSocket (relay)" holds unless this section says ot
   `cancelled`; the stream that was writing that suggestion then stops without another event about it. An upgrade and
   a fallback (`replaces`) come in the stream of the question they answer. In such an end sent by another stream,
   `usage` is the estimate at that moment (`estimated: true`).
+- **Routes and Go deeper (since 1.10.0), as on the relay:** answers and rewrites on the answer route; `go_deeper` and
+  `deeper` in their own stream, streamed on the tier's model with its `upgrade_hint`, limits and refusals as in 1.10.0
+  above. `me_speaking` is kept by the server for 4 s per refresh: while on, a new question's stream starts with
+  `new_question` and the answer on the card goes on in its own stream to its end; a fallback's answer after a broken
+  one comes as `better_ready` in the broken one's stream. Tech checks answer at once (`model: "instant"`), small talk
+  answers just `end`. On Claude the Now block (settings and task) is a mid-conversation system message after the
+  question, as on the relay.
 - **Turns:** send every `turn_final` (both channels; `client_ref` is not needed: the server stores the turns of HTTP
   mode itself, and `POST …/turns` is not needed either). Send `turn_partial` only for `me`, once per turn, as soon as
   Me starts speaking (it tells an upgrade or a held question that the moment has passed); `other` partials are not
@@ -567,8 +775,9 @@ hosting). Everything under "WebSocket (relay)" holds unless this section says ot
   for at most 5 s; it starts when calls in flight finish, or the stream ends with nothing when Me speaks, the other
   side sends another final, or the 5 s pass.
 - **Not in HTTP mode:** `ready` (it is `http.ready` in the start and refresh answers), `auth`, `token_refresh` /
-  `token_refreshed`, close codes, resume, `relay_pins` (the server's own pins apply), `rate_limited` (HTTP `429`
-  instead). At most 4 streams open per session; a fifth answers `429`.
+  `token_refreshed`, close codes, resume, `relay_pins` (the server's own pins apply), `rate_limited` for the message
+  rate (HTTP `429` instead; a rewrite or Go deeper pressed too soon still answers `error rate_limited` in its stream).
+  At most 4 streams open per session; a fifth answers `429`.
 - **Practice:** `practice_next` answers `practice_question` and then, in the same stream, the hint for it
   (unless paused), or `practice_done`. Since 1.9.0-t as on the relay: with a preparation, Me's prepared questions in
   order with no model call, by `settings.practice_level`, and no hint for a prepared question; `practice_answered` →

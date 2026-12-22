@@ -2199,5 +2199,609 @@
         }
       ]
     }
+  ],
+  "deeper_about": "Since contract 1.10.0 (V23-06 on the relay, V23-07 in HTTP mode): Go deeper, which streams as a replacement like any other; a new question while I speak (new_question, then its start with replaces null: it waits beside the card, and the app shows it when I stop, which no message says); and better_ready for a fallback's answer while I speak and for the automatic upgrade (off by default). The server's tests (AssistCardSequencesTest) play them through both transports and drive the server through them; the desktop and phone reducers join them as they learn new_question (until then they read sequences only).",
+  "deeper_sequences": [
+    {
+      "name": "Go deeper streams in place of the card's answer from its first token",
+      "steps": [
+        {
+          "message": {
+            "type": "ready",
+            "seq": 1,
+            "protocol": 1,
+            "session_id": "01JSESSION",
+            "mode": "balanced",
+            "requested_mode": "balanced",
+            "allowed_modes": [
+              "balanced",
+              "fast"
+            ],
+            "expires_at": "2026-11-17T12:00:00+00:00",
+            "resumed": false,
+            "practice": false,
+            "meeting_type": null
+          },
+          "expect": {
+            "shown_id": null,
+            "text": "",
+            "status": null,
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "suggestion_start",
+            "seq": 2,
+            "suggestion_id": "s-1",
+            "turn_id": "t-1",
+            "kind": "answer",
+            "speculative": false,
+            "replaces": null,
+            "mode": "balanced",
+            "model": "m",
+            "draft": false
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "",
+            "status": "streaming",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "token",
+            "seq": 3,
+            "suggestion_id": "s-1",
+            "text": "One month, as agreed."
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "One month, as agreed.",
+            "status": "streaming",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "suggestion_end",
+            "seq": 4,
+            "suggestion_id": "s-1",
+            "status": "done"
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "One month, as agreed.",
+            "status": "done",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "suggestion_start",
+            "seq": 5,
+            "suggestion_id": "s-2",
+            "turn_id": "t-1",
+            "kind": "deeper",
+            "speculative": false,
+            "replaces": "s-1",
+            "mode": "balanced",
+            "model": "m",
+            "draft": false
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "One month, as agreed.",
+            "status": "done",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "token",
+            "seq": 6,
+            "suggestion_id": "s-2",
+            "text": "One month, as agreed. I'd hand over the payments work first and could start on 1 March."
+          },
+          "expect": {
+            "shown_id": "s-2",
+            "text": "One month, as agreed. I'd hand over the payments work first and could start on 1 March.",
+            "status": "streaming",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "suggestion_end",
+            "seq": 7,
+            "suggestion_id": "s-2",
+            "status": "done"
+          },
+          "expect": {
+            "shown_id": "s-2",
+            "text": "One month, as agreed. I'd hand over the payments work first and could start on 1 March.",
+            "status": "done",
+            "skipped": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "Go deeper refused with no fallback ends superseded; the card keeps the answer it replaces",
+      "steps": [
+        {
+          "message": {
+            "type": "ready",
+            "seq": 1,
+            "protocol": 1,
+            "session_id": "01JSESSION",
+            "mode": "balanced",
+            "requested_mode": "balanced",
+            "allowed_modes": [
+              "balanced",
+              "fast"
+            ],
+            "expires_at": "2026-11-17T12:00:00+00:00",
+            "resumed": false,
+            "practice": false,
+            "meeting_type": null
+          },
+          "expect": {
+            "shown_id": null,
+            "text": "",
+            "status": null,
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "suggestion_start",
+            "seq": 2,
+            "suggestion_id": "s-1",
+            "turn_id": "t-1",
+            "kind": "answer",
+            "speculative": false,
+            "replaces": null,
+            "mode": "balanced",
+            "model": "m",
+            "draft": false
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "",
+            "status": "streaming",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "token",
+            "seq": 3,
+            "suggestion_id": "s-1",
+            "text": "Delivery in the second week."
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "Delivery in the second week.",
+            "status": "streaming",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "suggestion_end",
+            "seq": 4,
+            "suggestion_id": "s-1",
+            "status": "done"
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "Delivery in the second week.",
+            "status": "done",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "suggestion_start",
+            "seq": 5,
+            "suggestion_id": "s-2",
+            "turn_id": "t-1",
+            "kind": "deeper",
+            "speculative": false,
+            "replaces": "s-1",
+            "mode": "balanced",
+            "model": "m",
+            "draft": false
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "Delivery in the second week.",
+            "status": "done",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "suggestion_end",
+            "seq": 6,
+            "suggestion_id": "s-2",
+            "status": "superseded"
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "Delivery in the second week.",
+            "status": "done",
+            "skipped": false,
+            "also": [
+              {
+                "id": "s-2",
+                "text": "",
+                "status": "superseded"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "A new question while I speak waits beside the card; the answer I'm reading finishes",
+      "steps": [
+        {
+          "message": {
+            "type": "ready",
+            "seq": 1,
+            "protocol": 1,
+            "session_id": "01JSESSION",
+            "mode": "balanced",
+            "requested_mode": "balanced",
+            "allowed_modes": [
+              "balanced",
+              "fast"
+            ],
+            "expires_at": "2026-11-17T12:00:00+00:00",
+            "resumed": false,
+            "practice": false,
+            "meeting_type": null
+          },
+          "expect": {
+            "shown_id": null,
+            "text": "",
+            "status": null,
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "suggestion_start",
+            "seq": 2,
+            "suggestion_id": "s-1",
+            "turn_id": "t-1",
+            "kind": "answer",
+            "speculative": false,
+            "replaces": null,
+            "mode": "balanced",
+            "model": "m",
+            "draft": false
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "",
+            "status": "streaming",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "token",
+            "seq": 3,
+            "suggestion_id": "s-1",
+            "text": "Our team is five people "
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "Our team is five people ",
+            "status": "streaming",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "new_question",
+            "seq": 4,
+            "suggestion_id": "s-2",
+            "turn_id": "t-2"
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "Our team is five people ",
+            "status": "streaming",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "suggestion_start",
+            "seq": 5,
+            "suggestion_id": "s-2",
+            "turn_id": "t-2",
+            "kind": "answer",
+            "speculative": false,
+            "replaces": null,
+            "mode": "balanced",
+            "model": "m",
+            "draft": false
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "Our team is five people ",
+            "status": "streaming",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "token",
+            "seq": 6,
+            "suggestion_id": "s-2",
+            "text": "Yes, from March."
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "Our team is five people ",
+            "status": "streaming",
+            "skipped": false,
+            "also": [
+              {
+                "id": "s-2",
+                "text": "Yes, from March.",
+                "status": "streaming"
+              }
+            ]
+          }
+        },
+        {
+          "message": {
+            "type": "suggestion_end",
+            "seq": 7,
+            "suggestion_id": "s-2",
+            "status": "done"
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "Our team is five people ",
+            "status": "streaming",
+            "skipped": false,
+            "also": [
+              {
+                "id": "s-2",
+                "text": "Yes, from March.",
+                "status": "done"
+              }
+            ]
+          }
+        },
+        {
+          "message": {
+            "type": "token",
+            "seq": 8,
+            "suggestion_id": "s-1",
+            "text": "in two cities."
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "Our team is five people in two cities.",
+            "status": "streaming",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "suggestion_end",
+            "seq": 9,
+            "suggestion_id": "s-1",
+            "status": "done"
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "Our team is five people in two cities.",
+            "status": "done",
+            "skipped": false,
+            "also": [
+              {
+                "id": "s-2",
+                "text": "Yes, from March.",
+                "status": "done"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "A fallback after a broken answer while I speak comes as better_ready, never swapped in",
+      "steps": [
+        {
+          "message": {
+            "type": "ready",
+            "seq": 1,
+            "protocol": 1,
+            "session_id": "01JSESSION",
+            "mode": "balanced",
+            "requested_mode": "balanced",
+            "allowed_modes": [
+              "balanced",
+              "fast"
+            ],
+            "expires_at": "2026-11-17T12:00:00+00:00",
+            "resumed": false,
+            "practice": false,
+            "meeting_type": null
+          },
+          "expect": {
+            "shown_id": null,
+            "text": "",
+            "status": null,
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "suggestion_start",
+            "seq": 2,
+            "suggestion_id": "s-1",
+            "turn_id": "t-1",
+            "kind": "answer",
+            "speculative": false,
+            "replaces": null,
+            "mode": "balanced",
+            "model": "m",
+            "draft": false
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "",
+            "status": "streaming",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "token",
+            "seq": 3,
+            "suggestion_id": "s-1",
+            "text": "I promise delivery"
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "I promise delivery",
+            "status": "streaming",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "suggestion_end",
+            "seq": 4,
+            "suggestion_id": "s-1",
+            "status": "superseded"
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "",
+            "status": "superseded",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "better_ready",
+            "seq": 5,
+            "suggestion_id": "s-2",
+            "for_suggestion": "s-1",
+            "text": "Delivery by Thursday."
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "",
+            "status": "superseded",
+            "skipped": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "The automatic upgrade, when on, comes as better_ready for the draft; the draft stays on the card",
+      "steps": [
+        {
+          "message": {
+            "type": "ready",
+            "seq": 1,
+            "protocol": 1,
+            "session_id": "01JSESSION",
+            "mode": "balanced",
+            "requested_mode": "balanced",
+            "allowed_modes": [
+              "balanced",
+              "fast"
+            ],
+            "expires_at": "2026-11-17T12:00:00+00:00",
+            "resumed": false,
+            "practice": false,
+            "meeting_type": null
+          },
+          "expect": {
+            "shown_id": null,
+            "text": "",
+            "status": null,
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "suggestion_start",
+            "seq": 2,
+            "suggestion_id": "s-1",
+            "turn_id": "t-1",
+            "kind": "answer",
+            "speculative": false,
+            "replaces": null,
+            "mode": "balanced",
+            "model": "m",
+            "draft": true
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "",
+            "status": "streaming",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "token",
+            "seq": 3,
+            "suggestion_id": "s-1",
+            "text": "Draft answer."
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "Draft answer.",
+            "status": "streaming",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "suggestion_end",
+            "seq": 4,
+            "suggestion_id": "s-1",
+            "status": "done"
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "Draft answer.",
+            "status": "done",
+            "skipped": false
+          }
+        },
+        {
+          "message": {
+            "type": "better_ready",
+            "seq": 5,
+            "suggestion_id": "s-2",
+            "for_suggestion": "s-1",
+            "text": "Yes, it holds for sixty days."
+          },
+          "expect": {
+            "shown_id": "s-1",
+            "text": "Draft answer.",
+            "status": "done",
+            "skipped": false
+          }
+        }
+      ]
+    }
   ]
 }

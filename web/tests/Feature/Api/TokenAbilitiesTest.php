@@ -303,6 +303,8 @@ describe('route coverage', function () {
             'POST /api/internal/assist/facts',
             'POST /api/internal/assist/suggestions',
             'POST /api/internal/assist/summary',
+            // Since V23-15: seconds lost to our own failures, from the relay (its own secret, like usage).
+            'POST /api/internal/assist/uncharged',
             'POST /api/internal/assist/usage',
             'POST /api/webhooks/stt/{provider}',
         ]);

@@ -7,9 +7,9 @@ namespace App\Services\Assist;
 use App\Exceptions\ApiError;
 use App\Models\AssistPrep;
 use App\Models\AssistUsage;
+use App\Models\Plan;
 use App\Services\Entitlements\Entitlements;
 use App\Services\SettingsRepository;
-use App\Services\Workspaces\PlanLimits;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -22,7 +22,7 @@ final class PrepLimits
 {
     public const TIERS = ['light', 'standard', 'best'];
 
-    public function __construct(private readonly PlanLimits $plans, private readonly AssistPlans $assist, private readonly SettingsRepository $settings) {}
+    public function __construct(private readonly AssistPlans $assist, private readonly SettingsRepository $settings) {}
 
     /**
      * The limits of [$workspaceId]'s plan for [$userId].
@@ -31,7 +31,7 @@ final class PrepLimits
      */
     public function for(int $workspaceId, int $userId): array
     {
-        $key = $this->plans->plan($workspaceId)->key;
+        $key = $this->assist->plan($workspaceId, $userId)->key;
         $limits = self::planLimits($key);
         $tiers = $this->tiers($workspaceId, $userId);
 
@@ -77,7 +77,7 @@ final class PrepLimits
             return ['tiers' => self::TIERS, 'default' => 'standard'];
         }
 
-        return self::planTiers($this->plans->plan($workspaceId)->key);
+        return self::planTiers($this->assist->plan($workspaceId, $userId)->key);
     }
 
     /** @return array{tiers: list<string>, default: string} */
@@ -147,16 +147,49 @@ final class PrepLimits
         return null;
     }
 
-    /** The month's prep budget of [$workspaceId]'s plan, in US cents (none for the super admin: PHP_INT_MAX). */
+    /**
+     * The month's prep budget of [$workspaceId]'s plan, in US cents (none for the super admin: PHP_INT_MAX): since
+     * V23-15 the plan's own money for preparing (Admin › Plans, `prep_usd`), else config/assist_prep.php's.
+     */
     public function budgetCents(int $workspaceId, int $userId): int
     {
         if ($this->assist->hasNoLimit($userId)) {
             return PHP_INT_MAX;
         }
+        $plan = $this->assist->plan($workspaceId, $userId);
+        if ($plan->prep_usd !== null) {
+            return max(0, (int) round((float) $plan->prep_usd * 100));
+        }
         $all = (array) config('assist_prep.budget_cents', []);
-        $key = $this->plans->plan($workspaceId)->key;
 
-        return (int) ($all[$key] ?? $all['default'] ?? 0);
+        return (int) ($all[$plan->key] ?? $all['default'] ?? 0);
+    }
+
+    /**
+     * The tier a new Get ready runs at within the month's builds (V23-15): [$tier] when its units fit what is left (a
+     * Best build counts 2.5), Standard when only a Standard one does, else `403 limit_reached` (`limit: prep_builds`)
+     * with the cheapest plan that has more. The super admin is not counted.
+     */
+    public function tierWithinBuilds(int $workspaceId, int $userId, string $tier): string
+    {
+        if ($this->assist->hasNoLimit($userId)) {
+            return $tier;
+        }
+        $limit = $this->assist->counts($workspaceId, $userId)['prep_builds'];
+        $left = $limit - $this->assist->prepBuildsUsed($userId, $workspaceId);
+        $units = (array) config('assist.tier_units', []);
+        if ((float) ($units[$tier] ?? 1.0) <= $left + 1e-9) {
+            return $tier;
+        }
+        if ($tier === 'best' && (float) ($units['standard'] ?? 1.0) <= $left + 1e-9) {
+            return 'standard';
+        }
+
+        throw new ApiError(403, 'limit_reached', 'This month\'s Get ready is used up.', [
+            'limit' => 'prep_builds',
+            'value' => $limit,
+            'lowest_plan' => $this->lowestPlan(fn (string $plan): bool => AssistPlans::config($plan, Plan::query()->where('key', $plan)->first())['prep_builds'] > $limit),
+        ]);
     }
 
     /** What [$userId] spent preparing this month, in US cents: every usage row with no session (preps and saved CVs). */

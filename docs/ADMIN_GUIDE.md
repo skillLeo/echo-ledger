@@ -234,7 +234,12 @@ reports.
 - **Live Assist** (since v2.0), in each plan: live minutes and live AI budget (US$) a month, and Practice's own
   minutes and budget, counted apart, each person their own. An empty box is the server's default for that plan. A
   change applies at once, to this month's allowance too, and goes in the activity log. People see what is left under
-  **Settings › Plan & usage** (and on the Live Assist card in the apps): live minutes, then Practice's.
+  **Settings › Plan & usage** (and on the Live Assist card in the apps): live minutes, then Practice's. The speech a
+  practice is heard with (the desktop) comes off Practice's budget too, never the person's transcription minutes, so
+  someone with no minutes left can still practise; Usage lists it as **Practice**, with its cost and no minutes. It
+  counts so only for the computer that started the practice, with the speech token it was given for it, and only for
+  as long as the practice ran; anything beyond that, or once Practice's budget is used up, counts as dictation. The
+  server's monthly limit in US dollars (Settings › Monthly limit) counts it too, and stops it like dictation.
 - **Screen help looks a month** (Live Assist section of each plan): how many pictures of a window each person may send
   to the Assistant in a month when they use Screen help. Defaults: Free 5, Pro 60, Business 200 per person. A look
   counts when a new picture went to the Assistant and it answered (fully or in part). These don't count: a question
@@ -243,6 +248,38 @@ reports.
   no limit. While **Interface flags › Call Assistant: screen help** is on for them, people see "Screen help: 55 of 60
   looks left" under **Settings › Profile › This month**. The pictures are never saved; each one's cost is in the Live
   Assist usage like any other answer.
+- **Get ready, Go deeper and the preparing budget** (since 2.3, the **Call Assistant** section of each plan), each person
+  their own a month:
+  - **Get ready a month**: how many times a person may prepare from their files and voice notes. Defaults: Free 3,
+    Pro 30, Business 100, Personal 100. A Best build counts 2.5; when only a Standard one fits, the build runs on Standard.
+  - **Go deeper a month**: fuller answers from a stronger model. Defaults: Free 0 (people see how to get it), Pro
+    30, Business 100, Personal 100. A Best answer counts 2.5, and Screen help's Go deeper answers count here too.
+    Answers that failed or were stopped before any words don't count.
+  - **Preparing budget (US$ a month)**: the most preparing may cost a person a month. Defaults: Free 0.15, Pro 1.50,
+    Business 2.00, Personal 5.00.
+
+  At 90% of a person's month's money, Go deeper and Get ready run on the light model for the rest of the month, so
+  the counts never cost more than the budget.
+
+  Which models a plan may use: Light on every plan, Standard on Pro and up, Best on Business and Personal. You (the
+  super admin) get every model and no counts.
+  - **Screen help** and **Project folder** (switches in the same section): screen help is on for every plan by
+    default (Free tries it with its 5 looks); the project folder is on for Business and Personal. A plan without
+    screen help has no looks. People see the change the next time their app asks for a call.
+  When the live minutes run out during a call, the Assistant answers on for up to 10 more minutes a month per person;
+  then captions keep working without answers. Minutes lost to a provider outage or a relay restart are not
+  counted (at most 30 minutes a call). **Trial** (at the top of the page) sets the free trial's own counts: Get ready 5,
+  Go deeper 5 and screen looks 10 by default. A change goes in the activity log.
+- **View as** (since 2.3, you only, in the console under **Settings › Plan › Call Assistant**): try the Assistant as
+  Free, Pro or Business, with that plan's models, counts and minutes, in every app you sign in to. Your use is
+  counted as anyone's while it is on, but kept out of every figure in Call Assistant stats (it shows only in a **Super
+  admin** row and column of its own) and never sends the 80% budget alert. Each switch goes in the activity log. Choose **Super admin, no
+  limits** to go back.
+- **The counts in the plan comparisons** (since 2.3): **Interface flags › Call Assistant: Get ready, Go deeper, screen
+  looks and models in the plan comparisons** (`ca_tiers`) is off until you turn it on. While it is off, Settings ›
+  Plan's **See every feature** and the website's **Pricing** look as before. On a person's list, their plan page
+  shows a **Call Assistant** group (Get ready, Go deeper, screen looks, Best model, project folder, each plan's own);
+  Pricing shows the same rows only once it is on for everyone. The counts themselves apply either way.
 - **Launch values** (set on 16 Dec 2026):
 
   | Plan | Price | Minutes a month | People | Live Assist live | Practice |
@@ -438,7 +475,8 @@ instructions** text is shown instead, as before.
 - **Call Assistant budget alert:** when one person's Call Assistant spend this month passes 80% of their plan's budget (live
   calls, or Practice, each against its own), staff who see usage get a notice in the bell: who it is and how much of
   the budget they used. Once per person a month, whichever passed first. It only warns; the plan's allowance is what
-  stops Call Assistant. The notice opens the person's page (or Server usage for staff who don't see customers).
+  stops Call Assistant. The notice opens the person's page (or Server usage for staff who don't see customers). Never
+  about a super admin, View as included.
 - **Admin panel → Usage → Call Assistant stats** (super admin only; numbers and codes, never anything said): since 2.3 also
   - **Speed and cost by route**: for each route (Answer, Shorter, Go deeper, Other rewrites, Automatic upgrade, Screen
     help, Screen help Go deeper, Opening, Prepared answer, Practice, and the background calls), p50 / p90 of the first
@@ -448,7 +486,9 @@ instructions** text is shown instead, as before.
     and have only the apps' time. **First word by day** has the relay's times per day and route, and the apps' times
     for every route together. The times come from the newest 50,000 calls; when a period has more, a note under the
     table names the day from which they may be incomplete.
-  - **Cost by route and plan**, and what each budget paid: **Live calls**, **Practice** and **Get ready**.
+  - **Cost by route and plan**, and what each budget paid: **Live calls**, **Practice** and **Get ready**. A super
+    admin's own use (View as too) is only in a **Super admin** column and row: never a plan's, and left out of the
+    totals, the models, the modes, the routes, the counters, Get ready and the times.
   - **Counted this period**: Go deeper, on a card or in screen help (one on Best counts 2.5), screen looks (answered
     ones) and Get ready (a build on Best counts 2.5), with the part used on a free trial beside them (a trial ends at
     its planned end, or earlier when it was ended).

@@ -267,6 +267,9 @@ describe('starting a session in HTTP mode', function () {
                 // answers never think), estimated here.
                 'thinking' => ['level' => 'less', 'model' => 'claude-haiku-5-5',
                     'first_words_ms' => ['less' => 800, 'medium' => 800, 'more' => 800, 'measured' => false]],
+                // As the relay's (1.10.0): what it does beyond protocol 1, less the plan claims, and the rewrites it takes.
+                'features' => ['go_deeper', 'me_speaking', 'task_lines_v2', 'prep', 'prepared', 'opening', 'practice_feedback'],
+                'rewrites' => ['regenerate', 'shorter', 'detailed', 'deeper', 'formal', 'simpler', 'humanize', 'translate'],
             ],
         ]);
 

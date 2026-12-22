@@ -3082,6 +3082,10 @@ export const api = {
   /** `closer`: Look closer (a larger picture, one more look); `sendAnyway`: after the secrets question. */
   screenHelpLook: (question: string, trigger: "button" | "hotkey", closer = false, sendAnyway = false) => invoke<unknown>("screen_help_look", { question, trigger, closer, sendAnyway }),
   screenHelpDropLook: () => invoke<unknown>("screen_help_drop_look"),
+  /** Go deeper on the last look, or a chip on its answer (`of`): the same picture again. */
+  screenHelpAgain: (kind: "deeper" | "shorter" | "detailed" | "urdu", of: string) => invoke<unknown>("screen_help_again", { kind, of }),
+  /** Keep: the last look's picture as a screen moment of the running recording. */
+  screenHelpKeep: () => invoke<unknown>("screen_help_keep"),
   screenHelpDefault: () => invoke<boolean>("screen_help_default"),
   screenHelpDefaultSet: (on: boolean) => invoke<boolean>("screen_help_default_set", { on }),
   screenHelpFolderConnect: () => invoke<unknown>("screen_help_folder_connect"),

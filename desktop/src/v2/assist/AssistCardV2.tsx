@@ -5,7 +5,8 @@
 // Everything else is in ⋯, which the keyboard reaches and Esc closes before the card.
 // Nothing is cut with "…": the card grows to its window, then scrolls. Older answers fold under "Earlier answers (n)";
 // the transcript is hidden until ⋯ › Show transcript. Tab order: header → answer → chips → Help me now.
-import { SWITCH_LINE } from "./screenHelp/screenHelp";
+import { ONE_LINE } from "./screenHelp/screenHelp";
+import { menuWords } from "./screenHelp/useScreenHelp";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { ResizeHandles } from "../../components/ResizeHandles";
 import { dragsFromHeader } from "../../lib/floatingDrag";
@@ -352,8 +353,8 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
               </button>
               <button type="button" role="menuitem" className="el-assist__item" onClick={pick(actions.onCopyConsent)}>{t("Copy recording notice")}</button>
               {screenHelpMenu && (
-                <button type="button" role="menuitemcheckbox" aria-checked={screenHelpMenu.on} className="el-assist__item" title={t(SWITCH_LINE)} onClick={pick(screenHelpMenu.onToggle)}>
-                  {screenHelpMenu.on ? t("Turn off screen help") : t("Turn on screen help")}
+                <button type="button" role="menuitemcheckbox" aria-checked={screenHelpMenu.on} className="el-assist__item" title={t(ONE_LINE, { name: featureName })} onClick={pick(screenHelpMenu.onToggle)}>
+                  {menuWords(screenHelpMenu.on)}
                 </button>
               )}
               {actions.onResetPlace && <button type="button" role="menuitem" className="el-assist__item" onClick={pick(() => actions.onResetPlace?.())}>{t("Reset position")}</button>}
@@ -404,7 +405,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
                 <PracticeHold starting={state.starting} muted={muted || paused} onUnmute={actions.onUnmute} />
               ) : state.skipped ? (
                 <p className="el-caption">{t("No reply needed")}</p>
-              ) : !state.error ? (
+              ) : !state.error && !state.ended ? (
                 <>
                   {(state.starting || (state.captions.length === 0 && Object.keys(state.turns).length === 0)) && (
                     <p className="el-assist__listening" role="status"><span className="el-assist__listening-dot" aria-hidden="true" />{state.starting ? t("Starting…") : t("Listening…")}</p>
@@ -451,7 +452,8 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
             )}
           </div>}
         </div>
-        {!captionsOnly && !done && (
+        {/* After the call nothing here asks the relay: only what stays (screen help's list) is under the answer. */}
+        {!captionsOnly && !state.ended && !done && (
           <div className="el-assist__actions el-assist__chips">
             {/* Only the rewrites this relay takes (its ready.rewrites); each waits for an answer. */}
             {chips.shorter && <Button size="sm" disabled={!hasAnswer} onClick={() => send("shorter")}>{t("Shorter")}</Button>}
