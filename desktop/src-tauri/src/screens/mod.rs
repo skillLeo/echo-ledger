@@ -162,7 +162,8 @@ struct Live {
     /// This recording is a call: it started as one, or a meeting app came on while it ran (it stays one until it ends).
     call: AtomicBool,
     /// A picture screen help already took, kept at the next sample as if "Capture screen now" took it (screen help's
-    /// Keep): only while screens are on and not held, and only in the recording it was given in.
+    /// Keep): only while screens are on and not held (but for want of the meeting window: [`takes_given`]), and only in
+    /// the recording it was given in.
     given: Mutex<Option<Given>>,
 }
 
@@ -170,15 +171,43 @@ struct Live {
 struct Given {
     recording: String,
     frame: platform::Frame,
-    /// When screen help took it: the moment is stamped that long before the sample that keeps it.
-    taken: Instant,
+    /// When screen help took it: its moment in the recording ([`Taken::at_ms`]).
+    taken: Taken,
     reply: KeepReply,
 }
 
-/// The kept picture's moment on the recording's clock (pure): the sample's moment less the picture's age, never before
-/// the recording began.
+/// When screen help took a picture it gives to Keep: the instant, and the recording that ran then with its own clock
+/// (read together at the look; none when no recording ran).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Taken {
+    pub at: Instant,
+    pub moment: Option<crate::audio::Moment>,
+}
+
+impl Taken {
+    /// Its moment on `recording`'s clock, kept by the sample at `sample_at_ms`, `age` after it was taken (pure): the
+    /// recording's own clock noted at the look when it is this recording (paused time left out, as that clock leaves
+    /// it out), else the sample's moment less its age ([`given_at_ms`]).
+    pub fn at_ms(&self, recording: &str, sample_at_ms: u64, age: Duration) -> u64 {
+        match &self.moment {
+            Some(moment) if moment.recording == recording => moment.elapsed_ms.min(sample_at_ms),
+            _ => given_at_ms(sample_at_ms, age),
+        }
+    }
+}
+
+/// The kept picture's moment on the recording's clock when it wasn't noted at the look (pure): the sample's moment
+/// less the picture's age, never before the recording began.
 pub fn given_at_ms(sample_at_ms: u64, age: Duration) -> u64 {
     sample_at_ms.saturating_sub(u64::try_from(age.as_millis()).unwrap_or(u64::MAX))
+}
+
+/// Whether a sample keeps screen help's picture given for it (pure): while screens are on, and while they are held only
+/// for want of the meeting window (not found, or minimised): the picture was taken already and doesn't need it, as a
+/// press doesn't (the sampler takes the screen for one). Any other hold (paused, the permission, an app kept out,
+/// starting) or screens off drops it, and its reply says it wasn't kept.
+pub fn takes_given(sample: &Sample) -> bool {
+    matches!(sample, Sample::Watching | Sample::Keep { .. } | Sample::Held(HoldReason::NoWindow | HoldReason::Minimised))
 }
 
 /// Says once whether screen help's picture was kept: `true` once it is stored; dropped unsaid (screens off or held,
@@ -430,8 +459,9 @@ impl Screens {
     /// Screen help's Keep: `frame` (the picture it looked at, `taken` then) is kept at the next sample as a screen
     /// moment of the running recording, as "Capture screen now" keeps one, at the moment it was taken; `reply` hears
     /// whether it was stored. False (and no reply) when no recording captures screens, or its screens are off; a sample
-    /// that finds them held drops it, and the reply says it wasn't kept, as it does when the recording ends first.
-    pub fn keep_frame(&self, frame: platform::Frame, taken: Instant, reply: KeepReply) -> bool {
+    /// that finds them held (but for want of the meeting window, [`takes_given`]) drops it, and the reply says it
+    /// wasn't kept, as it does when the recording ends first.
+    pub fn keep_frame(&self, frame: platform::Frame, taken: Taken, reply: KeepReply) -> bool {
         // Given while the recording is held: one that ends meanwhile finds it at its capture's end and drops it.
         let before = {
             let running = lock(&self.running);
@@ -741,25 +771,27 @@ fn capture_loop(app: &AppHandle, recording: &str, source_app: &str, live: &Live,
         if live.off.swap(matches!(sample, Sample::Off(_)), Ordering::SeqCst) != matches!(sample, Sample::Off(_)) {
             crate::actions::emit_status(app);
         }
-        // Screen help's Keep: its picture, only while screens are on and not held, in the recording it was given in;
-        // else it is dropped, and its reply says it wasn't kept.
-        let given = live.take_given(recording);
-        let from_screen_help = given.is_some() && matches!(sample, Sample::Watching | Sample::Keep { .. });
+        // Screen help's Keep: its picture, while screens are on or wait only for the meeting window ([`takes_given`]), in
+        // the recording it was given in; else it is dropped, and its reply says it wasn't kept.
+        let given = live.take_given(recording).filter(|_| takes_given(&sample));
+        let from_screen_help = given.is_some();
+        // A hold the picture is kept through stays on the pill.
+        let held = if let Sample::Held(reason) = &sample { Some(*reason) } else { None };
         let mut reply = None;
-        let mut age = None;
+        let mut taken = None;
         let (frame, trigger) = match (sample, given) {
-            (Sample::Off(_), _) => {
+            (_, Some(given)) => {
+                reply = Some(given.reply);
+                taken = Some(given.taken);
+                (given.frame, detect::Trigger::Manual)
+            }
+            (Sample::Off(_), None) => {
                 show(None);
                 continue;
             }
-            (Sample::Held(reason), _) => {
+            (Sample::Held(reason), None) => {
                 show(Some(ScreensPill { on: false, reason: Some(reason), count }));
                 continue;
-            }
-            (Sample::Watching | Sample::Keep { .. }, Some(given)) => {
-                reply = Some(given.reply);
-                age = Some(given.taken.elapsed());
-                (given.frame, detect::Trigger::Manual)
             }
             (Sample::Watching, None) => {
                 show(Some(ScreensPill { on: true, reason: None, count }));
@@ -768,8 +800,9 @@ fn capture_loop(app: &AppHandle, recording: &str, source_app: &str, live: &Live,
             (Sample::Keep { frame, trigger }, None) => (frame, trigger),
         };
         // The moment on the recording's clock, read before encoding takes its time; screen help's picture at the moment
-        // it was taken.
-        let at_ms = age.map_or_else(|| state.capture.elapsed_ms(), |age| given_at_ms(state.capture.elapsed_ms(), age));
+        // it was taken (on this recording's clock as noted at the look).
+        let sample_at_ms = state.capture.elapsed_ms();
+        let at_ms = taken.map_or(sample_at_ms, |taken| taken.at_ms(recording, sample_at_ms, taken.at.elapsed()));
         // The app and window it shows, for a capture of the meeting window only (never a whole screen, nor an excluded app);
         // nothing about a picture screen help took of another window.
         let target = if from_screen_help { None } else { sampler.target() };
@@ -827,7 +860,7 @@ fn capture_loop(app: &AppHandle, recording: &str, source_app: &str, live: &Live,
                 }
             }
         }
-        show(Some(ScreensPill { on: true, reason: None, count: live.count.load(Ordering::SeqCst) }));
+        show(Some(ScreensPill { on: held.is_none(), reason: held, count: live.count.load(Ordering::SeqCst) }));
     }
     drop(sampler);
     show(None);
@@ -921,20 +954,21 @@ mod tests {
     #[test]
     fn screen_help_s_keep_hands_its_picture_to_the_running_capture_only() {
         let picture = || platform::Frame { width: 2, height: 1, stride: 8, bgra: vec![0; 8] };
+        let now = || Taken { at: Instant::now(), moment: None };
         let heard = Arc::new(Mutex::new(Vec::<bool>::new()));
         let reply = || {
             let heard = heard.clone();
             KeepReply::new(move |kept| lock(&heard).push(kept))
         };
         let s = screens();
-        assert!(!s.keep_frame(picture(), Instant::now(), reply()), "no recording captures screens");
+        assert!(!s.keep_frame(picture(), now(), reply()), "no recording captures screens");
         assert!(lock(&s.live.given).is_none());
         *lock(&s.running) = Some(Running { recording: "rec-1".into(), wake: Arc::default(), thread: std::thread::spawn(|| ()) });
-        assert!(s.keep_frame(picture(), Instant::now(), reply()));
+        assert!(s.keep_frame(picture(), now(), reply()));
         let given = s.live.take_given("rec-1").expect("kept at the next sample of its recording");
         given.reply.say(true);
         s.live.off.store(true, Ordering::SeqCst);
-        assert!(!s.keep_frame(picture(), Instant::now(), reply()), "screens off for this recording");
+        assert!(!s.keep_frame(picture(), now(), reply()), "screens off for this recording");
         assert!(lock(&s.live.given).is_none());
         assert_eq!(*lock(&heard), vec![true], "a refused Keep says why at once, never twice");
     }
@@ -942,6 +976,7 @@ mod tests {
     #[test]
     fn a_kept_picture_never_reaches_the_next_recording() {
         let picture = || platform::Frame { width: 2, height: 1, stride: 8, bgra: vec![0; 8] };
+        let now = || Taken { at: Instant::now(), moment: None };
         let heard = Arc::new(Mutex::new(Vec::<bool>::new()));
         let reply = || {
             let heard = heard.clone();
@@ -951,14 +986,14 @@ mod tests {
         let run = |recording: &str| Some(Running { recording: recording.into(), wake: Arc::default(), thread: std::thread::spawn(|| ()) });
         // Keep, then the recording stops before its next sample, and a new one starts: nothing of it is stored there.
         *lock(&s.running) = run("rec-1");
-        assert!(s.keep_frame(picture(), Instant::now(), reply()));
+        assert!(s.keep_frame(picture(), now(), reply()));
         lock(&s.running).take();
         *lock(&s.running) = run("rec-2");
         s.live.begin(true, ScreensDuring::default());
         assert!(s.live.take_given("rec-2").is_none(), "begun clean");
         assert_eq!(*lock(&heard), vec![false], "it says it wasn't kept");
         // The new recording's picture, while the old capture still ends: the old one never takes it or drops it.
-        assert!(s.keep_frame(picture(), Instant::now(), reply()));
+        assert!(s.keep_frame(picture(), now(), reply()));
         assert!(s.live.take_given("rec-1").is_none());
         assert!(lock(&s.live.given).is_some(), "left for its own recording");
         assert_eq!(*lock(&heard), vec![false]);
@@ -969,7 +1004,7 @@ mod tests {
         let source = include_str!("mod.rs");
         let tail = &source[source.find("fn capture_loop(").unwrap()..];
         let tail = &tail[..tail.find("\n}\n").unwrap()];
-        assert!(tail.contains("let given = live.take_given(recording);") && tail.contains("let left = live.take_given(recording);"));
+        assert!(tail.contains("let given = live.take_given(recording).filter(") && tail.contains("let left = live.take_given(recording);"));
         assert!(!tail.contains("lock(&live.given).take()"));
     }
 
@@ -978,9 +1013,40 @@ mod tests {
         assert_eq!(given_at_ms(90_000, Duration::from_secs(12)), 78_000, "taken 12 s before the sample");
         assert_eq!(given_at_ms(5_000, Duration::from_secs(12)), 0, "never before the recording began");
         assert_eq!(given_at_ms(5_000, Duration::ZERO), 5_000);
+        // The look noted its recording's own clock: that moment, paused time left out (a 12 s look, 30 s paused since,
+        // is still 12 s in), in that recording only; never later than the sample.
+        let taken = |recording: &str, elapsed_ms| Taken { at: Instant::now(), moment: Some(crate::audio::Moment { recording: recording.into(), elapsed_ms }) };
+        assert_eq!(taken("rec-1", 12_000).at_ms("rec-1", 15_000, Duration::from_secs(33)), 12_000, "its own clock, not the wall clock's 33 s");
+        assert_eq!(taken("rec-1", 12_000).at_ms("rec-1", 9_000, Duration::ZERO), 9_000);
+        // Looked during another recording or none: the sample's moment less its age.
+        assert_eq!(taken("rec-0", 12_000).at_ms("rec-1", 90_000, Duration::from_secs(12)), 78_000);
+        assert_eq!(Taken { at: Instant::now(), moment: None }.at_ms("rec-1", 90_000, Duration::from_secs(12)), 78_000);
         let source = include_str!("mod.rs");
-        assert!(source.contains("age = Some(given.taken.elapsed());"));
-        assert!(source.contains("let at_ms = age.map_or_else(|| state.capture.elapsed_ms(), |age| given_at_ms(state.capture.elapsed_ms(), age));"));
+        assert!(source.contains("taken = Some(given.taken);"));
+        assert!(source.contains("let at_ms = taken.map_or(sample_at_ms, |taken| taken.at_ms(recording, sample_at_ms, taken.at.elapsed()));"));
+    }
+
+    #[test]
+    fn screen_help_s_picture_is_kept_while_only_the_meeting_window_is_missing() {
+        let frame = || platform::Frame { width: 2, height: 1, stride: 8, bgra: vec![0; 8] };
+        // On, or waiting only for the meeting window (not found, minimised): the picture needs no window, as a press doesn't.
+        let kept = [Sample::Watching, Sample::Keep { frame: frame(), trigger: detect::Trigger::Manual }, Sample::Held(HoldReason::NoWindow), Sample::Held(HoldReason::Minimised)];
+        for (n, sample) in kept.iter().enumerate() {
+            assert!(takes_given(sample), "sample {n}");
+        }
+        // Any other hold, or screens off: dropped, and its reply says it wasn't kept.
+        for reason in [HoldReason::Permission, HoldReason::You, HoldReason::RecordingPaused, HoldReason::ExcludedApp, HoldReason::Starting] {
+            assert!(!takes_given(&Sample::Held(reason)), "{reason:?}");
+        }
+        // The same holds Keep is offered in (no reason said at once).
+        for reason in [HoldReason::NoWindow, HoldReason::Minimised] {
+            assert_eq!(press_refusal(Some(&ScreensPill { on: false, reason: Some(reason), count: 0 })), None);
+        }
+        // The loop keeps it through such a hold, and the pill still says the hold.
+        let source = include_str!("mod.rs");
+        let tail = &source[source.find("fn capture_loop(").unwrap()..];
+        assert!(tail.contains("let given = live.take_given(recording).filter(|_| takes_given(&sample));"));
+        assert!(tail.contains("show(Some(ScreensPill { on: held.is_none(), reason: held, count: live.count.load(Ordering::SeqCst) }));"));
     }
 
     #[test]

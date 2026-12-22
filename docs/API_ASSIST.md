@@ -1,13 +1,23 @@
-# Live Assist contract — revision 1.10.2 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.2 2026-12-22)
+# Live Assist contract — revision 1.10.2 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22)
 
-1.10.2 (CA-A9, speech-to-text capacity on launch day; built on 1.10.0, 1.10.1 is V23-21's): the recording's captions a
-Call Assistant session listens to, and a practice's speech, come from `POST /api/stt/token` (docs/API.md 2.0.0-az). Past
-AssemblyAI's new live sessions a minute (5 on its Free plan) an app that sends `protocols: ["soniox_rt"]` gets a Soniox
-grant in the same shape (`provider: "soniox"`, `protocol: "soniox_rt"`) instead of waiting, and `fallback: "soniox"`
-after AssemblyAI refused its stream as busy (close 1008); an older app waits its turn (`429 streaming_busy`,
-`Retry-After`, `retry_after_ms`). The card says "Starting…" while it waits and never "Failed". A Soniox captions stream
-takes no `captions.assemblyai` update (it is for AssemblyAI streams only); its key terms come with its grant. The
-session's own `stt` block was Soniox already and is unchanged. Additions only.
+1.10.2 (CA-A9, speech-to-text capacity on launch day; built on 1.10.1): the recording's captions a Call Assistant
+session listens to, and a practice's speech, come from `POST /api/stt/token` (docs/API.md 2.0.0-az). Past AssemblyAI's
+new live sessions a minute (5 on its Free plan) an app that sends `protocols: ["soniox_rt"]` gets a Soniox grant in the
+same shape (`provider: "soniox"`, `protocol: "soniox_rt"`) instead of waiting, and `fallback: "soniox"` after AssemblyAI
+refused its stream as busy (close 1008); an older app waits its turn (`429 streaming_busy`, `Retry-After`,
+`retry_after_ms`). The card says "Starting…" while it waits and never "Failed". A Soniox captions stream takes no
+`captions.assemblyai` update (it is for AssemblyAI streams only); its key terms come with its grant. The session's own
+`stt` block was Soniox already and is unchanged. Additions only.
+
+1.10.1 (V23-21, the plan rules on the relay; built on 1.10.0): the relay token gains `budget.light_at_cents`, the
+month's Light line (see "Relay token"). Past it the relay runs the card's Go deeper and screen help's on Light, quietly,
+and sends `notice budget_light` once; a session that starts past the line gets it right after `ready` (whose mode is
+`fast` already), with no `mode_changed`. A plan with no Go deeper (Free): Go deeper answers `upgrade_hint`
+(`tier_locked`); an app that declares `context_update.settings.app_features: ["upgrade_hint"]` then starts nothing, an
+older app still gets its Light answer. Screen help's Go deeper on Free: `upgrade_hint`, then `error tier_locked`. HTTP
+mode switches at the same point (1.10.0) and has no Light answer for older apps. `ready.rewrites` lists `deeper` only
+when the plan has Go deeper and the session isn't Practice. Deploy the relay before the apps that declare
+`upgrade_hint`. Additions only.
 
 1.10.0: routes, not modes (the relay since V23-06, HTTP mode and the server's route catalog since V23-07). Every live
 answer and rewrite runs on the answer route (Claude Haiku 5.5, `openai/gpt-oss-120b` its fallback) whatever the mode,
@@ -278,7 +288,8 @@ Each usage kind draws from one budget (config/assist.php `budgets`; a test keeps
 | The session's (live or Practice, as before) | `report`, `ask` |
 
 Voice notes for Get ready count against the plan's transcription minutes. At 90% of a month's money the relay steps
-deep jobs down to Light and the app gets the code `budget_light` (the apps hold the sentence).
+deep jobs down to Light and the app gets the code `budget_light` (the apps hold the sentence): the line is the relay
+token's `budget.light_at_cents`, from `assist.light_from` (see "Relay token").
 
 ### Worst case per person (estimates)
 
@@ -573,6 +584,9 @@ Since CA-A10 `screen_looks_left`; since 1.9.0-v the plan claims (services/assist
 Go deeper units left, a number such as 28.5) and `grace_left_secs` (the month's grace left after the live minutes; 0
 once used, and always 0 in Practice: then the relay answers no more past the minutes and captions go on). The super
 admin's token has every tier and feature, a large `screen_looks_left`, and no `deeper_left` or `grace_left_secs`.
+Since 1.10.1 `budget.light_at_cents`: the month's Light line in US cents left (config/assist.php `light_from`, 0.9, of
+the live budget spent), at or below which the relay runs the deep jobs on Light and sends `budget_light`; HTTP mode
+switches at the same point (1.10.0). None in Practice, on a plan with no tier above Light (Free), or for the super admin.
 
 ## WebSocket (relay)
 

@@ -320,7 +320,7 @@ impl ScreenRunner {
             plan: self.plan,
             modes: Mode::LADDER.into_iter().filter(|m| self.plan.allows(*m)).collect(),
             models: config.models.keys().cloned().collect(),
-            budget: BudgetClaim { seconds_left: 36_000, cents_left: 100_000 },
+            budget: BudgetClaim { seconds_left: 36_000, cents_left: 100_000, light_at_cents: None },
             practice: false,
             screen_looks_left: Some(1000),
             tiers: None,

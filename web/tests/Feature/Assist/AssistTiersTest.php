@@ -118,6 +118,26 @@ describe('the relay token', function () {
             ->assertJsonPath('limits.go_deeper.limit', 100)->assertJsonPath('limits.go_deeper.used', 4.5);
     });
 
+    it('puts the month\'s Light line in the token, from the one setting HTTP mode reads too', function () {
+        $plans = app(AssistPlans::class);
+        $budget = fn (Device $device): int => $plans->allowance($device->workspace_id, false, $device->user_id)['cents'];
+        // A tenth of the live budget left (90% spent): Pro's $3.00 goes Light from $0.30 left.
+        $pro = assistPerson('pro');
+        expect(tierClaims($this, $pro)['budget']['light_at_cents'])->toBe((int) round($budget($pro) * 0.1))->toBeGreaterThan(0)
+            ->and($plans->lightAtCents($pro->workspace_id, $pro->user_id, true))->toBeNull();
+        config(['assist.light_from' => 0.8]);
+        $business = assistPerson('business');
+        expect(tierClaims($this, $business)['budget']['light_at_cents'])->toBe((int) round($budget($business) * 0.2));
+
+        // Free has nothing above Light, Practice no deep jobs and the super admin no limit: no line.
+        expect(tierClaims($this, assistPerson('free'))['budget'])->not->toHaveKey('light_at_cents');
+        $practice = tierApi($this, assistPerson('pro'))->postJson('/api/assist/sessions', ['platform' => 'desktop', 'practice' => true])->assertCreated();
+        expect(relayClaims($practice->json('relay.token'))['budget'])->not->toHaveKey('light_at_cents');
+        $admin = assistPerson('business');
+        $admin->user->forceFill(['is_super_admin' => true])->save();
+        expect(tierClaims($this, $admin->fresh())['budget'])->not->toHaveKey('light_at_cents');
+    });
+
     it('gives the super admin every tier and feature and no counts, and shows no limit', function () {
         $device = assistPerson('free');
         $device->user->forceFill(['is_super_admin' => true])->save();

@@ -79,6 +79,12 @@ pub struct BudgetClaim {
     pub seconds_left: u64,
     /// Model budget left, in US cents.
     pub cents_left: u64,
+    /// The month's Light line, in US cents left: once what is left (less what this session spent since) is at or below
+    /// it, the deep jobs run on Light (CA-A10: 90 % of the month's budget spent). The server works it out from its one
+    /// setting, which HTTP mode reads too (1.10.0). Absent: no such switch (the super admin, or a server
+    /// before it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub light_at_cents: Option<u64>,
 }
 
 impl Claims {
@@ -332,6 +338,7 @@ mod tests {
             budget: BudgetClaim {
                 seconds_left: 36_000,
                 cents_left: 150,
+                light_at_cents: None,
             },
             practice: false,
             screen_looks_left: None,
@@ -497,10 +504,14 @@ mod tests {
             claims.budget,
             BudgetClaim {
                 seconds_left: 3600,
-                cents_left: 250
+                cents_left: 250,
+                light_at_cents: None,
             }
         );
         assert_eq!(claims.budget_micros(), 2_500_000);
+        let with_line = json.replace(r#""cents_left":250}"#, r#""cents_left":250,"light_at_cents":30}"#);
+        let claims: Claims = serde_json::from_str(&with_line).unwrap();
+        assert_eq!(claims.budget.light_at_cents, Some(30));
         let missing_budget =
             json.replace(r#""budget":{"seconds_left":3600,"cents_left":250},"#, "");
         assert!(serde_json::from_str::<Claims>(&missing_budget).is_err());
