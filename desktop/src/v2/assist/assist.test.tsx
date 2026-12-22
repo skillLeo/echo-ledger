@@ -1091,6 +1091,19 @@ describe("practice on the card (V23-08)", () => {
       expect(a.onPracticeAgain).toHaveBeenCalledTimes(1);
       fireEvent.click(within(done).getByRole("button", { name: "Close" }));
       expect(a.onHide).toHaveBeenCalledTimes(1);
+      if (v2) {
+        // The header names the practice alone: its minutes are in the summary, never a stopped clock and a grey dot.
+        const session = screen.getByTestId("assist-session");
+        expect(session.querySelector(".el-assist__live, .el-assist__time")).toBeNull();
+        expect(session).toHaveTextContent(/^[^0-9]*$/);
+        // While it runs, the dot and the clock are there.
+        rerender(<Card state={{ ...state, startedAt: Date.now() - 65_000 }} hint="full" muted={false} actions={a} />);
+        expect(screen.getByTestId("assist-session").querySelector(".el-assist__live:not(.el-assist__live--off)")).not.toBeNull();
+        expect(screen.getByTestId("assist-session").querySelector(".el-assist__time")).toHaveTextContent("1:05");
+        rerender(<Card state={play([DONE, { type: "ended", reason: "practice_done" }], { ...state, startedAt: Date.now() - 65_000 })} hint="full" muted={false} actions={a} />);
+        expect(screen.getByTestId("assist-session").querySelector(".el-assist__live, .el-assist__time")).toBeNull();
+        expect(screen.getByTestId("practice-done")).toHaveTextContent("8 questions · 1 minute");
+      }
     });
   }
 

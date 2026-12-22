@@ -317,10 +317,11 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
   return (
     <section className={`el-assist el-assist--v2${minimised ? " el-assist--minimised" : ""}${framed}`} data-hit aria-label={featureName} data-testid="assist-card">
       <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
-        {/* ● 5:55 · the session's name: what this card is about, never a button. */}
+        {/* ● 5:55 · the session's name: what this card is about, never a button. A practice done says its minutes in its
+            summary, so its name stands alone (no stopped clock, no grey dot). */}
         <span className="el-assist__session" data-testid="assist-session">
-          <span className={`el-assist__live${state.ended ? " el-assist__live--off" : ""}`} aria-hidden="true" />
-          {state.startedAt && <Elapsed startedAt={state.startedAt} ended={state.ended} />}
+          {!done && <span className={`el-assist__live${state.ended ? " el-assist__live--off" : ""}`} aria-hidden="true" />}
+          {!done && state.startedAt && <Elapsed startedAt={state.startedAt} ended={state.ended} />}
           <span className="el-assist__title" dir="auto">{sessionName}</span>
         </span>
         {/* The window's privacy in screen shares. */}
