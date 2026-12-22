@@ -80,7 +80,8 @@ class FakeGetReady(
         val next = p.copy(
             status = status ?: p.status,
             myName = fields["my_name"]?.toString()?.trim('"') ?: p.myName,
-            scheduledAt = fields["scheduled_at"]?.toString()?.trim('"') ?: p.scheduledAt
+            scheduledAt = fields["scheduled_at"]?.toString()?.trim('"') ?: p.scheduledAt,
+            mode = fields["mode"]?.toString()?.trim('"') ?: p.mode
         )
         preps[id] = next
         // A PATCH answers without the bubbles' words.
@@ -156,9 +157,18 @@ class FakeGetReady(
         check("answer $id $n")
     }
 
+    /** The saved CVs ("My documents"). */
+    val saved = CopyOnWriteArrayList(listOf(LibraryFile("cv1", "Ayesha CV.pdf", "ready")))
+
     override suspend fun library(): List<LibraryFile> {
         check("library")
-        return listOf(LibraryFile("cv1", "Ayesha CV.pdf", "ready"))
+        return saved.toList()
+    }
+
+    override suspend fun saveCv(file: Attachment): LibraryFile? {
+        check("saveCv")
+        sentFiles += file.name to file.file.exists()
+        return LibraryFile("cv${saved.size + 1}", file.name, "extracting").also { saved += it }
     }
 
     override suspend fun plan(): AssistantPlan {

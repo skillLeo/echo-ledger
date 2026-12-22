@@ -5,8 +5,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -70,7 +72,8 @@ class AssistStartScreenTest {
     fun withoutARecordingItOffersToRecord() {
         show { Screen(AssistStartUi.NeedsRecording) }
         compose.onNodeWithText(res.getString(R.string.v2_assist_start_needs_recording)).assertIsDisplayed()
-        compose.onNodeWithText("Some interviews don't allow AI help. Check the rules.").assertIsDisplayed()
+        // No interview warning anywhere (D9): the recording consent line is the only reminder.
+        compose.onAllNodesWithText("Some interviews don't allow AI help", substring = true).assertCountEquals(0)
         compose.onNodeWithText(res.getString(R.string.v2_assist_start_record)).performClick()
         assertEquals(listOf("record"), taps)
     }
@@ -80,8 +83,7 @@ class AssistStartScreenTest {
         var ui by mutableStateOf<AssistStartUi>(AssistStartUi.CanStart())
         show { Screen(ui) }
         compose.onNodeWithText(res.getString(R.string.v2_assist_consent)).assertIsDisplayed()
-        // The same line as the card's interview reminder, under the intro.
-        compose.onNodeWithText("Some interviews don't allow AI help. Check the rules.").assertIsDisplayed()
+        compose.onAllNodesWithText("Some interviews don't allow AI help", substring = true).assertCountEquals(0)
         compose.onNodeWithText(res.getString(R.string.v2_assist_start_now)).performClick()
         ui = AssistStartUi.CanStart(busy = true)
         compose.onNodeWithText(res.getString(R.string.v2_assist_start_busy)).assertIsDisplayed()

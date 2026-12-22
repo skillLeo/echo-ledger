@@ -1,10 +1,36 @@
-//! The relay over a real socket: the connection limit, and refusals before the upgrade.
+//! The relay over a real socket: the health answer, the connection limit, and refusals before the upgrade.
 
 mod common;
 
+use std::process::ExitCode;
+
 use assist_relay::config::RelayConfig;
 use common::*;
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_tungstenite::tungstenite;
+
+#[tokio::test]
+async fn healthz_names_the_contract_and_that_the_relay_takes_phones_and_check_health_still_passes() {
+    let relay = listen(RelayConfig::built_in()).await;
+    let mut stream = tokio::net::TcpStream::connect(relay.addr).await.expect("connect");
+    stream.write_all(b"GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").await.expect("ask");
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).await.expect("an answer");
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    let (head, body) = answer.split_once("\r\n\r\n").expect("a body");
+    assert!(head.to_ascii_lowercase().contains("cache-control: no-store"), "{head}");
+    let body: Value = serde_json::from_str(body).expect("JSON");
+    assert_eq!(
+        body,
+        json!({"status": "ok", "version": env!("CARGO_PKG_VERSION"), "contract": "1.10.5", "features": ["companion"]})
+    );
+
+    // The container check reads only the status line.
+    let addr = relay.addr.to_string();
+    let checked = tokio::task::spawn_blocking(move || assist_relay::health_check(Some(&addr))).await.expect("checked");
+    assert_eq!(checked, ExitCode::SUCCESS);
+}
 
 #[tokio::test]
 async fn connections_beyond_the_limit_get_503_and_a_freed_slot_is_reused() {

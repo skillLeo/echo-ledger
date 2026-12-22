@@ -46,6 +46,7 @@ use crate::text::{
 };
 use crate::time::{iso8601, ms, unix_now};
 
+mod companion;
 mod screen;
 
 /// WebSocket close codes the relay uses.
@@ -54,8 +55,12 @@ pub mod close {
     pub const SERVICE_RESTART: u16 = 1012;
     pub const TOKEN_EXPIRED: u16 = 4401;
     pub const WRONG_SESSION: u16 = 4403;
+    /// A companion token for a session that isn't running here, or isn't shown on the phone (V23-33).
+    pub const NOT_LIVE: u16 = 4404;
     pub const IDLE: u16 = 4408;
     pub const REPLACED: u16 = 4409;
+    /// The phone's view closed: the session ended, or the desktop stopped showing it (after `companion_end`).
+    pub const ENDED: u16 = 4410;
 }
 
 /// How long one `me_speaking {on: true}` holds without a refresh.
@@ -66,8 +71,9 @@ const GRACE_AFTER: Duration = Duration::from_secs(60);
 
 /// What this relay can do beyond protocol 1, in `ready.features`.
 /// Since pack 2.1: `prep` (context_update.prep), `prepared` (prepared answers at once), `opening` (the client opening at
-/// the start) and `practice_feedback` (practice_answered, practice_retry, practice_in_english).
-const FEATURES: [&str; 8] = ["go_deeper", "me_speaking", "task_lines_v2", "plan_limits", "prep", "prepared", "opening", "practice_feedback"];
+/// the start) and `practice_feedback` (practice_answered, practice_retry, practice_in_english). Since V23-33
+/// `companion` (companion_offer: the session on my phone).
+const FEATURES: [&str; 9] = ["go_deeper", "me_speaking", "task_lines_v2", "plan_limits", "prep", "prepared", "opening", "practice_feedback", "companion"];
 
 /// The model name of a suggestion the relay shows with no model call: Me's prepared answer, intro or opening.
 pub const PREPARED: &str = "prepared";
@@ -156,6 +162,8 @@ pub struct Connection {
 pub(crate) enum Control {
     // Boxed: a connection is large and the other variant carries nothing.
     Attach(Box<Connection>),
+    /// The person's phone, with a companion token for this session (V23-33).
+    Companion(Box<Connection>),
     Shutdown,
 }
 
@@ -633,6 +641,8 @@ pub(crate) struct Engine {
     practice_answer: Vec<(String, Option<u64>, Option<u64>)>,
     practice_earlier: Option<String>,
     practice_side_busy: bool,
+    /// The phone's view of the session (session/companion.rs).
+    companion: companion::Companion,
 }
 
 /// The practice question being answered.
@@ -742,6 +752,7 @@ impl Engine {
             practice_answer: Vec::new(),
             practice_earlier: None,
             practice_side_busy: false,
+            companion: companion::Companion::default(),
         }
     }
 
@@ -751,10 +762,12 @@ impl Engine {
             let grace_deadline = self.grace_deadline;
             let assist_deadline = self.assist_deadline();
             let refresh_deadline = self.refresh_deadline();
+            let companion_deadline = self.companion.deadline();
             tokio::select! {
                 biased;
                 message = control.recv() => match message {
                     Some(Control::Attach(connection)) => self.attach(*connection),
+                    Some(Control::Companion(connection)) => self.attach_companion(*connection),
                     Some(Control::Shutdown) | None => {
                         self.shutdown();
                         break;
@@ -764,6 +777,11 @@ impl Engine {
                     Some(inbound) => self.on_message(inbound),
                     None => self.detach("closed"),
                 },
+                inbound = companion::next_inbound(&mut self.companion) => match inbound {
+                    Some(inbound) => self.on_companion_message(inbound),
+                    None => self.companion_left("closed"),
+                },
+                () = sleep_until(companion_deadline) => self.on_companion_token_expired(),
                 Some(feed) = self.feed_rx.recv() => self.on_feed(feed),
                 () = sleep_until(token_deadline) => self.on_token_expired(),
                 () = sleep_until(assist_deadline) => self.on_assist_time_up(),
@@ -771,6 +789,9 @@ impl Engine {
                 () = sleep_until(grace_deadline) => {
                     match self.registry.finish(&self.session_id, self.generation, &mut control) {
                         Some(Control::Attach(connection)) => self.attach(*connection),
+                        // A phone that came while the session was ending: it follows the session while it is
+                        // offered (the grace runs out again at once unless the desktop is back).
+                        Some(Control::Companion(connection)) => self.attach_companion(*connection),
                         Some(Control::Shutdown) => {
                             self.shutdown();
                             break;
@@ -842,17 +863,26 @@ impl Engine {
             },
             thinking: self.thinking_info(),
             features: FEATURES.to_vec(),
-            // `deeper` only where it can run: a plan with Standard or Best (the signed token's), outside Practice.
-            rewrites: crate::protocol::REWRITES.iter().copied().filter(|r| *r != "deeper" || (self.plan_has_deeper() && !self.claims.practice)).collect(),
+            rewrites: self.rewrites(),
             key_words: true,
         };
         self.emit(ServerMessage::Ready(Box::new(ready)));
+        // Shown on my phone: where that stands, for a desktop that reconnected.
+        if self.companion_offered() {
+            self.companion_status();
+        }
         // Past the month's 90 % line from the start: the line once (not again on a reconnect).
         self.notice_light();
         self.deps.telemetry.event(&SessionEvent::Attached { session: self.session_id.clone(), resumed });
         // The opening belongs to the session's first connection only: a reconnect never shows it again.
         self.opening_due = !resumed;
         self.maybe_opening();
+    }
+
+    /// The card's rewrites (`ready.rewrites`, the phone's `companion_ready` too): `deeper` only where it can run, a plan
+    /// with Standard or Best (the signed token's), outside Practice.
+    fn rewrites(&self) -> Vec<&'static str> {
+        crate::protocol::REWRITES.iter().copied().filter(|r| *r != "deeper" || (self.plan_has_deeper() && !self.claims.practice)).collect()
     }
 
     /// Counts from a token's first arrival: a new token from now, a token seen before (a reconnect, or one used
@@ -928,10 +958,13 @@ impl Engine {
         if let Some(conn) = self.conn.take() {
             let _ = conn.out.try_send(Outbound::Close { code: close::SERVICE_RESTART, reason: "relay restarting" });
         }
+        self.shutdown_companion();
         self.cancel_all();
     }
 
     fn end(&mut self) {
+        // The call is over: the phone's view closes with it.
+        self.end_companion("session_ended");
         self.cancel_all();
         self.close_outage("provider_outage");
         self.deps.telemetry.event(&SessionEvent::Ended {
@@ -942,6 +975,8 @@ impl Engine {
     }
 
     fn emit(&mut self, message: ServerMessage) {
+        // The phone (when one follows the session) gets the card's events in the same moment.
+        self.forward_to_companion(&message);
         let Some(conn) = &self.conn else {
             return;
         };
@@ -955,6 +990,11 @@ impl Engine {
     /// An error, quoting the `seq` of the message being handled.
     fn error(&mut self, error: ErrorMessage) {
         let seq = self.replying_to;
+        // About a press on the phone: the phone hears it, not the desktop.
+        if self.companion.replying() {
+            self.tell_phone(ServerMessage::Error(error.in_reply_to(seq)));
+            return;
+        }
         self.emit(ServerMessage::Error(error.in_reply_to(seq)));
     }
 
@@ -968,6 +1008,8 @@ impl Engine {
 
     fn on_token_refresh(&mut self, token: &str) {
         match self.deps.verifier.verify_for_session(token, &self.session_id, unix_now()) {
+            // The phone's token never runs the session.
+            Ok(claims) if claims.is_companion() => self.error(ErrorMessage::new("token_refresh_rejected", "This token is the phone's.")),
             Ok(claims) if claims.sub == self.user && !self.ledger.accepts(claims.iat) => {
                 self.deps.telemetry.event(&SessionEvent::AuthRejected { reason: AuthError::Superseded.reason() });
                 self.error(ErrorMessage::new("token_refresh_rejected", AuthError::Superseded.to_string()));
@@ -1020,6 +1062,7 @@ impl Engine {
             ClientMessage::PracticeAnswered(answered) => self.on_practice_answered(answered.question_id, false),
             ClientMessage::PracticeInEnglish(answered) => self.on_practice_answered(answered.question_id, true),
             ClientMessage::PracticeRetry(_) => self.on_practice_retry(),
+            ClientMessage::CompanionOffer(offer) => self.on_companion_offer(offer),
         }
         self.replying_to = None;
     }

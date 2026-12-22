@@ -5,6 +5,7 @@ import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.net.ApiException
 import com.echoledger.mobile.ui.v2.assist.MeetingType
 import com.echoledger.mobile.ui.v2.assistant.Prep
+import com.echoledger.mobile.ui.v2.assistant.PrepRules
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,8 +38,8 @@ object AssistHub {
         /** A session runs already (`409 session_active`), here or on another device. */
         data object Busy : Start
 
-        /** Refused for this person (plan, budget, consent): the server's words. */
-        data class Refused(val words: String) : Start
+        /** Refused for this person (plan, budget, consent): the server's words, and its code (`budget_exhausted`…). */
+        data class Refused(val words: String, val code: String? = null) : Start
 
         /** Offline, the server, the certificate: words for people. */
         data class Failed(val words: String) : Start
@@ -97,6 +98,18 @@ object AssistHub {
     }
 
     /**
+     * The arms read again from the server's preps when none covers now. They live only while the app runs, so a start
+     * with no prep of its own (Help on every call, Live › Call Assistant, Get help on this call, the hub's) reads them
+     * first after a restart: at most [ARMS_READ_WAIT_MS], and a list that can't be read changes nothing. Nothing is read
+     * while a session runs or nothing records (that start asks the server for nothing either).
+     */
+    suspend fun rearmFromServer(api: ApiClient) {
+        if (current.value != null || recording.value == null || armedNow() != null) return
+        val preps = withTimeoutOrNull(ARMS_READ_WAIT_MS) { runCatching { Prep.listFrom(api.assistPreps(null)) }.getOrNull() } ?: return
+        rearm(preps.mapNotNull(PrepRules::armWindow))
+    }
+
+    /**
      * The recording's server session is known (captions started), or the recording ended (null; the session ends too). A
      * practice ends when a recording starts: it hears the microphone alone, never the call's two-sided stream.
      */
@@ -141,10 +154,12 @@ object AssistHub {
         remembered: AssistChoice = AssistChoice(),
         /** Keeps a style or thinking level picked on the card for the next call. */
         onChosen: (AssistChoice) -> Unit = {},
-        /** Card v2 (`ca_card_v2`) tints key words: the session asks a relay that marks them for the marks. */
-        markKeyWords: Boolean = false,
-        /** Card v2 shows the relay's `upgrade_hint` itself: the session says so (1.10.1). */
-        showsUpgradeHint: Boolean = false,
+        /**
+         * The session is for card v2 (`ca_card_v2`), whichever start made it (the person's, Live Assist's, or On every
+         * call): it asks a relay that marks key words for the marks, and says the card shows the relay's `upgrade_hint`
+         * itself (1.10.1), so on Free its Go deeper stays and brings the plan's line.
+         */
+        cardV2: Boolean = false,
         /**
          * Card v2 (V23-10): a start without a prep asks on the card what kind of call it is, beginning with the one last
          * picked there ([startType], sent at once).
@@ -179,8 +194,8 @@ object AssistHub {
                 prepHintLevel = prepHintLevel ?: context?.hintLevel,
                 remembered = remembered,
                 onChosen = onChosen,
-                markKeyWords = markKeyWords,
-                showsUpgradeHint = showsUpgradeHint,
+                markKeyWords = cardV2,
+                showsUpgradeHint = cardV2,
                 prep = context,
                 // Card v2: a start with no prep and no kind asks on the card what kind of call it is.
                 oneClick = askType && usePrep == null && meetingType == null,
@@ -193,7 +208,8 @@ object AssistHub {
     /**
      * Starts a practice (V23-24): no recording and no call's stream; the person's microphone alone. Refused while a
      * recording runs ([PRACTICE_DURING_RECORDING]). [prepId]: the prep whose questions are practised (none: general questions);
-     * [level] `gentle` | `real` | `tough`; [uiLanguage] the feedback's own words (`en` | `ur`).
+     * [level] `gentle` | `real` | `tough`; [uiLanguage] the feedback's own words (`en` | `ur`); [from]: where it starts
+     * (Practice this's question, or Practice these again's chosen questions).
      */
     suspend fun startPractice(
         api: ApiClient,
@@ -203,11 +219,13 @@ object AssistHub {
         level: String,
         uiLanguage: String,
         recordingNow: Boolean,
-        endOther: Boolean = false
+        endOther: Boolean = false,
+        from: PracticeFrom? = null
     ): Start {
         current.value?.let { return if (it.practice) Start.Started(it) else Start.Busy }
         if (recordingNow || recording.value != null) return Start.Refused(PRACTICE_DURING_RECORDING)
-        val context = prepId?.let { readPrep(api, it) }
+        val chosen = from?.questions?.takeIf { it.isNotEmpty() }
+        val context = prepId?.let { readPrep(api, it, from) } ?: chosen?.let { PrepContext.chosen(it) }
         return open(api, relayPins, scope, prepId, null, null, practice = true, endOther = endOther) { server, grant, id, seconds ->
             PhoneAssist(
                 id,
@@ -235,14 +253,14 @@ object AssistHub {
     fun practiceLanguageHelp(prepHelp: String?): String = prepHelp?.takeIf { it.isNotBlank() && it != "off" } ?: "urdu"
 
     /** A prep as the relay reads it, with its project's memory (waited for at most 3 s); null when it can't be read. */
-    private suspend fun readPrep(api: ApiClient, id: String): PrepContext? {
+    private suspend fun readPrep(api: ApiClient, id: String, from: PracticeFrom? = null): PrepContext? {
         val prep = runCatching { Prep.of(api.assistPrep(id)) }.getOrNull() ?: return null
         val memory = PrepContext.readsProject(prep)?.let { project ->
             withTimeoutOrNull(PrepContext.PROJECT_READ_WAIT_MS) {
                 runCatching { PrepContext.memory(api.workspaceJson(project)) }.getOrNull()
             }
         }
-        return PrepContext.of(prep, memory)
+        return PrepContext.of(prep, memory, from)
     }
 
     /** The server's session and the transport it chose; [build] makes the phone's side of it. */
@@ -277,7 +295,7 @@ object AssistHub {
                 // An older server without the route, or Live Assist not configured there.
                 e.status == 404 || e.code == "provider_not_configured" -> return Start.NotSetUp
 
-                e.status in 400..499 -> return Start.Refused(Problems.text(e, NOT_STARTED))
+                e.status in 400..499 -> return Start.Refused(Problems.text(e, NOT_STARTED), e.code)
 
                 else -> return Start.Failed(Problems.text(e, NOT_STARTED))
             }
@@ -299,8 +317,20 @@ object AssistHub {
                 return Start.NotSetUp
             }
         }
+        // The session's names on the recording's AssemblyAI captions (V23-32): at its start, and the terms back at its end.
+        val terms = com.echoledger.mobile.net.AssistTerms.shared.takeIf { !practice }
+        terms?.sessionStarted(started.session.id, started.captions)
         val assist = build(server, grant, started.session.id, started.plan?.secondsLeft)
-        assist.whenFinished = { current.compareAndSet(assist, null) }
+        // A captions stream that begins while this session has no names here yet asks its token for them.
+        val wantsNames: (String) -> Unit = { id -> if (id == started.session.id) assist.askNames() }
+        terms?.wantsNames = wantsNames
+        assist.whenFinished = {
+            current.compareAndSet(assist, null)
+            terms?.sessionEnded(started.session.id)
+            if (terms != null && terms.wantsNames === wantsNames) terms.wantsNames = null
+        }
+        // Until the server has answered the end, a captions token may still carry the names: Begin puts them back.
+        assist.whenServerEnded = { terms?.sessionEndConfirmed(started.session.id) }
         current.value = assist
         assist.start()
         return Start.Started(assist)
@@ -310,6 +340,9 @@ object AssistHub {
     fun end() {
         current.value?.end()
     }
+
+    /** How long a start waits for the server's preps when it reads the arms again ([rearmFromServer]). */
+    const val ARMS_READ_WAIT_MS = 3_000L
 
     /** Tests: forgets the session, the recording and the armed prep. */
     internal fun reset() {

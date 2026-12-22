@@ -35,6 +35,8 @@ import kotlinx.coroutines.flow.Flow
  * - [oneClick] and [setMeetingType] (V23-10): a session started without a prep asks on the card what kind of call it
  *   is; the choice goes as the brief's `meeting_type` and the card hears it back as [AssistMessage.MeetingChosen].
  * - [recordLocal] (V23-10): the card's own steps (Show, the plan's line gone) in the history a reopened card replays.
+ * - [screenHelp] (V23-28): one screen help request with its picture or question; its answer and errors come back as
+ *   screen messages, routed apart from the card's ([AssistMessage.ScreenStart] and the rest).
  * - Text only, no Accessibility API, and the card follows the private-window rules of the S5 overlays (hidden in a
  *   screen share).
  */
@@ -56,6 +58,19 @@ interface AssistAdapter {
      * in [snapshot]'s history only (never sent to [messages] again), so a card opened later replays it in its place.
      */
     fun recordLocal(message: AssistMessage) {}
+
+    /**
+     * Screen help (V23-28) can go on this connection: the relay's. HTTP mode carries no picture, so there screen help
+     * says it can't look ([AssistMessage.ScreenFailed] `screen_http_unavailable`).
+     */
+    val screenHelp: Boolean get() = false
+
+    /**
+     * One screen help request (`screen_help`, trigger `tap`): [AssistMessage.ScreenAsked] at once, then its answer
+     * ([AssistMessage.ScreenStart], [AssistMessage.SayDelta], [AssistMessage.ScreenAnswered]) or why not
+     * ([AssistMessage.ScreenFailed], [AssistMessage.ScreenGaveUp]). False when it couldn't go at all.
+     */
+    fun screenHelp(request: ScreenRequest): Boolean = false
 
     fun send(kind: SendKind)
 

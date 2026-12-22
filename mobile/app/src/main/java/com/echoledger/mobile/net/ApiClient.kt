@@ -1650,6 +1650,14 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         )
     }
 
+    /** `POST /api/assist/library` multipart `{file}`: a CV saved for next time (`201`, the saved CV). */
+    suspend fun assistLibrarySave(name: String, mime: String, file: java.io.File): kotlinx.serialization.json.JsonElement? {
+        val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+            .addFormDataPart("file", name, file.asRequestBody(mime.toMediaType()))
+            .build()
+        return call(request("assist/library").post(body).build(), kotlinx.serialization.json.JsonElement.serializer(), allowEmpty = true)
+    }
+
     /** `GET /api/assist/library`: the saved CVs. */
     suspend fun assistLibrary(): kotlinx.serialization.json.JsonElement? =
         call(request("assist/library").get().build(), kotlinx.serialization.json.JsonElement.serializer(), allowEmpty = true)
