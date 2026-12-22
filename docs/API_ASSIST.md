@@ -1,4 +1,15 @@
-# Live Assist contract — revision 1.10.5 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22)
+# Live Assist contract — revision 1.10.6 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22; 1.10.6 2026-12-22)
+
+1.10.6 (names only where they can be taken back; built on 1.10.5): a running Call Assistant session's prep names and
+terms go only into captions tokens on AssemblyAI (`POST /api/stt/token` for the recording beside it), whose open stream
+takes them back with `captions.assemblyai.restore` when the session ends. An ElevenLabs captions token (its terms are
+in the stream's address) and a Soniox one that takes over from a busy AssemblyAI (its terms are in its first message)
+carry the project's and the server's key terms only, as plain captions do: neither stream can take them back while the
+recording goes on. `captions` gains no field, but `captions.assemblyai` is now there for every live session beside a
+recording, whatever engine the recording's stored language picks: each device's stream follows the language it
+streams in now (the chip), so a stream moved to an AssemblyAI language mid-call takes `update`, and `restore` at the
+end. The apps still send the messages only to streams that run on AssemblyAI. The session's own `stt` block (its own
+stream, which ends with the session) keeps the prep's terms.
 
 1.10.5 (Show on my phone, the phone's own token audience; built on 1.10.4): a companion token carries `aud`
 "assist-relay-companion" with `role: "companion"`; the session's own token keeps `aud` "assist-relay" and no `role`.
@@ -571,11 +582,15 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   ```
   Send `update` as a text frame on the recording's open AssemblyAI captions streams when the session starts, and
   `restore` when it ends (the project's and the server's terms and the server's own turn silence again); send them
-  only to streams that run on AssemblyAI (never to a Soniox fallback stream, since 1.10.3: its grant has the terms
-  already). `assemblyai` follows the engine the recording's language picks (else the
-  server's default) and is `null` when that is another engine; the device's own stream follows its language, and a
-  captions token refreshed while the session runs (`POST /api/stt/token` with the recording's `session_id`) takes the
-  device's language as before and already carries the terms and the 128 ms.
+  only to streams that run on AssemblyAI (never to an ElevenLabs stream or a Soniox fallback stream). Since 1.10.6
+  `assemblyai` is there whatever engine the recording's stored language picks (it was `null` for another engine): the
+  device's own stream follows the language it streams in now, so one moved to an AssemblyAI language mid-call takes
+  `update`, and `restore` at the end. Its `min_turn_silence` is for the model of the recording's language (else the
+  server's default); a Fast English stream never ends a line before 320 ms whatever it is sent. A captions token
+  refreshed while the session runs (`POST /api/stt/token` with the recording's `session_id`) takes the device's
+  language as before; on AssemblyAI it already carries the terms and the 128 ms. Since 1.10.6 only an AssemblyAI token
+  carries the prep's terms: an ElevenLabs token, or a Soniox one in a busy AssemblyAI's place, carries the project's
+  and the server's terms only (neither stream can take them back).
 - Final turns: for the `other` channel the apps send the relay's `turn_id` as the turn's `client_ref`, so the report
   pairs each hint with its question; `me` turns use the app's own ref.
 - `POST /api/assist/sessions/{id}/token` → `200` with new `relay` and `stt` blocks, (since 1.9.0-w) `captions` and (since 1.9.0-r) `plan`, as at the

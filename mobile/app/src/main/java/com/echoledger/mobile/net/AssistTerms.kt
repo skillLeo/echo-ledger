@@ -16,27 +16,38 @@ import kotlinx.serialization.json.longOrNull
  * - A stream notes, before it asks for its token ([listen]), whether a running session's names may be in that token.
  *   At its Begin ([Listener.begin]) it says the running session's update, or the restore of a session whose names its
  *   token may carry but that ended since (also one that started and ended before the stream began).
+ * - A session's frames are the recording's beside it: only that recording's streams hear them or owe them, so the next
+ *   recording's captions never say the last session's restore. An end the server never answered is noted until its
+ *   recording ends ([recordingEnded]).
  * - Only the recording's AssemblyAI captions streams listen: dictation, practice, Soniox and other engines never do.
  */
 class AssistTerms {
-    /** A text frame for the streams; [onBegin]: a running session's update, which a stream says at its Begin too. */
-    data class Frame(val text: String, val onBegin: Boolean)
+    /**
+     * A text frame for the streams of [recording] (the server's session of the recording beside the Call Assistant
+     * session); [onBegin]: a running session's update, which a stream says at its Begin too.
+     */
+    data class Frame(val text: String, val onBegin: Boolean, val recording: String? = null)
 
     private val lock = Any()
 
-    /** The session whose names the captions hear, and its restore while they do. */
+    /** The session whose names the captions hear, the recording beside it, and its restore while they do. */
     private var session: String? = null
+    private var sessionRecording: String? = null
     private var restore: String? = null
 
-    /** The last frame sent, and a new number for each. */
+    /** The last frame sent (tests), each recording's last frame with its number, and a new number for each frame. */
     private var frame: Frame? = null
+    private val lastOf = HashMap<String?, Pair<Frame, Long>>()
     private var version = 0L
 
     /** The streams that began, in the order they did. */
     private val begun = LinkedHashSet<Listener>()
 
-    /** Sessions ended here whose end the server hasn't answered yet: a token asked meanwhile still has their names. */
-    private val ending = HashSet<String>()
+    /**
+     * Sessions ended here whose end the server hasn't answered yet, with their recordings: a token of that recording
+     * asked meanwhile still has their names.
+     */
+    private val ending = HashMap<String, String?>()
 
     /**
      * A captions stream began while session (the argument) ran with no names here yet (it started with no recording
@@ -50,10 +61,10 @@ class AssistTerms {
     internal var gap: (() -> Unit)? = null
 
     /**
-     * One captions stream's ear for the session's names. [named]: a session's names were on when its token was asked
-     * for; [listenedAt]: the frame number then.
+     * One captions stream's ear for the session's names, on [recording]'s captions. [named]: a session's names were on
+     * when its token was asked for; [listenedAt]: the frame number then.
      */
-    inner class Listener internal constructor(private val named: Boolean, private val listenedAt: Long) {
+    inner class Listener internal constructor(internal val recording: String?, private val named: Boolean, private val listenedAt: Long) {
         private var seen = listenedAt
         private var send: ((String) -> Unit)? = null
 
@@ -61,7 +72,7 @@ class AssistTerms {
         private var closed = false
 
         /** The same note for another stream of the same token request (each stream says its own frames). */
-        fun forSocket(): Listener = Listener(named, listenedAt)
+        fun forSocket(): Listener = Listener(recording, named, listenedAt)
 
         /** What this stream owes at its Begin (null: nothing). */
         fun atBegin(): Frame? = synchronized(lock) { owed() }
@@ -76,7 +87,7 @@ class AssistTerms {
                 owed()?.let { send(it.text) }
                 this.send = send
                 begun += this
-                session.takeIf { restore == null }
+                session.takeIf { restore == null && sessionRecording == recording }
             }
             unnamed?.let { id -> wantsNames?.invoke(id) }
         }
@@ -88,11 +99,15 @@ class AssistTerms {
             send = null
         }
 
-        /** The running session's update, or a restore its token may need: a frame came since the note, or names were on. */
+        /**
+         * Its recording's running session's update, or a restore its token may need: a frame of its recording came since
+         * the note, or names were on.
+         */
         private fun owed(): Frame? {
-            val came = version != seen
+            val last = lastOf[recording]
+            val came = last != null && last.second > seen
             seen = version
-            val now = frame ?: return null
+            val now = last?.first ?: return null
             return now.takeIf { it.onBegin || named || came }
         }
 
@@ -103,30 +118,33 @@ class AssistTerms {
     }
 
     /**
-     * The note a stream takes before it asks for its token: a session's names may be in it while one runs, and while
-     * one ended here but the server hasn't answered its end yet.
+     * The note a stream of [recording] takes before it asks for its token: a session's names may be in it while one
+     * runs beside that recording, and while one there ended here but the server hasn't answered its end yet.
      */
-    fun listen(): Listener = synchronized(lock) {
-        Listener(named = frame?.onBegin == true || ending.isNotEmpty(), listenedAt = version)
+    fun listen(recording: String? = null): Listener = synchronized(lock) {
+        val named = lastOf[recording]?.first?.onBegin == true || ending.containsValue(recording)
+        Listener(recording, named, listenedAt = version)
     }
 
     /** The last frame sent (tests). */
     fun frame(): Frame? = synchronized(lock) { frame }
 
     /**
-     * Session [id] started with [captions] (its start's `captions`, null without a recording beside it): its update goes
-     * out. With none, the last session's restore goes if its end never came. True when a frame went.
+     * Session [id] started beside [recording] with [captions] (its start's `captions`, null without a recording beside
+     * it): its update goes out on that recording's streams. The last session's restore goes if its end never came, unless
+     * these names replace it on the same recording. True when a frame went.
      */
-    fun sessionStarted(id: String, captions: JsonElement?): Boolean = synchronized(lock) {
+    fun sessionStarted(id: String, captions: JsonElement?, recording: String? = null): Boolean = synchronized(lock) {
         val frames = assemblyAiFrames(captions)
         val earlier = restore
+        val earlierRecording = sessionRecording
         session = id
+        sessionRecording = recording
         restore = frames?.second
-        when {
-            frames != null -> apply(Frame(frames.first, onBegin = true))
-            earlier != null -> apply(Frame(earlier, onBegin = false), always = true)
-            else -> false
-        }
+        val back = earlier != null && (frames == null || earlierRecording != recording) &&
+            apply(Frame(earlier, onBegin = false, recording = earlierRecording), always = true)
+        val named = frames != null && apply(Frame(frames.first, onBegin = true, recording = recording))
+        back || named
     }
 
     /** Session [id]'s token was refreshed with [captions]: its new names go out while it still runs. True when a frame went. */
@@ -137,7 +155,7 @@ class AssistTerms {
             if (session != id) return@synchronized false
             gap?.invoke()
             restore = frames.second
-            apply(Frame(frames.first, onBegin = true))
+            apply(Frame(frames.first, onBegin = true, recording = sessionRecording))
         }
     }
 
@@ -147,24 +165,41 @@ class AssistTerms {
      */
     fun sessionEnded(id: String): Boolean = synchronized(lock) {
         if (session != id) return@synchronized false
+        val recording = sessionRecording
         session = null
-        ending += id
+        sessionRecording = null
+        ending[id] = recording
         val back = restore ?: return@synchronized false
         restore = null
-        apply(Frame(back, onBegin = false), always = true)
+        apply(Frame(back, onBegin = false, recording = recording), always = true)
     }
 
-    /** The server answered session [id]'s end (or was never to be asked): its tokens have the plain terms now. */
+    /** The server answered session [id]'s end: its recording's tokens have the plain terms now. */
     fun sessionEndConfirmed(id: String) {
         synchronized(lock) { ending -= id }
     }
 
-    /** [next] to every stream that began, unless it is what they heard last ([always]: a restore goes anyway). */
+    /**
+     * [recording] ended: no token of it is asked again, so the ends noted on it are over (also one the server was never
+     * asked for: a session that goes on elsewhere), and its frames go.
+     */
+    fun recordingEnded(recording: String) {
+        synchronized(lock) {
+            ending.values.removeAll { it == recording }
+            lastOf -= recording
+        }
+    }
+
+    /**
+     * [next] to every stream of its recording that began, unless it is what they heard last ([always]: a restore goes
+     * anyway).
+     */
     private fun apply(next: Frame, always: Boolean = false): Boolean {
-        if (!always && next == frame) return false
-        frame = next
+        if (!always && next == lastOf[next.recording]?.first) return false
         version++
-        begun.toList().forEach { it.heard(next.text) }
+        frame = next
+        lastOf[next.recording] = next to version
+        begun.filter { it.recording == next.recording }.forEach { it.heard(next.text) }
         return true
     }
 
