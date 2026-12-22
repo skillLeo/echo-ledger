@@ -222,9 +222,13 @@ try {
           const name = (el.getAttribute("aria-label") || by || el.textContent || "").trim();
           // The ring is on the control (an outline or a spread shadow), on the field around an input (.el-input and the
           // title row's search draw it for theirs), or on a rail item's icon.
+          const spreadOnly = (shadow) => shadow !== "none" && shadow.split(/,(?![^(]*\))/).some((one) => {
+            const [x, y, blur, spread] = one.replace(/rgba?\([^)]*\)/g, "").trim().split(/\s+/).map(parseFloat);
+            return x === 0 && y === 0 && blur === 0 && spread > 0;
+          });
           const ringOn = (node) => {
             const style = getComputedStyle(node);
-            return (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0) || /\b0px 0px 0px [1-9]/.test(style.boxShadow);
+            return (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0) || spreadOnly(style.boxShadow);
           };
           const ring = [el, el.closest(".el-input, .el-titlerow__search"), el.querySelector(":scope > .el-rail__icon, :scope .el-rail__icon")].some((n) => n && ringOn(n));
           return new RegExp(src).test(name) ? { name, ring, presses: 0 } : null;
