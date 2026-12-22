@@ -242,6 +242,23 @@ describe("Help & shortcuts in the new design", () => {
     const record = within(anywhere).getByText("Record now").closest("div")!;
     expect(record.querySelector("kbd")!.textContent).not.toBe("Not set");
     expect(within(anywhere).getByText("Bookmark this moment")).toBeInTheDocument();
+    // Without screen help, the Call Assistant's keys aren't listed (Settings doesn't list them either).
+    expect(within(anywhere).queryByText("Works during calls only")).toBeNull();
+  });
+
+  it("with screen help on (ca_screen_help), Help's Shortcuts lists Help me now and Look at screen as set, each working during calls only", async () => {
+    backend({ "ui_v2.shell": true, "ui_v2.settings": true, ca_screen_help: true });
+    respond("get_settings", { ...makeSettings(), shortcuts: { ...makeSettings().shortcuts, help_now: "Control+Alt+H", look_at_screen: "CommandOrControl+Alt+Shift+L" } });
+    await app();
+    fireEvent.keyDown(document.body, { key: "?" });
+    await act(flushAsync);
+    await act(flushAsync);
+    const rows = [...screen.getByLabelText("Anywhere on this computer").querySelectorAll(".el-keys__row")].map((row) => [
+      row.querySelector("kbd")!.textContent, row.querySelector("dd")!.firstChild!.textContent, row.querySelector(".el-keys__note")?.textContent ?? null,
+    ]);
+    // The fixture's computer is a Windows one.
+    expect(rows.slice(-2)).toEqual([["Ctrl + Alt + H", "Help me now", "Works during calls only"], ["Ctrl + Alt + Shift + L", "Look at screen", "Works during calls only"]]);
+    expect(rows.slice(0, -2).every(([, , note]) => note === null)).toBe(true);
   });
 
   it("DT-HLP-001: shortcuts that couldn't be read are said so, never shown as Not set", async () => {

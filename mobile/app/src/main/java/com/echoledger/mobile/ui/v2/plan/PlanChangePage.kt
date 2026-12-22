@@ -294,6 +294,12 @@ private fun Preview(plan: PlanState, offer: PlanOfferDto, p: PlanChangeDto, pad:
         EchoGroupCard {
             rows.forEach { row -> RowOf(res, plan, offer, row, locale) }
         }
+        // Call Assistant's counts and features on this plan, and the chosen plan's own count (V23-24, `ca_tiers`).
+        com.echoledger.mobile.ui.v2.assistant.AssistantPlanSection(
+            plan,
+            on = com.echoledger.mobile.ui.v2.assistant.AssistantFlags.tiers(),
+            chosen = offer
+        )
     }
 }
 
