@@ -1,5 +1,5 @@
 # The Mac app (.dmg) cannot be built on Windows: this builds it on GitHub's macOS runners for Apple Silicon and
-# Intel, on every v* tag, on demand, and whenever the desktop app changes. Each chip runs on its own real runner
+# Intel, on every v* tag, on demand, and whenever the desktop app changes (a branch push: Apple Silicon only, below). Each chip runs on its own real runner
 # (macos-15 is Apple Silicon, macos-15-intel is Intel): all Rust and front-end tests, the build, then the built app's
 # smoke test (--smoke-test, src-tauri/src/smoke.rs), which also runs from the .dmg on macOS 26. Only main, v1.1 and
 # v* tags are signed: with the Developer ID certificate and notarized when the Apple secrets exist; until then with the
@@ -54,15 +54,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - target: aarch64-apple-darwin
-            runner: macos-15
-            label: Apple Silicon
-            artifact: EchoLedger-mac-apple-silicon
-          - target: x86_64-apple-darwin
-            runner: macos-15-intel
-            label: Intel
-            artifact: EchoLedger-mac-intel
+        # Branch pushes build for Apple Silicon only, the chip the merge gate waits for, so they don't queue for the
+        # macOS runners twice over. main, v1.1, v* tags and runs by hand build for Intel as well, so every merge is still
+        # built and tested on x86_64. (An `include` entry can't be left out by a condition, so the list is one value.)
+        include: >-
+          ${{ fromJSON(format('[{0}{1}]',
+          '{"target":"aarch64-apple-darwin","runner":"macos-15","label":"Apple Silicon","artifact":"EchoLedger-mac-apple-silicon"}',
+          (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1' || startsWith(github.ref, 'refs/tags/v'))
+          && ',{"target":"x86_64-apple-darwin","runner":"macos-15-intel","label":"Intel","artifact":"EchoLedger-mac-intel"}' || '')) }}
     defaults:
       run:
         working-directory: desktop
@@ -273,13 +272,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: macos-26
-            label: macOS 26 Apple Silicon
-            artifact: EchoLedger-mac-apple-silicon
-          - runner: macos-26-intel
-            label: macOS 26 Intel
-            artifact: EchoLedger-mac-intel
+        # The chips the build job built for (Intel only on main, v1.1, v* tags and runs by hand, as above).
+        include: >-
+          ${{ fromJSON(format('[{0}{1}]',
+          '{"runner":"macos-26","label":"macOS 26 Apple Silicon","artifact":"EchoLedger-mac-apple-silicon"}',
+          (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1' || startsWith(github.ref, 'refs/tags/v'))
+          && ',{"runner":"macos-26-intel","label":"macOS 26 Intel","artifact":"EchoLedger-mac-intel"}' || '')) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
