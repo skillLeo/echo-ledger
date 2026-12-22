@@ -66,10 +66,13 @@ final class MailSettings
     }
 
     /**
+     * The server [$settings] send through, as compared when the stored password may go with it and when the page
+     * changes it.
+     *
      * @param  array<string, mixed>  $settings
      * @return array{0: string, 1: int, 2: string, 3: string} host, port, user and encryption
      */
-    private static function server(array $settings): array
+    public static function server(array $settings): array
     {
         return [
             strtolower(trim((string) ($settings['mail.host'] ?? ''))),
@@ -77,6 +80,24 @@ final class MailSettings
             trim((string) ($settings['mail.username'] ?? '')),
             isset(self::ENCRYPTIONS[$settings['mail.encryption'] ?? '']) ? (string) $settings['mail.encryption'] : 'tls',
         ];
+    }
+
+    /**
+     * Whether [$host] is on this machine or a private network, the only place an SMTP server without encryption (plain
+     * AUTH, the password in clear) is allowed: localhost, a private or loopback IPv4 address, a name with no dot (the
+     * local network's own), or a name under .local, .internal, .lan or .home.arpa.
+     */
+    public static function isPrivateHost(string $host): bool
+    {
+        $host = strtolower(trim($host));
+        if ($host === '' || $host === 'localhost' || str_ends_with($host, '.localhost') || ! str_contains($host, '.')) {
+            return $host !== '';
+        }
+        if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
+            return filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false;
+        }
+
+        return (bool) preg_match('/\.(local|internal|lan|home\.arpa)$/', $host);
     }
 
     /**
