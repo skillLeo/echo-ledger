@@ -72,3 +72,9 @@ export function newNames(): boolean {
 export function renamedKey(text: string): string {
   return on ? RENAMED[text] ?? text : text;
 }
+
+/** A line said elsewhere (the core's, the server's) in the name this window uses: while the new names are on, its new
+ * line (RENAMED), else the old name in it said as the new one; off, as it came. */
+export function namedLine(line: string): string {
+  return on ? RENAMED[line] ?? line.replace(/Live Assist/g, "Call Assistant") : line;
+}
