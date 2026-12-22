@@ -1011,20 +1011,24 @@ class Settings extends Page
         $user = auth()->user();
         $by = $user instanceof User ? "{$user->name} ({$user->email})" : 'Someone';
         $name = function (array $settings): string {
-            [$host, $port] = MailSettings::server($settings);
+            [$host, $port, $user, $encryption] = MailSettings::server($settings);
 
-            return $host === '' ? 'the server\'s own mailer (its .env file)' : "{$host}:{$port}";
+            return $host === '' ? 'the server\'s own mailer (its .env file)' : "{$host}:{$port} (".($user === '' ? 'no user' : "user {$user}").", {$encryption})";
         };
         [$from, $to] = [$name($before), $name($change['values'])];
         $at = now()->utc()->format('j M Y, H:i').' UTC';
-        $line = match (true) {
-            MailSettings::server($before) !== MailSettings::server($change['values']) => "{$by} changed the mail server on {$at}. It was {$from}; it is now {$to}.",
-            $change['forget'] => "{$by} removed the stored password of the mail server {$to} on {$at}.",
-            $change['password'] !== null => "{$by} changed the password of the mail server {$to} on {$at}.",
-            default => sprintf('%s changed the sender of every email on %s. It was %s; it is now %s.', $by, $at,
-                $before['mail.from_address'] ?? 'the server\'s own (its .env file)', $change['values']['mail.from_address'] ?? 'the server\'s own (its .env file)'),
-        };
-        app(AuditLog::class)->record('mail_server_changed', (int) auth()->id(), null, Str::limit("Mail server: {$from} → {$to}", 250, '…'), ['from' => $from, 'to' => $to]);
+        // Every part that changed is named: a new password must not hide a new sender, or the other way round.
+        $sender = fn (array $settings): string => filled($settings['mail.from_address'] ?? null) ? (string) $settings['mail.from_address'] : 'the server\'s own (its .env file)';
+        [$senderBefore, $senderAfter] = [$sender($before), $sender($change['values'])];
+        $parts = array_values(array_filter([
+            MailSettings::server($before) !== MailSettings::server($change['values']) ? "the mail server (it was {$from}; it is now {$to})" : null,
+            $change['password'] !== null ? 'the password of the mail server' : null,
+            $change['forget'] ? 'the stored password of the mail server (there is none now)' : null,
+            $senderBefore !== $senderAfter ? "the sender of every email (it was {$senderBefore}; it is now {$senderAfter})" : null,
+        ]));
+        $line = "{$by} changed ".implode(', and ', $parts)." on {$at}. The mail server is {$to}.";
+        app(AuditLog::class)->record('mail_server_changed', (int) auth()->id(), null, Str::limit("Mail server: {$from} → {$to}; sender: {$senderBefore} → {$senderAfter}", 250, '…'),
+            ['from' => $from, 'to' => $to, 'sender_before' => $senderBefore, 'sender_after' => $senderAfter, 'password_changed' => $change['password'] !== null, 'password_removed' => $change['forget']]);
         $mail = new MailServerChangedMail($line, self::getUrl(panel: 'admin'));
         app(MailSettings::class)->apply(); // the server it was, still saved
         foreach (User::query()->where('is_super_admin', true)->get() as $admin) {

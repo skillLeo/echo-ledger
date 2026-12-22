@@ -161,7 +161,7 @@ describe('a change of the server or its password', function () {
             ->and(collect($outbox)->pluck('host')->unique()->all())->toBe(['smtp.saved.test'])
             ->and(collect($outbox)->pluck('subject')->unique()->all())->toBe(['EchoLedger: the mail server was changed'])
             ->and(AuditEvent::query()->where('event', 'mail_server_changed')->where('user_id', $staff->id)->sole()->meta)
-            ->toMatchArray(['from' => 'smtp.saved.test:587', 'to' => 'smtp.new.test:587'])
+            ->toMatchArray(['from' => 'smtp.saved.test:587 (user mailer, tls)', 'to' => 'smtp.new.test:587 (user mailer, tls)', 'password_changed' => true])
             // From now on every email goes through the new one.
             ->and(config('mail.mailers.smtp.host'))->toBe('smtp.new.test');
     });
@@ -214,5 +214,19 @@ describe('a change of the server or its password', function () {
         foreach ($this->admins as $admin) {
             expect($admin->notifications()->sole()->data['title'])->toBe('The mail server was changed');
         }
+    });
+
+    it('names every part of one save: a new password does not hide a new sender', function () {
+        app(SettingsRepository::class)->set('mail.from_address', 'codes@saved.test');
+        mailStaff($this, ['settings.manage', 'credentials.manage']);
+        mailOutbox();
+        WebProof::remember();
+
+        mailPage()->fillForm(['mail_password' => 'new-secret', 'mail_from_address' => 'codes@new.test'])->call('save')->assertHasNoFormErrors();
+
+        $item = $this->admins[0]->notifications()->sole()->data;
+        expect($item['body'])->toContain('the password of the mail server')->toContain('it was codes@saved.test; it is now codes@new.test')
+            ->and(AuditEvent::query()->where('event', 'mail_server_changed')->sole()->meta)
+            ->toMatchArray(['sender_before' => 'codes@saved.test', 'sender_after' => 'codes@new.test', 'password_changed' => true]);
     });
 });
