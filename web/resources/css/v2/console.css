@@ -558,19 +558,28 @@ body.el-resizing {
     }
 }
 
-/* Settings › Appearance › Sidebar style: Soft grey (the frame's own), Light, or Dark (the light theme's sidebar drawn
-   in its text colour; under the dark theme every sidebar is dark already). */
-.v2-sb[data-style='light'] {
+/* Settings › Appearance › Sidebar style, different in either theme: Soft grey is the frame's own grey; the style of the
+   theme's own side is a step further (white in the light theme, the darkest grey in the dark one); the other style is
+   drawn the other way round, in the theme's text colour (a dark sidebar in the light theme, a light one in the dark). */
+:root[data-theme='light'] .v2-sb[data-style='light'] {
     background-color: var(--el-role-bg-surface);
 }
 
-.v2-sb[data-style='light'] .v2-sb-item:hover,
-.v2-sb[data-style='light'] .v2-sb-subitem:hover,
-.v2-sb[data-style='light'] .v2-sb-item.is-on {
+:root[data-theme='dark'] .v2-sb[data-style='dark'] {
+    background-color: var(--el-role-bg-canvas);
+}
+
+:root[data-theme='light'] .v2-sb[data-style='light'] .v2-sb-item:hover,
+:root[data-theme='light'] .v2-sb[data-style='light'] .v2-sb-subitem:hover,
+:root[data-theme='light'] .v2-sb[data-style='light'] .v2-sb-item.is-on,
+:root[data-theme='dark'] .v2-sb[data-style='dark'] .v2-sb-item:hover,
+:root[data-theme='dark'] .v2-sb[data-style='dark'] .v2-sb-subitem:hover,
+:root[data-theme='dark'] .v2-sb[data-style='dark'] .v2-sb-item.is-on {
     background-color: var(--el-role-bg-subtle);
 }
 
-:root[data-theme='light'] .v2-sb[data-style='dark'] {
+:root[data-theme='light'] .v2-sb[data-style='dark'],
+:root[data-theme='dark'] .v2-sb[data-style='light'] {
     background-color: var(--el-role-text-primary);
     border-inline-end-color: var(--el-role-text-primary);
     color: var(--el-role-bg-surface);
@@ -579,23 +588,32 @@ body.el-resizing {
 :root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-logo,
 :root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-item,
 :root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-subitem,
-:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-subcount {
+:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-subcount,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-logo,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-item,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-subitem,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-subcount {
     color: var(--el-role-bg-subtle);
 }
 
 :root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-item:hover,
 :root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-subitem:hover,
-:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-item.is-on {
+:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-item.is-on,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-item:hover,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-subitem:hover,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-item.is-on {
     border-color: transparent;
     background-color: var(--el-role-text-secondary);
     color: var(--el-role-bg-surface);
 }
 
-:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-subitem.is-on {
+:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-subitem.is-on,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-subitem.is-on {
     color: var(--el-role-accent-soft);
 }
 
-:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-foot {
+:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-foot,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-foot {
     border-top-color: var(--el-role-text-secondary);
 }
 
@@ -4148,23 +4166,35 @@ button.v2-row-tile:focus-visible,
     flex: none;
 }
 
-/* Settings › Appearance › Sidebar style for the rail and its panels: Soft grey (their own), Light, or Dark (the light
-   theme's frame drawn in its text colour; under the dark theme it is dark already). */
-.v2-frame[data-style='light'],
-.v2-frame[data-style='light'] .v2-rail,
-.v2-frame[data-style='light'] .v2-panels {
+/* Settings › Appearance › Sidebar style for the rail and its panels, as for the sidebar: Soft grey (their own grey),
+   the theme's own side a step further (white in light, the darkest grey in dark), the other drawn the other way round. */
+:root[data-theme='light'] .v2-frame[data-style='light'],
+:root[data-theme='light'] .v2-frame[data-style='light'] .v2-rail,
+:root[data-theme='light'] .v2-frame[data-style='light'] .v2-panels {
     background-color: var(--el-role-bg-surface);
 }
 
-.v2-frame[data-style='light'] .v2-rail-item:hover,
-.v2-frame[data-style='light'] .v2-sb-subitem:hover,
-.v2-frame[data-style='light'] .v2-panel .v2-sb-subitem.is-on {
+:root[data-theme='dark'] .v2-frame[data-style='dark'],
+:root[data-theme='dark'] .v2-frame[data-style='dark'] .v2-rail,
+:root[data-theme='dark'] .v2-frame[data-style='dark'] .v2-panels {
+    background-color: var(--el-role-bg-canvas);
+}
+
+:root[data-theme='light'] .v2-frame[data-style='light'] .v2-rail-item:hover,
+:root[data-theme='light'] .v2-frame[data-style='light'] .v2-sb-subitem:hover,
+:root[data-theme='light'] .v2-frame[data-style='light'] .v2-panel .v2-sb-subitem.is-on,
+:root[data-theme='dark'] .v2-frame[data-style='dark'] .v2-rail-item:hover,
+:root[data-theme='dark'] .v2-frame[data-style='dark'] .v2-sb-subitem:hover,
+:root[data-theme='dark'] .v2-frame[data-style='dark'] .v2-panel .v2-sb-subitem.is-on {
     background-color: var(--el-role-bg-subtle);
 }
 
 :root[data-theme='light'] .v2-frame[data-style='dark'],
 :root[data-theme='light'] .v2-frame[data-style='dark'] .v2-rail,
-:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-panels {
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-panels,
+:root[data-theme='dark'] .v2-frame[data-style='light'],
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-rail,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-panels {
     border-inline-end-color: var(--el-role-text-primary);
     background-color: var(--el-role-text-primary);
     color: var(--el-role-bg-surface);
@@ -4175,19 +4205,53 @@ button.v2-row-tile:focus-visible,
 :root[data-theme='light'] .v2-frame[data-style='dark'] .v2-panel-title,
 :root[data-theme='light'] .v2-frame[data-style='dark'] .v2-panel-group-title,
 :root[data-theme='light'] .v2-frame[data-style='dark'] .v2-sb-subitem,
-:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-sb-subcount {
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-sb-subcount,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-rail-item,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-rail-rec,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-panel-title,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-panel-group-title,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-sb-subitem,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-sb-subcount {
     color: var(--el-role-bg-subtle);
 }
 
 :root[data-theme='light'] .v2-frame[data-style='dark'] .v2-rail-item:hover,
 :root[data-theme='light'] .v2-frame[data-style='dark'] .v2-rail-item.is-on,
 :root[data-theme='light'] .v2-frame[data-style='dark'] .v2-sb-subitem:hover,
-:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-panel .v2-sb-subitem.is-on {
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-panel .v2-sb-subitem.is-on,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-rail-item:hover,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-rail-item.is-on,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-sb-subitem:hover,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-panel .v2-sb-subitem.is-on {
     background-color: var(--el-role-text-secondary);
     color: var(--el-role-bg-surface);
 }
 
-:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-panel-foot {
+/* The quieter words of a sidebar drawn the other way round (the rail's labels, the folds' titles, an empty fold's line):
+   between the sidebar's words and its background, at least 4.5 to 1 on it. */
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-rail-label,
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-sb-fold > summary,
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-sb-empty,
+:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-fold > summary,
+:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-empty,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-rail-label,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-sb-fold > summary,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-sb-empty,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-fold > summary,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-empty {
+    color: color-mix(in srgb, var(--el-role-bg-subtle) 75%, var(--el-role-text-primary));
+}
+
+/* On the item that is open or pointed at, the label takes the item's own colour. */
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-rail-item:hover .v2-rail-label,
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-rail-item.is-on .v2-rail-label,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-rail-item:hover .v2-rail-label,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-rail-item.is-on .v2-rail-label {
+    color: inherit;
+}
+
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-panel-foot,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-panel-foot {
     border-block-start-color: var(--el-role-text-secondary);
 }
 
