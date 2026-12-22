@@ -81,7 +81,7 @@ class ScreenshotService : Service() {
             // Screen help's look: the picture goes to the card in memory only, never to the gallery or the recording.
             if (request?.look == true) {
                 val looks = com.echoledger.mobile.assist.ScreenLooks.current() ?: return Screenshots.Outcome.FAILED
-                looks.captured(bitmap, request.recordingId, request.offsetAt(takenAtMs))
+                looks.captured(bitmap, request.recordingId, request.offsetAt(takenAtMs), request.pressNumber)
                 CaptureLog.add(context, "screen help", "looked (${bitmap.width}×${bitmap.height})")
                 return Screenshots.Outcome.LOOKED
             }

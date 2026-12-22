@@ -1391,6 +1391,55 @@ class RecordingServiceTest : AppTest() {
         assertTrue(CaptureLog.lines(app).any { it.contains("screenshot: asked on the pill") })
     }
 
+    /**
+     * Screen help's look carries its press's number to Android's dialog and back. A dialog left open past the 60 s
+     * timeout and accepted after a new press is a late answer: the windows stay away for the new press's dialog.
+     */
+    @Test
+    fun `a look's press number goes to Android's dialog, and an earlier look's late answer leaves the windows away`() {
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
+        val (service, id) = whatsAppCall(ScriptedHelper(stereo(speech(90_000), speech(90_000))))
+
+        fun look(press: Int) {
+            service.onStartCommand(
+                RecordingService.intent(app, RecordingService.ACTION_SCREEN_LOOK).putExtra(RecordingService.EXTRA_LOOK_PRESS, press),
+                0,
+                98
+            )
+            val asked = com.echoledger.mobile.screenshot.Screenshots.Request.from(shadowOf(app).nextStartedActivity)!!
+            assertEquals(id, asked.recordingId)
+            assertTrue(asked.look)
+            assertEquals(press, asked.press)
+            assertEquals("no EchoLedger window in the picture", emptyList<android.view.View>(), windows())
+        }
+
+        fun answer(press: Int) {
+            service.onStartCommand(
+                RecordingService.intent(app, RecordingService.ACTION_SCREENSHOT)
+                    .putExtra(RecordingService.EXTRA_SHOT_OUTCOME, com.echoledger.mobile.screenshot.Screenshots.Outcome.LOOKED.wire)
+                    .putExtra(RecordingService.EXTRA_SHOT_RECORDING, id)
+                    .putExtra(RecordingService.EXTRA_SHOT_LOOK, true)
+                    .putExtra(RecordingService.EXTRA_SHOT_PRESS, press),
+                0,
+                99
+            )
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        }
+
+        look(4)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(
+            RecordingService.SHOT_TIMEOUT_MS + 1_000,
+            java.util.concurrent.TimeUnit.MILLISECONDS
+        )
+        assertEquals("no answer in time: the pill is back", 1, pills().size)
+        look(5)
+        answer(4)
+        assertEquals("the new look's dialog is still up", emptyList<android.view.View>(), windows())
+        answer(5)
+        assertEquals(1, pills().size)
+        assertTrue(RecordingService.isRecording)
+    }
+
     @Test
     fun `a voice note offers no screenshot, so the pill asks Android for nothing`() {
         shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
