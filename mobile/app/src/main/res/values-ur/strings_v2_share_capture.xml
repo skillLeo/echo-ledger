@@ -5,13 +5,13 @@
 <resources>
     <string name="share_private">نجی</string>
     <string name="share_visible">سب کو نظر آتا ہے</string>
-    <string name="share_private_line">نجی · اسکرین شیئرز سے چھپا ہوا</string>
+    <string name="share_private_line">نجی · یہ صرف آپ دیکھ سکتے ہیں</string>
     <!-- Android 15 and later, until a whole-screen share and the phone's own recorder are measured there: each line says
          only "Private · Change", and Privacy & data says what isn't checked yet. -->
     <string name="share_not_checked_note">اس فون پر ابھی جانچ نہیں ہوئی: Android 15 اور بعد کے ورژنز میں ریکارڈنگ پِل، کیپشنز اور کال اسسٹنٹ کارڈ اسکرین شیئرز اور ریکارڈنگز سے باہر رہنے چاہییں، لیکن EchoLedger نے ابھی اس فون پر اس کی تصدیق نہیں کی۔</string>
     <string name="share_visible_line">سب کو نظر آتا ہے · دوسرے اسے اسکرین شیئرز اور ریکارڈنگز میں دیکھ سکتے ہیں</string>
     <!-- The switch's name for screen readers; on means Private. -->
-    <string name="share_switch">اس ونڈو کو اسکرین شیئرز سے چھپائیں</string>
+    <string name="share_switch">اسکرین شیئرز سے چھپائیں</string>
     <string name="share_settings_title">اسکرین شیئرز اور ریکارڈنگز</string>
     <!-- Android 15 and later: a Private window is left out only while a share or recording runs. -->
     <string name="share_settings_note">کال میں ریکارڈنگ پِل، کیپشنز، کال اسسٹنٹ کارڈ اور لائیو ترجمہ نجی شروع ہوتے ہیں: اسکرین شیئرز اور ریکارڈنگز سے چھپے رہتے ہیں، اور اسکرین شاٹس لیے جا سکتے ہیں۔ ہر ایک کے اپنے سوئچ سے اسے بند ہونے یا کال ختم ہونے تک سب کو دکھایا جا سکتا ہے۔ کال کے بعد کا کارڈ ہمیشہ دکھتا ہے۔</string>
@@ -26,12 +26,12 @@
     <!-- Once, when the account's switch was turned on for someone whose live words were shown. -->
     <string name="share_now_on">کالز کے دوران نجی اب آن ہے: کالز میں ریکارڈنگ پِل، کیپشنز اور کال اسسٹنٹ کارڈ اسکرین شیئرز سے باہر رہتے ہیں۔ آپ اسے یہاں بند کر سکتے ہیں۔</string>
     <!-- Android 14 and older, where nothing reports a screen share. -->
-    <string name="share_switch_decides">یہ فون نہیں بتا سکتا کہ آپ اسکرین کب شیئر کرتے ہیں، اس لیے سوئچ فیصلہ کرتا ہے: نجی ونڈوز اسکرین شیئرز اور ریکارڈنگز سے باہر رہتی ہیں، اور جب تک ان میں سے کوئی کھلی ہو اسکرین شاٹس نہیں لیے جا سکتے۔</string>
+    <string name="share_switch_decides">یہ فون نہیں بتا سکتا کہ آپ اسکرین کب شیئر کرتے ہیں، اس لیے سوئچ فیصلہ کرتے ہیں: جن کا سوئچ آن ہو وہ ریکارڈنگ پِل، کیپشنز اور کال اسسٹنٹ کارڈ اسکرین شیئرز اور ریکارڈنگز سے باہر رہتے ہیں، اور جب تک ان میں سے کوئی کھلا ہو اسکرین شاٹس نہیں لیے جا سکتے۔</string>
     <string name="share_set_for_account">آپ کے اکاؤنٹ کے لیے طے ہے</string>
     <!-- A window's line while the account's switch made it Private (lower case after the dot). -->
     <string name="share_private_for_account">نجی · آپ کے اکاؤنٹ کے لیے طے ہے</string>
     <string name="share_change">بدلیں</string>
-    <string name="share_failed_line">اس ونڈو کو نجی نہیں رکھا جا سکا۔ یہ اسکرین شیئرز میں نظر آ سکتی ہے۔</string>
+    <string name="share_failed_line">اسے نجی نہیں رکھا جا سکا۔ یہ اسکرین شیئرز میں نظر آ سکتا ہے۔</string>
     <string name="share_try_again">دوبارہ کوشش کریں</string>
     <string name="share_row_card">کال اسسٹنٹ کارڈ</string>
     <string name="share_row_captions">کیپشنز</string>

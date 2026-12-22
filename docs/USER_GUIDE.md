@@ -463,8 +463,10 @@ shares, screenshots and recordings. You still see them as usual.
 - Each of those windows has its own **Private** switch: in the card's and the captions' header, a small lock on the
   recording controls, and at the top right of the main window, next to your picture. Turn it off to show that window
   (it says **Visible**); turn it on again to make it private. Settings › Screen-share privacy has the same switches.
-- A private window has a dashed border and the line "Private · only you can see this" at its foot. A visible one has
-  a solid border and "Visible · others can see this in screen shares and recordings".
+- A private window has the line "Private · only you can see this" at its foot; on the computer its border is dashed,
+  and on the phone it keeps its usual thin border. A visible one says "Visible · others can see this in screen shares
+  and recordings", with a solid border on the computer and a border in the warning colour on the phone. On Android 15
+  and later the phone's line says **Private · Change**; Change opens Privacy & data.
 - Your choice lasts until that window closes; a window you made **Visible** is private again when the call ends. Outside calls the
   main window is visible, as any other app.
 - The after-call card and the dictation box always show.

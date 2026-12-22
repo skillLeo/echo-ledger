@@ -199,7 +199,7 @@ class ShareCaptureShotsTest : ScreenTest() {
         )
     }
 
-    /** Android 15 and later: Private says it is not yet checked on this phone, quietly (until M1 and M2 pass). */
+    /** Android 15 and later: the line says only "Private · Change", quietly (until M1 and M2 pass); Change opens Privacy & data. */
     @Test
     @Config(sdk = [35])
     fun captionsAndroid15() = bothWays("captions-android15") {

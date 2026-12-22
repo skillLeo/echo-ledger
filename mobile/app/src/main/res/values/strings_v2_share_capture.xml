@@ -5,13 +5,13 @@
 <resources>
     <string name="share_private">Private</string>
     <string name="share_visible">Visible</string>
-    <string name="share_private_line">Private · hidden from screen shares</string>
+    <string name="share_private_line">Private · only you can see this</string>
     <!-- Android 15 and later, until a whole-screen share and the phone's own recorder are measured there: each line says
          only "Private · Change", and Privacy & data says what isn't checked yet. -->
     <string name="share_not_checked_note">Not yet checked on this phone: Android 15 and later should keep the recording pill, captions and Call Assistant card out of screen shares and recordings, but EchoLedger hasn\'t confirmed it on this phone yet.</string>
     <string name="share_visible_line">Visible · others can see this in screen shares and recordings</string>
     <!-- The switch's name for screen readers; on means Private. -->
-    <string name="share_switch">Hide this window from screen shares</string>
+    <string name="share_switch">Hide from screen shares</string>
     <string name="share_settings_title">Screen shares and recordings</string>
     <!-- Android 15 and later: a Private window is left out only while a share or recording runs. -->
     <string name="share_settings_note">In a call, the recording pill, the captions, the Call Assistant card and Live Translate start Private: hidden in screen shares and recordings, and screenshots keep working. Each has its own switch to make it Visible until it closes or the call ends. The after-call card always shows.</string>
@@ -26,12 +26,12 @@
     <!-- Once, when the account's switch was turned on for someone whose live words were shown. -->
     <string name="share_now_on">Private during calls is now on: the recording pill, captions and Call Assistant card are left out of screen shares in calls. You can turn it off here.</string>
     <!-- Android 14 and older, where nothing reports a screen share. -->
-    <string name="share_switch_decides">This phone can\'t tell when you share your screen, so the switch decides: private windows are left out of screen shares and recordings, and screenshots are blocked while one is open.</string>
+    <string name="share_switch_decides">This phone can\'t tell when you share your screen, so the switches decide: the recording pill, captions and Call Assistant card are left out of screen shares and recordings while they\'re private, and screenshots are blocked while one is open.</string>
     <string name="share_set_for_account">Set for your account</string>
     <!-- A window's line while the account's switch made it Private (lower case after the dot). -->
     <string name="share_private_for_account">Private · set for your account</string>
     <string name="share_change">Change</string>
-    <string name="share_failed_line">Couldn\'t keep this window private. It may show in screen shares.</string>
+    <string name="share_failed_line">Couldn\'t keep this private. It may show in screen shares.</string>
     <string name="share_try_again">Try again</string>
     <string name="share_row_card">Call Assistant card</string>
     <string name="share_row_captions">Captions</string>

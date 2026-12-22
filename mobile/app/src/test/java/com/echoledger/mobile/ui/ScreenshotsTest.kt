@@ -572,7 +572,7 @@ open class ScreenshotsTest : ScreenTest() {
         runBlocking { app.pairLocally(server) }
         shoot { SettingsScreen(vm, onSetup = {}) }
         compose.onNodeWithText("Captions").performScrollTo().performClick()
-        compose.onNodeWithText("A floating window over the call; needs Display over other apps", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Captions float over the call; needs Display over other apps", useUnmergedTree = true).assertExists()
         capture("settings-captions")
     }
 

@@ -141,7 +141,7 @@ fun ShareCaptureButton(
 }
 
 /**
- * The line at a window's bottom: "Private · hidden from screen shares" in green, or "Visible · others can see this…" in
+ * The line at a window's bottom: "Private · only you can see this" in green, or "Visible · others can see this…" in
  * the warning colour. From Android 15, until a whole-screen share and the phone's own recorder are measured there
  * ([ShareGuard.privateClaimChecked]), only "Private · Change" in a muted colour: what isn't checked yet is said once, on
  * Privacy & data, which Change opens. With its [window] (V23-12): "Private · set for your account · Change" while the
