@@ -1490,6 +1490,8 @@ button.el-step__head { cursor: pointer; }
 .el-assist__waiting { display: flex; align-items: center; gap: var(--el-space-8); min-block-size: calc(var(--el-space-32) + var(--el-space-4)); padding-block: var(--el-space-4); padding-inline: var(--el-space-12) var(--el-space-4); border-radius: var(--el-radius-sm); background: var(--el-role-accent-soft); }
 .el-assist__waiting-text { flex: 1; min-inline-size: 0; margin: 0; color: var(--el-role-text-primary); overflow-wrap: anywhere; }
 .el-assist__disclosure { align-self: flex-start; display: inline-flex; align-items: center; gap: var(--el-space-4); padding: var(--el-space-2) 0; border: 0; background: transparent; color: var(--el-role-text-secondary); font: inherit; font-size: var(--el-text-caption-size); cursor: pointer; }
+/* In Urdu at the Urdu caption size, as Report beside it: Nastaliq at the Latin caption size is too small to read. */
+:lang(ur) .el-assist__disclosure { font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
 .el-assist__older { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--el-space-8); }
 .el-assist__older > li { display: flex; flex-direction: column; gap: var(--el-space-2); }
 .el-assist__older-text { margin: 0; font-size: var(--el-text-body-size); line-height: var(--el-text-body-line); color: var(--el-role-text-secondary); }
