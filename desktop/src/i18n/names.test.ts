@@ -13,6 +13,7 @@ import { OLD_NAME_ALIAS, RENAMED, RENAME_NOTICE, newNames, setNewNames } from ".
 import { keyedPlaces, placeKey, placeName, placeSpokenName, railPlaces } from "../v2/shell/NavRail";
 import { renameNoticeShows } from "../v2/live/CoachV2";
 import { setting, titleOf } from "../lib/settingsRegistry";
+import { GOAL_GROUPS } from "../v2/settings/groups";
 
 const src = join(dirname(fileURLToPath(import.meta.url)), "..");
 const catalogue = ur as Record<string, string>;
@@ -94,6 +95,22 @@ describe("the Call Assistant's names (ca_names)", () => {
     expect(placeKey("coach")).toMatch(/3$/);
     expect(placeKey("live")).toMatch(/5$/);
     expect(placeSpokenName("coach")).toBe("Call Assistant: help in interviews and client meetings");
+  });
+
+  it("Settings' Live & overlays is Tools & overlays, in the side bar's word for Tools, in English and Urdu", async () => {
+    const group = "Live & overlays";
+    expect(GOAL_GROUPS.map((g) => g.title)).toContain(group);
+    expect(t(group)).toBe("Live & overlays");
+    setNewNames(true);
+    expect(t(group)).toBe("Tools & overlays");
+    expect(t(group).startsWith(placeName("live"))).toBe(true);
+    resetLanguageForTests(catalogue);
+    await act(() => setLanguage("ur", { root: false }));
+    setNewNames(true);
+    expect(stripIsolates(t(group))).toBe("ٹولز اور اوورلے");
+    expect(stripIsolates(t(group)).startsWith(stripIsolates(placeName("live")))).toBe(true);
+    setNewNames(false);
+    expect(stripIsolates(t(group))).toBe("لائیو اور اوورلے");
   });
 
   it("Tools is Live Translate, Dictation and Captions: the assistant's card is in its own place", () => {

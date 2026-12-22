@@ -51,6 +51,8 @@ export const RENAMED: Readonly<Record<string, string>> = {
   // The card's ⋯ (AssistCardV2): the minutes line says the name, never "assist".
   ":count minute of assist left this month|:count minutes of assist left this month":
     ":count minute of Call Assistant left this month|:count minutes of Call Assistant left this month",
+  // Settings' group for captions, the assistant and share privacy, in the side bar's word: Live is Tools.
+  "Live & overlays": "Tools & overlays",
 };
 
 /** The 30 days after the rename, people who used Live Assist read this once on its page. */
