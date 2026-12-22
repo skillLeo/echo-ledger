@@ -9,7 +9,7 @@
 //     project-plan|project-diff|project-applied|project-files-off|project-locked|project-upgrade|project-long|project-kept
 //     &theme=light|dark&lang=en|ur[&names=on]
 // "menu": the explanation with this month's minutes known, for ⋯ at its longest (screen help's own items, the model and
-// the minutes left).
+// the minutes left, and Show on my phone with ca_phone_view on, V23-33).
 // The assistant's name follows "&names=on" (ca_names: Call Assistant, else Live Assist), as the card window says it.
 // "reconnecting": the core's notice while the relay reconnects (screen_help::RECONNECTING, through words::named), as
 // the panel says it (t()); scripts/coreNameNotices.mjs takes its pictures.
@@ -239,7 +239,8 @@ void (urdu ? setLanguage("ur") : Promise.resolve()).then(() => {
     <React.StrictMode>
       <div className="el-root el-embedded el-assist-root" data-ready="true">
         <AssistCardV2 state={card} hint="natural" muted={false} name={NAME} names={names} screenHelp={<ScreenHelpPanel {...shown} chips={panelChips(true, card.screenLast)} />} screenChips={screenChips}
-          screenHelpMenu={{ on: scene !== "sheet" && scene !== "upgrade" && scene !== "after", onToggle: noop }} actions={new Proxy({}, { get: () => noop }) as never} />
+          screenHelpMenu={{ on: scene !== "sheet" && scene !== "upgrade" && scene !== "after", onToggle: noop }} phoneMenu={scene === "menu" ? { on: true, onToggle: noop } : null}
+          actions={new Proxy({}, { get: () => noop }) as never} />
       </div>
     </React.StrictMode>,
   );

@@ -92,13 +92,13 @@ try {
           return chips ? chips.getBoundingClientRect().bottom <= window.innerHeight : true;
         });
         if (!dragged && press !== CODE && !fold) problems.push(`${name}: the screen answer's chips are below the fold`);
-        // ⋯ whole: no scroll inside it, the minutes left shown.
+        // ⋯ whole: no scroll inside it, the minutes left and Show on my phone shown.
         if (scene === "menu") {
           const whole = await page.evaluate(() => {
             const menu = document.querySelector(".el-assist__menu--v2");
-            return !!menu && menu.scrollHeight <= menu.clientHeight + 1 && !!menu.querySelector("[data-testid=assist-minutes]");
+            return !!menu && menu.scrollHeight <= menu.clientHeight + 1 && !!menu.querySelector("[data-testid=assist-minutes]") && !!menu.querySelector("[data-testid=assist-phone-menu]");
           });
-          if (!whole) problems.push(`${name}: ⋯ scrolls or has no minutes line`);
+          if (!whole) problems.push(`${name}: ⋯ scrolls or has no minutes line or Show on my phone`);
         }
         // The small card: its own answer whole above the panel, which scrolls.
         if (scene === "small") {
