@@ -9,6 +9,7 @@ import { reducedMotion } from "../../lib/motion";
 import { LucideChevronRightIcon, LucideExternalLinkIcon } from "../../components/Icons";
 import { confirmAction } from "../../lib/confirm";
 import { t } from "../../i18n";
+import { revealInScroller } from "../../lib/revealInScroller";
 
 /** The attributes that make a row a search target. */
 export function rowAttrs(id: string): { id: string; "data-setting": string; tabIndex: number } {
@@ -286,7 +287,7 @@ export function highlightSetting(id: string, root: ParentNode = document): boole
   const el = root.querySelector<HTMLElement>(`#${CSS.escape(`setting-${id}`)}`);
   if (!el) return false;
   const reduced = reducedMotion();
-  el.scrollIntoView?.({ block: "center", behavior: reduced ? "auto" : "smooth" });
+  revealInScroller(el, "center", reduced ? "auto" : "smooth");
   el.focus?.({ preventScroll: true });
   document.querySelectorAll(".is-highlighted").forEach((other) => other.classList.remove("is-highlighted", "is-fading"));
   el.classList.add("is-highlighted");
