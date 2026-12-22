@@ -10,8 +10,9 @@ import { assist } from "./adapter";
  * its middle, the look and its answer, between its controls and its foot). */
 const GIVES = ".el-assist__scroll, .el-assist__body, .el-assist > .el-sh, .el-assist > .el-sh > .el-sh__scroll";
 
-/** A line of its moment by the chips (the plan's line, V23-21): it takes the room of the boxes that give (they scroll
- * meanwhile), and the window grows for it only as far as they can't give it, so the chips never move as it comes. */
+/** A line of its moment just above the chips (the plan's line, V23-21): it takes the room of the boxes that give (they
+ * scroll meanwhile), and the window grows for it only as far as they can't give it, so the chips never move as it
+ * comes. Under the chips (screen help's panel open) it is not passing: the window grows for it, the panel keeps its room. */
 const PASSING = ":scope > [data-passing]";
 
 const px = (value: string) => Number.parseFloat(value) || 0;
@@ -20,6 +21,12 @@ function inFlow(el: Element): el is HTMLElement {
   if (!(el instanceof HTMLElement)) return false;
   const { position, display } = getComputedStyle(el);
   return position !== "absolute" && position !== "fixed" && display !== "none";
+}
+
+/** How tall `box`'s inside is as laid out, in CSS px: clientHeight is rounded to a whole px, and a half px it rounds
+ * away is a field's border cut off in Urdu's half-px lines. Its frame (borders, a scrollbar) is whole px. */
+function inside(box: HTMLElement): number {
+  return box.getBoundingClientRect().height - (box.offsetHeight - box.clientHeight);
 }
 
 /** How much more `box` holds than it shows (negative: the room it has left over), in CSS px. */
@@ -35,7 +42,7 @@ function over(box: HTMLElement): number {
     bottom = Math.max(bottom, r.bottom + px(margins.marginBottom));
   }
   const held = bottom >= top ? bottom - top : 0;
-  return held + padding - box.clientHeight;
+  return held + padding - inside(box);
 }
 
 /**
@@ -47,7 +54,7 @@ export function neededHeight(root: HTMLElement): number | null {
   if (!card) return null;
   const top = root.getBoundingClientRect().top;
   const below = px(getComputedStyle(root).paddingBottom);
-  let natural = card.offsetHeight + over(card);
+  let natural = card.getBoundingClientRect().height + over(card);
   let hidden = 0;
   for (const box of Array.from(card.querySelectorAll<HTMLElement>(GIVES))) hidden += over(box);
   const passing = card.querySelector<HTMLElement>(PASSING);

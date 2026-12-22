@@ -123,6 +123,23 @@ describe("what the card needs", () => {
     expect(neededHeight(withLine(52, false)), "anything else under the answer grows the window for all of it").toBe(260);
   });
 
+  it("half a px a box rounds away still counts: the window grows for it, never cutting a field's border off", () => {
+    // Urdu's lines land on half px: the panel is 74.5 px tall (a 1 px border, so 73.5 inside) and holds 74 (its 4 px
+    // padding and its controls, 70 px). clientHeight says 74 inside, nothing over.
+    document.body.innerHTML = `<div class="el-assist-root" style="padding-bottom: 8px"><section class="el-assist">
+      <div class="el-assist__bar"></div><section class="el-sh" style="padding-top: 4px"><div class="controls"></div></section></section></div>`;
+    const $ = (s: string) => document.querySelector<HTMLElement>(s)!;
+    box($(".el-assist-root"), 0, 412);
+    box($(".el-assist"), 8, 396);
+    box($(".el-assist__bar"), 9, 40);
+    box($(".el-sh"), 320.5, 74.5);
+    Object.defineProperty($(".el-sh"), "offsetHeight", { configurable: true, value: 75 });
+    Object.defineProperty($(".el-sh"), "clientHeight", { configurable: true, value: 74 });
+    box($(".controls"), 325.5, 70);
+    // The card holds 9 to 395 (386 px) and its panel half a px more: 8 above it, 386.5, and the root's 8 under it.
+    expect(neededHeight($(".el-assist-root"))).toBe(403);
+  });
+
   it("no card: nothing to say", () => {
     document.body.innerHTML = `<div class="el-assist-root"></div>`;
     expect(neededHeight(document.querySelector<HTMLElement>(".el-assist-root")!)).toBeNull();

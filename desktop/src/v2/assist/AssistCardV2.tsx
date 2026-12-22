@@ -9,7 +9,7 @@ import { ONE_LINE, type Again } from "./screenHelp/screenHelp";
 import { EarlierOpen } from "./earlierOpen";
 import { setHeightVar } from "./cardSize";
 import { menuWords } from "./screenHelp/useScreenHelp";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { ResizeHandles } from "../../components/ResizeHandles";
 import { dragsFromHeader } from "../../lib/floatingDrag";
 import { formatTimer, sourceLabel } from "../../lib/controls";
@@ -23,6 +23,9 @@ import { PracticeArea, PracticeHold } from "./PracticeArea";
 import { liftMenu } from "./followCard";
 import { PhoneLine, PhoneMenuItem, type PhoneMenu } from "./phoneView";
 import { errorText, modeNote, newQuestion, offerQuestion, planLineWords, practiceHolds, sessionActiveWords, shown, type CardState, type Suggestion, type TierPlans } from "./card";
+
+/** The card's answer held at the height it had as the plan's line came under the chips (screenHelp.css). */
+const ANSWER_HELD = "--el-assist-answer-held";
 
 /** The marks a key word comes in (⟦ ⟧, CA-A3) or, from an older relay, bold (`**`). */
 const KEY = /(⟦[^⟦⟧]+⟧|\*\*[^*]+\*\*)/;
@@ -186,10 +189,12 @@ function Answer({ text, rtlWindow }: { text: string; rtlWindow: boolean }) {
 /**
  * The plan's line by the chips (7.8): its words, See plans, and Keep fast answers when it offers them. It says while the
  * pointer or focus is in it (`onHold`), so its time waits; Keep fast answers, or the line going with focus in it, puts
- * focus `back` on the chips, never on the page. The card's status box reads it out, never the line itself.
+ * focus `back` on the chips, never on the page. The card's status box reads it out, never the line itself. `passing` when
+ * it takes the answer's room (just above the chips): the window that follows the card doesn't grow for it there.
  */
-function PlanLineBox({ words, onPlans, onKeepFast, onHold, back }: {
+function PlanLineBox({ words, passing, onPlans, onKeepFast, onHold, back }: {
   words: { text: string; keepFast: boolean };
+  passing: boolean;
   onPlans?: () => void;
   onKeepFast?: () => void;
   onHold?: (held: boolean) => void;
@@ -218,7 +223,7 @@ function PlanLineBox({ words, onPlans, onKeepFast, onHold, back }: {
     }
   }, []);
   return (
-    <p ref={el} className="el-assist__plan el-caption" data-testid="assist-plan-line" data-passing
+    <p ref={el} className="el-assist__plan el-caption" data-testid="assist-plan-line" data-passing={passing || undefined}
       onPointerEnter={() => tell({ pointer: true })} onPointerLeave={() => tell({ pointer: false })}
       onFocus={() => tell({ focus: true })}
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) tell({ focus: false }); }}>
@@ -440,6 +445,34 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
   );
   const sessionActive = activeBanner();
 
+  // The plan stopped a Go deeper: one quiet line by the chips (never in the answer, never a warning), read out as it
+  // comes from the card's status box; the answer and the chips stay as they were.
+  const planWords = state.planLine && !captionsOnly && !state.ended && !done ? planLineWords(state.planLine, tierPlans) : null;
+  // Beside screen help's panel the card's answer gives way first (screenHelp.css); under the chips there the plan's line
+  // takes the panel's room instead: the answer keeps the height it had as the line came (the last one seen without it),
+  // so the chips stay where they were, and the window that follows the card grows for the line.
+  const holdAnswer = panelOpen && !!planWords;
+  const answerBox = useRef<HTMLDivElement | null>(null);
+  const answerSeen = useRef(0);
+  const seeing = useRef<ResizeObserver | null>(null);
+  const watchAnswer = useCallback((box: HTMLDivElement | null) => {
+    seeing.current?.disconnect();
+    seeing.current = null;
+    answerBox.current = box;
+    if (!box) return;
+    const seen = () => {
+      if (!box.hasAttribute("data-held")) answerSeen.current = box.getBoundingClientRect().height;
+    };
+    seen();
+    if (typeof ResizeObserver !== "undefined") (seeing.current = new ResizeObserver(seen)).observe(box);
+  }, []);
+  useLayoutEffect(() => {
+    const box = answerBox.current;
+    if (!box) return;
+    if (holdAnswer) box.style.setProperty(ANSWER_HELD, `${answerSeen.current}px`);
+    else box.style.removeProperty(ANSWER_HELD);
+  }, [holdAnswer, minimised]);
+
   // Before a session: the core's offer for a prepared meeting's call, as on the card before; or, while the server holds
   // a start back (CA-A9), that it is starting. Nothing to help with or to change yet: no Help me now, no modes. One way
   // out each: while it starts, Stop (it ends the start, the menus' word for it); else × only hides the card, in the bar
@@ -494,16 +527,13 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
   const minutesLeft = state.budget.left != null ? Math.round(state.budget.left / 60) : null;
   const hasAnswer = !!s?.text && !writing;
   const chips = chipsShown(state.rewrites, controls, state.features, state.practice);
-  // The plan stopped a Go deeper: one quiet line by the chips (never in the answer, never a warning), read out as it
-  // comes from the card's status box; the answer and the chips stay as they were.
-  const planWords = state.planLine && !captionsOnly && !state.ended && !done ? planLineWords(state.planLine, tierPlans) : null;
   const backToChips = () => {
     const row = chipsRow.current;
     const to = [deeperChip.current, ...(row ? Array.from(row.querySelectorAll("button")) : [])].find((b) => b && b.isConnected && !b.disabled);
     to?.focus();
   };
   const planLine = planWords && (
-    <PlanLineBox words={planWords} onPlans={actions.onPlans} onKeepFast={actions.onKeepFast} onHold={actions.onPlanLineHold} back={backToChips} />
+    <PlanLineBox words={planWords} passing={!panelOpen} onPlans={actions.onPlans} onKeepFast={actions.onKeepFast} onHold={actions.onPlanLineHold} back={backToChips} />
   );
   const asked = Object.keys(state.turns).length > 0;
   const styles = OLDER_STYLE[hint] ? [...STYLES, { level: hint, words: OLDER_STYLE[hint]! }] : STYLES;
@@ -593,7 +623,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
         {planWords && <span dir={lineDir(planWords.text)}>{planWords.text}</span>}
       </p>
       {minimised ? sessionActive : <>
-        <div className="el-assist__scroll">
+        <div ref={watchAnswer} className="el-assist__scroll" data-held={holdAnswer || undefined}>
           {shareNote}
           {/* Show on my phone: offered, and whether the phone follows the call now. */}
           {!state.ended && <PhoneLine phone={state.phone} />}

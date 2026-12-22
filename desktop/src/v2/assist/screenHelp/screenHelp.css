@@ -19,6 +19,9 @@
   flex-shrink: 1000000;
   min-block-size: calc(var(--el-assist-question-block, var(--el-text-caption-line)) + var(--el-space-8) + var(--el-text-title-s-line) + var(--el-space-4) + var(--el-border-hairline));
 }
+/* Under the chips the plan's line takes the panel's room, never the answer's: the answer keeps the height it had as the
+   line came (AssistCardV2 sets it), so the chips stay, and the panel gives until the window has grown for the line. */
+.el-assist:not(.el-assist--earlier):has(> .el-sh) > .el-assist__scroll[data-held] { flex: none; block-size: var(--el-assist-answer-held, auto); min-block-size: 0; max-block-size: none; }
 .el-sh__controls, .el-sh__scroll { display: flex; flex-direction: column; gap: var(--el-space-8); }
 .el-sh__controls > *, .el-sh__scroll > * { flex-shrink: 0; }
 /* Its scrollbar sits in the room at its end (over the card's own padding), never over the words. */

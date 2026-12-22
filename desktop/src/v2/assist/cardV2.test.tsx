@@ -5,6 +5,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { callsOf, emitEvent, flushAsync, resetTauriMock, respond } from "../../test/tauri";
@@ -538,6 +539,37 @@ describe("the plan's line for Go deeper (V23-21)", () => {
     cleanup();
     render(<AssistCardV2 state={state} hint="natural" muted={false} actions={actions()} tierPlans={{ standard: "Pro" }} screenHelp={<>{null}</>} />);
     expect(follows(planLine()!, row())).toBe(true);
+  });
+
+  it("under the chips the card's answer keeps the height it had as the line came (the chips stay); above them the line is passing", () => {
+    // The answer box as laid out: 154 px before the line; beside the panel it would give way to 100 as the line comes.
+    let laidOut = 154;
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const height = this.classList.contains("el-assist__scroll") ? laidOut : 0;
+      return { top: 0, bottom: height, height, left: 0, right: 0, width: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    });
+    try {
+      const panel = <section className="el-sh" aria-label="Screen help"><button type="button">Look at screen</button></section>;
+      const at = (events: AssistMessage[], screenHelp: ReactNode = panel) => (
+        <AssistCardV2 state={play(events)} hint="natural" muted={false} actions={actions()} tierPlans={{ standard: "Pro" }} screenHelp={screenHelp} />
+      );
+      const view = render(at(FREE));
+      const answer = document.querySelector<HTMLElement>(".el-assist__scroll")!;
+      expect(answer.dataset.held, "no line: nothing held").toBeUndefined();
+      laidOut = 100;
+      view.rerender(at([...FREE, HINT]));
+      expect(answer.dataset.held).toBe("true");
+      expect(answer.style.getPropertyValue("--el-assist-answer-held"), "the height seen before the line").toBe("154px");
+      expect(planLine()!.hasAttribute("data-passing"), "under the chips the window grows for it").toBe(false);
+      view.rerender(at(FREE));
+      expect(answer.dataset.held, "the line gone: let go").toBeUndefined();
+      expect(answer.style.getPropertyValue("--el-assist-answer-held")).toBe("");
+      view.rerender(at([...FREE, HINT], null));
+      expect(planLine()!.hasAttribute("data-passing"), "above the chips it takes the answer's room").toBe(true);
+      expect(answer.dataset.held).toBeUndefined();
+    } finally {
+      rect.mockRestore();
+    }
   });
 
   it("in the window: the press goes as the deeper rewrite, the line comes once (no error, nothing writing), names the plan on offer, See plans opens them, and it goes after 8 s", async () => {
