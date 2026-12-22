@@ -24,6 +24,8 @@
     <string name="cv2_say_next">اگلا کہیں</string>
     <string name="cv2_listening">سن رہا ہے…</string>
     <string name="cv2_waiting">جب وہ آپ سے کچھ پوچھیں گے تو تجاویز یہاں آئیں گی۔</string>
+    <!-- Only the person's voice is recorded (a mono recording): the one line the card says until the first answer. -->
+    <string name="cv2_paused">جب وہ آپ سے کچھ پوچھیں تو \'ابھی مدد کریں\' دبائیں۔</string>
     <string name="cv2_writing">تجویز لکھی جا رہی ہے</string>
     <string name="cv2_no_reply">جواب کی ضرورت نہیں</string>
     <string name="cv2_copied">کاپی ہو گیا</string>
@@ -43,7 +45,7 @@
     <string name="cv2_hint_deeper_used_up">گہرائی میں فی الحال ختم ہو گیا ہے۔ تیز جوابات جاری رہیں گے۔</string>
     <string name="cv2_hint_deeper_grace">اس کال کے باقی حصے میں \'گہرائی میں\' بند ہے۔ تیز جوابات جاری رہیں گے۔</string>
     <string name="cv2_hint_budget_light">اس مہینے آپ کے گھنٹے بچانے کے لیے تیز جوابات استعمال ہو رہے ہیں۔</string>
-    <string name="cv2_hint_live_minutes_used">اس مہینے کے آپ کے لائیو منٹ ختم ہو گئے ہیں۔ آپ کے نوٹس یہیں رہیں گے۔</string>
+    <string name="cv2_hint_live_minutes_used">اس مہینے کے آپ کے کال اسسٹنٹ منٹ ختم ہو گئے ہیں۔ آپ کی ریکارڈنگ جاری رہے گی۔</string>
     <string name="cv2_see_plans">پلان دیکھیں</string>
     <string name="cv2_keep_fast">تیز جوابات رکھیں</string>
     <!-- Never swap the text being read: a better answer or a new question waits behind its bar until Show. -->

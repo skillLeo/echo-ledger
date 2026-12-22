@@ -10,7 +10,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -40,10 +39,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -58,11 +59,13 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.AiFeedback
@@ -262,20 +265,20 @@ private fun CardV2Body(
                     state.modeChange?.takeUnless { HintCodes.coversModeChange(state.hint) }?.let { change ->
                         modeNote(change)?.let { Text(it, style = EchoV2.type.meta, color = c.textSecondary) }
                     }
-                    if (state.autoPaused) {
+                    // Only the person's voice (a mono recording): one line says what to do, and nothing says to wait.
+                    val paused = state.autoPaused && s == null && !state.ended && !state.captionsOnly
+                    if (paused) {
                         Text(
-                            stringResource(R.string.v2_assist_auto_paused),
+                            stringResource(R.string.cv2_paused),
                             style = EchoV2.type.meta,
-                            color = c.textSecondary
+                            color = c.textSecondary,
+                            modifier = Modifier.testTag(CARD_V2_PAUSED_TAG)
                         )
                     }
                     val question = s?.turnId?.let { state.turns[it] }
                     question?.let {
-                        Text(
-                            CardV2.plainAnswer(it),
-                            style = EchoV2.type.contentCaption.copy(textDirection = TextDirection.Content),
-                            color = c.textSecondary
-                        )
+                        val words = CardV2.plainAnswer(it)
+                        Text(words, style = EchoV2.type.content(words, EchoV2.type.caption), color = c.textSecondary)
                     }
                     when {
                         state.ended -> Text(stringResource(R.string.v2_assist_ended), style = EchoV2.type.meta, color = c.textSecondary)
@@ -293,10 +296,11 @@ private fun CardV2Body(
 
                         state.skipped -> Text(stringResource(R.string.cv2_no_reply), style = EchoV2.type.meta, color = c.textSecondary)
 
+                        paused -> Unit
+
+                        // As the desktop's: "Listening…" as a heading with its dot, then what comes here.
                         state.problem == null -> {
-                            if (state.turns.isEmpty()) {
-                                Text(stringResource(R.string.cv2_listening), style = EchoV2.type.meta, color = c.textSecondary)
-                            }
+                            if (state.turns.isEmpty()) Listening()
                             Text(stringResource(R.string.cv2_waiting), style = EchoV2.type.meta, color = c.textSecondary)
                         }
                     }
@@ -316,10 +320,11 @@ private fun CardV2Body(
                         val foldState = stringResource(if (earlier) R.string.cv2_open else R.string.cv2_closed)
                         Row(
                             Modifier
+                                .heightIn(min = EchoTokens.Layout.controlTouchMin)
                                 .clickable(role = Role.Button) { earlier = !earlier }
-                                .padding(vertical = EchoTokens.Space.s8)
                                 .semantics(mergeDescendants = true) { stateDescription = foldState },
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
                         ) {
                             // The arrow points along the reading direction (it mirrors in Urdu), down while open.
                             Icon(
@@ -332,9 +337,10 @@ private fun CardV2Body(
                         }
                         if (earlier) {
                             older.forEach { o ->
+                                val words = CardV2.answerLines(o.text).joinToString(" ") { it.text }
                                 Text(
-                                    keyed(CardV2.answerLines(o.text).joinToString(" ") { it.text }, c.accentText),
-                                    style = EchoV2.type.meta.copy(textDirection = TextDirection.Content),
+                                    keyed(words, keyBackground()),
+                                    style = EchoV2.type.content(words, EchoV2.type.meta),
                                     color = c.textSecondary
                                 )
                             }
@@ -344,39 +350,42 @@ private fun CardV2Body(
             }
             val live = !state.captionsOnly && !state.ended
             if (live) {
-                // The chips wrap on a narrow phone; Help me now keeps its own slot at the end, in every state.
-                Row(
-                    Modifier.padding(horizontal = EchoTokens.Space.s8).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    FlowRow(
-                        Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4),
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        // Only the rewrites this relay takes (its ready.rewrites); each waits for an answer.
-                        if (chips.shorter) {
-                            CardChip(stringResource(R.string.v2_assist_shorter), hasAnswer, { held = R.string.cv2_help_shorter }) {
-                                send(SendKind.Shorter)
-                            }
+                // One row with Help me now at its end when they fit; else the chips share one row in equal widths and Help
+                // me now takes the whole width under them. Help me now is there in every state. While only the person's
+                // voice is recorded the chips come with the first answer: all the relay takes, or none.
+                val chipsShown = !(state.autoPaused && s == null)
+                // Go deeper on a plan without it: its lock says so before the press brings the plan's line.
+                val deeperLocked = state.upgradeHint && state.rewrites?.contains("deeper") != true
+                ChipsAndHelp(Modifier.padding(horizontal = EchoTokens.Space.s8).fillMaxWidth()) {
+                    if (chipsShown && chips.shorter) {
+                        CardChip(stringResource(R.string.v2_assist_shorter), hasAnswer, {
+                            held = R.string.cv2_help_shorter
+                        }, sidePadding = EchoTokens.Space.s0) {
+                            send(SendKind.Shorter)
                         }
-                        if (chips.detailed) {
-                            CardChip(stringResource(R.string.cv2_more_detail), hasAnswer, { held = R.string.cv2_help_detail }) {
-                                send(SendKind.Detailed)
-                            }
+                    }
+                    if (chipsShown && chips.detailed) {
+                        CardChip(stringResource(R.string.cv2_more_detail), hasAnswer, {
+                            held = R.string.cv2_help_detail
+                        }, sidePadding = EchoTokens.Space.s0) {
+                            send(SendKind.Detailed)
                         }
-                        if (chips.deeper) {
-                            CardChip(stringResource(R.string.cv2_go_deeper), hasAnswer, { held = R.string.cv2_help_deeper }) {
-                                send(SendKind.Deeper)
-                            }
-                        }
+                    }
+                    if (chipsShown && chips.deeper) {
+                        CardChip(
+                            stringResource(R.string.cv2_go_deeper),
+                            hasAnswer,
+                            { held = R.string.cv2_help_deeper },
+                            sidePadding = EchoTokens.Space.s0,
+                            locked = deeperLocked
+                        ) { send(SendKind.Deeper) }
                     }
                     CardChip(
                         stringResource(R.string.v2_assist_help_now),
                         enabled = true,
                         onLongClick = { held = R.string.cv2_help_now },
                         primary = true,
+                        sidePadding = EchoTokens.Space.s0,
                         modifier = Modifier.testTag(CARD_V2_HELP_TAG)
                     ) { send(SendKind.HelpNow) }
                 }
@@ -421,6 +430,8 @@ private fun CardV2Body(
             }
             // After the call: this call's screen help answers, with Copy all, until the card is closed.
             if (state.ended) calls.screenHelp?.let { ScreenHelpAfterCall(state.screen.finished, it.actions) }
+            // The header's switch says Private already: the line only when it has something to say (Visible, a window
+            // that couldn't be kept private, the account's switch).
             if (share != null) {
                 ShareCaptureLine(
                     share.hidden,
@@ -429,7 +440,9 @@ private fun CardV2Body(
                     privateColor = c.success,
                     visibleColor = c.warning,
                     window = share.window,
-                    failedColor = c.danger
+                    failedColor = c.danger,
+                    actionColor = c.accentText,
+                    quiet = true
                 )
             }
         }
@@ -454,20 +467,28 @@ private fun Header(
 ) {
     val c = EchoV2.colors
     var menu by remember { mutableStateOf<String?>(null) }
-    Row(Modifier.padding(start = EchoTokens.Space.s16), verticalAlignment = Alignment.CenterVertically) {
+    val title = stringResource(R.string.v2_assist_title)
+    // The switch shows its icon alone when its word would push the name out (large text, a narrow phone, Urdu's taller
+    // letters): the name is never cut to its first word.
+    val compact = share != null && headerTight(title, stringResource(if (share.hidden) R.string.share_private else R.string.share_visible))
+    Row(
+        Modifier.padding(start = EchoTokens.Space.s16, top = EchoTokens.Space.s4, bottom = EchoTokens.Space.s4),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Box(
             Modifier
                 .size(EchoTokens.Component.statusDotSize)
                 .background(if (state.ended) c.borderStrong else c.success, CircleShape)
         )
         Text(
-            stringResource(R.string.v2_assist_title),
+            title,
             style = EchoV2.type.label,
             color = c.textSecondary,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(start = EchoTokens.Space.s8).semantics { heading() }
         )
-        if (share != null) ShareCaptureButton(share, textStyle = EchoV2.type.caption)
+        if (share != null) ShareCaptureButton(share, textStyle = EchoV2.type.caption, compact = compact)
         Box {
             EchoIconButton(EchoIcons.More, stringResource(R.string.cv2_more), { menu = "main" }, tint = c.textSecondary)
             DropdownMenu(expanded = menu != null, onDismissRequest = { menu = null }) {
@@ -595,6 +616,10 @@ internal fun CardChip(
     onLongClick: (() -> Unit)?,
     primary: Boolean = false,
     modifier: Modifier = Modifier,
+    /** Its sides; [ChipsAndHelp] gives the card's chips their room itself. */
+    sidePadding: Dp = EchoTokens.Space.s8,
+    /** Not in the person's plan: a lock before its words (the press brings the plan's line). */
+    locked: Boolean = false,
     onClick: () -> Unit
 ) {
     val c = EchoV2.colors
@@ -620,18 +645,100 @@ internal fun CardChip(
                 onClick = { if (enabled) onClick() }
             )
             .semantics { if (!enabled) disabled() }
-            // Narrow sides, so the three chips share one row beside Help me now on a phone.
-            .padding(horizontal = EchoTokens.Space.s8),
+            .padding(horizontal = sidePadding),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            words,
-            style = EchoV2.type.label,
-            color = when {
-                !enabled -> c.textDisabled
-                primary -> c.textOnAccent
-                else -> c.textPrimary
+        val colour = when {
+            !enabled -> c.textDisabled
+            primary -> c.textOnAccent
+            else -> c.textPrimary
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
+            if (locked) Icon(EchoIcons.Lock, null, Modifier.size(EchoTokens.Icon.sm), tint = colour)
+            Text(words, style = EchoV2.type.label, color = colour, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+/**
+ * The card's chips and Help me now (the last child): in one row, Help me now at its end, when they fit with roomy sides
+ * (s12, else s8); else the chips share one row in equal widths (a long name wraps inside its chip, never cut) and Help me
+ * now takes the whole width under them. Each child is measured without sides of its own.
+ */
+@Composable
+private fun ChipsAndHelp(modifier: Modifier, content: @Composable () -> Unit) {
+    val gap = EchoTokens.Space.s4
+    val roomy = EchoTokens.Space.s12
+    val tight = EchoTokens.Space.s8
+    Layout(content, modifier.testTag(CARD_V2_CHIPS_TAG)) { measurables, constraints ->
+        val max = constraints.maxWidth
+        val gapPx = gap.roundToPx()
+        val natural = measurables.map { it.maxIntrinsicWidth(Constraints.Infinity) }
+        val side = listOf(roomy, tight).map { it.roundToPx() }.firstOrNull { pad ->
+            natural.sumOf { it + 2 * pad } + gapPx * (measurables.size - 1) <= max
+        }
+        val chips = measurables.dropLast(1)
+        val help = measurables.last()
+        if (side != null) {
+            // Each as wide as its words and its sides, all of one height.
+            val widths = natural.map { it + 2 * side }
+            val height = measurables.mapIndexed { i, m -> m.minIntrinsicHeight(widths[i]) }.max()
+            val placed = measurables.mapIndexed { i, m -> m.measure(Constraints.fixed(widths[i], height)) }
+            layout(max, height) {
+                var x = 0
+                placed.dropLast(1).forEach {
+                    it.placeRelative(x, 0)
+                    x += it.width + gapPx
+                }
+                placed.last().let { it.placeRelative(max - it.width, 0) }
             }
+        } else {
+            val each = if (chips.isEmpty()) 0 else (max - gapPx * (chips.size - 1)) / chips.size
+            val chipHeight = chips.maxOfOrNull { it.minIntrinsicHeight(each) } ?: 0
+            val placedChips = chips.map { it.measure(Constraints.fixed(each, chipHeight)) }
+            val placedHelp = help.measure(Constraints.fixed(max, help.minIntrinsicHeight(max)))
+            val top = if (chips.isEmpty()) 0 else chipHeight + gapPx
+            layout(max, top + placedHelp.height) {
+                placedChips.forEachIndexed { i, it -> it.placeRelative(i * (each + gapPx), 0) }
+                placedHelp.placeRelative(0, top)
+            }
+        }
+    }
+}
+
+/** Whether the card's header is tight for the name and the switch's word together (then the switch shows its icon). */
+@Composable
+private fun headerTight(title: String, state: String): Boolean {
+    val measurer = rememberTextMeasurer()
+    val label = EchoV2.type.label
+    val caption = EchoV2.type.caption
+    val density = LocalDensity.current
+    val width = LocalWindowInfo.current.containerSize.width
+    val words = remember(title, state, label, caption, density) {
+        measurer.measure(title, label, maxLines = 1).size.width + measurer.measure(state, caption, maxLines = 1).size.width
+    }
+    // Around them: the card's sides, the dot, the switch's icon and ring, ⋯ and make it small.
+    val around = with(density) {
+        (
+            EchoTokens.Space.s16 + EchoTokens.Component.statusDotSize + EchoTokens.Space.s8 + EchoTokens.Icon.sm +
+                EchoTokens.Space.s4 * 2 + EchoTokens.Space.s12 * 2 + EchoTokens.Layout.controlTouchMin * 2 + EchoTokens.Space.s24
+            ).roundToPx()
+    }
+    val card = minOf(width, with(density) { (EchoTokens.Space.s64 * 6).roundToPx() })
+    return words + around > card
+}
+
+/** "Listening…" as the desktop says it: a heading with its dot, until the first question. */
+@Composable
+private fun Listening() {
+    val c = EchoV2.colors
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
+        Box(Modifier.size(EchoTokens.Component.statusDotSize).background(c.success, CircleShape))
+        Text(
+            stringResource(R.string.cv2_listening),
+            style = EchoV2.type.bodyStrong,
+            color = c.textPrimary,
+            modifier = Modifier.semantics { heading() }
         )
     }
 }
@@ -814,22 +921,25 @@ private fun Answer(text: String) {
     val c = EchoV2.colors
     CardV2.answerLines(text).forEach { line ->
         when (line.kind) {
+            // In regular weight, as the desktop's; the face follows the words (Latin, or Nastaliq for Urdu in any screen).
             CardV2.LineKind.Said -> Text(
-                keyed(line.text, c.accentText),
-                style = EchoV2.type.contentStrong.copy(textDirection = TextDirection.Content),
+                keyed(line.text, keyBackground()),
+                style = EchoV2.type.content(line.text, EchoV2.type.body),
+                color = c.textPrimary,
                 modifier = Modifier.fillMaxWidth()
             )
 
             CardV2.LineKind.Bullet -> Text(
-                keyed(line.text, c.accentText),
-                style = EchoV2.type.metaLatin.copy(textDirection = TextDirection.Content),
+                keyed(line.text, keyBackground()),
+                style = EchoV2.type.content(line.text, EchoV2.type.meta),
+                color = c.textPrimary,
                 modifier = Modifier.fillMaxWidth()
             )
 
             CardV2.LineKind.Next -> Text(
                 buildAnnotatedString {
                     withStyle(SpanStyle(color = c.textSecondary)) { append(stringResource(R.string.cv2_say_next) + " ") }
-                    append(keyed(line.text, c.accentText))
+                    append(keyed(line.text, keyBackground()))
                 },
                 style = EchoV2.type.meta.copy(textDirection = TextDirection.Content)
             )
@@ -851,12 +961,17 @@ private fun Answer(text: String) {
     }
 }
 
-/** [text] with its key words tinted and a little stronger, their marks gone. */
-private fun keyed(text: String, tint: androidx.compose.ui.graphics.Color): AnnotatedString = buildAnnotatedString {
+/** [text] with its key words on a soft accent, as the desktop marks them (the words keep their colour and weight). */
+private fun keyed(text: String, background: androidx.compose.ui.graphics.Color): AnnotatedString = buildAnnotatedString {
     CardV2.keyParts(text).forEach { (part, key) ->
-        if (key) withStyle(SpanStyle(color = tint, fontWeight = FontWeight.SemiBold)) { append(part) } else append(part)
+        if (key) withStyle(SpanStyle(background = background)) { append(part) } else append(part)
     }
 }
+
+/** A key word's background: the accent at 22 % over the card, the desktop's mark. */
+@Composable
+private fun keyBackground(): androidx.compose.ui.graphics.Color =
+    androidx.compose.ui.graphics.lerp(EchoV2.colors.bgOverlay, EchoV2.colors.accent, 0.22f)
 
 /** The card's problem in words, or null. */
 @Composable
@@ -949,6 +1064,8 @@ object CardV2 {
 
 /** Card v2, for tests. */
 const val CARD_V2_TAG = "assist-card-v2"
+const val CARD_V2_CHIPS_TAG = "assist-card-v2-chips"
+const val CARD_V2_PAUSED_TAG = "assist-card-v2-paused"
 const val CARD_V2_ANSWER_TAG = "assist-card-v2-answer"
 const val CARD_V2_HELP_TAG = "assist-card-v2-help"
 const val CARD_V2_CHIP_HELP_TAG = "assist-card-v2-chip-help"

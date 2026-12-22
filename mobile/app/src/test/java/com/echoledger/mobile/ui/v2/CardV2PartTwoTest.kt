@@ -338,7 +338,7 @@ class CardV2PartTwoTest : ScreenTest() {
         var state by androidx.compose.runtime.mutableStateOf(minutes)
         val plans = IntArray(1)
         show { V2AssistCardV2(state, {}, {}, {}, {}, {}, onSeePlans = { plans[0]++ }) }
-        compose.onNodeWithText("Your live minutes for this month are used. Your notes stay here.").assertExists()
+        compose.onNodeWithText("Your Call Assistant minutes for this month are used. Your recording keeps going.").assertExists()
         compose.onNodeWithTag(CARD_V2_PLAN_TAG).assert(polite)
         compose.onNodeWithText("See plans").performClick()
         assertEquals(1, plans[0])

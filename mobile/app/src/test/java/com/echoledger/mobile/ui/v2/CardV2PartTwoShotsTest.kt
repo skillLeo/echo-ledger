@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.ui.v2.assist.AssistCard
 import com.echoledger.mobile.ui.v2.assist.AssistMessage
+import com.echoledger.mobile.ui.v2.assist.CARD_V2_CHIPS_TAG
 import com.echoledger.mobile.ui.v2.assist.CardState
 import com.echoledger.mobile.ui.v2.assist.EndStatus
 import com.echoledger.mobile.ui.v2.assist.LiveMode
@@ -241,6 +242,25 @@ class CardV2PartTwoShotsTest : ScreenTest() {
         assertEquals("one row on the S25: $tops", 1, tops.toSet().size)
         val heights = words.map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.height }
         assertTrue("48 dp to press: $heights", heights.all { it >= 48 * compose.density.density - 1 })
+    }
+
+    /** A small phone at large text: the chips share one row in equal widths, and Help me now takes the width under them. */
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun onASmallPhoneAtLargeTextTheChipsShareARowAndHelpMeNowGoesUnder() {
+        RuntimeEnvironment.setFontScale(1.3f)
+        show {
+            Box(Modifier.widthIn(max = 360.dp).fillMaxWidth().padding(12.dp)) {
+                EchoV2Theme(darkTheme = true, language = EchoLanguage.English) { V2AssistCardV2(en(), {}, {}, {}, {}, {}) }
+            }
+        }
+        val chips = listOf("Shorter", "More detail", "Go deeper").map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot }
+        val help = compose.onNodeWithText("Help me now").fetchSemanticsNode().boundsInRoot
+        val row = compose.onNodeWithTag(CARD_V2_CHIPS_TAG).fetchSemanticsNode().boundsInRoot
+        assertEquals("one row: $chips", 1, chips.map { it.top }.toSet().size)
+        assertEquals("equal widths: $chips", 1, chips.map { Math.round(it.width) }.toSet().size)
+        assertTrue("Help me now under them: $help", help.top >= chips.first().bottom)
+        assertEquals("the whole width", row.width, help.width, 1f)
     }
 
     @Test

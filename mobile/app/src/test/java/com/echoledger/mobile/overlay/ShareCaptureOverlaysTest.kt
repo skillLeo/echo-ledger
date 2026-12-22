@@ -12,6 +12,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.isToggleable
@@ -133,15 +134,20 @@ class ShareCaptureOverlaysTest : ScreenTest() {
         compose.onAllNodesWithText(hiddenLine).assertCountEquals(0)
     }
 
-    /** Android 15+: until a whole-screen share and the phone's recorder are measured there (M1, M2), no Private claim. */
+    /**
+     * Android 15+: until a whole-screen share and the phone's recorder are measured there (M1, M2), no Private claim: only
+     * "Private · Change", which opens Privacy & data, where what isn't checked yet is said.
+     */
     @Test
     @Config(sdk = [35])
-    fun `from Android 15 a Private window says it is not checked on this phone, never that only you can see it`() {
+    fun `from Android 15 a Private window says only Private and Change, never that it is hidden`() {
         show {
             CaptionPanelBody(CaptionFeed(), "EN", CaptionStyle(), 300.dp, false, { _, _ ->
             }, {}, {}, share = ShareCapture(hidden = true) {})
         }
-        compose.onNodeWithText("Private · not yet checked on this phone").assertExists()
+        compose.onNodeWithText("Private · ").assertExists()
+        compose.onNodeWithText("Change").assertHasClickAction()
+        compose.onAllNodesWithText("not yet checked", substring = true).assertCountEquals(0)
         compose.onAllNodesWithText(hiddenLine).assertCountEquals(0)
     }
 
@@ -265,9 +271,10 @@ class ShareCaptureOverlaysTest : ScreenTest() {
         // The card opens collapsed (a dot, its only button): open it to reach its bar.
         nodes(FloatingWindow.ASSIST_CARD).first { it.config.contains(SemanticsActions.OnClick) }
             .config[SemanticsActions.OnClick].action?.invoke()
-        // Android 15: the Private line says it is not checked on this phone yet (M1, M2).
-        pumpUntil("its bar") { "Private · not yet checked on this phone" in texts(FloatingWindow.ASSIST_CARD) }
+        // Card v2: its header's switch says Private; a line only once there is something to say (Visible here).
+        pumpUntil("its switch") { runCatching { switchIn(FloatingWindow.ASSIST_CARD) }.isSuccess }
         assertEquals(ToggleableState.On, switchIn(FloatingWindow.ASSIST_CARD).config[SemanticsProperties.ToggleableState])
+        assertTrue("no Private line", texts(FloatingWindow.ASSIST_CARD).none { it.startsWith("Private") && it != "Private" })
 
         switchIn(FloatingWindow.ASSIST_CARD).config[SemanticsActions.OnClick].action?.invoke()
         pumpUntil("in the card") { shownLine in texts(FloatingWindow.ASSIST_CARD) }

@@ -24,6 +24,8 @@
     <string name="cv2_say_next">Say next</string>
     <string name="cv2_listening">Listening…</string>
     <string name="cv2_waiting">Suggestions appear here when they ask you something.</string>
+    <!-- Only the person's voice is recorded (a mono recording): the one line the card says until the first answer. -->
+    <string name="cv2_paused">Press Help me now when they ask you something.</string>
     <string name="cv2_writing">Writing a suggestion</string>
     <string name="cv2_no_reply">No reply needed</string>
     <string name="cv2_copied">Copied</string>
@@ -43,7 +45,7 @@
     <string name="cv2_hint_deeper_used_up">Go deeper is used up for now. Fast answers continue.</string>
     <string name="cv2_hint_deeper_grace">Go deeper is off for the rest of this call. Fast answers continue.</string>
     <string name="cv2_hint_budget_light">Using fast answers to save your hours this month.</string>
-    <string name="cv2_hint_live_minutes_used">Your live minutes for this month are used. Your notes stay here.</string>
+    <string name="cv2_hint_live_minutes_used">Your Call Assistant minutes for this month are used. Your recording keeps going.</string>
     <string name="cv2_see_plans">See plans</string>
     <!-- Go deeper's upgrade line also offers to go on with fast answers (it puts the line away). -->
     <string name="cv2_keep_fast">Keep fast answers</string>
