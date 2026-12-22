@@ -68,8 +68,9 @@ import org.robolectric.shadows.ShadowWindowManagerImpl
  * MOM-02's pictures (docs/design/screens/phone/mom-02), at the S25's size: Privacy & data as Android 15 shows it (the note
  * on Private windows, CA-A4), and the captions panel with its "Screenshots are blocked" note (Android 14, Private by
  * default), each light and dark in English, and in Urdu. V23-12's (phone/v23-12): with `ca_privacy_v2`, the account's
- * switch with the windows' rows during a call, its one-time notice, and the Assistant card Private by the account's switch
- * ("Private · set for your account · Change"), light and dark, English and Urdu.
+ * switch with its one short line ("Applies from your next call." under it during a call) and the windows' rows, Learn
+ * more under them, and the Assistant card Private by the account's switch ("Private · set for your account · Change"),
+ * light and dark, English and Urdu.
  */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-420dpi")
@@ -90,7 +91,7 @@ class ScreenSharePrivacyShotsTest : ScreenTest() {
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = density.fontScale * scale)) {
                 EchoV2Theme(darkTheme = dark, language = language) {
                     CompositionLocalProvider(LocalEchoToasts provides rememberEchoToastState()) {
-                        PrivacyPage(settings, vm::updateSettings, null, {}, {})
+                        PrivacyPage(settings, vm::updateSettings, null, {}, {}, onLearnMore = {})
                     }
                 }
             }
@@ -195,16 +196,19 @@ class ScreenSharePrivacyShotsTest : ScreenTest() {
     @Config(sdk = [35], qualifiers = "ur-ldrtl-w411dp-h891dp-420dpi")
     fun pillLineAndroid15Urdu() = pillLine("-ur", EchoLanguage.Urdu)
 
-    /** V23-12: the one-time notice after the switch was turned on for someone whose live words were shown (Android 15). */
+    /**
+     * V23-12, Android 15: the switch turned on for the person (its one-time notice is Library's, not repeated over the
+     * switch here), what isn't checked on this phone yet, and Learn more under it.
+     */
     @Test
     @Config(sdk = [35])
-    fun privacyAccountNotice() {
+    fun privacyLearnMore() {
         vm.updateSettings {
             it.copy(consentAcknowledged = true, accountPrivateCalls = true, privateCallsMigrated = true, privateCallsNotice = true)
         }
         pumpUntil("stored") { vm.settings.value.privateCallsNotice }
         ShareGuard.setAccountDefault(private = true, kept = true)
-        privacy("privacy-account-notice", v2312, scrollTo = shareRowTag(LiveWindow.ASSIST), all = true)
+        privacy("privacy-learn-more", v2312, scrollTo = com.echoledger.mobile.ui.v2.settings.PRIVACY_LEARN_MORE_TAG, all = true)
     }
 
     /** V23-12: the Assistant card, Private by the account's switch, over a light and a dark app. */

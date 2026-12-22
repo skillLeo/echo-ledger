@@ -56,4 +56,14 @@
     <string name="v2_sto_warn">We tell you %1$d days before anything moves to Trash.</string>
     <string name="v2_sto_project_keep">Keep this project\'s recordings forever</string>
     <string name="v2_sto_audio_in_trash">Audio in Trash</string>
+    <!-- Privacy & data, one short line each (the deck's longer cc_block_screens_help is the guide's). -->
+    <string name="v2_priv_block_line">Keeps EchoLedger\'s screens out of screenshots and Recents.</string>
+    <string name="v2_priv_share_on">The card, captions and recording pill stay out of screen shares and recordings.</string>
+    <string name="v2_priv_share_off">EchoLedger shows in screen shares during calls.</string>
+    <string name="v2_priv_share_note">In a call, the pill, captions, card and Live Translate start Private, each with its own switch.</string>
+    <string name="v2_priv_share_note_old">In a call, the pill, captions, card and Live Translate start Private and block screenshots while open.</string>
+    <string name="v2_priv_decides_line">This phone can\'t tell when you share your screen, so screenshots are blocked while a private one is open.</string>
+    <string name="v2_priv_not_checked_line">Not yet confirmed on this phone: Android 15 and later should keep these out of screen shares.</string>
+    <string name="v2_priv_learn_more">Learn more</string>
+    <string name="v2_priv_learn_more_sub">How screen-share privacy works</string>
 </resources>

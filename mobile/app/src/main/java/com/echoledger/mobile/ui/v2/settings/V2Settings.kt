@@ -304,7 +304,13 @@ fun V2SettingsScreen(
                 } else {
                     null
                 },
-                onPrivateCalls = vm::setPrivateCalls
+                onPrivateCalls = vm::setPrivateCalls,
+                // Help's guide on screen-share privacy (it comes from the server, so only where Help is).
+                onLearnMore = if (help != null) {
+                    { follow("help", HELP_PRIVACY) }
+                } else {
+                    null
+                }
             )
 
             "storage" -> {
@@ -372,7 +378,21 @@ fun V2SettingsScreen(
                 HelpSection { route = SettingsRoute.Page("help") }
             } else {
                 val toSetup = { follow(SettingsTree.SETUP, null) }
-                if (help != null) HelpPage(vm, help, toSetup, back, lit = highlight == "help.check") else PhoneCheck(vm, toSetup, back)
+                if (help != null) {
+                    HelpPage(
+                        vm,
+                        help,
+                        toSetup,
+                        back,
+                        lit = highlight == "help.check",
+                        guide = HELP_PRIVACY_GUIDE.takeIf {
+                            highlight ==
+                                HELP_PRIVACY
+                        }
+                    )
+                } else {
+                    PhoneCheck(vm, toSetup, back)
+                }
             }
 
             else -> openClassicPage(id, back)
@@ -493,6 +513,78 @@ fun SignOutDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
     )
 }
 
+/**
+ * Privacy & data's Learn more: Help opened at the user guide's section on private windows in calls (its id on the
+ * server is the heading's slug; one the server doesn't have says so, with Back).
+ */
+internal const val HELP_PRIVACY = "help.privacy"
+internal const val HELP_PRIVACY_GUIDE = "live-captions"
+
+/**
+ * Where a goal stands, as a row of WhatsApp's or Instagram's settings says it: Auto-record on, the language of new
+ * recordings, Captions on, App lock off, Quiet 22:00–07:00, the theme and the app's language, 2 of 5 devices (or the
+ * plan), the version.
+ * Null keeps the line that says what is inside (Storage has its own line; Setup & health opens its checks).
+ */
+@Composable
+internal fun goalValue(goal: SettingsGoal, settings: AppSettings, signedIn: Boolean): String? = when (goal) {
+    SettingsGoal.Recording -> stringResource(
+        if (settings.autoRecordArmed) R.string.v2_set_value_autorecord_on else R.string.v2_set_value_autorecord_off
+    )
+
+    SettingsGoal.Transcription -> languageWords(com.echoledger.mobile.core.Languages.canonical(settings.transcriptionLanguage))
+
+    SettingsGoal.Live -> stringResource(
+        if (settings.captionsEnabled) R.string.v2_set_value_captions_on else R.string.v2_set_value_captions_off
+    )
+
+    SettingsGoal.Privacy -> stringResource(if (settings.appLockEnabled) R.string.v2_set_value_lock_on else R.string.v2_set_value_lock_off)
+
+    SettingsGoal.Notifications -> when {
+        !settings.activityNotifications -> stringResource(R.string.v2_set_value_off)
+        settings.quietHours -> stringResource(R.string.v2_set_value_quiet, settings.quietFrom, settings.quietTo)
+        else -> stringResource(R.string.v2_set_value_on)
+    }
+
+    SettingsGoal.Appearance -> {
+        val theme = stringResource(
+            when (settings.themeMode) {
+                "light" -> R.string.v2_set_value_theme_light
+                "dark" -> R.string.v2_set_value_theme_dark
+                else -> R.string.v2_set_value_theme_system
+            }
+        )
+        // The language the app speaks now: the person's choice, else the phone's.
+        val urdu = when (settings.appLanguage) {
+            "ur" -> true
+            "en" -> false
+            else -> androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "ur"
+        }
+        theme + SETTINGS_VALUE_GAP + stringResource(if (urdu) R.string.v2_set_language_ur else R.string.v2_set_language_en)
+    }
+
+    // The devices signed in of the plan's ("2 of 5 devices"; the card above already names the plan), else the plan.
+    SettingsGoal.Account -> if (signedIn) {
+        val devices = settings.plan.limits["devices"]
+        val used = devices?.used
+        val limit = devices?.limit
+        if (used != null && limit != null) {
+            stringResource(R.string.v2_set_value_devices, used, limit)
+        } else {
+            (settings.plan.badge ?: settings.plan.name)?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.v2_set_value_plan, it) }
+        }
+    } else {
+        stringResource(R.string.v2_set_value_signed_out)
+    }
+
+    SettingsGoal.About -> stringResource(R.string.v2_ab_version, com.echoledger.mobile.BuildConfig.VERSION_NAME)
+
+    SettingsGoal.Storage, SettingsGoal.Setup -> null
+}
+
+/** Between two values on one row ("Dark theme · English"). */
+private const val SETTINGS_VALUE_GAP = " · "
+
 /** The root of Settings v2 without the view model (tests and screenshots). */
 @Composable
 fun V2SettingsRoot(
@@ -579,7 +671,7 @@ fun V2SettingsRoot(
                         val line = storageLine.takeIf { goal == SettingsGoal.Storage }
                         EchoSettingRow(
                             stringResource(goal.title),
-                            subtitle = line?.text ?: stringResource(goal.description),
+                            subtitle = line?.text ?: goalValue(goal, settings, signedIn) ?: stringResource(goal.description),
                             icon = goal.icon,
                             onClick = { onOpenGroup(goal) },
                             subtitleColor = when (line?.tone) {
@@ -655,14 +747,14 @@ fun UsageMeter(used: Long, monthly: Long?, onClick: (() -> Unit)? = null) {
 }
 
 @Composable
-private fun HelpPage(vm: MainViewModel, help: HelpSource, onSetup: () -> Unit, onBack: () -> Unit, lit: Boolean) {
+private fun HelpPage(vm: MainViewModel, help: HelpSource, onSetup: () -> Unit, onBack: () -> Unit, lit: Boolean, guide: String? = null) {
     var phoneCheck by remember { mutableStateOf(false) }
     if (phoneCheck) {
         androidx.activity.compose.BackHandler { phoneCheck = false }
         PhoneCheck(vm, onSetup) { phoneCheck = false }
     } else {
         // A search for the device check lights its row (Help's own page, its guides above it).
-        V2HelpScreen(help, onPhoneCheck = { phoneCheck = true }, onBack = onBack, phoneCheckLit = lit)
+        V2HelpScreen(help, onPhoneCheck = { phoneCheck = true }, onBack = onBack, phoneCheckLit = lit, startGuide = guide)
     }
 }
 

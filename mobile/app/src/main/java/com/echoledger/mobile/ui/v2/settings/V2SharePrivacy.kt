@@ -18,11 +18,8 @@ import com.echoledger.mobile.core.LiveWindow
 import com.echoledger.mobile.core.ShareGuard
 import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.ui.design.SettingsRowLayout
-import com.echoledger.mobile.ui.v2.components.EchoBanner
-import com.echoledger.mobile.ui.v2.components.EchoBannerKind
 import com.echoledger.mobile.ui.v2.components.EchoGroupCard
 import com.echoledger.mobile.ui.v2.components.EchoSwitch
-import com.echoledger.mobile.ui.v2.components.LocalPageMargin
 import com.echoledger.mobile.ui.v2.components.ShareCapture
 import com.echoledger.mobile.ui.v2.components.ShareCaptureButton
 import com.echoledger.mobile.ui.v2.theme.EchoV2
@@ -35,6 +32,9 @@ internal val SHARE_ROWS: List<Pair<LiveWindow, Int>> = listOf(
     LiveWindow.ASSIST to R.string.share_row_card
 )
 
+/** "Applies from your next call." under the account's switch (tests). */
+internal const val SHARE_NEXT_CALL_TAG = "share-next-call"
+
 /** The tag of a window's row on Privacy & data (tests). */
 internal fun shareRowTag(window: LiveWindow): String = "share-row-" + window.name
 
@@ -43,10 +43,10 @@ internal fun shareValueTag(window: LiveWindow): String = "share-value-" + window
 
 /**
  * Screen shares and recordings on Privacy & data with `ca_privacy_v2` (V23-12, the desktop's V23-11): the account's
- * "During calls, keep EchoLedger windows private" with its line (and, while it is off, what that means), "Applies from
- * your next call." during a call, the one-time notice when it was turned on for the person, a row for each window with
- * its state now in colour and its own switch while it is open, and on Android 14 and older the line that the switch
- * decides there.
+ * switch with one short line (what it keeps out, or that EchoLedger shows), "Applies from your next call." under it in
+ * its card during a call, a row for each window with its state now in colour and its own switch while it is open, and on
+ * Android 14 and older the line that the switch decides there. The one-time notice that it was turned on is Library's:
+ * here the switch says it already.
  */
 @Composable
 internal fun ShareAccountSection(settings: AppSettings, update: ((AppSettings) -> AppSettings) -> Unit, onPrivateCalls: (Boolean) -> Unit) {
@@ -55,25 +55,26 @@ internal fun ShareAccountSection(settings: AppSettings, update: ((AppSettings) -
     val hidden by ShareGuard.captureHidden.collectAsState()
     val open by ShareGuard.openWindows.collectAsState()
     val fromAccount by ShareGuard.fromAccount.collectAsState()
-    if (settings.privateCallsNotice) {
-        EchoBanner(
-            stringResource(R.string.share_now_on),
-            EchoBannerKind.Info,
-            // In line with the cards under it.
-            Modifier.padding(horizontal = LocalPageMargin.current).padding(bottom = EchoTokens.Space.s8),
-            onClose = { update { it.copy(privateCallsNotice = false) } },
-            closeLabel = stringResource(R.string.v2_close)
-        )
-    }
     EchoGroupCard {
         EchoSwitch(
             checked = on,
             onCheckedChange = onPrivateCalls,
             label = stringResource(R.string.share_account_switch),
-            supporting = stringResource(if (on) R.string.share_account_line else R.string.share_account_off)
+            supporting = stringResource(if (on) R.string.v2_priv_share_on else R.string.v2_priv_share_off)
         )
+        // In a call the switch decides the next one: said under it, in its card.
+        if (inCall) {
+            Text(
+                stringResource(R.string.share_next_call),
+                style = EchoV2.type.meta,
+                color = EchoV2.colors.textSecondary,
+                modifier = Modifier
+                    .padding(start = EchoTokens.Layout.pagePaddingMobile, end = EchoTokens.Layout.pagePaddingMobile)
+                    .padding(bottom = EchoTokens.Space.s12)
+                    .testTag(SHARE_NEXT_CALL_TAG)
+            )
+        }
     }
-    if (inCall) ShareNote(stringResource(R.string.share_next_call))
     EchoGroupCard(Modifier.padding(top = EchoTokens.Space.s8)) {
         SHARE_ROWS.forEach { (window, words) ->
             ShareWindowRow(
@@ -85,7 +86,8 @@ internal fun ShareAccountSection(settings: AppSettings, update: ((AppSettings) -
             )
         }
     }
-    if (!ShareGuard.detectsShares()) ShareNote(stringResource(R.string.share_switch_decides), Modifier.testTag(SHARE_DECIDES_TAG))
+    // Short here (one or two lines); Learn more opens the guide with the whole of it.
+    if (!ShareGuard.detectsShares()) ShareNote(stringResource(R.string.v2_priv_decides_line), Modifier.testTag(SHARE_DECIDES_TAG))
     ShareNotCheckedNote()
 }
 
@@ -97,7 +99,7 @@ internal fun ShareAccountSection(settings: AppSettings, update: ((AppSettings) -
 internal fun ShareNotCheckedNote() {
     if (!ShareGuard.privateClaimChecked()) {
         ShareNote(
-            stringResource(R.string.share_not_checked_note),
+            stringResource(R.string.v2_priv_not_checked_line),
             Modifier.testTag(SHARE_NOT_CHECKED_TAG)
         )
     }
