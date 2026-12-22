@@ -1,20 +1,30 @@
 package com.echoledger.mobile.share
 
 import android.os.Bundle
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.compose.setContent
+import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import com.echoledger.mobile.EchoLedgerApp
 import com.echoledger.mobile.R
+import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.notify.AppWords
+import com.echoledger.mobile.ui.AppLockMachine
+import com.echoledger.mobile.ui.LockInput
+import com.echoledger.mobile.ui.LockState
+import com.echoledger.mobile.ui.Method
 import com.echoledger.mobile.ui.applySecureScreen
+import com.echoledger.mobile.ui.lockAvailability
 import com.echoledger.mobile.ui.promptUnlock
+import com.echoledger.mobile.ui.reconnectUnlockPrompt
 import com.echoledger.mobile.ui.v2.assistant.ApiGetReady
 import com.echoledger.mobile.ui.v2.assistant.AssistantWords
 import com.echoledger.mobile.ui.v2.assistant.Attachment
@@ -23,32 +33,46 @@ import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import com.echoledger.mobile.ui.v2.shell.OverlayLook
 import com.echoledger.mobile.ui.v2.shell.overlaySettings
 import com.echoledger.mobile.ui.v2.theme.screenLocale
-import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
 /**
  * "Share to EchoLedger" into Call Assistant (V23-24): text, a PDF, a Word file or a photo from another app, added to
  * one of the person's own upcoming preps or to a new interview or client meeting ("Add to:", then "Which part?"). It
- * shows prep titles: with the app lock on, nothing is listed or added before the person unlocks (as the app itself
- * asks), and its hidden screens keep it out of Recents and screenshots as well. Shared files are copied into the app's
- * cache only once a box is chosen, and each copy is deleted once sent or refused.
+ * shows prep titles: with the app lock on, nothing is listed or added before the person unlocks, and the lock follows
+ * the app's own rule ([ShareLock]): asked again after the sheet was away longer than Lock after; a configuration
+ * change keeps the unlock, a new process always asks again. Its hidden screens keep it out of Recents and screenshots.
+ * Shared files are copied into the app's cache only once a box is chosen, and each copy is deleted once sent or
+ * refused.
  */
 class ShareIntoPrepActivity : FragmentActivity() {
     private lateinit var work: ShareIntoPrep
     private var shared: ShareIntake.Shared? = null
 
-    /** Unlocked once for this share: the sheet made again (a turn, dark mode, the text size) doesn't ask again. */
-    private var unlockedHere = false
+    /** The app lock for this share, in memory only (never in the saved state, which outlives the process). */
+    private val lock: ShareLock by viewModels()
+
+    /** The settings as last read: the lock's input when the sheet goes to the background and comes back. */
+    private var settings: AppSettings? = null
+
+    /** The sheet is drawn (the person unlocked, or no lock applies). */
+    internal var sheetShown = false
+        private set
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        unlockedHere = savedInstanceState?.getBoolean(UNLOCKED) == true
         val words = AppWords.resources(this)
         val app = application as EchoLedgerApp
-        lifecycleScope.launch { app.graph.settings.settings.collect { window.applySecureScreen(it.blockScreens) } }
+        lifecycleScope.launch {
+            app.graph.settings.settings.collect {
+                window.applySecureScreen(it.blockScreens)
+                if (settings != null) {
+                    settings = it
+                    lock.machine.onSettingsChanged(lockInput(it))
+                }
+            }
+        }
         val given = ShareIntake.parse(intent, this)
         if (given == null || given is ShareIntake.Shared.Refused) {
             val line = if (given == null) R.string.ca_share_nothing else R.string.ca_err_file_unreadable
@@ -70,29 +94,60 @@ class ShareIntoPrepActivity : FragmentActivity() {
                 return@launch
             }
             // The app lock: unlocked first, before any prep's title is read or anything is added.
-            if (settings.appLockEnabled && !unlockedHere) {
-                if (!unlocked()) {
-                    finish()
-                    return@launch
-                }
-                unlockedHere = true
-            }
-            showSheet()
-            work.load()
+            this@ShareIntoPrepActivity.settings = settings
+            lock.machine.onSettingsLoaded(lockInput(settings))
+            unlockThen { lifecycleScope.launch { work.load() } }
         }
     }
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putBoolean(UNLOCKED, unlockedHere)
+    private fun lockInput(settings: AppSettings) =
+        LockInput(settings.appLockEnabled, lockAvailability(this).method != Method.None, settings.lockAfterMs)
+
+    /** Shows the sheet, once unlocked when the lock is on ([then] after it shows); a cancelled unlock closes it. */
+    private fun unlockThen(then: () -> Unit = {}) {
+        val done: (Boolean) -> Unit = { ok ->
+            lock.prompting = false
+            if (ok) lock.machine.onUnlockSucceeded()
+            if (lock.machine.state == LockState.Locked) {
+                finish()
+            } else {
+                showSheet()
+                then()
+            }
+        }
+        when {
+            lock.machine.state != LockState.Locked -> done(true)
+
+            // Made again while the prompt showed (dark mode, the text size): its answer comes here.
+            lock.prompting -> reconnectUnlockPrompt(this, done)
+
+            else -> {
+                lock.prompting = true
+                prompt(this, done)
+            }
+        }
     }
 
-    /** The person unlocks (fingerprint, face or the screen lock); a phone with nothing to unlock with lets them in. */
-    private suspend fun unlocked(): Boolean = suspendCancellableCoroutine { done ->
-        promptUnlock(this) { ok -> if (done.isActive) done.resume(ok) }
+    override fun onStop() {
+        super.onStop()
+        // Made again for a configuration change: that is not leaving it.
+        if (!isChangingConfigurations) settings?.let { lock.machine.onStop(lockInput(it)) }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val now = settings ?: return
+        lock.machine.onStart(lockInput(now))
+        if (lock.machine.state == LockState.Locked && sheetShown) {
+            // Away longer than Lock after: nothing shows until the person unlocks again.
+            sheetShown = false
+            setContent {}
+            unlockThen()
+        }
     }
 
     private fun showSheet() {
+        sheetShown = true
         val app = application as EchoLedgerApp
         setContent {
             val settings by app.graph.liveSettings.collectAsState()
@@ -158,8 +213,19 @@ class ShareIntoPrepActivity : FragmentActivity() {
         }
     }
 
-    private companion object {
-        /** Saved with the sheet: it was unlocked already. */
-        const val UNLOCKED = "unlocked"
+    internal companion object {
+        /** Asks the person to unlock (fingerprint, face or the screen lock); tests answer it themselves. */
+        var prompt: (FragmentActivity, (Boolean) -> Unit) -> Unit = { activity, done -> promptUnlock(activity, onResult = done) }
     }
+}
+
+/**
+ * The share sheet's app lock, as the app's ([AppLockMachine], Lock after included). Kept by a view model, so it lives
+ * through a configuration change in memory only: the saved state outlives the process, and a new process asks again.
+ */
+class ShareLock : ViewModel() {
+    val machine = AppLockMachine(SystemClock::elapsedRealtime)
+
+    /** An unlock prompt is showing. */
+    var prompting = false
 }
