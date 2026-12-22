@@ -811,8 +811,8 @@
   "page": "assist-settings",
   "scope": "main",
   "keys": [
-   "select|hints*",
-   "select|language help*",
+   "select|hints",
+   "select|language help",
    "button|save"
   ]
  },
