@@ -25,8 +25,8 @@ const ONLY = process.env.ONLY ? process.env.ONLY.split(",") : null;
 const wanted = (scene) => !ONLY || ONLY.includes(scene);
 const BANNED = /undetectable|stealth|invisible to|cheat|bypass/i;
 const WORDS = {
-  en: { rail: "Assistant", interview: "Job interview", client: "Client or boss meeting", practice: "Practice", back: "Call Assistant", int: "Frontend developer", meeting: "Mehran Foods weekly", mic: "Record a voice note for About you", coming: "Coming up", draft: "Landlord about the deposit", kind: "Sara Khan CV.pdf" },
-  ur: { rail: "اسسٹنٹ", interview: "نوکری کا انٹرویو", client: "کلائنٹ یا باس سے میٹنگ", practice: "مشق", back: "کال اسسٹنٹ", int: "Frontend developer", meeting: "Mehran Foods weekly", mic: "About you", coming: "آنے والے", draft: "Landlord about the deposit", kind: "Sara Khan CV.pdf" },
+  en: { rail: "Assistant", interview: "Job interview", client: "Client or boss meeting", practice: "Practice", back: "Call Assistant", int: "Frontend developer", meeting: "Mehran Foods weekly", mic: "Record a voice note for About you", coming: "Coming up", draft: "Landlord about the deposit", kind: "Ayesha Khan CV.pdf" },
+  ur: { rail: "اسسٹنٹ", interview: "نوکری کا انٹرویو", client: "کلائنٹ یا باس سے میٹنگ", practice: "مشق", back: "کال اسسٹنٹ", int: "Frontend developer", meeting: "Mehran Foods weekly", mic: "About you", coming: "آنے والے", draft: "Landlord about the deposit", kind: "Ayesha Khan CV.pdf" },
 };
 
 const server = await createServer({ root: desktop, logLevel: "error", server: { port: 5287, strictPort: false, fs: { allow: [join(desktop, "..")] } } });
