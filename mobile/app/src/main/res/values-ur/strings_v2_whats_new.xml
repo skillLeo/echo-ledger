@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="v2_wn_title">EchoLedger 2.1 میں نیا کیا ہے</string>
+    <string name="v2_wn_call_assistant">کال اسسٹنٹ: آپ کی کال کے اوپر ایک کارڈ پر نجی جوابات۔ اسے اسسٹنٹ سے شروع کریں۔</string>
     <string name="v2_wn_after_call">کال کے بعد بڑے کارڈ کی جگہ ایک خاموش نوٹیفکیشن، ٹرانسکرائب کریں اور حذف کریں کے ساتھ۔</string>
     <string name="v2_wn_header">لائبریری کا چھوٹا ہیڈر، ایک ہی تلاش کے ساتھ۔ ریکارڈنگ سے واپس آنے پر آپ کی جگہ وہیں رہتی ہے۔</string>
     <string name="v2_wn_record">ابھی ریکارڈ کرنے کے لیے ریکارڈ بٹن ٹیپ کریں۔ مزید کے لیے دبائے رکھیں۔</string>
