@@ -118,15 +118,16 @@ class AssistPreps extends Page implements HasTable
             ->defaultSort('updated_at', 'desc')
             ->recordUrl(fn (AssistPrep $p): string => AssistPrepPage::getUrl(['prep' => $p->id]))
             ->columns([
-                TextColumn::make('title')->label(__('Meeting'))->weight('semibold')->placeholder(__('Untitled'))
+                TextColumn::make('title')->label(__('Meeting'))->weight('semibold')->placeholder(__('Untitled'))->wrap()
                     ->description(fn (AssistPrep $p): string => $p->counterpart !== null
                         ? __(':type · with :name', ['type' => __(AssistRecords::MEETING_TYPES[$p->meeting_type]), 'name' => $p->counterpart])
                         : __(AssistRecords::MEETING_TYPES[$p->meeting_type])),
                 TextColumn::make('project.name')->label(__('Project'))->placeholder('—'),
-                // Hints and Documents from xl up only, so the meeting and Get ready always have their room.
-                TextColumn::make('hint_level')->label(__('Hints'))->visibleFrom('xl')
+                // The meeting wraps, and Hints and Documents show in a wide window only (the panel takes its room up to
+                // 2xl), so Get ready always has its room.
+                TextColumn::make('hint_level')->label(__('Hints'))->visibleFrom('2xl')
                     ->formatStateUsing(fn (string $state): string => isset(AssistRecords::HINT_LEVELS[$state]) ? __(AssistRecords::HINT_LEVELS[$state]) : $state),
-                TextColumn::make('documents_count')->label(__('Documents'))->visibleFrom('xl')->state(fn (AssistPrep $p): int => $p->documents->count())->badge()->color('gray'),
+                TextColumn::make('documents_count')->label(__('Documents'))->visibleFrom('2xl')->state(fn (AssistPrep $p): int => $p->documents->count())->badge()->color('gray'),
                 TextColumn::make('scheduled_at')->label(__('When'))->dateTime('M j, Y · g:i A', $tz)->placeholder(__('Not scheduled'))->sortable(),
                 TextColumn::make('status')->label(__('Status'))->badge()
                     ->state(fn (AssistPrep $p): string => isset(self::STATUS_LABELS[$p->currentStatus()]) ? __(self::STATUS_LABELS[$p->currentStatus()]) : $p->currentStatus())

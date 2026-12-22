@@ -262,8 +262,10 @@ it('keeps Get ready in view on the preps list, a prep\'s mode when its meeting t
 
     $list = Livewire::test(AssistPreps::class);
     $table = $list->instance()->getTable();
-    expect($table->getColumn('hint_level')?->getVisibleFrom())->toBe('xl')
-        ->and($table->getColumn('documents_count')?->getVisibleFrom())->toBe('xl');
+    // The meeting wraps; Hints and Documents only in a wide window.
+    expect($table->getColumn('title')?->canWrap())->toBeTrue()
+        ->and($table->getColumn('hint_level')?->getVisibleFrom())->toBe('2xl')
+        ->and($table->getColumn('documents_count')?->getVisibleFrom())->toBe('2xl');
     // A new meeting type brings its hints and language help; the mode stays the prep's (its Quality).
     $list->mountTableAction('edit', $prep)->setTableActionData(['meeting_type' => 'existing_client'])->callMountedTableAction()->assertHasNoTableActionErrors();
     expect($prep->fresh()->only(['meeting_type', 'mode']))->toBe(['meeting_type' => 'existing_client', 'mode' => 'deep']);

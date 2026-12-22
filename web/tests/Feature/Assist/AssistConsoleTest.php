@@ -167,10 +167,11 @@ describe('preps', function () {
         // Someone else's project, sent anyway: refused, nothing changes.
         Livewire::test(AssistPreps::class)->callAction(TestAction::make('edit')->table($prep), ['client_id' => $theirs->id])->assertHasActionErrors(['client_id']);
         expect($prep->fresh()->client_id)->toBe($project->id);
-        // Without a time it is a draft again; a field left empty is cleared.
+        // Without a time it is a draft again; a field left empty is cleared. The mode is the prep page's Quality: an edit
+        // here keeps it, whatever the hidden field says.
         Livewire::test(AssistPreps::class)->callAction(TestAction::make('edit')->table($prep), ['client_id' => null, 'file_ids' => [], 'title' => '',
             'mode' => 'fast', 'hint_level' => 'keywords', 'scheduled_at' => null])->assertHasNoActionErrors();
-        expect($prep->fresh())->toMatchArray(['client_id' => null, 'status' => 'draft', 'mode' => 'fast'])->and($prep->fresh()->title)->toBeNull()
+        expect($prep->fresh())->toMatchArray(['client_id' => null, 'status' => 'draft', 'mode' => 'balanced'])->and($prep->fresh()->title)->toBeNull()
             ->and($prep->fresh()->documents)->toHaveCount(0)->and($prep->fresh()->goals)->toBe('Get the offer');
 
         $prep->refresh()->forceFill(['status' => 'scheduled', 'scheduled_at' => now()->addDay()])->save();
