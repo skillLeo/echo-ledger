@@ -17,6 +17,7 @@
         "laravel/socialite": "^5.31",
         "laravel/tinker": "^3.0",
         "mpdf/mpdf": "^8.2",
+        "sentry/sentry-laravel": "4.32.0",
         "web-auth/webauthn-lib": "^5.3"
     },
     "require-dev": {
