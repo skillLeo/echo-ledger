@@ -15,14 +15,19 @@
     },
     "control": {
       "height": { "$type": "dimension", "$value": "32px" },
-      "height-small": { "$type": "dimension", "$value": "28px" }
+      "height-small": { "$type": "dimension", "$value": "28px" },
+      "radius": { "$type": "dimension", "$value": "{radius.md}", "$description": "RD-0: buttons, inputs and nav items." }
     },
     "panel-item": {
       "height": { "$type": "dimension", "$value": "32px" }
     },
     "row": {
       "height": { "$type": "dimension", "$value": "56px" },
-      "height-compact": { "$type": "dimension", "$value": "44px" }
+      "height-compact": { "$type": "dimension", "$value": "44px" },
+      "radius": { "$type": "dimension", "$value": "{radius.lg}", "$description": "RD-0: rows." }
+    },
+    "card": {
+      "radius": { "$type": "dimension", "$value": "{radius.lg}", "$description": "RD-0: cards and panels. The shared component.card.radius stays for the web and the phone until their own RD-0 pass." }
     },
     "icon": {
       "default": { "$type": "dimension", "$value": "16px" },

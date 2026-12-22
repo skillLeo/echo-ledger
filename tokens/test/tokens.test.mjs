@@ -117,7 +117,26 @@ for (const theme of ['light', 'dark']) {
     hue = (hue + 360) % 360;
     assert.ok(hue < 230 || hue > 300, `accent hue ${hue}`);
   });
+  test(`${theme}: the line around inputs and unfilled buttons is at least as strong as the row line on every background`, () => {
+    for (const bg of ['canvas', 'surface', 'subtle', 'panel']) {
+      const control = ratio(v('border', 'control'), v('bg', bg));
+      const row = ratio(v('border', 'default'), v('bg', bg));
+      assert.ok(control >= row, `border.control ${control.toFixed(2)} < border.default ${row.toFixed(2)} on bg.${bg}`);
+    }
+    // Dark: RD-0's "lines around inputs and buttons" is the row line itself (#2C2C31).
+    if (theme === 'dark') assert.equal(r.border.control.$value, r.border.default.$value);
+  });
 }
+
+test('RD-0 corners and motion: on the desktop 8 px for controls, 12 px for rows and cards; the fastest motion 150 ms', () => {
+  const d = json('component/desktop.json').desktop;
+  assert.deepEqual([d.control.radius.$value, d.row.radius.$value, d.card.radius.$value], ['{radius.md}', '{radius.lg}', '{radius.lg}']);
+  const m = json('global/motion.json').motion;
+  for (const k of ['fast', 'base', 'slow']) {
+    const ms = parseInt(m[k].$value, 10);
+    assert.ok(ms >= 150 && ms <= 350, `motion.${k} ${ms}ms is outside 150-350`);
+  }
+});
 
 test('the four text styles of the premium layouts have their sizes, line heights and weights', () => {
   const t = json('global/type.json').text;

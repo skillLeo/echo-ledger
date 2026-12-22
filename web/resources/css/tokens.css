@@ -15,7 +15,7 @@
   --el-label-teal: #26978F;
   --el-label-blue: #458CDE;
   --el-label-pink: #D7609C;
-  --el-motion-fast: 100ms;
+  --el-motion-fast: 150ms;
   --el-motion-base: 200ms;
   --el-motion-slow: 300ms;
   --el-motion-pulse: 1500ms;
@@ -272,9 +272,12 @@
   --el-desktop-text-avatar-menu-weight: 600;
   --el-desktop-control-height: 32px;
   --el-desktop-control-height-small: 28px;
+  --el-desktop-control-radius: 8px;
   --el-desktop-panel-item-height: 32px;
   --el-desktop-row-height: 56px;
   --el-desktop-row-height-compact: 44px;
+  --el-desktop-row-radius: 12px;
+  --el-desktop-card-radius: 12px;
   --el-desktop-icon-default: 16px;
   --el-desktop-icon-rail: 20px;
   --el-desktop-titlerow-height: 52px;
@@ -318,6 +321,7 @@
   --el-role-bg-panel: #F4F4F2;
   --el-role-border-default: #E4E4E0;
   --el-role-border-strong: #B8B8B2;
+  --el-role-border-control: #B8B8B2;
   --el-role-text-primary: #1A1A1A;
   --el-role-text-secondary: #5C5C58;
   --el-role-text-on-accent: #FFFFFF;
@@ -401,6 +405,7 @@
     --el-role-bg-panel: #141416;
     --el-role-border-default: #2C2C31;
     --el-role-border-strong: #6E6E73;
+    --el-role-border-control: #2C2C31;
     --el-role-text-primary: #EDEDED;
     --el-role-text-secondary: #A1A1A6;
     --el-role-text-on-accent: #0B1F1E;
@@ -484,6 +489,7 @@
   --el-role-bg-panel: #141416;
   --el-role-border-default: #2C2C31;
   --el-role-border-strong: #6E6E73;
+  --el-role-border-control: #2C2C31;
   --el-role-text-primary: #EDEDED;
   --el-role-text-secondary: #A1A1A6;
   --el-role-text-on-accent: #0B1F1E;
@@ -566,6 +572,7 @@
   --color-el-bg-panel: var(--el-role-bg-panel);
   --color-el-border-default: var(--el-role-border-default);
   --color-el-border-strong: var(--el-role-border-strong);
+  --color-el-border-control: var(--el-role-border-control);
   --color-el-text-primary: var(--el-role-text-primary);
   --color-el-text-secondary: var(--el-role-text-secondary);
   --color-el-text-on-accent: var(--el-role-text-on-accent);
