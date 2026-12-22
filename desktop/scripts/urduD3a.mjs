@@ -27,7 +27,10 @@ const browser = await chromium.launch();
 await mkdir(out, { recursive: true });
 const problems = [];
 
-/** Opens the panel's group at `index` (the groups' order; Setup & health is one of them since DES-07, after Account & plan) and scrolls to `row`. */
+/**
+ * Opens the panel's group at `index` (the groups' order; Storage is one of them after Privacy & data, and Setup & health
+ * since DES-07, after Account & plan) and scrolls to `row`.
+ */
 const group = (index, row) => async (page) => {
   // Narrow, the rail opens the panel over the page (v21_panel_flyout); wide, it stays beside it.
   const rows = page.locator(".el-panel .el-nav-list .el-nav-item--row");
@@ -45,8 +48,9 @@ const group = (index, row) => async (page) => {
 const SCENES = {
   home: { go: async () => undefined },
   recording: { go: group(0, '[data-setting="calls.skip_short"]'), title: "ریکارڈنگ" },
-  privacy: { go: group(3, '[data-setting="storage.used"]'), title: "پرائیویسی اور ڈیٹا" },
-  plan: { go: group(6, '[data-testid="plan-usage"]'), title: "اکاؤنٹ اور پلان" },
+  // Privacy & data holds privacy and the app lock (what is kept moved to Storage): its top, from the page's heading.
+  privacy: { go: group(3), title: "پرائیویسی اور ڈیٹا" },
+  plan: { go: group(7, '[data-testid="plan-usage"]'), title: "اکاؤنٹ اور پلان" },
 };
 
 try {
@@ -55,7 +59,9 @@ try {
       for (const width of [1024, 1280]) {
         for (const scene of only) {
           const { go, title } = SCENES[scene];
-          const where = `${platform === "windows" ? "&platform=windows" : "&platform=macos&lights=1"}&theme=${theme}`;
+          // A Mac's pictures are a Mac's throughout: its window ("&platform") and what the app is told ("&computer"), so its
+          // lines name what a Mac has (Touch ID for the app lock, ⌘ in its keys), never a Windows computer's.
+          const where = `${platform === "windows" ? "&platform=windows" : "&platform=macos&computer=macos&lights=1"}&theme=${theme}`;
           const page = await browser.newPage({ viewport: { width, height: 800 }, reducedMotion: "reduce" });
           page.setDefaultTimeout(120_000);
           await page.goto(`${base}scripts/screens/index.html?screen=settings&plan=pro&uiflags=${FLAGS},${LAUNCH_FLAGS},v21_urdu${where}&applang=ur`);

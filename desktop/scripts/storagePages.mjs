@@ -34,8 +34,8 @@ const SCENES = [
   // Settings' list with Storage as its own row after Privacy & data, its line under the name (the person's own days; red
   // when full), and the Storage page from top to bottom in a tall window: usage, plan, Extra storage, Free up space, Keep
   // recordings for (RET-01, "&keep=1") with what is kept, safety net.
-  ["settings-list-normal", "settings", "&storage=normal&addons=1&keep=1", ".el-nav-item__sub"],
-  ["settings-list-full", "settings", "&storage=full&keep=1", ".el-nav-item__sub.el-storage-value--full"],
+  ["settings-list-normal", "settings", "&storage=normal&addons=1&keep=1", ".el-nav-item__line"],
+  ["settings-list-full", "settings", "&storage=full&keep=1", ".el-nav-item__line.el-storage-value--full"],
   ["storage-page", "settings", "&storage=normal&addons=1&keep=1", "[data-part=usage] ~ [data-part=plan] ~ [data-part=extra] ~ [data-part=free-up] ~ [data-part=kept] ~ [data-part=safety-net]"],
   ["storage-page-full", "settings", "&storage=full&keep=1", "[data-part=usage] ~ [data-part=plan] ~ [data-part=free-up] ~ [data-part=kept] ~ [data-part=safety-net]"],
   ["banner-warning", "library", "&storage=near", "[data-testid=storage-banner][data-level=warning]"],

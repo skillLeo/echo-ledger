@@ -153,9 +153,10 @@ function WhyNotRecordedV2() {
             <ul className="el-why__list">
               {users.map((u, i) => (
                 // D-232: one line, the app's name in it as a value; it reads in the direction of what it says (lineDir of
-                // the decision, the line's own words: the name and the decision are values).
+                // the decision, the line's own words: the name and the decision are values). The name is the app's own
+                // ("Code" is VS Code), never a word to translate.
                 <li key={`${u.name}-${i}`} dir={isRtl() ? lineDir(decisionText(u)) : undefined}>
-                  <Status kind={TONE_KIND[micTone(u)]}>{withParts(t(":app: :decision", { decision: decisionText(u) }), { app: <span className="el-body-strong" dir="auto">{micUserName(u)}</span> })}</Status>
+                  <Status kind={TONE_KIND[micTone(u)]}>{withParts(t(":app: :decision", { decision: decisionText(u) }), { app: <span className="el-body-strong" dir="auto" translate="no">{micUserName(u)}</span> })}</Status>
                 </li>
               ))}
             </ul>

@@ -1,9 +1,9 @@
-// Lower plans (contract 2.0.0-ap): Settings › Plan & usage with the plans below Ultra and a move waiting to start
+// Lower plans (contract 2.0.0-ap): Settings › Plan & usage with the plans below Business and a move waiting to start
 // (with Cancel this change and its question),
 // Change plan on Pro (what changes, storage over Pro's first, the box to tick), on Free (Move to Free, nothing to pay),
 // Free asked for (when it starts), Storage's Change plan (both groups) and someone who may not change the plan. In
 // English and in Urdu (right to left), on a Mac, light and dark, at 1280 × 800, in the screens fixture with
-// &plan=ultra&plandown=1 and the launch's flags (the side bar as people will see it). Each picture is
+// &plan=business&plandown=1 and the launch's flags (the side bar as people will see it). Each picture is
 // docs/design/screens/desktop/plan-down/<scene>-<lang>-<theme>.png. The run fails when a scene doesn't show, when the
 // Urdu window isn't right to left, or when the sheet's words run out of it.
 //   node scripts/planDownShots.mjs            (ONLY=change-pro,change-free takes those scenes only; LANGS=ur one language)
@@ -47,7 +47,7 @@ try {
           window.localStorage.setItem("echoledger-storage-full-sheet", day);
         });
         const flags = `${FLAGS},${LAUNCH_FLAGS}${lang === "ur" ? ",v21_urdu&applang=ur" : ""}`;
-        await page.goto(`${base}scripts/screens/index.html?screen=settings&plan=ultra&plandown=1${query}&uiflags=${flags}&platform=macos&lights=1&theme=${theme}`);
+        await page.goto(`${base}scripts/screens/index.html?screen=settings&plan=business&plandown=1${query}&uiflags=${flags}&platform=macos&lights=1&theme=${theme}`);
         if (lang === "ur") await page.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 30_000 }).catch(() => undefined);
         await page.locator("[data-v2=settings]").first().waitFor();
         await page.waitForTimeout(1000);

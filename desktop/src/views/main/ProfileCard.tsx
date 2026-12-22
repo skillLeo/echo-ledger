@@ -1,5 +1,5 @@
 // The top of Settings (v1.7): who you are (avatar, name, email and the plan's neutral chip), the one button that fits
-// your plan (filled Upgrade on Free, outlined on Pro, none on Ultra, for a team's members or while a request is open),
+// your plan (filled Upgrade on Free, outlined on Pro, none on Business, for a team's members or while a request is open),
 // and under it at most one state row: the thing that needs you now, in priority order.
 import type { ReactNode } from "react";
 import type { Account, AppStatus, Entitlements } from "../../lib/ipc";
@@ -29,7 +29,7 @@ export function displayName(account: Account | null | undefined): string | null 
   return account.name?.trim() || account.email.split("@")[0] || null;
 }
 
-/** The plan's line beside the chip: "230 of 600 min this month" on Pro, "Paid until 9 Dec 2026" on Ultra, none on Free. */
+/** The plan's line beside the chip: "230 of 600 min this month" on Pro, "Paid until 9 Dec 2026" on Business, none on Free. */
 export function planLine(e: Entitlements | null | undefined): string | null {
   if (!e?.plan || e.plan.key === "free") return null;
   if (isTopPlan(e)) return e.plan.expires_at ? `Paid until ${rowDateWithYear(e.plan.expires_at)}` : null;
