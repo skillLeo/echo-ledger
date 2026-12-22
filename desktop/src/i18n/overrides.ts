@@ -33,5 +33,5 @@ export const DESKTOP_OVERRIDES: Readonly<Record<string, string>> = {
   "Try:":
     "A tip to try here (a practice answer's feedback: یہ آزمائیں), where the web's Try: is a phrasing to say (the report's better answer: یوں کہیں).",
   ":time total":
-    "The waiting calls' total length (Desktop Urdu D4: مجموعی :time), where the web's کل :time can also be read as yesterday or tomorrow beside the oldest call's date.",
+    "The calls-waiting line puts it right after a date (… · 22 دسمبر · مجموعی 0:36): مجموعی can only mean in all, where the web's کل there also reads as tomorrow or yesterday.",
 };
