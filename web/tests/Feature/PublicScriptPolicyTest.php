@@ -2,8 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Enums\SessionStatus;
 use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Testing\TestResponse;
+use Tests\Feature\Admin\Support\AdminTestHelpers;
+
+uses(AdminTestHelpers::class);
 
 /*
 | Pages outside the console (the website, shared and request links, error pages, the apps' sign-in approval, the
@@ -20,10 +24,10 @@ function scriptSrcOf(TestResponse $response): string
     return trim($directive[1] ?? '');
 }
 
-/** What on [$response]'s page the strict policy would block. */
-function blockedOnPage(TestResponse $response): array
+/** What on [$response]'s page ([$html] when it is a file) the strict policy would block. */
+function blockedOnPage(TestResponse $response, ?string $html = null): array
 {
-    $html = (string) $response->getContent();
+    $html ??= (string) $response->getContent();
     $nonce = preg_match("/'nonce-([A-Za-z0-9+\/=_-]+)'/", scriptSrcOf($response), $n) === 1 ? $n[1] : null;
     $blocked = [];
     preg_match_all('/<script\b[^>]*>/i', $html, $tags);
@@ -62,4 +66,25 @@ it('gives Pricing\'s currency switch the nonce, and each answer its own', functi
 it('leaves the console its policy: Filament needs inline scripts and eval', function () {
     expect(scriptSrcOf($this->get('/app/login')))->toBe("'self' 'unsafe-inline' 'unsafe-eval'")
         ->and(SecurityHeaders::CONSOLE_CSP)->toContain("script-src 'self' 'unsafe-inline' 'unsafe-eval'");
+});
+
+it('prints the console\'s print pages under it: the button and the print dialog run with the nonce, no onclick=', function () {
+    $admin = $this->signInAsAdmin();
+    $this->isolatedStorage();
+    $session = $this->sessionWithTranscript($admin, [
+        ['channel' => 1, 'speaker' => 'Me', 'start_ms' => 0, 'end_ms' => 2_000, 'text' => 'Hello there.'],
+    ], ['title' => 'Kickoff', 'status' => SessionStatus::Completed]);
+
+    $print = $this->get('/admin-export/transcripts/'.$session->finalTranscript->id.'/html?print=1')->assertOk();
+    $pack = $this->get(route('admin.sessions.pack', ['session' => $session->id, 'format' => 'html']))->assertOk();
+    $packHtml = (string) file_get_contents($pack->baseResponse->getFile()->getPathname());
+
+    foreach ([[$print, null, (string) $print->getContent()], [$pack, $packHtml, $packHtml]] as [$response, $file, $html]) {
+        expect(scriptSrcOf($response))->toMatch("/^'self' 'nonce-[A-Za-z0-9+\\/=_-]{16,}'$/")
+            ->and(blockedOnPage($response, $file))->toBe([])
+            ->and($html)->toContain('data-print-button')->toContain('window.print()');
+    }
+    // The print page opens the print dialog by itself; the pack only on its button.
+    expect((string) $print->getContent())->toContain('addEventListener("load"')
+        ->and($packHtml)->not->toContain('addEventListener("load"');
 });
