@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Services\Accounts\Turnstile;
 use App\Services\CredentialVault;
 use App\Services\Documents\PdfTool;
 use App\Services\Health\DeployPreflight;
@@ -26,6 +27,41 @@ const PREFLIGHT_SONIOX_KEY = 'snx-preflight-secret-0123456789';
 
 /** A name the relay's environment file could hold beside the pack: it must never reach the output. */
 const PREFLIGHT_RELAY_SECRET = 'rls-preflight-secret-0123456789';
+
+const PREFLIGHT_TURNSTILE_SECRET = '0x4AAAAAAApreflight-secret-0123456789';
+
+/** config/session.php's `secure` as it reads with [$env] in the environment (null: not set); the environment comes back after. */
+function preflightSessionSecure(array $env): mixed
+{
+    $saved = [];
+    foreach ($env as $key => $value) {
+        $saved[$key] = [$_ENV[$key] ?? null, $_SERVER[$key] ?? null, getenv($key)];
+        if ($value === null) {
+            unset($_ENV[$key], $_SERVER[$key]);
+            putenv($key);
+        } else {
+            $_ENV[$key] = $_SERVER[$key] = $value;
+            putenv($key.'='.$value);
+        }
+    }
+    try {
+        return (require config_path('session.php'))['secure'];
+    } finally {
+        foreach ($saved as $key => [$env, $server, $put]) {
+            if ($env === null) {
+                unset($_ENV[$key]);
+            } else {
+                $_ENV[$key] = $env;
+            }
+            if ($server === null) {
+                unset($_SERVER[$key]);
+            } else {
+                $_SERVER[$key] = $server;
+            }
+            putenv($put === false ? $key : $key.'='.$put);
+        }
+    }
+}
 
 /** A qpdf that answers [$version], or none. */
 function preflightQpdf(?string $version): void
@@ -84,6 +120,10 @@ beforeEach(function () {
     preflightFfmpeg('/usr/bin/ffmpeg');
     app(CredentialVault::class)->put('soniox', 'api_key', PREFLIGHT_SONIOX_KEY);
     app(SettingsRepository::class)->set(StreamingStarts::SETTING, 5);
+    // The web sign-up's anti-bot check has its keys (on by default), and the session cookie goes over HTTPS only.
+    app(CredentialVault::class)->put('turnstile', 'site_key', '0x4AAAAAAApreflight-site');
+    app(CredentialVault::class)->put('turnstile', 'secret_key', PREFLIGHT_TURNSTILE_SECRET);
+    config(['session.secure' => true]);
     // The relay's environment file is not on this host until a test writes it; web/.env names a 2.x pack.
     config(['echoledger.preflight.relay_pack_dir' => preflightPack('2.2.0'), 'echoledger.preflight.relay_env_file' => $this->tmp.'/relay.env',
         'queue.default' => 'database', 'queue.connections.database.retry_after' => 960]);
@@ -111,6 +151,8 @@ it('says OK on every line and exits 0 on a ready server, naming no key', functio
         ->expectsOutputToContain('OK       Soniox key (the captions fallback): set.')
         ->expectsOutputToContain('OK       AssemblyAI new live sessions per minute: 5, as the AssemblyAI plan allows.')
         ->expectsOutputToContain('OK       Database migrations: none pending.')
+        ->expectsOutputToContain('OK       Anti-bot check (Turnstile): on.')
+        ->expectsOutputToContain('OK       Session cookie (Secure): sent over HTTPS only.')
         ->expectsOutputToContain('OK       Queue retry window (default): a job is given back after 960 s; the longest runs 900 s.')
         ->expectsOutputToContain('OK       Queue retry window (transcript-views): a job is given back after 1860 s; the longest runs 1800 s.')
         ->expectsOutputToContain('OK       Scheduler: last heartbeat 40 seconds ago.')
@@ -120,9 +162,61 @@ it('says OK on every line and exits 0 on a ready server, naming no key', functio
         ->expectsOutputToContain('OK       filament/filament: '.InstalledVersions::getPrettyVersion('filament/filament').', as composer.lock.')
         ->expectsOutputToContain('Ready: every check passed.')
         ->doesntExpectOutputToContain(PREFLIGHT_SONIOX_KEY)
+        ->doesntExpectOutputToContain(PREFLIGHT_TURNSTILE_SECRET)
         ->doesntExpectOutputToContain('MISSING')
         ->assertExitCode(0);
-    expect(preflightChecks())->toHaveCount(19);
+    expect(preflightChecks())->toHaveCount(21);
+});
+
+it('is red in production while the anti-bot check does not run, and says how to turn it on, never naming its keys', function () {
+    app()->detectEnvironment(fn (): string => 'production');
+    $check = fn (): array => preflightChecks()['Anti-bot check (Turnstile)'];
+    expect($check())->toBe(['check' => 'Anti-bot check (Turnstile)', 'ok' => true, 'line' => 'OK       Anti-bot check (Turnstile): on.']);
+
+    // Its keys are there, but staff switched it off on the Sign-up page.
+    app(SettingsRepository::class)->set(Turnstile::SETTING, false);
+    expect($check())->toMatchArray(['ok' => false, 'line' => 'MISSING  Anti-bot check (Turnstile): switched off: switch it on in Admin › Sign-up.']);
+    $this->artisan('echoledger:preflight')
+        ->expectsOutputToContain('MISSING  Anti-bot check (Turnstile): switched off')
+        ->expectsOutputToContain('Not ready: fix what is missing')
+        ->doesntExpectOutputToContain(PREFLIGHT_TURNSTILE_SECRET)
+        ->assertExitCode(1);
+
+    // No keys: the switch alone does nothing.
+    app(SettingsRepository::class)->set(Turnstile::SETTING, true);
+    app(CredentialVault::class)->forget('turnstile', 'secret_key');
+    expect($check())->toMatchArray(['ok' => false,
+        'line' => 'MISSING  Anti-bot check (Turnstile): not set: save its site key and secret in Admin › API Credentials › Turnstile.']);
+    $this->artisan('echoledger:preflight')->doesntExpectOutputToContain('0x4AAAAAAApreflight')->assertExitCode(1);
+});
+
+it('lets a server that is not production go without the anti-bot check and the Secure cookie', function () {
+    app(CredentialVault::class)->forget('turnstile', 'secret_key');
+    config(['session.secure' => false]);
+
+    expect(app()->isProduction())->toBeFalse()
+        ->and(preflightChecks()['Anti-bot check (Turnstile)'])->toMatchArray(['ok' => true, 'line' => 'OK       Anti-bot check (Turnstile): off (production needs it on).'])
+        ->and(preflightChecks()['Session cookie (Secure)'])->toMatchArray(['ok' => true, 'line' => 'OK       Session cookie (Secure): off (production needs it on).']);
+});
+
+it('is red in production when the session cookie may go over plain HTTP', function () {
+    app()->detectEnvironment(fn (): string => 'production');
+    config(['session.secure' => false]);
+
+    expect(preflightChecks()['Session cookie (Secure)'])->toMatchArray(['ok' => false,
+        'line' => 'MISSING  Session cookie (Secure): off: set SESSION_SECURE_COOKIE=true in .env, then php artisan config:cache.']);
+    $this->artisan('echoledger:preflight')->expectsOutputToContain('MISSING  Session cookie (Secure)')->assertExitCode(1);
+});
+
+it('sends the session cookie over HTTPS only in production unless .env says otherwise, and the template says so', function () {
+    // Production, or no APP_ENV at all (Laravel takes production then): Secure, unless SESSION_SECURE_COOKIE says no.
+    expect(preflightSessionSecure(['APP_ENV' => 'production', 'SESSION_SECURE_COOKIE' => null]))->toBeTrue()
+        ->and(preflightSessionSecure(['APP_ENV' => null, 'SESSION_SECURE_COOKIE' => null]))->toBeTrue()
+        ->and(preflightSessionSecure(['APP_ENV' => 'production', 'SESSION_SECURE_COOKIE' => 'false']))->toBeFalse()
+        // A copy on a laptop over plain http keeps its session.
+        ->and(preflightSessionSecure(['APP_ENV' => 'local', 'SESSION_SECURE_COOKIE' => null]))->toBeFalse()
+        ->and(preflightSessionSecure(['APP_ENV' => 'local', 'SESSION_SECURE_COOKIE' => 'true']))->toBeTrue()
+        ->and((string) file_get_contents(base_path('.env.example')))->toMatch('/^SESSION_SECURE_COOKIE=true$/m');
 });
 
 it('exits 1 and says what is missing, still naming no key', function () {
