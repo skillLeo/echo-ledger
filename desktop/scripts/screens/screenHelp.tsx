@@ -1,12 +1,17 @@
 // Screen help on the Call Assistant card's window (CA-C1, CA-C2, CA-C4; wireframe 7.7; V23-18), for screenshots: the
 // real card v2 (AssistCardV2) with a client call's answer and the real screen help panel (ScreenHelpPanel) under its
 // chips, drawn from sample data. scripts/screenHelpShots.mjs takes the pictures.
-//   screenHelp.html?scene=explain|kept|looking|change|sql|error|secrets|limits|sheet|after|folder|upgrade&theme=light|dark&lang=en|ur
+//   screenHelp.html?scene=explain|kept|looking|change|sql|error|secrets|limits|sheet|after|folder|upgrade|reconnecting&theme=light|dark&lang=en|ur[&names=on]
+// The assistant's name follows "&names=on" (ca_names: Call Assistant, else Live Assist), as the card window says it.
+// "reconnecting": the core's notice while the relay reconnects (screen_help::RECONNECTING, through words::named), as
+// the panel says it (t()); scripts/coreNameNotices.mjs takes its pictures.
 import React from "react";
 import ReactDOM from "react-dom/client";
 import "../../src/styles.css";
 import "../../src/views/controls.css";
 import { setLanguage } from "../../src/i18n";
+import { setNewNames } from "../../src/i18n/names";
+import { assistantName } from "../../src/lib/assistantName";
 import { AssistCardV2 } from "../../src/v2/assist/AssistCardV2";
 import { EMPTY_CARD, cardReducer } from "../../src/v2/assist/card";
 import type { AssistMessage } from "../../src/v2/assist/adapter";
@@ -17,6 +22,8 @@ const params = new URLSearchParams(location.search);
 const scene = params.get("scene") ?? "say";
 const theme = params.get("theme") === "dark" ? "dark" : "light";
 const urdu = params.get("lang") === "ur";
+const names = params.get("names") === "on";
+setNewNames(names);
 localStorage.setItem("echoledger-theme", theme);
 document.documentElement.dataset.theme = theme;
 document.documentElement.style.colorScheme = theme;
@@ -91,7 +98,9 @@ const ON: ScreenHelpState = { ...OFF_STATE, session_id: "as-1", on: true, suppor
 const LOOKED = { window: VSCODE, at_ms: AT, thumb: THUMB, kept: false, keep: true };
 const folder = { name: "shop", files: 214, capped: false };
 const answered = (...list: ScreenAnswer[]): Answers => list.reduce((s, a) => answersReducer(s, { type: "screen_answer", ...a } as never), NO_ANSWERS);
-const base: ScreenHelpPanelProps = { state: ON, answers: NO_ANSWERS, locked: null, folderShown: false, folderLocked: null, sheet: false, windows: null, checks: {}, hits: null, actions, name: "Call Assistant" };
+// The assistant's name as the card window says it (AssistApp's featureName).
+const NAME = assistantName("Call Assistant", names);
+const base: ScreenHelpPanelProps = { state: ON, answers: NO_ANSWERS, locked: null, folderShown: false, folderLocked: null, sheet: false, windows: null, checks: {}, hits: null, actions, name: NAME };
 
 function props(): ScreenHelpPanelProps {
   switch (scene) {
@@ -99,6 +108,8 @@ function props(): ScreenHelpPanelProps {
       return { ...base, state: { ...ON, busy: true, looked: { ...LOOKED, window: ZOOM }, window: ZOOM } };
     case "kept":
       return { ...base, state: { ...ON, looked: { ...LOOKED, kept: true, keep: false } }, answers: answered(EXPLAIN) };
+    case "reconnecting":
+      return { ...base, state: { ...ON, notice: assistantName("Call Assistant is reconnecting. Try again in a moment.", names) } };
     case "change":
       return { ...base, state: { ...ON, looked: LOOKED }, answers: answered(CHANGE) };
     case "sql":
@@ -128,7 +139,7 @@ void (urdu ? setLanguage("ur") : Promise.resolve()).then(() => {
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
       <div className="el-root el-embedded el-assist-root" data-ready="true">
-        <AssistCardV2 state={card} hint="natural" muted={false} name="Call Assistant" screenHelp={<ScreenHelpPanel {...props()} />}
+        <AssistCardV2 state={card} hint="natural" muted={false} name={NAME} names={names} screenHelp={<ScreenHelpPanel {...props()} />}
           screenHelpMenu={{ on: scene !== "sheet" && scene !== "upgrade" && scene !== "after", onToggle: noop }} actions={new Proxy({}, { get: () => noop }) as never} />
       </div>
     </React.StrictMode>,

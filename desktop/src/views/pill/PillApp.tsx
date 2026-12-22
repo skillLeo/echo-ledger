@@ -19,7 +19,7 @@ import { useKeptLanguage } from "../../i18n/language";
 import { BookmarkIcon, CheckIcon, MinimizeIcon, PauseIcon, PlayIcon, StopIcon, WarningIcon } from "../../components/ControlIcons";
 import "../controls.css";
 import { useRisingCount, useUiFlags } from "../../v2/flags";
-import { assistButtonFailure } from "../../lib/assistButton";
+import { ASSIST_DIDNT_START, assistButtonFailure } from "../../lib/assistButton";
 
 // The pill in the new look (ui_v2.recording_controls), loaded only when its flag is on.
 const RecordingPillV2 = lazy(() => import("../../v2/controls/RecordingPill").then((m) => ({ default: m.RecordingPill })));
@@ -81,7 +81,7 @@ const FAILED: Record<Action, string> = {
   pause: "Couldn't pause", stop: "Couldn't stop", cancel: "Couldn't delete", choice: "Couldn't keep your choice",
   captions: "Captions didn't change", hide: "Couldn't hide the pill", mark: "Couldn't bookmark", language: "Couldn't change the language",
   screens: "Couldn't capture the screen", slides: "Couldn't change automatic slides", shares: "Couldn't hide from screen shares",
-  assist: "Live Assist didn't start",
+  assist: ASSIST_DIDNT_START,
 };
 /**
  * Why a press of Capture screen now kept nothing, in the core's own words (actions.rs, screens/mod.rs): the new look says

@@ -1,7 +1,12 @@
 // UX-21: one list of actions (actions.json) and its registry. Every menu sends an action id and the registry runs it;
 // a menu showing a label, a shortcut or an action that isn't in the file fails here, and so do two actions with one
 // shortcut.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { prettyShortcut } from "../../lib/format";
+import { DURING_CALLS, DURING_CALLS_LINE, SHORTCUT_ACTIONS } from "../../lib/settingsRegistry";
 import * as Icons from "../components/icons";
 import list from "./actions.json";
 import {
@@ -74,6 +79,41 @@ describe("the action list (actions.json)", () => {
       // "…" means it asks for more before it acts; a destructive one that asks says what.
       if (a.destructive && a.label.endsWith("…")) expect(a.confirm, a.id).toBeTruthy();
     }
+  });
+
+  it("the global shortcuts show the core's default keys (shortcuts.rs); the Call Assistant's say they work during calls only", () => {
+    const rust = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "src-tauri", "src", "shortcuts.rs"), "utf8");
+    /** A default's keys on a Mac and elsewhere: `if cfg!(target_os = "macos") { "…" } else { "…" }`, or one for both. */
+    const defaults = (name: string): [string, string] => {
+      const value = new RegExp(`pub const ${name}: &str = (.+);`).exec(rust)?.[1] ?? "";
+      const both = /^"([^"]+)"$/.exec(value)?.[1];
+      const split = /^if cfg!\(target_os = "macos"\) \{ "([^"]+)" \} else \{ "([^"]+)" \}$/.exec(value);
+      return both ? [both, both] : [split?.[1] ?? "", split?.[2] ?? ""];
+    };
+    // Each global action that shows keys, with the core's default it shows (and its Settings row, by that row's name).
+    const KEYS: Readonly<Record<string, readonly [string, string | null]>> = {
+      "live.captureScreen": ["CAPTURE_KEYS", "capture_screen"],
+      "live.toggleRecording": ["STOP_KEYS", null],
+      "live.helpNow": ["HELP_KEYS", "help_now"],
+      "live.lookAtScreen": ["LOOK_KEYS", "look_at_screen"],
+    };
+    const shown = ACTIONS.filter((a) => a.global && (a.mac || a.win));
+    expect(shown.map((a) => a.id).sort()).toEqual(Object.keys(KEYS).sort());
+    const titles = new Map(SHORTCUT_ACTIONS);
+    for (const a of shown) {
+      const [constant, row] = KEYS[a.id];
+      const [macKeys, winKeys] = defaults(constant);
+      expect([macKeys, winKeys].every(Boolean), `${a.id}: ${constant}`).toBe(true);
+      expect(a.mac, a.id).toBe(prettyShortcut(macKeys, "macos"));
+      expect(a.win, a.id).toBe(prettyShortcut(winKeys, "windows").split(" + ").join("+"));
+      if (row) expect(a.label, a.id).toBe(titles.get(row));
+    }
+    // ⌃⌥H and ⌃⌥⌘L on a Mac, Ctrl+Alt+H and Ctrl+Alt+Shift+L on Windows.
+    expect([findAction("live.helpNow")?.mac, findAction("live.helpNow")?.win, findAction("live.lookAtScreen")?.mac, findAction("live.lookAtScreen")?.win]).toEqual(["⌃⌥H", "Ctrl+Alt+H", "⌃⌥⌘L", "Ctrl+Alt+Shift+L"]);
+    // The Call Assistant's keys (shortcuts.rs DURING_CALLS, Settings' DURING_CALLS) carry Settings' line; nothing else has a note.
+    expect(rust).toContain("pub const DURING_CALLS: [Action; 2] = [Action::HelpNow, Action::LookAtScreen];");
+    expect([...DURING_CALLS].sort()).toEqual(["help_now", "look_at_screen"]);
+    expect(ACTIONS.filter((a) => a.note).map((a) => [a.id, a.note])).toEqual([["live.helpNow", DURING_CALLS_LINE], ["live.lookAtScreen", DURING_CALLS_LINE]]);
   });
 
   it("no two actions share a shortcut, on a Mac or on Windows, and none takes one macOS keeps for itself", () => {

@@ -9,6 +9,7 @@
 // them through t() (desktop Urdu, D3), so English is exactly as before and Urdu reads the catalogue's lines.
 
 import { language, t } from "../i18n";
+import { newNames } from "../i18n/names";
 
 export type SettingKind = "page" | "switch" | "choice" | "segmented" | "slider" | "action" | "link" | "info" | "list" | "help";
 /** The headers of the Settings root, in order. */
@@ -470,12 +471,13 @@ export function shownTitle(entry: SettingEntry): string {
 }
 
 /**
- * An entry as the window shows it: in English the entry itself; in another language a copy whose title, title in the
- * new look, description and options' labels are the catalogue's. An option named in its own language (lang: "اردو",
- * "English") keeps its words. The id, page, kind, keywords and the rest stay as they are.
+ * An entry as the window shows it: in English the entry itself (but with the assistant's new name, ca_names: "Live
+ * Assist card" is t()'s "Call Assistant card"); in another language a copy whose title, title in the new look,
+ * description and options' labels are the catalogue's. An option named in its own language (lang: "اردو", "English")
+ * keeps its words. The id, page, kind, keywords and the rest stay as they are.
  */
 function shown(entry: SettingEntry): SettingEntry {
-  if (language() === "en") return entry;
+  if (language() === "en" && !newNames()) return entry;
   return {
     ...entry,
     title: shownTitle(entry),
