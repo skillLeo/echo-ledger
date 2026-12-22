@@ -32,8 +32,9 @@ const OLD_IN_LINE: readonly (readonly [string, string])[] = [
 
 /**
  * A line pinned with the old name, as an ordinary run draws it, as the app says it now: while the names are on
- * (ca_names, names.ts newNames) a renamed line is its new line (RENAMED: "Coach" is "Assistant"; the rail's "Live" is "Tools") and the old name in a
- * longer one is the new name; while off, the line as it is. Read it after the window drew (it set the names).
+ * (ca_names, names.ts newNames) a renamed line is its new line (RENAMED: "Coach" is "Assistant"; the rail's "Live" is
+ * "Tools") and the old name in a longer one is the new name; while off, the line as it is. Read it after the window
+ * drew (it set the names).
  */
 export function oldNameNow(line: string): string {
   if (!newNames()) return line;
