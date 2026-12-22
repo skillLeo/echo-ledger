@@ -1,0 +1,112 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Filament\Auth\Login;
+use App\Filament\Auth\RequestPasswordReset;
+use App\Mail\EmailCodeMail;
+use App\Mail\ResetPasswordMail;
+use App\Models\User;
+use App\Models\WorkspaceInvitation;
+use App\Services\Accounts\Invitations;
+use App\Services\Accounts\SignUp;
+use App\Services\SettingsRepository;
+use Filament\Facades\Filament;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+use Livewire\Livewire;
+use Tests\Feature\Security\Support\SecurityFixtures as Fx;
+
+require_once __DIR__.'/Support/account_helpers.php';
+
+/*
+| An address picks an account only when it is that account's stored address (letters A to Z in either case count as
+| the same). The production database compares text without accents or case, so these tests compare that way too.
+*/
+
+/** The database's comparison as production's: case and accents ignored, ß as ss. */
+function foldingComparison(bool $on): void
+{
+    $fold = static fn (string $s): string => mb_strtolower((string) preg_replace('/\p{Mn}/u', '', (string) Normalizer::normalize(str_replace('ß', 'ss', $s), Normalizer::FORM_D)));
+    DB::connection()->getPdo()->sqliteCreateCollation('BINARY', $on ? static fn (string $a, string $b): int => strcmp($fold($a), $fold($b)) : static fn (string $a, string $b): int => strcmp($a, $b));
+}
+
+beforeEach(function () {
+    Filament::setCurrentPanel('app');
+    Mail::fake();
+    $this->owner = Fx::user(['email' => 'owner@gmail.com', 'password' => 'a-good-password-42']);
+    app(SettingsRepository::class)->set('signup.mode', SignUp::ANYONE);
+    // An index lookup would compare byte by byte: without it every comparison is the folding one (rolled back after).
+    DB::statement('DROP INDEX IF EXISTS users_email_unique');
+    DB::statement('DROP INDEX IF EXISTS workspace_invitations_email_index');
+    foldingComparison(true);
+});
+
+afterEach(fn () => foldingComparison(false));
+
+it('compares like production here: another spelling finds the account in the database', function () {
+    expect(User::query()->where('email', 'owner@gmäil.com')->exists())->toBeTrue()
+        ->and(User::byEmail('owner@gmäil.com'))->toBeNull()
+        ->and(User::byEmail('Owner@Gmail.com')?->id)->toBe($this->owner->id);
+});
+
+it('sends no sign-in code for another spelling of an account\'s address, and none to it', function () {
+    $this->postJson('/api/auth/start', ['email' => 'owner@gmäil.com'])->assertStatus(422)->assertJsonPath('code', 'email_not_allowed');
+    $this->postJson('/api/auth/code', ['email' => 'owner@gmäil.com'])->assertStatus(422)->assertJsonPath('code', 'email_not_allowed');
+
+    Mail::assertNotQueued(EmailCodeMail::class);
+});
+
+it('mails an account\'s code to its stored address, and signs in with it', function () {
+    $this->postJson('/api/auth/code', ['email' => 'OWNER@gmail.com'])->assertStatus(202);
+    $emailed = null;
+    Mail::assertQueued(EmailCodeMail::class, function (EmailCodeMail $m) use (&$emailed): bool {
+        $emailed = $m->code;
+
+        return $m->hasTo('owner@gmail.com');
+    });
+
+    $this->postJson('/api/auth/code/verify', ['email' => 'owner@gmail.com', 'code' => $emailed, 'name' => 'Phone', 'platform' => 'android'])
+        ->assertCreated()->assertJsonStructure(['token']);
+});
+
+it('signs no one in with the account\'s password under another spelling', function () {
+    $this->postJson('/api/auth/password', ['email' => 'owner@gmäil.com', 'password' => 'a-good-password-42', 'name' => 'Phone', 'platform' => 'android'])
+        ->assertStatus(422)->assertJsonPath('code', 'invalid_credentials');
+
+    Livewire::test(Login::class)->fillForm(['email' => 'owner@gmäil.com', 'password' => 'a-good-password-42'])->call('authenticate');
+    $this->assertGuest('web');
+});
+
+it('takes another spelling at the console\'s first step as an address that cannot be used', function () {
+    Livewire::test(Login::class)->fillForm(['email' => 'owner@gmäil.com'])->call('authenticate')->assertHasErrors(['data.email']);
+
+    Mail::assertNotQueued(EmailCodeMail::class);
+    $this->assertGuest('web');
+});
+
+it('neither links nor makes an account for a Google address spelled like an account\'s', function () {
+    fakeGoogle(id: 'google-sub-9', email: 'owner@gmäil.com');
+
+    $this->get('/auth/google/callback')->assertStatus(422)->assertSee('This address cannot be used');
+    $this->assertGuest('web');
+    expect($this->owner->fresh()->google_id)->toBeNull()->and(User::query()->count())->toBe(1);
+});
+
+it('sends a new-password link only for the account\'s own address', function () {
+    Livewire::test(RequestPasswordReset::class)->fillForm(['email' => 'owner@gmäil.com'])->call('request');
+    Mail::assertNotQueued(ResetPasswordMail::class);
+
+    Livewire::test(RequestPasswordReset::class)->fillForm(['email' => 'owner@gmail.com'])->call('request');
+    Mail::assertQueued(ResetPasswordMail::class, fn (ResetPasswordMail $m): bool => $m->hasTo('owner@gmail.com'));
+});
+
+it('lets an invitation count only for its own address', function () {
+    $invitation = WorkspaceInvitation::query()->create([
+        'workspace_id' => $this->owner->current_workspace_id, 'email' => 'guest@gmail.com', 'role' => 'member',
+        'token_hash' => hash('sha256', 'invite-token'), 'invited_by' => $this->owner->id, 'expires_at' => now()->addDays(7),
+    ]);
+
+    expect(app(Invitations::class)->pendingFor('guest@gmäil.com'))->toBeNull()
+        ->and(app(Invitations::class)->pendingFor('guest@gmail.com')?->id)->toBe($invitation->id);
+});

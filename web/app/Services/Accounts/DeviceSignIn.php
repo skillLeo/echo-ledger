@@ -69,7 +69,7 @@ final class DeviceSignIn
         $email = Str::lower(trim($data['email']));
         $this->guard->assertNotLocked($email);
 
-        $user = User::query()->where('email', $email)->first();
+        $user = User::byEmail($email);
         $hash = $user instanceof User ? $user->password : self::dummyHash();
         $passwordOk = Hash::check($data['password'], $hash);
         if (! $user instanceof User || ! $passwordOk) {
@@ -114,7 +114,7 @@ final class DeviceSignIn
         $keep = (bool) ($data['keep'] ?? false);
         $email = EmailCodes::normalize($data['email']);
         $row = $this->emailCodes->check($email, $data['code']);
-        $user = User::query()->where('email', $email)->first();
+        $user = User::byEmail($email);
         if (! $user instanceof User) {
             $this->emailCodes->assertMaySignUp($email);
 

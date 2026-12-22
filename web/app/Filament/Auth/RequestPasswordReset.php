@@ -30,14 +30,18 @@ class RequestPasswordReset extends BaseRequestPasswordReset
         }
 
         $data = $this->form->getState();
-        Password::broker(Filament::getAuthPasswordBroker())->sendResetLink(
-            ['email' => Str::lower(trim((string) $data['email']))],
-            function (CanResetPassword $user, #[\SensitiveParameter] string $token): void {
-                if ($user instanceof User && $user->canAccessPanel(Filament::getPanel('app'))) {
-                    $user->sendPasswordResetNotification($token);
-                }
-            },
-        );
+        $email = Str::lower(trim((string) $data['email']));
+        // Only for the account whose stored address is the one typed (User::byEmail); the link goes to that address.
+        if (User::byEmail($email) instanceof User) {
+            Password::broker(Filament::getAuthPasswordBroker())->sendResetLink(
+                ['email' => $email],
+                function (CanResetPassword $user, #[\SensitiveParameter] string $token): void {
+                    if ($user instanceof User && $user->canAccessPanel(Filament::getPanel('app'))) {
+                        $user->sendPasswordResetNotification($token);
+                    }
+                },
+            );
+        }
 
         Notification::make()->title(__('Check your email'))
             ->body(__('If an account uses that address, a link to choose a new password is on its way.'))

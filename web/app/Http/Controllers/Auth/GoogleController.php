@@ -118,9 +118,12 @@ final class GoogleController extends Controller
         if (! $profile['verified'] || $profile['email'] === '') {
             return $this->message('That Google address is not verified', 'Google has not confirmed this address, so it cannot sign in here. Sign in with your password instead.');
         }
-        $existing = User::query()->where('email', $profile['email'])->first();
+        $existing = User::byEmail($profile['email']);
         if ($existing instanceof User) {
             return $this->pending($request, $existing, $profile, link: true);
+        }
+        if (User::lookAlikeTaken($profile['email'])) {
+            return $this->message('This address cannot be used', 'This email address cannot be used to sign up. Use your usual email address.');
         }
         $signUp = app(SignUp::class);
         // The invite link the visitor opened lets the sign-up through while it is by invitation and joins its team, as

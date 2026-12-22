@@ -163,6 +163,31 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
     }
 
     /** @param  string  $token */
+    /**
+     * The account whose stored address is exactly [$email] (letters A to Z in either case count as the same; nothing else
+     * does), or null. The database's own comparison may take other spellings for an address, so it never decides alone.
+     */
+    public static function byEmail(string $email): ?self
+    {
+        $user = self::query()->where('email', trim($email))->first();
+
+        return $user instanceof self && self::sameAddress($user->email, $email) ? $user : null;
+    }
+
+    /** Whether the database matches [$email] to an account whose stored address is spelled otherwise. */
+    public static function lookAlikeTaken(string $email): bool
+    {
+        $user = self::query()->where('email', trim($email))->first();
+
+        return $user instanceof self && ! self::sameAddress($user->email, $email);
+    }
+
+    /** The same address: equal once spaces around them go and A to Z are lower case (strtolower folds ASCII only). */
+    public static function sameAddress(string $stored, string $typed): bool
+    {
+        return strtolower(trim($stored)) === strtolower(trim($typed));
+    }
+
     public function sendPasswordResetNotification(#[\SensitiveParameter] $token): void
     {
         Mail::to($this->email)->queue(new ResetPasswordMail(Filament::getPanel('app')->getResetPasswordUrl($token, $this)));
