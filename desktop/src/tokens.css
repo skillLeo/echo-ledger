@@ -169,6 +169,7 @@
   --el-text-body-mobile-size: 16px;
   --el-text-body-mobile-line: 24px;
   --el-text-body-mobile-weight: 400;
+  --el-text-shrink-step: 0.5px;
   --el-layout-page-padding-desktop: 24px;
   --el-layout-page-padding-mobile: 16px;
   --el-layout-page-padding-phone: 24px;
