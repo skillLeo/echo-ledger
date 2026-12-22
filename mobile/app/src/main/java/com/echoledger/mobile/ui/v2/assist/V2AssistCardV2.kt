@@ -34,10 +34,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -52,6 +54,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -86,6 +89,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.AiFeedback
+import com.echoledger.mobile.recording.PillMachine
 import com.echoledger.mobile.ui.v2.components.EchoAnswerFeedback
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
@@ -96,6 +100,7 @@ import com.echoledger.mobile.ui.v2.components.ShareCaptureButton
 import com.echoledger.mobile.ui.v2.components.ShareCaptureLine
 import com.echoledger.mobile.ui.v2.components.scrollFade
 import com.echoledger.mobile.ui.v2.components.shareCaptureBorder
+import com.echoledger.mobile.ui.v2.shell.sourceName
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.EchoV2Colors
 import com.echoledger.mobile.ui.v2.theme.LocalEchoV2Colors
@@ -148,7 +153,12 @@ fun V2AssistCardV2(
     /** Screen help (V23-28, `ca_screen_help`): null while its flag is off, and then nothing of it shows. */
     screenHelp: ScreenHelpUi? = null,
     /** Screen help on or off for this call, from ⋯. */
-    onScreenHelpSwitch: () -> Unit = {}
+    onScreenHelpSwitch: () -> Unit = {},
+    /**
+     * The recording under the card while it runs, read each second (only the header's time draws again): the header says
+     * "● 12:04 · WhatsApp" as the desktop's "● 5:55 · the call's name"; null when nothing records.
+     */
+    call: () -> CardCall? = { null }
 ) {
     CompositionLocalProvider(LocalEchoV2Colors provides EchoV2Colors.Dark) {
         CardV2Body(
@@ -165,7 +175,7 @@ fun V2AssistCardV2(
             share,
             firstUse,
             onHelpSeen,
-            CardV2Calls(onMeetingType, onShowWaiting, onHintSeen, onSeePlans, screenHelp, onScreenHelpSwitch)
+            CardV2Calls(onMeetingType, onShowWaiting, onHintSeen, onSeePlans, screenHelp, onScreenHelpSwitch, call)
         )
     }
 }
@@ -177,8 +187,12 @@ private class CardV2Calls(
     val onHintSeen: () -> Unit,
     val onSeePlans: () -> Unit,
     val screenHelp: ScreenHelpUi? = null,
-    val onScreenHelpSwitch: () -> Unit = {}
+    val onScreenHelpSwitch: () -> Unit = {},
+    val call: () -> CardCall? = { null }
 )
+
+/** The recording under Call Assistant's card: its time, who the call is with and its app, when the phone knows them. */
+data class CardCall(val elapsedMs: Long, val who: String? = null, val source: String? = null)
 
 @Composable
 private fun CardV2Body(
@@ -223,7 +237,11 @@ private fun CardV2Body(
     val writing = s?.status == SuggestionStatus.Streaming
     val hasAnswer = s != null && s.text.isNotBlank() && !writing && state.rewriteOpen(pendingAt)
     val chips = CardV2.chipsShown(state.rewrites, state.controls, state.upgradeHint)
-    val older = state.suggestions.filter { it.id != state.shownId && it.text.isNotBlank() && it.status == SuggestionStatus.Done }.reversed()
+    // Newest first, each question once (its latest answer) and not the one on the card.
+    val older = CardV2.latestByTurn(
+        state.suggestions.filter { it.id != state.shownId && it.text.isNotBlank() && it.status == SuggestionStatus.Done }.reversed(),
+        s?.turnId
+    )
     val send = { kind: SendKind ->
         if (kind.rewrite) pendingAt = state.replies
         if (allHelp) {
@@ -256,7 +274,8 @@ private fun CardV2Body(
                 share,
                 calls.onMeetingType,
                 calls.screenHelp?.looks?.on,
-                calls.onScreenHelpSwitch
+                calls.onScreenHelpSwitch,
+                calls.call
             )
             // A one-click start asks what kind of call it is until the first answer, once; then ⋯ keeps the question.
             val asking = state.oneClick && !state.typeAsked && !state.ended && !state.captionsOnly
@@ -393,13 +412,22 @@ private fun CardV2Body(
                             Text(words, style = EchoV2.type.label, color = c.textSecondary)
                         }
                         if (earlier) {
+                            // As the desktop's, by the question each answered: its words over its latest answer.
                             older.forEach { o ->
-                                val words = CardV2.answerLines(o.text).joinToString(" ") { it.text }
-                                KeyedText(
-                                    keyed(words),
-                                    style = EchoV2.type.content(words, EchoV2.type.meta),
-                                    color = c.textSecondary
-                                )
+                                Column(
+                                    Modifier.padding(bottom = EchoTokens.Space.s8).testTag(CARD_V2_EARLIER_GROUP_TAG),
+                                    verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
+                                ) {
+                                    o.turnId?.let { state.turns[it] }?.let(CardV2::plainAnswer)?.takeIf { it.isNotBlank() }?.let { asked ->
+                                        Text(asked, style = EchoV2.type.content(asked, EchoV2.type.caption), color = c.textSecondary)
+                                    }
+                                    val words = CardV2.answerLines(o.text).joinToString(" ") { it.text }
+                                    KeyedText(
+                                        keyed(words),
+                                        style = EchoV2.type.content(words, EchoV2.type.meta),
+                                        color = c.textSecondary
+                                    )
+                                }
                             }
                         }
                     }
@@ -520,11 +548,22 @@ private fun Header(
     onMeetingType: (MeetingType) -> Unit,
     /** Screen help's switch for this call; null while its flag is off. */
     screenOn: Boolean? = null,
-    onScreenHelpSwitch: () -> Unit = {}
+    onScreenHelpSwitch: () -> Unit = {},
+    call: () -> CardCall? = { null }
 ) {
     val c = EchoV2.colors
     var menu by remember { mutableStateOf<String?>(null) }
     val title = stringResource(R.string.v2_assist_title)
+    // While a recording runs: its time, then who the call is with or its app (else the card's name), as the desktop's
+    // "● 5:55 · the call's name". Only a change of name draws the header again; the time draws on its own.
+    val res = LocalContext.current.resources
+    val recording by rememberUpdatedState(call)
+    val name by remember(state.ended, title, res) {
+        derivedStateOf {
+            if (state.ended) null else recording()?.let { CardV2.callName(it.who, it.source) { wire -> sourceName(res, wire) } ?: title }
+        }
+    }
+    val running = name != null
     // The switch shows its icon alone when its word would push the name out (large text, a narrow phone), when it would
     // stand taller than the header's row (Urdu's taller letters), and always for Urdu at large text: the name is never
     // cut to its first word, and the switch never reaches the card's top edge.
@@ -533,7 +572,11 @@ private fun Header(
     var width by remember { mutableIntStateOf(0) }
     val compact = share != null && (
         (rtl && com.echoledger.mobile.ui.v2.theme.largeText()) ||
-            headerTight(title, stringResource(if (share.hidden) R.string.share_private else R.string.share_visible), width)
+            headerTight(
+                if (running) CardV2.TIME_ROOM + name else title,
+                stringResource(if (share.hidden) R.string.share_private else R.string.share_visible),
+                width
+            )
         )
     Row(
         Modifier
@@ -546,14 +589,14 @@ private fun Header(
                 .size(EchoTokens.Component.statusDotSize)
                 .background(if (state.ended) c.borderStrong else c.success, CircleShape)
         )
-        // At large text the name may take a second line rather than lose its end.
-        Text(
-            title,
-            style = EchoV2.type.label,
-            color = c.textSecondary,
-            maxLines = if (com.echoledger.mobile.ui.v2.theme.largeText()) 2 else 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(start = EchoTokens.Space.s8).semantics { heading() }
+        SessionLine(
+            call.takeIf { running },
+            name ?: title,
+            Modifier
+                .weight(1f)
+                .padding(start = EchoTokens.Space.s8)
+                .semantics { heading() }
+                .testTag(CARD_V2_SESSION_TAG)
         )
         if (share != null) ShareCaptureButton(share, textStyle = EchoV2.type.caption, compact = compact)
         Box {
@@ -830,6 +873,32 @@ private fun ChipsAndHelp(modifier: Modifier, content: @Composable () -> Unit) {
             }
         }
     }
+}
+
+/**
+ * The header's name: while a recording runs its time first, as the desktop's "● 5:55 · the call's name", in one line
+ * that wraps as words do (at large text up to two lines rather than cut). The time is read here each second, so only
+ * this line draws again.
+ */
+@Composable
+private fun SessionLine(call: (() -> CardCall?)?, words: String, modifier: Modifier) {
+    val at = call?.invoke()
+    val line = buildAnnotatedString {
+        if (at != null) {
+            // Digits of one width, so the name doesn't move as the seconds go.
+            withStyle(SpanStyle(fontFamily = EchoV2.type.latin, fontFeatureSettings = "tnum")) { append(PillMachine.timer(at.elapsedMs)) }
+            append(CardV2.SEPARATOR)
+        }
+        append(EchoV2.type.latinRuns(words))
+    }
+    Text(
+        line,
+        style = EchoV2.type.label,
+        color = EchoV2.colors.textSecondary,
+        maxLines = if (com.echoledger.mobile.ui.v2.theme.largeText()) 2 else 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+    )
 }
 
 /**
@@ -1176,6 +1245,36 @@ object CardV2 {
     /** Screen help's first-time sheet was answered with Turn on on this phone (V23-28): it never shows again. */
     const val SCREEN_INTRO = "screen_help_intro"
 
+    /** Between the recording's time and the call's name in the header. */
+    const val SEPARATOR = " · "
+
+    /** The header's room for the time, measured once (not each second): the widest minutes and seconds. */
+    const val TIME_ROOM = "00:00$SEPARATOR"
+
+    /**
+     * The call's name in the header: who it is with, else its app ([appName] of its [source] wire), never "Other" or a
+     * voice note; null when the phone knows neither (the card's own name stays).
+     */
+    fun callName(who: String?, source: String?, appName: (String) -> String): String? {
+        who?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        val app = com.echoledger.mobile.core.SourceApp.from(source)
+        if (source == null || app == com.echoledger.mobile.core.SourceApp.OTHER || app == com.echoledger.mobile.core.SourceApp.VOICE_NOTE) {
+            return null
+        }
+        return appName(source)
+    }
+
+    /**
+     * Earlier answers by the question they answered (the desktop's `groupByTurn`), newest first, each question once with
+     * its latest answer: a rewrite (Shorter, More detail) stands for the answer it rewrote, and the question the card
+     * shows ([shownTurn]) has its answer there already. An answer to no known question stands on its own.
+     */
+    fun latestByTurn(older: List<Suggestion>, shownTurn: String?): List<Suggestion> {
+        val seen = mutableSetOf<String>()
+        shownTurn?.let { seen += it }
+        return older.filter { answer -> answer.turnId?.let { seen.add(it) } ?: true }
+    }
+
     /** Card v2's three styles, as the relay names them: Professional is the full answer. */
     val STYLES: List<Pair<HintLevel, Int>> = listOf(
         HintLevel.Natural to R.string.cv2_style_natural,
@@ -1269,6 +1368,8 @@ object CardV2 {
 
 /** Card v2, for tests. */
 const val CARD_V2_TAG = "assist-card-v2"
+const val CARD_V2_SESSION_TAG = "assist-card-v2-session"
+const val CARD_V2_EARLIER_GROUP_TAG = "assist-card-v2-earlier-group"
 const val CARD_V2_CHIPS_TAG = "assist-card-v2-chips"
 const val CARD_V2_PAUSED_TAG = "assist-card-v2-paused"
 const val CARD_V2_ANSWER_TAG = "assist-card-v2-answer"

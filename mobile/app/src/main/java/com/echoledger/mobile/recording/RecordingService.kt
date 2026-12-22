@@ -1939,7 +1939,9 @@ class RecordingService : LifecycleService() {
                 farSideSilentSeconds = session.farSideSeconds,
                 language = session.language,
                 waitingForAnswer = session.gate?.waiting == true,
-                bluetoothMic = session.bluetoothMic
+                bluetoothMic = session.bluetoothMic,
+                who = session.who,
+                source = session.sourceApp
             )
         }
     }

@@ -22,6 +22,7 @@ import com.echoledger.mobile.ui.v2.assist.AssistCard
 import com.echoledger.mobile.ui.v2.assist.AssistMessage
 import com.echoledger.mobile.ui.v2.assist.CARD_V2_CHIPS_TAG
 import com.echoledger.mobile.ui.v2.assist.CARD_V2_TAG
+import com.echoledger.mobile.ui.v2.assist.CardCall
 import com.echoledger.mobile.ui.v2.assist.CardState
 import com.echoledger.mobile.ui.v2.assist.EndStatus
 import com.echoledger.mobile.ui.v2.assist.LiveMode
@@ -102,12 +103,12 @@ class CardV2PartTwoShotsTest : ScreenTest() {
 
     private fun language(urdu: Boolean) = if (urdu) EchoLanguage.Urdu else EchoLanguage.English
 
-    private fun shots(name: String, state: CardState, urdu: Boolean, width: Int = 411) {
+    private fun shots(name: String, state: CardState, urdu: Boolean, width: Int = 411, call: CardCall? = null) {
         show {
             Box(Modifier.fillMaxSize().background(backdrop)) {
                 Box(Modifier.testTag("shot").widthIn(max = width.dp).fillMaxWidth().padding(12.dp)) {
                     EchoV2Theme(darkTheme = true, language = language(urdu)) {
-                        V2AssistCardV2(state, {}, {}, {}, {}, {}, share = ShareCapture(hidden = true) {})
+                        V2AssistCardV2(state, {}, {}, {}, {}, {}, share = ShareCapture(hidden = true) {}, call = { call })
                     }
                 }
             }
@@ -389,6 +390,39 @@ class CardV2PartTwoShotsTest : ScreenTest() {
             urdu = true,
             width = 360
         )
+    }
+
+    private fun bilal(urdu: Boolean) = CardCall(724_000, who = if (urdu) "بلال ٹریڈرز" else "Bilal Traders", source = "whatsapp")
+
+    /** A recording runs, on a small phone at 130 % and 200 %: the time and the name whole, the switch its icon where tight. */
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun recordingLargeText() {
+        RuntimeEnvironment.setFontScale(1.3f)
+        shots("recording-large-text", en(), urdu = false, width = 360, call = bilal(false))
+        compose.onNodeWithText("12:04 · Bilal Traders", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "ur-ldrtl-w360dp-h740dp-xhdpi")
+    fun recordingLargeTextUrdu() {
+        RuntimeEnvironment.setFontScale(1.3f)
+        shots("recording-large-text", ur(), urdu = true, width = 360, call = bilal(true))
+        compose.onNodeWithText("12:04 · بلال ٹریڈرز", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun recordingLargestText() {
+        RuntimeEnvironment.setFontScale(2f)
+        shots("recording-largest-text", en(), urdu = false, width = 360, call = bilal(false))
+    }
+
+    @Test
+    @Config(qualifiers = "ur-ldrtl-w360dp-h740dp-xhdpi")
+    fun recordingLargestTextUrdu() {
+        RuntimeEnvironment.setFontScale(2f)
+        shots("recording-largest-text", ur(), urdu = true, width = 360, call = bilal(true))
     }
 
     @Test

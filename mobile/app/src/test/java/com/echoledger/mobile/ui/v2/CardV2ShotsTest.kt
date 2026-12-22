@@ -27,6 +27,7 @@ import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.ui.v2.assist.AssistCard
 import com.echoledger.mobile.ui.v2.assist.AssistMessage
 import com.echoledger.mobile.ui.v2.assist.AssistStartUi
+import com.echoledger.mobile.ui.v2.assist.CardCall
 import com.echoledger.mobile.ui.v2.assist.CardState
 import com.echoledger.mobile.ui.v2.assist.EndStatus
 import com.echoledger.mobile.ui.v2.assist.LiveMode
@@ -48,8 +49,9 @@ import org.robolectric.annotation.GraphicsMode
  * Call Assistant's card v2 on the phone in pictures (docs/design/screens/phone/card-v2), at the S25's size, over a light
  * and a dark app, in English and in Urdu, as the live card draws it (with 👍, 👎 and Report under a finished answer): an
  * answer with its key words tinted and the three chips, its first use, the card waiting for a question, a mono
- * recording's line, an answer being written, the earlier answers open, ⋯'s menu, the report open, a problem's line, the
- * call ended, captions only; and the start screen Get help on this call opens, light and dark.
+ * recording's line, an answer being written, the earlier answers open (each question over its latest answer), ⋯'s menu,
+ * the report open, a problem's line, the call ended, captions only, the header while a recording runs (its time and who
+ * the call is with, or its app); and the start screen Get help on this call opens, light and dark.
  */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-420dpi")
@@ -60,6 +62,7 @@ class CardV2ShotsTest : ScreenTest() {
     private var language by mutableStateOf(EchoLanguage.English)
     private var helpLines by mutableStateOf(false)
     private var round by mutableIntStateOf(0)
+    private var call by mutableStateOf<CardCall?>(null)
 
     /** A question and its answer, in each language: what the other side asked, and the card's words for it. */
     private class Asked(val question: String, val answer: String)
@@ -120,6 +123,8 @@ class CardV2ShotsTest : ScreenTest() {
         firstTime: Boolean = false,
         screen: Boolean = false,
         open: ((Resources) -> Unit)? = null,
+        /** The recording under the card, if one runs. */
+        recording: (EchoLanguage) -> CardCall? = { null },
         state: (EchoLanguage) -> CardState
     ) {
         helpLines = firstTime
@@ -137,7 +142,8 @@ class CardV2ShotsTest : ScreenTest() {
                                 {},
                                 onFeedback = { AiFeedback.Outcome.Sent },
                                 share = ShareCapture(hidden = true) {},
-                                firstUse = helpLines
+                                firstUse = helpLines,
+                                call = { call }
                             )
                         }
                     }
@@ -148,6 +154,7 @@ class CardV2ShotsTest : ScreenTest() {
             for ((app, colour) in listOf("light-app" to Color(0xFFF4F4F2), "dark-app" to Color(0xFF141416))) {
                 language = l
                 card = state(l)
+                call = recording(l)
                 backdrop = colour
                 round++
                 compose.waitForIdle()
@@ -178,10 +185,47 @@ class CardV2ShotsTest : ScreenTest() {
     @Test
     fun writing() = shots("writing") { AssistCard.reduce(listOf(ready(), asked("t1", first.getValue(it).question), starts("g1", "t1"))) }
 
-    /** Two answers: the latest on the card, Earlier answers (1) open under it. */
+    /**
+     * Three questions, the first answered twice (its Shorter after it): the latest on the card, and Earlier answers (2)
+     * open under it, each question over its latest answer, the newest first.
+     */
     @Test
-    fun earlierAnswers() = shots("earlier", open = { tap(it.getString(R.string.cv2_earlier, 1)) }) {
-        answered(it, asked("t2", second.getValue(it).question), *answers("g2", "t2", second.getValue(it).answer).toTypedArray())
+    fun earlierAnswers() = shots("earlier", open = { tap(it.getString(R.string.cv2_earlier, 2)) }) {
+        val shorter = if (it ==
+            EchoLanguage.Urdu
+        ) {
+            "جی، ⟦4,200⟧ ساٹھ کارٹن پر، 45 دن کی ادائیگی کے ساتھ۔"
+        } else {
+            "Yes, ⟦4,200⟧ for sixty, at 45 days."
+        }
+        val third = if (it == EchoLanguage.Urdu) {
+            Asked("اور باقی کارٹن؟", "باقی ⟦تیس کارٹن⟧ اگلے ⟦پیر⟧ کو پہنچ جائیں گے۔")
+        } else {
+            Asked("And the rest of the order?", "The other ⟦thirty cartons⟧ follow on ⟦Monday⟧.")
+        }
+        answered(
+            it,
+            *(
+                listOf(
+                    AssistMessage.SuggestionStart("g1s", "t1", SuggestionKind.Shorter, false, "g1", LiveMode.Balanced, false),
+                    AssistMessage.Token("g1s", shorter),
+                    AssistMessage.SuggestionEnd("g1s", EndStatus.Done),
+                    asked("t2", second.getValue(it).question)
+                ) + answers("g2", "t2", second.getValue(it).answer) + asked("t3", third.question) + answers("g3", "t3", third.answer)
+                ).toTypedArray()
+        )
+    }
+
+    /** A recording runs: the header says its time and who the call is with ("● 12:04 · Bilal Traders"). */
+    @Test
+    fun recording() = shots("recording", recording = {
+        CardCall(724_000, who = if (it == EchoLanguage.Urdu) "بلال ٹریڈرز" else "Bilal Traders", source = "whatsapp")
+    }) { answered(it) }
+
+    /** No one known: the call's app after the time ("● 1:05 · WhatsApp"). */
+    @Test
+    fun recordingApp() = shots("recording-app", recording = { CardCall(65_000, source = "whatsapp") }) {
+        AssistCard.reduce(listOf(ready()))
     }
 
     /** ⋯ open on an answer: New answer, Answer style, Explain in, the copies, and the minutes left (the screen's top). */
