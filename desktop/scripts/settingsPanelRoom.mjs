@@ -110,10 +110,18 @@ const measure = (page, beside, lang) => page.evaluate(([beside, lang]) => {
   // A row's line under its name starts where the name starts (its own direction or not), and Urdu is spoken.
   const text = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
   const listRtl = getComputedStyle(panel).direction === "rtl";
-  for (const line of panel.querySelectorAll(".el-nav-item__sub")) {
+  // The line seen is drawn from its data-line (PlacePanels' Row): measured as words in its place, a copy of it with the
+  // words in it and nothing drawn.
+  for (const line of panel.querySelectorAll(".el-nav-item__line")) {
     const name = line.parentElement.querySelector(".el-nav-item__label");
-    const off = listRtl ? Math.abs(text(line).right - text(name).right) : Math.abs(text(line).left - text(name).left);
-    if (off > 2) problems.push(`"${line.textContent}" is not under "${name.textContent}" at its start (${Math.round(off)} px off)`);
+    const copy = line.cloneNode(false);
+    copy.removeAttribute("data-line");
+    copy.textContent = line.dataset.line;
+    line.replaceWith(copy);
+    const box = text(copy);
+    copy.replaceWith(line);
+    const off = listRtl ? Math.abs(box.right - text(name).right) : Math.abs(box.left - text(name).left);
+    if (off > 2) problems.push(`"${line.dataset.line}" is not under "${name.textContent}" at its start (${Math.round(off)} px off)`);
   }
   if (lang === "ur" && !/[\u0600-\u06FF]/.test(panel.querySelector(".el-panel__title")?.textContent ?? "")) problems.push("the list does not speak Urdu");
   if (lang === "ur" && !listRtl) problems.push("the list is not right to left");

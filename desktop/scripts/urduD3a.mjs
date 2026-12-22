@@ -27,7 +27,10 @@ const browser = await chromium.launch();
 await mkdir(out, { recursive: true });
 const problems = [];
 
-/** Opens the panel's group at `index` (the groups' order; Setup & health is one of them since DES-07, after Account & plan) and scrolls to `row`. */
+/**
+ * Opens the panel's group at `index` (the groups' order; Storage is one of them after Privacy & data, and Setup & health
+ * since DES-07, after Account & plan) and scrolls to `row`.
+ */
 const group = (index, row) => async (page) => {
   // Narrow, the rail opens the panel over the page (v21_panel_flyout); wide, it stays beside it.
   const rows = page.locator(".el-panel .el-nav-list .el-nav-item--row");
@@ -46,7 +49,7 @@ const SCENES = {
   home: { go: async () => undefined },
   recording: { go: group(0, '[data-setting="calls.skip_short"]'), title: "ریکارڈنگ" },
   privacy: { go: group(3, '[data-setting="storage.used"]'), title: "پرائیویسی اور ڈیٹا" },
-  plan: { go: group(6, '[data-testid="plan-usage"]'), title: "اکاؤنٹ اور پلان" },
+  plan: { go: group(7, '[data-testid="plan-usage"]'), title: "اکاؤنٹ اور پلان" },
 };
 
 try {
