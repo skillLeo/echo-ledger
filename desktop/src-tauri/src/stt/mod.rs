@@ -224,8 +224,9 @@ impl LiveCaptions {
         language: Option<String>,
     ) -> AppResult<Vec<(Channel, UnboundedSender<Vec<u8>>)>> {
         self.stop();
-        // Before the token is asked for: whether a Call Assistant session's names may be built into it.
-        let names = listens_for_terms(use_case).then(|| self.terms.listen());
+        // Before the token is asked for: whether a Call Assistant session's names may be built into it (the session
+        // beside this recording, `session_id`).
+        let names = listens_for_terms(use_case).then(|| self.terms.listen(session_id.as_deref()));
         let granted = grants_for(app, use_case, channels, session_id.as_deref(), language).await.map_err(|e| token_error(use_case, e))?;
         let provider = granted.provider.clone();
         let senders = {
@@ -262,8 +263,9 @@ impl LiveCaptions {
         hooks: RunHooks,
         recording: String,
     ) -> AppResult<Senders> {
-        // Before the token is asked for: whether a Call Assistant session's names may be built into it.
-        let names = listens_for_terms(use_case).then(|| self.terms.listen());
+        // Before the token is asked for: whether a Call Assistant session's names may be built into it (the session
+        // beside this recording, `session_id`).
+        let names = listens_for_terms(use_case).then(|| self.terms.listen(session_id.as_deref()));
         // The token is asked for as the run is reported (a practice's: `practice` with its session); a call's as its own.
         let (token_use_case, token_session) = reported_as(use_case, session_id.clone(), hooks.usage.as_ref());
         let granted = grants_for(app, &token_use_case, channels, token_session.as_deref(), language).await?;

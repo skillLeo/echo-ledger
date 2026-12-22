@@ -771,8 +771,6 @@ fn recording_over(app: &AppHandle, pill: PillAfter) {
         crate::overlay::set_pill_visible(app, false);
     }
     *state.recording_started_at.lock().unwrap() = None;
-    // A Call Assistant session's end the server never answered is this recording's to note, never the next one's.
-    state.live.terms.recording_ended();
 }
 
 /// What went wrong with a finished recording's capture: in its folder (`capture-notes.txt`, beside its audio) and for
@@ -3874,7 +3872,6 @@ mod pill_tests {
         assert!(!end[stop..close].contains("?;") && !end[stop..close].contains("return "), "nothing returns between the stop and the close");
         let over = body(code(), "fn recording_over(");
         assert!(over.contains("if pill == PillAfter::Close {\n        crate::overlay::set_pill_visible(app, false);"), "the pill closes here");
-        assert!(over.contains("state.live.terms.recording_ended();"), "a session end the server never answered is this recording's");
     }
 
     #[test]

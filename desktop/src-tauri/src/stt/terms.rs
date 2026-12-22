@@ -3,11 +3,16 @@
 //! recording's open AssemblyAI captions streams (the prep's key terms, and a line ends after at least 128 ms of silence)
 //! and a `restore` for when the session ends. [`AssistTerms`] keeps them and hands the frame to send to every captions
 //! socket that listens ([`AssistTerms::listen`], before its token is asked for); only a socket that runs on AssemblyAI
-//! sends it. A socket whose token was made while a session ran, which begins after its end, gets the restore at its
-//! start (the server built the names into that token); so does one asked for after the end until the server has
-//! answered that end (one it never answers is noted until the recording ends, as on the phone). A socket that begins while a session runs that brought no names yet asks the session for them
-//! ([`AskNames`]), so its restore is known however soon the session ends. Dictation and practice never listen, and a
-//! reply with no such block changes nothing.
+//! sends it.
+//! - A session's frames are the recording's beside it (its server session): only that recording's sockets hear them or
+//!   owe them, so the next recording's captions never send the last session's restore (as on the phone).
+//! - A socket whose token was made while a session ran, which begins after its end, gets the restore at its start (the
+//!   server built the names into that token); so does one asked for after the end until the server has answered that
+//!   end ([`AssistTerms::end_answered`]).
+//! - A socket that begins while its recording's session runs with no names here yet asks the session for them
+//!   ([`AskNames`]), so its restore is known however soon the session ends.
+//!
+//! Dictation and practice never listen, and a reply with no such block changes nothing.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -17,13 +22,15 @@ use tokio::sync::watch;
 /// The turn silence (ms) a Call Assistant's captions end a line after at least: fewer questions split in two.
 pub const ASSIST_TURN_SILENCE_MS: u64 = 128;
 
-/// A frame for the captions sockets: its text, and whether a socket that begins after it came sends it too (an
-/// `update` does, so a stream that opens during the session hears the names from its first words; a `restore` doesn't,
-/// a new socket's token having the plain terms already).
+/// A frame for the captions sockets of `recording` (the server session of the recording beside the Call Assistant
+/// session): its text, and whether a socket that begins after it came sends it too (an `update` does, so a stream that
+/// opens during the session hears the names from its first words; a `restore` doesn't, a new socket's token having the
+/// plain terms already).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TermsFrame {
     pub text: Arc<str>,
     pub on_begin: bool,
+    pub recording: Option<Arc<str>>,
 }
 
 /// Asks the server for the running session's names: a fresh session token (`POST …/token`), whose `captions` block goes
@@ -34,11 +41,13 @@ pub type AskNames = Arc<dyn Fn() + Send + Sync>;
 /// or it had none for this engine): the server's own 30 s for captions that are down.
 pub const ASK_AGAIN_AFTER: Duration = Duration::from_secs(30);
 
-/// What a captions socket listens to ([`AssistTerms::listen`], taken before its token is asked for): the frames as they
-/// come, and whether a session's names may be built into its token.
+/// What a captions socket of one recording listens to ([`AssistTerms::listen`], taken before its token is asked for):
+/// that recording's frames as they come, and whether a session's names may be built into its token.
 #[derive(Clone, Debug)]
 pub struct TermsListener {
     frames: watch::Receiver<Option<TermsFrame>>,
+    /// The recording's server session the socket's token is for.
+    recording: Option<Arc<str>>,
     /// A session's names were on when the socket's token was asked for (its update out, or its end not yet answered by
     /// the server): the server may have built them into the token, so the socket still gets the restore at its start.
     named: bool,
@@ -52,25 +61,34 @@ impl TermsListener {
         self.frames.same_channel(&other.frames)
     }
 
-    /// What the socket sends once it begins: a running session's update (a stream that opens while it runs), or the
-    /// restore of one that ran while its token was made (on when it was asked for, or come since) and ended before the
-    /// socket began. None when its token has the plain terms. A session that runs with no names yet is asked for them
-    /// ([`Self::ask_for_names`]).
+    /// Whether `frame` is for this socket's recording.
+    fn ours(&self, frame: &TermsFrame) -> bool {
+        frame.recording == self.recording
+    }
+
+    /// What the socket sends once it begins: its recording's running session's update (a stream that opens while it
+    /// runs), or the restore of one that ran while its token was made (on when it was asked for, or come since) and
+    /// ended before the socket began. None when its token has the plain terms. A session of its recording that runs
+    /// with no names yet is asked for them ([`Self::ask_for_names`]).
     pub fn at_begin(&mut self) -> Option<TermsFrame> {
         self.ask_for_names();
         let came = self.frames.has_changed().unwrap_or(false);
         let frame = self.frames.borrow_and_update().clone()?;
-        (frame.on_begin || self.named || came).then_some(frame)
+        (self.ours(&frame) && (frame.on_begin || self.named || came)).then_some(frame)
     }
 
-    /// The socket begins on AssemblyAI while a session runs that brought no names yet (it started with no recording
-    /// beside it, or before the server sent them): the socket's token may have them all the same, so the session is
-    /// asked for them now, and their restore puts the plain terms back at its end however soon it comes. Once per
-    /// [`ASK_AGAIN_AFTER`], outside the guard.
+    /// The socket begins on AssemblyAI while its recording's session runs with no names here yet (the server sent
+    /// none so far): the socket's token may have them all the same, so the session is asked for them now, and their
+    /// restore puts the plain terms back at its end however soon it comes. Once per [`ASK_AGAIN_AFTER`], outside the
+    /// guard; only a session that may bring names has a way to ask.
     fn ask_for_names(&self) {
         let ask = {
             let mut kept = lock(&self.kept);
-            if kept.session.is_none() || kept.restore.is_some() || kept.asked.is_some_and(|at| at.elapsed() < ASK_AGAIN_AFTER) {
+            if kept.session.is_none()
+                || kept.recording != self.recording
+                || kept.restore.is_some()
+                || kept.asked.is_some_and(|at| at.elapsed() < ASK_AGAIN_AFTER)
+            {
                 return;
             }
             kept.asked = Some(Instant::now());
@@ -81,10 +99,12 @@ impl TermsListener {
         }
     }
 
-    /// The next frame, as it changes: `Some` with it; `None` once nothing more can come.
+    /// The next frame of its recording, as it changes: `Some` with it (`Some(None)`: one for another recording, or
+    /// none); `None` once nothing more can come.
     pub async fn next(&mut self) -> Option<Option<TermsFrame>> {
         self.frames.changed().await.ok()?;
-        Some(self.frames.borrow_and_update().clone())
+        let frame = self.frames.borrow_and_update().clone();
+        Some(frame.filter(|f| self.ours(f)))
     }
 }
 
@@ -100,23 +120,26 @@ pub fn assemblyai_frames(captions: Option<&serde_json::Value>) -> Option<(String
     Some((update.to_string(), restore.to_string()))
 }
 
-/// The session whose names the captions hear, and the frame that puts them back.
+/// The session whose names the captions hear, the recording beside it, and the frame that puts them back.
 #[derive(Default)]
 struct Kept {
     session: Option<String>,
+    recording: Option<Arc<str>>,
     restore: Option<String>,
     /// How to ask the running session for its names, and when it last was.
     ask: Option<AskNames>,
     asked: Option<Instant>,
     /// A session that ended here whose end the server hasn't answered yet (or never could be told): until it has, it
-    /// may build the names into a captions token.
+    /// may build the names into a captions token of its recording.
     ending: Option<Ending>,
 }
 
-/// A session that ended here before the server answered its end: its id, and whether its restore went out.
+/// A session that ended here before the server answered its end: its id, its recording, and whether its restore went
+/// out.
 #[derive(Debug)]
 struct Ending {
     id: String,
+    recording: Option<Arc<str>>,
     restored: bool,
 }
 
@@ -124,6 +147,7 @@ impl std::fmt::Debug for Kept {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Kept")
             .field("session", &self.session)
+            .field("recording", &self.recording)
             .field("restore", &self.restore.is_some())
             .field("ask", &self.ask.is_some())
             .field("asked", &self.asked)
@@ -158,15 +182,17 @@ impl Default for AssistTerms {
 }
 
 impl AssistTerms {
-    /// A captions socket's view of the frames, taken before its token is asked for: the newest one, each new one as it
-    /// comes, and whether a session's names were on then (its update out, or its restore out but its end not yet
-    /// answered by the server).
-    pub fn listen(&self) -> TermsListener {
+    /// A captions socket's view of the frames of `recording` (the server session its token is asked for), taken before
+    /// its token is asked for: the newest one, each new one as it comes, and whether a session's names were on for
+    /// that recording then (its update out, or its restore out but its end not yet answered by the server).
+    pub fn listen(&self, recording: Option<&str>) -> TermsListener {
         let kept = self.kept();
         let frames = self.frame.subscribe();
-        let named = frames.borrow().as_ref().is_some_and(|f| f.on_begin) || kept.ending.as_ref().is_some_and(|e| e.restored);
+        let recording: Option<Arc<str>> = recording.map(Arc::from);
+        let named = frames.borrow().as_ref().is_some_and(|f| f.on_begin && f.recording == recording)
+            || kept.ending.as_ref().is_some_and(|e| e.restored && e.recording == recording);
         drop(kept);
-        TermsListener { frames, named, kept: self.kept.clone() }
+        TermsListener { frames, recording, named, kept: self.kept.clone() }
     }
 
     /// The frame the sockets have now.
@@ -174,16 +200,19 @@ impl AssistTerms {
         self.frame.borrow().clone()
     }
 
-    /// Call Assistant session `id` started beside the recording, its reply's `captions` block with it: the open
-    /// AssemblyAI streams hear its names now. An earlier session's names never outlive it here: with no block, its
-    /// restore goes instead. `ask` asks the session for its names when a socket begins before any came. True when a
-    /// frame went out.
-    pub fn session_started(&self, id: &str, captions: Option<&serde_json::Value>, ask: Option<AskNames>) -> bool {
+    /// Call Assistant session `id` started beside `recording` (its server session), its reply's `captions` block with
+    /// it: that recording's open AssemblyAI streams hear its names now. An earlier session's names never outlive it
+    /// here: with no block, its restore goes to its own recording's streams instead. `ask` asks
+    /// the session for its names when a socket of its recording begins before any came (None: it can't bring any).
+    /// True when a frame went out.
+    pub fn session_started(&self, id: &str, recording: Option<&str>, captions: Option<&serde_json::Value>, ask: Option<AskNames>) -> bool {
         let mut kept = self.kept();
-        let earlier = std::mem::replace(&mut *kept, Kept { session: Some(id.to_string()), ask, ..Kept::default() }).restore;
-        match assemblyai_frames(captions) {
+        let recording: Option<Arc<str>> = recording.map(Arc::from);
+        let earlier = std::mem::replace(&mut *kept, Kept { session: Some(id.to_string()), recording: recording.clone(), ask, ..Kept::default() });
+        let frames = assemblyai_frames(captions);
+        match frames {
             Some(frames) => self.apply(&mut kept, frames),
-            None => earlier.is_some_and(|restore| self.put_back(&kept, restore)),
+            None => earlier.restore.is_some_and(|restore| self.put_back(restore, earlier.recording)),
         }
     }
 
@@ -207,23 +236,25 @@ impl AssistTerms {
         self.apply(&mut kept, frames)
     }
 
-    /// Session `id` ended: the streams get the `restore` its replies brought (their plain terms and turn silence again),
-    /// and so does every socket asked for until the server has answered the end ([`Self::end_answered`]). Another
-    /// session's end, or one that brought none, sends nothing. True when a frame went out.
+    /// Session `id` ended: its recording's streams get the `restore` its replies brought (their plain terms and turn
+    /// silence again), and so does every socket of that recording asked for until the server has answered the end
+    /// ([`Self::end_answered`]). Another session's end, or one that brought none, sends nothing. True when a frame went
+    /// out.
     pub fn session_ended(&self, id: &str) -> bool {
         let mut kept = self.kept();
         if kept.session.as_deref() != Some(id) {
             return false;
         }
-        let restore = kept.restore.take();
-        *kept = Kept { ending: Some(Ending { id: id.to_string(), restored: restore.is_some() }), ..Kept::default() };
+        let (restore, recording) = (kept.restore.take(), kept.recording.take());
+        *kept = Kept { ending: Some(Ending { id: id.to_string(), recording: recording.clone(), restored: restore.is_some() }), ..Kept::default() };
         let Some(restore) = restore else { return false };
-        self.put_back(&kept, restore)
+        self.put_back(restore, recording)
     }
 
     /// The server answered session `id`'s end (or had ended it already): from now on it builds no names into a captions
     /// token, so a socket asked for later has nothing to put back. An end it never answered (no connection, a session
-    /// taken over elsewhere) keeps the restore for every new socket until the recording ends or the next session starts.
+    /// taken over elsewhere) keeps the restore for its recording's new sockets until the next session starts; another
+    /// recording's never hear of it.
     pub fn end_answered(&self, id: &str) {
         let mut kept = self.kept();
         if kept.ending.as_ref().is_some_and(|e| e.id == id) {
@@ -231,31 +262,22 @@ impl AssistTerms {
         }
     }
 
-    /// The recording ended: a session end the server never answered is noted no more. The next recording's captions
-    /// tokens are its own, never built with that session's names, and its restore (that recording's terms) isn't theirs.
-    pub fn recording_ended(&self) {
-        self.kept().ending = None;
-    }
-
     /// Names a socket asked for ([`TermsListener::at_begin`]) that came after session `id` ended here with none to put
-    /// back, its end not yet answered by the server: that socket may have them in its token, so their restore goes now.
-    /// Under the `kept` guard.
+    /// back, its end not yet answered by the server: that socket may have them in its token, so their restore goes to
+    /// its recording now. Under the `kept` guard.
     fn restore_late(&self, kept: &mut Kept, id: &str, captions: Option<&serde_json::Value>) -> bool {
-        if !kept.ending.as_ref().is_some_and(|e| e.id == id && !e.restored) {
-            return false;
-        }
+        let Some(ending) = kept.ending.as_mut().filter(|e| e.id == id && !e.restored) else { return false };
         let Some((_, restore)) = assemblyai_frames(captions) else { return false };
-        if let Some(ending) = kept.ending.as_mut() {
-            ending.restored = true;
-        }
-        self.put_back(kept, restore)
+        ending.restored = true;
+        let recording = ending.recording.clone();
+        self.put_back(restore, recording)
     }
 
-    /// Sends a reply's `update` (its `frames`) when it differs from what the sockets have, keeping its `restore`; under
-    /// the `kept` guard.
+    /// Sends a reply's `update` (its `frames`) to the session's recording when it differs from what the sockets have,
+    /// keeping its `restore`; under the `kept` guard.
     fn apply(&self, kept: &mut Kept, (update, restore): (String, String)) -> bool {
         kept.restore = Some(restore);
-        let next = TermsFrame { text: update.into(), on_begin: true };
+        let next = TermsFrame { text: update.into(), on_begin: true, recording: kept.recording.clone() };
         self.frame.send_if_modified(|now| {
             if now.as_ref() == Some(&next) {
                 return false;
@@ -265,9 +287,10 @@ impl AssistTerms {
         })
     }
 
-    /// Sends `restore` to the sockets; under the `kept` guard (`_kept`), so no session's update can follow it unseen.
-    fn put_back(&self, _kept: &Kept, restore: String) -> bool {
-        self.frame.send_replace(Some(TermsFrame { text: restore.into(), on_begin: false }));
+    /// Sends `restore` to `recording`'s sockets; only under the `kept` guard, so no session's update can follow it
+    /// unseen.
+    fn put_back(&self, restore: String, recording: Option<Arc<str>>) -> bool {
+        self.frame.send_replace(Some(TermsFrame { text: restore.into(), on_begin: false, recording }));
         true
     }
 
@@ -280,6 +303,10 @@ impl AssistTerms {
 mod tests {
     use super::*;
     use serde_json::{Value, json};
+
+    /// The recording beside the sessions (its server session), and the next one.
+    const R1: Option<&str> = Some("rec-1");
+    const R2: Option<&str> = Some("rec-2");
 
     fn captions() -> Value {
         json!({"keyterms": ["Mehran Foods", "Sara Khan"],
@@ -320,12 +347,12 @@ mod tests {
     #[test]
     fn a_session_s_names_go_at_its_start_and_its_restore_at_its_end() {
         let terms = AssistTerms::default();
-        let mut socket = terms.listen();
+        let mut socket = terms.listen(R1);
         // No captions block: nothing, and its end sends nothing either.
-        assert!(!terms.session_started("s0", None, None));
+        assert!(!terms.session_started("s0", R1, None, None));
         assert!(!terms.session_ended("s0"));
         assert!(!socket.frames.has_changed().unwrap());
-        assert!(terms.session_started("s1", Some(&captions()), None));
+        assert!(terms.session_started("s1", R1, Some(&captions()), None));
         assert!(socket.frames.has_changed().unwrap());
         let update = socket.frames.borrow_and_update().clone().unwrap();
         assert!(update.on_begin, "a stream that opens during the session hears them too");
@@ -345,9 +372,9 @@ mod tests {
         assert!(!terms.session_ended("s1"), "once");
         assert!(!terms.session_refreshed("s1", Some(&more)), "a refresh answered after the end");
         // A session whose end never came here: the next one's names replace its own, or with none, its restore goes.
-        assert!(terms.session_started("s3", Some(&more), None));
-        assert!(terms.session_started("s4", None, None));
-        assert_eq!(terms.frame().unwrap(), TermsFrame { text: assemblyai_frames(Some(&more)).unwrap().1.into(), on_begin: false });
+        assert!(terms.session_started("s3", R1, Some(&more), None));
+        assert!(terms.session_started("s4", R1, None, None));
+        assert_eq!(terms.frame().unwrap(), TermsFrame { text: assemblyai_frames(Some(&more)).unwrap().1.into(), on_begin: false, recording: R1.map(Arc::from) });
         assert!(!terms.session_ended("s3"), "s3 is over");
         assert!(!terms.session_ended("s4"), "s4 brought no names to put back");
     }
@@ -355,7 +382,7 @@ mod tests {
     #[test]
     fn an_end_that_lands_while_a_refresh_sends_still_puts_the_terms_back_last() {
         let terms = Arc::new(AssistTerms::default());
-        assert!(terms.session_started("s1", Some(&captions()), None));
+        assert!(terms.session_started("s1", R1, Some(&captions()), None));
         // The session's end comes between the refresh's check and its send.
         let ending = Arc::new(Mutex::new(None));
         let (ends, handle) = (terms.clone(), ending.clone());
@@ -377,50 +404,78 @@ mod tests {
     fn a_socket_whose_token_had_the_names_gets_the_restore_at_its_start_when_the_session_ended_before() {
         let terms = AssistTerms::default();
         // Asked for while the session ran, begun after its end: the restore.
-        assert!(terms.session_started("s1", Some(&captions()), None));
-        let mut during = terms.listen();
+        assert!(terms.session_started("s1", R1, Some(&captions()), None));
+        let mut during = terms.listen(R1);
         assert!(terms.session_ended("s1"));
         let restore = during.at_begin().expect("the restore");
         assert!(!restore.on_begin && sent(&restore.text)["min_turn_silence"] == 80);
         // Asked for after the end, before the server answered it: the server may still have built the names in.
-        assert_eq!(terms.listen().at_begin(), Some(restore.clone()));
+        assert_eq!(terms.listen(R1).at_begin(), Some(restore.clone()));
         terms.end_answered("s0");
-        assert_eq!(terms.listen().at_begin(), Some(restore), "another session's answer");
+        assert_eq!(terms.listen(R1).at_begin(), Some(restore), "another session's answer");
         // Asked for once the server answered the end: its token has the plain terms, nothing to send.
         terms.end_answered("s1");
-        assert_eq!(terms.listen().at_begin(), None);
+        assert_eq!(terms.listen(R1).at_begin(), None);
         // Asked for with no session, one that started and ended before it began: maybe in its token, so the restore.
-        let mut between = terms.listen();
-        assert!(terms.session_started("s2", Some(&captions()), None));
+        let mut between = terms.listen(R1);
+        assert!(terms.session_started("s2", R1, Some(&captions()), None));
         assert!(terms.session_ended("s2"));
         assert!(between.at_begin().is_some_and(|f| !f.on_begin));
         // Begun while a session runs: its update, whenever it was asked for.
-        let mut before = terms.listen();
-        assert!(terms.session_started("s3", Some(&captions()), None));
+        let mut before = terms.listen(R1);
+        assert!(terms.session_started("s3", R1, Some(&captions()), None));
         assert!(before.at_begin().is_some_and(|f| f.on_begin));
-        assert!(terms.listen().at_begin().is_some_and(|f| f.on_begin));
+        assert!(terms.listen(R1).at_begin().is_some_and(|f| f.on_begin));
     }
 
     #[test]
-    fn an_end_the_server_never_answered_keeps_the_restore_for_new_sockets_until_the_recording_ends_or_a_session_starts() {
+    fn a_session_s_frames_are_its_recording_s_only_whatever_the_order_of_their_ends() {
+        use std::sync::atomic::Ordering::SeqCst;
         let terms = AssistTerms::default();
-        assert!(terms.session_started("s1", Some(&captions()), None));
+        let mut own = terms.listen(R1);
+        let mut other = terms.listen(R2);
+        assert!(terms.session_started("s1", R1, Some(&captions()), None));
+        assert!(own.at_begin().is_some_and(|f| f.on_begin));
+        assert_eq!(other.at_begin(), None, "another recording's socket never hears its names");
+        // The real order: the recording stops first, then the session ends, its end never answered (no connection).
+        assert!(terms.session_ended("s1"));
+        // The next recording's socket: nothing, its own project terms stay.
+        assert_eq!(terms.listen(R2).at_begin(), None);
+        // The ended session's recording still owes its sockets the restore (asked for before the answer).
+        assert!(terms.listen(R1).at_begin().is_some_and(|f| !f.on_begin && f.recording.as_deref() == R1));
+        // Only a socket of the session's own recording asks it for names.
+        let (ask, asked) = counting();
+        assert!(!terms.session_started("s2", R2, Some(&json!({"keyterms": [], "assemblyai": null})), Some(ask)));
+        terms.listen(R1).at_begin();
+        assert_eq!(asked.load(SeqCst), 0, "another recording's socket asks nothing");
+        terms.listen(R2).at_begin();
+        assert_eq!(asked.load(SeqCst), 1);
+        // A session whose end never came here, the next one on a new recording with no names: the old restore goes to
+        // the old recording's sockets, never to the new one's.
+        let terms = AssistTerms::default();
+        assert!(terms.session_started("s1", R1, Some(&captions()), None));
+        assert!(terms.session_started("s2", R2, None, None));
+        assert!(terms.frame().is_some_and(|f| !f.on_begin && f.recording.as_deref() == R1));
+        assert_eq!(terms.listen(R2).at_begin(), None);
+    }
+
+    #[test]
+    fn an_end_the_server_never_answered_keeps_the_restore_for_its_recording_s_new_sockets_until_a_session_starts() {
+        let terms = AssistTerms::default();
+        assert!(terms.session_started("s1", R1, Some(&captions()), None));
         assert!(terms.session_ended("s1"));
         // No connection: the server ends it by its own time, building the names in until then.
         for _ in 0..3 {
-            assert!(terms.listen().at_begin().is_some_and(|f| !f.on_begin && sent(&f.text)["min_turn_silence"] == 80));
+            assert!(terms.listen(R1).at_begin().is_some_and(|f| !f.on_begin && sent(&f.text)["min_turn_silence"] == 80));
         }
-        // The recording ends: the next one's sockets never get this recording's terms.
-        terms.recording_ended();
-        assert_eq!(terms.listen().at_begin(), None);
-        assert!(terms.session_started("s1", Some(&captions()), None));
-        assert!(terms.session_ended("s1"));
+        // The next recording's sockets never get this recording's terms.
+        assert_eq!(terms.listen(R2).at_begin(), None);
         // The next session's start is the server's word that s1 is over: its names, or nothing to put back.
-        assert!(!terms.session_started("s2", None, None));
-        assert_eq!(terms.listen().at_begin(), None);
+        assert!(!terms.session_started("s2", R1, None, None));
+        assert_eq!(terms.listen(R1).at_begin(), None);
         // A session that ended with no names to put back keeps nothing for new sockets either.
         assert!(!terms.session_ended("s2"));
-        assert_eq!(terms.listen().at_begin(), None);
+        assert_eq!(terms.listen(R1).at_begin(), None);
     }
 
     /// An [`AskNames`] that counts how often it was asked.
@@ -438,33 +493,33 @@ mod tests {
         let terms = AssistTerms::default();
         // No session, or one that brought its names: nothing to ask.
         let (ask, asked) = counting();
-        assert_eq!(terms.listen().at_begin(), None);
-        assert!(terms.session_started("s0", Some(&captions()), Some(ask)));
-        assert!(terms.listen().at_begin().is_some());
+        assert_eq!(terms.listen(R1).at_begin(), None);
+        assert!(terms.session_started("s0", R1, Some(&captions()), Some(ask)));
+        assert!(terms.listen(R1).at_begin().is_some());
         assert_eq!(asked.load(SeqCst), 0);
         // A session with none yet (it started with no recording beside it): the first socket to begin asks.
         let (ask, asked) = counting();
-        assert!(terms.session_started("s1", None, Some(ask)), "s0's restore");
-        let mut first = terms.listen();
+        assert!(terms.session_started("s1", R1, None, Some(ask)), "s0's restore");
+        let mut first = terms.listen(R1);
         assert_eq!(first.at_begin(), None);
         assert_eq!(asked.load(SeqCst), 1);
         // The other channel's socket, a moment later: the question is already out.
-        assert_eq!(terms.listen().at_begin(), None);
+        assert_eq!(terms.listen(R1).at_begin(), None);
         assert_eq!(asked.load(SeqCst), 1);
         // Asked again once the wait has passed with no answer.
         lock(&terms.kept).asked = Some(Instant::now() - ASK_AGAIN_AFTER);
-        terms.listen().at_begin();
+        terms.listen(R1).at_begin();
         assert_eq!(asked.load(SeqCst), 2);
         // The answer: the names go to the open sockets, a socket that begins now sends them, and asks nothing.
         assert!(terms.session_refreshed("s1", Some(&captions())));
         assert!(first.frames.has_changed().unwrap());
-        assert!(terms.listen().at_begin().is_some_and(|f| f.on_begin));
+        assert!(terms.listen(R1).at_begin().is_some_and(|f| f.on_begin));
         assert_eq!(asked.load(SeqCst), 2);
         // However soon it ends, its restore is known.
         assert!(terms.session_ended("s1"));
         assert!(terms.frame().is_some_and(|f| !f.on_begin && sent(&f.text)["min_turn_silence"] == 80));
         // After the end nothing asks.
-        terms.listen().at_begin();
+        terms.listen(R1).at_begin();
         assert_eq!(asked.load(SeqCst), 2);
     }
 
@@ -472,12 +527,12 @@ mod tests {
     fn names_that_come_after_the_session_ended_with_none_still_put_the_plain_terms_back() {
         let terms = AssistTerms::default();
         let (ask, _) = counting();
-        assert!(!terms.session_started("s1", None, Some(ask)));
-        let mut socket = terms.listen();
+        assert!(!terms.session_started("s1", R1, None, Some(ask)));
+        let mut socket = terms.listen(R1);
         assert_eq!(socket.at_begin(), None);
         // It ends before the answer: nothing to put back yet.
         assert!(!terms.session_ended("s1"));
-        assert_eq!(terms.listen().at_begin(), None);
+        assert_eq!(terms.listen(R1).at_begin(), None);
         // The answer that was on its way: only the restore goes (the session is over), once.
         assert!(!terms.session_refreshed("s2", Some(&captions())), "another session's");
         assert!(terms.session_refreshed("s1", Some(&captions())));
@@ -486,9 +541,9 @@ mod tests {
         assert_eq!(socket.at_begin(), Some(restore.clone()), "the socket that began with the names");
         assert!(!terms.session_refreshed("s1", Some(&captions())), "once");
         // Until the server answers the end, a new socket gets it too.
-        assert_eq!(terms.listen().at_begin(), Some(restore));
+        assert_eq!(terms.listen(R1).at_begin(), Some(restore));
         terms.end_answered("s1");
-        assert_eq!(terms.listen().at_begin(), None);
+        assert_eq!(terms.listen(R1).at_begin(), None);
         // An answer after the server answered the end changes nothing.
         assert!(!terms.session_refreshed("s1", Some(&captions())));
     }

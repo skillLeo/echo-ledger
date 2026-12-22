@@ -205,10 +205,18 @@ fn end_answered(app: &AppHandle, id: &str, result: &AppResult<()>) {
     }
 }
 
+/// Whether a captions stream may ask the session `answer` started for its names (pure): only one beside a recording
+/// (its start's `captions` an object; one that can never bring names never asks, each ask being a whole token with a
+/// new speech key), and only on the relay (in HTTP mode a token's `http` block is the connection's own, its address and
+/// mode, which only its own refresh takes).
+pub fn asks_for_names(answer: &AssistStartAnswer) -> bool {
+    answer.captions.as_ref().is_some_and(|captions| captions.is_object()) && !session::uses_http(answer)
+}
+
 /// Asks session `id` for its names for the recording's captions (V23-32): a fresh session token, whose plan goes to
-/// `on_plan` and whose `captions` block to `on_captions`, in the background. A captions stream that begins on
-/// AssemblyAI before the session brought any (it started with no recording beside it) asks, so the restore is known
-/// however soon the session ends.
+/// `on_plan` and whose `captions` block to `on_captions`, in the background. A captions stream of its recording that
+/// begins on AssemblyAI before the session brought any asks ([`asks_for_names`]), so the restore is known however soon
+/// the session ends.
 fn names_asker(app: &AppHandle, id: &str, on_plan: session::OnPlan, on_captions: session::OnCaptions) -> crate::stt::terms::AskNames {
     let (app, id) = (app.clone(), id.to_string());
     Arc::new(move || {
@@ -1071,7 +1079,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     let on_captions: session::OnCaptions = Arc::new(move |captions| {
         terms_app.state::<crate::AppState>().live.terms.session_refreshed(&terms_id, captions);
     });
-    let ask_names = names_asker(app, &answer.session.id, on_plan.clone(), on_captions.clone());
+    let ask_names = asks_for_names(&answer).then(|| names_asker(app, &answer.session.id, on_plan.clone(), on_captions.clone()));
     let handle = session::connect(api, &answer, pins, on_plan, on_captions, move |event| {
         let mut early = events.lock().unwrap_or_else(|p| p.into_inner());
         match early.id.clone() {
@@ -1114,9 +1122,10 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     handle.send(ClientMessage::ContextUpdate(Box::new(ContextUpdate { settings: Some(for_relay(&settings, false, false)), ..context })));
     // The recording's open AssemblyAI captions hear the prep's names from now on (V23-32: the start's `captions`; a
     // practice has none). Before the session is registered, so however soon it ends, its end puts them back
-    // ([`release_stream`]). A captions stream that begins before any names came asks the session for them.
+    // ([`release_stream`]). They are the recording's beside it: only its captions hear them or owe its restore. A
+    // captions stream of it that begins before any names came asks the session for them.
     if !practice {
-        state.live.terms.session_started(&started.session_id, answer.captions.as_ref(), Some(ask_names));
+        state.live.terms.session_started(&started.session_id, request.recording_session_id.as_deref(), answer.captions.as_ref(), ask_names);
     }
     state.assist.begin(Running {
         id: started.session_id.clone(),
@@ -3242,7 +3251,7 @@ mod tests {
         // every way a session ends gives the captions their own terms back.
         let live = include_str!("live.rs");
         let live = &live[..live.find("#[cfg(test)]").unwrap()];
-        let named = live.find("state.live.terms.session_started(&started.session_id, answer.captions.as_ref(), Some(ask_names));").expect("at the start");
+        let named = live.find("state.live.terms.session_started(&started.session_id, request.recording_session_id.as_deref(), answer.captions.as_ref(), ask_names);").expect("at the start");
         assert!(live[..named].ends_with("if !practice {\n        ") && named < live.find("state.assist.begin(Running {").unwrap(), "before the session can end");
         assert!(live.contains("terms_app.state::<crate::AppState>().live.terms.session_refreshed(&terms_id, captions);"));
         let release = &live[live.find("fn release_stream(app: &AppHandle, id: &str) {").unwrap()..];
@@ -3276,7 +3285,24 @@ mod tests {
         let ask = &live[live.find("fn names_asker(").unwrap()..];
         let ask = &ask[..ask.find("\n}\n").unwrap()];
         assert!(ask.contains("api.assist_token(&id).await") && ask.contains("on_captions(answer.captions.as_ref());"));
-        assert!(live.contains("let ask_names = names_asker(app, &answer.session.id, on_plan.clone(), on_captions.clone());"));
+        assert!(live.contains("let ask_names = asks_for_names(&answer).then(|| names_asker(app, &answer.session.id, on_plan.clone(), on_captions.clone()));"));
+    }
+
+    #[test]
+    fn only_a_session_beside_a_recording_on_the_relay_may_be_asked_for_its_names() {
+        let answer = |captions: serde_json::Value, transport: &str| -> AssistStartAnswer {
+            let mut answer = serde_json::json!({"session": {"id": "s1", "status": "live", "mode": "balanced"}, "transport": transport, "captions": captions});
+            if transport == "http" {
+                answer["http"] = serde_json::json!({"live_url": "https://ledger.example.com/api/assist/sessions/s1/live",
+                    "ready": {"protocol": 1, "session_id": "s1", "mode": "balanced", "requested_mode": "balanced", "allowed_modes": ["balanced"],
+                              "resumed": false, "practice": false, "limits": {"max_message_bytes": 2097152, "max_turn_chars": 4000, "messages_per_second": 10}}});
+            }
+            serde_json::from_value(answer).expect("an answer")
+        };
+        let beside = serde_json::json!({"keyterms": ["Mehran Foods"], "assemblyai": null});
+        assert!(asks_for_names(&answer(beside.clone(), "relay")), "a recording beside it, no AssemblyAI names yet");
+        assert!(!asks_for_names(&answer(serde_json::Value::Null, "relay")), "no recording beside it: it can never bring names");
+        assert!(!asks_for_names(&answer(beside, "http")), "HTTP mode: a token's http block is the connection's own");
     }
 
     fn utc(text: &str) -> DateTime<Utc> {
