@@ -53,9 +53,11 @@ const search = (word) => async (page) => {
 const SCENES = {
   calls: { go: group(0, '[data-setting="calls.after"]'), title: "ریکارڈنگ" },
   why: { go: group(0, '[data-testid="why-not-recorded"]'), title: "ریکارڈنگ" },
-  share: { go: group(2, '[data-setting="share_privacy.main"]'), title: "لائیو اور اوورلے" },
-  plan: { go: group(6, '[data-testid="meter-monthly_minutes"]'), title: "اکاؤنٹ اور پلان" },
-  keys: { go: group(8, '[data-setting="shortcuts.app"]'), title: "شارٹ کٹس اور اسٹارٹ اپ" },
+  // The launch's names (LAUNCH_FLAGS has ca_names): Live & overlays is Tools & overlays, as the side bar's Tools.
+  share: { go: group(2, '[data-setting="share_privacy.main"]'), title: "ٹولز اور اوورلے" },
+  // Storage has its own group (after Privacy & data), so Account & plan is the 8th and Shortcuts the 10th.
+  plan: { go: group(7, '[data-testid="meter-monthly_minutes"]'), title: "اکاؤنٹ اور پلان" },
+  keys: { go: group(9, '[data-setting="shortcuts.app"]'), title: "شارٹ کٹس اور اسٹارٹ اپ" },
 };
 
 try {
