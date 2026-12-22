@@ -562,14 +562,14 @@ starts, never to one already running.
   out (its longest length and 5 minutes); the computer app asks again by itself. Each live session is also given
   at most what the person has left this month (minutes, or Practice's budget for a practice) and what the server's
   monthly limit has left, plus 5 minutes, never more than 3 hours: AssemblyAI ends it there.
-- **Count a live session that never sends its usage at its full length** (same section, on by default): a live session
+- **Count a live session that never sends its usage at its full length** (same section, off by default): a live session
   whose app never reported how long it streamed counts, 30 minutes after it ran out, as the longest it could have lasted
   (Usage shows it as "unreported session"; a Live Translate key counts at most its 10 minutes). When the app's report
   comes later, only what goes beyond that is added. A later report from the same device for the same kind of session
   clears the older ones that never streamed. Today's apps send no report when a start was stopped before it connected,
   or when the provider could not be reached; such a start counts at its full length unless the same device streams
-  again within about three hours. If people see minutes they did not use, turn this off: those sessions then count
-  nothing, and turning it on again does not count the ones in between.
+  again within about three hours, so it stays off until the apps report such starts. While it is off those sessions
+  count nothing, and turning it on later does not count the ones in between.
 - **Views budget per workspace (US$ a month)** (Settings → Recording → Engine per language, beside Show as; US$15 by
   default, empty for none): a workspace's views stop for the month when they cost this much. People see "This month's
   views are used up for this workspace. They start again next month; the transcript is here in its own words."

@@ -252,7 +252,7 @@ class Settings extends Page
             'ai_stop_percent' => is_int($aiStop) && $aiStop >= 1 && $aiStop <= 100 ? $aiStop : 90,
             'open_live_sessions' => is_numeric($all[SttGrants::SETTING] ?? null)
                 ? max(SttGrants::MIN_OPEN, min(SttGrants::MAX_OPEN, (int) $all[SttGrants::SETTING])) : SttGrants::DEFAULT_OPEN,
-            'charge_unreported' => (bool) ($all[SttGrants::CHARGE_SETTING] ?? true),
+            'charge_unreported' => (bool) ($all[SttGrants::CHARGE_SETTING] ?? false),
         ];
         $stored = is_array($all['budget.prices'] ?? null) ? $all['budget.prices'] : [];
         foreach (self::priceFields() as $field => [$provider, $useCase]) {
@@ -555,7 +555,7 @@ class Settings extends Page
                                 ->integer()->minValue(SttGrants::MIN_OPEN)->maxValue(SttGrants::MAX_OPEN)->default(SttGrants::DEFAULT_OPEN)->required()
                                 ->helperText('Captions, dictation and Live Translate one person may have started whose usage has not come yet. One more waits until one ends. Default 6.'),
                             Toggle::make('charge_unreported')->label('Count a live session that never sends its usage at its full length')->columnSpanFull()
-                                ->helperText('On: once such a session has run out, it counts as the longest it could last (at most 3 hours, or what was left that month; a Live Translate key at most 10 minutes). Off: only the usage the apps send counts.'),
+                                ->helperText('On: once such a session has run out, it counts as the longest it could last (at most 3 hours, or what was left that month; a Live Translate key at most 10 minutes). Off (the default): only the usage the apps send counts. Today\'s apps send nothing for a session that never connected, so leave it off until they do.'),
                             Section::make('Prices (US$ per audio hour per channel)')
                                 ->description('Defaults follow the providers\' list prices. Edit them when you change model or plan.')
                                 ->collapsible()->collapsed()->columns(2)->columnSpanFull()
@@ -956,7 +956,7 @@ class Settings extends Page
             'budget.ai_stop_percent' => filled($state['ai_stop_percent'] ?? null) ? max(1, min(100, (int) $state['ai_stop_percent'])) : 90,
             SttGrants::SETTING => filled($state['open_live_sessions'] ?? null)
                 ? max(SttGrants::MIN_OPEN, min(SttGrants::MAX_OPEN, (int) $state['open_live_sessions'])) : SttGrants::DEFAULT_OPEN,
-            SttGrants::CHARGE_SETTING => (bool) ($state['charge_unreported'] ?? true),
+            SttGrants::CHARGE_SETTING => (bool) ($state['charge_unreported'] ?? false),
             'budget.prices' => self::pricesFromState($state),
             'markers.tags' => SessionMarkers::presets($state['marker_tags'] ?? []),
             'live_translate.game_target' => array_key_exists($state['live_translate_game_target'] ?? '', self::LIVE_TRANSLATE_LANGUAGES) ? $state['live_translate_game_target'] : 'en',

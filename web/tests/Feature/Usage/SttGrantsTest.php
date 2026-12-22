@@ -191,7 +191,20 @@ describe('grants with no report yet', function () {
     });
 });
 
+it('counts no grant whose report never came by default, as today\'s apps send no report for a session that never connected', function () {
+    $this->freezeTime();
+    sgDictation($this)->assertOk();
+    $this->travel(4)->hours();
+
+    expect(app(SttGrants::class)->chargesUnreported())->toBeFalse();
+    $this->artisan('stt:charge-unreported')->assertSuccessful()->expectsOutput('0 live sessions counted at their full length.');
+    expect(UsageLedgerEntry::query()->count())->toBe(0);
+});
+
 describe('the charge of a grant whose report never came', function () {
+    // Off by default (today's apps send no report for a session that never connected); these are with it turned on.
+    beforeEach(fn () => app(SettingsRepository::class)->set(SttGrants::CHARGE_SETTING, true));
+
     it('counts it at its full length once it ran out, in the month it was given, once', function () {
         $this->freezeTime();
         $minted = now()->toImmutable();
@@ -329,6 +342,7 @@ describe('Live Translate', function () {
     });
 
     it('counts a key no report came under at its lifetime, in Live Translate\'s own budget', function () {
+        app(SettingsRepository::class)->set(SttGrants::CHARGE_SETTING, true);
         $this->freezeTime();
         sgTranslate($this, 'watch')->assertOk();
         $key = sgGrants($this)->sole();
@@ -360,11 +374,14 @@ describe('Live Translate', function () {
     });
 });
 
-it('lets the admin set the live sessions one person may hold and turn the charge off', function () {
+it('lets the admin set the live sessions one person may hold and turn the charge on and off (off by default)', function () {
     $this->actingAs(Fx::superAdmin(), 'web');
     Filament::setCurrentPanel('app');
 
-    Livewire::test(Settings::class)->assertFormSet(['open_live_sessions' => 6, 'charge_unreported' => true])
+    Livewire::test(Settings::class)->assertFormSet(['open_live_sessions' => 6, 'charge_unreported' => false])
+        ->fillForm(['charge_unreported' => true])->call('save')->assertHasNoFormErrors();
+    expect(app(SttGrants::class)->chargesUnreported())->toBeTrue();
+    Livewire::test(Settings::class)->assertFormSet(['charge_unreported' => true])
         ->fillForm(['open_live_sessions' => 0])->call('save')->assertHasFormErrors(['open_live_sessions']);
     Livewire::test(Settings::class)->fillForm(['open_live_sessions' => 51])->call('save')->assertHasFormErrors(['open_live_sessions']);
     Livewire::test(Settings::class)->fillForm(['open_live_sessions' => 3, 'charge_unreported' => false])->call('save')->assertHasNoFormErrors();

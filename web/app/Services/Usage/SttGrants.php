@@ -99,10 +99,13 @@ final class SttGrants
         return is_numeric($value) ? max(self::MIN_OPEN, min(self::MAX_OPEN, (int) $value)) : self::DEFAULT_OPEN;
     }
 
-    /** streaming.charge_unreported: whether a grant no report came under is charged at its full length (on by default). */
+    /**
+     * streaming.charge_unreported: whether a grant no report came under is charged at its full length. Off by default:
+     * today's apps send no report for a session that never connected, which would count up to 3 hours of minutes.
+     */
     public function chargesUnreported(): bool
     {
-        return (bool) $this->settings->get(self::CHARGE_SETTING, true);
+        return (bool) $this->settings->get(self::CHARGE_SETTING, false);
     }
 
     /**
