@@ -154,14 +154,33 @@ pub fn cached(state: &crate::AppState) -> UiFlags {
 #[derive(Default)]
 pub struct Announced(Mutex<Option<UiFlags>>);
 
+/// A change of the announced flags: the flags now, and the ones announced before them (all off before the first).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Change {
+    pub now: UiFlags,
+    pub before: UiFlags,
+}
+
+impl Change {
+    /// `name` was on and is off with this change (a change of any other flag never says it).
+    pub fn turned_off(&self, name: &str) -> bool {
+        self.before.is_on(name) && !self.now.is_on(name)
+    }
+
+    /// `name` was off and is on with this change.
+    pub fn turned_on(&self, name: &str) -> bool {
+        !self.before.is_on(name) && self.now.is_on(name)
+    }
+}
+
 impl Announced {
-    /// The flags when they differ from the ones announced last (pure apart from remembering them); none the first
-    /// time when they are all off (nothing changed for the window, which starts with everything off).
-    pub fn changed(&self, now: UiFlags) -> Option<UiFlags> {
+    /// The flags when they differ from the ones announced last, with those (pure apart from remembering them); none the
+    /// first time when they are all off (nothing changed for the window, which starts with everything off).
+    pub fn changed(&self, now: UiFlags) -> Option<Change> {
         let mut last = self.0.lock().unwrap_or_else(|p| p.into_inner());
         let before = last.clone().unwrap_or_default();
         *last = Some(now.clone());
-        (before != now).then_some(now)
+        (before != now).then_some(Change { now, before })
     }
 }
 
@@ -172,13 +191,19 @@ pub fn announce(app: &AppHandle) {
     let flags = cached(&state);
     // `live_assist` turned off for this person: a session that runs ends.
     crate::assist::live::stop_unless_enabled(app, &flags);
-    if let Some(flags) = state.ui_announced.changed(flags) {
+    if let Some(change) = state.ui_announced.changed(flags) {
+        let flags = change.now.clone();
         // The main window's own title row on Windows follows its flag at once (wintitle.rs).
         crate::wintitle::follow(app, &flags);
         // CA-A4: every window's screen-share policy follows `ca_privacy_v2` at once.
         crate::privacy::flag_changed(app, flags.is_on("ca_privacy_v2"));
-        // V23-33: Show on my phone turned off during a call: the phone's view closes at once.
-        crate::assist::live::phone_flag_follow(app, flags.is_on(crate::assist::live::PHONE_FLAG));
+        // V23-33: Show on my phone turned off during a call closes the phone's view at once and tells the card; only
+        // that flag going from on to off does. Turned on again, a card opened after it follows its own flags.
+        if change.turned_off(crate::assist::live::PHONE_FLAG) {
+            crate::assist::live::phone_flag_turned_off(app);
+        } else if change.turned_on(crate::assist::live::PHONE_FLAG) {
+            crate::assist::live::phone_flag_turned_on(app);
+        }
         // CA-A1: the Jump List's Call Assistant follows `ca_names` (the tray and the Dock follow the status).
         crate::taskbar::jump_list_again(app);
         // Turned on: the scheduled preps get their arming timers.
@@ -253,9 +278,38 @@ mod tests {
         let announced = Announced::default();
         assert_eq!(announced.changed(UiFlags::default()), None, "all off at first: the window already has that");
         let on = UiFlags::read(Some(&json!({"ui_v2.home": true})), false);
-        assert_eq!(announced.changed(on.clone()), Some(on.clone()));
+        assert_eq!(announced.changed(on.clone()), Some(Change { now: on.clone(), before: UiFlags::default() }));
         assert_eq!(announced.changed(on.clone()), None, "said once");
         let classic = UiFlags::read(None, true);
-        assert_eq!(announced.changed(classic.clone()), Some(classic));
+        assert_eq!(announced.changed(classic.clone()), Some(Change { now: classic, before: on }));
+    }
+
+    #[test]
+    fn a_flag_turned_off_or_on_is_told_only_by_its_own_change() {
+        let phone = crate::assist::live::PHONE_FLAG;
+        let flags = |on: &[&str]| UiFlags::read(Some(&serde_json::Value::Object(on.iter().map(|n| ((*n).to_string(), json!(true))).collect())), false);
+        let announced = Announced::default();
+        // Off from the start: another flag changing says nothing about it (no companion_off kept for a later card).
+        let change = announced.changed(flags(&["ui_v2.home"])).unwrap();
+        assert!(!change.turned_off(phone) && !change.turned_on(phone));
+        let change = announced.changed(flags(&["ui_v2.home", "ca_privacy_v2"])).unwrap();
+        assert!(!change.turned_off(phone) && !change.turned_on(phone));
+        // Turned on, then another flag while it stays on, then turned off: each said once.
+        assert!(announced.changed(flags(&[phone])).unwrap().turned_on(phone));
+        let change = announced.changed(flags(&[phone, "ui_v2.home"])).unwrap();
+        assert!(!change.turned_off(phone) && !change.turned_on(phone));
+        let change = announced.changed(flags(&["ui_v2.home"])).unwrap();
+        assert!(change.turned_off(phone) && !change.turned_on(phone));
+        // Off again: changes of the others say nothing more.
+        let change = announced.changed(flags(&[])).unwrap();
+        assert!(!change.turned_off(phone) && !change.turned_on(phone));
+        assert_eq!(announced.changed(flags(&[])), None);
+        // The announce acts on the change alone, never on the flag being off.
+        let source = include_str!("ui_flags.rs");
+        let body = &source[source.find("pub fn announce(app: &AppHandle) {").unwrap()..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        assert!(body.contains("if change.turned_off(crate::assist::live::PHONE_FLAG) {\n            crate::assist::live::phone_flag_turned_off(app);"));
+        assert!(body.contains("} else if change.turned_on(crate::assist::live::PHONE_FLAG) {\n            crate::assist::live::phone_flag_turned_on(app);"));
+        assert!(!body.contains("flags.is_on(crate::assist::live::PHONE_FLAG)"));
     }
 }

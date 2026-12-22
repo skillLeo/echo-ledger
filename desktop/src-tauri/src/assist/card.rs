@@ -286,6 +286,12 @@ impl Card {
         }
     }
 
+    /// What was kept of one kind goes (`companion_off` once `ca_phone_view` is on again), so a later window never
+    /// hears it.
+    pub fn forget(&mut self, kind: &str) {
+        self.messages.retain(|m| m["type"] != kind);
+    }
+
     /// The suggestions that started and never ended (`suggestion_end`, `skip` or an `error` naming them) leave.
     fn drop_unfinished(&mut self) {
         let ended: HashSet<String> = self
@@ -721,6 +727,13 @@ mod tests {
         assert_eq!(snap.messages.iter().filter(|m| m["type"] == "companion_off").count(), 1);
         assert_eq!(snap.messages.iter().filter(|m| m["type"] == "companion").count(), 1);
         assert_eq!((snap.messages.len(), snap.messages[0]["type"].as_str()), (MAX_KEPT, Some("ready")));
+        // Turned on again: forgotten, so a card opened after it follows its own flags; the rest stays.
+        card.forget("companion_off");
+        let again = card.snapshot(now);
+        assert_eq!(again.messages.iter().filter(|m| m["type"] == "companion_off").count(), 0);
+        assert_eq!(again.messages.len(), MAX_KEPT - 1);
+        assert_eq!(again.messages[0]["type"], "ready");
+        assert_eq!(again.messages.iter().filter(|m| m["type"] == "companion").count(), 1);
     }
 
     #[test]
