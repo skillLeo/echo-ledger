@@ -236,14 +236,14 @@ class LaunchPhoneUiTest : ScreenTest() {
         assist = true
         compose.onNodeWithTag(COACH_TAG).assertExists()
         compose.onNodeWithText("Interview or important meeting coming up?").assertExists()
-        compose.onNode(hasText("Start Call Assistant") and hasClickAction()).performClick()
+        compose.onNode(hasText("Get help on this call") and hasClickAction()).performClick()
         assertEquals(listOf(LiveEntry.LiveAssist), opened)
 
         // The desktop's words, and one main button on the tab.
         compose.onNodeWithText(
             "Get ready for an interview or a client call. Get help while you talk, on a private card hidden from screen share."
         ).assertExists()
-        compose.onAllNodes(hasText("Start Call Assistant") and hasClickAction()).assertCountEquals(1)
+        compose.onAllNodes(hasText("Get help on this call") and hasClickAction()).assertCountEquals(1)
 
         // The recording notice is one switch with one line, on by default; turning it answers, and it stays on the tab.
         compose.onNodeWithTag(NOTICE_TAG).assertExists()

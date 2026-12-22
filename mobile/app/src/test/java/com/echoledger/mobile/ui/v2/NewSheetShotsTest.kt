@@ -44,7 +44,7 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * v2.1 UX-15 on the narrowest phone (360 dp), light and dark, English and Urdu, at the phone's text size and the
  * largest. After (after-*.png): the "New" sheet a long press on Record opens (actions only: Record now, the big one,
- * Voice note, Import audio, Start Call Assistant, Dictation, Translate a game or video); the Live tab with Auto-record
+ * Voice note, Import audio, Get help on this call, Dictation, Translate a game or video); the Live tab with Auto-record
  * calls and Game and Watch translate's state; and the "Tap to record · Hold for more" hint. Before (before-*.png, drawn
  * by this same test on 380b70f0): the Record sheet with its switch and statuses, and the Live tab without them.
  * Written to docs/design/screens/phone/new-sheet when recording, otherwise only drawn.

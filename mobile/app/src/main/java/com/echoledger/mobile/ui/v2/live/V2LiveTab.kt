@@ -167,7 +167,7 @@ fun V2LiveTab(
 
 /**
  * "Interview or important meeting coming up?": Call Assistant in the desktop's words (get ready, then help while you
- * talk), with the tab's one main button, Start Call Assistant.
+ * talk), with the tab's one main button, Get help on this call.
  */
 @Composable
 private fun CoachCard(onStart: () -> Unit) {
@@ -193,7 +193,8 @@ private fun CoachCard(onStart: () -> Unit) {
                 Text(stringResource(R.string.v2_coach_body), style = EchoV2.type.meta, color = c.textSecondary)
             }
         }
-        EchoButton(stringResource(R.string.v2_assist_start), onStart, Modifier.fillMaxWidth(), icon = EchoIcons.Assist)
+        // One name for the action everywhere (the hub, the notification, What's new): Get help on this call.
+        EchoButton(stringResource(R.string.ca_help_on_call), onStart, Modifier.fillMaxWidth(), icon = EchoIcons.Assist)
     }
 }
 

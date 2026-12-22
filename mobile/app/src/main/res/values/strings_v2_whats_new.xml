@@ -3,7 +3,7 @@
     <!-- What's New for v2.1: shown once after the update, only the lines true on this phone. Plain words, one line each. -->
     <string name="v2_wn_title">What\'s new in EchoLedger 2.1</string>
     <!-- First, while Call Assistant is on for the person. -->
-    <string name="v2_wn_call_assistant">Call Assistant: private answers on a card over your call. Start it from Assistant.</string>
+    <string name="v2_wn_call_assistant">Call Assistant: private answers on a card over your call. In a call, tap Get help on this call in Assistant.</string>
     <string name="v2_wn_after_call">After a call, a quiet notification with Transcribe and Delete, instead of the big card.</string>
     <string name="v2_wn_header">A smaller Library header with one search. Back from a recording, your place is kept.</string>
     <string name="v2_wn_record">Tap the record button to record now. Hold it for more.</string>

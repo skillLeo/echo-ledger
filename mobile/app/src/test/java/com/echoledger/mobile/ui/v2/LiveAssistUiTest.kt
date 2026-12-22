@@ -99,10 +99,10 @@ class LiveAssistUiTest {
         var on by mutableStateOf(false)
         val opened = mutableListOf<LiveEntry>()
         show { V2LiveTab(liveAssist = on, liveTranslate = true, onOpen = { opened += it }) }
-        compose.onNodeWithText("Start Call Assistant").assertDoesNotExist()
+        compose.onNodeWithText("Get help on this call").assertDoesNotExist()
         compose.onNodeWithText("Voice note").performClick()
         on = true
-        compose.onNodeWithText("Start Call Assistant").performClick()
+        compose.onNodeWithText("Get help on this call").performClick()
         assertEquals(listOf(LiveEntry.VoiceNote, LiveEntry.LiveAssist), opened)
     }
 
