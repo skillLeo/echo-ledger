@@ -112,13 +112,16 @@ can **Sign out everywhere**. A new device or a console sign-in from a new browse
 
 **Admin panel → Sign-up** (since v1.6 the one page for these; Settings → Privacy & security links there).
 Everyone signs up the same way: their email, a 6-digit code by email,
-their name and the Terms (no password needed; they can set one later with **Forgot password?**).
+their name and the Terms (no password needed; they can set one later with **Forgot password?**). A sign-up with Google
+passes the same checks below (who can sign up, the allowed domains, throwaway addresses, new accounts a day from one
+network) and counts towards them (since 2.2).
 
 - **Who can sign up:** On (anyone), Off (only people you add), or Invite only (an address with an invitation waiting;
   the code proves it is theirs).
 - **Allowed email domains:** empty for any address, or only these domains. Throwaway addresses (the list in
   `web/resources/data/disposable-email-domains.txt`, one domain a line) are always refused.
-- **New accounts a day from one network:** default 5.
+- **New accounts a day from one network:** default 5. A network is an IPv4 address, or an IPv6 address's /64 (a home
+  or a server may take a new IPv6 address inside its /64 for every request; since 2.2).
 - **Free Pro trial for 7 days** (since 2.2): on by default. Every new account's own workspace gets Pro for 7 days
   at sign-up, with no payment details. Once per person: an email address (its `+` part and a Gmail address's dots
   don't count) or Google account that had a trial gets none again, even after deleting the account (only a keyed
@@ -130,7 +133,7 @@ their name and the Terms (no password needed; they can set one later with **Forg
   trials; trials already running go on. The days and the plan are `site.trial` in `config/echoledger.php`.
   While the anti-bot check below is on, the trial starts only for sign-ups that passed it (the web sign-up page) or
   came through Google; a sign-up in the apps by email code starts on the plan above, without the trial (since 2.2).
-- **Free trials a day from one network** (since 2.2): default 3. Once that many trials started from one network,
+- **Free trials a day from one network** (since 2.2): default 3, counted as above. Once that many trials started from one network,
   its further sign-ups start on the plan above, without the trial, until a day has passed since the first of them.
 - **More university email domains** (since 2.2): the student offer (30% off Pro) takes addresses in the known
   academic zones (`.edu`, `.edu.pk`, `.ac.uk`, `.ac.jp` and about 40 more, `site.student_offer.academic_suffixes` in

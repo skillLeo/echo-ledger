@@ -11,6 +11,7 @@ use App\Filament\Pages\GetTheApps;
 use App\Http\Controllers\Controller;
 use App\Mail\SecurityChangeMail;
 use App\Models\User;
+use App\Services\Accounts\EmailCodes;
 use App\Services\Accounts\GoogleSignIn;
 use App\Services\Accounts\InviteLinks;
 use App\Services\Accounts\JoinSession;
@@ -136,6 +137,19 @@ final class GoogleController extends Controller
         if (! $signUp->allows($profile['email'])) {
             return $this->message('No account uses this address', 'Sign-up on this server is closed or by invitation. Ask the person who runs it to add you.');
         }
+        // Since the follow-up review, every other gate of the email sign-up, with its words: the allowed domains, no
+        // throwaway or reserved address, and the new accounts a day from one network (this one counts towards them).
+        $codes = app(EmailCodes::class);
+        try {
+            $codes->assertMaySignUp($profile['email']);
+            $codes->assertSignUpQuota($request->ip());
+        } catch (ApiError $e) {
+            return $this->message(match ($e->apiCode()) {
+                'sign_up_limit' => __('Too many new accounts today'),
+                'sign_up_closed' => 'No account uses this address',
+                default => __('This address cannot sign up here'),
+            }, __($e->getMessage()));
+        }
         try {
             $user = $signUp->create(['name' => $profile['name'], 'email' => $profile['email'], 'password' => Str::password(40), 'google_id' => $profile['id']], emailVerified: true, via: 'google', ip: $request->ip());
         } catch (ApiError $e) {
@@ -146,6 +160,7 @@ final class GoogleController extends Controller
                 default => 'This team is full',
             }, $e->getMessage());
         }
+        $codes->countSignUp($request->ip());
         if ($link !== null) {
             // Then the apps, as after the email code's sign-up (they joined already).
             $request->session()->put('url.intended', GetTheApps::getUrl(panel: 'app'));

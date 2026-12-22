@@ -84,7 +84,8 @@ class SignUpSettings extends Page
                 Select::make('mode')->label('Sign-up')->options(SignUp::SETTING_LABELS)->selectablePlaceholder(false)->required()->helperText(SignUp::SETTING_HELP),
                 TagsInput::make('allowed_domains')->label('Allowed email domains')->placeholder('company.com')
                     ->helperText('Empty: any address (throwaway ones never). Otherwise only addresses at these domains may sign up.'),
-                TextInput::make('per_ip_day')->label('New accounts a day from one network')->integer()->minValue(1)->maxValue(1000)->required(),
+                TextInput::make('per_ip_day')->label('New accounts a day from one network')->integer()->minValue(1)->maxValue(1000)->required()
+                    ->helperText('Email and Google sign-ups alike. A network is an IPv4 address, or an IPv6 address\'s /64.'),
                 // Since v1.6: the anti-bot check on and off; on works once its keys are saved.
                 Toggle::make('turnstile')->label('Anti-bot check (Cloudflare Turnstile)')
                     ->disabled(fn (): bool => ! app(Turnstile::class)->configured())
@@ -103,7 +104,7 @@ class SignUpSettings extends Page
                     ->helperText('New accounts get it at sign-up, with no payment. Once per person: an email address or Google account that had one gets no second trial. While the anti-bot check is on, only a sign-up that passed it, or came through Google, gets the trial; one made with no answer (a script, or an app that sends none) starts on the plan above. When it ends, the account is on the plan above again and keeps its recordings.'),
                 // Since the pre-launch audit: trials a day from one network, whatever the check.
                 TextInput::make('trials_per_ip_day')->label('Free trials a day from one network')->integer()->minValue(1)->maxValue(1000)->required()
-                    ->helperText('After that many trials started from one IP address in a day, new accounts from it start on the plan above.'),
+                    ->helperText('After that many trials started from one network in a day, new accounts from it start on the plan above.'),
                 // Since PR-H06: the student offer's university addresses beyond .edu, .edu.XX and .ac.XX.
                 TagsInput::make('student_domains')->label('More university email domains')->placeholder('university.example')
                     ->helperText(fn (): string => 'The student offer ('.StudentOffer::percent().'% off '.(StudentOffer::plan()->name ?? 'Pro').') takes addresses in the known academic zones (.edu, .edu.pk, .ac.uk, .ac.jp and others). Add a university whose addresses end otherwise; its subdomains count too.'),
