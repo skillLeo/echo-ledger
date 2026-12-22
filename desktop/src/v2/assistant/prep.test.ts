@@ -62,7 +62,7 @@ describe("limits, from the server only", () => {
     expect(quickVoiceOn({ voice_words: true }), "the server reads a spoken answer without a voice note").toBe(true);
     expect(quickVoiceOn({ voice_notes: 3 })).toBe(false);
     expect(quickVoiceOn(null)).toBe(false);
-    // A quick answer's refusals: the microphone goes quietly when the server can't hear now; unreadable audio is an answer unheard.
+    // A quick answer's refusals: when the server can't hear now, the microphones go and that question says to type (a note, not an error); unreadable audio is an answer unheard.
     expect(spokenRefusal({ code: "voice_not_set_up", status: 503 })).toBe("off");
     expect(spokenRefusal({ code: "voice_unreadable" })).toBe("unheard");
     expect(spokenRefusal({ code: "voice_type_not_supported" })).toBe("unheard");
