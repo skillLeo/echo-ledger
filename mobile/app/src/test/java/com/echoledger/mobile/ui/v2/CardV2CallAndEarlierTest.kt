@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performClick
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.ui.v2.assist.AssistCard
 import com.echoledger.mobile.ui.v2.assist.AssistMessage
+import com.echoledger.mobile.ui.v2.assist.CARD_V2_ANSWER_TAG
 import com.echoledger.mobile.ui.v2.assist.CARD_V2_EARLIER_GROUP_TAG
 import com.echoledger.mobile.ui.v2.assist.CARD_V2_SESSION_TAG
 import com.echoledger.mobile.ui.v2.assist.CardCall
@@ -137,6 +138,24 @@ class CardV2CallAndEarlierTest : ScreenTest() {
         val t1 = compose.onNodeWithText("Can you hold the rate at 4,200?").fetchSemanticsNode().boundsInRoot
         assert(t2.top < t1.top) { "$t2 above $t1" }
         compose.onNodeWithTag(CARD_V2_SESSION_TAG).assertExists()
+    }
+
+    @Test
+    fun `opening the earlier answers under a long answer brings the first one into view, clear of the fade`() {
+        val long = List(12) { "Line ${it + 1} of a long answer about the cartons, the rate and the payment." }.joinToString(" ")
+        val state = AssistCard.reduce(
+            listOf(ready, asked("t1", "Can you hold the rate at 4,200?")) +
+                reply("g1", "t1", "Yes, 4,200 holds if payment stays at 45 days.") +
+                asked("t2", "And the rest?") +
+                reply("g2", "t2", long)
+        )
+        card(state)
+        compose.onNodeWithText("Earlier answers (1)").performClick()
+        compose.waitForIdle()
+        val area = compose.onNodeWithTag(CARD_V2_ANSWER_TAG).fetchSemanticsNode().boundsInRoot
+        val first = compose.onNodeWithTag(CARD_V2_EARLIER_GROUP_TAG).fetchSemanticsNode().boundsInRoot
+        val fade = 24 * compose.density.density
+        assert(first.top >= area.top && first.top + fade <= area.bottom - fade) { "$first in view in $area" }
     }
 
     @Test

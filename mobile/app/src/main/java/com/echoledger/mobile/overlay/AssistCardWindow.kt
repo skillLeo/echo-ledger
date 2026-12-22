@@ -5,11 +5,13 @@ import android.graphics.PixelFormat
 import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
@@ -147,7 +149,12 @@ internal object AssistCardWindow {
                 com.echoledger.mobile.ui.v2.shell.OverlayLook(com.echoledger.mobile.ui.v2.shell.overlaySettings(app)) {
                     V2AssistHost(
                         adapter,
-                        Modifier.widthIn(max = MAX_WIDTH_DP.dp).padding(horizontal = 12.dp),
+                        // Under the screen's height less its top margin and as much below, so the window is never
+                        // taller than the room under its top and the card's answer scrolls within it.
+                        Modifier
+                            .widthIn(max = MAX_WIDTH_DP.dp)
+                            .heightIn(max = (LocalConfiguration.current.screenHeightDp - 2 * TOP_MARGIN_DP).coerceAtLeast(0).dp)
+                            .padding(horizontal = 12.dp),
                         onReporting = { open ->
                             root.reportOpen = open
                             keyboard(open)

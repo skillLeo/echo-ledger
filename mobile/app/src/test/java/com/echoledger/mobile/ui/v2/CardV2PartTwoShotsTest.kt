@@ -12,10 +12,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.ui.v2.assist.AssistCard
@@ -312,8 +315,15 @@ class CardV2PartTwoShotsTest : ScreenTest() {
                 "${words[i]}'s words inside its chip: $label in $chip",
                 label.left >= chip.left + inset && label.right <= chip.right - inset
             )
-            assertTrue("${words[i]}'s words inside its chip: $label in $chip", label.top >= chip.top && label.bottom <= chip.bottom)
+            // s8 above and below the words, on one line or two.
+            val above = 8 * compose.density.density - 1
+            assertTrue(
+                "${words[i]}'s words s8 inside its chip's top and bottom: $label in $chip",
+                label.top >= chip.top + above && label.bottom <= chip.bottom - above
+            )
         }
+        // In English and Urdu alike: a chip's words would take two lines in a third of the row, so one chip a line.
+        assertEquals("one chip a line: $chips", 3, chips.dropLast(1).map { it.top }.toSet().size)
         // The card's name whole (a second line rather than "Call Assist…").
         val title = V2Testing.resources(language(urdu)).getString(com.echoledger.mobile.R.string.v2_assist_title)
         val heading = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
@@ -367,7 +377,10 @@ class CardV2PartTwoShotsTest : ScreenTest() {
         assertTrue("under the card's top edge: $switch in $card", switch.top >= card.top)
     }
 
-    /** At 200 % on a small phone, English and Urdu: the chips stacked, the switch its icon alone in Urdu. */
+    /**
+     * At 200 % on a small phone, English and Urdu: the chips stacked, the switch its icon alone in Urdu, and the plan's
+     * line with both its buttons whole on the card and on the screen (the answer scrolls in what is left).
+     */
     @Test
     @Config(qualifiers = "w360dp-h740dp-xhdpi")
     fun smallPhoneLargestText() {
@@ -378,6 +391,7 @@ class CardV2PartTwoShotsTest : ScreenTest() {
             urdu = false,
             width = 360
         )
+        planButtonsWhole(urdu = false)
     }
 
     @Test
@@ -390,6 +404,38 @@ class CardV2PartTwoShotsTest : ScreenTest() {
             urdu = true,
             width = 360
         )
+        planButtonsWhole(urdu = true)
+    }
+
+    /**
+     * See plans and Keep fast answers: each inside the card, the card inside the screen, and neither's words cut; where
+     * even the least room for the answer leaves too little for them (Urdu), the card's body scrolls to them. The answer
+     * keeps room for a few lines.
+     */
+    private fun planButtonsWhole(urdu: Boolean) {
+        val res = V2Testing.resources(language(urdu))
+        val card = compose.onNodeWithTag(CARD_V2_TAG).fetchSemanticsNode().boundsInRoot
+        val screen = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        assertTrue("the card on the screen: $card in $screen", card.top >= screen.top && card.bottom <= screen.bottom)
+        val answer = compose.onNodeWithTag(com.echoledger.mobile.ui.v2.assist.CARD_V2_ANSWER_TAG).fetchSemanticsNode().boundsInRoot
+        assertTrue("room for the answer: $answer", answer.height >= 120 * compose.density.density)
+        for (id in listOf(com.echoledger.mobile.R.string.cv2_see_plans, com.echoledger.mobile.R.string.cv2_keep_fast)) {
+            val words = res.getString(id)
+            compose.onNode(hasText(words) and hasClickAction()).performScrollTo()
+            val button = compose.onNode(hasText(words) and hasClickAction()).fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "$words on the card: $button in $card",
+                button.top >= card.top && button.bottom <= card.bottom && button.left >= card.left && button.right <= card.right
+            )
+            // Its words on one line, as wide as they are, and inside the button.
+            val label = compose.onNodeWithText(words, useUnmergedTree = true).fetchSemanticsNode()
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            label.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+            val natural = layouts.first().multiParagraph.intrinsics.maxIntrinsicWidth
+            val box = label.boundsInRoot
+            assertTrue("$words whole: $natural in $box", box.width >= natural - 1 && !layouts.first().didOverflowHeight)
+            assertTrue("$words inside its button: $box in $button", box.left >= button.left && box.right <= button.right)
+        }
     }
 
     private fun bilal(urdu: Boolean) = CardCall(724_000, who = if (urdu) "بلال ٹریڈرز" else "Bilal Traders", source = "whatsapp")

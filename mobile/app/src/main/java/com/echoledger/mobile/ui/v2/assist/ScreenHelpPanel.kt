@@ -1,5 +1,6 @@
 package com.echoledger.mobile.ui.v2.assist
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -19,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -115,9 +118,29 @@ class ScreenHelpActions(
     val onClose: () -> Unit = {}
 )
 
-/** The panel under the card's chips; [closeAsk] closes the question field on each new count (Back, a touch outside). */
+/**
+ * Whether the latest screen answer offers its chips now: its look is still kept (five minutes) and nothing new is being
+ * looked at. The card shows one row of chips: while these show (and this answer is the newest on the card) its own go.
+ */
+internal fun ScreenHelpUi.answerChips(): Boolean {
+    if (sheet || !looks.on) return false
+    val latest = screen.latest ?: return false
+    return !lookingNow() && looks.canAgain && (latest.atMs ?: 0) >= (looks.lastAtMs ?: Long.MAX_VALUE)
+}
+
+/** A new request: the line to say shows at once, until its own answer's first words come (a chip keeps the answer). */
+private fun ScreenHelpUi.lookingNow(): Boolean {
+    val asked = screen.asked
+    val wordsCame = screen.answering?.let { id -> screen.answers.any { it.suggestionId == id } } == true
+    return looks.capturing || (asked != null && !asked.again && !wordsCame)
+}
+
+/**
+ * The panel under the card's chips; [closeAsk] closes the question field on each new count (Back, a touch outside).
+ * [newest]: its answer came after the card's own, so its chips are the card's one row (else they wait).
+ */
 @Composable
-fun ScreenHelpPanel(ui: ScreenHelpUi, closeAsk: Int = 0, modifier: Modifier = Modifier) {
+fun ScreenHelpPanel(ui: ScreenHelpUi, closeAsk: Int = 0, modifier: Modifier = Modifier, newest: Boolean = true) {
     if (ui.sheet) {
         ScreenHelpSheet(ui.actions.onSheetDone, modifier)
         return
@@ -222,9 +245,7 @@ fun ScreenHelpPanel(ui: ScreenHelpUi, closeAsk: Int = 0, modifier: Modifier = Mo
         // A new request: the line to say at once, until its own answer's first words come. A chip or Go deeper keeps
         // the answer it asks about, and says a better one is coming.
         val asked = screen.asked
-        val wordsCame = screen.answering?.let { id -> screen.answers.any { it.suggestionId == id } } == true
-        val lookingNow = looks.capturing || (asked != null && !asked.again && !wordsCame)
-        if (lookingNow) {
+        if (ui.lookingNow()) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Text(
                     stringResource(R.string.sh_quick_look),
@@ -235,8 +256,7 @@ fun ScreenHelpPanel(ui: ScreenHelpUi, closeAsk: Int = 0, modifier: Modifier = Mo
                 )
             }
         } else if (latest != null) {
-            val asksAgain = looks.canAgain && (latest.atMs ?: 0) >= (looks.lastAtMs ?: Long.MAX_VALUE)
-            AnswerView(latest, asksAgain, chipsOpen = !busy && !latest.partial, working = asked?.again == true, ui.actions)
+            AnswerView(latest, newest && ui.answerChips(), chipsOpen = !busy && !latest.partial, working = asked?.again == true, ui.actions)
         }
     }
 }
@@ -249,12 +269,14 @@ private fun LookButton(looking: Boolean, enabled: Boolean, onClick: () -> Unit) 
     // As wide as the wider of its two labels: both are measured, only the one shown is seen and read.
     Box(Modifier.width(IntrinsicSize.Max), contentAlignment = Alignment.Center) {
         Box(Modifier.alpha(0f).clearAndSetSemantics { }) {
-            EchoButton(look, {}, enabled = false)
-            EchoButton(busy, {}, enabled = false)
+            EchoButton(look, {}, kind = EchoButtonKind.Secondary, enabled = false)
+            EchoButton(busy, {}, kind = EchoButtonKind.Secondary, enabled = false)
         }
+        // Tonal, not filled: Help me now is the card's one filled button.
         EchoButton(
             look,
             onClick,
+            kind = EchoButtonKind.Secondary,
             enabled = enabled,
             loading = looking,
             loadingText = busy,
@@ -341,6 +363,8 @@ private fun AnswerView(answer: ScreenAnswer, asksAgain: Boolean, chipsOpen: Bool
                 enabled = !answer.partial,
                 tint = c.textSecondary
             )
+            // As the card's (D3): Explain in Urdu in ⋯, beside the three chips' one row.
+            if (asksAgain) AnswerMore(chipsOpen) { actions.onAgain(ScreenHelp.Again.Urdu, answer.suggestionId) }
         }
         Column(Modifier.answerScroll(), verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
             when {
@@ -399,7 +423,6 @@ private fun AnswerView(answer: ScreenAnswer, asksAgain: Boolean, chipsOpen: Bool
                 listOf(
                     ScreenHelp.Again.Shorter to R.string.v2_assist_shorter,
                     ScreenHelp.Again.Detailed to R.string.cv2_more_detail,
-                    ScreenHelp.Again.Urdu to R.string.sh_urdu,
                     ScreenHelp.Again.Deeper to R.string.cv2_go_deeper
                 ).forEach { (kind, words) ->
                     // The card's own chips: the same look and place, greyed while an answer is coming.
@@ -414,6 +437,39 @@ private fun AnswerView(answer: ScreenAnswer, asksAgain: Boolean, chipsOpen: Bool
                 style = EchoV2.type.meta,
                 color = c.textSecondary,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
+        }
+    }
+}
+
+/** The answer's ⋯: Explain in Urdu (the same picture asked again), in a menu raised over the card as the card's own. */
+@Composable
+private fun AnswerMore(enabled: Boolean, onUrdu: () -> Unit) {
+    val c = EchoV2.colors
+    var open by remember { mutableStateOf(false) }
+    Box {
+        EchoIconButton(
+            EchoIcons.More,
+            stringResource(R.string.cv2_more),
+            { open = true },
+            modifier = Modifier.testTag(SCREEN_HELP_MORE_TAG),
+            tint = c.textSecondary
+        )
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            shape = RoundedCornerShape(EchoTokens.Component.cardRadius),
+            containerColor = c.bgOverlay,
+            shadowElevation = EchoTokens.Space.s8,
+            border = BorderStroke(EchoTokens.Border.hairline, c.borderDefault)
+        ) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.sh_urdu)) },
+                enabled = enabled,
+                onClick = {
+                    open = false
+                    onUrdu()
+                }
             )
         }
     }
@@ -660,6 +716,7 @@ const val SCREEN_HELP_ONE_LINE_TAG = "screen-help-one-line"
 const val SCREEN_HELP_LOOKED_TAG = "screen-help-looked"
 const val SCREEN_HELP_QUICK_TAG = "screen-help-quick"
 const val SCREEN_HELP_ANSWER_TAG = "screen-help-answer"
+const val SCREEN_HELP_MORE_TAG = "screen-help-more"
 const val SCREEN_HELP_SAY_TAG = "screen-help-say"
 const val SCREEN_HELP_CODE_TAG = "screen-help-code"
 const val SCREEN_HELP_SHEET_TAG = "screen-help-sheet"

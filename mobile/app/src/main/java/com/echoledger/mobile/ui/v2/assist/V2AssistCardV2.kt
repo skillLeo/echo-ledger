@@ -9,11 +9,14 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -86,7 +89,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainWidth
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.AiFeedback
 import com.echoledger.mobile.recording.PillMachine
@@ -242,6 +247,13 @@ private fun CardV2Body(
         state.suggestions.filter { it.id != state.shownId && it.text.isNotBlank() && it.status == SuggestionStatus.Done }.reversed(),
         s?.turnId
     )
+    // One row of chips on the card (D3): while screen help's answer is the newest (after the card's own answer) and
+    // offers its chips, the card's three go, Help me now stays; the card's next answer brings them back.
+    val screenAnswer = calls.screenHelp?.screen?.latest?.suggestionId
+    var screenNewest by remember(state.sessionId) { mutableStateOf(false) }
+    LaunchedEffect(s?.id) { if (s != null) screenNewest = false }
+    LaunchedEffect(screenAnswer) { if (screenAnswer != null) screenNewest = true }
+    val screenChips = screenNewest && calls.screenHelp?.answerChips() == true
     val send = { kind: SendKind ->
         if (kind.rewrite) pendingAt = state.replies
         if (allHelp) {
@@ -282,253 +294,309 @@ private fun CardV2Body(
             // The question's room stays when it goes, so the chips under it don't jump up as the first answer comes.
             var room by remember(state.sessionId) { mutableIntStateOf(0) }
             val roomDp = with(LocalDensity.current) { room.toDp() }
-            Column(
-                Modifier
-                    .onSizeChanged { if (asking) room = it.height }
-                    .then(if (asking) Modifier else Modifier.heightIn(min = roomDp))
-            ) {
-                if (asking) {
-                    TypeChooser(state.meetingType, calls.onMeetingType, onCopyConsent, screenOn = calls.screenHelp?.looks?.on == true)
-                }
-                val large = com.echoledger.mobile.ui.v2.theme.largeText()
-                // About one line of the answer (its body type), and the gap above it.
-                val answerLine = with(LocalDensity.current) {
-                    EchoV2.type.body.lineHeight.toPx().toInt() + EchoTokens.Space.s4.roundToPx()
-                }
-                // An open report gets the room it needs (the card grows while the person writes it), and comes into view
-                // with the reported answer's last line still above it, so it is clear which answer it is about.
-                val scroll = rememberScrollState()
-                var lastLine by remember { mutableIntStateOf(0) }
-                LaunchedEffect(reporting) {
-                    if (reporting) {
-                        withFrameNanos { }
-                        scroll.animateScrollTo(minOf(scroll.maxValue, lastLine))
-                    }
-                }
-                val answerRoom = when {
-                    reporting -> EchoTokens.Space.s64 * 8
-                    large -> EchoTokens.Space.s64 * 6
-                    else -> EchoTokens.Space.s64 * 4
-                }
-                val inset = with(LocalDensity.current) { EchoTokens.Space.s4.roundToPx() }
+            // The least the answer keeps when the card is short of room: what is above the answer (the question) and
+            // its first two lines clear of the fade at the foot, so they are read without scrolling; measured where it
+            // is laid out (Nastaliq's lines are taller than its type's line height says).
+            var saidTop by remember(state.sessionId) { mutableIntStateOf(0) }
+            var saidTwo by remember(state.sessionId) { mutableIntStateOf(0) }
+            val said = s != null && s.text.isNotBlank()
+            val twoLines = with(LocalDensity.current) { EchoV2.type.body.lineHeight.toPx().toInt() * 2 }
+            val clear = with(LocalDensity.current) { (EchoTokens.Space.s24 + EchoTokens.Space.s8).roundToPx() }
+            CardBody({ (if (said) saidTop + maxOf(saidTwo, twoLines) else twoLines) + clear }, answer = {
                 Column(
                     Modifier
-                        .heightIn(max = answerRoom)
-                        .scrollFade(scroll)
-                        .verticalScroll(scroll)
-                        .padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s4)
-                        .testTag(CARD_V2_ANSWER_TAG),
-                    verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
+                        .onSizeChanged { if (asking) room = it.height }
+                        .then(if (asking) Modifier else Modifier.heightIn(min = roomDp))
                 ) {
-                    // The plan's line says it already (a V23-21 relay sends both): the mode's own note stays away.
-                    state.modeChange?.takeUnless { HintCodes.coversModeChange(state.hint) }?.let { change ->
-                        modeNote(change)?.let { Text(it, style = EchoV2.type.meta, color = c.textSecondary) }
+                    if (asking) {
+                        TypeChooser(state.meetingType, calls.onMeetingType, onCopyConsent, screenOn = calls.screenHelp?.looks?.on == true)
                     }
-                    // Only the person's voice (a mono recording): one line says what to do, and nothing says to wait.
-                    val paused = state.autoPaused && s == null && !state.ended && !state.captionsOnly
-                    if (paused) {
-                        Text(
-                            stringResource(R.string.cv2_paused),
-                            style = EchoV2.type.meta,
-                            color = c.textSecondary,
-                            modifier = Modifier.testTag(CARD_V2_PAUSED_TAG)
-                        )
+                    val large = com.echoledger.mobile.ui.v2.theme.largeText()
+                    // About one line of the answer (its body type), and the gap above it.
+                    val answerLine = with(LocalDensity.current) {
+                        EchoV2.type.body.lineHeight.toPx().toInt() + EchoTokens.Space.s4.roundToPx()
                     }
-                    val question = s?.turnId?.let { state.turns[it] }
-                    question?.let {
-                        val words = CardV2.plainAnswer(it)
-                        Text(words, style = EchoV2.type.content(words, EchoV2.type.caption), color = c.textSecondary)
-                    }
-                    // As the desktop's: the last answer stays when the call ends (the end said under it), and captions
-                    // only shows none.
-                    when {
-                        state.captionsOnly -> Unit
-
-                        // TalkBack says each answer once, when it is finished ("New answer: …", [SaysNewAnswer]), never word
-                        // by word as it comes and never the notes around it; focus on it reads the answer alone.
-                        s != null && s.text.isNotBlank() -> {
-                            SaysNewAnswer(s)
-                            Column(
-                                Modifier
-                                    .testTag(CARD_V2_SAID_TAG)
-                                    .semantics(mergeDescendants = true) {}
-                                    .onPlaced { place ->
-                                        // Where the answer's last line starts, in the scrolled column (its top padding too).
-                                        lastLine = inset + place.positionInParent().y.toInt() + place.size.height - answerLine
-                                    }
-                            ) { Answer(s.text) }
-                        }
-
-                        state.ended -> Unit
-
-                        writing -> Text(stringResource(R.string.cv2_writing), style = EchoV2.type.meta, color = c.textSecondary)
-
-                        state.skipped -> Text(stringResource(R.string.cv2_no_reply), style = EchoV2.type.meta, color = c.textSecondary)
-
-                        paused -> Unit
-
-                        // As the desktop's: "Listening…" as a heading with its dot, then what comes here.
-                        state.problem == null -> {
-                            if (state.turns.isEmpty()) Listening()
-                            Text(stringResource(R.string.cv2_waiting), style = EchoV2.type.meta, color = c.textSecondary)
+                    // An open report gets the room it needs (the card grows while the person writes it), and comes into view
+                    // with the reported answer's last line still above it, so it is clear which answer it is about.
+                    val scroll = rememberScrollState()
+                    var lastLine by remember { mutableIntStateOf(0) }
+                    LaunchedEffect(reporting) {
+                        if (reporting) {
+                            withFrameNanos { }
+                            scroll.animateScrollTo(minOf(scroll.maxValue, lastLine))
                         }
                     }
-                    if (state.ended) Text(stringResource(R.string.v2_assist_ended), style = EchoV2.type.meta, color = c.textSecondary)
-                    problemLine(state)?.let { Text(it, style = EchoV2.type.meta, color = c.warning) }
-                    // Under the answer shown: how it was (thumbs and Report), then the earlier answers, folded.
-                    if (onFeedback != null && !state.captionsOnly && s != null && s.status == SuggestionStatus.Done &&
-                        s.text.isNotBlank()
-                    ) {
-                        EchoAnswerFeedback(
-                            s.id,
-                            onSend = { onFeedback(assistReport(state, s, it)) },
-                            reportInset = EchoTokens.Space.s0,
-                            tightReasons = true,
-                            closeRequests = closeReport,
-                            onReporting = {
-                                reporting = it
-                                onReporting(it)
-                            }
-                        )
+                    val answerRoom = when {
+                        reporting -> EchoTokens.Space.s64 * 8
+                        large -> EchoTokens.Space.s64 * 6
+                        else -> EchoTokens.Space.s64 * 4
                     }
-                    if (older.isNotEmpty()) {
-                        val words = stringResource(R.string.cv2_earlier, older.size)
-                        val foldState = stringResource(if (earlier) R.string.cv2_open else R.string.cv2_closed)
-                        Row(
-                            Modifier
-                                .heightIn(min = EchoTokens.Layout.controlTouchMin)
-                                .clickable(role = Role.Button) { earlier = !earlier }
-                                .semantics(mergeDescendants = true) { stateDescription = foldState },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
-                        ) {
-                            // The arrow points along the reading direction (it mirrors in Urdu), down while open.
-                            Icon(
-                                if (earlier) EchoIcons.Expand else EchoIcons.Unfold,
-                                null,
-                                Modifier.size(EchoTokens.Icon.sm),
-                                tint = c.textSecondary
-                            )
-                            Text(words, style = EchoV2.type.label, color = c.textSecondary)
-                        }
+                    val inset = with(LocalDensity.current) { EchoTokens.Space.s4.roundToPx() }
+                    // Opening the earlier answers brings them into view: their fold row just under the top's fade, so the
+                    // first one never sits under the bottom's fade (as much as the column can scroll).
+                    var foldTop by remember { mutableIntStateOf(0) }
+                    val fade = with(LocalDensity.current) { EchoTokens.Space.s24.roundToPx() }
+                    LaunchedEffect(earlier) {
                         if (earlier) {
-                            // As the desktop's, by the question each answered: its words over its latest answer.
-                            older.forEach { o ->
+                            withFrameNanos { }
+                            scroll.animateScrollTo(minOf(scroll.maxValue, (foldTop - fade).coerceAtLeast(0)))
+                        }
+                    }
+                    Column(
+                        Modifier
+                            .heightIn(max = answerRoom)
+                            .scrollFade(scroll)
+                            .verticalScroll(scroll)
+                            .padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s4)
+                            .testTag(CARD_V2_ANSWER_TAG),
+                        verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
+                    ) {
+                        // The plan's line says it already (a V23-21 relay sends both): the mode's own note stays away.
+                        state.modeChange?.takeUnless { HintCodes.coversModeChange(state.hint) }?.let { change ->
+                            modeNote(change)?.let { Text(it, style = EchoV2.type.meta, color = c.textSecondary) }
+                        }
+                        // Only the person's voice (a mono recording): one line says what to do, and nothing says to wait.
+                        val paused = state.autoPaused && s == null && !state.ended && !state.captionsOnly
+                        if (paused) {
+                            Text(
+                                stringResource(R.string.cv2_paused),
+                                style = EchoV2.type.meta,
+                                color = c.textSecondary,
+                                modifier = Modifier.testTag(CARD_V2_PAUSED_TAG)
+                            )
+                        }
+                        val question = s?.turnId?.let { state.turns[it] }
+                        question?.let {
+                            val words = CardV2.plainAnswer(it)
+                            Text(words, style = EchoV2.type.content(words, EchoV2.type.caption), color = c.textSecondary)
+                        }
+                        // As the desktop's: the last answer stays when the call ends (the end said under it), and captions
+                        // only shows none.
+                        when {
+                            state.captionsOnly -> Unit
+
+                            // TalkBack says each answer once, when it is finished ("New answer: …", [SaysNewAnswer]), never word
+                            // by word as it comes and never the notes around it; focus on it reads the answer alone.
+                            s != null && s.text.isNotBlank() -> {
+                                SaysNewAnswer(s)
                                 Column(
-                                    Modifier.padding(bottom = EchoTokens.Space.s8).testTag(CARD_V2_EARLIER_GROUP_TAG),
-                                    verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
-                                ) {
-                                    o.turnId?.let { state.turns[it] }?.let(CardV2::plainAnswer)?.takeIf { it.isNotBlank() }?.let { asked ->
-                                        Text(asked, style = EchoV2.type.content(asked, EchoV2.type.caption), color = c.textSecondary)
+                                    Modifier
+                                        .testTag(CARD_V2_SAID_TAG)
+                                        .semantics(mergeDescendants = true) {}
+                                        .onPlaced { place ->
+                                            // Where the answer's last line starts, in the scrolled column (its top padding too),
+                                            // and where the answer starts.
+                                            val top = inset + place.positionInParent().y.toInt()
+                                            lastLine = top + place.size.height - answerLine
+                                            saidTop = top
+                                        }
+                                ) { Answer(s.text) { saidTwo = it } }
+                            }
+
+                            state.ended -> Unit
+
+                            writing -> Text(stringResource(R.string.cv2_writing), style = EchoV2.type.meta, color = c.textSecondary)
+
+                            state.skipped -> Text(stringResource(R.string.cv2_no_reply), style = EchoV2.type.meta, color = c.textSecondary)
+
+                            paused -> Unit
+
+                            // As the desktop's: "Listening…" as a heading with its dot, then what comes here.
+                            state.problem == null -> {
+                                if (state.turns.isEmpty()) Listening()
+                                Text(stringResource(R.string.cv2_waiting), style = EchoV2.type.meta, color = c.textSecondary)
+                            }
+                        }
+                        if (state.ended) Text(stringResource(R.string.v2_assist_ended), style = EchoV2.type.meta, color = c.textSecondary)
+                        problemLine(state)?.let { Text(it, style = EchoV2.type.meta, color = c.warning) }
+                        // Under the answer shown: how it was (thumbs and Report), then the earlier answers, folded.
+                        if (onFeedback != null && !state.captionsOnly && s != null && s.status == SuggestionStatus.Done &&
+                            s.text.isNotBlank()
+                        ) {
+                            EchoAnswerFeedback(
+                                s.id,
+                                onSend = { onFeedback(assistReport(state, s, it)) },
+                                reportInset = EchoTokens.Space.s0,
+                                tightReasons = true,
+                                closeRequests = closeReport,
+                                onReporting = {
+                                    reporting = it
+                                    onReporting(it)
+                                }
+                            )
+                        }
+                        if (older.isNotEmpty()) {
+                            val words = stringResource(R.string.cv2_earlier, older.size)
+                            val foldState = stringResource(if (earlier) R.string.cv2_open else R.string.cv2_closed)
+                            Row(
+                                Modifier
+                                    .onPlaced { foldTop = inset + it.positionInParent().y.toInt() }
+                                    .heightIn(min = EchoTokens.Layout.controlTouchMin)
+                                    .clickable(role = Role.Button) { earlier = !earlier }
+                                    .semantics(mergeDescendants = true) { stateDescription = foldState },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
+                            ) {
+                                // The arrow points along the reading direction (it mirrors in Urdu), down while open.
+                                Icon(
+                                    if (earlier) EchoIcons.Expand else EchoIcons.Unfold,
+                                    null,
+                                    Modifier.size(EchoTokens.Icon.sm),
+                                    tint = c.textSecondary
+                                )
+                                Text(words, style = EchoV2.type.label, color = c.textSecondary)
+                            }
+                            if (earlier) {
+                                // As the desktop's, by the question each answered: its words over its latest answer.
+                                older.forEach { o ->
+                                    Column(
+                                        Modifier.padding(bottom = EchoTokens.Space.s8).testTag(CARD_V2_EARLIER_GROUP_TAG),
+                                        verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
+                                    ) {
+                                        val asked = o.turnId?.let { state.turns[it] }?.let(CardV2::plainAnswer)
+                                        if (!asked.isNullOrBlank()) {
+                                            Text(asked, style = EchoV2.type.content(asked, EchoV2.type.caption), color = c.textSecondary)
+                                        }
+                                        val words = CardV2.answerLines(o.text).joinToString(" ") { it.text }
+                                        KeyedText(
+                                            keyed(words),
+                                            style = EchoV2.type.content(words, EchoV2.type.meta),
+                                            color = c.textSecondary
+                                        )
                                     }
-                                    val words = CardV2.answerLines(o.text).joinToString(" ") { it.text }
-                                    KeyedText(
-                                        keyed(words),
-                                        style = EchoV2.type.content(words, EchoV2.type.meta),
-                                        color = c.textSecondary
-                                    )
                                 }
                             }
                         }
                     }
                 }
-            }
-            val live = !state.captionsOnly && !state.ended
-            if (live) {
-                // One row with Help me now at its end when they fit; else the chips share one row in equal widths and Help
-                // me now takes the whole width under them. Help me now is there in every state. While only the person's
-                // voice is recorded the chips come with the first answer: all the relay takes, or none.
-                val chipsShown = !(state.autoPaused && s == null)
-                // Go deeper on a plan without it: its lock says so before the press brings the plan's line.
-                val deeperLocked = state.upgradeHint && state.rewrites?.contains("deeper") != true
-                ChipsAndHelp(
-                    Modifier.padding(start = EchoTokens.Space.s8, top = EchoTokens.Space.s4, end = EchoTokens.Space.s8).fillMaxWidth()
-                ) {
-                    if (chipsShown && chips.shorter) {
-                        CardChip(stringResource(R.string.v2_assist_shorter), hasAnswer, {
-                            held = R.string.cv2_help_shorter
-                        }) {
-                            send(SendKind.Shorter)
-                        }
-                    }
-                    if (chipsShown && chips.detailed) {
-                        CardChip(stringResource(R.string.cv2_more_detail), hasAnswer, {
-                            held = R.string.cv2_help_detail
-                        }) {
-                            send(SendKind.Detailed)
-                        }
-                    }
-                    if (chipsShown && chips.deeper) {
-                        CardChip(
-                            stringResource(R.string.cv2_go_deeper),
-                            hasAnswer,
-                            { held = R.string.cv2_help_deeper },
-                            locked = deeperLocked
-                        ) { send(SendKind.Deeper) }
-                    }
-                    CardChip(
-                        stringResource(R.string.v2_assist_help_now),
-                        enabled = true,
-                        onLongClick = { held = R.string.cv2_help_now },
-                        primary = true,
-                        modifier = Modifier.testTag(CARD_V2_HELP_TAG)
-                    ) { send(SendKind.HelpNow) }
-                }
-                // Under the chips, so nothing above them moves: the waiting answer's bar, then the plan's line.
-                WaitingBar(state, calls.onShowWaiting)
-            }
-            // In captions-only too: the minutes line comes just before it, and is the card's reason for it.
-            PlanLine(state.hint, calls.onHintSeen, calls.onSeePlans)
-            if (live) {
-                val lines = when {
-                    held != null -> listOf(held!!)
-
-                    allHelp -> listOfNotNull(
-                        R.string.cv2_help_shorter.takeIf { chips.shorter },
-                        R.string.cv2_help_detail.takeIf { chips.detailed },
-                        R.string.cv2_help_deeper.takeIf { chips.deeper },
-                        R.string.cv2_help_now
-                    )
-
-                    else -> emptyList()
-                }
-                // Always there (empty when no line shows), so TalkBack says a line that comes as it comes.
-                Column(
-                    Modifier
-                        .then(
-                            if (lines.isNotEmpty()) {
-                                Modifier.padding(
-                                    horizontal = EchoTokens.Space.s16,
-                                    vertical = EchoTokens.Space.s4
-                                ).testTag(CARD_V2_CHIP_HELP_TAG)
-                            } else {
-                                Modifier
+            }) {
+                val live = !state.captionsOnly && !state.ended
+                if (live) {
+                    // One row with Help me now at its end when they fit; else the chips share one row in equal widths and Help
+                    // me now takes the whole width under them. Help me now is there in every state. While only the person's
+                    // voice is recorded the chips come with the first answer: all the relay takes, or none.
+                    val chipsShown = !(state.autoPaused && s == null) && !screenChips
+                    // Go deeper on a plan without it: its lock says so before the press brings the plan's line.
+                    val deeperLocked = state.upgradeHint && state.rewrites?.contains("deeper") != true
+                    ChipsAndHelp(
+                        Modifier.padding(start = EchoTokens.Space.s8, top = EchoTokens.Space.s4, end = EchoTokens.Space.s8).fillMaxWidth()
+                    ) {
+                        if (chipsShown && chips.shorter) {
+                            CardChip(stringResource(R.string.v2_assist_shorter), hasAnswer, {
+                                held = R.string.cv2_help_shorter
+                            }) {
+                                send(SendKind.Shorter)
                             }
-                        )
-                        .semantics { liveRegion = LiveRegionMode.Polite },
-                    verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s2)
-                ) {
-                    lines.forEach { Text(stringResource(it), style = EchoV2.type.meta, color = c.textSecondary) }
+                        }
+                        if (chipsShown && chips.detailed) {
+                            CardChip(stringResource(R.string.cv2_more_detail), hasAnswer, {
+                                held = R.string.cv2_help_detail
+                            }) {
+                                send(SendKind.Detailed)
+                            }
+                        }
+                        if (chipsShown && chips.deeper) {
+                            CardChip(
+                                stringResource(R.string.cv2_go_deeper),
+                                hasAnswer,
+                                { held = R.string.cv2_help_deeper },
+                                locked = deeperLocked
+                            ) { send(SendKind.Deeper) }
+                        }
+                        CardChip(
+                            stringResource(R.string.v2_assist_help_now),
+                            enabled = true,
+                            onLongClick = { held = R.string.cv2_help_now },
+                            primary = true,
+                            modifier = Modifier.testTag(CARD_V2_HELP_TAG)
+                        ) { send(SendKind.HelpNow) }
+                    }
+                    // Under the chips, so nothing above them moves: the waiting answer's bar, then the plan's line.
+                    WaitingBar(state, calls.onShowWaiting)
                 }
-                // Screen help under the chips (V23-28): only while it is on for this call (or its first-time sheet shows).
-                calls.screenHelp?.let { ScreenHelpPanel(it, closeReport) }
+                // In captions-only too: the minutes line comes just before it, and is the card's reason for it.
+                PlanLine(state.hint, calls.onHintSeen, calls.onSeePlans)
+                if (live) {
+                    val lines = when {
+                        held != null -> listOf(held!!)
+
+                        allHelp -> listOfNotNull(
+                            R.string.cv2_help_shorter.takeIf { chips.shorter && !screenChips },
+                            R.string.cv2_help_detail.takeIf { chips.detailed && !screenChips },
+                            R.string.cv2_help_deeper.takeIf { chips.deeper && !screenChips },
+                            R.string.cv2_help_now
+                        )
+
+                        else -> emptyList()
+                    }
+                    // Always there (empty when no line shows), so TalkBack says a line that comes as it comes.
+                    Column(
+                        Modifier
+                            .then(
+                                if (lines.isNotEmpty()) {
+                                    Modifier.padding(
+                                        horizontal = EchoTokens.Space.s16,
+                                        vertical = EchoTokens.Space.s4
+                                    ).testTag(CARD_V2_CHIP_HELP_TAG)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                        verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s2)
+                    ) {
+                        lines.forEach { Text(stringResource(it), style = EchoV2.type.meta, color = c.textSecondary) }
+                    }
+                    // Screen help under the chips (V23-28): only while it is on for this call (or its first-time sheet shows).
+                    calls.screenHelp?.let { ScreenHelpPanel(it, closeReport, newest = screenNewest) }
+                }
+                // After the call: this call's screen help answers, with Copy all, until the card is closed.
+                if (state.ended) calls.screenHelp?.let { ScreenHelpAfterCall(state.screen.finished, it.actions) }
+                // The header's switch says Private already: the line only when it has something to say (Visible, a window
+                // that couldn't be kept private, the account's switch).
+                if (share != null) {
+                    ShareCaptureLine(
+                        share.hidden,
+                        Modifier.padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s4),
+                        style = EchoV2.type.meta,
+                        privateColor = c.success,
+                        visibleColor = c.warning,
+                        window = share.window,
+                        failedColor = c.danger,
+                        actionColor = c.accentText,
+                        quiet = true
+                    )
+                }
             }
-            // After the call: this call's screen help answers, with Copy all, until the card is closed.
-            if (state.ended) calls.screenHelp?.let { ScreenHelpAfterCall(state.screen.finished, it.actions) }
-            // The header's switch says Private already: the line only when it has something to say (Visible, a window
-            // that couldn't be kept private, the account's switch).
-            if (share != null) {
-                ShareCaptureLine(
-                    share.hidden,
-                    Modifier.padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s4),
-                    style = EchoV2.type.meta,
-                    privateColor = c.success,
-                    visibleColor = c.warning,
-                    window = share.window,
-                    failedColor = c.danger,
-                    actionColor = c.accentText,
-                    quiet = true
-                )
+        }
+    }
+}
+
+/**
+ * The card under its header: [answer], then [rest] (the chips, the plan's line and what comes under them). Where the
+ * card's height is bounded (its window), [rest] keeps its whole height and the answer takes the room it leaves (scrolling
+ * in it), at least [least] pixels (read as it is laid out); when even that doesn't fit (Urdu at the largest text on a
+ * small phone) the body scrolls as one, its edges faded: the plan's line and its buttons are never cut off.
+ */
+@Composable
+private fun CardBody(least: () -> Int, answer: @Composable () -> Unit, rest: @Composable () -> Unit) {
+    BoxWithConstraints {
+        val bounded = constraints.hasBoundedHeight
+        val viewport = constraints.maxHeight
+        val scroll = rememberScrollState()
+        Layout(
+            content = {
+                Column { answer() }
+                Column { rest() }
+            },
+            modifier = if (bounded) Modifier.scrollFade(scroll).verticalScroll(scroll) else Modifier
+        ) { measurables, c ->
+            val under = measurables[1].measure(c.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+            val room = if (bounded) (viewport - under.height).coerceAtLeast(least()) else Constraints.Infinity
+            val above = measurables[0].measure(c.copy(minHeight = 0, maxHeight = room))
+            layout(c.constrainWidth(maxOf(above.width, under.width)), above.height + under.height) {
+                above.placeRelative(0, 0)
+                under.placeRelative(0, above.height)
             }
         }
     }
@@ -564,6 +632,8 @@ private fun Header(
         }
     }
     val running = name != null
+    // Past an hour the time is "1:02:33": its room is measured again once, on the hour, never each second.
+    val long by remember { derivedStateOf { (recording()?.elapsedMs ?: 0L) >= CardV2.HOUR_MS } }
     // The switch shows its icon alone when its word would push the name out (large text, a narrow phone), when it would
     // stand taller than the header's row (Urdu's taller letters), and always for Urdu at large text: the name is never
     // cut to its first word, and the switch never reaches the card's top edge.
@@ -573,7 +643,7 @@ private fun Header(
     val compact = share != null && (
         (rtl && com.echoledger.mobile.ui.v2.theme.largeText()) ||
             headerTight(
-                if (running) CardV2.TIME_ROOM + name else title,
+                if (running) (if (long) CardV2.TIME_ROOM_LONG else CardV2.TIME_ROOM) + name else title,
                 stringResource(if (share.hidden) R.string.share_private else R.string.share_visible),
                 width
             )
@@ -584,20 +654,27 @@ private fun Header(
             .padding(start = EchoTokens.Space.s16, top = EchoTokens.Space.s4, bottom = EchoTokens.Space.s4),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            Modifier
-                .size(EchoTokens.Component.statusDotSize)
-                .background(if (state.ended) c.borderStrong else c.success, CircleShape)
-        )
-        SessionLine(
-            call.takeIf { running },
-            name ?: title,
-            Modifier
-                .weight(1f)
-                .padding(start = EchoTokens.Space.s8)
-                .semantics { heading() }
-                .testTag(CARD_V2_SESSION_TAG)
-        )
+        // The dot by the name's first line: centred on it when the name takes two lines too.
+        var firstLine by remember { mutableIntStateOf(0) }
+        val dot = with(LocalDensity.current) { EchoTokens.Component.statusDotSize.roundToPx() }
+        Row(Modifier.weight(1f)) {
+            Box(
+                Modifier
+                    .offset { IntOffset(0, ((firstLine - dot) / 2).coerceAtLeast(0)) }
+                    .size(EchoTokens.Component.statusDotSize)
+                    .background(if (state.ended) c.borderStrong else c.success, CircleShape)
+            )
+            SessionLine(
+                call.takeIf { running },
+                name ?: title,
+                { firstLine = it },
+                Modifier
+                    .weight(1f)
+                    .padding(start = EchoTokens.Space.s8, end = EchoTokens.Space.s8)
+                    .semantics { heading() }
+                    .testTag(CARD_V2_SESSION_TAG)
+            )
+        }
         if (share != null) ShareCaptureButton(share, textStyle = EchoV2.type.caption, compact = compact)
         Box {
             EchoIconButton(EchoIcons.More, stringResource(R.string.cv2_more), { menu = "main" }, tint = c.textSecondary)
@@ -769,7 +846,8 @@ internal fun CardChip(
                 if (!enabled) disabled()
                 if (locked) stateDescription = notInPlan
             }
-            .padding(horizontal = sidePadding + overhang),
+            // Above and below its words too: a chip whose words take two lines never has them touch its border.
+            .padding(horizontal = sidePadding + overhang, vertical = EchoTokens.Space.s8),
         contentAlignment = Alignment.Center
     ) {
         val colour = when {
@@ -820,7 +898,8 @@ private const val LOCK = "lock"
  * now takes the whole width under them. Each child keeps its own sides (s8), so stacked its words never touch its edge.
  * At large text they are always stacked: a word's measured width leaves out how far Nastaliq's strokes reach past it.
  * Where a chip's longest word wouldn't fit its share of the row, the chips go one under another, each the whole width:
- * a word is never broken.
+ * a word is never broken. At large text, in English and Urdu alike, they go one under another as soon as a chip's words
+ * would take a second line in its share: a row of tall two-line chips is harder to read than one chip a line.
  */
 @Composable
 private fun ChipsAndHelp(modifier: Modifier, content: @Composable () -> Unit) {
@@ -859,8 +938,11 @@ private fun ChipsAndHelp(modifier: Modifier, content: @Composable () -> Unit) {
             }
         } else {
             val shared = if (chips.isEmpty()) 0 else (max - gapPx * (chips.size - 1)) / chips.size
-            // A chip's min intrinsic width is its longest word and its sides.
-            val perRow = if (chips.all { it.minIntrinsicWidth(Constraints.Infinity) <= shared }) chips.size.coerceAtLeast(1) else 1
+            // A chip's min intrinsic width is its longest word and its sides; its max, all its words on one line.
+            val fits = chips.all {
+                (if (stack) it.maxIntrinsicWidth(Constraints.Infinity) else it.minIntrinsicWidth(Constraints.Infinity)) <= shared
+            }
+            val perRow = if (fits) chips.size.coerceAtLeast(1) else 1
             val each = if (perRow == 1) max else shared
             val chipHeight = chips.maxOfOrNull { it.minIntrinsicHeight(each) } ?: 0
             val placedChips = chips.map { it.measure(Constraints.fixed(each, chipHeight)) }
@@ -877,11 +959,11 @@ private fun ChipsAndHelp(modifier: Modifier, content: @Composable () -> Unit) {
 
 /**
  * The header's name: while a recording runs its time first, as the desktop's "● 5:55 · the call's name", in one line
- * that wraps as words do (at large text up to two lines rather than cut). The time is read here each second, so only
- * this line draws again.
+ * that wraps as words do (up to two lines rather than cut, at any text size). The time is read here each second, so only
+ * this line draws again. [onFirstLine] hears its first line's height, for the dot beside it.
  */
 @Composable
-private fun SessionLine(call: (() -> CardCall?)?, words: String, modifier: Modifier) {
+private fun SessionLine(call: (() -> CardCall?)?, words: String, onFirstLine: (Int) -> Unit, modifier: Modifier) {
     val at = call?.invoke()
     val line = buildAnnotatedString {
         if (at != null) {
@@ -895,8 +977,9 @@ private fun SessionLine(call: (() -> CardCall?)?, words: String, modifier: Modif
         line,
         style = EchoV2.type.label,
         color = EchoV2.colors.textSecondary,
-        maxLines = if (com.echoledger.mobile.ui.v2.theme.largeText()) 2 else 1,
+        maxLines = 2,
         overflow = TextOverflow.Ellipsis,
+        onTextLayout = { if (it.lineCount > 0) onFirstLine(it.getLineBottom(0).toInt()) },
         modifier = modifier
     )
 }
@@ -925,7 +1008,8 @@ private fun headerTight(title: String, state: String, header: Int): Boolean {
     val around = with(density) {
         (
             EchoTokens.Space.s16 + EchoTokens.Component.statusDotSize + EchoTokens.Space.s8 + EchoTokens.Icon.sm +
-                EchoTokens.Space.s4 * 2 + EchoTokens.Space.s12 * 2 + EchoTokens.Layout.controlTouchMin * 2 + EchoTokens.Space.s24
+                EchoTokens.Space.s4 * 2 + EchoTokens.Space.s12 * 2 + EchoTokens.Layout.controlTouchMin * 2 + EchoTokens.Space.s24 +
+                EchoTokens.Space.s8
             ).roundToPx()
     }
     val card = minOf(if (header > 0) header else width, with(density) { (EchoTokens.Space.s64 * 6).roundToPx() })
@@ -1081,7 +1165,8 @@ private fun PlanLine(hint: CardHint?, onSeen: () -> Unit, onSeePlans: () -> Unit
             // Go deeper's upgrade line: its words, then [See plans] [Keep fast answers] at the end (7.8).
             Column(Modifier.weight(1f)) {
                 Text(stringResource(words), style = EchoV2.type.meta, color = c.textSecondary)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                // Side by side at the end; one under the other when they don't fit (large text, a narrow phone).
+                FlowRow(Modifier.fillMaxWidth().testTag(CARD_V2_PLAN_BUTTONS_TAG), horizontalArrangement = Arrangement.End) {
                     EchoButton(stringResource(R.string.cv2_see_plans), onSeePlans, kind = EchoButtonKind.Quiet)
                     EchoButton(stringResource(R.string.cv2_keep_fast), onSeen, kind = EchoButtonKind.Quiet)
                 }
@@ -1120,25 +1205,31 @@ object CardV2Speech {
     }
 }
 
-/** The whole answer: every line said, then key points, "Say next" and the language line, each in its own direction. */
+/**
+ * The whole answer: every line said, then key points, "Say next" and the language line, each in its own direction.
+ * [onTwoLines] hears how tall its first two lines are as drawn, from its top.
+ */
 @Composable
-private fun Answer(text: String) {
+private fun Answer(text: String, onTwoLines: (Int) -> Unit = {}) {
     val c = EchoV2.colors
-    CardV2.answerLines(text).forEach { line ->
+    CardV2.answerLines(text).forEachIndexed { at, line ->
+        val first: ((TextLayoutResult) -> Unit)? = if (at == 0) { drawn -> onTwoLines(twoLinesOf(drawn)) } else null
         when (line.kind) {
             // In regular weight, as the desktop's; the face follows the words (Latin, or Nastaliq for Urdu in any screen).
             CardV2.LineKind.Said -> KeyedText(
                 keyed(line.text),
                 style = EchoV2.type.content(line.text, EchoV2.type.body),
                 color = c.textPrimary,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                onLayout = first
             )
 
             CardV2.LineKind.Bullet -> KeyedText(
                 keyed(line.text),
                 style = EchoV2.type.content(line.text, EchoV2.type.meta),
                 color = c.textPrimary,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                onLayout = first
             )
 
             CardV2.LineKind.Next -> KeyedText(
@@ -1167,6 +1258,13 @@ private fun Answer(text: String) {
     }
 }
 
+/** How tall a text's first two lines are from its top; one line and one more like it where it has one line. */
+private fun twoLinesOf(drawn: TextLayoutResult): Int = if (drawn.lineCount >= 2) {
+    drawn.getLineBottom(1).toInt()
+} else {
+    drawn.size.height + (drawn.getLineBottom(0) - drawn.getLineTop(0)).toInt()
+}
+
 /** [text] with its key words marked ([KEY_MARK]); [KeyedText] draws the marks. */
 private fun keyed(text: String): AnnotatedString = buildAnnotatedString {
     CardV2.keyParts(text).forEach { (part, key) ->
@@ -1188,7 +1286,13 @@ private const val KEY_MARK = "key"
  * and weight). A key word that wraps gets a mark on each of its lines.
  */
 @Composable
-private fun KeyedText(text: AnnotatedString, style: TextStyle, color: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
+private fun KeyedText(
+    text: AnnotatedString,
+    style: TextStyle,
+    color: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier,
+    onLayout: ((TextLayoutResult) -> Unit)? = null
+) {
     val mark = keyBackground()
     val radius = with(LocalDensity.current) { (EchoTokens.Component.cardRadius / 2).toPx() }
     val side = with(LocalDensity.current) { EchoTokens.Space.s2.toPx() }
@@ -1201,7 +1305,10 @@ private fun KeyedText(text: AnnotatedString, style: TextStyle, color: androidx.c
         text,
         style = style,
         color = color,
-        onTextLayout = { layout = it },
+        onTextLayout = {
+            layout = it
+            onLayout?.invoke(it)
+        },
         modifier = modifier.drawBehind {
             val drawn = layout ?: return@drawBehind
             keys.forEach { key ->
@@ -1250,6 +1357,12 @@ object CardV2 {
 
     /** The header's room for the time, measured once (not each second): the widest minutes and seconds. */
     const val TIME_ROOM = "00:00$SEPARATOR"
+
+    /** The same past an hour ("1:02:33"). */
+    const val TIME_ROOM_LONG = "0:00:00$SEPARATOR"
+
+    /** An hour, in milliseconds: from it on the header's time has hours. */
+    const val HOUR_MS = 3_600_000L
 
     /**
      * The call's name in the header: who it is with, else its app ([appName] of its [source] wire), never "Other" or a
@@ -1380,4 +1493,5 @@ const val CARD_V2_TYPE_TAG = "assist-card-v2-type"
 const val CARD_V2_CONSENT_TAG = "assist-card-v2-consent"
 const val CARD_V2_WAITING_TAG = "assist-card-v2-waiting"
 const val CARD_V2_PLAN_TAG = "assist-card-v2-plan"
+const val CARD_V2_PLAN_BUTTONS_TAG = "assist-card-v2-plan-buttons"
 const val CARD_V2_SCREEN_SWITCH_TAG = "assist-card-v2-screen-switch"
