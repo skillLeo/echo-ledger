@@ -67,7 +67,7 @@ final class DeployPreflight
         $version = $this->pdf->version();
         $default = (string) config('assist_prep.qpdf', 'qpdf') === 'qpdf';
 
-        return self::line('PDF reader (qpdf)', $version !== null, $version ?? ($default
+        return self::result('PDF reader (qpdf)', $version !== null, $version ?? ($default
             ? 'not found. Install qpdf, or set ASSIST_QPDF_BINARY to where it is.'
             : 'ASSIST_QPDF_BINARY is set, but qpdf does not run there.'));
     }
@@ -78,23 +78,23 @@ final class DeployPreflight
         $name = 'Relay prompt pack (RELAY_PACK_DIR)';
         $dir = $this->relayPackDir();
         if ($dir === null) {
-            return self::line($name, false, 'not set, here or in the relay\'s environment file. Set it to a 2.x pack folder.');
+            return self::result($name, false, 'not set, here or in the relay\'s environment file. Set it to a 2.x pack folder.');
         }
         if (! is_dir($dir)) {
-            return self::line($name, false, 'set, but the folder is not there.');
+            return self::result($name, false, 'set, but the folder is not there.');
         }
         $pack = new PromptPack($dir);
         try {
             $version = $pack->version();
         } catch (Throwable) {
-            return self::line($name, false, 'set, but the folder holds no readable pack (manifest.json).');
+            return self::result($name, false, 'set, but the folder holds no readable pack (manifest.json).');
         }
         if ((int) explode('.', $version)[0] < self::PACK_MAJOR) {
-            return self::line($name, false, 'pack '.($version !== '' ? $version : 'with no version').'; the relay needs a 2.x pack.');
+            return self::result($name, false, 'pack '.($version !== '' ? $version : 'with no version').'; the relay needs a 2.x pack.');
         }
         $problems = $pack->problems();
 
-        return self::line($name, $problems === [], $problems === [] ? 'pack '.$version.'.' : 'pack '.$version.' has '.count($problems).' problem(s): '.$problems[0]);
+        return self::result($name, $problems === [], $problems === [] ? 'pack '.$version.'.' : 'pack '.$version.' has '.count($problems).' problem(s): '.$problems[0]);
     }
 
     /** @return array{check: string, ok: bool, line: string} */
@@ -102,11 +102,11 @@ final class DeployPreflight
     {
         $name = 'Voice notes and voice words';
         if ($this->audio->ffmpeg() === null) {
-            return self::line($name, false, 'ffmpeg not found. Install it, or set FFMPEG_PATH to where it is.');
+            return self::result($name, false, 'ffmpeg not found. Install it, or set FFMPEG_PATH to where it is.');
         }
         $engine = app(PrepVoice::class)->engine();
 
-        return self::line($name, $engine !== null, $engine !== null
+        return self::result($name, $engine !== null, $engine !== null
             ? 'ffmpeg found; heard by '.$engine->getLabel().'.'
             : 'ffmpeg found, but no engine that hears a clip has its key (Soniox, Groq, Gemini or ElevenLabs): Admin › API Credentials.');
     }
@@ -116,7 +116,7 @@ final class DeployPreflight
     {
         $set = $this->vault->has('soniox', 'api_key');
 
-        return self::line('Soniox key (the captions fallback)', $set, $set ? 'set.' : 'not set: Admin › API Credentials › Soniox.');
+        return self::result('Soniox key (the captions fallback)', $set, $set ? 'set.' : 'not set: Admin › API Credentials › Soniox.');
     }
 
     /** @return array{check: string, ok: bool, line: string} */
@@ -125,7 +125,7 @@ final class DeployPreflight
         $want = (int) config('echoledger.preflight.assemblyai_starts_per_minute', 5);
         $have = $this->starts->accountLimit();
 
-        return self::line('AssemblyAI new live sessions per minute', $have === $want, $have === $want
+        return self::result('AssemblyAI new live sessions per minute', $have === $want, $have === $want
             ? $have.', as the AssemblyAI plan allows.'
             : $have.' stored, the AssemblyAI plan allows '.$want.': set it in Admin › Settings › New live sessions per minute.');
     }
@@ -138,15 +138,15 @@ final class DeployPreflight
             /** @var Migrator $migrator */
             $migrator = app('migrator');
             if (! $migrator->repositoryExists()) {
-                return self::line($name, false, 'the migrations table is missing: run php artisan migrate --force.');
+                return self::result($name, false, 'the migrations table is missing: run php artisan migrate --force.');
             }
             $files = array_keys($migrator->getMigrationFiles([database_path('migrations'), ...$migrator->paths()]));
             $pending = array_values(array_diff($files, $migrator->getRepository()->getRan()));
         } catch (Throwable) {
-            return self::line($name, false, 'the database did not answer.');
+            return self::result($name, false, 'the database did not answer.');
         }
 
-        return self::line($name, $pending === [], $pending === [] ? 'none pending.'
+        return self::result($name, $pending === [], $pending === [] ? 'none pending.'
             : count($pending).' pending (the first: '.$pending[0].'): run php artisan migrate --force.');
     }
 
@@ -161,7 +161,7 @@ final class DeployPreflight
     {
         $connection = (string) config('queue.default');
         if (config("queue.connections.{$connection}.driver") === 'sync') {
-            return [self::line('Queue workers', true, 'jobs run in the request (sync): no worker needed.')];
+            return [self::result('Queue workers', true, 'jobs run in the request (sync): no worker needed.')];
         }
         $queues = array_values(array_unique([(string) config("queue.connections.{$connection}.queue", 'default'), ...self::OWN_QUEUES]));
 
@@ -173,14 +173,14 @@ final class DeployPreflight
     private function beat(string $name, mixed $at, string $fix): array
     {
         if (! is_int($at)) {
-            return self::line($name, false, 'no heartbeat yet. Check that '.$fix.', then run this again in a minute.');
+            return self::result($name, false, 'no heartbeat yet. Check that '.$fix.', then run this again in a minute.');
         }
         $age = now()->getTimestamp() - $at;
         if ($age > Uptime::SCHEDULER_STALE_SECONDS) {
-            return self::line($name, false, 'last heartbeat '.intdiv($age, 60).' minutes ago. Check that '.$fix.'.');
+            return self::result($name, false, 'last heartbeat '.intdiv($age, 60).' minutes ago. Check that '.$fix.'.');
         }
 
-        return self::line($name, true, 'last heartbeat '.max(0, $age).' seconds ago.');
+        return self::result($name, true, 'last heartbeat '.max(0, $age).' seconds ago.');
     }
 
     /** @return list<array{check: string, ok: bool, line: string}> */
@@ -199,7 +199,7 @@ final class DeployPreflight
             $name = (string) $name;
             $want = $locked[$name] ?? null;
             $have = InstalledVersions::isInstalled($name) ? InstalledVersions::getPrettyVersion($name) : null;
-            $out[] = self::line($name, $want !== null && $have === $want, match (true) {
+            $out[] = self::result($name, $want !== null && $have === $want, match (true) {
                 $want === null => 'not in composer.lock (is composer.lock deployed?).',
                 $have === null => 'not installed, composer.lock has '.$want.': run composer install --no-dev.',
                 $have !== $want => $have.' installed, composer.lock has '.$want.': run composer install --no-dev.',
@@ -226,7 +226,7 @@ final class DeployPreflight
     }
 
     /** @return array{check: string, ok: bool, line: string} */
-    private static function line(string $check, bool $ok, string $detail): array
+    private static function result(string $check, bool $ok, string $detail): array
     {
         return ['check' => $check, 'ok' => $ok, 'line' => ($ok ? 'OK       ' : 'MISSING  ').$check.': '.$detail];
     }
