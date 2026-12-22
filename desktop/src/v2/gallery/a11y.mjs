@@ -140,7 +140,8 @@ const SCREENS = [
   ["a-set-technical", app("settings"), settings("About & help", { open: "Technical details" })],
   ["a-set-mac-check", app("settings-mac"), steps(guides, async (page) => { await page.getByRole("button", { name: /^Mac check/ }).first().click(); await page.waitForTimeout(900); })],
   ["a-set-mac-check-report", app("settings-mac-check"), steps(guides, async (page) => { await page.getByRole("button", { name: /^Mac check/ }).first().click(); await page.waitForTimeout(900); })],
-  ["a-controls", app("controls"), async (page) => { await page.getByRole("button", { name: /Show the controls/ }).click(); await page.waitForTimeout(400); }],
+  // The controls canvas is taller than the window (the pill below its fold, where nothing scrolls): opened by its keys.
+  ["a-controls", app("controls"), async (page) => { await page.getByRole("button", { name: /Show the controls/ }).press("Enter"); await page.waitForTimeout(400); }],
 ];
 
 /** Runs in the page: controls without a name the screen reader could read, inside the v2 screens. */

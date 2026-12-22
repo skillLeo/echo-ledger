@@ -183,10 +183,11 @@ function RequestCardV2({ e, request, onOpen, onPay, onReceipt, onCancel, onAgain
     <section className="el-group" data-testid="upgrade-request" data-stage={stage} id="setting-plan.request" data-setting="plan.request" tabIndex={-1}>
       <Card>
         <div className="el-plan-card" role="status">
-          {/* Named by what it shows (the title, then the stage), so the spoken name starts with the visible words. */}
+          {/* Named by what it shows (the title, then the stage), so the spoken name starts with the visible words; the two
+              apart (a space the row's flex doesn't draw), never one word run together. */}
           <button type="button" className="el-plan-card__head el-plan-card__head--link" onClick={onOpen}
             aria-label={t(":title, :status. Opens the request", { title: card.title, status: card.tag })}>
-            <span className="el-title-s">{card.title}</span>
+            <span className="el-title-s">{card.title}</span>{" "}
             <Badge tone={card.tone}>{card.tag}</Badge>
           </button>
           <div className="el-plan-card__body el-secondary">{card.body}</div>

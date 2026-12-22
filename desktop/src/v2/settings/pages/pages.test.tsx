@@ -893,7 +893,10 @@ describe("Plan & usage v2", () => {
     const e = { ...sampleEntitlements("free"), upgrade_request: makeUpgradeRequest("awaiting_payment") };
     await showPlan(e);
     expect(screen.getByTestId("upgrade-request")).toHaveAttribute("data-stage", "awaiting_payment");
-    fireEvent.click(screen.getByRole("button", { name: "Pro requested, Waiting for payment. Opens the request" }));
+    const head = screen.getByRole("button", { name: "Pro requested, Waiting for payment. Opens the request" });
+    // Its words on screen are a run of its name (WCAG 2.5.3): the title and the stage as two words apart, not run together.
+    expect(head.textContent).toBe("Pro requested Waiting for payment");
+    fireEvent.click(head);
     expect(screen.getByTestId("sheet")).toHaveTextContent("|status");
     expect(screen.queryByRole("button", { name: "Upgrade" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Payment details" }));

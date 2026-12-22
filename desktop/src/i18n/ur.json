@@ -1664,7 +1664,7 @@
   "Test": "ٹیسٹ",
   "Test 10 s": "10 s کا ٹیسٹ",
   "Test :app": ":app ٹیسٹ کریں",
-  "Test :app again": ":app دوبارہ ٹیسٹ کریں",
+  "Test again for :app": ":app کے لیے دوبارہ ٹیسٹ کریں",
   "Test again": "دوبارہ ٹیسٹ کریں",
   "Test notification sent": "ٹیسٹ اطلاع بھیج دی گئی",
   "Test recording": "ٹیسٹ ریکارڈنگ",
