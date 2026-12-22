@@ -73,6 +73,11 @@ final class ScreenDescriptions
                 return false;
             }
             $answer = $this->describer->describe($bytes, $screen->mime);
+        } catch (UnusableAnswer $e) {
+            Log::warning('Screen description failed', ['screen' => $screen->id, 'error' => mb_substr($e->getMessage(), 0, 200)]);
+            $this->bill($session, $screen, $e->usage); // paid for, so it counts like a used one
+
+            return false;
         } catch (Throwable $e) {
             Log::warning('Screen description failed', ['screen' => $screen->id, 'error' => mb_substr($e->getMessage(), 0, 200)]);
 

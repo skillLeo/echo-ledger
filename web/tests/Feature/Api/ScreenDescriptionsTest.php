@@ -272,12 +272,29 @@ it('keeps a one-sentence description of at most 200 characters', function () {
         ->and(ClaudeScreenDescriber::oneSentence('صفحہ انوائس کا ہے۔ اور'))->toBe('صفحہ انوائس کا ہے۔');
 });
 
-it('treats a refusal or an answer in another shape as a failure that leaves both empty', function (array $answer, string $stop) {
+it('treats a refusal or an answer in another shape as a failure that leaves both empty, and still bills it', function (array $answer, string $stop) {
     app()->instance(ScreenDescriber::class, claudeDescriber($answer, $stop));
 
     $screen = postScreen($this, $this->session->id, screenPicture());
 
-    expect(unscoped(fn () => Screen::query()->findOrFail($screen['id']))->only(['ocr_text', 'description']))->toBe(['ocr_text' => null, 'description' => null]);
+    expect(unscoped(fn () => Screen::query()->findOrFail($screen['id']))->only(['ocr_text', 'description', 'described_at']))->toBe(['ocr_text' => null, 'description' => null, 'described_at' => null])
+        ->and(unscoped(fn () => UsageLedgerEntry::query()->sole())->only(['use_case', 'input_tokens', 'output_tokens', 'workspace_id']))
+        ->toBe(['use_case' => ScreenDescriptions::USE_CASE, 'input_tokens' => 1800, 'output_tokens' => 90, 'workspace_id' => $this->session->workspace_id]);
+})->with([
+    'a refusal' => [['ocr_text' => '', 'description' => ''], 'refusal'],
+    'no description' => [['ocr_text' => 'Hello'], 'end_turn'],
+    'cut short' => [['ocr_text' => 'Hel', 'description' => 'x'], 'max_tokens'],
+]);
+
+it('counts an answer that could not be used towards the month\'s limit', function (array $answer, string $stop) {
+    $describer = claudeDescriber($answer, $stop);
+    app()->instance(ScreenDescriber::class, $describer);
+    app(SettingsRepository::class)->set(ScreenDescriptions::MONTHLY_SETTING, 1);
+
+    postScreen($this, $this->session->id, screenPicture(seed: 1));
+    postScreen($this, $this->session->id, screenPicture(seed: 2), 1000);
+
+    expect($describer->sent)->toHaveCount(1);
 })->with([
     'a refusal' => [['ocr_text' => '', 'description' => ''], 'refusal'],
     'no description' => [['ocr_text' => 'Hello'], 'end_turn'],
