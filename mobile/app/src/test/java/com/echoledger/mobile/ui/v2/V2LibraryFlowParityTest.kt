@@ -138,7 +138,7 @@ class V2LibraryFlowParityTest : ScreenTest() {
         shows("Upload failed · Tap to retry")
         compose.onNode(hasContentDescription("More for", substring = true)).performClick()
         // actions.json's activity.retry.
-        compose.onNodeWithText("Retry").performClick()
+        compose.onNodeWithText("Try again").performClick()
         pumpUntil("it to wait to upload again") { app.graph.recordings.get("bad")?.state == "queued" }
         assertNull(app.graph.recordings.get("bad")!!.lastError)
         shows("Waiting to upload")

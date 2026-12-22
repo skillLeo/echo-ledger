@@ -24,6 +24,7 @@ use App\Services\Entitlements\UnusualUsage;
 use App\Services\Help\SupportMessages;
 use App\Services\MailSettings;
 use App\Services\RetentionPolicy;
+use App\Services\Screens\ScreenDescriptions;
 use App\Services\SessionMarkers;
 use App\Services\SettingsRepository;
 use App\Services\SettingsSearch;
@@ -31,6 +32,8 @@ use App\Services\SettingsTransfer;
 use App\Services\Staff\StaffAccess;
 use App\Services\TextReplacements;
 use App\Services\Usage\StreamingStarts;
+use App\Services\Usage\SttGrants;
+use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\DialectHint;
@@ -56,6 +59,7 @@ use Filament\Pages\Page;
 use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\EmbeddedSchema;
 use Filament\Schemas\Components\Form;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
@@ -154,7 +158,15 @@ class Settings extends Page
             'client_ai_monthly_usd' => (float) ($all['client_ai.monthly_usd'] ?? 5.0),
             'claude_model' => (string) ($all['claude.model'] ?? 'claude-sonnet-5-5'),
             'views_short_model' => is_string($all['views.short_model'] ?? null) ? $all['views.short_model'] : null,
+            'views_monthly_usd' => array_key_exists('views.monthly_usd', $all)
+                ? (is_numeric($all['views.monthly_usd']) && (float) $all['views.monthly_usd'] > 0 ? (float) $all['views.monthly_usd'] : null)
+                : TranscriptViews::DEFAULT_MONTHLY_USD,
+            'views_max_chars' => is_numeric($all['views.max_chars'] ?? null) && (int) $all['views.max_chars'] >= 1000 ? (int) $all['views.max_chars'] : TranscriptViews::DEFAULT_MAX_CHARS,
+            'views_edit_wait_seconds' => is_numeric($all['views.edit_wait_seconds'] ?? null)
+                ? max(0, min(TranscriptViews::MAX_EDIT_WAIT_SECONDS, (int) $all['views.edit_wait_seconds'])) : TranscriptViews::DEFAULT_EDIT_WAIT_SECONDS,
             'screens_describe' => (bool) ($all['screens.describe'] ?? true),
+            'screens_describe_monthly' => is_numeric($all[ScreenDescriptions::MONTHLY_SETTING] ?? null) && (int) $all[ScreenDescriptions::MONTHLY_SETTING] > 0
+                ? (int) $all[ScreenDescriptions::MONTHLY_SETTING] : null,
             'live_translate_game_target' => (string) ($all['live_translate.game_target'] ?? 'en'),
             'live_translate_game_spoken' => array_values(array_intersect(array_keys(self::LIVE_TRANSLATE_LANGUAGES), (array) ($all['live_translate.game_spoken'] ?? ['ar', 'en']))),
             'live_translate_game_speed' => (string) ($all['live_translate.game_speed'] ?? 'fastest'),
@@ -235,10 +247,15 @@ class Settings extends Page
         $minutes = $all['budget.monthly_minutes'] ?? null;
         $usd = $all['budget.monthly_usd'] ?? null;
         $warn = $all['budget.warn_percent'] ?? null;
+        $aiStop = $all['budget.ai_stop_percent'] ?? null;
         $state = [
             'monthly_minutes' => is_int($minutes) && $minutes >= 1 ? $minutes : null,
             'monthly_usd' => (is_int($usd) || is_float($usd)) && $usd >= 0.01 ? $usd : null,
             'warn_percent' => is_int($warn) && $warn >= 1 && $warn <= 100 ? $warn : 80,
+            'ai_stop_percent' => is_int($aiStop) && $aiStop >= 1 && $aiStop <= 100 ? $aiStop : 90,
+            'open_live_sessions' => is_numeric($all[SttGrants::SETTING] ?? null)
+                ? max(SttGrants::MIN_OPEN, min(SttGrants::MAX_OPEN, (int) $all[SttGrants::SETTING])) : SttGrants::DEFAULT_OPEN,
+            'charge_unreported' => (bool) ($all[SttGrants::CHARGE_SETTING] ?? false),
         ];
         $stored = is_array($all['budget.prices'] ?? null) ? $all['budget.prices'] : [];
         foreach (self::priceFields() as $field => [$provider, $useCase]) {
@@ -373,6 +390,15 @@ class Settings extends Page
                                 ->helperText('The Claude model that writes the views (key on API Credentials → Anthropic). An hour of Urdu call costs about US$0.50 with Sonnet, about US$1 with Opus.'),
                             Select::make('views_short_model')->label('Views of short notes (3 minutes or less)')->options(self::CLAUDE_MODELS)->placeholder('Same as above')->columnSpan(2)
                                 ->helperText('A cheaper model for the views of voice notes and short calls, for example Claude Haiku 5.5. Pick it only when it is as good on your own notes.'),
+                            // Since launch (2.3): the views' own limits (TranscriptViews), side by side on a row of their own.
+                            Grid::make(3)->columnSpanFull()->schema([
+                                TextInput::make('views_monthly_usd')->label('Views budget per workspace (US$ a month)')->numeric()->minValue(0.5)->maxValue(1000)->step(0.5)->nullable()
+                                    ->helperText('A workspace\'s views stop for the month when they cost this much, and start again next month. Leave empty for no limit. Default $15.'),
+                                TextInput::make('views_max_chars')->label('Longest transcript for views (characters)')->integer()->minValue(1000)->maxValue(1_000_000)->required()
+                                    ->helperText('A longer transcript is read in its own words only. 120,000 by default, about two hours of call, which fits in one run.'),
+                                TextInput::make('views_edit_wait_seconds')->label('Wait after an edit (seconds)')->integer()->minValue(0)->maxValue(TranscriptViews::MAX_EDIT_WAIT_SECONDS)->required()
+                                    ->helperText('The views are made again once the transcript has not been edited for this long, so many edits in a row make them once. 0 makes them after every edit. Default 120.'),
+                            ]),
                             Select::make('views_default_ur')->label('Open Urdu calls as')->required()
                                 ->options(['original' => 'Original (as transcribed)', 'roman' => 'Roman Urdu', 'urdu' => 'اردو', 'english' => 'English'])
                                 ->helperText('Roman Urdu is made as soon as the transcript is ready; the original is always one tap away.'),
@@ -403,6 +429,9 @@ class Settings extends Page
                         ->schema([
                             Toggle::make('screens_describe')->label('Describe screens')
                                 ->helperText('Claude Haiku reads the text on each screen and writes one line about it (key on API Credentials → Anthropic), so screens are found by search and placed in Copy for AI and the meeting pack. Billed to AI usage: well under a tenth of a US cent a screen. Off: screens keep only the text the person\'s Mac or Windows computer read on them (no Claude, no cost).'),
+                            // Since launch (2.3): a spend limit (ScreenDescriptions::MONTHLY_SETTING), empty by default.
+                            TextInput::make('screens_describe_monthly')->label('Screens described per workspace (a month)')->integer()->minValue(1)->maxValue(1_000_000)->nullable()
+                                ->helperText('After this many in a month, a workspace\'s new screens keep only the text the computer read on them until next month. Leave empty for no limit (the default).'),
                         ]),
                     $this->section('assemblyai')->collapsible()->columns(2)->schema([
                         Select::make('assemblyai_region')->label('Data region')->options(['us' => 'US (default)', 'eu' => 'EU'])->required(),
@@ -523,6 +552,16 @@ class Settings extends Page
                                 ->numeric()->minValue(0.01)->step(0.01)->nullable(),
                             TextInput::make('warn_percent')->label('Warn at (%)')
                                 ->integer()->minValue(1)->maxValue(100)->default(80)->required(),
+                            // Since launch (2.3): the AI features stop first, so the end of the month is kept for transcription.
+                            TextInput::make('ai_stop_percent')->label('AI stops at (% of the US$ limit)')
+                                ->integer()->minValue(1)->maxValue(100)->default(90)->required()
+                                ->helperText('Views, screen descriptions, project AI and Live Assist pause for everyone when this month\'s cost reaches this share of the limit in US$; recording and transcription go on until the limit itself. 100: they stop with transcription. Default 90.'),
+                            // Since launch (2.3): live sessions whose usage has not come yet (SttGrants).
+                            TextInput::make('open_live_sessions')->label('Live sessions open per person')
+                                ->integer()->minValue(SttGrants::MIN_OPEN)->maxValue(SttGrants::MAX_OPEN)->default(SttGrants::DEFAULT_OPEN)->required()
+                                ->helperText('Captions, dictation and Live Translate one person may have started whose usage has not come yet, counted once per device and kind (an app\'s retries count as one). One more waits until one ends. Default 6.'),
+                            Toggle::make('charge_unreported')->label('Count a live session that never sends its usage at its full length')->columnSpanFull()
+                                ->helperText('On: once such a session has run out, it counts as the longest it could last (at most 3 hours, or what was left that month; a Live Translate key at most 10 minutes). Off (the default): only the usage the apps send counts. Today\'s apps send nothing for a session that never connected, so leave it off until they do.'),
                             Section::make('Prices (US$ per audio hour per channel)')
                                 ->description('Defaults follow the providers\' list prices. Edit them when you change model or plan.')
                                 ->collapsible()->collapsed()->columns(2)->columnSpanFull()
@@ -874,7 +913,11 @@ class Settings extends Page
             'client_ai.monthly_usd' => max(0.0, min(1000.0, (float) ($state['client_ai_monthly_usd'] ?? 5.0))),
             'claude.model' => in_array($state['claude_model'] ?? null, array_keys(self::CLAUDE_MODELS), true) ? $state['claude_model'] : 'claude-sonnet-5-5',
             'views.short_model' => in_array($state['views_short_model'] ?? null, array_keys(self::CLAUDE_MODELS), true) ? $state['views_short_model'] : null,
+            'views.monthly_usd' => filled($state['views_monthly_usd'] ?? null) ? max(0.5, min(1000.0, round((float) $state['views_monthly_usd'], 2))) : null,
+            'views.max_chars' => filled($state['views_max_chars'] ?? null) ? max(1000, min(1_000_000, (int) $state['views_max_chars'])) : TranscriptViews::DEFAULT_MAX_CHARS,
+            'views.edit_wait_seconds' => filled($state['views_edit_wait_seconds'] ?? null) ? max(0, min(TranscriptViews::MAX_EDIT_WAIT_SECONDS, (int) $state['views_edit_wait_seconds'])) : TranscriptViews::DEFAULT_EDIT_WAIT_SECONDS,
             'screens.describe' => (bool) ($state['screens_describe'] ?? true),
+            ScreenDescriptions::MONTHLY_SETTING => filled($state['screens_describe_monthly'] ?? null) ? max(1, min(1_000_000, (int) $state['screens_describe_monthly'])) : null,
             'views.default_ur' => in_array($state['views_default_ur'] ?? null, ['original', 'roman', 'urdu', 'english'], true) ? $state['views_default_ur'] : 'roman',
             'views.default_en' => in_array($state['views_default_en'] ?? null, ['original', 'urdu'], true) ? $state['views_default_en'] : 'original',
             'views.default_ar' => in_array($state['views_default_ar'] ?? null, ['original', 'english', 'urdu'], true) ? $state['views_default_ar'] : 'original',
@@ -917,6 +960,10 @@ class Settings extends Page
             'budget.monthly_minutes' => filled($state['monthly_minutes'] ?? null) ? (int) $state['monthly_minutes'] : null,
             'budget.monthly_usd' => filled($state['monthly_usd'] ?? null) ? round((float) $state['monthly_usd'], 2) : null,
             'budget.warn_percent' => filled($state['warn_percent'] ?? null) ? (int) $state['warn_percent'] : 80,
+            'budget.ai_stop_percent' => filled($state['ai_stop_percent'] ?? null) ? max(1, min(100, (int) $state['ai_stop_percent'])) : 90,
+            SttGrants::SETTING => filled($state['open_live_sessions'] ?? null)
+                ? max(SttGrants::MIN_OPEN, min(SttGrants::MAX_OPEN, (int) $state['open_live_sessions'])) : SttGrants::DEFAULT_OPEN,
+            SttGrants::CHARGE_SETTING => (bool) ($state['charge_unreported'] ?? false),
             'budget.prices' => self::pricesFromState($state),
             'markers.tags' => SessionMarkers::presets($state['marker_tags'] ?? []),
             'live_translate.game_target' => array_key_exists($state['live_translate_game_target'] ?? '', self::LIVE_TRANSLATE_LANGUAGES) ? $state['live_translate_game_target'] : 'en',

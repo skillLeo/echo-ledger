@@ -37,7 +37,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.PlanFormat
@@ -48,6 +47,7 @@ import com.echoledger.mobile.data.UpgradeRequestDto
 import com.echoledger.mobile.ui.FlowStart
 import com.echoledger.mobile.ui.FlowStep
 import com.echoledger.mobile.ui.RequestCopy
+import com.echoledger.mobile.ui.design.Dialog
 import com.echoledger.mobile.ui.highlights
 import com.echoledger.mobile.ui.manualPayments
 import com.echoledger.mobile.ui.nameOf

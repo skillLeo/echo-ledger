@@ -12,7 +12,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -29,6 +28,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import com.echoledger.mobile.data.AccountDto
 import com.echoledger.mobile.data.AccountExportDto
+import com.echoledger.mobile.ui.design.AlertDialog
 import com.echoledger.mobile.ui.design.BannerKind
 import com.echoledger.mobile.ui.design.BarIcon
 import com.echoledger.mobile.ui.design.ButtonKind

@@ -53,7 +53,7 @@
     >
         <div class="el-sb-inner" x-data="elShellSidebar(@js($config))" x-on:el-place.window="place = $event.detail.place ?? place">
             <header class="el-sb-brand">
-                <a href="{{ filament()->getHomeUrl() }}" class="el-sb-logo" aria-label="{{ $inApp ? __(':brand home', ['brand' => \App\Support\Brand::name()]) : __('Admin panel home') }}">
+                <a href="{{ filament()->getHomeUrl() }}" class="el-sb-logo" aria-label="{{ $inApp ? __(':brand home', ['brand' => \App\Support\Brand::name()]) : __(':brand Admin home', ['brand' => \App\Support\Brand::name()]) }}">
                     <x-filament-panels::logo />
                 </a>
                 <button type="button" class="el-sb-icon-btn el-sb-close" x-on:click="$store.sidebar.close()" aria-label="{{ __('Close the menu') }}">
@@ -216,7 +216,7 @@
                     <span class="el-sb-label">{{ __('Settings') }}</span>
                 </a>
                 <button type="button" class="el-sb-item el-sb-collapse" x-on:click="toggle()" x-bind:aria-expanded="rail() ? 'false' : 'true'"
-                    x-bind:aria-label="rail() ? @js(__('Expand the sidebar')) : @js(__('Collapse the sidebar'))" x-bind:title="rail() ? @js(__('Expand the sidebar').' ([)') : null">
+                    x-bind:aria-label="rail() ? @js(__('Expand the sidebar')) : null" x-bind:title="rail() ? @js(__('Expand the sidebar').' ([)') : null">
                     @svg('heroicon-o-view-columns', ['class' => 'el-sb-icon', 'aria-hidden' => 'true'])
                     <span class="el-sb-label">{{ __('Collapse sidebar') }}</span>
                     <kbd class="el-kbd el-sb-kbd" aria-hidden="true">[</kbd>

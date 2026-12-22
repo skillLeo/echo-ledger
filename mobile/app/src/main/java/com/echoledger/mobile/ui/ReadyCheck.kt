@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -44,6 +43,7 @@ import com.echoledger.mobile.recording.ReadinessWatch
 import com.echoledger.mobile.recording.RecordingService
 import com.echoledger.mobile.ui.design.ButtonKind
 import com.echoledger.mobile.ui.design.EchoButton
+import com.echoledger.mobile.ui.design.ModalBottomSheet
 
 /** The status chip (since v1.5, Phase 1C A2): "Calls: Ready", "Not ready — Fix" or "Calls: Off"; one tap opens the check. */
 @Composable
