@@ -1385,6 +1385,9 @@ button.el-step__head { cursor: pointer; }
 .el-pill-menu__item:active { background: var(--el-role-hud-pressed); }
 .el-pill-menu__item[aria-checked="true"] { color: var(--el-role-hud-text); font-weight: inherit; }
 .el-pill-menu__item[aria-checked="true"] .el-pill-menu__mark { color: var(--el-role-hud-accent); }
+/* The chosen choice's words in the menu's own accent, as its ◉: the window's (dark teal in the light theme) was 2.3:1 on
+   this always-dark menu. */
+.el-pill-menu__item[role="menuitemradio"][aria-checked="true"] { color: var(--el-role-hud-accent); }
 .el-pill-menu__item--danger { color: var(--el-role-hud-danger); }
 .el-pill-menu__sep { background: var(--el-role-hud-separator); }
 .el-pill-menu__key, .el-pill-menu__more, .el-pill-menu__back, .el-pill-menu__heading, .el-pill-menu__note { color: var(--el-role-hud-text-secondary); }
