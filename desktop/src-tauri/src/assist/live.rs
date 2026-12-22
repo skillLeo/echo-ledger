@@ -1032,6 +1032,8 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
         }
     });
     let started = AssistStarted::from_answer(&answer);
+    // The Go deeper the relay token says is left this month: none, and screen help's looks go without the folder's files.
+    let deeper_left = answer.relay.as_ref().and_then(|relay| super::screen_help::deeper_left(&relay.token));
     let plan = answer.plan.clone().unwrap_or_default();
     let budget = Budget { left_at_start: plan.seconds_left, total: plan.seconds_total, started: Instant::now() };
     // Card v2 (CA-A2): Natural first; the choices kept from the old card go back to Natural once.
@@ -1129,7 +1131,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     }
     show_window(app);
     spawn_upkeep(app, started.session_id.clone());
-    super::screen_help::session_started(app);
+    super::screen_help::session_started(app, deeper_left);
     Ok(started)
 }
 
@@ -1676,7 +1678,7 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
                     }
                     return;
                 }
-                super::screen_help::Route::Screen(value) => {
+                super::screen_help::Route::Screen(value) | super::screen_help::Route::Plain(value) => {
                     if state.assist.with(id, |r| r.card.record(&value)).is_some() {
                         emit(app, &value);
                     }
@@ -1913,6 +1915,34 @@ pub fn end_practice(app: &AppHandle) {
             }
         });
     }
+}
+
+/// The server refused the practice's speech token for good (API 2.0.0-ax; the stream has stopped and asks for no
+/// other). This practice only (a session started meanwhile goes on): its microphone stops, and its card stays on it,
+/// stopped, with why (`ended`'s reason, [`PracticeStop::reason`]) and Close.
+/// - [`PracticeStop::Budget`] (`402`, this month's Practice time used up): it ends as the person's own end does (its
+///   last turns, the server's end), so nothing waits on the server;
+/// - [`PracticeStop::Ended`] (`409`, the server ended it): parked as it was, nothing more sent for it (the server took
+///   no more turns or end).
+pub fn stop_practice(app: &AppHandle, stop: crate::stt::shared::PracticeStop) {
+    let state = app.state::<crate::AppState>();
+    let Some(taken) = state.assist.take_practice() else { return };
+    state.stream.end_practice(app);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        super::screen_help::session_ended(&app, &taken.id);
+        release_stream(&app);
+        if stop == crate::stt::shared::PracticeStop::Budget {
+            send_last_turns(&app, &taken).await;
+            if let Ok(api) = app.state::<crate::AppState>().api()
+                && let Err(e) = api.assist_end(&taken.id).await
+                && e.code() != Some("session_ended")
+            {
+                eprintln!("[echoledger] ending a Live Assist practice out of Practice time: {e}");
+            }
+        }
+        emit(&app, &card::ended_message(stop.reason(), None));
+    });
 }
 
 /// Ends a call's Live Assist at once without sending the turns it hasn't sent yet: a call a contact's Don't record

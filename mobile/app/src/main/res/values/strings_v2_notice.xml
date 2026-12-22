@@ -147,4 +147,5 @@
     <string name="c_after_call">After a call</string>
     <string name="c_after_call_d">Asks quietly after each call whether to transcribe or delete it</string>
     <string name="n_taking_screenshot">Taking a screenshot</string>
+    <string name="n_looking_at_screen">Looking at your screen</string>
 </resources>

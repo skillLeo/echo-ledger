@@ -263,6 +263,8 @@ data class AppSettings(
      * [assistThinking] none); absent in settings stored before, which are reset as they are read.
      */
     val cardChoicesReset: Boolean = true,
+    /** "Help on every call automatically" (Call Assistant's hub): a call recorded by itself starts it, with no prep. Off unless turned on. */
+    val assistEveryCall: Boolean = false,
     /** How long a deleted recording can be restored, in hours, from the server (since 2.0.0-b; 48 on an older one). */
     val trashKeepHours: Int = com.echoledger.mobile.data.TrashConfig.DEFAULT_HOURS,
     /** How to reach support outside the app (`support` in `GET /api/config`, since 2.1); null: none offered. */

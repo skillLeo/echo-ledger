@@ -85,6 +85,17 @@ class CardV2Test : ScreenTest() {
             CardV2.Chips(shorter = true, detailed = true, deeper = false),
             CardV2.chipsShown(null, controls = true)
         )
+        // 1.10.1 lists no Go deeper on Free: a card that shows the upgrade line keeps it, and its press says what it needs.
+        assertEquals(
+            CardV2.Chips(shorter = true, detailed = true, deeper = true),
+            CardV2.chipsShown(listOf("shorter", "detailed"), false, upgradeHint = true)
+        )
+        assertEquals(CardV2.Chips(shorter = true, detailed = true, deeper = false), CardV2.chipsShown(listOf("shorter", "detailed"), false))
+        assertEquals(
+            "a relay before 1.9.0-t takes no Go deeper at all",
+            CardV2.Chips(shorter = true, detailed = true, deeper = false),
+            CardV2.chipsShown(null, controls = true, upgradeHint = true)
+        )
     }
 
     @Test

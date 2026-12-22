@@ -212,10 +212,11 @@ class AppPanelProvider extends PanelProvider
             ], isRequired: false)
             ->revealablePasswords(true)
             ->defaultThemeMode(ThemeMode::System)
-            // The phone's design (docs/DESIGN_SYSTEM.md): slate and indigo, Inter, its radii and spacing; built by Vite.
+            // The phone's design (docs/DESIGN_SYSTEM.md): slate, Inter, its radii and spacing, and since launch (2.3) the
+            // brand's teal as the accent (tokens/); built by Vite.
             ->viteTheme('resources/css/filament/admin/theme.css')
             ->colors([
-                'primary' => Palette::INDIGO,
+                'primary' => Palette::ACCENT,
                 'gray' => Palette::SLATE,
                 'danger' => Palette::RED,
                 'warning' => Palette::AMBER,

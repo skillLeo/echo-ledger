@@ -280,18 +280,20 @@
             .el-player .el-list[lang="ur"] .el-line, .el-player .el-list[lang="ur"] .el-edit { font-family: "Noto Nastaliq Urdu", inherit; font-size: 19px; line-height: 38px; }
             .el-player .el-list[lang="ar"] .el-line, .el-player .el-list[lang="ar"] .el-edit { font-family: "Noto Naskh Arabic", inherit; font-size: 18px; line-height: 30px; }
             /* Light theme first; .dark (set by Filament on <html>) swaps the palette. The values are the phone's tokens
-               (resources/css/filament/admin/theme.css); text colours meet WCAG AA (4.5:1), also on the active line. */
+               (resources/css/filament/admin/theme.css), the accent the brand's teal since launch (2.3), me in it and the
+               other side in the text colour as in the new console; text colours meet WCAG AA (4.5:1), also on the
+               active line. */
             .el-player { --el-border: #E8E8EC; --el-bg: #FFFFFF;
-                --el-text: #1C2024; --el-muted: #60646C; --el-me: #3A5BC7; --el-client: #007563; --el-hover: #F0F0F3;
-                --el-active: #EDF2FE; --el-bar: #3E63DD; --el-focus: #3E63DD; --el-btn-border: #D9D9E0;
+                --el-text: #1C2024; --el-muted: #60646C; --el-me: #0F6E6A; --el-client: #1C2024; --el-hover: #F0F0F3;
+                --el-active: #E6F2F1; --el-bar: #0F6E6A; --el-focus: #0F6E6A; --el-btn-border: #D9D9E0;
                 --el-btn-bg: #F0F0F3; --el-btn-hover: #E8E8EC; --el-word: rgba(255,197,61,.45); --el-unsure: #AB6400; --el-wave: #D9D9E0;
-                --el-hit: rgba(255,197,61,.55); --el-sugg: #3E63DD; --el-danger: #CE2C31;
+                --el-hit: rgba(255,197,61,.55); --el-sugg: #0F6E6A; --el-danger: #CE2C31;
                 color: var(--el-text); position: relative; display: flex; flex-direction: column; gap: 16px; outline: none; }
             .dark .el-player { --el-border: #272A2D; --el-bg: #18191B;
-                --el-text: #EDEEF0; --el-muted: #B0B4BA; --el-me: #9EB1FF; --el-client: #0BD8B6; --el-hover: #212225;
-                --el-active: #182449; --el-bar: #9EB1FF; --el-focus: #9EB1FF; --el-btn-border: #363A3F;
+                --el-text: #EDEEF0; --el-muted: #B0B4BA; --el-me: #3FB8AF; --el-client: #EDEEF0; --el-hover: #212225;
+                --el-active: #0B1F1E; --el-bar: #3FB8AF; --el-focus: #3FB8AF; --el-btn-border: #363A3F;
                 --el-btn-bg: #212225; --el-btn-hover: #272A2D; --el-word: rgba(255,202,22,.3); --el-unsure: #FFCA16; --el-wave: #363A3F;
-                --el-hit: rgba(255,202,22,.35); --el-sugg: #9EB1FF; --el-danger: #FF9592; }
+                --el-hit: rgba(255,202,22,.35); --el-sugg: #3FB8AF; --el-danger: #FF9592; }
             .el-player :focus-visible, .el-player:focus-visible { outline: 2px solid var(--el-focus); outline-offset: 2px; }
             .el-player .el-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
             .el-player .el-meta-line { font-size: 13px; line-height: 18px; color: var(--el-muted); }
@@ -366,7 +368,7 @@
             .dark .el-player .el-dock { box-shadow: none; border-color: #363A3F; background: #212225; }
             .el-player .el-dock audio { display: none; }
             .el-player .el-play { grid-area: play; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 999px; background: var(--el-bar); color: #fff; cursor: pointer; }
-            .dark .el-player .el-play { background: #3E63DD; }
+            .dark .el-player .el-play { background: #3FB8AF; color: #0B1F1E; }
             .el-player .el-play .el-i { width: 22px; height: 22px; }
             .el-player .el-back { grid-area: back; } .el-player .el-fwd { grid-area: fwd; }
             .el-player .el-back, .el-player .el-fwd { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 999px; color: var(--el-muted); font-size: 12px; font-weight: 600; }

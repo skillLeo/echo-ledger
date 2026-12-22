@@ -73,14 +73,12 @@ fun V2AssistStartScreen(
             when (ui) {
                 AssistStartUi.NeedsRecording -> {
                     Body(stringResource(R.string.v2_assist_start_intro))
-                    Rules()
                     Body(stringResource(R.string.v2_assist_start_needs_recording))
                     EchoButton(stringResource(R.string.v2_assist_start_record), onRecord, Modifier.fillMaxWidth())
                 }
 
                 is AssistStartUi.CanStart -> {
                     Body(stringResource(R.string.v2_assist_start_intro))
-                    Rules()
                     Text(stringResource(R.string.v2_assist_consent_label), style = EchoV2.type.label, color = c.textSecondary)
                     // The sentence to say is English in every language: laid out left to right, so its "?" stays at the end.
                     // In the system face and laid out left to right, as on the card.
@@ -133,12 +131,6 @@ fun V2AssistStartScreen(
             }
         }
     }
-}
-
-/** The card's interview line, the same words before the call: some interviews don't allow AI help. */
-@Composable
-private fun Rules() {
-    Text(stringResource(R.string.v2_assist_interview_note), style = EchoV2.type.body, color = EchoV2.colors.textSecondary)
 }
 
 @Composable

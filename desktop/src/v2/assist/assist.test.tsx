@@ -979,6 +979,53 @@ describe("screen help on the card's window (V23-18)", () => {
   });
 });
 
+describe("the project folder on the card (V23-29)", () => {
+  const FLAGS = { live_assist: true, "ui_v2.live": true, ca_card_v2: true, ca_screen_help: true, ca_project_folder: true, ca_names: true };
+  const FOLDER_STATE = { ...OFF_STATE, session_id: "as-1", on: true, supported: true, window: { kind: "editor", title: "UserController.php — acme-api", app: "Code" },
+    folder: { name: "acme-api", files: 214, capped: false }, appliable: ["sh-7"] };
+  const CHANGE = {
+    type: "screen_answer", suggestion_id: "sh-7", intent: "change", say: "I'd add an optional ⟦phone⟧ rule. To make it exact and tested, I'd need about 30 to 60 minutes after the call.",
+    where: null, plan: [{ file: "app/Http/Controllers/UserController.php", change: "+1 line" }], code: [], open_next: null, scroll_down: false,
+    estimate: { min_minutes: 30, max_minutes: 60 }, looks_left: null, looked_at: { kind: "editor", title: "UserController.php — acme-api", app: "Code" },
+    edits: [{ path: "app/Http/Controllers/UserController.php", find: "'email' => 1,", replace: "'email' => 1,\n'phone' => 2," }],
+  } as unknown as AssistMessage;
+  const PREVIEW = { hash: "h1", reason: null, files: [{ path: "app/Http/Controllers/UserController.php", new: false, added: 1, removed: 0,
+    lines: [{ kind: "same", line: 12, text: "'email' => 1," }, { kind: "added", line: 13, text: "'phone' => 2," }] }] };
+  beforeEach(() => {
+    resetTauriMock();
+    respond("assist_state", null);
+    respond("set_hit_regions", null);
+    respond("assist_card_hide", null);
+    respond("ui_flags", { ui_flags: FLAGS });
+    respond("screen_help_state", FOLDER_STATE);
+    respond("screen_help_preview", PREVIEW);
+    respond("screen_help_apply", ["app/Http/Controllers/UserController.php"]);
+    respond("screen_help_undo", null);
+  });
+
+  it("a change answer: its diff read from the folder, Apply names that diff, then Undo where Apply was", async () => {
+    render(<AssistApp />);
+    await act(flushAsync);
+    await act(() => emitEvent("assist:message", READY));
+    await act(flushAsync);
+    await act(() => emitEvent("assist:message", CHANGE));
+    await act(flushAsync);
+    // The time line reaches the card as the relay wrote it.
+    expect(screen.getByText(/I'd need about 30 to 60 minutes after the call\./)).toBeInTheDocument();
+    expect(callsOf("screen_help_preview")).toEqual([{ requestId: "sh-7" }]);
+    fireEvent.click(screen.getByRole("radio", { name: "Code" }));
+    expect(screen.getByRole("figure", { name: "Change to app/Http/Controllers/UserController.php" })).toHaveTextContent("'phone' => 2,");
+    fireEvent.click(screen.getByRole("button", { name: "Apply to my project" }));
+    await act(flushAsync);
+    expect(callsOf("screen_help_apply")).toEqual([{ requestId: "sh-7", shown: "h1", confirmed: false }]);
+    await act(() => emitEvent("screen_help:state", { ...FOLDER_STATE, applied: ["sh-7"] }));
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await act(flushAsync);
+    expect(callsOf("screen_help_undo")).toEqual([{ requestId: "sh-7" }]);
+  });
+});
+
 describe("practice on the card (V23-08)", () => {
   const PRACTICE_STARTED = { type: "started", session_id: "as-p", practice: true, mode: "fast", allowed_modes: ["fast"], meeting_type: "interview", prep_id: "pr1" } as unknown as AssistMessage;
   const PRACTICE_READY: AssistMessage = { type: "ready", session_id: "as-p", mode: "fast", requested_mode: "fast", allowed_modes: ["fast"], resumed: false, practice: true, meeting_type: "interview" };
@@ -1208,6 +1255,61 @@ describe("practice on the card (V23-08)", () => {
     }
   });
 
+  // API 2.0.0-ax: the core stops a practice whose speech token the server refused for good (`402`: Practice time used
+  // up; `409`: the practice ended on the server, parked) and says so in `ended`'s reason.
+  const BUDGET: AssistMessage = { type: "ended", reason: "practice_budget", message: null };
+  const PARKED: AssistMessage = { type: "ended", reason: "practice_parked", message: null };
+  const PLAN_LINE = "This month's Practice time is used up. It starts again next month.";
+  const PARKED_LINE = "This practice has ended. You can start a new one.";
+
+  it("the reducer keeps a practice the server stopped on the card, stopped, with why and how many were asked", () => {
+    const two = play([PRACTICE_STARTED, PRACTICE_READY, question(1, "Tell me about yourself?"), question(2, "Why this role?")]);
+    const asking = reduce(two, { type: "practice_asked" });
+    expect(play([BUDGET], asking)).toMatchObject({ ended: true, practiceQuestion: null, practiceAsking: false, practiceDone: { asked: 2, stopped: "budget" } });
+    expect(play([PARKED], two)).toMatchObject({ ended: true, practiceDone: { asked: 2, stopped: "ended" } });
+    // A call's session never reads them as a practice's; any other end stays as it was.
+    const call = play([{ ...PRACTICE_STARTED, practice: false } as AssistMessage, { ...PRACTICE_READY, practice: false }]);
+    expect(play([BUDGET], call).practiceDone).toBeNull();
+    expect(play([{ type: "ended", reason: "closed" }], two).practiceDone).toBeNull();
+  });
+
+  for (const v2 of [false, true]) {
+    const Card = v2 ? AssistCardV2 : AssistCard;
+    it(`${v2 ? "card v2" : "the card"}: out of Practice time it stops with the plan's line and Close; an ended practice is parked with Practice again`, () => {
+      const a = cardActions();
+      const asked = play([PRACTICE_STARTED, PRACTICE_READY, question(2, "Why do you want this role?")]);
+      const { rerender } = render(<Card state={play([BUDGET], asked)} hint="full" muted={false} actions={a} />);
+      const stopped = screen.getByTestId("practice-done");
+      expect(stopped).toHaveTextContent("Practice stopped");
+      expect(screen.getByTestId("practice-stopped")).toHaveTextContent(PLAN_LINE);
+      expect(screen.queryByTestId("practice-question")).toBeNull();
+      expect(within(stopped).queryByRole("button", { name: "Practice again" }), "nothing to practise again this month").toBeNull();
+      fireEvent.click(within(stopped).getByRole("button", { name: "Close" }));
+      expect(a.onHide).toHaveBeenCalledTimes(1);
+      rerender(<Card state={play([PARKED], asked)} hint="full" muted={false} actions={a} />);
+      const parked = screen.getByTestId("practice-done");
+      expect(screen.getByTestId("practice-stopped")).toHaveTextContent(PARKED_LINE);
+      fireEvent.click(within(parked).getByRole("button", { name: "Practice again" }));
+      expect(a.onPracticeAgain).toHaveBeenCalledTimes(1);
+    });
+  }
+
+  it("in Urdu: the plan's line and the parked line", async () => {
+    resetLanguageForTests(catalogue);
+    try {
+      await act(() => setLanguage("ur", { root: false }));
+      const asked = play([PRACTICE_STARTED, PRACTICE_READY, question(1, "Tell me about yourself?")]);
+      const { rerender } = render(<AssistCardV2 state={play([BUDGET], asked)} hint="full" muted={false} actions={cardActions()} />);
+      expect(screen.getByTestId("practice-done")).toHaveTextContent(catalogue["Practice stopped"]);
+      expect(stripIsolates(screen.getByTestId("practice-stopped").textContent ?? "")).toBe(catalogue[PLAN_LINE]);
+      rerender(<AssistCard state={play([PARKED], asked)} hint="full" muted={false} actions={cardActions()} />);
+      expect(stripIsolates(screen.getByTestId("practice-stopped").textContent ?? "")).toBe(catalogue[PARKED_LINE]);
+      for (const key of ["Practice stopped", PLAN_LINE, PARKED_LINE]) expect(catalogue[key], key).toBeTruthy();
+    } finally {
+      resetLanguageForTests();
+    }
+  });
+
   describe("in the assist window", () => {
     beforeEach(() => {
       resetTauriMock();
@@ -1215,6 +1317,19 @@ describe("practice on the card (V23-08)", () => {
       respond("set_hit_regions", null);
       respond("assist_send", null);
       respond("ui_flags", { ui_flags: { live_assist: true, "ui_v2.live": true } });
+    });
+
+    it("a practice out of Practice time stays on the card, stopped, until closed; nothing starts again by itself", async () => {
+      respond("assist_start", { session_id: "as-q", auto_saved: true, mode: "fast", allowed_modes: ["fast"], seconds_left: 1800, practice: true });
+      render(<AssistApp />);
+      await act(flushAsync);
+      for (const m of [PRACTICE_STARTED, PRACTICE_READY, question(1, "Tell me about yourself?"), BUDGET]) await act(() => emitEvent("assist:message", m));
+      const stopped = await screen.findByTestId("practice-done");
+      expect(screen.getByTestId("practice-stopped")).toHaveTextContent(PLAN_LINE);
+      await act(flushAsync);
+      expect(callsOf("assist_start")).toEqual([]);
+      expect(callsOf("assist_send")).toEqual([]);
+      expect(within(stopped).queryByRole("button", { name: "Practice again" })).toBeNull();
     });
 
     it("Next question sends practice_next once; Practice done stays until closed; Practice again starts the same prep", async () => {
