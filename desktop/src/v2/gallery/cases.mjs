@@ -2,6 +2,9 @@
 // scripts/screens/main.tsx), with the steps that reach each one. The bug bash (bugbash.mjs) checks every one; the Gate
 // 3 set (shoot.mjs --app) photographs the ones GATE3 names.
 export const FLAGS = "ui_v2.ask,ui_v2.shell,ui_v2.library,ui_v2.settings,ui_v2.setup_health,ui_v2.home,ui_v2.live,live_assist,ui_v2.recording_controls,ui_v2.after_call";
+// The flags the launch turns on for everyone (Call Assistant's card, Get ready, its names and its tiers): pictures of the
+// app as people will see it add these to FLAGS.
+export const LAUNCH_FLAGS = "ca_card_v2,ca_prep_v2,ca_names,ca_tiers";
 export const app = (screen) => `scripts/screens/index.html?screen=${screen}&uiflags=${FLAGS}`;
 export const nav = (name) => async (page) => {
   const rail = page.locator('nav[data-nav="main"]');
