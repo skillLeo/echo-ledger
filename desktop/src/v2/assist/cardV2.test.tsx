@@ -12,7 +12,7 @@ import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import ur from "../../i18n/ur.json";
 import type { AssistMessage } from "./adapter";
 import AssistApp from "./AssistApp";
-import { AssistCardV2, answerLines, chipsShown, groupByTurn, keyParts, modelLine, plainAnswer } from "./AssistCardV2";
+import { AssistCardV2, answerLines, chipsShown, groupByTurn, keyParts, menuTop, modelLine, plainAnswer } from "./AssistCardV2";
 import { EMPTY_CARD, cardReducer, type CardState } from "./card";
 import { keepsFlagsAsSet } from "../../test/caFlags";
 
@@ -227,6 +227,14 @@ describe("card v2's ⋯", () => {
       fireEvent.click(screen.getByRole("menuitem", { name: /^Explain the question in/ }));
     }
     expect(a.onSend.mock.calls.map((c) => c[0])).toEqual(["translate", "translate_roman_urdu", "translate_arabic"]);
+  });
+
+  it("opens under ⋯ when it fits there, else moves up just enough to end at the card's edge (as a native menu does), never above the card's top: never a scroll", () => {
+    // menuTop(its whole height, the card's height, under ⋯, the edge kept), in px from the card's top.
+    expect(menuTop(345, 424, 46, 8), "the card in the pictures (560 x 440): under ⋯").toBeNull();
+    expect(menuTop(370, 424, 46, 8), "ends on the edge: still under ⋯").toBeNull();
+    expect(menuTop(300, 328, 46, 8), "the smallest card (320 x 344): up over the bar, just enough").toBe(20);
+    expect(menuTop(330, 328, 46, 8), "taller than the card: from its top edge").toBe(8);
   });
 
   it("the model as the plan's choice names it", () => {
