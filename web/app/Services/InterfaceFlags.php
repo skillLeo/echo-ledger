@@ -90,6 +90,13 @@ final class InterfaceFlags
      */
     public const ON_BY_DEFAULT = [self::AUD_WIN10_FOLLOW];
 
+    /**
+     * Since 2.0.0-bf: the desktop's windows in calls (the captions window and the Call Assistant card) small by default,
+     * with S, M and L sizes. Off (the admin's lists) or everyone, like V21, and off until the admin turns it on: off is
+     * today's windows, unchanged. The design choice does not change it.
+     */
+    public const UI_COMPACT_FLOATING = 'ui_compact_floating';
+
     /** The nine console flags: "the new design" a person can try, and what `ui_design.current` reads. */
     public const CONSOLE = [
         'ui_v2.shell', 'ui_v2.home', 'ui_v2.library', 'ui_v2.recording_controls', 'ui_v2.after_call', 'ui_v2.live',
@@ -143,6 +150,8 @@ final class InterfaceFlags
         'ca_phone_view' => 'Call Assistant: Show on my phone (the phone follows the running session, read-only)',
         // Since 2.0.0-be (in Urdu too, lang/ur.json).
         'aud_win10_follow' => 'Desktop on Windows 10: Their voice recorded from the speaker or headphones the call app plays on (on by default)',
+        // Since 2.0.0-bf (in Urdu too, lang/ur.json).
+        'ui_compact_floating' => 'Desktop: the windows shown in calls (captions and the Call Assistant card) small by default, in sizes S, M and L',
     ];
 
     /** @var array<string, InterfaceFlag>|null */
@@ -152,7 +161,7 @@ final class InterfaceFlags
     public static function names(): array
     {
         return [...self::UI_V2, self::LIVE_ASSIST, ...self::V21, self::CALL_RULES, self::CA_SCREEN_HELP, self::CA_NAMES, self::CA_TIERS, ...self::CA_APPS, self::CA_PHONE_VIEW,
-            self::AUD_WIN10_FOLLOW];
+            self::AUD_WIN10_FOLLOW, self::UI_COMPACT_FLOATING];
     }
 
     /** What [$flag] is while it has no row (since 2.0.0-be): everyone for ON_BY_DEFAULT, else off. */
