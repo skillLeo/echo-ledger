@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -162,6 +163,28 @@ pub fn tr_with(english: &str, values: &[(&str, &str)]) -> String {
     }
 }
 
+/// Whether the assistant goes by its new name, "Call Assistant": the `ca_names` flag of the server's config last taken
+/// (`AppState::apply_config`; off until one says it).
+static NEW_NAMES: AtomicBool = AtomicBool::new(false);
+
+/// The server's config said whether `ca_names` is on (`AppState::apply_config`).
+pub fn follow_names(on: bool) {
+    NEW_NAMES.store(on, Ordering::Relaxed);
+}
+
+/// Whether the assistant goes by its new name now (the `ca_names` flag last taken).
+pub fn new_names() -> bool {
+    NEW_NAMES.load(Ordering::Relaxed)
+}
+
+/// A line the core says with the assistant's name (V23-34), written with its new name ("Call Assistant", "the
+/// assistant card"), in the name the person has now: "Live Assist" while `ca_names` is off (`assist::stop::named`). Put
+/// it through tr() after, as `tr(&named(…))`: the window sends the Urdu of both. The old lines go when ca_names is on
+/// for everyone.
+pub fn named(line: &str) -> String {
+    crate::assist::stop::named(line, new_names())
+}
+
 /// The words spoken now (none before the window sent any: the core's English).
 pub fn now() -> Words {
     WORDS.read().unwrap_or_else(|p| p.into_inner()).clone().unwrap_or_default()
@@ -314,6 +337,22 @@ mod tests {
     }
 
     #[test]
+    fn a_line_with_the_assistant_s_name_follows_ca_names_and_the_config_says_it() {
+        // Off until a config says it (and never turned on in tests: they run side by side in one process).
+        assert_eq!(named("Call Assistant is starting."), "Live Assist is starting.");
+        assert_eq!(named("The Call Assistant card couldn't be hidden from screen shares, so it stays off."), "The Live Assist card couldn't be hidden from screen shares, so it stays off.");
+        assert_eq!(named("Recording · :time"), "Recording · :time", "a line without the name is left alone");
+        assert_eq!(crate::assist::stop::named("Call Assistant is starting.", true), "Call Assistant is starting.", "on: as written");
+        let lib = include_str!("lib.rs");
+        let apply = &lib[lib.find("pub fn apply_config(&self, config: ServerConfig) {").unwrap()..];
+        assert!(apply[..apply.find("\n    }\n").unwrap()].contains("words::follow_names(config.ui().is_on(\"ca_names\"));"), "the flag as the menus read it");
+        // And as soon as the account's flags change here (PUT /api/account/ui), before the config is read again.
+        let commands = include_str!("commands.rs");
+        let took = &commands[commands.find("fn took_ui_answer(").unwrap()..];
+        assert!(took[..took.find("\n}\n").unwrap()].contains("crate::words::follow_names(config.ui().is_on(\"ca_names\"));"));
+    }
+
+    #[test]
     fn every_line_the_core_says_through_tr_is_known() {
         // The English the core puts through tr() and tr_with() is in the list the window translates.
         let known = known();
@@ -333,6 +372,8 @@ mod tests {
         ];
         // tr("…"), tr_with("…", …) and tr_count("…", …), and the tray's w("Mac", "Windows") pairs.
         let called = regex::Regex::new(r#"\btr(?:_with|_count_with|_count)?\("((?:[^"\\]|\\.)*)""#).unwrap();
+        // tr(&named("…")) (V23-34): the line with the assistant's new name, and with its old one (`ca_names` off).
+        let renamed = regex::Regex::new(r#"\btr(?:_with|_count_with|_count)?\(&(?:crate::words::)?named\("((?:[^"\\]|\\.)*)""#).unwrap();
         let pair = regex::Regex::new(r#"\bw\("((?:[^"\\]|\\.)*)", "((?:[^"\\]|\\.)*)"\)"#).unwrap();
         let mut found = 0;
         for (file, source) in sources {
@@ -340,7 +381,8 @@ mod tests {
             let lines = called
                 .captures_iter(code)
                 .map(|hit| hit[1].to_string())
-                .chain(pair.captures_iter(code).flat_map(|hit| [hit[1].to_string(), hit[2].to_string()]));
+                .chain(pair.captures_iter(code).flat_map(|hit| [hit[1].to_string(), hit[2].to_string()]))
+                .chain(renamed.captures_iter(code).flat_map(|hit| [hit[1].to_string(), crate::assist::stop::named(&hit[1], false)]));
             for line in lines {
                 let line = line.replace("\\\"", "\"");
                 assert!(known.contains(&line), "{file}: {line:?} is not in src/i18n/coreWords.json");
@@ -369,6 +411,14 @@ mod tests {
             crate::permissions::REFUSALS[2],
             crate::assist::live::PRACTICE_DURING_RECORDING,
             crate::assist::live::PRACTICE_NO_MICROPHONE,
+            // Said as tr(&named(…)), in both names.
+            crate::assist::live::USED_UP,
+            crate::assist::live::STARTING,
+            crate::actions::ASSIST_EVERY_CALL_OFF,
+            crate::actions::ASSIST_MINUTES_USED,
+            "Live Assist isn't helping on this call. The call is still recording.",
+            "This month's Live Assist time is used up.",
+            "Live Assist is starting.",
             "Review Recordings (:count)",
             "Review recordings (:count)",
             "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun",

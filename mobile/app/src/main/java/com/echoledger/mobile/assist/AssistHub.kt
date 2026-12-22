@@ -4,10 +4,12 @@ import com.echoledger.mobile.core.Problems
 import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.net.ApiException
 import com.echoledger.mobile.ui.v2.assist.MeetingType
+import com.echoledger.mobile.ui.v2.assistant.Prep
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * This phone's Live Assist session, one at a time (docs/API_ASSIST.md: one active session per person; the phone never
@@ -51,16 +53,68 @@ object AssistHub {
     /** Both sides of the recording under way are recorded apart (a mono recording pauses automatic suggestions). */
     @Volatile private var stereo = true
 
-    /** The recording's server session is known (captions started), or the recording ended (null; the session ends too). */
+    /**
+     * A prep armed for a call on this phone (V23-24, as the desktop's arming): Start on a prep with nothing recording
+     * keeps it here, from 2 minutes before its time ([Armed.fromMs]) until 10 minutes after it ([Armed.untilMs]); a start
+     * without a prep of its own uses the one whose window is now. It never starts by itself. The hub rebuilds them from the
+     * server's times each time it loads, so a restart of the app loses none.
+     */
+    data class Armed(val prepId: String, val fromMs: Long, val untilMs: Long) {
+        fun covers(nowMs: Long): Boolean = nowMs in fromMs until untilMs
+    }
+
+    private val arms = MutableStateFlow<List<Armed>>(emptyList())
+
+    /** The preps waiting for a call on this phone. */
+    val armed: StateFlow<List<Armed>> = arms.asStateFlow()
+
+    /** The phone's clock (tests set it). */
+    internal var now: () -> Long = System::currentTimeMillis
+
+    /** [prepId] waits for a call from [fromMs] until [untilMs] (its earlier window goes). */
+    fun arm(prepId: String, fromMs: Long, untilMs: Long) {
+        arms.value = arms.value.filter { it.prepId != prepId } + Armed(prepId, fromMs, untilMs)
+    }
+
+    /** The windows the server's preps say ([rearm] on the hub's load): the ones not over yet, in place of the old. */
+    fun rearm(windows: List<Armed>) {
+        val at = now()
+        arms.value = windows.filter { it.untilMs > at }
+    }
+
+    /** Lets go of an armed prep ([prepId]: only that one; null: all). */
+    fun disarm(prepId: String? = null) {
+        arms.value = if (prepId == null) emptyList() else arms.value.filter { it.prepId != prepId }
+    }
+
+    /** [prepId] waits for a call (now or later). */
+    fun isArmed(prepId: String): Boolean = arms.value.any { it.prepId == prepId && it.untilMs > now() }
+
+    /** The prep whose window is now (the one armed last, when several are); null when none is. */
+    fun armedNow(): String? {
+        val at = now()
+        return arms.value.lastOrNull { it.covers(at) }?.prepId
+    }
+
+    /**
+     * The recording's server session is known (captions started), or the recording ended (null; the session ends too). A
+     * practice ends when a recording starts: it hears the microphone alone, never the call's two-sided stream.
+     */
     fun recordingSession(id: String?, bothSides: Boolean = true) {
         stereo = bothSides
         recording.value = id
-        if (id == null) current.value?.end()
+        if (id == null) current.value?.takeIf { !it.practice }?.end()
+        if (id != null) current.value?.takeIf { it.practice }?.end()
     }
 
-    /** A caption line of the recording under way; nothing happens without a session. */
+    /** A recording is starting on this phone: a practice running ends first, before the recording's microphone opens. */
+    fun recordingStarting() {
+        current.value?.takeIf { it.practice }?.end()
+    }
+
+    /** A caption line of the recording under way; nothing happens without a session (nor in a practice). */
     fun caption(other: Boolean, text: String, final: Boolean, startMs: Long = 0, endMs: Long = 0) {
-        current.value?.caption(other, text, final, startMs, endMs)
+        current.value?.takeIf { !it.practice }?.caption(other, text, final, startMs, endMs)
     }
 
     /**
@@ -69,6 +123,9 @@ object AssistHub {
      * fallback, never the phone's own choice. [relayPins]: the last config's `relay_pins`; a session the server puts on
      * the relay while there are none can't be trusted, so it is ended and [Start.NotSetUp]. [endOther]: a `409` first
      * ends the running session (the person said so), then starts again.
+     *
+     * A prep ([prepId], else the one [armed] for this call) is read first (V23-24, F2): its brief, documents, project
+     * memory and preparation go to the relay, and its own style and mode are the session's.
      */
     suspend fun start(
         api: ApiClient,
@@ -94,36 +151,121 @@ object AssistHub {
          */
         askType: Boolean = false,
         startType: MeetingType? = null,
-        build: (AssistServer, LiveGrant, String, Long?) -> PhoneAssist = { server, grant, id, seconds ->
+        /** The answer language chosen under Get ready's boxes (`answer_language`); null: the relay's English. */
+        answerLanguage: String? = null
+    ): Start {
+        current.value?.let { return Start.Started(it) }
+        val recordingId = recording.value ?: return Start.NoRecording
+        val usePrep = prepId ?: armedNow()
+        val context = usePrep?.let { readPrep(api, it) }
+        return open(
+            api,
+            relayPins,
+            scope,
+            usePrep,
+            mode ?: context?.mode,
+            recordingId,
+            practice = false,
+            endOther = endOther
+        ) { server, grant, id, seconds ->
             PhoneAssist(
                 id,
                 grant,
-                meetingType,
+                meetingType ?: context?.meetingType,
                 server,
                 scope,
                 seconds,
                 autoSuggestions = stereo,
-                prepHintLevel = prepHintLevel,
+                prepHintLevel = prepHintLevel ?: context?.hintLevel,
                 remembered = remembered,
                 onChosen = onChosen,
                 markKeyWords = markKeyWords,
                 showsUpgradeHint = showsUpgradeHint,
-                oneClick = askType && prepId == null && meetingType == null,
-                startType = startType
+                prep = context,
+                // Card v2: a start with no prep and no kind asks on the card what kind of call it is.
+                oneClick = askType && usePrep == null && meetingType == null,
+                startType = startType,
+                extra = { it.copy(mode = mode ?: context?.mode, languageHelp = context?.languageHelp, answerLanguage = answerLanguage) }
+            )
+        }.also { if (it is Start.Started && usePrep != null) disarm(usePrep) }
+    }
+
+    /**
+     * Starts a practice (V23-24): no recording and no call's stream; the person's microphone alone. Refused while a
+     * recording runs ([PRACTICE_DURING_RECORDING]). [prepId]: the prep whose questions are practised (none: general questions);
+     * [level] `gentle` | `real` | `tough`; [uiLanguage] the feedback's own words (`en` | `ur`).
+     */
+    suspend fun startPractice(
+        api: ApiClient,
+        relayPins: List<String>,
+        scope: CoroutineScope,
+        prepId: String?,
+        level: String,
+        uiLanguage: String,
+        recordingNow: Boolean,
+        endOther: Boolean = false
+    ): Start {
+        current.value?.let { return if (it.practice) Start.Started(it) else Start.Busy }
+        if (recordingNow || recording.value != null) return Start.Refused(PRACTICE_DURING_RECORDING)
+        val context = prepId?.let { readPrep(api, it) }
+        return open(api, relayPins, scope, prepId, null, null, practice = true, endOther = endOther) { server, grant, id, seconds ->
+            PhoneAssist(
+                id,
+                grant,
+                context?.meetingType ?: MeetingType.Interview,
+                server,
+                scope,
+                seconds,
+                prepHintLevel = context?.hintLevel,
+                prep = context,
+                practice = true,
+                // Key words marked, for the hint's first step.
+                markKeyWords = true,
+                extra = {
+                    it.copy(practiceLevel = level, uiLanguage = uiLanguage, languageHelp = practiceLanguageHelp(context?.languageHelp))
+                }
             )
         }
+    }
+
+    /**
+     * A practice's language help (as the desktop's): on, so a hint carries the line that explains the question (Explain
+     * in Urdu, never the answer): the prep's Roman Urdu or Arabic, else Urdu.
+     */
+    fun practiceLanguageHelp(prepHelp: String?): String = prepHelp?.takeIf { it.isNotBlank() && it != "off" } ?: "urdu"
+
+    /** A prep as the relay reads it, with its project's memory (waited for at most 3 s); null when it can't be read. */
+    private suspend fun readPrep(api: ApiClient, id: String): PrepContext? {
+        val prep = runCatching { Prep.of(api.assistPrep(id)) }.getOrNull() ?: return null
+        val memory = PrepContext.readsProject(prep)?.let { project ->
+            withTimeoutOrNull(PrepContext.PROJECT_READ_WAIT_MS) {
+                runCatching { PrepContext.memory(api.workspaceJson(project)) }.getOrNull()
+            }
+        }
+        return PrepContext.of(prep, memory)
+    }
+
+    /** The server's session and the transport it chose; [build] makes the phone's side of it. */
+    private suspend fun open(
+        api: ApiClient,
+        relayPins: List<String>,
+        scope: CoroutineScope,
+        prepId: String?,
+        mode: String?,
+        recordingId: String?,
+        practice: Boolean,
+        endOther: Boolean,
+        build: (AssistServer, LiveGrant, String, Long?) -> PhoneAssist
     ): Start {
-        current.value?.let { return Start.Started(it) }
-        val recordingId = recording.value ?: return Start.NoRecording
         val transports = listOf("relay", "http")
         val started = try {
-            api.startAssist(prepId, mode, recordingId, practice = false, transports = transports)
+            api.startAssist(prepId, mode, recordingId, practice = practice, transports = transports)
         } catch (e: ApiException) {
             when {
                 e.status == 409 && endOther && e.sessionId != null -> {
                     // The person chose to end the running session (its id comes with the 409), then start again.
                     runCatching { api.endAssist(e.sessionId) }
-                    return start(api, relayPins, scope, prepId, mode, meetingType, endOther = false, build = build)
+                    return open(api, relayPins, scope, prepId, mode, recordingId, practice, endOther = false, build = build)
                 }
 
                 e.status == 409 -> return Start.Busy
@@ -169,16 +311,21 @@ object AssistHub {
         current.value?.end()
     }
 
-    /** Tests: forgets the session and the recording. */
+    /** Tests: forgets the session, the recording and the armed prep. */
     internal fun reset() {
         current.value = null
         recording.value = null
+        arms.value = emptyList()
+        now = System::currentTimeMillis
     }
 
     const val NOT_STARTED = "Call Assistant could not start. The recording goes on."
 
     /** `426 app_update_required` (contract 1.9.0-q). */
     const val UPDATE_APP = "Call Assistant needs the latest version of the app."
+
+    /** A practice hears the microphone alone, so it never starts during a recording. */
+    const val PRACTICE_DURING_RECORDING = "Practice starts when nothing is recording. Stop the recording first."
 
     /** `503 relay_unavailable` (contract 1.9.0-q). */
     const val RELAY_DOWN = "Call Assistant can't connect right now. Try again in a few minutes."

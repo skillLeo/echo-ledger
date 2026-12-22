@@ -510,10 +510,19 @@ A report can no longer claim more than the time since the server granted that de
 grant can still report up to that time on two channels, so one account can use up a small server-wide budget.
 
 **New live sessions per minute.** Settings → AssemblyAI → **New live sessions per minute**: how many live sessions your
-AssemblyAI account may start in a minute, from 2 to 10,000, 200 by default (a paid account's limit).
+AssemblyAI account may start in a minute, from 2 to 10,000, 5 by default (a free account's limit).
 
-- A free AssemblyAI account needs **5**. Set what your AssemblyAI dashboard shows; past it, AssemblyAI refuses new
-  sessions for the rest of the minute.
+- A free AssemblyAI account needs **5**; a paid one starts at 200. Set what your AssemblyAI dashboard shows; past it,
+  AssemblyAI refuses new sessions for the rest of the minute.
+- Past it, the newer apps stream from **Soniox** instead (with a Soniox key in API Credentials), in English, Urdu,
+  Arabic and the More languages, so a busy minute never holds a call back. Older apps wait their turn and show
+  "Starting…". Soniox's minutes count in each person's minutes just as AssemblyAI's do, and cost its own price
+  (Settings → Monthly limit, Soniox · Live captions).
+- Soniox has its own limit of new sessions a minute: 4 per device, 6 per person, 30 per workspace and 120 for the
+  whole server (`ECHOLEDGER_STT_FALLBACK_DEVICE_PER_MINUTE`, `…_USER_…`, `…_WORKSPACE_…`, `…_SITE_PER_MINUTE` in the
+  server's environment; never below 2, since one start of captions is two sessions). Past it, that start waits for
+  the next minute. Only a device whose start was just held back
+  gets a Soniox key, and the key must open its stream within a minute.
 - Live captions open one session for each side of a call, so one start counts two. One device, or one person, may take
   half of the minute, so nobody can shut the others out.
 - The count is per clock minute and it is a soft queue, not a hard cap: a start past it waits its turn (the app shows

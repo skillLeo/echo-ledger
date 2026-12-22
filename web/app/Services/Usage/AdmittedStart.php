@@ -25,7 +25,13 @@ final readonly class AdmittedStart
         return [
             "streaming-starts:device:{$this->deviceId}:{$this->minute}",
             "streaming-starts:user:{$this->userId}:{$this->minute}",
-            "streaming-starts:account:{$this->provider}:{$this->minute}",
+            self::accountKey($this->provider, $this->minute),
         ];
+    }
+
+    /** The cache key of [$provider]'s account count for clock minute [$minute] (Unix time / 60). */
+    public static function accountKey(string $provider, int $minute): string
+    {
+        return "streaming-starts:account:{$provider}:{$minute}";
     }
 }
