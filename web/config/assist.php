@@ -284,4 +284,6 @@ return [
     'report_delay_seconds' => 30,
     // A live session nobody refreshed a token for in this long is over (the app is gone).
     'abandoned_after_seconds' => 1200,
+    // Show on my phone (V23-33): phone tokens a person may ask for in a minute, on all their devices together.
+    'companion_per_minute' => 30,
 ];

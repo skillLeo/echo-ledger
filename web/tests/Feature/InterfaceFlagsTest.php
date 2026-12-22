@@ -58,6 +58,8 @@ it('answers every flag, off, by default, in the contract\'s order', function () 
         'ca_tiers',
         // Since 2.0.0-bd: the Call Assistant's switches the apps read.
         'ca_project_folder', 'ca_mic_prompt_v2', 'ca_privacy_v2', 'ca_card_v2', 'ca_prep_v2',
+        // Since 2.0.0-bb.
+        'ca_phone_view',
     ])->and($classic)->toBeFalse();
 });
 
@@ -65,7 +67,7 @@ it('lists every ca_ flag on the admin page with a plain description, off or ever
     $ca = array_values(array_filter(InterfaceFlags::names(), fn (string $f): bool => str_starts_with($f, 'ca_')));
     [$flags] = uiFlagsOf(Fx::user());
 
-    expect($ca)->toBe(['ca_screen_help', 'ca_names', 'ca_tiers', 'ca_project_folder', 'ca_mic_prompt_v2', 'ca_privacy_v2', 'ca_card_v2', 'ca_prep_v2']);
+    expect($ca)->toBe(['ca_screen_help', 'ca_names', 'ca_tiers', 'ca_project_folder', 'ca_mic_prompt_v2', 'ca_privacy_v2', 'ca_card_v2', 'ca_prep_v2', 'ca_phone_view']);
     foreach ($ca as $flag) {
         expect(InterfaceFlags::LABELS[$flag] ?? '')->not->toBe('')->not->toContain('_')
             ->and(InterfaceFlags::hasOptIn($flag))->toBeFalse()
@@ -204,10 +206,10 @@ it('turns every ui_v2 flag off with Switch back to classic, but not live_assist,
     $api->putJson('/api/account/ui', ['classic' => true])->assertOk()
         // Since 2.0.0-r the v2.1 flags are not the design either: classic leaves them as the admin set them (since
         // 2.0.0-w call_rules too).
-        ->assertExactJson(['ui_flags' => flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES, InterfaceFlags::CA_SCREEN_HELP, InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS, ...InterfaceFlags::CA_APPS]), 'ui_classic' => true,
+        ->assertExactJson(['ui_flags' => flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES, InterfaceFlags::CA_SCREEN_HELP, InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS, ...InterfaceFlags::CA_APPS, InterfaceFlags::CA_PHONE_VIEW]), 'ui_classic' => true,
             // A person who went back to classic can try the new design again.
             'ui_design' => ['choice' => 'classic', 'current' => 'classic', 'can_try' => true, 'can_switch_back' => false]]);
-    expect($api->getJson('/api/config')->json('ui_flags'))->toBe(flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES, InterfaceFlags::CA_SCREEN_HELP, InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS, ...InterfaceFlags::CA_APPS]))
+    expect($api->getJson('/api/config')->json('ui_flags'))->toBe(flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES, InterfaceFlags::CA_SCREEN_HELP, InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS, ...InterfaceFlags::CA_APPS, InterfaceFlags::CA_PHONE_VIEW]))
         ->and($user->fresh()->ui_classic)->toBeTrue();
 
     $api->putJson('/api/account/ui', ['classic' => false])->assertOk()->assertJsonPath('ui_classic', false);
