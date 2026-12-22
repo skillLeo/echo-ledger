@@ -2,14 +2,21 @@
 
 declare(strict_types=1);
 
+use App\Enums\SttUseCase;
 use App\Models\AssistSession;
 use App\Models\CaptureSession;
 use App\Models\Device;
+use App\Models\User;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AdmittedStart;
+use App\Services\Usage\StreamingGrants;
 use App\Services\Usage\StreamingStarts;
 use App\Services\Workspaces\PlanLimits;
+use App\Services\Workspaces\Workspaces;
+use App\Stt\Data\StreamingGrant;
+use App\Stt\Data\StreamingRequest;
+use App\Stt\SonioxFallback;
 use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -24,6 +31,12 @@ use Laravel\Sanctum\Sanctum;
  * wait; an app AssemblyAI refused anyway asks with `fallback: "soniox"`. An older app, a language Soniox doesn't take
  * here, no Soniox key or a Soniox that gives no key: the start waits its turn (429 streaming_busy, Retry-After and
  * `retry_after_ms`), never an error the card shows. Each provider's minutes are billed at its own price.
+ *
+ * Guarded so no device can shut everyone else out or take Soniox keys at will: the hint counts only within two minutes
+ * of that device's own AssemblyAI start, once, against its own share, and raises the site's minute by that start at
+ * most once in 10 minutes per device and person, never past the limit; a Soniox key goes only to a device held back or
+ * refused in the last minute, once, within Soniox's own starts a minute per device, person, workspace and site, and
+ * opens its stream within 60 seconds.
  */
 beforeEach(function () {
     app(CredentialVault::class)->put('assemblyai', 'api_key', 'aai_secret');
@@ -72,6 +85,20 @@ function capacityCount(): int
     return (int) Cache::get(AdmittedStart::accountKey('assemblyai', intdiv(now()->getTimestamp(), 60)), 0);
 }
 
+/** AssemblyAI's minute is used up: the site's count at its limit. */
+function capacityFull(): void
+{
+    Cache::put(AdmittedStart::accountKey('assemblyai', intdiv(now()->getTimestamp(), 60)), 5, 120);
+}
+
+/** [$device]'s AssemblyAI start, then AssemblyAI refusing it as busy: what StreamingStarts::refused() answers. */
+function capacityRefused(Device $device): ?int
+{
+    capacityAsk($device, capacityCaptions($device))->assertOk()->assertJsonPath('provider', 'assemblyai');
+
+    return app(StreamingStarts::class)->refused((int) $device->user_id, (string) $device->id, 'assemblyai');
+}
+
 it('connects 20 live caption starts within 60 seconds: AssemblyAI takes its 5 a minute, Soniox all the rest', function () {
     $providers = [];
     foreach (range(1, 20) as $_) {
@@ -111,11 +138,15 @@ it('gives Soniox the same answer shape, with the key in the first frame and neve
         ->assertJsonPath('grants.1.channel', 'client');
     expect($response->json('grants.0.init_messages.0.api_key'))->not->toBe($response->json('grants.1.init_messages.0.api_key'))
         ->and($response->getContent())->not->toContain('soniox_secret')->not->toContain('aai_secret');
+    // Each key opens a stream within a minute, the shortest Soniox's key takes for it, and only the real-time stream.
+    $response->assertJsonPath('expires_at', now()->addSeconds(60)->toAtomString())->assertJsonPath('grants.1.redeem_by', now()->addSeconds(60)->toAtomString());
+    $keyRequests = Http::recorded(fn (ClientRequest $request): bool => str_contains($request->url(), 'api.soniox.com'))->map(fn (array $sent): array => $sent[0]->data())->values();
+    expect($keyRequests->all())->toBe(array_fill(0, 2, ['usage_type' => 'transcribe_websocket', 'expires_in_seconds' => 60]));
     // Soniox's starts never count against AssemblyAI's minute.
     expect(capacityCount())->toBe(4);
 });
 
-it('moves a start AssemblyAI refused as busy to Soniox at once, and counts the rest of its minute as full', function () {
+it('moves a start AssemblyAI refused as busy to Soniox at once, and counts that start in its minute', function () {
     $this->travelTo(now()->startOfMinute()->addSeconds(58));
     $first = Device::factory()->create();
     capacityAsk($first, capacityCaptions($first, ['protocols' => ['soniox_rt']]))->assertOk()->assertJsonPath('provider', 'assemblyai');
@@ -128,9 +159,9 @@ it('moves a start AssemblyAI refused as busy to Soniox at once, and counts the r
     // AssemblyAI refuses the second's stream (close 1008); after its retries the app asks for the fallback.
     capacityAsk($second, [...$body, 'fallback' => 'soniox'])->assertOk()->assertJsonPath('provider', 'soniox')
         ->assertJsonPath('grants.0.protocol', 'soniox_rt');
-    expect(capacityCount())->toBe(5, 'the minute is full now');
+    expect(capacityCount())->toBe(4, 'its own start and the refused one');
 
-    // So the next app goes straight to Soniox and an older one waits, instead of meeting the same refusal.
+    // So the next app goes to Soniox and an older one waits, instead of meeting the same refusal.
     $third = Device::factory()->create();
     capacityAsk($third, capacityCaptions($third, ['protocols' => ['soniox_rt']]))->assertOk()->assertJsonPath('provider', 'soniox');
     $older = Device::factory()->create();
@@ -143,13 +174,143 @@ it('moves a start AssemblyAI refused as busy to Soniox at once, and counts the r
     capacityAsk($later, capacityCaptions($later))->assertOk()->assertJsonPath('provider', 'assemblyai');
 });
 
-it('takes the hint alone for that start: a device with no AssemblyAI token moves no one else', function () {
+it('ignores the hint of a device AssemblyAI did not start: admitted as any other start, the minute not moved', function () {
     $stranger = Device::factory()->create();
-    capacityAsk($stranger, capacityCaptions($stranger, ['fallback' => 'soniox']))->assertOk()->assertJsonPath('provider', 'soniox');
-    expect(capacityCount())->toBe(0);
+    capacityAsk($stranger, capacityCaptions($stranger, ['fallback' => 'soniox']))->assertOk()->assertJsonPath('provider', 'assemblyai');
+    expect(capacityCount())->toBe(2, 'its own start only');
 
     $next = Device::factory()->create();
     capacityAsk($next, capacityCaptions($next))->assertOk()->assertJsonPath('provider', 'assemblyai');
+    expect(capacitySent('api.soniox.com'))->toBe(0);
+});
+
+it('takes the busy hint only within two minutes of an AssemblyAI start of that same device, and only once', function () {
+    $starts = app(StreamingStarts::class);
+    $device = Device::factory()->create();
+    $other = Device::factory()->create();
+    capacityAsk($device, capacityCaptions($device))->assertOk()->assertJsonPath('provider', 'assemblyai');
+
+    // Another device's hint is no refusal, nor this one's once the window has passed.
+    expect($starts->refused((int) $other->user_id, (string) $other->id, 'assemblyai'))->toBeNull();
+    $this->travel(StreamingStarts::HINT_WINDOW_SECONDS + 1)->seconds();
+    expect($starts->refused((int) $device->user_id, (string) $device->id, 'assemblyai'))->toBeNull();
+
+    // In time it counts, and leaves the device one Soniox start; the same start again counts no more.
+    expect(capacityRefused($device))->toBe(59)
+        ->and($starts->refused((int) $device->user_id, (string) $device->id, 'assemblyai'))->toBeNull()
+        ->and(capacityCount())->toBe(4);
+});
+
+it('counts a refused start against the device\'s own share, so it cannot take the minute from anyone else', function () {
+    // A limit of 8: a device's share is 4 sessions.
+    app(SettingsRepository::class)->set(StreamingStarts::SETTING, 8);
+    $device = Device::factory()->create();
+    expect(capacityRefused($device))->toBeInt()->and(capacityCount())->toBe(4);
+
+    // Its share is used (its start and the refused one): it waits, while someone else still starts on AssemblyAI.
+    capacityAsk($device, capacityCaptions($device))->assertStatus(429)->assertJsonPath('code', 'streaming_busy');
+    $other = Device::factory()->create();
+    capacityAsk($other, capacityCaptions($other))->assertOk()->assertJsonPath('provider', 'assemblyai');
+});
+
+it('raises the site\'s minute for refusals at most once in 10 minutes per device and per person, never past the limit', function () {
+    app(SettingsRepository::class)->set(StreamingStarts::SETTING, 40);
+    $device = Device::factory()->create();
+    expect(capacityRefused($device))->toBeInt()->and(capacityCount())->toBe(4, 'its start and the refused one');
+
+    // The same device again, or another device of the same person: their starts count, the refusals no more.
+    $this->travel(1)->seconds();
+    expect(capacityRefused($device))->toBeInt()->and(capacityCount())->toBe(6);
+    $phone = Device::factory()->create(['user_id' => $device->user_id]);
+    expect(capacityRefused($phone))->toBeInt()->and(capacityCount())->toBe(8);
+    // Someone else's refusal counts.
+    $other = Device::factory()->create();
+    expect(capacityRefused($other))->toBeInt()->and(capacityCount())->toBe(12);
+    // Ten minutes on, the first device's does again.
+    $this->travel(StreamingStarts::REFUSAL_EVERY_SECONDS)->seconds();
+    expect(capacityRefused($device))->toBeInt()->and(capacityCount())->toBe(4);
+
+    // Never past the limit: with 5, two starts are 4 sessions and a refusal fills the minute, no further.
+    $this->travel(60)->seconds();
+    app(SettingsRepository::class)->set(StreamingStarts::SETTING, 5);
+    $first = Device::factory()->create();
+    capacityAsk($first, capacityCaptions($first))->assertOk();
+    $last = Device::factory()->create();
+    expect(capacityRefused($last))->toBeInt()->and(capacityCount())->toBe(5);
+});
+
+it('gives a Soniox key only to a device held back or refused in the last minute, once', function () {
+    $fallback = app(SonioxFallback::class);
+    $device = Device::factory()->create();
+    $request = new StreamingRequest(SttUseCase::LiveCaptions, ['me', 'client'], 16000, null, []);
+
+    // No start held back or refused: no key asked for, the start waits.
+    expect($fallback->grant($device, $request, 30, false))->toBe(30)->and(capacitySent('api.soniox.com'))->toBe(0);
+
+    // Held back, but over a minute ago.
+    capacityFull();
+    capacityAsk($device, capacityCaptions($device))->assertStatus(429);
+    $this->travel(StreamingStarts::FALLBACK_TICKET_SECONDS + 1)->seconds();
+    expect($fallback->grant($device, $request, 30, false))->toBe(30)->and(capacitySent('api.soniox.com'))->toBe(0);
+
+    // Held back just now: one grant, and only one.
+    capacityFull();
+    capacityAsk($device, capacityCaptions($device))->assertStatus(429);
+    expect($fallback->grant($device, $request, 30, false))->toBeInstanceOf(StreamingGrant::class)
+        ->and($fallback->grant($device, $request, 30, false))->toBe(30)
+        ->and(capacitySent('api.soniox.com'))->toBe(2, 'a key for each side of the one start');
+
+    // Refused as busy by AssemblyAI: one grant too.
+    $this->travel(60)->seconds();
+    $refused = Device::factory()->create();
+    expect(capacityRefused($refused))->toBeInt()
+        ->and($fallback->grant($refused, $request, 30, true))->toBeInstanceOf(StreamingGrant::class)
+        ->and($fallback->grant($refused, $request, 30, true))->toBe(30);
+});
+
+it('keeps Soniox starts within their own limits a minute: per device, person, workspace and the whole site', function () {
+    capacityFull();
+    $soniox = fn (Device $device): TestResponse => capacityAsk($device, capacityCaptions($device, ['protocols' => ['soniox_rt']]));
+
+    // A device: 4 sessions, two starts of both sides; the third waits for the next minute, Soniox never asked.
+    $laptop = Device::factory()->create();
+    $soniox($laptop)->assertOk()->assertJsonPath('provider', 'soniox');
+    $soniox($laptop)->assertOk()->assertJsonPath('provider', 'soniox');
+    $soniox($laptop)->assertStatus(429)->assertJsonPath('code', 'streaming_busy')->assertJsonPath('retry_after_ms', 60_000);
+    expect(capacitySent('api.soniox.com'))->toBe(4);
+
+    // A person: 6 sessions, so their phone starts once more, not twice.
+    $phone = Device::factory()->create(['user_id' => $laptop->user_id]);
+    $soniox($phone)->assertOk()->assertJsonPath('provider', 'soniox');
+    $soniox($phone)->assertStatus(429)->assertJsonPath('code', 'streaming_busy');
+
+    // A workspace (4 here): two people's starts, not a third's.
+    config(['echoledger.stt_fallback.limits.workspace' => 4]);
+    $team = Device::factory()->create();
+    [$mate, $third] = array_map(function () use ($team): Device {
+        $member = User::factory()->create();
+        app(Workspaces::class)->addMember($team->workspace, $member);
+        app(Workspaces::class)->switchTo($member, $team->workspace);
+
+        return Device::factory()->create(['user_id' => $member->id]);
+    }, [1, 2]);
+    expect([$mate->workspace_id, $third->workspace_id])->toBe([$team->workspace_id, $team->workspace_id]);
+    $soniox($team)->assertOk()->assertJsonPath('provider', 'soniox');
+    $soniox($mate)->assertOk()->assertJsonPath('provider', 'soniox');
+    $soniox($third)->assertStatus(429)->assertJsonPath('code', 'streaming_busy');
+
+    // The whole site (12 here, 10 used): one more start, then everyone waits.
+    config(['echoledger.stt_fallback.limits.site' => 12]);
+    $one = Device::factory()->create();
+    $two = Device::factory()->create();
+    $soniox($one)->assertOk()->assertJsonPath('provider', 'soniox');
+    $soniox($two)->assertStatus(429)->assertJsonPath('code', 'streaming_busy');
+    expect(capacitySent('api.soniox.com'))->toBe(12);
+
+    // The next minute they all start again.
+    $this->travel(60)->seconds();
+    capacityFull();
+    $soniox($two)->assertOk()->assertJsonPath('provider', 'soniox');
 });
 
 it('keeps an older app waiting its turn past the limit, with Retry-After in the body too, and Soniox never asked', function () {
@@ -210,11 +371,11 @@ it('waits a few seconds, never fails, when Soniox gives no key, and logs counts 
     capacityAsk($device, $body)->assertOk()->assertJsonPath('provider', 'soniox');
 });
 
-it('bills each provider at its own price: Soniox minutes at Soniox\'s, outside Live Translate\'s budget', function () {
+it('bills Soniox minutes as AssemblyAI\'s live minutes, at Soniox\'s price and outside Live Translate\'s budget', function () {
     $aai = Device::factory()->create();
     $aaiBody = capacityCaptions($aai);
     capacityAsk($aai, $aaiBody)->assertOk()->assertJsonPath('provider', 'assemblyai');
-    app(StreamingStarts::class)->fill('assemblyai');
+    capacityFull();
     $soniox = Device::factory()->create();
     $sonioxBody = capacityCaptions($soniox, ['protocols' => ['soniox_rt']]);
     capacityAsk($soniox, $sonioxBody)->assertOk()->assertJsonPath('provider', 'soniox');
@@ -235,6 +396,30 @@ it('bills each provider at its own price: Soniox minutes at Soniox\'s, outside L
         ->and($aaiReport->json('report.cost_usd'))->toBe(0.9)
         ->and($sonioxReport->json('live_translate.used_usd'))->toEqual(0);
     $this->assertDatabaseHas('usage_ledger', ['report_id' => 'cap-soniox-1', 'provider' => 'soniox', 'use_case' => 'live_captions', 'model' => 'stt-rt-v5', 'billed_ms' => 7_200_000]);
+    // The person's minutes: the same 120 either way.
+    $limits = app(PlanLimits::class);
+    expect($limits->minutesUsed($soniox->workspace_id))->toEqual(120)->and($limits->minutesUsed($aai->workspace_id))->toEqual(120);
+});
+
+it('counts a Soniox stream only for the time since its grant, as an AssemblyAI one', function () {
+    $aai = Device::factory()->create();
+    $aaiBody = capacityCaptions($aai);
+    capacityAsk($aai, $aaiBody)->assertOk()->assertJsonPath('provider', 'assemblyai');
+    capacityFull();
+    $soniox = Device::factory()->create();
+    $sonioxBody = capacityCaptions($soniox, ['protocols' => ['soniox_rt']]);
+    capacityAsk($soniox, $sonioxBody)->assertOk()->assertJsonPath('provider', 'soniox');
+
+    // Ten minutes later both report an hour: each counts what it could have streamed, the same.
+    $this->travel(10)->minutes();
+    $billed = [];
+    foreach (['assemblyai' => [$aai, $aaiBody], 'soniox' => [$soniox, $sonioxBody]] as $provider => [$device, $body]) {
+        Sanctum::actingAs($device, Device::ABILITIES);
+        $billed[$provider] = $this->postJson('/api/usage', ['report_id' => 'cap-since-'.$provider, 'use_case' => 'live_captions', 'provider' => $provider,
+            'session_id' => $body['session_id'], 'streamed_ms' => 3_600_000, 'channels' => 2])->assertCreated()->json('report.billed_ms');
+    }
+    expect($billed['soniox'])->toBe($billed['assemblyai'])->toBe(2 * (10 * 60 + StreamingGrants::SLACK_SECONDS) * 1000)
+        ->and(app(PlanLimits::class)->minutesUsed($soniox->workspace_id))->toEqual(app(PlanLimits::class)->minutesUsed($aai->workspace_id));
 });
 
 it('moves a practice\'s speech, a Call Assistant stream, to Soniox too, billed to Practice at Soniox\'s price', function () {
@@ -242,7 +427,7 @@ it('moves a practice\'s speech, a Call Assistant stream, to Soniox too, billed t
     app(PlanLimits::class)->plan($device->workspace_id)->update(['practice_minutes' => 600, 'practice_usd' => 10]);
     $practice = AssistSession::query()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'device_id' => $device->id,
         'mode' => 'fast', 'practice' => true, 'platform' => 'desktop', 'status' => 'active', 'started_at' => now()->subMinutes(70), 'last_token_at' => now()]);
-    app(StreamingStarts::class)->fill('assemblyai');
+    capacityFull();
 
     capacityAsk($device, ['use_case' => 'practice', 'session_id' => $practice->id])->assertStatus(429)->assertJsonPath('code', 'streaming_busy');
     $grant = capacityAsk($device, ['use_case' => 'practice', 'session_id' => $practice->id, 'protocols' => ['soniox_rt']]);

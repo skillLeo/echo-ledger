@@ -6,7 +6,6 @@ namespace App\Stt\Drivers;
 
 use App\Enums\CompletionMode;
 use App\Enums\SttProviderKey;
-use App\Http\Controllers\Api\LiveTranslateTokenController;
 use App\Models\Transcript;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
@@ -82,18 +81,19 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
     /**
      * A fallback live stream per channel (CA-A9): `wss://stt-rt.soniox.com/transcribe-websocket`, opened with the
      * grant's init message (temporary key, model, audio format, the language's hints and the key terms as context).
-     * The key starts a stream until `redeem_by`; a stream it opened is not cut when it expires.
+     * The key starts a stream only until `redeem_by` (SonioxFallback::KEY_SECONDS); a stream it opened is not cut then.
      */
     public function streamingGrant(StreamingRequest $request): StreamingGrant
     {
         // Soniox reads the key terms as context, the same limits as its final transcripts.
         $keyterms = KeytermPolicy::forProvider($request->keyterms, $this->capabilities(), false);
         $languages = $request->language === null ? LanguageChoice::autoLanguages($this->settings) : LanguageChoice::codes($request->language);
-        $expires = now()->addSeconds(LiveTranslateTokenController::EXPIRES_IN_SECONDS);
+        // The shortest expiry that works: the key only opens the stream (SonioxFallback::KEY_SECONDS).
+        $expires = now()->addSeconds(SonioxFallback::KEY_SECONDS);
         $grants = [];
         foreach ($request->channels as $channel) {
             $answer = $this->http()->timeout(10)
-                ->post('/v1/auth/temporary-api-key', ['usage_type' => 'transcribe_websocket', 'expires_in_seconds' => LiveTranslateTokenController::EXPIRES_IN_SECONDS])
+                ->post('/v1/auth/temporary-api-key', ['usage_type' => 'transcribe_websocket', 'expires_in_seconds' => SonioxFallback::KEY_SECONDS])
                 ->throw()->json();
             $key = is_array($answer) ? ($answer['api_key'] ?? null) : null;
             if (! is_string($key) || $key === '') {

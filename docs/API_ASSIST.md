@@ -1,13 +1,16 @@
-# Live Assist contract — revision 1.10.2 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22)
+# Live Assist contract — revision 1.10.3 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22)
 
-1.10.2 (CA-A9, speech-to-text capacity on launch day; built on 1.10.1): the recording's captions a Call Assistant
-session listens to, and a practice's speech, come from `POST /api/stt/token` (docs/API.md 2.0.0-az). Past AssemblyAI's
+1.10.3 (CA-A9, speech-to-text capacity on launch day; built on 1.10.2): the recording's captions a Call Assistant
+session listens to, and a practice's speech, come from `POST /api/stt/token` (docs/API.md 2.0.0-ba). Past AssemblyAI's
 new live sessions a minute (5 on its Free plan) an app that sends `protocols: ["soniox_rt"]` gets a Soniox grant in the
 same shape (`provider: "soniox"`, `protocol: "soniox_rt"`) instead of waiting, and `fallback: "soniox"` after AssemblyAI
 refused its stream as busy (close 1008); an older app waits its turn (`429 streaming_busy`, `Retry-After`,
-`retry_after_ms`). The card says "Starting…" while it waits and never "Failed". A Soniox captions stream takes no
-`captions.assemblyai` update (it is for AssemblyAI streams only); its key terms come with its grant. The session's own
-`stt` block was Soniox already and is unchanged. Additions only.
+`retry_after_ms`). The card says "Starting…" while it waits and never "Failed". The hint counts only within 2 minutes
+of that device's own AssemblyAI start, once; a Soniox key goes only to a device held back or refused in the last minute,
+opens its stream within 60 seconds, and Soniox has its own starts a minute per device, person, workspace and site, past
+which the start waits too. A Soniox captions stream takes no `captions.assemblyai` update (it is for AssemblyAI streams
+only); its key terms come with its grant. The session's own `stt` block was Soniox already and is unchanged. Additions
+only.
 
 1.10.1 (V23-21, the plan rules on the relay; built on 1.10.0): the relay token gains `budget.light_at_cents`, the
 month's Light line (see "Relay token"). Past it the relay runs the card's Go deeper and screen help's on Light, quietly,
@@ -493,7 +496,7 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   ```
   Send `update` as a text frame on the recording's open AssemblyAI captions streams when the session starts, and
   `restore` when it ends (the project's and the server's terms and the server's own turn silence again); send them
-  only to streams that run on AssemblyAI (never to a Soniox fallback stream, since 1.10.2: its grant has the terms
+  only to streams that run on AssemblyAI (never to a Soniox fallback stream, since 1.10.3: its grant has the terms
   already). `assemblyai` follows the engine the recording's language picks (else the
   server's default) and is `null` when that is another engine; the device's own stream follows its language, and a
   captions token refreshed while the session runs (`POST /api/stt/token` with the recording's `session_id`) takes the

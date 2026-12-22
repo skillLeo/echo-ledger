@@ -34,7 +34,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -49,11 +48,14 @@ use Throwable;
  * dictation's token and checks; someone else's, or a practice another device started, answers 404; a practice that is
  * deleted, ended, abandoned or older than 4 hours 409.
  *
- * Since 2.0.0-az (CA-A9, launch day): a start past AssemblyAI's new sessions this minute (StreamingStarts) streams from
+ * Since 2.0.0-ba (CA-A9, launch day): a start past AssemblyAI's new sessions this minute (StreamingStarts) streams from
  * Soniox instead, for an app that speaks Soniox's stream (`protocols` has `soniox_rt`), with Soniox's key and in a
  * language it takes (App\Stt\SonioxFallback); an app that AssemblyAI refused as busy anyway (close 1008) asks again
- * with `fallback: "soniox"` and gets Soniox at once. Otherwise, and for every older app, the start waits its turn
- * (429 streaming_busy with Retry-After and `retry_after_ms`), never an error the app shows.
+ * with `fallback: "soniox"` and gets Soniox at once (only within StreamingStarts::HINT_WINDOW_SECONDS of a start this
+ * device was admitted to, once). A Soniox key goes only to a device AssemblyAI's count held back or refused in the last
+ * minute, within Soniox's own starts a minute per device, person, workspace and site (FallbackStarts). Otherwise, and
+ * for every older app, the start waits its turn (429 streaming_busy with Retry-After and `retry_after_ms`), never an
+ * error the app shows.
  */
 final class SttTokenController extends Controller
 {
@@ -69,9 +71,6 @@ final class SttTokenController extends Controller
     /** `429 streaming_busy`: the account's new live sessions for this minute are used; the app asks again after Retry-After. */
     public const BUSY = 'Many live sessions started this minute. Try again in a moment.';
 
-    /** The longest a start waits when Soniox gave no key for a fallback (it may be back sooner than the next minute). */
-    public const FALLBACK_RETRY_SECONDS = 5;
-
     public function __invoke(Request $request, SttManager $stt, SettingsRepository $settings, BudgetGuard $budget, PlanLimits $limits, LanguageRouter $router, StreamingGrants $grants, StreamingStarts $starts, SttRefusals $refusals, PracticeSpeech $practices, SonioxFallback $fallbacks): JsonResponse
     {
         /** @var Device $device */
@@ -84,7 +83,7 @@ final class SttTokenController extends Controller
             'channels.*' => ['string', Rule::in(['me', 'client'])],
             'sample_rate' => ['nullable', 'integer', Rule::in([8000, 16000, 24000, 44100, 48000])],
             'language' => ['nullable', 'string', 'max:16'],
-            // Since 2.0.0-az: grant protocols the app speaks besides assemblyai_v3 and elevenlabs_realtime (unknown ones
+            // Since 2.0.0-ba: grant protocols the app speaks besides assemblyai_v3 and elevenlabs_realtime (unknown ones
             // are ignored), and the hint after AssemblyAI refused its stream as busy.
             'protocols' => ['nullable', 'array', 'max:8'],
             'protocols.*' => ['string', 'max:32'],
@@ -144,66 +143,57 @@ final class SttTokenController extends Controller
         // Each channel's grant starts one provider session: AssemblyAI refuses an account's new sessions past its limit
         // per minute (close 1008), so a start past this device's or person's share, or the account's limit, is not sent
         // there (counts logged, nothing else). A grant that fails gives its starts back.
+        $streaming = new StreamingRequest(
+            useCase: $useCase,
+            channels: $channels,
+            sampleRate: (int) ($data['sample_rate'] ?? 16000),
+            language: $language,
+            keyterms: $keyterms,
+            assist: $assist !== null,
+        );
+        $asked = ($data['fallback'] ?? null) === SonioxFallback::HINT;
         $admitted = null;
         $busyFor = null;
         if ($provider === SttProviderKey::AssemblyAi) {
-            if (($data['fallback'] ?? null) === SonioxFallback::HINT) {
-                // AssemblyAI refused this app's stream as busy although this count let it through (another server on the
-                // account, or AssemblyAI's own window). The rest of this minute counts as full, so the next starts don't
-                // meet the same refusal; only after this device had an AssemblyAI token, so a hint alone moves no one.
-                if ($refusals->hadGrant($device)) {
-                    $starts->fill($provider->value);
-                }
-                $busyFor = StreamingStarts::secondsLeftInMinute();
-            } else {
+            if ($asked) {
+                // AssemblyAI refused this device's stream as busy although this count let it through (another server
+                // on the account, or AssemblyAI's own window). Taken only within a short window after a start this
+                // device was admitted to, once, against its own share; otherwise ignored, the start admitted as any.
+                $busyFor = $starts->refused((int) $device->user_id, (string) $device->id, $provider->value);
+            }
+            if ($busyFor === null) {
                 $admitted = $starts->admit((int) $device->user_id, (string) $device->id, $provider->value, count($channels));
                 if (is_int($admitted)) {
                     [$busyFor, $admitted] = [$admitted, null];
                 }
             }
         }
-        // CA-A9: past AssemblyAI's minute, an app that speaks Soniox's stream streams from Soniox now; any other start
-        // waits its turn, as before.
+
         if ($busyFor !== null) {
+            // CA-A9: past AssemblyAI's minute, an app that speaks Soniox's stream streams from Soniox now, within
+            // Soniox's own limits; any other start waits its turn, as before.
             if (! SonioxFallback::spokenBy($data['protocols'] ?? null, $data['fallback'] ?? null) || ! $fallbacks->available($language)) {
                 throw self::busy($busyFor);
             }
-            $provider = SttProviderKey::Soniox;
-            $driver = $stt->driver($provider);
-        }
-
-        try {
-            $grant = $driver->streamingGrant(new StreamingRequest(
-                useCase: $useCase,
-                channels: $channels,
-                sampleRate: (int) ($data['sample_rate'] ?? 16000),
-                language: $language,
-                keyterms: $keyterms,
-                assist: $assist !== null,
-            ));
-        } catch (Throwable $e) {
-            if ($admitted instanceof AdmittedStart) {
-                try {
-                    $starts->giveBack($admitted);
-                } catch (Throwable $giveBack) {
-                    // The start stays counted until its minute ends; the app hears the grant's own failure.
-                    Log::warning('Live sessions not given back after a failed grant', ['provider' => $admitted->provider, 'sessions' => $admitted->sessions, 'error' => $giveBack::class]);
+            $grant = $fallbacks->grant($device, $streaming, $busyFor, $asked);
+            if (is_int($grant)) {
+                throw self::busy($grant);
+            }
+        } else {
+            try {
+                $grant = $driver->streamingGrant($streaming);
+            } catch (Throwable $e) {
+                if ($admitted instanceof AdmittedStart) {
+                    try {
+                        $starts->giveBack($admitted);
+                    } catch (Throwable $giveBack) {
+                        // The start stays counted until its minute ends; the app hears the grant's own failure.
+                        Log::warning('Live sessions not given back after a failed grant', ['provider' => $admitted->provider, 'sessions' => $admitted->sessions, 'error' => $giveBack::class]);
+                    }
                 }
-            }
-            if ($busyFor !== null && ($e instanceof RequestException || $e instanceof ConnectionException || $e instanceof ProviderNotConfigured || $e instanceof RuntimeException)) {
-                // Soniox gave no key for the fallback: the start waits its turn (the app keeps "Starting…"), a little.
-                Log::warning('Live sessions held back: Soniox gave no streaming key for the fallback', ['use_case' => $useCase->value,
-                    'sessions' => count($channels), 'status' => $e instanceof RequestException ? $e->response->status() : null, 'error' => $e::class]);
 
-                throw self::busy(min($busyFor, self::FALLBACK_RETRY_SECONDS));
+                throw $this->grantError($e, $useCase);
             }
-
-            throw $this->grantError($e, $useCase);
-        }
-        if ($busyFor !== null) {
-            // Counts only: never a key, a session or anything said.
-            Log::info('Live sessions streamed from Soniox: AssemblyAI is busy this minute', ['use_case' => $useCase->value,
-                'sessions' => count($channels), 'asked' => ($data['fallback'] ?? null) === SonioxFallback::HINT]);
         }
 
         // What this device reports with POST /api/usage counts from here on; a practice's reports, under this grant.
@@ -225,7 +215,7 @@ final class SttTokenController extends Controller
 
     /**
      * `429 streaming_busy`: nothing started; the app keeps "Starting…" and asks again after Retry-After (also in the
-     * body as `retry_after_ms`, since 2.0.0-az).
+     * body as `retry_after_ms`, since 2.0.0-ba).
      */
     private static function busy(int $seconds): ApiError
     {

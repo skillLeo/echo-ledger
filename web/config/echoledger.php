@@ -44,6 +44,14 @@ return [
         'enabled' => (bool) env('ECHOLEDGER_STT_FALLBACK', true),
         'soniox_model' => env('ECHOLEDGER_SONIOX_REALTIME_MODEL', 'stt-rt-v5'),
         'soniox_languages' => ['en', 'ur', 'ar', 'fr', 'de', 'es', 'it', 'pt', 'nl', 'tr', 'ru'],
+        // New Soniox sessions a minute (one per channel; a start of captions is two) per device, person, workspace and
+        // for the whole site (App\Services\Usage\FallbackStarts); past one, the start waits for the next minute.
+        'limits' => [
+            'device' => (int) env('ECHOLEDGER_STT_FALLBACK_DEVICE_PER_MINUTE', 4),
+            'user' => (int) env('ECHOLEDGER_STT_FALLBACK_USER_PER_MINUTE', 6),
+            'workspace' => (int) env('ECHOLEDGER_STT_FALLBACK_WORKSPACE_PER_MINUTE', 30),
+            'site' => (int) env('ECHOLEDGER_STT_FALLBACK_SITE_PER_MINUTE', 120),
+        ],
     ],
 
     // STO-E: the same person's second upload of the very same file reads the stored copy instead of storing it again.
