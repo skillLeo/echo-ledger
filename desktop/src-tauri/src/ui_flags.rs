@@ -264,7 +264,7 @@ mod tests {
         assert_eq!(on(&as_sent), ["ca_tiers", "ui_v2.shell"]);
         let all = UiFlags::read_with(Some(&sent), false, true);
         let ca: Vec<&str> = KNOWN.iter().copied().filter(|n| n.starts_with("ca_")).collect();
-        assert_eq!(ca, ["ca_screen_help", "ca_project_folder", "ca_mic_prompt_v2", "ca_privacy_v2", "ca_card_v2", "ca_names", "ca_prep_v2", "ca_tiers"]);
+        assert_eq!(ca, ["ca_screen_help", "ca_project_folder", "ca_mic_prompt_v2", "ca_privacy_v2", "ca_card_v2", "ca_names", "ca_prep_v2", "ca_tiers", "ca_phone_view"]);
         assert!(ca.iter().all(|n| all.is_on(n)));
         assert_eq!(on(&all).into_iter().filter(|n| !n.starts_with("ca_")).collect::<Vec<_>>(), ["ui_v2.shell"], "the rest as sent");
         // Only the core's own tests read the variable: an app, an integration test or a build never does.
@@ -326,8 +326,11 @@ mod tests {
     #[test]
     fn a_flag_turned_off_or_on_is_told_only_by_its_own_change() {
         let phone = crate::assist::live::PHONE_FLAG;
-        let flags = |on: &[&str]| UiFlags::read(Some(&serde_json::Value::Object(on.iter().map(|n| ((*n).to_string(), json!(true))).collect())), false);
+        // As sent, also in the every-flag-on run (`ECHOLEDGER_TEST_CA_FLAGS_ON=1`): the change of one flag is the point.
+        let flags = |on: &[&str]| UiFlags::read_with(Some(&serde_json::Value::Object(on.iter().map(|n| ((*n).to_string(), json!(true))).collect())), false, false);
         let announced = Announced::default();
+        // All off as sent first: in the every-flag-on run the announcer's own start (the default) has every ca_ flag on.
+        let _ = announced.changed(flags(&[]));
         // Off from the start: another flag changing says nothing about it (no companion_off kept for a later card).
         let change = announced.changed(flags(&["ui_v2.home"])).unwrap();
         assert!(!change.turned_off(phone) && !change.turned_on(phone));
