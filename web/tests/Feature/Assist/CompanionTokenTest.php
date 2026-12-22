@@ -236,11 +236,15 @@ it('answers 409 companion_not_offered for a session on HTTP mode, which has no r
     $this->api(Fx::token($phone))->postJson('/api/assist/companion')->assertStatus(409)->assertJsonPath('code', 'companion_not_offered');
 });
 
-it('answers 503 provider_not_configured while the relay is not set up', function () {
-    [$desktop, $phone] = companionWorld($this->api(...));
+it('answers 503 provider_not_configured while the relay is not set up, after whose session it is', function () {
+    [$desktop, $phone, $id] = companionWorld($this->api(...));
     app(SettingsRepository::class)->set('relay.url', '');
 
     $this->api(Fx::token($phone))->postJson('/api/assist/companion')->assertStatus(503)->assertJsonPath('code', 'provider_not_configured');
+    // Someone else's session is refused as such, however the relay is set up.
+    $stranger = assistPerson();
+    phoneViewOn($stranger);
+    $this->api(Fx::token($stranger))->postJson('/api/assist/companion', ['session_id' => $id])->assertForbidden()->assertJsonPath('code', 'wrong_session');
 });
 
 it('needs the stt:token ability, as the session\'s own token does', function () {

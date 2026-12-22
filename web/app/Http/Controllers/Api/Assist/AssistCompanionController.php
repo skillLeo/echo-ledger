@@ -41,12 +41,13 @@ final class AssistCompanionController extends Controller
             throw new NotFoundHttpException;
         }
         $data = $request->validate(['session_id' => ['sometimes', 'nullable', 'string', 'ulid']]);
-        $this->relay->assertReady();
 
+        // Whose session first: someone else's answers 403 however the relay is set up.
         $session = isset($data['session_id']) ? $this->named($device, (string) $data['session_id']) : $this->newestRunning($device);
         if ($session === null || ! self::running($session)) {
             throw new ApiError(409, 'session_not_live', 'Your session is not running on your computer yet.');
         }
+        $this->relay->assertReady();
         // HTTP mode has no relay to follow; and a relay that doesn't say it knows the phone's view would refuse the
         // phone's token (its own audience): said here, before the phone tries.
         if ($session->transport !== AssistTransport::TRANSPORT_RELAY || ! $this->health->offersCompanion()) {
