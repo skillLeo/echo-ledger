@@ -52,8 +52,8 @@ interface PrepHost {
     /** Start: a call recording now gets it at once; otherwise the prep waits for the call. */
     fun start(endOther: Boolean = false)
 
-    /** Practice first, Start practice: the one way to practise. */
-    fun practise()
+    /** Practice first, Practice this ([question]: its place among the questions with words), Start practice: the one way to practise. */
+    fun practise(question: Int? = null)
 
     /** A quick question answered by voice (the microphone is asked for first). */
     fun speak(key: String)
@@ -154,6 +154,26 @@ private fun Boxes(page: PrepPage, session: PrepSession, box: BoxActions, project
             longest = limits?.voiceSeconds,
             now = now
         )
+    }
+    page.cvOffer?.let { name -> CvOffer(name, page.busy == PrepSession.CV_SAVE, session) }
+    page.errors[PrepSession.CV_SAVE]?.let { Problem(it) }
+}
+
+/** "Save this CV for next time?" with its name: Save keeps it in the saved CVs, Not now lets it go (as the desktop's). */
+@Composable
+private fun CvOffer(name: String, busy: Boolean, session: PrepSession) {
+    EchoCard(Modifier.testTag(CV_OFFER_TAG)) {
+        Text(stringResource(R.string.ca_cv_offer), style = EchoV2.type.bodyStrong, color = EchoV2.colors.textPrimary)
+        Words(name, EchoV2.type.meta)
+        Row(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
+            EchoButton(
+                stringResource(R.string.ca_save),
+                session::saveCv,
+                Modifier.testTag(CV_SAVE_TAG),
+                loading = busy
+            )
+            EchoButton(stringResource(R.string.ca_not_now), session::notNowCv, kind = EchoButtonKind.Quiet, enabled = !busy)
+        }
     }
 }
 
@@ -472,3 +492,5 @@ const val MORE_TAG = "assistant-more"
 const val START_TAG = "assistant-start"
 const val GET_READY_TAG = "assistant-get-ready"
 const val ARMED_TAG = "assistant-armed"
+const val CV_OFFER_TAG = "assistant-cv-offer"
+const val CV_SAVE_TAG = "assistant-cv-save"

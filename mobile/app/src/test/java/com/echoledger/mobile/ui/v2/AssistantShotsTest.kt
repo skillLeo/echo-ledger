@@ -209,7 +209,8 @@ class AssistantShotsTest : ScreenTest() {
             chosen = CallKind.Interview,
             onCall = stringResource(R.string.ca_on_call) + " · 2:15",
             comingUp = comingUp(urdu),
-            past = past(urdu)
+            past = past(urdu),
+            everyCall = false
         )
     )
 
@@ -234,7 +235,7 @@ class AssistantShotsTest : ScreenTest() {
     private val host = object : PrepHost {
         override fun back() = Unit
         override fun start(endOther: Boolean) = Unit
-        override fun practise() = Unit
+        override fun practise(question: Int?) = Unit
         override fun speak(key: String) = Unit
         override fun pickTime() = Unit
         override fun copyConsent() = Unit
@@ -313,14 +314,15 @@ class AssistantShotsTest : ScreenTest() {
         )
     )
 
-    private fun boxes(name: String, recording: Boolean = false, small: Boolean = false) {
+    private fun boxes(name: String, recording: Boolean = false, small: Boolean = false, cvOffer: Boolean = false) {
         val english = session(interview(false))
         val urdu = session(interview(true))
         if (recording) listOf(english, urdu).forEach { it.startVoice("cv") }
         val content: @Composable ColumnScope.() -> Unit = {
             val s = if (this@AssistantShotsTest.urdu) urdu else english
             val page by s.page.collectAsState()
-            PrepScreen(page, s, box(s), host, now = { 1_000L + 42_000L })
+            // "Save this CV for next time?" as it shows after the first CV sent while none is saved.
+            PrepScreen(if (cvOffer) page.copy(cvOffer = "Ayesha CV.pdf") else page, s, box(s), host, now = { 1_000L + 42_000L })
         }
         if (small) largeText(name, content) else shots(name, content)
     }
@@ -331,6 +333,10 @@ class AssistantShotsTest : ScreenTest() {
 
     @Test
     fun composerRecording() = boxes("composer-recording", recording = true)
+
+    @Test
+    @Config(qualifiers = "w411dp-h1500dp-420dpi")
+    fun composerCvOffer() = boxes("composer-cv-offer", cvOffer = true)
 
     @Test
     @Config(qualifiers = "w360dp-h1500dp-xhdpi")
@@ -401,10 +407,11 @@ class AssistantShotsTest : ScreenTest() {
         override fun urduFirst() = Unit
         override fun inEnglish() = Unit
         override fun hintMore() = Unit
+        override fun explain() = Unit
         override fun repeat() = Unit
         override fun setSlower(on: Boolean) = Unit
         override fun end() = Unit
-        override fun again() = Unit
+        override fun again(questions: List<com.echoledger.mobile.assist.PracticeQuestion>?) = Unit
         override fun startCall() = Unit
         override fun close() = Unit
     }
@@ -459,6 +466,25 @@ class AssistantShotsTest : ScreenTest() {
     }
 
     @Test
+    fun practiceExplain() = shots("practice-explain") {
+        PracticeScreen(
+            PracticeUi(
+                phase = PracticePhase.Question,
+                question = question,
+                suggestionId = "g-2",
+                suggestion = "Say what you built and what it changed.\n" +
+                    "Urdu: وہ پوچھ رہے ہیں کہ آپ نے کون سا ڈیزائن سسٹم بنایا اور اس سے کیا فرق پڑا۔",
+                explain = true,
+                listeningSinceMs = 0,
+                asked = 2,
+                total = 8
+            ),
+            practiceActions,
+            now = { 4_000L }
+        )
+    }
+
+    @Test
     fun practiceDone() = shots("practice-done") {
         PracticeScreen(
             PracticeUi(
@@ -470,7 +496,10 @@ class AssistantShotsTest : ScreenTest() {
                 } else {
                     listOf("You gave a clear example from your own work.", "Your introduction was short and calm.")
                 },
-                again = listOf("What is your expected salary?", "Why do you want to leave your job?")
+                log = listOf(
+                    com.echoledger.mobile.ui.v2.assistant.PracticeRecord("q-7", "What is your expected salary?", prepared = true),
+                    com.echoledger.mobile.ui.v2.assistant.PracticeRecord("q-8", "Why do you want to leave your job?", prepared = true)
+                )
             ),
             practiceActions,
             canStartCall = true

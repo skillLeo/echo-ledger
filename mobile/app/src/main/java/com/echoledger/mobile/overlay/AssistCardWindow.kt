@@ -30,7 +30,9 @@ import kotlinx.coroutines.launch
  * [PrivateWindows], so it is a black box in a screen share while it is Private (each session starts so; the switch in
  * its bar makes it Visible until the session ends, CA-A4), like the other live-words windows
  * ([com.echoledger.mobile.core.ShareGuard]), and still shows on the person's screen; while they hide EchoLedger's windows
- * it is the grey dot. Text only; it never reads another app's screen.
+ * it is the grey dot. It never reads another app's screen by itself: screen help (V23-28) takes one picture only on a
+ * press of Look at screen, with Android's own dialog each time. After the call it stays while it holds screen help's
+ * answers, until the person closes it.
  */
 internal object AssistCardWindow {
     private var view: ReportKeys? = null
@@ -51,6 +53,18 @@ internal object AssistCardWindow {
     /** The session the card's Private or Visible choice was made in: a choice never carries into another session. */
     private var chosenFor: AssistAdapter? = null
 
+    /** The session running now, as [follow] last heard. */
+    private var running: AssistAdapter? = null
+
+    /** The session whose card is off the screen for a picture ([hideForShot]) until [backFromShot]. */
+    private var away: AssistAdapter? = null
+
+    /** The session that just ended, while its card says so ([ENDED_VISIBLE_MS]). */
+    private var ending: AssistAdapter? = null
+
+    /** An ended session whose card stays for its screen help answers, until its Close or another session's card. */
+    private var stays: AssistAdapter? = null
+
     /**
      * Shows the card whenever this phone's session starts and takes it away a moment after it ends; runs for the
      * process ([scope] on the main thread).
@@ -62,22 +76,49 @@ internal object AssistCardWindow {
         val app = context.applicationContext
         scope.launch(Dispatchers.Main) {
             sessions.collectLatest { assist ->
+                running = assist
                 if (assist != null) {
                     show(app, assist)
-                } else if (showing != null) {
-                    // The session ended: its choice ends with it at once (CA-A4), so the card is Private again while
-                    // "Live Assist ended" stays a moment, and the next session starts Private.
+                } else if (showing != null || away != null) {
+                    // The session ended (its card on the screen, or away for a picture): its choice ends with it at
+                    // once (CA-A4), so the card is Private again while "Live Assist ended" stays a moment, and the next
+                    // session starts Private.
+                    val ended = showing ?: away
                     endSession()
-                    delay(ENDED_VISIBLE_MS)
-                    hide()
+                    ending = ended
+                    try {
+                        delay(ENDED_VISIBLE_MS)
+                    } finally {
+                        if (ending === ended) ending = null
+                    }
+                    // Screen help's answers of the call stay on the card, with Copy all, until the person closes it;
+                    // a card away for a picture then comes back with them once the picture is taken.
+                    if (ended != null && keepsAnswers(app, ended)) {
+                        stays = ended
+                        if (showing == null && away !== ended) show(app, ended)
+                    } else if (showing == null || showing === ended) {
+                        hide()
+                    }
                 }
             }
         }
     }
 
+    /** Screen help's flag (`ca_screen_help`, V23-28), as the server last said. */
+    private fun screenHelp(app: Context): Boolean = flag(app, com.echoledger.mobile.ui.v2.shell.UiFlags.SCREEN_HELP)
+
+    private fun flag(app: Context, name: String): Boolean =
+        (app as? com.echoledger.mobile.EchoLedgerApp)?.graph?.liveSettings?.value?.uiFlags?.get(name) == true
+
+    /** The ended session [adapter] had screen help answers: the card stays for them until its Close. */
+    private suspend fun keepsAnswers(app: Context, adapter: AssistAdapter?): Boolean = adapter != null &&
+        screenHelp(app) &&
+        runCatching { adapter.snapshot().any { it is com.echoledger.mobile.ui.v2.assist.AssistMessage.ScreenAnswered } }.getOrDefault(false)
+
     /** Shows the card for [adapter]; false without the overlay permission (the session goes on, the app shows it). */
     fun show(context: Context, adapter: AssistAdapter): Boolean {
         if (showing === adapter && view != null) return true
+        if (adapter !== stays) stays = null
         // Another session (one that starts within the ended card's moment too) starts Private.
         if (adapter !== chosenFor) {
             ShareGuard.closed(LiveWindow.ASSIST)
@@ -111,8 +152,15 @@ internal object AssistCardWindow {
                         },
                         closeReport = closeReport.collectAsState().value,
                         share = ShareCapture(hidden, LiveWindow.ASSIST) { ShareGuard.toggleCapture(LiveWindow.ASSIST) },
-                        cardV2 = (app as? com.echoledger.mobile.EchoLedgerApp)?.graph?.liveSettings?.value
-                            ?.uiFlags?.get(com.echoledger.mobile.ui.v2.shell.UiFlags.CARD_V2) == true
+                        cardV2 = flag(app, com.echoledger.mobile.ui.v2.shell.UiFlags.CARD_V2),
+                        screenHelp = screenHelp(app),
+                        // After the call, Close on screen help's answers: the card goes (a newer session's card stays).
+                        onClose = {
+                            if (showing === adapter && AssistHub.active.value !== adapter) {
+                                stays = null
+                                hide()
+                            }
+                        }
                     )
                 }
             }
@@ -171,6 +219,24 @@ internal object AssistCardWindow {
         (flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
     } else {
         (flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH.inv()
+    }
+
+    /** The card off the screen for a picture; the session it showed, for [backFromShot] (null: none showed). */
+    fun hideForShot(): AssistAdapter? {
+        val was = showing ?: return null
+        hide()
+        away = was
+        return was
+    }
+
+    /**
+     * After the picture, [adapter]'s card comes back: while its session runs, while its end shows, or while its screen
+     * help answers keep it (a session that ended while its card was away too).
+     */
+    fun backFromShot(context: Context, adapter: AssistAdapter) {
+        if (away === adapter) away = null
+        val back = adapter === running || adapter === AssistHub.active.value || adapter === ending || adapter === stays
+        if (back) show(context, adapter)
     }
 
     /** Removes the card; the session itself goes on until it is ended. */

@@ -41,6 +41,9 @@ as they are: they unlock the stored recordings.
 
 ```
 QUEUE_CONNECTION=redis
+# The default queue gives a job back to another worker only a minute after its longest job (900 s) could have
+# finished, so none runs twice. The queues with a connection of their own set theirs in config/queue.php.
+REDIS_QUEUE_RETRY_AFTER=960
 CACHE_STORE=redis
 # Sessions stay in the database: "Sign out everywhere" and Profile → Devices read and delete them there, with Redis browsers stay signed in.
 SESSION_DRIVER=database
@@ -202,6 +205,38 @@ autostart=true
 autorestart=true
 stopwaitsecs=960
 stdout_logfile=/var/log/echoledger-ai-exports.log
+```
+
+Since 1.9.0-t (V23-14) the Call Assistant's Get ready (reading prep files and building the preparation) has a queue of
+its own too, so a prep is ready in seconds while the main workers run long jobs. Every job on it takes at most 180 s;
+its connection, `assist-prep`, gives a job back only after 240 s. One worker, as on shared hosting, so the jobs of one
+prep never run side by side. With `QUEUE_VIA_SCHEDULER=false` nothing else runs this queue, so add a fourth program:
+
+```
+[program:echoledger-assist-prep]
+command=/usr/bin/php /var/www/echoledger/web/artisan queue:work assist-prep --queue=assist-prep --sleep=1 --tries=1 --timeout=180 --max-time=3600
+user=www-data
+numprocs=1
+autostart=true
+autorestart=true
+stopwaitsecs=240
+stdout_logfile=/var/log/echoledger-assist-prep.log
+```
+
+Since launch (2.3) a transcript's Roman Urdu and English views have a queue of their own too. A long transcript can take
+up to 30 minutes (`--timeout=1800`); its connection, `transcript-views`, gives a job back only after 1860 s, so a second
+worker never takes one over mid-run, and the default queue keeps its quick retry for transcriptions. One worker. Add a
+fifth program:
+
+```
+[program:echoledger-transcript-views]
+command=/usr/bin/php /var/www/echoledger/web/artisan queue:work transcript-views --queue=transcript-views --sleep=3 --tries=1 --timeout=1800 --max-time=3600
+user=www-data
+numprocs=1
+autostart=true
+autorestart=true
+stopwaitsecs=1860
+stdout_logfile=/var/log/echoledger-transcript-views.log
 ```
 
 Start them with `supervisorctl reread && supervisorctl update`. Every deploy ends with `php artisan queue:restart`,

@@ -159,6 +159,17 @@ class ShareIntoPrepTest {
     }
 
     @Test
+    fun `with no limits read, a shared file is still copied only up to a fixed size`() = runTest {
+        val data = FakeGetReady(limits = null)
+        data.refuse["plan"] = IllegalStateException("offline")
+        val work = ShareIntoPrep(data, res)
+        work.load()
+        val new = ShareTarget(null, CallKind.Client)
+        assertEquals(ShareIntoPrep.MAX_MB_UNKNOWN * 1024 * 1024, work.maxBytes(new, photo = false))
+        assertEquals(ShareIntoPrep.MAX_MB_UNKNOWN * 1024 * 1024, work.maxBytes(new, photo = true))
+    }
+
+    @Test
     fun `a new interview is made only once its box is chosen, and every copy is deleted`() = runTest {
         val data = FakeGetReady()
         val work = ShareIntoPrep(data, res)

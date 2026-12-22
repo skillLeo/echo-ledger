@@ -354,4 +354,63 @@ class PrepSessionTest {
         runCurrent()
         assertTrue(s.page.value.items.isEmpty())
     }
+
+    @Test
+    fun `a saved prep opens with its own tier, and a tier chosen on it is saved as its mode before Start`() = runTest {
+        val given = Prep("p7", meetingType = "existing_client", status = "draft", title = "Acme", mode = "fast")
+        data.preps[given.id] = given
+        val s = session(CallKind.Client, given)
+        assertEquals(Tier.Light, s.page.value.tier)
+        s.chooseTier(Tier.Standard)
+        s.armForCall()
+        runCurrent()
+        assertEquals(listOf("patch p7 mode", "patch p7 scheduled_at,status"), data.calls.filter { it.startsWith("patch p7") })
+        assertEquals("balanced", data.preps.getValue("p7").mode)
+        // The same tier again: nothing to save.
+        s.chooseTier(Tier.Standard)
+        runCurrent()
+        assertEquals(1, data.calls.count { it == "patch p7 mode" })
+    }
+
+    @Test
+    fun `the first CV sent while none is saved is offered for next time, and Save keeps it`() = runTest {
+        data.saved.clear()
+        val s = session()
+        s.open()
+        runCurrent()
+        assertTrue(s.sendFile("cv", attachment("Ayesha CV.pdf")))
+        assertEquals("Ayesha CV.pdf", s.page.value.cvOffer)
+        s.saveCv()
+        runCurrent()
+        assertNull(s.page.value.cvOffer)
+        assertEquals(listOf("Ayesha CV.pdf"), s.page.value.library.map { it.name })
+        assertEquals("its copy was there when it was saved", "Ayesha CV.pdf" to true, data.sentFiles.last())
+        assertTrue("no copy is left behind", dir.listFiles().orEmpty().none { it.name.startsWith("cv-offer-") })
+        // A CV saved now: the next one isn't offered.
+        assertTrue(s.sendFile("cv", attachment("Second.pdf")))
+        assertNull(s.page.value.cvOffer)
+    }
+
+    @Test
+    fun `Not now and leaving the page let the CV's copy go, and nothing is offered before the saved CVs are known`() = runTest {
+        data.saved.clear()
+        val s = session()
+        s.open()
+        runCurrent()
+        assertTrue(s.sendFile("job", attachment("job.pdf")))
+        assertNull("not the CV's box", s.page.value.cvOffer)
+        assertTrue(s.sendFile("cv", attachment("CV.pdf")))
+        assertEquals("CV.pdf", s.page.value.cvOffer)
+        s.notNowCv()
+        assertNull(s.page.value.cvOffer)
+        assertTrue(dir.listFiles().orEmpty().none { it.name.startsWith("cv-offer-") })
+        assertTrue(s.sendFile("cv", attachment("CV again.pdf")))
+        s.close()
+        assertTrue("leaving the page deletes it", dir.listFiles().orEmpty().none { it.name.startsWith("cv-offer-") })
+        // The saved CVs not read (yet): nothing offered.
+        val unread = session()
+        assertTrue(unread.sendFile("cv", attachment("CV2.pdf")))
+        assertNull(unread.page.value.cvOffer)
+        assertFalse(data.calls.contains("saveCv"))
+    }
 }

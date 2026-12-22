@@ -50,7 +50,13 @@ class PrepVoice
      */
     public function available(): bool
     {
-        return ($this->audio ?? app(AudioPrep::class))->ffmpeg() !== null && $this->engines(null) !== [];
+        return ($this->audio ?? app(AudioPrep::class))->ffmpeg() !== null && $this->engine() !== null;
+    }
+
+    /** The cheapest engine with a key that hears a clip in any language, or null when there is none (the preflight). */
+    public function engine(): ?SttProviderKey
+    {
+        return $this->engines(null)[0] ?? null;
     }
 
     /**
