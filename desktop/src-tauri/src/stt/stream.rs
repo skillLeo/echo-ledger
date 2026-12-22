@@ -303,9 +303,9 @@ async fn stream_socket(
                                         tx.send(Message::text(init.to_string())).await.map_err(|e| e.to_string())?;
                                     }
                                     // A session's names before the first words: a stream that opens while it runs hears
-                                    // them from the start (a restore that came before is its token's already).
-                                    let frame = terms.as_mut().and_then(|t| t.borrow_and_update().clone()).filter(|f| f.on_begin);
-                                    if let Some(frame) = frame {
+                                    // them from the start; one whose token was made with them hears the restore of a
+                                    // session that ended before it began.
+                                    if let Some(frame) = terms.as_mut().and_then(|t| t.at_begin()) {
                                         tx.send(Message::text(frame.text.to_string())).await.map_err(|e| e.to_string())?;
                                     }
                                     // Whole frames only: AssemblyAI ends the session (3007) on a chunk shorter than
@@ -409,10 +409,7 @@ async fn stream_socket(
 /// come (never resolves without a listener).
 async fn next_terms(terms: &mut Option<super::terms::TermsListener>) -> Option<Option<super::terms::TermsFrame>> {
     match terms {
-        Some(listener) => match listener.changed().await {
-            Ok(()) => Some(listener.borrow_and_update().clone()),
-            Err(_) => None,
-        },
+        Some(listener) => listener.next().await,
         None => std::future::pending().await,
     }
 }

@@ -223,11 +223,13 @@ impl LiveCaptions {
         language: Option<String>,
     ) -> AppResult<Vec<(Channel, UnboundedSender<Vec<u8>>)>> {
         self.stop();
+        // Before the token is asked for: whether a Call Assistant session's names may be built into it.
+        let names = listens_for_terms(use_case).then(|| self.terms.listen());
         let granted = grants_for(app, use_case, channels, session_id.as_deref(), language).await.map_err(|e| token_error(use_case, e))?;
         let provider = granted.provider.clone();
         let senders = {
             let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
-            let (senders, stops, open) = self.spawn_sockets(app, use_case, granted, targets, record_turns, base_offset_ms, session_id, None);
+            let (senders, stops, open) = self.spawn_sockets(app, use_case, granted, targets, record_turns, base_offset_ms, session_id, None, names);
             // Never two runs at once: one that started meanwhile (two starts close together) is stopped; the latest runs.
             if let Some(earlier) = live.replace(Live { stops, provider: provider.clone(), generation: 0, open }) {
                 for stop in earlier.stops {
@@ -259,6 +261,8 @@ impl LiveCaptions {
         hooks: RunHooks,
         recording: String,
     ) -> AppResult<Senders> {
+        // Before the token is asked for: whether a Call Assistant session's names may be built into it.
+        let names = listens_for_terms(use_case).then(|| self.terms.listen());
         let granted = grants_for(app, use_case, channels, session_id.as_deref(), language).await?;
         let stream = &app.state::<crate::AppState>().stream;
         let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
@@ -273,7 +277,7 @@ impl LiveCaptions {
         }
         let provider = granted.provider.clone();
         let generation = hooks.generation;
-        let (senders, stops, open) = self.spawn_sockets(app, use_case, granted, targets, Some(recording), base_offset_ms, session_id, Some(hooks));
+        let (senders, stops, open) = self.spawn_sockets(app, use_case, granted, targets, Some(recording), base_offset_ms, session_id, Some(hooks), names);
         *live = Some(Live { stops, provider, generation, open });
         Ok(senders)
     }
@@ -291,6 +295,7 @@ impl LiveCaptions {
         base_offset_ms: u64,
         session_id: Option<String>,
         hooks: Option<RunHooks>,
+        names: Option<terms::TermsListener>,
     ) -> (Senders, Vec<watch::Sender<bool>>, Arc<RunOpen>) {
         let (reported_use_case, reported_session) = reported_as(use_case, session_id, hooks.as_ref().and_then(|h| h.usage.as_ref()));
         let run = Arc::new(Mutex::new(RunUsage {
@@ -305,9 +310,10 @@ impl LiveCaptions {
         if let Some(hooks) = &hooks {
             options = options.with_audio_gate(hooks.audio.clone());
         }
-        // A recording's captions hear a Call Assistant session's names (V23-32); dictation and practice never do.
-        if listens_for_terms(use_case) {
-            options = options.with_terms(self.terms.listen());
+        // A recording's captions hear a Call Assistant session's names (V23-32); dictation and practice never do
+        // (`names`: taken before their token was asked for).
+        if let Some(names) = names {
+            options = options.with_terms(names);
         }
         // Development only (`ECHOLEDGER_LATENCY_PROBE=1` in a debug build): timings of speech to word on screen.
         let probing = latency::enabled() && use_case == "live_captions";

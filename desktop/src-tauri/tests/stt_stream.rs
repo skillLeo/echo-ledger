@@ -1479,6 +1479,33 @@ async fn a_caption_stream_that_opens_while_the_session_runs_hears_its_names_befo
 }
 
 #[tokio::test]
+async fn a_caption_stream_whose_token_had_the_names_hears_the_restore_when_the_session_ended_before_its_begin() {
+    let terms = AssistTerms::default();
+    // Its token asked for while the session ran (the server built the names in), or just before a session that started
+    // and ended before the provider's Begin: either way its first frame puts the plain terms back.
+    for (during, id) in [(true, "s1"), (false, "s2")] {
+        let log: Log = Arc::default();
+        let server_log = log.clone();
+        let (port, _server) = serve(move |ws| assemblyai_server(ws, server_log, Duration::from_millis(300), true, vec![])).await;
+        if during {
+            assert!(terms.session_started(id, Some(&captions_block(&["Mehran Foods"]))));
+        }
+        let client = start_captions_client(grant("assemblyai_v3", port, 50, vec![]), &terms);
+        if !during {
+            assert!(terms.session_started(id, Some(&captions_block(&["Mehran Foods"]))));
+        }
+        assert!(terms.session_ended(id));
+        client.pcm.send(pcm_bytes(3_200, 2)).unwrap(); // before Begin
+        wait_for("audio", Duration::from_secs(5), || !binaries(&log).is_empty()).await;
+        let frames = log.lock().unwrap().clone();
+        assert!(matches!(&frames[0], Frame::Text(t) if t.contains("Acme Holdings") && t.contains("\"min_turn_silence\":80")), "{id}: {frames:?}");
+        assert!(matches!(frames[1], Frame::Binary(_)), "{id}: before any audio");
+        client.finish(Duration::from_secs(5)).await.unwrap();
+        assert_eq!(updates(&log).len(), 1, "{id}: the restore only, never the ended session's names");
+    }
+}
+
+#[tokio::test]
 async fn a_caption_stream_on_another_engine_never_hears_of_the_session_s_names() {
     let log: Log = Arc::default();
     let server_log = log.clone();
