@@ -12,6 +12,7 @@ use App\Models\AssistSession;
 use App\Models\AssistSuggestion;
 use App\Models\AssistTurn;
 use App\Models\AssistUsage;
+use App\Models\AuditEvent;
 use App\Models\CallDeclinedOffer;
 use App\Models\CallRule;
 use App\Models\CaptureSession;
@@ -39,6 +40,7 @@ use App\Services\WebSessions;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Erases an account at the end of its 7-day grace (since v1.5, `echoledger:erase-accounts`): its recordings in every
@@ -167,11 +169,48 @@ final class AccountEraser
         $user->notifications()->delete();
         // The connector's tables have no foreign key to the account: every token and code of the person ends here.
         app(ConnectedApps::class)->disconnectAll($user);
+        $this->anonymiseAuditTrail($user, $solo);
         $id = $user->id;
         $user->delete();
         $this->audit->record('account_erased', null, null, "Account #{$id} erased after its 7 days", ['recordings' => $recordings, 'projects' => $projects, 'workspaces' => count($solo)]);
 
         return ['recordings' => $recordings, 'projects' => $projects, 'workspaces' => count($solo)];
+    }
+
+    /**
+     * The audit log keeps what happened and when, not who: the person's own entries lose the account,
+     * device, address, browser, subject and details, so the foreign key no longer takes them with the account; and any
+     * entry that names them (their account or a workspace only they used as its subject, or their address in its
+     * summary or details) shows the event's name in place of its summary, without details. Safe to run again.
+     *
+     * @param  list<int>  $solo
+     */
+    private function anonymiseAuditTrail(User $user, array $solo): void
+    {
+        $own = AuditEvent::query()->where('user_id', $user->id)->pluck('id');
+        $email = Str::lower($user->email);
+        // LIKE finds candidates on every database (a "_" in the address matches any character); the check narrows them.
+        $named = AuditEvent::query()
+            ->where(fn ($q) => $q->where('subject_type', 'user')->where('subject_id', (string) $user->id))
+            ->orWhere(fn ($q) => $q->where('subject_type', 'workspace')->whereIn('subject_id', array_map('strval', $solo)))
+            ->orWhere('summary', 'like', '%'.$user->email.'%')
+            ->orWhere('meta', 'like', '%'.$user->email.'%')
+            ->get(['id', 'subject_type', 'subject_id', 'summary', 'meta'])
+            ->filter(fn (AuditEvent $e): bool => $e->subject_type === 'user' && $e->subject_id === (string) $user->id
+                || $e->subject_type === 'workspace' && in_array((int) $e->subject_id, $solo, true)
+                || str_contains(Str::lower($e->summary), $email)
+                || str_contains(Str::lower((string) json_encode($e->meta, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)), $email))
+            ->pluck('id');
+
+        foreach ($own->merge($named)->unique()->chunk(500) as $ids) {
+            foreach (AuditEvent::query()->whereIn('id', $ids)->distinct()->pluck('event') as $event) {
+                AuditEvent::query()->whereIn('id', $ids)->where('event', $event)->update(['summary' => AuditLog::label($event), 'meta' => null]);
+            }
+            AuditEvent::query()->whereIn('id', $ids)->where('subject_type', 'user')->where('subject_id', (string) $user->id)->update(['subject_id' => null]);
+        }
+        foreach ($own->chunk(500) as $ids) {
+            AuditEvent::query()->whereIn('id', $ids)->update(['user_id' => null, 'device_id' => null, 'subject_id' => null, 'ip' => null, 'user_agent' => null]);
+        }
     }
 
     /**
