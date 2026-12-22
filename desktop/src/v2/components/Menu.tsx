@@ -52,6 +52,11 @@ type ListProps = {
   onLeave: () => void;
   /** An item was picked: the whole menu closes, focus goes back to its opener, then the action runs. */
   onPick: (item: MenuItem) => void;
+  /**
+   * Focus went to something outside the menu and what opened it (a click on a field, a screen reader's move): the whole
+   * menu closes where it is, focus left where it went. `to` is where it went.
+   */
+  onAway?: (to: Element) => void;
   style?: CSSProperties;
   listRef?: Ref<HTMLUListElement>;
   /** A sub-menu shown in place under its item (its parent scrolls, so a flyout would be cut off). */
@@ -167,7 +172,7 @@ export function Layer({ from, children }: { from: Element | null; children: Reac
  * The list itself: arrow keys, Home and End move; Enter, Space or ArrowRight opens a sub-menu; Esc closes a level.
  * Exported for openers of their own (SplitButton); a page uses Menu or ContextMenu.
  */
-export function MenuList({ label, items, id, className, initial, onBack, onLeave, onPick, style, listRef, inline = false, anchor, align = "end", title, header, up: upward, beside }: ListProps) {
+export function MenuList({ label, items, id, className, initial, onBack, onLeave, onPick, onAway, style, listRef, inline = false, anchor, align = "end", title, header, up: upward, beside }: ListProps) {
   const [active, setActive] = useState(initial);
   const [sub, setSub] = useState<number | null>(null);
   const headerId = useId();
@@ -249,6 +254,32 @@ export function MenuList({ label, items, id, className, initial, onBack, onLeave
     if (sub !== null) return;
     own.current?.querySelectorAll<HTMLElement>(`:scope > li > :is(${ITEM_ROLES}), :scope > li > [role="group"] > li > :is(${ITEM_ROLES})`)[active]?.focus();
   }, [active, sub]);
+  // The page under an open menu holds still, as under the system's own menus: the wheel scrolls only the menu (a list
+  // taller than its room). A button's menu follows its button, so a page scrolled under it took the menu out of the
+  // window with keyboard focus on its item. A sub-menu is inside its menu: the menu's own hold is enough.
+  const top = !className.includes("el-menu--sub");
+  useEffect(() => {
+    if (!top) return;
+    const hold = (e: WheelEvent) => {
+      if (!own.current?.contains(e.target as Node)) e.preventDefault();
+    };
+    window.addEventListener("wheel", hold, { capture: true, passive: false });
+    return () => window.removeEventListener("wheel", hold, { capture: true });
+  }, [top]);
+  // Focus that lands outside the menu and what opened it closes the menu where it is (onAway).
+  const away = useRef(onAway);
+  away.current = onAway;
+  const closesAway = !!onAway;
+  useEffect(() => {
+    if (!closesAway) return;
+    const moved = (e: FocusEvent) => {
+      const to = e.target;
+      if (!(to instanceof Element) || own.current?.contains(to) || anchor?.contains(to)) return;
+      away.current?.(to);
+    };
+    document.addEventListener("focusin", moved);
+    return () => document.removeEventListener("focusin", moved);
+  }, [closesAway, anchor]);
 
   const openSub = (i: number) => {
     if (items[i]?.items?.length && !items[i].disabled) setSub(i);
@@ -463,7 +494,7 @@ export function Menu({ label, items: given, button, chip, header, align, up, bes
       {open && (
         <MenuList label={label} items={typeof given === "function" ? open.items : given} id={`${id}-menu`} className={chip ? "el-menu el-menu--start" : "el-menu el-menu--end"} initial={open.at}
           anchor={root.current} align={align ?? (chip ? "start" : "end")} listRef={list} header={header} up={up} beside={beside}
-          onBack={close} onLeave={close} onPick={pick} />
+          onBack={close} onLeave={close} onPick={pick} onAway={() => setOpen(false)} />
       )}
     </div>
   );
@@ -517,7 +548,10 @@ export function ContextMenu({ label, items, at, onClose, title, wide = false, ab
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
   }, [onClose, opener]);
+  // Closed by its own keys or a pick: focus then goes back to the row, which is no focus going elsewhere.
+  const closed = useRef(false);
   const close = () => {
+    closed.current = true;
     onClose();
     back.current?.focus();
   };
@@ -525,7 +559,8 @@ export function ContextMenu({ label, items, at, onClose, title, wide = false, ab
     <Layer from={back.current}>
       <MenuList label={label} items={items} className={`el-menu el-menu--context${wide ? " el-menu--wide" : ""}`} initial={0} listRef={list} title={title}
         style={{ left: place.x, top: place.y }}
-        onBack={close} onLeave={close} onPick={(item) => { close(); item.onPick?.(); }} />
+        onBack={close} onLeave={close} onPick={(item) => { close(); item.onPick?.(); }}
+        onAway={(to) => { if (!closed.current && !opener?.current?.contains(to)) onClose(); }} />
     </Layer>
   );
 }

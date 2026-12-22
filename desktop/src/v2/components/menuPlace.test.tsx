@@ -3,7 +3,7 @@
 // and is placed from its button (placeMenu): flipped to the button's start edge where the end would run out of the
 // page, moved inside the window, and long items wrap inside its width.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -358,5 +358,64 @@ describe("a right-click menu at the pointer", () => {
       expect(menuPointFor(row)).toEqual({ x: 400, y: 80 });
       row.remove();
     });
+  });
+});
+
+describe("an open menu holds the page under it, and closes where it is when focus goes elsewhere", () => {
+  // The project's ⋯ open, then the page scrolled by the wheel: the menu went out of the window with its button, keyboard
+  // focus on its first item. Under the system's own menus the page holds still; focus that goes elsewhere (a click on a
+  // field, a screen reader's) closes the menu, as a menu that has lost focus does.
+  const ITEMS = [{ label: "Rename", onPick: () => undefined }, { label: "Share link…", onPick: () => undefined }];
+  /** A wheel turn over [target]: true when the page under it was held (its default prevented). */
+  const wheel = (target: Element) => {
+    const turn = new WheelEvent("wheel", { deltaY: 200, bubbles: true, cancelable: true });
+    target.dispatchEvent(turn);
+    return turn.defaultPrevented;
+  };
+
+  it("a button's menu: the wheel over the page doesn't scroll it while the menu is open; over the menu it does", () => {
+    render(<><Menu label="Project menu" button={{ text: "Project" }} items={ITEMS} /><p>The page</p></>);
+    const page = screen.getByText("The page");
+    expect(wheel(page), "closed: the page scrolls").toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Project" }));
+    const menu = screen.getByRole("menu", { name: "Project menu" });
+    expect(wheel(page), "open: the page holds still").toBe(true);
+    expect(wheel(within(menu).getByRole("menuitem", { name: "Rename" })), "the menu's own list").toBe(false);
+    fireEvent.keyDown(menu, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(wheel(page), "closed again").toBe(false);
+  });
+
+  it("a button's menu closes where it is when focus goes to something else; focus moving inside it keeps it open", () => {
+    render(<><Menu label="Project menu" button={{ text: "Project" }} items={ITEMS} /><button type="button">Elsewhere</button></>);
+    fireEvent.click(screen.getByRole("button", { name: "Project" }));
+    act(() => within(screen.getByRole("menu")).getByRole("menuitem", { name: "Share link…" }).focus());
+    expect(screen.getByRole("menu", { name: "Project menu" })).toBeInTheDocument();
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+    act(() => elsewhere.focus());
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(elsewhere, "focus stays where it went").toHaveFocus();
+  });
+
+  it("a split button's menu does the same", () => {
+    render(<><SplitButton label="Copy" onClick={() => undefined} menuLabel="More copy options" items={ITEMS} /><p>The page</p><button type="button">Elsewhere</button></>);
+    fireEvent.click(screen.getByRole("button", { name: "More copy options" }));
+    expect(wheel(screen.getByText("The page"))).toBe(true);
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+    act(() => elsewhere.focus());
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(elsewhere).toHaveFocus();
+    expect(wheel(screen.getByText("The page"))).toBe(false);
+  });
+
+  it("a right-click menu does the same", () => {
+    const onClose = vi.fn();
+    render(<><p>The page</p><button type="button">Elsewhere</button><ContextMenu label="Recording actions" items={ITEMS} at={{ x: 10, y: 10 }} onClose={onClose} /></>);
+    expect(wheel(screen.getByText("The page"))).toBe(true);
+    expect(wheel(screen.getByRole("menuitem", { name: "Rename" }))).toBe(false);
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+    act(() => elsewhere.focus());
+    expect(onClose).toHaveBeenCalled();
+    expect(elsewhere).toHaveFocus();
   });
 });
