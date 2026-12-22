@@ -316,6 +316,95 @@ async fn a_phone_that_joins_mid_call_sees_the_card_as_it_is() {
     assert_eq!(now[3], better);
 }
 
+/// The desktop's session `session`, offered to the phone, with no phone yet (past `ready` and the offer's status).
+async fn offered(h: &Harness, session: &str) -> Driver {
+    let mut desktop = h.connect(claims(session));
+    assert_eq!(desktop.next().await["type"], "ready");
+    desktop.send(json!({"type": "companion_offer"})).await;
+    assert_eq!(desktop.next().await, json!({"type": "companion", "offered": true, "connected": false}));
+    desktop
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_a_refused_go_deeper_and_a_cancelled_shorter_a_phone_that_joins_sees_the_answer() {
+    let h = harness(quiet());
+    let mut desktop = offered(&h, "s-refused-deeper").await;
+    desktop.send(final_turn("o-1", "other", QUESTION)).await;
+    let answered = desktop.until("suggestion_end").await;
+    let answer = answered[0]["suggestion_id"].as_str().unwrap().to_owned();
+
+    // Go deeper refused with no fallback left: it ends superseded, and the card goes back to the answer.
+    h.mock(ProviderKind::Anthropic).push(MockBehavior::Fail(assist_relay::provider::ProviderError::Declined));
+    desktop.send(json!({"type": "go_deeper"})).await;
+    let deeper = desktop.until("suggestion_end").await;
+    assert_eq!(deeper[0]["replaces"], answer.as_str());
+    assert_eq!(deeper.last().unwrap()["status"], "superseded", "{deeper:?}");
+    let (_first, now) = joins(&h, "s-refused-deeper").await;
+    assert_eq!((types(&now), now[0]["suggestion_id"].as_str()), (vec!["suggestion_start", "token", "suggestion_end"], Some(answer.as_str())));
+
+    // Shorter of that answer, cancelled before its first word: the card is the answer again, not empty.
+    h.mock(ProviderKind::Anthropic).push(MockBehavior::Stall);
+    desktop.send(json!({"type": "shorter"})).await;
+    let started = desktop.until("suggestion_start").await.pop().unwrap();
+    assert_eq!(started["replaces"], answer.as_str());
+    desktop.send(json!({"type": "cancel", "suggestion_id": started["suggestion_id"]})).await;
+    assert_eq!(desktop.until("suggestion_end").await.pop().unwrap()["status"], "cancelled");
+    let (_second, now) = joins(&h, "s-refused-deeper").await;
+    assert_eq!(types(&now), ["suggestion_start", "token", "suggestion_end"], "{now:?}");
+    assert_eq!((now[0]["suggestion_id"].as_str(), now[2]["status"].as_str()), (Some(answer.as_str()), Some("done")));
+    assert_eq!(text_of(&now, &answer), text_of(&answered, &answer));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_phone_that_joins_after_a_broken_rewrite_sees_its_fallback_in_its_place() {
+    let h = harness(quiet());
+    let mut desktop = offered(&h, "s-broken-rewrite").await;
+    desktop.send(final_turn("o-1", "other", QUESTION)).await;
+    desktop.until("suggestion_end").await;
+
+    // The rewrite breaks after its first words: it ends superseded and the fallback model answers in its place.
+    h.mock(ProviderKind::Anthropic).push(MockBehavior::Break(3));
+    desktop.send(json!({"type": "shorter"})).await;
+    let mut seen = Vec::new();
+    while !seen.last().is_some_and(|m: &Value| m["type"] == "suggestion_end" && m["status"] == "done") {
+        seen.push(desktop.next().await);
+    }
+    let starts = of_type(&seen, "suggestion_start");
+    assert_eq!(starts.len(), 2, "{seen:?}");
+    let (broken, fallback) = (starts[0]["suggestion_id"].as_str().unwrap().to_owned(), starts[1]["suggestion_id"].as_str().unwrap().to_owned());
+    assert_eq!(starts[1]["replaces"], broken.as_str());
+    assert!(seen.iter().any(|m| m["type"] == "suggestion_end" && m["suggestion_id"] == broken.as_str() && m["status"] == "superseded"));
+
+    let (_phone, now) = joins(&h, "s-broken-rewrite").await;
+    assert_eq!(types(&now), ["suggestion_start", "token", "suggestion_end"], "{now:?}");
+    assert_eq!((now[0]["suggestion_id"].as_str(), now[0]["replaces"].as_str()), (Some(fallback.as_str()), Some(broken.as_str())));
+    assert_eq!(text_of(&now, &fallback), text_of(&seen, &fallback));
+    assert_eq!(now[2]["status"], "done");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_phone_that_joins_while_i_speak_sees_the_broken_answer_with_its_fallback_offered() {
+    let h = harness(quiet());
+    let mut desktop = offered(&h, "s-broken-speaking").await;
+    desktop.send(json!({"type": "me_speaking", "on": true})).await;
+    // The answer breaks after its first words while I speak: it ends superseded, its words stay on the card, and the
+    // fallback's answer comes as better_ready for it.
+    h.mock(ProviderKind::Anthropic).push(MockBehavior::Break(3));
+    desktop.send(final_turn("o-1", "other", QUESTION)).await;
+    let seen = desktop.until("better_ready").await;
+    let start = of_type(&seen, "suggestion_start")[0].clone();
+    let broken = start["suggestion_id"].as_str().unwrap().to_owned();
+    let better = seen.last().unwrap().clone();
+    assert_eq!(better["for_suggestion"], broken.as_str());
+
+    let (_phone, now) = joins(&h, "s-broken-speaking").await;
+    assert_eq!(types(&now), ["suggestion_start", "token", "suggestion_end", "better_ready"], "{now:?}");
+    assert_eq!(now[0], start);
+    assert_eq!(text_of(&now, &broken), text_of(&seen, &broken), "the words the card shows");
+    assert_eq!(now[2]["status"], "superseded");
+    assert_eq!(now[3], better);
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_phone_never_gets_screen_help_s_edits_from_the_person_s_own_files() {
     let h = harness(quiet());
@@ -410,6 +499,15 @@ async fn over_the_socket_a_phone_is_refused_before_the_upgrade_and_its_first_wor
     let (status, body) = refused(open(relay.addr, Some(&sign(&stranger))).await);
     assert_eq!(status, 403);
     assert!(body.contains("wrong_session"), "{body}");
+    // The phone's role without the phone's audience (1.10.4's phone token), or the audience without the role: refused
+    // at auth, never taken for the desktop.
+    let role_only = assist_relay::auth::Claims { aud: assist_relay::auth::AUDIENCE.into(), ..companion_claims("s-sock") };
+    let audience_only = assist_relay::auth::Claims { role: None, ..companion_claims("s-sock") };
+    for token in [role_only, audience_only] {
+        let (status, body) = refused(open(relay.addr, Some(&sign(&token))).await);
+        assert_eq!(status, 401);
+        assert!(body.contains("token_invalid"), "{body}");
+    }
 
     send(&mut desktop, json!({"type": "companion_offer", "seq": 1})).await;
     assert_eq!(receive(&mut desktop).await["connected"], false);

@@ -3077,7 +3077,8 @@ export const api = {
   screenHelpSearch: (query: string) => invoke<unknown>("screen_help_search", { query }),
   screenHelpPin: (path: string, pinned: boolean) => invoke<unknown>("screen_help_pin", { path, pinned }),
   /** Why an answer's edits can't be applied now; null when they can. */
-  screenHelpCheck: (requestId: string) => invoke<string | null>("screen_help_check", { requestId }),
+  /** What Apply would write for an answer, as a diff of each file now and after, with the hash Apply names (writes nothing). */
+  screenHelpPreview: (requestId: string) => invoke<unknown>("screen_help_preview", { requestId }),
   /** `confirmed`: the second click for a file other tools can run on their own. */
   screenHelpApply: (requestId: string, shown: string, confirmed = false) => invoke<string[]>("screen_help_apply", { requestId, shown, confirmed }),
   screenHelpUndo: (requestId: string) => invoke<void>("screen_help_undo", { requestId }),

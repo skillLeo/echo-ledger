@@ -19,7 +19,8 @@ use tokio_tungstenite::tungstenite::Message;
 
 use desktop_lib::net::models::{AudioSpec, Grant};
 use desktop_lib::stt::protocol::SttEvent;
-use desktop_lib::stt::stream::run_session;
+use desktop_lib::stt::stream::{SessionOptions, run_session, run_session_with};
+use desktop_lib::stt::terms::AssistTerms;
 
 type Ws = WebSocketStream<tokio::net::TcpStream>;
 
@@ -1390,4 +1391,133 @@ async fn a_normal_close_after_begin_is_still_a_clean_end() {
     let client = start_client(grant("assemblyai_v3", port, 50, vec![]));
     let result = tokio::time::timeout(Duration::from_secs(5), client.task).await.unwrap().unwrap();
     assert!(result.is_ok(), "{result:?}");
+}
+
+// ---- A Call Assistant session's names on the recording's captions (V23-32) ------------------------------------
+
+/// A client listening to `terms`, as a recording's live captions socket does.
+fn start_captions_client(grant: Grant, terms: &AssistTerms) -> Client {
+    let (pcm, pcm_rx) = unbounded_channel();
+    let (stop, stop_rx) = watch::channel(false);
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    let options = SessionOptions::LIVE.with_terms(terms.listen());
+    let task = tokio::spawn(run_session_with(grant, pcm_rx, stop_rx, move |event| sink.lock().unwrap().push(event), options));
+    Client { pcm, stop, events, task }
+}
+
+/// The session's start or refresh reply's `captions` block (docs/API_ASSIST.md 1.9.0-w).
+fn captions_block(names: &[&str]) -> Value {
+    json!({"keyterms": names,
+           "assemblyai": {"update": {"type": "UpdateConfiguration", "keyterms_prompt": names, "min_turn_silence": 128},
+                          "restore": {"type": "UpdateConfiguration", "keyterms_prompt": ["Acme Holdings"], "min_turn_silence": 80}}})
+}
+
+/// What the provider was told to change, in order (the grant's own init messages left out).
+fn updates(log: &Log) -> Vec<Value> {
+    texts(log).into_iter().filter(|t| t["type"] == "UpdateConfiguration" && t.get("min_turn_silence").is_some()).collect()
+}
+
+#[tokio::test]
+async fn an_assemblyai_caption_stream_hears_the_session_s_names_at_its_start_and_its_own_again_at_its_end() {
+    let log: Log = Arc::default();
+    let server_log = log.clone();
+    let (port, _server) = serve(move |ws| assemblyai_server(ws, server_log, Duration::from_millis(20), true, vec![])).await;
+    let terms = AssistTerms::default();
+    let own = json!({"type": "UpdateConfiguration", "keyterms_prompt": ["Acme Holdings"]});
+    let client = start_captions_client(grant("assemblyai_v3", port, 50, vec![own.clone()]), &terms);
+    wait_for("Begin", Duration::from_secs(5), || client.events().contains(&SttEvent::Started)).await;
+    // A reply with no captions block (a server before 1.9.0-w, another engine): nothing is sent.
+    assert!(!terms.session_started("s0", None));
+    assert!(!terms.session_started("s0", Some(&json!({"keyterms": ["Mehran Foods"], "assemblyai": null}))));
+    assert!(!terms.session_ended("s0"));
+    // The session starts: its names, and 128 ms of silence before a line ends.
+    assert!(terms.session_started("s1", Some(&captions_block(&["Mehran Foods", "Sara Khan"]))));
+    wait_for("the update", Duration::from_secs(5), || updates(&log).len() == 1).await;
+    assert_eq!(updates(&log)[0], json!({"type": "UpdateConfiguration", "keyterms_prompt": ["Mehran Foods", "Sara Khan"], "min_turn_silence": 128}));
+    // A refresh with new names sends them; the same names again send nothing.
+    assert!(terms.session_refreshed("s1", Some(&captions_block(&["Mehran Foods", "Sara Khan", "Laravel"]))));
+    wait_for("the refreshed names", Duration::from_secs(5), || updates(&log).len() == 2).await;
+    assert!(!terms.session_refreshed("s1", Some(&captions_block(&["Mehran Foods", "Sara Khan", "Laravel"]))));
+    // Audio still goes as before.
+    client.pcm.send(pcm_bytes(1_600, 4)).unwrap();
+    wait_for("audio", Duration::from_secs(5), || !binaries(&log).is_empty()).await;
+    // The session ends: the stream's own terms and turn silence again.
+    assert!(terms.session_ended("s1"));
+    wait_for("the restore", Duration::from_secs(5), || updates(&log).len() == 3).await;
+    assert_eq!(updates(&log)[2], json!({"type": "UpdateConfiguration", "keyterms_prompt": ["Acme Holdings"], "min_turn_silence": 80}));
+    client.finish(Duration::from_secs(5)).await.unwrap();
+    assert_eq!(texts(&log)[0], own, "the grant's own init message first");
+    assert_eq!(updates(&log).len(), 3, "nothing else");
+}
+
+#[tokio::test]
+async fn a_caption_stream_that_opens_while_the_session_runs_hears_its_names_before_any_audio() {
+    let log: Log = Arc::default();
+    let server_log = log.clone();
+    let (port, _server) = serve(move |ws| assemblyai_server(ws, server_log, Duration::from_millis(200), true, vec![])).await;
+    let terms = AssistTerms::default();
+    assert!(terms.session_started("s1", Some(&captions_block(&["Mehran Foods"]))));
+    let client = start_captions_client(grant("assemblyai_v3", port, 50, vec![]), &terms);
+    client.pcm.send(pcm_bytes(3_200, 2)).unwrap(); // before Begin
+    wait_for("audio", Duration::from_secs(5), || !binaries(&log).is_empty()).await;
+    let frames = log.lock().unwrap().clone();
+    assert!(matches!(&frames[0], Frame::Text(t) if t.contains("Mehran Foods") && t.contains("\"min_turn_silence\":128")), "{frames:?}");
+    assert!(matches!(frames[1], Frame::Binary(_)));
+    client.finish(Duration::from_secs(5)).await.unwrap();
+    // One that opens after the session ended sends nothing: its token has the plain terms.
+    let log: Log = Arc::default();
+    let server_log = log.clone();
+    let (port, _server) = serve(move |ws| assemblyai_server(ws, server_log, Duration::from_millis(20), true, vec![])).await;
+    assert!(terms.session_ended("s1"));
+    let client = start_captions_client(grant("assemblyai_v3", port, 50, vec![]), &terms);
+    wait_for("Begin", Duration::from_secs(5), || client.events().contains(&SttEvent::Started)).await;
+    client.pcm.send(pcm_bytes(1_600, 2)).unwrap();
+    wait_for("audio", Duration::from_secs(5), || !binaries(&log).is_empty()).await;
+    client.finish(Duration::from_secs(5)).await.unwrap();
+    assert!(updates(&log).is_empty());
+}
+
+#[tokio::test]
+async fn a_caption_stream_whose_token_had_the_names_hears_the_restore_when_the_session_ended_before_its_begin() {
+    let terms = AssistTerms::default();
+    // Its token asked for while the session ran (the server built the names in), or just before a session that started
+    // and ended before the provider's Begin: either way its first frame puts the plain terms back.
+    for (during, id) in [(true, "s1"), (false, "s2")] {
+        let log: Log = Arc::default();
+        let server_log = log.clone();
+        let (port, _server) = serve(move |ws| assemblyai_server(ws, server_log, Duration::from_millis(300), true, vec![])).await;
+        if during {
+            assert!(terms.session_started(id, Some(&captions_block(&["Mehran Foods"]))));
+        }
+        let client = start_captions_client(grant("assemblyai_v3", port, 50, vec![]), &terms);
+        if !during {
+            assert!(terms.session_started(id, Some(&captions_block(&["Mehran Foods"]))));
+        }
+        assert!(terms.session_ended(id));
+        client.pcm.send(pcm_bytes(3_200, 2)).unwrap(); // before Begin
+        wait_for("audio", Duration::from_secs(5), || !binaries(&log).is_empty()).await;
+        let frames = log.lock().unwrap().clone();
+        assert!(matches!(&frames[0], Frame::Text(t) if t.contains("Acme Holdings") && t.contains("\"min_turn_silence\":80")), "{id}: {frames:?}");
+        assert!(matches!(frames[1], Frame::Binary(_)), "{id}: before any audio");
+        client.finish(Duration::from_secs(5)).await.unwrap();
+        assert_eq!(updates(&log).len(), 1, "{id}: the restore only, never the ended session's names");
+    }
+}
+
+#[tokio::test]
+async fn a_caption_stream_on_another_engine_never_hears_of_the_session_s_names() {
+    let log: Log = Arc::default();
+    let server_log = log.clone();
+    let (port, _server) = serve(move |ws| elevenlabs_server(ws, server_log, true)).await;
+    let terms = AssistTerms::default();
+    let client = start_captions_client(grant("elevenlabs_realtime", port, 100, vec![]), &terms);
+    wait_for("the session start", Duration::from_secs(5), || client.events().contains(&SttEvent::Started)).await;
+    assert!(terms.session_started("s1", Some(&captions_block(&["Mehran Foods"]))));
+    client.pcm.send(pcm_bytes(3_200, 5)).unwrap();
+    wait_for("audio", Duration::from_secs(5), || !audio_frames(&log).is_empty()).await;
+    assert!(terms.session_ended("s1"));
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    client.finish(Duration::from_secs(5)).await.unwrap();
+    assert!(texts(&log).iter().all(|t| t["type"] != "UpdateConfiguration" && t.get("keyterms_prompt").is_none()), "{:?}", texts(&log));
 }

@@ -128,7 +128,7 @@ describe('the website while ca_names is off (or on only for the admin\'s lists)'
 
         $coach = caPage('/interview-coach');
         expect($coach)->toContain('<title>Live Assist: help in interviews and client calls')
-            ->toContain('<h1>Live Assist: help in interviews and client calls</h1>')
+            ->toContain('<h1 id="s-coach-title" class="s-display">Live Assist: help in interviews and client calls</h1>')
             ->toContain('>Interview coach</a>')
             ->toContain('Live Assist reads them first, so its suggestions fit you.')
             ->toContain('Can I use it in a job interview?')
@@ -158,7 +158,7 @@ describe('the website once ca_names is on for everyone', function () {
     it('says Call Assistant everywhere, the nav and the legal pages too', function () {
         $title = 'Call Assistant: help in interviews and client calls';
         $coach = caPage('/interview-coach');
-        expect($coach)->toContain('<title>'.$title)->toContain('<h1>'.$title.'</h1>')->toContain('>Call Assistant</a>')
+        expect($coach)->toContain('<title>'.$title)->toContain('<h1 id="s-coach-title" class="s-display">'.$title.'</h1>')->toContain('>Call Assistant</a>')
             ->toContain('Can I use it in a job interview?')
             ->toContain("You decide where you use it. Follow each company's rules. Many people use Practice first, then use the Assistant in their client calls and meetings.")
             ->not->toContain('Live Assist')->not->toContain('Interview coach');

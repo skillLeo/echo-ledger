@@ -122,18 +122,21 @@ class EveryCallStartTest {
         AssistCard.reduce(messages)
     }
 
+    /**
+     * On Free the session still says the card shows the upgrade line itself; HTTP mode's ready never lists `plan_limits`,
+     * so Go deeper (not in its rewrites) isn't on the card there and never goes.
+     */
     @Test
-    fun `on Free an automatic card v2 session declares the upgrade line and keeps Go deeper`() {
+    fun `on Free an automatic card v2 session declares the upgrade line, and in HTTP mode has no Go deeper`() {
         val started = startOnCall(cardV2 = true)
         val settings = nextLive { it.containsKey("settings") }?.get("settings")?.jsonObject ?: error("no settings sent")
         assertEquals(listOf(AssistSettings.UPGRADE_HINT), settings["app_features"]!!.jsonArray.map { it.jsonPrimitive.content })
 
         val card = cardOf(started)
-        assertTrue(card.upgradeHint)
-        assertTrue("Go deeper stays on Free", CardV2.chipsShown(card.rewrites, card.controls, card.upgradeHint).deeper)
-        // Its press goes to the relay, which answers with the plan's line.
+        assertFalse(card.upgradeHint)
+        assertFalse("no Go deeper in HTTP mode on Free", CardV2.chipsShown(card.rewrites, card.controls, card.upgradeHint).deeper)
         started.assist.send(SendKind.Deeper)
-        assertEquals("deeper", nextLive { it["type"]?.jsonPrimitive?.content == "deeper" }?.get("type")?.jsonPrimitive?.content)
+        assertNull("Go deeper was not sent", nextLive { it["type"]?.jsonPrimitive?.content == "deeper" })
         AssistHub.end()
     }
 

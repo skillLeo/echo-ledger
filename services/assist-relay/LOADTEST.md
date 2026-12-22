@@ -13,6 +13,7 @@ cargo build --release
 target/release/assist-relay-loadtest                                   # the plan's 50 sessions
 target/release/assist-relay-loadtest --relay-threads 2                 # the relay on 2 worker threads (about a 2-vCPU VPS)
 target/release/assist-relay-loadtest --relay-threads 2 --sessions 500 --questions 4 --ramp-ms 10000
+target/release/assist-relay-loadtest --launch --relay-threads 2                 # launch day: everything on
 ```
 
 Options: `--sessions N` (50), `--questions N` (8), `--modes fast,balanced,deep`, `--think-ms N` (800, the pause after
@@ -109,6 +110,89 @@ right after another waited for the first one's acknowledgement. The relay now se
 (`e2e90a38`); the gap fell to 3–12 ms p95, and the rest is scheduling on a busy machine. **The apps should set
 `TCP_NODELAY` on their side too** (the load test's client does): a partial and a final sent back to back hit the same
 delay in the other direction.
+
+## Launch profile: everything on (2026-12-22)
+
+`--launch` runs the sessions as launch day has them. Each token carries the claims the server mints for its plan (web
+`RelayToken::claims` with web/config/assist.php, at the start of a month): the plan's modes and their models, the
+month's minutes and money, the Light line at 10 % of the money, screen looks, tiers, features, Go deeper units and
+grace. The plans take turns: **Free** (Fast; 15 minutes and 25 cents; tier `light` only, so no Go deeper and no Light
+line; 5 looks), **Pro** (Balanced; 5 hours and 300 cents, the Light line at 30; tiers `light` and `standard`, 30 units;
+60 looks), **Business** (the `ultra` claim; Deep; 3 hours and 300 cents, the Light line at 30; every tier, 100 units;
+200 looks; the project folder) and **Pro past the month's Light line** (30 cents left: Fast, `notice budget_light`
+after `ready`). The last session is a **Pro on its last Go deeper unit** (`deeper_left: 1.0`). Every app declares
+`app_features: ["upgrade_hint"]`, and only Business sends a project memory (it comes with the project folder; a plan
+without it is refused it with `tier_locked`, as the apps know). Every answer's `suggestion_start.mode` must be the mode
+the plan gives (Pro past the line: Fast for the Balanced asked). After the last answer each session presses Go deeper:
+Free must get `upgrade_hint` `tier_locked` (tier `standard`) and nothing started; the others must run on their tier's
+model (Claude Sonnet 5.5, Claude Opus 5.5, or Light, Claude Haiku 5.5, past the line). The Pro on its last unit uses
+it, then presses again past the 5 s gap: it must get `upgrade_hint` `deeper_used_up` (tier `standard`) and nothing
+started. Every other session has the person's phone following it (Show on my phone, with the phone's own token
+audience since contract 1.10.5): the desktop offers it, the phone joins with its companion token, and the phone's first
+word of every answer, Go deeper's included, is held against the desktop's. At SIGTERM every phone must get `1012` too.
+Speech-to-text capacity (CA-A9, the second captions provider when the first is busy) is the web server's alone: the
+relay's part of a session is unchanged, so it is not in this run (the web suite covers it).
+
+Since contract 1.10.0 every live answer runs on the answer route (Claude Haiku 5.5) whatever the mode, so every
+plan's first word is Haiku's mocked 350 ms plus the relay; only Go deeper uses the heavier models.
+
+Run on 2026-12-22 on `fix/relay-launch-check` (v1.1 with V23-33 merged, the review's fixes on top), release build,
+relay on 2 worker threads, on an Apple M3 Pro (11 cores, 36 GB), macOS 27.2, rustc 1.99.1, shared with other work
+(load average 24 to 26). All targets passed in all three runs.
+
+### 50 sessions × 8 questions (400 answers, 26 phones)
+
+| Plan (mode that runs) | Answers | First token p50 / p95 ms | Relay overhead, relay's measure p50 / p95 ms | App-side overhead p50 / p95 ms |
+|---|---|---|---|---|
+| Free (fast) | 104 | 352.6 / 364.7 | 0.30 / 0.50 | 0.76 / 12.00 |
+| Pro (balanced) | 96 | 352.7 / 364.6 | 0.30 / 0.40 | 0.79 / 11.96 |
+| Pro on its last unit (balanced) | 8 | 352.7 / 371.1 | 0.30 / 0.40 | 0.77 / 19.92 |
+| Business (deep) | 96 | 352.7 / 357.0 | 0.30 / 0.40 | 0.68 / 3.54 |
+| Pro past the Light line (fast) | 96 | 352.5 / 363.9 | 0.30 / 0.40 | 0.67 / 12.96 |
+
+| Go deeper | Presses | Model | First token p50 / p95 ms (from the press) |
+|---|---|---|---|
+| Free | 13 | none: `upgrade_hint` `tier_locked`, nothing started | - |
+| Pro | 12 | Claude Sonnet 5.5 (Standard) | 702.9 / 714.8 |
+| Pro on its last unit | 1, then 1 | Claude Sonnet 5.5 (Standard); then `upgrade_hint` `deeper_used_up`, nothing started | 702.5 |
+| Business | 12 | Claude Opus 5.5 (Best) | 1103.3 / 1128.4 |
+| Pro past the Light line | 12 | Claude Haiku 5.5 (Light, quietly) | 353.3 / 374.6 |
+
+| Target | Result | Pass |
+|---|---|---|
+| 50 sessions, every question answered in the plan's mode, no errors | 50 ready, 400/400, 0 errors (desktops and phones) | pass |
+| First token p50 per plan (mocked: Fast 1.5 s, Balanced 2 s, Deep 3 s) | 352.5 to 352.7 ms; p95 357.0 to 371.1 ms | pass |
+| Relay overhead p95 ≤ 30 ms | relay's measure 0.40 ms; app-side 11.68 ms | pass |
+| Go deeper on the plan's tier, p50 ≤ 3 s (mocked) | 37/37 on the right model; p50 702.9 ms, p95 1110.0 ms | pass |
+| Go deeper's upgrade line, nothing started | 13/13 `tier_locked` (Free), 1/1 `deeper_used_up` (the last unit, the second time); 0 other | pass |
+| The Light line: `notice budget_light` once | 12/12 once; 0 elsewhere | pass |
+| The phone's first word after the desktop's, p95 ≤ 30 ms, every answer | 26 phones, 227 answers, 0 missed; p50 0.00 ms, p95 0.12 ms | pass |
+| Clean shutdown | 50 desktops and 26 phones × 1012, exit 0, 73 ms | pass |
+| Nothing unasked; no content or secret in the log | 0; 0 lines (437 suggestion records) | pass |
+| Memory (reported) | idle 8.7 MiB, peak 36.3 MiB: about 566 KiB per session with its phone and Go deeper | - |
+
+### Headroom (relay on 2 threads)
+
+| Sessions × questions | Answers | First token p95 ms, worst plan | App-side overhead p95 ms | Go deeper p50 / p95 ms | Phone after desktop p50 / p95 ms | Memory peak, per session | Shutdown |
+|---|---|---|---|---|---|---|---|
+| 50 × 8 | 400/400 | 371.1 | 11.68 | 702.9 / 1110.0 | 0.00 / 0.12 (227) | 36.3 MiB, 566 KiB | 76 × 1012, 73 ms |
+| 200 × 5 (ramp 5 s) | 1000/1000 | 358.0 | 4.36 | 702.5 / 1104.8 | 0.01 / 0.20 (575) | 104.5 MiB, 491 KiB | 300 × 1012, 69 ms |
+| 500 × 4 (ramp 10 s) | 2000/2000 | 357.0 | 3.79 | 702.6 / 1104.5 | 0.02 / 0.39 (1197) | 192.7 MiB, 377 KiB | 752 × 1012, 90 ms |
+
+Every run had its one Pro on its last unit: one Go deeper on Sonnet, then `deeper_used_up` and nothing started.
+
+The same build without `--launch` (the plan's 50 sessions, Ultra tokens): first token p50 352.6 to 353.0 ms, p95 361.7
+to 365.2 ms, app-side overhead p95 11.98 ms, 449 KiB per session. The plan rules, Go deeper and the phones add nothing
+measurable to the first word: the phone gets each word in the same moment as the desktop (the relay sends both from
+the same step), well under a millisecond apart even at 500 sessions. Memory per session falls as sessions grow (the
+relay's own buffers are shared); it stays far inside the unit's `MemoryMax=2G` at the 1000-connection ceiling.
+
+Nothing in the relay needed fixing for launch. The tokens as the server mints them showed one thing about the run
+itself: it sent a project memory on every plan, which a plan without the project folder is refused (`tier_locked`,
+rightly); it now sends one only on Business, as the apps do. One finding, not a launch risk: the speakable-text filter
+(src/spoken.rs) re-reads the current word on every character, so a single "word" thousands of characters long (no
+space in it) costs time quadratic in its length. Live answers are capped at 120 to 350 tokens, so no answer comes near
+it; a test that streamed 2,000-character words found it.
 
 ## What this does not measure
 

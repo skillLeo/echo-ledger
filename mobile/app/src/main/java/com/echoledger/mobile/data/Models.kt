@@ -142,7 +142,9 @@ data class AssistStartDto(
     val transport: String = "relay",
     val relay: AssistRelayDto? = null,
     val http: AssistHttpDto? = null,
-    val plan: AssistPlanDto? = null
+    val plan: AssistPlanDto? = null,
+    /** The session's names for the recording's captions (1.9.0-w); null for Practice or with no recording beside it. */
+    val captions: kotlinx.serialization.json.JsonElement? = null
 )
 
 /** `POST /api/assist/sessions/{id}/token`: a fresh `relay` or `http` block, as [transport] says. */
@@ -151,7 +153,9 @@ data class AssistTokenDto(
     val transport: String = "relay",
     val relay: AssistRelayDto? = null,
     val http: AssistHttpDto? = null,
-    val plan: AssistPlanDto? = null
+    val plan: AssistPlanDto? = null,
+    /** As at the start, with the session's names now (1.9.0-w). */
+    val captions: kotlinx.serialization.json.JsonElement? = null
 )
 
 /** Help (contract 2.0.0-d): `GET /api/help/guides?q=` rows. */
