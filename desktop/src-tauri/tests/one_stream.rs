@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
 use desktop_lib::stt::one_stream::{
-    BACKOFF, CAPACITY_WAITS, CAPACITY_WINDOW, CONNECTING, DICTATION_BUSY, DICTATION_DROPPED, DICTATION_UNAVAILABLE, Ended, Feature, LINGER, OPEN_TIMEOUT, RECONNECTING, STARTS_PER_WINDOW, START_WINDOW,
+    BACKOFF, CAPACITY_WAITS, CONNECTING, FALLBACK_AFTER, FALLBACK_WITHIN, DICTATION_BUSY, DICTATION_DROPPED, DICTATION_UNAVAILABLE, Ended, Feature, LINGER, OPEN_TIMEOUT, RECONNECTING, STARTS_PER_WINDOW, START_WINDOW,
     Phase, STARTING, Shown, Step, StreamPlan, UNAVAILABLE, classify, message, plain_end, refusal_kind,
 };
 use desktop_lib::stt::practice_mic::PracticeRelay;
@@ -109,21 +109,19 @@ fn the_end_of_the_recording_terminates_at_once_and_forgets_every_feature() {
 }
 
 #[test]
-fn a_busy_minute_at_the_start_says_starting_and_keeps_trying_for_about_60_seconds_then_gives_up_calmly() {
-    // CA-A9: launch-day traffic meets the provider's limit on new sessions (1008, "Too many concurrent sessions"). Until
-    // the stream has started once, that is no failure: the windows say "Starting…" (never Reconnecting or Failed) and it
-    // tries again, sooner at first, for about a minute; only then does it give up, calmly.
+fn a_busy_provider_at_the_start_says_starting_and_never_gives_up() {
+    // CA-A9: launch-day traffic meets the provider's limit on new sessions (1008, "Too many concurrent sessions"). That
+    // is never a failure: until the stream has started once the windows say "Starting…" (never Reconnecting or Failed)
+    // and it tries again, sooner at first, then every 15 s, for as long as it is wanted.
     let t0 = Instant::now();
     let mut plan = StreamPlan::default();
     plan.want(Feature::Assist, t0);
     plan.want(Feature::Captions, t0);
     let mut now = t0;
     let mut tries = vec![0];
-    loop {
+    for _ in 0..40 {
         assert_eq!(plan.ended(Ended::TooManySessions, now), vec![Step::Terminate]);
-        if plan.phase() == Phase::GaveUp {
-            break;
-        }
+        assert_ne!(plan.phase(), Phase::GaveUp, "never given up at {:?}", now - t0);
         for feature in [Feature::Captions, Feature::Assist] {
             assert_eq!(plan.shown(feature), Shown::Starting, "{:?} at {:?}", feature, now - t0);
         }
@@ -132,28 +130,90 @@ fn a_busy_minute_at_the_start_says_starting_and_keeps_trying_for_about_60_second
             if plan.tick(now).contains(&Step::Open) {
                 break;
             }
-            assert!(now - t0 <= secs(61), "never reopened");
+            assert!(now - t0 <= secs(1_200), "never reopened");
         }
         assert_eq!(plan.shown(Feature::Captions), Shown::Starting, "while it opens again too");
         tries.push((now - t0).as_secs());
     }
-    assert_eq!(tries, [0, 2, 6, 14, 29, 44, 59, 60], "sooner at first, then every 15 s, the last try at a minute");
+    assert_eq!(tries[..8], [0, 2, 6, 14, 29, 44, 59, 74], "sooner at first, then every 15 s");
+    assert_eq!(*tries.last().unwrap(), 14 + 15 * 37, "ten minutes on, still trying every 15 s");
     assert_eq!(CAPACITY_WAITS.map(|w| w.as_secs()), [2, 4, 8, 15]);
-    assert_eq!(CAPACITY_WINDOW, secs(60));
-    // Then a calm line, and no more tries until the person asks.
-    assert_eq!(plan.shown(Feature::Captions), Shown::Unavailable);
-    assert_eq!(message(Shown::Unavailable), Some(UNAVAILABLE));
-    assert!(run_until(&mut plan, now, now + secs(600)).is_empty());
     assert_eq!(message(Shown::Starting), Some(STARTING));
     assert_eq!(STARTING, "Starting…");
-    // The person's Retry starts a new minute of tries.
-    assert_eq!(plan.retry(now + secs(700)), vec![Step::Open]);
-    plan.ended(Ended::TooManySessions, now + secs(700));
-    assert_eq!(plan.shown(Feature::Captions), Shown::Starting);
+    // It starts: live, and its next busy spell counts afresh.
+    plan.started(now + secs(1));
+    assert_eq!(plan.shown(Feature::Captions), Shown::Live);
+    assert!(!plan.fallback(now + secs(2)));
 }
 
 #[test]
-fn a_session_that_starts_after_busy_minutes_is_live_and_a_later_busy_minute_reconnects_as_before() {
+fn a_refusal_and_its_two_retries_then_ask_for_soniox_within_two_minutes_of_that_start() {
+    // CA-A9: AssemblyAI refused a start as busy, then its two retries with their waits (each a new token): the next
+    // start's token asks for Soniox (`fallback: "soniox"`), which the server honours within 2 minutes of that start.
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    assert_eq!(plan.want(Feature::Captions, t0), vec![Step::Open]);
+    let mut now = t0;
+    let mut asked = vec![plan.fallback(now)];
+    let mut starts = Vec::new();
+    for _ in 0..4 {
+        starts.push(now);
+        plan.ended(Ended::TooManySessions, now + secs(1));
+        loop {
+            now += secs(1);
+            if plan.tick(now).contains(&Step::Open) {
+                break;
+            }
+        }
+        asked.push(plan.fallback(now));
+    }
+    assert_eq!(asked, [false, false, false, true, true], "the start, two retries, then Soniox");
+    assert_eq!(FALLBACK_AFTER, 3);
+    assert_eq!(FALLBACK_WITHIN, secs(120));
+    // Only within 2 minutes of the start that was refused: a hint the server would ignore is never sent.
+    let refused = starts[3];
+    assert!(plan.fallback(refused + FALLBACK_WITHIN));
+    assert!(!plan.fallback(refused + FALLBACK_WITHIN + secs(1)));
+    // Live on Soniox: the count starts again.
+    plan.started(now + secs(1));
+    assert!(!plan.fallback(now + secs(2)));
+    // The server's queue or its throttle holds a start back: never a refusal of the provider's, never toward Soniox.
+    let mut held = StreamPlan::default();
+    held.want(Feature::Captions, t0);
+    for i in 0..5u64 {
+        let at = t0 + secs(30 * i);
+        held.queued(at, secs(5));
+        assert_eq!(held.tick(at + secs(5)), vec![Step::Open]);
+        assert!(!held.fallback(at + secs(5)));
+    }
+    // Every other end of a run (a dropped connection, a refusal for good) never asks for it either.
+    let mut dropped = StreamPlan::default();
+    dropped.want(Feature::Captions, t0);
+    let mut at = t0;
+    for _ in 0..FALLBACK_AFTER {
+        dropped.ended(Ended::TooManySessions, at);
+        at = dropped.due().expect("a wait");
+        assert_eq!(dropped.tick(at), vec![Step::Open]);
+    }
+    assert!(dropped.fallback(at), "three busy refusals in a row ask for Soniox");
+    dropped.ended(Ended::Dropped, at + secs(1));
+    at = dropped.due().expect("a wait");
+    assert_eq!(dropped.tick(at), vec![Step::Open]);
+    assert!(!dropped.fallback(at), "a dropped connection in between starts the count again");
+    let mut refused = StreamPlan::default();
+    refused.want(Feature::Captions, t0);
+    for _ in 0..FALLBACK_AFTER {
+        refused.ended(Ended::TooManySessions, t0);
+        let wait = refused.due().expect("a wait");
+        refused.tick(wait);
+    }
+    refused.ended(Ended::Refused, t0 + secs(20));
+    refused.retry(t0 + secs(30));
+    assert!(!refused.fallback(t0 + secs(30)), "after a refusal for good, a Retry starts the count again");
+}
+
+#[test]
+fn a_session_that_starts_after_busy_refusals_is_live_and_a_later_busy_spell_reconnects_and_never_gives_up() {
     let t0 = Instant::now();
     let mut plan = StreamPlan::default();
     plan.want(Feature::Captions, t0);
@@ -161,12 +221,13 @@ fn a_session_that_starts_after_busy_minutes_is_live_and_a_later_busy_minute_reco
     assert_eq!(plan.tick(t0 + secs(2)), vec![Step::Open]);
     plan.started(t0 + secs(3));
     assert_eq!(plan.shown(Feature::Captions), Shown::Live);
-    // It went live once: a refusal later is a reconnect, 5, 15, 30 and 60 s apart, said as reconnecting.
+    // It went live once: a refusal later is a reconnect, 5, 15, 30 and then every 60 s, said as reconnecting, for as
+    // long as it is wanted.
     let mut now = t0 + secs(100);
     let mut waits = Vec::new();
-    for _ in 0..BACKOFF.len() {
+    for _ in 0..8 {
         assert_eq!(plan.ended(Ended::TooManySessions, now), vec![Step::Terminate]);
-        assert_ne!(plan.shown(Feature::Captions), Shown::Starting);
+        assert_eq!(plan.shown(Feature::Captions), Shown::Reconnecting);
         let failed_at = now;
         loop {
             now += secs(1);
@@ -177,10 +238,8 @@ fn a_session_that_starts_after_busy_minutes_is_live_and_a_later_busy_minute_reco
         }
         waits.push((now - failed_at).as_secs());
     }
-    assert_eq!(waits, [5, 15, 30, 60]);
-    assert_eq!(plan.ended(Ended::TooManySessions, now), vec![Step::Terminate]);
-    assert!(run_until(&mut plan, now, now + secs(600)).is_empty());
-    assert_eq!(plan.shown(Feature::Captions), Shown::Unavailable);
+    assert_eq!(waits, [5, 15, 30, 60, 60, 60, 60, 60]);
+    assert_ne!(plan.phase(), Phase::GaveUp);
     // A dropped connection before the first start is not the provider's limit: as before (reconnecting).
     let mut dropped = StreamPlan::default();
     dropped.want(Feature::Captions, t0);
@@ -273,14 +332,26 @@ fn retry_after_giving_up_tries_once_more() {
 }
 
 #[test]
-fn a_queued_start_waits_without_counting_as_a_failure() {
+fn a_queued_start_says_starting_and_waits_without_counting_as_a_failure() {
+    // CA-A9: the server's queue of new sessions (`429 streaming_busy`) holds the start for its Retry-After.
     let t0 = Instant::now();
     let mut plan = StreamPlan::default();
     plan.want(Feature::Captions, t0);
     plan.queued(t0, secs(20));
-    assert_eq!(plan.shown(Feature::Captions), Shown::Connecting);
+    assert_eq!(plan.shown(Feature::Captions), Shown::Starting);
     assert!(run_until(&mut plan, t0, t0 + secs(19)).is_empty());
     assert_eq!(plan.tick(t0 + secs(20)), vec![Step::Open]);
+    assert_eq!(plan.shown(Feature::Captions), Shown::Starting, "while it opens again");
+    // Queued for many minutes: still starting, never failed.
+    let mut now = t0 + secs(20);
+    for _ in 0..30 {
+        plan.queued(now, secs(5));
+        assert_eq!(plan.shown(Feature::Captions), Shown::Starting);
+        now += secs(5);
+        assert_eq!(plan.tick(now), vec![Step::Open]);
+    }
+    plan.started(now);
+    assert_eq!(plan.shown(Feature::Captions), Shown::Live);
 }
 
 #[test]
@@ -424,15 +495,15 @@ fn the_servers_throttle_reads_as_reconnecting_with_a_back_off_of_at_least_its_re
 }
 
 #[test]
-fn the_servers_throttle_on_the_first_start_is_its_busy_minute_starting_never_reconnecting() {
+fn the_servers_throttle_on_the_first_start_says_starting_never_reconnecting() {
     let t0 = Instant::now();
     let mut plan = StreamPlan::default();
     plan.want(Feature::Assist, t0);
     assert_eq!(plan.throttled(t0, secs(20)), vec![Step::Terminate]);
-    assert_eq!(plan.shown(Feature::Assist), Shown::Starting, "the busy minute at the start (CA-A9)");
+    assert_eq!(plan.shown(Feature::Assist), Shown::Starting, "a first start held back (CA-A9)");
     assert!(run_until(&mut plan, t0, t0 + secs(19)).is_empty(), "never before its Retry-After");
     assert_eq!(plan.tick(t0 + secs(20)), vec![Step::Open]);
-    // A short Retry-After keeps to the minute's own waits.
+    // A short Retry-After keeps to the waits for a busy start.
     plan.throttled(t0 + secs(21), secs(1));
     assert_eq!(plan.shown(Feature::Assist), Shown::Starting);
     assert!(run_until(&mut plan, t0 + secs(21), t0 + secs(21) + CAPACITY_WAITS[1] - secs(1)).is_empty());
@@ -440,32 +511,22 @@ fn the_servers_throttle_on_the_first_start_is_its_busy_minute_starting_never_rec
 }
 
 #[test]
-fn a_long_retry_after_on_the_first_start_never_waits_past_its_busy_minute() {
-    // The server's throttle asks for two minutes; a first start's busy minute is one. The last try is at the minute's
-    // end, then the calm line: never two minutes of "Starting…".
+fn a_long_retry_after_on_the_first_start_is_waited_out_still_starting() {
+    // The server's throttle asks for two minutes: the start waits them out, "Starting…" all along, never the calm line.
     let t0 = Instant::now();
     let mut plan = StreamPlan::default();
     plan.want(Feature::Assist, t0);
-    plan.throttled(t0, secs(20));
-    assert_eq!(plan.tick(t0 + secs(20)), vec![Step::Open]);
-    plan.throttled(t0 + secs(21), secs(120));
+    plan.throttled(t0, secs(120));
     assert_eq!(plan.shown(Feature::Assist), Shown::Starting);
-    assert!(run_until(&mut plan, t0 + secs(21), t0 + CAPACITY_WINDOW - secs(1)).is_empty());
-    assert_eq!(plan.tick(t0 + CAPACITY_WINDOW), vec![Step::Open], "its last try at the minute, not at 141 s");
-    plan.throttled(t0 + CAPACITY_WINDOW, secs(120));
-    assert_eq!(plan.phase(), Phase::GaveUp);
-    assert_eq!(plan.shown(Feature::Assist), Shown::Unavailable);
-    // A throttle on the very first ask is the minute's start: its wait holds to that minute too.
-    let mut first = StreamPlan::default();
-    first.want(Feature::Captions, t0);
-    first.throttled(t0, secs(300));
-    assert!(run_until(&mut first, t0, t0 + CAPACITY_WINDOW - secs(1)).is_empty());
-    assert_eq!(first.tick(t0 + CAPACITY_WINDOW), vec![Step::Open]);
-    // Once the stream has been live, the throttle's Retry-After is kept in full (a reconnect, not a busy minute).
+    assert!(run_until(&mut plan, t0, t0 + secs(119)).is_empty());
+    assert_eq!(plan.shown(Feature::Assist), Shown::Starting);
+    assert_eq!(plan.tick(t0 + secs(120)), vec![Step::Open]);
+    // Once the stream has been live, the throttle's Retry-After is kept in full (a reconnect).
     let mut live = StreamPlan::default();
     live.want(Feature::Assist, t0);
     live.started(t0 + secs(1));
     live.throttled(t0 + secs(2), secs(120));
+    assert_eq!(live.shown(Feature::Assist), Shown::Reconnecting);
     assert!(run_until(&mut live, t0 + secs(2), t0 + secs(121)).is_empty());
     assert_eq!(live.tick(t0 + secs(122)), vec![Step::Open]);
 }
@@ -484,7 +545,7 @@ fn a_stream_that_was_live_and_ended_starts_its_next_first_start_afresh() {
     plan.started(t0);
     plan.release(Feature::Captions, t0 + secs(1));
     assert_eq!(plan.tick(t0 + secs(1) + LINGER), vec![Step::Terminate]);
-    assert_eq!(busy_first_start(&mut plan, t0 + secs(200)), Shown::Starting, "a new first start: its busy minute");
+    assert_eq!(busy_first_start(&mut plan, t0 + secs(200)), Shown::Starting, "a new first start: busy, it starts");
     // Sleep or a network change while nothing wanted it.
     let mut plan = StreamPlan::default();
     plan.want(Feature::Captions, t0);
@@ -618,8 +679,8 @@ impl Carrier for Recorder {
         self.log.lock().unwrap().push(format!("terminate {ended}"));
     }
 
-    fn open(&self, generation: u64, gate: Arc<AtomicBool>) {
-        self.log.lock().unwrap().push(format!("open {generation}"));
+    fn open(&self, generation: u64, gate: Arc<AtomicBool>, fallback: bool) {
+        self.log.lock().unwrap().push(format!("open {generation}{}", if fallback { " soniox" } else { "" }));
         *self.gate.lock().unwrap() = Some(gate);
     }
 

@@ -178,6 +178,8 @@ impl ApiClient {
         } else {
             body.get("message").and_then(|m| m.as_str()).unwrap_or("request failed").to_string()
         };
+        // A wait the body says when the header doesn't (CA-A9's `429 streaming_busy` carries `retry_after_ms` too).
+        let retry_after_secs = retry_after_secs.or_else(|| body.get("retry_after_ms").and_then(serde_json::Value::as_u64).map(|ms| ms.div_ceil(1000)));
         AppError::Server { status, message, code, retry_after_secs }
     }
 
@@ -1131,13 +1133,22 @@ impl ApiClient {
         session_id: Option<&str>,
         language: Option<&str>,
     ) -> AppResult<SttTokenResponse> {
-        let mut body = json!({ "use_case": use_case, "channels": channels, "client_id": client_id, "sample_rate": 16000 });
-        if let Some(id) = session_id {
-            body["session_id"] = json!(id);
-        }
-        if let Some(language) = language {
-            body["language"] = json!(language);
-        }
+        self.stt_token_with(use_case, channels, client_id, session_id, language, false).await
+    }
+
+    /// [`Self::stt_token`], saying the protocols this app streams (CA-A9: `protocols: ["soniox_rt"]`, so the server may
+    /// grant Soniox) and, with `fallback`, asking for Soniox (`fallback: "soniox"`) after AssemblyAI refused a start of
+    /// this device as busy and its two retries too (the server honours it within 2 minutes of that start, once).
+    pub async fn stt_token_with(
+        &self,
+        use_case: &str,
+        channels: &[&str],
+        client_id: Option<&str>,
+        session_id: Option<&str>,
+        language: Option<&str>,
+        fallback: bool,
+    ) -> AppResult<SttTokenResponse> {
+        let body = stt_token_body(use_case, channels, client_id, session_id, language, fallback);
         let resp = self.authed(self.http.post(self.url("stt/token")))?.json(&body).send().await?;
         Self::parse(resp).await
     }
@@ -2532,4 +2543,23 @@ pub fn teammate_request_text(body: &serde_json::Value) -> String {
         (Some(owner), Some(plan)) => format!("{owner} has already asked to upgrade this workspace to {plan}. We'll let everyone know when it's decided."),
         _ => "You already asked for an upgrade. It is waiting for the EchoLedger team.".to_string(),
     }
+}
+
+/// The protocols this app streams in (CA-A9): the server may grant one of them instead of AssemblyAI's.
+pub const STT_PROTOCOLS: [&str; 1] = ["soniox_rt"];
+
+/// `POST /api/stt/token`'s body (pure): the use, the channels, this computer's id, 16 kHz, the open session and the
+/// language when known, the protocols it streams ([`STT_PROTOCOLS`]), and `fallback: "soniox"` when asked.
+pub fn stt_token_body(use_case: &str, channels: &[&str], client_id: Option<&str>, session_id: Option<&str>, language: Option<&str>, fallback: bool) -> serde_json::Value {
+    let mut body = json!({ "use_case": use_case, "channels": channels, "client_id": client_id, "sample_rate": 16000, "protocols": STT_PROTOCOLS });
+    if let Some(id) = session_id {
+        body["session_id"] = json!(id);
+    }
+    if let Some(language) = language {
+        body["language"] = json!(language);
+    }
+    if fallback {
+        body["fallback"] = json!("soniox");
+    }
+    body
 }

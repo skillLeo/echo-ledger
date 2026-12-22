@@ -213,7 +213,7 @@ async fn stt_token_requests_name_the_channels_and_the_sample_rate() {
     let r = &server.requests()[0];
     assert_eq!(
         r.json(),
-        json!({"use_case": "live_captions", "channels": ["me", "client"], "client_id": "01JB8Q4C1D2E3F4G5H6J7K8M9N", "sample_rate": 16000})
+        json!({"use_case": "live_captions", "channels": ["me", "client"], "client_id": "01JB8Q4C1D2E3F4G5H6J7K8M9N", "sample_rate": 16000, "protocols": ["soniox_rt"]})
     );
 
     client(&server)
@@ -221,6 +221,56 @@ async fn stt_token_requests_name_the_channels_and_the_sample_rate() {
         .await
         .unwrap();
     assert_eq!(server.requests()[1].json()["client_id"], Value::Null);
+}
+
+#[tokio::test]
+async fn stt_tokens_say_the_app_speaks_soniox_and_ask_for_it_only_as_the_fallback() {
+    let server = MockServer::start(Router::new().fixed("POST", "/api/stt/token", Reply::json(200, fixture("stt_token_soniox.json"))));
+    let c = client(&server);
+    let token = c.stt_token_with("live_captions", &["me", "client"], None, Some("S1"), None, true).await.unwrap();
+    let asked = server.requests()[0].json();
+    assert_eq!((&asked["protocols"], &asked["fallback"]), (&json!(["soniox_rt"]), &json!("soniox")), "{asked}");
+    c.stt_token_with("dictation", &["me"], None, None, None, false).await.unwrap();
+    let asked = server.requests()[1].json();
+    assert_eq!(asked["protocols"], json!(["soniox_rt"]), "every start says it speaks Soniox: {asked}");
+    assert!(asked.get("fallback").is_none(), "Soniox is asked for only after the refusals: {asked}");
+
+    // The server's Soniox grant: one temporary key per channel, in its configuration; no session limit.
+    assert_eq!(token.provider.as_deref(), Some("soniox"));
+    assert_eq!(token.grants.len(), 2);
+    for grant in &token.grants {
+        assert_eq!(desktop_lib::stt::stream::Protocol::from_grant(grant), Some(desktop_lib::stt::stream::Protocol::SonioxRt));
+        assert_eq!(grant.max_session_seconds, None);
+        assert_eq!(grant.init_messages.len(), 1);
+        assert!(grant.init_messages[0]["api_key"].as_str().is_some_and(|k| k.starts_with("temp:")));
+    }
+}
+
+#[tokio::test]
+async fn a_busy_start_s_wait_is_read_from_the_body_when_the_header_is_missing() {
+    // docs/API.md 2.0.0-ba: `429 streaming_busy` carries `retry_after_ms` in its body as well as Retry-After.
+    let busy = json!({"message": "Busy.", "code": "streaming_busy", "retry_after_ms": 4_200});
+    let server = MockServer::start(Router::new().fixed("POST", "/api/stt/token", Reply::json(429, busy.clone())));
+    let error = client(&server).stt_token("live_captions", &["me"], None, None, None).await.unwrap_err();
+    assert_eq!((error.code(), error.retry_after_secs()), (Some("streaming_busy"), Some(5)), "rounded up to whole seconds");
+    // The header wins when both are there.
+    let server = MockServer::start(Router::new().fixed("POST", "/api/stt/token", Reply::json(429, busy).header("Retry-After", "2")));
+    let error = client(&server).stt_token("live_captions", &["me"], None, None, None).await.unwrap_err();
+    assert_eq!(error.retry_after_secs(), Some(2));
+}
+
+#[test]
+fn the_stt_token_body_is_built_from_what_is_known() {
+    use desktop_lib::net::api::stt_token_body;
+    assert_eq!(
+        stt_token_body("practice", &["me"], Some("C1"), Some("S1"), Some("ur"), true),
+        json!({"use_case": "practice", "channels": ["me"], "client_id": "C1", "sample_rate": 16000, "session_id": "S1",
+               "language": "ur", "protocols": ["soniox_rt"], "fallback": "soniox"})
+    );
+    assert_eq!(
+        stt_token_body("dictation", &["me"], None, None, None, false),
+        json!({"use_case": "dictation", "channels": ["me"], "client_id": null, "sample_rate": 16000, "protocols": ["soniox_rt"]})
+    );
 }
 
 #[tokio::test]
@@ -290,7 +340,7 @@ async fn live_caption_tokens_name_the_open_session_when_there_is_one() {
         .unwrap();
     assert_eq!(
         server.requests()[0].json(),
-        json!({"use_case": "live_captions", "session_id": "01JB8QA0M1X2C3V4B5N6M7K8J9", "channels": ["me", "client"], "client_id": null, "sample_rate": 16000})
+        json!({"use_case": "live_captions", "session_id": "01JB8QA0M1X2C3V4B5N6M7K8J9", "channels": ["me", "client"], "client_id": null, "sample_rate": 16000, "protocols": ["soniox_rt"]})
     );
 }
 

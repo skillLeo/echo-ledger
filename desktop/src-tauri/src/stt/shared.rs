@@ -44,9 +44,10 @@ pub trait Carrier {
     /// Ends the run registered with the sockets: `end` moves the stream's number on under the sockets' lock and returns
     /// the run it ends (a newer run is never ended by it).
     fn terminate(&self, end: &dyn Fn() -> u64);
-    /// Opens run `generation` (server session, token, sockets), its audio behind `gate`. A failure comes back through
-    /// [`SharedStream::open_failed`], the provider's Begin through [`SharedStream::started`].
-    fn open(&self, generation: u64, gate: Arc<AtomicBool>);
+    /// Opens run `generation` (server session, token, sockets), its audio behind `gate`; with `fallback` its token asks
+    /// for Soniox (CA-A9, [`StreamPlan::fallback`]). A failure comes back through [`SharedStream::open_failed`], the
+    /// provider's Begin through [`SharedStream::started`].
+    fn open(&self, generation: u64, gate: Arc<AtomicBool>, fallback: bool);
     /// Tells the caption windows where the stream stands (`line` is none while live; nothing reaches them while
     /// captions are off).
     fn announce(&self, shown: Shown, line: Option<String>);
@@ -602,10 +603,13 @@ impl SharedStream {
                 }
                 Step::Open => {
                     let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
-                    let listening = self.plan().listening();
+                    let (listening, fallback) = {
+                        let plan = self.plan();
+                        (plan.listening(), plan.fallback(Instant::now()))
+                    };
                     let gate = Arc::new(AtomicBool::new(self.audio_open(listening)));
                     *lock(&self.audio) = gate.clone();
-                    app.open(generation, gate);
+                    app.open(generation, gate, fallback);
                 }
                 Step::Audio(on) => {
                     let open = self.audio_open(on);
@@ -663,10 +667,10 @@ impl Carrier for AppHandle {
         // Practice's microphone: the stream parks or stops it with this Terminate (SharedStream::apply).
     }
 
-    fn open(&self, generation: u64, gate: Arc<AtomicBool>) {
+    fn open(&self, generation: u64, gate: Arc<AtomicBool>, fallback: bool) {
         let app = self.clone();
         tauri::async_runtime::spawn(async move {
-            if let Err(e) = open_run(&app, RunHooks { generation, audio: gate, usage: None }).await {
+            if let Err(e) = open_run(&app, RunHooks { generation, audio: gate, usage: None, fallback }).await {
                 app.state::<crate::AppState>().stream.open_failed(&app, generation, e);
             }
         });
