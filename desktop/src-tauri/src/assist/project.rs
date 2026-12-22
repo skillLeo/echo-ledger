@@ -106,8 +106,9 @@ fn left_out_dir(name: &str) -> bool {
 /// Folders tools run code from (git hooks, editor tasks, CI, commit hooks, package binaries): never written by Apply.
 const RUN_CODE_DIRS: [&str; 6] = [".git", ".vscode", ".github", ".husky", ".idea", ".bin"];
 
-/// Windows' reserved device names, with or without an ending (`CON`, `nul.txt`, `COM1.log`, `CONIN$`, `CONOUT$`, and
-/// `COM¹` to `LPT³` with the superscript digits Windows reads as ports too).
+/// Windows' reserved device names, with or without an ending (`CON`, `nul.txt`, `COM1.log`, `CONIN$`, `CONOUT$`, `COM0`
+/// to `LPT9`, which Microsoft lists as reserved too, and `COM¹` to `LPT³` with the superscript digits Windows reads as
+/// ports).
 fn is_device_name(part: &str) -> bool {
     let stem = part.split('.').next().unwrap_or(part).trim_end_matches(' ').to_uppercase();
     if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") {
@@ -116,7 +117,7 @@ fn is_device_name(part: &str) -> bool {
     let mut chars = stem.chars();
     let head: String = chars.by_ref().take(3).collect();
     let rest: Vec<char> = chars.collect();
-    (head == "COM" || head == "LPT") && matches!(rest.as_slice(), ['1'..='9' | '¹' | '²' | '³'])
+    (head == "COM" || head == "LPT") && matches!(rest.as_slice(), ['0'..='9' | '¹' | '²' | '³'])
 }
 
 /// Characters that change how text reads without being seen: bidi embeddings, overrides, isolates and marks, zero-width
@@ -1779,8 +1780,8 @@ mod tests {
             "Node_Modules/left-pad/index.js", "NODE_MODULES/x.js", ".GIT/config", "src. /a.php", "src./a.php", "src /a.php", "a.php.", "a.php ",
             "CON.txt", "con", "Aux.json", "nul.tar.gz", "COM1", "lpt9.log", "app/PRN/x.php", "..\\x", "..", "...", "\\\\server\\share\\x.php",
             "//server/share/x.php", "C:x.php", "c:/x.php", "a.php:secret", "app/.ECHOLEDGER/undo/x", "a\u{0}b.php",
-            // Windows' console devices and the ports it reads in superscript digits.
-            "CONIN$", "conout$.txt", "COM\u{b9}", "lpt\u{b3}.log", "com\u{b2}/x.js",
+            // Windows' console devices, ports 0 (reserved too) and the ports it reads in superscript digits.
+            "CONIN$", "conout$.txt", "COM0.php", "app/lpt0/x.js", "COM\u{b9}", "lpt\u{b3}.log", "com\u{b2}/x.js",
         ] {
             assert_eq!(safe_relative(bad), None, "{bad:?}");
         }
@@ -2081,7 +2082,7 @@ mod tests {
         }
         for bad in [
             "", ".", "..", "web.php.", "web.php ", "web.php:x", "web.php::$DATA", "a<b", "a>b", "a\"b", "a|b", "a?b", "a*b", "a/b", "a\\b", "a\u{1}b",
-            "CON", "con", "PRN", "AUX", "NUL", "nul.txt", "NUL.tar.gz", "nul .txt", "COM1", "com9.log", "LPT1", "lpt9", "COM\u{b9}", "LPT\u{b3}.x", "CONIN$", "conout$.txt",
+            "CON", "con", "PRN", "AUX", "NUL", "nul.txt", "NUL.tar.gz", "nul .txt", "COM1", "com9.log", "LPT1", "lpt9", "COM0.php", "lpt0", "COM\u{b9}", "LPT\u{b3}.x", "CONIN$", "conout$.txt",
         ] {
             assert!(!windows_plain_name(bad), "{bad:?}");
         }
