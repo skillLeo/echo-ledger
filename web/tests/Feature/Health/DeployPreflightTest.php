@@ -213,8 +213,9 @@ it('sends the session cookie over HTTPS only in production unless .env says othe
     expect(preflightSessionSecure(['APP_ENV' => 'production', 'SESSION_SECURE_COOKIE' => null]))->toBeTrue()
         ->and(preflightSessionSecure(['APP_ENV' => null, 'SESSION_SECURE_COOKIE' => null]))->toBeTrue()
         ->and(preflightSessionSecure(['APP_ENV' => 'production', 'SESSION_SECURE_COOKIE' => 'false']))->toBeFalse()
-        // A copy on a laptop over plain http keeps its session.
-        ->and(preflightSessionSecure(['APP_ENV' => 'local', 'SESSION_SECURE_COOKIE' => null]))->toBeFalse()
+        // Elsewhere unset: Secure exactly when the request is HTTPS, so a copy on a laptop over plain http keeps its session.
+        ->and(preflightSessionSecure(['APP_ENV' => 'local', 'SESSION_SECURE_COOKIE' => null]))->toBeNull()
+        ->and(preflightSessionSecure(['APP_ENV' => 'testing', 'SESSION_SECURE_COOKIE' => null]))->toBeNull()
         ->and(preflightSessionSecure(['APP_ENV' => 'local', 'SESSION_SECURE_COOKIE' => 'true']))->toBeTrue()
         ->and((string) file_get_contents(base_path('.env.example')))->toMatch('/^SESSION_SECURE_COOKIE=true$/m');
 });
