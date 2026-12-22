@@ -569,11 +569,18 @@ class SttStreamerTest {
     }
 
     @Test
-    fun `a Soniox stream that hears nothing back has started after a moment`() {
+    fun `a Soniox stream that hears nothing back has started after a moment, never before it`() {
         upgrade(null)
-        val sut = ending(soniox())
+        var startedAt = 0L
+        val sut = SttStreamer(soniox(), {
+            if (it == SttEvent.Started) startedAt = System.nanoTime()
+            events += it
+        }, onEnd = { ends += it })
+        val began = System.nanoTime()
         sut.start()
         awaitEvent { it == SttEvent.Started }
+        val afterMs = (startedAt - began) / 1_000_000
+        assertTrue("started after $afterMs ms", afterMs >= SttCapacity.SONIOX_GRACE_MS)
         sut.stop()
     }
 
@@ -584,17 +591,62 @@ class SttStreamerTest {
         awaitFrames(1)
         serverSocket!!.send("""{"error_code":503,"error_message":"Service unavailable."}""")
         assertEquals(SttCapacity.End.Busy, awaitEnd())
-        Thread.sleep(200)
+        // Past the grace: a refused stream never started.
+        Thread.sleep(SttCapacity.SONIOX_GRACE_MS + 300)
         assertTrue("$events", events.none { it is SttEvent.Error })
+        assertTrue("$events", events.none { it == SttEvent.Started })
 
         ends.clear()
         received.clear()
         upgrade(null)
         ending(soniox()).start()
         awaitFrames(1)
+        events.clear()
         serverSocket!!.send("""{"error_code":401,"error_message":"Invalid API key."}""")
         assertEquals(SttCapacity.End.Refused, awaitEnd())
         awaitEvent { it is SttEvent.Error }
+        Thread.sleep(SttCapacity.SONIOX_GRACE_MS + 300)
+        assertTrue("$events", events.none { it == SttEvent.Started })
+    }
+
+    /** A provider that takes the connection and never answers: its socket, and the [ServerSocket] that accepted it. */
+    private fun <T> silentProvider(block: (url: String, accepted: () -> java.net.Socket) -> T): T =
+        java.net.ServerSocket(0).use { listening ->
+            listening.soTimeout = 5_000
+            block("ws://127.0.0.1:${listening.localPort}/stream") { listening.accept().apply { soTimeout = 3_000 } }
+        }
+
+    @Test
+    fun `a stream stopped before it opened lets go of its connection at once and says no end`() = silentProvider { url, accepted ->
+        val sut = ending(grant(url = url))
+        sut.start()
+        val socket = accepted()
+        sut.stop()
+        val began = System.nanoTime()
+        // The phone closes the connection: the provider reads the request, then its end, well before any timeout.
+        val buffer = ByteArray(4_096)
+        socket.getInputStream().use { input -> while (input.read(buffer) >= 0) Unit }
+        assertTrue("let go after ${(System.nanoTime() - began) / 1_000_000} ms", System.nanoTime() - began < 2_000_000_000L)
+        Thread.sleep(200)
+        assertTrue("a stop is no end: $ends", ends.isEmpty())
+        socket.close()
+    }
+
+    @Test
+    fun `a provider that takes the connection and never answers ends the stream as dropped`() {
+        silentProvider { url, accepted ->
+            val sut = SttStreamer(grant(url = url), { events += it }, SttStreamer.client(readTimeoutMs = 300), onEnd = { ends += it })
+            sut.start()
+            val socket = accepted()
+            assertEquals(SttCapacity.End.Dropped, awaitEnd())
+            socket.close()
+        }
+        // The phone's clients wait a set time for a provider to connect and to answer, and ping an open stream.
+        val client = SttStreamer.client()
+        assertEquals(SttStreamer.CONNECT_TIMEOUT_MS, client.connectTimeoutMillis.toLong())
+        assertEquals(SttStreamer.READ_TIMEOUT_MS, client.readTimeoutMillis.toLong())
+        assertEquals(20_000, client.pingIntervalMillis)
+        assertTrue(SttStreamer.CONNECT_TIMEOUT_MS in 1..15_000 && SttStreamer.READ_TIMEOUT_MS in 1..20_000)
     }
 
     @Test

@@ -24,7 +24,10 @@ object SttCapacity {
     /** Before the stream has started once, the waits after a busy refusal (the last repeats, as long as it is wanted). */
     val FIRST_WAITS_MS = listOf(2_000L, 4_000L, 8_000L, 15_000L)
 
-    /** Once it has started, a busy refusal is a reconnect after these (the last repeats). */
+    /**
+     * Once it has started, a busy refusal is a reconnect after these (the last repeats); a dropped stream reconnects after
+     * them too, and after the last no more (the desktop's back-off).
+     */
     val LIVE_WAITS_MS = listOf(5_000L, 15_000L, 30_000L, 60_000L)
 
     /** The busy refusals in a row after which a token asks for Soniox (a refusal, then its two retries)… */
@@ -42,22 +45,56 @@ object SttCapacity {
         return (ms ?: e.retryAfterSeconds?.times(1_000) ?: 2_000L).coerceIn(1_000L, 60_000L)
     }
 
+    /** What the caption bubble says while no stream is live (the desktop's words). */
+    enum class Shown {
+        /** A busy provider (or the server's queue) holds the first start back: "Starting…", never a failure. */
+        Starting,
+
+        /** Trying again before captions first went live, or the server's queue holding a restart once they had. */
+        Connecting,
+
+        /** Captions were live and lost their stream: "Captions paused · reconnecting". */
+        Reconnecting,
+
+        /** Refused for good, or [UNAVAILABLE_AFTER] failures in a row: "Captions aren't available right now." */
+        Unavailable
+    }
+
+    /** After a stream ended: start again after [waitMs] (null: no more tries), the bubble saying [shown] meanwhile. */
+    data class Next(val waitMs: Long?, val shown: Shown)
+
+    /** From this many failures in a row on, the bubble says captions aren't available (a last try may still follow). */
+    const val UNAVAILABLE_AFTER = 3
+
     /**
-     * One speech start's busy refusals (one recording's captions, one dictation, one practice's microphone), as the
-     * desktop's `StreamPlan`: the waits before each new try, and when a token asks for Soniox.
+     * One speech start's ends (one recording's captions, one dictation, one practice's microphone), as the desktop's
+     * `StreamPlan`: the waits before each new try and what the bubble says meanwhile, and when a token asks for Soniox.
+     * A busy provider is never a failure: before captions first went live it is waited out ("Starting…"), after that a
+     * reconnect. A dropped stream reconnects after 5, 15, 30 and 60 s, saying unavailable from its third failure in a
+     * row; a refused one isn't tried again. Each token's streams are a set ([opened]); only once every stream of the set
+     * has started ([started]) are the refusals over.
      */
     class Plan(
         private val clock: () -> Long = android.os.SystemClock::elapsedRealtime,
         private val firstWaitsMs: List<Long> = FIRST_WAITS_MS,
         private val liveWaitsMs: List<Long> = LIVE_WAITS_MS
     ) {
-        /** Busy refusals in a row since a stream last started; whether one has started. */
+        /** Busy refusals in a row since a set last started all its streams; held first starts; failures in a row. */
         private var busy = 0
+        private var held = 0
+        private var failures = 0
+
+        /** A set has started all its streams since this start was asked for: a refusal now is a reconnect. */
         private var live = false
 
         /** The last AssemblyAI start this device was given, and the one the provider last refused as busy. */
         private var startAt: Long? = null
         private var refusedAt: Long? = null
+
+        /** The set of streams open now, how many it has, and which of them have started. */
+        private var set = Int.MIN_VALUE
+        private var streams = 0
+        private val begun = HashSet<Int>()
 
         /** A token came ([provider] its engine): an AssemblyAI start is the one the server's Soniox counts its 2 minutes from. */
         @Synchronized
@@ -65,29 +102,73 @@ object SttCapacity {
             if (provider == "assemblyai") startAt = clock()
         }
 
-        /** A stream started: the refusals are over, and a busy one later is a reconnect. */
+        /** Set [set] of [streams] streams opens (one per channel of the token): none of them has started yet. */
         @Synchronized
-        fun started() {
-            busy = 0
-            live = true
+        fun opened(set: Int, streams: Int) {
+            this.set = set
+            this.streams = streams
+            begun.clear()
         }
 
-        /** The provider refused the start as busy: the wait before a new token and stream. */
+        /**
+         * Stream [stream] of set [set] started (its provider's Begin, or Soniox's first reply). True once every stream of
+         * the set has, the first time: the refusals and failures are over and captions are live. An older set's never is.
+         */
         @Synchronized
-        fun refused(): Long {
-            busy++
-            refusedAt = startAt
-            val waits = if (live) liveWaitsMs else firstWaitsMs
-            return waits[(busy - 1).coerceAtMost(waits.size - 1)]
+        fun started(set: Int, stream: Int): Boolean {
+            if (set != this.set || !begun.add(stream) || begun.size != streams) return false
+            busy = 0
+            held = 0
+            failures = 0
+            live = true
+            return true
         }
+
+        /** A stream of the set ended without being stopped ([end] how): when to start again, and what to say meanwhile. */
+        @Synchronized
+        fun ended(end: End): Next = when (end) {
+            End.Refused -> {
+                busy = 0
+                Next(null, Shown.Unavailable)
+            }
+
+            End.Busy -> {
+                busy++
+                refusedAt = startAt
+                if (live) {
+                    // A reconnect, never given up and never said as unavailable.
+                    failures = failures.coerceIn(1, UNAVAILABLE_AFTER - 1)
+                    Next(liveWaitsMs[(busy - 1).coerceAtMost(liveWaitsMs.size - 1)], Shown.Reconnecting)
+                } else {
+                    held++
+                    Next(firstWaitsMs[(held - 1).coerceAtMost(firstWaitsMs.size - 1)], Shown.Starting)
+                }
+            }
+
+            End.Dropped -> {
+                busy = 0
+                failures++
+                val wait = liveWaitsMs.getOrNull(failures - 1)
+                val shown = when {
+                    wait == null || failures >= UNAVAILABLE_AFTER -> Shown.Unavailable
+                    live -> Shown.Reconnecting
+                    else -> Shown.Connecting
+                }
+                Next(wait, shown)
+            }
+        }
+
+        /** The server queues the start (`429 streaming_busy`): "Starting…" before captions first went live, else "Connecting…". */
+        @Synchronized
+        fun queued(): Shown = if (live) Shown.Connecting else Shown.Starting
 
         /** The next token asks for Soniox: a refusal and its two retries were refused, the last start recent enough. */
         @Synchronized
         fun fallback(): Boolean = busy >= FALLBACK_AFTER && refusedAt?.let { clock() - it <= FALLBACK_WITHIN_MS } == true
 
-        /** The provider refused the start as busy since a stream last started. */
+        /** Nothing refused, held back or failed since a set last started: a token's arrival may take the bubble's line away. */
         @Synchronized
-        fun busy(): Boolean = busy > 0
+        fun quiet(): Boolean = busy == 0 && held == 0 && failures == 0
     }
 
     /** How a stream ended without the phone stopping it. */
@@ -105,7 +186,8 @@ object SttCapacity {
     /** Soniox said nothing for this long after its configuration, and neither refused it nor closed: the stream has started. */
     const val SONIOX_GRACE_MS = 1_500L
 
-    private const val SONIOX_REFUSED = "soniox refused the stream ("
+    /** How a Soniox error reply begins as the stream's words ([sonioxError]), in plain words like any text of the app. */
+    private const val SONIOX_REFUSED = "the speech service refused the stream ("
 
     /**
      * How a stream ended (pure), as the desktop's `classify`: [code] its close code (null: an Error message or a failed

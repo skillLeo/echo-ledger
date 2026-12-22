@@ -240,7 +240,8 @@ class DictationSession(
             if (set != streamSet) return false
             capacity.granted(token.provider)
             val mine = ++streamSet
-            val next = SttStreamer(grant, ::onEvent, onEnd = { ended(mine, it) })
+            capacity.opened(mine, 1)
+            val next = SttStreamer(grant, { onEvent(it, mine) }, onEnd = { ended(mine, it) })
             earlier = streamer
             earlierProvider = provider
             streamer = next
@@ -265,7 +266,8 @@ class DictationSession(
      */
     private fun ended(set: Int, end: SttCapacity.End) {
         if (end != SttCapacity.End.Busy || !wanted(set)) return
-        val wait = capacity.refused()
+        // Busy is always tried again: its wait is never null.
+        val wait = capacity.ended(end).waitMs ?: return
         scope.launch {
             delay(wait)
             if (!wanted(set)) return@launch
@@ -287,8 +289,8 @@ class DictationSession(
         }
     }
 
-    private fun onEvent(event: SttEvent) {
-        if (event == SttEvent.Started) capacity.started()
+    private fun onEvent(event: SttEvent, set: Int) {
+        if (event == SttEvent.Started) capacity.started(set, 0)
         turns.on(event)
         if (event is SttEvent.Error &&
             _ui.value.phase == DictationPhase.Listening

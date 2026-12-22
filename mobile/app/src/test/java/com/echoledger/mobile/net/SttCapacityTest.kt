@@ -19,23 +19,23 @@ class SttCapacityTest {
     fun `before the first start a busy refusal waits 2, 4, 8 and then 15 s, as long as it takes`() {
         val plan = plan()
         plan.granted("assemblyai")
-        assertEquals(listOf(2_000L, 4_000L, 8_000L, 15_000L, 15_000L), List(5) { plan.refused() })
-        assertTrue(plan.busy())
+        assertEquals(listOf(2_000L, 4_000L, 8_000L, 15_000L, 15_000L), List(5) { plan.ended(SttCapacity.End.Busy).waitMs })
+        assertFalse(plan.quiet())
     }
 
     @Test
     fun `after a refusal and its two retries the next token asks for Soniox, only within 2 minutes of the refused start`() {
         val plan = plan()
         plan.granted("assemblyai")
-        plan.refused()
+        plan.ended(SttCapacity.End.Busy)
         assertFalse("one refusal", plan.fallback())
         now += 2_000
         plan.granted("assemblyai")
-        plan.refused()
+        plan.ended(SttCapacity.End.Busy)
         assertFalse("its first retry", plan.fallback())
         now += 4_000
         plan.granted("assemblyai")
-        plan.refused()
+        plan.ended(SttCapacity.End.Busy)
         assertTrue("its second retry refused too", plan.fallback())
 
         now += SttCapacity.FALLBACK_WITHIN_MS + 1
@@ -47,11 +47,11 @@ class SttCapacityTest {
         val plan = plan()
         repeat(3) {
             plan.granted("assemblyai")
-            plan.refused()
+            plan.ended(SttCapacity.End.Busy)
         }
         plan.granted("soniox")
         now += 10_000
-        plan.refused()
+        plan.ended(SttCapacity.End.Busy)
         assertTrue(plan.fallback())
     }
 
@@ -60,12 +60,89 @@ class SttCapacityTest {
         val plan = plan()
         repeat(3) {
             plan.granted("assemblyai")
-            plan.refused()
+            plan.ended(SttCapacity.End.Busy)
         }
-        plan.started()
-        assertFalse(plan.busy())
+        plan.opened(1, 1)
+        assertTrue(plan.started(1, 0))
+        assertTrue(plan.quiet())
         assertFalse(plan.fallback())
-        assertEquals(listOf(5_000L, 15_000L, 30_000L, 60_000L, 60_000L), List(5) { plan.refused() })
+        assertEquals(listOf(5_000L, 15_000L, 30_000L, 60_000L, 60_000L), List(5) { plan.ended(SttCapacity.End.Busy).waitMs })
+    }
+
+    private fun next(waitMs: Long?, shown: SttCapacity.Shown) = SttCapacity.Next(waitMs, shown)
+
+    @Test
+    fun `a dropped stream reconnects after 5, 15, 30 and 60 s, says unavailable from the third in a row, then stops trying`() {
+        val plan = plan()
+        plan.opened(1, 1)
+        plan.started(1, 0)
+        assertEquals(
+            listOf(
+                next(5_000, SttCapacity.Shown.Reconnecting),
+                next(15_000, SttCapacity.Shown.Reconnecting),
+                next(30_000, SttCapacity.Shown.Unavailable),
+                next(60_000, SttCapacity.Shown.Unavailable),
+                next(null, SttCapacity.Shown.Unavailable)
+            ),
+            List(5) { plan.ended(SttCapacity.End.Dropped) }
+        )
+        // A stream that starts again clears them.
+        plan.opened(2, 1)
+        assertTrue(plan.started(2, 0))
+        assertEquals(next(5_000, SttCapacity.Shown.Reconnecting), plan.ended(SttCapacity.End.Dropped))
+    }
+
+    @Test
+    fun `before captions first go live a busy refusal says Starting, a drop Connecting, and a refused stream gives up at once`() {
+        val plan = plan()
+        plan.granted("assemblyai")
+        assertEquals(SttCapacity.Shown.Starting, plan.queued())
+        assertEquals(next(2_000, SttCapacity.Shown.Starting), plan.ended(SttCapacity.End.Busy))
+        assertEquals(next(5_000, SttCapacity.Shown.Connecting), plan.ended(SttCapacity.End.Dropped))
+        assertEquals(next(4_000, SttCapacity.Shown.Starting), plan.ended(SttCapacity.End.Busy))
+        assertEquals(next(15_000, SttCapacity.Shown.Connecting), plan.ended(SttCapacity.End.Dropped))
+        assertEquals("the third failure in a row", next(30_000, SttCapacity.Shown.Unavailable), plan.ended(SttCapacity.End.Dropped))
+        assertEquals(
+            "a refused key, balance or account: no more tries",
+            next(null, SttCapacity.Shown.Unavailable),
+            plan.ended(SttCapacity.End.Refused)
+        )
+        assertFalse(plan.quiet())
+    }
+
+    @Test
+    fun `once captions went live a busy refusal is a reconnect, never unavailable, and the server's queue says Connecting`() {
+        val plan = plan()
+        plan.opened(1, 1)
+        plan.started(1, 0)
+        assertEquals(SttCapacity.Shown.Connecting, plan.queued())
+        assertEquals(next(5_000, SttCapacity.Shown.Reconnecting), plan.ended(SttCapacity.End.Busy))
+        assertEquals(next(15_000, SttCapacity.Shown.Reconnecting), plan.ended(SttCapacity.End.Busy))
+        repeat(5) { plan.ended(SttCapacity.End.Busy) }
+        assertEquals(next(60_000, SttCapacity.Shown.Reconnecting), plan.ended(SttCapacity.End.Busy))
+        // Drops before it: the busy reconnect still says reconnecting, never unavailable.
+        repeat(3) { plan.ended(SttCapacity.End.Dropped) }
+        assertEquals(SttCapacity.Shown.Reconnecting, plan.ended(SttCapacity.End.Busy).shown)
+    }
+
+    @Test
+    fun `the refusals clear only once every stream of the set has started, never on one channel's start or an older set's`() {
+        val plan = plan()
+        repeat(3) {
+            plan.granted("assemblyai")
+            plan.ended(SttCapacity.End.Busy)
+        }
+        plan.opened(4, 2)
+        assertFalse("an older set's stream", plan.started(3, 0))
+        assertFalse("one channel of two", plan.started(4, 1))
+        assertFalse("the same channel again", plan.started(4, 1))
+        assertFalse(plan.quiet())
+        assertTrue(plan.fallback())
+        assertTrue("both channels", plan.started(4, 2))
+        assertTrue(plan.quiet())
+        assertFalse(plan.fallback())
+        assertFalse("said once", plan.started(4, 2))
+        assertEquals("live now", SttCapacity.Shown.Reconnecting, plan.ended(SttCapacity.End.Busy).shown)
     }
 
     @Test

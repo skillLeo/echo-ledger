@@ -113,5 +113,13 @@ class CaptionTokens(
             Why.SESSION_ENDED -> R.string.v2_cap_notice_ended
             Why.UNAVAILABLE -> R.string.v2_cap_notice_unavailable
         }
+
+        /** The caption bubble's words while no stream is live (CA-A9, the desktop's), in the app's language. */
+        fun words(shown: SttCapacity.Shown): Int = when (shown) {
+            SttCapacity.Shown.Starting -> R.string.v2_cap_notice_starting
+            SttCapacity.Shown.Connecting -> R.string.v2_cap_notice_connecting
+            SttCapacity.Shown.Reconnecting -> R.string.v2_cap_notice_reconnecting
+            SttCapacity.Shown.Unavailable -> R.string.v2_cap_notice_unavailable
+        }
     }
 }

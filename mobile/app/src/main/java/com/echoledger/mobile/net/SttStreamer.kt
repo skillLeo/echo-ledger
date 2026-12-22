@@ -24,7 +24,7 @@ import okio.ByteString.Companion.toByteString
 class SttStreamer(
     private val grant: Grant,
     private val onEvent: (SttEvent) -> Unit,
-    client: OkHttpClient = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build(),
+    client: OkHttpClient = client(),
     private val terms: AssistTerms.Listener? = null,
     private val onEnd: (SttCapacity.End) -> Unit = {}
 ) {
@@ -237,12 +237,17 @@ class SttStreamer(
         socket?.let { if (started) flush(it) }
     }
 
-    /** Asks the provider to finish (final turn is still delivered), then closes. */
+    /** Asks the provider to finish (final turn is still delivered), then closes; one not open yet is let go at once. */
     fun stop() {
         if (closed) return
         closed = true
         // No names after Terminate.
         terms?.close()
+        if (openedAtMs == null) {
+            // Nothing to finish: the connection still being made goes now, never left to its timeout.
+            socket?.cancel()
+            return
+        }
         socket?.let { ws ->
             when {
                 // An empty frame: Soniox sends what it still has, then its last reply (`finished`).
@@ -257,5 +262,24 @@ class SttStreamer(
                 ws.close(1000, null)
             }.start()
         }
+    }
+
+    companion object {
+        /** How long a provider gets to take the connection, and to answer it (its upgrade); an open stream is pinged. */
+        const val CONNECT_TIMEOUT_MS = 10_000L
+        const val READ_TIMEOUT_MS = 15_000L
+        private const val PING_MS = 20_000L
+
+        /**
+         * A client for speech streams: a provider that takes the connection and never answers ends the stream as dropped
+         * after [readTimeoutMs] (OkHttp's read timeout covers the upgrade only; an open stream has its pings).
+         */
+        fun client(connectTimeoutMs: Long = CONNECT_TIMEOUT_MS, readTimeoutMs: Long = READ_TIMEOUT_MS): OkHttpClient =
+            OkHttpClient.Builder()
+                .connectTimeout(connectTimeoutMs, TimeUnit.MILLISECONDS)
+                .readTimeout(readTimeoutMs, TimeUnit.MILLISECONDS)
+                .writeTimeout(CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                .pingInterval(PING_MS, TimeUnit.MILLISECONDS)
+                .build()
     }
 }

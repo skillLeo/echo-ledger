@@ -221,7 +221,8 @@ class PracticeMic(
         }
         capacity.granted(token.provider)
         val mine = generation.incrementAndGet()
-        val stream = parts.stream(grant, { event -> if (generation.get() == mine) heard(event) }, { end -> ended(end, mine) })
+        capacity.opened(mine, 1)
+        val stream = parts.stream(grant, { event -> if (generation.get() == mine) heard(event, mine) }, { end -> ended(end, mine) })
         streamer.getAndSet(Open(stream, token.provider))?.let { earlier ->
             stream.carry(earlier.stream.handOver())
             close(earlier)
@@ -263,7 +264,8 @@ class PracticeMic(
      */
     private fun ended(end: SttCapacity.End, mine: Int) {
         if (end != SttCapacity.End.Busy || stopped || generation.get() != mine) return
-        parts.later(capacity.refused()) {
+        // Busy is always tried again: its wait is never null.
+        parts.later(capacity.ended(end).waitMs ?: return) {
             runBlocking {
                 order.withLock {
                     if (!stopped && generation.get() == mine && open(language) == null && !stopped) stop()
@@ -272,8 +274,8 @@ class PracticeMic(
         }
     }
 
-    private fun heard(event: SttEvent) {
-        if (event == SttEvent.Started) capacity.started()
+    private fun heard(event: SttEvent, mine: Int) {
+        if (event == SttEvent.Started) capacity.started(mine, 0)
         when (event) {
             is SttEvent.Partial -> if (!held) onWords(Words.Partial(event.text))
             is SttEvent.Final -> if (event.text.isNotBlank()) onWords(Words.Final(event.text.trim(), event.startMs, event.endMs))
