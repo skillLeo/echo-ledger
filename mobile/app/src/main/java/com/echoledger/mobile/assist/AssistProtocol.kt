@@ -301,6 +301,19 @@ object RelayDecoder {
                 RelayEvent.Practice(PracticeEvent.Done(asked), AssistMessage.PracticeDone(asked))
             }
 
+            // V23-21: codes only; the card holds the words (HintCodes). Without a code there is nothing to say.
+            "upgrade_hint" -> o.str("code")?.takeIf { it.isNotEmpty() }?.let {
+                RelayEvent.Card(AssistMessage.UpgradeHint(it, o.str("tier"), o.str("feature")))
+            }
+
+            "notice" -> o.str("code")?.takeIf { it.isNotEmpty() }?.let { RelayEvent.Card(AssistMessage.Notice(it)) }
+
+            "better_ready" -> RelayEvent.Card(
+                AssistMessage.BetterReady(o.str("suggestion_id").orEmpty(), o.str("for_suggestion").orEmpty(), o.str("text").orEmpty())
+            )
+
+            "new_question" -> RelayEvent.Card(AssistMessage.NewQuestion(o.str("suggestion_id").orEmpty(), o.str("turn_id")))
+
             else -> null
         }
     }
@@ -428,4 +441,9 @@ data class AssistSettings(
             paused = paused
         )
     }
+}
+
+/** The meeting's type for the relay (a one-click start has no prep, so the brief carries only this). */
+fun meetingTypeUpdate(type: MeetingType): JsonObject = buildJsonObject {
+    put("brief", buildJsonObject { put("meeting_type", type.wire) })
 }

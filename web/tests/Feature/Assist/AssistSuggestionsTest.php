@@ -6,6 +6,7 @@ use App\Models\AssistSuggestion;
 use App\Models\AssistUsage;
 use App\Models\UsageLedgerEntry;
 use App\Services\Assist\AssistBudget;
+use App\Services\Assist\AssistPlans;
 use App\Services\Assist\AssistTransport;
 use App\Services\Assist\Http\LiveContext;
 use App\Services\Assist\Http\LiveState;
@@ -182,31 +183,41 @@ it('releases the reservation when no provider took the request, and says the ser
         ->and(AssistUsage::query()->where('assist_session_id', $id)->count())->toBe(0);
 });
 
-it('shows a Sonnet answer only when it is complete, and never a refused one', function () {
+it('answers on the answer route in every mode, streaming, and puts its fallback\'s answer in place of a refused one', function () {
     $models = fakeAssistModels()
-        ->on('claude-sonnet-5-5', ['I will ', 'tell you ', ['fail' => 'declined']])
-        ->on('claude-haiku-5-5', ['A safe answer.', ['usage' => [200, 0, 0, 10]]]);
+        ->on('claude-haiku-5-5', ['I will ', 'tell you ', ['fail' => 'declined']])
+        ->on('openai/gpt-oss-120b', ['A safe answer.', ['usage' => [200, 0, 0, 10]]]);
     [$api, $id] = httpSession($this, 'business', ['mode' => 'deep']);
 
     $events = assistLive($api, $id, ASSIST_QUESTION);
 
-    // Nothing of the refused words reached the app; the fallback's answer did, as one suggestion.
-    expect(assistNames($events))->toBe(['suggestion_start', 'token', 'suggestion_end', 'end'])
-        ->and($events[0]['data'])->toMatchArray(['mode' => 'deep', 'model' => 'claude-sonnet-5-5'])
-        ->and($events[1]['data']['text'])->toBe('A safe answer.')
-        ->and($events[2]['data']['model'])->toBe('claude-haiku-5-5');
-
-    $models->on('claude-sonnet-5-5', ['Yes, ', 'one month ', 'is fine.', ['usage' => [500, 0, 0, 30]]]);
-    $events = assistLive($api, $id, [...ASSIST_QUESTION, 'turn_id' => 'o-2', 'text' => 'And the start date?']);
-    // A held answer comes whole: one token with all the words.
-    expect(assistNames($events))->toBe(['suggestion_start', 'token', 'suggestion_end', 'end'])
-        ->and($events[1]['data']['text'])->toBe('Yes, one month is fine.')
-        ->and($events[2]['data']['model'])->toBe('claude-sonnet-5-5');
+    // The words came as written; the refused answer ends superseded and the fallback's takes its place. The refused
+    // one's record notes the refusal (no category from the provider: unspecified).
+    expect(assistNames($events))->toBe(['suggestion_start', 'token', 'token', 'suggestion_end', 'suggestion_start', 'token', 'suggestion_end', 'end'])
+        ->and($events[0]['data'])->toMatchArray(['mode' => 'deep', 'model' => 'claude-haiku-5-5'])
+        ->and($events[3]['data'])->toMatchArray(['suggestion_id' => $events[0]['data']['suggestion_id'], 'status' => 'superseded'])
+        ->and($events[4]['data'])->toMatchArray(['replaces' => $events[0]['data']['suggestion_id'], 'model' => 'openai/gpt-oss-120b'])
+        ->and($events[5]['data']['text'])->toBe('A safe answer.')
+        ->and($models->asked())->toBe(['claude-haiku-5-5', 'openai/gpt-oss-120b']);
+    expect(AssistUsage::query()->where('assist_session_id', $id)->orderBy('id')->pluck('refusal')->all())->toBe(['unspecified', null]);
 });
 
 const ASSIST_HARD = ['type' => 'turn_final', 'turn_id' => 'o-1', 'channel' => 'other', 'text' => 'Why did you leave your last job, and what would you do differently now?', 'start_ms' => 1000, 'end_ms' => 6000];
 
-it('sends a hard question in Balanced to the upgrade model too, and the upgrade replaces the draft with its whole answer', function () {
+it('leaves the automatic upgrade off by default: a hard question gets its draft alone, and Go deeper is asked for instead', function () {
+    $models = fakeAssistModels()->on('claude-haiku-5-5', ['Draft answer.', ['usage' => [300, 0, 0, 10]]]);
+    [$api, $id] = httpSession($this);
+
+    $events = assistLive($api, $id, ASSIST_HARD);
+
+    expect(assistNames($events))->toBe(['suggestion_start', 'token', 'suggestion_end', 'end'])
+        ->and($events[0]['data'])->toMatchArray(['draft' => false])
+        ->and($models->asked())->toBe(['claude-haiku-5-5'])
+        ->and(AssistUsage::query()->where('assist_session_id', $id)->pluck('kind')->all())->toBe(['answer']);
+});
+
+it('sends a hard question in Balanced to the upgrade model too when the automatic upgrade is on, and offers its whole answer beside the draft', function () {
+    config(['assist.upgrade.automatic' => true]);
     $models = fakeAssistModels()
         ->on('claude-haiku-5-5', ['Draft answer.', ['usage' => [300, 0, 0, 10]]])
         ->on('claude-sonnet-5-5', ['Yes, ', 'it holds for sixty days.', ['usage' => [900, 0, 0, 40]]]);
@@ -214,13 +225,13 @@ it('sends a hard question in Balanced to the upgrade model too, and the upgrade 
 
     $events = assistLive($api, $id, ASSIST_HARD);
 
-    expect(assistNames($events))->toBe(['suggestion_start', 'token', 'suggestion_end', 'suggestion_start', 'token', 'suggestion_end', 'end']);
-    [$draft, , $draftEnd, $upgrade, $whole, $upgradeEnd] = array_column($events, 'data');
+    // The draft stays on the card; the upgrade comes once, complete, as better_ready for it (never swapped in by itself).
+    expect(assistNames($events))->toBe(['suggestion_start', 'token', 'suggestion_end', 'better_ready', 'end']);
+    [$draft, , $draftEnd, $better] = array_column($events, 'data');
     expect($draft)->toMatchArray(['kind' => 'answer', 'draft' => true, 'model' => 'claude-haiku-5-5', 'replaces' => null])
         ->and($draftEnd['status'])->toBe('done')
-        ->and($upgrade)->toMatchArray(['kind' => 'upgrade', 'draft' => false, 'speculative' => false, 'model' => 'claude-sonnet-5-5', 'replaces' => $draft['suggestion_id'], 'turn_id' => 'o-1', 'mode' => 'balanced'])
-        ->and($whole['text'])->toBe('Yes, it holds for sixty days.')
-        ->and($upgradeEnd)->toMatchArray(['suggestion_id' => $upgrade['suggestion_id'], 'status' => 'done', 'model' => 'claude-sonnet-5-5'])
+        ->and($better)->toMatchArray(['for_suggestion' => $draft['suggestion_id'], 'text' => 'Yes, it holds for sixty days.'])
+        ->and($better['suggestion_id'])->not->toBe($draft['suggestion_id'])
         ->and($models->asked())->toBe(['claude-haiku-5-5', 'claude-sonnet-5-5']);
     $usage = AssistUsage::query()->where('assist_session_id', $id)->orderBy('id')->get();
     expect($usage->pluck('kind')->all())->toBe(['answer', 'upgrade'])->and($usage->pluck('outcome')->all())->toBe(['done', 'done'])
@@ -230,6 +241,7 @@ it('sends a hard question in Balanced to the upgrade model too, and the upgrade 
 });
 
 it('leaves the upgrade out when Me has started speaking, the draft is SKIP, or nothing is left to spend on it', function () {
+    config(['assist.upgrade.automatic' => true]);
     $models = fakeAssistModels();
     [$api, $id] = httpSession($this);
     $session = assistSessionOf($id);
@@ -249,6 +261,7 @@ it('leaves the upgrade out when Me has started speaking, the draft is SKIP, or n
 });
 
 it('says nothing of an upgrade that fails or answers SKIP, and bills what it took', function () {
+    config(['assist.upgrade.automatic' => true]);
     fakeAssistModels()
         ->on('claude-haiku-5-5', ['Draft one.', ['usage' => [300, 0, 0, 10]]])
         ->on('claude-haiku-5-5', ['Draft two.', ['usage' => [300, 0, 0, 10]]])
@@ -264,11 +277,15 @@ it('says nothing of an upgrade that fails or answers SKIP, and bills what it too
 });
 
 it('drops the upgrade when it does not fit beside the draft, and the draft still answers', function () {
+    config(['assist.upgrade.automatic' => true]);
     $models = fakeAssistModels();
     [$api, $id] = httpSession($this);
-    // A long document: the upgrade model's worst case is about six cents, the draft's one; five cents are left.
+    // A long document: the upgrade model's worst case is about six cents, the draft's one. Balanced still has what its
+    // mode needs (the mode follows what is spent), but calls in flight hold all but five cents of it.
     assistLive($api, $id, ['type' => 'context_update', 'documents' => [['id' => 'cv', 'title' => 'CV', 'text' => str_repeat('Payments platform engineer. ', 2200)]]]);
-    assistSpend($id, 14.95);
+    $session = assistSessionOf($id);
+    $left = app(AssistPlans::class)->left($session->workspace_id, $session->user_id, false)['cents_left'];
+    app(AssistBudget::class)->reserve($session, 'answer', 'claude-haiku-5-5', $left - 5, 'in-flight-'.uniqid());
 
     $events = assistLive($api, $id, ASSIST_HARD);
 
@@ -419,20 +436,24 @@ it('does not hold what the person asked for: help now hears that there is no bud
         ->and($events[0]['data'])->toMatchArray(['code' => 'budget_exhausted', 'retry' => true, 'suggestion_id' => null, 'fatal' => false, 'message' => 'Not enough budget is free for a suggestion right now. Try again in a moment.']);
 });
 
-it('lets the next cheaper mode answer this one question, with no mode_changed, when the mode\'s worst case does not fit', function () {
+it('answers on the answer route in the mode asked while its worst case fits, with no mode_changed before it starts', function () {
     $models = fakeAssistModels();
+    // No Light line (CA-A10) here: the budget's last cents are the mode's to decide.
+    config(['assist.light_from' => 1.0]);
     [$api, $id] = httpSession($this, 'business', ['mode' => 'deep']);
-    // A document of about 15,000 tokens: Sonnet's worst case is several cents, Haiku's one; three cents are left, enough for
-    // the mode's usual reserve at the typical size but not for this suggestion's worst case.
+    // A document of about 15,000 tokens: an answer's worst case on Haiku is about a cent. Nine cents are left: just
+    // what Deep needs (one answer and a Go deeper at their worst, as the relay prices a mode), not after the answer.
     assistLive($api, $id, ['type' => 'context_update', 'documents' => [['id' => 'cv', 'title' => 'CV', 'text' => str_repeat('Payments platform engineer. ', 2200)]]]);
-    assistSpend($id, 59.97);
+    assistSpend($id, 59.91);
 
     $events = assistLive($api, $id, ASSIST_QUESTION);
 
-    // No mode_changed before it starts; the cost of the answer then moves the budget's mode, which the stream says.
-    expect(assistNames($events))->toBe(['suggestion_start', 'token', 'token', 'suggestion_end', 'mode_changed', 'end'])
-        ->and($events[0]['data'])->toMatchArray(['mode' => 'balanced', 'model' => 'claude-haiku-5-5'])
-        ->and($events[4]['data'])->toMatchArray(['from' => 'deep', 'to' => 'balanced', 'reason' => 'budget'])
+    // No mode_changed before it starts; the cost of the answer then moves the budget's mode, which the stream says,
+    // and the deep jobs are on Light (`budget_light`, once).
+    expect(assistNames($events))->toBe(['suggestion_start', 'token', 'token', 'suggestion_end', 'mode_changed', 'notice', 'end'])
+        ->and($events[0]['data'])->toMatchArray(['mode' => 'deep', 'model' => 'claude-haiku-5-5'])
+        ->and($events[4]['data'])->toMatchArray(['from' => 'deep', 'to' => 'fast', 'reason' => 'budget'])
+        ->and($events[5]['data'])->toMatchArray(['code' => 'budget_light'])
         ->and($models->asked())->toBe(['claude-haiku-5-5']);
 });
 
@@ -444,11 +465,13 @@ it('tells the app when the budget moves the mode, once, and answers in the mode 
 
     $events = assistLive($api, $id, ASSIST_QUESTION);
 
-    // The suggestion's own cost takes the last of the cent: captions only, which the same stream says.
-    expect(assistNames($events))->toBe(['mode_changed', 'suggestion_start', 'token', 'token', 'suggestion_end', 'mode_changed', 'end'])
+    // The deep jobs on Light now, said once (`budget_light`, as the relay); the suggestion's own cost takes the last of
+    // the cent: captions only, which the same stream says.
+    expect(assistNames($events))->toBe(['mode_changed', 'notice', 'suggestion_start', 'token', 'token', 'suggestion_end', 'mode_changed', 'end'])
         ->and($events[0]['data'])->toMatchArray(['type' => 'mode_changed', 'seq' => 1, 'from' => 'balanced', 'to' => 'fast', 'reason' => 'budget'])
-        ->and($events[1]['data'])->toMatchArray(['mode' => 'fast'])
-        ->and($events[5]['data'])->toMatchArray(['from' => 'fast', 'to' => 'captions_only', 'reason' => 'budget']);
+        ->and($events[1]['data'])->toMatchArray(['type' => 'notice', 'code' => 'budget_light'])
+        ->and($events[2]['data'])->toMatchArray(['mode' => 'fast'])
+        ->and($events[6]['data'])->toMatchArray(['from' => 'fast', 'to' => 'captions_only', 'reason' => 'budget']);
 
     // It is said once: the next question finds the app told.
     expect(assistNames(assistLive($api, $id, [...ASSIST_QUESTION, 'turn_id' => 'o-2'])))->toBe(['end']);

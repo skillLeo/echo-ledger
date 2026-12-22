@@ -8,23 +8,25 @@ namespace Tests\Feature\Assist\Support;
  * The Live Assist card as the apps keep it (desktop/src/v2/assist/card.ts, the phone's AssistModel): a pure reducer of
  * the relay's messages, here in PHP so that the server's tests can play the shared sequences
  * (docs/v2/assist-card-sequences.json) through both transports. Only what the sequences check is kept: the suggestions,
- * the one on the card, and "No reply needed".
+ * the one on the card, "No reply needed", and the new questions asked while Me speaks (`new_question`, since 1.10.0:
+ * their answers wait beside the card while it has words).
  *
- * A state is `['suggestions' => list<array>, 'shownId' => string|null, 'skipped' => bool]`; a suggestion is
- * `['id', 'replaces', 'text', 'status']` with `status` streaming, done, cancelled, superseded, failed or skipped.
+ * A state is `['suggestions' => list<array>, 'shownId' => string|null, 'skipped' => bool, 'beside' => list<string>]`;
+ * a suggestion is `['id', 'replaces', 'text', 'status']` with `status` streaming, done, cancelled, superseded, failed or
+ * skipped.
  */
 final class AssistCard
 {
-    /** @return array{suggestions: list<array<string, mixed>>, shownId: string|null, skipped: bool} */
+    /** @return array{suggestions: list<array<string, mixed>>, shownId: string|null, skipped: bool, beside: list<string>} */
     public static function empty(): array
     {
-        return ['suggestions' => [], 'shownId' => null, 'skipped' => false];
+        return ['suggestions' => [], 'shownId' => null, 'skipped' => false, 'beside' => []];
     }
 
     /**
-     * @param  array{suggestions: list<array<string, mixed>>, shownId: string|null, skipped: bool}  $state
+     * @param  array{suggestions: list<array<string, mixed>>, shownId: string|null, skipped: bool, beside: list<string>}  $state
      * @param  array<string, mixed>  $m
-     * @return array{suggestions: list<array<string, mixed>>, shownId: string|null, skipped: bool}
+     * @return array{suggestions: list<array<string, mixed>>, shownId: string|null, skipped: bool, beside: list<string>}
      */
     public static function reduce(array $state, array $m): array
     {
@@ -39,13 +41,19 @@ final class AssistCard
                 $state['shownId'] = $shownGone ? null : $state['shownId'];
 
                 return $state;
+            case 'new_question':
+                // Asked while Me speaks: its answer, which starts next, does not take the card from what Me is reading.
+                return [...$state, 'beside' => [...array_slice($state['beside'], -19), (string) $m['suggestion_id']]];
             case 'suggestion_start':
                 $current = self::find($state, $state['shownId']);
-                // A replacement waits off the card while the one it replaces still has words on it.
-                $waits = ($m['replaces'] ?? null) !== null && $m['replaces'] === $state['shownId'] && $current !== null && $current['text'] !== '';
+                $read = $current !== null && $current['text'] !== '';
+                // A replacement waits off the card while the one it replaces still has words on it; so does the answer
+                // to a new question asked while Me speaks, while the card has words (the app shows it when Me stops).
+                $waits = (($m['replaces'] ?? null) !== null && $m['replaces'] === $state['shownId'] && $read)
+                    || (in_array($m['suggestion_id'], $state['beside'], true) && $read);
                 $new = ['id' => $m['suggestion_id'], 'replaces' => $m['replaces'] ?? null, 'text' => '', 'status' => 'streaming'];
 
-                return ['suggestions' => [...array_slice($state['suggestions'], -19), $new], 'shownId' => $waits ? $state['shownId'] : $m['suggestion_id'], 'skipped' => false];
+                return ['suggestions' => [...array_slice($state['suggestions'], -19), $new], 'shownId' => $waits ? $state['shownId'] : $m['suggestion_id'], 'skipped' => false, 'beside' => $state['beside']];
             case 'token':
                 $s = self::find($state, $m['suggestion_id']);
                 if ($s === null || $s['status'] !== 'streaming') {
@@ -92,7 +100,8 @@ final class AssistCard
             case 'error':
                 return ($m['suggestion_id'] ?? null) !== null ? self::patch($state, $m['suggestion_id'], fn (array $x): array => [...$x, 'text' => '', 'status' => 'failed']) : $state;
             default:
-                // `mode_changed`, `end` and the rest do not touch the card.
+                // `mode_changed`, `better_ready` (offered, never swapped in), `upgrade_hint`, `end` and the rest do not touch
+                // the card.
                 return $state;
         }
     }
@@ -100,7 +109,7 @@ final class AssistCard
     /**
      * The card as docs/v2/assist-card-sequences.json describes it, with [$also] the suggestions it asks about by id.
      *
-     * @param  array{suggestions: list<array<string, mixed>>, shownId: string|null, skipped: bool}  $state
+     * @param  array{suggestions: list<array<string, mixed>>, shownId: string|null, skipped: bool, beside: list<string>}  $state
      * @param  list<array{id: string}>|null  $also
      * @return array<string, mixed>
      */
@@ -120,7 +129,7 @@ final class AssistCard
     }
 
     /**
-     * @param  array{suggestions: list<array<string, mixed>>, shownId: string|null, skipped: bool}  $state
+     * @param  array{suggestions: list<array<string, mixed>>, shownId: string|null, skipped: bool, beside: list<string>}  $state
      * @return array<string, mixed>|null
      */
     private static function find(array $state, ?string $id): ?array
@@ -135,8 +144,8 @@ final class AssistCard
     }
 
     /**
-     * @param  array{suggestions: list<array<string, mixed>>, shownId: string|null, skipped: bool}  $state
-     * @return array{suggestions: list<array<string, mixed>>, shownId: string|null, skipped: bool}
+     * @param  array{suggestions: list<array<string, mixed>>, shownId: string|null, skipped: bool, beside: list<string>}  $state
+     * @return array{suggestions: list<array<string, mixed>>, shownId: string|null, skipped: bool, beside: list<string>}
      */
     private static function patch(array $state, string $id, \Closure $change): array
     {
@@ -148,7 +157,7 @@ final class AssistCard
     /**
      * The suggestion the card falls back to when [$id] goes without words: the one shown before it, if it still has text.
      *
-     * @param  array{suggestions: list<array<string, mixed>>, shownId: string|null, skipped: bool}  $state
+     * @param  array{suggestions: list<array<string, mixed>>, shownId: string|null, skipped: bool, beside: list<string>}  $state
      */
     private static function previousShown(array $state, string $id): ?string
     {

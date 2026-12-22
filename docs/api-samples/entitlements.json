@@ -174,8 +174,35 @@
                 "standard",
                 "best"
             ],
-            "default_tier": "standard"
+            "default_tier": "standard",
+            "voice_words": true
+        },
+        "go_deeper": {
+            "limit": 100,
+            "used": 0,
+            "resets_at": "2027-01-01T00:00:00+00:00"
+        },
+        "get_ready": {
+            "limit": 100,
+            "used": 0,
+            "resets_at": "2027-01-01T00:00:00+00:00"
         }
+    },
+    "call_assistant": {
+        "tiers": [
+            "light",
+            "standard",
+            "best"
+        ],
+        "features": [
+            "screen_help",
+            "project_folder"
+        ],
+        "trial": false,
+        "view_as": null,
+        "server_features": [
+            "prep_voice_words"
+        ]
     },
     "engines": [
         "own_groq",

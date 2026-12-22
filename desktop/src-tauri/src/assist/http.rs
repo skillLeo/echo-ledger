@@ -11,7 +11,9 @@
 //!   resumed `ready`, which clears it, as after a relay reconnect;
 //! - `POST …/token` every 13 minutes keeps the session on (one not refreshed for 20 minutes is ended) and may bring a
 //!   new `live_url`;
-//! - `426 app_update_required` ends the session in plain words; `503` is said on the card and the session goes on.
+//! - `426 app_update_required` ends the session in plain words; `503` is said on the card and the session goes on;
+//! - screen help is never posted: its picture and question stay on this computer, and the card hears
+//!   `screen_http_unavailable`.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -27,8 +29,8 @@ use super::protocol::{ClientMessage, Ready, RelayError, ServerMessage};
 use crate::error::AppError;
 use crate::net::api::ApiClient;
 
-/// What the person reads when the server needs a newer app (`426 app_update_required`).
-pub const APP_UPDATE: &str = "Live Assist needs the latest version of the app.";
+/// What the person reads when the server needs a newer app (`426 app_update_required`), through `words::named`.
+pub const APP_UPDATE: &str = "Call Assistant needs the latest version of the app.";
 
 /// HTTP mode's block of the start and of each token refresh.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -211,6 +213,15 @@ async fn run(
             // Finished tasks leave the set (their results are nothing).
             Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
             message = outgoing.recv() => match message {
+                // Screen help is the relay's alone: a picture (or its question) is never posted to the server.
+                Some(ClientMessage::ScreenHelp(_)) => on_event(AssistEvent::Message(ServerMessage::Error(RelayError {
+                    code: "screen_http_unavailable".into(),
+                    message: String::new(),
+                    retry: false,
+                    suggestion_id: None,
+                    in_reply_to: None,
+                    fatal: false,
+                }))),
                 Some(message) => waiting.push_back(message),
                 None => return EndReason::Closed,
             },

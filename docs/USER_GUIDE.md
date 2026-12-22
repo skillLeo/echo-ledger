@@ -288,6 +288,11 @@ transcripts, and every look shows in your activity log. **Stop now** ends it at 
 - **Keys** (never while you type): **J** and **K** move through the list, **Enter** opens, **X** selects, **Esc**
   closes, **/** searches, **N** starts or stops a voice note, **Space** plays or pauses, **←** and **→** jump 5 seconds
   (**Shift** with them 10), **?** lists them all.
+- **Shortcuts that work in any app**, such as **Record now** and **Hide EchoLedger windows**, are under **Global
+  shortcuts** (in **Keyboard shortcuts**, or **Account → Preferences**); change or clear them there. Two more are there
+  for the Call Assistant (section 6c):
+  - **Help me now**: **Ctrl+Alt+H**, or **⌃⌥H** on a Mac. Works during calls only.
+  - **Look at screen**: **Ctrl+Alt+Shift+L**, or **⌃⌥⌘L** on a Mac. Works during calls only.
 - **Account** has tabs: **Profile**, **Password & sign-in methods**, **Devices**, **Notifications**, **Preferences**
   (theme, sidebar style, density, 12- or 24-hour times, the transcription language, shortcuts), **Plan & usage**,
   **Transcription key** (Free plan), **Privacy & data** (export your data, delete your account), then this computer's:
@@ -585,6 +590,59 @@ account). It is the same prep the computer and phone apps use.
 - an interview or Practice: **Practice the 3 hardest questions again** (the ones you missed first, then the weak ones);
 - both: **From your prep: 6 of 10 questions came up**, and **Use again for the next round**, which copies the prep's
   words into a new prep for the next interview or call.
+
+## 6c. Call Assistant on the computer: check your setup, and help during the call
+
+This is in the Mac and Windows apps, as the new Call Assistant page reaches your account.
+
+**Check my setup.** Before a call, check that EchoLedger hears you and the other side. On the Call Assistant page,
+press **Check** next to **Check my setup** (under **Your setup**), or **Check my setup** on the page's first card. It
+takes about 20 seconds. Nothing is recorded and no minutes are used.
+
+- **You** is your microphone. Say a few words and it moves.
+- **Them** is the other side: the sound your computer plays. The check says **Play any video to test the other side**:
+  play any video with sound while it runs, and the meter moves.
+- The check ends by itself once both sides are heard. **Stop** ends it sooner, **Check again** starts it again and
+  **Done** closes it.
+- It ends with **You're ready. You and the other side are heard.** or **Something needs a fix before your call.**,
+  then one line per side, with the fix next to it:
+  - **You: not heard**: no sound comes from your microphone. Press **Open microphone settings**, allow EchoLedger,
+    then press **Check again**.
+  - **You: too quiet**: speak close to the microphone, or choose another one in **Settings › Microphone & audio**.
+  - **The other side: not heard**: play a video with sound while the check runs. If you did, on a Mac press **Open
+    System Audio Recording** and turn on EchoLedger there; on Windows press **Open sound output** and choose the
+    speakers or headphones you use for calls.
+  - **Tip: wear headphones**: your microphone hears your speakers, so the other person may hear themselves.
+- The check needs the microphone and the computer's sound to itself. While a call, a recording, a dictation or a voice
+  note is on, it asks you to finish that first.
+
+**During the call**, the Call Assistant card can show these lines (never in Practice):
+
+- **I can't hear the other person yet.** The call has run 10 seconds and nothing has come from the other side. The
+  line goes away once the other person is heard, and doesn't show while the card is paused.
+  - On a Mac, **Fix it** opens **System Audio Recording**. Turn on EchoLedger there, then press **Try again** on the
+    card. If that doesn't help, quit and reopen EchoLedger.
+  - On Windows, the line says to choose the speakers or headset the call plays through, and **Fix it** opens the sound
+    output, where you choose them. There is no **Try again** on Windows.
+- **Reconnecting. Your notes work offline.** The connection has been gone for 5 seconds. Press **Your notes** to see
+  your opening (or your introduction), your stories and your questions to ask, from your prep. They are kept on this
+  computer, so they work without the internet. **Hide your notes** closes them; **Connected again.** says the
+  connection is back. With no prep, the line says only **Reconnecting…**
+- **Your microphone hears the other person through your speakers. Headphones stop that.** This shows once on this
+  computer; **OK** closes it.
+
+**Shortcuts during a call.** While the Call Assistant helps on a call with screen help on, two keys work from any app:
+
+- **Help me now**: **Ctrl+Alt+H** on Windows, **⌃⌥H** (Control-Option-H) on a Mac. It does what the card's **Help me
+  now** button does.
+- **Look at screen**: **Ctrl+Alt+Shift+L** on Windows, **⌃⌥⌘L** (Control-Option-Command-L) on a Mac. It sends the
+  window you chose for screen help, like the card's **Look at screen** button.
+
+Outside calls these keys stay free for your other apps. Change or clear them under **Global shortcuts** (in **Keyboard
+shortcuts**, or **Account → Preferences**), where they say **Works during calls only**. When another app or another
+EchoLedger shortcut already uses Help me now's keys, the card says **Help me now keys are taken. Pick others in
+Settings.** For example, while a JetBrains editor such as IntelliJ IDEA or Android Studio is open, Ctrl+Alt+H (⌃⌥H on a
+Mac) is left to it.
 
 ## 7. Bookmarks
 
@@ -1186,6 +1244,12 @@ nothing is recorded or kept unless you switch saving on.
 - On the phone, call capture must be connected. Open **Settings → Devices → This phone → Setup guide**. After a
   restart of the phone you must turn it on again.
 - A muted call or a sound that is turned all the way down also gives silence.
+
+**The Call Assistant says "I can't hear the other person yet"**
+- On a Mac, press **Fix it** on the card and turn on EchoLedger in System Audio Recording, then press **Try again** on
+  the card. If that doesn't help, quit and reopen EchoLedger.
+- On Windows, press **Fix it** and choose the speakers or headset the call plays through.
+- Before your next call, run **Check my setup** on the Call Assistant page (section 6c).
 
 **My call was not recorded**
 - Check that **Auto-record calls** and the app's switch are on (computer: **Account → Calls & meetings → Recording**).

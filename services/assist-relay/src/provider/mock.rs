@@ -58,6 +58,12 @@ pub enum MockBehavior {
     NoUsage,
     /// The stream panics when it is first read (a bug in a provider client).
     Panic,
+    /// The usual answer's first this-many words, then the provider's server-side fallback hands over to this model (a
+    /// refusal mark and the handoff), its next words, and then nothing more until the answer is cancelled.
+    HandoffThenStall(usize, String),
+    /// As `HandoffThenStall`, but the handed-over model writes the rest of the answer and the stream ends with the
+    /// final counts for the whole of it, without each attempt's (no `Attempts`).
+    HandoffThenDone(usize, String),
 }
 
 #[derive(Debug)]
@@ -345,6 +351,60 @@ impl Provider for MockProvider {
                     Err(error)
                 });
                 return texts.chain(failed).boxed();
+            }
+            Some(behavior @ (MockBehavior::HandoffThenStall(..) | MockBehavior::HandoffThenDone(..))) => {
+                let (words, to, done) = match behavior {
+                    MockBehavior::HandoffThenStall(words, to) => (words, to, false),
+                    MockBehavior::HandoffThenDone(words, to) => (words, to, true),
+                    _ => unreachable!("matched above"),
+                };
+                let next = Duration::from_millis(latency.token_ms);
+                let mut usage = self.account(&request.model, &request.context);
+                usage.output_tokens = 0;
+                let chunks: Vec<String> = mock_reply(request.purpose, &request.question).split_inclusive(char::is_whitespace).map(str::to_owned).collect();
+                let (before, after) = chunks.split_at(words.min(chunks.len()));
+                let mut events = vec![StreamEvent::Usage(usage)];
+                events.extend(before.iter().cloned().map(StreamEvent::Text));
+                events.push(StreamEvent::Refusal("cyber".into()));
+                events.push(StreamEvent::Handoff(to));
+                if done {
+                    events.extend(after.iter().cloned().map(StreamEvent::Text));
+                    usage.output_tokens = u32::try_from(chunks.len()).unwrap_or(u32::MAX);
+                    events.push(StreamEvent::Usage(usage));
+                    // Counted as completed when the stream is dropped: it ends normally.
+                    let guard = Arc::new(CancelGuard { stats: self.stats.clone(), finished: true });
+                    return stream::iter(events.into_iter().enumerate())
+                        .then(move |(i, event)| {
+                            let _held = guard.clone();
+                            let wait = match (&event, i) {
+                                (StreamEvent::Text(_), 1) => first,
+                                (StreamEvent::Text(_), _) => next,
+                                _ => Duration::ZERO,
+                            };
+                            async move {
+                                tokio::time::sleep(wait).await;
+                                Ok(event)
+                            }
+                        })
+                        .boxed();
+                }
+                events.extend(after.iter().take(3).cloned().map(StreamEvent::Text));
+                let guard = CancelGuard { stats: self.stats.clone(), finished: false };
+                let shown = stream::iter(events.into_iter().enumerate()).then(move |(i, event)| async move {
+                    let wait = match (&event, i) {
+                        (StreamEvent::Text(_), 1) => first,
+                        (StreamEvent::Text(_), _) => next,
+                        _ => Duration::ZERO,
+                    };
+                    tokio::time::sleep(wait).await;
+                    Ok(event)
+                });
+                let stalled = stream::once(async move {
+                    let _guard = guard;
+                    std::future::pending::<()>().await;
+                    Err(ProviderError::Timeout)
+                });
+                return shown.chain(stalled).boxed();
             }
             Some(MockBehavior::Panic) => {
                 return stream::poll_fn(|_| -> std::task::Poll<Option<Result<StreamEvent, ProviderError>>> {

@@ -559,6 +559,10 @@ class PhoneAssist(
     private val markKeyWords: Boolean = false,
     /** The speed rules' numbers (V23-26): real silence, the early start, `me_speaking`. */
     private val speechConfig: SpeechConfig = SpeechConfig(),
+    /** Started in one step without a prep (V23-10): the card asks what kind of call it is. */
+    override val oneClick: Boolean = false,
+    /** At a one-click start, the kind of call last picked on the card: sent at once, and changed from the card. */
+    startType: MeetingType? = null,
     /** The prep this session reads (V23-24, F2): its brief, documents and memory first, its preparation after `ready`. */
     private val prep: PrepContext? = null,
     /** A practice session (V23-24): no recording; the person's microphone alone, its questions read aloud on the phone. */
@@ -567,6 +571,9 @@ class PhoneAssist(
     extra: (AssistSettings) -> AssistSettings = { it }
 ) : AssistAdapter {
     private val lock = Any()
+
+    /** The kind of call picked for a one-click start (sent as the brief's `meeting_type`). */
+    private var chosenType: MeetingType? = startType.takeIf { oneClick && meetingType == null }
 
     /** The rewrites the relay takes (its `ready.rewrites`); null from a relay before 1.9.0-t. */
     private var rewrites: List<String>? = null
@@ -602,7 +609,7 @@ class PhoneAssist(
 
     /** HTTP mode: the server keeps the turns itself, so none are batched for `…/turns`. */
     private val http = grant is HttpGrant
-    private val turns = TurnFeeder(http, twoChannel = autoSuggestions, config = speechConfig, out = { relay.send(it) }, elapsed = elapsed)
+    private val turns = TurnFeeder(http, twoChannel = autoSuggestions, config = speechConfig, out = ::fromLevels, elapsed = elapsed)
     private val batch = TurnBatch()
     private val shown = mutableSetOf<String>()
 
@@ -653,6 +660,10 @@ class PhoneAssist(
         relay.send(synchronized(lock) { settings.forRelay(controls) })
         // A prep's brief, documents and the project's memory (F2): the relay reads them from its first answer on.
         prep?.first?.takeIf { it.isNotEmpty() }?.let { relay.send(ClientMessage.ContextUpdate(it)) }
+        synchronized(lock) { chosenType }?.let { type ->
+            relay.send(ClientMessage.ContextUpdate(meetingTypeUpdate(type)))
+            emit(AssistMessage.MeetingChosen(type))
+        }
         if (!autoSuggestions) emit(AssistMessage.AutoPaused)
         relay.start()
         if (http) return
@@ -715,6 +726,17 @@ class PhoneAssist(
 
     override suspend fun snapshot(): List<AssistMessage> = synchronized(history) { history.toList() }
 
+    override fun recordLocal(message: AssistMessage) = keep(message)
+
+    /**
+     * A look's message for the relay ([TurnFeeder.look]). When `me_speaking` goes off the card hears it too: a new
+     * question's answer waiting off the card takes it then (PROTOCOL.md `new_question`).
+     */
+    private fun fromLevels(message: ClientMessage) {
+        relay.send(message)
+        if (message is ClientMessage.MeSpeaking && !message.on) emit(AssistMessage.MeStopped)
+    }
+
     /** A card's request; Explain in Urdu is Urdu whatever the phone's language. */
     override fun send(kind: SendKind) {
         if (kind.needsControls && !synchronized(lock) { controls }) return
@@ -724,6 +746,17 @@ class PhoneAssist(
     }
 
     override fun setHintLevel(level: HintLevel) = choose { it.copy(hintLevel = level) }
+
+    /** The kind of call picked on the card: from the next answer on (a prep's own type is never replaced). */
+    override fun setMeetingType(type: MeetingType) {
+        if (ended || meetingType != null) return
+        synchronized(lock) {
+            if (chosenType == type) return
+            chosenType = type
+        }
+        relay.send(ClientMessage.ContextUpdate(meetingTypeUpdate(type)))
+        emit(AssistMessage.MeetingChosen(type))
+    }
 
     override fun setThinking(level: ThinkingLevel) = choose { it.copy(thinking = level) }
 
@@ -847,11 +880,15 @@ class PhoneAssist(
     }
 
     private fun emit(message: AssistMessage) {
+        keep(message)
+        flow.tryEmit(message)
+    }
+
+    private fun keep(message: AssistMessage) {
         synchronized(history) {
             history.addLast(message)
             while (history.size > HISTORY) history.removeFirst()
         }
-        flow.tryEmit(message)
     }
 
     companion object {

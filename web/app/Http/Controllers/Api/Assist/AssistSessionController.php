@@ -25,6 +25,7 @@ use App\Services\Assist\Http\Card;
 use App\Services\Assist\Http\HttpBlock;
 use App\Services\Assist\Http\LiveContext;
 use App\Services\Assist\Http\LiveState;
+use App\Services\Assist\PrepKeyTerms;
 use App\Services\Assist\RelayToken;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -47,6 +48,7 @@ final class AssistSessionController extends Controller
         private readonly AssistStt $stt,
         private readonly AssistTransport $transport,
         private readonly HttpBlock $http,
+        private readonly PrepKeyTerms $keyTerms,
     ) {}
 
     /** POST /api/assist/sessions — `stt:token`. */
@@ -72,8 +74,8 @@ final class AssistSessionController extends Controller
         // Practice runs the Practice mode on every plan; a live session the mode asked for, its prep's or Balanced, with
         // Balanced on the plan's best mode below it where the plan stops lower (Free's Fast).
         $mode = $practice ? $this->plans->modes($device->workspace_id, true)[0]
-            : $this->plans->liveMode($device->workspace_id, (string) ($data['mode'] ?? ($prep !== null ? $prep->mode : 'balanced')));
-        $this->plans->assertMode($device->workspace_id, $mode, $practice);
+            : $this->plans->liveMode($device->workspace_id, (string) ($data['mode'] ?? ($prep !== null ? $prep->mode : 'balanced')), $device->user_id);
+        $this->plans->assertMode($device->workspace_id, $mode, $practice, $device->user_id);
         // A quick look first, so a refusal asks nothing of the captions' provider; checked again, locked, below. Before
         // the budget: a session still on holds its token's budget, and the answer should name it.
         $this->assertNoneActive($device);
@@ -82,7 +84,9 @@ final class AssistSessionController extends Controller
         // where nothing else gives them (Practice, or a call without a recording; a running recording has its own).
         $known = array_values(array_intersect(AssistTransport::TRANSPORTS, (array) ($data['transports'] ?? [AssistTransport::TRANSPORT_RELAY])));
         $transport = $this->transport->choose($known);
-        $stt = $this->stt->block($prep instanceof AssistPrep && $prep->language_help !== 'off');
+        // The prep's names and terms, read once for the session's own captions and the recording's beside it.
+        $scan = $prep instanceof AssistPrep ? $this->keyTerms->scan($prep) : null;
+        $stt = $this->withKeyTerms($this->stt->block($prep instanceof AssistPrep && $prep->language_help !== 'off'), $prep, $scan);
         if ($stt === null && $recording === null) {
             throw new ApiError(503, 'provider_not_configured', 'Live captions are not set up on the server yet.');
         }
@@ -100,7 +104,7 @@ final class AssistSessionController extends Controller
                 'capture_session_id' => $recording?->id,
                 'mode' => $mode,
                 // The sold plan's key (business and personal are both the ultra tier), for the admin panel's numbers.
-                'plan' => $this->plans->for($device->workspace_id)['key'],
+                'plan' => $this->plans->for($device->workspace_id, $device->user_id)['key'],
                 'practice' => $practice,
                 'platform' => (string) $data['platform'],
                 'transport' => $transport,
@@ -118,8 +122,23 @@ final class AssistSessionController extends Controller
             'session' => ['id' => $session->id, 'auto_saved' => $session->auto_saved, 'mode' => $session->mode, 'practice' => $session->practice],
             ...$this->transportBlocks($session),
             'stt' => $stt,
+            // Since V23-32: the prep's names and terms for the recording's captions beside it.
+            'captions' => $this->keyTerms->captions($session, $scan),
             'plan' => $this->planBlock($session),
         ], 201)->header('Cache-Control', 'no-store');
+    }
+
+    /**
+     * Since V23-32: the session's own captions hear its prep's names and terms (with its project's and the server's own,
+     * PrepKeyTerms::merged), in the block's `keyterms`; the app passes them to the provider.
+     *
+     * @param  array<string, mixed>|null  $stt
+     * @param  array{names: list<string>, terms: list<string>}|null  $scan
+     * @return array<string, mixed>|null
+     */
+    private function withKeyTerms(?array $stt, ?AssistPrep $prep, ?array $scan): ?array
+    {
+        return $stt === null ? null : [...$stt, 'keyterms' => $this->keyTerms->merged($prep, null, $scan)];
     }
 
     /**
@@ -133,11 +152,13 @@ final class AssistSessionController extends Controller
         if ($session->transport === AssistTransport::TRANSPORT_RELAY) {
             $this->relay->assertReady();
         }
-        $prep = $session->prep;
-        $stt = $this->stt->block($prep instanceof AssistPrep && $prep->language_help !== 'off', $session->id);
+        $prep = $session->prep instanceof AssistPrep ? $session->prep : null;
+        $scan = $prep !== null ? $this->keyTerms->scan($prep) : null;
+        $stt = $this->withKeyTerms($this->stt->block($prep !== null && $prep->language_help !== 'off', $session->id), $prep, $scan);
         $session->forceFill(['last_token_at' => now()])->save();
 
-        return response()->json([...$this->transportBlocks($session), 'stt' => $stt, 'plan' => $this->planBlock($session)])->header('Cache-Control', 'no-store');
+        return response()->json([...$this->transportBlocks($session), 'stt' => $stt, 'captions' => $this->keyTerms->captions($session, $scan), 'plan' => $this->planBlock($session)])
+            ->header('Cache-Control', 'no-store');
     }
 
     /**
@@ -151,13 +172,13 @@ final class AssistSessionController extends Controller
     private function planBlock(AssistSession $session): array
     {
         if ($this->plans->hasNoLimit($session->user_id)) {
-            return ['modes' => $this->plans->modes($session->workspace_id, $session->practice), 'seconds_left' => null, 'seconds_total' => null];
+            return ['modes' => $this->plans->modes($session->workspace_id, $session->practice, $session->user_id), 'seconds_left' => null, 'seconds_total' => null];
         }
 
         return [
-            'modes' => $this->plans->modes($session->workspace_id, $session->practice),
+            'modes' => $this->plans->modes($session->workspace_id, $session->practice, $session->user_id),
             'seconds_left' => $this->plans->left($session->workspace_id, $session->user_id, $session->practice)['seconds_left'],
-            'seconds_total' => $this->plans->allowance($session->workspace_id, $session->practice)['seconds'],
+            'seconds_total' => $this->plans->allowance($session->workspace_id, $session->practice, $session->user_id)['seconds'],
         ];
     }
 

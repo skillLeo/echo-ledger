@@ -90,6 +90,24 @@
     @endforeach
 </x-el.section>
 
+{{-- Since V23-15, the super admin only: Call Assistant as a plan, to test it. --}}
+@if ($viewAs)
+    <x-el.section :title="__('Call Assistant')" :footer="__('Try the Assistant with a plan\'s models, counts and minutes. Your use is still counted.')">
+        <div class="el-set-row is-stacked" id="setting-plan.view_as" tabindex="-1" data-setting="plan.view_as" x-data="{ saved: false }">
+            <label class="el-set-text" for="el-view-as"><span class="el-set-title">{{ __('View as') }}</span></label>
+            <span class="el-set-control" style="align-items:center;gap:8px">
+                <span class="el-set-saved" x-show="saved" x-cloak aria-hidden="true">@svg('heroicon-m-check')</span>
+                <select id="el-view-as" class="el-select" data-view-as x-on:change="saved = false; $wire.viewAssistAs($event.target.value).then((ok) => { saved = ok; setTimeout(() => saved = false, 2000) })">
+                    <option value="" @selected($viewAs['current'] === null)>{{ __('Super admin, no limits') }}</option>
+                    @foreach ($viewAs['choices'] as $key => $name)
+                        <option value="{{ $key }}" @selected($viewAs['current'] === $key)>{{ $name }}</option>
+                    @endforeach
+                </select>
+            </span>
+        </div>
+    </x-el.section>
+@endif
+
 {{-- Included in your plan --}}
 <x-el.section :title="__('Included in your plan')" :footer="$free ? __('Every plan can record, organise, search, share links and export.') : null">
     @foreach ($included as $fact)
@@ -124,6 +142,26 @@
                                         @svg('heroicon-o-check', ['aria-label' => __('Included'), 'role' => 'img'])
                                     @else
                                         <span class="sr-only">{{ __('Not included') }}</span>
+                                    @endif
+                                </td>
+                            @endforeach
+                        </tr>
+                    @endforeach
+                    {{-- Since V23-15: Call Assistant's counts and tiers, each person their own, while ca_tiers is on for them. --}}
+                    @if ($assistRows !== [])
+                    <tr class="el-matrix-group"><td colspan="{{ count($matrixPlans) + 1 }}">{{ __('Call Assistant') }}</td></tr>
+                    @endif
+                    @foreach ($assistRows as $assistRow)
+                        <tr data-assist-row>
+                            <td>{{ $assistRow['label'] }}</td>
+                            @foreach ($assistRow['values'] as $value)
+                                <td>
+                                    @if ($value === true)
+                                        @svg('heroicon-o-check', ['aria-label' => __('Included'), 'role' => 'img'])
+                                    @elseif ($value === false)
+                                        <span class="sr-only">{{ __('Not included') }}</span>
+                                    @else
+                                        {{ $value }}
                                     @endif
                                 </td>
                             @endforeach

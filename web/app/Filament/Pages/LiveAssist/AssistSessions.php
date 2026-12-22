@@ -80,7 +80,7 @@ class AssistSessions extends Page implements HasTable
     {
         $plans = app(AssistPlans::class);
         $workspace = (int) CurrentWorkspace::id();
-        $plan = $plans->for($workspace);
+        $plan = $plans->for($workspace, self::personId());
         // The super admin has no time limit; a plan without live modes still has no live calls, for them too.
         $noLimit = $plans->hasNoLimit(self::personId());
         $live = match (true) {

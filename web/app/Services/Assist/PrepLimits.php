@@ -7,9 +7,9 @@ namespace App\Services\Assist;
 use App\Exceptions\ApiError;
 use App\Models\AssistPrep;
 use App\Models\AssistUsage;
+use App\Models\Plan;
 use App\Services\Entitlements\Entitlements;
 use App\Services\SettingsRepository;
-use App\Services\Workspaces\PlanLimits;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -22,16 +22,16 @@ final class PrepLimits
 {
     public const TIERS = ['light', 'standard', 'best'];
 
-    public function __construct(private readonly PlanLimits $plans, private readonly AssistPlans $assist, private readonly SettingsRepository $settings) {}
+    public function __construct(private readonly AssistPlans $assist, private readonly SettingsRepository $settings) {}
 
     /**
      * The limits of [$workspaceId]'s plan for [$userId].
      *
-     * @return array{files: int, pages: int, voice_notes: int, saved_cvs: int, voice_notes_month: int, corrections: int, file_mb: int, photo_mb: int, voice_seconds: int, item_chars: int, tiers: list<string>, default_tier: string}
+     * @return array{files: int, pages: int, voice_notes: int, saved_cvs: int, voice_notes_month: int, corrections: int, file_mb: int, photo_mb: int, voice_seconds: int, item_chars: int, tiers: list<string>, default_tier: string, voice_words: bool}
      */
     public function for(int $workspaceId, int $userId): array
     {
-        $key = $this->plans->plan($workspaceId)->key;
+        $key = $this->assist->plan($workspaceId, $userId)->key;
         $limits = self::planLimits($key);
         $tiers = $this->tiers($workspaceId, $userId);
 
@@ -48,6 +48,10 @@ final class PrepLimits
             'item_chars' => (int) config('assist_prep.item_chars', 20000),
             'tiers' => $tiers['tiers'],
             'default_tier' => $tiers['default'],
+            // Since 1.10.2: this server can put spoken words into a field now (POST …/voice-words, AssistPrepWork::
+            // SERVER_FEATURES' `prep_voice_words`): ffmpeg and an engine that hears a clip are set up. The apps show
+            // that microphone only when this is true. Each use takes one of `voice_notes_month`, never one of `voice_notes`.
+            'voice_words' => app(PrepVoice::class)->available(),
         ];
     }
 
@@ -77,7 +81,7 @@ final class PrepLimits
             return ['tiers' => self::TIERS, 'default' => 'standard'];
         }
 
-        return self::planTiers($this->plans->plan($workspaceId)->key);
+        return self::planTiers($this->assist->plan($workspaceId, $userId)->key);
     }
 
     /** @return array{tiers: list<string>, default: string} */
@@ -147,16 +151,49 @@ final class PrepLimits
         return null;
     }
 
-    /** The month's prep budget of [$workspaceId]'s plan, in US cents (none for the super admin: PHP_INT_MAX). */
+    /**
+     * The month's prep budget of [$workspaceId]'s plan, in US cents (none for the super admin: PHP_INT_MAX): since
+     * V23-15 the plan's own money for preparing (Admin › Plans, `prep_usd`), else config/assist_prep.php's.
+     */
     public function budgetCents(int $workspaceId, int $userId): int
     {
         if ($this->assist->hasNoLimit($userId)) {
             return PHP_INT_MAX;
         }
+        $plan = $this->assist->plan($workspaceId, $userId);
+        if ($plan->prep_usd !== null) {
+            return max(0, (int) round((float) $plan->prep_usd * 100));
+        }
         $all = (array) config('assist_prep.budget_cents', []);
-        $key = $this->plans->plan($workspaceId)->key;
 
-        return (int) ($all[$key] ?? $all['default'] ?? 0);
+        return (int) ($all[$plan->key] ?? $all['default'] ?? 0);
+    }
+
+    /**
+     * The tier a new Get ready runs at within the month's builds (V23-15): [$tier] when its units fit what is left (a
+     * Best build counts 2.5), Standard when only a Standard one does, else `403 limit_reached` (`limit: prep_builds`)
+     * with the cheapest plan that has more. The super admin is not counted.
+     */
+    public function tierWithinBuilds(int $workspaceId, int $userId, string $tier): string
+    {
+        if ($this->assist->hasNoLimit($userId)) {
+            return $tier;
+        }
+        $limit = $this->assist->counts($workspaceId, $userId)['prep_builds'];
+        $left = $limit - $this->assist->prepBuildsUsed($userId, $workspaceId);
+        $units = (array) config('assist.tier_units', []);
+        if ((float) ($units[$tier] ?? 1.0) <= $left + 1e-9) {
+            return $tier;
+        }
+        if ($tier === 'best' && (float) ($units['standard'] ?? 1.0) <= $left + 1e-9) {
+            return 'standard';
+        }
+
+        throw new ApiError(403, 'limit_reached', 'This month\'s Get ready is used up.', [
+            'limit' => 'prep_builds',
+            'value' => $limit,
+            'lowest_plan' => $this->lowestPlan(fn (string $plan): bool => AssistPlans::config($plan, Plan::query()->where('key', $plan)->first())['prep_builds'] > $limit),
+        ]);
     }
 
     /** What [$userId] spent preparing this month, in US cents: every usage row with no session (preps and saved CVs). */
@@ -206,12 +243,7 @@ final class PrepLimits
         $limits = $this->for($prep->workspace_id, $prep->user_id);
         $month = $this->month();
         DB::transaction(function () use ($prep, $unlimited, $limits, $month): void {
-            DB::table('assist_prep_voice_counts')->insertOrIgnore(['user_id' => $prep->user_id, 'month' => $month, 'count' => 0, 'created_at' => now(), 'updated_at' => now()]);
-            $mine = DB::table('assist_prep_voice_counts')->where('user_id', $prep->user_id)->where('month', $month)
-                ->when(! $unlimited, fn ($q) => $q->where('count', '<', $limits['voice_notes_month']));
-            if ($mine->increment('count', 1, ['updated_at' => now()]) === 0) {
-                throw $this->reached('voice_notes_month', $limits['voice_notes_month']);
-            }
+            $this->takeMonth($prep->user_id, $month, $unlimited ? null : $limits['voice_notes_month']);
             $taken = AssistPrep::query()->withoutGlobalScopes()->whereKey($prep->id)
                 ->when(! $unlimited, fn ($q) => $q->where('voice_notes_added', '<', $limits['voice_notes']))
                 ->toBase()->increment('voice_notes_added');
@@ -219,6 +251,29 @@ final class PrepLimits
                 throw $this->reached('voice_notes', $limits['voice_notes']);
             }
         });
+    }
+
+    /**
+     * Takes one of [$prep]'s person's month voice notes for words spoken into a field (POST …/voice-words): before the engine is asked, by the same conditional update and with the same `403 limit_reached`
+     * (`voice_notes_month`) as a voice note, but none of the prep's own `voice_notes`: nothing is added to the prep.
+     * Always counted, also without limits; nothing is given back.
+     */
+    public function reserveVoiceWords(AssistPrep $prep): void
+    {
+        $limit = $this->assist->hasNoLimit($prep->user_id) ? null : $this->for($prep->workspace_id, $prep->user_id)['voice_notes_month'];
+        $month = $this->month();
+        DB::transaction(fn () => $this->takeMonth($prep->user_id, $month, $limit));
+    }
+
+    /** One of [$userId]'s voice notes in [$month], below [$limit] (none: no limit), or `403 limit_reached`. */
+    private function takeMonth(int $userId, string $month, ?int $limit): void
+    {
+        DB::table('assist_prep_voice_counts')->insertOrIgnore(['user_id' => $userId, 'month' => $month, 'count' => 0, 'created_at' => now(), 'updated_at' => now()]);
+        $mine = DB::table('assist_prep_voice_counts')->where('user_id', $userId)->where('month', $month)
+            ->when($limit !== null, fn ($q) => $q->where('count', '<', $limit));
+        if ($mine->increment('count', 1, ['updated_at' => now()]) === 0) {
+            throw $this->reached('voice_notes_month', (int) $limit);
+        }
     }
 
     /** This month in the display time zone, as `YYYY-MM`. */

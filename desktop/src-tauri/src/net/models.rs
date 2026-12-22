@@ -1990,6 +1990,13 @@ pub struct Prep {
     /// The plan's limits for preps: the composer shows and keeps to them, never a number of its own.
     #[serde(default, deserialize_with = "lenient")]
     pub limits: Option<PrepLimits>,
+    /// When it last changed: Coming up lists its drafts newest first.
+    #[serde(default, deserialize_with = "lenient")]
+    pub updated_at: Option<String>,
+    /// The voice notes it has taken in, those removed since too: the plan's voice-note limit counts these, not the
+    /// bubbles still there.
+    #[serde(default, deserialize_with = "lenient")]
+    pub voice_notes_added: Option<u32>,
 }
 
 /// One bubble of a prep's composer (`items[]`, 1.9.0-t): typed text, a file, a photo, a voice note or the saved CV, in its
@@ -2112,6 +2119,10 @@ pub struct PrepLimits {
     pub tiers: Option<Vec<String>>,
     #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
     pub default_tier: Option<String>,
+    /// The server reads a spoken answer's words without keeping a voice note (`voice-words`): the quick questions'
+    /// microphone shows only then.
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub voice_words: Option<bool>,
 }
 
 /// A saved CV ("My documents", `GET /api/assist/library`, 1.9.0-t): reused by later preps.

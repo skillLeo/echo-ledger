@@ -1076,27 +1076,7 @@ class MainActivity : FragmentActivity() {
                 onBack = onBack,
                 // A recording whose captions are still starting is left alone (the record button would stop it).
                 onRecord = { if (!RecordingService.isRecording) toggleRecording("live assist") },
-                start = { endOther ->
-                    val graph = (application as EchoLedgerApp).graph
-                    graph.api()?.let { api ->
-                        val settings = graph.settings.current()
-                        com.echoledger.mobile.assist.AssistHub.start(
-                            api,
-                            settings.relayPins,
-                            graph.scope,
-                            endOther = endOther,
-                            remembered = com.echoledger.mobile.assist.AssistChoice.of(settings.assistHintLevel, settings.assistThinking),
-                            markKeyWords = settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.CARD_V2] == true,
-                            onChosen = { choice ->
-                                graph.scope.launch {
-                                    graph.settings.update {
-                                        it.copy(assistHintLevel = choice.hintLevel?.wire, assistThinking = choice.thinking?.wire)
-                                    }
-                                }
-                            }
-                        )
-                    } ?: com.echoledger.mobile.assist.AssistHub.Start.Failed(com.echoledger.mobile.core.Problems.SIGN_IN)
-                },
+                start = { endOther -> com.echoledger.mobile.assist.AssistQuickStart.start(application as EchoLedgerApp, endOther) },
                 cardAllowed = { android.provider.Settings.canDrawOverlays(this) },
                 showCard = {
                     com.echoledger.mobile.assist.AssistHub.active.value?.let {

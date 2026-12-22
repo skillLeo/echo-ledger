@@ -42,9 +42,10 @@ final class SettingsRepository
         'assemblyai.streaming_mode' => 'min_latency',   // min_latency | balanced | max_accuracy (caption speed)
         'assemblyai.fastest_min_silence_ms' => 80,       // Fastest's min_turn_silence, 50-600 ms
         'assemblyai.fast_english' => false,              // English-only live captions on AssemblyAI-STT-3.7 Realtime
-        // New live sessions the AssemblyAI account opens per minute (Free 5, Paid 200 and up): starts past it wait their
-        // turn on this server instead of being refused by the provider (App\Services\Usage\StreamingStarts).
-        'assemblyai.streaming_starts_per_minute' => 200,
+        // New live sessions the AssemblyAI account opens per minute (Free 5, Paid 200 and up; 5 by default since CA-A9,
+        // StreamingStarts::ACCOUNT_DEFAULT): starts past it stream from Soniox for apps that speak it, else wait their
+        // turn on this server, instead of being refused by the provider (App\Services\Usage\StreamingStarts).
+        'assemblyai.streaming_starts_per_minute' => 5,
         'assemblyai.async_models' => ['universal-3-5-pro', 'universal-2'],
         'elevenlabs.base_url' => 'https://api.elevenlabs.io',
         'elevenlabs.model_id' => 'scribe_v2',
@@ -147,7 +148,9 @@ final class SettingsRepository
             'assemblyai' => ['live_captions' => 0.45, 'dictation' => 0.45, 'final_transcript' => 0.26, 'voice_note' => 0.26],
             'elevenlabs' => ['live_captions' => 0.47, 'dictation' => 0.47, 'final_transcript' => 0.27, 'voice_note' => 0.27],
             'azure_mai' => ['final_transcript' => 0.10, 'voice_note' => 0.10],
-            'soniox' => ['final_transcript' => 0.10, 'voice_note' => 0.10, 'game_translate' => 0.18, 'watch_translate' => 0.18],
+            // Live captions and dictation (since CA-A9, the fallback past AssemblyAI's new sessions a minute): Soniox's
+            // real-time price.
+            'soniox' => ['live_captions' => 0.12, 'dictation' => 0.12, 'final_transcript' => 0.10, 'voice_note' => 0.10, 'game_translate' => 0.18, 'watch_translate' => 0.18],
             'groq' => ['final_transcript' => 0.111, 'voice_note' => 0.111],
             // Since v1.5: the audio input of Gemini 3.1 Pro (32 tokens a second at US$2 per million); the answer's
             // tokens come on top and are not in this price.

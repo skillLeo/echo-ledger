@@ -38,7 +38,15 @@ export type ScreenHelpState = {
   notice: string | null;
   hotkey: string | null;
   permission: boolean;
+  /** The last look (memory only, five minutes): its window, when, its small picture, and Keep. */
+  looked?: Looked | null;
+  /** The answers the chips and Go deeper can ask about again: those about the last request, while it is held. */
+  asks_again?: string[];
 };
+/** The card's line about the last look: "Looked at: Zoom meeting window · 10:42 · Not kept [Keep] [Look closer]". */
+export type Looked = { window: ScreenWindow | null; at_ms: number; thumb: string | null; kept: boolean; keep: boolean; /** Keep was pressed; the recording stores it at its next look. */ keeping?: boolean };
+/** Asking again about the last look: Go deeper, or a chip that changes only what is said. */
+export type Again = "deeper" | "shorter" | "detailed" | "urdu";
 /** One block of the Code view, with Copy: its file (`file_hint`) and a short note when the relay gives them. */
 export type CodeBlock = { language: string; code: string; file_hint: string | null; note: string | null };
 export type PlanItem = { file: string; change: string };
@@ -61,20 +69,25 @@ export type ScreenAnswer = {
   partial?: boolean;
   /** The number of the last Say sentence taken (the core numbers them). */
   lastN?: number;
+  /** A chip's answer: how it changed the answer it took the place of. */
+  rewrite?: Again;
+  /** When it came and what it looked at ("Zoom meeting window"), for the list after the call (the card stamps them). */
+  at?: number;
+  source?: string;
 };
 export type FileHit = { path: string; line: number | null; text: string | null };
 
 /** What the card hears about screen help on `assist:message`. */
 export type ScreenMessage =
-  | ({ type: "screen_answer" } & ScreenAnswer)
-  | { type: "say_delta"; suggestion_id: string; text: string; reset?: boolean; n?: number }
+  | ({ type: "screen_answer"; rewrite_of?: string; /** The window its own request looked at (none: a question alone). */ looked_at?: ScreenWindow | null } & ScreenAnswer)
+  | { type: "forget" }
+  | { type: "say_delta"; suggestion_id: string; text: string; reset?: boolean; n?: number; rewrite_of?: string; rewrite?: Again }
   | { type: "screen_error"; code: string; message: string; retry: boolean; suggestion_id: string | null };
 
 export const OFF_STATE: ScreenHelpState = {
   session_id: null, on: false, supported: null, window: null, busy: false, folder: null, pinned: [], applied: [], appliable: [], apply_files: [], nudge: false, system_picker: false, secret_pending: false, unread: false, help_keys_taken: false, looks_left: null, notice: null, hotkey: null, permission: true,
 };
 
-/** The switch's one line (CA-C1), shown the first time it is turned on and beside it in the card's More. */
 /** The core's line when Apply needs the second click (screen_help.rs CONFIRM). */
 export const CONFIRM_LINE = "This adds a file other tools can run on their own. Check the code, then press Apply anyway.";
 
@@ -85,7 +98,64 @@ export const UNREAD_QUESTION = "Couldn't check this screen for passwords or keys
 /** Help me now's keys couldn't be held (screen_help.rs HELP_KEYS_TAKEN). */
 export const HELP_KEYS_TAKEN = "Help me now keys are taken. Pick others in Settings.";
 
+/** The switch's line in the prep (CA-C1). */
 export const SWITCH_LINE = "Let the Assistant look at one window (your code, or the screen someone shares) and explain it or write code for you. Nothing is saved.";
+
+/** The one line wherever screen help appears (V23-18). */
+export const ONE_LINE = ":name looks at a screen only when you press Look at screen. Nothing is kept.";
+/** The first-time sheet's three lines (the owner's plan D9: no warning line, in interviews too). */
+export const SHEET_LINES = [
+  "Press Look at screen and EchoLedger takes one picture of the window you choose, then helps you explain it.",
+  "The picture is used for that answer only. Nothing is kept unless you press Keep.",
+  "Password managers and apps you exclude are never captured.",
+] as const;
+/** Said to the other side at once on a press (English, like the recording notice: the person says it). */
+export const QUICK_LOOK = "Let me take a quick look at this.";
+/** The recording notice's addition while screen help is on in the call. */
+export const CONSENT_SCREEN = "and can read what's shared on screen when I ask";
+/** Code over this many lines shows them, then "Show all". */
+export const CODE_LINES = 14;
+
+/** The recording notice, with what screen help adds while it is on (pure). */
+export function consentLine(base: string, screenHelpOn: boolean): string {
+  if (!screenHelpOn) return base;
+  const at = base.lastIndexOf(". Is that okay");
+  return at < 0 ? `${base} (${CONSENT_SCREEN})` : `${base.slice(0, at)}, ${CONSENT_SCREEN}${base.slice(at)}`;
+}
+
+/** Code that changes stored data (UPDATE, DELETE, DROP, ALTER, TRUNCATE): its check line is amber, else grey (pure). */
+export function changesData(code: string): boolean {
+  return /\b(update|delete|drop|alter|truncate)\b/i.test(code.replace(/(--|#|\/\/)[^\n]*/g, ""));
+}
+
+/** A code block's lines, cut to the first `CODE_LINES` until Show all (pure). */
+export function codeLines(code: string, all: boolean): { shown: string; total: number; hidden: number } {
+  const lines = code.replace(/\n+$/, "").split("\n");
+  const shown = all ? lines : lines.slice(0, CODE_LINES);
+  return { shown: shown.join("\n"), total: lines.length, hidden: lines.length - shown.length };
+}
+
+/** The meeting window or the app a look was of, as the card says it (pure). */
+export function windowWords(w: ScreenWindow | null, t: (key: string, args?: Record<string, string | number>) => string): string {
+  if (!w) return t("the screen");
+  return w.kind === "meeting" ? t(":app meeting window", { app: w.app }) : (w.app || w.title);
+}
+
+/**
+ * A screen answer as the card keeps it (pure): when it came (`at`, for the list after the call) and what its own request
+ * looked at, from the core (`looked_at`); a question alone looked at nothing, so it names no window. Anything else as
+ * it is.
+ */
+export function stamped<M extends { type: string }>(m: M, at: number | null, words: (key: string, args?: Record<string, string | number>) => string): M {
+  if (m.type !== "screen_answer") return m;
+  const looked = (m as { looked_at?: ScreenWindow | null }).looked_at;
+  return { ...m, ...(at != null ? { at } : {}), ...(looked ? { source: windowWords(looked, words) } : {}) };
+}
+
+/** Copy all: every screen answer of the call, what to say and its code, as plain text (pure). */
+export function copyAllText(list: ScreenAnswer[]): string {
+  return list.filter((a) => !a.partial).map((a) => [stripMarks(a.say), ...a.code.map((c) => c.code)].filter(Boolean).join("\n\n")).join("\n\n---\n\n");
+}
 
 /** The features and flags (the server decides both). */
 export const FEATURE = "screen_help";
@@ -117,38 +187,62 @@ export function answersReducer(state: Answers, m: { type: string }): Answers {
     // window reading the session back while it hears it live).
     if (at && d.n != null && at.lastN != null && d.n <= at.lastN) return state;
     const joined = at && !d.reset && at.say ? `${at.say} ${d.text.trimStart()}` : d.text;
-    const grown: ScreenAnswer = at ? { ...at, say: joined, lastN: d.n ?? at.lastN } : { ...EMPTY_ANSWER, suggestion_id: d.suggestion_id, say: d.text, partial: true, lastN: d.n };
+    // A chip's first words show with the code of the answer it rewrites.
+    const base = !at && d.rewrite_of ? state.list.find((x) => x.suggestion_id === d.rewrite_of && !x.partial) : undefined;
+    const grown: ScreenAnswer = at ? { ...at, say: joined, lastN: d.n ?? at.lastN }
+      : base ? { ...base, suggestion_id: d.suggestion_id, say: d.text, partial: true, lastN: d.n, rewrite: d.rewrite }
+        : { ...EMPTY_ANSWER, suggestion_id: d.suggestion_id, say: d.text, partial: true, lastN: d.n };
     return { list: keep([...state.list.filter((a) => a.suggestion_id !== d.suggestion_id), grown]), error: null };
   }
   if (m.type === "screen_answer") {
     const a = m as Extract<ScreenMessage, { type: "screen_answer" }>;
-    const answer: ScreenAnswer = {
+    let answer: ScreenAnswer = {
       suggestion_id: a.suggestion_id, intent: a.intent ?? "explain", say: a.say ?? "", where: a.where ?? null, plan: a.plan ?? [], code: a.code ?? [],
       open_next: a.open_next ?? null, scroll_down: !!a.scroll_down, estimate: a.estimate ?? null, looks_left: a.looks_left ?? null, truncated: !!a.truncated,
       edits: a.edits ?? [],
+      ...(a.at != null ? { at: a.at } : {}), ...(a.source ? { source: a.source } : {}),
     };
+    // A chip's answer changes only what is said: the answer it rewrites keeps its place, code, plan and edits.
+    const base = a.rewrite_of ? state.list.find((x) => x.suggestion_id === a.rewrite_of && !x.partial) : undefined;
+    if (base) {
+      answer = {
+        ...base, suggestion_id: a.suggestion_id, say: answer.say, looks_left: answer.looks_left ?? base.looks_left, rewrite: (a as { rewrite?: Again }).rewrite,
+        ...(a.at != null ? { at: a.at } : {}),
+      };
+      return { list: keep([...state.list.filter((x) => x.suggestion_id !== answer.suggestion_id && x.suggestion_id !== base.suggestion_id), answer]), error: null };
+    }
     return { list: keep([...state.list.filter((x) => x.suggestion_id !== answer.suggestion_id), answer]), error: null };
   }
   if (m.type === "screen_error") {
     const e = m as Extract<ScreenMessage, { type: "screen_error" }>;
     return { list: state.list.filter((a) => !(a.partial && a.suggestion_id === e.suggestion_id)), error: { code: e.code, message: e.message } };
   }
-  // A new session starts with none.
-  if (m.type === "ready" && (m as { resumed?: boolean }).resumed === false) return NO_ANSWERS;
+  // A new session starts with none, and closing the card after the call forgets them.
+  if (m.type === "forget" || (m.type === "ready" && (m as { resumed?: boolean }).resumed === false)) return NO_ANSWERS;
   return state;
 }
 
-/** Say's text in parts: the ⟦key words⟧ the natural style marks (tinted on the card) and the rest. */
+/**
+ * Say's text in parts: the ⟦key words⟧ the natural style marks (tinted on the card) and the rest. A mark without its
+ * pair is never shown: its words read as plain text.
+ */
 export function keyWordParts(text: string): { text: string; key: boolean }[] {
   const parts: { text: string; key: boolean }[] = [];
+  const plain = (words: string) => {
+    const clean = stripMarks(words);
+    if (!clean) return;
+    const last = parts[parts.length - 1];
+    if (last && !last.key) last.text += clean;
+    else parts.push({ text: clean, key: false });
+  };
   const re = /⟦([^⟦⟧]*)⟧/g;
   let at = 0;
   for (const m of text.matchAll(re)) {
-    if (m.index! > at) parts.push({ text: text.slice(at, m.index), key: false });
+    if (m.index! > at) plain(text.slice(at, m.index));
     if (m[1]) parts.push({ text: m[1], key: true });
     at = m.index! + m[0].length;
   }
-  if (at < text.length) parts.push({ text: text.slice(at), key: false });
+  if (at < text.length) plain(text.slice(at));
   return parts.length ? parts : [{ text: "", key: false }];
 }
 
@@ -182,6 +276,10 @@ export const screenHelp = {
     api.screenHelpLook(question, trigger, options.closer ?? false, options.sendAnyway ?? false) as Promise<ScreenHelpState>,
   /** Don't send: the look the card asked about is forgotten. */
   dropLook: () => api.screenHelpDropLook() as Promise<ScreenHelpState>,
+  /** Go deeper on the last look, or a chip on answer `of`: the same picture again. */
+  again: (kind: Again, of: string) => api.screenHelpAgain(kind, of) as Promise<ScreenHelpState>,
+  /** Keep: the last look's picture as a screen moment of the running recording. */
+  keep: () => api.screenHelpKeep() as Promise<ScreenHelpState>,
   connectFolder: () => api.screenHelpFolderConnect() as Promise<ScreenHelpState>,
   forgetFolder: () => api.screenHelpFolderForget() as Promise<ScreenHelpState>,
   search: (query: string) => api.screenHelpSearch(query) as Promise<FileHit[]>,

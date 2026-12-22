@@ -143,6 +143,12 @@ object AssistHub {
         onChosen: (AssistChoice) -> Unit = {},
         /** Card v2 (`ca_card_v2`) tints key words: the session asks a relay that marks them for the marks. */
         markKeyWords: Boolean = false,
+        /**
+         * Card v2 (V23-10): a start without a prep asks on the card what kind of call it is, beginning with the one last
+         * picked there ([startType], sent at once).
+         */
+        askType: Boolean = false,
+        startType: MeetingType? = null,
         /** The answer language chosen under Get ready's boxes (`answer_language`); null: the relay's English. */
         answerLanguage: String? = null
     ): Start {
@@ -173,6 +179,9 @@ object AssistHub {
                 onChosen = onChosen,
                 markKeyWords = markKeyWords,
                 prep = context,
+                // Card v2: a start with no prep and no kind asks on the card what kind of call it is.
+                oneClick = askType && usePrep == null && meetingType == null,
+                startType = startType,
                 extra = { it.copy(mode = mode ?: context?.mode, languageHelp = context?.languageHelp, answerLanguage = answerLanguage) }
             )
         }.also { if (it is Start.Started && usePrep != null) disarm(usePrep) }
@@ -310,14 +319,14 @@ object AssistHub {
         now = System::currentTimeMillis
     }
 
-    const val NOT_STARTED = "Live Assist could not start. The recording goes on."
+    const val NOT_STARTED = "Call Assistant could not start. The recording goes on."
 
     /** `426 app_update_required` (contract 1.9.0-q). */
-    const val UPDATE_APP = "Live Assist needs the latest version of the app."
+    const val UPDATE_APP = "Call Assistant needs the latest version of the app."
 
     /** A practice hears the microphone alone, so it never starts during a recording. */
     const val PRACTICE_DURING_RECORDING = "Practice starts when nothing is recording. Stop the recording first."
 
     /** `503 relay_unavailable` (contract 1.9.0-q). */
-    const val RELAY_DOWN = "Live Assist can't connect right now. Try again in a few minutes."
+    const val RELAY_DOWN = "Call Assistant can't connect right now. Try again in a few minutes."
 }

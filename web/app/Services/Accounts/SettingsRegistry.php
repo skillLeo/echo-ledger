@@ -155,6 +155,9 @@ final class SettingsRegistry
             $e('plan.usage.storage', 'Storage', 'plan', 'info', ['keywords' => ['storage limit', 'gb'], 'ru' => ['jagah']]),
             $e('plan.usage.devices', 'Devices', 'plan', 'info', ['keywords' => ['device limit']]),
             $e('plan.usage.members', 'Team members', 'plan', 'info', ['keywords' => ['seats', 'people'], 'ru' => ['log'], 'requires' => ['seats' => true]]),
+            // Since V23-15: the super admin tries Call Assistant as a plan (its models, counts and minutes).
+            $e('plan.view_as', 'View as', 'plan', 'choice', ['section' => 'Call Assistant', 'requires' => ['super_admin' => true],
+                'keywords' => ['view as plan', 'test plan', 'call assistant plan', 'tiers'], 'ru' => ['plan dekho'], 'ur' => ['بطور دیکھیں']]),
             $e('plan.compare', 'See every feature', 'plan', 'action', ['aliases' => ['Compare plans'], 'keywords' => ['features', 'difference', 'all features', "what's included"], 'ru' => ['farq'], 'ur' => ['موازنہ']]),
             $e('plan.promo', 'Promo code', 'plan', 'action', ['requires' => ['can_upgrade' => true],
                 'keywords' => ['discount', 'coupon', 'voucher', 'offer'], 'ru' => ['discount', 'riayat', 'code'], 'ur' => ['رعایت', 'کوڈ']]),

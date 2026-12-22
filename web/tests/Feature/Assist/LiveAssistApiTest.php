@@ -109,7 +109,8 @@ describe('preps', function () {
         $api->patchJson("/api/assist/preps/{$prep['id']}", ['mode' => 'fast', 'goals' => null, 'language_help' => 'roman_urdu'])->assertOk()
             ->assertJsonPath('mode', 'fast')->assertJsonPath('goals', null)->assertJsonPath('language_help', 'roman_urdu');
         expect($api->getJson('/api/assist/preps?status=scheduled')->assertOk()->json('data'))->toHaveCount(1);
-        expect($api->getJson('/api/assist/preps')->json('data'))->toHaveCount(2);
+        // Since 1.10.2 the list leaves out an empty draft.
+        expect($api->getJson('/api/assist/preps')->json('data'))->toHaveCount(1);
 
         $api->postJson('/api/assist/preps', ['meeting_type' => 'party'])->assertStatus(422);
         $api->postJson('/api/assist/preps', ['meeting_type' => 'general', 'goals' => str_repeat('a', 4001)])->assertStatus(422);
@@ -186,7 +187,7 @@ describe('another workspace', function () {
         $bobRecording = Fx::session($bob->user, $bob, ['status' => SessionStatus::Recording]);
 
         $alice = $this->api(Fx::token(assistPerson()));
-        $myPrep = $alice->postJson('/api/assist/preps', ['meeting_type' => 'general'])->json('id');
+        $myPrep = $alice->postJson('/api/assist/preps', ['meeting_type' => 'general', 'title' => 'Mine'])->json('id');
         foreach ([
             ['GET', "/api/assist/preps/{$bobPrep}", []], ['PATCH', "/api/assist/preps/{$bobPrep}", ['title' => 'x']], ['DELETE', "/api/assist/preps/{$bobPrep}", []],
             ['POST', "/api/assist/preps/{$bobPrep}/arm", []], ['POST', "/api/assist/preps/{$bobPrep}/documents", ['file_ids' => [$bobFile->id]]],
@@ -228,7 +229,8 @@ describe('starting a session', function () {
             'iss' => 'echoledger', 'aud' => 'assist-relay', 'sub' => (string) $device->user_id, 'ws' => (string) $device->workspace_id,
             'sid' => $answer->json('session.id'), 'plan' => 'pro', 'modes' => ['fast', 'balanced'],
             'models' => ['claude-haiku-5-5', 'openai/gpt-oss-120b', 'claude-sonnet-5-5'],
-            'budget' => ['seconds_left' => 18000, 'cents_left' => 1500], 'practice' => false, 'iat' => now()->getTimestamp(),
+            // A tenth of the month's $15 left is the Light line (assist.light_from, 0.9).
+            'budget' => ['seconds_left' => 18000, 'cents_left' => 1500, 'light_at_cents' => 150], 'practice' => false, 'iat' => now()->getTimestamp(),
         ])->and($claims['exp'] - $claims['iat'])->toBe(900)
             ->and($claims['jti'])->toMatch('/^[0-9A-Z]{26}$/')
             ->and($answer->json('relay.expires_at'))->toBe(now()->addSeconds(900)->toAtomString());

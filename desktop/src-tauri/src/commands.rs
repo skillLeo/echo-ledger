@@ -3969,6 +3969,8 @@ fn took_ui_answer(app: &AppHandle, answer: crate::net::models::UiAnswer) -> crat
         if answer.ui_design.is_some() {
             config.ui_design = answer.ui_design.clone();
         }
+        // The core's own lines follow the new flags at once too (V23-34), as apply_config does.
+        crate::words::follow_names(config.ui().is_on("ca_names"));
     }
     crate::actions::emit_status(app);
     let reader = app.clone();
@@ -4272,6 +4274,20 @@ pub async fn screen_help_look(app: AppHandle, question: Option<String>, trigger:
 #[tauri::command]
 pub fn screen_help_drop_look(app: AppHandle) -> crate::assist::screen_help::HelpState {
     crate::assist::screen_help::drop_held(&app)
+}
+
+/// Go deeper on the last look, or one of its answer's chips (`kind`: deeper, shorter, detailed, urdu; `of`: the answer
+/// a chip rewrites): the same picture again, never a new capture.
+#[tauri::command]
+pub fn screen_help_again(app: AppHandle, kind: String, of: Option<String>) -> crate::assist::screen_help::HelpState {
+    crate::assist::screen_help::again(&app, &kind, of.as_deref().unwrap_or(""))
+}
+
+/// Keep: the last look's picture as a screen moment of the running recording.
+#[tauri::command]
+pub async fn screen_help_keep(app: AppHandle) -> AppResult<crate::assist::screen_help::HelpState> {
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::keep(&handle)).await.map_err(|e| AppError::msg(e.to_string()))?
 }
 
 /// The prep's switch: screen help on as each call starts (off by default).
@@ -5052,7 +5068,7 @@ pub fn pinned_for_set(label: &str, which: Option<crate::privacy::share::Pinned>,
 #[tauri::command]
 pub fn privacy_share_tip_once(window: WebviewWindow, app: AppHandle, session: String) -> AppResult<bool> {
     if window.label() != crate::privacy::ASSIST {
-        return Err(AppError::msg("Only the Live Assist card can ask this."));
+        return Err(AppError::msg(crate::words::named("Only the Call Assistant card can ask this.")));
     }
     Ok(app.state::<crate::privacy::Privacy>().share_tip_once(&session))
 }

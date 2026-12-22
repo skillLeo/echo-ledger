@@ -321,6 +321,10 @@ pub struct ScreenHelp {
     /// The connected project folder: `connected` lets the answer carry `edits`; `files` are the ones the person pinned.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<ScreenProject>,
+    /// Go deeper on a screen answer (V23-16): the same picture again on the plan's Go deeper model, counted as one Go
+    /// deeper. Left out when false.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub deeper: bool,
 }
 
 /// `screen_help.project`: at most 8 files and 48 KB of text in all.
@@ -891,7 +895,7 @@ mod tests {
     #[test]
     fn a_screen_help_request_has_the_relay_s_shape() {
         let frame = ScreenFrame { media_type: "image/jpeg".into(), data: "AAAA".into(), width: 1280, height: 800, source: "UserController.php - shop-admin - Visual Studio Code".into(), screen_of: "me".into() };
-        let request = ScreenHelp { question: Some("Can you add an optional phone number to the signup?".into()), turn_id: None, intent: "auto".into(), trigger: "tap".into(), frame: Some(frame), project: None };
+        let request = ScreenHelp { question: Some("Can you add an optional phone number to the signup?".into()), turn_id: None, intent: "auto".into(), trigger: "tap".into(), frame: Some(frame), project: None, deeper: false };
         assert_eq!(
             sent(&ClientMessage::ScreenHelp(Box::new(request.clone())), 15),
             json!({"type": "screen_help", "seq": 15, "question": "Can you add an optional phone number to the signup?", "intent": "auto", "trigger": "tap",
@@ -902,8 +906,11 @@ mod tests {
         assert_eq!(sent(&ClientMessage::ScreenHelp(Box::new(bare)), 16)["trigger"], "tap");
         // A connected folder with the pinned files.
         let project = ScreenProject { connected: true, files: vec![ScreenFile { path: "routes/web.php".into(), text: "<?php".into() }] };
-        let with = ScreenHelp { frame: None, project: Some(project), ..request };
+        let with = ScreenHelp { frame: None, project: Some(project), ..request.clone() };
         assert_eq!(sent(&ClientMessage::ScreenHelp(Box::new(with)), 17)["project"], json!({"connected": true, "files": [{"path": "routes/web.php", "text": "<?php"}]}));
+        // Go deeper on the same picture: `deeper: true`, said only when asked.
+        let deeper = ScreenHelp { deeper: true, ..request };
+        assert_eq!(sent(&ClientMessage::ScreenHelp(Box::new(deeper)), 18)["deeper"], true);
     }
 
     #[test]
@@ -943,6 +950,7 @@ mod tests {
             trigger: "tap".into(),
             frame: Some(ScreenFrame { media_type: "image/jpeg".into(), data: "SECRET-FRAME".into(), width: 1, height: 1, source: "SECRET-TITLE".into(), screen_of: "me".into() }),
             project: Some(ScreenProject { connected: true, files: vec![ScreenFile { path: "x".into(), text: "SECRET-FILE".into() }] }),
+            deeper: true,
         }));
         let (_, answer) = parse(r#"{"type":"screen_answer","suggestion_id":"s","say":"SECRET-SAY","code":[{"language":"sql","code":"SECRET-CODE"}]}"#).unwrap();
         let frame = ScreenFrame { media_type: "image/png".into(), data: "SECRET".into(), width: 1, height: 1, source: "SECRET".into(), screen_of: "other".into() };
