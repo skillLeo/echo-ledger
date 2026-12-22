@@ -1,7 +1,8 @@
 // The Call Assistant's names (PLAN_CALL_ASSISTANT D1, V23-02), behind `ca_names`: "Live Assist" is "Call Assistant", the
 // rail's Coach is "Assistant" and Live is "Tools". While the flag is on, t() says each renamed line by its new key; off,
 // the old words stay. The old keys stay in the catalogue (the web shares them) until they leave on both sides together.
-// A window sets the flag from the ui flags it already reads, before its page draws (setNewNames).
+// A window sets the flag from the ui flags it already reads, before its page draws (setNewNames). The core's own lines
+// follow the same flag through words::named (V23-34). The old keys, and RENAMED, go when ca_names is on for everyone.
 
 /** Every old line the person can see, and its new line (each new key has its Urdu in ur.json). */
 export const RENAMED: Readonly<Record<string, string>> = {
@@ -27,6 +28,26 @@ export const RENAMED: Readonly<Record<string, string>> = {
     "Call Assistant, Live Translate and Dictation will have their place here. Until then, start them from Home or the tray.",
   "EchoLedger's windows show in your screenshots; only the live words (Live Assist, captions, translation) are hidden from them. For support, send Copy diagnostics (Settings › Screen-share privacy).":
     "EchoLedger's windows show in your screenshots; only the live words (Call Assistant, captions, translation) are hidden from them. For support, send Copy diagnostics (Settings › Screen-share privacy).",
+  // V23-34: the card, its prep and Record's menu (the card's window says ca_names too, AssistApp).
+  "Start with Live Assist": "Start with Call Assistant",
+  "Connecting to Live Assist…": "Connecting to Call Assistant…",
+  "New Live Assist session": "New Call Assistant session",
+  "Start now records the call and starts Live Assist together; it is saved without the after-call card. A scheduled session gets ready 2 minutes early and waits 10 minutes for the meeting.":
+    "Start now records the call and starts Call Assistant together; it is saved without the after-call card. A scheduled session gets ready 2 minutes early and waits 10 minutes for the meeting.",
+  "Live Assist isn't in your plan. Captions go on.": "Call Assistant isn't in your plan. Captions go on.",
+  "Live Assist isn't set up on this server yet.": "Call Assistant isn't set up on this server yet.",
+  "Another Live Assist session is running.": "Another Call Assistant session is running.",
+  "This month's live captions time is used up, so Live Assist can't hear the call.":
+    "This month's live captions time is used up, so Call Assistant can't hear the call.",
+  "Live captions are off on this server, so Live Assist can't hear the call.":
+    "Live captions are off on this server, so Call Assistant can't hear the call.",
+  "Live Assist can't hear the call right now. Your recording is safe.": "Call Assistant can't hear the call right now. Your recording is safe.",
+  "Live Assist stopped: sign in again to start a new session.": "Call Assistant stopped: sign in again to start a new session.",
+  "Something went wrong with Live Assist.": "Something went wrong with Call Assistant.",
+  "Start Live Assist for :title with :caller?": "Start Call Assistant for :title with :caller?",
+  "Start Live Assist for :title?": "Start Call Assistant for :title?",
+  "Start Live Assist for this call with :caller?": "Start Call Assistant for this call with :caller?",
+  "Start Live Assist for this call?": "Start Call Assistant for this call?",
 };
 
 /** The 30 days after the rename, people who used Live Assist read this once on its page. */

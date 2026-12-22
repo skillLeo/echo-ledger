@@ -42,6 +42,12 @@ use Throwable;
  */
 final class AssistPrepWork
 {
+    /**
+     * What this server's Get ready does beyond 1.9.0-t, as `call_assistant.server_features` in GET /api/me/entitlements:
+     * the apps offer it only where it is listed. `prep_voice_words` (since 1.10.2): POST …/voice-words.
+     */
+    public const SERVER_FEATURES = ['prep_voice_words'];
+
     public function __construct(private readonly PrepLimits $limits, private readonly RecordingFiles $files) {}
 
     // ---- Bubbles ---------------------------------------------------------------------------------------------------
@@ -140,13 +146,7 @@ final class AssistPrepWork
     {
         // A quick refusal before decoding; the reservation below is what counts.
         $this->limits->assertBelow($prep->workspace_id, $prep->user_id, 'voice_notes', $prep->voice_notes_added);
-        $this->limits->assertBelow($prep->workspace_id, $prep->user_id, 'voice_notes_month', $this->limits->voiceNotesThisMonth($prep->user_id));
-        // The minutes count as transcription minutes; a plan with minutes stops at its limit (403 budget_exceeded). A plan
-        // with none (Free) has only its voice notes, at most 3 minutes each.
-        $plans = app(PlanLimits::class);
-        if ((float) ($plans->limit($prep->workspace_id, 'monthly_minutes', $prep->user_id) ?? 0) > 0) {
-            $plans->assertMinutes($prep->workspace_id, $prep->user_id);
-        }
+        $this->assertVoiceMonth($prep);
         $heard = app(PrepVoice::class)->transcribe($audio, fn () => $this->limits->reserveVoiceNote($prep));
         $item = $this->newItem($prep, $section, 'voice', [
             'text' => $heard['text'], 'duration_ms' => $heard['duration_ms'], 'name' => mb_substr($audio->getClientOriginalName() ?: 'Voice note', 0, 200),
@@ -158,6 +158,39 @@ final class AssistPrepWork
         }
 
         return $item;
+    }
+
+    /**
+     * Words spoken into a field (POST …/voice-words): a box of the composer or a quick question's answer, for the person
+     * to read and change first. Heard as a voice note is, with its refusals, its minutes and one of the person's month's voice notes (PrepLimits::
+     * reserveVoiceWords, just before the engine is asked), but nothing is added to the prep: no bubble, none of its own
+     * voice notes, nothing its preparation was built from. The audio is gone when this returns; the words are not kept.
+     */
+    public function voiceWords(AssistPrep $prep, UploadedFile $audio, ?Device $device): string
+    {
+        $this->assertVoiceMonth($prep);
+        $heard = app(PrepVoice::class)->transcribe($audio, fn () => $this->limits->reserveVoiceWords($prep));
+        $engine = SttProviderKey::tryFrom($heard['engine']);
+        if ($engine !== null) {
+            app(UsageLedger::class)->recordVoiceWords($prep->user_id, $prep->workspace_id, $device?->id, $engine, $heard['billed_ms']);
+        }
+
+        return $heard['text'];
+    }
+
+    /**
+     * A quick refusal before decoding, for a voice note and for words spoken alike: the person's month of voice notes,
+     * then the plan's minutes (they count as transcription minutes; a plan with minutes stops at its limit, `403
+     * budget_exceeded`; a plan with none, Free, has only its voice notes, at most 3 minutes each). The reservation just
+     * before the engine is asked is what counts.
+     */
+    private function assertVoiceMonth(AssistPrep $prep): void
+    {
+        $this->limits->assertBelow($prep->workspace_id, $prep->user_id, 'voice_notes_month', $this->limits->voiceNotesThisMonth($prep->user_id));
+        $plans = app(PlanLimits::class);
+        if ((float) ($plans->limit($prep->workspace_id, 'monthly_minutes', $prep->user_id) ?? 0) > 0) {
+            $plans->assertMinutes($prep->workspace_id, $prep->user_id);
+        }
     }
 
     /** The saved CV, copied into the prep (replacing the CV later leaves the prep as it is). */

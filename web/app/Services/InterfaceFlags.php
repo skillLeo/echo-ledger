@@ -61,7 +61,7 @@ final class InterfaceFlags
     public const CA_TIERS = 'ca_tiers';
 
     /**
-     * Since 2.0.0-az: the Call Assistant's switches the apps read and the server never served, so they could only be
+     * Since 2.0.0-bb: the Call Assistant's switches the apps read and the server never served, so they could only be
      * off: screen help's project folder (CA-C4), the "Record?" prompt's second look (CA-A6), every window private in
      * calls with its own toggle (CA-A4/A5), the card v2 (CA-A2) and the Assistant page's three choices (CA-B1/B2). Off
      * (the admin's lists) or everyone, like V21; the apps decide what each changes.
@@ -111,7 +111,7 @@ final class InterfaceFlags
         'ca_names' => 'Call Assistant: the new name in the apps and the console (the website once it is on for everyone)',
         // Since 2.0.0-aw.
         'ca_tiers' => 'Call Assistant: Get ready, Go deeper, screen looks and models in the plan comparisons (Pricing once it is on for everyone)',
-        // Since 2.0.0-az.
+        // Since 2.0.0-bb.
         'ca_project_folder' => 'Call Assistant desktop: screen help can read the call\'s project folder (on plans that include it)',
         'ca_mic_prompt_v2' => 'Desktop: the "Record?" prompt\'s second look, which names the app or website using the microphone',
         'ca_privacy_v2' => 'Desktop and phone: every window of the app private in calls by default, each with its own Show in screen shares switch',
