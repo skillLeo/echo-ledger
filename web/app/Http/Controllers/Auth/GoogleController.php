@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Exceptions\ApiError;
 use App\Filament\Auth\EditProfile;
+use App\Filament\Auth\Login;
 use App\Filament\Pages\GetTheApps;
 use App\Http\Controllers\Controller;
 use App\Mail\SecurityChangeMail;
@@ -113,14 +114,19 @@ final class GoogleController extends Controller
 
         $linked = User::query()->where('google_id', $profile['id'])->first();
         if ($linked instanceof User) {
-            return $linked->hasTwoFactor() ? $this->pending($request, $linked, $profile, link: false) : $this->signIn($request, $linked);
+            return match (true) {
+                // Since the pre-launch audit, as the password sign-in: before any code is asked for.
+                $linked->isSuspended() => $this->suspended(),
+                $linked->hasTwoFactor() => $this->pending($request, $linked, $profile, link: false),
+                default => $this->signIn($request, $linked),
+            };
         }
         if (! $profile['verified'] || $profile['email'] === '') {
             return $this->message('That Google address is not verified', 'Google has not confirmed this address, so it cannot sign in here. Sign in with your password instead.');
         }
         $existing = User::query()->where('email', $profile['email'])->first();
         if ($existing instanceof User) {
-            return $this->pending($request, $existing, $profile, link: true);
+            return $existing->isSuspended() ? $this->suspended() : $this->pending($request, $existing, $profile, link: true);
         }
         $signUp = app(SignUp::class);
         // The invite link the visitor opened lets the sign-up through while it is by invitation and joins its team, as
@@ -292,6 +298,10 @@ final class GoogleController extends Controller
 
     private function signIn(Request $request, User $user): Response
     {
+        // Also when it was suspended while its password or code step was open.
+        if ($user->isSuspended()) {
+            return $this->suspended();
+        }
         if (! $user->canAccessPanel(Filament::getPanel('app'))) {
             return $this->message('This account cannot open the console', 'It belongs to no workspace. Ask a workspace owner to add you.');
         }
@@ -301,6 +311,12 @@ final class GoogleController extends Controller
         $this->audit->record('google_login', $user->id, $user);
 
         return redirect()->intended(Filament::getPanel('app')->getUrl() ?? '/app');
+    }
+
+    /** What the password sign-in says to a suspended account (Login::SUSPENDED); nobody is signed in. */
+    private function suspended(): Response
+    {
+        return $this->message(__('This account is suspended'), __(Login::SUSPENDED));
     }
 
     private function message(string $title, string $message): Response
