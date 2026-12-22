@@ -31,7 +31,7 @@ await mkdir(out, { recursive: true });
 const problems = [];
 try {
   for (const notice of ["practice-running", "reconnecting"]) {
-    // The launch's names (FLAGS has ca_names): the old name is a hidden fallback, without pictures.
+    // The launch's names (LAUNCH_FLAGS has ca_names): the old name is a hidden fallback, without pictures.
     for (const names of ["on"]) {
       for (const lang of ["en", "ur"]) {
         for (const theme of ["light", "dark"]) {

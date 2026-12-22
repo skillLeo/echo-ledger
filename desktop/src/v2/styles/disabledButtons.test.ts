@@ -1,6 +1,7 @@
-// A disabled button stays readable (launch polish): it keeps a border, and its words read at about 3:1 on its fill and
-// on the surface under it, in both themes, while staying fainter than an enabled button's secondary words. Urdu's thin
-// Nastaliq strokes read about a third lower than the colour itself, so the colour is at least 4:1.
+// A disabled button stays readable (launch polish): it keeps a border, and its words (a 75% mix of secondary text into
+// disabled text) read at least 4:1 on its fill and on the surface under it, in both themes, while staying fainter than
+// an enabled button's secondary words. Urdu's thin Nastaliq strokes read about a third lower than the colour itself,
+// so the colour is at least 4:1 for them to read about 3:1.
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -32,7 +33,7 @@ describe("a disabled button", () => {
     expect(disabled).not.toMatch(/border-color:\s*transparent/);
   });
 
-  it("its words read at about 3:1 on its fill and on the surface (4:1 as a colour), in both themes, fainter than secondary words", () => {
+  it("its words read at least 4:1 as a colour on its fill and on the surface (about 3:1 in Urdu's strokes), in both themes, fainter than secondary words", () => {
     const mix = /color:\s*color-mix\(in srgb, var\((--el-role-[a-z-]+)\) (\d+)%, var\((--el-role-[a-z-]+)\)\)/.exec(disabled);
     expect(mix, "a mix of two of the design's text colours").not.toBeNull();
     const [, first, share, second] = mix!;
