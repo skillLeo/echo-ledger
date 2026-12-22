@@ -13,6 +13,7 @@ import { resetEntitlementsForTests } from "../../lib/entitlements";
 import type { AssistPrepV2, Entitlements, PrepItem, PrepResult } from "../../lib/ipc";
 import { Hub, HUB_LINE, HUB_TITLE, type HubProps } from "./Hub";
 import { PrepForm } from "./PrepForm";
+import { litBars } from "./Composer";
 import { HOW_IT_WORKS_KEY, KIND_KEY, PREP_INTRO, remember } from "./prep";
 import { assistantPlanRows } from "./planRows";
 import { CONSENT_LINE } from "../assist/adapter";
@@ -357,6 +358,14 @@ describe("the boxes (CA-B2)", () => {
     expect(screen.getByRole("button", { name: "Record a voice note for The job (optional)" })).toBeDisabled();
     await act(async () => emitEvent("voice_note:level", { level: 0.5, seconds: 7 }));
     expect(screen.getByLabelText("Recording a voice note, 0:07")).toBeInTheDocument();
+    // The level is a meter of five small bars (three lit at half), never a line beside "0:07 / 3:00" that reads as progress.
+    const meter = document.querySelector(".el-box__level") as HTMLElement;
+    expect(meter.querySelectorAll(".el-box__bar")).toHaveLength(5);
+    expect(meter.querySelectorAll(".el-box__bar--on")).toHaveLength(3);
+    expect(meter.querySelector("[style]")).toBeNull();
+    await act(async () => emitEvent("voice_note:level", { level: 0, seconds: 8 }));
+    expect(document.querySelectorAll(".el-box__bar--on")).toHaveLength(0);
+    expect([0.05, 0.2, 0.5, 0.95, 2].map(litBars)).toEqual([1, 1, 3, 5, 5]);
     fireEvent.click(screen.getByRole("button", { name: "Send the voice note" }));
     await act(flushAsync);
     expect(callsOf("voice_note_send").at(-1)).toEqual({ prepId: "p1", section: "cv" });
@@ -450,7 +459,7 @@ describe("Here's what I understood (CA-B3)", () => {
     expect(screen.getAllByRole("textbox").filter((b) => b.id.startsWith("quick-"))).toHaveLength(3);
     expect(screen.queryByText("A fourth question?")).toBeNull();
     fireEvent.change(screen.getByLabelText("When can you start?"), { target: { value: "In two weeks" } });
-    fireEvent.click(screen.getByRole("button", { name: "Update my preparation" }));
+    fireEvent.click(screen.getByRole("button", { name: "Update my prep" }));
     await act(flushAsync);
     expect(callsOf("assist_prep_correct").at(-1)).toEqual({ prepId: "p1", text: "When can you start?\nIn two weeks" });
   });
@@ -644,7 +653,7 @@ describe("Get ready's details", () => {
     expect(document.activeElement).toBe(field);
     expect(field).toHaveAttribute("aria-describedby", line.id);
     fireEvent.change(field, { target: { value: "In two weeks" } });
-    expect(screen.getByRole("button", { name: "Update my preparation" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Update my prep" })).toBeEnabled();
     expect(within(quickRow("When can you start?")).queryByRole("status"), "the next answer clears it").toBeNull();
     expect(screen.queryByRole("button", { name: /^Answer by speaking/ }), "the microphone stays hidden").toBeNull();
   });
@@ -703,11 +712,11 @@ describe("Get ready's details", () => {
     respond("assist_prep_correct", ready({ limits: { voice_words: true } }));
     form({ prep: ready({ limits: { voice_words: true } }) });
     await act(flushAsync);
-    // Update my preparation took another answer: the refusal under the first question goes with the old result.
+    // Update my prep took another answer: the refusal under the first question goes with the old result.
     await speakTo();
     expect(within(quickRow("When can you start?")).getByRole("alert")).toHaveTextContent("I couldn't hear your answer. Try again.");
     fireEvent.change(within(quickRow("What salary do you expect?")).getByRole("textbox"), { target: { value: "Market rate" } });
-    fireEvent.click(screen.getByRole("button", { name: "Update my preparation" }));
+    fireEvent.click(screen.getByRole("button", { name: "Update my prep" }));
     await act(flushAsync);
     expect(callsOf("assist_prep_correct")).toHaveLength(1);
     expect(screen.queryByRole("alert")).toBeNull();

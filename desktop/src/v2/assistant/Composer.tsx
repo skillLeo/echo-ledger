@@ -107,6 +107,22 @@ function Bubble({ item, boxes, actions, editing, onEditing }: {
   );
 }
 
+/** How many of the microphone's five small bars are lit (pure): its level (0 to 1) in fifths, at least one while it hears. */
+export function litBars(level: number): number {
+  const l = Math.min(1, Math.max(0, level));
+  return l <= 0 ? 0 : Math.max(1, Math.round(l * 5));
+}
+
+/** The microphone's level as five small bars beside the time: a meter, never a line that reads as progress. */
+function LevelBars({ level }: { level: number }) {
+  const lit = litBars(level);
+  return (
+    <span className="el-box__level" aria-hidden="true" data-lit={lit}>
+      {[0, 1, 2, 3, 4].map((i) => <span key={i} className={i < lit ? "el-box__bar el-box__bar--on" : "el-box__bar"} />)}
+    </span>
+  );
+}
+
 /**
  * A voice note being recorded: Cancel, its time (and the plan's longest when known) with the microphone's level, Send.
  * Cancel and Send sit where Attach and Send sit when it doesn't record, so nothing moves under the pointer.
@@ -135,7 +151,7 @@ export function RecordingBar({ recording, longest, busy, onCancel, onSend, answe
         <span className="el-tabular" role="timer" dir="ltr" aria-label={answer ? t("Recording your answer, :time", { time }) : t("Recording a voice note, :time", { time })}>
           {time}{longest ? ` / ${clock(longest)}` : ""}
         </span>
-        <span className="el-box__level" aria-hidden="true"><span style={{ inlineSize: `${Math.round(Math.min(1, Math.max(0, recording.level)) * 100)}%` }} /></span>
+        <LevelBars level={recording.level} />
       </span>
       {/* An answer's words take a moment to read: the button says so while it waits. */}
       <Button ref={done} variant="primary" icon={answer ? Icons.CheckIcon : Icons.SendIcon} directional={!answer} loading={busy} onClick={onSend}

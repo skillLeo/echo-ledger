@@ -113,8 +113,12 @@
 .el-box__field::placeholder { color: var(--el-role-text-secondary); }
 .el-box__recording { flex: 1; display: flex; align-items: center; gap: var(--el-space-12); min-block-size: var(--el-component-field-height); padding-inline: var(--el-space-8); }
 .el-box__dot { inline-size: var(--el-space-8); block-size: var(--el-space-8); border-radius: var(--el-radius-full); background: var(--el-role-record-default); }
-.el-box__level { flex: 1; block-size: var(--el-space-4); border-radius: var(--el-radius-full); background: var(--el-role-bg-subtle); overflow: hidden; }
-.el-box__level > span { display: block; block-size: 100%; background: var(--el-role-accent-default); }
+/* The microphone's level: five small bars, the middle tallest, lit from the first as it hears (a meter, not progress). */
+.el-box__level { display: inline-flex; align-items: center; gap: var(--el-space-2); block-size: var(--el-space-16); }
+.el-box__bar { inline-size: var(--el-space-4); block-size: 40%; border-radius: var(--el-radius-full); background: var(--el-role-border-strong); }
+.el-box__bar:nth-child(2), .el-box__bar:nth-child(4) { block-size: 70%; }
+.el-box__bar:nth-child(3) { block-size: 100%; }
+.el-box__bar--on { background: var(--el-role-accent-default); }
 .el-box__error, .el-box__hint { margin: 0; }
 .el-box__hint { color: var(--el-role-text-secondary); }
 

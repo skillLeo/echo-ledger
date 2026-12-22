@@ -139,7 +139,7 @@ function QuickQuestions({ questions, actions, spoken, recording, left, voice, li
           </li>
         ))}
       </ul>
-      <Button size="sm" variant="secondary" disabled={given.length === 0} loading={busy} loadingLabel={t("Updating…")} onClick={() => void send()}>{t("Update my preparation")}</Button>
+      <Button size="sm" variant="secondary" disabled={given.length === 0} loading={busy} loadingLabel={t("Updating…")} onClick={() => void send()}>{t("Update my prep")}</Button>
       <p className="el-caption" dir="auto">{correctionLine(left)}</p>
     </Section>
   );
