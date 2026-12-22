@@ -828,7 +828,7 @@ gets only the kind of error.
 
 | Check | What it needs |
 |---|---|
-| PDF reader (qpdf) | qpdf installed in `/usr/bin` or `/bin` (cron's PATH, where a worker the scheduler starts looks), or `ASSIST_QPDF_BINARY` in `web/.env` set to its full path. |
+| PDF reader (qpdf) | qpdf installed in `/usr/bin` or `/bin` (cron's PATH, where a worker the scheduler starts looks), or `ASSIST_QPDF_BINARY` in `web/.env` set to its full path. Shared hosting, with no sudo: the official Linux build in the account's home, as in [web/DEPLOY.md](../web/DEPLOY.md) "qpdf on shared hosting (no sudo)". |
 | Relay prompt pack | Read from the relay's `/etc/assist-relay/relay.env` when it is on this server (the last `RELAY_PACK_DIR` line counts, as for systemd), else from `web/.env`. Not set is fine: the relay uses the pack it carries. Set, it must name a 2.x pack with nothing wrong in it. Then check the relay itself: its start line in the journal (`journalctl -u assist-relay -o cat \| grep '"listening"' \| tail -n 1`) names the pack it runs, which must be a 2.x one: `"pack":"2.2.0"`, say. |
 | Voice notes and voice words | ffmpeg installed (or `FFMPEG_PATH`), and a speech engine that hears a short clip (Soniox, Groq, Gemini or ElevenLabs) with its key in Admin › API Credentials. |
 | Soniox key | Admin › API Credentials › Soniox: the captions fallback. |
