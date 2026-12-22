@@ -31,8 +31,8 @@ import com.echoledger.mobile.translate.TranslateLanguages
  * Subtitles: centred white text with a dark outline, optionally on a black 60 % box. An optional small line of what was
  * said sits above. Urdu uses Noto Nastaliq with extra line height; Arabic and Urdu run right to left.
  *
- * At the bottom, the line that says who can see the box ([share], CA-A4): green with a dashed border while Private, the
- * warning colour with a solid border while Visible.
+ * At the bottom, the line that says who can see the box ([share], CA-A4): green with the quiet hairline border while
+ * Private, the warning colour with a tinted border while Visible.
  */
 @SuppressLint("ViewConstructor")
 class TranslateTextView(context: Context, private val subtitles: Boolean) : View(context) {

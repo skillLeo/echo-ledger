@@ -52,7 +52,7 @@ import org.robolectric.shadows.ShadowWindowManagerImpl
  * docs/PLAN_CALL_ASSISTANT.md CA-A4 on the phone: each floating window with live words (the captions bubble, the Live
  * Assist card, Live Translate) starts Private and has its own switch in its header ("Hide this window from screen shares",
  * on while Private, showing 🔒 Private or 👁 Visible), a line at its bottom ("Private · hidden from screen shares" in green, or
- * "Visible · others can see this in screen shares and recordings" in the warning colour) and a dashed or solid border
+ * "Visible · others can see this in screen shares and recordings" in the warning colour) and a hairline border, tinted while Visible
  * (seen in ShareCaptureShotsTest's pictures). A choice lasts until the window closes or the call ends, and Private never
  * hides the window from the person.
  */

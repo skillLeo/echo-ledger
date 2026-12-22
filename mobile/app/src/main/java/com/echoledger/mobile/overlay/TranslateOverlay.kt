@@ -115,7 +115,7 @@ class TranslateOverlay(private val context: Context, private val subtitles: Bool
 
     /**
      * Live Translate's Private or Visible state (CA-A4; it opens Private): the toolbar's switch, the box's line and border
-     * (dashed while Private).
+     * (tinted only while Visible).
      */
     private val shareHidden = mutableStateOf(ShareGuard.hides(LiveWindow.TRANSLATE))
     private var stopShare: (() -> Unit)? = null

@@ -26,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -72,7 +71,10 @@ object ShareCaptureColors {
     /** A line's action (Change, Try again): plain teal, as every link in the app. */
     val action: Color = EchoTokens.Dark.accentText
 
-    /** How strongly the border shows the colour: a thin, quiet line, so the words stay what the eye reads. */
+    /** A private window's border: the hairline every card has, never a colour of its own. */
+    val edge: Color = EchoTokens.Dark.borderDefault
+
+    /** How strongly a visible window's border shows the warning colour: a thin line, so the words stay what the eye reads. */
     const val BORDER_ALPHA = 0.7f
 }
 
@@ -269,24 +271,21 @@ const val SHARE_SETTING = "privacy.share"
 private const val DISABLED_ALPHA = 0.38f
 
 /**
- * The window's border in [shape]: dashed in the private colour while Private, solid in the warning colour while Visible,
- * [width] wide, drawn just inside the edge over what the window draws.
+ * The window's border in [shape]: a quiet solid hairline while Private, as every card's ([privateColor]), and the
+ * warning colour while Visible, [width] wide, drawn just inside the edge over what the window draws. The switch in the
+ * header says which it is; the border is tinted only when others can see the window.
  */
 fun Modifier.shareCaptureBorder(
     hidden: Boolean,
     shape: Shape,
     width: Dp = EchoTokens.Border.hairline,
-    privateColor: Color = ShareCaptureColors.private,
+    privateColor: Color = ShareCaptureColors.edge,
     visibleColor: Color = ShareCaptureColors.visible
 ): Modifier = drawWithContent {
     drawContent()
     val stroke = width.toPx()
-    val dashes = if (hidden) PathEffect.dashPathEffect(floatArrayOf(DASH.toPx(), GAP.toPx())) else null
-    val colour = (if (hidden) privateColor else visibleColor).copy(alpha = ShareCaptureColors.BORDER_ALPHA)
+    val colour = if (hidden) privateColor else visibleColor.copy(alpha = ShareCaptureColors.BORDER_ALPHA)
     inset(stroke / 2) {
-        drawOutline(shape.createOutline(size, layoutDirection, this), colour, style = Stroke(width = stroke, pathEffect = dashes))
+        drawOutline(shape.createOutline(size, layoutDirection, this), colour, style = Stroke(width = stroke))
     }
 }
-
-private val DASH = EchoTokens.Space.s8
-private val GAP = EchoTokens.Space.s4

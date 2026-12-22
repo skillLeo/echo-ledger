@@ -100,7 +100,7 @@ internal fun PillView(
     s: PillState,
     modifier: Modifier = Modifier,
     onEvent: (PillEvent) -> Unit = {},
-    /** In a call (D2): Private or Visible, its outline dashed while Private; the switch is in the open toolbar. */
+    /** In a call (D2): Private or Visible, its outline tinted only while Visible; the switch is in the open toolbar. */
     share: ShareCapture? = null
 ) {
     val now = System.currentTimeMillis()
