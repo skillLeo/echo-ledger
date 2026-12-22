@@ -14,6 +14,7 @@ import { FIXTURE_SESSION } from "../assist/fixture";
 import { EMPTY_CARD, cardReducer } from "../assist/card";
 import { PlanPageV2 } from "../settings/pages/PlanV2";
 import { sampleEntitlements } from "../../test/fixtures";
+import { t } from "../../i18n";
 
 /** Plan & usage with its meters part-full (amber minutes), to see the bars fill from the start edge in both directions. */
 function planSample() {
@@ -54,7 +55,7 @@ export function Gallery({ screen, lang, state = "ready" }: Pick<GalleryParams, "
         {screen === "split" && <SplitScreen lang={lang} />}
         {screen === "assist" && (
           <div className="g-assist">
-            <h1 className="el-visually-hidden">Live Assist</h1>
+            <h1 className="el-visually-hidden">{t("Live Assist")}</h1>
             <AssistCard state={FIXTURE_SESSION.reduce(cardReducer, EMPTY_CARD)} hint="outline" muted={false}
               actions={{ onSend: noop, onMode: noop, onHint: noop, onThinking: noop, onMute: noop, onHide: noop, onCopyConsent: noop, onStartOffer: noop, onDismissOffer: noop, onEndAndStart: noop, onKeepRunning: noop }} />
           </div>

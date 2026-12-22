@@ -124,6 +124,9 @@ pub enum SessionEvent {
         outcome: &'static str,
         error: Option<&'static str>,
     },
+    /// The phone's view of a session (V23-33): `joined`, `replaced`, `refused`, `closed`, `too_slow`, `token_expired`,
+    /// `stopped`, `session_ended`. No words, no device.
+    Companion { session: String, what: &'static str },
 }
 
 pub trait TelemetrySink: Send + Sync + std::fmt::Debug {
@@ -188,6 +191,9 @@ impl TelemetrySink for LogSink {
             }
             SessionEvent::AuthRejected { reason } => {
                 tracing::warn!(target: "assist_relay::telemetry", event = "auth_rejected", reason);
+            }
+            SessionEvent::Companion { session, what } => {
+                tracing::info!(target: "assist_relay::telemetry", event = "companion", session = %session, what);
             }
             SessionEvent::Refused { reason } => {
                 tracing::warn!(target: "assist_relay::telemetry", event = "connection_refused", reason);

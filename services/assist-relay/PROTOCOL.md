@@ -24,19 +24,21 @@ Authorization: Bearer <assist token>
   |---|---|---|
   | 400 | `websocket_required` | Not a WebSocket request |
   | 401 | `token_missing`, `token_invalid`, `token_expired` | No token, a bad one (signature, audience, claims, an algorithm other than HS256, older than the newest this session used), or an expired one |
-  | 403 | `wrong_session` | The session belongs to someone else |
+  | 403 | `wrong_session` | The session belongs to someone else (for a companion token: another person's, or another workspace's) |
+  | 409 | `session_not_live` | A companion token for a session that isn't running on this relay (since 1.10.4) |
   | 503 | `relay_busy` | The relay holds `max_connections` sockets already: try again with backoff |
   | 429 | (from nginx) | The per-address limits in front of the relay (DEPLOY.md) |
 
   A failed first-message `auth` is an `error` with `fatal: true` (one of the codes above), then close `4401` (`4403`
-  for `wrong_session`).
+  for `wrong_session`, `4404` for `session_not_live`).
 - **Pinning.** The apps pin the relay host's public key (plus a backup key) as they pin the server's, from the
   device security list, before the first connection. A mismatch refuses the connection with a clear message; recording
   is unaffected.
 - **TCP_NODELAY** on the app's socket: a partial and a final sent back to back otherwise wait for an acknowledgement.
   The relay sets it on its side.
 - One connection per session. A second connection with a valid token takes over; the first is closed with `4409` and
-  should not reconnect.
+  should not reconnect. Beside it, since 1.10.4, the person's phone may follow the session read-only with a
+  companion token: see "The phone's view".
 - **Resume.** After a dropped connection the session waits 120 s (`resume_grace_secs`). A reconnect with a valid token
   for the same `sid` gets `ready` with `resumed: true`, with its context, transcript and spend. Suggestions in flight
   when the connection dropped are cancelled. A relay restart loses live sessions: the app gets `ready` with
@@ -58,7 +60,9 @@ Ultra every mode; a Practice session, `practice: true`, gets `fast` on every pla
 `modes` (allowed), `models` (allowed ids: primary, fallback and upgrade models alike), `budget.seconds_left` and
 `budget.cents_left` (what is left when the server mints the token; the relay counts down from the token's first
 arrival), `practice`, `screen_looks_left` (optional: screen-help pictures left this month), `iat`, `exp`
-(`exp − iat` at most 900 s, 30 s of clock leeway), `jti`.
+(`exp − iat` at most 900 s, 30 s of clock leeway), `jti`. Since 1.10.4 `role` (optional): `"companion"` is the
+person's phone following the session read-only ("The phone's view"); absent is the session's own token; any other
+value is refused (`token_invalid`).
 
 Plan claims (since 1.10.1, all optional; absent, the relay behaves as before):
 
@@ -325,6 +329,15 @@ early). The new token must name the same session and user and not be older than 
 Failure: `error token_refresh_rejected` (`retry: false`, `fatal: false`, `in_reply_to` the refresh's `seq`); the old
 token stays valid until it expires.
 
+### `companion_offer` (since 1.10.4)
+
+`{"type": "companion_offer", "seq": 14, "on": true, "allow_companion_actions": true}`: the person chose Show on my
+phone. Both fields default to `true`. From now on their phone may follow this session ("The phone's view"); with
+`allow_companion_actions` it may also press Help me now and the card's chips, never more. Sent again with another
+`allow_companion_actions`, the phone hears `companion_actions`. `on: false` closes the phone's view at once
+(`companion_end` `stopped`). The offer lasts the session, across the desktop's reconnects. Answer: `companion`. Send
+it only to a relay whose `ready.features` lists `companion`.
+
 ### `screen_help`
 
 One picture of the window the person picked (their own editor or browser, or the meeting window showing the other
@@ -441,7 +454,8 @@ The first message on every connection.
  "practice": false, "limits": {"max_message_bytes": 2097152, "max_turn_chars": 4000, "messages_per_second": 40},
  "thinking": {"level": "less", "model": "claude-haiku-5-5",
               "first_words_ms": {"less": 800, "medium": 1500, "more": 3000, "measured": false}},
- "features": ["go_deeper", "me_speaking", "task_lines_v2", "plan_limits", "prep", "prepared", "opening", "practice_feedback"]}
+ "features": ["go_deeper", "me_speaking", "task_lines_v2", "plan_limits", "prep", "prepared", "opening", "practice_feedback",
+              "companion"]}
 ```
 
 `mode` is `fast` | `balanced` | `deep` | `max` | `captions_only`. `allowed_modes` lists the most capable first.
@@ -453,11 +467,18 @@ Practice, so the card shows no Go deeper rewrite it can't run.
 `features` (since V23-06): what this relay can do beyond protocol 1 (`plan_limits` since V23-21: the plan claims,
 `notice` and the grace; since pack 2.1 `prep`, `prepared`, `opening` and `practice_feedback`); an app sends
 `go_deeper` and `me_speaking` only to a relay that lists them, and `prep` and the practice messages only to one that
-lists `prep` and `practice_feedback`.
+lists `prep` and `practice_feedback`. Since 1.10.4 `companion`: `companion_offer` and the phone's view.
 
 ### `token_refreshed`
 
 `{"type": "token_refreshed", "seq": 20, "expires_at": "2026-11-16T09:30:00+00:00"}`
+
+### `companion` (since 1.10.4)
+
+`{"type": "companion", "seq": 21, "offered": true, "connected": true}`, to the desktop: the session is offered to the
+phone (`companion_offer`) and the phone follows it now. Sent after each `companion_offer`, when the phone joins or
+leaves (its socket closed, it fell behind, its token ran out), and after `ready` on a reconnect while the session is
+offered. A newer phone taking over from an earlier one changes nothing here.
 
 ### `suggestion_start`
 
@@ -759,9 +780,80 @@ error answers. `fatal: true` means the relay closes the connection next.
 | `nothing_to_answer` | `screen_help` with no question, no line to answer and no picture | no | Nothing |
 | `not_practice` | `practice_next` in a live session | no | Nothing |
 | `practice_busy` | `practice_next` while the last question is still being written | yes | Wait for `practice_question` |
-| `token_refresh_rejected` | `token_refresh` with a bad, expired, older or other token | no | Get a new token from the server |
+| `token_refresh_rejected` | `token_refresh` with a bad, expired, older or other token (on the desktop, also the phone's companion token) | no | Get a new token from the server |
 | `token_expired` (fatal) | The token expired without a refresh | yes | Reconnect with a new token; the session resumes |
 | `token_missing`, `token_invalid`, `wrong_session` (fatal) | A failed first-message `auth` | no | Get a new token |
+| `session_not_live` (fatal) | The phone: a companion token for a session that isn't running here (since 1.10.4) | no | Show "Not live"; try again while Live now is open |
+| `companion_not_offered` (fatal) | The phone: the desktop hasn't chosen Show on my phone yet (since 1.10.4) | yes | Show "Choose Show on my phone on the computer"; try again while Live now is open |
+| `companion_read_only` | The phone sent something other than `token_refresh`, Help me now or a chip | no | Nothing: the phone only shows the session |
+| `companion_actions_off` | The phone pressed Help me now or a chip while the desktop has them off | no | Hide the buttons (`companion_actions`) |
+| `companion_desktop_away` | The phone pressed while the desktop is reconnecting | yes | "Try again in a moment" |
+
+## The phone's view (since 1.10.4, V23-33)
+
+"Show on my phone": a calm second screen with larger text, next to the laptop. The person's signed-in phone follows
+their running session on the same address, `wss://<relay host>/v1/assist`, with a **companion token**: the session's
+`sid`, the same `sub` and `ws` as the session's own token, and `role: "companion"`. The server mints it for a device
+of the same person in the session's workspace (no QR code, no code on screen); the relay ignores its plan and budget
+claims. The token is checked like any other, then:
+
+- **Only a running session, the person's own.** The session must be running on this relay (else `409` /
+  `session_not_live`, close `4404`), the same user and the same workspace (else `403` / `wrong_session`, close
+  `4403`). A companion token never starts a session, never takes one over and never counts as the session's token:
+  its `iat` is not compared with the session's, and as the desktop's `token_refresh` it is refused.
+- **Only when offered.** Until the desktop sends `companion_offer`: `error companion_not_offered` (`fatal`, `retry:
+  true`), close `4404`. The phone tries again later (while "Live now" is open).
+- **One phone at a time.** A newer phone takes over; the earlier one is closed with `4409`.
+
+The phone's first message is `companion_ready`:
+
+```json
+{"type": "companion_ready", "seq": 1, "protocol": 1, "session_id": "01JS…", "mode": "balanced", "practice": false,
+ "actions": true, "rewrites": ["regenerate", "shorter", "detailed", "formal", "simpler", "humanize", "translate"],
+ "key_words": "plain", "expires_at": "2026-11-16T09:15:00+00:00"}
+```
+
+`actions`: it may press Help me now and the chips; `rewrites`: the chips the card has (as `ready.rewrites`);
+`key_words`: `marked` when the desktop takes key words marked `⟦like this⟧` (the phone gets the same words: it
+tints or strips the marks), else `plain`; `expires_at`: the phone's own token. A phone that joins mid-call gets the
+card as it is right after it: the latest answer's `suggestion_start`, one `token` with its words so far (screen help:
+one `say_delta` with its Say sentences so far, `reset: false`, and its `screen_answer`), its `suggestion_end` once it
+has one, and the `better_ready` offered for it. An answer that ended in a SKIP or an error leaves the card empty; one
+that took another's place (`replaces`) and didn't finish leaves the one it replaced.
+
+Then the phone gets the card's events in the same moment the desktop does (the relay sends both together, so the
+first words reach the phone with no extra wait): `suggestion_start`, `token`, `suggestion_end`, `skip`,
+`better_ready`, `new_question`, `upgrade_hint`, `notice`, `mode_changed`, `say_delta`, `screen_answer`, and in
+Practice `practice_question`, `practice_done`, `practice_feedback`, `practice_english`; and an `error` that ends a
+suggestion (with its `suggestion_id`, `in_reply_to: null`). Never `ready`, the desktop's own errors or replies, its
+`token_refreshed`, or `thinking`. Never screen help's `edits` either: their find and replace text comes from the
+person's own project files, and only the desktop can apply them (the phone's `screen_answer` has no `edits`).
+
+A phone that falls too far behind (512 messages waiting for its socket) is let go: the desktop hears `companion`
+`connected: false`, and the relay closes the phone's socket within about 2 seconds, with whatever close it could still
+send or none. The desktop's words never wait for the phone. The phone reconnects (and gets the card as it is).
+
+What the phone may send:
+
+- `token_refresh` with its next companion token (the same person and session) before `expires_at`: `token_refreshed`
+  to the phone. Without one, at its expiry: `error token_expired` (`fatal`), close `4401`; it joins again with a new
+  token. The session's own token, clock and budget are untouched either way.
+- While `actions` is on: `help_now`, the rewrites (`regenerate`, `shorter`, `formal`, `detailed`, `humanize`,
+  `deeper`, `simpler`, `translate`) and `go_deeper`, exactly as from the desktop: the same rules, limits and charges,
+  the answer on both screens. Off: `error companion_actions_off`. While the desktop is reconnecting:
+  `error companion_desktop_away` (`retry: true`). An error about the phone's press goes to the phone only.
+- Nothing else: audio and its turns, `context_update`, `screen_help`, `me_speaking`, `cancel`, the practice messages
+  and `companion_offer` get `error companion_read_only` (the connection stays). The phone never adds context, a
+  picture or a word of transcript.
+
+`companion_actions` (`{"type": "companion_actions", "seq": 9, "allowed": false}`) tells the phone the desktop changed
+`allow_companion_actions`. `companion_end` (`{"type": "companion_end", "seq": 30, "reason": "session_ended"}`, or
+`"stopped"` when the desktop turned the phone's view off) comes before close `4410`: the view closes; the phone
+doesn't reconnect. A desktop that drops for a moment doesn't end it: the phone's view waits out the resume grace with
+the session. A relay restart closes the phone with `1012`, as the desktop.
+
+**Cost.** The phone starts no model call and writes no usage of its own; it adds no assist time (the clock runs only
+while the desktop is connected). Its presses are the person's own, charged as the desktop's.
 
 ## When suggestions start
 
@@ -961,8 +1053,10 @@ left without those holds, so it never moves for a call in flight.
 | `1012` | The relay is restarting: reconnect (the session resumes on the same relay, or starts fresh after a restart) |
 | `4401` | The token expired (after `error token_expired`), a failed first-message `auth`, or an older token that raced a refresh |
 | `4403` | The session belongs to someone else |
+| `4404` | The phone's view (since 1.10.4): its session isn't running here, or isn't offered to the phone yet |
 | `4408` | Nothing received for 60 s |
-| `4409` | Replaced by a newer connection for the same session: don't reconnect |
+| `4409` | Replaced by a newer connection for the same session (or a newer phone): don't reconnect |
+| `4410` | The phone's view closed (after `companion_end`): don't reconnect |
 
 The relay never sends `1000` itself.
 
@@ -970,5 +1064,4 @@ The relay never sends `1000` itself.
 
 1. **First render:** the plan's telemetry includes "first render", which only the app knows. Report it with the
    batched turns to the server, or add `rendered {"suggestion_id", "first_render_ms"}` (app → relay)?
-2. **Second screen (L6):** a linked phone is a second connection to the same session that only receives. That needs
-   a viewer role in the token, since today a second connection takes over (`4409`).
+2. **Second screen (L6):** done in 1.10.4 ("The phone's view": `role: "companion"`).

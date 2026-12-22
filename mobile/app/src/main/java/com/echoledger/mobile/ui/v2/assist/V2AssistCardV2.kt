@@ -95,6 +95,10 @@ import kotlinx.coroutines.delay
  * question" or "Better answer ready" with Show (the answer being read is never swapped), and the plan's one line from
  * [HintCodes] (a Go deeper on Free says what it needs, with See plans and Keep fast answers), in captions-only too.
  * TalkBack says "New answer" and the answer once it is finished ([CardV2Speech]); focus on it reads only the answer.
+ *
+ * Screen help (V23-28, behind `ca_screen_help`): ⋯ turns it on for this call (the first time, its sheet first); then
+ * [ScreenHelpPanel] sits under the chips, and the recording notice says it can read what's shared on screen. After the
+ * call, its answers stay with Copy all ([ScreenHelpAfterCall]) until the card is closed.
  */
 @Composable
 fun V2AssistCardV2(
@@ -119,7 +123,11 @@ fun V2AssistCardV2(
     /** Keep fast answers on the plan's line: it goes (the host also puts it away after its time). */
     onHintSeen: () -> Unit = {},
     /** See plans on the plan's line: the app's Plan page. */
-    onSeePlans: () -> Unit = {}
+    onSeePlans: () -> Unit = {},
+    /** Screen help (V23-28, `ca_screen_help`): null while its flag is off, and then nothing of it shows. */
+    screenHelp: ScreenHelpUi? = null,
+    /** Screen help on or off for this call, from ⋯. */
+    onScreenHelpSwitch: () -> Unit = {}
 ) {
     CompositionLocalProvider(LocalEchoV2Colors provides EchoV2Colors.Dark) {
         CardV2Body(
@@ -136,7 +144,7 @@ fun V2AssistCardV2(
             share,
             firstUse,
             onHelpSeen,
-            CardV2Calls(onMeetingType, onShowWaiting, onHintSeen, onSeePlans)
+            CardV2Calls(onMeetingType, onShowWaiting, onHintSeen, onSeePlans, screenHelp, onScreenHelpSwitch)
         )
     }
 }
@@ -146,7 +154,9 @@ private class CardV2Calls(
     val onMeetingType: (MeetingType) -> Unit,
     val onShowWaiting: () -> Unit,
     val onHintSeen: () -> Unit,
-    val onSeePlans: () -> Unit
+    val onSeePlans: () -> Unit,
+    val screenHelp: ScreenHelpUi? = null,
+    val onScreenHelpSwitch: () -> Unit = {}
 )
 
 @Composable
@@ -190,7 +200,7 @@ private fun CardV2Body(
     val s = state.shown
     val writing = s?.status == SuggestionStatus.Streaming
     val hasAnswer = s != null && s.text.isNotBlank() && !writing && state.rewriteOpen(pendingAt)
-    val chips = CardV2.chipsShown(state.rewrites, state.controls)
+    val chips = CardV2.chipsShown(state.rewrites, state.controls, state.upgradeHint)
     val older = state.suggestions.filter { it.id != state.shownId && it.text.isNotBlank() && it.status == SuggestionStatus.Done }.reversed()
     val send = { kind: SendKind ->
         if (kind.rewrite) pendingAt = state.replies
@@ -222,7 +232,9 @@ private fun CardV2Body(
                 onHint,
                 hasAnswer,
                 share,
-                calls.onMeetingType
+                calls.onMeetingType,
+                calls.screenHelp?.looks?.on,
+                calls.onScreenHelpSwitch
             )
             // A one-click start asks what kind of call it is until the first answer, once; then ⋯ keeps the question.
             val asking = state.oneClick && !state.typeAsked && !state.ended && !state.captionsOnly
@@ -235,7 +247,7 @@ private fun CardV2Body(
                     .then(if (asking) Modifier else Modifier.heightIn(min = roomDp))
             ) {
                 if (asking) {
-                    TypeChooser(state.meetingType, calls.onMeetingType, onCopyConsent)
+                    TypeChooser(state.meetingType, calls.onMeetingType, onCopyConsent, screenOn = calls.screenHelp?.looks?.on == true)
                 }
                 val large = com.echoledger.mobile.ui.v2.theme.largeText()
                 Column(
@@ -404,7 +416,11 @@ private fun CardV2Body(
                 ) {
                     lines.forEach { Text(stringResource(it), style = EchoV2.type.meta, color = c.textSecondary) }
                 }
+                // Screen help under the chips (V23-28): only while it is on for this call (or its first-time sheet shows).
+                calls.screenHelp?.let { ScreenHelpPanel(it, closeReport) }
             }
+            // After the call: this call's screen help answers, with Copy all, until the card is closed.
+            if (state.ended) calls.screenHelp?.let { ScreenHelpAfterCall(state.screen.finished, it.actions) }
             if (share != null) {
                 ShareCaptureLine(
                     share.hidden,
@@ -431,7 +447,10 @@ private fun Header(
     onHint: (HintLevel) -> Unit,
     hasAnswer: Boolean,
     share: ShareCapture?,
-    onMeetingType: (MeetingType) -> Unit
+    onMeetingType: (MeetingType) -> Unit,
+    /** Screen help's switch for this call; null while its flag is off. */
+    screenOn: Boolean? = null,
+    onScreenHelpSwitch: () -> Unit = {}
 ) {
     val c = EchoV2.colors
     var menu by remember { mutableStateOf<String?>(null) }
@@ -536,6 +555,14 @@ private fun Header(
                             onClick = { pick(onCopyAnswer) }
                         )
                         DropdownMenuItem(text = { Text(stringResource(R.string.cv2_copy_notice)) }, onClick = { pick(onCopyConsent) })
+                        // Screen help for this call: off by default, on only when the person turns it on (V23-28).
+                        if (screenOn != null && live) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(if (screenOn) R.string.sh_menu_on else R.string.sh_menu_off)) },
+                                onClick = { pick(onScreenHelpSwitch) },
+                                modifier = Modifier.testTag(CARD_V2_SCREEN_SWITCH_TAG).semantics { selected = screenOn }
+                            )
+                        }
                         // Information only: never a button. The phone never names a model's maker (P-001).
                         val minutes = state.secondsLeft?.let { (it / 60).toInt() }
                         if (minutes != null) HorizontalDivider()
@@ -561,10 +588,11 @@ private fun Header(
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun CardChip(
+internal fun CardChip(
     words: String,
     enabled: Boolean,
-    onLongClick: () -> Unit,
+    /** Shows the chip's line; null for a chip with none (TalkBack then offers no "Show what it does"). */
+    onLongClick: (() -> Unit)?,
     primary: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
@@ -587,7 +615,7 @@ private fun CardChip(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = if (enabled) LocalIndication.current else null,
                 role = Role.Button,
-                onLongClickLabel = stringResource(R.string.cv2_show_help),
+                onLongClickLabel = if (onLongClick != null) stringResource(R.string.cv2_show_help) else null,
                 onLongClick = onLongClick,
                 onClick = { if (enabled) onClick() }
             )
@@ -613,7 +641,7 @@ private fun CardChip(
  * the recording notice to say, with Copy; Interview has no line (D9).
  */
 @Composable
-private fun TypeChooser(chosen: MeetingType?, onPick: (MeetingType) -> Unit, onCopyConsent: () -> Unit) {
+private fun TypeChooser(chosen: MeetingType?, onPick: (MeetingType) -> Unit, onCopyConsent: () -> Unit, screenOn: Boolean = false) {
     val c = EchoV2.colors
     val label = stringResource(R.string.cv2_type_label)
     Column(
@@ -661,7 +689,8 @@ private fun TypeChooser(chosen: MeetingType?, onPick: (MeetingType) -> Unit, onC
             // screen its "?" stays at the end of the last line.
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Text(
-                    stringResource(R.string.v2_assist_consent),
+                    // While screen help is on, the notice also says it can read what's shared on screen (V23-28).
+                    com.echoledger.mobile.assist.ScreenHelp.consentLine(stringResource(R.string.v2_assist_consent), screenOn),
                     style = EchoV2.type.metaLatin.copy(textDirection = TextDirection.Ltr),
                     color = c.textPrimary,
                     textAlign = TextAlign.Left,
@@ -848,6 +877,9 @@ object CardV2 {
     /** The kind of call last picked on the card (a one-click start begins with it). */
     const val LAST_TYPE = "last_meeting_type"
 
+    /** Screen help's first-time sheet was answered with Turn on on this phone (V23-28): it never shows again. */
+    const val SCREEN_INTRO = "screen_help_intro"
+
     /** Card v2's three styles, as the relay names them: Professional is the full answer. */
     val STYLES: List<Pair<HintLevel, Int>> = listOf(
         HintLevel.Natural to R.string.cv2_style_natural,
@@ -867,8 +899,10 @@ object CardV2 {
      * Which of the three chips the relay takes: the ones its `ready.rewrites` lists; from an older relay, Shorter, and
      * More detail with the answer controls (1.9.0-s). Go deeper only when listed.
      */
-    fun chipsShown(rewrites: List<String>?, controls: Boolean): Chips = if (rewrites != null) {
-        Chips("shorter" in rewrites, "detailed" in rewrites, "deeper" in rewrites)
+    fun chipsShown(rewrites: List<String>?, controls: Boolean, upgradeHint: Boolean = false): Chips = if (rewrites != null) {
+        // A relay of 1.10.1 lists no Go deeper on Free: a card that shows the upgrade line keeps it, and its press brings
+        // that line (CA-A10: Go deeper on Free is the upgrade line).
+        Chips("shorter" in rewrites, "detailed" in rewrites, "deeper" in rewrites || upgradeHint)
     } else {
         Chips(shorter = true, detailed = controls, deeper = false)
     }
@@ -923,3 +957,4 @@ const val CARD_V2_TYPE_TAG = "assist-card-v2-type"
 const val CARD_V2_CONSENT_TAG = "assist-card-v2-consent"
 const val CARD_V2_WAITING_TAG = "assist-card-v2-waiting"
 const val CARD_V2_PLAN_TAG = "assist-card-v2-plan"
+const val CARD_V2_SCREEN_SWITCH_TAG = "assist-card-v2-screen-switch"

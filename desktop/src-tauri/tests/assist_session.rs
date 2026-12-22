@@ -185,5 +185,5 @@ async fn a_started_session_connects_to_the_relay_it_was_given() {
     }
     let first = events.lock().unwrap()[0].clone();
     assert_eq!(first, AssistEvent::Ended(EndReason::Insecure));
-    assert_eq!(session::end_sentence(&EndReason::Insecure), Some("Live Assist could not make a secure connection."));
+    assert_eq!(session::end_sentence(&EndReason::Insecure).as_deref(), Some("Live Assist could not make a secure connection."));
 }

@@ -17,8 +17,10 @@ use App\Services\FinalTranscriptCoordinator;
 use App\Services\SettingsRepository;
 use App\Stt\Data\NormalizedTranscript;
 use App\Stt\Drivers\AssemblyAiDriver;
+use App\Stt\SonioxFallback;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 
 /**
  * Writes the usage ledger (docs/API.md "Usage and monthly limit"): streaming periods reported by devices and final
@@ -62,7 +64,7 @@ final class UsageLedger
      * Stores one streaming report, idempotent on (owner, report_id): a repeat returns the stored row unchanged. Since v1.5
      * it counts only for streaming the device was granted (StreamingGrants): past that, with what was left, down to 0.
      *
-     * A [$practice]'s speech (PracticeSpeech::report, since 2.0.0-aw) is priced as dictation on one channel and kept as
+     * A [$practice]'s speech (PracticeSpeech::report, since 2.0.0-ax) is priced as dictation on one channel and kept as
      * use case `practice` in the practice's workspace, with its time but no billed minutes: its cost comes off the
      * Practice budget (and counts in the server's monthly spend), never the person's transcription minutes.
      *
@@ -93,7 +95,7 @@ final class UsageLedger
                     'capture_session_id' => $sessionId,
                     'source' => UsageLedgerEntry::SOURCE_DEVICE,
                     ...$priced,
-                    'model' => self::grantedStreamingModel($provider, $sessionId) ?? $this->streamingModel($provider),
+                    'model' => self::grantedStreamingModel($provider, $sessionId) ?? $this->streamingModel($provider, $useCase),
                     'occurred_at' => $this->clampedEnd($data['ended_at'] ?? null),
                 ];
             },
@@ -197,18 +199,32 @@ final class UsageLedger
      */
     public function recordVoiceNote(int $userId, int $workspaceId, ?string $deviceId, string $itemId, SttProviderKey $provider, int $durationMs, int $billedMs): ?UsageLedgerEntry
     {
+        return $this->recordPrepVoice($userId, $workspaceId, $deviceId, 'prep-voice/'.$itemId, 'prep-voice', $provider, $billedMs);
+    }
+
+    /**
+     * Words spoken into a field of Get ready (POST /api/assist/preps/{id}/voice-words): heard as a voice note
+     * and counted as one, `prep-voice-words/{ulid}` (nothing else is kept to name it by), use case `voice_note`.
+     */
+    public function recordVoiceWords(int $userId, int $workspaceId, ?string $deviceId, SttProviderKey $provider, int $billedMs): ?UsageLedgerEntry
+    {
+        return $this->recordPrepVoice($userId, $workspaceId, $deviceId, 'prep-voice-words/'.Str::ulid(), 'prep-voice-words', $provider, $billedMs);
+    }
+
+    private function recordPrepVoice(int $userId, int $workspaceId, ?string $deviceId, string $reportId, string $model, SttProviderKey $provider, int $billedMs): ?UsageLedgerEntry
+    {
         if ($billedMs <= 0) {
             return null;
         }
 
         return UsageLedgerEntry::query()->firstOrCreate(
-            ['user_id' => $userId, 'report_id' => 'prep-voice/'.$itemId],
+            ['user_id' => $userId, 'report_id' => $reportId],
             [
                 'workspace_id' => $workspaceId,
                 'device_id' => $deviceId,
                 'source' => UsageLedgerEntry::SOURCE_SERVER,
                 ...$this->pricing($provider, SttUseCase::VoiceNote, $billedMs, 1),
-                'model' => 'prep-voice',
+                'model' => $model,
                 'occurred_at' => now(),
             ],
         );
@@ -280,11 +296,14 @@ final class UsageLedger
     }
 
     /** The streaming model configured when the report arrived (informational), when no grant of the recording says. */
-    private function streamingModel(SttProviderKey $provider): ?string
+    private function streamingModel(SttProviderKey $provider, SttUseCase $useCase): ?string
     {
         $model = match ($provider) {
             SttProviderKey::AssemblyAi => AssemblyAiDriver::storedStreamingModel($this->settings->get('assemblyai.streaming_model')),
             SttProviderKey::ElevenLabs => $this->settings->get('elevenlabs.realtime_model_id'),
+            // Live Translate's own model; live captions and dictation stream from Soniox only as CA-A9's fallback.
+            SttProviderKey::Soniox => in_array($useCase, [SttUseCase::GameTranslate, SttUseCase::WatchTranslate], true)
+                ? $this->settings->get('live_translate.model') : SonioxFallback::model(),
             default => null,
         };
 
