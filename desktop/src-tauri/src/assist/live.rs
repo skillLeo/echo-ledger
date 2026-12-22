@@ -236,6 +236,36 @@ pub fn takes_practice_kinds(features: Option<&[String]>) -> bool {
     features.is_some_and(|f| f.iter().any(|x| x == "prep") && f.iter().any(|x| x == "practice_feedback"))
 }
 
+/// Show on my phone's flag (V23-33): the card's ⋯ menu offers it, and Settings has Let my phone press Help me now.
+pub const PHONE_FLAG: &str = "ca_phone_view";
+
+/// The relay takes Show on my phone (pure, 1.10.4): its `ready.features` lists `companion`.
+pub fn takes_companion(features: Option<&[String]>) -> bool {
+    features.is_some_and(|f| f.iter().any(|x| x == "companion"))
+}
+
+/// Show on my phone pressed on the card (pure): the offer, or its end (`on: false`), with Let my phone press Help me
+/// now as set; none to a relay that doesn't take it. What the person chose is kept for a relay that loses it.
+pub fn phone_offer(phone: &mut super::Phone, on: bool, allow: bool) -> Option<ClientMessage> {
+    if !phone.takes {
+        return None;
+    }
+    phone.on = on;
+    Some(ClientMessage::CompanionOffer { on, allow_companion_actions: allow })
+}
+
+/// The offer said again (pure), with Let my phone press Help me now as it is now: only while the session is offered
+/// to the phone, on a relay that takes it.
+pub fn phone_offer_again(phone: super::Phone, allow: bool) -> Option<ClientMessage> {
+    (phone.takes && phone.on).then_some(ClientMessage::CompanionOffer { on: true, allow_companion_actions: allow })
+}
+
+/// The offer a `ready` sends again (pure): a relay that restarted (`resumed: false`) lost it with the session; one that
+/// resumed keeps it.
+pub fn phone_offer_on_ready(phone: super::Phone, resumed: bool, allow: bool) -> Option<ClientMessage> {
+    if resumed { None } else { phone_offer_again(phone, allow) }
+}
+
 /// A practice's settings for a relay that takes the beginner practice (pure): its level when chosen, the window's
 /// language for the feedback's own words (`en` or `ur`), and language help on (Urdu, unless the prep chose Roman Urdu
 /// or Arabic), so a hint carries the line that explains the question for Explain in Urdu (never the answer).
@@ -1085,6 +1115,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
         practice_count: 0,
         started: Instant::now(),
         prepared: practice_prepared(prepared_context(prep.as_ref()), chosen, from.question.and_then(|n| prepared_question_at(prep.as_ref(), n)).as_deref()).map(Box::new),
+        phone: super::Phone::default(),
         settings,
     });
     // A session started: this month's minutes are not used (a used month noted earlier was the plan before a change).
@@ -1701,8 +1732,16 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
                 let me_speaking = ready.features.as_ref().is_some_and(|f| f.iter().any(|x| x == "me_speaking"));
                 let practice_kinds = takes_practice_kinds(ready.features.as_deref());
                 let window_language = crate::words::language();
+                let takes_phone = takes_companion(ready.features.as_deref());
+                let phone_actions = state.settings().assist_phone_actions;
                 state.assist.with(id, |r| {
                     r.turns.me_speaking = me_speaking;
+                    // V23-33: a relay that restarted lost Show on my phone with the session; it hears it again, after
+                    // the context the connection sent again first.
+                    r.phone.takes = takes_phone;
+                    if let Some(offer) = phone_offer_on_ready(r.phone, ready.resumed, phone_actions) {
+                        r.handle.send(offer);
+                    }
                     r.ready = true;
                     r.rewrites = ready.rewrites.clone();
                     r.help_queued = false;
@@ -2060,6 +2099,35 @@ pub fn practice(app: &AppHandle, kind: &str, question_id: Option<String>, level:
             Ok(())
         })
         .ok_or_else(|| AppError::msg(crate::words::named(NOT_RUNNING)))?
+}
+
+/// Show on my phone, from the card's ⋯ menu (V23-33, behind `ca_phone_view`): the running session offered to the
+/// person's phone (`on`), with Let my phone press Help me now as set, or the phone's view closed. Only to a relay whose
+/// `ready` listed `companion`; the relay answers `companion`, which the card shows.
+pub fn phone_view(app: &AppHandle, on: bool) -> AppResult<()> {
+    let cannot = || AppError::msg(crate::words::named(CANT_DO));
+    let state = app.state::<crate::AppState>();
+    if !crate::ui_flags::cached(&state).is_on(PHONE_FLAG) {
+        return Err(cannot());
+    }
+    let allow = state.settings().assist_phone_actions;
+    state
+        .assist
+        .with_current(|r| {
+            r.handle.send(phone_offer(&mut r.phone, on, allow).ok_or_else(cannot)?);
+            Ok(())
+        })
+        .ok_or_else(|| AppError::msg(crate::words::named(NOT_RUNNING)))?
+}
+
+/// Let my phone press Help me now changed in Settings (V23-33): a phone that follows the running session hears it at
+/// once (the relay tells it `companion_actions`).
+pub fn phone_actions_changed(app: &AppHandle, allow: bool) {
+    app.state::<crate::AppState>().assist.with_current(|r| {
+        if let Some(offer) = phone_offer_again(r.phone, allow) {
+            r.handle.send(offer);
+        }
+    });
 }
 
 /// The longest the read-aloud voice holds a practice's microphone: a card that never says the voice stopped (its window
@@ -2952,6 +3020,47 @@ mod tests {
         let check = start.find("if practice && state.capture.info().is_some() {\n        end_practice(app);").expect("checked again");
         assert!(check < start.find("state.stream.want(app, if practice").unwrap());
         assert!(start.find("state.assist.begin(Running {").unwrap() < check, "registered first: a recording's start meanwhile finds it");
+    }
+
+    #[test]
+    fn show_on_my_phone_goes_only_to_a_relay_that_takes_it_and_is_said_again_when_lost_or_changed() {
+        use super::super::Phone;
+        let features = |list: &[&str]| list.iter().map(|f| f.to_string()).collect::<Vec<_>>();
+        assert!(takes_companion(Some(&features(&["me_speaking", "companion"]))));
+        assert!(!takes_companion(Some(&features(&["prep"]))));
+        assert!(!takes_companion(None), "an older relay");
+        let offer = |on, allow| Some(ClientMessage::CompanionOffer { on, allow_companion_actions: allow });
+        // Pressed on the card: the offer with the setting, kept; turned off, the phone's view closes.
+        let mut phone = Phone { takes: true, on: false };
+        assert_eq!(phone_offer(&mut phone, true, true), offer(true, true));
+        assert!(phone.on);
+        assert_eq!(phone_offer(&mut phone, false, false), offer(false, false));
+        assert!(!phone.on);
+        // Never to a relay that doesn't take it (nothing is kept either).
+        let mut older = Phone::default();
+        assert_eq!(phone_offer(&mut older, true, true), None);
+        assert_eq!(older, Phone::default());
+        // Let my phone press Help me now changed: said again only while offered.
+        assert_eq!(phone_offer_again(Phone { takes: true, on: true }, false), offer(true, false));
+        assert_eq!(phone_offer_again(Phone { takes: true, on: false }, false), None);
+        assert_eq!(phone_offer_again(Phone { takes: false, on: true }, false), None);
+        // A relay that restarted (`resumed: false`) lost it; one that resumed keeps it.
+        let offered = Phone { takes: true, on: true };
+        assert_eq!(phone_offer_on_ready(offered, false, true), offer(true, true));
+        assert_eq!(phone_offer_on_ready(offered, true, true), None);
+        assert_eq!(phone_offer_on_ready(Phone { takes: true, on: false }, false, true), None, "the first ready of a session: nothing offered yet");
+        // The ready reads the relay's features and the setting before it takes the session's lock.
+        let live = include_str!("live.rs");
+        let ready = &live[live.find("let takes_phone = takes_companion(ready.features.as_deref());").unwrap()..];
+        assert!(ready.find("let phone_actions = state.settings().assist_phone_actions;").unwrap() < ready.find("state.assist.with(id, |r| {").unwrap());
+        assert!(ready.contains("if let Some(offer) = phone_offer_on_ready(r.phone, ready.resumed, phone_actions) {"));
+        let view = &live[live.find("pub fn phone_view(app: &AppHandle, on: bool)").unwrap()..];
+        assert!(view.find("is_on(PHONE_FLAG)").unwrap() < view.find("r.handle.send(").unwrap(), "behind ca_phone_view");
+        assert_eq!(PHONE_FLAG, "ca_phone_view");
+        assert!(crate::ui_flags::KNOWN.contains(&PHONE_FLAG));
+        let commands = include_str!("../commands.rs");
+        assert!(commands.contains("if before.assist_phone_actions != updated.assist_phone_actions {\n        crate::assist::live::phone_actions_changed(&app, updated.assist_phone_actions);"));
+        assert!(crate::settings::Settings::default().assist_phone_actions, "on by default");
     }
 
     #[test]

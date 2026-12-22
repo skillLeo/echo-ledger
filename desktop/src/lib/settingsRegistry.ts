@@ -43,6 +43,8 @@ export interface SettingRequires {
   privacyV2?: boolean;
   /** Only with ca_screen_help (the Call Assistant's screen help, and its keys during calls). */
   screenHelp?: boolean;
+  /** Only with ca_phone_view (V23-33: Show on my phone, and Let my phone press Help me now). */
+  phoneView?: boolean;
 }
 
 export interface SettingEntry {
@@ -245,9 +247,10 @@ export const SETTINGS: readonly SettingEntry[] = [
   // ---- App ----------------------------------------------------------------------------------------------------------
   // Screen-share privacy (since v1.8.1; it replaces Captions › "Show during screen share").
   // V23-18: the Call Assistant's screen help, with ca_screen_help. The switch and Looks at stay on this computer
-  // (call_prefs::DEVICE_ONLY); Apps never captured is screen moments' own list.
-  { id: "assistant", title: "Call Assistant", page: null, root: "App", kind: "page", requires: { screenHelp: true },
-    keywords: ["live assist", "assistant", "screen help", "look at screen"], ru: ["assistant", "screen help"], ur: ["اسسٹنٹ", "اسکرین مدد"] },
+  // (call_prefs::DEVICE_ONLY); Apps never captured is screen moments' own list. V23-33: Show on my phone's switch, with
+  // ca_phone_view. The page is there with either (settingsAvailability).
+  { id: "assistant", title: "Call Assistant", page: null, root: "App", kind: "page",
+    keywords: ["live assist", "assistant", "screen help", "look at screen", "show on my phone"], ru: ["assistant", "screen help", "phone"], ur: ["اسسٹنٹ", "اسکرین مدد", "فون"] },
   { id: "assistant.screen_help", title: "Screen help", page: "assistant", kind: "switch", requires: { screenHelp: true },
     description: "Call Assistant looks at a screen only when you press Look at screen. Nothing is kept.",
     keywords: ["look at screen", "explain code", "screen help"], ru: ["screen dekho"], ur: ["اسکرین دیکھیں"] },
@@ -256,6 +259,9 @@ export const SETTINGS: readonly SettingEntry[] = [
     keywords: ["meeting window", "my screen", "which window"] },
   { id: "assistant.excluded", title: "Apps never captured", page: "assistant", kind: "link", requires: { screenHelp: true },
     keywords: ["excluded apps", "password managers", "private apps"] },
+  { id: "assistant.phone_actions", title: "Let my phone press Help me now", page: "assistant", kind: "switch", requires: { phoneView: true },
+    description: "While your phone shows the call, it can press Help me now and the answer's buttons.",
+    keywords: ["show on my phone", "phone", "second screen", "companion"], ru: ["phone", "mobile"], ur: ["فون", "موبائل"] },
   { id: "share_privacy", title: "Screen-share privacy", page: null, root: "App", kind: "page",
     keywords: ["privacy", "screen sharing", "screen share", "hide from screen sharing", "presentation", "private notes", "zoom", "teams", "meet"], ru: ["screen share", "chupao"], ur: ["اسکرین شیئر"] },
   // V23-11 (ca_privacy_v2): the account's switch, which decides the four windows' default during calls only (a call keeps

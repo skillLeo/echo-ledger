@@ -136,6 +136,11 @@ export type CardState = {
   practiceLanguage: string | null;
   /** The prep the session started from (the core's `started`): Practice again starts it again. */
   prepId: string | null;
+  /** The relay takes Show on my phone (V23-33: its `ready` lists `companion`). */
+  phoneTakes: boolean;
+  /** Show on my phone: the session is offered to the phone, and whether the phone follows it now (the relay's
+   * `companion`, or the person's choice until it says); null when not offered. */
+  phone: { offered: boolean; connected: boolean } | null;
 };
 
 export const EMPTY_CARD: CardState = {
@@ -144,7 +149,7 @@ export const EMPTY_CARD: CardState = {
   offer: null, sessionActive: null, pendingStart: null, thinking: { level: "less", waits: null }, practiceQuestion: null, practiceDone: null,
   practiceAsking: false, practiceStuck: false, practiceSpoke: false, practiceEarlier: [], prepId: null,
   practiceKinds: false, practiceAttempt: 1, practicePrepared: false, practiceFeedback: null, practiceEnglish: null, practiceWaiting: null, practiceLog: [],
-  practiceBefore: [], practiceOpening: null, practiceEnglishAttempt: 0, practiceLanguage: null,
+  practiceBefore: [], practiceOpening: null, practiceEnglishAttempt: 0, practiceLanguage: null, phoneTakes: false, phone: null,
 };
 
 /** A thinking level's name, in the window's language. */
@@ -306,8 +311,14 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
         thinking: m.thinking ? { level: m.thinking.level, waits: m.thinking.first_words_ms } : state.thinking,
         model: m.thinking?.model || state.model,
         practiceKinds: m.practice === true && !!m.features?.includes("prep") && !!m.features.includes("practice_feedback"),
+        // Show on my phone (V23-33): only with a relay that takes it (the core says the offer again to one that lost it).
+        phoneTakes: !!m.features?.includes("companion"),
+        phone: m.features?.includes("companion") ? state.phone : null,
       };
     }
+    // Show on my phone: offered or not, and whether the phone follows the session now.
+    case "companion":
+      return { ...state, phone: m.offered ? { offered: true, connected: m.connected === true } : null };
     case "thinking":
       return { ...state, thinking: { level: m.level, waits: m.first_words_ms }, model: m.model || state.model };
     case "session_active": {
@@ -390,9 +401,9 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       const stopped = state.practice ? practiceStoppedBy(m.reason) : null;
       if (stopped) {
         return { ...state, ended: true, starting: false, practiceAsking: false, practiceStuck: false, practiceWaiting: null, practiceQuestion: null,
-          practiceDone: { asked: state.practiceDone?.asked ?? state.practiceLog.length, stopped } };
+          practiceDone: { asked: state.practiceDone?.asked ?? state.practiceLog.length, stopped }, phone: null };
       }
-      return { ...state, ended: true, starting: false, practiceAsking: false };
+      return { ...state, ended: true, starting: false, practiceAsking: false, phone: null };
     }
     // Practice (V23-08): the question takes the card's practice area (and is Them's turn, for the answer's question line).
     case "practice_question": {

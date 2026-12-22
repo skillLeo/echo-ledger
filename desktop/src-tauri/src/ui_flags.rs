@@ -17,7 +17,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 /// The flags this app knows, as the contract names them.
-pub const KNOWN: [&str; 27] = [
+pub const KNOWN: [&str; 28] = [
     "ui_v2.shell",
     "ui_v2.home",
     "ui_v2.library",
@@ -61,6 +61,8 @@ pub const KNOWN: [&str; 27] = [
     "ca_prep_v2",
     // CA-A10 (V23-15/V23-22): Light, Standard and Best, and Call Assistant's rows on the plan sheet.
     "ca_tiers",
+    // V23-33 (API_ASSIST 1.10.4): Show on my phone in the card's ⋯ menu, and Let my phone press Help me now.
+    "ca_phone_view",
 ];
 
 /// The event the window hears when the cached flags change.

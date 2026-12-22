@@ -38,6 +38,7 @@ describe("Settings › Call Assistant (V23-18)", () => {
     expect(settingsAvailability({ ...ctx, screenHelp: true })(findSetting("assistant")!)).toBe(true);
     expect(SETTINGS.filter((e) => e.page === "assistant").map((e) => [e.id, e.title])).toEqual([
       ["assistant.screen_help", "Screen help"], ["assistant.screen_target", "Looks at"], ["assistant.excluded", "Apps never captured"],
+      ["assistant.phone_actions", "Let my phone press Help me now"],
     ]);
     expect(findSetting("assistant.screen_target")!.options!.map((o) => [o.value, o.label, !!o.default])).toEqual([
       ["auto", "Automatic", true], ["meeting", "The meeting window", false], ["mine", "My screen", false], ["ask", "Ask me each call", false],
@@ -93,5 +94,53 @@ describe("Settings › Call Assistant (V23-18)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Apps never captured" }));
     await act(flushAsync);
     expect(await screen.findByRole("heading", { name: "Never capture these apps", level: 1 })).toBeInTheDocument();
+  });
+});
+
+describe("Settings › Call Assistant › Show on my phone (V23-33)", () => {
+  const page = async (over: Partial<Settings>, flags: { screenHelp?: boolean; phoneView?: boolean }) => {
+    respond("get_settings", makeSettings(over));
+    respondWith("update_settings", ({ patch }) => makeSettings({ ...over, ...(patch as Partial<Settings>) }));
+    const available = settingsAvailability({ platform: "macos", account: null, entitlements: null, role: "owner", ...flags });
+    render(<div className="el-root"><SettingsPagesV2 section={{ id: "assistant", seq: 1 }} onHome={vi.fn()} run={run} status={makeStatus()} onUnpaired={vi.fn()} available={available} /></div>);
+    await act(flushAsync);
+  };
+  beforeEach(() => {
+    localStorage.clear();
+    resetTauriMock();
+  });
+  afterEach(() => cleanup());
+
+  it("the page is there with ca_phone_view alone, its switch with it only", () => {
+    const ctx = { platform: "windows" as const, account: null, entitlements: null, role: "owner" as const };
+    expect(settingsAvailability({ ...ctx, phoneView: true })(findSetting("assistant")!)).toBe(true);
+    expect(settingsAvailability({ ...ctx, phoneView: true })(findSetting("assistant.phone_actions")!)).toBe(true);
+    expect(settingsAvailability({ ...ctx, phoneView: true })(findSetting("assistant.screen_help")!)).toBe(false);
+    expect(settingsAvailability({ ...ctx, screenHelp: true })(findSetting("assistant.phone_actions")!)).toBe(false);
+    expect(findSetting("assistant.phone_actions")!.kind).toBe("switch");
+  });
+
+  it("on by default; turned off, it is saved (the core tells a phone that follows the call)", async () => {
+    await page({}, { phoneView: true });
+    expect(screen.queryByRole("switch", { name: "Screen help" }), "screen help's group only with ca_screen_help").toBeNull();
+    const toggle = screen.getByRole("switch", { name: "Let my phone press Help me now" });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText("While your phone shows the call, it can press Help me now and the answer's buttons.")).toBeInTheDocument();
+    expect(screen.getByText("During a call, choose Show on my phone in the card's More menu.")).toBeInTheDocument();
+    fireEvent.click(toggle);
+    await act(flushAsync);
+    expect(callsOf("update_settings").at(-1)).toEqual({ patch: { assistPhoneActions: false } });
+    expect(screen.getByRole("switch", { name: "Let my phone press Help me now" })).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("with both flags, screen help first and then the phone; without ca_phone_view, no phone", async () => {
+    await page({ assistPhoneActions: false }, { screenHelp: true, phoneView: true });
+    const help = screen.getByRole("switch", { name: "Screen help" });
+    const phone = screen.getByRole("switch", { name: "Let my phone press Help me now" });
+    expect(screen.getAllByRole("switch")).toEqual([help, phone]);
+    expect(phone).toHaveAttribute("aria-checked", "false");
+    cleanup();
+    await page({}, { screenHelp: true });
+    expect(screen.queryByRole("switch", { name: "Let my phone press Help me now" })).toBeNull();
   });
 });

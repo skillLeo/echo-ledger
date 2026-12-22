@@ -15,6 +15,7 @@ import { Button, Icons, Progress, Segmented } from "../components";
 import { AnswerFeedback } from "../ask/AnswerFeedback";
 import { CONSENT_LINE, THINKING_LEVELS, type AssistMode, type HintLevel, type SendKind, type Thinking } from "./adapter";
 import { PracticeArea, PracticeHold } from "./PracticeArea";
+import { PhoneLine, phoneMenuWords, type PhoneMenu } from "./phoneView";
 import { boldParts, errorText, modeLabel, modeNote, offerQuestion, parseSuggestion, practiceHolds, sessionActiveWords, shown, thinkingWords, waitWords, type CardState, type ParsedSuggestion } from "./card";
 
 export { CONSENT_LINE } from "./adapter";
@@ -118,7 +119,7 @@ function Bold({ text }: { text: string }) {
   return <>{boldParts(text).map((p, i) => (p.bold ? <strong key={i}>{p.text}</strong> : <span key={i}>{p.text}</span>))}</>;
 }
 
-export function AssistCard({ state, hint, muted, paused = false, badge, offerBadge = false, shareLine, shareNote, frame = null, screenHelp, screenHelpMenu = null, actions, reveal = 0, helpWaiting = false, names = false }: {
+export function AssistCard({ state, hint, muted, paused = false, badge, offerBadge = false, shareLine, shareNote, frame = null, screenHelp, screenHelpMenu = null, phoneMenu = null, actions, reveal = 0, helpWaiting = false, names = false }: {
   state: CardState;
   hint: HintLevel;
   muted: boolean;
@@ -136,6 +137,8 @@ export function AssistCard({ state, hint, muted, paused = false, badge, offerBad
   screenHelp?: ReactNode;
   /** Screen help on or off in More (shown while screen help may be used). */
   screenHelpMenu?: { on: boolean; onToggle: () => void } | null;
+  /** Show on my phone in More (V23-33: `ca_phone_view`, and a relay that takes it). */
+  phoneMenu?: PhoneMenu | null;
   /** The offer before a session shows the toggle too (CA-A4, with ca_privacy_v2). */
   offerBadge?: boolean;
   /** The quiet line at its foot: what screen shares and recordings see of the card now. */
@@ -267,7 +270,7 @@ export function AssistCard({ state, hint, muted, paused = false, badge, offerBad
             <Progress label={t("Assist time left")} value={state.budget.left} max={state.budget.total} valueText={tc(":count minute of assist left this month|:count minutes of assist left this month", minutesLeft)} />
           </span>
         ) : <span className="el-assist__budget" />}
-        {(actions.onResetPlace || screenHelpMenu) && (
+        {(actions.onResetPlace || screenHelpMenu || phoneMenu) && (
           <Button size="sm" variant="quiet" icon={Icons.MoreIcon} aria-label={t("More")} title={t("More")} aria-haspopup="menu" aria-expanded={menuOpen}
             onClick={() => setMenuOpen((open) => !open)} />
         )}
@@ -278,9 +281,10 @@ export function AssistCard({ state, hint, muted, paused = false, badge, offerBad
         <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={state.practice ? t("End practice") : t("Hide the card")}
           title={state.practice ? t("End practice") : undefined} onClick={actions.onHide} />
       </div>
-      {menuOpen && (actions.onResetPlace || screenHelpMenu) && (
+      {menuOpen && (actions.onResetPlace || screenHelpMenu || phoneMenu) && (
         <div className="el-assist__menu" role="menu" aria-label={t("Live Assist")}>
           {screenHelpMenu && <ScreenHelpMenuItem on={screenHelpMenu.on} onToggle={() => { setMenuOpen(false); screenHelpMenu.onToggle(); }} />}
+          {phoneMenu && <Button size="sm" variant="quiet" role="menuitemcheckbox" aria-checked={phoneMenu.on} onClick={() => { setMenuOpen(false); phoneMenu.onToggle(); }}>{phoneMenuWords(phoneMenu.on)}</Button>}
           {actions.onResetPlace && <Button size="sm" variant="quiet" role="menuitem" onClick={() => { setMenuOpen(false); actions.onResetPlace?.(); }}>{t("Reset position")}</Button>}
         </div>
       )}
@@ -297,6 +301,7 @@ export function AssistCard({ state, hint, muted, paused = false, badge, offerBad
           <Button size="sm" variant="quiet" onClick={() => setNoteSeen(true)}>{t("OK")}</Button>
         </div>
       )}
+      {!state.ended && <PhoneLine phone={state.phone} />}
       {note && <p className="el-assist__mode el-caption" role="status">{note}</p>}
       {sessionActive}
       <PracticeArea state={state} actions={{ onNext: () => actions.onPracticeNext?.(), onAgain: () => actions.onPracticeAgain?.(), onClose: actions.onHide }} />

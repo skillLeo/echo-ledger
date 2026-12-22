@@ -115,6 +115,7 @@ pub fn relay_message(message: &ServerMessage, meeting_type: Option<&str>) -> Opt
         ServerMessage::PracticeDone(done) => tagged("practice_done", done),
         ServerMessage::PracticeFeedback(feedback) => tagged("practice_feedback", feedback),
         ServerMessage::PracticeEnglish(english) => tagged("practice_english", english),
+        ServerMessage::Companion(companion) => tagged("companion", companion),
         ServerMessage::TokenRefreshed { .. } | ServerMessage::Unknown => return None,
     })
 }
@@ -235,7 +236,7 @@ impl Card {
     }
 
     /// Keeps a message for later windows. A finished suggestion's tokens become one; past [`MAX_KEPT`] the oldest go
-    /// (the first `ready` stays).
+    /// (the first `ready` stays, and Show on my phone's latest state).
     pub fn record(&mut self, message: &Value) {
         if message["type"] == "suggestion_end"
             && let Some(id) = message["suggestion_id"].as_str()
@@ -266,10 +267,14 @@ impl Card {
         {
             self.thinking = level.to_string();
         }
+        // Show on my phone (V23-33): only the latest state counts, so only it is kept.
+        if message["type"] == "companion" {
+            self.messages.retain(|m| m["type"] != "companion");
+        }
         self.messages.push_back(message.clone());
         while self.messages.len() > MAX_KEPT {
-            let first_is_ready = self.messages.front().is_some_and(|m| m["type"] == "ready");
-            let at = usize::from(first_is_ready);
+            let kept = |at: usize, m: &Value| (at == 0 && m["type"] == "ready") || m["type"] == "companion";
+            let Some(at) = self.messages.iter().enumerate().position(|(at, m)| !kept(at, m)) else { break };
             self.messages.remove(at);
         }
     }
@@ -523,6 +528,9 @@ mod tests {
         assert!(include_str!("card.rs").contains("\"captions_off\" => \"Live captions are off on this server, so Call Assistant can't hear the call.\","));
         assert_eq!(relay_message(&ServerMessage::TokenRefreshed { expires_at: "x".into() }, None), None);
         assert_eq!(relay_message(&ServerMessage::Unknown, None), None);
+        // Show on my phone: the card reads the offer's state for its line.
+        let phone = ServerMessage::Companion(crate::assist::protocol::Companion { offered: true, connected: false });
+        assert_eq!(relay_message(&phone, None), Some(json!({"type": "companion", "offered": true, "connected": false})));
     }
 
     #[test]
@@ -687,6 +695,16 @@ mod tests {
         let snap = card.snapshot(now);
         assert_eq!(snap.messages.len(), MAX_KEPT);
         assert_eq!(snap.messages[0]["type"], "ready", "the first ready stays");
+        // Show on my phone: its latest state alone, kept however long the call goes on.
+        card.record(&json!({"type": "companion", "offered": true, "connected": false}));
+        card.record(&json!({"type": "companion", "offered": true, "connected": true}));
+        for i in 0..(MAX_KEPT + 5) {
+            card.record(&json!({"type": "turn", "turn_id": format!("p-{i}"), "channel": "other", "text": "x", "final": true}));
+        }
+        let snap = card.snapshot(now);
+        let phone: Vec<&Value> = snap.messages.iter().filter(|m| m["type"] == "companion").collect();
+        assert_eq!(phone, [&json!({"type": "companion", "offered": true, "connected": true})]);
+        assert_eq!((snap.messages.len(), snap.messages[0]["type"].as_str()), (MAX_KEPT, Some("ready")));
     }
 
     #[test]

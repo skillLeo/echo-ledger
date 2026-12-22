@@ -857,6 +857,7 @@ pub fn run() {
             commands::assist_practice,
             commands::assist_practice_voice,
             commands::assist_practice_language,
+            commands::assist_phone_view,
             commands::assist_set,
             commands::assist_feedback,
             commands::assist_shown,
