@@ -146,7 +146,8 @@ trait ManagesAccountPages
         return Action::make('changePhoto')->label(fn (): string => Avatars::of($this->account())['avatar_url'] !== null ? __('Change photo…') : __('Add photo…'))
             ->modalHeading(__('Photo'))->modalDescription(__('JPEG, PNG or WebP, up to 5 MB. It is cut to a square and shown beside your name on every device.'))
             ->modalSubmitActionLabel(__('Save'))->modalWidth('md')->color('gray')
-            ->schema([FileUpload::make('photo')->label(__('Picture'))->image()->storeFiles(false)->required()->maxSize(Avatars::MAX_BYTES / 1024)])
+            // The three kinds the server keeps, so the file picker offers only those (a phone hands over a JPEG, not HEIC).
+            ->schema([FileUpload::make('photo')->label(__('Picture'))->image()->acceptedFileTypes(Avatars::TYPES)->storeFiles(false)->required()->maxSize(Avatars::MAX_BYTES / 1024)])
             ->action(function (array $data): void {
                 $file = $data['photo'] ?? null;
                 if (! $file instanceof UploadedFile || ! $this->photoChangeAllowed()) {
@@ -161,6 +162,8 @@ trait ManagesAccountPages
                 }
                 SettingsContext::forget();
                 Notification::make()->title(__('Photo changed'))->success()->send();
+                // The page again, so the rail's avatar and the account menu show the new photo too.
+                $this->redirect(static::settingsUrl('profile'));
             });
     }
 
@@ -201,6 +204,7 @@ trait ManagesAccountPages
                 app(Avatars::class)->remove($this->account());
                 SettingsContext::forget();
                 Notification::make()->title(__('Photo removed'))->success()->send();
+                $this->redirect(static::settingsUrl('profile'));
             });
     }
 
