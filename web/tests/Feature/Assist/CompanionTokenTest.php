@@ -28,8 +28,8 @@ uses(ApiClient::class);
  * phone's refreshes need too, and only to a relay that says it knows the phone's view (409 companion_not_offered).
  */
 
-/** The relay's health report, as a relay of contract 1.10.4 gives it: the phone's view among its features. */
-function companionRelay(array $report = ['contract' => '1.10.4', 'features' => ['companion']]): void
+/** The relay's health report, as a relay of contract 1.10.5 gives it: the phone's view among its features. */
+function companionRelay(array $report = ['contract' => '1.10.5', 'features' => ['companion']]): void
 {
     app(RelayHealth::class)->record(['ok' => true, 'version' => '1.0.2', ...$report]);
 }
@@ -72,7 +72,7 @@ it('gives the person\'s phone a companion token for their running session: same 
         ->and($claims['sid'])->toBe($id)
         ->and($claims['sub'])->toBe((string) $session->user_id)
         ->and($claims['ws'])->toBe((string) $session->workspace_id)
-        // Its own audience: never the session's own token's, which a relay before 1.10.4 would take it for.
+        // Its own audience with the role, both or neither (1.10.5): never the session's own token's audience.
         ->and($claims['iss'])->toBe(RelayToken::ISSUER)->and($claims['aud'])->toBe('assist-relay-companion')->not->toBe(RelayToken::AUDIENCE)
         ->and($claims['exp'] - $claims['iat'])->toBeLessThanOrEqual(900)->toBeGreaterThan(0)
         ->and($response->json('relay.expires_at'))->toBe(now()->setTimestamp($claims['exp'])->toAtomString())
@@ -197,7 +197,7 @@ it('answers 409 companion_not_offered from a relay that does not say it knows th
     [$desktop, $phone, $id] = companionWorld($this->api(...));
     $api = $this->api(Fx::token($phone));
 
-    // A relay before 1.10.4 reports its version only: it would let the phone's token take the session over.
+    // A relay before 1.10.4 reports its version only.
     app(RelayHealth::class)->record(['ok' => true, 'version' => '1.0.2']);
     $api->postJson('/api/assist/companion')->assertStatus(409)->assertJsonPath('code', 'companion_not_offered');
     foreach ([['contract' => '1.10.3'], ['contract' => '1.9.9'], ['features' => ['screen_help']], ['contract' => 'later'], ['features' => 'companion']] as $report) {
@@ -208,21 +208,43 @@ it('answers 409 companion_not_offered from a relay that does not say it knows th
     cache()->flush();
     $api->postJson('/api/assist/companion')->assertStatus(409)->assertJsonPath('code', 'companion_not_offered');
 
-    foreach ([['contract' => '1.10.4'], ['contract' => '1.10.12'], ['contract' => '1.11.0'], ['contract' => '2.0.0'], ['features' => ['screen_help', 'companion']]] as $report) {
+    foreach ([['contract' => '1.10.5'], ['contract' => '1.10.12'], ['contract' => '1.11.0'], ['contract' => '2.0.0'], ['features' => ['screen_help', 'companion']]] as $report) {
         companionRelay($report);
         expect(relayClaims((string) $api->postJson('/api/assist/companion')->assertOk()->json('relay.token'))['role'])->toBe('companion');
     }
     expect(AssistSession::query()->withoutGlobalScopes()->findOrFail($id)->status)->toBe('active');
 });
 
+it('answers 409 companion_not_offered from a relay of contract 1.10.4, which refuses the phone\'s audience at auth', function () {
+    [$desktop, $phone, $id] = companionWorld($this->api(...));
+    $api = $this->api(Fx::token($phone));
+
+    // 1.10.4 knows the phone's view but takes only the session's own audience: the contract it names decides, whatever
+    // its features say.
+    foreach ([['contract' => '1.10.4'], ['contract' => '1.10.4', 'features' => ['companion']]] as $report) {
+        companionRelay($report);
+        $api->postJson('/api/assist/companion')->assertStatus(409)->assertJsonPath('code', 'companion_not_offered');
+    }
+    // Its own health check says the same.
+    cache()->flush();
+    Http::swap(new HttpFactory);
+    Http::fake(['relay.example.com/healthz' => Http::response(['status' => 'ok', 'version' => '0.1.0', 'contract' => '1.10.4', 'features' => ['companion']])]);
+    $api->postJson('/api/assist/companion')->assertStatus(409)->assertJsonPath('code', 'companion_not_offered');
+
+    // From 1.10.5 on, the phone's token is minted.
+    companionRelay(['contract' => '1.10.5', 'features' => ['companion']]);
+    expect(relayClaims((string) $api->postJson('/api/assist/companion')->assertOk()->json('relay.token')))
+        ->toMatchArray(['aud' => 'assist-relay-companion', 'role' => 'companion', 'sid' => $id]);
+});
+
 it('reads the contract and features from the relay\'s own health check when the last report is old', function () {
     [$desktop, $phone] = companionWorld($this->api(...));
     cache()->flush();
     Http::swap(new HttpFactory);
-    Http::fake(['relay.example.com/healthz' => Http::response(['status' => 'ok', 'version' => '1.0.3', 'contract' => '1.10.4', 'features' => ['companion']])]);
+    Http::fake(['relay.example.com/healthz' => Http::response(['status' => 'ok', 'version' => '1.0.3', 'contract' => '1.10.5', 'features' => ['companion']])]);
 
     $this->api(Fx::token($phone))->postJson('/api/assist/companion')->assertOk();
-    expect(app(RelayHealth::class)->recent())->toMatchArray(['ok' => true, 'contract' => '1.10.4', 'features' => ['companion']]);
+    expect(app(RelayHealth::class)->recent())->toMatchArray(['ok' => true, 'contract' => '1.10.5', 'features' => ['companion']]);
 });
 
 it('answers 409 companion_not_offered for a session on HTTP mode, which has no relay to follow', function () {

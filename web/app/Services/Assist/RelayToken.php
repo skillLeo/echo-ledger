@@ -28,8 +28,9 @@ final class RelayToken
     public const ROLE_COMPANION = 'companion';
 
     /**
-     * A phone token's own audience (1.10.5): a relay of 1.10.4 or later takes it for the companion role only, and an
-     * older relay refuses it outright, so it can never stand for the session's own token.
+     * A phone token's own audience (1.10.5), always with ROLE_COMPANION: a relay of 1.10.5 or later takes the two only
+     * together, and an older relay (1.10.4 included) refuses the audience outright, so a phone's token can never stand
+     * for the session's own.
      */
     public const AUDIENCE_COMPANION = 'assist-relay-companion';
 

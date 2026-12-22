@@ -2,11 +2,12 @@
 
 1.10.5 (V23-33, Show on my phone, the server part; built on 1.10.4): `POST /api/assist/companion` (see "Sessions")
 mints the phone's companion token for the person's own running session. The token has its own audience,
-`aud: "assist-relay-companion"`, beside `role: "companion"` (see "Relay token"): a relay from 1.10.4 on takes that
-audience for the phone's view only, and an older relay refuses it, so a phone token can never run or take over a
-session. Minting reads the session and writes nothing: no `claimed_cents`, no refresh time, no usage row. It is
+`aud: "assist-relay-companion"`, always with `role: "companion"` (see "Relay token"): a relay from 1.10.5 on takes
+the two only together, and an older relay (1.10.4 included) refuses that audience at auth, so a phone token can never
+run or take over a session. Minting reads the session and writes nothing: no `claimed_cents`, no refresh time, no usage row. It is
 offered only while the interface flag `ca_phone_view` is on for the person (off by default; docs/API.md 2.0.0-bb) and
-only on a relay whose `GET /healthz` says it can (`contract` 1.10.4 or later, or `companion` in `features`); refreshing
+only on a relay whose `GET /healthz` says it can (`contract` 1.10.5 or later; with no `contract`, `companion` in
+`features`); refreshing
 a phone token is the same call, so turning the flag off stops refreshes too. Additions only.
 
 1.10.4 (V23-33, Show on my phone, the relay part; built on 1.10.3): the person's signed-in phone follows their running
@@ -597,7 +598,7 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   minting and refreshing alike; `403 wrong_session` for a session that isn't the person's own in the device's
   workspace (an unknown id answers the same); `409 session_not_live` when there's no running session, it ended, or its
   app stopped refreshing; `409 companion_not_offered` for a session in HTTP mode or while the relay's `GET /healthz`
-  doesn't say it knows the phone's view (`contract` 1.10.4 or later, or `companion` in `features`); `503
+  doesn't say it takes a phone's token (`contract` 1.10.5 or later; with no `contract`, `companion` in `features`); `503
   provider_not_configured` while the relay isn't set up; `429 rate_limited` with `Retry-After`; `422` for a malformed
   `session_id`.
 - `POST /api/assist/sessions/{id}/turns` — final turns in batches (every 5 s or 10 turns):
@@ -687,9 +688,10 @@ Since 1.10.4 `role`: `"companion"` for the phone's view of a running session (be
 token; any other value is refused. A companion token carries the session's `sid`, `sub` and `ws`; the relay reads
 none of its plan or budget claims and never lets it run or take over the session.
 Since 1.10.5 a companion token has its own `aud`, `"assist-relay-companion"` (minted by `POST /api/assist/companion`
-only): the relay takes it for `role: "companion"` and nothing else. Its `modes` and `models` are `[]`, its `budget`
-is 0 and 0, and it has no `tiers`, `features`, `deeper_left`, `grace_left_secs`, `screen_looks_left` or
-`light_at_cents`. A relay before 1.10.4 knows only `"assist-relay"`, so it refuses a phone's token outright.
+only), always with `role: "companion"`: the relay refuses the one without the other. Its `modes` and `models` are
+`[]`, its `budget` is 0 and 0, and it has no `tiers`, `features`, `deeper_left`, `grace_left_secs`,
+`screen_looks_left` or `light_at_cents`. A relay before 1.10.5 (1.10.4 included) knows only `"assist-relay"`, so it
+refuses a phone's token at auth.
 
 ## WebSocket (relay)
 
@@ -827,10 +829,11 @@ The relay's own draft of these messages is `services/assist-relay/PROTOCOL.md`; 
   `{"offered", "connected"}`, also when the phone joins or leaves and after `ready` on a reconnect. `on: false`
   closes the phone's view. The offer lasts the session.
 - **Server (since 1.10.5):** the phone gets its companion token, and each refresh, from `POST /api/assist/companion`
-  (see "Sessions"), only while `ca_phone_view` is on for the person. The relay's `GET /healthz` says whether it knows
-  the phone's view: `{"status": "ok", "version": "…", "contract": "1.10.4", "features": ["companion"]}` (`contract`
-  the newest revision of this contract it follows, `features` lower-case names); the server mints no companion token
-  for a relay that says neither (`409 companion_not_offered`).
+  (see "Sessions"), only while `ca_phone_view` is on for the person. The relay's `GET /healthz` says whether it takes
+  a phone's token: `{"status": "ok", "version": "…", "contract": "1.10.5", "features": ["companion"]}` (`contract`
+  the newest revision of this contract it follows, `features` lower-case names). A named `contract` decides (1.10.5
+  or later; 1.10.4 knows the phone's view but refuses its audience); with none, `companion` in `features` does. The
+  server mints no companion token otherwise (`409 companion_not_offered`).
 - **Phone:** connects to `relay.url` with its companion token (`Authorization: Bearer`, or the first-message `auth`).
   Refused: `409 session_not_live` (close `4404`) when the session isn't running, `403 wrong_session` (close `4403`)
   for another person's or another workspace's session, `error companion_not_offered` (`fatal`, `retry: true`, close

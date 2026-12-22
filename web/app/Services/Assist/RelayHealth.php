@@ -13,15 +13,18 @@ use Throwable;
  * Whether the Live Assist relay answers its health check (`GET https://<relay host>/healthz` →
  * `{"status": "ok", "version": "…"}`), remembered for a minute per relay host so a session start never waits on it
  * more than once a minute (docs/API_ASSIST.md 1.9.0-q, "Transport"). Since 1.10.5 also what the relay says it knows:
- * its contract revision (`contract`, "1.10.4") and its features (`features`, ["companion"]), when it says so.
+ * its contract revision (`contract`, "1.10.5") and its features (`features`, ["companion"]), when it says so.
  */
 class RelayHealth
 {
     /** A check this recent decides without asking again. */
     public const FRESH_SECONDS = 60;
 
-    /** The first contract with the phone's view (V23-33). */
-    public const COMPANION_CONTRACT = '1.10.4';
+    /**
+     * The first contract whose relay takes a phone's token (V23-33): its own audience, `assist-relay-companion`, came in
+     * 1.10.5, and a relay before it (1.10.4 included) refuses that audience at auth.
+     */
+    public const COMPANION_CONTRACT = '1.10.5';
 
     public const COMPANION_FEATURE = 'companion';
 
@@ -60,9 +63,10 @@ class RelayHealth
     }
 
     /**
-     * True when the relay set now says it knows the phone's view (V23-33): its last report, under a minute old (asking
-     * it now if needed), lists the `companion` feature or names contract 1.10.4 or newer. An older relay says neither
-     * and would refuse the phone's token (its own audience) anyway: the phone hears so from the server instead.
+     * True when the relay set now takes a phone's token (V23-33): its last report, under a minute old (asking it now if
+     * needed), names contract 1.10.5 or newer, or names no contract and lists the `companion` feature. A named contract
+     * decides: a 1.10.4 relay knows the phone's view yet refuses the phone's audience. An older relay would refuse the
+     * phone's token anyway: the phone hears so from the server instead.
      */
     public function offersCompanion(): bool
     {
@@ -70,9 +74,11 @@ class RelayHealth
             return false;
         }
         $report = $this->recent() ?? $this->check();
+        if ($report['contract'] !== null) {
+            return version_compare($report['contract'], self::COMPANION_CONTRACT, '>=');
+        }
 
-        return in_array(self::COMPANION_FEATURE, $report['features'], true)
-            || ($report['contract'] !== null && version_compare($report['contract'], self::COMPANION_CONTRACT, '>='));
+        return in_array(self::COMPANION_FEATURE, $report['features'], true);
     }
 
     /**
@@ -186,7 +192,7 @@ class RelayHealth
         };
     }
 
-    /** A contract revision as the relay names it ("1.10.4"), else null: anything else is read as none. */
+    /** A contract revision as the relay names it ("1.10.5"), else null: anything else is read as none. */
     private static function contract(mixed $value): ?string
     {
         return is_string($value) && preg_match('/^\d{1,3}\.\d{1,3}\.\d{1,3}$/', $value) === 1 ? $value : null;
