@@ -29,6 +29,7 @@ import mockwebserver3.SocketEffect
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -238,7 +239,18 @@ class MainViewModelTest : AppTest() {
         )
         val saved = settings()
         assertEquals("the typed address is ignored in favour of the payload", server.baseUrl, saved.serverUrl)
-        assertEquals("pins from the QR are kept when the server sends none", listOf(ServerFixtures.PIN_A), saved.pins)
+        assertEquals("the server's empty list wins over the QR's pins (the QR is older)", emptyList<String>(), saved.pins)
+    }
+
+    @Test
+    fun `a server list with no readable pin keeps the pins from the QR`() {
+        serveRegistration(pins = listOf("sha256/short", "nonsense"))
+        serveLibrary()
+
+        vm.pairWith(PairingPayload(server.baseUrl, "TEST2345", listOf(ServerFixtures.PIN_A)), "")
+        awaitMessage()
+
+        assertEquals(listOf(ServerFixtures.PIN_A), settings().pins)
     }
 
     @Test
@@ -316,6 +328,62 @@ class MainViewModelTest : AppTest() {
         assertEquals(setOf("01JB", "01JC"), vm.library.value.map { it.id }.toSet())
         assertEquals(listOf("Acme Holdings", "Zed Logistics"), vm.clients.value.map { it.name })
         assertNull(vm.message.value)
+    }
+
+    @Test
+    fun `an empty pin list in the server config ends pinning and the next request goes out without the old pins`() {
+        runBlocking { app.pairLocally(server, pins = listOf(ServerFixtures.PIN_A, ServerFixtures.PIN_B)) }
+        val pinned = runBlocking { app.graph.api() }
+        server.on("GET", "/api/config", FakeServer.json(200, ServerFixtures.config(pins = emptyList())))
+        serveLibrary()
+
+        syncNow()
+
+        assertEquals(emptyList<String>(), settings().pins)
+        assertNotSame("the API client is built again without the pins", pinned, runBlocking { app.graph.api() })
+    }
+
+    @Test
+    fun `a new pin set in the server config replaces the stored one`() {
+        runBlocking { app.pairLocally(server, pins = listOf(ServerFixtures.PIN_A)) }
+        server.on("GET", "/api/config", FakeServer.json(200, ServerFixtures.config(pins = listOf(ServerFixtures.PIN_B))))
+        serveLibrary()
+
+        syncNow()
+
+        assertEquals(listOf(ServerFixtures.PIN_B), settings().pins)
+    }
+
+    @Test
+    fun `a pin list with no readable pin, or no config answer, keeps the stored pins`() {
+        val stored = listOf(ServerFixtures.PIN_A, ServerFixtures.PIN_B)
+        runBlocking { app.pairLocally(server, pins = stored) }
+        server.on("GET", "/api/config", FakeServer.json(200, ServerFixtures.config(pins = listOf("sha256/short"))))
+        serveLibrary()
+        syncNow()
+        assertEquals(stored, settings().pins)
+
+        server.on("GET", "/api/config", FakeServer.json(503, """{"message":"down"}"""))
+        syncNow()
+        assertEquals(stored, settings().pins)
+    }
+
+    @Test
+    fun `a config read that lands after another sign-in leaves the new sign-in's pins alone`() {
+        runBlocking { app.pairLocally(server, pins = listOf(ServerFixtures.PIN_A)) }
+        val signedInAgain = java.util.concurrent.CountDownLatch(1)
+        server.on("GET", "/api/config") {
+            // Another sign-in (new pins) is saved while this read is on its way.
+            runBlocking { app.graph.settings.update { s -> s.copy(pins = listOf(ServerFixtures.PIN_B), signIns = s.signIns + 1) } }
+            signedInAgain.countDown()
+            FakeServer.json(200, ServerFixtures.config(pins = emptyList()))
+        }
+        serveLibrary()
+
+        syncNow()
+
+        assertTrue(signedInAgain.await(5, TimeUnit.SECONDS))
+        assertEquals(listOf(ServerFixtures.PIN_B), settings().pins)
     }
 
     @Test

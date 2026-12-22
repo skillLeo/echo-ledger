@@ -321,7 +321,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // No project or list of the last person stays, nor comes back from a read still on its way.
         withContext(Dispatchers.Main.immediate) { newAccount() }
         graph.settings.saveToken(response.token)
-        val finalPins = response.config.pins.ifEmpty { pins }
+        // The server's list wins over the QR's: the QR may be older than the server's last change (an emptied list).
+        val finalPins = com.echoledger.mobile.net.Pins.fromServer(pins, response.config.pins)
         graph.settings.update {
             it.copy(
                 serverUrl = serverUrl,
@@ -805,10 +806,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.IO) {
                 // The server's contract version decides the v1 or v1.1 flows (open sessions, usage reports).
                 try {
+                    // Which sign-in the config is read for: a read that lands after another sign-in leaves its pins alone.
+                    val readFor = graph.settings.current().let { it.serverUrl to it.signIns }
                     graph.api()?.config()?.let { config ->
                         graph.settings.update {
                             it.copy(
                                 serverApiVersion = config.apiVersion,
+                                // The server's pins follow on every read: a new set rotates them, an empty list ends
+                                // pinning (the API client is built again for the new pins, EchoLedgerApp.api).
+                                pins = if ((it.serverUrl to it.signIns) == readFor) {
+                                    com.echoledger.mobile.net.Pins.fromServer(it.pins, config.pins)
+                                } else {
+                                    it.pins
+                                },
                                 markerTags = config.markers?.tags.orEmpty(),
                                 unsureStyle = config.unsure?.style ?: "brackets",
                                 unsureThreshold = config.unsure?.threshold ?: 0.5,

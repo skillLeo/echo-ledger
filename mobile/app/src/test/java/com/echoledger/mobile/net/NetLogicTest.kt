@@ -53,6 +53,17 @@ class PinsTest {
     }
 
     @Test
+    fun `the server's pin list wins when empty or readable and a list with no readable pin keeps the stored ones`() {
+        val a = "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        val b = "sha256/BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBE="
+        assertEquals("an empty list ends pinning", emptyList<String>(), Pins.fromServer(listOf(a, b), emptyList()))
+        assertEquals("a new set replaces the stored one", listOf(b), Pins.fromServer(listOf(a), listOf(b)))
+        assertEquals("pins arrive on a phone that had none", listOf(a, b), Pins.fromServer(emptyList(), listOf(a, b)))
+        assertEquals("no readable pin keeps them", listOf(a), Pins.fromServer(listOf(a), listOf("sha256/short", "nonsense")))
+        assertEquals("nothing stored, nothing sent", emptyList<String>(), Pins.fromServer(emptyList(), emptyList()))
+    }
+
+    @Test
     fun `local development hosts are recognised over http`() {
         assertTrue(Pins.isLocalDev("http://10.0.2.2:8000"))
         assertTrue(Pins.isLocalDev("http://localhost:8000"))
