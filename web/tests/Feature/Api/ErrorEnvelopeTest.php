@@ -361,9 +361,10 @@ it('produces each documented code with its status, a message and nothing interna
     // Since v1.5 rule_exists names the project that has the rule and feature_not_in_plan the feature; since v1.6 a limit
     // names its key (`limit`) and feature_not_in_plan the plan that has it (`lowest_plan`); since 2.0.0-m list_exists names
     // the list that has the name (`name`); since 2.0.0-al storage_full the person's storage in bytes, the level, the days a
-    // device keeps a recording and what the app offers (`actions`).
+    // device keeps a recording and what the app offers (`actions`); since 2.0.0-az streaming_busy its wait in the body
+    // (`retry_after_ms`).
     expect(array_diff(array_keys($response->json()), ['message', 'code', 'errors', 'missing_chunks', 'session_id', 'client_id', 'client_name', 'feature', 'lowest_plan', 'limit', 'name',
-        'used_bytes', 'total_bytes', 'incoming_bytes', 'level', 'full_device_days', 'actions']))->toBe([]);
+        'used_bytes', 'total_bytes', 'incoming_bytes', 'level', 'full_device_days', 'actions', 'retry_after_ms']))->toBe([]);
     expectNoInternals($response);
 })->with(array_diff_key(documentedErrorCodes(), array_flip(ENVELOPE_PENDING_CODES)));
 

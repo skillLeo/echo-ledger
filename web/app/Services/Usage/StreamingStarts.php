@@ -19,11 +19,19 @@ use Illuminate\Support\Facades\Log;
  * that misbehaves) can never shut everyone else out. A start whose grant then fails is given back.
  *
  * Counted per clock minute in the cache. Only counts are logged: never a session, a token or anything said.
+ *
+ * Since CA-A9 a start held back here streams from Soniox instead when the app speaks Soniox's stream
+ * (App\Stt\SonioxFallback, SttTokenController); an older app waits its turn. When AssemblyAI still refuses a stream
+ * as busy (its own count can run ahead of this one: another server on the account, or a window that isn't this clock
+ * minute), the app asks again with `fallback: "soniox"` and fill() marks the rest of this minute full.
  */
 final class StreamingStarts
 {
-    /** AssemblyAI's starting limit for a paid account; Admin › Settings › AssemblyAI sets the account's own (Free: 5). */
-    public const ACCOUNT_DEFAULT = 200;
+    /**
+     * The account's limit when Admin › Settings › AssemblyAI has none: AssemblyAI's Free plan, 5 new sessions a minute
+     * (CA-A9; a paid account starts at 200, set there once the account is paid).
+     */
+    public const ACCOUNT_DEFAULT = 5;
 
     public const ACCOUNT_MAX = 10000;
 
@@ -112,6 +120,31 @@ final class StreamingStarts
 
             return $start;
         });
+    }
+
+    /** Seconds until the next clock minute, when the counts start again (at least 1). */
+    public static function secondsLeftInMinute(): int
+    {
+        return max(1, 60 - now()->getTimestamp() % 60);
+    }
+
+    /**
+     * [$provider] refused a stream as busy that this count let through (the app said so with `fallback: "soniox"`): its
+     * account is full, so the rest of this minute's starts are held back here, before the provider refuses them too.
+     * Only the account's count; a count that stays busy past LOCK_WAIT_SECONDS is left as it is.
+     */
+    public function fill(string $provider): void
+    {
+        $key = AdmittedStart::accountKey($provider, intdiv(now()->getTimestamp(), 60));
+        $limit = $this->accountLimit();
+        try {
+            Cache::lock("streaming-starts:{$provider}:lock", 10)->block(self::LOCK_WAIT_SECONDS, function () use ($key, $limit): void {
+                Cache::put($key, max($limit, (int) Cache::get($key, 0)), 120);
+            });
+            Log::notice('Live sessions: the provider refused one as busy, so this minute counts as full', ['provider' => $provider, 'limit' => $limit]);
+        } catch (LockTimeoutException) {
+            Log::notice('Live sessions: the start count was busy; this minute is not marked full', ['provider' => $provider]);
+        }
     }
 
     /** The grant of an admitted start failed: its sessions never opened, so they no longer count. */

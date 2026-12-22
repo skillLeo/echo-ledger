@@ -26,6 +26,8 @@ use Livewire\Livewire;
  * silences, and keeps the chosen languages (Urdu included) in UpdateConfiguration.
  */
 
+beforeEach(fn () => paidStreamingStarts());
+
 function captionLatencyGrant(array $body = []): array
 {
     app(CredentialVault::class)->put('assemblyai', 'api_key', 'aai_test_key');
