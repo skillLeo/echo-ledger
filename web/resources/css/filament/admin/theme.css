@@ -8,8 +8,8 @@
  * EchoLedger console theme: the phone's design system (docs/DESIGN_SYSTEM.md, mobile/.../ui/Tokens.kt) on every
  * page. The colour tokens below use the phone's names and values (Radix slate, both themes designed); since launch
  * (2.3) the accent is the brand's teal from tokens/ (resources/css/tokens.css, the accent roles), and the speakers are
- * as in the new console (me in the accent, the other side in the text colour), so the classic console has no indigo
- * left. Filament's own palettes are the same colours (App\Filament\Support\Palette). Filament's component rules live
+ * the speaker roles there, as in the apps (you in blue, the other side in green; their values until the roles are in
+ * tokens.css), so the classic console has no indigo left. Filament's own palettes are the same colours (App\Filament\Support\Palette). Filament's component rules live
  * in CSS layers; the rules here are unlayered, so they win without !important.
  */
 :root {
@@ -34,8 +34,8 @@
     --success: #1e7b53;
     --warning: #9a5a00;
     --warning-fill: #ffc53d;
-    --me: #0f6e6a;
-    --client: #1c2024;
+    --me: var(--el-role-speaker-me, #2b63c6);
+    --client: var(--el-role-speaker-them, #00715d);
 
     /* 4-pt scale (Space.s0 … s7) */
     --space-0: 2px;
@@ -90,8 +90,8 @@
     --success: #3dd68c;
     --warning: #ffca16;
     --warning-fill: #ffc53d;
-    --me: #3fb8af;
-    --client: #edeef0;
+    --me: var(--el-role-speaker-me, #9cc0ff);
+    --client: var(--el-role-speaker-them, #0bd8b6);
     --shadow-float: none;
 }
 
@@ -2083,7 +2083,7 @@ html[lang='ur'] .el-waiting-hint {
 }
 
 .el-file-status.el-tone-info {
-    color: var(--client);
+    color: var(--text);
 }
 
 /* ================================================================== recording page */
