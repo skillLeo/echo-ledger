@@ -961,7 +961,7 @@ if (params.get("assistant") === "1") {
     ticking = window.setInterval(async () => {
       seconds += 0.5;
       const { emit } = await import("@tauri-apps/api/event");
-      void emit("voice_note:level", { level: 0.35 + 0.3 * Math.abs(Math.sin(seconds)), seconds: Math.floor(seconds) });
+      void emit("voice_note:level", { level: 0.08 + 0.07 * Math.abs(Math.sin(seconds)), seconds: Math.floor(seconds) });
     }, 500);
     return null;
   };

@@ -356,16 +356,19 @@ describe("the boxes (CA-B2)", () => {
     expect(callsOf("voice_note_start").at(-1)).toEqual({ longestSecs: 180 });
     // The other box's mic waits.
     expect(screen.getByRole("button", { name: "Record a voice note for The job (optional)" })).toBeDisabled();
-    await act(async () => emitEvent("voice_note:level", { level: 0.5, seconds: 7 }));
+    await act(async () => emitEvent("voice_note:level", { level: 0.15, seconds: 7 }));
     expect(screen.getByLabelText("Recording a voice note, 0:07")).toBeInTheDocument();
-    // The level is a meter of five small bars (three lit at half), never a line beside "0:07 / 3:00" that reads as progress.
+    // The level is a meter of five small bars (three lit for ordinary speech), never a line beside "0:07 / 3:00" that
+    // reads as progress.
     const meter = document.querySelector(".el-box__level") as HTMLElement;
     expect(meter.querySelectorAll(".el-box__bar")).toHaveLength(5);
     expect(meter.querySelectorAll(".el-box__bar--on")).toHaveLength(3);
     expect(meter.querySelector("[style]")).toBeNull();
     await act(async () => emitEvent("voice_note:level", { level: 0, seconds: 8 }));
     expect(document.querySelectorAll(".el-box__bar--on")).toHaveLength(0);
-    expect([0.05, 0.2, 0.5, 0.95, 2].map(litBars)).toEqual([1, 1, 3, 5, 5]);
+    // The core's RMS on the Record meters' scale: the room's hum lights none, quiet speech one, ordinary speech three,
+    // a loud voice all five.
+    expect([0, 0.003, 0.012, 0.06, 0.15, 0.25, 2, Number.NaN].map(litBars)).toEqual([0, 0, 0, 1, 3, 5, 5, 0]);
     fireEvent.click(screen.getByRole("button", { name: "Send the voice note" }));
     await act(flushAsync);
     expect(callsOf("voice_note_send").at(-1)).toEqual({ prepId: "p1", section: "cv" });

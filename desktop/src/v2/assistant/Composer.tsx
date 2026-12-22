@@ -7,6 +7,7 @@
 // where Send is. The limits come from the server, never from here.
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { lineDir, t } from "../../i18n";
+import { meterLevel } from "../../lib/controls";
 import type { LibraryFile, PrepItem, PrepSection } from "../../lib/ipc";
 import { Button, Icon, Icons, Menu, type MenuItem } from "../components";
 import { bubbleLines, clock, lookOf, pastedPictureName, type BoxSpec, type BubbleLook } from "./prep";
@@ -107,10 +108,16 @@ function Bubble({ item, boxes, actions, editing, onEditing }: {
   );
 }
 
-/** How many of the microphone's five small bars are lit (pure): its level (0 to 1) in fifths, at least one while it hears. */
-export function litBars(level: number): number {
-  const l = Math.min(1, Math.max(0, level));
-  return l <= 0 ? 0 : Math.max(1, Math.round(l * 5));
+/** Under this much of the meter's scale the microphone hears only the room: no bar lights. */
+const NOISE_FLOOR = 0.05;
+
+/**
+ * How many of the microphone's five small bars are lit (pure), from the core's RMS level on the Record meters' scale
+ * (speech is about 0.02 to 0.2 RMS): in fifths, none for the room's hum, at least one while it hears a voice.
+ */
+export function litBars(rms: number): number {
+  const l = meterLevel(rms);
+  return l < NOISE_FLOOR ? 0 : Math.max(1, Math.round(l * 5));
 }
 
 /** The microphone's level as five small bars beside the time: a meter, never a line that reads as progress. */
