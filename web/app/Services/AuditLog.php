@@ -82,6 +82,7 @@ final class AuditLog
         'assist_connection_changed' => 'Call Assistant connection changed',
         // Since V23-15.
         'trial_counts_changed' => 'Trial counts changed',
+        'light_line_changed' => 'Light line changed',
         'assist_view_as_changed' => 'Call Assistant View as changed',
         'test_email_sent' => 'Test email sent',
         // Since v1.6: plans and a person's own features and limits.

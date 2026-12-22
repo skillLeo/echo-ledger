@@ -354,6 +354,10 @@ class AppServiceProvider extends ServiceProvider
             RateLimiter::for('assist-prep-'.$kind, fn (Request $request) => Limit::perMinute((int) config('assist_prep.per_minute.'.$kind, 10))
                 ->by('assist-prep-'.$kind.':'.(($u = $request->user()) instanceof Device ? 'u'.$u->user_id : $request->ip())));
         }
+        // Show on my phone (V23-33): a phone token per person, on all their devices; enough for a phone that asks every
+        // few seconds while it waits for the computer's session.
+        RateLimiter::for('assist-companion', fn (Request $request) => Limit::perMinute((int) config('assist.companion_per_minute', 30))
+            ->by('assist-companion:'.(($u = $request->user()) instanceof Device ? 'u'.$u->user_id : $request->ip())));
         // Send to a teammate: 30 sends an hour per person, whichever of their devices sends (an email goes to each address).
         RateLimiter::for('send', function (Request $request) {
             $device = $request->user();

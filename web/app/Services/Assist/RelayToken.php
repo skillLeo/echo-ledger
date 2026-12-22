@@ -24,6 +24,16 @@ final class RelayToken
 
     public const PATH = '/v1/assist';
 
+    /** The role of a token for the person's phone following their running session (V23-33, contract 1.10.4). */
+    public const ROLE_COMPANION = 'companion';
+
+    /**
+     * A phone token's own audience (1.10.5), always with ROLE_COMPANION: a relay of 1.10.5 or later takes the two only
+     * together, and an older relay (1.10.4 included) refuses the audience outright, so a phone's token can never stand
+     * for the session's own.
+     */
+    public const AUDIENCE_COMPANION = 'assist-relay-companion';
+
     public function __construct(private readonly RelaySecret $secret, private readonly AssistPlans $plans, private readonly SettingsRepository $settings) {}
 
     /** `503 provider_not_configured` while the relay's address or secret is missing: checked before a session starts. */
@@ -64,6 +74,44 @@ final class RelayToken
     }
 
     /**
+     * `{"url", "token", "expires_at"}` for the person's phone following [$session] read-only (V23-33, docs/API_ASSIST.md
+     * 1.10.5): the session's person, workspace and id with `role: "companion"` and the phone's own audience
+     * (AUDIENCE_COMPANION), at most 15 minutes. Nothing to spend
+     * (no modes, no models, a budget of 0: the relay reads none of it for the phone), and nothing written: the session's
+     * claim, its token time and the month's usage stay as they are.
+     *
+     * @return array{url: string, token: string, expires_at: string}
+     */
+    public function companion(AssistSession $session): array
+    {
+        $url = self::url($this->settings->get('relay.url'));
+        $key = $this->secret->signing();
+        if ($url === null || $key === null) {
+            throw new ApiError(503, 'provider_not_configured', 'Live Assist is not set up on the server yet.');
+        }
+        $now = now()->getTimestamp();
+        $expires = $now + min(900, (int) config('assist.token_ttl_seconds', 900));
+        $token = self::sign([
+            'iss' => self::ISSUER,
+            'aud' => self::AUDIENCE_COMPANION,
+            'sub' => (string) $session->user_id,
+            'ws' => (string) $session->workspace_id,
+            'sid' => $session->id,
+            'plan' => $this->plans->for($session->workspace_id, $session->user_id)['claim'],
+            'modes' => [],
+            'models' => [],
+            'budget' => ['seconds_left' => 0, 'cents_left' => 0],
+            'practice' => $session->practice,
+            'iat' => $now,
+            'exp' => $expires,
+            'jti' => (string) Str::ulid(),
+            'role' => self::ROLE_COMPANION,
+        ], $key);
+
+        return ['url' => $url, 'token' => $token, 'expires_at' => now()->setTimestamp($expires)->toAtomString()];
+    }
+
+    /**
      * The token's claims.
      *
      * @return array<string, mixed>
@@ -72,6 +120,7 @@ final class RelayToken
     {
         $plan = $this->plans->for($session->workspace_id, $session->user_id);
         $modes = $this->plans->modes($session->workspace_id, $session->practice, $session->user_id);
+        $tiers = $this->plans->tiers($session->workspace_id, $session->user_id);
 
         $claims = [
             'iss' => self::ISSUER,
@@ -81,7 +130,8 @@ final class RelayToken
             'sid' => $session->id,
             'plan' => $plan['claim'],
             'modes' => $modes,
-            'models' => self::models($modes),
+            // A live session's Go deeper models are its plan's tiers' (Admin › Plans may switch them apart from its modes).
+            'models' => self::models($modes, $session->practice ? null : $tiers),
             // Practice's own allowance for a Practice session (1.9.0-h), the live one otherwise.
             'budget' => $this->plans->left($session->workspace_id, $session->user_id, $session->practice, exceptClaimOf: $session->id),
             'practice' => $session->practice,
@@ -96,7 +146,7 @@ final class RelayToken
         // deeper units left, and the grace left after the month's live minutes (0 once used, and in Practice: then the
         // relay answers no more past the minutes and the session goes on with captions). The super admin's token has
         // every tier and feature and no counts (the relay counts nothing without them).
-        $claims['tiers'] = $this->plans->tiers($session->workspace_id, $session->user_id);
+        $claims['tiers'] = $tiers;
         $claims['features'] = $this->plans->features($session->workspace_id, $session->user_id);
         if (! $this->plans->hasNoLimit($session->user_id)) {
             $claims['deeper_left'] = (float) $this->plans->deeperLeft($session->workspace_id, $session->user_id);
@@ -114,12 +164,13 @@ final class RelayToken
 
     /**
      * Every model the relay may use for [$modes]: each one's primary, fallback and upgrade, and (V23-07) the routes'
-     * models on the Go deeper tiers the modes give (Free: Light only).
+     * models on the Go deeper [$tiers], the ones the modes give when null (Free: Light only).
      *
      * @param  list<string>  $modes
+     * @param  list<string>|null  $tiers
      * @return list<string>
      */
-    public static function models(array $modes): array
+    public static function models(array $modes, ?array $tiers = null): array
     {
         $models = [];
         foreach ($modes as $mode) {
@@ -131,7 +182,7 @@ final class RelayToken
             }
         }
 
-        return array_values(array_unique([...$models, ...AssistRoutes::models(AssistRoutes::tiers($modes))]));
+        return array_values(array_unique([...$models, ...AssistRoutes::models($tiers ?? AssistRoutes::tiers($modes))]));
     }
 
     /**

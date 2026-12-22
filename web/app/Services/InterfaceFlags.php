@@ -60,6 +60,21 @@ final class InterfaceFlags
      */
     public const CA_TIERS = 'ca_tiers';
 
+    /**
+     * Since 2.0.0-bd: the Call Assistant's switches the apps read and the server never served, so they could only be
+     * off: screen help's project folder (CA-C4), the "Record?" prompt's second look (CA-A6), every window private in
+     * calls with its own toggle (CA-A4/A5), the card v2 (CA-A2) and the Assistant page's three choices (CA-B1/B2). Off
+     * (the admin's lists) or everyone, like V21; the apps decide what each changes.
+     */
+    public const CA_APPS = ['ca_project_folder', 'ca_mic_prompt_v2', 'ca_privacy_v2', 'ca_card_v2', 'ca_prep_v2'];
+
+    /**
+     * Since 2.0.0-bb (V23-33, docs/API_ASSIST.md 1.10.5): Show on my phone, the person's phone following their running
+     * Call Assistant session read-only. Off (the admin's lists) or everyone, like V21. While it is off for the person,
+     * the desktop offers no Show on my phone and `POST /api/assist/companion` answers 404.
+     */
+    public const CA_PHONE_VIEW = 'ca_phone_view';
+
     /** The nine console flags: "the new design" a person can try, and what `ui_design.current` reads. */
     public const CONSOLE = [
         'ui_v2.shell', 'ui_v2.home', 'ui_v2.library', 'ui_v2.recording_controls', 'ui_v2.after_call', 'ui_v2.live',
@@ -103,6 +118,14 @@ final class InterfaceFlags
         'ca_names' => 'Call Assistant: the new name in the apps and the console (the website once it is on for everyone)',
         // Since 2.0.0-aw.
         'ca_tiers' => 'Call Assistant: Get ready, Go deeper, screen looks and models in the plan comparisons (Pricing once it is on for everyone)',
+        // Since 2.0.0-bd.
+        'ca_project_folder' => 'Call Assistant desktop: screen help can read the call\'s project folder (on plans that include it)',
+        'ca_mic_prompt_v2' => 'Desktop: the "Record?" prompt\'s second look, which names the app or website using the microphone',
+        'ca_privacy_v2' => 'Desktop and phone: every window of the app private in calls by default, each with its own Show in screen shares switch',
+        'ca_card_v2' => 'Call Assistant desktop and phone: the card v2, Natural first, with fewer buttons',
+        'ca_prep_v2' => 'Call Assistant desktop: the Assistant page with three equal choices and Get ready\'s new result',
+        // Since 2.0.0-bb.
+        'ca_phone_view' => 'Call Assistant: Show on my phone (the phone follows the running session, read-only)',
     ];
 
     /** @var array<string, InterfaceFlag>|null */
@@ -111,7 +134,7 @@ final class InterfaceFlags
     /** @return list<string> every flag, in the contract's order */
     public static function names(): array
     {
-        return [...self::UI_V2, self::LIVE_ASSIST, ...self::V21, self::CALL_RULES, self::CA_SCREEN_HELP, self::CA_NAMES, self::CA_TIERS];
+        return [...self::UI_V2, self::LIVE_ASSIST, ...self::V21, self::CALL_RULES, self::CA_SCREEN_HELP, self::CA_NAMES, self::CA_TIERS, ...self::CA_APPS, self::CA_PHONE_VIEW];
     }
 
     /** Whether [$flag] can be opt-in: only the design's ui_v2.* flags; live_assist and the v21 flags are off or everyone. */
