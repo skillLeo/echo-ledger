@@ -70,6 +70,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
@@ -998,6 +999,8 @@ class RecordingService : LifecycleService() {
         session.title = if (phone) "Recording phone call" else "Recording call"
         session.detail = "Both sides · ${if (fromCall) "auto" else "manual"}"
         capture = session
+        // A practice hears the microphone alone: it ends before the recording's own microphone opens (V23-24).
+        AssistHub.recordingStarting()
         if (!goForeground(mic = false, title = session.title, detail = session.detail)) {
             session.cancel()
             capture = null
@@ -1164,6 +1167,8 @@ class RecordingService : LifecycleService() {
         session.title = if (sourceApp == SourceApp.VOICE_NOTE.wire) "Voice note" else "Recording"
         session.detail = "Microphone"
         capture = session
+        // A practice hears the microphone alone: it ends before the recording's own microphone opens (V23-24).
+        AssistHub.recordingStarting()
         if (!goForeground(mic = true, title = session.title, detail = session.detail)) {
             session.cancel()
             capture = null
@@ -1608,6 +1613,83 @@ class RecordingService : LifecycleService() {
         }
     }
 
+    /**
+     * "Help on every call automatically" (as the desktop's): a call recorded by itself, with the setting and Live Assist
+     * on, starts Call Assistant on its recording with no prep once its start banner is over. Its captions' stream starts
+     * for it (no caption panel opens). A call stopped or chosen to be deleted meanwhile gets nothing; a month whose
+     * minutes the server said are used starts nothing more, and says so once. The call records all the same.
+     */
+    private fun helpOnEveryCall(session: Capture) {
+        val liveAssist = com.echoledger.mobile.ui.v2.shell.UiFlags(settings.uiFlags, settings.uiClassic)
+            .isOn(com.echoledger.mobile.ui.v2.shell.UiFlags.LIVE_ASSIST)
+        if (!com.echoledger.mobile.assist.EveryCall.assists(session.fromCall, settings.assistEveryCall, liveAssist)) return
+        val budget = com.echoledger.mobile.assist.EveryCall.Budget.of(this)
+        val month = com.echoledger.mobile.assist.EveryCall.month(System.currentTimeMillis())
+        if (!budget.mayStart(month)) return
+        val wanted = {
+            com.echoledger.mobile.assist.EveryCall.wanted(
+                sameCall = capture === session,
+                running = session.active,
+                discarded = session.discarded || session.pick == com.echoledger.mobile.calls.CallChoice.Pick.DELETE
+            )
+        }
+        if (!wanted()) return
+        CaptureLog.add(this, "call assistant", "on every call: starting")
+        lifecycleScope.launch {
+            if (!session.captionsStarted) {
+                session.captionsStarted = true
+                startCaptions(session, session.clientId)
+            }
+            val recordingId = kotlinx.coroutines.withTimeoutOrNull(com.echoledger.mobile.assist.EveryCall.SESSION_WAIT_MS) {
+                AssistHub.recordingSessionId.first { it != null }
+            }
+            // The person may have started it during the banner: their session is left alone.
+            if (recordingId == null || !wanted() || AssistHub.active.value != null) return@launch
+            val api = graph.api() ?: return@launch
+            val result = AssistHub.start(
+                api,
+                settings.relayPins,
+                graph.scope,
+                remembered = com.echoledger.mobile.assist.AssistChoice.of(settings.assistHintLevel, settings.assistThinking),
+                markKeyWords = settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.CARD_V2] == true,
+                onChosen = { choice ->
+                    graph.scope.launch {
+                        graph.settings.update { it.copy(assistHintLevel = choice.hintLevel?.wire, assistThinking = choice.thinking?.wire) }
+                    }
+                }
+            )
+            when (result) {
+                is AssistHub.Start.Started -> {
+                    budget.minutesLeft()
+                    if (Settings.canDrawOverlays(this@RecordingService)) {
+                        com.echoledger.mobile.overlay.AssistCardWindow.show(this@RecordingService, result.assist)
+                    }
+                }
+
+                AssistHub.Start.Busy, AssistHub.Start.NoRecording -> Unit
+
+                else -> {
+                    val code = (result as? AssistHub.Start.Refused)?.code
+                    CaptureLog.add(
+                        this@RecordingService,
+                        "call assistant",
+                        "on every call: not started (${code ?: result.javaClass.simpleName})"
+                    )
+                    if (budget.refused(code, month)) {
+                        val words = AppWords.resources(this@RecordingService)
+                        val line = if (code == "budget_exhausted") {
+                            words.getString(R.string.ca_every_call_minutes_used)
+                        } else {
+                            com.echoledger.mobile.ui.v2.assistant.AssistantWords.startProblem(words, result)
+                                ?: words.getString(R.string.v2_assist_not_started)
+                        }
+                        com.echoledger.mobile.notify.Notifications.everyCallOff(this@RecordingService, line)
+                    }
+                }
+            }
+        }
+    }
+
     /** A caption notice in the app's language (Settings › Appearance), as the caption bubble and the Live view show it. */
     private fun captionWords(id: Int): String = AppWords.resources(this).getString(id)
 
@@ -1707,6 +1789,7 @@ class RecordingService : LifecycleService() {
                 )
             ) {
                 session.bannerTried = true
+                session.bannerAtMs = android.os.SystemClock.elapsedRealtime()
                 // Only a banner that was really shown counts as asked; otherwise the card asks after the call.
                 // With the recording notice on, the banner also says "Tell them you're recording".
                 session.reminded = true
@@ -1731,6 +1814,20 @@ class RecordingService : LifecycleService() {
             ) {
                 session.reminded = true
                 com.echoledger.mobile.overlay.StartBanner.showReminder(this@RecordingService, settings.themeMode)
+            }
+            // Help on every call automatically: once the call has connected and the start banner's 5 s are over.
+            if (!session.everyCallTried &&
+                session.fromCall &&
+                com.echoledger.mobile.assist.EveryCall.due(
+                    answered = session.gate?.answered == true,
+                    bannerAsks = com.echoledger.mobile.calls.CallChoice.asksAtStart(settings),
+                    bannerAtMs = session.bannerAtMs,
+                    nowMs = android.os.SystemClock.elapsedRealtime(),
+                    bannerMs = com.echoledger.mobile.overlay.StartBanner.SHOW_MS
+                )
+            ) {
+                session.everyCallTried = true
+                helpOnEveryCall(session)
             }
             if (!session.soundLogged && !session.silenceLogged && session.ageMs() >= 5_000) {
                 session.silenceLogged = true
@@ -2142,9 +2239,13 @@ class RecordingService : LifecycleService() {
         /** Who the pill says the recording is with (the last name it was told). */
         var who: String? = null
 
-        /** "Recording this call" was tried once for this call, and was shown (At the start of the call). */
+        /** "Recording this call" was tried once for this call, and was shown (At the start of the call); when it was tried. */
         var bannerTried = false
         var bannerShown = false
+        var bannerAtMs: Long? = null
+
+        /** "Help on every call automatically" was looked at for this call (once). */
+        var everyCallTried = false
 
         /** "Tell them you're recording" was tried once for this call (the recording notice). */
         var reminded = false

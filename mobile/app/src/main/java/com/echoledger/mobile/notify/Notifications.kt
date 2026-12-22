@@ -322,6 +322,26 @@ object Notifications {
 
     private const val ONE_SIDED_ID = 7_441
 
+    /**
+     * "Help on every call automatically" couldn't start Call Assistant on a call: said once, calmly, with why ([line]);
+     * the call records all the same.
+     */
+    fun everyCallOff(context: Context, line: String) {
+        val words = com.echoledger.mobile.notify.AppWords.resources(context)
+        val title = com.echoledger.mobile.notify.NoticeWords.drawn(words, words.getString(R.string.ca_every_call_off))
+        val text = com.echoledger.mobile.notify.NoticeWords.drawn(words, line)
+        val builder = NotificationCompat.Builder(context, NotifyCategory.USAGE.channelId)
+            .setSmallIcon(R.drawable.ic_stat_rec)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .setContentIntent(openApp(context))
+        postAs(context, NotifyCategory.USAGE, EVERY_CALL_ID) { builder.build() }
+    }
+
+    private const val EVERY_CALL_ID = 7_451
+
     fun cancelReadinessAlert(context: Context) {
         NotificationManagerCompat.from(context).cancel(READINESS_ID)
     }
