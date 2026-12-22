@@ -1403,9 +1403,11 @@ button.el-step__head { cursor: pointer; }
   box-shadow: var(--el-shadow-2);
 }
 .el-assist__offer { display: flex; flex-direction: column; gap: var(--el-space-8); }
-.el-assist:not(.el-assist--offer, .el-assist--minimised, .el-assist--fit) { block-size: 100%; }
-/* Card v2 is as tall as what it shows, up to its window (--fit): a short answer has its chips under it, no empty band;
-   past the window's height its answer scrolls (the rest of the window lets clicks through). */
+.el-assist:not(.el-assist--offer, .el-assist--minimised) { block-size: 100%; }
+/* Card v2's window follows the card (overlay/follow.rs), so a short answer has no empty band under it; during a call the
+   window only grows, and the room left over stays above the chips (they never move up). While an edge is pulled every
+   card fills the window, so the resize shows. */
+.el-assist-root[data-pulled] > .el-assist { block-size: 100%; }
 .el-assist__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4); cursor: grab; }
 .el-assist__bar > .el-button--icon:last-child { margin-inline-start: auto; }
 .el-assist--minimised { gap: var(--el-space-4); }
@@ -1454,8 +1456,10 @@ button.el-step__head { cursor: pointer; }
 .el-assist__key { background: color-mix(in srgb, var(--el-role-accent-default) 22%, var(--el-role-bg-overlay)); color: inherit; border-radius: var(--el-radius-sm); padding-inline: var(--el-space-2); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .el-assist__chips { align-items: center; }
 /* Urdu's Nastaliq is taller than its size: the chips take its caption line, so the words clear the border. */
-.el-assist__chips:lang(ur) > .el-button { min-block-size: calc(var(--el-text-urdu-caption-line) + var(--el-space-8)); padding-block: 0; line-height: var(--el-text-urdu-caption-line); }
+.el-assist__chips:lang(ur) .el-button { min-block-size: calc(var(--el-text-urdu-caption-line) + var(--el-space-8)); padding-block: 0; line-height: var(--el-text-urdu-caption-line); }
 .el-assist__chips > .el-assist__help { margin-inline-start: auto; }
+/* The three chips that change the answer above them: one group, Help me now at the row's end. */
+.el-assist__rewrites { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4); }
 /* ⋯ opens over the card under its header (never pushing the row out of the window), and scrolls when the window is short. */
 /* Placed in the window, not the card (a short card is shorter than ⋯): the card's root holds it (its container), the
    card's inset and padding added; past the card it is its own hit region. */

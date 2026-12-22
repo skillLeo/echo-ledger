@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { callsOf, emitEvent, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
+import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import type { AssistMessage } from "./adapter";
 import { FIXTURE_SESSION, fixtureStream } from "./fixture";
 import { EMPTY_CARD, cardReducer, errorText, errorWords, isSessionActive, modeNote, offerQuestion, parseSuggestion, sessionActiveWords, shown, type CardState } from "./card";
@@ -985,44 +985,105 @@ describe("screen help on the card's window (V23-18)", () => {
     expect(screen.queryByTestId("assist-card")).toBeNull();
   });
 
-  it("one chip row on the card (D3): it asks about screen help's answer while that came last, Explain in Urdu in ⋯", async () => {
+  it("one chip row (D3): under screen help's answer while that came last, Help me now staying; Screen answer in Urdu in ⋯", async () => {
     await open(true);
-    respond("screen_help_state", { ...OFF_STATE, session_id: "as-1", on: true, supported: true, asks_again: ["sh-1"] });
-    respond("screen_help_again", { ...OFF_STATE, session_id: "as-1", on: true, supported: true, busy: true, asks_again: ["sh-1"] });
+    const HELD = { ...OFF_STATE, session_id: "as-1", on: true, supported: true, asks_again: ["sh-1"] };
+    respond("screen_help_state", HELD);
+    respond("screen_help_again", { ...HELD, busy: true });
     respond("assist_send", null);
-    await act(() => emitEvent("screen_help:state", { ...OFF_STATE, session_id: "as-1", on: true, supported: true, asks_again: ["sh-1"] }));
+    await act(() => emitEvent("screen_help:state", HELD));
     await act(() => emitEvent("assist:message", ANSWER));
     await act(flushAsync);
     const card = screen.getByTestId("assist-card");
-    // One row: no second one in screen help's panel, and Shorter once.
-    expect(card.querySelectorAll(".el-sh__chips")).toHaveLength(0);
+    // One row of the three, under the screen answer where the panel's row was; Help me now stays in the card's row.
+    const rows = within(card).getAllByRole("group", { name: "Change this answer" });
+    expect(rows).toHaveLength(1);
+    const row = rows[0];
+    expect(row).toHaveAttribute("data-testid", "screen-help-chips");
+    expect(within(row).getAllByRole("button").map((b) => b.textContent)).toEqual(["Shorter", "More detail", "Go deeper"]);
+    const said = screen.getByText("order page").closest("p")!;
+    expect(said.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING, "after the screen answer").toBeTruthy();
+    expect(within(screen.getByTestId("assist-chips")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Help me now"]);
     expect(within(card).getAllByRole("button", { name: "Shorter" })).toHaveLength(1);
-    expect(within(card).queryByRole("button", { name: "Explain in Urdu" })).toBeNull();
-    expect([...within(screen.getByTestId("assist-chips")).getAllByRole("button")].map((b) => b.textContent)).toEqual(["Shorter", "More detail", "Go deeper", "Help me now"]);
-    fireEvent.click(within(screen.getByTestId("assist-chips")).getByRole("button", { name: "Shorter" }));
+    expect(screen.getByTestId("assist-chips-moved")).toHaveTextContent("Shorter, More detail and Go deeper are now under the screen help answer.");
+    fireEvent.click(within(row).getByRole("button", { name: "Shorter" }));
     await act(flushAsync);
     expect(callsOf("screen_help_again").at(-1)).toEqual({ kind: "shorter", of: "sh-1" });
     // The answer it asks about stays while the better one comes.
     expect(screen.getByText("Working on a better answer…")).toBeInTheDocument();
     expect(screen.getByTestId("assist-card")).toHaveTextContent("This is the order page.");
-    await act(() => emitEvent("screen_help:state", { ...OFF_STATE, session_id: "as-1", on: true, supported: true, asks_again: ["sh-1"] }));
+    await act(() => emitEvent("screen_help:state", HELD));
     fireEvent.click(screen.getByRole("button", { name: "More" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Explain in Urdu" }));
+    expect(screen.queryByRole("menuitem", { name: "Explain in Urdu" })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Screen answer in Urdu" }));
     await act(flushAsync);
     expect(callsOf("screen_help_again").at(-1)).toEqual({ kind: "urdu", of: "sh-1" });
-    // A suggestion that starts after it: the row is the call's answer's again, and ⋯ has no Explain in Urdu.
-    await act(() => emitEvent("screen_help:state", { ...OFF_STATE, session_id: "as-1", on: true, supported: true, asks_again: ["sh-1"] }));
+    await act(() => emitEvent("screen_help:state", HELD));
+    // Its look no longer held (five minutes on): the three stay under it, greyed, never back on the call's answer.
+    await act(() => emitEvent("screen_help:state", { ...HELD, asks_again: [] }));
+    await act(flushAsync);
+    const greyed = screen.getByTestId("screen-help-chips");
+    expect(within(greyed).getAllByRole("button").every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
+    expect(within(screen.getByTestId("assist-chips")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Help me now"]);
+    await act(() => emitEvent("screen_help:state", HELD));
+    // A suggestion that starts after it takes the card: the three are the call's answer's again, and ⋯ has no Screen answer in Urdu.
     await act(() => emitEvent("assist:message", { type: "suggestion_start", suggestion_id: "s1", turn_id: "t1", kind: "answer", replaces: null, draft: false, speculative: false, model: "" } as AssistMessage));
     await act(() => emitEvent("assist:message", { type: "token", suggestion_id: "s1", text: "Thursday works." } as AssistMessage));
     await act(() => emitEvent("assist:message", { type: "suggestion_end", suggestion_id: "s1", status: "done" } as AssistMessage));
     await act(flushAsync);
+    expect(screen.queryByTestId("screen-help-chips")).toBeNull();
+    expect(screen.getByTestId("assist-chips-moved")).toHaveTextContent("Shorter, More detail and Go deeper are back under the answer.");
+    const back = within(screen.getByTestId("assist-chips")).getByRole("group", { name: "Change this answer" });
     const again = callsOf("screen_help_again").length;
-    fireEvent.click(within(screen.getByTestId("assist-chips")).getByRole("button", { name: "Shorter" }));
+    fireEvent.click(within(back).getByRole("button", { name: "Shorter" }));
     await act(flushAsync);
     expect(callsOf("screen_help_again")).toHaveLength(again);
     expect(callsOf("assist_send").at(-1)).toMatchObject({ kind: "shorter" });
     fireEvent.click(screen.getByRole("button", { name: "More" }));
-    expect(screen.queryByRole("menuitem", { name: "Explain in Urdu" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Screen answer in Urdu" })).toBeNull();
+  });
+
+  it("a new question's answer waiting off the card leaves the three under screen help's answer until Show", async () => {
+    await open(true);
+    const HELD = { ...OFF_STATE, session_id: "as-1", on: true, supported: true, asks_again: ["sh-1"] };
+    respond("screen_help_state", HELD);
+    await act(() => emitEvent("screen_help:state", HELD));
+    for (const m of [
+      { type: "turn", turn_id: "t1", channel: "other", text: "When is it ready?", final: true },
+      { type: "suggestion_start", suggestion_id: "s1", turn_id: "t1", kind: "answer", replaces: null, draft: false, speculative: false, model: "" },
+      { type: "token", suggestion_id: "s1", text: "Thursday works." },
+      { type: "suggestion_end", suggestion_id: "s1", status: "done" },
+      ANSWER,
+      { type: "turn", turn_id: "t2", channel: "other", text: "And the price?", final: true },
+      { type: "new_question", suggestion_id: "s2", turn_id: "t2" },
+      { type: "suggestion_start", suggestion_id: "s2", turn_id: "t2", kind: "answer", replaces: null, draft: false, speculative: false, model: "" },
+      { type: "token", suggestion_id: "s2", text: "40,000 rupees." },
+    ] as AssistMessage[]) await act(() => emitEvent("assist:message", m));
+    await act(flushAsync);
+    expect(screen.getByTestId("assist-new-question")).toBeInTheDocument();
+    expect(screen.getByTestId("screen-help-chips"), "the waiting answer is not on the card yet").toBeInTheDocument();
+    fireEvent.click(within(screen.getByTestId("assist-new-question")).getByRole("button", { name: "Show" }));
+    await act(flushAsync);
+    expect(screen.queryByTestId("screen-help-chips")).toBeNull();
+    expect(within(screen.getByTestId("assist-chips")).getByRole("group", { name: "Change this answer" })).toBeInTheDocument();
+  });
+
+  it("a chip whose ask failed leaves no running ask behind: the next look shows its line to say", async () => {
+    await open(true);
+    const HELD = { ...OFF_STATE, session_id: "as-1", on: true, supported: true, window: { kind: "meeting", title: "Zoom Meeting", app: "Zoom" }, asks_again: ["sh-1"] };
+    respond("screen_help_state", HELD);
+    fail("screen_help_again", "offline");
+    respond("screen_help_look", { ...HELD, busy: true });
+    await act(() => emitEvent("screen_help:state", HELD));
+    await act(() => emitEvent("assist:message", ANSWER));
+    await act(flushAsync);
+    fireEvent.click(within(screen.getByTestId("screen-help-chips")).getByRole("button", { name: "Shorter" }));
+    await act(flushAsync);
+    // The core says it looks now (a look by its keys): a look, never "a better answer" for the failed chip.
+    await act(() => emitEvent("screen_help:state", { ...HELD, busy: true }));
+    await act(flushAsync);
+    expect(screen.queryByText("Working on a better answer…")).toBeNull();
+    expect(screen.getByText("Let me take a quick look at this.")).toBeInTheDocument();
   });
 
   it("a call with no screen help answers ends as before: the card goes", async () => {

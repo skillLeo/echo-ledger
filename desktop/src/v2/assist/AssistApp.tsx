@@ -19,7 +19,8 @@ import { setNewNames } from "../../i18n/names";
 import { useUiFlags } from "../flags";
 import { assist, failureText, type AssistMessage, type AssistMode, type HintLevel, type SendKind, type Thinking } from "./adapter";
 import { AssistCard, CONSENT_LINE } from "./AssistCard";
-import { ScreenHelpPanel } from "./screenHelp/ScreenHelpPanel";
+import { ScreenHelpPanel, panelChips } from "./screenHelp/ScreenHelpPanel";
+import { useCardFollows, usePulled } from "./followCard";
 import { useScreenHelp } from "./screenHelp/useScreenHelp";
 import { consentLine } from "./screenHelp/screenHelp";
 import { AssistCardV2 } from "./AssistCardV2";
@@ -229,6 +230,9 @@ export default function AssistApp() {
   // A practice that asked every question ended its session but stays on Practice done until closed (V23-08); after a
   // call the card stays for screen help's answers (the core keeps its window up for them).
   const showing = !(hidden || concealed || (!fixture && readFor === null) || !on || (state.ended && !state.offer && !state.practiceDone && !screenHelp.afterCall));
+  // Card v2's window follows its card (overlay/follow.rs): only growing during a call, filled while an edge is pulled.
+  const pulled = usePulled();
+  useCardFollows(cardV2 && showing, state.ended ? null : state.sessionId, pulled);
   // The card's own screen-share toggle (in its header), its line (at its foot) and its frame: dashed while hidden.
   const share = useShareToggle(null);
   // CA-A5 on a Mac that failed the Share Check or never ran it: a tip once per session before a whole-screen share, and
@@ -287,7 +291,7 @@ export default function AssistApp() {
   if (beginner) {
     const question = state.practiceQuestion;
     return (
-      <div className="el-root el-embedded el-assist-root">
+      <div className="el-root el-embedded el-assist-root" data-pulled={pulled || undefined}>
         <h1 className="el-visually-hidden">{t("Practice")}</h1>
         {/* One card per practice: Practice again starts afresh. */}
         <PracticeCard key={state.sessionId ?? "none"} state={state} muted={local.mutedUntil > now} paused={local.paused}
@@ -348,14 +352,14 @@ export default function AssistApp() {
     );
   }
   return (
-    <div className="el-root el-embedded el-assist-root">
+    <div className="el-root el-embedded el-assist-root" data-pulled={pulled || undefined}>
       <h1 className="el-visually-hidden">{featureName}</h1>
       <Card state={state} hint={local.hint} muted={local.mutedUntil > now} paused={local.paused}
         badge={share.view?.v2 ? <ShareToggle view={share.view} onToggle={share.toggle} testId="window-share-badge" /> : <WindowShareBadge />}
         offerBadge={!!share.view?.v2}
         shareLine={share.view?.v2 && <ShareLine view={share.view} className="el-assist__share" />} frame={share.view?.v2 ? frameOf(share.view) : null} shareNote={shareNote}
         reveal={reveal} helpWaiting={helpWaiting} name={featureName} names={!!ui.flags.ca_names}
-        screenHelp={screenHelp.shown || screenHelp.afterCall ? <ScreenHelpPanel {...screenHelp.props} chipsOnCard={cardV2} /> : null}
+        screenHelp={screenHelp.shown || screenHelp.afterCall ? <ScreenHelpPanel {...screenHelp.props} chips={panelChips(cardV2, state.screenLast)} /> : null}
         screenHelpMenu={screenHelp.shown ? { on: screenHelp.on, onToggle: screenHelp.toggle } : null}
         screenChips={cardV2 && state.screenLast ? screenHelp.chips : null}
         actions={{

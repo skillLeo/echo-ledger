@@ -202,8 +202,8 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
   screenHelp?: ReactNode;
   /** Screen help on or off for this call, in the menu (shown while screen help may be used). */
   screenHelpMenu?: { on: boolean; onToggle: () => void } | null;
-  /** Screen help's answer is the latest (and its look still held): the chips ask about it, and ⋯ has Explain in Urdu
-   * (D3: one chip row on the card). */
+  /** Screen help's answer is the latest and its panel shows it: the three chips are under it, in the panel (D3: still
+   * one row; Help me now stays here), and ⋯ has Screen answer in Urdu. `ready`: its look is still held and nothing runs. */
   screenChips?: { ready: boolean; again: (kind: Again) => void } | null;
 }) {
   const framed = frame ? ` el-share-frame el-share-frame--${frame}` : "";
@@ -272,6 +272,16 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
     resized?.observe(el);
     return () => resized?.disconnect();
   });
+
+  // The three chips moved to screen help's answer or back: said once each time (never as the card first draws).
+  const chipsOnScreen = !!screenChips;
+  const [chipsMoved, setChipsMoved] = useState<"screen" | "card" | null>(null);
+  const chipsWere = useRef(chipsOnScreen);
+  useEffect(() => {
+    if (chipsWere.current === chipsOnScreen) return;
+    chipsWere.current = chipsOnScreen;
+    setChipsMoved(chipsOnScreen ? "screen" : "card");
+  }, [chipsOnScreen]);
 
   // Show on "New question": the answer takes the card, and the focus goes to it (the bar and its button go).
   const showWaiting = actions.onShowWaiting && (() => {
@@ -368,7 +378,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
   const send = (kind: SendKind) => actions.onSend(kind);
 
   return (
-    <section className={`el-assist el-assist--v2 el-assist--fit${minimised ? " el-assist--minimised" : ""}${framed}`} data-hit aria-label={featureName} data-testid="assist-card">
+    <section className={`el-assist el-assist--v2${minimised ? " el-assist--minimised" : ""}${framed}`} data-hit aria-label={featureName} data-testid="assist-card">
       <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
         {/* ● 5:55 · the session's name: what this card is about, never a button. */}
         <span className="el-assist__session" data-testid="assist-session">
@@ -399,7 +409,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
               </button>
               {/* Screen help's answer in Urdu: in ⋯, never a fourth chip (D3). */}
               {screenChips && (
-                <button type="button" role="menuitem" className="el-assist__item" disabled={!screenChips.ready} onClick={pick(() => screenChips.again("urdu"))}>{t("Explain in Urdu")}</button>
+                <button type="button" role="menuitem" className="el-assist__item" disabled={!screenChips.ready} onClick={pick(() => screenChips.again("urdu"))}>{t("Screen answer in Urdu")}</button>
               )}
               <button type="button" role="menuitem" className="el-assist__item" disabled={!hasAnswer} onClick={pick(() => s && actions.onCopy(plainAnswer(s.text)))}>{t("Copy answer")}</button>
               <button type="button" role="menuitemcheckbox" aria-checked={transcript} className="el-assist__item" onClick={pick(() => setTranscript((on) => !on))}>
@@ -510,26 +520,25 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
           <WaitingBar state={state} onShow={showWaiting} />
         </div>
         {/* After the call nothing here asks the relay: only what stays (screen help's list) is under the answer. */}
-        {(!captionsOnly || screenChips) && !state.ended && !done && (
+        {!captionsOnly && !state.ended && !done && (
           <div className="el-assist__actions el-assist__chips" data-testid="assist-chips">
-            {screenChips ? (
-              <>
-                {/* Screen help's answer is the latest: the same three chips ask about it (D3: one row on the card). */}
-                <Button size="sm" disabled={!screenChips.ready} onClick={() => screenChips.again("shorter")}>{t("Shorter")}</Button>
-                <Button size="sm" disabled={!screenChips.ready} onClick={() => screenChips.again("detailed")}>{t("More detail")}</Button>
-                <Button size="sm" disabled={!screenChips.ready} onClick={() => screenChips.again("deeper")}>{t("Go deeper")}</Button>
-              </>
-            ) : (
-              <>
-                {/* Only the rewrites this relay takes (its ready.rewrites); each waits for an answer. */}
+            {/* Only the rewrites this relay takes (its ready.rewrites); each waits for an answer. While screen help's answer
+                is the latest the three are under it instead (D3: one row), and Help me now stays here. */}
+            {!screenChips && (chips.shorter || chips.detailed || chips.deeper) && (
+              <div className="el-assist__rewrites" role="group" aria-label={t("Change this answer")}>
                 {chips.shorter && <Button size="sm" disabled={!hasAnswer} onClick={() => send("shorter")}>{t("Shorter")}</Button>}
                 {chips.detailed && <Button size="sm" disabled={!hasAnswer} onClick={() => send("detailed")}>{t("More detail")}</Button>}
                 {chips.deeper && <Button size="sm" disabled={!hasAnswer} onClick={() => send("deeper")}>{t("Go deeper")}</Button>}
-              </>
+              </div>
             )}
-            {!captionsOnly && <Button size="sm" variant="primary" className="el-assist__help" disabled={helpWaiting || held} onClick={() => send("help_now")}>{t("Help me now")}</Button>}
+            <Button size="sm" variant="primary" className="el-assist__help" disabled={helpWaiting || held} onClick={() => send("help_now")}>{t("Help me now")}</Button>
           </div>
         )}
+        {/* Said when the three chips go to screen help's answer or come back (always there, so the change is heard). */}
+        <p className="el-visually-hidden" role="status" data-testid="assist-chips-moved">
+          {chipsMoved === "screen" ? t("Shorter, More detail and Go deeper are now under the screen help answer.")
+            : chipsMoved === "card" ? t("Shorter, More detail and Go deeper are back under the answer.") : null}
+        </p>
         {screenHelp}
         {shareLine}
         {actions.onResize && <ResizeHandles onResize={actions.onResize} />}

@@ -178,14 +178,15 @@ describe("card v2's answer", () => {
     expect(css, "never cut with an ellipsis").toMatch(/\.el-assist--v2 \.el-assist__question \{ margin: 0; white-space: normal; overflow: visible; \}/);
   });
 
-  it("as tall as what it shows (no empty band under a short answer); ⋯ placed in the window and its own hit region; Urdu chips on their caption line; Earlier answers with the chevron; Report at caption weight", () => {
+  it("fills its window, which follows it (no empty band under a short answer); filled while pulled; ⋯ placed in the window and its own hit region; Urdu chips on their caption line; Earlier answers with the chevron; Report at caption weight", () => {
     card({ ...play(SESSION), suggestions: [...play(SESSION).suggestions, { id: "s0", turnId: "t0", kind: "answer", replaces: null, draft: false, speculative: false, text: "Earlier.", status: "done" }] });
     const shown = screen.getByTestId("assist-card");
-    expect(shown).toHaveClass("el-assist--fit");
+    expect(shown).not.toHaveClass("el-assist--fit");
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
-    expect(css).toContain(".el-assist:not(.el-assist--offer, .el-assist--minimised, .el-assist--fit) { block-size: 100%; }");
+    expect(css).toContain(".el-assist:not(.el-assist--offer, .el-assist--minimised) { block-size: 100%; }");
+    expect(css).toContain(".el-assist-root[data-pulled] > .el-assist { block-size: 100%; }");
     expect(css).toMatch(/\.el-assist__menu--v2 \{\n  position: fixed;/);
-    expect(css).toContain(".el-assist__chips:lang(ur) > .el-button { min-block-size: calc(var(--el-text-urdu-caption-line) + var(--el-space-8)); padding-block: 0; line-height: var(--el-text-urdu-caption-line); }");
+    expect(css).toContain(".el-assist__chips:lang(ur) .el-button { min-block-size: calc(var(--el-text-urdu-caption-line) + var(--el-space-8)); padding-block: 0; line-height: var(--el-text-urdu-caption-line); }");
     expect(css).toContain(".el-feedback--compact .el-feedback__report-word { font-weight: var(--el-text-caption-weight); }");
     openMenu();
     expect(screen.getByRole("menu")).toHaveAttribute("data-hit");

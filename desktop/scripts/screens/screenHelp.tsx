@@ -14,8 +14,10 @@ import { setNewNames } from "../../src/i18n/names";
 import { assistantName } from "../../src/lib/assistantName";
 import { AssistCardV2 } from "../../src/v2/assist/AssistCardV2";
 import { EMPTY_CARD, cardReducer } from "../../src/v2/assist/card";
+import { neededHeight } from "../../src/v2/assist/followCard";
 import type { AssistMessage } from "../../src/v2/assist/adapter";
-import { ScreenHelpPanel, type ScreenHelpActions, type ScreenHelpPanelProps } from "../../src/v2/assist/screenHelp/ScreenHelpPanel";
+import { ScreenHelpPanel, panelChips, type ScreenHelpActions, type ScreenHelpPanelProps } from "../../src/v2/assist/screenHelp/ScreenHelpPanel";
+import { screenChipsFor } from "../../src/v2/assist/screenHelp/useScreenHelp";
 import { NO_ANSWERS, OFF_STATE, answersReducer, type Answers, type ScreenAnswer, type ScreenHelpState } from "../../src/v2/assist/screenHelp/screenHelp";
 
 const params = new URLSearchParams(location.search);
@@ -31,7 +33,9 @@ document.documentElement.dataset.window = "assist";
 document.body.style.background = "#3b4250";
 
 const SESSION: AssistMessage[] = [
-  { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced", "fast"], resumed: false, practice: false, meeting_type: "existing_client" },
+  // The relay takes all three rewrites (its ready.rewrites), as the live one does.
+  { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced", "fast"], resumed: false, practice: false, meeting_type: "existing_client",
+    rewrites: ["regenerate", "shorter", "detailed", "deeper", "translate"] } as AssistMessage,
   { type: "turn", turn_id: "t1", channel: "other", text: "Can you walk me through what this orders page does?", final: true },
   { type: "suggestion_start", suggestion_id: "s1", turn_id: "t1", kind: "answer", speculative: false, replaces: null, mode: "balanced", model: "m", draft: false },
   { type: "token", suggestion_id: "s1", text: "Sure, I'll walk you through the orders page from the top." },
@@ -39,7 +43,6 @@ const SESSION: AssistMessage[] = [
   { type: "turn", turn_id: "t2", channel: "me", text: "Sure, let me open it.", final: true },
 ];
 const live = SESSION.reduce(cardReducer, EMPTY_CARD);
-const card = scene === "after" ? cardReducer(live, { type: "ended" } as AssistMessage) : live;
 
 const BASE = { where: null, plan: [], code: [], open_next: null, scroll_down: false, estimate: null, looks_left: null };
 const EXPLAIN: ScreenAnswer = {
@@ -133,16 +136,26 @@ function props(): ScreenHelpPanelProps {
   }
 }
 
-// Card v2 has one chip row (D3): while screen help's answer is the latest, the card's chips ask about it.
+// The app's own rules (AssistApp, useScreenHelp): the card hears the screen answers after the call's answer, in order,
+// so it knows screen help's is the latest (screenLast); its three chips go under it, ready from the look's hold, the
+// panel being busy and the answer still being written.
 const shown = props();
 const latest = shown.answers.list[shown.answers.list.length - 1];
-const screenChips = !shown.ended && latest && (shown.state.asks_again ?? []).includes(latest.suggestion_id) ? { ready: true, again: noop } : null;
+const heard = shown.answers.list.reduce((state, answer) => cardReducer(state, { type: "screen_answer", ...answer } as AssistMessage), live);
+const card = scene === "after" ? cardReducer(heard, { type: "ended" } as AssistMessage) : heard;
+const screenChips = card.screenLast ? screenChipsFor(!shown.ended, shown.state, latest, noop) : null;
+
+// How tall the card needs its window to be (card v2's window follows it): scripts/followCard.mjs sizes the window so.
+(window as unknown as { __neededHeight: () => number | null }).__neededHeight = () => {
+  const root = document.querySelector<HTMLElement>(".el-assist-root");
+  return root ? neededHeight(root) : null;
+};
 
 void (urdu ? setLanguage("ur") : Promise.resolve()).then(() => {
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
       <div className="el-root el-embedded el-assist-root" data-ready="true">
-        <AssistCardV2 state={card} hint="natural" muted={false} name={NAME} names={names} screenHelp={<ScreenHelpPanel {...shown} chipsOnCard />} screenChips={screenChips}
+        <AssistCardV2 state={card} hint="natural" muted={false} name={NAME} names={names} screenHelp={<ScreenHelpPanel {...shown} chips={panelChips(true, card.screenLast)} />} screenChips={screenChips}
           screenHelpMenu={{ on: scene !== "sheet" && scene !== "upgrade" && scene !== "after", onToggle: noop }} actions={new Proxy({}, { get: () => noop }) as never} />
       </div>
     </React.StrictMode>,

@@ -12,6 +12,8 @@
 // session and start this one; the core's `offer` asks whether to start Live Assist for the call.
 // The app's words are in the window's language (D-264), or in English where a caller asks for it (classic's prep).
 import { PDI, isRtl, language, numberLocale, wordsIn, type Lang } from "../../i18n";
+import { newNames } from "../../i18n/names";
+import { assistantName } from "../../lib/assistantName";
 import type { AssistMessage, AssistMode, FirstWords, LiveMode, MeetingType, SessionActive, SuggestionKind, Thinking } from "./adapter";
 
 export type Suggestion = {
@@ -79,7 +81,11 @@ export type CardState = {
   /** The card can offer a waiting answer with Show (card v2, `ca_card_v2`): the old card shows a new question's answer as
    * it starts. */
   offersShow: boolean;
-  /** Screen help's answer came after the card's last suggestion started: the card's chips ask about it (D3). */
+  /**
+   * Screen help's answer came after the answer on the card took it: the three chips ask about it, under it (D3). Only
+   * another answer taking the card (or Show) makes the card's own answer the latest again; one waiting off the card
+   * (a new question's, a replacement) does not.
+   */
   screenLast: boolean;
   /** The other side's turns by id, for the question line. */
   turns: Record<string, string>;
@@ -280,6 +286,12 @@ export function streamTrouble(state: CardState): boolean {
 }
 
 export function cardReducer(state: CardState, m: AssistMessage): CardState {
+  const next = step(state, m);
+  // Another answer took the card (or Show brought the waiting one): the card's answer is the latest again (D3).
+  return next.screenLast && next.shownId !== null && next.shownId !== state.shownId ? { ...next, screenLast: false } : next;
+}
+
+function step(state: CardState, m: AssistMessage): CardState {
   switch (m.type) {
     // The session is registered on this computer: the card is on from now, a new session on a fresh card (one that ended
     // before leaves nothing on it); the same session told again (a window reading the snapshot) changes nothing.
@@ -331,7 +343,7 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       const waitingId = held && reading ? m.suggestion_id : held || m.replaces === null ? null : state.waitingId;
       return {
         ...state, suggestions: [...state.suggestions.slice(-19), s], shownId: waits || (held && reading) ? state.shownId : m.suggestion_id,
-        waitingId, waitingTurn: waitingId ? state.waitingTurn : null, skipped: false, error: null, model: m.model || state.model, screenLast: false,
+        waitingId, waitingTurn: waitingId ? state.waitingTurn : null, skipped: false, error: null, model: m.model || state.model,
       };
     }
     // A new question while I speak (1.10.0): its answer waits off the card where Show can bring it (card v2); the old
@@ -343,7 +355,9 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
     // The card's own: Show on "New question".
     case "show_waiting": {
       const asked = newQuestion(state);
-      return asked || state.waitingId ? { ...state, shownId: asked ? asked.id : state.shownId, waitingId: null, waitingTurn: null } : state;
+      // Show is the person going back to the call's answer: its chips are the card's again.
+      const shows = m.type === "show_waiting" && state.screenLast ? { screenLast: false } : {};
+      return asked || state.waitingId ? { ...state, shownId: asked ? asked.id : state.shownId, waitingId: null, waitingTurn: null, ...shows } : state;
     }
     case "token": {
       const s = state.suggestions.find((x) => x.id === m.suggestion_id);
@@ -547,7 +561,8 @@ export function sessionActiveWords(a: SessionActive, lang?: Lang): { text: strin
   const { t } = wordsIn(lang);
   const core = (lang ?? language()) === "en";
   return {
-    text: (core ? a.text : null) ?? (a.practice ? t("A practice session is running.") : t("Another Live Assist session is running.")),
+    // The core's words name the assistant as this window's `ca_names` says, as the app's own do.
+    text: (core && a.text ? assistantName(a.text, newNames()) : null) ?? (a.practice ? t("A practice session is running.") : t("Another Live Assist session is running.")),
     action: (core ? a.action : null) ?? t("End it and start this one"),
   };
 }

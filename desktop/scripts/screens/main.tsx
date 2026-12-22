@@ -747,6 +747,12 @@ const commands: Record<string, (args: Args) => unknown> = {
     if (review) review.style.height = `${Math.min(Math.max(Number(needed), review.offsetHeight), 480)}px`;
     return null;
   },
+  // Card v2 says how tall its card needs to be (overlay/follow.rs): kept for scripts/followCard.mjs, which sizes the
+  // window to it as the core does.
+  assist_card_fit: ({ needed }) => {
+    (window as unknown as { __assistNeeded?: number }).__assistNeeded = Number(needed);
+    return null;
+  },
   // "&anchor=left|right" (UX-12): the pill near that side of its screen, drawn against that side of its window, as the
   // core tells it (overlay::pill_anchor_now); otherwise none, and the pill is drawn in the middle of its window.
   pill_anchor: () => (params.get("anchor") === "left" || params.get("anchor") === "right" ? { up: false, side: params.get("anchor") } : null),

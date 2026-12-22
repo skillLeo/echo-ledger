@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { followCard } from "./followCard.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "assist-starting");
@@ -40,6 +41,8 @@ try {
           await page.evaluate(() => document.fonts.ready);
           if (view === "question") await card.getByRole("button", { name: say("End it and start this one") }).waitFor({ timeout: 10_000 }).catch(() => {});
           await page.waitForTimeout(400);
+          // Card v2's window follows the card (overlay/follow.rs).
+          if (cardName === "v2") await followCard(page, 560, 440);
           const buttons = await card.getByRole("button").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim()));
           if (view === "starting") {
             if (!(await card.getByText(say("Starting…")).count())) problems.push(`${name}: no Starting…`);

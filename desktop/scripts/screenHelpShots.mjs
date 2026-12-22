@@ -11,6 +11,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { followCard } from "./followCard.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "screen-help");
@@ -19,8 +20,8 @@ await server.listen();
 const base = server.resolvedUrls.local[0];
 const browser = await chromium.launch();
 await mkdir(out, { recursive: true });
-/** Each scene, the button pressed before the picture (if any), words it must show in English, and its fixed height
- * (else the window is as tall as the card needs). */
+/** Each scene, the button pressed before the picture (if any), words it must show in English, and the most its window
+ * grows to (the height the person dragged it to; else a tall one): the window follows the card (overlay/follow.rs). */
 const CODE = ["radio", "Code", "کوڈ"];
 const SEARCH = ["button", "Search files", "فائلیں تلاش کریں"];
 const SCENES = [
@@ -49,13 +50,8 @@ try {
         await page.locator('[data-ready="true"]').waitFor({ timeout: 60_000 });
         await page.evaluate(() => document.fonts.ready);
         if (press) await page.getByRole(press[0], { name: lang === "ur" ? press[2] : press[1], exact: true }).click();
-        await page.waitForTimeout(300);
-        // The window as tall as the card (card v2 is as tall as what it shows), never a blank band under it.
-        const slack = height ? 0 : await page.evaluate(() => {
-          const card = document.querySelector("[data-testid=assist-card]");
-          if (!card) return 0;
-          return Math.max(0, Math.floor(window.innerHeight - card.getBoundingClientRect().bottom - 8));
-        });
+        // The window as tall as the card needs (it follows the card), never a blank band under it.
+        await followCard(page, 560, height ?? 900);
         // The small card: its own answer whole above the panel, which scrolls.
         if (height) {
           const whole = await page.evaluate(() => {
@@ -64,10 +60,6 @@ try {
             return !!scroll && !!panel && scroll.scrollHeight <= scroll.clientHeight + 1 && panel.scrollHeight > panel.clientHeight;
           });
           if (!whole) problems.push(`${scene}-${lang}-${theme}: the card's answer is cut, or the panel doesn't scroll`);
-        }
-        if (slack > 0) {
-          await page.setViewportSize({ width: 560, height: 900 - slack });
-          await page.waitForTimeout(150);
         }
         const name = `${scene}-${lang}-${theme}`;
         const text = await page.locator("[data-testid=assist-card]").textContent();
