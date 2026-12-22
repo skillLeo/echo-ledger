@@ -226,8 +226,8 @@ try {
           await page.locator('nav[data-nav="main"]').waitFor();
           await page.waitForTimeout(2500);
           await page.locator('nav[data-nav="main"] .el-rail__item', { hasText: w.rail }).first().click();
-          await page.locator(".el-hub-now").waitFor();
-          await shot("on-call", ".el-hub-now");
+          await page.locator(".el-hub-now:not(.el-hub-check)").waitFor();
+          await shot("on-call", ".el-hub-now:not(.el-hub-check)");
           await page.close();
         }
         if (wanted("plan-rows")) {

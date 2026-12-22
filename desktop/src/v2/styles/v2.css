@@ -868,6 +868,7 @@
 .el-health--ok .el-health__mark { color: var(--el-role-success-default); }
 .el-health--limited .el-health__mark { color: var(--el-role-warning-default); }
 .el-health--problem .el-health__mark { color: var(--el-role-danger-default); }
+.el-health--tip .el-health__mark { color: var(--el-role-text-secondary); }
 .el-health__main { flex: 1; min-inline-size: 0; display: flex; flex-direction: column; gap: var(--el-space-2); }
 .el-health__title { font-weight: var(--el-text-body-strong-weight); }
 .el-health__action { flex: none; display: flex; gap: var(--el-space-8); }
@@ -1447,6 +1448,24 @@ button.el-step__head { cursor: pointer; }
 .el-assist__budget { flex: 1 1 var(--el-space-64); min-inline-size: var(--el-space-48); padding-inline: var(--el-space-8); }
 .el-assist__note { display: flex; align-items: center; gap: var(--el-space-8); padding: var(--el-space-8); border-radius: var(--el-radius-sm); background: var(--el-role-bg-subtle); border: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-assist__note > span { flex: 1; }
+/* Your notes (V23-27): the prep held on this computer, shown while the connection is down. */
+.el-assist__notes { display: flex; flex-direction: column; gap: var(--el-space-8); padding: var(--el-space-8) var(--el-space-12); border-radius: var(--el-radius-sm); border: var(--el-border-hairline) solid var(--el-role-border-default); }
+.el-assist__notes h3, .el-assist__notes p { margin: 0; }
+.el-assist__notes ul { margin: 0; padding-inline-start: var(--el-space-16); display: flex; flex-direction: column; gap: var(--el-space-4); }
+/* Longer than the room the card leaves them (never less than a heading and a line), the notes scroll inside their box,
+   ending at a whole line as the answer does (AssistCard's fit). The edge with more shades inside the box's own border,
+   as a scroll edge does (useScrollEdges' data-more-above/below; a hairline would read as the box's end), so the second
+   question cut off below says there is more. */
+.el-assist__scroll > .el-assist__notes {
+  flex-shrink: 1; overflow-y: auto; overscroll-behavior: contain;
+  min-block-size: calc(2 * (var(--el-space-8) + var(--el-border-hairline)) + var(--el-text-caption-line) + var(--el-text-body-line));
+}
+:lang(ur) .el-assist__scroll > .el-assist__notes {
+  min-block-size: calc(2 * (var(--el-space-8) + var(--el-border-hairline)) + var(--el-text-urdu-caption-line) + var(--el-text-urdu-body-line));
+}
+.el-assist__notes[data-more-below] { box-shadow: var(--el-edge-below); }
+.el-assist__notes[data-more-above] { box-shadow: var(--el-edge-above); }
+.el-assist__notes[data-more-above][data-more-below] { box-shadow: var(--el-edge-above), var(--el-edge-below); }
 /* The first row of a card with nothing in its bar (an offer, an error): × at its end, no empty band above it. */
 .el-assist__lead { display: flex; align-items: flex-start; gap: var(--el-space-8); }
 .el-assist__lead > :first-child { flex: 1; min-inline-size: 0; }
@@ -2750,8 +2769,9 @@ body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-
 .el-shell__tools { display: flex; align-items: center; gap: var(--el-space-2); padding-inline: var(--el-space-4); }
 .el-shell__actions, .el-shell__who { display: flex; flex-direction: column; gap: var(--el-space-2); min-inline-size: 0; }
 /* The middle's edges shade where there is more to scroll to (Projects below the fold says so): a soft inner shadow,
-   as a scroll edge does (no gradients in v2). A dialog's body has the same edges (useScrollEdges). */
-.el-sidebar__middle, .el-dialog__body {
+   as a scroll edge does (no gradients in v2). A dialog's body and the card's Your notes have the same edges
+   (useScrollEdges). */
+.el-sidebar__middle, .el-dialog__body, .el-assist__notes {
   --el-edge-shade: color-mix(in srgb, var(--el-role-text-secondary) 40%, transparent);
   --el-edge-below: inset 0 calc(-1 * var(--el-space-16)) var(--el-space-16) calc(-1 * var(--el-space-12)) var(--el-edge-shade);
   --el-edge-above: inset 0 var(--el-space-16) var(--el-space-16) calc(-1 * var(--el-space-12)) var(--el-edge-shade);

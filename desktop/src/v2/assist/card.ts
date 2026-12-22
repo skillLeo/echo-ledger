@@ -14,7 +14,7 @@
 import { PDI, isRtl, language, numberLocale, wordsIn, type Lang } from "../../i18n";
 import { newNames } from "../../i18n/names";
 import { assistantName } from "../../lib/assistantName";
-import type { AssistMessage, AssistMode, FirstWords, LiveMode, MeetingType, SessionActive, SuggestionKind, Thinking } from "./adapter";
+import type { AssistMessage, AssistMode, FirstWords, LiveMode, MeetingType, SessionActive, SuggestionKind, Thinking, YourNotes } from "./adapter";
 import { planName } from "../../lib/entitlements";
 
 export type Suggestion = {
@@ -157,6 +157,18 @@ export type CardState = {
   practiceLanguage: string | null;
   /** The prep the session started from (the core's `started`): Practice again starts it again. */
   prepId: string | null;
+  /** V23-27: the call has recorded a while with nothing from the other side: "I can't hear the other person yet." */
+  otherSilent: boolean;
+  /** V23-27: this computer opens the call's system side again without a restart (a Mac's Try again). */
+  canRetry: boolean;
+  /** V23-27: how far Fix it got while the other side is unheard (kept while the card is hidden; a new silence starts over). */
+  audioFix: AudioFix;
+  /** V23-27: the connection has been down a while: the card says so and offers Your notes. */
+  offline: boolean;
+  /** V23-27: the prep's notes, held on this computer for when the connection is down; null without a prep's. */
+  notes: YourNotes | null;
+  /** V23-27: the microphone hears the other side through the speakers: the card suggests headphones (once, until OK). */
+  headphones: boolean;
   /** What the relay takes beyond protocol 1 (its `ready.features`): `plan_limits` lets Free's card show Go deeper, whose
    * press (the `deeper` rewrite) the relay answers with the plan's line (V23-21). Null from an older relay or before its
    * `ready`. */
@@ -172,6 +184,19 @@ export type CardState = {
   /** Show on my phone was turned off during this call (the core's `companion_off`): not offered again until the next. */
   phoneOff: boolean;
 };
+
+/**
+ * Fix it's steps for "I can't hear the other person yet" (V23-27): `opened` the system's settings, `retried` the call's
+ * system side opened again (Try again), `failed` it couldn't be.
+ */
+export type AudioFix = "none" | "opened" | "retried" | "failed";
+
+/** The card's own actions on its call lines (V23-27), kept in its state so they survive the card being hidden. */
+export type CallLineAction =
+  /** Fix it was pressed, or Try again answered. */
+  | { type: "audio_fix"; step: Exclude<AudioFix, "none"> }
+  /** The headphones line's OK. */
+  | { type: "headphones_ok" };
 
 /** The plan's line about Go deeper: what stopped it, the tier that would have answered, and `n`, which tells one line
  * from the next (its time runs from when it came). */
@@ -191,6 +216,7 @@ export const EMPTY_CARD: CardState = {
   practiceKinds: false, practiceAttempt: 1, practicePrepared: false, practiceFeedback: null, practiceEnglish: null, practiceWaiting: null, practiceLog: [],
   practiceBefore: [], practiceOpening: null, practiceEnglishAttempt: 0, practiceLanguage: null, features: null, planLine: null,
   phoneTakes: false, phone: null, phoneOff: false,
+  otherSilent: false, canRetry: false, audioFix: "none", offline: false, notes: null, headphones: false,
 };
 
 /**
@@ -355,13 +381,13 @@ export function streamTrouble(state: CardState): boolean {
   return !!state.error?.code && STREAM_TROUBLE.includes(state.error.code);
 }
 
-export function cardReducer(state: CardState, m: AssistMessage): CardState {
+export function cardReducer(state: CardState, m: AssistMessage | CallLineAction): CardState {
   const next = step(state, m);
   // Another answer took the card (or Show brought the waiting one): the card's answer is the latest again (D3).
   return next.screenLast && next.shownId !== null && next.shownId !== state.shownId ? { ...next, screenLast: false } : next;
 }
 
-function step(state: CardState, m: AssistMessage): CardState {
+function step(state: CardState, m: AssistMessage | CallLineAction): CardState {
   switch (m.type) {
     // The session is registered on this computer: the card is on from now, a new session on a fresh card (one that ended
     // before leaves nothing on it); the same session told again (a window reading the snapshot) changes nothing.
@@ -385,7 +411,7 @@ function step(state: CardState, m: AssistMessage): CardState {
         ...state, suggestions, shownId: shownGone ? null : state.shownId,
         ...(waitingGone ? { waitingId: null, waitingTurn: null } : {}),
         sessionId: m.session_id, connected: true, rewrites: Array.isArray(m.rewrites) ? m.rewrites : null, practice: m.practice === true, mode: m.mode, requestedMode: m.requested_mode, allowedModes: m.allowed_modes,
-        meetingType: m.meeting_type ?? state.meetingType, ended: false, offer: null, sessionActive: null, pendingStart: null,
+        meetingType: m.meeting_type ?? state.meetingType, ended: false, offer: null, sessionActive: null, pendingStart: null, offline: false,
         error: state.error?.fatal ? null : state.error,
         thinking: m.thinking ? { level: m.thinking.level, waits: m.thinking.first_words_ms } : state.thinking,
         model: m.thinking?.model || state.model,
@@ -507,9 +533,9 @@ function step(state: CardState, m: AssistMessage): CardState {
       const stopped = state.practice ? practiceStoppedBy(m.reason) : null;
       if (stopped) {
         return { ...state, ended: true, starting: false, practiceAsking: false, practiceStuck: false, practiceWaiting: null, practiceQuestion: null,
-          practiceDone: { asked: state.practiceDone?.asked ?? state.practiceLog.length, stopped, endedAt: state.practiceDone?.endedAt ?? Date.now() }, phone: null };
+          practiceDone: { asked: state.practiceDone?.asked ?? state.practiceLog.length, stopped, endedAt: state.practiceDone?.endedAt ?? Date.now() }, otherSilent: false, audioFix: "none", offline: false, phone: null };
       }
-      return { ...state, ended: true, starting: false, practiceAsking: false, phone: null };
+      return { ...state, ended: true, starting: false, practiceAsking: false, otherSilent: false, audioFix: "none", offline: false, phone: null };
     }
     // Practice (V23-08): the question takes the card's practice area (and is Them's turn, for the answer's question line).
     case "practice_question": {
@@ -547,6 +573,19 @@ function step(state: CardState, m: AssistMessage): CardState {
       return { ...state, practiceEnglish: m.text, practiceEnglishAttempt: state.practiceAttempt, practiceWaiting: null };
     case "practice_done":
       return { ...state, practiceQuestion: null, practiceDone: { asked: m.asked, endedAt: Date.now() }, practiceAsking: false, practiceStuck: false, practiceWaiting: null };
+    // V23-27, the core's measured lines: the other side unheard, the connection down (with Your notes), headphones.
+    case "other_silent":
+      return { ...state, otherSilent: m.on, canRetry: m.can_retry === true, audioFix: m.on ? state.audioFix : "none" };
+    case "audio_fix":
+      return state.otherSilent ? { ...state, audioFix: m.step } : state;
+    case "offline":
+      return { ...state, offline: m.on };
+    case "notes":
+      return { ...state, notes: { opening: m.opening, intro: m.intro, stories: m.stories ?? [], ask: m.ask ?? [] } };
+    case "headphones":
+      return { ...state, headphones: true };
+    case "headphones_ok":
+      return { ...state, headphones: false };
     // The plan stopped a Go deeper (V23-21): one line by the chips, never in the answer, which stays as it is. Screen
     // help's own never come here (the core keeps them for its panel); a code without words here shows nothing.
     case "upgrade_hint": {
