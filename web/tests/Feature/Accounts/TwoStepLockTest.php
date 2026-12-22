@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Services\Accounts\SignInGuard;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Facades\Filament;
+use Illuminate\Auth\Events\Failed;
 use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
@@ -89,4 +90,28 @@ it('signs in with the right code after a few wrong ones, and starts the count ag
 
     $this->assertAuthenticatedAs($user, 'web');
     expect(RateLimiter::attempts('sign-in-failures:'.hash('sha256', 'two-step-lock@example.test')))->toBe(0);
+});
+
+it('counts failures for the account\'s own stored address', function () {
+    [$user] = lockTestPerson();
+    foreach (range(1, SignInGuard::MAX_FAILURES) as $try) {
+        event(new Failed('web', $user, ['email' => 'another-spelling@example.test', 'password' => 'wrong']));
+    }
+
+    expect(app(SignInGuard::class)->lockedFor('two-step-lock@example.test'))->toBeGreaterThan(0);
+    lockTestChallenge();
+    $this->assertGuest('web');
+});
+
+it('counts a code before it is checked, so the fifth try closes the address even after four counted elsewhere', function () {
+    [$user, $secret] = lockTestPerson();
+    $login = lockTestChallenge();
+    foreach (range(1, 4) as $try) {
+        app(SignInGuard::class)->fail('two-step-lock@example.test', $user->id);
+    }
+
+    $login->set('data.multiFactor.app.code', '000000')->call('authenticate');
+    $login->set('data.multiFactor.app.code', lockTestCode($user, $secret))->call('authenticate');
+
+    $this->assertGuest('web');
 });

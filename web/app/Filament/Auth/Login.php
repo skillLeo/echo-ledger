@@ -108,28 +108,43 @@ class Login extends BaseLogin
         if (User::query()->where('email', $email)->whereNotNull('suspended_at')->exists()) {
             throw ValidationException::withMessages(['data.email' => __(self::SUSPENDED)]);
         }
+        // The count is the account's: its stored address.
+        $account = User::query()->where('email', $email)->first(['id', 'email']);
+        $key = $account instanceof User ? $account->email : $email;
         $guard = app(SignInGuard::class);
-        $locked = $guard->lockedFor($email);
+        $locked = $guard->lockedFor($key);
         if ($locked > 0) {
             $this->getRateLimitedNotification(new TooManyRequestsException(static::class, 'authenticate', (string) request()->ip(), $locked))?->send();
 
             return null;
         }
-        // A wrong two-step code counts as a failed sign-in, as the apps' and the email code's two-step step do: five in
-        // 15 minutes close the address for the rest of them, however slowly they come.
+
+        // A two-step code counts as a try before it is checked, as the apps' codes do (SignInGuard::claim): five in
+        // 15 minutes close the address for the rest of them, however slowly they come, and codes sent at once cannot
+        // all pass the check. A right code starts the count again; a try that checked no code gives its place back.
         $challenged = filled($this->userUndertakingMultiFactorAuthentication);
+        if ($challenged) {
+            try {
+                $guard->claim($key);
+            } catch (ApiError) {
+                $this->getRateLimitedNotification(new TooManyRequestsException(static::class, 'authenticate', (string) request()->ip(), max(1, $guard->lockedFor($key))))?->send();
+
+                return null;
+            }
+        }
         try {
             $response = parent::authenticate();
         } catch (ValidationException $e) {
             if ($challenged) {
-                $id = User::query()->where('email', $email)->value('id');
-                $guard->fail($email, is_numeric($id) ? (int) $id : null);
+                $guard->claimedFailed($key, $account?->id);
             }
 
             throw $e;
         }
         if ($response !== null) {
-            $guard->clear($email);
+            $guard->clear($key);
+        } elseif ($challenged) {
+            $guard->release($key);
         }
 
         return $response;
