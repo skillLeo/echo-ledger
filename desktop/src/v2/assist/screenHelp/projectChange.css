@@ -22,3 +22,10 @@
 .el-pc__gap { display: block; padding: var(--el-space-2) var(--el-space-8); color: var(--el-role-text-secondary); background: var(--el-role-bg-surface); text-align: start; }
 .el-root .el-sh .el-sh__code .el-pc__gap { font-family: var(--el-font-family-sans); }
 .el-root:lang(ur) .el-sh .el-sh__code .el-pc__gap, :lang(ur) .el-root .el-sh .el-sh__code .el-pc__gap { font-family: var(--el-font-family-urdu); }
+/* A long change's rows past the first ones: never "unchanged", its own row with Show all; Apply waits for it. */
+.el-pc__more {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--el-space-8);
+  padding: var(--el-space-4) var(--el-space-8); border-block-start: var(--el-border-hairline) dashed var(--el-role-border-default);
+}
+/* Every change applied this call keeps its Undo under the folder, whatever answer shows now. */
+.el-pc__applied { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--el-space-4); }

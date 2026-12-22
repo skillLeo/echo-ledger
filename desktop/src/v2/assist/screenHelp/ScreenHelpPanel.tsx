@@ -13,10 +13,10 @@ import { LucideFolderInputIcon } from "../../../components/Icons";
 import { Button, Icon, Icons, Segmented } from "../../components";
 import { screenCode } from "../hintCodes";
 import { ScreenHelpSheet } from "./ScreenHelpSheet";
-import { NO_CHANGES, ProjectChange, type ProjectChanges } from "./ProjectChange";
+import { AppliedChanges, NO_CHANGES, ProjectChange, type ProjectChanges } from "./ProjectChange";
 import {
   HELP_KEYS_TAKEN, ONE_LINE, QUICK_LOOK, SECRET_QUESTION, UNREAD_QUESTION, blockTitle, changeWords, changesData, codeLines, copyAllText, keyWordParts,
-  stripMarks, windowWords,
+  editsId, stripMarks, windowWords,
   type Again, type Answers, type CodeBlock, type Edit, type FileHit, type Pickable, type ScreenAnswer, type ScreenHelpState,
 } from "./screenHelp";
 import "./screenHelp.css";
@@ -112,6 +112,9 @@ function CodeBox({ block, onCopy }: { block: CodeBlock; onCopy: (text: string) =
   );
 }
 
+/** A path as the folder names it, for comparing a code block's file with an edit's (`./a\\b.php` is `a/b.php`). */
+const samePath = (path: string) => path.replace(/\\/g, "/").replace(/^(\.\/)+/, "").trim();
+
 /** A change to a file that exists, when it can't be applied here (no folder connected now): Copy only. */
 function CopyOnlyEdit({ edit, onCopy }: { edit: Edit; onCopy: (text: string) => void }) {
   return (
@@ -134,7 +137,8 @@ function CopyOnlyEdit({ edit, onCopy }: { edit: Edit; onCopy: (text: string) => 
  * Apply writes exactly that, and Undo puts it back. Without a folder, its edits are Copy only.
  */
 function ApplyRow({ answer, state, changes, actions }: { answer: ScreenAnswer; state: ScreenHelpState; changes: ProjectChanges; actions: ScreenHelpActions }) {
-  const id = answer.suggestion_id;
+  // A chip's answer keeps the change of the answer it rewrote: its diff, Apply and Undo go by that id.
+  const id = editsId(answer);
   const edits = answer.edits ?? [];
   if (!state.folder || !state.appliable.includes(id)) {
     const created = answer.plan.some((p) => p.change.trim().toLowerCase() === "new");
@@ -147,7 +151,7 @@ function ApplyRow({ answer, state, changes, actions }: { answer: ScreenAnswer; s
   }
   return (
     <ProjectChange id={id} folder={state.folder.name} edits={edits} preview={changes.previews[id]} applied={state.applied.includes(id)}
-      confirming={changes.confirming === id} error={changes.errors[id] ?? null} onApply={(hash, confirmed) => actions.onApply(id, hash, confirmed)}
+      confirming={changes.confirming === id} busy={changes.busy === id} error={changes.errors[id] ?? null} onApply={(hash, confirmed) => actions.onApply(id, hash, confirmed)}
       onUndo={() => actions.onUndo(id)} onCopy={actions.onCopy} />
   );
 }
@@ -166,6 +170,10 @@ function AnswerView({ answer, state, changes, actions, onAgain, working }: { ans
   const stepsId = useId();
   const shown = hasCode ? view : "say";
   const laidOut = !!answer.where || answer.plan.length > 0;
+  // With the folder connected, a file the change writes shows as its diff only, never as a code block as well.
+  const diffed = !!state.folder && state.appliable.includes(editsId(answer));
+  const edited = new Set((answer.edits ?? []).map((e) => samePath(e.path)));
+  const blocks = diffed ? answer.code.filter((b) => !b.file_hint || !edited.has(samePath(b.file_hint))) : answer.code;
   const cut = answer.truncated && <p className="el-caption" role="note">{t("The code may be cut off: ask again for the rest")}</p>;
   return (
     <div className="el-sh__answer">
@@ -197,7 +205,7 @@ function AnswerView({ answer, state, changes, actions, onAgain, working }: { ans
                 {answer.plan.map((f) => <li key={f.file}><span dir="ltr">{f.file}</span> <span className="el-caption"><bdi dir="ltr">{changeWords(f.change, t)}</bdi></span></li>)}
               </ul>
             )}
-            {answer.code.map((block, i) => <CodeBox key={i} block={block} onCopy={actions.onCopy} />)}
+            {blocks.map((block, i) => <CodeBox key={i} block={block} onCopy={actions.onCopy} />)}
             {cut}
             <ApplyRow answer={answer} state={state} changes={changes} actions={actions} />
           </li>
@@ -286,7 +294,7 @@ function AfterCall({ answers, actions }: { answers: Answers; actions: ScreenHelp
   );
 }
 
-function Folder({ state, locked, hits, actions }: { state: ScreenHelpState; locked: { plan: string } | null; hits: FileHit[] | null; actions: ScreenHelpActions }) {
+function Folder({ state, locked, hits, changes, shown, actions }: { state: ScreenHelpState; locked: { plan: string } | null; hits: FileHit[] | null; changes: ProjectChanges; shown: string | null; actions: ScreenHelpActions }) {
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
   const id = useId();
@@ -316,6 +324,7 @@ function Folder({ state, locked, hits, actions }: { state: ScreenHelpState; lock
       <p className="el-caption" role={state.files_off ? "status" : undefined}>
         {state.files_off ? t("No Go deeper left: looks go without your files.") : t("When a look sends your files, it uses one Go deeper.")}
       </p>
+      <AppliedChanges changes={state.applied_changes ?? []} shown={shown} busy={changes.busy ?? null} errors={changes.errors} onUndo={actions.onUndo} />
       {searching && (
         <>
           <div className="el-input el-search" role="search">
@@ -483,7 +492,8 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
           {latest && <AnswerView key={latest.suggestion_id} answer={latest} state={state} changes={changes} actions={actions} onAgain={again} working={running?.kind === "again"} />}
         </>
       )}
-      {folderShown && <Folder state={state} locked={folderLocked} hits={hits} actions={actions} />}
+      {folderShown && <Folder state={state} locked={folderLocked} hits={hits} changes={changes} actions={actions}
+        shown={latest && state.folder && state.appliable.includes(editsId(latest)) ? editsId(latest) : null} />}
     </section>
   );
 }

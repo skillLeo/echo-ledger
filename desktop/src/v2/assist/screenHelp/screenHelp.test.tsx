@@ -142,9 +142,13 @@ describe("what the card keeps of screen help", () => {
     expect(s.list.map((a) => a.suggestion_id)).toEqual(["1f3a-1", "r1"]);
     expect(s.list[1]).toMatchObject({ say: "Shorter: a ⟦phone⟧ rule and a migration.", code: CHANGE.code, plan: CHANGE.plan, where: CHANGE.where, rewrite: "shorter" });
     expect(s.list[1].partial).toBeUndefined();
+    // Its change stays the one of the answer it rewrote, by that answer's id, through a second chip too.
+    expect(s.list[1].edits_of).toBe("1f3a-2");
+    s = answersReducer(s, { type: "screen_answer", ...BASE, suggestion_id: "r3", intent: "change", say: "More detail.", rewrite_of: "r1", rewrite: "detailed" } as never);
+    expect(s.list.map((a) => [a.suggestion_id, a.edits_of])).toEqual([["1f3a-1", undefined], ["r3", "1f3a-2"]]);
     // Go deeper is a new answer of its own: nothing is taken away.
     s = answersReducer(s, { type: "screen_answer", ...CHANGE, suggestion_id: "d1" } as never);
-    expect(s.list.map((a) => a.suggestion_id)).toEqual(["1f3a-1", "r1", "d1"]);
+    expect(s.list.map((a) => a.suggestion_id)).toEqual(["1f3a-1", "r3", "d1"]);
   });
 
   it("keeps when each answer came and what it looked at, for the list after the call", () => {
@@ -603,6 +607,7 @@ describe("the screen help panel", () => {
       { path: "database/migrations/add_phone.php", new: true, added: 1, removed: 0, lines: [{ kind: "added", line: 1, text: "<?php // add phone" }] },
     ],
   };
+  const EXPLAIN_NEXT: ScreenAnswer = { ...CHANGE, suggestion_id: "1f3a-9", intent: "explain", say: "This is the orders page.", plan: [], code: [], where: null, estimate: null, edits: [] };
   const changes = (over: Partial<ProjectChanges> = {}): ProjectChanges => ({ ...NO_CHANGES, previews: { "1f3a-2": PHONE_PREVIEW }, ...over });
 
   it("with a folder connected: the change as a diff first, Apply names that diff, and no Copy-only edit", () => {
@@ -654,6 +659,53 @@ describe("the screen help panel", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Code" }));
     expect(screen.getByText("A change to a file you have. Copy it into your editor.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Apply to my project" })).toBeNull();
+  });
+
+  it("a chip's answer keeps the change it rewrote: its diff, Apply and Undo go by that answer's id", () => {
+    const rewritten = answersReducer(answered({ ...CHANGE, edits: PHONE_EDITS }), {
+      type: "screen_answer", ...BASE, suggestion_id: "r1", intent: "change", say: "Shorter.", rewrite_of: "1f3a-2", rewrite: "shorter",
+    } as never);
+    const a = panel({ answers: rewritten, state: { ...ON, folder: FOLDER, appliable: ["1f3a-2"] }, changes: changes() });
+    fireEvent.click(screen.getByRole("radio", { name: "Code" }));
+    expect(screen.getByRole("figure", { name: "Change to database/migrations/add_phone.php" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Apply to my project" }));
+    expect(a.onApply).toHaveBeenCalledWith("1f3a-2", "h1", undefined);
+    cleanup();
+    const b = panel({ answers: rewritten, state: { ...ON, folder: FOLDER, appliable: ["1f3a-2"], applied: ["1f3a-2"], applied_changes: [{ id: "1f3a-2", files: ["app/Http/Controllers/UserController.php"] }] } });
+    fireEvent.click(screen.getByRole("radio", { name: "Code" }));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(b.onUndo).toHaveBeenCalledWith("1f3a-2");
+  });
+
+  it("an applied change keeps its Undo under the folder after the next look, until it is undone", () => {
+    const applied = { applied: ["1f3a-2"], applied_changes: [{ id: "1f3a-2", files: ["app/Http/Controllers/UserController.php", "database/migrations/add_phone.php"] }] };
+    // The next look's answer shows now: the change before it is still there, with its Undo.
+    const a = panel({ answers: answered({ ...CHANGE, edits: PHONE_EDITS }, EXPLAIN_NEXT), folderShown: true, state: { ...ON, folder: FOLDER, appliable: ["1f3a-2"], ...applied } });
+    const list = screen.getByRole("list", { name: "Applied changes" });
+    expect(list).toHaveTextContent("Applied to your project: app/Http/Controllers/UserController.php, database/migrations/add_phone.php");
+    fireEvent.click(within(list).getByRole("button", { name: "Undo" }));
+    expect(a.onUndo).toHaveBeenCalledWith("1f3a-2");
+    cleanup();
+    // Undone (or the call ended): the row goes.
+    panel({ answers: answered({ ...CHANGE, edits: PHONE_EDITS }, EXPLAIN_NEXT), folderShown: true, state: { ...ON, folder: FOLDER, appliable: ["1f3a-2"] } });
+    expect(screen.queryByRole("list", { name: "Applied changes" })).toBeNull();
+  });
+
+  it("with the folder connected, a file the change writes shows as its diff only, never as a code block as well", () => {
+    const code = [
+      { language: "php", code: "'phone' => 2,", file_hint: "./app/Http/Controllers/UserController.php", note: null },
+      { language: "bash", code: "php artisan migrate", file_hint: null, note: "Then run the migration." },
+    ];
+    panel({ answers: answered({ ...CHANGE, code, edits: PHONE_EDITS }), state: { ...ON, folder: FOLDER, appliable: ["1f3a-2"] }, changes: changes() });
+    fireEvent.click(screen.getByRole("radio", { name: "Code" }));
+    expect(screen.getByRole("figure", { name: "Change to app/Http/Controllers/UserController.php" })).toBeInTheDocument();
+    expect(screen.queryByText("'phone' => 2,", { selector: "code, code *" })).toBeNull();
+    expect(screen.getByText("php artisan migrate")).toBeInTheDocument();
+    cleanup();
+    // Without the folder: the code blocks as before.
+    panel({ answers: answered({ ...CHANGE, code, edits: PHONE_EDITS }), state: ON });
+    fireEvent.click(screen.getByRole("radio", { name: "Code" }));
+    expect(screen.getAllByText(/'phone' => 2,/).length).toBeGreaterThan(0);
   });
 
   it("the folder row says a look with files uses one Go deeper, and when none is left that looks go without files", () => {

@@ -19,6 +19,9 @@ export type ScreenHelpState = {
   folder: { name: string; files: number; capped: boolean } | null;
   pinned: string[];
   applied: string[];
+  /** Every change applied this call, oldest first, with the files it wrote: each keeps its Undo until it is undone or
+   * the call ends, whatever answer shows now. */
+  applied_changes?: AppliedChange[];
   /** The answers whose edits can be applied to the connected folder (their diff shows first: ProjectChange). */
   appliable: string[];
   /** They asked about the screen: the panel asks for a press of Look at screen (never sent on its own). */
@@ -63,8 +66,10 @@ export type ScreenAnswer = {
   scroll_down: boolean;
   estimate: { min_minutes: number; max_minutes: number } | null;
   looks_left: number | null;
-  /** The relay's edits for the connected folder: new files may be applied; a change to an existing file is Copy only. */
+  /** The relay's edits for the connected folder, shown as a diff before Apply (Copy only without the folder). */
   edits?: Edit[];
+  /** A chip's answer: the answer its edits belong to (the core keeps them, applies them and undoes them by that id). */
+  edits_of?: string;
   truncated?: boolean;
   partial?: boolean;
   /** The number of the last Say sentence taken (the core numbers them). */
@@ -76,6 +81,9 @@ export type ScreenAnswer = {
   source?: string;
 };
 export type FileHit = { path: string; line: number | null; text: string | null };
+export type AppliedChange = { id: string; files: string[] };
+/** The id an answer's edits are kept by: a chip's answer carries the one it rewrote. */
+export const editsId = (answer: ScreenAnswer): string => answer.edits_of ?? answer.suggestion_id;
 
 /** What the card hears about screen help on `assist:message`. */
 export type ScreenMessage =
@@ -85,7 +93,7 @@ export type ScreenMessage =
   | { type: "screen_error"; code: string; message: string; retry: boolean; suggestion_id: string | null };
 
 export const OFF_STATE: ScreenHelpState = {
-  session_id: null, on: false, supported: null, window: null, busy: false, folder: null, pinned: [], applied: [], appliable: [], files_off: false, nudge: false, system_picker: false, secret_pending: false, unread: false, help_keys_taken: false, looks_left: null, notice: null, hotkey: null, permission: true,
+  session_id: null, on: false, supported: null, window: null, busy: false, folder: null, pinned: [], applied: [], applied_changes: [], appliable: [], files_off: false, nudge: false, system_picker: false, secret_pending: false, unread: false, help_keys_taken: false, looks_left: null, notice: null, hotkey: null, permission: true,
 };
 
 /** The core's line when Apply needs the second click (screen_help.rs CONFIRM). */
@@ -190,7 +198,7 @@ export function answersReducer(state: Answers, m: { type: string }): Answers {
     // A chip's first words show with the code of the answer it rewrites.
     const base = !at && d.rewrite_of ? state.list.find((x) => x.suggestion_id === d.rewrite_of && !x.partial) : undefined;
     const grown: ScreenAnswer = at ? { ...at, say: joined, lastN: d.n ?? at.lastN }
-      : base ? { ...base, suggestion_id: d.suggestion_id, say: d.text, partial: true, lastN: d.n, rewrite: d.rewrite }
+      : base ? { ...base, suggestion_id: d.suggestion_id, edits_of: editsId(base), say: d.text, partial: true, lastN: d.n, rewrite: d.rewrite }
         : { ...EMPTY_ANSWER, suggestion_id: d.suggestion_id, say: d.text, partial: true, lastN: d.n };
     return { list: keep([...state.list.filter((a) => a.suggestion_id !== d.suggestion_id), grown]), error: null };
   }
@@ -206,7 +214,7 @@ export function answersReducer(state: Answers, m: { type: string }): Answers {
     const base = a.rewrite_of ? state.list.find((x) => x.suggestion_id === a.rewrite_of && !x.partial) : undefined;
     if (base) {
       answer = {
-        ...base, suggestion_id: a.suggestion_id, say: answer.say, looks_left: answer.looks_left ?? base.looks_left, rewrite: (a as { rewrite?: Again }).rewrite,
+        ...base, suggestion_id: a.suggestion_id, edits_of: editsId(base), say: answer.say, looks_left: answer.looks_left ?? base.looks_left, rewrite: (a as { rewrite?: Again }).rewrite,
         ...(a.at != null ? { at: a.at } : {}),
       };
       return { list: keep([...state.list.filter((x) => x.suggestion_id !== answer.suggestion_id && x.suggestion_id !== base.suggestion_id), answer]), error: null };

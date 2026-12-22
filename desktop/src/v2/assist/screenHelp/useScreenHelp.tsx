@@ -9,7 +9,7 @@ import { t } from "../../../i18n";
 import { Button } from "../../components";
 import { assist } from "../adapter";
 import {
-  FEATURE, FLAG, FOLDER_FEATURE, FOLDER_FLAG, NO_ANSWERS, OFF_STATE, ONE_LINE, answersReducer, screenHelp, stamped,
+  FEATURE, FLAG, FOLDER_FEATURE, FOLDER_FLAG, NO_ANSWERS, editsId, OFF_STATE, ONE_LINE, answersReducer, screenHelp, stamped,
   type FileHit, type Pickable, type ScreenHelpState,
 } from "./screenHelp";
 import type { ScreenHelpPanelProps } from "./ScreenHelpPanel";
@@ -66,7 +66,7 @@ export function useScreenHelp(sessionId: string | null, flags: Record<string, bo
 
   // The newest answer's change, as Apply would write it to the folder now (read again after its Undo).
   const latest = answers.list[answers.list.length - 1];
-  const latestEdits = latest && state.appliable.includes(latest.suggestion_id) ? latest.suggestion_id : null;
+  const latestEdits = latest && state.appliable.includes(editsId(latest)) ? editsId(latest) : null;
   const changes = useProjectChanges(latestEdits, !!state.folder, !!latestEdits && state.applied.includes(latestEdits));
 
   const run = useCallback((fn: () => Promise<unknown>) => {

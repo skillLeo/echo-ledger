@@ -3,8 +3,10 @@
 // chips, drawn from sample data. scripts/screenHelpShots.mjs takes the pictures.
 // The project folder (V23-29): a change's plan with the folder connected, its diff before Apply, the change applied with
 // Undo, the looks going without files when no Go deeper is left, and the upgrade line on Pro.
+// A long change shows its first rows, then how many more with Show all (Apply waits for it); an applied change keeps
+// its Undo under the folder after the next look.
 //   screenHelp.html?scene=explain|kept|looking|change|sql|error|secrets|limits|sheet|after|folder|upgrade|project-plan|
-//     project-diff|project-applied|project-files-off|project-upgrade&theme=light|dark&lang=en|ur
+//     project-diff|project-applied|project-files-off|project-upgrade|project-long|project-kept&theme=light|dark&lang=en|ur
 import React from "react";
 import ReactDOM from "react-dom/client";
 import "../../src/styles.css";
@@ -104,6 +106,14 @@ const DIFF: ChangePreview = {
   ],
 };
 
+// A seeder of 430 rows: its first rows show, then how many more, with Show all.
+const SEEDS = Array.from({ length: 430 }, (_, i) => ({ kind: "added" as const, line: i + 1, text: i === 0 ? "INSERT INTO statuses (name) VALUES" : `    ('status-${i}')${i === 429 ? ";" : ","}` }));
+const LONG: ChangePreview = {
+  ...DIFF,
+  hash: "9b1e04c7aa52d3f6",
+  files: [DIFF.files[0], { path: "database/seeders/statuses.sql", new: true, added: SEEDS.length, removed: 0, lines: SEEDS }],
+};
+
 const SQL: ScreenAnswer = {
   ...BASE,
   suggestion_id: "sh-3",
@@ -169,6 +179,14 @@ function props(): ScreenHelpPanelProps {
       return { ...base, state: { ...connected, applied: [PROJECT.suggestion_id] }, answers: answered(PROJECT), changes, folderShown: true };
     case "project-files-off":
       return { ...base, state: { ...connected, appliable: [], files_off: true }, answers: answered(EXPLAIN), folderShown: true };
+    case "project-long":
+      return { ...base, state: connected, answers: answered(PROJECT), changes: { ...NO_CHANGES, previews: { [PROJECT.suggestion_id]: LONG } }, folderShown: true };
+    case "project-kept":
+      return {
+        ...base, folderShown: true, answers: answered(PROJECT, { ...EXPLAIN, suggestion_id: "sh-4" }),
+        state: { ...connected, appliable: [PROJECT.suggestion_id], applied: [PROJECT.suggestion_id],
+          applied_changes: [{ id: PROJECT.suggestion_id, files: ["app/Http/Controllers/OrderController.php", "resources/views/orders/_filter.blade.php"] }] },
+      };
     case "project-upgrade":
       return { ...base, state: { ...ON, looked: LOOKED }, answers: answered(CHANGE), folderShown: true, folderLocked: { plan: "Business" } };
     default:
