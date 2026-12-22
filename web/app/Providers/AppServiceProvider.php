@@ -102,6 +102,8 @@ use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Illuminate\Translation\Translator;
 use Illuminate\Validation\Rules\Password;
+use Laravel\Sanctum\PersonalAccessToken;
+use Laravel\Sanctum\Sanctum;
 use League\Flysystem\Filesystem;
 use RuntimeException;
 use Throwable;
@@ -184,6 +186,11 @@ class AppServiceProvider extends ServiceProvider
 
         // The interface flags (since 2.0.0-a), decided with Pennant.
         InterfaceFlags::define();
+
+        // A device's token stops working once the device is Expired (90 days without a call, as the devices list says),
+        // not only at its own end (device_token_days); such tokens are removed every day (routes/console.php).
+        Sanctum::authenticateAccessTokensUsing(static fn (PersonalAccessToken $token, bool $isValid): bool => $isValid
+            && (! $token->tokenable instanceof Device || $token->tokenable->status() !== Device::EXPIRED));
 
         // `php artisan about` says whether this PHP has what the server needs (W-INC-1124; echoledger:health in full).
         AboutCommand::add('Server health', static function (): array {

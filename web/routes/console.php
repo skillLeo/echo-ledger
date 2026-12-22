@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\AiFeedback;
+use App\Models\Device;
 use Illuminate\Support\Facades\Schedule;
 
 /*
@@ -107,6 +108,8 @@ Schedule::command('echoledger:end-trials')->hourlyAt(10)->withoutOverlapping(30)
 Schedule::command('echoledger:prune-payment-proofs')->daily()->withoutOverlapping(30);
 
 Schedule::command('sanctum:prune-expired --hours=24')->daily();
+// And the tokens of devices 90 days without a call (Expired): refused since then, removed here.
+Schedule::call(static fn (): int => Device::pruneExpiredTokens())->daily()->name('prune-expired-device-tokens')->withoutOverlapping(30);
 
 // Since v1.5, the connector: Passport's used and expired tokens and codes, and apps that registered but never connected.
 Schedule::command('passport:purge --hours=168')->daily();

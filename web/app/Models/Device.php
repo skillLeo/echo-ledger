@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Laravel\Sanctum\HasApiTokens;
+use Laravel\Sanctum\PersonalAccessToken;
 
 /**
  * A paired phone or desktop app. Owns its Sanctum tokens (docs/API.md "Pairing").
@@ -116,6 +117,19 @@ class Device extends Model implements Authenticatable
             'status' => $this->status(),
             'signed_out_at' => $this->signed_out_at?->toAtomString(),
         ];
+    }
+
+    /**
+     * Removes the tokens of every Expired device (90 days without a call): refused already (AppServiceProvider), so the
+     * apps sign in again. Daily (routes/console.php).
+     */
+    public static function pruneExpiredTokens(): int
+    {
+        $cut = now()->subDays(self::EXPIRES_AFTER_DAYS);
+        $expired = self::query()->withoutGlobalScopes()->where(fn (Builder $q) => $q->where('last_seen_at', '<', $cut)
+            ->orWhere(fn (Builder $r) => $r->whereNull('last_seen_at')->where('created_at', '<', $cut)))->select('id');
+
+        return PersonalAccessToken::query()->where('tokenable_type', (new self)->getMorphClass())->whereIn('tokenable_id', $expired)->delete();
     }
 
     /**
