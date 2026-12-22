@@ -28,7 +28,7 @@ import { AlertIcon, AppTileIcon, HourglassIcon, ImportIcon, appKind } from "../.
 import { NO_TARGET, type NoticeTarget, type Notify } from "../../lib/notice";
 import { confirmAction } from "../../lib/confirm";
 import { CALL_WORDS } from "../../lib/callChoice";
-import { wordsIn, type Lang } from "../../i18n";
+import { fieldDir, wordsIn, type Lang } from "../../i18n";
 import { heldRowLine, openFreeUp, useKnownStorage } from "../../lib/storage";
 
 /** The closed language chip's words (D-038): the language's short name, "Auto" when none is chosen. */
@@ -442,7 +442,7 @@ export function LibraryQueue({ notify, focus, onFocusHandled }: { notify: Notify
                           <input
                             className="input queue-rename"
                             aria-label="Title"
-                            dir="auto"
+                            dir={fieldDir(renaming.text, pendingTitle({ ...item, title: null }, "en"))}
                             autoFocus
                             maxLength={200}
                             value={renaming.text}

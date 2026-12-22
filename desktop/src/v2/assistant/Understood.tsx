@@ -6,7 +6,7 @@
 // answers are corrections too, and say so. After the prep's corrections (corrections_left 0, or the server's 429
 // corrections_used) the page asks for Get ready again. Then Practice first or Start the call.
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { isRtl, lineDir, t, tc } from "../../i18n";
+import { fieldDir, isRtl, lineDir, t, tc } from "../../i18n";
 import type { AssistPrepV2, PrepResult } from "../../lib/ipc";
 import { Badge, Button, Card, Icon, Icons, Loading, Skeleton } from "../components";
 import { progressLine, readyState, tierName, type CallKind } from "./prep";
@@ -202,6 +202,7 @@ function TellMe({ actions, correctionsLeft, used: refused, interview, held }: { 
     }
   };
   const used = correctionsLeft === 0 || refused;
+  const tellHint = interview ? t("e.g. I left that job in March.") : t("e.g. The payment page is done now.");
   return (
     <div className="el-understood__tell">
       <label className="el-field__label" htmlFor="understood-tell" dir="auto">{t("Something wrong? Tell me")}</label>
@@ -212,7 +213,7 @@ function TellMe({ actions, correctionsLeft, used: refused, interview, held }: { 
         </span>
       ) : (
         <span className="el-understood__quick-input">
-          <input id="understood-tell" className="el-input el-understood__quick-field" dir="auto" value={text} placeholder={interview ? t("e.g. I left that job in March.") : t("e.g. The payment page is done now.")}
+          <input id="understood-tell" className="el-input el-understood__quick-field" dir={fieldDir(text, tellHint)} value={text} placeholder={tellHint}
             onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && text.trim()) void send(); }} />
           <Button size="sm" variant="secondary" loading={busy} disabled={!text.trim()} onClick={() => void send()}>{t("Send")}</Button>
         </span>

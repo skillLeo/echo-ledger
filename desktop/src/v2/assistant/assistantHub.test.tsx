@@ -59,6 +59,8 @@ const form = (over: Partial<Parameters<typeof PrepForm>[0]> = {}) => {
   const view = render(<PrepForm kind="interview" projects={[]} callRef={null} entitlements={makeEntitlements()} tiersOn={false} profileName="Sara" {...props} {...over} />);
   return { ...props, unmount: view.unmount };
 };
+/** A box's mic: named "Voice note" as the paperclip is named Attach; its box's region says which box. */
+const micOf = (box: string) => within(screen.getByRole("region", { name: box })).getByRole("button", { name: "Voice note" });
 
 beforeEach(() => {
   resetTauriMock();
@@ -287,6 +289,21 @@ describe("the boxes (CA-B2)", () => {
     expect(screen.queryByText(/voice notes/)).toBeNull();
   });
 
+  it("each box's mic says Voice note, as its name and its tooltip, in its box's region (as the paperclip says Attach)", async () => {
+    form({ prep: prep() });
+    await act(flushAsync);
+    for (const box of ["The job (optional)", "About you"]) expect(micOf(box), box).toHaveAttribute("title", "Voice note");
+  });
+
+  it("an empty box reads as the window does: auto in English; typed, as its words do", async () => {
+    form({ prep: prep() });
+    await act(flushAsync);
+    const field = screen.getByRole("textbox", { name: "About you" });
+    expect(field).toHaveAttribute("dir", "auto");
+    fireEvent.change(field, { target: { value: "I built two shops." } });
+    expect(field).toHaveAttribute("dir", "auto");
+  });
+
   it("each box's paperclip says Attach, as its name and its tooltip (as the web's), in its box's region", async () => {
     form({ prep: prep() });
     await act(flushAsync);
@@ -313,11 +330,11 @@ describe("the boxes (CA-B2)", () => {
     respond("voice_note_send", item({ id: "v1", kind: "voice", section: "cv", duration_ms: 12_000, text: "I built two shops." }));
     form({ prep: prep({ limits: { voice_seconds: 180 } }) });
     await act(flushAsync);
-    fireEvent.click(screen.getByRole("button", { name: "Record a voice note for About you" }));
+    fireEvent.click(micOf("About you"));
     await act(flushAsync);
     expect(callsOf("voice_note_start").at(-1)).toEqual({ longestSecs: 180 });
     // The other box's mic waits.
-    expect(screen.getByRole("button", { name: "Record a voice note for The job (optional)" })).toBeDisabled();
+    expect(micOf("The job (optional)")).toBeDisabled();
     await act(async () => emitEvent("voice_note:level", { level: 0.5, seconds: 7 }));
     expect(screen.getByLabelText("Recording a voice note, 0:07")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Send the voice note" }));
@@ -326,7 +343,7 @@ describe("the boxes (CA-B2)", () => {
     expect(screen.getByText("I built two shops.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Send the voice note" })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Record a voice note for About you" }));
+    fireEvent.click(micOf("About you"));
     await act(flushAsync);
     fireEvent.click(screen.getByRole("button", { name: "Cancel the voice note" }));
     await act(flushAsync);
@@ -339,12 +356,12 @@ describe("the boxes (CA-B2)", () => {
     respond("voice_note_send", item({ id: "v1", kind: "voice", section: "cv", text: "I built two shops." }));
     form();
     await act(flushAsync);
-    fireEvent.click(screen.getByRole("button", { name: "Record a voice note for About you" }));
+    fireEvent.click(micOf("About you"));
     await act(flushAsync);
     expect(screen.getByRole("alert")).toHaveTextContent("The microphone is off for EchoLedger.");
     expect(callsOf("assist_prep_save"), "refused: nothing made").toHaveLength(0);
     respond("voice_note_start", null);
-    fireEvent.click(screen.getByRole("button", { name: "Record a voice note for About you" }));
+    fireEvent.click(micOf("About you"));
     await act(flushAsync);
     // Get ready waits while it records.
     expect(screen.getByRole("button", { name: "Get ready" })).toBeDisabled();
@@ -352,7 +369,7 @@ describe("the boxes (CA-B2)", () => {
     await act(flushAsync);
     expect(callsOf("assist_prep_save"), "cancelled: nothing made").toHaveLength(0);
     expect(screen.getByRole("button", { name: "Get ready" })).toBeEnabled();
-    fireEvent.click(screen.getByRole("button", { name: "Record a voice note for About you" }));
+    fireEvent.click(micOf("About you"));
     await act(flushAsync);
     expect(callsOf("assist_prep_save")).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Send the voice note" }));
@@ -366,7 +383,7 @@ describe("the boxes (CA-B2)", () => {
     form({ prep: prep({ limits: { voice_notes: 3 }, voice_notes_added: 3, items: [item()] }) });
     await act(flushAsync);
     expect(screen.getByText(/3 of 3 voice notes/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Record a voice note for About you" }));
+    fireEvent.click(micOf("About you"));
     await act(flushAsync);
     expect(screen.getByRole("alert")).toHaveTextContent("This prep takes 3 voice notes.");
     expect(callsOf("voice_note_start")).toHaveLength(0);
@@ -587,7 +604,7 @@ describe("Get ready's details", () => {
     respond("voice_note_cancel", null);
     const starting = form({ prep: prep() });
     await act(flushAsync);
-    fireEvent.click(screen.getByRole("button", { name: "Record a voice note for About you" }));
+    fireEvent.click(micOf("About you"));
     await act(flushAsync);
     starting.unmount();
     expect(callsOf("voice_note_cancel")).toHaveLength(1);
@@ -599,7 +616,7 @@ describe("Get ready's details", () => {
     respond("voice_note_start", null);
     const recording = form({ prep: prep() });
     await act(flushAsync);
-    fireEvent.click(screen.getByRole("button", { name: "Record a voice note for About you" }));
+    fireEvent.click(micOf("About you"));
     await act(flushAsync);
     expect(screen.getByRole("button", { name: "Send the voice note" })).toBeInTheDocument();
     recording.unmount();
@@ -760,6 +777,26 @@ describe("in Urdu", () => {
     ...[...document.querySelectorAll("[aria-label], [title], [placeholder]")].flatMap((el) => ["aria-label", "title", "placeholder"].map((a) => el.getAttribute(a) ?? "")),
   ].filter((w) => /[A-Za-z]/.test([...kept].sort((a, b) => b.length - a.length).reduce((rest, name) => rest.split(name).join(""), stripIsolates(w))));
   afterEach(() => resetLanguageForTests());
+
+  it("the mic says Voice note in Urdu in the web's words (web/lang/ur.json: وائس نوٹ)", async () => {
+    await urdu();
+    form({ prep: prep() });
+    await act(flushAsync);
+    const mics = screen.getAllByRole("button", { name: "وائس نوٹ" });
+    expect(mics.length).toBeGreaterThanOrEqual(2);
+    for (const mic of mics) expect(mic).toHaveAttribute("title", "وائس نوٹ");
+  });
+
+  it("an empty box reads right to left, so its Urdu placeholder starts at the right and keeps its parts in order", async () => {
+    await urdu();
+    form({ prep: prep() });
+    await act(flushAsync);
+    const fields = [...document.querySelectorAll<HTMLTextAreaElement>("textarea.el-box__field")];
+    expect(fields.length).toBeGreaterThanOrEqual(2);
+    for (const field of fields) expect(field, field.placeholder).toHaveAttribute("dir", "rtl");
+    fireEvent.change(fields[0], { target: { value: "I built two shops." } });
+    expect(fields[0]).toHaveAttribute("dir", "auto");
+  });
 
   it("the paperclip says Attach in Urdu in the web's words (web/lang/ur.json: فائل لگائیں)", async () => {
     await urdu();
