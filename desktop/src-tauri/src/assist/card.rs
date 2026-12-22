@@ -154,6 +154,67 @@ pub fn hearing_message() -> Value {
     json!({"type": "hearing"})
 }
 
+/// Whether the call's system side can be opened again in place after the person allowed it (`audio`'s
+/// `retry_system`: a Mac's System Audio Recording; Windows has nothing to allow, its output is chosen instead).
+pub const CAN_RETRY_SYSTEM: bool = cfg!(target_os = "macos");
+
+/// V23-27: the call has listened a while and nothing came from the other side (`on`), or now something did: the card
+/// says "I can't hear the other person yet." with Fix it, and Try again after it where the system side can be opened
+/// again ([`CAN_RETRY_SYSTEM`], `can_retry`).
+pub fn other_silent_message(on: bool) -> Value {
+    json!({"type": "other_silent", "on": on, "can_retry": CAN_RETRY_SYSTEM})
+}
+
+/// V23-27: the relay's connection has been down a while (`on`), or is back: the card offers Your notes meanwhile.
+pub fn offline_message(on: bool) -> Value {
+    json!({"type": "offline", "on": on})
+}
+
+/// V23-27: the microphone hears the other side through the speakers: the card suggests headphones (once on this
+/// computer).
+pub fn headphones_message() -> Value {
+    json!({"type": "headphones"})
+}
+
+/// How many of each part Your notes keep, and how long each line may be (characters).
+pub const NOTES_STORIES: usize = 3;
+pub const NOTES_ASKS: usize = 5;
+pub const NOTES_LINE_CHARS: usize = 600;
+
+/// Your notes (V23-27, pure): what the card shows while the connection is down, from Get ready's result held on this
+/// computer: the opening (a client meeting's) or the introduction (an interview's), up to [`NOTES_STORIES`] stories,
+/// and up to [`NOTES_ASKS`] questions to ask them. None when the result has none of these.
+pub fn notes_message(result: &Value) -> Option<Value> {
+    let cut = |text: &str| -> String { text.char_indices().nth(NOTES_LINE_CHARS).map_or(text, |(at, _)| &text[..at]).to_string() };
+    let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty()).map(cut);
+    let opening = text(result, "opening");
+    let intro = text(result, "intro");
+    let stories: Vec<Value> = result
+        .get("stories")
+        .and_then(Value::as_array)
+        .map(|all| {
+            all.iter()
+                .filter_map(|story| {
+                    let title = text(story, "title")?;
+                    // Its outcome says most in one line; else what was done, else the situation.
+                    let line = ["result", "action", "situation"].into_iter().find_map(|key| text(story, key));
+                    Some(json!({"title": title, "line": line}))
+                })
+                .take(NOTES_STORIES)
+                .collect()
+        })
+        .unwrap_or_default();
+    let ask: Vec<String> = result
+        .get("ask_them")
+        .and_then(Value::as_array)
+        .map(|all| all.iter().filter_map(|q| q.as_str().map(str::trim).filter(|q| !q.is_empty()).map(cut)).take(NOTES_ASKS).collect())
+        .unwrap_or_default();
+    if opening.is_none() && intro.is_none() && stories.is_empty() && ask.is_empty() {
+        return None;
+    }
+    Some(json!({"type": "notes", "opening": opening, "intro": intro, "stories": stories, "ask": ask}))
+}
+
 /// The session is registered on this computer: the card comes on at once with it, before the relay's `ready` (which
 /// waits for the relay connection, however long that takes), and says it listens until the call says something. The
 /// relay's `ready` for the same session fills in the rest (its modes, its thinking waits).
@@ -275,7 +336,7 @@ impl Card {
     }
 
     /// Keeps a message for later windows. A finished suggestion's tokens become one; past [`MAX_KEPT`] the oldest go
-    /// (the first `ready` stays, and Show on my phone's latest state).
+    /// (the first `ready`, Your notes and Show on my phone's latest state stay).
     pub fn record(&mut self, message: &Value) {
         // The plan's line is of its moment (it goes after a few seconds): a window opened later never shows it again.
         if message["type"] == "upgrade_hint" {
@@ -317,7 +378,11 @@ impl Card {
         }
         self.messages.push_back(message.clone());
         while self.messages.len() > MAX_KEPT {
-            let kept = |at: usize, m: &Value| (at == 0 && m["type"] == "ready") || matches!(m["type"].as_str(), Some("companion" | "companion_off"));
+            // The first `ready` stays wherever it sits (a reopened window finds the session by it; with a prep, Your notes
+            // come before it), Your notes (V23-27: a window opened while offline still offers them) and Show on my
+            // phone's latest state (V23-33).
+            let first_ready = self.messages.iter().position(|m| m["type"] == "ready");
+            let kept = |at: usize, m: &Value| Some(at) == first_ready || matches!(m["type"].as_str(), Some("notes" | "companion" | "companion_off"));
             let Some(at) = self.messages.iter().enumerate().position(|(at, m)| !kept(at, m)) else { break };
             self.messages.remove(at);
         }
@@ -856,6 +921,82 @@ mod tests {
         assert_eq!(again.messages.len(), MAX_KEPT - 1);
         assert_eq!(again.messages[0]["type"], "ready");
         assert_eq!(again.messages.iter().filter(|m| m["type"] == "companion").count(), 1);
+    }
+
+    #[test]
+    fn your_notes_stay_on_a_long_card_for_a_window_opened_offline() {
+        let mut card = Card::new(None, None);
+        card.record(&json!({"type": "started", "session_id": "s1"}));
+        card.record(&json!({"type": "notes", "opening": "Hi Bilal.", "intro": null, "stories": [], "ask": []}));
+        for i in 0..(MAX_KEPT + 5) {
+            card.record(&json!({"type": "turn", "turn_id": format!("o-{i}"), "channel": "other", "text": "x", "final": true}));
+        }
+        card.record(&offline_message(true));
+        let snap = card.snapshot(Utc::now());
+        assert_eq!(snap.messages.len(), MAX_KEPT);
+        assert_eq!(snap.messages[0]["type"], "notes", "the notes stay; the oldest others go");
+        assert_eq!(snap.messages.last(), Some(&json!({"type": "offline", "on": true})));
+    }
+
+    #[test]
+    fn the_first_ready_stays_after_your_notes_on_a_long_card() {
+        let mut card = Card::new(Some("interview".into()), None);
+        card.record(&json!({"type": "started", "session_id": "s1"}));
+        card.record(&json!({"type": "notes", "opening": "Hi Bilal.", "intro": null, "stories": [], "ask": []}));
+        card.record(&json!({"type": "ready", "session_id": "s1", "resumed": false}));
+        for i in 0..(MAX_KEPT + 5) {
+            card.record(&json!({"type": "turn", "turn_id": format!("o-{i}"), "channel": "other", "text": "x", "final": true}));
+        }
+        let snap = card.snapshot(Utc::now());
+        assert_eq!(snap.messages.len(), MAX_KEPT);
+        let kinds: Vec<&str> = snap.messages.iter().take(3).filter_map(|m| m["type"].as_str()).collect();
+        assert_eq!(kinds, ["notes", "ready", "turn"], "a reopened card still finds its session; the oldest turns went");
+        assert_eq!(snap.messages[1]["session_id"], "s1");
+        assert_eq!(snap.messages.last().unwrap()["turn_id"], format!("o-{}", MAX_KEPT + 4));
+    }
+
+    #[test]
+    fn your_notes_are_the_opening_or_introduction_three_stories_and_the_questions_to_ask() {
+        let result = json!({
+            "opening": "  Hi Bilal. Quick update.  ",
+            "intro": "",
+            "stories": [
+                {"title": "Checkout rebuild", "situation": "Slow pages", "action": "Rewrote it", "result": "Sales up 12%"},
+                {"title": "Hiring", "action": "Ran the interviews"},
+                {"title": "  ", "result": "a story without a title is left out"},
+                {"title": "Migration", "situation": "Old servers"},
+                {"title": "Fourth", "result": "never shown"},
+            ],
+            "ask_them": ["What does success look like?", " ", "Who else decides?", "3", "4", "5", "6"],
+            "questions": [{"q": "Not part of the notes", "answer": "x"}],
+        });
+        let notes = notes_message(&result).unwrap();
+        assert_eq!(notes["type"], "notes");
+        assert_eq!(notes["opening"], "Hi Bilal. Quick update.");
+        assert_eq!(notes["intro"], Value::Null);
+        assert_eq!(
+            notes["stories"],
+            json!([
+                {"title": "Checkout rebuild", "line": "Sales up 12%"},
+                {"title": "Hiring", "line": "Ran the interviews"},
+                {"title": "Migration", "line": "Old servers"},
+            ])
+        );
+        assert_eq!(notes["ask"], json!(["What does success look like?", "Who else decides?", "3", "4", "5"]));
+        // An interview's introduction; a very long line is cut.
+        let long = "a".repeat(NOTES_LINE_CHARS + 50);
+        let interview = notes_message(&json!({"intro": long})).unwrap();
+        assert_eq!(interview["intro"].as_str().unwrap().chars().count(), NOTES_LINE_CHARS);
+        assert_eq!((interview["stories"].clone(), interview["ask"].clone()), (json!([]), json!([])));
+        // Nothing to note: no notes.
+        assert_eq!(notes_message(&json!({"summary": "x", "stories": [{"title": " "}], "ask_them": [""]})), None);
+    }
+
+    #[test]
+    fn the_card_hears_the_other_side_unheard_the_connection_down_and_headphones_in_words_of_its_own() {
+        assert_eq!(other_silent_message(true), json!({"type": "other_silent", "on": true, "can_retry": cfg!(target_os = "macos")}));
+        assert_eq!(offline_message(false), json!({"type": "offline", "on": false}));
+        assert_eq!(headphones_message(), json!({"type": "headphones"}));
     }
 
     #[test]

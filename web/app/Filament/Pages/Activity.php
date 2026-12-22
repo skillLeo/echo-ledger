@@ -181,6 +181,10 @@ class Activity extends Page
         foreach ($notifications as $notification) {
             // In the reader's language (W-218); notifications made before keep their stored words.
             $item = [...ActivityFeed::payload($notification), ...ActivityFeed::localized($notification)];
+            // Words not said in the console's language (as written, or a line it has no words for) take their own
+            // direction there. The rows read in English exactly as before.
+            $locale = app()->getLocale();
+            $item['own_direction'] = $locale === 'en' ? ['title' => false, 'body' => false] : ActivityFeed::notSaidIn($notification, $locale);
             $at = $notification->created_at?->copy()->setTimezone($zone);
             $target = $this->user() instanceof User ? NoticeTargets::forNotification($notification, $this->user()) : null;
             // In the console's language (W-213: "17 نومبر 2026 · 11:42 صبح"; English reads exactly as before).
