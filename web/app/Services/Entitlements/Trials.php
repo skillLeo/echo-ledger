@@ -14,12 +14,14 @@ use App\Services\ActivityFeed;
 use App\Services\AuditLog;
 use App\Services\SettingsRepository;
 use App\Services\Storage\StorageAlerts;
+use App\Support\IpNetwork;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
+use Throwable;
 
 /**
  * The free Pro trial (PR-H06): a new account's own workspace has the trial plan (Pro) for 7 days from sign-up, with
@@ -140,19 +142,30 @@ final class Trials
         if (! $this->on() || ! $plan instanceof Plan || $this->claimed($user->email, $user->google_id)) {
             return false;
         }
-        if ((! $checked && $this->turnstile->active()) || ($ip !== null && RateLimiter::tooManyAttempts(self::ipKey($ip), $this->perIpDay()))) {
+        if (! $checked && $this->turnstile->active()) {
+            return false;
+        }
+        // The network's place for today is taken first, in one atomic count, and given back when the trial does not
+        // start: two sign-ups at the same moment cannot both pass a check made before either counted.
+        $slot = $ip !== null ? self::ipKey($ip) : null;
+        if ($slot !== null && RateLimiter::hit($slot, 86400) > $this->perIpDay()) {
+            RateLimiter::decrement($slot, 86400);
+
             return false;
         }
         try {
             // A savepoint: a duplicate (two sign-ups with one address at once) leaves the sign-up's transaction usable.
             DB::transaction(fn () => $this->remember($user));
+            $workspace->forceFill(['trial_started_at' => now(), 'trial_ends_at' => now()->addDays(self::days()), 'trial_ended_at' => null])->save();
         } catch (UniqueConstraintViolationException) {
             // Two sign-ups with one address at the same moment: the other one has it.
+            self::giveBack($slot);
+
             return false;
-        }
-        $workspace->forceFill(['trial_started_at' => now(), 'trial_ends_at' => now()->addDays(self::days()), 'trial_ended_at' => null])->save();
-        if ($ip !== null) {
-            RateLimiter::hit(self::ipKey($ip), 86400);
+        } catch (Throwable $e) {
+            self::giveBack($slot);
+
+            throw $e;
         }
         app(Entitlements::class)->forget();
         $this->audit->record('trial_started', $user->id, $workspace, "{$plan->name} trial for ".self::days().' days');
@@ -162,10 +175,18 @@ final class Trials
         return true;
     }
 
-    /** The day's count of trials started from [$ip], kept under a hash of it. */
+    /** The day's count of trials started from [$ip]'s network (IpNetwork: an IPv6 address by its /64), under a hash of it. */
     private static function ipKey(string $ip): string
     {
-        return 'trials-per-ip:'.hash('sha256', $ip);
+        return 'trials-per-ip:'.hash('sha256', IpNetwork::of($ip));
+    }
+
+    /** A place taken for a trial that did not start. */
+    private static function giveBack(?string $slot): void
+    {
+        if ($slot !== null) {
+            RateLimiter::decrement($slot, 86400);
+        }
     }
 
     /** Keeps the account's address and Google account as having had a trial (also when a Google account is linked). */

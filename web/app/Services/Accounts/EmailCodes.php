@@ -9,6 +9,7 @@ use App\Mail\EmailCodeMail;
 use App\Models\EmailCode;
 use App\Models\User;
 use App\Services\SettingsRepository;
+use App\Support\IpNetwork;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
@@ -257,9 +258,10 @@ final class EmailCodes
         }
     }
 
+    /** Counted per network (IpNetwork: an IPv6 address by its /64), so new addresses inside one get no more accounts. */
     private static function quotaKey(string $ip): string
     {
-        return 'sign-ups-per-ip:'.hash('sha256', $ip);
+        return 'sign-ups-per-ip:'.hash('sha256', IpNetwork::of($ip));
     }
 
     /** A keyed hash: a copy of the table alone does not give the codes back. */

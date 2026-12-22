@@ -15,6 +15,7 @@ use App\Services\CredentialVault;
 use App\Services\Entitlements\Trials;
 use App\Services\SettingsRepository;
 use Filament\Facades\Filament;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
@@ -131,4 +132,59 @@ it('counts 3 trials a day from one network unless Admin › Sign-up says otherwi
 
     expect(app(Trials::class)->perIpDay())->toBe(10)
         ->and(app(SettingsRepository::class)->get(Trials::PER_IP_SETTING))->toBe(10);
+});
+
+/** The new account's own workspace. */
+function botCheckOwn(User $user): Workspace
+{
+    return Workspace::query()->findOrFail($user->current_workspace_id);
+}
+
+it('gives the last trial of the day from one network to only one of two sign-ups at the same moment', function () {
+    app(SettingsRepository::class)->set(Trials::PER_IP_SETTING, 1);
+    $trials = app(Trials::class);
+    [$first, $second] = [Fx::user(), Fx::user()];
+    $started = [];
+    // The second sign-up reaches the trial while the first is saving its claim, after the first passed the day's count.
+    DB::listen(function (QueryExecuted $query) use (&$started, $trials, $second): void {
+        if (! array_key_exists('second', $started) && str_contains($query->sql, 'insert into "trial_claims"')) {
+            $started['second'] = null;
+            $started['second'] = $trials->startFor($second, botCheckOwn($second), checked: true, ip: '203.0.113.9');
+        }
+    });
+    $started['first'] = $trials->startFor($first, botCheckOwn($first), checked: true, ip: '203.0.113.9');
+
+    expect($started)->toBe(['second' => false, 'first' => true])
+        ->and(DB::table('trial_claims')->pluck('user_id')->all())->toBe([$first->id])
+        ->and(botCheckOnTrial($second))->toBeFalse();
+});
+
+it('gives the day\'s place back when the claim fails, so the next sign-up from that network still gets the trial', function () {
+    app(SettingsRepository::class)->set(Trials::PER_IP_SETTING, 1);
+    $trials = app(Trials::class);
+    $first = Fx::user(['email' => 'same.person@example.test']);
+    // Another sign-up with the same address claims it between the check and the claim (the unique key refuses this one).
+    $once = false;
+    DB::listen(function (QueryExecuted $query) use (&$once, $first): void {
+        if (! $once && str_contains($query->sql, 'trial_claims') && str_starts_with(strtolower($query->sql), 'select')) {
+            $once = true;
+            app(Trials::class)->remember(new User(['email' => $first->email]));
+        }
+    });
+
+    expect($trials->startFor($first, botCheckOwn($first), checked: true, ip: '203.0.113.9'))->toBeFalse()
+        ->and($trials->startFor($next = Fx::user(), botCheckOwn($next), checked: true, ip: '203.0.113.9'))->toBeTrue();
+});
+
+it('counts an IPv6 network by its /64 and an IPv4-mapped address as IPv4, so rotating addresses inside one gets no more trials', function () {
+    app(SettingsRepository::class)->set(Trials::PER_IP_SETTING, 1);
+    $trials = app(Trials::class);
+    $start = fn (string $ip): bool => $trials->startFor($user = Fx::user(), botCheckOwn($user), checked: true, ip: $ip);
+
+    expect($start('2001:db8:1:2::1'))->toBeTrue()
+        ->and($start('2001:db8:1:2:ffff:eeee:dddd:cccc'))->toBeFalse()
+        ->and($start('2001:db8:1:3::1'))->toBeTrue()
+        ->and($start('203.0.113.20'))->toBeTrue()
+        ->and($start('::ffff:203.0.113.20'))->toBeFalse()
+        ->and($start('203.0.113.21'))->toBeTrue();
 });

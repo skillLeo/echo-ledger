@@ -175,6 +175,28 @@ describe('POST /api/auth/code', function () {
         $this->postJson('/api/auth/code', ['email' => 'three@example.test'])->assertStatus(202);
     });
 
+    it('counts the sign-ups of an IPv6 network by its /64, and an IPv4-mapped address as its IPv4', function () {
+        app(SettingsRepository::class)->set('signup.per_ip_day', 2);
+        // Each sign-up from a new address of the same /64, as a host that rotates its addresses does.
+        foreach (['2001:db8:7:1::10' => 'one@example.test', '2001:db8:7:1:aaaa::20' => 'two@example.test'] as $ip => $email) {
+            $this->withServerVariables(['REMOTE_ADDR' => $ip]);
+            $token = signUpTokenFor($this, $email);
+            $this->postJson('/api/auth/sign-up', ['sign_up_token' => $token, 'name' => 'A', 'accept_terms' => true, 'platform' => 'android'])->assertCreated();
+        }
+        $this->withServerVariables(['REMOTE_ADDR' => '2001:db8:7:1:ffff:eeee:dddd:30']);
+        $this->postJson('/api/auth/code', ['email' => 'three@example.test'])->assertStatus(429)->assertJsonPath('code', 'sign_up_limit');
+        $this->withServerVariables(['REMOTE_ADDR' => '2001:db8:7:2::10']);
+        $this->postJson('/api/auth/code', ['email' => 'three@example.test'])->assertStatus(202);
+
+        foreach (['203.0.113.50' => 'four@example.test', '::ffff:203.0.113.50' => 'five@example.test'] as $ip => $email) {
+            $this->withServerVariables(['REMOTE_ADDR' => $ip]);
+            $token = signUpTokenFor($this, $email);
+            $this->postJson('/api/auth/sign-up', ['sign_up_token' => $token, 'name' => 'A', 'accept_terms' => true, 'platform' => 'android'])->assertCreated();
+        }
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.50']);
+        $this->postJson('/api/auth/code', ['email' => 'six@example.test'])->assertStatus(429)->assertJsonPath('code', 'sign_up_limit');
+    });
+
     it('checks the Turnstile answer when one is sent and Turnstile is set; the apps send none', function () {
         app(CredentialVault::class)->put('turnstile', 'site_key', '0x4AAAA-site');
         app(CredentialVault::class)->put('turnstile', 'secret_key', '0x4AAAA-secret');
