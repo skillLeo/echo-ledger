@@ -848,6 +848,10 @@ pub fn run() {
             commands::assist_answer_language,
             commands::assist_answer_language_set,
             commands::voice_note_start,
+            commands::assist_setup_check,
+            commands::assist_setup_check_start,
+            commands::assist_setup_check_stop,
+            commands::assist_headphones_shown,
             commands::voice_note_send,
             commands::voice_note_words,
             commands::voice_note_cancel,
@@ -1174,9 +1178,11 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         WindowEvent::Destroyed => {
             privacy::destroyed(window.app_handle(), window.label());
             lifecycle::on_destroyed(window.app_handle(), window.label());
-            // Get ready's voice note belongs to the main window's page: it stops (its file deleted) with that window.
+            // Get ready's voice note and Check my setup belong to the main window's page: they stop with that window (the
+            // note's file deleted).
             if window.label() == lifecycle::MAIN {
                 assist::voice_note::cancel();
+                assist::setup_check::stop(None);
             }
             // Live Translate's window went, however: its capture and its keys go with it (off the main thread).
             if window.label() == translate::WINDOW {

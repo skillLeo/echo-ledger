@@ -169,7 +169,7 @@ function comparisonRow(string $html, string $label): ?array
     if (preg_match('/<th scope="row" role="rowheader">'.preg_quote(e($label), '/').'<\/th>(.*?)<\/tr>/s', $html, $row) !== 1) {
         return null;
     }
-    preg_match_all('/<td role="cell">(.*?)<\/td>/s', $row[1], $cells);
+    preg_match_all('/<td role="cell" data-plan-name="[^"]+">(.*?)<\/td>/s', $row[1], $cells);
 
     return array_map(fn (string $cell): string|bool => match (true) {
         str_contains($cell, 'pr-yes') => true,
@@ -216,7 +216,7 @@ describe('Call Assistant\'s counts in the comparison (V23-15, the ca_tiers flag,
             ->and(strpos($html, '>Interview practice<'))->toBeLessThan(strpos($html, '>Get ready (prepare from your files and voice notes)<'))
             ->and(strpos($html, '>Project folder<'))->toBeLessThan(strpos($html, '>People<'));
         // None reads "Not included" to a screen reader, as the other rows' gaps.
-        preg_match('/<th scope="row" role="rowheader">Go deeper \(fuller answers from a stronger model\)<\/th>\s*<td role="cell">(.*?)<\/td>/s', $html, $free);
+        preg_match('/<th scope="row" role="rowheader">Go deeper \(fuller answers from a stronger model\)<\/th>\s*<td role="cell" data-plan-name="Free">(.*?)<\/td>/s', $html, $free);
         expect($free[1])->toContain('Not included')->toContain('aria-hidden="true">—<');
 
         // Admin › Plans' own counts and features win.

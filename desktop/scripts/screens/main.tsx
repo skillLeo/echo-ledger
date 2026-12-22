@@ -990,6 +990,32 @@ if (params.get("assistant") === "1") {
     if (ticking !== null) window.clearInterval(ticking);
     return null;
   };
+  // Check my setup (V23-27): both meters move with the core's local levels; "&setup=pass", "&setup=fail" (the microphone
+  // too quiet, a Mac that may not hear its sound) or "&setup=echo" (both heard, the speakers heard in the microphone)
+  // answers after 1.5 s; otherwise it runs on.
+  commands.assist_setup_check = () => new Promise((done) => {
+    let at = 0;
+    const meters = window.setInterval(async () => {
+      at += 1;
+      const { emit } = await import("@tauri-apps/api/event");
+      void emit("assist:setup_level", [0.12 + 0.08 * Math.abs(Math.sin(at / 2)), 0.16 + 0.06 * Math.abs(Math.cos(at / 3))]);
+    }, 100);
+    const results: Record<string, object> = {
+      pass: { me: "heard", them: "heard", echo: false, headphones: true, platform: "macos", stopped: false },
+      fail: { me: "quiet", them: "not_allowed", echo: false, headphones: false, platform: "macos", stopped: false },
+      echo: { me: "heard", them: "heard", echo: true, headphones: false, platform: "macos", stopped: false },
+    };
+    const answer = results[params.get("setup") ?? ""];
+    if (!answer) return;
+    window.setTimeout(() => {
+      window.clearInterval(meters);
+      done(answer);
+    }, 1500);
+  });
+  commands.assist_setup_check_stop = () => null;
+  // The core's own run numbers (assist_setup_check_start): 1, 2, …
+  let setupRuns = 0;
+  commands.assist_setup_check_start = () => ++setupRuns;
   // A quick question's spoken answer: only its words come back (POST …/voice-words). "&voicewords=off": the server
   // can't hear spoken words now (503 voice_not_set_up), so the question says to type.
   commands.voice_note_words = () => {
@@ -1315,6 +1341,36 @@ async function render() {
           await emit("assist:message", { type: "session_active", session_id: "as-other", practice: false, text,
             action: "End it and start this one", again: { prep_id: null, client_ref: "rec-1", mode: null, practice: false } });
         }
+      })();
+    }, 600);
+    return;
+  }
+  if (screen === "controls-assist-lines") {
+    // The card during a call (V23-27): "&view=silent", nothing from the other side yet; "&view=fix-mac" and
+    // "&view=fix-windows", the same on a Mac (Fix it, then Try again) or on Windows (Fix it, choose the speakers);
+    // "&view=notes", the connection down with Your notes; "&view=headphones", the speakers heard in the microphone.
+    // "&lang=ur": the card speaks Urdu.
+    if (params.get("lang") === "ur") localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
+    const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
+    const { emit } = await import("@tauri-apps/api/event");
+    document.documentElement.dataset.window = "assist";
+    document.body.style.background = "#3b4250";
+    root.render(<AssistApp />);
+    const view = params.get("view");
+    window.setTimeout(() => {
+      void (async () => {
+        await emit("assist:visibility", true);
+        await emit("assist:message", { type: "started", session_id: "as-1", practice: false, mode: "balanced", allowed_modes: ["balanced"], meeting_type: "existing_client",
+          title: "Mehran Foods weekly", source_app: "zoom", started_at: new Date(Date.now() - 95_000).toISOString(), prep_id: "p-client" });
+        await emit("assist:message", { type: "notes", opening: "Hi Bilal. Quick update: login is done and payments are at 70%. Guest checkout is on track for Friday once the API keys come.",
+          intro: null, stories: [{ title: "Checkout rebuild", line: "Pages load in half the time" }, { title: "The payment change", line: "Rebuilt in a week after their API changed" }],
+          ask: ["Can you send the API keys today?", "Who signs off phase two?"] });
+        await emit("assist:message", { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced"], resumed: false, practice: false,
+          meeting_type: "existing_client", rewrites: ["regenerate", "shorter", "detailed", "deeper"], thinking: { level: "less", model: "claude-haiku-5-5", first_words_ms: { less: 800, medium: 1500, more: 3000, measured: true } } });
+        if (view === "silent" || view === "fix-mac") await emit("assist:message", { type: "other_silent", on: true, can_retry: true });
+        if (view === "fix-windows") await emit("assist:message", { type: "other_silent", on: true, can_retry: false });
+        if (view === "notes") await emit("assist:message", { type: "offline", on: true });
+        if (view === "headphones") await emit("assist:message", { type: "headphones" });
       })();
     }, 600);
     return;
