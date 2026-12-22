@@ -1,4 +1,13 @@
-# Live Assist contract — revision 1.10.0 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22)
+# Live Assist contract — revision 1.10.1 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22)
+
+1.10.1 (Get ready, built on 1.10.0): words spoken into a box. `POST /api/assist/preps/{id}/voice-words` multipart
+`{audio}` → `200 {"text"}`: heard as a voice note is, with its refusals and one of the person's `voice_notes_month`,
+but nothing is added to the prep (no bubble, none of its `voice_notes`, no `stale` preparation) and nothing is kept.
+The apps show its microphone only when the prep's `limits.voice_words` is `true` (also in `GET /api/me/entitlements`
+as `limits.prep.voice_words`, beside `call_assistant.server_features: ["prep_voice_words"]`). A prep also sends
+`voice_notes_added`. `GET /api/assist/preps` with no `status` lists only what is coming up and has something in it,
+armed first, then scheduled soonest first, then drafts last changed first; empty drafts are never listed, so they
+never push a prep out of the 200. See "Get ready". Additions only, but for the list's rows and order.
 
 1.10.0: routes, not modes (the relay since V23-06, HTTP mode and the server's route catalog since V23-07). Every live
 answer and rewrite runs on the answer route (Claude Haiku 5.5, `openai/gpt-oss-120b` its fallback) whatever the mode,
@@ -302,7 +311,15 @@ Errors added by Live Assist:
 | 409 | `session_active` | A second live session from the same person while one runs |
 
 ### Preps
-- `GET /api/assist/preps?status=` · `POST /api/assist/preps`
+- `GET /api/assist/preps?status=` · `POST /api/assist/preps`. The list (at most 200, never an item's text):
+  - Since 1.10.1, with no `status`, what is coming up: armed preps still waiting, scheduled ones, and drafts with
+    something in them (a bubble, a project file, a preparation or a field typed). Armed first, then scheduled, each
+    soonest `scheduled_at` first (one with no time after those with one), then drafts with the latest `updated_at`
+    first. Done and cancelled preps and empty drafts are left out.
+  - With a `status`, that status's preps: `draft` (never an empty one), `scheduled` and `armed` (one past its wait
+    is `cancelled`) in the same order; `done` and `cancelled` with the latest `scheduled_at`, then `created_at`, first.
+  - Before 1.10.1 the list had every prep, latest `scheduled_at` first, and the 200 were counted before a `status`
+    was applied.
 - `GET /api/assist/preps/{id}`
 - `PATCH /api/assist/preps/{id}`
 - `DELETE /api/assist/preps/{id}`
@@ -340,8 +357,12 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
             "notice": null, "corrections_used": 1, "corrections_left": 4, "result": {…}, "pack": "## Your preparation…"},
    "limits": {"files": 10, "pages": 30, "voice_notes": 10, "saved_cvs": 3, "voice_notes_month": 100, "corrections": 5, "file_mb": 20,
               "photo_mb": 10, "voice_seconds": 180, "item_chars": 20000, "tiers": ["light", "standard"],
-              "default_tier": "standard"}}
+              "default_tier": "standard", "voice_words": true},
+   "voice_notes_added": 2, "created_at": "…", "updated_at": "…"}
   ```
+  Since 1.10.1: `voice_notes_added` is how many of `limits.voice_notes` this prep has used (deleting a note gives none
+  back), `updated_at` when the prep or one of its bubbles last changed, and `limits.voice_words` whether the server
+  takes words spoken into a box (below; absent from an older server, which the apps read as `false`).
   Item `text`, `prep.result` and `prep.pack` are on the single read (and an item's own answers) only, never in lists.
   `section`: `job` | `cv` | `extra` (interview) | `client_asked` | `my_work` | `notes` (client or boss); `kind`: `text` |
   `file` | `voice` | `saved_cv` | `project`; item `status`: `ready` | `reading` (a PDF or photo waiting for the prep
@@ -351,8 +372,8 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   `prep.notice`: `prep_light_to_save` when Get ready ran on Light to save the month's budget. The apps poll `GET` every
   2 s while a bubble is `reading` or the prep is `building`.
 - At most one Get ready is built per person at a time and three files wait to be read (`429 prep_busy`, `limit`:
-  `queued_builds` or `queued_reads`); Get ready and corrections are limited to 12 a minute per person, file, voice and
-  saved-CV uploads to 30 (`429`). Every model call (each read, digest, build and correction) checks the month's prep
+  `queued_builds` or `queued_reads`); Get ready and corrections are limited to 12 a minute per person, file, voice,
+  voice-words and saved-CV uploads to 30 together (`429`). Every model call (each read, digest, build and correction) checks the month's prep
   budget just before it is made.
 - `POST /api/assist/preps/{id}/items` `{"section", "text"}` (at most 20,000 characters) → `201` item.
 - `POST /api/assist/preps/{id}/items/file` multipart `{section, file}` → `201` item. PDF, Word (.docx), text,
@@ -375,6 +396,16 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   atomically, after the note is decoded and just before the engine is asked; deleting a note or a prep gives none back.
   `422 voice_type_not_supported`, `422 voice_too_long`, `422 voice_unreadable`, `403 limit_reached` (`voice_notes`,
   `voice_notes_month`), `403 budget_exceeded` (the plan's minutes), `503 voice_not_set_up`.
+- `POST /api/assist/preps/{id}/voice-words` multipart `{audio}` (since 1.10.1, when `limits.voice_words` is `true`)
+  → `200 {"text": "…"}`: words spoken into a box, for the person to read and change before sending them as a bubble
+  (`POST …/items`). The audio is heard as a voice note's is (the same types, at most 3 minutes, the same engine) and
+  deleted when the request ends; the words are not kept, and nothing is added to the prep: no bubble, none of its
+  `voice_notes`, no change to `items_version`, `updated_at` or the preparation. It takes one of the person's
+  `voice_notes_month`, atomically, just before the engine is asked (nothing given back), and its minutes count as
+  transcription minutes (usage `voice_note`). `text` may be empty when nothing was heard. The same refusals as a voice
+  note: `422 voice_type_not_supported`, `422 voice_too_long`, `422 voice_unreadable`, `403 limit_reached`
+  (`voice_notes_month` only), `403 budget_exceeded` (the plan's minutes), `503 voice_not_set_up`, `429` (the uploads'
+  30 a minute); another person's or another workspace's prep, `404`.
 - `POST /api/assist/preps/{id}/items/saved` `{"section": "cv", "library_file_id"}` → `201` item: a copy of the saved CV's
   words (replacing the CV later never changes an old prep).
 - `PATCH /api/assist/preps/{id}/items/{item}` `{"text"}` (fix a transcript; the item becomes `edited`) | `{"section"}` |
@@ -408,6 +439,8 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
 - Retention: a prep, its bubbles, their originals and its preparation are deleted 180 days after its meeting (after its
   last change without one) unless `keep`; `DELETE /api/assist/preps/{id}` deletes the bubbles and originals at once.
 - The same `limits` are in `GET /api/me/entitlements` as `limits.prep`; the apps read them from there or the prep.
+  Since 1.10.1 the entitlements' `call_assistant.server_features` lists what this server's Get ready does beyond
+  1.9.0-t, whatever the plan: `prep_voice_words` (`…/voice-words`).
 
 ### Sessions
 - `POST /api/assist/sessions` — start (also "Start now" from a prep):

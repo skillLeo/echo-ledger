@@ -28,20 +28,62 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  */
 final class AssistPrepController extends Controller
 {
-    /** GET /api/assist/preps?status= */
+    /**
+     * GET /api/assist/preps?status=. Without a status (since 1.10.1): what is coming up, the preps with something in them
+     * (armed ones still waiting, scheduled ones, and drafts with a bubble, a project file, a preparation or a field
+     * typed), armed first, then scheduled soonest first, then drafts last changed first. With one, that status's (an
+     * armed prep past its wait is `cancelled`; an empty draft is never listed). Chosen before the 200 are counted, so
+     * empty drafts never push a prep out.
+     */
     public function index(Request $request): JsonResponse
     {
         $data = $request->validate(['status' => ['sometimes', 'nullable', Rule::in(AssistPrep::STATUSES)]]);
-        // The list carries no texts: the bubbles without their words, the limits read once.
-        $preps = $this->query($request)->with(['documents', 'items' => fn ($q) => $q->select(self::ITEM_LIST_COLUMNS)])
-            ->orderByDesc('scheduled_at')->orderByDesc('created_at')->limit(200)->get();
         $status = $data['status'] ?? null;
+        // The list carries no texts: the bubbles without their words, the limits read once.
+        $query = $this->query($request)->with(['documents', 'items' => fn ($q) => $q->select(self::ITEM_LIST_COLUMNS)]);
+        $preps = self::listed($query, $status)->limit(200)->get();
         $device = $this->device($request);
         $limits = app(PrepLimits::class)->for($device->workspace_id, $device->user_id);
 
-        return response()->json(['data' => $preps
-            ->filter(fn (AssistPrep $p): bool => $status === null || $p->currentStatus() === $status)
-            ->map(fn (AssistPrep $p): array => self::payload($p, limits: $limits))->values()->all()]);
+        return response()->json(['data' => $preps->map(fn (AssistPrep $p): array => self::payload($p, limits: $limits))->values()->all()]);
+    }
+
+    /**
+     * The list's rows for [$status] (null: coming up), in its order.
+     *
+     * @param  Builder<AssistPrep>  $query
+     * @return Builder<AssistPrep>
+     */
+    private static function listed(Builder $query, ?string $status): Builder
+    {
+        $now = now();
+        $waiting = fn (Builder $q) => $q->where('status', 'armed')->where(fn (Builder $q) => $q->whereNull('armed_until')->orWhere('armed_until', '>', $now));
+        $draft = fn (Builder $q) => $q->where('status', 'draft')->where(function (Builder $q): void {
+            foreach (AssistPrep::TEXT_FIELDS as $field) {
+                $q->orWhereNotNull($field);
+            }
+            $q->orWhere('prep_status', '!=', 'none')
+                ->orWhereExists(fn ($e) => $e->selectRaw('1')->from('assist_prep_items')->whereColumn('assist_prep_items.assist_prep_id', 'assist_preps.id'))
+                ->orWhereExists(fn ($e) => $e->selectRaw('1')->from('assist_prep_documents')->whereColumn('assist_prep_documents.assist_prep_id', 'assist_preps.id'));
+        });
+        if (in_array($status, ['done', 'cancelled'], true)) {
+            // The past, the latest first, as before 1.10.1.
+            return $query->where(fn (Builder $q) => $q->where('status', $status)->when($status === 'cancelled', fn (Builder $q) => $q
+                ->orWhere(fn (Builder $q) => $q->where('status', 'armed')->where('armed_until', '<=', $now))))
+                ->orderByDesc('scheduled_at')->orderByDesc('created_at');
+        }
+        match ($status) {
+            'draft' => $query->where($draft),
+            'armed' => $query->where($waiting),
+            'scheduled' => $query->where('status', 'scheduled'),
+            default => $query->where(fn (Builder $q) => $q->where('status', 'scheduled')->orWhere($waiting)->orWhere($draft)),
+        };
+
+        // Armed, then scheduled (each soonest first, one with no time after those with one), then drafts last changed first.
+        return $query->orderByRaw("CASE status WHEN 'armed' THEN 0 WHEN 'scheduled' THEN 1 ELSE 2 END")
+            ->orderByRaw("CASE WHEN status IN ('armed', 'scheduled') AND scheduled_at IS NOT NULL THEN 0 ELSE 1 END")
+            ->orderByRaw("CASE WHEN status IN ('armed', 'scheduled') THEN scheduled_at END")
+            ->orderByDesc('updated_at')->orderByDesc('id');
     }
 
     /** POST /api/assist/preps */
@@ -197,7 +239,10 @@ final class AssistPrepController extends Controller
                 ...($withText ? ['result' => $prep->prep_result, 'pack' => $prep->prep_pack] : []),
             ],
             'limits' => $limits ?? app(PrepLimits::class)->for($prep->workspace_id, $prep->user_id),
+            // Since 1.10.1: the voice notes this prep has used of `limits.voice_notes` (deleting one gives none back).
+            'voice_notes_added' => $prep->voice_notes_added,
             'created_at' => $prep->created_at?->toAtomString(),
+            // When the prep or its bubbles last changed.
             'updated_at' => $prep->updated_at?->toAtomString(),
         ];
     }

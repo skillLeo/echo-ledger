@@ -55,6 +55,18 @@ final class AssistPrepItemController extends Controller
         return response()->json(self::item($this->work->addVoice($prep, (string) $data['section'], $request->file('audio'), $this->device($request))), 201);
     }
 
+    /**
+     * POST /api/assist/preps/{id}/voice-words multipart {audio} → `{"text"}`: words spoken into a box, heard as a voice
+     * note is, for the person to read before sending them; nothing is added to the prep.
+     */
+    public function voiceWords(Request $request, string $id): JsonResponse
+    {
+        $prep = $this->prep($request, $id);
+        $request->validate(['audio' => ['required', 'file', 'max:51200']]);
+
+        return response()->json(['text' => $this->work->voiceWords($prep, $request->file('audio'), $this->device($request))]);
+    }
+
     /** POST /api/assist/preps/{id}/items/saved {section, library_file_id} */
     public function saved(Request $request, string $id): JsonResponse
     {

@@ -210,6 +210,7 @@ function secDeviceGuardedRoutes(): array
         'POST assist/preps/{id}/items' => ['POST', '/api/assist/preps/'.Fx::MISSING_ID.'/items', 'sessions:write'],
         'POST assist/preps/{id}/items/file' => ['POST', '/api/assist/preps/'.Fx::MISSING_ID.'/items/file', 'sessions:write'],
         'POST assist/preps/{id}/items/voice' => ['POST', '/api/assist/preps/'.Fx::MISSING_ID.'/items/voice', 'sessions:write'],
+        'POST assist/preps/{id}/voice-words' => ['POST', '/api/assist/preps/'.Fx::MISSING_ID.'/voice-words', 'sessions:write'],
         'POST assist/preps/{id}/items/saved' => ['POST', '/api/assist/preps/'.Fx::MISSING_ID.'/items/saved', 'sessions:write'],
         'PATCH assist/preps/{id}/items/{item}' => ['PATCH', '/api/assist/preps/'.Fx::MISSING_ID.'/items/'.Fx::MISSING_ID, 'sessions:write'],
         'DELETE assist/preps/{id}/items/{item}' => ['DELETE', '/api/assist/preps/'.Fx::MISSING_ID.'/items/'.Fx::MISSING_ID, 'sessions:write'],
@@ -317,8 +318,9 @@ it('exposes exactly the documented public API routes and guards every other one'
     // 2.0.0-ad: the refused live sessions; 2.0.0-ai: archive and unarchive a project; 2.0.0-al: storage, free up and restore audio;
     // 2.1 (AIX-01): a For AI export; STO-D: the storage add-ons and asking for one; 2.0.0-am: Keep recordings for (read,
     // preview, change); 2.0.0-ap: a plan change's preview; PR-H08: rating and reporting an AI answer; PR-H09: Send feedback;
-    // CA-A6: the web calling sites; 1.9.0-t (Get ready): the 13 bubble, preparing and saved CV routes.
-    expect($guarded)->toBe(223);
+    // CA-A6: the web calling sites; 1.9.0-t (Get ready): the 13 bubble, preparing and saved CV routes; 1.10.1: words
+    // spoken into a box.
+    expect($guarded)->toBe(224);
 });
 
 it('rejects a missing token with 401 JSON, not a redirect', function (string $method, string $uri) {
