@@ -8,10 +8,25 @@ name: Web
 
 on:
   push:
-    # Branch pushes run only when the web or this file changed.
+    # Branch pushes run only when the web, a file outside web/ its tests read, or this file changed.
     branches: ['**']
     paths:
       - 'web/**'
+      - 'services/assist-relay/**'
+      - 'desktop/src-tauri/src/detect/sites.rs'
+      - 'desktop/src/lib/format.ts'
+      - 'desktop/src/v2/assistant/prep.ts'
+      - 'desktop/src/i18n/ur.json'
+      - 'docs/API.md'
+      - 'docs/API_ASSIST.md'
+      - 'docs/api-samples/**'
+      - 'docs/USER_GUIDE.md'
+      - 'docs/DEPLOY_VPS.md'
+      - 'docs/design/brand/**'
+      - 'docs/v2/assist-card-sequences.json'
+      - 'docs/v2/audit/parity.csv'
+      - 'deploy/check-php.sh'
+      - 'tools/repo-policy.test.mjs'
       - '.github/workflows/web.yml'
   workflow_dispatch:
 
@@ -41,12 +56,14 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       # ffmpeg for the audio tests, qpdf for the PDF exports' (docs/DEPLOY_VPS.md "Software"); Node for the player's.
       - name: Tools the tests use
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg qpdf
 
-      - uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
           php-version: '8.4'
           extensions: bcmath, exif, fileinfo, gd, intl, mbstring, pdo_sqlite, sodium, sqlite3, zip
