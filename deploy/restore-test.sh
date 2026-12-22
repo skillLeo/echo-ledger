@@ -148,10 +148,12 @@ note "opened in $(( $(now) - t )) s: $(( $(wc -c <"$backup") / 1048576 )) MB enc
 
 step "Throwaway MariaDB on a private socket (no network)"
 "$bin/mariadb-install-db" --no-defaults --datadir="$work/data" --auth-root-authentication-method=normal --skip-test-db >"$work/install.log" 2>&1
-# --secure-file-priv: the server may read or write files only in an empty private folder, so a dump cannot reach any
-# other file on this Mac (SELECT ... INTO OUTFILE, LOAD_FILE), not even as root.
+# The dump is imported as an account with rights on the throwaway database only (no FILE, no SUPER): it cannot write a
+# file, change the server's log files or settings, or put a table elsewhere. On top of that the server may touch files
+# only in an empty private folder (--secure-file-priv) and follows no symbolic links.
 mkdir -m 700 "$work/nofiles"
 "$bin/mariadbd" --no-defaults --datadir="$work/data" --socket="$sock" --skip-networking --secure-file-priv="$work/nofiles" \
+  --skip-symbolic-links \
   --log-error="$work/error.log" --max-allowed-packet=64M --innodb-buffer-pool-size=256M &
 pid=$!
 for _ in $(seq 1 240); do [ -S "$sock" ] && break; sleep 0.5; done   # up to 2 minutes on a busy Mac
@@ -161,14 +163,21 @@ printf "ALTER USER 'root'@'localhost' IDENTIFIED BY '%s';\n" "$root_password" | 
 printf '[client]\nuser=root\npassword=%s\nsocket=%s\n' "$root_password" "$sock" >"$work/root.cnf"
 chmod 600 "$work/root.cnf"
 root() { "$bin/mariadb" --defaults-extra-file="$work/root.cnf" "$@"; }
+printf '[client]\nuser=restore\npassword=%s\nsocket=%s\n' "$password" "$sock" >"$work/restore.cnf"
+chmod 600 "$work/restore.cnf"
+as_restore() { "$bin/mariadb" --defaults-extra-file="$work/restore.cnf" "$@"; }
 printf "CREATE DATABASE %s CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER 'restore'@'localhost' IDENTIFIED BY '%s'; GRANT ALL ON %s.* TO 'restore'@'localhost';\n" "$db" "$password" "$db" | root
 
 step "Importing"
 t=$(now)
-# --sandbox: the dump may run SQL only, never the client's shell or file commands; --local-infile=0: nor read a file
-# here with LOAD DATA LOCAL. On an error only its code and line are shown: the rest of the message can quote the data.
-gunzip -c "$work/db.sql.gz" | root --sandbox --local-infile=0 "$db" 2>"$work/import.log" \
+# As the restore account (above). --sandbox: SQL only, never the client's shell or file commands; --local-infile=0: no
+# LOAD DATA LOCAL. Views, triggers and routines name the server's own account as DEFINER, which only SUPER may set: the
+# clause is taken out, so they belong to the restore account. On an error only its code and line are shown: the rest of
+# the message can quote the data.
+# shellcheck disable=SC2016 # the backticks are SQL's quotes, not the shell's
+gunzip -c "$work/db.sql.gz" | sed -E 's/DEFINER=`[^`]*`@`[^`]*`//g' \
+  | as_restore --sandbox --local-infile=0 "$db" 2>"$work/import.log" \
   || fail "the import stopped ($(grep -oE 'ERROR( [0-9]+ \([^)]*\))? at line [0-9]+' "$work/import.log" | head -1))"
 rm -f "$work/db.sql.gz"   # the opened copy is no longer needed
 note "imported in $(( $(now) - t )) s"

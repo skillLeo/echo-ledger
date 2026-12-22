@@ -6,6 +6,7 @@ namespace App\Services\Titles;
 
 use Anthropic\Client;
 use App\Services\CredentialVault;
+use App\Services\Usage\PaidCall;
 use App\Services\Views\TranscriptViews;
 use App\Stt\LanguageChoice;
 use RuntimeException;
@@ -20,6 +21,9 @@ class ClaudeTitleWriter implements TitleWriter
 
     /** How much of the transcript goes in: the start says what a call is about. */
     public const MAX_INPUT = 6000;
+
+    /** The longest answer: one short title. */
+    public const MAX_OUTPUT = 400;
 
     private const SYSTEM = <<<'TXT'
         You give a recording of a business call, meeting or voice note from Pakistan a short title from its transcript.
@@ -45,19 +49,21 @@ class ClaudeTitleWriter implements TitleWriter
         }
         $label = LanguageChoice::label($language);
         $input = ['language' => $label, 'title_language' => $roman ? 'Roman Urdu' : $label, 'text' => mb_substr($transcript, 0, self::MAX_INPUT)];
-        $message = $this->client($key)->beta->messages->create(
+        $content = json_encode($input, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        // Sent once (PaidCall): a timed-out request may already be billed.
+        $message = PaidCall::send(fn () => $this->client($key)->beta->messages->create(
             model: self::MODEL,
-            maxTokens: 400,
+            maxTokens: self::MAX_OUTPUT,
             system: [['type' => 'text', 'text' => self::SYSTEM]],
-            messages: [['role' => 'user', 'content' => json_encode($input, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)]],
+            messages: [['role' => 'user', 'content' => $content]],
             outputConfig: ['effort' => 'low', 'format' => ['type' => 'json_schema', 'schema' => [
                 'type' => 'object',
                 'properties' => ['title' => ['type' => 'string']],
                 'required' => ['title'],
                 'additionalProperties' => false,
             ]]],
-            requestOptions: ['timeout' => 60.0, 'maxRetries' => 2],
-        );
+            requestOptions: ['timeout' => 60.0, 'maxRetries' => 0],
+        ), 'auto_title', 'claude', self::MODEL, self::PRICES[self::MODEL], PaidCall::tokensOf(self::SYSTEM, $content), self::MAX_OUTPUT);
         if ($message->stopReason === 'refusal') {
             throw new RuntimeException('The AI declined to name this recording.');
         }

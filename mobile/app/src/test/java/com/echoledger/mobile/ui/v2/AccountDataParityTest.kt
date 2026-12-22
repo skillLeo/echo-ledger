@@ -159,11 +159,13 @@ class AccountDataParityTest : ScreenTest() {
 
     @Test
     fun theExportIsMadeLookedAtAgainEvenAfterAFailedCheckAndDownloaded() {
-        // Making, then a check that fails, then ready: the failed check is tried again 5 s later.
+        // Making, then a check that fails, then ready: the failed check is tried again 5 s later. Download asks again
+        // for a new link (one works for minutes and once) and opens that one.
         exports = mutableListOf(
             AccountExportDto("e1", "making"),
             null,
-            AccountExportDto("e1", "ready", url = "https://echoledger.test/export/e1")
+            AccountExportDto("e1", "ready", url = "https://echoledger.test/export/e1?once=1"),
+            AccountExportDto("e1", "ready", url = "https://echoledger.test/export/e1?once=2")
         )
         showBoth()
         press("Export my data")
@@ -176,9 +178,28 @@ class AccountDataParityTest : ScreenTest() {
         pumpUntil("ready") { shown("Download the export") }
         assertEquals(listOf("export", "status e1", "status e1"), calls)
         press("Download the export")
+        pumpUntil("asked for a new link") { calls.size == 4 }
+        assertEquals(listOf("export", "status e1", "status e1", "status e1"), calls)
         val open = shadowOf(app).nextStartedActivity
         assertEquals(Intent.ACTION_VIEW, open.action)
-        assertEquals("https://echoledger.test/export/e1", open.dataString)
+        assertEquals("https://echoledger.test/export/e1?once=2", open.dataString)
+    }
+
+    @Test
+    fun downloadOnAnExportThatIsGoneOpensNothingAndOffersExportMyDataAgain() {
+        exports = mutableListOf(
+            AccountExportDto("e1", "ready", url = "https://echoledger.test/export/e1?once=1"),
+            AccountExportDto("e1", "ready", url = null)
+        )
+        showBoth()
+        press("Export my data")
+        pumpUntil("ready") { shown("Download the export") }
+        val exportButton = { compose.onAllNodes(hasText("Export my data") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue("no Export my data while ready", !exportButton())
+        press("Download the export")
+        pumpUntil("export again") { exportButton() }
+        assertEquals(listOf("export", "status e1"), calls)
+        assertEquals(null, shadowOf(app).nextStartedActivity)
     }
 
     /** Three checks fail in a row: the page says so with Try again, which asks again (here: ready). */

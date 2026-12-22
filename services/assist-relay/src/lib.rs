@@ -9,6 +9,7 @@ pub mod budget;
 pub mod config;
 pub mod context;
 pub mod domain;
+pub mod error_reports;
 pub mod eval;
 pub mod internal;
 pub mod latency;
@@ -55,6 +56,17 @@ pub struct Parts {
     /// The `assist_relay` secret (and the previous one during a rotation).
     pub secrets: Vec<Secret>,
     pub issuer: String,
+}
+
+/// Threads for blocking work (looking up the server's and the providers' addresses). Tokio's default is 512, which is
+/// all the systemd unit's `TasksMax` allows the whole process (deploy/relay/assist-relay.service); this is far more
+/// than the relay needs and keeps it well under that limit.
+pub const MAX_BLOCKING_THREADS: usize = 64;
+
+/// The relay's runtime: a worker thread per core, and at most [`MAX_BLOCKING_THREADS`] for blocking work (more waits
+/// for a free one).
+pub fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_multi_thread().max_blocking_threads(MAX_BLOCKING_THREADS).enable_all().build()
 }
 
 /// Builds the shared state of a relay.

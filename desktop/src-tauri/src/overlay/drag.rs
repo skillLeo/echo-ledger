@@ -78,6 +78,10 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
     if !begin(label, super::pointer::button_held()) {
         return;
     }
+    if label == PILL {
+        // Where the person takes the pill is its place: never moved by a place asked for again (`place_pill`).
+        super::pill_taken();
+    }
     let from = super::frame_of(window).map(|(at, _)| at);
     #[cfg(target_os = "macos")]
     super::macos::arm_drag(window);

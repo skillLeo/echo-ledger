@@ -40,7 +40,7 @@
 <div x-data="{ open: false }" x-on:el-help.window="open = true" x-on:keydown.escape.window="if (open) { open = false; $event.stopPropagation() }">
     <template x-if="open">
         <div class="el-help-backdrop" x-on:click.self="open = false">
-            <div class="el-help" role="dialog" aria-modal="true" aria-labelledby="el-help-title" x-init="$nextTick(() => $el.querySelector('button')?.focus())">
+            <div class="el-help" role="dialog" aria-modal="true" aria-labelledby="el-help-title" x-trap.noscroll="open">
                 <header class="el-help-head">
                     <h2 id="el-help-title">{{ \App\Filament\Support\ConsoleV2::any() ? __('Keyboard shortcuts') : __('Help & shortcuts') }}</h2>
                     <button type="button" class="el-icon-btn" x-on:click="open = false" aria-label="{{ __('Close') }}">@svg('heroicon-o-x-mark', ['aria-hidden' => 'true'])</button>

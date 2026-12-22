@@ -6,6 +6,7 @@ namespace App\Jobs;
 
 use App\Models\CaptureSession;
 use App\Services\ClientAi\ClientWorkspace;
+use App\Services\Usage\PaidCall;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
@@ -23,8 +24,9 @@ final class MakeCallNotesJob implements ShouldQueue
     public function handle(ClientWorkspace $workspace): void
     {
         $session = CaptureSession::query()->withoutGlobalScopes()->find($this->sessionId);
-        if ($session !== null && $workspace->projectOf($session) !== null) {
-            $workspace->makeNotes($session);
+        $project = $session !== null ? $workspace->projectOf($session) : null;
+        if ($session !== null && $project !== null) {
+            PaidCall::forProject($project, $session->id, fn () => $workspace->makeNotes($session));
         }
     }
 }

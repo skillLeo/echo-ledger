@@ -141,7 +141,7 @@ it('keeps the security headers on API answers, without the console policy', func
     expect($response->headers->get('X-Content-Type-Options'))->toBe('nosniff')
         ->and($response->headers->get('Referrer-Policy'))->toBe('same-origin')
         ->and($response->headers->get('Content-Security-Policy'))->toBeNull()
-        ->and((string) $response->headers->get('Strict-Transport-Security'))->toBe('max-age=31536000');
+        ->and((string) $response->headers->get('Strict-Transport-Security'))->toBe('max-age=31536000; includeSubDomains');
 });
 
 it('keeps the security headers on error answers', function () {

@@ -8,7 +8,7 @@ needs care here is the machine itself: updates, the firewall, SSH, logs, and kno
 |---|---|---|
 | `harden.sh` | VPS, as root | Security updates, firewall, fail2ban, clock, journal cap, and the three ops checks below. Safe to run again. |
 | `check.sh` | VPS, as root | Read-only: PASS / WARN / FAIL for everything in this file. Exit 1 when anything fails. |
-| `ssh-lockdown.sh` | VPS, as root | Keys only, root sign-in off. **Only after the root password has been changed.** Two runs. |
+| `ssh-lockdown.sh` | VPS, as root | Keys only, root sign-in off, only the admin account signs in. **Only after the root password has been changed.** Two runs. |
 | `pull-backup.sh` | the Mac | Copies the newest settings backup off the VPS and checks its sha256. |
 | `ops/*.sh` | installed by `harden.sh` | The checks the timers run. |
 | `tests/test-ops.sh`, `tests/container.sh` | the Mac | The checks with fixtures; everything above on a throwaway Ubuntu 24.04 with systemd (Docker). |
@@ -121,9 +121,10 @@ ssh root@<vps>                                                       # terminal 
 pass the test with another one.
 
 The first run makes `elops`: no password, root's authorized keys, sudo without a password (it has no password to give).
-The second writes `/etc/ssh/sshd_config.d/00-echoledger.conf` (root sign-in off, keys only, 30 s to sign in),
-checks it with `sshd -t` and with what sshd will really do for root and for `elops` (`sshd -T -C`, so a `Match` block
-cannot keep root or passwords on), and reloads SSH. Open sessions stay. If any step fails, a failed reload included,
+The second writes `/etc/ssh/sshd_config.d/00-echoledger.conf` (root sign-in off, keys only, 30 s to sign in, and
+`AllowUsers elops`: an account a package adds, or a key left in another home folder, is refused), checks it with
+`sshd -t` and with what sshd will really do for root and for `elops` (`sshd -T -C`, so a `Match` block cannot keep root
+or passwords on, and no other `AllowUsers` line lets more accounts in), and reloads SSH. Open sessions stay. If any step fails, a failed reload included,
 it puts back what was there before. Update `~/.ssh/config` on the Mac to `User elops`; from then on the scripts run as
 `sudo bash ~/echoledger-vps/<script>` (see "Running them").
 

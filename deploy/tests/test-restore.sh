@@ -52,6 +52,7 @@ CREATE TABLE transcripts (id bigint unsigned auto_increment primary key, created
 INSERT INTO transcripts (created_at) VALUES (\"2026-12-21 20:15:00\");
 CREATE TABLE credentials (id bigint unsigned auto_increment primary key, provider varchar(64), `key` varchar(64), value text);
 INSERT INTO credentials (provider, `key`, value) VALUES (\"assemblyai\", \"api_key\", ".var_export($sealed, true).");
+/*!50001 CREATE ALGORITHM=UNDEFINED */ /*!50013 DEFINER=`echoledger_prod`@`localhost` SQL SECURITY DEFINER */ /*!50001 VIEW user_ids AS SELECT id FROM users */;
 ";
   file_put_contents("compress.zlib://$dir/db-20261221-210000.sql.gz", $sql);
   // A dump that tries the client'"'"'s shell escape: the import must refuse it, and the command must never run.
@@ -59,6 +60,9 @@ INSERT INTO credentials (provider, `key`, value) VALUES (\"assemblyai\", \"api_k
   // And one that tries to write a file through the server, and to read one through the client.
   file_put_contents("compress.zlib://$dir/db-20261221-210002.sql.gz", $sql."SELECT 1 INTO OUTFILE \"$dir/outfile-ran\";\n");
   file_put_contents("compress.zlib://$dir/db-20261221-210003.sql.gz", $sql."CREATE TABLE stolen (line text);\nLOAD DATA LOCAL INFILE \"$dir/keys.env\" INTO TABLE stolen;\n");
+  // And ones that try to write through the server'"'"'s log file, and to put a table in another folder.
+  file_put_contents("compress.zlib://$dir/db-20261221-210004.sql.gz", $sql."SET GLOBAL general_log_file = \"$dir/log-ran\";\nSET GLOBAL general_log = 1;\n");
+  file_put_contents("compress.zlib://$dir/db-20261221-210005.sql.gz", $sql."CREATE TABLE elsewhere (a int) DATA DIRECTORY = \"$dir/datadir-ran\";\n");
   App\Services\Backup\BackupCipher::configured()->encryptFile("$dir/db-20261221-210000.sql.gz", "$dir/db-20261221-210000.sql.gz.enc");
   unlink("$dir/db-20261221-210000.sql.gz");
 ')
@@ -115,11 +119,19 @@ run 1 "RESTORE TEST FAILED" "a cut-short backup fails" -- --backup "$t/db-202612
 run 1 "the import stopped (ERROR at line" "a dump that runs a shell command is refused" -- \
   --backup "$t/db-20261221-210001.sql.gz" --web "$web" --keys "$t/keys.env"
 [ ! -e "$t/shell-ran" ] || { echo "FAIL: the dump's shell command ran"; failures=$((failures + 1)); }
-run 1 "the import stopped (ERROR 1290" "a dump that writes a file through the server is refused" -- \
+run 1 "the import stopped (ERROR" "a dump that writes a file through the server is refused" -- \
   --backup "$t/db-20261221-210002.sql.gz" --web "$web" --keys "$t/keys.env"
 [ ! -e "$t/outfile-ran" ] || { echo "FAIL: the dump wrote a file"; failures=$((failures + 1)); }
 run 1 "the import stopped (ERROR" "a dump that reads a local file is refused" -- \
   --backup "$t/db-20261221-210003.sql.gz" --web "$web" --keys "$t/keys.env"
+mkdir -m 700 "$t/datadir-ran"
+run 1 "the import stopped (ERROR 1227" "a dump that moves the server's log file is refused" -- \
+  --backup "$t/db-20261221-210004.sql.gz" --web "$web" --keys "$t/keys.env"
+[ ! -e "$t/log-ran" ] || { echo "FAIL: the dump wrote the server's log"; failures=$((failures + 1)); }
+# The server ignores DATA DIRECTORY (no symbolic links, no FILE right): the table lands in the throwaway database.
+run 0 "RESTORE TEST PASSED" "a dump that puts a table in another folder writes nothing there" -- \
+  --backup "$t/db-20261221-210005.sql.gz" --web "$web" --keys "$t/keys.env"
+[ -z "$(ls -A "$t/datadir-ran")" ] || { echo "FAIL: the dump wrote a table outside the database"; failures=$((failures + 1)); }
 
 cp "$t/keys.env" "$t/keys-open.env" && chmod 644 "$t/keys-open.env"
 run 2 "Refusing: others can read" "a key file others can read is refused" -- --backup "$enc" --web "$web" --keys "$t/keys-open.env"
