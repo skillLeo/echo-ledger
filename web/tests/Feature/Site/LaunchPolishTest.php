@@ -2,12 +2,15 @@
 
 declare(strict_types=1);
 
+use App\Mail\StorageAlertMail;
+use App\Mail\VerifyEmailMail;
 use App\Services\InterfaceFlags;
 
 /*
  * The launch polish (2.3) of the website and the classic console: the Call Assistant page in the new site's frame and
  * teal for every visitor, with the card on a call at the top and its steps as rows; no indigo left on a page anyone can
  * reach, the classic site and console included; the logo left to right in Urdu; each language named in its own face.
+ * The share pages and every email in the same tokens, and the classic frame in the new one's words.
  */
 
 /** The old accent's values (Radix indigo), light and dark: none of them may be left. */
@@ -137,4 +140,36 @@ it('draws Activity calm: no colour per kind in its tiles, and titles that wrap r
     expect($theme)->toContain(".el-activity .el-tile {\n    color: var(--text-muted);\n    background-color: var(--surface-2);\n}")
         ->toContain(".el-activity .el-row-title {\n    overflow: visible;\n    white-space: normal;")
         ->toContain(".el-activity .el-row-static > .el-text-btn {\n        margin-inline-start:");
+});
+
+it('draws the share pages and every email in the brand\'s teal tokens, with the mark and favicon as they are', function () {
+    $layout = (string) file_get_contents(resource_path('views/share/layout.blade.php'));
+    // tokens.css: light and dark accent, speakers as the console (me in the accent, the other side in the text colour).
+    expect(launchIndigoIn($layout))->toBe([])
+        ->and($layout)->toContain('--brand: #0F6E6A;')->toContain('--brand: #3FB8AF;')
+        ->toContain('--me: #0F6E6A; --client: #1A1A1A;')->toContain('--me: #3FB8AF; --client: #EDEDED;')
+        ->toContain('--on-accent: #FFFFFF;')->toContain('--on-accent: #0B1F1E;')
+        ->toContain("asset('mark.svg')")->toContain("asset('favicon.svg')");
+    expect(str_contains($layout, 'color: #fff'))->toBeFalse('a button\'s words follow --on-accent');
+    $gone = (string) $this->get('/s/no-such-link')->assertNotFound()->getContent();
+    expect(launchIndigoIn($gone))->toBe([])->and($gone)->toContain('mark.svg');
+    expect((string) file_get_contents(resource_path('views/share/request.blade.php')))->not->toContain('#15803d')->toContain('color: var(--success)');
+
+    $theme = (string) file_get_contents(resource_path('views/vendor/mail/html/themes/echoledger.css'));
+    expect(launchIndigoIn($theme))->toBe([])
+        ->and($theme)->toMatch('/\.button-primary \{\s*background-color: #0F6E6A;/')
+        ->toMatch('/\.button-success \{\s*background-color: #0E7654;/')
+        ->toMatch('/\.button-error \{\s*background-color: #B42318;/')
+        ->toMatch('/\.panel \{\s*border-left: #0F6E6A solid 4px;/')
+        ->toMatch('/^a \{\s*color: #0F6E6A;/m')
+        ->not->toContain('#16a34a')->not->toContain('#dc2626');
+
+    $verify = (new VerifyEmailMail('https://ledger.test/verify/1'))->render();
+    expect(launchIndigoIn($verify))->toBe([])->and($verify)->toContain('#0F6E6A')->toContain('mail-mark.png');
+
+    // The storage bar: the accent at the first level, warning, then danger; the track in the border colour.
+    expect(StorageAlertMail::COLORS)->toBe(['notice' => '#0F6E6A', 'warning' => '#B54708', 'urgent' => '#B42318', 'full' => '#B42318']);
+    $storage = (new StorageAlertMail('warning', 'en', 'Storage at 92%', 'You have used 92 MB of 100 MB.', 'Free up space now.', '92 MB of 100 MB used', 92.0, 'https://ledger.test/a', 'https://ledger.test/b', 'Get more storage'))->render();
+    expect(launchIndigoIn($storage))->toBe([])->and($storage)->toContain('background: #E4E4E0')->toContain('background: #B54708')
+        ->not->toContain('#e5e7eb')->not->toContain('#2563eb');
 });
