@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The relay VPS scripts on a throwaway Ubuntu 24.04 with systemd (Docker): harden.sh twice (the second run changes
-# nothing), check.sh, the watchdog restarting a relay that hangs, the backup, and both steps of ssh-lockdown.sh.
+# nothing), check.sh, the watchdog restarting a relay that hangs, the backup, and both steps of ssh-lockdown.sh
+# (including a real SSH sign-in: the admin gets in, another account with a key does not).
 #   bash deploy/vps/tests/container.sh          (needs Docker; removes its container at the end)
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -129,6 +130,19 @@ inside 'SSH_CONNECTION="203.0.113.5 50000 172.17.0.2 22" bash /root/vps/ssh-lock
 expect "and takes the tester's address back" '! fail2ban-client get sshd ignoreip | grep -q 203.0.113.5'
 expect "root sign-in and passwords off, as sshd itself reads it" 'sshd -T | grep -qx "permitrootlogin no" && sshd -T | grep -qx "passwordauthentication no" && sshd -T | grep -qx "kbdinteractiveauthentication no"'
 expect "check.sh --expect-lockdown passes the SSH lines" '! bash /root/vps/check.sh --expect-lockdown | grep -Eq "FAIL  (root|passwords)"'
+expect "only elops may sign in, as sshd itself reads it" '[ "$(sshd -T | grep "^allowusers ")" = "allowusers elops" ]'
+expect "check.sh names it" 'bash /root/vps/check.sh --expect-lockdown | grep -q "PASS  only elops may sign in over SSH"'
+# A real sign-in over SSH: the same key in elops'"'"'s and in another account'"'"'s authorized_keys.
+inside 'ssh-keygen -q -t ed25519 -N "" -f /root/t_key && useradd -m -s /bin/bash other && for u in elops other; do
+  install -d -m 700 -o $u -g $u /home/$u/.ssh; cat /root/t_key.pub >> /home/$u/.ssh/authorized_keys
+  chown $u:$u /home/$u/.ssh/authorized_keys; chmod 600 /home/$u/.ssh/authorized_keys; done'
+sshopts="-i /root/t_key -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o ConnectTimeout=10"
+expect "elops signs in with its key" "ssh $sshopts elops@127.0.0.1 true"
+expect "another account with a key is refused" "! ssh $sshopts other@127.0.0.1 true"
+inside 'printf "AllowUsers other\n" > /etc/ssh/sshd_config.d/zz-more.conf; bash /root/vps/ssh-lockdown.sh --admin elops --i-tested-key-login' >/tmp/el-lock-6.log 2>&1; code=$?
+[ "$code" = 4 ] && grep -q "Another AllowUsers" /tmp/el-lock-6.log && ok "a second AllowUsers that lets another account in is found (exit 4)" || no "a second AllowUsers went unnoticed (exit $code)"
+expect "check.sh warns about it" 'bash /root/vps/check.sh --expect-lockdown | grep -q "FAIL  AllowUsers lets more than one admin account in"'
+inside 'rm -f /etc/ssh/sshd_config.d/zz-more.conf; systemctl reload ssh'
 inside 'printf "PasswordAuthentication yes\n" > /etc/ssh/sshd_config.d/00-aaa.conf; bash /root/vps/ssh-lockdown.sh --admin elops --i-tested-key-login' >/tmp/el-lock-3.log 2>&1; code=$?
 [ "$code" = 4 ] && ok "a setting that would win over it is found (exit 4)" || no "an overriding setting went unnoticed (exit $code)"
 expect "and the earlier lockdown file is put back as it was" 'grep -qx "PermitRootLogin no" /etc/ssh/sshd_config.d/00-echoledger.conf && [ ! -f /etc/ssh/sshd_config.d/00-echoledger.conf.prev ]'

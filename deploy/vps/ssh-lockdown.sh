@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# SSH keys only, root sign-in off, on the relay VPS (deploy/vps/README.md, "SSH lockdown").
+# SSH keys only, root sign-in off, and only the admin account may sign in, on the relay VPS (deploy/vps/README.md,
+# "SSH lockdown").
 # Only after the root password has been changed. Two runs, so nobody is locked out:
 #
 #   Keep one interactive root shell open on the VPS from start to end (ssh relay-vps, then run these in it): if
@@ -8,7 +9,8 @@
 #      Makes the admin account (sudo, signs in with the keys root already accepts) and stops. From the Mac, in a NEW
 #      terminal, prove it:   ssh -o IdentitiesOnly=yes -i <key> elops@<vps> 'sudo -n true && echo OK'
 #   2. bash ssh-lockdown.sh --admin elops --i-tested-key-login
-#      Turns off root sign-in and passwords, checks the settings with sshd -t, and reloads SSH. Open sessions stay.
+#      Turns off root sign-in and passwords, lets only the admin account sign in (AllowUsers), checks the settings with
+#      sshd -t, and reloads SSH. Open sessions stay.
 #
 # Undo (from Hostinger's browser terminal if SSH no longer lets you in):
 #   rm /etc/ssh/sshd_config.d/00-echoledger.conf && systemctl reload ssh
@@ -123,6 +125,8 @@ PermitEmptyPasswords no
 LoginGraceTime 30
 X11Forwarding no
 EOF
+# Only the admin signs in: an account a package adds, or a key left in another home folder, is refused.
+echo "AllowUsers $admin" >>"$conf.new"
 mv "$conf.new" "$conf"
 chmod 0644 "$conf"
 sshd -t 2>/dev/null || failed "sshd refused the settings"
@@ -134,12 +138,15 @@ for want in "permitrootlogin no" "passwordauthentication no" "kbdinteractiveauth
   grep -qx "$want" <<<"$as_admin" || failed "Another setting (or a Match block) wins over '$want' for $admin"
 done
 grep -qx "pubkeyauthentication yes" <<<"$as_admin" || failed "Key sign-in would be off for $admin"
+# AllowUsers lines add up across files: any other name, or a pattern, would let more accounts in.
+[ "$(grep '^allowusers ' <<<"$as_admin")" = "allowusers $admin" ] || failed "Another AllowUsers lets more accounts than $admin in (check /etc/ssh/sshd_config and sshd_config.d/)"
+[ "$(grep '^allowusers ' <<<"$as_root")" = "allowusers $admin" ] || failed "A Match block changes who may sign in for root"
 grep -Eqx "authenticationmethods (publickey|any)" <<<"$as_admin" || failed "$admin would need more than a key to sign in"
 reload_tried=1
 reload_ssh || failed "SSH did not reload"
 trap - ERR INT TERM HUP
 rm -f "$conf.prev"
-echo "  SSH: keys only, root sign-in off. Open sessions are untouched."
+echo "  SSH: keys only, root sign-in off, only $admin may sign in. Open sessions are untouched."
 echo "  Check from the Mac, in a new terminal (keep this one open):"
 echo "    ssh -o IdentitiesOnly=yes -i <key> $admin@<vps> 'sudo -n true && echo OK'   must print OK"
 echo "    ssh root@<vps>                                                                must be refused"

@@ -84,6 +84,9 @@ Schedule::command('recordings:empty-trash')->hourly()->withoutOverlapping(30);
 // corrected and logged.
 Schedule::command('storage:alerts')->hourly()->withoutOverlapping(30);
 Schedule::command('storage:recount')->dailyAt('02:30')->withoutOverlapping(60);
+// Since launch (2.3): a customer spending far above their usual day, the server's day past its budget, and the monthly
+// budget alert (no longer after every ledger row): told to the super admins, at most once a day each (SpendAlerts).
+Schedule::command('usage:spend-alerts')->hourly()->withoutOverlapping(30);
 // Since STO-D: storage add-ons whose period is over are written down as ended (they stop counting at their end).
 Schedule::command('storage:expire-addons')->hourlyAt(20)->withoutOverlapping(30);
 

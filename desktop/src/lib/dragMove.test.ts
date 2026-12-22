@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { beginRecordingDrag, dragJustEnded, dragLabel, dropTargetAt } from "./dragMove";
+import { beginRecordingDrag, beginReorder, dragJustEnded, dragLabel, dropTargetAt } from "./dragMove";
 
 /** A sidebar with a project row and the Inbox, and `elementFromPoint` answering with whatever the test points at. */
 function sidebar() {
@@ -63,7 +63,51 @@ describe("dragging recordings onto the sidebar", () => {
     expect(document.body).not.toHaveClass("dragging-recordings");
     expect(document.querySelector(".drop-over")).toBeNull();
     expect(dragJustEnded()).toBe(true);
-    expect(dragJustEnded(Date.now() + 1000)).toBe(false);
+    expect(dragJustEnded()).toBe(false);
+  });
+
+  it("the release's click is not a press however long the drop took to draw; once that release is over, the next click is one", () => {
+    vi.useFakeTimers();
+    try {
+      const { pointAt } = sidebar();
+      // Drawing the drop takes five seconds (a slow machine under load): the click that release makes still ends it.
+      beginRecordingDrag(press, () => ({ ids: ["a"], label: "Moving" }), () => vi.setSystemTime(Date.now() + 5_000));
+      pointAt("acme");
+      move(60, 40);
+      up(60, 40);
+      expect(dragJustEnded()).toBe(true);
+      // A release whose click asked nothing (it landed between rows): once its events are over, a click is a press.
+      beginRecordingDrag(press, () => ({ ids: ["a"], label: "Moving" }), vi.fn());
+      move(60, 40);
+      up(60, 40);
+      vi.advanceTimersByTime(0);
+      expect(dragJustEnded()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("after Escape, the release that follows opens nothing; a press first means that release went where the page did not hear it", () => {
+    const { pointAt } = sidebar();
+    const escape = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    for (const begin of [
+      () => beginRecordingDrag(press, () => ({ ids: ["a"], label: "Moving" }), vi.fn()),
+      () => beginReorder(press, vi.fn(), vi.fn()),
+    ]) {
+      begin();
+      pointAt("acme");
+      move(60, 40);
+      escape();
+      expect(dragJustEnded()).toBe(false);
+      up(60, 40);
+      expect(dragJustEnded()).toBe(true);
+      begin();
+      move(60, 40);
+      escape();
+      window.dispatchEvent(new PointerEvent("pointerdown", { clientX: 10, clientY: 10, button: 0 }));
+      up(10, 10);
+      expect(dragJustEnded()).toBe(false);
+    }
   });
 
   it("drops nothing when released elsewhere or after Escape", () => {
