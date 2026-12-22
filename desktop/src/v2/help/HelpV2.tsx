@@ -3,9 +3,10 @@
 // this computer's last device check goes with it only when the person ticks it), with WhatsApp support (the server's
 // own WhatsApp link, hidden without one) and Send feedback (an idea, a problem or anything else, POST /api/v1/feedback).
 import { useEffect, useRef, useState } from "react";
-import { api, errorMessage, type FeedbackKind, type HelpGuide, type HelpGuideHit, type Settings, type SupportContact, type WhatsNewRelease } from "../../lib/ipc";
+import { api, errorMessage, type FeedbackKind, type HelpGuide, type HelpGuideHit, type Settings, type ShortcutAction, type SupportContact, type WhatsNewRelease } from "../../lib/ipc";
 import { prettyShortcut } from "../../lib/format";
 import { GLOBAL_SHORTCUTS, captureHelp, windowKeys } from "../../views/main/HelpDialog";
+import { DURING_CALLS, DURING_CALLS_LINE, SHORTCUT_ACTIONS } from "../../lib/settingsRegistry";
 import { usePrivacyMode } from "../../components/ShareVisibility";
 import { rowDate, sentenceDate } from "../../lib/format";
 import { Button, Card, Checkbox, Chip, EmptyState, Icons, List, ListRow, Loading, SearchField, Sheet, Skeleton, SkeletonRow, Tabs, TextArea, TextField } from "../components";
@@ -40,11 +41,13 @@ export type HelpV2Props = {
   backLabel?: string;
 };
 
-export function HelpV2({ platform, onBack, onMacCheck, start = null, onSettings, backLabel, threeLevels = false, zoom = false }: HelpV2Props & {
+export function HelpV2({ platform, onBack, onMacCheck, start = null, onSettings, backLabel, threeLevels = false, zoom = false, screenHelp = false }: HelpV2Props & {
   /** The rail · panel · page layout: its keys in place of the sidebar's "[". */
   threeLevels?: boolean;
   /** Zoom is on (UX-07): its keys are listed. */
   zoom?: boolean;
+  /** The Call Assistant's screen help is on (`ca_screen_help`): its keys, Help me now and Look at screen, are listed. */
+  screenHelp?: boolean;
 }) {
   const { t } = useT();
   const [tab, setTab] = useState<Tab>(start?.tab ?? "guides");
@@ -58,7 +61,7 @@ export function HelpV2({ platform, onBack, onMacCheck, start = null, onSettings,
       <Tabs label={t("Help")} value={tab} onChange={setTab}
         tabs={[{ value: "guides", label: t("Guides") }, { value: "shortcuts", label: t("Shortcuts") }, { value: "whats_new", label: t("What's new") }, { value: "contact", label: t("Contact support") }]}>
         {tab === "guides" ? <Guides platform={platform} onMacCheck={onMacCheck} />
-          : tab === "shortcuts" ? <Shortcuts platform={platform} onSettings={onSettings} threeLevels={threeLevels} zoom={zoom} />
+          : tab === "shortcuts" ? <Shortcuts platform={platform} onSettings={onSettings} threeLevels={threeLevels} zoom={zoom} screenHelp={screenHelp} />
           : tab === "whats_new" ? <WhatsNew /> : <ContactSupport platform={platform} onMacCheck={onMacCheck} />}
       </Tabs>
     </div>
@@ -67,9 +70,10 @@ export function HelpV2({ platform, onBack, onMacCheck, start = null, onSettings,
 
 /**
  * Every key of the window (classic's "In this window"), the shortcuts that work anywhere on this computer as set in
- * Settings, and how to get a screenshot of EchoLedger and what to send for support.
+ * Settings (with screen help, the Call Assistant's too, each saying it works during calls only, as Settings does), and
+ * how to get a screenshot of EchoLedger and what to send for support.
  */
-function Shortcuts({ platform, onSettings, threeLevels = false, zoom = false }: { platform: string; onSettings?: (page: string) => void; threeLevels?: boolean; zoom?: boolean }) {
+function Shortcuts({ platform, onSettings, threeLevels = false, zoom = false, screenHelp = false }: { platform: string; onSettings?: (page: string) => void; threeLevels?: boolean; zoom?: boolean; screenHelp?: boolean }) {
   const privacyMode = usePrivacyMode();
   const { t } = useT();
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -77,16 +81,18 @@ function Shortcuts({ platform, onSettings, threeLevels = false, zoom = false }: 
   useEffect(() => {
     api.settings().then(setSettings, () => setUnread(true));
   }, []);
-  const keyList = (label: string, rows: readonly (readonly [string, string])[]) => (
+  const keyList = (label: string, rows: readonly (readonly [string, string, string?])[]) => (
     <dl className="el-keys" aria-label={label}>
-      {rows.map(([keys, what]) => (
+      {rows.map(([keys, what, note]) => (
         <div key={`${keys}-${what}`} className="el-keys__row">
           <dt><kbd className="el-kbd" dir="ltr">{keys}</kbd></dt>
-          <dd>{t(what)}</dd>
+          <dd>{t(what)}{note && <span className="el-keys__note el-caption el-secondary">{t(note)}</span>}</dd>
         </div>
       ))}
     </dl>
   );
+  // The Call Assistant's keys (Settings' order and names), only while screen help is on, as Settings lists them.
+  const anywhere = [...GLOBAL_SHORTCUTS, ...(screenHelp ? SHORTCUT_ACTIONS.filter(([action]) => DURING_CALLS.has(action)) : [])];
   return (
     <div className="el-help-keys">
       <h2 className="el-title-s">{t("In this window")}</h2>
@@ -95,8 +101,9 @@ function Shortcuts({ platform, onSettings, threeLevels = false, zoom = false }: 
       <h2 className="el-title-s">{t("Anywhere on this computer")}</h2>
       {/* Shortcuts that couldn't be read are said to be so, never shown as "Not set". */}
       {unread && <p className="el-caption el-row__error" role="status" data-testid="shortcuts-unread">{t("Your shortcuts couldn't be read. See them in Keyboard shortcuts.")}</p>}
-      {keyList(t("Anywhere on this computer"), GLOBAL_SHORTCUTS.map(([action, what]) => [
-        unread || !settings ? "…" : settings.shortcuts[action] ? prettyShortcut(settings.shortcuts[action], platform) : t("Not set"), what,
+      {keyList(t("Anywhere on this computer"), anywhere.map(([action, what]) => [
+        unread || !settings ? "…" : settings.shortcuts[action as ShortcutAction] ? prettyShortcut(settings.shortcuts[action as ShortcutAction], platform) : t("Not set"), what,
+        DURING_CALLS.has(action) ? DURING_CALLS_LINE : undefined,
       ] as const))}
       {onSettings && <Button size="sm" variant="quiet" onClick={() => onSettings("shortcuts")}>{t("Change them in Keyboard shortcuts")}</Button>}
       <Card className="el-help-keys__tip">

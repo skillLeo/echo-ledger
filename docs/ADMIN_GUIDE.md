@@ -485,11 +485,12 @@ instructions** text is shown instead, as before.
     cost. Opening and Prepared answer make no model call: they are counted from the suggestions shown, cost nothing
     and have only the apps' time. **First word by day** has the relay's times per day and route, and the apps' times
     for every route together. The times come from the newest 50,000 calls; when a period has more, a note under the
-    table names the day from which they may be incomplete.
+    table names the day from which they may be incomplete, and the days before it are left out of the table.
   - **Cost by route and plan**, and what each budget paid: **Live calls**, **Practice** and **Get ready**. A super
     admin's own use (View as too) is only in a **Super admin** column and row: never a plan's, and left out of the
     totals, the models, the modes, the routes, the counters, Get ready and the times.
-  - **Counted this period**: Go deeper, on a card or in screen help (one on Best counts 2.5), screen looks (answered
+  - **Counted this period**: Go deeper, on a card or in screen help (one on Best counts 2.5; from an older relay that
+    sent no units, one answered by Go deeper's Best model counts 2.5), screen looks (answered
     ones) and Get ready (a build on Best counts 2.5), with the part used on a free trial beside them (a trial ends at
     its planned end, or earlier when it was ended).
   - **Get ready**: builds, model calls that failed, the wait on the prep queue (p50 / p90; a wait of minutes means the

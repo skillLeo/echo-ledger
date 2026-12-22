@@ -19,36 +19,46 @@ and sends `notice budget_light` once; a session that starts past the line gets i
 (`tier_locked`); an app that declares `context_update.settings.app_features: ["upgrade_hint"]` then starts nothing, an
 older app still gets its Light answer. Screen help's Go deeper on Free: `upgrade_hint`, then `error tier_locked`. HTTP
 mode switches at the same point (1.10.0) and has no Light answer for older apps. `ready.rewrites` lists `deeper` only
-when the plan has Go deeper and the session isn't Practice. Deploy the relay before the apps that declare
-`upgrade_hint`. Additions only.
+when the plan has Go deeper and the session isn't Practice, on the relay and in HTTP mode's `http.ready` alike. Deploy
+the relay before the apps that declare `upgrade_hint`. Additions, and two changes: on Free, screen help's Go deeper
+gives `upgrade_hint` and `error tier_locked` in place of `error screen_help_unavailable`; on Free and in Practice,
+`deeper` leaves `ready.rewrites`.
 
 1.10.0: routes, not modes (the relay since V23-06, HTTP mode and the server's route catalog since V23-07). Every live
 answer and rewrite runs on the answer route (Claude Haiku 5.5, `openai/gpt-oss-120b` its fallback) whatever the mode,
 streamed, with the whole transcript; a refusal after words were shown is replaced by the fallback's answer as before.
-The mode still sets the budget ladder and caps Go deeper's tier. `GET /api/internal/assist/providers` adds `routes`
-(each route's model per tier, its fallback, pinned options, `hold_until_complete`, caps and Go deeper's first-token
-timeout and beta): the relay takes them in place of its own, so a route changes without an app update; the relay
-token's `models` are those of the plan's tiers. New messages, the same on the relay and in HTTP mode:
+The mode still sets the budget ladder and caps Go deeper's tier. `GET /api/internal/assist/providers` adds `routes`:
+`answer`, `deeper_standard` and `deeper_best` (each its `model`, `fallback`, null for Go deeper, pinned scalar
+`options`, `max_output_tokens`, `first_token_timeout_ms`, `stream` and `thinking_tokens`) and the timing
+(`hedge_after_ms`, `deeper_gap_ms`, `idle_refresh_secs`, `deeper_refresh_secs`). The relay takes them in place of its
+own, so a route changes without an app update; the beta header of Go deeper's server-side fallback is the relay's own
+and fixed, never sent. The relay token's `models` are those of the plan's tiers. New messages, the same on the relay and in HTTP mode:
 - **`go_deeper`** (with an optional `turn_id`; the `deeper` rewrite names a `suggestion_id`): the card's answer made
   fuller on the plan's heavier model, **streamed** as a replacement (`kind: "deeper"`, `replaces` the card's answer):
   Standard (Claude Sonnet 5.5, plans with `balanced`) or Best (Claude Opus 5.5, plans with `deep`), chosen by
   `context_update.settings.deeper` (`light` | `standard` default | `best`), with adaptive thinking (never shown), the
   provider's server-side fallback for refusals and an hour-long cache. A plan with no Go deeper (Free) gets
   **`upgrade_hint`** `{"code": "tier_locked", "tier": "standard"}` and nothing starts (answers go on), for `go_deeper`
-  and the `deeper` rewrite alike. A plan without the tier asked for gets the one it has and `upgrade_hint`
-  `{"code": "tier_locked", "tier": "best"}`; a budget that stepped the mode down lowers the tier quietly, and past the
-  month's Light line (CA-A10: 90% of the live budget spent, `assist.light_from`; none on Free, in Practice or for the
-  super admin) Go deeper runs on Light quietly and counts nothing. The month's Go deeper units (Pro 30, Business 100,
+  and the `deeper` rewrite alike. Past the month's Light line (CA-A10: 90% of the live budget spent,
+  `assist.light_from`; none on Free, in Practice or for the super admin) Go deeper runs on Light quietly and counts
+  nothing, whatever tier was asked for: no `tier_locked` then. Otherwise a plan without the tier asked for gets the one
+  it has and `upgrade_hint` `{"code": "tier_locked", "tier": "best"}`, and a budget that stepped the mode down lowers
+  the tier quietly. The month's Go deeper units (Pro 30, Business 100,
   the plan's own in Admin › Plans; Standard 1, Best 2.5): Best steps to Standard when fewer than 2.5 are left, and
-  with fewer than the tier's, `upgrade_hint` `{"code": "deeper_used_up", "tier"}` and nothing starts. Heavier Go
-  deepers per session: Free 0, Pro 10, Business 20; past it, `deeper_used_up` too. One at a time and at least 5 s
-  from the last start, else `error rate_limited` (`retry: true`); while one is being written a rewrite (Shorter,
+  with fewer than the tier's, `upgrade_hint` `{"code": "deeper_used_up", "tier"}` and nothing starts. A Go deeper
+  holds its units from its start, taken in one step per person with its budget reservation, so two calls of the same
+  person never both take the last ones (`deeperLeft` and the relay token's `deeper_left` count them while it runs);
+  one that fails or is cancelled before its first words gives them back, and one whose request was killed keeps them
+  (the sweep settles its record as `lost`). Heavier
+  Go deepers per session: Free 0, Pro 10, Business 20; past it, `deeper_used_up` too. One at a time (held for as long
+  as its model may stay silent, renewed while it streams) and at least 5 s from the last start, else
+  `error rate_limited` (`retry: true`); while one is being written a rewrite (Shorter,
   Formal, …) answers `rate_limited` "One change at a time: try again in a moment." too, so nothing cuts it short; no
   finished answer: `error nothing_to_rewrite`; with no `suggestion_id` while a newer answer is still being written:
   `nothing_to_rewrite` with `retry: true`. An answer only offered as `better_ready` is never its target. A refusal with
   no fallback left ends it `superseded` and the card keeps the answer it replaces. Usage kind `deeper`,
   `route: "go_deeper"`, `deeper_units` 1 (Standard) or 2.5 (Best) once its first words were shown, whatever the
-  outcome (0 on Light); action `deepened` for a used one.
+  outcome (0 on Light, and 0 when none were shown); action `deepened` for a used one.
 - **`notice`** `{"code": "budget_light"}` (HTTP mode too): once while the deep jobs run on Light, past the month's
   Light line or because the budget stepped the mode down to Fast; past the line the mode asked for steps down to Fast
   (`mode_changed` reason `budget`). It may come again once the money is back.
@@ -61,12 +71,14 @@ token's `models` are those of the plan's tiers. New messages, the same on the re
   answer comes complete as `better_ready` for the draft, never in its place.
 - `ready.features` lists what a relay does beyond protocol 1 (`go_deeper`, `me_speaking`, `task_lines_v2`,
   `plan_limits`, `prep`, `prepared`, `opening`, `practice_feedback`); an app sends `go_deeper` and `me_speaking` only
-  where they are listed. HTTP mode's `http.ready` has `features` (all but `plan_limits`) and `rewrites` too.
+  where they are listed. HTTP mode's `http.ready` has `features` (all but `plan_limits`) and `rewrites` too, `deeper`
+  among them only on a plan with Go deeper's Standard or Best tier and never in Practice.
 - Costs: a cancelled answer is charged the input side the provider counted when the stream opened, plus the words so
   far as an estimate, and on Go deeper's heavier tiers the route's whole thinking room (never seen, so billed as used);
   with server-side fallback every attempt the provider opened is billed at its own model's price (one the catalog
   doesn't know, or a handoff that names none, at the dearest it knows), also when the answer is cut short after a
-  handoff or the last attempt refuses too, and a refusal on the way is kept as the usage record's `refusal` category.
+  handoff or the last attempt refuses too; counts with no attempts after a handoff are billed at the dearest of the
+  models that wrote, and a refusal on the way is kept as the usage record's `refusal` category.
   A mode is priced from its routes as the relay prices it: an answer on the answer route and a share of one on the
   mode's Go deeper model (the automatic upgrade's share only while it is on), and at worst an answer with its
   fallback and a Go deeper with its thinking room. A tech check's instant reply is kept for neither the report nor
@@ -560,9 +572,11 @@ Signed with HMAC-SHA256 over `timestamp + "\n" + method + "\n" + path + "\n" + b
 `X-Assist-Timestamp` (±60 s); the secret is generated in Admin → API Credentials (`assist_relay`) and given to the relay
 at deploy time. Never reachable with a device token.
 - `GET /api/internal/assist/providers` → models, mode → model map, prices, provider keys (memory only on the relay),
-  and since 1.10.0 `routes` (answer, rewrite, deeper, screen, screen_deeper: a model per tier, the fallback, pinned
-  options, `hold_until_complete`, caps, Go deeper's `thinking_tokens`, first-token timeout and beta), which the relay
-  takes in place of its own.
+  and since 1.10.0 `routes`, which the relay takes in place of its own: `answer`, `deeper_standard` and `deeper_best`,
+  each `{"model", "fallback", "options", "max_output_tokens", "first_token_timeout_ms", "stream", "thinking_tokens"}`
+  (`fallback` null for Go deeper, `options` the pinned scalar ones), and `hedge_after_ms`, `deeper_gap_ms`,
+  `idle_refresh_secs` and `deeper_refresh_secs`. Rewrites run on the answer route and screen help on the relay's own
+  lists (relay.toml); the beta header of server-side fallback is fixed in the relay, never sent.
 - `POST /api/internal/assist/usage` — per suggestion: session, model, tokens (input / cached / written / output),
   cost, latency stages; idempotent per `suggestion_id`. Since V23-31 also `route`, `error`, `refusal` (codes: lower
   case letters, digits, `_`, `-`, `.`; at most 24, 40 and 32 characters) and `deeper_units` (0 to 10), stored for the
@@ -706,8 +720,12 @@ downgrade: `max → deep → balanced → fast → captions_only`, with `reason`
   `{"action": "shown", "render_ms": 412, "e2e_ms": 1480}`: `render_ms` from the relay's `suggestion_start` to the first
   text on screen, `e2e_ms` (since V23-25 / V23-31) from the other side's last voiced sound to the first word painted;
   whole ms, 0 to 600,000, each optional. The desktop app (V23-25) adds `e2e_ms` when it knows it: from the other side's
-  last voiced moment (their audio above about -36 dBFS) to the first word painted, numbers only. It is left out when
-  either moment is unknown or the gap is over a minute; a server that does not read it ignores it (unknown fields are
+  last voiced moment (their audio above about -36 dBFS) to the first word painted, numbers only. It sends `e2e_ms` only
+  for automatic answers (`suggestion_start.kind` `answer`, which the relay starts on the other side's question,
+  including its fallback). It leaves it out for suggestions started by a press, whose timing would skew the speed
+  numbers: Help me now, Regenerate, the chips' rewrites (Shorter, More detail, Go deeper), screen looks, a Balanced
+  draft's `upgrade` and every answer in a practice. `render_ms` goes for all of them. It is also left out when either
+  moment is unknown or the gap is over a minute; a server that does not read it ignores it (unknown fields are
   dropped). The first ones sent stay, and `shown` never changes what the person did with the suggestion (before V23-31
   the server answered `shown` with 422).
 
