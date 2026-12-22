@@ -132,8 +132,10 @@
 .el-button--quiet:hover:not(:disabled) { background: var(--el-role-bg-subtle); }
 .el-button--danger { background: var(--el-role-bg-surface); color: var(--el-role-danger-default); border-color: var(--el-role-danger-default); }
 .el-button--danger:hover:not(:disabled) { background: var(--el-role-danger-soft); }
-.el-button:disabled { cursor: default; color: var(--el-role-text-disabled); background: var(--el-role-bg-subtle); border-color: transparent; }
-.el-button--quiet:disabled { background: transparent; }
+/* Disabled: its border kept and its words halfway between secondary and disabled text, about 3:1 on its fill in both
+   themes (the disabled colour alone is 1.8:1 in light), still fainter than an enabled button's. */
+.el-button:disabled { cursor: default; color: color-mix(in srgb, var(--el-role-text-secondary) 50%, var(--el-role-text-disabled)); background: var(--el-role-bg-subtle); border-color: var(--el-role-border-default); }
+.el-button--quiet:disabled { background: transparent; border-color: transparent; }
 .el-button[aria-busy="true"] { cursor: progress; color: var(--el-role-text-secondary); }
 
 /* ---- Fields ------------------------------------------------------------------------------------------------- */
