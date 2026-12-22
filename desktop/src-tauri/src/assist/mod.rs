@@ -68,6 +68,9 @@ pub struct Running {
     pub help_queued: bool,
     /// The rewrites the relay takes (its `ready.rewrites`, 1.9.0-t); none from an older relay.
     pub rewrites: Option<Vec<String>>,
+    /// The plan has no Go deeper (Free on a relay that says the plan's limits, [`protocol::Ready::plan_without_deeper`]):
+    /// card v2's Go deeper still goes, as the `deeper` rewrite, and the relay answers with the plan's line.
+    pub plan_without_deeper: bool,
     /// Card v2 is on for this session (`ca_card_v2`): it tints key words, so it may ask the relay to mark them.
     pub card_v2: bool,
     /// The relay was asked to mark key words (card v2, and its `ready.key_words`): every settings send says `marked`.
@@ -270,14 +273,19 @@ impl Registry {
     }
 
     /// One look at both channels' levels for the running session (V23-25): `me_speaking` and the early start go to the
-    /// relay when due ([`turns::TurnFeeder::tick`]). False when no session runs.
-    pub fn tick_speech(&self, now: std::time::Instant, wall_ms: u64, mic: Option<f32>, system: Option<f32>, headphones: bool) -> bool {
+    /// relay when due ([`turns::TurnFeeder::tick`]). When `me_speaking` off goes and a new question's answer may wait
+    /// off the card, the card's `me_stopped` comes back for its window ([`card::Card::me_stopped`]).
+    pub fn tick_speech(&self, now: std::time::Instant, wall_ms: u64, mic: Option<f32>, system: Option<f32>, headphones: bool) -> Option<serde_json::Value> {
         let mut running = self.lock();
-        let Some(running) = running.as_mut() else { return false };
+        let running = running.as_mut()?;
+        let mut stopped = None;
         for message in running.turns.tick(now, wall_ms, mic, system, headphones) {
+            if matches!(message, protocol::ClientMessage::MeSpeaking { on: false }) {
+                stopped = running.card.me_stopped();
+            }
             running.handle.send(message);
         }
-        true
+        stopped
     }
 
     /// The other side's last voiced moment on the wall clock, for `e2e_ms` ([`turns::e2e_ms`]).
@@ -328,7 +336,9 @@ pub fn spawn_speech(app: tauri::AppHandle) {
             }
             let wall = crate::stt::now_ms();
             let [mic, system] = state.capture.levels_between(wall.saturating_sub(100), wall);
-            state.assist.tick_speech(now, wall, mic, system, headphones.0);
+            if let Some(stopped) = state.assist.tick_speech(now, wall, mic, system, headphones.0) {
+                live::emit(&app, &stopped);
+            }
         }
     });
 }

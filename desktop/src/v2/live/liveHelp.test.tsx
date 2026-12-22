@@ -32,18 +32,39 @@ beforeEach(() => {
 });
 
 describe("Live's overview", () => {
-  it("is four cards, each with a one-line purpose and its own Start; no form on it", async () => {
+  it("is one card of four rows, each with a one-line purpose and its own Start; no form on it", async () => {
     render(<LiveV2 status={makeStatus({ plan: { ...makeStatus().plan, liveTranslate: true } })} assistOn projects={[]} {...props()} />);
     await act(flushAsync);
     const cards = within(screen.getByRole("list", { name: "Live tools" })).getAllByRole("listitem");
     expect(cards.map((c) => within(c).getByRole("heading", { level: 2 }).textContent)).toEqual(["Live Assist", "Live Translate", "Dictation", "Captions"]);
     expect(cards.map((c) => within(c).getByRole("button").textContent)).toEqual(["Prepare a call", "Start translating", "How to dictate", "Captions settings"]);
-    for (const c of cards) expect(c.querySelector("p")?.textContent).toBeTruthy();
+    for (const c of cards) expect(c.querySelector(".el-live-card__purpose")?.textContent).toBeTruthy();
+    // Nothing needs anything here: no row has a state.
+    expect(document.querySelector(".el-live-card__state")).toBeNull();
     // The Live Translate form and its shortcut line are only on its own page.
     expect(screen.queryByRole("region", { name: "Live Translate" })).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.getByTestId("live-auto-record")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(NEVER);
+  });
+
+  it("each row keeps what it does; a state shows only when there is one: Captions while a recording runs, a Mac too old for Live Translate", async () => {
+    respond("live_translate_status", { available: false, reason: "platform" });
+    render(<LiveV2 status={makeStatus({ platform: "macos", recording: RECORDING, captionsLive: true, plan: { ...makeStatus().plan, liveTranslate: true } })} assistOn={false} projects={[]} {...props()} />);
+    await act(flushAsync);
+    const rows = within(screen.getByRole("list", { name: "Live tools" })).getAllByRole("listitem");
+    const row = (name: string) => rows.find((r) => within(r).getByRole("heading").textContent === name)!;
+    const purpose = (name: string) => row(name).querySelector(".el-live-card__purpose")?.textContent;
+    const state = (name: string) => row(name).querySelector(".el-live-card__state")?.textContent ?? null;
+    expect(purpose("Live Translate")).toBe("Translate what a game or video says, as it is said");
+    expect(state("Live Translate")).toBe("Needs macOS 14.2 or later");
+    expect(purpose("Captions")).toBe("Live text while you record");
+    expect(state("Captions")).toBe("On for this recording");
+    expect(within(row("Captions")).getByRole("button", { name: "Turn off captions" })).toHaveAccessibleDescription("Live text while you record On for this recording");
+    expect(state("Dictation")).toBeNull();
+    // No line ends with a full stop, and none joins two things with "&".
+    for (const r of rows) expect(r.textContent).not.toMatch(/\.$|&/);
+    expect(screen.getByTestId("live-auto-record").textContent).not.toContain("&");
   });
 
   it("while a call records, Live Assist's Start is 'Get help on this call': Live Assist on this recording, no prep", async () => {

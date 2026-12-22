@@ -4249,6 +4249,17 @@ pub fn assist_card_hide(app: AppHandle) {
     crate::assist::live::hide_card(&app);
 }
 
+/// The card's Ask field is in use (`on`: a press on it) or done with (Esc, sent, left): the card takes the keyboard only
+/// meanwhile, and gives it back to the app that had it (`overlay::keyboard`).
+/// Only the card itself asks: any other window's call changes nothing.
+#[tauri::command]
+pub fn assist_keyboard(window: WebviewWindow, app: AppHandle, on: bool) {
+    if window.label() != crate::overlay::ASSIST {
+        return;
+    }
+    crate::overlay::keyboard::set(&app, on);
+}
+
 /// Screen help's state for the card (PROTOCOL.md "Screen help"); also sent as `screen_help:state` on every change.
 #[tauri::command]
 pub fn screen_help_state(app: AppHandle) -> crate::assist::screen_help::HelpState {
@@ -4729,6 +4740,15 @@ pub fn call_card_hover(app: AppHandle, id: String, over: bool) -> AppResult<()> 
 #[tauri::command]
 pub async fn call_card_fit(app: AppHandle, needed: f64, view: f64) -> AppResult<()> {
     crate::overlay::fit_review_to(&app, needed, view);
+    Ok(())
+}
+
+/// The Live Assist card's page says how tall its card needs to be (`needed` CSS px of a view `view` tall; `menu`: ⋯ open)
+/// in `session`'s call (none: no call), with screen help showing an answer or not: its window follows it
+/// (`overlay::follow`). Async: the window's size is set on the main thread.
+#[tauri::command]
+pub async fn assist_card_fit(app: AppHandle, needed: f64, menu: Option<f64>, view: f64, session: Option<String>, screen_answer: Option<bool>) -> AppResult<()> {
+    crate::overlay::follow::card_needs(&app, needed, menu, view, session.as_deref(), screen_answer.unwrap_or(false));
     Ok(())
 }
 

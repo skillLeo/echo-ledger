@@ -56,6 +56,7 @@ describe("api wrappers", () => {
     ["assistShown", () => api.assistShown("s1", 412), "assist_shown", { suggestionId: "s1", renderMs: 412, paintedAtMs: null }],
     ["assistShown painted", () => api.assistShown("s1", 412, 1_795_000_000_000), "assist_shown", { suggestionId: "s1", renderMs: 412, paintedAtMs: 1_795_000_000_000 }],
     ["assistCardHide", () => api.assistCardHide(), "assist_card_hide", undefined],
+    ["assistKeyboard", () => api.assistKeyboard(true), "assist_keyboard", { on: true }],
     ["assistState", () => api.assistState(), "assist_state", undefined],
     ["importVoiceNotes", () => api.importVoiceNotes(["notes/a.opus", "notes/b.mp3"]), "import_voice_notes", { pathsList: ["notes/a.opus", "notes/b.mp3"], clientId: null, language: null }],
     ["importVoiceNotes (client, language)", () => api.importVoiceNotes(["clip.mp4"], "c1", "ur"), "import_voice_notes", { pathsList: ["clip.mp4"], clientId: "c1", language: "ur" }],

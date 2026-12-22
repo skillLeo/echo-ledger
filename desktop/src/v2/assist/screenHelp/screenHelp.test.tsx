@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { resetLanguageForTests, setLanguage } from "../../../i18n";
+import { resetLanguageForTests, setLanguage, t } from "../../../i18n";
 import { formatTime } from "../../../lib/format";
 import { SCREEN_CODES, screenCode } from "../hintCodes";
 import { ScreenHelpSheet } from "./ScreenHelpSheet";
@@ -14,8 +14,10 @@ import ur from "../../../i18n/ur.json";
 import { EMPTY_CARD, cardReducer } from "../card";
 import { AssistCard } from "../AssistCard";
 import { AssistCardV2 } from "../AssistCardV2";
+import { shortCardQuery } from "../cardSize";
 import type { AssistMessage } from "../adapter";
-import { ScreenHelpPanel, type ScreenHelpActions, type ScreenHelpPanelProps } from "./ScreenHelpPanel";
+import { ScreenHelpPanel, panelChips, type ScreenHelpActions, type ScreenHelpPanelProps } from "./ScreenHelpPanel";
+import { screenChipsFor } from "./useScreenHelp";
 import {
   CODE_LINES, CONFIRM_LINE, CONSENT_SCREEN, HELP_KEYS_TAKEN, NO_ANSWERS, OFF_STATE, ONE_LINE, QUICK_LOOK, SECRET_QUESTION, SHEET_LINES, SWITCH_LINE, UNREAD_QUESTION,
   answersReducer, stamped, blockTitle, changeWords, changesData, codeLines, consentLine, copyAllText, keyWordParts, stripMarks, windowWords,
@@ -66,7 +68,7 @@ function actions(): ScreenHelpActions {
   return {
     onTurnOff: vi.fn(), onSheetDone: vi.fn(), onOpenWindows: vi.fn(), onPick: vi.fn(), onPickSystem: vi.fn(), onLook: vi.fn(), onLookCloser: vi.fn(),
     onAgain: vi.fn(), onKeep: vi.fn(), onAllowCapture: vi.fn(), onConnectFolder: vi.fn(), onForgetFolder: vi.fn(), onSearch: vi.fn(), onPin: vi.fn(),
-    onCopy: vi.fn(), onApply: vi.fn(), onUndo: vi.fn(), onPlans: vi.fn(), onSendAnyway: vi.fn(), onDropLook: vi.fn(),
+    onCopy: vi.fn(), onApply: vi.fn(), onUndo: vi.fn(), onPlans: vi.fn(), onKeyboard: vi.fn(), onSendAnyway: vi.fn(), onDropLook: vi.fn(),
   };
 }
 
@@ -111,11 +113,42 @@ describe("what the card keeps of screen help", () => {
     expect(failed.list).toEqual([]);
   });
 
-  it("the card's own reducer leaves screen help's messages to its panel", () => {
+  it("the card's own reducer leaves screen help's messages to its panel: it only knows its answer came last (D3)", () => {
     const before = { ...EMPTY_CARD, sessionId: "as-1" };
-    expect(cardReducer(before, { type: "screen_answer", ...EXPLAIN } as AssistMessage)).toBe(before);
+    expect(cardReducer(before, { type: "screen_answer", ...EXPLAIN } as AssistMessage)).toEqual({ ...before, screenLast: true });
     expect(cardReducer(before, { type: "screen_error", code: "x", message: "y", retry: false, suggestion_id: null } as AssistMessage)).toBe(before);
-    expect(cardReducer(before, { type: "say_delta", suggestion_id: "s", text: "x" } as AssistMessage)).toBe(before);
+    expect(cardReducer(before, { type: "say_delta", suggestion_id: "s", text: "x" } as AssistMessage)).toEqual({ ...before, screenLast: true });
+    const last = { ...before, screenLast: true };
+    expect(cardReducer(last, { type: "say_delta", suggestion_id: "s", text: "x" } as AssistMessage)).toBe(last);
+    // A suggestion that starts after it and takes the card is the latest again.
+    const start = (id: string, replaces: string | null = null) => ({ type: "suggestion_start", suggestion_id: id, turn_id: "t1", kind: "answer", replaces, draft: false, speculative: false, model: "" }) as AssistMessage;
+    const started = cardReducer(last, start("s1"));
+    expect(started.screenLast).toBe(false);
+    // One that waits off the card (a replacement of the answer being read) leaves screen help's answer the latest, until
+    // its first words take the card.
+    const reading = { ...[start("s1"), { type: "token", suggestion_id: "s1", text: "Thursday." }, { type: "suggestion_end", suggestion_id: "s1", status: "done" }].reduce(cardReducer, before), screenLast: true } as typeof before;
+    const waits = cardReducer(reading, start("s2", "s1"));
+    expect([waits.shownId, waits.screenLast]).toEqual(["s1", true]);
+    expect(cardReducer(waits, { type: "token", suggestion_id: "s2", text: "Thu." } as AssistMessage).screenLast).toBe(false);
+    // A new question's answer waiting for Show: still screen help's, until Show.
+    const asked = [{ type: "new_question", suggestion_id: "s3", turn_id: "t3" }, start("s3")].reduce(cardReducer, { ...reading, offersShow: true }) as typeof before;
+    expect([asked.shownId, asked.waitingId, asked.screenLast]).toEqual(["s1", "s3", true]);
+    expect(cardReducer(asked, { type: "show_waiting" }).screenLast).toBe(false);
+    expect(cardReducer({ ...reading, offersShow: true, waitingId: "s9" }, { type: "show_waiting" }).screenLast, "Show with the answer not started yet").toBe(false);
+  });
+
+  it("card v2's three chips about the latest answer: while the panel shows it, ready while its look is held and nothing runs", () => {
+    const again = () => undefined;
+    const on = { ...OFF_STATE, on: true, asks_again: ["sh-1"] };
+    const answer = { ...EXPLAIN, suggestion_id: "sh-1" } as ScreenAnswer;
+    expect(screenChipsFor(true, on, answer, again)).toEqual({ ready: true, again });
+    expect(screenChipsFor(true, { ...on, asks_again: [] }, answer, again), "the hold ended: greyed").toEqual({ ready: false, again });
+    expect(screenChipsFor(true, { ...on, busy: true }, answer, again)?.ready).toBe(false);
+    expect(screenChipsFor(true, on, { ...answer, partial: true }, again)?.ready).toBe(false);
+    expect(screenChipsFor(false, on, answer, again), "no panel").toBeNull();
+    expect(screenChipsFor(true, { ...on, on: false }, answer, again)).toBeNull();
+    expect(screenChipsFor(true, on, undefined, again)).toBeNull();
+    expect([panelChips(false, true), panelChips(true, true), panelChips(true, false)]).toEqual(["own", "here", "card"]);
   });
 
   it("tints the ⟦key words⟧ and Copy strips their marks", () => {
@@ -230,8 +263,8 @@ describe("what the card keeps of screen help", () => {
   });
 
   it("names each file of a plan and each code block plainly", () => {
-    const t = (k: string) => k;
-    expect([changeWords("new", t), changeWords("edit", t), changeWords("+2 lines", t), changeWords("+1 line", t)]).toEqual(["(new)", "(edit)", "+2", "+1"]);
+    // Words beside each file, never a bare "+1": New, or Changed however many lines.
+    expect([changeWords("new", t), changeWords("edit", t), changeWords("+2 lines", t), changeWords("+1 line", t), changeWords("moved", t)]).toEqual(["New", "Changed", "Changed", "Changed", "moved"]);
     expect(blockTitle(EXPLAIN.code[0])).toBe("app/Http/Controllers/OrderController.php");
     expect(blockTitle({ language: "sql", code: "", file_hint: null, note: null })).toBe("sql");
   });
@@ -251,6 +284,9 @@ describe("the screen help panel", () => {
     const sheet = screen.getByRole("group", { name: "Turn on screen help?" });
     expect(within(sheet).getAllByRole("listitem").map((l) => l.textContent)).toEqual([...SHEET_LINES]);
     expect(sheet.textContent).not.toMatch(/interview|rules|allow AI/i);
+    // Its lines start where its title starts: no list indent.
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "screenHelp.css"), "utf8");
+    expect(css).toContain(".el-sh__sheet-lines { margin: 0; padding: 0; list-style: none;");
     fireEvent.click(within(sheet).getByRole("button", { name: "Turn on" }));
     expect(a.onSheetDone).toHaveBeenCalledWith(true);
     fireEvent.click(within(sheet).getByRole("button", { name: "Not now" }));
@@ -270,10 +306,13 @@ describe("the screen help panel", () => {
     const a = panel();
     expect(screen.queryByText("Screen help on")).toBeNull();
     const look = screen.getByRole("button", { name: "Look at screen" });
-    expect(look).toHaveAttribute("title", `${ONE_LINE.replace(":name", "Call Assistant")} (⌃⌥⌘L)`);
-    expect(screen.getByText("⌃⌥⌘L")).toBeInTheDocument();
+    // The shortcut once, beside the button; what it does in the button's tip, never as a standing line (D9: that line
+    // is the turn-on sheet's).
+    expect(look).toHaveAttribute("title", ONE_LINE.replace(":name", "Call Assistant"));
+    expect(screen.getAllByText("⌃⌥⌘L", { exact: false })).toHaveLength(1);
     expect(document.querySelector(".el-sh__looks")).toHaveTextContent("Looks at: Visual Studio Code · Change");
-    expect(screen.getByText(ONE_LINE.replace(":name", "Call Assistant"))).toBeInTheDocument();
+    expect(screen.queryByText(ONE_LINE.replace(":name", "Call Assistant"))).toBeNull();
+    expect(document.querySelector(".el-sh__one-line")).toBeNull();
     fireEvent.change(screen.getByLabelText("Ask about this window"), { target: { value: "What does index return?" } });
     fireEvent.click(look);
     expect(a.onLook).toHaveBeenCalledWith("What does index return?");
@@ -314,13 +353,32 @@ describe("the screen help panel", () => {
   it("each error says its code's line; a limit or a plan's refusal offers See plans; can't-look codes take the row away", () => {
     const error = (code: string) => ({ list: [EXPLAIN], error: { code, message: "the core's sentence" } });
     let a = panel({ answers: error("screen_help_limit") });
-    expect(screen.getByRole("alert")).toHaveTextContent("You've used this month's screen looks.");
-    fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "See plans" }));
-    expect(a.onPlans).toHaveBeenCalled();
+    // The month's looks used up: a limit, not an error. The line in the caption's colour, and See plans in Look at
+    // screen's place (a look can't go).
+    const limit = screen.getByText("You've used this month's screen looks.").closest("p")!;
+    expect(limit).toHaveClass("el-caption");
+    expect(limit).not.toHaveClass("el-field__error");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Look at screen" })).toBeNull();
+    const plans = screen.getByRole("button", { name: "See plans" });
+    expect(plans).toHaveClass("el-sh__look", "el-button--secondary");
+    fireEvent.click(plans);
+    expect(a.onPlans).toHaveBeenCalledTimes(1);
+    expect(a.onLook).not.toHaveBeenCalled();
+    expect(screen.queryByText("⌃⌥⌘L")).toBeNull();
+    cleanup();
+    // Known from the looks left too, after an answer cleared the error; with no window, questions still go (Ask) and
+    // See plans is in the line.
+    a = panel({ state: { ...ON, window: null, looks_left: 0 } });
+    expect(screen.getByRole("button", { name: "Ask" })).toBeInTheDocument();
+    expect(screen.queryByText("0 screen looks left")).toBeNull();
+    fireEvent.click(within(screen.getByText("You've used this month's screen looks.").closest("p")!).getByRole("button", { name: "See plans" }));
+    expect(a.onPlans).toHaveBeenCalledTimes(1);
     cleanup();
     panel({ answers: error("deeper_locked") });
     expect(screen.getByRole("alert")).toHaveTextContent("Go deeper on the screen isn't in your plan.");
-    expect(within(screen.getByRole("alert")).getByRole("button", { name: "See plans" })).toBeInTheDocument();
+    // See plans in a line reads as a link.
+    expect(within(screen.getByRole("alert")).getByRole("button", { name: "See plans" })).toHaveClass("el-sh__plans");
     cleanup();
     panel({ answers: error("deeper_used_up") });
     expect(screen.getByRole("alert")).toHaveTextContent("Go deeper is used up for now. Plain looks still work.");
@@ -364,14 +422,17 @@ describe("the screen help panel", () => {
     const say = document.querySelector(".el-sh__say")!;
     expect(say).toHaveTextContent("This is the order page. First it checks that the user is logged in.");
     expect([...say.querySelectorAll("mark")].map((m) => m.textContent)).toEqual(["order page", "orders"]);
-    fireEvent.click(screen.getByRole("button", { name: "Copy what to say" }));
-    expect(a.onCopy).toHaveBeenCalledWith(stripMarks(EXPLAIN.say));
+    // Beside Say and Code nothing else: no unlabelled copy icon (each code block has its own Copy).
+    expect(screen.queryByRole("button", { name: "Copy what to say" })).toBeNull();
+    expect([...document.querySelector(".el-sh__tabs")!.querySelectorAll("button")].filter((b) => b.getAttribute("role") !== "radio")).toEqual([]);
     fireEvent.click(screen.getByRole("radio", { name: "Code" }));
     expect(screen.getByText("app/Http/Controllers/OrderController.php")).toBeInTheDocument();
     expect(screen.getByText("Loads the orders, newest first.")).toBeInTheDocument();
     const code = document.querySelector("pre.el-sh__code")!;
     expect(code.getAttribute("dir")).toBe("ltr");
     expect(code).toHaveTextContent("return view('orders');");
+    // The code's header reads left to right in every language: the path at the left, Copy at the right.
+    expect(document.querySelector(".el-sh__file-head")).toHaveAttribute("dir", "ltr");
     fireEvent.click(within(document.querySelector(".el-sh__file") as HTMLElement).getByRole("button", { name: "Copy" }));
     expect(a.onCopy).toHaveBeenCalledWith(EXPLAIN.code[0].code);
   });
@@ -379,8 +440,8 @@ describe("the screen help panel", () => {
   it("the Say's first words show while the rest is written, with nothing to copy yet", () => {
     panel({ answers: answersReducer(NO_ANSWERS, { type: "say_delta", suggestion_id: "s", text: "This is the ⟦orders⟧ page" } as never) });
     expect(document.querySelector(".el-sh__say")).toHaveTextContent("This is the orders page");
-    expect(screen.getByRole("button", { name: "Copy what to say" })).toBeDisabled();
     expect(screen.queryByRole("radio", { name: "Code" })).toBeNull();
+    expect(document.querySelector(".el-sh__tabs"), "no Say/Code row without code").toBeNull();
   });
 
   it("a change: where it goes, its files and code, what to say with the honest time line", () => {
@@ -392,7 +453,7 @@ describe("the screen help panel", () => {
     expect([...steps.querySelectorAll("h3")].map((h) => h.textContent)).toEqual(["Where it goes", "The change"]);
     expect(screen.getByRole("heading", { name: "What to say" }).closest("ol")).toBeNull();
     expect(steps).toHaveTextContent("In app/Http/Controllers/UserController.php, in the store method.");
-    expect(within(screen.getByRole("list", { name: "Files to change" })).getAllByRole("listitem").map((l) => l.textContent)).toEqual(["app/Http/Controllers/UserController.php +2", "database/migrations/add_phone.php (new)"]);
+    expect(within(screen.getByRole("list", { name: "Files to change" })).getAllByRole("listitem").map((l) => l.textContent)).toEqual(["app/Http/Controllers/UserController.php Changed", "database/migrations/add_phone.php New"]);
     expect(document.querySelectorAll("pre.el-sh__code")).toHaveLength(2);
     expect(screen.getByText("Connect your project folder to add the new files.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Apply to my project" })).toBeNull();
@@ -406,12 +467,19 @@ describe("the screen help panel", () => {
 
   it("they asked about the screen: a soft highlight on Look at screen and a line; nothing is sent by itself", () => {
     const a = panel({ state: { ...ON, nudge: true } });
-    expect(screen.getByText("They asked about the screen. Press Look at screen (⌃⌥⌘L).")).toBeInTheDocument();
+    // The shortcut is beside the button: the line doesn't say it again.
+    expect(screen.getByText("They asked about the screen. Press Look at screen.")).toBeInTheDocument();
+    expect(screen.getAllByText("⌃⌥⌘L", { exact: false })).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Look at screen" })).toHaveClass("el-sh__look--nudge");
     expect(a.onLook).not.toHaveBeenCalled();
     cleanup();
     panel();
     expect(screen.getByRole("button", { name: "Look at screen" })).not.toHaveClass("el-sh__look--nudge");
+    // The month's looks used up: See plans takes the button's place, so no line asks for a press it can't do.
+    cleanup();
+    panel({ state: { ...ON, nudge: true, looks_left: 0 } });
+    expect(screen.getByRole("button", { name: "See plans" })).not.toHaveClass("el-sh__look--nudge");
+    expect(screen.queryByText(/They asked about the screen/)).toBeNull();
   });
 
   it("a press: the line to say at once, then the answer in its place", () => {
@@ -430,6 +498,8 @@ describe("the screen help panel", () => {
     const a = panel({ state: { ...ON, window: ZOOM, looked }, answers: answered(EXPLAIN) });
     const line = document.querySelector(".el-sh__looked")!;
     expect(line).toHaveTextContent(`Looked at: Zoom meeting window · ${formatTime(new Date(at))} · Not kept`);
+    // "Not kept" is never broken across two lines.
+    expect(screen.getByText("Not kept")).toHaveClass("el-sh__nowrap");
     fireEvent.click(within(line as HTMLElement).getByRole("button", { name: "Keep" }));
     expect(a.onKeep).toHaveBeenCalled();
     fireEvent.click(within(line as HTMLElement).getByRole("button", { name: "Look closer" }));
@@ -462,6 +532,10 @@ describe("the screen help panel", () => {
     fireEvent.click(keep);
     expect(a.onKeep).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Look closer" })).toBeDisabled();
+    // Greyed, still seen in dark: the secondary text colour, never the disabled one.
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "screenHelp.css"), "utf8");
+    expect(css).toContain(".el-sh__looked .el-button:disabled { color: var(--el-role-text-secondary); }");
+    expect(css).toContain(".el-sh__nowrap { white-space: nowrap; }");
     expect(document.querySelector(".el-sh__looked")).toHaveTextContent("Not kept");
     // Stored: Kept in Keep's place.
     a.view.rerender(<ScreenHelpPanel {...a.props} state={{ ...ON, window: ZOOM, looked: { ...looked, keep: false, kept: true } }} />);
@@ -474,11 +548,15 @@ describe("the screen help panel", () => {
     const a = panel();
     const button = screen.getByRole("button", { name: "Look at screen" });
     const labels = () => [...button.querySelectorAll(".el-sh__look-label > span")].map((s) => [s.textContent, s.getAttribute("aria-hidden"), s.hasAttribute("data-shown")]);
-    expect(labels()).toEqual([["Look at screen", null, true], ["Ask", "true", false], ["Looking", "true", false]]);
+    expect(labels()).toEqual([["Look at screen", null, true], ["Ask", "true", false], ["Looking", "true", false], ["See plans", "true", false]]);
     a.view.rerender(<ScreenHelpPanel {...a.props} state={{ ...ON, busy: true }} />);
     const busy = screen.getByRole("button", { name: "Looking" });
     expect(busy).toBe(button);
-    expect(labels()).toEqual([["Look at screen", "true", false], ["Ask", "true", false], ["Looking", null, true]]);
+    expect(labels()).toEqual([["Look at screen", "true", false], ["Ask", "true", false], ["Looking", null, true], ["See plans", "true", false]]);
+    // The month's looks used up: See plans in the same button, the same width.
+    a.view.rerender(<ScreenHelpPanel {...a.props} state={{ ...ON, looks_left: 0 }} />);
+    expect(screen.getByRole("button", { name: "See plans" })).toBe(button);
+    expect(labels()).toEqual([["Look at screen", "true", false], ["Ask", "true", false], ["Looking", "true", false], ["See plans", null, true]]);
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "screenHelp.css"), "utf8");
     expect(css).toContain(".el-sh__look-label > * { grid-area: 1 / 1;");
     expect(css).toContain(".el-sh__look-label > :not([data-shown]) { visibility: hidden; }");
@@ -495,9 +573,13 @@ describe("the screen help panel", () => {
     expect(screen.getByText("sql")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Show all (20 lines)" }));
     expect(document.querySelector("pre.el-sh__code")!.textContent!.split("\n")).toHaveLength(20);
-    // Every line shows, none cut off in a box of its own (the panel scrolls).
+    // Every line shows, none cut off in a box of its own (the panel scrolls); a long line's scrollbar always shows.
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "screenHelp.css"), "utf8");
     expect(css).toMatch(/\.el-sh__code--nowrap \{[^}]*max-block-size: none;/);
+    expect(css).toContain(".el-sh__code::-webkit-scrollbar { height: var(--el-space-8);");
+    expect(css).toContain(".el-sh__code::-webkit-scrollbar-thumb { background: var(--el-role-border-strong);");
+    expect(css).not.toMatch(/\.el-sh__code \{[^}]*scrollbar-(width|color): (?!auto)/);
+    expect(css).toContain(".el-sh__code { scrollbar-width: auto; scrollbar-color: auto; }");
     fireEvent.click(within(document.querySelector(".el-sh__file") as HTMLElement).getByRole("button", { name: "Copy" }));
     expect(a.onCopy).toHaveBeenCalledWith(long);
   });
@@ -564,13 +646,160 @@ describe("the screen help panel", () => {
     expect(none.view.container).toBeEmptyDOMElement();
   });
 
-  it("a screen that seems to show a secret: the question, Send anyway and Don't send", () => {
+  it("a screen that seems to show a secret: the question, Send anyway and Don't send, the panel's focused button (the card never takes the keyboard for it)", () => {
     const a = panel({ state: { ...ON, secret_pending: true } });
     expect(screen.getByRole("alert")).toHaveTextContent(SECRET_QUESTION);
+    // The safe answer is the default: the main button, the only teal one in the panel, and the page's focused element
+    // (where a screen reader starts); the card's window takes no keyboard for it.
+    expect(screen.getByRole("button", { name: "Don't send" })).toHaveClass("el-button--primary");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Don't send" }));
+    expect(screen.getByRole("button", { name: "Send anyway" })).toHaveClass("el-button--secondary");
+    expect(screen.getByRole("button", { name: "Look at screen" })).not.toHaveClass("el-button--primary");
+    expect(document.querySelectorAll(".el-sh .el-button--primary")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Send anyway" }));
     expect(a.onSendAnyway).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Don't send" }));
     expect(a.onDropLook).toHaveBeenCalled();
+    expect(a.onKeyboard).not.toHaveBeenCalled();
+  });
+
+  it("the Ask field takes the keyboard only while in use: a press on it asks once; Esc, sending, leaving it or the field going gives it back", () => {
+    const a = panel({ state: ON });
+    const field = screen.getByLabelText("Ask about this window");
+    // Nothing before a press on it.
+    expect(a.onKeyboard).not.toHaveBeenCalled();
+    fireEvent.pointerDown(field);
+    field.focus();
+    fireEvent.pointerDown(field);
+    expect(a.onKeyboard).toHaveBeenCalledTimes(1);
+    expect(a.onKeyboard).toHaveBeenLastCalledWith(true);
+    // Esc: the field's, back to the app in front (once, though it also leaves the field).
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(a.onKeyboard).toHaveBeenCalledTimes(2);
+    expect(a.onKeyboard).toHaveBeenLastCalledWith(false);
+    expect(document.activeElement).not.toBe(field);
+    // Typed and sent with Enter: the look goes with the question, and the keyboard goes back.
+    fireEvent.pointerDown(field);
+    field.focus();
+    fireEvent.change(field, { target: { value: "why is this slow" } });
+    fireEvent.submit(field.closest("form")!);
+    expect(a.onLook).toHaveBeenCalledWith("why is this slow");
+    expect(a.onKeyboard).toHaveBeenCalledTimes(4);
+    expect(a.onKeyboard).toHaveBeenLastCalledWith(false);
+    // Left for another place (a press elsewhere, another app): given back.
+    fireEvent.pointerDown(field);
+    field.focus();
+    field.blur();
+    expect(a.onKeyboard).toHaveBeenCalledTimes(6);
+    expect(a.onKeyboard).toHaveBeenLastCalledWith(false);
+    // The field goes (the card closes) while it has the keyboard: given back.
+    fireEvent.pointerDown(field);
+    cleanup();
+    expect(a.onKeyboard).toHaveBeenCalledTimes(8);
+    expect(a.onKeyboard).toHaveBeenLastCalledWith(false);
+  });
+
+  it("a screen reader's focus on the Ask field takes the keyboard as a press does (VoiceOver, Narrator)", () => {
+    const a = panel({ state: ON });
+    const field = screen.getByLabelText("Ask about this window");
+    field.focus();
+    expect(a.onKeyboard).toHaveBeenCalledTimes(1);
+    expect(a.onKeyboard).toHaveBeenLastCalledWith(true);
+    fireEvent.pointerDown(field);
+    expect(a.onKeyboard, "once").toHaveBeenCalledTimes(1);
+    field.blur();
+    expect(a.onKeyboard).toHaveBeenLastCalledWith(false);
+  });
+
+  it("Esc in the Ask field stops there: nothing outside the field hears it", () => {
+    panel({ state: ON });
+    const field = screen.getByLabelText("Ask about this window");
+    const outside = vi.fn();
+    window.addEventListener("keydown", outside);
+    try {
+      field.focus();
+      fireEvent.keyDown(field, { key: "Escape" });
+      expect(outside).not.toHaveBeenCalled();
+      fireEvent.keyDown(field, { key: "a" });
+      expect(outside).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener("keydown", outside);
+    }
+  });
+
+  it("the middle is watched by one observer for as long as it shows, never one more for each streamed word", () => {
+    const made: string[] = [];
+    vi.stubGlobal("ResizeObserver", class { constructor() { made.push("resize"); } observe() {} unobserve() {} disconnect() {} });
+    const watched = vi.spyOn(MutationObserver.prototype, "observe");
+    try {
+      const looked = { window: ON.window!, at_ms: 0, thumb: null, kept: false, keep: false };
+      const streamed = (say: string) => answered({ ...EXPLAIN, say, partial: true });
+      const a = panel({ state: { ...ON, looked }, answers: streamed("This") });
+      for (const say of ["This is", "This is the", "This is the order page.", "This is the order page. First it checks"]) {
+        a.view.rerender(<ScreenHelpPanel {...a.props} answers={streamed(say)} />);
+      }
+      a.view.rerender(<ScreenHelpPanel {...a.props} answers={answered(EXPLAIN)} />);
+      expect(made).toEqual(["resize"]);
+      expect(watched.mock.calls.filter(([el]) => (el as Element).classList?.contains("el-sh__scroll"))).toHaveLength(1);
+    } finally {
+      watched.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("a look starting and its first words bring the looked line to the top of what scrolls; a chip's answer stays put", () => {
+    const frames: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((f) => frames.push(f));
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("prefers-reduced-motion"), media: query, onchange: null,
+      addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined, dispatchEvent: () => false,
+    }));
+    const rect = (top: number) => ({ top, bottom: top, left: 0, right: 0, width: 0, height: 0, x: 0, y: top, toJSON: () => null }) as DOMRect;
+    const at = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return rect(this.classList.contains("el-sh__looked-block") ? 260 : this.classList.contains("el-sh__scroll") ? 120 : this.classList.contains("el-sh") ? 40 : 0);
+    });
+    // `el` scrolls (more than it shows, overflow auto); its scrollTo is recorded.
+    const scrolling = (el: HTMLElement, yes: boolean) => {
+      Object.defineProperty(el, "scrollHeight", { configurable: true, value: yes ? 900 : 100 });
+      Object.defineProperty(el, "clientHeight", { configurable: true, value: 100 });
+      el.style.overflowY = yes ? "auto" : "visible";
+      const to = vi.fn();
+      el.scrollTo = to as never;
+      return to;
+    };
+    const run = () => act(() => {
+      for (let i = 0; i < 3; i++) frames.splice(0).forEach((f) => f(0));
+    });
+    try {
+      const looked = { window: ON.window!, at_ms: 0, thumb: null, kept: false, keep: false };
+      const a = panel({ state: { ...ON, looked }, answers: answered(EXPLAIN) });
+      const middle = document.querySelector<HTMLElement>(".el-sh__scroll")!;
+      const toMiddle = scrolling(middle, true);
+      run();
+      expect(toMiddle, "as it first draws: where it is").not.toHaveBeenCalled();
+      // A look starts: the looked line to the middle's top, at once (reduced motion).
+      a.view.rerender(<ScreenHelpPanel {...a.props} state={{ ...ON, busy: true, looked }} />);
+      run();
+      expect(toMiddle).toHaveBeenLastCalledWith({ top: 140, behavior: "auto" });
+      // Its first words: again (the answer under the looked line comes into sight).
+      const next = { ...EXPLAIN, suggestion_id: "1f3a-2", partial: true };
+      a.view.rerender(<ScreenHelpPanel {...a.props} state={{ ...ON, busy: true, looked }} answers={answered(EXPLAIN, next)} />);
+      run();
+      expect(toMiddle).toHaveBeenCalledTimes(2);
+      a.view.rerender(<ScreenHelpPanel {...a.props} state={{ ...ON, looked }} answers={answered(EXPLAIN, { ...next, partial: false })} />);
+      run();
+      expect(toMiddle, "a finished answer is not a new one").toHaveBeenCalledTimes(2);
+      // The smallest card: the panel scrolls as a whole, so the panel is brought there.
+      scrolling(middle, false);
+      const toPanel = scrolling(document.querySelector<HTMLElement>(".el-sh")!, true);
+      a.view.rerender(<ScreenHelpPanel {...a.props} state={{ ...ON, busy: true, looked }} answers={answered(EXPLAIN, { ...next, partial: false })} />);
+      run();
+      expect(toPanel).toHaveBeenLastCalledWith({ top: 220, behavior: "auto" });
+    } finally {
+      at.mockRestore();
+      vi.unstubAllGlobals();
+      raf.mockRestore();
+    }
   });
 
   it("a screen whose text couldn't be read to check it asks first too", () => {
@@ -731,6 +960,8 @@ describe("the screen help panel", () => {
     expect(screen.getAllByText("Connect project folder isn't in your plan.")).toHaveLength(1);
     expect(screen.queryByText("No Go deeper left: looks go without your files.")).toBeNull();
     expect(screen.queryByText("When a look sends your files, it uses one Go deeper.")).toBeNull();
+    // See plans in the line reads as a link, as in every other line.
+    expect(screen.getByRole("button", { name: "See plans" })).toHaveClass("el-sh__plans");
     fireEvent.click(screen.getByRole("button", { name: "See plans" }));
     expect(a.onPlans).toHaveBeenCalledTimes(1);
   });
@@ -790,14 +1021,209 @@ describe("the screen help panel", () => {
     ];
     expect(core.filter((line) => !catalogue[line])).toEqual([]);
   });
+  it("in Urdu every line that names Go deeper says the chip's own words, never Go deeper in Latin", () => {
+    const catalogue = ur as Record<string, string>;
+    const named = Object.keys(catalogue).filter((key) => key.includes("Go deeper"));
+    expect(named.length).toBeGreaterThan(5);
+    expect(named.filter((key) => catalogue[key].includes("Go deeper") || !catalogue[key].includes(catalogue["Go deeper"]))).toEqual([]);
+    // Where the name sits inside a sentence that reads on without it, it is quoted as the chip's name.
+    expect(catalogue["You've used this call's Go deeper looks. Plain looks still work."]).toContain("اس کال کے 'گہرائی میں' جواب استعمال کر چکے ہیں۔");
+    expect(catalogue["Goes with your next question and uses one Go deeper"]).toBe("آپ کے اگلے سوال کے ساتھ جائے گی اور ایک 'گہرائی میں' جواب استعمال کرے گی");
+  });
+
+  it("no teal button in the panel (Help me now is the card's own), only the secret question's Don't send; Look at screen, Ask and Apply are plain", () => {
+    const change = { answers: answered({ ...CHANGE, edits: PHONE_EDITS }), state: { ...ON, folder: FOLDER, appliable: ["1f3a-2"] } };
+    // Each teal button by the words it shows (Look at screen holds all its labels, one shown).
+    const teal = () => [...document.querySelectorAll(".el-sh .el-button--primary")].map((b) => (b.querySelector("[data-shown]") ?? b).textContent);
+    for (const [over, want, apply] of [
+      [{ ...change, changes: changes() }, null, "Apply to my project"],
+      [{ ...change, changes: changes({ confirming: "1f3a-2" }) }, null, "Apply anyway"],
+      [{ state: { ...ON, secret_pending: true } }, "Don't send", null],
+      [{ state: { ...ON, looks_left: 0 } }, null, null],
+      [{ state: { ...ON, window: null } }, null, null],
+      [{ state: { ...ON, nudge: true } }, null, null],
+    ] as const) {
+      cleanup();
+      panel(over as Partial<ScreenHelpPanelProps>);
+      const code = screen.queryByRole("radio", { name: "Code" });
+      if (code) fireEvent.click(code);
+      expect(teal()).toEqual(want ? [want] : []);
+      if (apply) expect(screen.getByRole("button", { name: apply })).toHaveClass("el-button--secondary");
+    }
+    // On the card: Help me now is the one teal button.
+    cleanup();
+    const state = cardReducer({ ...EMPTY_CARD }, { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced"], resumed: false, practice: false });
+    const props: ScreenHelpPanelProps = { state: ON, answers: answered(EXPLAIN), locked: null, folderShown: true, folderLocked: null, sheet: false, windows: null, hits: null, actions: actions() };
+    render(<AssistCardV2 state={state} hint="natural" muted={false} screenHelp={<ScreenHelpPanel {...props} />} actions={new Proxy({}, { get: () => () => undefined }) as never} />);
+    expect([...document.querySelectorAll(".el-assist .el-button--primary")].map((b) => b.textContent)).toEqual(["Help me now"]);
+  });
 });
 
 describe("the card carries screen help", () => {
-  it("the card's own answer keeps its height while the panel shows; only the panel gives way and scrolls", () => {
+  it("the look's answer keeps the looked line and two lines; the card's answer gives way first, down to its question and first line; the smallest card's panel is one scroll", () => {
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "screenHelp.css"), "utf8");
+    // The answer: its whole height up to half the card (beside the list after the call, which scrolls, it never shrinks).
     expect(css).toContain(".el-assist:has(> .el-sh) > .el-assist__scroll { flex: 0 0 auto; max-block-size: 50%; }");
     expect(css).toMatch(/\.el-assist > \.el-sh \{ flex: 1 1 auto; min-block-size: 0; overflow-y: auto;/);
-    expect(css).not.toMatch(/\.el-assist > \.el-sh \{ flex: 0 8/);
+    // Beside the call's panel it takes the whole shortfall first (its weight), never below its question (as measured)
+    // and its first line.
+    expect(css).toContain(".el-assist:has(> .el-sh--call) > .el-assist__scroll {\n  flex-shrink: 1000000;\n  min-block-size: calc(var(--el-assist-question-block, var(--el-text-caption-line)) + var(--el-space-8) + var(--el-text-title-s-line)");
+    // The middle scrolls between the controls and the foot, never less than the looked line (as measured) and two
+    // lines of the answer, Urdu's taller lines too.
+    expect(css).toMatch(/\.el-assist > \.el-sh > \.el-sh__scroll \{ flex: 1 1 0; min-block-size: 0; contain: size; overflow-y: auto;/);
+    expect(css).toContain(".el-assist > .el-sh > .el-sh__scroll:has(.el-sh__say, .el-sh__answer) { min-block-size: calc(var(--el-sh-head, calc(var(--el-space-32) + var(--el-sh-gap))) + 2 * var(--el-sh-say-line)); }");
+    expect(css).toContain(".el-sh--call:lang(ur), :lang(ur) .el-sh--call { --el-sh-say-line: var(--el-text-urdu-body-line); }");
+    // A short card halves the gaps, makes the question box a small button's height and drops the looked line's picture;
+    // the smallest is one scroll, never a scroll inside a scroll.
+    const short = css.slice(css.indexOf("@container assist-card (max-height: 400px) {"));
+    expect(short).toContain(".el-sh--call { --el-sh-gap: var(--el-space-4); }");
+    expect(short).toContain(".el-sh--call .el-sh__looked > .el-sh__thumb { display: none; }");
+    const smallest = css.slice(css.indexOf("@container assist-card (max-height: 400px) and (max-width: 400px) {"));
+    expect(smallest).toContain("{ flex: none; min-block-size: auto; contain: none; overflow: visible; }");
+    expect(css).not.toContain(".el-assist > .el-sh--call { min-block-size: auto; overflow: visible; }");
+    expect(css).not.toContain("position: sticky");
+  });
+
+  it("the panel measures the looked line above the answer for the middle's minimum, and the card its question", async () => {
+    const frames: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((f) => frames.push(f));
+    try {
+      const rect = (top: number) => ({ top, bottom: top, left: 0, right: 0, width: 0, height: 0, x: 0, y: top, toJSON: () => null }) as DOMRect;
+      const at = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+        return rect(this.classList.contains("el-sh__answer") ? 162 : this.classList.contains("el-sh__scroll") ? 120 : 0);
+      });
+      panel({ state: { ...ON, looked: { window: ON.window!, at_ms: 0, thumb: null, kept: false, keep: false } }, answers: answered(EXPLAIN) });
+      const middle = document.querySelector<HTMLElement>(".el-sh__scroll")!;
+      // Written on the next frame (never inside a resize observer's callback), and only when it changed.
+      expect(middle.style.getPropertyValue("--el-sh-head")).toBe("");
+      act(() => frames.splice(0).forEach((f) => f(0)));
+      expect(middle.style.getPropertyValue("--el-sh-head")).toBe("42px");
+      at.mockRestore();
+    } finally {
+      raf.mockRestore();
+    }
+    const card = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "AssistCardV2.tsx"), "utf8");
+    expect(card).toContain('setHeightVar(el.parentElement, "--el-assist-question-block", question?.offsetHeight ?? 0)');
+    expect(card).toContain("new ResizeObserver(later)");
+  });
+
+  it("on a short card (its default 360 too) Connect project folder scrolls at the end of the look's answer; on a taller one it is the foot", () => {
+    const media = (short: boolean) => vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      matches: short && query.startsWith("(max-height:"), media: query, onchange: null,
+      addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined, dispatchEvent: () => false,
+    }) as MediaQueryList);
+    const looked = { window: ON.window!, at_ms: 0, thumb: null, kept: false, keep: false };
+    window.matchMedia ??= (() => null) as never;
+    const root = document.documentElement.style;
+    root.setProperty("--el-breakpoint-short", "400px");
+    root.setProperty("--el-space-8", "8px");
+    let spy = media(true);
+    panel({ state: { ...ON, looked }, answers: answered(EXPLAIN), folderShown: true });
+    expect([...document.querySelector(".el-sh")!.children].map((c) => c.className)).toEqual(["el-sh__controls", "el-sh__scroll"]);
+    expect(within(document.querySelector(".el-sh__scroll") as HTMLElement).getByRole("button", { name: "Connect project folder" })).toBeInTheDocument();
+    // Nothing to scroll (no look yet): it stays the foot.
+    cleanup();
+    panel({ state: ON, folderShown: true });
+    expect([...document.querySelector(".el-sh")!.children].map((c) => c.className)).toEqual(["el-sh__controls", "el-sh__row el-sh__foot"]);
+    cleanup();
+    spy.mockRestore();
+    spy = media(false);
+    panel({ state: { ...ON, looked }, answers: answered(EXPLAIN), folderShown: true });
+    expect([...document.querySelector(".el-sh")!.children].map((c) => c.className)).toEqual(["el-sh__controls", "el-sh__scroll", "el-sh__row el-sh__foot"]);
+    spy.mockRestore();
+    root.removeProperty("--el-breakpoint-short");
+    root.removeProperty("--el-space-8");
+    // The short card's query is the card's own breakpoint and padding, read from the tokens.
+    expect(shortCardQuery("400px", "8px")).toBe("(max-height: 416px)");
+  });
+
+  it("in the panel: the row, what it asks and the question box on top; the look and its answer in the middle; Connect project folder at the foot, outside what scrolls", () => {
+    panel({ state: { ...ON, looked: { window: ON.window!, at_ms: 0, thumb: null, kept: false, keep: false } }, answers: answered(EXPLAIN), folderShown: true });
+    const parts = [...document.querySelector(".el-sh")!.children].map((c) => c.className);
+    expect(parts).toEqual(["el-sh__controls", "el-sh__scroll", "el-sh__row el-sh__foot"]);
+    const controls = document.querySelector(".el-sh__controls")!;
+    expect(within(controls as HTMLElement).getByRole("button", { name: "Look at screen" })).toBeInTheDocument();
+    expect(within(controls as HTMLElement).getByLabelText("Ask about this window")).toBeInTheDocument();
+    expect(document.querySelector(".el-sh__scroll .el-sh__answer")).not.toBeNull();
+    expect(within(document.querySelector(".el-sh__foot") as HTMLElement).getByRole("button", { name: "Connect project folder" })).toBeInTheDocument();
+    cleanup();
+    // Not in the plan: its line is the foot. Connected: the folder scrolls with the answer. Nothing to show: no middle.
+    panel({ folderShown: true, folderLocked: { plan: "Business" } });
+    expect([...document.querySelector(".el-sh")!.children].map((c) => c.className)).toEqual(["el-sh__controls", "el-sh__upgrade el-sh__foot"]);
+    cleanup();
+    panel({ state: { ...ON, folder: { name: "acme-api", files: 214, capped: false } }, folderShown: true });
+    expect([...document.querySelector(".el-sh")!.children].map((c) => c.className)).toEqual(["el-sh__controls", "el-sh__scroll"]);
+    expect(document.querySelector(".el-sh__scroll .el-sh__folder")).not.toBeNull();
+  });
+
+  it("Earlier answers open on the card: the panel folds to its one row, and comes back whole when they close; a password seen still asks", () => {
+    let state = cardReducer({ ...EMPTY_CARD }, { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced"], resumed: false, practice: false });
+    for (const [id, text] of [["s0", "First answer."], ["s1", "Second answer."]]) {
+      for (const m of [
+        { type: "suggestion_start", suggestion_id: id, turn_id: null, kind: "answer", speculative: false, replaces: null, mode: "balanced", model: "haiku", draft: false },
+        { type: "token", suggestion_id: id, text },
+        { type: "suggestion_end", suggestion_id: id, status: "done" },
+      ]) state = cardReducer(state, m as AssistMessage);
+    }
+    const props = (over: Partial<ScreenHelpState> = {}): ScreenHelpPanelProps => ({
+      state: { ...ON, ...over, looked: { window: ON.window!, at_ms: 0, thumb: null, kept: false, keep: false } }, answers: answered(EXPLAIN), locked: null,
+      folderShown: true, folderLocked: null, sheet: false, windows: null, hits: null, actions: actions(),
+    });
+    const card = (over: Partial<ScreenHelpState> = {}) => <AssistCardV2 state={state} hint="natural" muted={false} screenHelp={<ScreenHelpPanel {...props(over)} />}
+      actions={new Proxy({}, { get: () => () => undefined }) as never} />;
+    const view = render(card());
+    const whole = () => [!!screen.queryByLabelText("Ask about this window"), !!document.querySelector(".el-sh__answer"), !!screen.queryByRole("button", { name: "Connect project folder" })];
+    expect(whole()).toEqual([true, true, true]);
+    fireEvent.click(screen.getByRole("button", { name: "Earlier answers (1)" }));
+    expect(screen.getByTestId("assist-card")).toHaveClass("el-assist--earlier");
+    expect(document.querySelector(".el-sh")).toHaveClass("el-sh--folded");
+    expect(screen.getByRole("button", { name: "Look at screen" })).toBeInTheDocument();
+    expect(whole(), "only the row").toEqual([false, false, false]);
+    view.rerender(card({ secret_pending: true }));
+    expect(screen.getByRole("alert")).toHaveTextContent(SECRET_QUESTION);
+    fireEvent.click(screen.getByRole("button", { name: "Earlier answers (1)" }));
+    expect(screen.getByTestId("assist-card")).not.toHaveClass("el-assist--earlier");
+    expect(whole()).toEqual([true, true, true]);
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "screenHelp.css"), "utf8");
+    expect(css).toContain(".el-assist--earlier:has(> .el-sh) > .el-assist__scroll { flex: 1 1 auto; max-block-size: none; }");
+    expect(css).toContain(".el-assist--earlier > .el-sh { flex: 0 0 auto; }");
+  });
+
+  it("a look started while Earlier answers is open (its button or its keys) closes the list, so the look shows; opened during a look, the list stays", () => {
+    let state = cardReducer({ ...EMPTY_CARD }, { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced"], resumed: false, practice: false });
+    for (const [id, text] of [["s0", "First answer."], ["s1", "Second answer."]]) {
+      for (const m of [
+        { type: "suggestion_start", suggestion_id: id, turn_id: null, kind: "answer", speculative: false, replaces: null, mode: "balanced", model: "haiku", draft: false },
+        { type: "token", suggestion_id: id, text },
+        { type: "suggestion_end", suggestion_id: id, status: "done" },
+      ]) state = cardReducer(state, m as AssistMessage);
+    }
+    const a = actions();
+    const card = (over: Partial<ScreenHelpState> = {}) => <AssistCardV2 state={state} hint="natural" muted={false}
+      screenHelp={<ScreenHelpPanel state={{ ...ON, ...over }} answers={answered(EXPLAIN)} locked={null} folderShown={false} folderLocked={null} sheet={false}
+        windows={null} hits={null} actions={a} />}
+      actions={new Proxy({}, { get: () => () => undefined }) as never} />;
+    const listOpen = () => screen.getByRole("button", { name: "Earlier answers (1)" }).getAttribute("aria-expanded");
+    const view = render(card());
+    // Look at screen in the folded row: the press, then the core's busy state, closes the list.
+    fireEvent.click(screen.getByRole("button", { name: "Earlier answers (1)" }));
+    expect(listOpen()).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Look at screen" }));
+    expect(a.onLook).toHaveBeenCalled();
+    view.rerender(card({ busy: true }));
+    expect(listOpen()).toBe("false");
+    expect(screen.getByTestId("assist-card")).not.toHaveClass("el-assist--earlier");
+    expect(document.querySelector(".el-sh")).not.toHaveClass("el-sh--folded");
+    // Opened while that look runs: it stays open, through the answer.
+    fireEvent.click(screen.getByRole("button", { name: "Earlier answers (1)" }));
+    expect(listOpen()).toBe("true");
+    view.rerender(card({ busy: true }));
+    expect(listOpen()).toBe("true");
+    view.rerender(card());
+    expect(listOpen()).toBe("true");
+    // A look by its keys (the core's busy state alone) closes it too.
+    view.rerender(card({ busy: true }));
+    expect(listOpen()).toBe("false");
   });
 
   it("draws the panel under the answer's actions and adds Screen help to More", () => {

@@ -2,10 +2,16 @@ import { useEffect, useState, type RefObject } from "react";
 
 export type ScrollEdges = { above: boolean; below: boolean };
 
+/** Whether a scroller has more above or below what shows (pure), with a pixel's grace for fractional sizes. */
+export function scrollEdges(el: Pick<HTMLElement, "scrollTop" | "scrollHeight" | "clientHeight">): ScrollEdges {
+  return { above: el.scrollTop > 1, below: el.scrollTop + el.clientHeight < el.scrollHeight - 1 };
+}
+
 /**
  * Whether a scroller has more to scroll to above and below it (a pixel's grace), followed as it scrolls, as the window
- * or its content changes size, and as its content changes. The side bar's middle and a dialog's body shade and draw
- * a hairline at such an edge (data-more-above, data-more-below), so a line cut there says there is more.
+ * or its content changes size, and as its content changes. The side bar's middle, a dialog's body and the practice
+ * card's scroll area shade or draw a hairline at such an edge (data-more-above, data-more-below), so a line cut there
+ * says there is more.
  */
 export function useScrollEdges(scroller: RefObject<HTMLElement | null>, on = true): ScrollEdges {
   const [edges, setEdges] = useState<ScrollEdges>({ above: false, below: false });
@@ -13,8 +19,7 @@ export function useScrollEdges(scroller: RefObject<HTMLElement | null>, on = tru
     const el = scroller.current;
     if (!el || !on) return;
     const measure = () => {
-      const above = el.scrollTop > 1;
-      const below = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+      const { above, below } = scrollEdges(el);
       setEdges((now) => (now.above === above && now.below === below ? now : { above, below }));
     };
     measure();

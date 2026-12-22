@@ -2845,6 +2845,10 @@ export const api = {
   overlayDrag: () => invoke<void>("overlay_drag"),
   /** A press on an edge or a corner of the captions or the card: the core resizes the window while the press is held. */
   overlayResize: (edge: ResizeEdge) => invoke<void>("overlay_resize", { edge }),
+  /** Card v2's window follows its card: how tall the card needs to be (CSS px, of a view `view` tall), in `session`'s
+   *  call or none (overlay/follow.rs). */
+  assistCardFit: (needed: number, menu: number | null, view: number, session: string | null, screenAnswer: boolean) =>
+    invoke<void>("assist_card_fit", { needed, menu, view, session, screenAnswer }),
   /** "Reset position": the captions or the card go back to their own place and size, the dictation capsule beside the pill. */
   resetOverlayPlace: () => invoke<void>("overlay_reset_place"),
   pauseRecording: () => invoke<AppStatus>("pause_recording"),
@@ -3056,6 +3060,8 @@ export const api = {
   assistShown: (suggestionId: string, renderMs: number, paintedAtMs?: number) => invoke<void>("assist_shown", { suggestionId, renderMs, paintedAtMs: paintedAtMs ?? null }),
   /** Hides the card; the session goes on. */
   assistCardHide: () => invoke<void>("assist_card_hide"),
+  /** The card's Ask field is in use (`on`: a press on it) or done with: the card takes the keyboard only meanwhile. */
+  assistKeyboard: (on: boolean) => invoke<void>("assist_keyboard", { on }),
   /** The pill's More › Show Live Assist card: the running session's card comes back (PILL-06). */
   assistCardShow: () => invoke<void>("assist_card_show"),
   /** The Live Assist button on a call's pill and on the captions: the running session's card comes on the screen (opened
