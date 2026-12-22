@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -302,14 +303,24 @@ private fun CardV2Body(
             val said = s != null && s.text.isNotBlank()
             val twoLines = with(LocalDensity.current) { EchoV2.type.body.lineHeight.toPx().toInt() * 2 }
             val clear = with(LocalDensity.current) { (EchoTokens.Space.s24 + EchoTokens.Space.s8).roundToPx() }
-            CardBody({ (if (said) saidTop + maxOf(saidTwo, twoLines) else twoLines) + clear }, answer = {
+            // While it asks, the call's type and its consent sentence keep their whole height too (V23-21): at large text
+            // on a small phone the body then scrolls as one, and neither is ever cut. Measured unbounded, as it would
+            // be laid out with room.
+            var chooser by remember(state.sessionId) { mutableIntStateOf(0) }
+            CardBody({ (if (asking) chooser else 0) + (if (said) saidTop + maxOf(saidTwo, twoLines) else twoLines) + clear }, answer = {
                 Column(
                     Modifier
                         .onSizeChanged { if (asking) room = it.height }
                         .then(if (asking) Modifier else Modifier.heightIn(min = roomDp))
                 ) {
                     if (asking) {
-                        TypeChooser(state.meetingType, calls.onMeetingType, onCopyConsent, screenOn = calls.screenHelp?.looks?.on == true)
+                        Box(
+                            Modifier
+                                .wrapContentHeight(Alignment.Top, unbounded = true)
+                                .onSizeChanged { chooser = it.height }
+                        ) {
+                            TypeChooser(state.meetingType, calls.onMeetingType, onCopyConsent, screenOn = calls.screenHelp?.looks?.on == true)
+                        }
                     }
                     val large = com.echoledger.mobile.ui.v2.theme.largeText()
                     // About one line of the answer (its body type), and the gap above it.

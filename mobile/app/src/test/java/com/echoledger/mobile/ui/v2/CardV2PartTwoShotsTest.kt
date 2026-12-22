@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.getValue
@@ -11,7 +12,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
@@ -19,11 +22,14 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import com.echoledger.mobile.R
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.ui.v2.assist.AssistCard
 import com.echoledger.mobile.ui.v2.assist.AssistMessage
 import com.echoledger.mobile.ui.v2.assist.CARD_V2_CHIPS_TAG
+import com.echoledger.mobile.ui.v2.assist.CARD_V2_CONSENT_TAG
 import com.echoledger.mobile.ui.v2.assist.CARD_V2_TAG
 import com.echoledger.mobile.ui.v2.assist.CardCall
 import com.echoledger.mobile.ui.v2.assist.CardState
@@ -38,6 +44,7 @@ import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
@@ -151,6 +158,53 @@ class CardV2PartTwoShotsTest : ScreenTest() {
         shots("type-of-call-large-text", chooser(), urdu = true)
         compose.onNodeWithText("کلائنٹ یا باس سے میٹنگ").assertExists()
     }
+
+    /**
+     * V23-21: at 200% text on a small phone, in the card's window (the screen's height less 48 dp above and below, as
+     * AssistCardWindow caps it), the call's type and its consent sentence are never cut: the card's body scrolls as one
+     * and the consent sentence shows whole. Written to type-of-call-200-<lang>-<theme>.png when recording.
+     */
+    private fun typeOfCallWholeAt200(urdu: Boolean) {
+        RuntimeEnvironment.setFontScale(2f)
+        show {
+            val high = (LocalConfiguration.current.screenHeightDp - 2 * 48).dp
+            Box(Modifier.fillMaxSize().background(backdrop)) {
+                Box(Modifier.testTag("shot").widthIn(max = 360.dp).fillMaxWidth().heightIn(max = high).padding(horizontal = 12.dp)) {
+                    EchoV2Theme(darkTheme = true, language = language(urdu)) {
+                        V2AssistCardV2(chooser(), {}, {}, {}, {}, {}, share = ShareCapture(hidden = true) {})
+                    }
+                }
+            }
+        }
+        // Whole: each line of the sentence and of its label laid out (a column too short for them squeezes the text,
+        // which then cuts its last lines), inside the window and above the chips; the body scrolls to the chips.
+        val window = compose.onNodeWithTag("shot").fetchSemanticsNode().boundsInRoot
+        val chips = compose.onNodeWithTag(CARD_V2_CHIPS_TAG).fetchSemanticsNode().boundsInRoot
+        val label = compose.onNodeWithText(V2Testing.resources(language(urdu)).getString(R.string.v2_assist_consent_label)).fetchSemanticsNode()
+        for ((name, node) in listOf("the consent sentence" to compose.onNodeWithTag(CARD_V2_CONSENT_TAG).fetchSemanticsNode(), "its label" to label)) {
+            val laid = mutableListOf<TextLayoutResult>()
+            node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(laid)
+            val shown = node.boundsInRoot
+            assertFalse("$name is cut: ${laid.firstOrNull()?.size} in $shown", laid.isEmpty() || laid.first().didOverflowHeight || shown.height < 1)
+            assertTrue("$name is in the window: $shown in $window", shown.top >= window.top - 1 && shown.bottom <= window.bottom + 1)
+            // The chips under it, when not scrolled out of the window below (then nothing is shown of them).
+            assertTrue("$name is above the chips: $shown, chips $chips", chips.height < 1 || shown.bottom <= chips.top + 1)
+        }
+        val suffix = if (urdu) "ur" else "en"
+        for ((app, colour) in listOf("light" to Color(0xFFF4F4F2), "dark" to Color(0xFF141416))) {
+            backdrop = colour
+            compose.waitForIdle()
+            compose.onNodeWithTag("shot").captureRoboImage(File(out, "type-of-call-200-$suffix-$app.png"))
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun theTypeOfCallAndItsConsentAreWholeAt200PercentOnASmallPhone() = typeOfCallWholeAt200(urdu = false)
+
+    @Test
+    @Config(qualifiers = "ur-ldrtl-w360dp-h740dp-xhdpi")
+    fun theTypeOfCallAndItsConsentAreWholeAt200PercentOnASmallPhoneUrdu() = typeOfCallWholeAt200(urdu = true)
 
     @Test
     fun goDeeperOnBest() =
