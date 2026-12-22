@@ -77,7 +77,11 @@ done
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/el-restore.XXXXXX")
 chmod 700 "$work"
-sock="$HOME/.el-restore-$$.sock"   # a short path: Unix sockets allow about 100 characters
+# The socket in its own private folder with a short path (Unix sockets allow about 100 characters): nobody else can
+# reach the database, not even in the moment before its root password is set.
+sockdir=$(mktemp -d /tmp/elr.XXXXXX)
+chmod 700 "$sockdir"
+sock="$sockdir/s"
 db=restored
 password=$(openssl rand -hex 16)
 root_password=$(openssl rand -hex 16)
@@ -89,11 +93,16 @@ lines=()
 stop() {
   if [ "$keep" = 1 ] && [ -n "$pid" ]; then
     rm -f "$work/db.sql.gz"
-    echo "Kept: $bin/mariadb --defaults-extra-file=$work/root.cnf $db   (stop: kill $pid; rm -rf $work $sock)"
+    echo "Kept: $bin/mariadb --defaults-extra-file=$work/root.cnf $db   (stop: kill $pid; rm -rf $work $sockdir)"
     return
   fi
-  [ -n "$pid" ] && kill "$pid" 2>/dev/null && wait "$pid" 2>/dev/null || true
-  rm -rf "$work" "$sock"
+  # A database still starting ignores the stop signal: give it 20 s, then end it, so the clean-up never hangs.
+  if [ -n "$pid" ] && kill "$pid" 2>/dev/null; then
+    for _ in $(seq 1 40); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+    kill -9 "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  fi
+  rm -rf "$work" "$sockdir"
 }
 trap stop EXIT
 
@@ -103,8 +112,9 @@ finish() {
   local verdict="$1"
   printf '\n== RESTORE TEST %s\n' "$verdict"
   if [ -n "$report" ]; then
-    { echo "Restore test $(date -u '+%Y-%m-%d %H:%M UTC'): $verdict"; echo "Backup: $(basename "$backup")"
-      for l in ${lines[@]+"${lines[@]}"}; do echo "- $l"; done; } >"$report"
+    (umask 077
+     { echo "Restore test $(date -u '+%Y-%m-%d %H:%M UTC'): $verdict"; echo "Backup: $(basename "$backup")"
+       for l in ${lines[@]+"${lines[@]}"}; do echo "- $l"; done; } >"$report")
   fi
 }
 fail() { note "FAILED: $*"; finish FAILED >&2; exit 1; }
@@ -141,18 +151,22 @@ step "Throwaway MariaDB on a private socket (no network)"
 "$bin/mariadbd" --no-defaults --datadir="$work/data" --socket="$sock" --skip-networking \
   --log-error="$work/error.log" --max-allowed-packet=64M --innodb-buffer-pool-size=256M &
 pid=$!
-for _ in $(seq 1 60); do [ -S "$sock" ] && break; sleep 0.5; done
+for _ in $(seq 1 240); do [ -S "$sock" ] && break; sleep 0.5; done   # up to 2 minutes on a busy Mac
 [ -S "$sock" ] || fail "MariaDB did not start (see $work/error.log)"
-"$bin/mariadb" --no-defaults -S "$sock" -u root -e "ALTER USER 'root'@'localhost' IDENTIFIED BY '$root_password';"
+# Passwords go in on standard input, never on a command line other users could see.
+printf "ALTER USER 'root'@'localhost' IDENTIFIED BY '%s';\n" "$root_password" | "$bin/mariadb" --no-defaults -S "$sock" -u root
 printf '[client]\nuser=root\npassword=%s\nsocket=%s\n' "$root_password" "$sock" >"$work/root.cnf"
 chmod 600 "$work/root.cnf"
 root() { "$bin/mariadb" --defaults-extra-file="$work/root.cnf" "$@"; }
-root -e "CREATE DATABASE $db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-         CREATE USER 'restore'@'localhost' IDENTIFIED BY '$password'; GRANT ALL ON $db.* TO 'restore'@'localhost';"
+printf "CREATE DATABASE %s CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'restore'@'localhost' IDENTIFIED BY '%s'; GRANT ALL ON %s.* TO 'restore'@'localhost';\n" "$db" "$password" "$db" | root
 
 step "Importing"
 t=$(now)
-gunzip -c "$work/db.sql.gz" | root "$db" 2>"$work/import.log" || fail "the import stopped ($(head -1 "$work/import.log"))"
+# --sandbox: the dump may run SQL only, never the client's shell or file commands. On an error only its code and line
+# are shown: the rest of the message can quote the data.
+gunzip -c "$work/db.sql.gz" | root --sandbox "$db" 2>"$work/import.log" \
+  || fail "the import stopped ($(grep -oE 'ERROR( [0-9]+ \([^)]*\))? at line [0-9]+' "$work/import.log" | head -1))"
 rm -f "$work/db.sql.gz"   # the opened copy is no longer needed
 note "imported in $(( $(now) - t )) s"
 
@@ -249,7 +263,8 @@ PHP
 RESTORE_CHECK_APP_KEY=0; [ -z "$app_key" ] || RESTORE_CHECK_APP_KEY=1
 RESTORE_CHECK_RECORDINGS_KEY=0; [ -z "$recordings_key" ] || RESTORE_CHECK_RECORDINGS_KEY=1
 export RESTORE_CHECK_APP_KEY RESTORE_CHECK_RECORDINGS_KEY RESTORE_FILES_DIR="$files" RESTORE_SAMPLE="$sample"
-use_app_key="$app_key" use_recordings_key="$recordings_key" art "$work/checks.php" >"$work/checks.txt" 2>"$work/checks.err" || fail "the checks stopped ($(head -1 "$work/checks.err"))"
+use_app_key="$app_key" use_recordings_key="$recordings_key" art "$work/checks.php" >"$work/checks.txt" 2>"$work/checks.err" \
+  || fail "the checks stopped ($(grep -oE 'Uncaught [A-Za-z\\]+' "$work/checks.err" | head -1); with --keep the details stay in $work/checks.err)"
 val() { awk -v k="$1" '$1 == k { $1 = ""; sub(/^ /, ""); print; exit }' "$work/checks.txt"; }
 
 [ "$(val migrations)" -gt 0 ] || fail "no migrations table rows: this is not an EchoLedger database"

@@ -54,6 +54,8 @@ CREATE TABLE credentials (id bigint unsigned auto_increment primary key, provide
 INSERT INTO credentials (provider, `key`, value) VALUES (\"assemblyai\", \"api_key\", ".var_export($sealed, true).");
 ";
   file_put_contents("compress.zlib://$dir/db-20261221-210000.sql.gz", $sql);
+  // A dump that tries the client'"'"'s shell escape: the import must refuse it, and the command must never run.
+  file_put_contents("compress.zlib://$dir/db-20261221-210001.sql.gz", $sql."\\! touch $dir/shell-ran\n");
   App\Services\Backup\BackupCipher::configured()->encryptFile("$dir/db-20261221-210000.sql.gz", "$dir/db-20261221-210000.sql.gz.enc");
   unlink("$dir/db-20261221-210000.sql.gz");
 ')
@@ -73,6 +75,9 @@ run() { # expected-exit expected-text label -- restore-test options...
       echo "FAIL: $label printed a key, a stored secret or an email"; failures=$((failures + 1))
     fi
   done
+  if [ "$(find /tmp -maxdepth 1 -name 'elr.*' -newer "$t/keys.env" | wc -l | tr -d ' ')" != 0 ]; then
+    echo "FAIL: $label left its socket folder in /tmp"; failures=$((failures + 1))
+  fi
   if [ -n "$(ls -A "$t/tmp")" ]; then
     echo "FAIL: $label left files behind: $(ls -A "$t/tmp")"; failures=$((failures + 1)); rm -rf "${t:?}/tmp/"*
   fi
@@ -103,6 +108,10 @@ run 1 "1 sampled recording(s) are not in the file copy" "a missing recording fai
 
 head -c $(( $(wc -c <"$enc") / 2 )) "$enc" >"$t/db-20261221-210000-cut.sql.gz.enc"
 run 1 "RESTORE TEST FAILED" "a cut-short backup fails" -- --backup "$t/db-20261221-210000-cut.sql.gz.enc" --web "$web" --keys "$t/keys.env"
+
+run 1 "the import stopped (ERROR at line" "a dump that runs a shell command is refused" -- \
+  --backup "$t/db-20261221-210001.sql.gz" --web "$web" --keys "$t/keys.env"
+[ ! -e "$t/shell-ran" ] || { echo "FAIL: the dump's shell command ran"; failures=$((failures + 1)); }
 
 cp "$t/keys.env" "$t/keys-open.env" && chmod 644 "$t/keys-open.env"
 run 2 "Refusing: others can read" "a key file others can read is refused" -- --backup "$enc" --web "$web" --keys "$t/keys-open.env"
