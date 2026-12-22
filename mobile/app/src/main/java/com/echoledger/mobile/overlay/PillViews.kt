@@ -49,8 +49,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -279,6 +281,8 @@ internal fun PillToolbar(
             )
         }
         val showHint: (String) -> Unit = { hint = it }
+        // Stop and delete asks first (as the new pill's menu): Keep recording, or Stop and delete.
+        var deleteAsked by remember { mutableStateOf(false) }
         // A call (since 2.0.5): what happens to it, chosen here, so nothing asks after it.
         if (s.call) {
             Column(Modifier.padding(top = 2.dp)) {
@@ -313,16 +317,24 @@ internal fun PillToolbar(
             }
             // Last, away from Stop, in the text colour: a call's Stop and delete is the toolbar's last line, below.
             if (!s.call) {
-                PillButton(Icons.Rounded.Delete, "Discard now", showHint) {
-                    onEvent(PillEvent.DiscardNow(System.currentTimeMillis()))
-                }
+                PillButton(Icons.Rounded.Delete, "Discard now", showHint) { deleteAsked = true }
             }
         }
         // A call's Stop and delete: never next to Stop (P-032), but last, past a gap and a rule under the buttons.
-        if (s.call) {
+        if (s.call || deleteAsked) {
             Box(Modifier.padding(top = STOP_DELETE_GAP, bottom = 2.dp).fillMaxWidth().height(1.dp).background(PILL_LINE))
+        }
+        if (deleteAsked) {
+            DeleteAsk(
+                onDelete = {
+                    deleteAsked = false
+                    onEvent(PillEvent.DiscardNow(System.currentTimeMillis()))
+                },
+                onKeep = { deleteAsked = false }
+            )
+        } else if (s.call) {
             CallChoiceRow(androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_pill_stop_delete), false) {
-                onEvent(PillEvent.DiscardNow(System.currentTimeMillis()))
+                deleteAsked = true
             }
         }
         // CA-A4: the line at the bottom says who can see the pill.
@@ -333,9 +345,31 @@ internal fun PillToolbar(
 /** Between the toolbar's buttons and a call's Stop and delete under them. */
 internal val STOP_DELETE_GAP = 12.dp
 
+/** "Stop recording and delete it?" with Keep recording and Stop and delete (in the recording red), in the toolbar. */
+@Composable
+private fun DeleteAsk(onDelete: () -> Unit, onKeep: () -> Unit) {
+    Column(Modifier.testTag(com.echoledger.mobile.ui.v2.live.PILL_DELETE_ASK_TAG)) {
+        Text(
+            androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_pill_delete_ask),
+            style = EchoType.Bundled.labelL,
+            color = PILL_TEXT,
+            modifier = Modifier
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
+        )
+        CallChoiceRow(androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_pill_delete_keep), false, onClick = onKeep)
+        CallChoiceRow(
+            androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_pill_stop_delete),
+            false,
+            colour = PILL_REC,
+            onClick = onDelete
+        )
+    }
+}
+
 /** One line of a call's choices in the toolbar: 48 dp high, its words, a check once chosen. */
 @Composable
-private fun CallChoiceRow(label: String, chosen: Boolean, onClick: () -> Unit) {
+private fun CallChoiceRow(label: String, chosen: Boolean, colour: Color = PILL_TEXT, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -346,7 +380,7 @@ private fun CallChoiceRow(label: String, chosen: Boolean, onClick: () -> Unit) {
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, style = EchoType.Bundled.labelL, color = PILL_TEXT, modifier = Modifier.weight(1f))
+        Text(label, style = EchoType.Bundled.labelL, color = colour, modifier = Modifier.weight(1f))
         if (chosen) Icon(Icons.Rounded.Check, contentDescription = null, tint = PILL_TEXT, modifier = Modifier.size(18.dp))
     }
 }

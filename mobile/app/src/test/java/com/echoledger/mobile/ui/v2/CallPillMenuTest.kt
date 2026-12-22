@@ -87,10 +87,18 @@ class CallPillMenuTest : ScreenTest() {
     }
 
     @Test
-    fun `the classic pill offers the same three choices on a call`() {
+    fun `the classic pill offers the same three choices on a call, and Stop and delete asks first`() {
         show { PillToolbar(PillState(mode = PillState.Mode.MENU, call = true), onEvent = { events += it }) }
         compose.onNodeWithText("Transcribe this call").performClick()
         compose.onNodeWithText("Save audio only").performClick()
+        compose.onNodeWithText("Stop and delete").performClick()
+        assertEquals(2, events.size)
+        compose.onNodeWithTag(PILL_DELETE_ASK_TAG).assertExists()
+        // Keep recording puts the question away and deletes nothing.
+        compose.onNodeWithText("Keep recording").performClick()
+        compose.onNodeWithTag(PILL_DELETE_ASK_TAG).assertDoesNotExist()
+        assertEquals(2, events.size)
+        compose.onNodeWithText("Stop and delete").performClick()
         compose.onNodeWithText("Stop and delete").performClick()
         assertEquals(listOf<PillEvent>(PillEvent.Choose(Pick.TRANSCRIBE), PillEvent.Choose(Pick.AUDIO)), events.take(2))
         assertTrue(events[2] is PillEvent.DiscardNow)

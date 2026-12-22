@@ -69,7 +69,10 @@ class TouchTargetsTest : ScreenTest() {
         }
         val node = compose.onNodeWithContentDescription("Discard now").fetchSemanticsNode()
         assertTrue("three 48 dp buttons between Stop and Discard", node.dp(discard.left - stop.right) >= 3 * 48f - 0.5f)
+        // It asks first: Stop and delete deletes, Keep recording doesn't.
         compose.onNodeWithContentDescription("Discard now").performClick()
+        assertTrue(events.isEmpty())
+        compose.onNodeWithText("Stop and delete").performClick()
         assertTrue(events.single() is PillEvent.DiscardNow)
     }
 
@@ -90,6 +93,8 @@ class TouchTargetsTest : ScreenTest() {
             "a gap of at least ${STOP_DELETE_GAP.value} dp between Stop and it",
             stop.dp(delete.boundsInRoot.top - stop.boundsInRoot.bottom) >= STOP_DELETE_GAP.value - 0.5f
         )
+        compose.onNodeWithText("Stop and delete").performClick()
+        assertTrue("it asks first", events.isEmpty())
         compose.onNodeWithText("Stop and delete").performClick()
         assertTrue(events.single() is PillEvent.DiscardNow)
     }
