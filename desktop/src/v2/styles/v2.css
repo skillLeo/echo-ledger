@@ -1680,26 +1680,23 @@ div.el-assist__practice-hold > p { margin: 0; }
 .el-live-auto__action { border: 0; padding: 0; background: transparent; color: var(--el-role-accent-default); font: inherit; font-weight: 600; cursor: pointer; }
 .el-live-auto__action:hover { text-decoration: underline; text-underline-offset: var(--el-space-2); }
 /* Live's overview: four equal cards, two by two (one column when the page is too narrow for two), each its icon, name, one line and Start;
-   the Start sits at the card's foot so the four line up whatever their line's length. */
+   the Start sits at the card's foot so the four line up whatever their line's length. The icon is bare, above the
+   name, in the accent, as the Assistant page's choices have theirs (assistant.css .el-hub-choice__icon). */
 .el-live-cards {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--el-space-64) * 4)), 1fr)); gap: var(--el-space-12);
   margin: 0; padding: 0; list-style: none;
 }
 .el-live-card {
-  display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto 1fr auto; column-gap: var(--el-space-12); row-gap: var(--el-space-4);
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr auto; row-gap: var(--el-space-8);
   padding: var(--el-space-16);
   background: var(--el-role-bg-surface);
   border: var(--el-border-hairline) solid var(--el-role-border-default);
   border-radius: var(--el-component-card-radius);
 }
-.el-live-card__icon {
-  grid-row: 1 / span 2; display: inline-flex; align-items: center; justify-content: center;
-  inline-size: var(--el-space-40); block-size: var(--el-space-40); border-radius: var(--el-radius-full);
-  background: var(--el-role-accent-soft); color: var(--el-role-accent-text);
-}
+.el-live-card__icon { display: inline-flex; justify-self: start; color: var(--el-role-accent-text); }
 .el-live-card__title { margin: 0; display: flex; align-items: center; gap: var(--el-space-8); text-align: match-parent; text-align: -webkit-match-parent; }
 .el-live-card__purpose { margin: 0; text-align: match-parent; text-align: -webkit-match-parent; }
-.el-live-card__start { grid-column: 2; justify-self: start; margin-block-start: var(--el-space-8); }
+.el-live-card__start { justify-self: start; margin-block-start: var(--el-space-4); }
 /* A tool's own page (Dictation, Captions): its cards, each a line or a switch with its actions under. */
 .el-live-tool { display: flex; flex-direction: column; gap: var(--el-space-8); padding: var(--el-space-16); margin-block-end: var(--el-space-12); }
 .el-live-tool > p { margin: 0; }

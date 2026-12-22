@@ -245,6 +245,31 @@ describe("the Live tab", () => {
     expect(p.onSettings).toHaveBeenCalledWith("captions");
   });
 
+  it("each tool's card shows its icon bare, as the Assistant page's choices do: the accent's colour, at their size, no tinted circle", async () => {
+    respond("translate_apps", []);
+    respond("translate_status", null);
+    render(<LiveV2 status={makeStatus()} projects={[]} {...props()} />);
+    await act(flushAsync);
+    const icons = [...document.querySelectorAll(".el-live-card__icon")];
+    expect(icons.length).toBeGreaterThanOrEqual(3);
+    // The Assistant's choices draw theirs large (Hub.tsx: <Icon … size="lg" />).
+    for (const icon of icons) expect(icon.querySelector(".el-icon")).toHaveClass("el-icon--lg");
+    const { readFileSync } = await import("node:fs");
+    const { dirname, join } = await import("node:path");
+    const { fileURLToPath } = await import("node:url");
+    const here = dirname(fileURLToPath(import.meta.url));
+    const rule = (css: string, selector: string) => {
+      const at = css.indexOf(`\n${selector} {`);
+      expect(at, selector).toBeGreaterThan(-1);
+      return css.slice(at, css.indexOf("}", at));
+    };
+    const tools = rule(readFileSync(join(here, "..", "styles", "v2.css"), "utf8"), ".el-live-card__icon");
+    const choice = rule(readFileSync(join(here, "..", "assistant", "assistant.css"), "utf8"), ".el-hub-choice__icon");
+    expect(tools).not.toMatch(/background|border-radius|inline-size|block-size/);
+    expect(tools).toMatch(/color: var\(--el-role-accent-text\)/);
+    expect(choice).toMatch(/color: var\(--el-role-accent-text\)/);
+  });
+
   it("Coach: the upcoming sessions, each opening its prep", async () => {
     respond("assist_preps_list", [PREP]);
     render(<CoachV2 projects={[]} recordingRef={null} run={(fn) => fn()} />);

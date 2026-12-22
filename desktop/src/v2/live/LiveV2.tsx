@@ -69,7 +69,7 @@ function LiveCard({ icon, title, purpose, action, onAction, busy, badge, primary
   // The Start says which tool it is and what it does: "Start translating", described by its line.
   return (
     <li className="el-live-card" aria-labelledby={id}>
-      <span className="el-live-card__icon" aria-hidden="true"><Icon icon={icon} size="md" /></span>
+      <span className="el-live-card__icon" aria-hidden="true"><Icon icon={icon} size="lg" /></span>
       <h2 className="el-title-s el-live-card__title" id={id} dir="auto">{title}{badge}</h2>
       <p className="el-secondary el-live-card__purpose" id={`${id}-purpose`} dir="auto">{purpose}</p>
       <Button size="sm" variant={primary ? "primary" : "secondary"} className="el-live-card__start" loading={busy} loadingLabel={t("Starting…")}
