@@ -98,7 +98,7 @@ class ShareChecks extends Page implements HasTable
             // The filter button's badge shows once a filter is on, not as a 0 (see the theme); its name says the number.
             ->filtersTriggerAction(fn (Action $action, Table $table): Action => $action
                 ->extraAttributes(fn (): array => ['data-active-filters' => (string) $table->getActiveFiltersCount()])
-                ->label(fn (): string => 'Filters ('.$table->getActiveFiltersCount().' active)'))
+                ->label(fn (): string => 'Filters, '.$table->getActiveFiltersCount().' active'))
             ->filters([
                 SelectFilter::make('platform')->label('System')->options(self::PLATFORMS),
                 // The groups with at least one such result, their other counts kept: a HAVING, so on the base query

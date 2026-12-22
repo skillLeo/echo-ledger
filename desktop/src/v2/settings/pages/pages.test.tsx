@@ -195,6 +195,18 @@ describe("Captions v2", () => {
     expect(style[2]?.meColor).toBe("#22d3ee");
   });
 
+  it("a chosen colour keeps its ring, and focus on it draws a second ring outside it: focus never looks like no focus", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const css = readFileSync(join(process.cwd(), "src", "v2", "styles", "v2.css"), "utf8");
+    // The choice's ring (an outline) wins over the focus ring's at the same specificity, so focus adds its own.
+    expect(css).toMatch(/\.el-swatch\[aria-checked="true"\] \{ outline: var\(--el-focus-width\) solid var\(--el-role-accent-default\);/);
+    const ring = /\.el-swatch\[aria-checked="true"\]:focus-visible::after \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(ring).toContain("border: var(--el-focus-width) solid var(--el-role-accent-focus)");
+    expect(ring).toContain("inset: calc(-1 * (var(--el-focus-offset) * 2 + var(--el-focus-width) * 2 + var(--el-border-hairline)))");
+    expect(css).toMatch(/\.el-swatch \{[^}]*position: relative;/);
+  });
+
   it("Reset to defaults asks first", async () => {
     await show("captions.style");
     const asked = answerConfirm();
@@ -218,6 +230,10 @@ describe("Calls & meetings v2", () => {
     expect(patches()).toEqual([{ autoRecordApps: { zoom: false } }, { askUnknownApps: !SETTINGS.askUnknownApps }, { skipCallsShorterThanS: 30 }]);
     expect(screen.queryByRole("switch", { name: "Read browser tab addresses" })).toBeNull();
     expect(screen.getByTestId("why-not-recorded")).toHaveTextContent(/Google Meet|chrome/i);
+    // Each app's name is its own (Code is VS Code, not a word to translate): kept as written, and marked so.
+    const apps = [...screen.getByTestId("why-not-recorded").querySelectorAll(".el-body-strong")];
+    expect(apps.length).toBeGreaterThan(0);
+    for (const app of apps) expect(app).toHaveAttribute("translate", "no");
     fireEvent.click(screen.getByRole("button", { name: "Call sites" }));
     expect(screen.getByRole("heading", { level: 1, name: "Call sites" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Calls & meetings" }));
@@ -375,6 +391,22 @@ describe("Privacy & data v2", () => {
 });
 
 describe("App lock v2", () => {
+  it("the PIN line names this computer's own unlock only: Touch ID on a Mac, Windows Hello on Windows", async () => {
+    for (const [platform, mine, other] of [["macos", "Touch ID", "Windows Hello"], ["windows", "Windows Hello", "Touch ID"]] as const) {
+      for (const osMethod of [null, platform === "macos" ? "touch_id" : "windows_hello"] as const) {
+        respond("lock_status", { enabled: false, locked: false, hasPin: false, osMethod, retryAfterSeconds: 0 });
+        await show("lock", platform);
+        expect(screen.getByText(`Set a PIN first. It unlocks the app whenever ${mine} isn't available.`)).toBeInTheDocument();
+        expect(document.body).not.toHaveTextContent(other);
+        cleanup();
+      }
+    }
+    respond("lock_status", { enabled: false, locked: false, hasPin: false, osMethod: null, retryAfterSeconds: 0 });
+    await show("lock", "other");
+    expect(screen.getByText("Set a PIN first. It unlocks the app.")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/Touch ID|Windows Hello/);
+  });
+
   it("off: when it locks and Lock now wait; a PIN is set by typing it twice", async () => {
     respond("lock_set_pin", { enabled: false, locked: false, hasPin: true, osMethod: "windows_hello", retryAfterSeconds: 0 });
     await show("lock");
@@ -864,10 +896,12 @@ describe("Plan & usage v2", () => {
     fireEvent.click(screen.getByRole("button", { name: "Upgrade" }));
     expect(screen.getByTestId("sheet")).toHaveTextContent("pro|");
     expect(screen.getByTestId("plan-pro")).toHaveTextContent("Choose Pro");
-    expect(screen.getByTestId("plan-ultra")).toHaveTextContent("Everything in Pro, plus:");
+    expect(screen.getByTestId("plan-business")).toHaveTextContent("Everything in Pro, plus:");
     fireEvent.click(screen.getByRole("button", { name: /^See every feature/ }));
     expect(screen.getByRole("table", { name: "Every feature" })).toBeInTheDocument();
-    expect(within(screen.getByRole("table", { name: "Every feature" })).getAllByRole("columnheader").map((c) => c.textContent)).toEqual(["Feature", "Free (yours)", "Pro", "Ultra"]);
+    expect(within(screen.getByRole("table", { name: "Every feature" })).getAllByRole("columnheader").map((c) => c.textContent)).toEqual(["Feature", "Free (yours)", "Pro", "Business"]);
+    // Plan names are names: kept as written in every language, and marked so.
+    expect([...screen.getByRole("table", { name: "Every feature" }).querySelectorAll('thead [translate="no"]')].map((n) => n.textContent)).toEqual(["Free", "Pro", "Business"]);
     expect(screen.getByRole("button", { name: /^See every feature/ })).toHaveAttribute("aria-expanded", "true");
     fireEvent.click(screen.getByRole("button", { name: "Promo code" }));
     expect(screen.getByTestId("sheet")).toHaveTextContent("pro|choose");
@@ -879,12 +913,12 @@ describe("Plan & usage v2", () => {
     e.limits.storage_bytes = { limit: 21474836480, used: 21474836480 };
     await showPlan(e);
     expect(screen.getByText("Pro plan")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Upgrade to Ultra" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Upgrade to Business" })).toBeInTheDocument();
     expect(screen.getByRole("meter", { name: /^Transcription, 510 of 600 minutes used/ })).toHaveAttribute("aria-valuenow", "85");
     expect(screen.getByTestId("meter-monthly_minutes")).toHaveTextContent("You've used 85% of your minutes.");
     expect(screen.getByTestId("meter-storage_bytes")).toHaveTextContent("New recordings can't upload until you free up space or upgrade.");
     fireEvent.click(within(screen.getByTestId("meter-storage_bytes")).getByRole("button", { name: "upgrade" }));
-    expect(screen.getByTestId("sheet")).toHaveTextContent("ultra|");
+    expect(screen.getByTestId("sheet")).toHaveTextContent("business|");
   });
 
   it("an open request: its card has the main button, no Upgrade anywhere, and Cancel request asks first", async () => {
@@ -893,7 +927,10 @@ describe("Plan & usage v2", () => {
     const e = { ...sampleEntitlements("free"), upgrade_request: makeUpgradeRequest("awaiting_payment") };
     await showPlan(e);
     expect(screen.getByTestId("upgrade-request")).toHaveAttribute("data-stage", "awaiting_payment");
-    fireEvent.click(screen.getByRole("button", { name: "Pro requested, Waiting for payment. Opens the request" }));
+    const head = screen.getByRole("button", { name: "Pro requested, Waiting for payment. Opens the request" });
+    // Its words on screen are a run of its name (WCAG 2.5.3): the title and the stage as two words apart, not run together.
+    expect(head.textContent).toBe("Pro requested Waiting for payment");
+    fireEvent.click(head);
     expect(screen.getByTestId("sheet")).toHaveTextContent("|status");
     expect(screen.queryByRole("button", { name: "Upgrade" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Payment details" }));
@@ -1147,13 +1184,13 @@ describe("parity with today's Settings pages, in every state", () => {
     busy.limits.storage_bytes = { limit: 21474836480, used: 21474836480 };
     busy.limits.devices = { limit: 5, used: 5 };
     busy.limits.uploads_per_day = { limit: 200, used: 190 };
-    const unlimited = sampleEntitlements("ultra");
+    const unlimited = sampleEntitlements("business");
     unlimited.limits.monthly_minutes = { limit: null, used: 1200 };
     const keyed = sampleEntitlements("free");
     keyed.transcription_key = { provider: "groq", set: true, last4: "9xQ2" };
     return [
-      ["Free", sampleEntitlements("free"), null], ["Free, key added", keyed, null], ["Pro", sampleEntitlements("pro"), null], ["Ultra, the top plan", sampleEntitlements("ultra"), null],
-      ["Pro, near and at its limits", busy, null], ["Ultra, minutes without a limit", unlimited, null],
+      ["Free", sampleEntitlements("free"), null], ["Free, key added", keyed, null], ["Pro", sampleEntitlements("pro"), null], ["Business, the top plan", sampleEntitlements("business"), null],
+      ["Pro, near and at its limits", busy, null], ["Business, minutes without a limit", unlimited, null],
       ["Pro, a team's member", sampleEntitlements("pro"), "member"], ["Pro, a team's admin", sampleEntitlements("pro"), "admin"],
       ["Free, request waiting for payment", at("free", "awaiting_payment"), null], ["Free, request in review", at("free", "in_review"), null],
       ["Free, another receipt asked for", at("free", "needs_receipt"), null], ["Free, request not approved", at("free", "declined"), null],
@@ -1162,7 +1199,7 @@ describe("parity with today's Settings pages, in every state", () => {
     ];
   })();
   const PLAN_LINES = [
-    "Free plan", "Pro plan", "Ultra plan", "Transcripts use your own free Groq key.", "Qureshi Textiles is on Pro. Its owner manages the plan.", "You're on our top plan.",
+    "Free plan", "Pro plan", "Business plan", "Transcripts use your own free Groq key.", "Qureshi Textiles is on Pro. Its owner manages the plan.", "You're on our top plan.",
     "Paid until", "No end date", "There is nothing to cancel.", "Minutes reset on the 1st of each month. Unused minutes don't carry over.",
     "Every plan can record, organise, search, share links and export.", "Your Groq key", "Key added", "Not added",
     "No monthly limit", "You've used 85% of your minutes.", "New recordings can't upload until you free up space", "Sign out a device to add another.", "You've used 95% of your",
@@ -1220,7 +1257,7 @@ describe("parity with today's Settings pages, in every state", () => {
     { name: "Recording consent", section: "privacy.consent", today: (st) => <ConsentPage status={makeStatus()} settings={st} patch={patch} /> },
     ...[false, true].flatMap((appLock) => [false, true].map((hasPin): Page => ({
       name: `App lock ${appLock ? "on" : "off"}, PIN ${hasPin ? "set" : "not set"}`, section: "lock", settings: { appLock }, lock: { hasPin },
-      today: (st) => <LockPage settings={st} patch={patch} run={run} />,
+      today: (st) => <LockPage settings={st} patch={patch} run={run} platform="windows" />,
       steps: [{ name: hasPin ? "Change PIN" : "Set PIN", today: press(/^PIN/), v2: press("PIN") }, reset],
       map: { "combobox: Lock after": ["combobox", /^Lock after/], [`button: PIN${hasPin ? "Set" : "Not set"}`]: ["button", "PIN"] },
     }))),
@@ -1284,7 +1321,7 @@ describe("parity with today's Settings pages, in every state", () => {
       ],
       lines: PLAN_LINES, stalesOk: true,
       map: { "button: See every featureShown below": ["button", /^See every feature/], "button: See every feature": ["button", /^See every feature/] },
-      mapLike: [[/^button: Promo code/, ["button", "Promo code"]], [/^button: (Free|Pro|Ultra), 1 month/, ["button", /^(Free|Pro|Ultra), 1 month$/]]],
+      mapLike: [[/^button: Promo code/, ["button", "Promo code"]], [/^button: (Free|Pro|Business), 1 month/, ["button", /^(Free|Pro|Business), 1 month$/]]],
     })),
     { name: "Devices", section: "devices", today: () => <DevicesPage run={run} />, devices: true,
       steps: [{ name: "Rename, the dialog", today: press("Rename Work laptop") }, { name: "Sign out, asked", today: press("Sign out Ayesha's S25") }] },

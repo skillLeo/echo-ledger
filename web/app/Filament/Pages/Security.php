@@ -80,9 +80,10 @@ class Security extends Page implements HasTable
                 TextColumn::make('actor')->label(__('settings_context.col_by'))->formatStateUsing(fn (AuditEvent $record): string => self::actorLabel($record)),
                 TextColumn::make('ip')->label(__('IP address'))->placeholder('—')->toggleable(),
             ])
-            // The filter button's badge shows once a filter is on, not as a 0 (see the theme).
+            // The filter button's badge shows once a filter is on, not as a 0 (see the theme); its name carries the number.
             ->filtersTriggerAction(fn (Action $action, Table $table): Action => $action
-                ->extraAttributes(fn (): array => ['data-active-filters' => (string) $table->getActiveFiltersCount()]))
+                ->extraAttributes(fn (): array => ['data-active-filters' => (string) $table->getActiveFiltersCount()])
+                ->label(fn (): string => __('Filters, :count active', ['count' => $table->getActiveFiltersCount()])))
             ->filters([
                 SelectFilter::make('event')->label(__('Event'))->options(array_map(fn (string $label): string => __($label), AuditLog::EVENTS)),
             ])

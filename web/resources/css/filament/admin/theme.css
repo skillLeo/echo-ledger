@@ -4703,7 +4703,8 @@ html[data-density='compact'] .el-library .fi-ta-cell {
 
 .fi-simple-main .fi-simple-header-heading {
     font-size: 24px;
-    line-height: 30px;
+    font-weight: 600;
+    line-height: 32px;
     letter-spacing: -0.3px;
 }
 
@@ -4716,6 +4717,54 @@ html[data-density='compact'] .el-library .fi-ta-cell {
 /* In Urdu (a visitor reading the page in Urdu, filament.visitor.urdu-face) Nastaliq's letters rise well above the line:
    room under the logo, the title and its line in the Urdu sizes of tokens/ (title 24/44, caption 14/28), and a taller
    Continue so its words sit inside the button, the other ways (Passkey, Google) as tall beside it. */
+/* Terms and Privacy under the console's pages and the sign-in card (filament.legal-links): the caption size and the muted
+   text colour, as the language picker beside them; in Urdu the Urdu caption (14/28), as the picker's اردو. */
+.el-legal-links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-4);
+    padding: var(--space-4);
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-muted);
+}
+
+.el-legal-links a {
+    text-decoration: underline;
+}
+
+html[lang='ur'] .el-legal-links {
+    font-size: 14px;
+    line-height: 28px;
+}
+
+/* Every field on the card is needed, so none carries the red star (red is kept for errors, recording and deleting; the
+   inputs still say they are required). */
+.fi-simple-main .fi-fo-field-label-required-mark {
+    display: none;
+}
+
+/* The two-step code's six boxes: the other fields' line and corners (not the theme's large radius Filament's boxes
+   take), as wide together as the button under them. */
+.fi-simple-main .fi-one-time-code-input-ctn {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    width: 100%;
+}
+
+.fi-simple-main .fi-one-time-code-input-ctn > .fi-one-time-code-input-digit {
+    width: 100%;
+    height: 48px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-field);
+    background-color: var(--surface);
+}
+
+.fi-simple-main .fi-one-time-code-input-ctn > .fi-one-time-code-input-digit:focus {
+    border-color: var(--accent);
+}
+
 html[lang='ur'] .fi-simple-main .fi-logo {
     margin-bottom: var(--space-6);
 }

@@ -545,6 +545,50 @@ server-wide budget stops transcription for everyone once it is reached, and stre
 A report can no longer claim more than the time since the server granted that device a stream, but a device with a real
 grant can still report up to that time on two channels, so one account can use up a small server-wide budget.
 
+**Spend limits (since 2.3).** Each one is a setting you can change at any time; a change applies to the next thing that
+starts, never to one already running.
+
+- **AI stops at (% of the US$ limit)** (Settings → Storage → Monthly limit, 90 by default, 1 to 100): when this month's
+  cost reaches this share of the **Monthly limit (US$)**, new AI work pauses for everyone: views, screen descriptions,
+  project AI (notes, briefs, memory, Ask, suggested fixes, reading PDFs), automatic titles (a recording keeps its first words as its title),
+  Get ready, new Live Assist and Practice sessions, suggestions and Ask during a call, and call reports. Recording,
+  captions, dictation and transcripts go on until the limit itself, so the end of the month is kept for them. An answer
+  already on its way finishes. A screen shared during the pause is not described later: it keeps the text the device
+  read on it. People see "… is paused for now: this month's AI limit is reached. Try again later."
+  (during a call: "Suggestions are paused for now … Captions continue."). Raise the limit or the share to resume at
+  once. 100 stops AI with transcription. Live Translate has its own budget and is not paused. Without a limit in US$
+  nothing pauses.
+- **Screens described per workspace (a month)** (Settings → Recording → Screen moments, empty by default: no limit):
+  after this many screen descriptions in a month, a workspace's new screens keep only the text the person's computer
+  read on them (still found by search) until the next month. A copy saved with "Save to my library" takes its
+  original's description and does not count.
+- **Live sessions open per person** (same section, 6 by default, 1 to 50): captions, dictation and Live Translate one
+  person may have started whose usage report has not come yet, counted once per device and kind (an app's retries
+  that never connected count as one, so a dropped network never locks anyone out). One more is refused until a report
+  comes or one runs out (its longest length and 5 minutes); the computer app asks again by itself. Each live session is also given
+  at most what the person has left this month (minutes, or Practice's budget for a practice) and what the server's
+  monthly limit has left, plus 5 minutes, never more than 3 hours: AssemblyAI ends it there.
+- **Count a live session that never sends its usage at its full length** (same section, off by default): a live session
+  whose app never reported how long it streamed counts, 30 minutes after it ran out, as the longest it could have lasted
+  (Usage shows it as "unreported session"; a Live Translate key counts at most its 10 minutes). When the app's report
+  comes later, only what goes beyond that is added. A later report from the same device for the same kind of session
+  clears the older ones that never streamed. Today's apps send no report when a start was stopped before it connected,
+  or when the provider could not be reached; such a start counts at its full length unless the same device streams
+  again within about three hours, so it stays off until the apps report such starts. While it is off those sessions
+  count nothing, and turning it on later does not count the ones in between.
+- **Views budget per workspace (US$ a month)** (Settings → Recording → Engine per language, beside Show as; US$15 by
+  default, empty for none): a workspace's views stop for the month when they cost this much. People see "This month's
+  views are used up for this workspace. They start again next month; the transcript is here in its own words."
+- **Longest transcript for views (characters)** (120,000 by default, about two hours of call): a longer transcript is
+  read in its own words only ("This transcript is too long for views. Read and search it in its own words.").
+- **Wait after an edit (seconds)** (120 by default, 0 to 600): views are made again once a transcript has not been
+  edited for this long, so many edits in a row make them once. 0 makes them after every edit. Each run of the views is
+  counted in Usage before it asks the model, at its worst case, and set right after, so a run that stopped half way is
+  counted too.
+- Plan minutes count the transcripts still being made: when several recordings are uploaded at once near the limit,
+  the ones that would pass it stop with "The monthly transcription limit was reached." (Retry once there is room)
+  instead of all going through.
+
 **New live sessions per minute.** Settings → AssemblyAI → **New live sessions per minute**: how many live sessions your
 AssemblyAI account may start in a minute, from 2 to 10,000, 5 by default (a free account's limit).
 
@@ -649,6 +693,9 @@ Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
   corrects a counter that drifted. The log keeps only the person's id and the two numbers.
 - `php artisan storage:expire-addons` hourly at :20 (since 2.2.0): reminds people 3 days before an add-on ends (with
   **Renew**), marks the ones whose period is over as ended, and tells them. Nothing stored is deleted.
+- `php artisan stt:charge-unreported` every 5 minutes (since 2.3): counts each live session whose app never sent its
+  usage at its full length, 30 minutes after it ran out (see "Spend limits"). Prints how many it counted; with **Count a
+  live session that never sends its usage at its full length** off it only closes them.
 - `php artisan stt:refusal-alert` every 15 minutes (since 2.1): emails the super admins, at most once a calendar day,
   while AssemblyAI refuses live sessions for no credit or a bad key (see "When AssemblyAI refuses live sessions").
 - `php artisan echoledger:health --report` every 5 minutes (since W-INC-1124): checks that PHP has every extension the
@@ -710,8 +757,9 @@ then `php artisan config:cache`.
   `BACKUP_ENCRYPTION_KEY` set, encrypted. The newest 7 stay on the server in `storage/app/backups/db/`
   (`BACKUP_LOCAL_KEEP`; `0` turns the local copy off; `BACKUP_LOCAL_PATH` puts them elsewhere).
 - **Off the server**, once a target is set: the same database file (only encrypted: without the key it is not sent and
-  the run fails), kept 30 days (`ECHOLEDGER_BACKUP_DAYS`), and the stored recordings, screens, project files and
-  payment receipts, which are encrypted already with the recordings key. Only those encrypted files go: upload parts
+  the run fails), kept 30 days (`ECHOLEDGER_BACKUP_DAYS`), and the stored recordings, screens, project files,
+  payment receipts, profile pictures and the Call Assistant's saved documents and prep files, which are encrypted
+  already with the recordings key. Only those encrypted files go: upload parts
   still arriving (plaintext until the whole file is in), exports and temp files never leave the server. Each night copies only
   what is new or changed. A file erased here moves in the copy to `removed/<date>/` and goes 30 days later, so one
   erased by mistake can still be brought back. A run never moves more than a fifth of the copy at once (at least 50

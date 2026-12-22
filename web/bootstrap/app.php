@@ -2,6 +2,7 @@
 
 use App\Exceptions\ApiExceptionRenderer;
 use App\Http\Controllers\HealthzController;
+use App\Http\Middleware\CloudflareClientAddress;
 use App\Http\Middleware\SecurityHeaders;
 use App\Services\Health\ErrorAlerts;
 use App\Support\SitePricing;
@@ -35,6 +36,11 @@ return Application::configure(basePath: dirname(__DIR__))
         // link this server emails (the web server's half is in docs/DEPLOY_VPS.md). These are regular expressions, hence
         // the anchors. Laravel skips this in local and in tests; Security/ReleaseReviewTest.php runs it as production does.
         $middleware->trustHosts(fn (): array => ['^'.preg_quote((string) parse_url((string) config('app.url'), PHP_URL_HOST)).'$'], subdomains: false);
+        // The visitor's address and https only from the proxies in config/trustedproxy.php (none unless TRUSTED_PROXIES is
+        // set, Cloudflare's ranges with TRUSTED_PROXIES=cloudflare). Never a forwarded host, port or prefix.
+        $middleware->trustProxies(headers: Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_PROTO);
+        // Before that: from Cloudflare, X-Forwarded-For becomes Cloudflare's own CF-Connecting-IP alone.
+        $middleware->prepend(CloudflareClientAddress::class);
         // API clients and the connector's /mcp get 401 JSON; browsers go to the Filament login.
         $middleware->redirectGuestsTo(fn (Request $request) => $request->is('api/*', 'mcp') ? null : route('filament.app.auth.login'));
         // nosniff, Referrer-Policy, framing, HSTS and the console CSP on every answer.

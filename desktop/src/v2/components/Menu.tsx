@@ -52,6 +52,11 @@ type ListProps = {
   onLeave: () => void;
   /** An item was picked: the whole menu closes, focus goes back to its opener, then the action runs. */
   onPick: (item: MenuItem) => void;
+  /**
+   * Focus went to something outside the menu and what opened it (a click on a field, a screen reader's move): the whole
+   * menu closes where it is, focus left where it went. `to` is where it went.
+   */
+  onAway?: (to: Element) => void;
   style?: CSSProperties;
   listRef?: Ref<HTMLUListElement>;
   /** A sub-menu shown in place under its item (its parent scrolls, so a flyout would be cut off). */
@@ -68,6 +73,8 @@ type ListProps = {
   header?: ReactNode;
   /** A button's menu that opens over its button when it fits there (placeMenu's `up`). */
   up?: boolean;
+  /** A rail's menu: beside its button when it fits whole neither under nor over it (placeMenu's `beside`). */
+  beside?: boolean;
 };
 
 /** The gap a menu keeps from the window's edges. */
@@ -77,7 +84,11 @@ const GAP = 4;
 export const rtl = (el: Element | null) => !!el && getComputedStyle(el).direction === "rtl";
 
 type Box = { left: number; top: number; right: number; bottom: number };
-export type MenuPlace = { left: number; top: number; up: boolean; room?: number };
+export type MenuPlace = { left: number; top: number; up: boolean; room?: number; beside?: boolean };
+
+/** Spots a floating list never covers, as drawn now: the Mac window buttons' (their spot is marked data-keep-clear). */
+const keepClearSpots = (): Box[] => [...document.querySelectorAll<HTMLElement>("[data-keep-clear]")]
+  .map((spot) => spot.getBoundingClientRect()).filter((box) => box.width > 0 && box.height > 0);
 
 /**
  * Where a button's menu goes (pure; viewport coordinates). Under its button, or over it when it doesn't fit below and
@@ -85,12 +96,21 @@ export type MenuPlace = { left: number; top: number; up: boolean; room?: number 
  * end under the button's end; in right to left the ends are on the left); when that would run out of `region` (the
  * part of the window the button is in: the page beside the sidebar), the other edge; when neither fits, moved just far
  * enough to stay inside. A menu wider than the region stays inside the window instead (it floats above the rest).
- * Always EDGE from the window's edges.
+ * Always EDGE from the window's edges, and from the Mac window buttons (`keepClear`): drawn by the system over the page,
+ * they would cover a menu's corner.
  */
-export function placeMenu({ anchor, size, region, view, align, rtl: rightToLeft, up: upward = false }: {
+export function placeMenu({ anchor, size, region, view, align, rtl: rightToLeft, up: upward = false, beside = false, keepClear = [] }: {
   anchor: Box; size: { width: number; height: number }; region: Box; view: { width: number; height: number }; align: "start" | "end"; rtl: boolean;
   /** Over its button whenever it fits there, or there is more room there than below (the rail's avatar, UX-18). */
   up?: boolean;
+  /**
+   * A rail's menu (More, the avatar's), its button as wide as the rail: when it fits whole neither under nor over its
+   * button, it opens beside it on its end side instead, level with it (its foot with the button's foot with `up`), moved
+   * just enough to stay inside the window; so it shows whole wherever the window is tall enough (a high zoom).
+   */
+  beside?: boolean;
+  /** Spots at the window's top it never covers (the Mac window buttons'): across one's columns, it starts EDGE under it. */
+  keepClear?: readonly Box[];
 }): MenuPlace {
   const win = { left: EDGE, right: view.width - EDGE };
   const inside = { left: Math.max(region.left, win.left), right: Math.min(region.right, win.right) };
@@ -99,14 +119,30 @@ export function placeMenu({ anchor, size, region, view, align, rtl: rightToLeft,
   const endLeft = rightToLeft ? anchor.left : anchor.right - size.width;
   const fits = (left: number) => left >= room.left && left + size.width <= room.right;
   const [first, second] = align === "end" ? [endLeft, startLeft] : [startLeft, endLeft];
-  const left = fits(first) ? first : fits(second) ? second : Math.max(room.left, Math.min(first, room.right - size.width));
+  const left = Math.max(win.left, fits(first) ? first : fits(second) ? second : Math.max(room.left, Math.min(first, room.right - size.width)));
+  // The highest it may start at a left: EDGE under the window's top, or under a spot whose columns it crosses.
+  const topAt = (at: number) => keepClear.reduce((top, spot) => (at < spot.right && at + size.width > spot.left ? Math.max(top, spot.bottom + EDGE) : top), EDGE);
   const below = view.height - EDGE - (anchor.bottom + GAP);
-  const above = anchor.top - GAP - EDGE;
+  const above = anchor.top - GAP - topAt(left);
+  if (beside && size.height > below && size.height > above) {
+    const sideLeft = Math.max(win.left, Math.min(rightToLeft ? anchor.left - GAP - size.width : anchor.right + GAP, win.right - size.width));
+    const highest = topAt(sideLeft);
+    const space = Math.floor(view.height - EDGE - highest);
+    const height = Math.min(size.height, space);
+    const level = upward ? anchor.bottom - height : anchor.top;
+    return {
+      left: Math.round(sideLeft),
+      top: Math.round(Math.max(highest, Math.min(level, view.height - EDGE - height))),
+      up: false,
+      beside: true,
+      room: size.height > space ? space : undefined,
+    };
+  }
   const up = upward ? size.height <= above || above > below : size.height > below && above > below;
   const space = Math.floor(up ? above : below);
   const height = Math.min(size.height, space);
   return {
-    left: Math.round(Math.max(win.left, left)),
+    left: Math.round(left),
     top: Math.round(up ? anchor.top - GAP - height : anchor.bottom + GAP),
     up,
     room: size.height > space ? space : undefined,
@@ -136,7 +172,7 @@ export function Layer({ from, children }: { from: Element | null; children: Reac
  * The list itself: arrow keys, Home and End move; Enter, Space or ArrowRight opens a sub-menu; Esc closes a level.
  * Exported for openers of their own (SplitButton); a page uses Menu or ContextMenu.
  */
-export function MenuList({ label, items, id, className, initial, onBack, onLeave, onPick, style, listRef, inline = false, anchor, align = "end", title, header, up: upward }: ListProps) {
+export function MenuList({ label, items, id, className, initial, onBack, onLeave, onPick, onAway, style, listRef, inline = false, anchor, align = "end", title, header, up: upward, beside }: ListProps) {
   const [active, setActive] = useState(initial);
   const [sub, setSub] = useState<number | null>(null);
   const headerId = useId();
@@ -163,7 +199,8 @@ export function MenuList({ label, items, id, className, initial, onBack, onLeave
     const put = () => {
       const box = el.getBoundingClientRect();
       const size = { width: box.width, height: Math.max(box.height, el.scrollHeight) };
-      const next = placeMenu({ anchor: anchor.getBoundingClientRect(), size, region: regionOf(anchor), view: { width: window.innerWidth, height: window.innerHeight }, align, rtl: rtl(anchor), up: upward });
+      const next = placeMenu({ anchor: anchor.getBoundingClientRect(), size, region: regionOf(anchor), view: { width: window.innerWidth, height: window.innerHeight }, align, rtl: rtl(anchor),
+        up: upward, beside, keepClear: keepClearSpots() });
       setPlace((now) => (now && now.left === next.left && now.top === next.top && now.up === next.up && now.room === next.room ? now : next));
     };
     put();
@@ -217,6 +254,32 @@ export function MenuList({ label, items, id, className, initial, onBack, onLeave
     if (sub !== null) return;
     own.current?.querySelectorAll<HTMLElement>(`:scope > li > :is(${ITEM_ROLES}), :scope > li > [role="group"] > li > :is(${ITEM_ROLES})`)[active]?.focus();
   }, [active, sub]);
+  // The page under an open menu holds still, as under the system's own menus: the wheel scrolls only the menu (a list
+  // taller than its room). A button's menu follows its button, so a page scrolled under it took the menu out of the
+  // window with keyboard focus on its item. A sub-menu is inside its menu: the menu's own hold is enough.
+  const top = !className.includes("el-menu--sub");
+  useEffect(() => {
+    if (!top) return;
+    const hold = (e: WheelEvent) => {
+      if (!own.current?.contains(e.target as Node)) e.preventDefault();
+    };
+    window.addEventListener("wheel", hold, { capture: true, passive: false });
+    return () => window.removeEventListener("wheel", hold, { capture: true });
+  }, [top]);
+  // Focus that lands outside the menu and what opened it closes the menu where it is (onAway).
+  const away = useRef(onAway);
+  away.current = onAway;
+  const closesAway = !!onAway;
+  useEffect(() => {
+    if (!closesAway) return;
+    const moved = (e: FocusEvent) => {
+      const to = e.target;
+      if (!(to instanceof Element) || own.current?.contains(to) || anchor?.contains(to)) return;
+      away.current?.(to);
+    };
+    document.addEventListener("focusin", moved);
+    return () => document.removeEventListener("focusin", moved);
+  }, [closesAway, anchor]);
 
   const openSub = (i: number) => {
     if (items[i]?.items?.length && !items[i].disabled) setSub(i);
@@ -362,7 +425,7 @@ function keyNames(shortcut: string): string {
  * A button that opens a list of actions (a project's menu, a recording's ⋮). The list is a menu: arrow keys, Home and
  * End move, Enter picks, Esc closes and gives focus back to the button; a press outside closes it.
  */
-export function Menu({ label, items: given, button, chip, header, align, up }: {
+export function Menu({ label, items: given, button, chip, header, align, up, beside }: {
   label: string;
   /** The items, or a function that makes them when the menu opens (a row's ⋮ in a long list). */
   items: readonly MenuItem[] | (() => readonly MenuItem[]);
@@ -376,6 +439,8 @@ export function Menu({ label, items: given, button, chip, header, align, up }: {
   align?: "start" | "end";
   /** Opens over the button whenever it fits there (the rail's avatar at the window's foot, UX-18). */
   up?: boolean;
+  /** A rail's menu: beside the rail when it fits whole neither under nor over its button (placeMenu). */
+  beside?: boolean;
 }) {
   const id = useId();
   // The items are made when the menu opens and kept while it is open.
@@ -428,8 +493,8 @@ export function Menu({ label, items: given, button, chip, header, align, up }: {
       )}
       {open && (
         <MenuList label={label} items={typeof given === "function" ? open.items : given} id={`${id}-menu`} className={chip ? "el-menu el-menu--start" : "el-menu el-menu--end"} initial={open.at}
-          anchor={root.current} align={align ?? (chip ? "start" : "end")} listRef={list} header={header} up={up}
-          onBack={close} onLeave={close} onPick={pick} />
+          anchor={root.current} align={align ?? (chip ? "start" : "end")} listRef={list} header={header} up={up} beside={beside}
+          onBack={close} onLeave={close} onPick={pick} onAway={() => setOpen(false)} />
       )}
     </div>
   );
@@ -483,7 +548,10 @@ export function ContextMenu({ label, items, at, onClose, title, wide = false, ab
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
   }, [onClose, opener]);
+  // Closed by its own keys or a pick: focus then goes back to the row, which is no focus going elsewhere.
+  const closed = useRef(false);
   const close = () => {
+    closed.current = true;
     onClose();
     back.current?.focus();
   };
@@ -491,7 +559,8 @@ export function ContextMenu({ label, items, at, onClose, title, wide = false, ab
     <Layer from={back.current}>
       <MenuList label={label} items={items} className={`el-menu el-menu--context${wide ? " el-menu--wide" : ""}`} initial={0} listRef={list} title={title}
         style={{ left: place.x, top: place.y }}
-        onBack={close} onLeave={close} onPick={(item) => { close(); item.onPick?.(); }} />
+        onBack={close} onLeave={close} onPick={(item) => { close(); item.onPick?.(); }}
+        onAway={(to) => { if (!closed.current && !opener?.current?.contains(to)) onClose(); }} />
     </Layer>
   );
 }

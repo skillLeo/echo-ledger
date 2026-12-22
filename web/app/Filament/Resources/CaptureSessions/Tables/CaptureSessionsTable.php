@@ -159,7 +159,7 @@ final class CaptureSessionsTable
             ->filtersTriggerAction(fn (Action $action, Table $table): Action => $action
                 ->icon(Heroicon::OutlinedAdjustmentsHorizontal)
                 ->extraAttributes(fn (): array => ['data-active-filters' => (string) $table->getActiveFiltersCount()])
-                ->label(fn (): string => __('Filters (:count active)', ['count' => $table->getActiveFiltersCount()])))
+                ->label(fn (): string => __('Filters, :count active', ['count' => $table->getActiveFiltersCount()])))
             // Live status: the list refreshes every few seconds while it shows a recording that is uploading or being
             // transcribed, and stops by itself once none is.
             // The new Library polls through its own quiet check instead (ListCaptureSessions::v2Poll): the list is drawn

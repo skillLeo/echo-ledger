@@ -12,7 +12,8 @@
 // width (never cut, never an ellipsis, never under another part; beside the ⌕ button it may wrap or take a line of its
 // own), the title row no wider than its room and on screen, every rail item to its last
 // (Account) inside the window, Settings and Account shown, no item only partly shown (the places that don't fit whole
-// are in ⋯ More, or in the avatar's menu when not even More fits; read from the menu), Activity's badge on Activity, More
+// are in ⋯ More, or in the avatar's menu when not even More fits; read from the menu; ⋯ More's menu and the avatar's in
+// the ui pictures whole in the window, nothing scrolled inside them), Activity's badge on Activity, More
 // or the avatar, the chip in the row unless at 100%, nothing of the page under the window's buttons. In the narrow row,
 // Search opens the field across it (the title stepping aside) with one focus ring, and Esc closes it back to Search. The
 // run fails on any of that.
@@ -83,6 +84,9 @@ async function open(width, zoom, lang, theme, { height = HEIGHT, platform = "mac
       const more = page.getByTestId("rail-more").getByRole("button");
       await ((await more.count()) ? more : page.locator('nav[data-nav="main"]').getByRole("button", { name: /^Account/ })).click();
       await page.getByRole("menu").locator('[role^="menuitem"]', { hasText: "Library" }).first().click();
+      // The menu opens beside the rail, over the page: the pointer leaves the window, or the picture shows the page
+      // under the item it clicked as hovered.
+      await page.mouse.move(-1, -1);
     }
     await rows.waitFor();
   }
@@ -96,6 +100,7 @@ async function open(width, zoom, lang, theme, { height = HEIGHT, platform = "mac
         const more = page.getByTestId("rail-more").getByRole("button");
         await ((await more.count()) ? more : page.locator('nav[data-nav="main"]').getByRole("button", { name: /^Account/ })).click();
         await page.getByRole("menu").locator('[role^="menuitem"]', { hasText: "Library" }).first().click();
+        await page.mouse.move(-1, -1);
       }
     }
     await view.click();
@@ -108,6 +113,15 @@ async function open(width, zoom, lang, theme, { height = HEIGHT, platform = "mac
 }
 
 const problems = [];
+/** A menu open in the window: whole in it, never past its edges, and nothing scrolled inside it (a problem, or null). */
+const menuWhole = async (menu) => {
+  const fit = await menu.evaluate((m) => {
+    const r = m.getBoundingClientRect();
+    return { left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), bottom: Math.round(r.bottom), scrolls: m.scrollHeight > m.clientHeight + 1, window: [innerWidth, innerHeight] };
+  });
+  const [w, h] = fit.window;
+  return fit.scrolls || fit.left < 0 || fit.top < 0 || fit.right > w || fit.bottom > h ? `not whole in the window (${JSON.stringify(fit)})` : null;
+};
 try {
   // A first load lets Vite settle its dependencies (it may reload the page once) before anything is measured.
   await (await open(1280, 100, "en", "light")).close();
@@ -248,6 +262,8 @@ try {
     let page = await open(1280, 125, "en", theme);
     await page.locator('nav[data-nav="main"]').getByRole("button", { name: /^Account/ }).click();
     await page.getByRole("menuitem", { name: "Zoom, 125%" }).waitFor();
+    const account = await menuWhole(page.getByRole("menu").filter({ has: page.getByRole("menuitem", { name: "Zoom, 125%" }) }));
+    if (account) problems.push(`ui-avatar-row-${theme}: the avatar's menu is ${account}`);
     await page.screenshot({ path: join(out, `ui-avatar-row-${theme}.png`) });
     await page.keyboard.press("Escape");
     await page.getByTestId("title-row").getByRole("button", { name: "Zoom, 125%" }).click();
@@ -272,6 +288,8 @@ try {
     page = await open(1280, 200, "en", theme);
     await page.getByTestId("rail-more").getByRole("button").click();
     await page.getByRole("menu", { name: "More places" }).waitFor();
+    const more = await menuWhole(page.getByRole("menu", { name: "More places" }));
+    if (more) problems.push(`ui-more-${theme}: ⋯ More's menu is ${more}`);
     await page.screenshot({ path: join(out, `ui-more-${theme}.png`) });
     console.log(`ui ${theme}: the avatar's row, the chip's menu, the bubble ("${bubble?.trim()}"), Settings › Appearance › Zoom, ⋯ More at 200%`);
     await page.close();

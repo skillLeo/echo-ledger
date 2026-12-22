@@ -550,7 +550,7 @@
         </div>
 
         {{-- A screen opened large, with the screens before and after it. --}}
-        <div class="el-shot" x-show="shot !== null" x-cloak role="dialog" aria-modal="true" aria-label="Screen" x-on:click.self="shot = null">
+        <div class="el-shot" x-show="shot !== null" x-cloak role="dialog" aria-modal="true" aria-label="Screen" x-trap.noscroll="shot !== null" x-on:click.self="shot = null">
             <template x-if="shot !== null && d.screens[shot]">
                 <figure class="el-shot-box">
                     <img :src="d.screens[shot].image" :alt="screenLabel(d.screens[shot]) + (d.screens[shot].description ? ': ' + d.screens[shot].description : '')">

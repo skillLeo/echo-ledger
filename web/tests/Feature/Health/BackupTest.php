@@ -183,6 +183,9 @@ describe('the recordings, off the server', function () {
         $source->put('client-files/7/f.elr', 'sealed-file');
         $source->put('payment-proofs/2026/12/p.elr', 'sealed-receipt');
         $source->put('avatars/9/3-128.elr', 'sealed-picture');
+        // The Call Assistant's saved documents (a CV) and a meeting prep's files are lasting user data too.
+        $source->put('assist-library/9/01KDOC.elr', 'sealed-cv');
+        $source->put('assist-prep/01KPREP/01KITEM.elr', 'sealed-prep-file');
         // Plaintext on its way in, or anything the app may write there one day: never off the server.
         $source->put('request-parts/01J/0.part', 'plaintext-audio-from-a-request-link');
         $source->put('parts/01K/0.part', 'plaintext-part');
@@ -194,7 +197,7 @@ describe('the recordings, off the server', function () {
 
         expect(Storage::disk('backup-target')->allFiles('recordings'))->toEqualCanonicalizing([
             'recordings/files/2026/12/a.elr', 'recordings/client-files/7/f.elr', 'recordings/payment-proofs/2026/12/p.elr',
-            'recordings/avatars/9/3-128.elr',
+            'recordings/avatars/9/3-128.elr', 'recordings/assist-library/9/01KDOC.elr', 'recordings/assist-prep/01KPREP/01KITEM.elr',
         ]);
     });
 

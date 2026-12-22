@@ -17,6 +17,7 @@ use App\Services\Assist\Http\Ai\ModelRequest;
 use App\Services\Assist\Http\Prompt\Prompt;
 use App\Services\Assist\Http\Prompt\PromptBuilder;
 use App\Services\Assist\Http\Prompt\Transcript;
+use App\Services\Usage\AiPause;
 use Illuminate\Cache\Lock;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -494,6 +495,15 @@ class SuggestionEngine
      */
     private function start(AssistSession $session, Origin $origin, EventStream $stream, float $t0, int $finals = 0, ?string $replaces = null, ?string $tailor = null, ?string $tier = null): void
     {
+        // Since launch (2.3): no new suggestion while the month's AI spend is at its stop (AiPause); one on its way
+        // finishes, and the call's captions go on.
+        if (AiPause::on()) {
+            if ($origin->explicit()) {
+                $stream->error('budget_exhausted', AiPause::SUGGESTIONS);
+            }
+
+            return;
+        }
         $mode = $this->modes->evaluate($session, $stream, 'request');
         if ($mode === 'captions_only') {
             if ($origin->explicit()) {
