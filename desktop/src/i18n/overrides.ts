@@ -31,5 +31,5 @@ export const DESKTOP_OVERRIDES: Readonly<Record<string, string>> = {
   "Report":
     "A verb here (the Live Assist card's Report: tell us about a bad answer, شکایت کریں), where the web's Report is a document (رپورٹ).",
   "Try:":
-    "Before a practice answer's tip here (یہ آزمائیں: End with the result in one sentence), where the web's report puts it before a better answer to say (یوں کہیں:).",
+    "A tip to try here (a practice answer's feedback: یہ آزمائیں), where the web's Try: is a phrasing to say (the report's better answer: یوں کہیں).",
 };

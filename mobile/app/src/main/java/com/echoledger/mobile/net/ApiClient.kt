@@ -1623,6 +1623,29 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         allowEmpty = true
     )
 
+    /**
+     * `DELETE /api/assist/preps/{id}`: the prep with its bubbles and their originals, at once. The person's project files
+     * and saved CVs stay, and sessions started from it keep their reports.
+     */
+    suspend fun assistPrepDelete(id: String) {
+        call(request("assist/preps/${segment(id)}").delete().build(), null as KSerializer<Unit>?, allowEmpty = true)
+    }
+
+    /**
+     * `POST /api/assist/preps/{id}/voice-words` multipart `{audio}` (1.10.2): spoken words for a field, `{"text"}`.
+     * Nothing is added to the prep and nothing is kept; it takes one of the month's voice notes.
+     */
+    suspend fun assistPrepVoiceWords(id: String, audio: java.io.File, mime: String): kotlinx.serialization.json.JsonElement? {
+        val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+            .addFormDataPart("audio", audio.name, audio.asRequestBody(mime.toMediaType()))
+            .build()
+        return call(
+            request("assist/preps/${segment(id)}/voice-words").post(body).build(),
+            kotlinx.serialization.json.JsonElement.serializer(),
+            allowEmpty = true
+        )
+    }
+
     /** `DELETE /api/assist/preps/{id}/items/{item}`, with its original. */
     suspend fun assistPrepItemDelete(id: String, item: String) {
         call(request("assist/preps/${segment(id)}/items/${segment(item)}").delete().build(), null as KSerializer<Unit>?, allowEmpty = true)
