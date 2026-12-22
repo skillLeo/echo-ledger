@@ -1,7 +1,8 @@
 {{--
     Moments (v2.0): the screens of the recording, as the desktop app's viewer. Each one with its moment, its
     description, the name the meeting folder gives its file, and what was said around it; Play from here goes to that
-    moment. A screen opens large, with previous and next (also the arrow keys) and Escape to close.
+    moment. A screen opens large, with previous and next (also the arrow keys) and Escape to close. While it is open
+    the focus stays in it and the page behind does not scroll; closing puts the focus back where it was.
 --}}
 @php
     $record = $getRecord();
@@ -49,7 +50,7 @@
         </ul>
 
         <template x-if="open !== null">
-            <div class="v2-viewer" role="dialog" aria-modal="true" x-bind:aria-label="items[open].label" x-on:click.self="open = null">
+            <div class="v2-viewer" role="dialog" aria-modal="true" x-bind:aria-label="items[open].label" x-trap.noscroll="open !== null" x-on:click.self="open = null">
                 <div class="v2-viewer-box">
                     <div class="v2-viewer-head">
                         <p class="v2-row-title" x-text="items[open].label"></p>
