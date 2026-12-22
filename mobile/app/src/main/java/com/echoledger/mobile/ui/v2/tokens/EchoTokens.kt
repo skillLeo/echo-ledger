@@ -86,8 +86,10 @@ object EchoTokens {
         val hudPressed = Color(0x24FFFFFF)
         val hudSelected = Color(0x3D3FB8AF)
         val hudAccent = Color(0xFF3FB8AF)
+        val hudOnAccent = Color(0xFF0B1F1E)
         val hudRecord = Color(0xFFF97066)
         val hudWarning = Color(0xFFFDB022)
+        val hudSuccess = Color(0xFF4ADE80)
         val hudDanger = Color(0xFFFF8A80)
     }
 
@@ -168,8 +170,10 @@ object EchoTokens {
         val hudPressed = Color(0x24FFFFFF)
         val hudSelected = Color(0x3D3FB8AF)
         val hudAccent = Color(0xFF3FB8AF)
+        val hudOnAccent = Color(0xFF0B1F1E)
         val hudRecord = Color(0xFFF97066)
         val hudWarning = Color(0xFFFDB022)
+        val hudSuccess = Color(0xFF4ADE80)
         val hudDanger = Color(0xFFFF8A80)
     }
 

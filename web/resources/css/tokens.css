@@ -406,8 +406,10 @@
   --el-role-hud-pressed: #FFFFFF24;
   --el-role-hud-selected: #3FB8AF3D;
   --el-role-hud-accent: #3FB8AF;
+  --el-role-hud-on-accent: #0B1F1E;
   --el-role-hud-record: #F97066;
   --el-role-hud-warning: #FDB022;
+  --el-role-hud-success: #4ADE80;
   --el-role-hud-danger: #FF8A80;
 }
 
@@ -489,8 +491,10 @@
     --el-role-hud-pressed: #FFFFFF24;
     --el-role-hud-selected: #3FB8AF3D;
     --el-role-hud-accent: #3FB8AF;
+    --el-role-hud-on-accent: #0B1F1E;
     --el-role-hud-record: #F97066;
     --el-role-hud-warning: #FDB022;
+    --el-role-hud-success: #4ADE80;
     --el-role-hud-danger: #FF8A80;
   }
 }
@@ -572,8 +576,10 @@
   --el-role-hud-pressed: #FFFFFF24;
   --el-role-hud-selected: #3FB8AF3D;
   --el-role-hud-accent: #3FB8AF;
+  --el-role-hud-on-accent: #0B1F1E;
   --el-role-hud-record: #F97066;
   --el-role-hud-warning: #FDB022;
+  --el-role-hud-success: #4ADE80;
   --el-role-hud-danger: #FF8A80;
 }
 
@@ -654,8 +660,10 @@
   --color-el-hud-pressed: var(--el-role-hud-pressed);
   --color-el-hud-selected: var(--el-role-hud-selected);
   --color-el-hud-accent: var(--el-role-hud-accent);
+  --color-el-hud-on-accent: var(--el-role-hud-on-accent);
   --color-el-hud-record: var(--el-role-hud-record);
   --color-el-hud-warning: var(--el-role-hud-warning);
+  --color-el-hud-success: var(--el-role-hud-success);
   --color-el-hud-danger: var(--el-role-hud-danger);
   --radius-el-sm: var(--el-radius-sm);
   --radius-el-md: var(--el-radius-md);
