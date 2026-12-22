@@ -505,6 +505,8 @@ const pages = {
     'settings-storage': { path: '/app/settings/storage' },
     'settings-shortcuts': { path: '/app/settings/shortcuts' },
     'settings-profile': { path: '/app/settings/profile' },
+    // The new frame's Account & plan: Profile, Plan & billing (the month's use, once), Sign-in & security on one page.
+    'settings-account': { path: '/app/settings/profile' },
     'settings-security': { path: '/app/settings/security' },
     'settings-activity': { path: '/app/settings/security/activity' },
     'settings-devices': { path: '/app/settings/devices' },

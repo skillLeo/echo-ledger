@@ -71,11 +71,15 @@ class Security extends Page implements HasTable
     public function table(Table $table): Table
     {
         return $table
+            // On a phone the day and the event's name take a second line (theme.css), so the table fits the screen.
+            ->extraAttributes(['class' => 'el-sign-in-activity'])
             ->query(fn (): Builder => AuditEvent::query()->where('user_id', auth()->id()))
             ->defaultSort('id', 'desc')
             ->columns([
-                // The day in the reader's order: "Dec 22, 2026 · 3:32 PM", "22 دسمبر 2026 · 3:32 شام".
-                TextColumn::make('created_at')->label(__('When'))->dateTime(fn (): string => ConsoleDates::urdu() ? 'j F Y · g:i A' : 'M j, Y · g:i A'),
+                // The day in the reader's order: "Dec 22, 2026 · 3:32 PM", "22 دسمبر 2026 · 3:32 شام". On a phone it may take
+                // a second line, only after the dot: the day and the time each stay whole (no-break spaces).
+                TextColumn::make('created_at')->label(__('When'))->wrap()
+                    ->dateTime(fn (): string => str_replace(' ', "\u{00A0}", ConsoleDates::urdu() ? 'j F Y' : 'M j, Y').' · '.str_replace(' ', "\u{00A0}", 'g:i A')),
                 TextColumn::make('event')->label(__('Event'))->badge()->formatStateUsing(fn (string $state): string => __(AuditLog::label($state)))
                     ->color(fn (string $state): string => match ($state) {
                         'login_failed', 'session_deleted', 'device_revoked', 'mfa_disabled', 'passkey_removed', 'connector_token_reused' => 'danger',
@@ -114,9 +118,24 @@ class Security extends Page implements HasTable
     }
 
     /**
+     * Lines the log writes in other words than the event's name, by how they start: only what follows is shown
+     * ("Work laptop (Windows) with a password" of "Signed in on Work laptop (Windows) with a password", under Device
+     * signed in).
+     */
+    private const LEADS = [
+        'device_signed_in' => ['Signed in on '],
+        'login_failed' => ['App sign-in failed for ', 'Google sign-in not confirmed for '],
+        'transcript_exported' => ['Transcript exported as '],
+        'upgrade_requested' => ['Asked for the '],
+        'upgrade_paid' => ['Receipt sent for '],
+        'upgrade_receipt_requested' => ['New receipt asked for '],
+    ];
+
+    /**
      * What an event's line says beyond its name: "Galaxy S25 Ultra" of "Device signed in with a code: Galaxy S25 Ultra",
-     * "Acme kickoff" of "Share link made for Acme kickoff"; nothing when the line is the name ("Signed in"). A line in
-     * other words (a connected app's call) is shown whole.
+     * "Acme kickoff" of "Share link made for Acme kickoff", "PDF" of "Transcript exported as pdf" (LEADS); nothing when
+     * the line is the name ("Signed in"). A line in other words with nothing to take off (a connected app's call) is
+     * shown whole.
      */
     public static function details(AuditEvent $event): ?string
     {
@@ -125,9 +144,12 @@ class Security extends Page implements HasTable
         if ($summary === '' || $summary === $name) {
             return null;
         }
-        foreach ([': ', ' for ', ' to '] as $join) {
-            if ($name !== null && str_starts_with($summary, $name.$join) && trim(substr($summary, strlen($name.$join))) !== '') {
-                return trim(substr($summary, strlen($name.$join)));
+        $leads = [...($name !== null ? [$name.': ', $name.' for ', $name.' to '] : []), ...(self::LEADS[$event->event] ?? [])];
+        foreach ($leads as $lead) {
+            $rest = str_starts_with($summary, $lead) ? trim(substr($summary, strlen($lead))) : '';
+            if ($rest !== '') {
+                // A file's format as the export menu writes it: PDF, not pdf.
+                return $event->event === 'transcript_exported' && preg_match('/^[a-z]{2,4}$/', $rest) === 1 ? Str::upper($rest) : $rest;
             }
         }
 
