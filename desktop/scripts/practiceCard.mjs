@@ -26,8 +26,8 @@ const STATES = {
   question: { words: ["The interviewer asks:", "Words to use"], buttons: ["Repeat", "Explain in Urdu", "Show more", "Say it in Urdu first", "I'm done"], press: ["Explain in Urdu", "Show a hint"] },
   listening: { words: ["Listening. Answer when you're ready.", "It's fine to pause. You can say “Let me think for a second.”"], buttons: ["Show a hint", "I'm done"], wait: 3_400 },
   feedback: { words: ["Good:", "Try:", "Pace: calm", "English:", "A better answer"], buttons: ["Try again", "Next question", "Hide the better answer"], press: ["Show a better answer"] },
-  end: { words: ["Practice done", "What went well", "Practice these again"], buttons: ["Practice these :count again", "Start the call", "Done"] },
-  stopped: { words: ["Practice stopped", "This month's Practice time is used up. It starts again next month.", "What went well"], buttons: ["Start the call", "Done"], absent: ["Practice again", "Practice these :count again"] },
+  end: { words: ["Practice done", "What went well", "Practice these again"], buttons: ["Practice these :count again", "Start the call", "Close"] },
+  stopped: { words: ["Practice stopped", "This month's Practice time is used up. It starts again next month.", "What went well"], buttons: ["Start the call", "Close"], absent: ["Practice again", "Practice these :count again"] },
 };
 const ONLY = process.env.ONLY ? process.env.ONLY.split(",") : null;
 

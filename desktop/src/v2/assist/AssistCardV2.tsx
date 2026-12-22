@@ -332,8 +332,8 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
         <Button size="sm" variant="quiet" icon={minimised ? Icons.ChevronDownIcon : Icons.MinusIcon} aria-expanded={!minimised}
           aria-label={minimised ? t("Show the whole card") : t("Minimize the card")} title={minimised ? t("Show the whole card") : t("Minimize the card")}
           onClick={() => setMinimised((m) => !m)} />
-        <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={state.practice ? t("End practice") : t("Hide the card")}
-          title={state.practice ? t("End practice") : undefined} onClick={actions.onHide} />
+        <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={done ? t("Close") : state.practice ? t("End practice") : t("Hide the card")}
+          title={done ? t("Close") : state.practice ? t("End practice") : undefined} onClick={actions.onHide} />
       </div>
       {menu && (
         <div ref={menuEl} className="el-assist__menu el-assist__menu--v2" role="menu" aria-label={t("More")} onKeyDown={arrows}>

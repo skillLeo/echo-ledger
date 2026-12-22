@@ -1237,8 +1237,9 @@ describe("practice on the card (V23-08)", () => {
     expect(screen.queryByRole("button", { name: /^Mode:/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Hints:/ })).toBeNull();
     expect(screen.queryByRole("progressbar")).toBeNull();
-    // Its × (End practice) and Minimize stay where they were.
-    expect(screen.getByRole("button", { name: "End practice" })).toBeInTheDocument();
+    // Its × and Minimize stay where they were; at the end the × says Close, the same word as the button under it.
+    expect(screen.queryByRole("button", { name: "End practice" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(2);
   });
 
   it("before question 1 it says it is coming; a call's card has no practice area", () => {

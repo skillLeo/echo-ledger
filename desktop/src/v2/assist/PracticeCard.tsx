@@ -286,7 +286,7 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
           <Button size="sm" disabled={armed} onClick={() => void actions.onStartCall!().then((ok) => ok && setArmed(true))}>{t("Start the call")}</Button>
         )}
         {/* With the others, never alone at the far edge. */}
-        <Button size="sm" variant="quiet" onClick={actions.onHide}>{t("Done")}</Button>
+        <Button size="sm" variant="quiet" onClick={actions.onHide}>{t("Close")}</Button>
       </div>
     );
   } else if (!q && !state.connected) {
@@ -455,7 +455,9 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
           <span className="el-caption el-practice__count">{t("Question :index of :total", { index: q.index, total: q.total })}</span>
         )}
         <span className="el-assist__privacy">{badge}</span>
-        <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("End practice")} title={t("End practice")} onClick={actions.onHide} />
+        {/* Running, the × ends the practice; at its end it closes the window, the same word as the button under it. */}
+        <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={state.practiceDone ? t("Close") : t("End practice")}
+          title={state.practiceDone ? t("Close") : t("End practice")} onClick={actions.onHide} />
       </div>
       {/* Scrolled, a hairline under the bar, and over the buttons while more is below: a line cut there reads as scrolled. */}
       <div ref={scroll} className={["el-assist__scroll", edges.above && "el-practice__scroll--above", edges.below && "el-practice__scroll--below"].filter(Boolean).join(" ")}>{body}</div>

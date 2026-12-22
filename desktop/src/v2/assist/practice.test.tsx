@@ -16,6 +16,9 @@ import { setNewNames } from "../../i18n/names";
 import ur from "../../i18n/ur.json";
 import AssistApp, { reduce } from "./AssistApp";
 
+/** The practice window's foot: its buttons under the end. */
+const foot = () => document.querySelector(".el-practice__foot") as HTMLElement;
+
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
@@ -423,7 +426,7 @@ describe("the practice card", () => {
     expect(done).toHaveTextContent("2 questions");
     expect(done).toHaveTextContent("A warm start.");
     expect(screen.queryByRole("button", { name: /^Practice/ })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(within(foot()).getByRole("button", { name: "Close" }));
     expect(a.onHide).toHaveBeenCalledTimes(1);
     rerender(<PracticeCard state={play([{ type: "ended", reason: "practice_parked", message: null }], asked)} muted={false} actions={a} />);
     expect(screen.getByTestId("practice-stopped")).toHaveTextContent("This practice has ended. You can start a new one.");
@@ -456,8 +459,12 @@ describe("the practice card", () => {
     expect(a.onStartCall).toHaveBeenCalledTimes(1);
     expect(await screen.findByText("Call Assistant will start when your call starts.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start the call" })).toBeDisabled();
-    expect(a.onHide, "the card stays until Done").not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(a.onHide, "the card stays until Close").not.toHaveBeenCalled();
+    // One word for leaving the end, under it and on the ×: Close (End practice is for a practice still running).
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "End practice" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(2);
+    fireEvent.click(within(foot()).getByRole("button", { name: "Close" }));
     expect(a.onHide).toHaveBeenCalledTimes(1);
     // This practice's rate is kept for the next one's "last time".
     expect(JSON.parse(localStorage.getItem("echoledger-practice-fillers")!)).toEqual({ pr1: 10 });
