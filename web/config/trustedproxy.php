@@ -10,9 +10,9 @@ declare(strict_types=1);
 | HTTPS check. From Cloudflare the address is its CF-Connecting-IP alone, never the rest of X-Forwarded-For: a
 | Cloudflare Worker's request carries a chain its sender wrote, with a Cloudflare address on the right. Set it when the
 | site moves behind Cloudflare, together with Authenticated Origin Pulls (or a firewall that lets only this site's
-| Cloudflare in): other Cloudflare customers' Workers send from the same ranges. It may also list addresses or ranges,
-| comma-separated (for example a load balancer). Every address ("*", REMOTE_ADDR) is refused: anyone could then pick
-| the address the limits see.
+| Cloudflare in): other Cloudflare customers' Workers send from the same ranges, and with it every other entry is
+| ignored. Without Cloudflare it may list addresses or ranges, comma-separated (for example a load balancer). Every
+| address ("*", REMOTE_ADDR) is refused: anyone could then pick the address the limits see.
 */
 
 $cloudflare = [
@@ -23,19 +23,14 @@ $cloudflare = [
     '2c0f:f248::/32',
 ];
 
-$proxies = [];
-$behindCloudflare = false;
-foreach (array_map(trim(...), explode(',', (string) env('TRUSTED_PROXIES', ''))) as $proxy) {
-    if ($proxy === '' || str_contains($proxy, '*') || strcasecmp($proxy, 'REMOTE_ADDR') === 0) {
-        continue;
-    }
-    $isCloudflare = strcasecmp($proxy, 'cloudflare') === 0;
-    $behindCloudflare = $behindCloudflare || $isCloudflare;
-    array_push($proxies, ...($isCloudflare ? $cloudflare : [$proxy]));
-}
+$listed = array_values(array_filter(array_map(trim(...), explode(',', (string) env('TRUSTED_PROXIES', ''))),
+    fn (string $proxy): bool => $proxy !== '' && ! str_contains($proxy, '*') && strcasecmp($proxy, 'REMOTE_ADDR') !== 0));
+// "cloudflare" stands alone: a proxy in front of the app behind Cloudflare would hand on a chain only Cloudflare's own
+// CF-Connecting-IP can be taken from, so with it every other entry is ignored.
+$behindCloudflare = in_array('cloudflare', array_map(strtolower(...), $listed), true);
 
 return [
-    'proxies' => array_values(array_unique($proxies)),
+    'proxies' => $behindCloudflare ? $cloudflare : array_values(array_unique($listed)),
     // From these the visitor's address is CF-Connecting-IP alone (App\Http\Middleware\CloudflareClientAddress).
     'cloudflare' => $behindCloudflare ? $cloudflare : [],
 ];

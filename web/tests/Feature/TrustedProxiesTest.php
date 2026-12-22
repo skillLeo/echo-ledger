@@ -58,6 +58,12 @@ it('takes the address from Cloudflare\'s CF-Connecting-IP alone, never the chain
         ->and(seenFrom('198.51.100.20', ['CF-Connecting-IP' => '203.0.113.7'])['ip'])->toBe('198.51.100.20');
 });
 
+it('ignores a proxy listed beside cloudflare, so a chain through it is never believed', function () {
+    config(['trustedproxy' => trustedProxyConfigFrom('cloudflare, 10.0.0.1')]);
+
+    expect(seenFrom('10.0.0.1', ['CF-Connecting-IP' => '198.51.100.9', 'X-Forwarded-For' => '203.0.113.7, 2a06:98c0:3600::103'])['ip'])->toBe('10.0.0.1');
+});
+
 it('ignores the forwarding headers from any other address', function () {
     expect(seenFrom('198.51.100.20', ['X-Forwarded-For' => '203.0.113.7', 'X-Forwarded-Proto' => 'https']))->toMatchArray(['ip' => '198.51.100.20', 'secure' => false])
         ->and(seenFrom('198.51.100.20'))->toMatchArray(['ip' => '198.51.100.20', 'secure' => false]);
@@ -78,7 +84,8 @@ it('takes Cloudflare\'s ranges or a list from TRUSTED_PROXIES, but never every a
     expect(trustedProxiesFrom('cloudflare'))->toContain('173.245.48.0/20', '2606:4700::/32')
         ->and(trustedProxiesFrom('10.0.0.0/8, 192.168.1.5'))->toBe(['10.0.0.0/8', '192.168.1.5'])
         ->and(trustedProxyConfigFrom('10.0.0.0/8')['cloudflare'])->toBe([])
-        ->and(trustedProxiesFrom('Cloudflare, 10.0.0.1'))->toContain('104.16.0.0/13', '10.0.0.1')
+        // Cloudflare stands alone: the address then comes only from CF-Connecting-IP, so nothing may sit in between.
+        ->and(trustedProxiesFrom('Cloudflare, 10.0.0.1'))->toBe(trustedProxiesFrom('cloudflare'))->not->toContain('10.0.0.1')
         ->and(trustedProxiesFrom('*'))->toBe([])
         ->and(trustedProxiesFrom('**, REMOTE_ADDR'))->toBe([]);
 });
