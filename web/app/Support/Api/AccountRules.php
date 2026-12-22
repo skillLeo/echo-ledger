@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support\Api;
 
+use Illuminate\Contracts\Validation\UncompromisedVerifier;
 use Illuminate\Validation\Rules\Password;
 
 /**
@@ -17,6 +18,9 @@ final class AccountRules
 
     /** Longer passwords are refused before they are hashed. */
     public const PASSWORD_MAX = 4096;
+
+    /** `password_compromised`'s words; the console says the same with the field's name (lang/en/validation.php). */
+    public const LEAKED = 'This password has appeared in a data leak. Choose a different one.';
 
     /**
      * `password_rules` of GET /api/auth/options: what the apps check before sending (the server still decides).
@@ -53,6 +57,13 @@ final class AccountRules
         }
         if ($rules['numbers'] && preg_match('/\pN/u', $password) !== 1) {
             $problems[] = ['needs_numbers', 'Use at least one number.'];
+        }
+        // Since 2.0.0-bg, last and only for an otherwise good password: one known from a data leak (Password::defaults(),
+        // the same check as the console; a slow or missing answer lets it through).
+        $applied = Password::default()->appliedRules();
+        if ($problems === [] && $applied['uncompromised']
+            && ! app(UncompromisedVerifier::class)->verify(['value' => $password, 'threshold' => (int) $applied['compromisedThreshold']])) {
+            $problems[] = ['password_compromised', self::LEAKED];
         }
 
         return $problems;

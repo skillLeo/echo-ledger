@@ -79,9 +79,11 @@ use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Contracts\Validation\UncompromisedVerifier;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Foundation\Console\AboutCommand;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Mail\MailManager;
@@ -101,6 +103,7 @@ use Illuminate\Support\HtmlString;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Illuminate\Translation\Translator;
+use Illuminate\Validation\NotPwnedVerifier;
 use Illuminate\Validation\Rules\Password;
 use League\Flysystem\Filesystem;
 use RuntimeException;
@@ -108,6 +111,9 @@ use Throwable;
 
 class AppServiceProvider extends ServiceProvider
 {
+    /** Seconds the leaked-password check waits for Have I Been Pwned before it lets the password through. */
+    public const PASSWORD_LEAK_TIMEOUT = 3;
+
     public function register(): void
     {
         // Since v1.9 (L0) the product's name has one place (config/echoledger.php `brand`): what reads `app.name` (Laravel
@@ -121,6 +127,10 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(FilamentNotification::class, Notice::class);
         // Since 2.0.0-l: "Block" in the notice of an email change also ends a change asked for in an app (EmailChange).
         $this->app->bind(BlockEmailChangeVerificationRequest::class, BlockEmailChangeRequest::class);
+        // The leaked-password check (Password::defaults() below) waits at most PASSWORD_LEAK_TIMEOUT seconds, then lets the
+        // password through: a slow or missing answer never stops someone setting one (the verifier lets it through on an
+        // error). Laravel's own waits 30 seconds.
+        $this->app->extend(UncompromisedVerifier::class, fn (): NotPwnedVerifier => new NotPwnedVerifier($this->app->make(HttpFactory::class), self::PASSWORD_LEAK_TIMEOUT));
         // Since the security review of 2.0.0-l: a change confirmed by the console's link tells the old address too.
         $this->app->bind(EmailChangeVerificationRequest::class, ConfirmEmailChangeRequest::class);
         // PIN-01: the console's own pin as an icon by name (`el-pin`), for what takes only a name (an empty table's
@@ -292,10 +302,11 @@ class AppServiceProvider extends ServiceProvider
         // Times are stored in UTC and shown in the zone chosen under Settings (read lazily: no query at boot).
         FilamentTimezone::set(fn (): string => app(SettingsRepository::class)->displayTimezone());
 
-        // Console passwords: 12 characters with letters and numbers (sign-up, profile and reset all validate with
-        // Password::default(); `echoledger:make-admin` keeps its 12-character minimum). No "uncompromised" check:
-        // it would send part of each password's hash to a third party.
-        Password::defaults(static fn (): Password => Password::min(12)->letters()->numbers());
+        // Console passwords: 12 characters with letters and numbers, and not one known from a data leak (Settings, the
+        // reset page and the apps' PUT /api/account/password all validate with Password::default();
+        // `echoledger:make-admin` keeps its 12-character minimum). The leak check sends only the first 5 characters of
+        // the password's SHA-1 hash to Have I Been Pwned (k-anonymity) and compares the rest here.
+        Password::defaults(static fn (): Password => Password::min(12)->letters()->numbers()->uncompromised());
 
         // Short, stable morph names: tokens and Livewire payloads never carry PHP class names.
         Relation::enforceMorphMap([
