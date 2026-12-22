@@ -1,5 +1,6 @@
 package com.echoledger.mobile.ui.v2.assistant
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -12,18 +13,24 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.echoledger.mobile.assist.PracticeEvent
+import com.echoledger.mobile.share.ShareChooserBody
+import com.echoledger.mobile.share.ShareStep
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
@@ -67,7 +74,12 @@ class AssistantScreenTest : ScreenTest() {
         override fun everyCall(on: Boolean) {
             everyCall += on
         }
+        override fun delete(prep: Prep) {
+            deleted += prep.id
+        }
     }
+
+    private val deleted = mutableListOf<String>()
 
     private val everyCall = mutableListOf<Boolean>()
 
@@ -100,6 +112,79 @@ class AssistantScreenTest : ScreenTest() {
         compose.onNodeWithTag("$CONTINUE_TAG-d1").performClick()
         assertEquals("Start only on the armed one", listOf("a1"), startedPreps)
         assertEquals("Continue opens the others", listOf("s1", "d1"), opened)
+    }
+
+    @Test
+    fun eachComingUpRowHasDeleteThatAsksFirstAndPastSessionsHaveNone() {
+        val armed = Prep("a1", meetingType = "interview", title = "Acme interview", status = "armed")
+        val draft = Prep("d1", meetingType = "existing_client", title = "Draft", status = "draft")
+        val done = Prep("x1", meetingType = "general", title = "Supplier call", status = "done")
+        v2 { AssistantHub(HubUi(comingUp = listOf(armed, draft), past = listOf(done)), hubActions) }
+        compose.onNodeWithTag("$SESSION_DELETE_TAG-x1").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Delete Acme interview").assertExists()
+
+        compose.onNodeWithTag("$SESSION_DELETE_TAG-d1").performClick()
+        compose.onNodeWithText("Delete this session?").assertExists()
+        compose.onNodeWithText(
+            "Its notes, files and voice notes are deleted. Your project files and saved CVs stay. Sessions started from it keep their reports."
+        ).assertExists()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Delete this session?").assertDoesNotExist()
+        assertEquals("nothing without a yes", emptyList<String>(), deleted)
+
+        compose.onNodeWithTag("$SESSION_DELETE_TAG-a1").performClick()
+        compose.onNodeWithTag(DELETE_CONFIRM_TAG).performClick()
+        assertEquals(listOf("a1"), deleted)
+        compose.onNodeWithText("Delete this session?").assertDoesNotExist()
+    }
+
+    @Test
+    fun whileADeleteIsUnderWayNoOtherRowCanBeDeleted() {
+        val one = Prep("d1", meetingType = "existing_client", title = "One", status = "draft")
+        val two = Prep("d2", meetingType = "existing_client", title = "Two", status = "draft")
+        v2 { AssistantHub(HubUi(comingUp = listOf(one, two), past = emptyList(), deleting = "d1"), hubActions) }
+        compose.onNodeWithTag("$SESSION_DELETE_TAG-d1").assertIsNotEnabled()
+        compose.onNodeWithTag("$SESSION_DELETE_TAG-d2").assertIsNotEnabled()
+    }
+
+    @Test
+    fun anUntitledDraftIsNamedByItsKindAndSaysItsFirstFileElseWhenItWasSaved() {
+        val withFile = Prep(
+            "u1",
+            meetingType = "interview",
+            status = "draft",
+            items = listOf(PrepItem("i1", "job", "file", name = "Job ad.pdf"))
+        )
+        val saved = Prep("u2", meetingType = "existing_client", status = "draft", goals = "Ship it", updatedAt = "2026-12-20T09:30:00Z")
+        v2 { AssistantHub(HubUi(comingUp = listOf(withFile, saved), past = emptyList()), hubActions) }
+        compose.onNodeWithTag("$SESSION_TAG-u1").assert(hasText("Job interview")).assert(hasText("Job ad.pdf", substring = true))
+        // The day keeps its own direction inside the line (isolated), so the two are looked for apart.
+        compose.onNodeWithTag("$SESSION_TAG-u2")
+            .assert(hasText("Client or boss meeting"))
+            .assert(hasText("Saved", substring = true))
+            .assert(hasText("20 Dec", substring = true))
+    }
+
+    @Test
+    fun theShareSheetNamesAnUntitledDraftAsComingUpDoes() {
+        val withFile = Prep(
+            "u1",
+            meetingType = "interview",
+            status = "draft",
+            items = listOf(PrepItem("i1", "job", "file", name = "Job ad.pdf"))
+        )
+        v2 {
+            Column {
+                ShareChooserBody(
+                    ShareStep.Choose(listOf(withFile)),
+                    onChoose = {},
+                    onPart = { _, _ -> },
+                    onDone = {}
+                )
+            }
+        }
+        compose.onNodeWithText("Job interview").assertExists()
+        compose.onNodeWithText("Job ad.pdf", substring = true).assertExists()
     }
 
     @Test
@@ -271,6 +356,84 @@ class AssistantScreenTest : ScreenTest() {
         compose.onNodeWithTag(TELL_TAG).performScrollTo()
         compose.onNodeWithText("Press Get ready again.").assertExists()
         compose.onNodeWithText("Get ready again").assertExists()
+    }
+
+    private fun quickPage(voiceWords: Boolean?, data: FakeGetReady = FakeGetReady()): PrepSession {
+        val context = app.applicationContext
+        val prep = Prep(
+            "p1",
+            meetingType = "interview",
+            items = listOf(PrepItem("i1", "job", "text", text = "Designer", position = 0)),
+            build = PrepBuild(
+                status = "stale",
+                tier = "standard",
+                correctionsLeft = 3,
+                result = PrepResult(
+                    summary = "A designer role.",
+                    missingInfo = listOf(PrepResult.MissingInfo("notice", "What is your notice period?"))
+                )
+            ),
+            limits = PrepLimits(voiceNotes = 2, voiceWords = voiceWords)
+        )
+        data.preps[prep.id] = prep
+        return PrepSession(
+            CallKind.Interview,
+            prep,
+            data,
+            scope,
+            context.resources,
+            AssistantPrefs(context.getSharedPreferences("assistant-screen-test", 0)),
+            VoiceNote(File(context.cacheDir, "screen-notes"), FakeRecorder()),
+            null,
+            tiersOn = false
+        )
+    }
+
+    private fun showPage(session: PrepSession) {
+        val host = object : PrepHost {
+            override fun back() = Unit
+            override fun start(endOther: Boolean) = Unit
+            override fun practise(question: Int?) = Unit
+            override fun speak(key: String) = session.startVoice("extra", quick = key)
+            override fun pickTime() = Unit
+            override fun copyConsent() = Unit
+            override fun replace() = Unit
+        }
+        v2 {
+            val page by session.page.collectAsState()
+            PrepScreen(page, session, boxActions, host)
+        }
+    }
+
+    @Test
+    fun aQuickQuestionHasNoMicrophoneUnlessTheServerReadsSpokenWords() {
+        showPage(quickPage(voiceWords = null))
+        compose.onNodeWithTag(QUICK_TAG).performScrollTo()
+        compose.onNodeWithTag("$QUICK_MIC_TAG-notice").assertDoesNotExist()
+        compose.onAllNodesWithContentDescription("Answer by speaking", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun whileAQuickAnswerRecordsOrIsReadEditPrepAndGetReadyAgainWait() {
+        val data = FakeGetReady()
+        val session = quickPage(voiceWords = true, data)
+        showPage(session)
+        compose.onNodeWithTag(QUICK_TAG).performScrollTo()
+        compose.onNodeWithContentDescription("Answer by speaking: What is your notice period?").performClick()
+        compose.onNodeWithTag(EDIT_PREP_TAG).assertIsNotEnabled()
+        compose.onNodeWithTag(GET_READY_AGAIN_TAG).assertIsNotEnabled()
+
+        data.hold = kotlinx.coroutines.CompletableDeferred()
+        compose.onNodeWithContentDescription("Stop recording").performClick()
+        compose.onNodeWithText("Reading your answer…").assertExists()
+        compose.onNodeWithTag(EDIT_PREP_TAG).assertIsNotEnabled()
+        data.hold!!.complete(Unit)
+        compose.waitForIdle()
+        compose.onNodeWithText("Reading your answer…").assertDoesNotExist()
+        compose.onNodeWithText("Two weeks").assertExists()
+        compose.onNodeWithTag(EDIT_PREP_TAG).assertIsEnabled()
+        compose.onNodeWithTag(GET_READY_AGAIN_TAG).assertIsEnabled()
+        assertTrue("words only: no voice note", data.calls.none { it.startsWith("voice") })
     }
 
     @Test

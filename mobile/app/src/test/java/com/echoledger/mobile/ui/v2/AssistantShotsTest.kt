@@ -1,9 +1,11 @@
 package com.echoledger.mobile.ui.v2
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -15,6 +17,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -52,10 +55,12 @@ import com.echoledger.mobile.ui.v2.assistant.PrepResult
 import com.echoledger.mobile.ui.v2.assistant.PrepScreen
 import com.echoledger.mobile.ui.v2.assistant.PrepSession
 import com.echoledger.mobile.ui.v2.assistant.VoiceNote
+import com.echoledger.mobile.ui.v2.components.EchoDialogContent
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
+import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -184,6 +189,13 @@ class AssistantShotsTest : ScreenTest() {
             meetingType = "new_client",
             title = if (urdu) "نیا کلائنٹ: بیکری" else "New client: the bakery",
             status = "draft"
+        ),
+        // An untitled draft: named by its kind, its first file says which one it is.
+        Prep(
+            "p4",
+            meetingType = "interview",
+            status = "draft",
+            items = listOf(PrepItem("i1", "job", "file", name = if (urdu) "ملازمت کا اشتہار.pdf" else "Job ad.pdf"))
         )
     )
 
@@ -216,6 +228,29 @@ class AssistantShotsTest : ScreenTest() {
 
     @Test
     fun hub() = shots("hub") { BusyHub() }
+
+    /** Coming up's Delete asks first: the question over the hub. */
+    @Test
+    fun hubDelete() = shots("hub-delete") {
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) { BusyHub() }
+            Box(
+                Modifier.fillMaxSize().background(if (dark) EchoTokens.Dark.scrimDefault else EchoTokens.Light.scrimDefault),
+                contentAlignment = Alignment.Center
+            ) {
+                EchoDialogContent(
+                    stringResource(R.string.ca_delete_session_title),
+                    stringResource(R.string.ca_delete_session_body),
+                    stringResource(R.string.ca_delete),
+                    {},
+                    stringResource(R.string.ca_cancel),
+                    {},
+                    destructive = true,
+                    modifier = Modifier.padding(horizontal = EchoTokens.Space.s24)
+                )
+            }
+        }
+    }
 
     @Test
     fun hubFirstVisit() = shots("hub-first") { Hub(HubUi(free = true, howSeen = false, comingUp = emptyList(), past = emptyList())) }
@@ -344,7 +379,9 @@ class AssistantShotsTest : ScreenTest() {
 
     // ---- Here's what I understood -----------------------------------------------------------------------------------
 
+    // The server reads a spoken answer and keeps nothing: the quick question has its microphone.
     private fun understood(urdu: Boolean): Prep = interview(urdu).copy(
+        limits = PrepLimits(voiceWords = true),
         build = PrepBuild(
             status = "ready",
             tier = "standard",

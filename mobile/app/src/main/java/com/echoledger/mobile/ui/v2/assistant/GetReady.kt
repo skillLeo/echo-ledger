@@ -44,6 +44,12 @@ interface GetReady {
 
     suspend fun deleteItem(id: String, item: String)
 
+    /** The prep goes (its notes, files and voice notes); the person's project files and saved CVs stay. */
+    suspend fun delete(id: String)
+
+    /** Spoken words for a field (`voice-words`): nothing is added to the prep or kept; empty when nothing was heard. */
+    suspend fun voiceWords(id: String, audio: File): String
+
     suspend fun prepare(id: String, tier: String?)
 
     suspend fun correct(id: String, text: String)
@@ -104,6 +110,11 @@ class ApiGetReady(private val client: suspend () -> ApiClient?) : GetReady {
     )
 
     override suspend fun deleteItem(id: String, item: String) = api().assistPrepItemDelete(id, item)
+
+    override suspend fun delete(id: String) = api().assistPrepDelete(id)
+
+    override suspend fun voiceWords(id: String, audio: File): String =
+        api().assistPrepVoiceWords(id, audio, VoiceNote.MIME).unwrapped()?.text("text")?.trim().orEmpty()
 
     override suspend fun prepare(id: String, tier: String?) = api().assistPrepPrepare(id, tier)
 

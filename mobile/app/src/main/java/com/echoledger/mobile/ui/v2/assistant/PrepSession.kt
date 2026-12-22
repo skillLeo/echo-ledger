@@ -62,10 +62,15 @@ data class PrepPage(
     val perBox: Long? = null,
     /** A quick question answered by voice: its words, for its field. */
     val spoken: Map<String, String> = emptyMap(),
+    /** The quick question whose spoken answer the server is reading now. */
+    val hearing: String? = null,
     /** When this page last asked Get ready (for its progress line). */
     val buildAskedMs: Long? = null
 ) {
     val items: List<PrepItem> get() = prep?.items.orEmpty()
+
+    /** A quick question's answer records or is being read: the page stays where it is meanwhile. */
+    val held: Boolean get() = recording?.quick != null || hearing != null
 
     override fun toString(): String = "PrepPage($kind, $prep, $view, busy $busy, ${errors.keys})"
 }
@@ -423,14 +428,19 @@ class PrepSession(
     /** Why another voice note is refused now, or null. */
     fun voiceFull(): String? = PrepRules.voiceFull(res, state.value.items, limits)
 
+    /** The quick questions take a spoken answer: the server reads its words and keeps nothing (`voice_words`). */
+    fun quickVoice(): Boolean = PrepRules.quickVoiceOn(limits)
+
     /**
      * Starts a voice note for [section] ([quick]: the quick question it answers). The prep is made first, so the note
      * has somewhere to go; at the plan's longest it is sent by itself.
      */
     fun startVoice(section: String, quick: String? = null) {
         val key = if (quick != null) RESULT else section
-        if (state.value.recording != null) return
-        voiceFull()?.let { return error(key, it) }
+        if (state.value.recording != null || state.value.hearing != null) return
+        // A quick answer is only words for its field (no voice note), and only from a server that reads them so.
+        if (quick != null && !quickVoice()) return
+        if (quick == null) voiceFull()?.let { return error(key, it) }
         if (!voice.start(limits?.voiceSeconds) { scope.launch { sendVoice() } }) {
             return error(key, res.getString(R.string.ca_voice_no_mic))
         }
@@ -445,18 +455,43 @@ class PrepSession(
         val rec = state.value.recording ?: return
         state.update { it.copy(recording = null) }
         val note: File = voice.finish() ?: return
-        val key = if (rec.quick != null) RESULT else rec.section
+        if (rec.quick != null) return hear(rec.quick, note)
+        val key = rec.section
         // Started whatever happens next, so the note is always deleted.
         scope.launch(start = CoroutineStart.ATOMIC) {
             try {
                 step(key) {
                     val item = VoiceNote.send(note) { data.addVoice(ensure().id, rec.section, it) }
                     putItem(item)
-                    val words = item?.text?.trim().orEmpty()
-                    if (rec.quick != null && words.isNotEmpty()) state.update { it.copy(spoken = it.spoken + (rec.quick to words)) }
                 }
             } finally {
                 note.delete()
+            }
+        }
+    }
+
+    /**
+     * A quick question's spoken answer: the server reads its words (`voice-words`) and keeps nothing, so no bubble is
+     * added and none of the prep's voice notes is used; the words go into the question's field for the person to read
+     * and change. The recording's file is deleted whatever happened.
+     */
+    private fun hear(quick: String, note: File) {
+        state.update { it.copy(hearing = quick, errors = it.errors - RESULT) }
+        scope.launch(start = CoroutineStart.ATOMIC) {
+            try {
+                val words = VoiceNote.send(note) { data.voiceWords(ensure().id, it) }
+                if (words.isEmpty()) {
+                    error(RESULT, res.getString(R.string.ca_quick_nothing_heard))
+                } else {
+                    state.update { it.copy(spoken = it.spoken + (quick to words)) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error(RESULT, words(e))
+            } finally {
+                note.delete()
+                state.update { it.copy(hearing = null) }
             }
         }
     }

@@ -23,8 +23,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -38,7 +43,9 @@ import com.echoledger.mobile.R
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoCard
+import com.echoledger.mobile.ui.v2.components.EchoDialog
 import com.echoledger.mobile.ui.v2.components.EchoGroupCard
+import com.echoledger.mobile.ui.v2.components.EchoIconButton
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoListRow
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
@@ -47,6 +54,7 @@ import com.echoledger.mobile.ui.v2.components.EchoStatus
 import com.echoledger.mobile.ui.v2.components.EchoStatusKind
 import com.echoledger.mobile.ui.v2.components.EchoSwitch
 import com.echoledger.mobile.ui.v2.theme.EchoV2
+import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
 /** What the hub shows (the host fills it; the screenshots give their own). */
@@ -73,7 +81,9 @@ data class HubUi(
     /** "Help on every call automatically"; null until the phone's settings are read. */
     val everyCall: Boolean? = null,
     /** The plan has Call Assistant on calls (false: no live minutes, so no On every call); null until it is read. */
-    val liveInPlan: Boolean? = null
+    val liveInPlan: Boolean? = null,
+    /** The prep a Delete is under way for. */
+    val deleting: String? = null
 )
 
 /** What the hub's taps do. */
@@ -87,6 +97,9 @@ interface HubActions {
 
     /** "Help on every call automatically" turned on or off. */
     fun everyCall(on: Boolean) {}
+
+    /** Coming up's Delete, once the person said so. */
+    fun delete(prep: Prep) {}
 }
 
 /**
@@ -111,6 +124,8 @@ fun AssistantHub(ui: HubUi, actions: HubActions, modifier: Modifier = Modifier) 
         Choices(ui.chosen, ui.free, actions::choose)
         MoreTypes(actions::choose)
         ui.problem?.let { Problem(it, Modifier.padding(horizontal = margin, vertical = EchoTokens.Space.s8)) }
+        // Delete asks first; the row it asks for is kept by its id, so a turn of the phone keeps the question.
+        var asking by rememberSaveable { mutableStateOf<String?>(null) }
         Sessions(
             title = stringResource(R.string.ca_coming_up),
             rows = ui.comingUp,
@@ -118,8 +133,25 @@ fun AssistantHub(ui: HubUi, actions: HubActions, modifier: Modifier = Modifier) 
             starting = ui.starting,
             onOpen = actions::open,
             onStart = actions::start,
-            onRetry = actions::retry
+            onRetry = actions::retry,
+            onDelete = { asking = it.id },
+            deleting = ui.deleting
         )
+        ui.comingUp?.firstOrNull { it.id == asking }?.let { p ->
+            EchoDialog(
+                title = stringResource(R.string.ca_delete_session_title),
+                text = stringResource(R.string.ca_delete_session_body),
+                confirmLabel = stringResource(R.string.ca_delete),
+                onConfirm = {
+                    asking = null
+                    actions.delete(p)
+                },
+                dismissLabel = stringResource(R.string.ca_cancel),
+                onDismiss = { asking = null },
+                destructive = true,
+                confirmModifier = Modifier.testTag(DELETE_CONFIRM_TAG)
+            )
+        }
         Sessions(
             title = stringResource(R.string.ca_past),
             rows = ui.past,
@@ -320,7 +352,7 @@ private fun MoreTypes(onChoose: (CallKind) -> Unit) {
     }
 }
 
-/** Coming up (with Start or Continue) or Past sessions; an empty one isn't shown. */
+/** Coming up (with Start or Continue, and Delete) or Past sessions; an empty one isn't shown. */
 @Composable
 private fun Sessions(
     title: String,
@@ -329,7 +361,9 @@ private fun Sessions(
     starting: String?,
     onOpen: (Prep) -> Unit,
     onStart: ((Prep) -> Unit)?,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onDelete: ((Prep) -> Unit)? = null,
+    deleting: String? = null
 ) {
     if (rows?.isEmpty() == true || (rows == null && !failed && onStart == null)) return
     EchoSectionHeader(title)
@@ -346,25 +380,42 @@ private fun Sessions(
 
             rows == null -> EchoSkeletonList(2, avatar = false)
 
-            else -> rows.forEachIndexed { i, p -> SessionRow(p, starting == p.id, i < rows.lastIndex, onOpen, onStart) }
+            else -> rows.forEachIndexed { i, p ->
+                SessionRow(p, starting == p.id, i < rows.lastIndex, onOpen, onStart, onDelete, deleting)
+            }
         }
     }
 }
 
 @Composable
-private fun SessionRow(p: Prep, starting: Boolean, divider: Boolean, onOpen: (Prep) -> Unit, onStart: ((Prep) -> Unit)?) {
+private fun SessionRow(
+    p: Prep,
+    starting: Boolean,
+    divider: Boolean,
+    onOpen: (Prep) -> Unit,
+    onStart: ((Prep) -> Unit)?,
+    onDelete: ((Prep) -> Unit)?,
+    deleting: String?
+) {
     val c = EchoV2.colors
     val kind = CallKind.ofMeeting(p.meetingType)
     val kindName = stringResource(kind.nameRes)
-    // The time first, so a narrow row never cuts it off; kept in its own direction on the Urdu screens.
-    val meta = listOfNotNull(
-        p.scheduledAt?.let { AssistantWords.whenOf(it) }?.let(::isolated),
-        kindName.takeIf { p.title.isNotBlank() },
-        p.counterpart.ifBlank { null }?.let(::isolated)
+    val title = p.title.trim().ifEmpty { kindName }
+    val locale = screenLocale()
+    val is24 = android.text.format.DateFormat.is24HourFormat(LocalContext.current)
+    val res = LocalContext.current.resources
+    // The time first, so a narrow row never cuts it off; times, names and file names keep their own direction on the
+    // Urdu screens. An untitled draft says its first file's name, else when it was saved.
+    val meta = PrepRules.comingUpMeta(
+        p,
+        kindName,
+        whenOf = { iso -> AssistantWords.whenOf(iso, locale, is24)?.let(::isolated) },
+        saved = { iso -> AssistantWords.dayOf(iso, locale)?.let { res.getString(R.string.ca_saved_on, isolated(it)) } },
+        own = ::isolated
     ).joinToString(" · ").ifEmpty { null }
     val armed = p.status == "armed"
     EchoListRow(
-        title = p.title.ifBlank { kindName },
+        title = title,
         meta = meta,
         status = if (armed) ({ EchoStatus(stringResource(R.string.ca_ready), EchoStatusKind.Success) }) else null,
         leading = {
@@ -375,25 +426,37 @@ private fun SessionRow(p: Prep, starting: Boolean, divider: Boolean, onOpen: (Pr
                 tint = c.textSecondary
             )
         },
-        // Start only on a prep that waits for its call; any other is opened to go on with it.
+        // Start only on a prep that waits for its call; any other is opened to go on with it. Each has Delete.
         trailing = onStart?.let { start ->
             {
-                if (armed) {
-                    EchoButton(
-                        stringResource(R.string.ca_start),
-                        { start(p) },
-                        Modifier.testTag("$SESSION_START_TAG-${p.id}"),
-                        kind = EchoButtonKind.Secondary,
-                        loading = starting,
-                        loadingText = stringResource(R.string.ca_starting)
-                    )
-                } else {
-                    EchoButton(
-                        stringResource(R.string.ca_continue),
-                        { onOpen(p) },
-                        Modifier.testTag("$CONTINUE_TAG-${p.id}"),
-                        kind = EchoButtonKind.Secondary
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (armed) {
+                        EchoButton(
+                            stringResource(R.string.ca_start),
+                            { start(p) },
+                            Modifier.testTag("$SESSION_START_TAG-${p.id}"),
+                            kind = EchoButtonKind.Secondary,
+                            loading = starting,
+                            loadingText = stringResource(R.string.ca_starting)
+                        )
+                    } else {
+                        EchoButton(
+                            stringResource(R.string.ca_continue),
+                            { onOpen(p) },
+                            Modifier.testTag("$CONTINUE_TAG-${p.id}"),
+                            kind = EchoButtonKind.Secondary
+                        )
+                    }
+                    onDelete?.let { delete ->
+                        EchoIconButton(
+                            EchoIcons.Delete,
+                            stringResource(R.string.ca_delete_named, title),
+                            { delete(p) },
+                            Modifier.testTag("$SESSION_DELETE_TAG-${p.id}"),
+                            enabled = deleting == null && !starting,
+                            tint = c.textSecondary
+                        )
+                    }
                 }
             }
         },
@@ -414,6 +477,8 @@ internal fun Problem(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+const val SESSION_DELETE_TAG = "assistant-session-delete"
+const val DELETE_CONFIRM_TAG = "assistant-session-delete-confirm"
 const val HUB_TAG = "assistant-hub"
 const val HOW_TAG = "assistant-how"
 const val ON_CALL_TAG = "assistant-on-call"

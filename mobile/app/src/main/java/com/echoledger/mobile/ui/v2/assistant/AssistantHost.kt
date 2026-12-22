@@ -216,6 +216,34 @@ class AssistantHost internal constructor(
 
     override fun retry() = refresh()
 
+    /**
+     * Coming up's Delete, once the person said so: the prep goes on the server (its notes, files and voice notes; their
+     * project files and saved CVs stay, and calls started from it keep their reports), and it no longer waits for its
+     * call on this phone. Coming up is read again quietly, so the next prep takes its place.
+     */
+    override fun delete(prep: Prep) {
+        if (hub.deleting != null) return
+        hub = hub.copy(deleting = prep.id, problem = null)
+        scope.launch {
+            try {
+                data.delete(prep.id)
+                AssistHub.disarm(prep.id)
+                hub = hub.copy(comingUp = hub.comingUp?.filterNot { it.id == prep.id })
+                Toast.makeText(context, res.getString(R.string.ca_session_deleted), Toast.LENGTH_SHORT).show()
+                runCatching { data.preps(null) }.getOrNull()?.let { list ->
+                    AssistHub.rearm(list.mapNotNull(PrepRules::armWindow))
+                    hub = hub.copy(comingUp = PrepRules.comingUp(list).take(COMING_UP))
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                hub = hub.copy(problem = PrepSession.fallback(res, e))
+            } finally {
+                hub = hub.copy(deleting = null)
+            }
+        }
+    }
+
     /** "Help on every call automatically": kept on this phone at once (turned back when it can't be kept). */
     override fun everyCall(on: Boolean) {
         val graph = graphOf(context) ?: return
@@ -540,10 +568,10 @@ class AssistantHost internal constructor(
         override fun level(): Float = session?.level() ?: 0f
     }
 
-    /** A quick question answered by voice: into the extra box of an interview, the notes of a meeting. */
+    /** A quick question answered by voice: its words only, for its field (the server keeps nothing). */
     override fun speak(key: String) {
         val s = session ?: return
-        if (s.page.value.recording != null) return
+        if (s.page.value.recording != null || s.page.value.hearing != null) return
         withMicrophone { s.startVoice(if (s.page.value.kind.interview) "extra" else "notes", quick = key) }
     }
 

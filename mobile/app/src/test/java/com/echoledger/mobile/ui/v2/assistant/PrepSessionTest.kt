@@ -318,14 +318,52 @@ class PrepSessionTest {
     }
 
     @Test
-    fun `a quick question answered by voice brings its words back`() = runTest {
+    fun `a quick question answered by voice brings its words back, and nothing is added or kept`() = runTest {
+        data.limits = data.limits?.copy(voiceWords = true)
+        val s = session()
+        s.addText("job", "A job")
+        val items = s.page.value.items
+        s.startVoice("extra", quick = "notice")
+        assertEquals("notice", s.page.value.recording?.quick)
+        assertTrue("the page waits while it records", s.page.value.held)
+        data.hold = CompletableDeferred()
+        s.sendVoice()
+        runCurrent()
+        assertEquals("read meanwhile", "notice", s.page.value.hearing)
+        assertTrue(s.page.value.held)
+        data.hold!!.complete(Unit)
+        runCurrent()
+        assertEquals("Two weeks", s.page.value.spoken["notice"])
+        assertNull(s.page.value.hearing)
+        assertFalse(s.page.value.held)
+        assertEquals("no bubble", items, s.page.value.items)
+        assertTrue("no voice note", data.calls.none { it.startsWith("voice") })
+        assertTrue(data.calls.contains("words ${s.page.value.prep!!.id}"))
+        assertTrue("its file existed when sent, and is gone", data.sentFiles.last().second)
+        assertEquals(emptyList<File>(), dir.listFiles()?.filter { it.isFile }.orEmpty())
+    }
+
+    @Test
+    fun `a quick answer where nothing was heard says so, and a full prep's voice notes don't stop it`() = runTest {
+        data.limits = data.limits?.copy(voiceWords = true, voiceNotes = 0)
+        data.heard = ""
         val s = session()
         s.addText("job", "A job")
         s.startVoice("extra", quick = "notice")
         s.sendVoice()
         runCurrent()
-        assertEquals("spoken words", s.page.value.spoken["notice"])
-        assertEquals("extra", s.page.value.items.last().section)
+        assertEquals(res.getString(R.string.ca_quick_nothing_heard), s.page.value.errors[PrepSession.RESULT])
+        assertNull(s.page.value.spoken["notice"])
+    }
+
+    @Test
+    fun `without voice words from the server a quick question takes no spoken answer`() = runTest {
+        val s = session()
+        s.addText("job", "A job")
+        assertFalse(s.quickVoice())
+        s.startVoice("extra", quick = "notice")
+        assertNull("nothing records", s.page.value.recording)
+        assertTrue(data.calls.none { it.startsWith("words") || it.startsWith("voice") })
     }
 
     @Test

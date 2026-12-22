@@ -140,11 +140,18 @@ internal fun ColumnScope.Understood(
             EchoStatus(stringResource(R.string.ca_ready), EchoStatusKind.Success)
         }
     }
+    // While a quick answer records or is read, the page stays (Edit prep and Get ready again wait): its words would be lost.
+    val held = page.held
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
         Tier.of(build.tier)?.let { Text(stringResource(it.nameRes), style = EchoV2.type.caption, color = c.textSecondary) }
-        EchoButton(stringResource(R.string.ca_edit_prep), {
-            session.show(PrepView.Boxes)
-        }, kind = EchoButtonKind.Quiet, icon = EchoIcons.Rename)
+        EchoButton(
+            stringResource(R.string.ca_edit_prep),
+            { session.show(PrepView.Boxes) },
+            Modifier.testTag(EDIT_PREP_TAG),
+            kind = EchoButtonKind.Quiet,
+            icon = EchoIcons.Rename,
+            enabled = !held
+        )
     }
     if (state == ReadyState.Stale) {
         EchoCard {
@@ -152,7 +159,9 @@ internal fun ColumnScope.Understood(
             EchoButton(
                 stringResource(R.string.ca_get_ready_again),
                 session::prepare,
+                Modifier.testTag(GET_READY_AGAIN_TAG),
                 kind = EchoButtonKind.Secondary,
+                enabled = !held,
                 loading = page.busy == PrepSession.GO,
                 loadingText = stringResource(R.string.ca_getting_ready)
             )
@@ -292,9 +301,10 @@ private fun TellMe(page: PrepPage, session: PrepSession) {
             EchoButton(
                 stringResource(R.string.ca_get_ready_again),
                 session::prepare,
+                Modifier.testTag(GET_READY_AGAIN_TAG),
                 kind = EchoButtonKind.Secondary,
-                loading =
-                    page.busy == PrepSession.GO
+                enabled = !page.held,
+                loading = page.busy == PrepSession.GO
             )
         }
         return
@@ -326,6 +336,8 @@ private fun QuickQuestions(quick: List<PrepResult.MissingInfo>, page: PrepPage, 
     val answers = remember { mutableStateMapOf<String, String>() }
     LaunchedEffect(page.spoken) { page.spoken.forEach { (k, v) -> if (answers[k].isNullOrBlank()) answers[k] = v } }
     val recording = page.recording?.quick
+    // The microphone only from a server that reads spoken words and keeps nothing (`voice_words`).
+    val voice = session.quickVoice()
     EchoCard(Modifier.testTag(QUICK_TAG)) {
         Heading(stringResource(R.string.ca_quick_title))
         Text(stringResource(R.string.ca_quick_line), style = EchoV2.type.meta, color = EchoV2.colors.textSecondary)
@@ -340,16 +352,31 @@ private fun QuickQuestions(quick: List<PrepResult.MissingInfo>, page: PrepPage, 
                     singleLine = false,
                     modifier = Modifier.weight(1f)
                 )
-                if (recording == key) {
-                    EchoIconButton(EchoIcons.Stop, stringResource(R.string.ca_voice_send), session::sendVoice, tint = EchoV2.colors.record)
-                } else {
-                    EchoIconButton(
+                when {
+                    recording == key -> EchoIconButton(
+                        EchoIcons.Stop,
+                        stringResource(R.string.ca_quick_stop),
+                        session::sendVoice,
+                        Modifier.testTag("$QUICK_MIC_TAG-$key"),
+                        tint = EchoV2.colors.record
+                    )
+
+                    voice || page.hearing == key -> EchoIconButton(
                         EchoIcons.Mic,
                         stringResource(R.string.ca_quick_speak, q.question),
                         { host.speak(key) },
-                        enabled = page.recording == null
+                        Modifier.testTag("$QUICK_MIC_TAG-$key"),
+                        enabled = !page.held
                     )
                 }
+            }
+            if (page.hearing == key) {
+                Text(
+                    stringResource(R.string.ca_quick_reading),
+                    style = EchoV2.type.caption,
+                    color = EchoV2.colors.textSecondary,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                )
             }
         }
         val given = quick.mapNotNull { q -> answers[q.key.ifBlank { q.question }]?.takeIf { it.isNotBlank() }?.let { q.question to it } }
@@ -485,6 +512,9 @@ const val UNDERSTOOD_TAG = "assistant-understood"
 const val QUESTIONS_TAG = "assistant-questions"
 const val TELL_TAG = "assistant-tell"
 const val QUICK_TAG = "assistant-quick"
+const val QUICK_MIC_TAG = "assistant-quick-mic"
+const val EDIT_PREP_TAG = "assistant-edit-prep"
+const val GET_READY_AGAIN_TAG = "assistant-get-ready-again"
 const val OPENING_TAG = "assistant-opening"
 const val PRACTICE_FIRST_TAG = "assistant-practice-first"
 const val PRACTICE_THIS_TAG = "assistant-practice-this"
