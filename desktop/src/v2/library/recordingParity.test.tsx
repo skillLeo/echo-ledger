@@ -18,7 +18,7 @@ const NOW = new Date(2026, 10, 17, 15, 0);
 const at = (hour: number, minute = 0) => new Date(2026, 10, 17, hour, minute).toISOString();
 const done = { final_status: "completed", final_transcript_id: "tr-1", live_available: false, preview: "Payment terms" };
 const item = (over: Partial<LibraryItem> = {}): LibraryItem => makeItem("bilal", {
-  title: "Bilal Qureshi", source_app: "whatsapp", source_app_label: "WhatsApp", started_at: at(11, 42), duration_ms: 1_104_000, transcript: done, ...over,
+  title: "Bilal Usmani", source_app: "whatsapp", source_app_label: "WhatsApp", started_at: at(11, 42), duration_ms: 1_104_000, transcript: done, ...over,
 });
 
 async function open(it: LibraryItem, transcript: TranscriptDetail | null = makeTranscript({ id: "tr-1" }), detail: Record<string, unknown> = {}) {
@@ -29,7 +29,7 @@ async function open(it: LibraryItem, transcript: TranscriptDetail | null = makeT
   if (transcript) respond("transcript_detail", transcript);
   render(<LibraryV2 />);
   await act(flushAsync);
-  fireEvent.click(screen.getByRole("button", { name: /^Bilal Qureshi/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Bilal Usmani/ }));
   await act(flushAsync);
 }
 

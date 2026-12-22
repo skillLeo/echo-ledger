@@ -18,7 +18,7 @@ vi.mock("@tauri-apps/api/event", async () => (await import("../test/tauri")).eve
 
 const done = { final_status: "completed", final_transcript_id: "tr-1", live_available: false, preview: "Payment terms" };
 const item = (over: Partial<LibraryItem> = {}): LibraryItem => makeItem("bilal", {
-  title: "Bilal Qureshi", source_app: "whatsapp", source_app_label: "WhatsApp", started_at: "2026-11-17T06:42:00Z", duration_ms: 600_000, language: "ur", transcript: done, ...over,
+  title: "Bilal Usmani", source_app: "whatsapp", source_app_label: "WhatsApp", started_at: "2026-11-17T06:42:00Z", duration_ms: 600_000, language: "ur", transcript: done, ...over,
 });
 
 function library(items: LibraryItem[]) {
@@ -32,7 +32,7 @@ async function openRecording(it: LibraryItem) {
   respond("transcript_detail", it.status === "failed" ? makeTranscript({ id: "tr-1", status: "failed", segments: [], error_code: "provider_unreachable" }) : makeTranscript({ id: "tr-1" }));
   library([it]);
   await act(flushAsync);
-  fireEvent.click(screen.getByRole("button", { name: /^Bilal Qureshi/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Bilal Usmani/ }));
   await act(flushAsync);
 }
 
@@ -59,13 +59,13 @@ describe("the recording page (parity batch 2)", () => {
   it("DT-REC-004: pressing the title opens Rename (tooltip Rename, a button so Enter reaches it); Cancel keeps it, Save renames", async () => {
     respondWith("session_organise", (args) => ({ data: { ...item(), title: (args as { patch: { title: string } }).patch.title, title_auto: false, title_source: "own" } }));
     await openRecording(item({ title_source: "own" }));
-    const title = () => within(screen.getByRole("heading", { level: 1 })).getByRole("button", { name: "Bilal Qureshi" });
+    const title = () => within(screen.getByRole("heading", { level: 1 })).getByRole("button", { name: "Bilal Usmani" });
     expect(title()).toHaveAttribute("title", "Rename");
     expect(title()).toHaveAttribute("aria-haspopup", "dialog");
     fireEvent.click(title());
     let dialog = screen.getByRole("dialog", { name: "Rename" });
     // The person's own title: the box starts with it.
-    expect(within(dialog).getByRole("textbox", { name: "Title" })).toHaveValue("Bilal Qureshi");
+    expect(within(dialog).getByRole("textbox", { name: "Title" })).toHaveValue("Bilal Usmani");
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Title" }), { target: { value: "Ignored" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(callsOf("session_organise")).toEqual([]);
@@ -86,7 +86,7 @@ describe("the recording page (parity batch 2)", () => {
 
   it("DT-REC-004: Esc closes only the Rename dialog; the recording stays open, the keyboard on its title", async () => {
     await openRecording(item({ title_source: "own" }));
-    const title = () => within(screen.getByRole("heading", { level: 1 })).getByRole("button", { name: "Bilal Qureshi" });
+    const title = () => within(screen.getByRole("heading", { level: 1 })).getByRole("button", { name: "Bilal Usmani" });
     fireEvent.click(title());
     const box = within(screen.getByRole("dialog", { name: "Rename" })).getByRole("textbox", { name: "Title" });
     fireEvent.change(box, { target: { value: "Ignored" } });
@@ -105,12 +105,12 @@ describe("the recording page (parity batch 2)", () => {
     const title = (name: string) => within(screen.getByRole("heading", { level: 1 })).getByRole("button", { name });
     // A Mac doesn't focus a button it clicks: the keyboard stays where it was, here on Back.
     screen.getByRole("button", { name: "Library" }).focus();
-    fireEvent.click(title("Bilal Qureshi"));
+    fireEvent.click(title("Bilal Usmani"));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Rename" })).getByRole("button", { name: "Cancel" }));
     await act(flushAsync);
-    expect(title("Bilal Qureshi")).toHaveFocus();
+    expect(title("Bilal Usmani")).toHaveFocus();
     screen.getByRole("button", { name: "Library" }).focus();
-    fireEvent.click(title("Bilal Qureshi"));
+    fireEvent.click(title("Bilal Usmani"));
     const dialog = screen.getByRole("dialog", { name: "Rename" });
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Title" }), { target: { value: "Bilal · March shipment" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
@@ -120,12 +120,12 @@ describe("the recording page (parity batch 2)", () => {
 
   it("DT-REC-004: a title that isn't the person's own (Call with …) opens an empty box with it as the hint; Save with nothing changes nothing", async () => {
     respondWith("session_organise", (args) => ({ data: { ...item(), title: (args as { patch: { title: string } }).patch.title, title_auto: false, title_source: "own" } }));
-    await openRecording(item({ title: "Call with Bilal Qureshi", title_source: "person" }));
-    fireEvent.click(within(screen.getByRole("heading", { level: 1 })).getByRole("button", { name: "Call with Bilal Qureshi" }));
+    await openRecording(item({ title: "Call with Bilal Usmani", title_source: "person" }));
+    fireEvent.click(within(screen.getByRole("heading", { level: 1 })).getByRole("button", { name: "Call with Bilal Usmani" }));
     const dialog = screen.getByRole("dialog", { name: "Rename" });
     const box = within(dialog).getByRole("textbox", { name: "Title" });
     expect(box).toHaveValue("");
-    expect(box).toHaveAttribute("placeholder", "Call with Bilal Qureshi");
+    expect(box).toHaveAttribute("placeholder", "Call with Bilal Usmani");
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await act(flushAsync);
     expect(callsOf("session_organise")).toEqual([]);
@@ -141,7 +141,7 @@ describe("Show as (parity batch 2)", () => {
     respond("transcript_detail", makeTranscript({ id: "tr-1", views: { available: ["roman", "english"], status: "ready", default: "roman" } }));
     library([item()]);
     await act(flushAsync);
-    fireEvent.click(screen.getByRole("button", { name: /^Bilal Qureshi/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Bilal Usmani/ }));
     await act(flushAsync);
     await act(flushAsync);
     expect(within(screen.getByRole("radiogroup", { name: "Show as" })).getByRole("radio", { name: "Roman Urdu" })).toBeChecked();
@@ -158,7 +158,7 @@ describe("the Library (parity batch 2)", () => {
     await act(flushAsync);
     const banner = screen.getByTestId("library-sync");
     expect(banner).toHaveTextContent("Couldn't sync with the server. Showing what is saved on this computer.");
-    expect(screen.getByRole("button", { name: /^Bilal Qureshi/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Bilal Usmani/ })).toBeInTheDocument();
     respond("library_refresh", [item()]);
     fireEvent.click(within(banner).getByRole("button", { name: "Try again" }));
     await act(flushAsync);

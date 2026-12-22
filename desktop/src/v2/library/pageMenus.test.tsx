@@ -11,7 +11,7 @@ import { checkMenu } from "../actions/registry";
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
-const ITEM = makeItem("bilal", { title: "Bilal Qureshi", transcript: { final_status: "completed", final_transcript_id: "tr-1", live_available: false, preview: "Hello" } });
+const ITEM = makeItem("bilal", { title: "Bilal Usmani", transcript: { final_status: "completed", final_transcript_id: "tr-1", live_available: false, preview: "Hello" } });
 const setPlatform = (platform: string) => Object.defineProperty(navigator, "platform", { value: platform, configurable: true });
 const words = (menu: HTMLElement) => [...menu.querySelectorAll('[role^="menuitem"]')].map((m) => m.querySelector(".el-menu__label")?.textContent);
 const drawn = (menu: HTMLElement) => [...menu.querySelectorAll('[role^="menuitem"]')].map((m) => ({ label: m.querySelector(".el-menu__label")?.textContent ?? "", action: m.getAttribute("data-action") ?? undefined }));

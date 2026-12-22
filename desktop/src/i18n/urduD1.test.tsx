@@ -27,7 +27,7 @@ vi.mock("@tauri-apps/api/event", async () => (await import("../test/tauri")).eve
 const NOW = new Date(2026, 10, 24, 15, 0);
 const done = (preview: string, id: string) => ({ final_status: "completed", final_transcript_id: id, live_available: false, preview });
 const ITEMS: LibraryItem[] = [
-  makeItem("bilal", { title: "Bilal Qureshi", source_app: "whatsapp", source_app_label: "WhatsApp", source_device: "phone", started_at: new Date(2026, 10, 24, 11).toISOString(), opened: true, transcript: done("Payment terms", "t1") }),
+  makeItem("bilal", { title: "Bilal Usmani", source_app: "whatsapp", source_app_label: "WhatsApp", source_device: "phone", started_at: new Date(2026, 10, 24, 11).toISOString(), opened: true, transcript: done("Payment terms", "t1") }),
   makeItem("call", { title: "", source_app: "phone_call", started_at: new Date(2026, 10, 23, 9).toISOString(), opened: true, transcript: done("Steel", "t2") }),
 ];
 const urdu = () => act(() => setLanguage("ur", { root: false }));

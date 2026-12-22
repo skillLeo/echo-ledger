@@ -639,10 +639,10 @@ describe("contract 1.9.0-n on the card", () => {
   });
 
   it("the core's offer asks for the prepared meeting, with the caller when known", () => {
-    const offer: AssistMessage = { type: "offer", prep_id: "pr1", title: "Interview at Mehran Foods", client_ref: "rec-7", caller: "Ayesha Siddiqui" };
+    const offer: AssistMessage = { type: "offer", prep_id: "pr1", title: "Interview at Kestrel Foods", client_ref: "rec-7", caller: "Ayesha Siddiqui" };
     const s = play([offer]);
-    expect(s.offer).toEqual({ prepId: "pr1", title: "Interview at Mehran Foods", clientRef: "rec-7", caller: "Ayesha Siddiqui" });
-    expect(offerQuestion(s.offer!)).toBe(oldNameNow("Start Live Assist for Interview at Mehran Foods with Ayesha Siddiqui?"));
+    expect(s.offer).toEqual({ prepId: "pr1", title: "Interview at Kestrel Foods", clientRef: "rec-7", caller: "Ayesha Siddiqui" });
+    expect(offerQuestion(s.offer!)).toBe(oldNameNow("Start Live Assist for Interview at Kestrel Foods with Ayesha Siddiqui?"));
     expect(offerQuestion({ title: "March order", caller: null })).toBe(oldNameNow("Start Live Assist for March order?"));
   });
 
@@ -680,14 +680,14 @@ describe("the offer and session_active in the assist window", () => {
     respond("set_hit_regions", null);
     respond("ui_flags", { ui_flags: { live_assist: true, "ui_v2.live": true } });
   });
-  const offer: AssistMessage = { type: "offer", prep_id: "pr1", title: "Interview at Mehran Foods", client_ref: "rec-7", caller: "Ayesha Siddiqui" };
+  const offer: AssistMessage = { type: "offer", prep_id: "pr1", title: "Interview at Kestrel Foods", client_ref: "rec-7", caller: "Ayesha Siddiqui" };
 
   it("Start passes the prep and the call's client_ref to assist_start; Not now closes it", async () => {
     respond("assist_start", { session_id: "as-1", auto_saved: true, mode: "balanced", allowed_modes: ["balanced"], seconds_left: 3600, practice: false });
     render(<AssistApp />);
     await act(flushAsync);
     await act(() => emitEvent("assist:message", offer));
-    expect(await screen.findByText(oldNameNow("Start Live Assist for Interview at Mehran Foods with Ayesha Siddiqui?"))).toBeInTheDocument();
+    expect(await screen.findByText(oldNameNow("Start Live Assist for Interview at Kestrel Foods with Ayesha Siddiqui?"))).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
     await act(flushAsync);
     expect(callsOf("assist_start")).toEqual([{ prepId: "pr1", mode: null, practice: false, clientRef: "rec-7" }]);
@@ -870,7 +870,7 @@ describe("Keep running", () => {
       throw { code: "session_active", session_id: "as-0", practice: false, text: "Another Live Assist session is running.", action: "End it and start this one" };
     });
   });
-  const offer: AssistMessage = { type: "offer", prep_id: "pr1", title: "Interview at Mehran Foods", client_ref: "rec-7", caller: null };
+  const offer: AssistMessage = { type: "offer", prep_id: "pr1", title: "Interview at Kestrel Foods", client_ref: "rec-7", caller: null };
   const ask = async () => {
     render(<AssistApp />);
     await act(flushAsync);

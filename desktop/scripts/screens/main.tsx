@@ -126,7 +126,7 @@ const opened = screen === "library-backup" ? "r2" : "r5";
 // `&untitled=1`: the opened recording has no title (D-031: it is called Recording everywhere).
 const UNTITLED = params.get("untitled") === "1" ? ITEMS.map((i) => (i.id === opened ? { ...i, title: null, title_auto: false } : i)) : ITEMS;
 // `&callrules=1`: the first call's caller is known (its window named him), for "Always for <name>" (contract 2.0.0-w).
-const CALLED = params.get("callrules") === "1" ? UNTITLED.map((i) => (i.id === "r1" ? { ...i, caller: { name: "Bilal Qureshi", number: null, source: "window_title" } } : i)) : UNTITLED;
+const CALLED = params.get("callrules") === "1" ? UNTITLED.map((i) => (i.id === "r1" ? { ...i, caller: { name: "Bilal Usmani", number: null, source: "window_title" } } : i)) : UNTITLED;
 // `&inperson=1` (REC-02): Record now's recording in the room is in the list (Source other: the Recordings tab), and one
 // records once `window.startInPerson()` is called ("Recording · in person · 1:40"): after the window has its design, which
 // a recording at the start would hold back (useUiFlags).
@@ -890,8 +890,8 @@ if (params.get("assistant") === "1") {
     id: "i", section: "job", kind: "text", name: null, mime: null, size_bytes: null, pages: null, duration_ms: null, library_file_id: null, language: null,
     status: "ready", error: null, edited: null, position: 0, text: null, ...over,
   });
-  const english = "Weekly call with Bilal at Mehran Foods. Guest checkout is due Friday; payments wait for the API keys.";
-  const result = { summary: urdu ? "مہران فوڈز کے بلال کے ساتھ ہفتہ وار کال۔ گیسٹ چیک آؤٹ جمعہ تک دینا ہے؛ پیمنٹس API کیز کے انتظار میں ہیں۔" : english, summary_en: english };
+  const english = "Weekly call with Bilal at Kestrel Foods. Guest checkout is due Friday; payments wait for the API keys.";
+  const result = { summary: urdu ? "کیسٹرل فوڈز کے بلال کے ساتھ ہفتہ وار کال۔ گیسٹ چیک آؤٹ جمعہ تک دینا ہے؛ پیمنٹس API کیز کے انتظار میں ہیں۔" : english, summary_en: english };
   const PREPS: Record<string, Record<string, unknown>> = {
     "p-int": {
       ...base, id: "p-int", meeting_type: "interview", title: "Frontend developer", company: "Systems Ltd", scheduled_at: iso(26 * 3600_000), status: "armed",
@@ -902,7 +902,7 @@ if (params.get("assistant") === "1") {
       ],
     },
     "p-client": {
-      ...base, id: "p-client", meeting_type: "existing_client", title: "Mehran Foods weekly", counterpart: "Bilal Qureshi", scheduled_at: iso(3 * 3600_000),
+      ...base, id: "p-client", meeting_type: "existing_client", title: "Kestrel Foods weekly", counterpart: "Bilal Usmani", scheduled_at: iso(3 * 3600_000),
       // "&voicewords=1": a server that reads a spoken answer's words without keeping a voice note (the quick questions' mic).
       limits: params.get("voicewords") === "1" ? { voice_words: true } : null,
       items: [
@@ -1061,7 +1061,7 @@ async function render() {
     // on for the call with the meeting's window picked, as such a call shows the card.
     if ((params.get("uiflags") ?? "").split(",").includes("ca_screen_help")) {
       const { OFF_STATE } = await import("../../src/v2/assist/screenHelp/screenHelp");
-      commands.screen_help_state = () => ({ ...OFF_STATE, session_id: "as-1", on: true, supported: true, window: { kind: "meeting", title: "Mehran Foods call", app: "Google Meet" } });
+      commands.screen_help_state = () => ({ ...OFF_STATE, session_id: "as-1", on: true, supported: true, window: { kind: "meeting", title: "Kestrel Foods call", app: "Google Meet" } });
     }
     const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
     const { emit } = await import("@tauri-apps/api/event");
@@ -1078,7 +1078,7 @@ async function render() {
         await emit("assist:visibility", true);
         const messages: unknown[] = [
           { type: "started", session_id: "as-1", practice: false, mode: "balanced", allowed_modes: ["balanced", "fast"], meeting_type: "existing_client",
-            title: "Mehran Foods call", source_app: "google_meet", started_at: new Date(Date.now() - 355_000).toISOString() },
+            title: "Kestrel Foods call", source_app: "google_meet", started_at: new Date(Date.now() - 355_000).toISOString() },
           { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced", "fast"], resumed: false, practice: false,
             meeting_type: "existing_client", thinking: { level: "less", model: "claude-haiku-5-5", first_words_ms: { less: 800, medium: 1500, more: 3000, measured: false } },
             rewrites: ["regenerate", "shorter", "detailed", "deeper", "translate"] },
@@ -1319,7 +1319,7 @@ async function render() {
       canRule: true, ai: false, assessment: false, v2: true, assist: true, prep: null as { id: string; title: string } | null, seconds: 600 };
     const payload = mic === "app" ? { ...base, name: "com.tinyspeck.slackmacgap", app: "Slack", browser: false, mark: "slack" }
       : mic === "meet" ? { ...base, site: "meet.google.com", product: "Google Meet", mark: "google_meet" }
-        : mic === "prep" ? { ...base, site: "meet.google.com", product: "Google Meet", mark: "google_meet", prep: { id: "p1", title: "Mehran Foods call" } }
+        : mic === "prep" ? { ...base, site: "meet.google.com", product: "Google Meet", mark: "google_meet", prep: { id: "p1", title: "Kestrel Foods call" } }
           : mic === "site" || mic === "never" || mic === "never_failed" ? { ...base, site: "claude.ai", ai: true }
             : mic === "exam" ? { ...base, site: "hackerrank.com", assessment: true }
             : { ...base, canRule: false };

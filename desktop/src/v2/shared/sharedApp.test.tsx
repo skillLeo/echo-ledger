@@ -16,8 +16,8 @@ beforeEach(() => {
   resetEntitlementsForTests(null);
   window.localStorage.clear();
   respond("app_status", makeStatus());
-  respond("library_list", [makeItem("a", { title: "Bilal Qureshi · Qureshi Textiles" })]);
-  respond("library_refresh", [makeItem("a", { title: "Bilal Qureshi · Qureshi Textiles" })]);
+  respond("library_list", [makeItem("a", { title: "Bilal Usmani · Qureshi Textiles" })]);
+  respond("library_refresh", [makeItem("a", { title: "Bilal Usmani · Qureshi Textiles" })]);
   respond("get_settings", makeSettings());
   respond("list_clients", { data: [] });
   respond("mic_users", []);

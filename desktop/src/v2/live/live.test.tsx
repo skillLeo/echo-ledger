@@ -14,7 +14,7 @@ vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).c
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
 const PREP: Prep = {
-  ...newDraft("existing_client"), id: "pr1", title: "March order with Qureshi Textiles", counterpart: "Bilal Qureshi", company: "Qureshi Textiles",
+  ...newDraft("existing_client"), id: "pr1", title: "March order with Qureshi Textiles", counterpart: "Bilal Usmani", company: "Qureshi Textiles",
   project_id: "c1", status: "scheduled", scheduled_at: "2026-11-18T05:00:00Z", documents: [],
 };
 
@@ -77,10 +77,10 @@ describe("the prep screen", () => {
     respond("assist_start", { session_id: "as-1", auto_saved: true, mode: "balanced", allowed_modes: ["balanced", "fast"], seconds_left: 31200 });
     const onStarted = vi.fn();
     render(<PrepScreen projects={[]} onBack={vi.fn()} onStarted={onStarted} />);
-    fireEvent.change(screen.getByRole("textbox", { name: "Title" }), { target: { value: "Interview at Mehran Foods" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Title" }), { target: { value: "Interview at Kestrel Foods" } });
     fireEvent.click(screen.getByRole("button", { name: "Start now" }));
     await act(flushAsync);
-    expect(callsOf("assist_prep_save")[0]).toMatchObject({ prep: { title: "Interview at Mehran Foods", meeting_type: "interview" } });
+    expect(callsOf("assist_prep_save")[0]).toMatchObject({ prep: { title: "Interview at Kestrel Foods", meeting_type: "interview" } });
     expect(callsOf("assist_start")).toEqual([{ prepId: "pr9", mode: "balanced", practice: false, clientRef: null }]);
     expect(onStarted).toHaveBeenCalled();
   });

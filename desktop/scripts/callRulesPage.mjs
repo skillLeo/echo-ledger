@@ -79,12 +79,12 @@ try {
           await row.hover();
           await row.locator('button[aria-haspopup="menu"]').last().click();
           await page.locator('[role="menu"]').first().waitFor();
-          await page.locator('[role="menu"] [role="menuitem"]').filter({ hasText: "Bilal Qureshi" }).first().click();
+          await page.locator('[role="menu"] [role="menuitem"]').filter({ hasText: "Bilal Usmani" }).first().click();
           await page.waitForTimeout(500);
           if (scene === "library-confirm") {
             await page.locator('[role="menu"]').last().locator('[role="menuitemradio"]').last().click();
             await page.waitForTimeout(800);
-            shown = await page.evaluate(() => !!document.querySelector('[role="alertdialog"], [role="dialog"]') && document.body.textContent.includes("Bilal Qureshi"));
+            shown = await page.evaluate(() => !!document.querySelector('[role="alertdialog"], [role="dialog"]') && document.body.textContent.includes("Bilal Usmani"));
           } else {
             shown = await page.evaluate(() => document.querySelectorAll('[role="menu"]').length > 1 && document.querySelectorAll('[role="menuitemradio"]').length === 4);
           }

@@ -13,7 +13,7 @@ import { runPicked } from "../actions/popup";
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
-const PROJECTS: SidebarProject[] = [{ id: "m", name: "Mehran Foods" }, { id: "q", name: "Qureshi Textiles", pinned: true }];
+const PROJECTS: SidebarProject[] = [{ id: "m", name: "Kestrel Foods" }, { id: "q", name: "Qureshi Textiles", pinned: true }];
 /** The window's one listener for the system's menus (MainApp mounts it, useMenuBar). */
 function Picks() {
   useEffect(() => listenToMenuPicks("macos"), []);
@@ -39,8 +39,8 @@ describe("a project's menu in the panel (3b)", () => {
     const open = vi.fn();
     offs.push(registerAction("project.open", open), ...PROJECT_MENU.filter((id) => id !== "-" && id !== "project.open").map((id) => registerAction(id, () => undefined)));
     show();
-    fireEvent.contextMenu(project("Mehran Foods"), { clientX: 40, clientY: 100 });
-    const menu = screen.getByRole("menu", { name: "Mehran Foods" });
+    fireEvent.contextMenu(project("Kestrel Foods"), { clientX: 40, clientY: 100 });
+    const menu = screen.getByRole("menu", { name: "Kestrel Foods" });
     expect([...menu.querySelectorAll('[role^="menuitem"]')].map((m) => m.textContent)).toEqual([
       "Open", "Pin", "Rename…", "Instructions & memory…", "Request files…", "Members…", "Archive", "Delete project…",
     ]);
@@ -52,15 +52,15 @@ describe("a project's menu in the panel (3b)", () => {
   it("a right-click menu leaves out what nothing here can run (only the menu bar greys), and an emptied group's line", () => {
     offs.push(registerAction("project.open", () => undefined), registerAction("project.requestFiles", () => undefined));
     show();
-    fireEvent.contextMenu(project("Mehran Foods"), { clientX: 40, clientY: 100 });
-    const menu = screen.getByRole("menu", { name: "Mehran Foods" });
+    fireEvent.contextMenu(project("Kestrel Foods"), { clientX: 40, clientY: 100 });
+    const menu = screen.getByRole("menu", { name: "Kestrel Foods" });
     expect([...menu.querySelectorAll('[role^="menuitem"]')].map((m) => m.textContent)).toEqual(["Open", "Request files…"]);
     expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(1);
     expect(menu.querySelectorAll('[aria-disabled="true"]')).toHaveLength(0);
     fireEvent.keyDown(menu, { key: "Escape" });
     // Nothing here can do anything for a project: no menu at all.
     offs.splice(0).forEach((off) => off());
-    fireEvent.contextMenu(project("Mehran Foods"), { clientX: 40, clientY: 100 });
+    fireEvent.contextMenu(project("Kestrel Foods"), { clientX: 40, clientY: 100 });
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
@@ -71,8 +71,8 @@ describe("a project's menu in the panel (3b)", () => {
     fireEvent.keyDown(project("Qureshi Textiles"), { key: "F10", shiftKey: true });
     expect(within(screen.getByRole("menu", { name: "Qureshi Textiles" })).getByRole("menuitem", { name: "Unpin" })).toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("menu", { name: "Qureshi Textiles" }), { key: "Escape" });
-    fireEvent.keyDown(project("Mehran Foods"), { key: "ContextMenu" });
-    expect(screen.getByRole("menu", { name: "Mehran Foods" })).toBeInTheDocument();
+    fireEvent.keyDown(project("Kestrel Foods"), { key: "ContextMenu" });
+    expect(screen.getByRole("menu", { name: "Kestrel Foods" })).toBeInTheDocument();
   });
 
   it("on a Mac the system draws it (a numbered right-click menu, Title Case); its pick runs for the project right-clicked", async () => {
@@ -82,7 +82,7 @@ describe("a project's menu in the panel (3b)", () => {
     offs.push(registerAction("project.open", () => undefined), registerAction("project.requestFiles", requestFiles), registerAction("project.delete", () => undefined));
     offs.push(setPickedHandler(runPicked));
     show();
-    fireEvent.contextMenu(project("Mehran Foods"), { clientX: 40, clientY: 100 });
+    fireEvent.contextMenu(project("Kestrel Foods"), { clientX: 40, clientY: 100 });
     await act(async () => undefined);
     expect(screen.queryByRole("menu")).toBeNull();
     const [call] = callsOf("native_menu_popup");

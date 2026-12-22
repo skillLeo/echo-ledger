@@ -36,7 +36,7 @@ try {
       const seen = await page.evaluate((v2) => {
         const rowOf = (text) => [...document.querySelectorAll("li")].find((li) => li.textContent?.includes(text));
         const pic = rowOf("Ayesha Khan sent you")?.querySelector(v2 ? ".el-avatar img" : ".activity-tile.person img");
-        const initials = rowOf("Bilal Qureshi asked to upgrade")?.querySelector(v2 ? ".el-avatar" : ".activity-tile.person");
+        const initials = rowOf("Bilal Usmani asked to upgrade")?.querySelector(v2 ? ".el-avatar" : ".activity-tile.person");
         const receipt = rowOf("Sara Ahmed asked for your receipt")?.querySelector(v2 ? ".el-avatar" : ".activity-tile.person");
         return { picture: !!pic && pic.complete && pic.naturalWidth > 0, initials: initials?.textContent?.trim() ?? "", receiptFace: !!receipt, dir: document.documentElement.dir || "-" };
       }, look !== "classic");
@@ -45,7 +45,7 @@ try {
       await page.screenshot({ path: join(out, `${name}.png`) });
       console.log(`${name}: picture ${seen.picture}, initials "${seen.initials}", receipt face ${seen.receiptFace}, dir ${seen.dir}`);
       if (!seen.picture) problems.push(`${name}: no picture`);
-      if (seen.initials !== "BQ") problems.push(`${name}: initials "${seen.initials}"`);
+      if (seen.initials !== "BU") problems.push(`${name}: initials "${seen.initials}"`);
       if (seen.receiptFace) problems.push(`${name}: the receipt's row shows a face`);
       if (look === "v2-ur" && seen.dir !== "rtl") problems.push(`${name}: not right to left`);
       await page.close();

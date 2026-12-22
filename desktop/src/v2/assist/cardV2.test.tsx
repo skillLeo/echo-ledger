@@ -22,7 +22,7 @@ vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).
 const catalogue = ur as Record<string, string>;
 const play = (messages: readonly AssistMessage[], from: CardState = EMPTY_CARD) => messages.reduce(cardReducer, from);
 const STARTED = { type: "started", session_id: "as-1", practice: false, mode: "balanced", allowed_modes: ["balanced", "fast"], meeting_type: "existing_client",
-  title: "Mehran Foods call", source_app: "google_meet", started_at: new Date(Date.now() - 355_000).toISOString() } as unknown as AssistMessage;
+  title: "Kestrel Foods call", source_app: "google_meet", started_at: new Date(Date.now() - 355_000).toISOString() } as unknown as AssistMessage;
 const READY = { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced", "fast"], resumed: false, practice: false,
   meeting_type: "existing_client", thinking: { level: "less", model: "claude-haiku-5-5", first_words_ms: { less: 800, medium: 1500, more: 3000, measured: false } },
   rewrites: ["regenerate", "shorter", "detailed", "deeper", "translate"] } as AssistMessage;
@@ -69,7 +69,7 @@ describe("card v2's row and header", () => {
   it("the header says the session: a live dot, its time and its name; the call's app when it has no name", () => {
     card();
     const session = screen.getByTestId("assist-session");
-    expect(session.textContent).toMatch(/^5:5\d · Mehran Foods call$/);
+    expect(session.textContent).toMatch(/^5:5\d · Kestrel Foods call$/);
     cleanup();
     const unnamed = play([{ ...STARTED, title: null } as unknown as AssistMessage, READY]);
     render(<AssistCardV2 state={unnamed} hint="natural" muted={false} actions={actions()} />);
@@ -307,7 +307,7 @@ describe("card v2 in Urdu", () => {
       fireEvent.click(screen.getByRole("button", { name: catalogue["More"] }));
       for (const item of items()) expect(stripIsolates(item ?? "").replace("›", ""), item).not.toMatch(/[A-Za-z]/);
       expect(stripIsolates(screen.getByTestId("assist-model").textContent ?? "")).toBe("ماڈل: ہلکا");
-      expect(screen.getByTestId("assist-session")).toHaveTextContent("Mehran Foods call");
+      expect(screen.getByTestId("assist-session")).toHaveTextContent("Kestrel Foods call");
       expect([...screen.getByTestId("assist-answer").querySelectorAll("mark")].map((m) => m.textContent)).toEqual(["checkout", "Thursday", "API keys"]);
     } finally {
       resetLanguageForTests();

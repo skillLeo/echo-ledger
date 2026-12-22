@@ -49,11 +49,11 @@ const PDF = { id: "f1", name: "Proforma March.pdf", mime: "application/pdf", siz
 const workspace = (files: readonly unknown[]) => ({ data: { client: { id: "c1", name: "Qureshi Textiles", ai_notes: true },
   ai: { configured: true, spent_usd: 0, budget_usd: 0, client_spent_usd: 0 }, brief: null, memory: [], notes: [], files } });
 const PREP: Prep = {
-  ...newDraft("existing_client", "en"), id: "pr1", title: "March order", counterpart: "Bilal Qureshi", company: "Qureshi Textiles",
+  ...newDraft("existing_client", "en"), id: "pr1", title: "March order", counterpart: "Bilal Usmani", company: "Qureshi Textiles",
   project_id: "c1", status: "scheduled", scheduled_at: "2026-11-27T05:00:00Z", documents: [{ file_id: "f1", name: "Proforma March.pdf", tokens: 1200 }],
 };
 /** An upcoming prep's own brief: the English templates it was saved with are its data now. */
-const PREP_KEPT = ["March order", "Bilal Qureshi", "Qureshi Textiles", "Proforma March.pdf", CONSENT_LINE, TEMPLATES.existing_client.goals, TEMPLATES.existing_client.to_discuss];
+const PREP_KEPT = ["March order", "Bilal Usmani", "Qureshi Textiles", "Proforma March.pdf", CONSENT_LINE, TEMPLATES.existing_client.goals, TEMPLATES.existing_client.to_discuss];
 
 const showNew = (onBack = vi.fn()) => render(<PrepScreen projects={PROJECTS} onBack={onBack} onStarted={vi.fn()} />);
 const pick = (combobox: RegExp, option: string) => {
@@ -103,9 +103,9 @@ describe("the prep screen in Urdu", () => {
     }
 
     expect(screen.getByRole("combobox", { name: /^میٹنگ کی قسم/ })).toHaveAccessibleName("میٹنگ کی قسم انٹرویو");
-    expect(screen.getByRole("textbox", { name: "عنوان" })).toHaveAttribute("placeholder", "مہران فوڈز میں انٹرویو");
+    expect(screen.getByRole("textbox", { name: "عنوان" })).toHaveAttribute("placeholder", "کیسٹرل فوڈز میں انٹرویو");
     expect(screen.getByRole("textbox", { name: "کس کے ساتھ" })).toHaveAttribute("placeholder", "عائشہ صدیقی");
-    expect(screen.getByRole("textbox", { name: "کمپنی" })).toHaveAttribute("placeholder", "مہران فوڈز");
+    expect(screen.getByRole("textbox", { name: "کمپنی" })).toHaveAttribute("placeholder", "کیسٹرل فوڈز");
     expect(screen.getByRole("combobox", { name: /^پروجیکٹ/ })).toHaveAccessibleName("پروجیکٹ کوئی پروجیکٹ نہیں");
     expect(screen.getByRole("region", { name: "دستاویزات" })).toHaveTextContent(
       "کوئی پروجیکٹ جوڑیں تاکہ اس کی فائلیں استعمال ہو سکیں: نوکری کی تفصیل، کوئی تجویز، پچھلے مہینے کے بل۔");
@@ -179,7 +179,7 @@ describe("the prep screen in Urdu", () => {
     expect(screen.getByRole("heading", { level: 1, name: "تیاری میں ترمیم کریں" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: /^میٹنگ کی قسم/ })).toHaveAccessibleName("میٹنگ کی قسم موجودہ کلائنٹ");
     expect(screen.getByRole("textbox", { name: "عنوان" })).toHaveValue("March order");
-    expect(screen.getByRole("textbox", { name: "کس کے ساتھ" })).toHaveValue("Bilal Qureshi");
+    expect(screen.getByRole("textbox", { name: "کس کے ساتھ" })).toHaveValue("Bilal Usmani");
     expect(screen.getByRole("combobox", { name: /^پروجیکٹ/ })).toHaveAccessibleName("پروجیکٹ Qureshi Textiles");
 
     const use = screen.getByRole("group", { name: "اس سیشن میں استعمال کریں" });
@@ -280,7 +280,7 @@ describe("the prep in English", () => {
     render(<PrepScreen projects={PROJECTS} onBack={vi.fn()} onStarted={vi.fn()} />);
     expect(screen.getByRole("heading", { level: 1, name: "New Live Assist session" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: /Meeting type/ })).toHaveAccessibleName("Meeting type Interview");
-    expect(screen.getByRole("textbox", { name: "Title" })).toHaveAttribute("placeholder", "Interview at Mehran Foods");
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveAttribute("placeholder", "Interview at Kestrel Foods");
     expect(screen.getByRole("textbox", { name: "Goals" })).toHaveValue("Show the experience the role asks for, with one example each.");
     expect(screen.getByRole("combobox", { name: /^Mode/ })).toHaveAccessibleName("Mode Balanced");
     expect(screen.queryByRole("note")).toBeNull();
@@ -412,17 +412,17 @@ describe("the Live Assist card in Urdu", () => {
   it("the core's offer asks in Urdu, the meeting's and the caller's names as they are, laid out right to left", async () => {
     await urdu();
     const a = actions();
-    render(<AssistCard state={play([{ type: "offer", prep_id: "pr1", title: "Interview at Mehran Foods", client_ref: "r1", caller: "Ayesha Siddiqui" }])}
+    render(<AssistCard state={play([{ type: "offer", prep_id: "pr1", title: "Interview at Kestrel Foods", client_ref: "r1", caller: "Ayesha Siddiqui" }])}
       hint="full" muted={false} actions={a} />);
-    const question = screen.getByText((_, el) => el?.tagName === "P" && stripIsolates(el.textContent ?? "") === "Interview at Mehran Foods کے لیے Ayesha Siddiqui کے ساتھ لائیو اسسٹ شروع کریں؟");
-    expect(question.textContent).toBe(`${iso("Interview at Mehran Foods")} کے لیے ${iso("Ayesha Siddiqui")} کے ساتھ لائیو اسسٹ شروع کریں؟`);
+    const question = screen.getByText((_, el) => el?.tagName === "P" && stripIsolates(el.textContent ?? "") === "Interview at Kestrel Foods کے لیے Ayesha Siddiqui کے ساتھ لائیو اسسٹ شروع کریں؟");
+    expect(question.textContent).toBe(`${iso("Interview at Kestrel Foods")} کے لیے ${iso("Ayesha Siddiqui")} کے ساتھ لائیو اسسٹ شروع کریں؟`);
     expect(question).toHaveAttribute("dir", "rtl");
     fireEvent.click(screen.getByRole("button", { name: "شروع کریں" }));
     fireEvent.click(screen.getByRole("button", { name: "ابھی نہیں" }));
     expect(a.onStartOffer).toHaveBeenCalled();
     expect(a.onDismissOffer).toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "کارڈ چھپائیں" })).toBeInTheDocument();
-    expect(latinLines(["Interview at Mehran Foods", "Ayesha Siddiqui"])).toEqual([]);
+    expect(latinLines(["Interview at Kestrel Foods", "Ayesha Siddiqui"])).toEqual([]);
   });
 
   it("the card's words from its helpers: every error code, why the mode changed, the offer; English where asked", async () => {
@@ -439,7 +439,7 @@ describe("the Live Assist card in Urdu", () => {
     expect(stripIsolates(modeNote("balanced", "plan")!)).toBe("متوازن آپ کے پلان کا بہترین موڈ ہے۔");
     expect(modeNote("captions_only", "plan")).toBe("لائیو اسسٹ آپ کے پلان میں شامل نہیں۔ کیپشنز چلتے رہیں گے۔");
     expect(offerQuestion({ title: " ", caller: null })).toBe("اس کال کے لیے لائیو اسسٹ شروع کریں؟");
-    expect(stripIsolates(offerQuestion({ title: "", caller: "Bilal Qureshi" }))).toBe("اس کال کے لیے Bilal Qureshi کے ساتھ لائیو اسسٹ شروع کریں؟");
+    expect(stripIsolates(offerQuestion({ title: "", caller: "Bilal Usmani" }))).toBe("اس کال کے لیے Bilal Usmani کے ساتھ لائیو اسسٹ شروع کریں؟");
     expect(errorWords("documents_too_large", false, "", "en")).toBe("The documents are too large for this session. The earlier ones are still used.");
     expect(modeNote("fast", "budget", "en")).toBe("Switched to Fast to stay within your assist hours.");
     expect(offerQuestion({ title: "March order", caller: null }, "en")).toBe("Start Live Assist for March order?");

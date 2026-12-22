@@ -26,8 +26,8 @@ const nav = () => screen.getByRole("navigation", { name: "Main" });
 
 function backend(flags: Record<string, boolean>, status = makeStatus()) {
   respond("app_status", status);
-  respond("library_list", [makeItem("a", { title: "Bilal Qureshi" }), makeItem("b", { title: "Weekly Zoom" })]);
-  respond("library_refresh", [makeItem("a", { title: "Bilal Qureshi" }), makeItem("b", { title: "Weekly Zoom" })]);
+  respond("library_list", [makeItem("a", { title: "Bilal Usmani" }), makeItem("b", { title: "Weekly Zoom" })]);
+  respond("library_refresh", [makeItem("a", { title: "Bilal Usmani" }), makeItem("b", { title: "Weekly Zoom" })]);
   respond("get_settings", makeSettings());
   respond("list_clients", { data: [] });
   respond("mic_users", []);
@@ -417,7 +417,7 @@ describe("the Library after the main window opens again", () => {
     respond("main_view_set", undefined);
     await app();
     await act(flushAsync);
-    expect(await screen.findByRole("heading", { level: 1, name: "Bilal Qureshi" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Bilal Usmani" })).toBeInTheDocument();
     fireEvent.click(document.querySelector<HTMLButtonElement>(".el-page__back")!);
     await act(async () => {
       await new Promise((r) => setTimeout(r, 300));

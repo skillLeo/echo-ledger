@@ -278,11 +278,11 @@ describe("Player and Transcript", () => {
   });
 
   it("lists who spoke when, and marks the line being played", () => {
-    render(<Transcript label="Transcript" lang="ur" activeIndex={1} segments={[{ speaker: "آپ", start: 0, text: "السلام علیکم" }, { speaker: "بلال قریشی", start: 6, text: "وعلیکم السلام" }]} />);
+    render(<Transcript label="Transcript" lang="ur" activeIndex={1} segments={[{ speaker: "آپ", start: 0, text: "السلام علیکم" }, { speaker: "بلال عثمانی", start: 6, text: "وعلیکم السلام" }]} />);
     const items = screen.getAllByRole("listitem");
     expect(screen.getByRole("list", { name: "Transcript" })).toHaveAttribute("lang", "ur");
     expect(items[1]).toHaveAttribute("aria-current", "true");
-    expect(items[1]).toHaveTextContent("بلال قریشی0:06وعلیکم السلام");
+    expect(items[1]).toHaveTextContent("بلال عثمانی0:06وعلیکم السلام");
     expect(clock(4000)).toBe("1:06:40");
   });
 });

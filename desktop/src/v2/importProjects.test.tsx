@@ -154,8 +154,8 @@ describe("in the app with the new design", () => {
 
   it("DT-PRJ-002: New project asks for a name in the new dialog, adds it and opens it", async () => {
     await start({ "ui_v2.shell": true, "ui_v2.ask": true });
-    respond("client_create", { data: { id: "c9", name: "Mehran Foods" } });
-    respond("client_workspace", { data: { client: { id: "c9", name: "Mehran Foods", ai_notes: true }, ai: { configured: true, spent_usd: 0, budget_usd: 5, client_spent_usd: 0 }, brief: null, memory: [], notes: [], files: [] } });
+    respond("client_create", { data: { id: "c9", name: "Kestrel Foods" } });
+    respond("client_workspace", { data: { client: { id: "c9", name: "Kestrel Foods", ai_notes: true }, ai: { configured: true, spent_usd: 0, budget_usd: 5, client_spent_usd: 0 }, brief: null, memory: [], notes: [], files: [] } });
     respond("client_screens", null);
     fireEvent.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: "Projects" }));
     await act(flushAsync);
@@ -166,14 +166,14 @@ describe("in the app with the new design", () => {
     expect(dialog.closest(".el-root")).not.toBeNull();
     const add = within(dialog).getByRole("button", { name: "Add project" });
     expect(add).toBeDisabled();
-    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "  Mehran Foods " } });
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "  Kestrel Foods " } });
     // The server lists it from now on.
-    respond("list_clients", { data: [...PROJECTS, { id: "c9", name: "Mehran Foods" }] });
+    respond("list_clients", { data: [...PROJECTS, { id: "c9", name: "Kestrel Foods" }] });
     fireEvent.click(add);
     await act(flushAsync);
     await act(flushAsync);
-    expect(callsOf("client_create").at(-1)).toMatchObject({ name: "Mehran Foods", parentId: null });
-    expect(await screen.findByRole("heading", { level: 1, name: "Mehran Foods" })).toBeInTheDocument();
+    expect(callsOf("client_create").at(-1)).toMatchObject({ name: "Kestrel Foods", parentId: null });
+    expect(await screen.findByRole("heading", { level: 1, name: "Kestrel Foods" })).toBeInTheDocument();
   });
 });
 

@@ -4,7 +4,7 @@
 // It takes the pill's look (role.hud, docs/v2/pill.md): dark in both themes, the small card's radius and type.
 // - Its first line is the site's or app's mark (a calling site's or a known app's own, a globe for any other site) and
 //   what uses the microphone, named as people know it (lib/micChip.ts): "Google Meet is using your microphone", with
-//   "in Google Chrome · Record this call?" under it, or "Your prep “Mehran Foods call” is ready.".
+//   "in Google Chrome · Record this call?" under it, or "Your prep “Kestrel Foods call” is ready.".
 // - Its buttons: the main one filled (Record; Start with Assistant when a prep is ready; Never for <site> first for an
 //   AI chat or voice site), the others quiet; ⌄ opens a menu under it: Always record …, Never for …, Settings….
 // - Enter is the main button and Esc is Not now, read from the system once the pointer has moved onto it (the window

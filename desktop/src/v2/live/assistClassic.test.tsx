@@ -12,7 +12,7 @@ import { oldNameNow } from "../../test/caFlags";
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
-const PREP = { id: "p1", title: "Interview at Mehran Foods", meeting_type: "interview", counterpart: "Ayesha Siddiqui", company: "Mehran Foods",
+const PREP = { id: "p1", title: "Interview at Kestrel Foods", meeting_type: "interview", counterpart: "Ayesha Siddiqui", company: "Kestrel Foods",
   scheduled_at: "2026-11-19T10:00:00Z", status: "scheduled", mode: "outline", client_id: null, goals: null, done: null, not_done: null,
   documents: [], created_at: null, updated_at: null };
 
@@ -46,7 +46,7 @@ describe("Live Assist in classic", () => {
     await settle();
     const section = await screen.findByRole("region", { name: oldNameNow("Live Assist") });
     expect(document.querySelector("[data-shell=v2]")).toBeNull(); // still classic
-    await waitFor(() => expect(within(section).getByRole("button", { name: /^Interview at Mehran Foods/ })).toBeInTheDocument());
+    await waitFor(() => expect(within(section).getByRole("button", { name: /^Interview at Kestrel Foods/ })).toBeInTheDocument());
     expect(callsOf("assist_preps_list")).toEqual([{ status: "scheduled" }]);
     fireEvent.click(within(section).getByRole("button", { name: "New session" }));
     await settle();
