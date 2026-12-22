@@ -34,8 +34,9 @@ import com.echoledger.mobile.translate.TranslateLanguages
  *
  * At the bottom, the line that says who can see the box ([share], CA-A4): "Private · only you can see this" in green while
  * Private, with the quiet hairline every card has as its border; "Visible · others can see this…" in the warning colour,
- * the border tinted with it. From Android 15, until the phone is checked there, "Private · Change" in a muted colour
- * with Change in teal, as every window says it.
+ * the border tinted with it. From Android 15, until the phone is checked there, "Private · Change" in a muted colour:
+ * Change is teal, and opens Privacy & data, only while the box is unlocked (it takes a touch then); locked, every touch
+ * goes to the game, so it is muted as the rest of the line.
  */
 @SuppressLint("ViewConstructor")
 class TranslateTextView(context: Context, private val subtitles: Boolean) : View(context) {
@@ -92,8 +93,19 @@ class TranslateTextView(context: Context, private val subtitles: Boolean) : View
     /** The line for [shareHidden], cut to the box's width when it is built (nothing is made while a frame is drawn). */
     private var statusLine: CharSequence = ""
 
-    /** "Change" after "Private ·" while the phone isn't checked (Android 15+), in teal; empty otherwise. */
+    /** "Change" after "Private ·" while the phone isn't checked (Android 15+); empty otherwise. */
     private var statusChange: String = ""
+
+    /** "Private", " · ", "Change" and their widths, made when the line is built (never while a frame is drawn). */
+    private val statusPieces = arrayOf("", STATUS_GAP, "")
+    private val statusWidths = FloatArray(3)
+
+    /** Where the line's three pieces start, in drawing order (from the right in Urdu). */
+    private var statusX = 0f
+
+    /** Change's span across the box, for a tap while unlocked. */
+    private var changeFrom = 0f
+    private var changeTo = 0f
 
     private var layoutFill: StaticLayout? = null
     private var layoutStroke: StaticLayout? = null
@@ -128,8 +140,17 @@ class TranslateTextView(context: Context, private val subtitles: Boolean) : View
     }
 
     fun setEditing(on: Boolean) {
+        if (on == editing) return
         editing = on
-        invalidate()
+        // Change is teal only while it can be tapped.
+        if (statusChange.isNotEmpty()) rebuild() else invalidate()
+    }
+
+    /** Whether a tap at ([x], [y]) is on "Change" (only while the box is unlocked, where it opens Privacy & data). */
+    fun changeAt(x: Float, y: Float): Boolean {
+        if (!editing || statusChange.isEmpty()) return false
+        val reach = TOUCH_SLOP_DP * density
+        return y >= height - statusHeight() - padV() - reach && x >= changeFrom - reach && x <= changeTo + reach
     }
 
     /** Live Translate's Private ([hidden]) or Visible state, or null for neither the line nor the border. */
@@ -209,7 +230,12 @@ class TranslateTextView(context: Context, private val subtitles: Boolean) : View
             // Not yet measured (Android 15+): "Private · Change", as every window says it there; Privacy & data says the rest.
             statusAction.typeface = status.typeface
             statusAction.textSize = status.textSize
-            statusAction.color = if (onLight) LIGHT_ACTION else DARK_ACTION
+            // Teal, as every link, only while unlocked; locked it is not a button, so it is said as the rest of the line.
+            statusAction.color = when {
+                !editing -> status.color
+                onLight -> LIGHT_ACTION
+                else -> DARK_ACTION
+            }
             statusChange = if (hidden && !checked) resources.getString(R.string.share_change) else ""
             val words = resources.getString(
                 when {
@@ -222,6 +248,18 @@ class TranslateTextView(context: Context, private val subtitles: Boolean) : View
                 TextUtils.ellipsize(words, status, width.toFloat(), TextUtils.TruncateAt.END)
             } else {
                 words
+            }
+            if (statusChange.isNotEmpty()) {
+                statusPieces[0] = words
+                statusPieces[2] = statusChange
+                statusWidths[0] = status.measureText(words)
+                statusWidths[1] = status.measureText(STATUS_GAP)
+                statusWidths[2] = statusAction.measureText(statusChange)
+                // Across the whole box, as the line is drawn (this width here is the text's, inside the sides).
+                statusX = originalX(this.width.toFloat(), statusWidths.sum(), padH(), subtitles, rtlApp())
+                // Change is the last piece read: at the line's end, or its start in Urdu (drawn from the left).
+                changeFrom = if (rtlApp()) statusX else statusX + statusWidths[0] + statusWidths[1]
+                changeTo = changeFrom + statusWidths[2]
             }
         }
 
@@ -288,16 +326,14 @@ class TranslateTextView(context: Context, private val subtitles: Boolean) : View
                 if (outlined()) canvas.drawText(statusLine, 0, statusLine.length, x, y, statusStroke)
                 canvas.drawText(statusLine, 0, statusLine.length, x, y, status)
             } else {
-                // "Private", " · ", "Change": three pieces, from the right in Urdu.
-                val pieces = listOf(statusLine.toString() to status, STATUS_GAP to status, statusChange to statusAction)
-                val widths = pieces.map { (words, paint) -> paint.measureText(words) }
-                var x = originalX(w, widths.sum(), padH(), subtitles, rtlApp())
-                val order = if (rtlApp()) pieces.indices.reversed() else pieces.indices
-                for (i in order) {
-                    val (words, paint) = pieces[i]
-                    if (outlined()) canvas.drawText(words, x, y, statusStroke)
-                    canvas.drawText(words, x, y, paint)
-                    x += widths[i]
+                // "Private", " · ", "Change": three pieces, from the right in Urdu, as built with the line.
+                val rtl = rtlApp()
+                var x = statusX
+                for (n in 0 until 3) {
+                    val i = if (rtl) 2 - n else n
+                    if (outlined()) canvas.drawText(statusPieces[i], x, y, statusStroke)
+                    canvas.drawText(statusPieces[i], x, y, if (i == 2) statusAction else status)
+                    x += statusWidths[i]
                 }
             }
         }
@@ -369,6 +405,9 @@ class TranslateTextView(context: Context, private val subtitles: Boolean) : View
         /** Between Private and Change. */
         private const val STATUS_GAP = " · "
         private const val BORDER_ALPHA = 0.7f
+
+        /** How far around Change a tap still reaches it. */
+        private const val TOUCH_SLOP_DP = 8
         private const val DOT_MS = 300L
 
         /**
