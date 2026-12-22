@@ -1020,8 +1020,8 @@ thead .fi-ta-selection-cell {
     font-variant-numeric: tabular-nums;
 }
 
-/* A missed recording's line ends with why it was missed (since v1.8): on a phone it wraps rather than lose the reason,
-   to a third line if it must. */
+/* A line that ends with its point (Activity::LINE_WRAPS: why a recording was missed or a transcript failed, how much
+   of a Call Assistant budget is used): on a phone it wraps rather than lose it, to a third line if it must. */
 .el-row-sub > .el-row-meta.el-row-meta-wraps {
     white-space: normal;
 }
