@@ -16,6 +16,7 @@ use App\Services\Assist\Http\SuggestionEngine;
 use App\Services\SettingsRepository;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Live Assist's numbers for the admin panel (v1.9 L8), from the usage records and the sessions alone, never a word
@@ -261,9 +262,10 @@ final class AssistStats
                 $dailyScreen[$date][] = (float) $row->e2e;
             }
         }
-        // The prepared answers and the openings shown in the period: all counted, the newest timed on screen only.
+        // The prepared answers and the openings shown in the period: all counted, the newest timed on screen only. On
+        // shown_at itself, which every stored suggestion has, so the (model, kind, shown_at) index serves it.
         $shown = fn () => AssistSuggestion::query()->where('model', SuggestionEngine::PREPARED)->whereIn('kind', array_keys(self::SHOWN_ROUTES))
-            ->whereRaw('COALESCE(shown_at, created_at) >= ? AND COALESCE(shown_at, created_at) < ?', [$from->copy()->utc(), $to->copy()->utc()])
+            ->where('shown_at', '>=', $from->copy()->utc())->where('shown_at', '<', $to->copy()->utc())
             ->when($admins !== [], fn (Builder $q) => $q->whereNotIn('assist_session_id',
                 AssistSession::query()->withoutGlobalScopes()->withTrashed()->whereIn('user_id', $admins)->select('id')));
         foreach ($shown()->toBase()->selectRaw('kind, COUNT(*) AS calls')->groupBy('kind')->get() as $row) {
@@ -271,8 +273,8 @@ final class AssistStats
         }
         $cuts = $read >= $this->timedRows ? [$oldest] : [];
         $read = 0;
-        $rows = $shown()->whereNotNull('e2e_ms')->orderByRaw('COALESCE(shown_at, created_at) DESC')->limit($this->timedRows)
-            ->toBase()->selectRaw('kind, e2e_ms, COALESCE(shown_at, created_at) AS at')->cursor();
+        $rows = $shown()->whereNotNull('e2e_ms')->orderByDesc('shown_at')->limit($this->timedRows)
+            ->toBase()->selectRaw('kind, e2e_ms, shown_at AS at')->cursor();
         foreach ($rows as $row) {
             $read++;
             $date = $day($row->at);
@@ -292,6 +294,14 @@ final class AssistStats
                 'first_word' => self::quantiles($relay[$r] ?? []), 'on_screen' => self::quantiles($screen[$r] ?? []),
             ];
         }
+        // The newest of the days each read stopped at: from it back, the times may be incomplete, and the days before it
+        // are left out of both day lists (one read may still have reached them, the other not).
+        $cut = $cuts === [] ? null : max($cuts);
+        if ($cut !== null) {
+            $kept = fn (string $date): bool => $date >= $cut;
+            $daily = array_filter($daily, $kept, ARRAY_FILTER_USE_KEY);
+            $dailyScreen = array_filter($dailyScreen, $kept, ARRAY_FILTER_USE_KEY);
+        }
         $daily += array_fill_keys(array_keys($dailyScreen), []);
         ksort($daily);
         $daily = array_slice($daily, -self::MAX_DAYS, null, true);
@@ -302,8 +312,7 @@ final class AssistStats
             'routes' => array_values($sort($byRoute)),
             'daily' => $daily,
             'daily_on_screen' => $dailyScreen,
-            // The newest of the days each read stopped at: from it back, the times may be incomplete.
-            'timed_cut' => $cuts === [] ? null : max($cuts),
+            'timed_cut' => $cut,
             'route_plans' => $sort($routePlans),
             'budgets' => $this->budgets($usage, $from, $to),
             'counts' => $this->counts($usage, $route),
@@ -339,8 +348,9 @@ final class AssistStats
 
     /**
      * Go deeper (the units every record carries, the card's and screen help's: 1, or 2.5 on Best; an older relay's
-     * shown answer 1), screen looks (answered) and Get ready (a build on the Best tier 2.5, the tier PrepUsage keeps as
-     * the mode), each with the part used on a free trial.
+     * shown answer, with no route, 2.5 on Go deeper's Best model as config/assist.php names it, else 1: its mode is the
+     * session's, never a tier), screen looks (answered) and Get ready (a build on the Best tier 2.5, the tier PrepUsage
+     * keeps as the mode), each with the part used on a free trial.
      *
      * @param  callable(): Builder<AssistUsage>  $usage
      * @return array<string, array{all: float, trial: float}>
@@ -348,10 +358,11 @@ final class AssistStats
     private function counts(callable $usage, string $route): array
     {
         $best = "assist_usage.mode = 'best'";
+        $bestModel = 'assist_usage.model = '.DB::escape(AssistRoutes::model('deeper', 'best'));
         $looks = "'".implode("','", AssistPlans::SCREEN_LOOK_OUTCOMES)."'";
         $units = [
             'go_deeper' => 'CASE WHEN assist_usage.deeper_units IS NOT NULL THEN assist_usage.deeper_units'
-                ." WHEN assist_usage.route IS NULL AND {$route} = 'go_deeper' AND assist_usage.outcome IN ('done', 'partial') THEN (CASE WHEN {$best} THEN 2.5 ELSE 1 END) ELSE 0 END",
+                ." WHEN assist_usage.route IS NULL AND {$route} = 'go_deeper' AND assist_usage.outcome IN ('done', 'partial') THEN (CASE WHEN {$bestModel} THEN 2.5 ELSE 1 END) ELSE 0 END",
             'screen_looks' => "CASE WHEN assist_usage.trigger = '".AssistPlans::SCREEN_LOOK."' AND assist_usage.outcome IN ({$looks}) THEN 1 ELSE 0 END",
             'get_ready' => "CASE WHEN assist_usage.kind = 'prep_build' AND COALESCE(assist_usage.outcome, 'done') <> 'error' THEN (CASE WHEN {$best} THEN 2.5 ELSE 1 END) ELSE 0 END",
         ];
