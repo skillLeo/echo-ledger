@@ -140,6 +140,21 @@ return [
             'after_commit' => false,
         ],
 
+        // Since launch (2.3): a transcript's Roman Urdu and English views (MakeTranscriptViewsJob) on their own queue. A
+        // job may take up to 1800 s: this connection gives it back only after 1860 s, so one is never taken over mid-run
+        // (on the default connection, 960 s, it was). Same driver as the default connection; its own worker
+        // (routes/console.php, web/DEPLOY.md, docs/DEPLOY_VPS.md).
+        'transcript-views' => [
+            ...match (env('QUEUE_CONNECTION', 'database')) {
+                'redis' => ['driver' => 'redis', 'connection' => env('REDIS_QUEUE_CONNECTION', 'default'), 'block_for' => null],
+                'sync' => ['driver' => 'sync'],
+                default => ['driver' => 'database', 'connection' => env('DB_QUEUE_CONNECTION'), 'table' => env('DB_QUEUE_TABLE', 'jobs')],
+            },
+            'queue' => 'transcript-views',
+            'retry_after' => 1860,
+            'after_commit' => false,
+        ],
+
     ],
 
     /*

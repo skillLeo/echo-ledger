@@ -4,6 +4,27 @@ declare(strict_types=1);
 
 namespace App\Services\Health;
 
+use App\Jobs\AssembleRecordingJob;
+use App\Jobs\BuildAssistPrepJob;
+use App\Jobs\DescribeScreenJob;
+use App\Jobs\DoubleCheckJob;
+use App\Jobs\EngineFallbackJob;
+use App\Jobs\ExtractClientFileJob;
+use App\Jobs\MakeAccountExportJob;
+use App\Jobs\MakeAiExportJob;
+use App\Jobs\MakeAssistReportJob;
+use App\Jobs\MakeAutoTitleJob;
+use App\Jobs\MakeCallNotesJob;
+use App\Jobs\MakeSuggestedFixesJob;
+use App\Jobs\MakeTranscriptViewsJob;
+use App\Jobs\ProcessSttWebhookJob;
+use App\Jobs\ReadAssistPrepItemJob;
+use App\Jobs\RefreshClientBriefJob;
+use App\Jobs\ScoreAccuracyJob;
+use App\Jobs\ShortNoteCheckJob;
+use App\Jobs\TranscribeFinalJob;
+use App\Jobs\UpdateLiveFactsJob;
+use App\Jobs\UpdateLiveSummaryJob;
 use App\Services\Assist\PrepVoice;
 use App\Services\Assist\PromptPack;
 use App\Services\CredentialVault;
@@ -17,6 +38,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use PDOException;
+use ReflectionClass;
 use Throwable;
 
 /**
@@ -30,11 +52,53 @@ final class DeployPreflight
     /** The prompt pack major version the relay takes since API_ASSIST 1.9.0-u. */
     public const PACK_MAJOR = 2;
 
-    /** The queues whose workers must be alive: the default connection's, and those with a connection of their own. */
-    public const OWN_QUEUES = ['assist-reports', 'assist-prep', 'ai-exports'];
+    /**
+     * The queues with a connection of their own (config/queue.php, each with its worker): their workers must be alive
+     * besides the default connection's.
+     */
+    public const OWN_QUEUES = ['assist-reports', 'assist-prep', 'ai-exports', 'transcript-views'];
 
-    /** The longest a default queue's job runs: its worker's --timeout (routes/console.php, docs/DEPLOY_VPS.md). */
-    public const DEFAULT_JOB_SECONDS = 900;
+    /**
+     * The default worker's --timeout (routes/console.php, docs/DEPLOY_VPS.md): a queued mail, or a job with no $timeout
+     * of its own, runs that long at most.
+     */
+    public const DEFAULT_WORKER_SECONDS = 900;
+
+    /**
+     * Every queued job and its connection: null for the default one, else its own (the job's QUEUE). The retry window
+     * reads each one's $timeout from here; a test holds this list to app/Jobs, so no job is ever left out.
+     *
+     * @var array<class-string, string|null>
+     */
+    public const JOBS = [
+        AssembleRecordingJob::class => null,
+        DescribeScreenJob::class => null,
+        DoubleCheckJob::class => null,
+        EngineFallbackJob::class => null,
+        ExtractClientFileJob::class => null,
+        MakeAccountExportJob::class => null,
+        MakeAutoTitleJob::class => null,
+        MakeCallNotesJob::class => null,
+        MakeSuggestedFixesJob::class => null,
+        ProcessSttWebhookJob::class => null,
+        RefreshClientBriefJob::class => null,
+        ScoreAccuracyJob::class => null,
+        ShortNoteCheckJob::class => null,
+        TranscribeFinalJob::class => null,
+        UpdateLiveFactsJob::class => null,
+        UpdateLiveSummaryJob::class => null,
+        MakeAssistReportJob::class => MakeAssistReportJob::QUEUE,
+        BuildAssistPrepJob::class => BuildAssistPrepJob::QUEUE,
+        ReadAssistPrepItemJob::class => BuildAssistPrepJob::QUEUE,
+        MakeAiExportJob::class => MakeAiExportJob::QUEUE,
+        MakeTranscriptViewsJob::class => MakeTranscriptViewsJob::QUEUE,
+    ];
+
+    /**
+     * A connection gives a job back to another worker at least this long after its longest job may run: never while one
+     * still runs, else the second worker marks it failed (a failed_jobs row and an alert mail) or does it twice.
+     */
+    public const RETRY_MARGIN_SECONDS = 60;
 
     /** A worker busy with a job writes no beat, so its beat may be as old as the job: this much past retry_after. */
     public const WORKER_STALE_MARGIN_SECONDS = 60;
@@ -60,7 +124,7 @@ final class DeployPreflight
             $this->guard('Soniox key (the captions fallback)', fn (): array => $this->soniox(), 'the database'),
             $this->guard('AssemblyAI new live sessions per minute', fn (): array => $this->assemblyAiStarts(), 'the database'),
             $this->guard('Database migrations', fn (): array => $this->migrations(), 'the database'),
-            $this->guard('Queue retry window', fn (): array => $this->retryWindow()),
+            ...$this->retryWindows(),
             $this->guard('Scheduler', fn (): array => $this->scheduler(), 'the cache'),
             ...$this->workers(),
             ...$this->packages(),
@@ -226,29 +290,60 @@ final class DeployPreflight
     }
 
     /**
-     * The default connection gives a job back to another worker only after the longest job has had its time: else a
-     * transcription still running would run twice.
+     * Each connection (the default one, and each queue's own) gives a job back to another worker only a minute after its
+     * longest job may have run.
      *
-     * @return array{check: string, ok: bool, line: string}
+     * @return list<array{check: string, ok: bool, line: string}>
      */
-    private function retryWindow(): array
+    private function retryWindows(): array
     {
-        $name = 'Queue retry window';
-        $connection = (string) config('queue.default');
-        $driver = (string) config("queue.connections.{$connection}.driver");
-        if ($driver === 'sync') {
-            return self::result($name, true, 'jobs run in the request (sync): nothing is given back.');
+        $default = (string) config('queue.default');
+        if (config("queue.connections.{$default}.driver") === 'sync') {
+            return [self::result('Queue retry window', true, 'jobs run in the request (sync): nothing is given back.')];
         }
+        $longest = self::longestJobs();
+
+        return array_map(function (string $connection) use ($default, $longest): array {
+            $name = 'Queue retry window ('.($connection === $default ? 'default' : $connection).')';
+
+            return $this->guard($name, fn (): array => $this->retryWindow($name, $connection, $longest[$connection] ?? self::DEFAULT_WORKER_SECONDS, $connection === $default));
+        }, [$default, ...self::OWN_QUEUES]);
+    }
+
+    /** @return array{check: string, ok: bool, line: string} */
+    private function retryWindow(string $name, string $connection, int $longest, bool $isDefault): array
+    {
         $after = (int) config("queue.connections.{$connection}.retry_after", 90);
-        $setting = match ($driver) {
+        $need = $longest + self::RETRY_MARGIN_SECONDS;
+        if ($after >= $need) {
+            return self::result($name, true, 'a job is given back after '.$after.' s; the longest runs '.$longest.' s.');
+        }
+        $fix = ! $isDefault ? 'raise its retry_after in config/queue.php to '.$need : 'set '.match ((string) config("queue.connections.{$connection}.driver")) {
             'redis' => 'REDIS_QUEUE_RETRY_AFTER',
             'database' => 'DB_QUEUE_RETRY_AFTER',
-            default => 'retry_after (config/queue.php)',
-        };
+            default => 'its retry_after in config/queue.php',
+        }.'='.$need;
 
-        return self::result($name, $after > self::DEFAULT_JOB_SECONDS, $after > self::DEFAULT_JOB_SECONDS
-            ? 'a job is given back after '.$after.' s, past the longest ('.self::DEFAULT_JOB_SECONDS.' s).'
-            : 'a job is given back after '.$after.' s, but one may run '.self::DEFAULT_JOB_SECONDS.' s and would run twice: set '.$setting.'=960.');
+        return self::result($name, false, 'a job is given back after '.$after.' s, but one may run '.$longest.' s, so another worker would take it over: '.$fix.'.');
+    }
+
+    /**
+     * The longest a job may run on each connection, from JOBS: its $timeout, else the default worker's. The default
+     * connection's is at least that worker's own (queued mail runs there too).
+     *
+     * @return array<string, int>
+     */
+    public static function longestJobs(): array
+    {
+        $default = (string) config('queue.default');
+        $longest = [$default => self::DEFAULT_WORKER_SECONDS];
+        foreach (self::JOBS as $job => $connection) {
+            $timeout = (new ReflectionClass($job))->getDefaultProperties()['timeout'] ?? null;
+            $key = $connection ?? $default;
+            $longest[$key] = max($longest[$key] ?? 0, is_int($timeout) ? $timeout : self::DEFAULT_WORKER_SECONDS);
+        }
+
+        return $longest;
     }
 
     /** @return array{check: string, ok: bool, line: string} */

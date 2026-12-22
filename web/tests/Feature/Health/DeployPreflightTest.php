@@ -10,6 +10,7 @@ use App\Services\SettingsRepository;
 use App\Services\Usage\StreamingStarts;
 use App\Stt\Audio\AudioPrep;
 use Composer\InstalledVersions;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\QueryException;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Queue\Events\Looping;
@@ -110,16 +111,18 @@ it('says OK on every line and exits 0 on a ready server, naming no key', functio
         ->expectsOutputToContain('OK       Soniox key (the captions fallback): set.')
         ->expectsOutputToContain('OK       AssemblyAI new live sessions per minute: 5, as the AssemblyAI plan allows.')
         ->expectsOutputToContain('OK       Database migrations: none pending.')
-        ->expectsOutputToContain('OK       Queue retry window: a job is given back after 960 s, past the longest (900 s).')
+        ->expectsOutputToContain('OK       Queue retry window (default): a job is given back after 960 s; the longest runs 900 s.')
+        ->expectsOutputToContain('OK       Queue retry window (transcript-views): a job is given back after 1860 s; the longest runs 1800 s.')
         ->expectsOutputToContain('OK       Scheduler: last heartbeat 40 seconds ago.')
         ->expectsOutputToContain('OK       Queue worker (assist-prep): last heartbeat 0 seconds ago.')
+        ->expectsOutputToContain('OK       Queue worker (transcript-views): last heartbeat 0 seconds ago.')
         ->expectsOutputToContain('OK       mpdf/mpdf: '.InstalledVersions::getPrettyVersion('mpdf/mpdf').', as composer.lock.')
         ->expectsOutputToContain('OK       filament/filament: '.InstalledVersions::getPrettyVersion('filament/filament').', as composer.lock.')
         ->expectsOutputToContain('Ready: every check passed.')
         ->doesntExpectOutputToContain(PREFLIGHT_SONIOX_KEY)
         ->doesntExpectOutputToContain('MISSING')
         ->assertExitCode(0);
-    expect(preflightChecks())->toHaveCount(14);
+    expect(preflightChecks())->toHaveCount(19);
 });
 
 it('exits 1 and says what is missing, still naming no key', function () {
@@ -243,19 +246,63 @@ it('names a pending migration', function () {
         ->toBe('MISSING  Database migrations: 1 pending (the first: 2099_01_01_000000_preflight_probe): run php artisan migrate --force.');
 });
 
-it('needs the default queue to give a job back only after its longest job', function () {
+it('needs each connection to give a job back only a minute after its longest job', function () {
     config(['queue.connections.database.retry_after' => 90]);
-    expect(preflightChecks()['Queue retry window'])->toMatchArray(['ok' => false,
-        'line' => 'MISSING  Queue retry window: a job is given back after 90 s, but one may run 900 s and would run twice: set DB_QUEUE_RETRY_AFTER=960.']);
+    expect(preflightChecks()['Queue retry window (default)'])->toMatchArray(['ok' => false,
+        'line' => 'MISSING  Queue retry window (default): a job is given back after 90 s, but one may run 900 s, so another worker would take it over: set DB_QUEUE_RETRY_AFTER=960.']);
 
     config(['queue.default' => 'redis', 'queue.connections.redis.retry_after' => 90]);
-    expect(preflightChecks()['Queue retry window']['line'])->toEndWith('set REDIS_QUEUE_RETRY_AFTER=960.');
+    expect(preflightChecks()['Queue retry window (default)']['line'])->toEndWith('set REDIS_QUEUE_RETRY_AFTER=960.');
     config(['queue.connections.redis.retry_after' => 960]);
-    expect(preflightChecks()['Queue retry window']['ok'])->toBeTrue();
+    expect(preflightChecks()['Queue retry window (default)']['ok'])->toBeTrue();
+
+    // A transcript's views may run 30 minutes: their own connection gives one back only after 1860 s.
+    config(['queue.connections.transcript-views.retry_after' => 960]);
+    $checks = preflightChecks();
+    expect($checks['Queue retry window (transcript-views)'])->toMatchArray(['ok' => false,
+        'line' => 'MISSING  Queue retry window (transcript-views): a job is given back after 960 s, but one may run 1800 s, so another worker would take it over: raise its retry_after in config/queue.php to 1860.'])
+        ->and($checks['Queue retry window (ai-exports)']['ok'])->toBeTrue()
+        ->and($checks['Queue retry window (assist-reports)']['line'])->toBe('OK       Queue retry window (assist-reports): a job is given back after 480 s; the longest runs 420 s.')
+        ->and($checks['Queue retry window (assist-prep)']['line'])->toBe('OK       Queue retry window (assist-prep): a job is given back after 240 s; the longest runs 180 s.');
+});
+
+it('needs no retry window when jobs run in the request', function () {
+    config(['queue.default' => 'sync']);
+
+    expect(preflightChecks()['Queue retry window'])->toMatchArray(['ok' => true,
+        'line' => 'OK       Queue retry window: jobs run in the request (sync): nothing is given back.']);
+});
+
+it('reads every job in app/Jobs, on the connection it is sent to, with its own $timeout', function () {
+    // Every queued job in app/Jobs, so a new one can't slip past the retry window.
+    $jobs = collect((new Filesystem)->files(app_path('Jobs')))
+        ->map(fn (SplFileInfo $file): string => 'App\\Jobs\\'.$file->getBasename('.php'))
+        ->filter(fn (string $class): bool => is_subclass_of($class, ShouldQueue::class))
+        ->sort()->values()->all();
+    expect($jobs)->not->toBeEmpty()
+        ->and(collect(DeployPreflight::JOBS)->keys()->sort()->values()->all())->toBe($jobs);
+
+    foreach (DeployPreflight::JOBS as $job => $connection) {
+        // The connection its own source sends it to (onConnection(X::QUEUE)), or none: the default one.
+        $source = (string) file_get_contents((new ReflectionClass($job))->getFileName());
+        $sent = preg_match('/onConnection\((\w+)::QUEUE\)/', $source, $m) === 1
+            ? constant(($m[1] === 'self' || $m[1] === 'static' ? $job : 'App\\Jobs\\'.$m[1]).'::QUEUE')
+            : null;
+        expect($connection)->toBe($sent, $job);
+        if ($connection !== null) {
+            expect(DeployPreflight::OWN_QUEUES)->toContain($connection)
+                ->and(config("queue.connections.{$connection}"))->toBeArray();
+        }
+    }
+
+    expect(DeployPreflight::longestJobs())->toMatchArray([
+        'database' => 900, 'assist-reports' => 420, 'assist-prep' => 180, 'ai-exports' => 900, 'transcript-views' => 1800,
+    ]);
 });
 
 it('lets a worker busy with a long job go without a beat for as long as its queue gives a job back, and a minute', function () {
-    // 15 minutes: the default queue and ai-exports run 900 s jobs (given back after 960 s); Get ready's take 180 s.
+    // 15 minutes: the default queue and ai-exports run 900 s jobs (given back after 960 s), a transcript's views 1800 s
+    // (after 1860 s); Get ready's take 180 s.
     foreach (['default', ...DeployPreflight::OWN_QUEUES] as $queue) {
         Cache::put(Uptime::WORKER.$queue, now()->subMinutes(15)->getTimestamp());
     }
@@ -263,12 +310,14 @@ it('lets a worker busy with a long job go without a beat for as long as its queu
     $checks = preflightChecks();
     expect($checks['Queue worker (default)']['ok'])->toBeTrue()
         ->and($checks['Queue worker (ai-exports)']['ok'])->toBeTrue()
+        ->and($checks['Queue worker (transcript-views)']['ok'])->toBeTrue()
         ->and($checks['Queue worker (assist-reports)']['ok'])->toBeFalse()
         ->and($checks['Queue worker (assist-prep)']['line'])->toStartWith('MISSING  Queue worker (assist-prep): last heartbeat 15 minutes ago.')
         ->and(DeployPreflight::workerStaleSeconds('default'))->toBe(1020)
         ->and(DeployPreflight::workerStaleSeconds('ai-exports'))->toBe(1020)
         ->and(DeployPreflight::workerStaleSeconds('assist-reports'))->toBe(600)
-        ->and(DeployPreflight::workerStaleSeconds('assist-prep'))->toBe(600);
+        ->and(DeployPreflight::workerStaleSeconds('assist-prep'))->toBe(600)
+        ->and(DeployPreflight::workerStaleSeconds('transcript-views'))->toBe(1920);
 });
 
 it('says a check could not be run when the database or the cache does not answer, and logs only the error\'s kind', function () {

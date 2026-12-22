@@ -767,8 +767,18 @@ file that grows forever.
 
 ## 7e. Before turning on flags
 
-After a deploy, and before you turn on a flag (Admin › Interface flags), run on the server as the web user, so it
-sees what the workers see:
+After a deploy, and before you turn on a flag (Admin › Interface flags), run it on the server in the app folder (the
+one that holds `artisan`), as the user the workers run as and with the same PHP the cron entry uses, so it sees what the
+workers see.
+
+On shared hosting, where the server runs today: over SSH as the hosting account, with the PHP path from the cron entry
+(hPanel › Cron Jobs):
+
+```bash
+cd <the app folder> && /opt/alt/php84/usr/bin/php artisan echoledger:preflight
+```
+
+On a VPS ([DEPLOY_VPS.md](DEPLOY_VPS.md)), as the web user:
 
 ```bash
 cd /var/www/echoledger/web && sudo -u www-data php artisan echoledger:preflight
@@ -787,9 +797,9 @@ gets only the kind of error.
 | Soniox key | Admin › API Credentials › Soniox: the captions fallback. |
 | AssemblyAI new live sessions per minute | Admin › Settings set to what the AssemblyAI plan allows: 5 on the Free plan (`PREFLIGHT_ASSEMBLYAI_STARTS` if the plan changes). |
 | Database migrations | None pending (`php artisan migrate --force`). |
-| Queue retry window | The default queue gives a job back to another worker only after 900 s, its longest job: `REDIS_QUEUE_RETRY_AFTER=960` (or `DB_QUEUE_RETRY_AFTER=960`), else a long transcription runs twice. |
+| Queue retry window | One line for the default queue and one for each queue with a connection of its own. Each gives a job back to another worker only a minute after its longest job could have finished, else a second worker takes the job over while it still runs. The default queue's longest job runs 900 s: `DB_QUEUE_RETRY_AFTER=960` (or `REDIS_QUEUE_RETRY_AFTER=960` on Redis). The others are set in `config/queue.php` (a transcript's views, the longest at 1800 s, are given back after 1860 s). |
 | Scheduler | A heartbeat in the last 10 minutes (the cron entry, section 7). |
-| Queue workers | A heartbeat from a worker of each queue: the default one, `assist-reports`, `assist-prep` and `ai-exports` (docs/DEPLOY_VPS.md runs one of each). Each worker writes one while it waits for jobs; one busy with a job writes none, so a queue may go 10 minutes without one, or its retry window and a minute when that is longer (17 minutes for the default queue and `ai-exports`). Right after a deploy, wait a minute and run it again. |
+| Queue workers | A heartbeat from a worker of each queue: the default one, `assist-reports`, `assist-prep`, `ai-exports` and `transcript-views` (the cron entry starts one of each; docs/DEPLOY_VPS.md runs one of each). Each worker writes one while it waits for jobs; one busy with a job writes none, so a queue may go 10 minutes without one, or its retry window and a minute when that is longer (17 minutes for the default queue and `ai-exports`, 32 for `transcript-views`). Right after a deploy, wait a minute and run it again. |
 | mpdf/mpdf, filament/filament | The versions `composer.lock` names (`composer install --no-dev`). |
 
 ## 8. Claude and ChatGPT

@@ -123,6 +123,11 @@ The scheduler (`routes/console.php`) runs:
   (`withoutOverlapping(10)`). Its connection (`config/queue.php` `assist-prep`) uses the same driver as
   `QUEUE_CONNECTION` with `retry_after` 240, longer than a job can take. Nothing else to set up on shared hosting; on a
   VPS add its supervisor program (docs/DEPLOY_VPS.md).
+- since launch (2.3), a transcript's Roman Urdu and English views on their own queue, one at a time (a long transcript
+  can take 30 minutes): `queue:work transcript-views --queue=transcript-views --stop-when-empty --max-time=55 --tries=1
+  --timeout=1800` every minute (`withoutOverlapping(35)`). Its connection (`config/queue.php` `transcript-views`) uses
+  the same driver as `QUEUE_CONNECTION` with `retry_after` 1860, longer than a job can take, so no second worker takes
+  one over. Nothing else to set up on shared hosting; on a VPS add its supervisor program (docs/DEPLOY_VPS.md).
 - `stt:reconcile` every 5 minutes (recovers missed webhooks, retries provider-side deletes)
 - since B4, `assist:relay-check` every 5 minutes (`withoutOverlapping(5)`): one health check of the Live Assist relay
   (3 s, no retry, public addresses only), kept 7 days for Admin → Usage → Live Assist; nothing when no relay is set
