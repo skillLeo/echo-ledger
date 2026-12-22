@@ -48,7 +48,7 @@ final class SecurityHeaders
             $defaults['Content-Security-Policy'] = self::wantsTurnstile($request) ? self::turnstileCsp() : self::CONSOLE_CSP;
         }
         if ($request->isSecure()) {
-            $defaults['Strict-Transport-Security'] = 'max-age=31536000';
+            $defaults['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
         }
 
         foreach ($defaults as $name => $value) {

@@ -77,7 +77,7 @@
             <p class="el-empty-text">{{ __('The screens of the newest :n recordings. Older ones are on each recording\'s page.', ['n' => $limit]) }}</p>
         @endif
 
-        <div class="el-shot" x-show="shot !== null" x-cloak role="dialog" aria-modal="true" aria-label="{{ __('Screen') }}" x-on:click.self="shot = null">
+        <div class="el-shot" x-show="shot !== null" x-cloak role="dialog" aria-modal="true" aria-label="{{ __('Screen') }}" x-trap.noscroll="shot !== null" x-on:click.self="shot = null">
             <template x-if="shot !== null && shots[shot]">
                 <figure class="el-shot-box">
                     <img :src="shots[shot].image" :alt="shots[shot].label + (shots[shot].description ? ': ' + shots[shot].description : '')">

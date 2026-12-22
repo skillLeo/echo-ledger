@@ -1428,7 +1428,7 @@ fn resize_open_captions<R: Runtime>(app: &AppHandle<R>, settings: &Settings) {
     let Some(window) = app.get_webview_window(crate::overlay::OVERLAY) else { return };
     match settings.caption_place {
         Some(place) => {
-            let _ = window.set_size(tauri::LogicalSize::new(place.w, place.h));
+            crate::overlay::resize(&window, (place.w, place.h));
         }
         None => crate::overlay::resize_captions(app, settings.caption_lines, &settings.caption_style, settings.overlay_corner, false),
     }
