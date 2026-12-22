@@ -7,6 +7,7 @@ namespace App\Services\ClientAi;
 use Anthropic\Client;
 use Anthropic\Core\Exceptions\AnthropicException;
 use App\Services\CredentialVault;
+use App\Services\Usage\PaidCall;
 use App\Services\Views\TranscriptViews;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
@@ -131,7 +132,7 @@ class ClaudeClientAi implements ClientAi
 
         $message = $this->send(self::MODEL, self::NOTES.' '.self::languageRule($language), [
             ['role' => 'user', 'content' => json_encode($input, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)],
-        ], ['effort' => 'medium', 'format' => ['type' => 'json_schema', 'schema' => $schema]]);
+        ], ['effort' => 'medium', 'format' => ['type' => 'json_schema', 'schema' => $schema]], purpose: 'notes');
         $data = json_decode(self::text($message), true);
         if (! is_array($data)) {
             throw new RuntimeException('The AI did not return the notes in the expected form.');
@@ -164,7 +165,7 @@ class ClaudeClientAi implements ClientAi
         $message = $this->send(self::MODEL, self::BRIEF, [['role' => 'user', 'content' => $content]], [
             'effort' => 'medium',
             'format' => ['type' => 'json_schema', 'schema' => $schema],
-        ]);
+        ], purpose: 'brief');
         $data = json_decode(self::text($message), true);
         if (! is_array($data)) {
             throw new RuntimeException('The AI did not return the brief in the expected form.');
@@ -181,7 +182,7 @@ class ClaudeClientAi implements ClientAi
                 ['type' => 'document', 'title' => $name, 'source' => ['type' => 'base64', 'mediaType' => 'application/pdf', 'data' => base64_encode($pdf)]],
                 ['type' => 'text', 'text' => 'Copy the text of this document.'],
             ],
-        ]], ['effort' => 'low'], fallback: false);
+        ]], ['effort' => 'low'], purpose: 'file', fallback: false);
         if ($message->stopReason === 'max_tokens') {
             throw new RuntimeException('This file is too long to read in one go. Split it into smaller files.');
         }
@@ -194,7 +195,7 @@ class ClaudeClientAi implements ClientAi
     {
         ['system' => $system, 'content' => $content] = self::askRequest($clientName, $brief, $memory, $passages, $question, $language, $scope);
 
-        $message = $this->send(self::MODEL, $system, [['role' => 'user', 'content' => $content]], ['effort' => 'low']);
+        $message = $this->send(self::MODEL, $system, [['role' => 'user', 'content' => $content]], ['effort' => 'low'], purpose: 'ask');
         $answer = '';
         $citations = [];
         foreach ($message->content as $block) {
@@ -231,7 +232,7 @@ class ClaudeClientAi implements ClientAi
         $input = ['client' => $clientName, 'vocabulary' => $terms, 'lines' => $lines];
         $message = $this->send(self::MODEL, self::FIXES, [
             ['role' => 'user', 'content' => json_encode($input, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)],
-        ], ['effort' => 'low', 'format' => ['type' => 'json_schema', 'schema' => $schema]]);
+        ], ['effort' => 'low', 'format' => ['type' => 'json_schema', 'schema' => $schema]], purpose: 'fixes');
         $data = json_decode(self::text($message), true);
 
         return ['fixes' => is_array($data['fixes'] ?? null) ? $data['fixes'] : []] + self::usage($message);
@@ -277,8 +278,9 @@ class ClaudeClientAi implements ClientAi
     /**
      * @param  list<array<string, mixed>>  $messages
      * @param  array<string, mixed>  $outputConfig
+     * @param  string  $purpose  the ledger's `client_<purpose>`, as ClientWorkspace bills it
      */
-    private function send(string $model, string $system, array $messages, array $outputConfig, bool $fallback = true): object
+    private function send(string $model, string $system, array $messages, array $outputConfig, string $purpose, bool $fallback = true): object
     {
         $key = $this->vault->get('anthropic', 'api_key');
         if ($key === null || $key === '') {
@@ -290,7 +292,8 @@ class ClaudeClientAi implements ClientAi
             'system' => [['type' => 'text', 'text' => $system, 'cacheControl' => ['type' => 'ephemeral']]],
             'messages' => $messages,
             'outputConfig' => $outputConfig,
-            'requestOptions' => ['timeout' => 300.0, 'maxRetries' => 2],
+            // Sent once (PaidCall): a timed-out request may already be billed.
+            'requestOptions' => ['timeout' => 300.0, 'maxRetries' => 0],
         ];
         // A refusal is retried server-side on another model (Sonnet 5.5 supports the default list; Haiku has none).
         if ($fallback && $model === self::MODEL) {
@@ -298,7 +301,11 @@ class ClaudeClientAi implements ClientAi
             $arguments['betas'] = ['server-side-fallback-2026-07-01'];
         }
         try {
-            $message = $this->client($key)->beta->messages->create(...$arguments);
+            $message = PaidCall::send(
+                fn () => $this->client($key)->beta->messages->create(...$arguments),
+                'client_'.$purpose, 'claude', $model, self::PRICES[$model] ?? self::PRICES[self::MODEL],
+                PaidCall::tokensOf($system, json_encode($messages, JSON_UNESCAPED_UNICODE) ?: ''), $arguments['maxTokens'],
+            );
         } catch (AnthropicException $e) {
             // The provider's own words (its JSON, its host) go to the log for the operator; the note, the brief or the
             // file says this in plain words (since v1.8.1, D-129).
