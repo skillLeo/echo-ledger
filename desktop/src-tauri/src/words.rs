@@ -416,6 +416,8 @@ mod tests {
             crate::assist::live::STARTING,
             crate::actions::ASSIST_EVERY_CALL_OFF,
             crate::actions::ASSIST_MINUTES_USED,
+            crate::detect::TEST_PAGE_NO_ASSISTANT,
+            "Live Assist stays off on test and exam pages.",
             "Live Assist isn't helping on this call. The call is still recording.",
             "This month's Live Assist time is used up.",
             "Live Assist is starting.",
