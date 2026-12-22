@@ -8,8 +8,8 @@
 // See plans), the folder's upgrade line on Pro, a long change's Show all, and an applied change's Undo kept after the
 // next look; English and Urdu, light and dark, into docs/design/screens/desktop/screen-help/<scene>-<lang>-<theme>.png.
 // Each window is as the core makes it (overlay/follow.rs): it follows the card, at most the card's own 360
-// (ASSIST_SIZE), or 620 while screen help shows an answer (SCREEN_ANSWER_MOST), both read from the core; "small" and
-// "menu" at the height the person dragged it to (400, 440). The run fails when a scene misses its main words, an
+// (ASSIST_SIZE), or 620 while screen help shows an answer (SCREEN_ANSWER_MOST), both read from the core; "small", "menu"
+// and the folder's search at the height the person dragged it to (400, 440, 520). The run fails when a scene misses its main words, an
 // answer's chips are below the fold (its Code view aside), the small card's answer is cut, or ⋯ scrolls.
 //   node scripts/screenHelpShots.mjs [scene-prefix]   (a prefix takes only those scenes, e.g. project-)
 import { createServer } from "vite";
@@ -50,7 +50,7 @@ const SCENES = [
   ["limits", null, "3 screen looks left"],
   ["sheet", null, "Turn on screen help?"],
   ["after", null, "Copy all"],
-  ["folder", SEARCH, "routes/web.php"],
+  ["folder", SEARCH, "routes/web.php", 520, true],
   ["upgrade", null, "See plans"],
   ["menu", MORE, "Screen answer in Urdu", 440],
   ["project-plan", null, "When a look sends your files, it uses one Go deeper."],
