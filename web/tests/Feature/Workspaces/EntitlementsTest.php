@@ -101,7 +101,8 @@ describe('GET /api/me/entitlements', function () {
             ])
             // Since V23-15: Call Assistant's tiers and features, as the relay token has them; since 1.10.2 what the
             // server's Get ready does beyond 1.9.0-t.
-            ->and($body['call_assistant'])->toBe(['tiers' => ['light'], 'features' => ['screen_help'], 'trial' => false, 'view_as' => null,
+            // A plan config/assist.php doesn't name has Get ready's default tiers, Light and Standard (Admin › Plans' one default).
+            ->and($body['call_assistant'])->toBe(['tiers' => ['light', 'standard'], 'features' => ['screen_help'], 'trial' => false, 'view_as' => null,
                 'server_features' => ['prep_voice_words']])
             ->and($body['engines'])->toBe(['own_groq', 'on_device'])
             ->and($body['transcription_key'])->toBe(['provider' => 'groq', 'set' => false, 'last4' => null])

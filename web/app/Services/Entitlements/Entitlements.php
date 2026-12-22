@@ -419,7 +419,8 @@ final class Entitlements
             'price_pkr' => $plan->pricePkr(),
             'price_text' => $plan->priceText(),
             // Since 2.0.0-ap in [$language] when the console has the words (staff's own wording stays as written).
-            'description' => filled($plan->description) ? __((string) $plan->description, [], $language) : $plan->description,
+            // The product's name where the description holds Brand::TOKEN (Free's since 2027_01_29).
+            'description' => filled($plan->description) ? Brand::fill(__((string) $plan->description, [], $language)) : $plan->description,
             'features' => array_values(array_filter(Features::paid(), fn (string $f): bool => $plan->allows($f))),
             'limits' => $limits,
         ];

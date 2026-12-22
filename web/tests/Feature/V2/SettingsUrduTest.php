@@ -163,6 +163,7 @@ it('keeps each Settings page\'s English exactly as it was', function (string $ur
 })->with('settings pages');
 
 it('words the Transcription key page in Urdu on Free, and keeps its English', function () {
+    freeOnOwnKey();
     Workspace::query()->whereKey($this->owner->current_workspace_id)->update(['plan_id' => Plan::query()->where('key', 'free')->value('id'), 'plan_expires_at' => null]);
     settingsUrduAs($this, 'ur');
     expect(settingsUrduHtml($this, '/app/settings/transcription-key'))

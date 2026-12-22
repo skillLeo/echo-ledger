@@ -572,8 +572,9 @@ account). It is the same prep the computer and phone apps use.
   or a photo. Any language is fine. Each item shows as a message; the pencil edits a typed one, the bin deletes it.
   A saved CV shows as **Use my saved CV** under About you. Voice notes are added from the apps.
 - Your plan sets how many files a prep takes; the page shows **2 of 10 files**, and says so when the limit is reached.
-- Check **Your name** (how you introduce yourself) and, on a plan with a choice, **Go deeper and Get ready use**
-  (Light, Standard or Best). Then press **Get ready**. It takes about 20 seconds; you can leave the page.
+- Check **Your name** (how you introduce yourself) and, on a plan with a choice, pick the **Quality**: **Light**
+  (fastest, good for most calls), **Standard** (smarter on "why" and "how" questions) or **Best** (strongest for hard
+  technical rounds). Then press **Get ready**. It takes about 20 seconds; you can leave the page.
 - **Here's what I understood** shows the summary, up to three quick questions (answer them, then press **Get ready
   again**), and for an interview your 60-second intro, the likely questions with what you can say, what the job asks
   that you haven't shown yet, your stories and questions to ask them. A client or boss call gets **Start with this**
