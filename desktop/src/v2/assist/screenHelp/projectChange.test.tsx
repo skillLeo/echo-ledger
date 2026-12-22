@@ -8,6 +8,9 @@ import ur from "../../../i18n/ur.json";
 import { callsOf, fail, respond, respondWith } from "../../../test/tauri";
 import { APPLY_LINE, AppliedChanges, ProjectChange, SHOWN_LINES, SHOW_ALL_FIRST, useProjectChanges, visible, type ChangePreview, type ProjectChangeProps } from "./ProjectChange";
 import { CONFIRM_LINE } from "./screenHelp";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../../test/tauri")).eventModule);
@@ -104,13 +107,43 @@ describe("a change to the project folder", () => {
     expect(seed.querySelectorAll(".el-pc__line")).toHaveLength(SHOWN_LINES + 50);
     expect(seed).not.toHaveTextContent("more lines not shown");
     expect(screen.getByRole("button", { name: "Apply to my project" })).toBeEnabled();
+    // Its Show all is gone, and nothing is left to show: focus goes to Apply, never lost.
+    expect(screen.getByRole("button", { name: "Apply to my project" })).toHaveFocus();
     fireEvent.click(screen.getByRole("button", { name: "Apply to my project" }));
     expect(a.onApply).toHaveBeenCalledWith("h9");
+  });
+
+  it("after Show all, focus goes to that file's diff while another file still has rows to show", () => {
+    const rows = (n: number, name: string) => Array.from({ length: SHOWN_LINES + n }, (_, i) => ({ kind: "added" as const, line: i + 1, text: `${name} ${i + 1}` }));
+    const two: ChangePreview = { hash: "h8", reason: null, files: [
+      { path: "database/seed.sql", new: true, added: SHOWN_LINES + 5, removed: 0, lines: rows(5, "seed") },
+      { path: "database/more.sql", new: true, added: SHOWN_LINES + 7, removed: 0, lines: rows(7, "more") },
+    ] };
+    draw({ preview: two });
+    const [first, second] = screen.getAllByRole("button", { name: "Show all" });
+    fireEvent.click(first);
+    const seed = screen.getByRole("figure", { name: "Change to database/seed.sql" });
+    expect(seed.querySelector("pre")).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Apply to my project" })).toBeDisabled();
+    fireEvent.click(second);
+    expect(screen.getByRole("button", { name: "Apply to my project" })).toHaveFocus();
+  });
+
+  it("the line numbers, the signs and their words for a screen reader are never copied with the code", () => {
+    draw();
+    const added = document.querySelector(".el-pc__line--added")!;
+    for (const part of [".el-pc__no", ".el-pc__sign", ".el-pc__said"]) expect(added.querySelector(part), part).not.toBeNull();
+    expect(added.querySelector(".el-pc__said")).toHaveTextContent("Line added");
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "projectChange.css"), "utf8");
+    expect(css).toMatch(/\.el-pc__no, \.el-pc__sign, \.el-pc__said \{ -webkit-user-select: none; user-select: none; \}/);
   });
 
   it("characters that change how text reads without being seen show as their codes, in the diff and the Copy-only edits", () => {
     expect(visible("let ok = 1;\u202E // ;1 = ko\u200B")).toBe("let ok = 1;⟨U+202E⟩ // ;1 = ko⟨U+200B⟩");
     expect(visible("plain code, اردو")).toBe("plain code, اردو");
+    // Bidi controls, zero-width spaces and tag characters show as codes; the joiners Urdu words and emoji need stay.
+    expect(visible("a\u2067b\u200E\uFEFF\u{E0041}")).toBe("a⟨U+2067⟩b⟨U+200E⟩⟨U+FEFF⟩⟨U+E0041⟩");
+    expect(visible("نمی\u200Cخواهم 👩\u200D💻")).toBe("نمی\u200Cخواهم 👩\u200D💻");
     draw({ preview: { ...PREVIEW, files: [{ ...PREVIEW.files[1], lines: [{ kind: "added", line: 1, text: "if (isAdmin\u2066) {" }] }] } });
     expect(document.querySelector(".el-pc__text")).toHaveTextContent("if (isAdmin⟨U+2066⟩) {");
     cleanup();
@@ -118,12 +151,38 @@ describe("a change to the project folder", () => {
     expect(document.querySelector(".el-sh__line--removed")).toHaveTextContent("x⟨U+202E⟩");
   });
 
-  it("while an Apply or Undo runs, its button says so and takes no click", () => {
+  it("while an Apply or Undo runs, every Apply and Undo button says so and takes no click", () => {
     const a = draw({ busy: true });
     const apply = screen.getByRole("button", { name: "Apply to my project" });
     expect(apply).toHaveAttribute("aria-busy", "true");
     fireEvent.click(apply);
     expect(a.onApply).not.toHaveBeenCalled();
+    cleanup();
+    const b = draw({ busy: true, applied: true });
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(screen.getByRole("button", { name: "Undo" })).toHaveAttribute("aria-busy", "true");
+    expect(b.onUndo).not.toHaveBeenCalled();
+    cleanup();
+    // Another change's Undo runs: these wait too.
+    const onUndo = vi.fn();
+    const applied = [{ id: "s1", files: ["routes/web.php"] }, { id: "s2", files: ["app/Order.php"] }];
+    render(<AppliedChanges changes={applied} shown={null} busy="s2" errors={{}} onUndo={onUndo} />);
+    for (const undo of screen.getAllByRole("button", { name: "Undo" })) {
+      expect(undo).toHaveAttribute("aria-busy", "true");
+      fireEvent.click(undo);
+    }
+    expect(onUndo).not.toHaveBeenCalled();
+  });
+
+  it("each Undo is described by its own line", () => {
+    draw({ applied: true });
+    expect(screen.getByRole("button", { name: "Undo" })).toHaveAccessibleDescription("Applied to your project");
+    cleanup();
+    const applied = [{ id: "s1", files: ["routes/web.php"] }, { id: "s2", files: ["app/Order.php"] }];
+    render(<AppliedChanges changes={applied} shown={null} busy={null} errors={{}} onUndo={vi.fn()} />);
+    const [one, two] = screen.getAllByRole("button", { name: "Undo" });
+    expect(one).toHaveAccessibleDescription("Applied to your project: routes/web.php");
+    expect(two).toHaveAccessibleDescription("Applied to your project: app/Order.php");
   });
 
   it("every other change applied this call keeps its Undo, with the files it wrote", () => {
@@ -191,6 +250,25 @@ describe("useProjectChanges", () => {
     act(() => result.current.apply("1f3a-2", "h2", true));
     await waitFor(() => expect(result.current.confirming).toBeNull());
     expect(callsOf("screen_help_apply").at(-1)).toEqual({ requestId: "1f3a-2", shown: "h2", confirmed: true });
+  });
+
+  it("a press while another Apply or Undo runs leaves a second click that waits as it is", async () => {
+    respond("screen_help_preview", PREVIEW);
+    fail("screen_help_apply", CONFIRM_LINE);
+    const { result } = renderHook(() => useProjectChanges("1f3a-6", true, false));
+    await waitFor(() => expect(result.current.previews["1f3a-6"]?.hash).toBe("h1"));
+    act(() => result.current.apply("1f3a-6", "h1"));
+    await waitFor(() => expect(result.current.confirming).toBe("1f3a-6"));
+    let finish: (value: unknown) => void = () => undefined;
+    respondWith("screen_help_undo", () => new Promise((done) => { finish = done; }));
+    act(() => result.current.undo("s1"));
+    // Apply anyway, pressed while that Undo runs: nothing sent, and the warning with its Apply anyway stays.
+    act(() => result.current.apply("1f3a-6", "h1", true));
+    expect(result.current.confirming).toBe("1f3a-6");
+    expect(callsOf("screen_help_apply")).toHaveLength(1);
+    await act(async () => finish(null));
+    await waitFor(() => expect(result.current.busy).toBeNull());
+    expect(result.current.confirming).toBe("1f3a-6");
   });
 
   it("reads the diff again after Undo, and never without a folder", async () => {

@@ -27,11 +27,13 @@ export const SHOW_ALL_FIRST = "Show all of the change to apply it.";
 export const SHOWN_LINES = 400;
 
 /**
- * Characters that change how text reads without being seen (bidi controls, zero-width and other format characters),
- * made visible as their code ("⟨U+202E⟩"), so a change never hides what it writes (pure).
+ * Characters that change how text reads without being seen (bidi controls, zero-width spaces, tag characters and the
+ * other format characters) made visible as their code ("⟨U+202E⟩"), so a change never hides what it writes. The
+ * zero-width non-joiner and joiner (U+200C, U+200D) stay as they are: Urdu and Persian words and emoji are written
+ * with them (pure).
  */
 export function visible(text: string): string {
-  return text.replace(/\p{Cf}/gu, (c) => `⟨U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟩`);
+  return text.replace(/(?![\u200C\u200D])\p{Cf}/gu, (c) => `⟨U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟩`);
 }
 
 export type ProjectChangeProps = {
@@ -46,7 +48,7 @@ export type ProjectChangeProps = {
   applied: boolean;
   /** Apply waits for its second click (a file other tools can run on their own). */
   confirming: boolean;
-  /** An Apply or Undo of this change is running: its button says so and takes no click. */
+  /** An Apply or Undo is running, this change's or another's: every Apply and Undo button says so and takes no click. */
   busy?: boolean;
   /** Why the last Apply or Undo didn't happen. */
   error: string | null;
@@ -62,8 +64,9 @@ function Line({ line }: { line: DiffLine }) {
     <span className={`el-pc__line el-pc__line--${line.kind}`}>
       <span className="el-pc__no" aria-hidden>{line.line}</span>
       <span className="el-pc__sign" aria-hidden>{sign}</span>
-      {/* The sign in words for a screen reader (the + and − are drawn only). */}
-      {line.kind !== "same" && <span className="el-visually-hidden">{line.kind === "added" ? t("Line added") : t("Line removed")} </span>}
+      {/* The sign in words for a screen reader (the + and − are drawn only); like the number and the sign, never copied
+          with the code. */}
+      {line.kind !== "same" && <span className="el-visually-hidden el-pc__said">{line.kind === "added" ? t("Line added") : t("Line removed")} </span>}
       <span className="el-pc__text">{visible(line.text)}</span>
     </span>
   );
@@ -76,7 +79,7 @@ const hiddenLines = (file: FileChange) => file.lines.slice(SHOWN_LINES).filter((
  * One file's change: its path, new or how many lines it adds and removes, and its lines; a long one its first
  * [`SHOWN_LINES`] rows, then how many more lines aren't shown, with Show all (never counted as unchanged).
  */
-function FileDiff({ file, whole, onShowAll }: { file: FileChange; whole: boolean; onShowAll: () => void }) {
+function FileDiff({ file, index, whole, onShowAll }: { file: FileChange; index: number; whole: boolean; onShowAll: () => void }) {
   const counts = file.new ? t("(new)") : `+${file.added} −${file.removed}`;
   const more = whole ? 0 : hiddenLines(file);
   const rows = more > 0 ? file.lines.slice(0, SHOWN_LINES) : file.lines;
@@ -86,7 +89,8 @@ function FileDiff({ file, whole, onShowAll }: { file: FileChange; whole: boolean
         <span className="el-sh__file-name" dir="ltr">{visible(file.path)}</span>
         <bdi className={`el-pc__counts el-caption${file.new ? " el-pc__counts--words" : ""}`} dir={file.new ? undefined : "ltr"}>{counts}</bdi>
       </figcaption>
-      <pre className="el-sh__code el-pc__code" dir="ltr">{rows.map((line, i) => <Line key={i} line={line} />)}</pre>
+      {/* Focus comes here after Show all (the rows it brought are read from here). */}
+      <pre className="el-sh__code el-pc__code" dir="ltr" tabIndex={-1} data-diff={index}>{rows.map((line, i) => <Line key={i} line={line} />)}</pre>
       {more > 0 && (
         <div className="el-pc__more" role="note">
           <span className="el-caption" dir="auto">{tc(":count more line not shown|:count more lines not shown", more)}</span>
@@ -115,8 +119,22 @@ function CopyEdit({ edit, onCopy }: { edit: Edit; onCopy: (text: string) => void
 
 export function ProjectChange({ id, folder, edits, preview, applied, confirming, busy = false, error, onApply, onUndo, onCopy }: ProjectChangeProps) {
   const lineId = useId();
+  const undoLineId = useId();
   // The files whose whole change was asked for (Show all); Apply waits until every file is shown whole.
   const [whole, setWhole] = useState<ReadonlySet<string>>(new Set());
+  // After Show all, its button is gone: focus goes to that file's diff, or to Apply once nothing is left to show.
+  const shownAll = useRef<number | null>(null);
+  const changeRef = useRef<HTMLDivElement>(null);
+  const applyRef = useRef<HTMLButtonElement>(null);
+  const files = preview?.files ?? [];
+  const unseen = files.some((f) => !whole.has(f.path) && hiddenLines(f) > 0);
+  useEffect(() => {
+    const at = shownAll.current;
+    if (at === null) return;
+    shownAll.current = null;
+    if (!unseen && applyRef.current) applyRef.current.focus();
+    else changeRef.current?.querySelector<HTMLElement>(`[data-diff="${at}"]`)?.focus({ preventScroll: true });
+  }, [whole, unseen]);
   // Applied: Undo, with the diff when it was read here (an applied change is never read again).
   if (!applied && !preview) {
     return <p className="el-caption" role="status">{t("Reading your files…")}</p>;
@@ -129,17 +147,20 @@ export function ProjectChange({ id, folder, edits, preview, applied, confirming,
       </div>
     );
   }
-  const files = preview?.files ?? [];
-  const unseen = files.some((f) => !whole.has(f.path) && hiddenLines(f) > 0);
   return (
-    <div className="el-pc" data-change={id}>
-      {files.map((file) => <FileDiff key={file.path} file={file} whole={whole.has(file.path)} onShowAll={() => setWhole((w) => new Set(w).add(file.path))} />)}
+    <div className="el-pc" data-change={id} ref={changeRef}>
+      {files.map((file, i) => (
+        <FileDiff key={file.path} file={file} index={i} whole={whole.has(file.path)} onShowAll={() => {
+          shownAll.current = i;
+          setWhole((w) => new Set(w).add(file.path));
+        }} />
+      ))}
       {error && <p className="el-field__error" role="alert" dir={lineDir(t(error))}>{t(error)}</p>}
       {/* Apply, Apply anyway and Undo take the same place, so nothing moves under the pointer. */}
       {applied ? (
         <div className="el-sh__apply" role="status">
-          <Button size="sm" variant="quiet" icon={Icons.BackIcon} loading={busy} onClick={onUndo}>{t("Undo")}</Button>
-          <span>{t("Applied to your project")}</span>
+          <Button size="sm" variant="quiet" icon={Icons.BackIcon} aria-describedby={undoLineId} loading={busy} onClick={onUndo}>{t("Undo")}</Button>
+          <span id={undoLineId}>{t("Applied to your project")}</span>
         </div>
       ) : confirming ? (
         <div className="el-assist__note el-sh__apply" role="alert">
@@ -148,7 +169,7 @@ export function ProjectChange({ id, folder, edits, preview, applied, confirming,
         </div>
       ) : (
         <div className="el-sh__apply">
-          <Button size="sm" variant="primary" aria-describedby={lineId} disabled={unseen} loading={busy} onClick={() => onApply(preview?.hash ?? "")}>{t("Apply to my project")}</Button>
+          <Button ref={applyRef} size="sm" variant="primary" aria-describedby={lineId} disabled={unseen} loading={busy} onClick={() => onApply(preview?.hash ?? "")}>{t("Apply to my project")}</Button>
           <span className="el-caption" id={lineId}>{unseen ? t(SHOW_ALL_FIRST) : t(APPLY_LINE, { folder })}</span>
         </div>
       )}
@@ -161,15 +182,17 @@ export function ProjectChange({ id, folder, edits, preview, applied, confirming,
  * it is undone or the call ends (a next look never takes it away).
  */
 export function AppliedChanges({ changes, shown, busy, errors, onUndo }: { changes: AppliedChange[]; shown: string | null; busy: string | null; errors: Record<string, string | null>; onUndo: (id: string) => void }) {
+  const lineId = useId();
   const rest = changes.filter((c) => c.id !== shown);
   if (rest.length === 0) return null;
   return (
     <ul className="el-pc__applied" aria-label={t("Applied changes")}>
-      {rest.map((c) => (
+      {rest.map((c, i) => (
         <li key={c.id}>
           <div className="el-sh__apply">
-            <Button size="sm" variant="quiet" icon={Icons.BackIcon} loading={busy === c.id} onClick={() => onUndo(c.id)}>{t("Undo")}</Button>
-            <span className="el-caption">
+            {/* Every Undo says it waits while any Apply or Undo runs: one at a time. */}
+            <Button size="sm" variant="quiet" icon={Icons.BackIcon} aria-describedby={`${lineId}-${i}`} loading={busy !== null} onClick={() => onUndo(c.id)}>{t("Undo")}</Button>
+            <span className="el-caption" id={`${lineId}-${i}`}>
               {t("Applied to your project: :files", { files: c.files.join(", ") })}
             </span>
           </div>
@@ -222,6 +245,8 @@ export function useProjectChanges(id: string | null, folder: boolean, applied: b
     });
   };
   const apply = (answer: string, hash: string, confirmed = false) => {
+    // While one runs, a press changes nothing: not even the second click it waits for.
+    if (running.current) return;
     setConfirming(null);
     once(answer, () => api.screenHelpApply(answer, hash, confirmed).catch((e) => {
       const said = errorMessage(e);

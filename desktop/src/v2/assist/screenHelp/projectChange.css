@@ -13,9 +13,13 @@
 .el-pc__line--removed { background: var(--el-role-danger-soft); }
 .el-pc__no {
   flex: 0 0 auto; min-inline-size: calc(var(--el-space-8) * 4); padding-inline: var(--el-space-4) var(--el-space-8); text-align: right;
-  color: var(--el-role-text-secondary); user-select: none;
+  color: var(--el-role-text-secondary);
 }
-.el-pc__sign { flex: 0 0 auto; inline-size: calc(var(--el-space-8) * 1.5); color: var(--el-role-text-secondary); user-select: none; }
+.el-pc__sign { flex: 0 0 auto; inline-size: calc(var(--el-space-8) * 1.5); color: var(--el-role-text-secondary); }
+/* The number, the sign and its words for a screen reader are never copied with the code. */
+.el-pc__no, .el-pc__sign, .el-pc__said { -webkit-user-select: none; user-select: none; }
+/* Apply waiting for Show all: its outline keeps it seen on the card in dark too (the card's ground is the disabled fill). */
+.el-pc .el-sh__apply .el-button:disabled { border-color: var(--el-role-border-strong); }
 .el-pc__line--added .el-pc__sign, .el-pc__line--removed .el-pc__sign { color: var(--el-role-text-primary); font-weight: var(--el-text-body-strong-weight); }
 .el-pc__text { white-space: pre; }
 /* The lines left out: words, in the window's own face (the code's mono face is for code only). */
