@@ -153,14 +153,16 @@ function CopyEdit({ edit, onCopy }: { edit: Edit; onCopy: (text: string) => void
 export function ProjectChange({ id, folder, edits, preview, applied, confirming, busy = false, error, onApply, onUndo, onCopy }: ProjectChangeProps) {
   const lineId = useId();
   const undoLineId = useId();
-  // The files whose whole change was asked for (Show all); Apply waits until every file is shown whole.
+  // The files whose whole change was asked for (Show all), each for the diff it was pressed on (`hash:path`): a diff
+  // read again (a file saved since) is shown whole again before Apply. Apply waits until every file is shown whole.
   const [whole, setWhole] = useState<ReadonlySet<string>>(new Set());
+  const shownWhole = (path: string) => whole.has(`${preview?.hash ?? ""}:${path}`);
   // After Show all, its button is gone: focus goes to that file's diff, or to Apply once nothing is left to show.
   const shownAll = useRef<number | null>(null);
   const changeRef = useRef<HTMLDivElement>(null);
   const applyRef = useRef<HTMLButtonElement>(null);
   const files = preview?.files ?? [];
-  const unseen = files.some((f) => !whole.has(f.path) && hiddenLines(f) > 0);
+  const unseen = files.some((f) => !shownWhole(f.path) && hiddenLines(f) > 0);
   useEffect(() => {
     const at = shownAll.current;
     if (at === null) return;
@@ -183,9 +185,9 @@ export function ProjectChange({ id, folder, edits, preview, applied, confirming,
   return (
     <div className="el-pc" data-change={id} ref={changeRef}>
       {files.map((file, i) => (
-        <FileDiff key={file.path} file={file} index={i} whole={whole.has(file.path)} onShowAll={() => {
+        <FileDiff key={file.path} file={file} index={i} whole={shownWhole(file.path)} onShowAll={() => {
           shownAll.current = i;
-          setWhole((w) => new Set(w).add(file.path));
+          setWhole((w) => new Set(w).add(`${preview?.hash ?? ""}:${file.path}`));
         }} />
       ))}
       {error && <p className="el-field__error" role="alert" dir={lineDir(t(error))}>{t(error)}</p>}

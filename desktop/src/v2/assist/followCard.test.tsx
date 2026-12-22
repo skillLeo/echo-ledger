@@ -99,6 +99,30 @@ describe("what the card needs", () => {
     expect(neededHeight($(".el-assist-root"))).toBe(440 + 100);
   });
 
+  it("the plan's line takes the answer's room: the window grows for it only as far as the answer can't give it", () => {
+    // A 212 px window that follows its card: a 100 px answer, all of it showing. The plan's line (40 px and the card's
+    // 8 px gap) comes just above the chips; the answer has `area` px left and scrolls the rest.
+    const withLine = (area: number, passing = true) => {
+      document.body.innerHTML = `<div class="el-assist-root" style="padding-bottom: 8px"><section class="el-assist" style="row-gap: 8px">
+        <div class="el-assist__bar"></div><div class="el-assist__scroll"><div class="el-assist__body"><div class="said"></div></div></div>
+        <p class="plan" ${passing ? "data-passing" : ""}></p><div class="chips"></div></section></div>`;
+      const $ = (s: string) => document.querySelector<HTMLElement>(s)!;
+      box($(".el-assist-root"), 0, 212);
+      box($(".el-assist"), 8, 196);
+      box($(".el-assist__bar"), 9, 40);
+      box($(".el-assist__scroll"), 57, area);
+      box($(".el-assist__body"), 57, area);
+      box($(".said"), 57, 100);
+      box($(".plan"), 57 + area + 8, 40);
+      box($(".chips"), 57 + area + 56, 40);
+      return $(".el-assist-root");
+    };
+    expect(neededHeight(laidOut(212, 100)), "before it").toBe(212);
+    expect(neededHeight(withLine(52)), "the answer gives all 48: the window stays, the chips with it").toBe(212);
+    expect(neededHeight(withLine(80)), "it can give 20: the window grows by the other 28 only").toBe(240);
+    expect(neededHeight(withLine(52, false)), "anything else under the answer grows the window for all of it").toBe(260);
+  });
+
   it("no card: nothing to say", () => {
     document.body.innerHTML = `<div class="el-assist-root"></div>`;
     expect(neededHeight(document.querySelector<HTMLElement>(".el-assist-root")!)).toBeNull();

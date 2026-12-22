@@ -1458,6 +1458,11 @@ button.el-step__head { cursor: pointer; }
 /* Urdu's Nastaliq is taller than its size: the chips take its caption line, so the words clear the border. */
 .el-assist__chips:lang(ur) .el-button { min-block-size: calc(var(--el-text-urdu-caption-line) + var(--el-space-8)); padding-block: 0; line-height: var(--el-text-urdu-caption-line); }
 .el-assist__chips > .el-assist__help { margin-inline-start: auto; }
+/* The plan's line (V23-21, 7.8): one quiet line by the chips, its two buttons together after the words (on the next
+   row when they don't fit); it never shrinks away. */
+.el-assist__plan { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-2) var(--el-space-8); flex-shrink: 0; margin: 0; }
+.el-assist__plan > span:first-child { flex: 1 1 auto; min-inline-size: 0; }
+.el-assist__plan-actions { display: inline-flex; flex: none; align-items: center; gap: var(--el-space-4); }
 /* The three chips that change the answer above them: one group, Help me now at the row's end. */
 .el-assist__rewrites { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4); }
 /* ⋯ opens over the card under its header (never pushing the row out of the window). Its longest (screen help on, the

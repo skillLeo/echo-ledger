@@ -26,7 +26,8 @@ import { consentLine } from "./screenHelp/screenHelp";
 import { AssistCardV2 } from "./AssistCardV2";
 import { PracticeCard } from "./PracticeCard";
 import { replacePractice, startPractice } from "../assistant/practiceEntry";
-import { EMPTY_CARD, cardReducer, isSessionActive, practiceHolds, sessionActiveOf, shown, type CardState } from "./card";
+import { EMPTY_CARD, PLAN_LINE_MS, cardReducer, isSessionActive, practiceHolds, sessionActiveOf, shown, tierPlans, type CardState } from "./card";
+import { refreshEntitlements, useEntitlements } from "../../lib/entitlements";
 import type { SessionActive } from "./adapter";
 import "../components";
 
@@ -45,6 +46,8 @@ type Action =
   | { type: "practice_wait_over" }
   /** I'm done or Make it English was pressed (V23-23): it waits for the relay's answer. */
   | { type: "practice_waiting"; what: "feedback" | "english" }
+  /** The plan's line `n` goes (its time is over, or Keep fast answers). */
+  | { type: "plan_line_gone"; n: number }
   /** Which card draws (`ca_card_v2`): only card v2 has Show, so only there does a new question's answer wait. */
   | { type: "card_v2"; on: boolean }
   /** Show on my phone pressed (V23-33): the card says so at once; the relay's `companion` follows. */
@@ -75,6 +78,8 @@ export function reduce(state: CardState, a: Action): CardState {
     case "practice_wait_over":
       return state.practiceAsking || state.practiceWaiting ? { ...state, practiceAsking: false, practiceStuck: state.practiceAsking || state.practiceStuck, practiceWaiting: null } : state;
     case "practice_waiting": return { ...state, practiceWaiting: a.what, error: null };
+    // Only the line it was for: a newer one keeps its own time.
+    case "plan_line_gone": return state.planLine?.n === a.n ? { ...state, planLine: null } : state;
     case "phone_chosen": return { ...state, phone: a.on ? { offered: true, connected: state.phone?.connected ?? false } : null };
     default: return cardReducer(state, a);
   }
@@ -169,6 +174,33 @@ export default function AssistApp() {
     const timer = setTimeout(() => dispatch({ type: "practice_wait_over" }), PRACTICE_WAIT_MS);
     return () => clearTimeout(timer);
   }, [state.practiceAsking, state.practiceWaiting, dispatch]);
+  // The plan's line goes after PLAN_LINE_MS from when it came (7.8), shown or not; its time waits while the pointer or
+  // focus is in it, and goes on from where it stopped. The plans on offer name the plan each tier comes with: read
+  // again when a line comes.
+  const entitlements = useEntitlements();
+  const planLineN = state.planLine?.n ?? null;
+  const [planHeld, setPlanHeld] = useState(false);
+  const planLeft = useRef<{ line: string; ms: number } | null>(null);
+  useEffect(() => {
+    if (planLineN !== null) void refreshEntitlements();
+  }, [planLineN, state.sessionId]);
+  useEffect(() => {
+    if (planLineN === null) {
+      planLeft.current = null;
+      return;
+    }
+    // A line is its session's n-th: a new session counts from 1 again.
+    const line = `${state.sessionId ?? ""}:${planLineN}`;
+    if (planLeft.current?.line !== line) planLeft.current = { line, ms: PLAN_LINE_MS };
+    if (planHeld) return;
+    const left = planLeft.current;
+    const from = Date.now();
+    const timer = setTimeout(() => dispatch({ type: "plan_line_gone", n: planLineN }), left.ms);
+    return () => {
+      clearTimeout(timer);
+      left.ms = Math.max(0, left.ms - (Date.now() - from));
+    };
+  }, [planLineN, planHeld, state.sessionId, dispatch]);
   useEffect(() => {
     if (local.mutedUntil <= now) return;
     const t = window.setTimeout(() => setNow(Date.now()), local.mutedUntil - now);
@@ -377,7 +409,7 @@ export default function AssistApp() {
         badge={share.view?.v2 ? <ShareToggle view={share.view} onToggle={share.toggle} testId="window-share-badge" /> : <WindowShareBadge />}
         offerBadge={!!share.view?.v2}
         shareLine={share.view?.v2 && <ShareLine view={share.view} className="el-assist__share" />} frame={share.view?.v2 ? frameOf(share.view) : null} shareNote={shareNote}
-        reveal={reveal} helpWaiting={helpWaiting} name={featureName} names={!!ui.flags.ca_names}
+        reveal={reveal} helpWaiting={helpWaiting} name={featureName} names={!!ui.flags.ca_names} tierPlans={tierPlans(entitlements?.plans)}
         screenHelp={screenHelp.shown || screenHelp.afterCall ? <ScreenHelpPanel {...screenHelp.props} chips={panelChips(cardV2, state.screenLast)} /> : null}
         screenHelpMenu={screenHelp.shown ? { on: screenHelp.on, onToggle: screenHelp.toggle } : null}
         screenChips={cardV2 && state.screenLast ? screenHelp.chips : null}
@@ -385,6 +417,10 @@ export default function AssistApp() {
         actions={{
           onCopy: (text: string) => run(() => navigator.clipboard.writeText(text)),
           registerEscape,
+          // The plan's line: See plans opens Plan & usage in the main window; Keep fast answers puts the line away.
+          onPlans: () => run(() => assist.plans()),
+          onKeepFast: () => { if (state.planLine) dispatch({ type: "plan_line_gone", n: state.planLine.n }); },
+          onPlanLineHold: setPlanHeld,
           onSend: (kind: SendKind) => {
             if (kind === "help_now" && state.sessionId && !state.connected) {
               if (helpWaiting) return;
