@@ -64,7 +64,15 @@ class AssistTermsHubTest {
      * Sessions on HTTP mode whose live stream ends at once ([ends]) or stays open, with [startNames] and [refreshNames];
      * on the relay at [relayUrl] when given.
      */
-    private fun server(startNames: String?, refreshNames: String? = null, ends: Boolean = true, relayUrl: String? = null): ApiClient {
+    private val tokensAsked = java.util.concurrent.atomic.AtomicInteger()
+
+    private fun server(
+        startNames: String?,
+        refreshNames: String? = null,
+        ends: Boolean = true,
+        relayUrl: String? = null,
+        startCaptions: String? = startNames?.let(::captions)
+    ): ApiClient {
         val api = MockWebServer()
         api.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -75,15 +83,18 @@ class AssistTermsHubTest {
                     path == "/api/assist/sessions" -> json(
                         201,
                         """{"session":{"id":"a1","auto_saved":false,"mode":"balanced","practice":false},${transport(relayUrl, http)},
-                            "stt":null,"captions":${startNames?.let(::captions) ?: "null"},
+                            "stt":null,"captions":${startCaptions ?: "null"},
                             "plan":{"modes":["balanced"],"seconds_left":1200}}"""
                     )
 
-                    path == "/api/assist/sessions/a1/token" -> json(
-                        200,
-                        """{"transport":"http","http":$http,"stt":null,"captions":${refreshNames?.let(::captions) ?: "null"},
+                    path == "/api/assist/sessions/a1/token" -> {
+                        tokensAsked.incrementAndGet()
+                        json(
+                            200,
+                            """{"transport":"http","http":$http,"stt":null,"captions":${refreshNames?.let(::captions) ?: "null"},
                             "plan":{"modes":["balanced"],"seconds_left":1100}}"""
-                    )
+                        )
+                    }
 
                     path == "/api/assist/sessions/a1/end" -> {
                         endGate?.await(5, java.util.concurrent.TimeUnit.SECONDS)
@@ -107,6 +118,33 @@ class AssistTermsHubTest {
         closing += api
         return ApiClient(api.url("/").toString(), emptyList(), "7|token")
     }
+
+    /** A relay that takes the session and says ready; its address. */
+    private fun relay(sockets: MutableList<okhttp3.WebSocket> = CopyOnWriteArrayList()): String {
+        val relay = MockWebServer()
+        relay.enqueue(
+            MockResponse.Builder().webSocketUpgrade(
+                object : okhttp3.WebSocketListener() {
+                    override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
+                        sockets += webSocket
+                        webSocket.send("""{"type":"ready","seq":1,"session_id":"a1","mode":"balanced","resumed":false}""")
+                    }
+
+                    override fun onClosing(webSocket: okhttp3.WebSocket, code: Int, reason: String) {
+                        webSocket.close(code, null)
+                    }
+                }
+            ).build()
+        )
+        relay.start()
+        closing += relay
+        return relay.url("/v1/assist").toString().replaceFirst("http://", "ws://")
+    }
+
+    private val pins = listOf("sha256/" + "A".repeat(43) + "=")
+
+    /** A start's `captions` with a recording beside the session but no AssemblyAI names yet. */
+    private val besideNoNames = """{"keyterms":["Laravel"],"assemblyai":null}"""
 
     private fun transport(relayUrl: String?, http: String) = if (relayUrl == null) {
         """"transport":"http","relay":null,"http":$http"""
@@ -181,7 +219,8 @@ class AssistTermsHubTest {
     fun `a stream that begins during a session with no names asks the session's token for them, and its end puts them back`() =
         runBlocking {
             AssistHub.recordingSession("rec-1")
-            val started = AssistHub.start(server(startNames = null, refreshNames = "Laravel", ends = false), emptyList(), scope)
+            val api = server(startNames = null, refreshNames = "Laravel", ends = false, relayUrl = relay(), startCaptions = besideNoNames)
+            val started = AssistHub.start(api, pins, scope)
             assertTrue("$started", started is AssistHub.Start.Started)
             assertEquals(emptyList<String>(), heard)
             terms.listen("rec-1").begin {}
@@ -278,5 +317,42 @@ class AssistTermsHubTest {
         assertEquals("a token of its recording may still carry its names", false, terms.listen("rec-1").atBegin()?.onBegin)
         AssistHub.recordingSession(null)
         assertNull("the recording ended: the note went with it", terms.listen("rec-1").atBegin())
+    }
+
+    /**
+     * Only a session beside a recording (its start's `captions` an object) on the relay is asked for its names: one that
+     * can never bring any isn't (each ask is a whole new token), nor an HTTP session (its token's `http` block is its
+     * connection's own), nor a practice.
+     */
+    @Test
+    fun `only a session beside a recording on the relay is asked for its names`() = runBlocking {
+        val captions = kotlinx.serialization.json.Json.parseToJsonElement(besideNoNames)
+        assertTrue(AssistHub.asksForNames(captions, http = false, practice = false))
+        assertTrue(!AssistHub.asksForNames(null, http = false, practice = false))
+        assertTrue(!AssistHub.asksForNames(kotlinx.serialization.json.JsonNull, http = false, practice = false))
+        assertTrue(!AssistHub.asksForNames(captions, http = true, practice = false))
+        assertTrue(!AssistHub.asksForNames(captions, http = false, practice = true))
+
+        // Through the hub: an HTTP session beside the recording, and a relay session with no recording beside it.
+        AssistHub.recordingSession("rec-1")
+        val http = AssistHub.start(
+            server(startNames = null, refreshNames = "Laravel", ends = false, startCaptions = besideNoNames),
+            pins,
+            scope
+        )
+        assertTrue("$http", http is AssistHub.Start.Started)
+        terms.listen("rec-1").begin {}
+        Thread.sleep(300)
+        assertEquals("HTTP mode never asks", 0, tokensAsked.get())
+        AssistHub.end()
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (AssistHub.active.value != null && System.nanoTime() < deadline) Thread.sleep(10)
+
+        val alone = AssistHub.start(server(startNames = null, refreshNames = "Laravel", ends = false, relayUrl = relay()), pins, scope)
+        assertTrue("$alone", alone is AssistHub.Start.Started)
+        terms.listen("rec-1").begin {}
+        Thread.sleep(300)
+        assertEquals("no recording beside it: it can never bring names", 0, tokensAsked.get())
+        assertEquals(emptyList<String>(), heard)
     }
 }

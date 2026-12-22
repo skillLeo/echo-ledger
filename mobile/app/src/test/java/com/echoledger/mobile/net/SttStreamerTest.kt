@@ -380,6 +380,40 @@ class SttStreamerTest {
         assertEquals("once", 1, received.size)
     }
 
+    /**
+     * The real order of a call's end (as the desktop's test): the recording stops, its captions socket with it, then the
+     * session ends and the server never answers that end. The next recording's captions socket says nothing of it: its
+     * own terms, then its audio, never the last session's restore.
+     */
+    @Test
+    fun `the next recording's socket sends nothing of a session whose end was never answered, in the real order`() {
+        val terms = AssistTerms()
+        assertTrue(terms.sessionStarted("as-1", captions("Mehran Foods"), recording = "rec-1"))
+        upgrade(begin)
+        val first = SttStreamer(grant(), { events += it }, terms = terms.listen("rec-1").forSocket())
+        first.start()
+        awaitFrames(1)
+        assertTrue(received[0] as String, isUpdate(received[0] as String, "Mehran Foods"))
+        // The recording stops (its captions with it) and ends; then the session ends, never answered.
+        first.stop()
+        awaitFrames(2)
+        terms.recordingEnded("rec-1")
+        assertTrue("its restore goes to its own recording's sockets", terms.sessionEnded("as-1"))
+
+        received.clear()
+        upgrade(begin)
+        val own = """{"type":"UpdateConfiguration","keyterms_prompt":["Bolt Logistics"]}"""
+        val next = SttStreamer(grant(initMessages = listOf(own)), { events += it }, terms = terms.listen("rec-2").forSocket())
+        next.sendPcm(ByteArray(1_600) { 4 })
+        next.start()
+        awaitFrames(2)
+        Thread.sleep(200)
+        assertEquals("its own terms first", Json.parseToJsonElement(own), Json.parseToJsonElement(received[0] as String))
+        assertTrue("then its audio", received[1] is ByteArray)
+        assertTrue("never the last session's names or restore: ${texts()}", texts().none { isRestore(it) || it.contains("Mehran Foods") })
+        next.stop()
+    }
+
     @Test
     fun `ElevenLabs and a stream without the session's names never get them`() {
         val terms = AssistTerms()
