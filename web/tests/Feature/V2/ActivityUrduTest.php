@@ -106,9 +106,10 @@ it('keeps notifications made before readable: their stored words, in any languag
     expect(ActivityFeed::localized($old))->toBe(['title' => 'Old <title>', 'body' => 'Made before W-218.']);
 });
 
-it('sets an old notification\'s English words apart in Urdu, so its full stop stays at the end of its sentence', function () {
+it('lets words not said in Urdu take their own direction, so an English full stop stays at the end of its sentence', function () {
     // Made before W-218: stored in English only. In an Urdu console "480 of 600 minutes used this month." read
-    // ".480 of 600 minutes used this month" until it was its own left-to-right English.
+    // ".480 of 600 minutes used this month" until it took its own direction. A recording's title, as typed, does too:
+    // left to right in English, right to left in Urdu.
     $this->owner->notifyNow((Notice::make()->title(e('Minutes almost used'))->body(e('480 of 600 minutes used this month.'))
         ->viewData(['kind' => 'budget_warn', 'session_id' => null, 'escaped' => true]))->toDatabase());
     // A line with no Urdu (words the catalogue doesn't have) reads in English too; so does a body made without a line.
@@ -119,6 +120,7 @@ it('sets an old notification\'s English words apart in Urdu, so its full stop st
         ->viewData(['kind' => 'transcript_failed', 'session_id' => null, 'escaped' => true,
             'lines' => ['title' => ActivityFeed::line('Transcription failed')]]))->toDatabase());
     w218Post($this);
+    $feed->post($this->owner, 'transcript_ready', ActivityFeed::line('Transcript ready'), 'قیمتوں پر بات', null, 'heroicon-o-document-text');
     $page = function (string $language): string {
         $prefs = is_array($this->owner->console_preferences) ? $this->owner->console_preferences : [];
         $prefs['shell'] = ['app_language' => $language];
@@ -129,16 +131,18 @@ it('sets an old notification\'s English words apart in Urdu, so its full stop st
     };
 
     $ur = $page('ur');
-    expect($ur)->toContain('<span lang="en" dir="ltr">480 of 600 minutes used this month.</span>')
-        ->toContain('<span lang="en" dir="ltr">Minutes almost used</span>')
-        ->toContain('<span lang="en" dir="ltr">540 of 600 minutes used, said nowhere else.</span>')
-        ->toContain('<span lang="en" dir="ltr">Supplier call: the engine could not read the audio.</span>')
+    expect($ur)->toContain('<span dir="auto">480 of 600 minutes used this month.</span>')
+        ->toContain('<span dir="auto">Minutes almost used</span>')
+        ->toContain('<span dir="auto">540 of 600 minutes used, said nowhere else.</span>')
+        ->toContain('<span dir="auto">Supplier call: the engine could not read the audio.</span>')
+        ->toContain('<span dir="auto">قیمتوں پر بات</span>')
+        ->not->toContain('lang="en" dir="ltr"')
         // Only words stored in English: the ones said in the reader's language keep the page's direction.
         ->toContain('اس مہینے '.W218_FSI.'412'.W218_PDI.' منٹ استعمال ہوئے۔')
-        ->not->toMatch('/<span lang="en" dir="ltr">[^<]*(?:منٹ|ٹرانسکرپشن|Weekly sync)/u');
+        ->not->toMatch('/<span dir="auto">[^<]*(?:منٹ|ٹرانسکرپشن|Weekly sync)/u');
 
     // In English nothing changes.
-    expect($page('en'))->not->toContain('lang="en" dir="ltr"')->toContain('480 of 600 minutes used this month.');
+    expect($page('en'))->not->toContain('<span dir="auto">')->toContain('480 of 600 minutes used this month.');
 });
 
 it('shows the bell\'s cards in the reader\'s language, escaped', function () {

@@ -807,22 +807,23 @@ final class ActivityFeed
     }
 
     /**
-     * Which of localized()'s words still read in English in [$locale]: the stored ones of a notification made before
-     * W-218 (no line), or a line [$locale] has no words for. The page sets them apart as English, so in Urdu a full
-     * stop stays at the end of its sentence.
+     * Which of localized()'s words are not said in [$locale]: words kept as they were written (a recording's title as
+     * typed, or a notification made before W-218 in English), or a line [$locale] has no words for. The page lets them
+     * take their own direction, so in Urdu an English full stop stays at the end of its sentence and an Urdu title still
+     * reads right to left.
      *
      * @return array{title: bool, body: bool}
      */
-    public static function englishIn(DatabaseNotification $n, string $locale): array
+    public static function notSaidIn(DatabaseNotification $n, string $locale): array
     {
         $lines = $n->data['viewData']['lines'] ?? null;
-        $english = function (string $field) use ($lines, $locale): bool {
+        $asWritten = function (string $field) use ($lines, $locale): bool {
             $line = is_array($lines) ? ($lines[$field] ?? null) : null;
 
             return ! is_array($line) || ! is_string($line['key'] ?? null) || ! Lang::has($line['key'], $locale, false);
         };
 
-        return ['title' => $english('title'), 'body' => $english('body')];
+        return ['title' => $asWritten('title'), 'body' => $asWritten('body')];
     }
 
     /** @return array<string, mixed> */
