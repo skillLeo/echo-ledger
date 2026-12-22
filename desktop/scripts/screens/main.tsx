@@ -632,9 +632,11 @@ const commands: Record<string, (args: Args) => unknown> = {
   // What the core chose: the Zoom call earlier today, not recorded because its switch is off, not the filter (D-014).
   mic_last_not_recorded: () => ({ user: makeMicUser({ name: "zoom.us", app: "zoom", site: null, decision: "ignored", reason: "app_off" }), at: new Date(new Date().setHours(9, 40, 0, 0)).toISOString() }),
   translate_apps: () => [{ pid: 4242, name: "Valorant" }, { pid: 77, name: "Chrome" }],
-  // A Mac new enough for Live Translate (14.2 and later), so Tools' overview says what it does as its own page does;
-  // "&translate=unsupported" an older one (its requirement as the state).
-  live_translate_status: () => (params.get("translate") === "unsupported" ? { available: false, reason: "platform" } : { available: true, reason: null }),
+  // As the core answers: a Mac new enough for Live Translate (14.2 and later), so Tools' overview says what it does as
+  // its own page does; "&translate=unsupported" an older one (its requirement as the state); the Free plan without it
+  // (the plan that has it on its tag).
+  live_translate_status: () => (params.get("translate") === "unsupported" ? { available: false, reason: "platform" }
+    : free ? { available: false, reason: "plan" } : { available: true, reason: null }),
   // "&translate=ended": a Live Translate session that ended on its own (core batch 5), its reason in the notice.
   translate_status: () => params.get("translate") === "ended"
     ? { mode: "game", app: "Valorant", locked: true, hidden: false, status: "ended", notice: null, partial: "", original: "", text: "" }
