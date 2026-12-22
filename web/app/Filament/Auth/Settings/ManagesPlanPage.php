@@ -77,7 +77,7 @@ trait ManagesPlanPage
             'trialEnd' => $trialEnd,
             'priceLine' => match (true) {
                 $trialEnd !== null => __('Free for :count days. No payment needed.', ['count' => Trials::days()]),
-                $free => __('Transcripts use your own free Groq key.'),
+                $free => UpgradeFlow::freeLine($plan),
                 default => UpgradeFlow::priceText($plan),
             },
             'untilLine' => match (true) {
