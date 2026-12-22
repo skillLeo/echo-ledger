@@ -443,7 +443,11 @@ In the app folder (the `~/domains/*/public_html` that holds `artisan`), with the
 ```
 PHP=/opt/alt/php84/usr/bin/php
 # 1. A database backup first: hPanel › Backups › Databases, or (asks for the password; .env has the names)
-mysqldump --single-transaction -u <DB_USERNAME> -p <DB_DATABASE> | gzip > ~/backups/echoledger-$(date +%F-%H%M).sql.gz
+mkdir -p ~/backups
+set -o pipefail                                                     # a failed mysqldump fails the whole line
+BACKUP=~/backups/echoledger-$(date +%F-%H%M).sql.gz
+mysqldump --single-transaction -u <DB_USERNAME> -p <DB_DATABASE> | gzip > "$BACKUP" \
+  && gzip -t "$BACKUP" && ls -lh "$BACKUP" || { rm -f "$BACKUP"; echo "NO BACKUP: stop here"; }
 # 2. Maintenance mode while the code and the migrations change
 $PHP artisan down
 # 3. Upload the release's code over the app folder (.env and public/.htaccess stay as they are); then
@@ -453,7 +457,9 @@ $PHP artisan up
 $PHP artisan echoledger:preflight                                   # every check OK
 ```
 
-The backup goes outside `public_html` (`~/backups`). A failed migration stops the line there: the site stays in
+The backup goes outside `public_html` (`~/backups`). Go on only when the last line lists the file with a size; `NO
+BACKUP` means the dump failed (a wrong password or database name) and nothing was kept: fix it and run the backup lines
+again, never `artisan down` without a backup. A failed migration stops the line there: the site stays in
 maintenance mode; fix it (or put the backup and the previous code back) before `up`. While the site is down the
 relay's calls to the server fail (`providers_fetch_failed` in its journal); it keeps the keys it has and fetches
 again after `up` (step 3 below).
