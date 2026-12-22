@@ -6,15 +6,15 @@
  */
 :root {
     --set-row-min: 52px;
-    --accent-ring: #3e63dd;
+    --accent-ring: #0f6e6a;
     --warning-soft: #fff7e0;
-    --set-highlight: color-mix(in srgb, #3e63dd 16%, var(--surface));
+    --set-highlight: color-mix(in srgb, var(--accent) 16%, var(--surface));
 }
 
 .dark {
-    --accent-ring: #9eb1ff;
+    --accent-ring: #3fb8af;
     --warning-soft: #302008;
-    --set-highlight: color-mix(in srgb, #3e63dd 16%, var(--surface));
+    --set-highlight: color-mix(in srgb, var(--accent) 16%, var(--surface));
 }
 
 /* ---------- the page: a list and the open page, two columns from 760 px of its own width ---------- */

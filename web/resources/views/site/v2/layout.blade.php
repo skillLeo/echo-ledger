@@ -2,12 +2,15 @@
     The v2.0 website's frame (ui_v2.website): the name, Pricing, Download, Sign in and one primary action, then the page,
     then the footer with every company and legal page (since v2.1). The design values from tokens/
     (resources/css/v2/site.css); light and dark follow the system. A page that reads in Urdu too says so
-    (@section('languages')): its footer offers both, and in Urdu the frame turns right to left.
+    (@section('languages')): its footer offers both, and in Urdu the frame turns right to left. Since launch (2.3) the
+    Call Assistant page uses it for every visitor, also while the rest of the site is classic: Pricing is linked only
+    where it shows (SitePricing::on).
 --}}
 @php
     $keep = \App\Support\WebsiteV2::keep(request());
     $here = fn (string $route): bool => request()->routeIs($route);
     $locale = str_replace('_', '-', app()->getLocale());
+    $pricingOn = \App\Support\SitePricing::on(request());
 @endphp
 <!doctype html>
 <html lang="{{ $locale }}"{!! $locale === 'ur' ? ' dir="rtl"' : '' !!}>
@@ -35,7 +38,7 @@
         <a class="s-brand" href="{{ route('site.home', $keep) }}">@brand</a>
         <nav class="s-nav" aria-label="{{ __('Site') }}">
             <a href="{{ route('site.interview-coach') }}" @if ($here('site.interview-coach')) aria-current="page" @endif>{{ \App\Support\AssistName::site('Call Assistant', 'Interview coach') }}</a>
-            <a href="{{ route('site.pricing', $keep) }}" @if ($here('site.pricing')) aria-current="page" @endif>{{ __('Pricing') }}</a>
+            @if ($pricingOn)<a href="{{ route('site.pricing', $keep) }}" @if ($here('site.pricing')) aria-current="page" @endif>{{ __('Pricing') }}</a>@endif
             <a href="{{ route('downloads', $keep) }}" @if ($here('downloads')) aria-current="page" @endif>{{ __('Download') }}</a>
             <a href="{{ url('/app') }}">{{ __('Sign in') }}</a>
         </nav>
@@ -49,7 +52,7 @@
     <div class="s-wrap">
         <nav class="s-footer-row" aria-label="{{ __('More about :name', ['name' => \App\Support\Brand::name()]) }}">
             <a href="{{ route('site.interview-coach') }}">{{ \App\Support\AssistName::site('Call Assistant', 'Interview coach') }}</a>
-            <a href="{{ route('site.pricing', $keep) }}">{{ __('Pricing') }}</a>
+            @if ($pricingOn)<a href="{{ route('site.pricing', $keep) }}">{{ __('Pricing') }}</a>@endif
             <a href="{{ route('downloads', $keep) }}">{{ __('Download') }}</a>
             <a href="{{ route('site.about') }}">{{ __('About') }}</a>
             <a href="{{ route('site.security') }}">{{ __('Security') }}</a>

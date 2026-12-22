@@ -1,7 +1,8 @@
 {{--
     The public site's frame: the name, Pricing, Downloads and Sign in, then the page, then the footer with every
     company and legal page and the company's name. A page that reads in Urdu too says so (@section('languages')):
-    its footer offers English and Urdu, and in Urdu the frame turns right to left.
+    its footer offers English and Urdu, and in Urdu the frame turns right to left. Since launch (2.3) in the brand's
+    teal (tokens/, as the new site), with the logo left to right in Urdu too and each language named in its own face.
 --}}
 @php
     $locale = str_replace('_', '-', app()->getLocale());
@@ -20,10 +21,11 @@
     <link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}">
     <link rel="alternate icon" href="{{ asset('favicon.ico') }}">
     <style>
-        /* The apps' design system (docs/DESIGN_SYSTEM.md): Radix slate and indigo. */
-        :root { --text: #1C2024; --muted: #60646C; --line: #D9D9E0; --bg: #F9F9FB; --card: #FFFFFF; --brand: #3E63DD; --accent: #3A5BC7; --accent-soft: #EDF2FE; --on-accent: #FFFFFF; }
+        /* The apps' design system (docs/DESIGN_SYSTEM.md): Radix slate, with the brand's teal from tokens/ (the accent roles of
+           resources/css/tokens.css: default, soft, text on accent) since launch. */
+        :root { --text: #1C2024; --muted: #60646C; --line: #D9D9E0; --bg: #F9F9FB; --card: #FFFFFF; --brand: #0F6E6A; --accent: #0F6E6A; --accent-soft: #E6F2F1; --on-accent: #FFFFFF; }
         @media (prefers-color-scheme: dark) {
-            :root { --text: #EDEEF0; --muted: #B0B4BA; --line: #363A3F; --bg: #111113; --card: #18191B; --brand: #3E63DD; --accent: #9EB1FF; --accent-soft: #182449; --on-accent: #FFFFFF; }
+            :root { --text: #EDEEF0; --muted: #B0B4BA; --line: #363A3F; --bg: #111113; --card: #18191B; --brand: #3FB8AF; --accent: #3FB8AF; --accent-soft: #0B1F1E; --on-accent: #0B1F1E; }
         }
         * { box-sizing: border-box; }
         body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; }
@@ -46,10 +48,12 @@
         footer.site a { color: var(--muted); text-decoration: none; }
         footer.site a:hover, footer.site a:focus-visible { color: var(--text); text-decoration: underline; }
         .footer-links { display: flex; gap: 8px 20px; flex-wrap: wrap; padding-top: 24px; border-top: 1px solid var(--line); }
-        .footer-end { display: flex; gap: 8px 20px; flex-wrap: wrap; justify-content: space-between; margin-top: 16px; }
+        .footer-end { display: flex; gap: 8px 20px; flex-wrap: wrap; justify-content: space-between; align-items: baseline; margin-top: 16px; }
         .footer-end p { margin: 0; }
-        .footer-languages { display: flex; gap: 12px; }
+        .footer-languages { display: flex; align-items: baseline; gap: 12px; font-size: 12px; line-height: 16px; }
         .footer-languages a[aria-current='true'] { color: var(--text); font-weight: 600; text-decoration: none; }
+        /* The switch in the caption pair (tokens/): English in the caption size, Urdu in the Urdu caption's face and size, so "اردو" reads as large as "English". */
+        .footer-languages a[lang='ur'] { font-family: "Noto Nastaliq Urdu", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; line-height: 28px; }
         .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
         [hidden] { display: none !important; }
         @media (prefers-reduced-motion: no-preference) { .button { transition: transform 120ms ease; } .button:active { transform: scale(.96); } }
@@ -65,7 +69,7 @@
 </head>
 <body>
 <header class="site">
-    <a class="brand" href="{{ route('site.home') }}"><img src="{{ asset('mark.svg') }}" width="24" height="24" alt="">@brand</a>
+    <a class="brand" href="{{ route('site.home') }}" dir="ltr"><img src="{{ asset('mark.svg') }}" width="24" height="24" alt="">@brand</a>
     <nav class="site" aria-label="{{ __('Site') }}">
         <a href="{{ route('site.interview-coach') }}" @if (request()->routeIs('site.interview-coach')) aria-current="page" @endif>{{ \App\Support\AssistName::site('Call Assistant', 'Interview coach') }}</a>
         @if ($pricingOn)<a href="{{ route('site.pricing') }}" @if (request()->routeIs('site.pricing')) aria-current="page" @endif>{{ __('Pricing') }}</a>@endif
