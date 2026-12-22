@@ -103,6 +103,8 @@ final class AuditLog
         'payment_details_changed' => 'Payment details changed',
         // Since v1.6.2: promo codes.
         'promo_code_used' => 'Promo code used',
+        // Since the launch check: a request sent with a code that is not valid.
+        'promo_code_refused' => 'Promo code refused',
         // Since PR-H06: the free trial and the student offer.
         'trial_started' => 'Free trial started',
         'trial_ended' => 'Free trial ended',

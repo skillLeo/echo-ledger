@@ -49,7 +49,13 @@ class ChoosePlan extends Page
 
     public bool $promoOpen = false;
 
-    /** @var array{code: string, plan: string, plan_name: string, percent: int, free: bool, months: int}|null */
+    /**
+     * The code Apply checked (with its limit, PromoCodes::checkThrottled()). Locked: the browser can't put a code here
+     * itself and send it with Request, past the limit.
+     *
+     * @var array{code: string, plan: string, plan_name: string, percent: int, free: bool, months: int}|null
+     */
+    #[Locked]
     public ?array $promoApplied = null;
 
     public ?string $promoError = null;
