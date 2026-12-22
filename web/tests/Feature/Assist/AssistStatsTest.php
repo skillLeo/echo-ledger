@@ -17,7 +17,9 @@ use App\Services\Assist\AssistPrepWork;
 use App\Services\Assist\AssistStats;
 use App\Services\SettingsRepository;
 use Filament\Facades\Filament;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
@@ -299,7 +301,35 @@ describe('speed and cost per route (V23-31)', function () {
         }
         $cut = (new AssistStats(timedRows: 3))->between(now()->startOfMonth()->subMonth(), now()->addDay());
         expect($cut['timed_cut'])->toBe(now($zone)->toDateString())
-            ->and(collect($cut['routes'])->firstWhere('route', 'prepared'))->toMatchArray(['calls' => 4, 'on_screen' => ['p50' => 100.0, 'p90' => 150.0, 'n' => 3]]);
+            ->and(collect($cut['routes'])->firstWhere('route', 'prepared'))->toMatchArray(['calls' => 4, 'on_screen' => ['p50' => 100.0, 'p90' => 150.0, 'n' => 3]])
+            // The days before the cut leave both day lists, the relay's yesterday too.
+            ->and(array_keys($cut['daily']))->toBe([now($zone)->toDateString()])
+            ->and(array_keys($cut['daily_on_screen']))->toBe([now($zone)->toDateString()]);
+    });
+
+    it('reads the shown prepared answers by shown_at alone, on their (model, kind, shown_at) index', function () {
+        $session = statsSession('pro', 'fast', false, 600, []);
+        // Shown in the period though made before it, and made in it though shown before: shown_at decides.
+        AssistSuggestion::query()->create(['assist_session_id' => $session->id, 'suggestion_id' => 'p-in', 'kind' => 'prepared', 'model' => 'prepared',
+            'text' => 'Prepared words.', 'shown_at' => now()->subHour(), 'e2e_ms' => 80]);
+        AssistSuggestion::query()->create(['assist_session_id' => $session->id, 'suggestion_id' => 'p-out', 'kind' => 'opening', 'model' => 'prepared',
+            'text' => 'Opening words.', 'shown_at' => now()->subMonths(2), 'e2e_ms' => 90]);
+        AssistSuggestion::query()->whereKey(AssistSuggestion::query()->where('suggestion_id', 'p-in')->value('id'))->update(['created_at' => now()->subMonths(2)]);
+        $plans = [];
+        DB::listen(function (QueryExecuted $query) use (&$plans) {
+            if (str_contains($query->sql, 'from "assist_suggestions"') && str_contains($query->sql, '"shown_at" >=') && ! str_starts_with($query->sql, 'EXPLAIN')) {
+                $plans[] = collect(DB::select('EXPLAIN QUERY PLAN '.$query->sql, $query->bindings))->pluck('detail')->implode(' | ');
+            }
+        });
+
+        $stats = app(AssistStats::class)->between(now()->startOfMonth(), now()->addDay());
+
+        expect(collect($stats['routes'])->firstWhere('route', 'prepared'))->toMatchArray(['calls' => 1, 'on_screen' => ['p50' => 80.0, 'p90' => 80.0, 'n' => 1]])
+            ->and(collect($stats['routes'])->firstWhere('route', 'opening'))->toBeNull()
+            ->and($plans)->toHaveCount(2);
+        foreach ($plans as $plan) {
+            expect($plan)->toContain('assist_suggestions_model_kind_shown_at_index');
+        }
     });
 
     it('gives cost per route per plan, and per budget: live, practice and prep', function () {
@@ -329,9 +359,12 @@ describe('speed and cost per route (V23-31)', function () {
             // Never shown: no units, not counted.
             ['route' => 'go_deeper', 'kind' => 'deeper', 'outcome' => 'cancelled', 'cost_usd' => 0.01],
             ['route' => 'screen_go_deeper', 'kind' => 'screen_help', 'outcome' => 'cancelled', 'cost_usd' => 0.01],
-            // An older relay: a Go deeper shown on the Best tier counts 2.5, on another tier 1, whatever its model.
-            ['kind' => 'deeper', 'mode' => 'best', 'model' => 'claude-sonnet-5-5', 'cost_usd' => 0.05],
-            ['kind' => 'deeper', 'mode' => 'standard', 'model' => 'claude-opus-5-5', 'cost_usd' => 0.05],
+            // An older relay, no route and the session's mode: a Go deeper shown on Go deeper's Best model as the config
+            // names it counts 2.5, on any other 1, whatever the mode (a model that only starts like it is another).
+            ['kind' => 'deeper', 'mode' => 'deep', 'model' => 'claude-opus-5-5', 'cost_usd' => 0.05],
+            ['kind' => 'deeper', 'mode' => 'max', 'model' => 'claude-sonnet-5-5', 'cost_usd' => 0.05],
+            ['kind' => 'deeper', 'mode' => 'balanced', 'model' => 'claude-sonnet-5-5', 'cost_usd' => 0.05],
+            ['kind' => 'deeper', 'mode' => 'fast', 'model' => 'claude-opus-5-5-20261201', 'cost_usd' => 0.05],
             ['kind' => 'screen_help', 'trigger' => 'screen_look', 'outcome' => 'done', 'cost_usd' => 0.01],
             ['kind' => 'screen_help', 'trigger' => 'screen_look', 'outcome' => 'error', 'cost_usd' => 0.01],
         ]);
@@ -354,7 +387,7 @@ describe('speed and cost per route (V23-31)', function () {
         $counts = app(AssistStats::class)->between(now()->startOfMonth(), now()->addDay())['counts'];
 
         expect($counts)->toBe([
-            'go_deeper' => ['all' => 14.5, 'trial' => 2.0],
+            'go_deeper' => ['all' => 16.5, 'trial' => 2.0],
             'screen_looks' => ['all' => 2.0, 'trial' => 1.0],
             'get_ready' => ['all' => 3.5, 'trial' => 3.5],
         ]);
