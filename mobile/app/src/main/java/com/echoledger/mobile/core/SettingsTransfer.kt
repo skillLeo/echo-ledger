@@ -98,6 +98,8 @@ object SettingsTransfer {
         "assistHintLevel",
         "assistThinking",
         "cardChoicesReset",
+        // "Help on every call automatically" starts a paid assistant by itself: turned on on each phone, never by a file.
+        "assistEveryCall",
         // Where the control pill sits belongs to this phone's screen.
         "pillEdge",
         "pillY",
