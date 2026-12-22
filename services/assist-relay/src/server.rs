@@ -35,6 +35,9 @@ const OUT_CAPACITY: usize = 512;
 const IN_CAPACITY: usize = 256;
 /// How long an app without the header has to send its `auth` message.
 const AUTH_WAIT: Duration = Duration::from_secs(5);
+/// Once a connection stops reading, what is still queued for it (its close frame first of all) gets this long to go
+/// out. Then the socket is dropped, so a peer that stopped reading can't hold it open.
+const FLUSH_GRACE: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone)]
 pub struct AppState {
@@ -224,9 +227,11 @@ async fn run_socket(socket: WebSocket, state: AppState, claims: Option<Claims>) 
             let _ = out_tx.try_send(outbound);
         }
     }
-    let writer = tokio::spawn(write_loop(sink, out_rx, ping_every));
+    let mut writer = tokio::spawn(write_loop(sink, out_rx, ping_every));
     read_loop(stream, in_tx, out_tx, &config.limits, idle).await;
-    let _ = writer.await;
+    if tokio::time::timeout(FLUSH_GRACE, &mut writer).await.is_err() {
+        writer.abort();
+    }
 }
 
 async fn write_loop(mut sink: SplitSink<WebSocket, Message>, mut out: mpsc::Receiver<Outbound>, ping_every: Duration) {
@@ -304,7 +309,13 @@ async fn read_loop(
     }
     let seq_of = |text: &str| serde_json::from_str::<SeqOnly>(text).ok().and_then(|s| s.seq);
     loop {
-        let frame = match tokio::time::timeout(idle, stream.next()).await {
+        let read = tokio::select! {
+            // The session let this connection go (a newer one took over, or a phone fell behind or its view closed):
+            // stop reading, so the socket closes even while its peer keeps it alive with pongs.
+            () = inbound.closed() => break,
+            read = tokio::time::timeout(idle, stream.next()) => read,
+        };
+        let frame = match read {
             Err(_) => {
                 let _ = out.try_send(Outbound::Close { code: close::IDLE, reason: "no messages" });
                 break;

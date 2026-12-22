@@ -815,16 +815,23 @@ The phone's first message is `companion_ready`:
 
 `actions`: it may press Help me now and the chips; `rewrites`: the chips the card has (as `ready.rewrites`);
 `key_words`: `marked` when the desktop takes key words marked `⟦like this⟧` (the phone gets the same words: it
-tints or strips the marks), else `plain`; `expires_at`: the phone's own token. A phone that joins mid-answer gets the
-card's latest answer right after it: `suggestion_start`, one `token` with its words so far, and its `suggestion_end`
-once it has one.
+tints or strips the marks), else `plain`; `expires_at`: the phone's own token. A phone that joins mid-call gets the
+card as it is right after it: the latest answer's `suggestion_start`, one `token` with its words so far (screen help:
+one `say_delta` with its Say sentences so far, `reset: false`, and its `screen_answer`), its `suggestion_end` once it
+has one, and the `better_ready` offered for it. An answer that ended in a SKIP or an error leaves the card empty; one
+that took another's place (`replaces`) and didn't finish leaves the one it replaced.
 
 Then the phone gets the card's events in the same moment the desktop does (the relay sends both together, so the
 first words reach the phone with no extra wait): `suggestion_start`, `token`, `suggestion_end`, `skip`,
 `better_ready`, `new_question`, `upgrade_hint`, `notice`, `mode_changed`, `say_delta`, `screen_answer`, and in
 Practice `practice_question`, `practice_done`, `practice_feedback`, `practice_english`; and an `error` that ends a
 suggestion (with its `suggestion_id`, `in_reply_to: null`). Never `ready`, the desktop's own errors or replies, its
-`token_refreshed`, or `thinking`.
+`token_refreshed`, or `thinking`. Never screen help's `edits` either: their find and replace text comes from the
+person's own project files, and only the desktop can apply them (the phone's `screen_answer` has no `edits`).
+
+A phone that falls too far behind (512 messages waiting for its socket) is let go: the desktop hears `companion`
+`connected: false`, and the relay closes the phone's socket within about 2 seconds, with whatever close it could still
+send or none. The desktop's words never wait for the phone. The phone reconnects (and gets the card as it is).
 
 What the phone may send:
 

@@ -799,10 +799,13 @@ The relay's own draft of these messages is `services/assist-relay/PROTOCOL.md`; 
   Refused: `409 session_not_live` (close `4404`) when the session isn't running, `403 wrong_session` (close `4403`)
   for another person's or another workspace's session, `error companion_not_offered` (`fatal`, `retry: true`, close
   `4404`) before the desktop offers it. Then `companion_ready` (`session_id`, `mode`, `practice`, `actions`,
-  `rewrites`, `key_words`, `expires_at`), the card's latest answer when it joins mid-answer, and from then on
-  `suggestion_start`, `token`, `suggestion_end`, `skip`, `better_ready`, `new_question`, `upgrade_hint`, `notice`,
-  `mode_changed`, `say_delta`, `screen_answer`, the practice messages, and a failed suggestion's `error`, in the same
-  moment as the desktop.
+  `rewrites`, `key_words`, `expires_at`), the card as it is when it joins mid-call (the latest answer's start, its
+  words or screen help's Say sentences and answer so far, its end, and a `better_ready` offered for it; nothing after
+  a SKIP or an error), and from then on `suggestion_start`, `token`, `suggestion_end`, `skip`, `better_ready`,
+  `new_question`, `upgrade_hint`, `notice`, `mode_changed`, `say_delta`, `screen_answer` (never its `edits`: they
+  come from the person's own files and only the desktop applies them), the practice messages, and a failed
+  suggestion's `error`, in the same moment as the desktop. A phone 512 messages behind is let go (`companion`
+  `connected: false` to the desktop, its socket closed within about 2 s); it reconnects.
 - **The phone sends** `token_refresh` with its next companion token; while `actions` is on `help_now`, the rewrites
   and `go_deeper` (as the desktop's, charged the same; errors about them go to the phone); nothing else
   (`companion_read_only`). `companion_actions {"allowed"}` when the desktop changes it; `companion_actions_off`,

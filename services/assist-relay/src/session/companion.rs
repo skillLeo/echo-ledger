@@ -3,10 +3,11 @@
 //! The desktop offers the session with `companion_offer`. The person's signed-in phone then joins with a companion
 //! token (`role: "companion"`) for the same session, user and workspace, which the registry checks before the phone
 //! reaches the session. The phone gets what the card gets, from the same `emit` and at the same moment, plus the
-//! session's end. It never sends audio, context or screen pictures. It may press Help me now and the card's chips only
-//! while the desktop allows it (`allow_companion_actions`, on by default) and is connected itself. One phone at a time:
-//! a newer one takes the view over, so a phone that lost its network can come straight back. The phone starts no model
-//! call of its own and writes no usage: it has no clock, and its token's budget is never read.
+//! session's end; screen help's `edits` stay on the desktop (their text comes from the person's own project files, and
+//! only the desktop can apply them). It never sends audio, context or screen pictures. It may press Help me now and the
+//! card's chips only while the desktop allows it (`allow_companion_actions`, on by default) and is connected itself.
+//! One phone at a time: a newer one takes the view over, so a phone that lost its network can come straight back. The
+//! phone starts no model call of its own and writes no usage: it has no clock, and its token's budget is never read.
 
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -14,11 +15,12 @@ use tokio::time::Instant;
 use super::{Connection, Engine, Inbound, Outbound, close, deadline_for};
 use crate::auth::AuthError;
 use crate::protocol::{
-    ClientMessage, CompanionActions, CompanionEnd, CompanionOffer, CompanionReady, CompanionStatus, EndStatus, ErrorMessage, PROTOCOL_VERSION,
-    ServerMessage, SuggestionEnd, SuggestionStart, TokenChunk, TokenRefreshed,
+    BetterReady, ClientMessage, CompanionActions, CompanionEnd, CompanionOffer, CompanionReady, CompanionStatus, EndStatus, ErrorMessage,
+    PROTOCOL_VERSION, ServerMessage, SuggestionEnd, SuggestionStart, TokenChunk, TokenRefreshed,
 };
 use crate::telemetry::SessionEvent;
 use crate::time::{iso8601, unix_now};
+use crate::vision::{SayDelta, ScreenAnswer};
 
 /// The session's phone view: the phone's connection, the desktop's offer, and the card as it is now (sent to a phone
 /// that joins mid-answer, so it never starts blank).
@@ -43,11 +45,54 @@ struct Offer {
     actions: bool,
 }
 
-/// The card's latest answer: its start, its words so far, and its end once it has one.
+/// The card as it is: its latest answer's start, its words so far, screen help's Say sentences and answer, its end once
+/// it has one, and a better answer offered for it.
 struct Card {
     start: SuggestionStart,
     text: String,
+    say: String,
+    screen: Option<ScreenAnswer>,
     end: Option<SuggestionEnd>,
+    better: Option<BetterReady>,
+    /// The answer this one takes the place of (`replaces`: Go deeper, a rewrite, a fallback): the card goes back to it
+    /// when this one doesn't finish.
+    under: Option<Box<Card>>,
+}
+
+impl Card {
+    fn new(start: &SuggestionStart, under: Option<Card>) -> Self {
+        let under = under.map(|mut under| {
+            under.under = None;
+            Box::new(under)
+        });
+        Card { start: start.clone(), text: String::new(), say: String::new(), screen: None, end: None, better: None, under }
+    }
+
+    fn id(&self) -> &str {
+        &self.start.suggestion_id
+    }
+
+    /// The messages that draw it on a phone that joins now, in the order the card got them.
+    fn replay(&self) -> Vec<ServerMessage> {
+        let id = &self.start.suggestion_id;
+        let mut now = vec![ServerMessage::SuggestionStart(self.start.clone())];
+        if !self.text.is_empty() {
+            now.push(ServerMessage::Token(TokenChunk { suggestion_id: id.clone(), text: self.text.clone() }));
+        }
+        if !self.say.is_empty() {
+            now.push(ServerMessage::SayDelta(SayDelta { suggestion_id: id.clone(), text: self.say.clone(), reset: false }));
+        }
+        if let Some(screen) = &self.screen {
+            now.push(ServerMessage::ScreenAnswer(screen.clone()));
+        }
+        if let Some(end) = &self.end {
+            now.push(ServerMessage::SuggestionEnd(end.clone()));
+        }
+        if let Some(better) = &self.better {
+            now.push(ServerMessage::BetterReady(better.clone()));
+        }
+        now
+    }
 }
 
 impl Companion {
@@ -59,34 +104,77 @@ impl Companion {
         self.replying
     }
 
-    /// Keeps the card's latest answer, from what the desktop is sent.
+    /// The card's answer with this id, if it is the one on the card.
+    fn card_for(&mut self, id: &str) -> Option<&mut Card> {
+        self.card.as_mut().filter(|card| card.id() == id)
+    }
+
+    /// The card's answer did not finish (cancelled, replaced, a SKIP or an error): the answer it took the place of
+    /// comes back, or the card is empty.
+    fn drop_card(&mut self) {
+        self.card = self.card.take().and_then(|card| card.under).map(|under| *under);
+    }
+
+    /// Keeps the card as it is, from what the desktop is sent.
     fn track(&mut self, message: &ServerMessage) {
         match message {
             ServerMessage::SuggestionStart(start) => {
-                self.card = Some(Card { start: start.clone(), text: String::new(), end: None });
+                let replaced = self.card.take().filter(|card| start.replaces.as_deref() == Some(card.id()));
+                self.card = Some(Card::new(start, replaced));
             }
             ServerMessage::Token(chunk) => {
-                if let Some(card) = self.card.as_mut().filter(|card| card.start.suggestion_id == chunk.suggestion_id) {
+                if let Some(card) = self.card_for(&chunk.suggestion_id) {
                     card.text.push_str(&chunk.text);
                 }
             }
-            ServerMessage::SuggestionEnd(end) if self.card.as_ref().is_some_and(|card| card.start.suggestion_id == end.suggestion_id) => {
+            ServerMessage::SayDelta(delta) => {
+                if let Some(card) = self.card_for(&delta.suggestion_id) {
+                    if delta.reset {
+                        card.say.clear();
+                    }
+                    if !card.say.is_empty() && !delta.text.is_empty() {
+                        card.say.push(' ');
+                    }
+                    card.say.push_str(&delta.text);
+                }
+            }
+            ServerMessage::ScreenAnswer(answer) => {
+                if let Some(card) = self.card_for(&answer.suggestion_id) {
+                    card.screen = Some(without_edits(answer));
+                }
+            }
+            ServerMessage::BetterReady(better) => {
+                if let Some(card) = self.card_for(&better.for_suggestion) {
+                    card.better = Some(better.clone());
+                }
+            }
+            ServerMessage::SuggestionEnd(end) if self.card.as_ref().is_some_and(|card| card.id() == end.suggestion_id) => {
                 if end.status == EndStatus::Done {
                     if let Some(card) = self.card.as_mut() {
                         card.end = Some(end.clone());
                     }
                 } else {
-                    // Cancelled or replaced: what follows takes the card.
-                    self.card = None;
+                    self.drop_card();
                 }
+            }
+            ServerMessage::Skip(skip) if self.card.as_ref().is_some_and(|card| card.id() == skip.suggestion_id) => self.drop_card(),
+            ServerMessage::Error(error) if self.card.as_ref().is_some_and(|card| error.suggestion_id.as_deref() == Some(card.id())) => {
+                self.drop_card();
             }
             _ => {}
         }
     }
 }
 
+/// Screen help's answer as the phone gets it: without `edits`. Their find and replace text comes from the person's own
+/// project files, and only the desktop can apply them.
+fn without_edits(answer: &ScreenAnswer) -> ScreenAnswer {
+    ScreenAnswer { edits: None, ..answer.clone() }
+}
+
 /// What the phone gets of a message to the desktop: the card's events (answers, chips' results, hints, practice's
-/// questions and feedback), and a failed suggestion's error. Never `ready`, the desktop's replies or its token.
+/// questions and feedback; screen help's answer without its edits), and a failed suggestion's error. Never `ready`,
+/// the desktop's replies or its token.
 fn for_phone(message: &ServerMessage) -> Option<ServerMessage> {
     match message {
         ServerMessage::SuggestionStart(_)
@@ -99,11 +187,11 @@ fn for_phone(message: &ServerMessage) -> Option<ServerMessage> {
         | ServerMessage::BetterReady(_)
         | ServerMessage::NewQuestion(_)
         | ServerMessage::SayDelta(_)
-        | ServerMessage::ScreenAnswer(_)
         | ServerMessage::PracticeQuestion(_)
         | ServerMessage::PracticeDone(_)
         | ServerMessage::PracticeFeedback(_)
         | ServerMessage::PracticeEnglish(_) => Some(message.clone()),
+        ServerMessage::ScreenAnswer(answer) => Some(ServerMessage::ScreenAnswer(without_edits(answer))),
         ServerMessage::Error(error) if error.suggestion_id.is_some() && !error.fatal => {
             Some(ServerMessage::Error(ErrorMessage { in_reply_to: None, ..error.clone() }))
         }
@@ -190,18 +278,10 @@ impl Engine {
         };
         self.companion.phone = Some(Phone { out: connection.out, inbound: connection.inbound, deadline });
         self.tell_phone(ServerMessage::CompanionReady(Box::new(ready)));
-        // The card as it is now: the latest answer, its words so far and its end.
-        if let Some(card) = &self.companion.card {
-            let mut now = vec![ServerMessage::SuggestionStart(card.start.clone())];
-            if !card.text.is_empty() {
-                now.push(ServerMessage::Token(TokenChunk { suggestion_id: card.start.suggestion_id.clone(), text: card.text.clone() }));
-            }
-            if let Some(end) = &card.end {
-                now.push(ServerMessage::SuggestionEnd(end.clone()));
-            }
-            for message in now {
-                self.tell_phone(message);
-            }
+        // The card as it is now: the latest answer, its words (or screen help's Say sentences and answer) so far, its
+        // end and a better answer offered for it.
+        for message in self.companion.card.as_ref().map(Card::replay).unwrap_or_default() {
+            self.tell_phone(message);
         }
         self.companion_event(if replaced.is_some() { "replaced" } else { "joined" });
         if replaced.is_none() {
@@ -373,6 +453,87 @@ mod tests {
 
         companion.track(&ServerMessage::SuggestionStart(start("s2")));
         companion.track(&ServerMessage::SuggestionEnd(end("s2", EndStatus::Superseded)));
+        assert!(companion.card.is_none());
+    }
+
+    fn screen(id: &str) -> ScreenAnswer {
+        ScreenAnswer {
+            suggestion_id: id.into(),
+            intent: crate::vision::Intent::Change,
+            say: "I'd add a ⟦phone⟧ rule.".into(),
+            where_: Some("In the store method.".into()),
+            plan: Vec::new(),
+            code: Vec::new(),
+            open_next: None,
+            scroll_down: false,
+            estimate: None,
+            truncated: false,
+            edits: Some(vec![crate::vision::Edit { path: "app/User.php".into(), find: "secret line".into(), replace: "x".into() }]),
+            looks_left: Some(9),
+        }
+    }
+
+    fn kinds(messages: &[ServerMessage]) -> Vec<String> {
+        messages.iter().map(|message| serde_json::to_value(message).unwrap()["type"].as_str().unwrap().to_owned()).collect()
+    }
+
+    #[test]
+    fn the_phone_never_gets_screen_help_s_edits() {
+        let Some(ServerMessage::ScreenAnswer(copy)) = for_phone(&ServerMessage::ScreenAnswer(screen("s1"))) else { panic!("forwarded") };
+        assert_eq!(copy.edits, None);
+        assert_eq!((copy.say.as_str(), copy.looks_left), ("I'd add a ⟦phone⟧ rule.", Some(9)), "the rest as the desktop has it");
+        assert!(!serde_json::to_string(&copy).unwrap().contains("secret line"));
+    }
+
+    #[test]
+    fn the_card_keeps_screen_help_s_say_and_answer_and_a_better_one_and_goes_back_under_a_failed_rewrite() {
+        // Screen help: the Say sentences as the card shows them (a reset clears them), then the answer without edits.
+        let mut companion = Companion::default();
+        companion.track(&ServerMessage::SuggestionStart(start("s1")));
+        for (text, reset) in [("One.", false), ("Let me take a closer look.", true), ("Two.", true), ("Three.", false)] {
+            companion.track(&ServerMessage::SayDelta(SayDelta { suggestion_id: "s1".into(), text: text.into(), reset }));
+        }
+        companion.track(&ServerMessage::ScreenAnswer(screen("s1")));
+        companion.track(&ServerMessage::SuggestionEnd(end("s1", EndStatus::Done)));
+        let replay = companion.card.as_ref().unwrap().replay();
+        assert_eq!(kinds(&replay), ["suggestion_start", "say_delta", "screen_answer", "suggestion_end"]);
+        let ServerMessage::SayDelta(say) = &replay[1] else { panic!() };
+        assert_eq!((say.text.as_str(), say.reset), ("Two. Three.", false));
+        let ServerMessage::ScreenAnswer(answer) = &replay[2] else { panic!() };
+        assert_eq!(answer.edits, None);
+
+        // A better answer offered for the card's answer comes with it; one for another answer doesn't.
+        companion.track(&ServerMessage::SuggestionStart(start("s2")));
+        companion.track(&ServerMessage::Token(TokenChunk { suggestion_id: "s2".into(), text: "Draft.".into() }));
+        companion.track(&ServerMessage::SuggestionEnd(end("s2", EndStatus::Done)));
+        companion.track(&ServerMessage::BetterReady(BetterReady { suggestion_id: "b1".into(), for_suggestion: "s1".into(), text: "No.".into() }));
+        companion.track(&ServerMessage::BetterReady(BetterReady { suggestion_id: "s3".into(), for_suggestion: "s2".into(), text: "Better.".into() }));
+        let replay = companion.card.as_ref().unwrap().replay();
+        assert_eq!(kinds(&replay), ["suggestion_start", "token", "suggestion_end", "better_ready"]);
+        let ServerMessage::BetterReady(better) = &replay[3] else { panic!() };
+        assert_eq!(better.text, "Better.");
+
+        // A rewrite that replaces it and doesn't finish: the card goes back to the answer it replaced.
+        for status in [EndStatus::Superseded, EndStatus::Cancelled] {
+            companion.track(&ServerMessage::SuggestionStart(SuggestionStart { replaces: Some("s2".into()), ..start("d1") }));
+            companion.track(&ServerMessage::Token(TokenChunk { suggestion_id: "d1".into(), text: "Deeper".into() }));
+            assert_eq!(companion.card.as_ref().unwrap().id(), "d1");
+            companion.track(&ServerMessage::SuggestionEnd(end("d1", status)));
+            assert_eq!(companion.card.as_ref().map(|card| (card.id(), card.text.as_str())), Some(("s2", "Draft.")));
+        }
+
+        // A SKIP or an error for the card's answer clears it; one for another answer leaves it.
+        let skip = |id: &str| ServerMessage::Skip(crate::protocol::Skip { suggestion_id: id.into(), turn_id: None, latency: Latency::default(), usage: UsageReport::default() });
+        companion.track(&ServerMessage::SuggestionStart(start("s4")));
+        companion.track(&skip("other"));
+        assert!(companion.card.is_some());
+        companion.track(&skip("s4"));
+        assert!(companion.card.is_none());
+        let failed = |id: &str| ServerMessage::Error(ErrorMessage { suggestion_id: Some(id.into()), ..ErrorMessage::new("provider_error", "y") });
+        companion.track(&ServerMessage::SuggestionStart(start("s5")));
+        companion.track(&failed("other"));
+        assert!(companion.card.is_some());
+        companion.track(&failed("s5"));
         assert!(companion.card.is_none());
     }
 }

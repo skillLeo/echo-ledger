@@ -9,8 +9,12 @@ use std::time::Duration;
 
 use assist_relay::auth::AuthError;
 use assist_relay::config::RelayConfig;
-use assist_relay::provider::MockStats;
+use assist_relay::domain::ProviderKind;
+use assist_relay::provider::{MockBehavior, MockStats};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use common::*;
+use futures_util::StreamExt;
 use serde_json::{Value, json};
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite;
@@ -208,23 +212,126 @@ async fn one_phone_at_a_time_a_newer_one_takes_the_view_over() {
     assert!(of_type(&answer, "companion").is_empty());
 }
 
+/// No facts call or summary in the middle of the sequences.
+fn quiet() -> RelayConfig {
+    let mut config = RelayConfig::built_in();
+    config.background.facts_every_finals = u32::MAX;
+    config.background.summary_every_secs = u64::MAX / 4;
+    config
+}
+
+/// A phone joining now: what it gets after `companion_ready` (the card as it is), within 200 ms.
+async fn joins(h: &Harness, session: &str) -> (Driver, Vec<Value>) {
+    let mut phone = h.try_connect(companion_claims(session)).expect("joins");
+    let mut now = phone.drain(Duration::from_millis(200)).await;
+    assert_eq!(now.remove(0)["type"], "companion_ready");
+    (phone, now)
+}
+
+fn types(messages: &[Value]) -> Vec<&str> {
+    messages.iter().map(|m| m["type"].as_str().unwrap_or_default()).collect()
+}
+
+const PREPARED_ANSWER: &str = "About 40 shops on one route, visited every week.";
+
+/// Screen help on a connected project folder: the answer has edits, from the person's own file.
+fn screen_help_with_edits(h: &Harness) -> Value {
+    let file = "app/Http/Controllers/UserController.php";
+    let reply = format!(
+        "SAY: I'd add an optional ⟦phone⟧ ⟦rule⟧.\nPLAN:\n{file} (+1 line)\nFILE: {file}\nLANGUAGE: php\nCODE:\n'phone' => ['nullable'],\nEND CODE\nEDIT: {file}\nFIND:\n            'email' => ['required', 'email'],\nREPLACE:\n            'email' => ['required', 'email'],\n            'phone' => ['nullable'],\nEND EDIT"
+    );
+    h.mock(ProviderKind::Anthropic).push(MockBehavior::Reply(reply));
+    let picture = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("eval/screen/frames/04-user-controller.png")).expect("fixture");
+    json!({"type": "screen_help", "question": "Can you add an optional phone number?",
+        "frame": {"media_type": "image/png", "data": STANDARD.encode(picture), "width": 1100, "height": 660, "source": "UserController.php - shop-admin"},
+        "project": {"connected": true, "files": [{"path": file, "text": "<?php\n            'email' => ['required', 'email'],\n"}]}})
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_phone_that_joins_mid_call_sees_the_card_as_it_is() {
-    let h = harness(RelayConfig::built_in());
+    let h = harness(quiet());
     let mut desktop = h.connect(claims("s-late"));
     desktop.next().await;
     desktop.send(json!({"type": "companion_offer"})).await;
     desktop.next().await;
+
+    // An answer: the whole of it at once.
     desktop.send(final_turn("o-1", "other", QUESTION)).await;
     let answer = desktop.until("suggestion_end").await;
     let id = answer[0]["suggestion_id"].as_str().unwrap().to_owned();
-
-    let mut phone = h.try_connect(companion_claims("s-late")).expect("joins");
-    let now = phone.drain(Duration::from_millis(200)).await;
-    assert_eq!(now[0]["type"], "companion_ready");
-    assert_eq!(now[1]["type"], "suggestion_start");
+    let (phone, now) = joins(&h, "s-late").await;
+    assert_eq!(types(&now), ["suggestion_start", "token", "suggestion_end"]);
     assert_eq!(text_of(&now, &id), text_of(&answer, &id), "the whole answer at once");
-    assert_eq!(now[now.len() - 1]["type"], "suggestion_end");
+    drop(phone);
+
+    // A SKIP takes the card: nothing to show.
+    desktop.send(final_turn("o-2", "other", "We will send you the contract tomorrow.")).await;
+    desktop.until("skip").await;
+    let (phone, now) = joins(&h, "s-late").await;
+    assert!(card(&now).is_empty(), "{now:?}");
+    drop(phone);
+
+    // So does an answer that failed with its error.
+    h.mock(ProviderKind::Anthropic).push(MockBehavior::Stall);
+    h.mock(ProviderKind::Groq).push(MockBehavior::Stall);
+    desktop.send(final_turn("o-3", "other", "When could you start?")).await;
+    let failed = desktop.until("error").await;
+    assert_eq!(failed.last().unwrap()["suggestion_id"], of_type(&failed, "suggestion_start")[0]["suggestion_id"]);
+    let (phone, now) = joins(&h, "s-late").await;
+    assert!(card(&now).is_empty(), "{now:?}");
+    drop(phone);
+
+    // Screen help: the Say sentences and the answer as the card has them, without the edits.
+    desktop.send(screen_help_with_edits(&h)).await;
+    let screen = desktop.until("suggestion_end").await;
+    let says: Vec<&str> = of_type(&screen, "say_delta").iter().map(|m| m["text"].as_str().unwrap()).collect();
+    assert!(!says.is_empty(), "{screen:?}");
+    let answer = of_type(&screen, "screen_answer")[0].clone();
+    assert!(answer.get("edits").is_some(), "the desktop has the edits: {answer}");
+    let (phone, now) = joins(&h, "s-late").await;
+    assert_eq!(types(&now), ["suggestion_start", "say_delta", "screen_answer", "suggestion_end"]);
+    assert_eq!((now[1]["text"].as_str(), now[1]["reset"].as_bool()), (Some(says.join(" ").as_str()), Some(false)));
+    let mut without = answer.clone();
+    without.as_object_mut().unwrap().remove("edits");
+    assert_eq!(now[2], without);
+    drop(phone);
+
+    // The prepared answer still on the card, with the better one offered for it.
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    desktop.send(json!({"type": "context_update", "brief": {"meeting_type": "interview", "title": "Sales Executive"},
+        "prep": {"pack": "## Your preparation", "questions": [{"q": "How big was your route?", "answer": PREPARED_ANSWER, "type": "duty"}]}}))
+        .await;
+    desktop.drain(Duration::from_millis(200)).await;
+    for mock in h.mocks.values() {
+        mock.push(MockBehavior::Late(Duration::from_secs(2)));
+    }
+    desktop.send(final_turn("o-4", "other", "How big was the route?")).await;
+    let prepared = desktop.until("better_ready").await;
+    let draft = of_type(&prepared, "suggestion_start")[0]["suggestion_id"].as_str().unwrap().to_owned();
+    let better = prepared.last().unwrap().clone();
+    assert_eq!(better["for_suggestion"], draft.as_str());
+    let (_phone, now) = joins(&h, "s-late").await;
+    assert_eq!(types(&now), ["suggestion_start", "token", "suggestion_end", "better_ready"]);
+    assert_eq!((now[0]["kind"].as_str(), text_of(&now, &draft).as_str()), (Some("prepared"), PREPARED_ANSWER));
+    assert_eq!(now[3], better);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_phone_never_gets_screen_help_s_edits_from_the_person_s_own_files() {
+    let h = harness(quiet());
+    let (mut desktop, mut phone) = shown(&h, "s-edits").await;
+    desktop.send(screen_help_with_edits(&h)).await;
+    let on_desktop = desktop.until("suggestion_end").await;
+    let on_phone = phone.until("suggestion_end").await;
+    let desktop_answer = of_type(&on_desktop, "screen_answer")[0];
+    let phone_answer = of_type(&on_phone, "screen_answer")[0];
+    assert!(desktop_answer["edits"][0]["find"].as_str().is_some_and(|find| find.contains("'email'")), "{desktop_answer}");
+    assert!(phone_answer.get("edits").is_none(), "{phone_answer}");
+    assert!(!phone_answer.to_string().contains("'email' => ['required', 'email'],"), "nothing of the file: {phone_answer}");
+    let mut without = desktop_answer.clone();
+    without.as_object_mut().unwrap().remove("edits");
+    assert_eq!(phone_answer, &without, "the rest as the desktop has it");
+    assert_eq!(of_type(&on_phone, "say_delta"), of_type(&on_desktop, "say_delta"));
 }
 
 #[tokio::test(start_paused = true)]
@@ -326,4 +433,73 @@ async fn over_the_socket_a_phone_is_refused_before_the_upgrade_and_its_first_wor
     assert_eq!(phone_words, desktop_words);
     let apart = if phone_at > desktop_at { phone_at - desktop_at } else { desktop_at - phone_at };
     assert!(apart < Duration::from_millis(50), "the phone's first words {apart:?} from the desktop's");
+}
+
+/// A phone whose socket takes almost nothing in (a tiny receive window) and is never read.
+async fn open_and_never_read(addr: std::net::SocketAddr, token: &str) -> Socket {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let tcp = tokio::net::TcpSocket::new_v4().expect("socket");
+    tcp.set_recv_buffer_size(4096).expect("receive window");
+    let stream = tcp.connect(addr).await.expect("connect");
+    let mut request = format!("ws://{addr}/v1/assist").into_client_request().expect("request");
+    request.headers_mut().insert("authorization", format!("Bearer {token}").parse().expect("header"));
+    let (socket, _) = tokio_tungstenite::client_async(request, tokio_tungstenite::MaybeTlsStream::Plain(stream)).await.expect("phone");
+    socket
+}
+
+#[tokio::test]
+async fn a_phone_that_stops_reading_is_let_go_its_socket_closes_and_the_desktop_gets_every_word_on_time() {
+    let mut config = quiet();
+    config.models.get_mut("claude-haiku-5-5").expect("the answer model").mock = assist_relay::config::MockLatency { first_token_ms: 50, token_ms: 1 };
+    let relay = listen(config).await;
+    // Long words, one a millisecond: far more than the phone's socket and its queue of 512 hold.
+    let reply: String = (0..3000).map(|i| format!("{i}{} ", "w".repeat(200))).collect();
+    relay.harness.mock(ProviderKind::Anthropic).push(MockBehavior::Reply(reply.clone()));
+
+    let mut desktop = open(relay.addr, Some(&sign(&claims("s-stuck")))).await.expect("desktop");
+    assert_eq!(receive(&mut desktop).await["type"], "ready");
+    send(&mut desktop, json!({"type": "companion_offer", "seq": 1})).await;
+    assert_eq!(receive(&mut desktop).await["connected"], false);
+    let mut phone = open_and_never_read(relay.addr, &sign(&companion_claims("s-stuck"))).await;
+    assert_eq!(receive(&mut desktop).await["connected"], true);
+
+    let mut question = final_turn("o-1", "other", QUESTION);
+    question["seq"] = json!(2);
+    send(&mut desktop, question).await;
+    let (mut text, mut slowest, mut let_go) = (String::new(), Duration::ZERO, None);
+    let mut last = Instant::now();
+    loop {
+        let message = receive(&mut desktop).await;
+        let now = Instant::now();
+        if message["type"] == "token" {
+            slowest = slowest.max(now - last);
+            text.push_str(message["text"].as_str().unwrap());
+        }
+        last = now;
+        if message["type"] == "companion" && message["connected"] == false {
+            let_go.get_or_insert(text.len());
+        }
+        assert_ne!(message["type"], "close", "{message}");
+        if message["type"] == "suggestion_end" {
+            assert_eq!(message["status"], "done");
+            break;
+        }
+    }
+    assert!(text.trim_end() == reply.trim_end(), "every word reached the desktop: {} of {} bytes", text.len(), reply.len());
+    assert!(slowest < Duration::from_secs(1), "a word waited {slowest:?}: the phone held the desktop back");
+    let let_go = let_go.expect("the desktop hears the phone is gone");
+    assert!(let_go < reply.len(), "during the answer: after {let_go} of {} bytes", reply.len());
+
+    // The phone's socket is closed by the relay: reading it now gives what was buffered, then the end, never pings
+    // for ever.
+    let closed = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            match phone.next().await {
+                Some(Ok(tungstenite::Message::Close(_))) | Some(Err(_)) | None => return,
+                Some(Ok(_)) => {}
+            }
+        }
+    })
+    .await;
+    assert!(closed.is_ok(), "the phone's socket is still open");
 }
