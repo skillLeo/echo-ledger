@@ -209,8 +209,12 @@
   "This month's Live Assist time is used up. Captions go on.",
   "Call Assistant is starting.",
   "Live Assist is starting.",
+  "Call Assistant stays off on test and exam pages.",
+  "Live Assist stays off on test and exam pages.",
   "This Call Assistant session has ended.",
   "This Live Assist session has ended.",
   "Practice starts when nothing is recording. Stop the recording first.",
-  "The microphone is off for EchoLedger, so practice can't hear you. Allow it in your computer's privacy settings."
+  "The microphone is off for EchoLedger, so practice can't hear you. Allow it in your computer's privacy settings.",
+  "Some files couldn't be put back: :files. Their copies are in :folder.",
+  "Some new files couldn't be removed: :files. Remove these if you don't want them."
 ]

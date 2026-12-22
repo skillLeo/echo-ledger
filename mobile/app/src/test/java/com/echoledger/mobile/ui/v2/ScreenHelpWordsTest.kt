@@ -68,11 +68,11 @@ class ScreenHelpWordsTest : AppTest() {
         val oneLine = en.getString(R.string.sh_one_line, "Call Assistant")
         assertTrue(oneLine, oneLine.startsWith("Call Assistant looks only when you press Look at screen."))
         assertTrue(oneLine, oneLine.contains("can't check a picture for passwords or keys"))
-        assertTrue(oneLine, oneLine.contains("asks before the first look of each call, and again after 10 minutes."))
+        assertTrue(oneLine, oneLine.contains("asks before the first look of each call, and again once your OK is over 10 minutes old."))
         assertTrue(oneLine, oneLine.endsWith("Nothing is kept unless you press Keep."))
         val ur = AppWords.resources(app, "ur")
         val urdu = ur.getString(R.string.sh_one_line, "کال اسسٹنٹ")
-        assertTrue(urdu, urdu.contains("10 منٹ"))
+        assertTrue(urdu, urdu.contains("اجازت 10 منٹ سے زیادہ پرانی"))
         assertTrue(urdu, urdu.contains(ur.getString(R.string.sh_keep)))
         // The sheet: three lines of what it does, none a warning (D9): no interview or test line.
         val sheet = listOf(R.string.sh_sheet_line1, R.string.sh_sheet_line2, R.string.sh_sheet_line3).map(en::getString)

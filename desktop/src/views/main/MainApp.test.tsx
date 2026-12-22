@@ -847,7 +847,7 @@ describe("MainApp action runner", () => {
     fireEvent.click(nav("Settings"));
     fireEvent.click(await within(await screen.findByRole("navigation", { name: "Settings" })).findByRole("button", { name: "Sign out" }));
     // Settings' own Sign out dialog (not asked through confirmAction): one press, checked right after it.
-    const question = screen.getByRole("alertdialog", { name: "Sign out of this computer?" });
+    const question = await screen.findByRole("alertdialog", { name: "Sign out of this computer?" });
     fireEvent.keyDown(document.activeElement!, { key: "k", ctrlKey: true });
     expect(screen.queryByRole("dialog", { name: "Command palette" })).not.toBeInTheDocument();
     fireEvent.click(within(question).getByRole("button", { name: "Cancel" }));
@@ -865,7 +865,7 @@ describe("MainApp action runner", () => {
     });
     fireEvent.click(nav("Settings"));
     fireEvent.click(await within(await screen.findByRole("navigation", { name: "Settings" })).findByRole("button", { name: "Sign out" }));
-    fireEvent.click(within(screen.getByRole("alertdialog", { name: "Sign out of this computer?" })).getByRole("button", { name: "Sign out" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Sign out of this computer?" })).getByRole("button", { name: "Sign out" }));
     expect(await screen.findByRole("heading", { name: "Sign in to EchoLedger" })).toBeInTheDocument();
   });
 
@@ -875,18 +875,25 @@ describe("MainApp action runner", () => {
     // comes after the sign-out's: a slow computer (CI's Intel Mac) does that.
     let stale: (v: unknown) => void = () => undefined;
     const signedOut = makeStatus({ paired: false, serverUrl: null, deviceName: null });
+    // As the core: the first read is held; every later one says what is true when it is read, signed in until the
+    // sign-out, signed out after it. (Saying "signed out" before it made a slow runner's next 1.5 s read sign the app
+    // out by itself before Sign out was pressed.)
     let held = false;
+    let out = false;
     respondWith("app_status", () => {
-      if (held) return signedOut;
+      if (held) return out ? signedOut : makeStatus();
       held = true;
       return new Promise((resolve) => (stale = resolve));
     });
     const asked = callsOf("app_status").length;
     await waitFor(() => expect(callsOf("app_status").length).toBe(asked + 1));
-    respond("unpair", signedOut);
+    respondWith("unpair", () => {
+      out = true;
+      return signedOut;
+    });
     fireEvent.click(nav("Settings"));
     fireEvent.click(await within(await screen.findByRole("navigation", { name: "Settings" })).findByRole("button", { name: "Sign out" }));
-    fireEvent.click(within(screen.getByRole("alertdialog", { name: "Sign out of this computer?" })).getByRole("button", { name: "Sign out" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Sign out of this computer?" })).getByRole("button", { name: "Sign out" }));
     expect(await screen.findByRole("heading", { name: "Sign in to EchoLedger" })).toBeInTheDocument();
     await act(async () => stale(makeStatus()));
     await flushAsync();

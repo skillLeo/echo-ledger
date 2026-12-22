@@ -1,0 +1,140 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Services\InterfaceFlags;
+
+/*
+ * The launch polish (2.3) of the website and the classic console: the Call Assistant page in the new site's frame and
+ * teal for every visitor, with the card on a call at the top and its steps as rows; no indigo left on a page anyone can
+ * reach, the classic site and console included; the logo left to right in Urdu; each language named in its own face.
+ */
+
+/** The old accent's values (Radix indigo), light and dark: none of them may be left. */
+const LAUNCH_INDIGO = ['3e63dd', '3a5bc7', '9eb1ff', 'edf2fe', '182449', '3358d4', '5472e4', 'c2d0ff'];
+
+function launchIndigoIn(string $text): array
+{
+    return array_values(array_filter(LAUNCH_INDIGO, fn (string $hex): bool => stripos($text, $hex) !== false));
+}
+
+it('shows the Call Assistant page in the new site\'s frame to every visitor, while the rest of the site is classic', function () {
+    expect(app(InterfaceFlags::class)->forEveryone('ui_v2.website'))->toBeFalse();
+
+    $page = (string) $this->get('/interview-coach')->assertOk()->getContent();
+    expect($page)->toContain('class="s-body"')->toContain('s-btn s-btn-primary')
+        ->not->toContain('class="button"')->not->toContain('counter(step)')->not->toContain('<ol class="three">')
+        ->and(launchIndigoIn($page))->toBe([]);
+    // Its three steps are rows with a glyph, never numbered cards.
+    expect(substr_count($page, 'class="s-point"'))->toBe(3)->and($page)->toContain('>Prepare<')->toContain('>Get help live<');
+
+    // The classic home stays classic.
+    expect((string) $this->get('/')->getContent())->not->toContain('class="s-body"');
+});
+
+it('opens with the card on a call, light and dark as the system is, in the visitor\'s language', function () {
+    $en = (string) $this->get('/interview-coach')->getContent();
+    expect($en)->toContain('<source media="(prefers-color-scheme: dark)" srcset="'.asset('images/site/call-card-en-dark.webp').'">')
+        ->toContain('src="'.asset('images/site/call-card-en-light.webp').'" width="544" height="255"')
+        ->toContain(oldNameNow('alt="The Live Assist card on a client call: the question just asked, and a short answer to put in your own words."'));
+    // Above the steps.
+    expect(strpos($en, 'data-coach-card'))->toBeLessThan(strpos($en, 'class="s-point"'));
+
+    $ur = (string) $this->get('/interview-coach?lang=ur')->getContent();
+    expect($ur)->toContain(asset('images/site/call-card-ur-dark.webp'))->toContain(asset('images/site/call-card-ur-light.webp'))
+        ->toContain('src="'.asset('images/site/call-card-ur-light.webp').'" width="544" height="284"')
+        ->toContain(oldNameNow('alt="کلائنٹ کال پر لائیو اسسٹ کا کارڈ:'))->not->toContain('call-card-en-');
+
+    // The card as tall as its answer (the window follows the card), at twice the size it shows; light and dark alike.
+    foreach (['en' => 510, 'ur' => 568] as $language => $height) {
+        foreach (['light', 'dark'] as $theme) {
+            $size = getimagesize(public_path("images/site/call-card-{$language}-{$theme}.webp"));
+            expect($size)->not->toBeFalse()->and($size[0])->toBe(1088)->and($size[1])->toBe($height)->and($size['mime'])->toBe('image/webp');
+        }
+    }
+});
+
+it('sets the sign-in page\'s language picker in the same caption pair, so "اردو" reads as large as "English"', function () {
+    // Urdu's own face where the page loads it (Urdu pages); the English page names no Urdu face, the system's reads it.
+    foreach (['/app/login' => ['English', '~<a [^>]*lang="ur" hreflang="ur" style="font-size:14px;line-height:28px;text-decoration:underline">اردو</a>~'],
+        '/app/login?lang=ur' => ['اردو', '~<span lang="ur" aria-current="true" style="font-family:\'Noto Nastaliq Urdu\',[^"]*;font-size:14px;line-height:28px;font-weight:600;~'],
+    ] as $path => [$current, $urdu]) {
+        $page = (string) $this->get($path)->assertOk()->getContent();
+        $picker = substr($page, (int) strpos($page, '<nav aria-label'), 2000);
+        expect($picker)->toContain('data-visitor-language')
+            ->toContain('align-items:baseline;gap:16px;padding:16px 0 24px;font-size:12px;line-height:16px;')
+            ->toMatch($urdu)
+            ->toContain('>'.$current.'</span>');
+    }
+});
+
+it('marks the questions open or closed with + and − at the line\'s end, not the browser\'s triangle', function () {
+    expect((string) $this->get('/interview-coach')->getContent())->toContain('<details class="pr-faq-item">');
+    $site = (string) file_get_contents(resource_path('css/v2/site.css'));
+    expect($site)->toMatch('/\.pr-faq-item summary \{[^}]*justify-content: space-between;[^}]*list-style: none;/')
+        ->toContain(".pr-faq-item summary::-webkit-details-marker {\n    display: none;")
+        ->toContain(".pr-faq-item summary::after {\n    content: '+';")
+        ->toContain(".pr-faq-item[open] summary::after {\n    content: '\\2212';");
+});
+
+it('links Pricing from the new frame only where the pricing page shows', function () {
+    expect((string) $this->get('/interview-coach')->getContent())->toContain('href="'.route('site.pricing').'"');
+
+    config(['echoledger.site.pricing' => false]);
+    $page = (string) $this->get('/interview-coach')->getContent();
+    expect($page)->not->toContain('href="'.route('site.pricing'))->not->toContain('>See prices<');
+    $this->get('/pricing')->assertNotFound();
+});
+
+it('keeps the classic site in the brand\'s teal, with the logo left to right in Urdu', function () {
+    foreach (['/about', '/about?lang=ur', '/contact', '/refund?lang=ur', route('legal.privacy'), '/'] as $path) {
+        $page = (string) $this->get($path)->assertOk()->getContent();
+        expect(launchIndigoIn($page))->toBe([], $path)
+            ->and($page)->toContain('--brand: #0F6E6A;')->toContain('--brand: #3FB8AF;');
+    }
+    expect((string) $this->get('/about?lang=ur')->getContent())->toContain('dir="rtl"')
+        ->toContain('<a class="brand" href="'.route('site.home').'" dir="ltr"><img');
+});
+
+it('sets both frames\' language switch as captions, English in the caption size and Urdu in the Urdu caption\'s face and size, on the copyright\'s baseline', function () {
+    // In the body size "اردو" read smaller than "English" next to it; the caption pair sets the two names alike.
+    $classic = (string) $this->get('/about')->getContent();
+    expect($classic)->toContain('<a href="'.url('/about?lang=ur').'" lang="ur"')
+        ->toContain('.footer-end { display: flex; gap: 8px 20px; flex-wrap: wrap; justify-content: space-between; align-items: baseline; margin-top: 16px; }')
+        ->toContain('.footer-languages { display: flex; align-items: baseline; gap: 12px; font-size: 12px; line-height: 16px; }')
+        ->toContain(".footer-languages a[lang='ur'] { font-family: \"Noto Nastaliq Urdu\"")->toContain('font-size: 14px; line-height: 28px; }');
+
+    $site = (string) file_get_contents(resource_path('css/v2/site.css'));
+    expect($site)->toMatch('/\.s-footer-end \{[^}]*align-items: baseline;/')
+        ->toMatch('/\.s-footer-languages \{[^}]*font-size: var\(--el-text-caption-size\);\s*line-height: var\(--el-text-caption-line\);/')
+        ->toContain(".s-footer-languages a[lang='ur'] {\n    font-family: var(--el-font-family-urdu);\n    font-size: var(--el-text-urdu-caption-size);\n    line-height: var(--el-text-urdu-caption-line);");
+    expect((string) $this->get('/interview-coach')->getContent())->toContain('lang="ur"');
+});
+
+it('leaves no indigo in the classic console: its theme, the settings, the player, a client\'s colour and the panel\'s accent', function () {
+    $files = [
+        resource_path('css/filament/admin/theme.css'),
+        resource_path('css/filament/admin/settings.css'),
+        resource_path('views/filament/infolists/transcript-player.blade.php'),
+        resource_path('views/filament/clients/card.blade.php'),
+        resource_path('views/filament/clients/row.blade.php'),
+        ...glob(resource_path('views/site/*.blade.php')) ?: [],
+        ...glob(resource_path('views/legal/*.blade.php')) ?: [],
+    ];
+    foreach ($files as $file) {
+        expect(launchIndigoIn((string) file_get_contents($file)))->toBe([], $file);
+    }
+
+    $login = (string) $this->get('/app/login')->assertOk()->getContent();
+    expect(launchIndigoIn($login))->toBe([])
+        // The console's logo never mirrors either.
+        ->and($login)->toContain('<span dir="ltr" style="display: inline-flex;');
+});
+
+it('draws Activity calm: no colour per kind in its tiles, and titles that wrap rather than cut', function () {
+    $theme = (string) file_get_contents(resource_path('css/filament/admin/theme.css'));
+
+    expect($theme)->toContain(".el-activity .el-tile {\n    color: var(--text-muted);\n    background-color: var(--surface-2);\n}")
+        ->toContain(".el-activity .el-row-title {\n    overflow: visible;\n    white-space: normal;")
+        ->toContain(".el-activity .el-row-static > .el-text-btn {\n        margin-inline-start:");
+});

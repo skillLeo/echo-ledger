@@ -4,7 +4,6 @@
     <string name="v2_assist_title">کال اسسٹنٹ</string>
     <string name="v2_assist_consent">Just so you know: I record this call and use an AI assistant that takes notes and suggests points to me. Is that okay with you?</string>
     <string name="v2_assist_consent_label">شروع کرنے سے پہلے یہ کہیں:</string>
-    <string name="v2_assist_interview_note">کچھ انٹرویوز میں اے آئی کی مدد کی اجازت نہیں ہوتی۔ قواعد دیکھ لیں۔</string>
     <string name="v2_assist_copy">کاپی</string>
     <string name="v2_assist_ok">ٹھیک ہے</string>
     <string name="v2_assist_help_now">ابھی مدد کریں</string>
@@ -43,6 +42,7 @@
     <string name="v2_assist_error_budget_wait">تھوڑی دیر میں دوبارہ کوشش کریں۔</string>
     <string name="v2_assist_error_update_app">کال اسسٹنٹ کے لیے ایپ کا تازہ ترین ورژن چاہیے۔</string>
     <string name="v2_assist_error_cant_connect">کال اسسٹنٹ ابھی رابطہ نہیں کر پا رہا۔ چند منٹ بعد دوبارہ کوشش کریں۔</string>
+    <string name="v2_assist_captions_off">لائیو کیپشنز ترتیبات، کیپشنز میں بند ہیں، اس لیے کال اسسٹنٹ یہ کال نہیں سن سکتا۔</string>
     <string name="v2_assist_error_unreachable">کال اسسٹنٹ سرور تک نہیں پہنچ سکا۔ دوبارہ کوشش کریں۔</string>
     <string name="v2_assist_error_other">کال اسسٹنٹ میں کچھ گڑبڑ ہو گئی۔ ریکارڈنگ جاری ہے۔</string>
     <string name="v2_assist_practice_question">سوال %2$d میں سے %1$d</string>

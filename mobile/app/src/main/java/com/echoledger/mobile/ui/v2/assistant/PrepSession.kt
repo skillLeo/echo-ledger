@@ -53,16 +53,24 @@ data class PrepPage(
     val recording: VoiceRec? = null,
     /** Armed for the next call on this phone ("Ready for your call"). */
     val armed: Boolean = false,
-    /** The saved CVs (an interview's About you offers them). */
+    /** The saved CVs (an interview's About you offers them); [libraryRead]: the server said which. */
     val library: List<LibraryFile> = emptyList(),
+    val libraryRead: Boolean = false,
+    /** "Save this CV for next time?": the name of the first CV sent while none is saved. */
+    val cvOffer: String? = null,
     /** A box's file limit the server answered with (`files_per_box`). */
     val perBox: Long? = null,
     /** A quick question answered by voice: its words, for its field. */
     val spoken: Map<String, String> = emptyMap(),
+    /** The quick question whose spoken answer the server is reading now. */
+    val hearing: String? = null,
     /** When this page last asked Get ready (for its progress line). */
     val buildAskedMs: Long? = null
 ) {
     val items: List<PrepItem> get() = prep?.items.orEmpty()
+
+    /** A quick question's answer records or is being read: the page stays where it is meanwhile. */
+    val held: Boolean get() = recording?.quick != null || hearing != null
 
     override fun toString(): String = "PrepPage($kind, $prep, $view, busy $busy, ${errors.keys})"
 }
@@ -129,6 +137,12 @@ class PrepSession(
     private var creating: Deferred<Prep>? = null
     private var polling: Job? = null
 
+    /** The copy of the CV "Save this CV for next time?" saves: deleted on Save, Not now, or leaving the page. */
+    private var cvCopy: Attachment? = null
+
+    /** A tier's mode being saved on the prep: Start waits for it, so the call has it. */
+    private var tierSave: Job? = null
+
     private fun first(kind: CallKind, given: Prep?, plan: AssistantPlan?, tiersOn: Boolean, profileName: String): PrepPage {
         val limits = PrepRules.limitsOf(given, plan)
         val tiers = if (tiersOn) PrepRules.planTiers(limits, plan) else null
@@ -142,7 +156,7 @@ class PrepSession(
             atMs = PrepRules.epochOf(given?.scheduledAt),
             answerLanguage = prefs.answerLanguage,
             tiers = tiers,
-            tier = PrepRules.firstTier(tiers, prefs.tier, limits),
+            tier = PrepRules.firstTier(tiers, prefs.tier, limits, given),
             level = prefs.level,
             armed = given?.status == "armed" || (given != null && AssistHub.isArmed(given.id))
         )
@@ -154,14 +168,7 @@ class PrepSession(
         if (now.kind == CallKind.Interview) {
             scope.launch {
                 runCatching { data.library() }.getOrNull()?.let { list ->
-                    state.update {
-                        it.copy(
-                            library = list.filter { f ->
-                                f.status !=
-                                    "failed"
-                            }
-                        )
-                    }
+                    state.update { it.copy(library = list.filter { f -> f.status != "failed" }, libraryRead = true) }
                 }
             }
         }
@@ -180,7 +187,7 @@ class PrepSession(
             page.copy(
                 tiers = tiers,
                 tier =
-                    page.tier?.takeIf { tiers != null && it in tiers } ?: PrepRules.firstTier(tiers, prefs.tier, limits)
+                    page.tier?.takeIf { tiers != null && it in tiers } ?: PrepRules.firstTier(tiers, prefs.tier, limits, page.prep)
             )
         }
     }
@@ -303,9 +310,13 @@ class PrepSession(
                 error(section, it)
                 return false
             }
+            // The first CV sent while none is saved is offered for next time (as the desktop's): its copy waits for the answer.
+            val offer = if (offersCv(section)) keepCopy(file) else null
             return step(section) {
                 try {
                     Attachments.send(file) { putItem(data.addFile(ensure().id, section, it)) }
+                    offer?.let(::offerCv)
+                    true
                 } catch (e: ApiException) {
                     val r = PrepRules.refusalOf(e)
                     if (r?.code == "limit_reached" && r.limit == "files_per_box" &&
@@ -314,12 +325,55 @@ class PrepSession(
                         state.update { it.copy(perBox = r.value) }
                     }
                     throw e
+                } finally {
+                    if (offer != null && cvCopy !== offer) offer.file.delete()
                 }
-                true
             } == true
         } finally {
             file.file.delete()
         }
+    }
+
+    /** A CV for [section] is offered for next time: an interview's About you, no CV saved (the server said), none offered yet. */
+    private fun offersCv(section: String): Boolean {
+        val page = state.value
+        return section == CV && page.kind.interview && page.libraryRead && page.library.isEmpty() && page.cvOffer == null && cvCopy == null
+    }
+
+    private fun keepCopy(file: Attachment): Attachment? = runCatching {
+        val copy = File(file.file.parentFile, "cv-offer-${java.util.UUID.randomUUID()}")
+        file.file.copyTo(copy)
+        Attachment(copy, file.name, file.mime)
+    }.getOrNull()
+
+    private fun offerCv(copy: Attachment) {
+        cvCopy = copy
+        state.update { it.copy(cvOffer = copy.name) }
+    }
+
+    /** "Save this CV for next time?" Save: in the saved CVs from now on; its copy goes. */
+    fun saveCv() {
+        // A second press while it is being saved does nothing.
+        if (state.value.busy == CV_SAVE) return
+        val copy = cvCopy ?: return
+        scope.launch {
+            step(CV_SAVE) {
+                val saved = data.saveCv(copy)
+                if (cvCopy === copy) dropCv()
+                state.update { page -> page.copy(library = page.library + listOfNotNull(saved), cvOffer = null) }
+            }
+        }
+    }
+
+    /** Not now: the offer and its copy go. */
+    fun notNowCv() {
+        dropCv()
+        state.update { it.copy(cvOffer = null, errors = it.errors - CV_SAVE) }
+    }
+
+    private fun dropCv() {
+        cvCopy?.file?.delete()
+        cvCopy = null
     }
 
     /** Why another file is refused in [section] now, or null. */
@@ -374,16 +428,21 @@ class PrepSession(
     /** Why another voice note is refused now, or null. */
     fun voiceFull(): String? = PrepRules.voiceFull(res, state.value.items, limits)
 
+    /** The quick questions take a spoken answer: the server reads its words and keeps nothing (`voice_words`). */
+    fun quickVoice(): Boolean = PrepRules.quickVoiceOn(limits)
+
     /**
      * Starts a voice note for [section] ([quick]: the quick question it answers). The prep is made first, so the note
      * has somewhere to go; at the plan's longest it is sent by itself.
      */
     fun startVoice(section: String, quick: String? = null) {
         val key = if (quick != null) RESULT else section
-        if (state.value.recording != null) return
-        voiceFull()?.let { return error(key, it) }
+        if (state.value.recording != null || state.value.hearing != null) return
+        // A quick answer is only words for its field (no voice note), and only from a server that reads them so.
+        if (quick != null && !quickVoice()) return
+        if (quick == null) voiceFull()?.let { return error(key, it) }
         if (!voice.start(limits?.voiceSeconds) { scope.launch { sendVoice() } }) {
-            return error(key, res.getString(R.string.ca_voice_no_mic))
+            return error(key, res.getString(if (quick != null) R.string.ca_quick_no_mic else R.string.ca_voice_no_mic))
         }
         state.update { it.copy(recording = VoiceRec(section, clock(), quick), errors = it.errors - key) }
     }
@@ -396,18 +455,43 @@ class PrepSession(
         val rec = state.value.recording ?: return
         state.update { it.copy(recording = null) }
         val note: File = voice.finish() ?: return
-        val key = if (rec.quick != null) RESULT else rec.section
+        if (rec.quick != null) return hear(rec.quick, note)
+        val key = rec.section
         // Started whatever happens next, so the note is always deleted.
         scope.launch(start = CoroutineStart.ATOMIC) {
             try {
                 step(key) {
                     val item = VoiceNote.send(note) { data.addVoice(ensure().id, rec.section, it) }
                     putItem(item)
-                    val words = item?.text?.trim().orEmpty()
-                    if (rec.quick != null && words.isNotEmpty()) state.update { it.copy(spoken = it.spoken + (rec.quick to words)) }
                 }
             } finally {
                 note.delete()
+            }
+        }
+    }
+
+    /**
+     * A quick question's spoken answer: the server reads its words (`voice-words`) and keeps nothing, so no bubble is
+     * added and none of the prep's voice notes is used; the words go into the question's field for the person to read
+     * and change. The recording's file is deleted whatever happened.
+     */
+    private fun hear(quick: String, note: File) {
+        state.update { it.copy(hearing = quick, errors = it.errors - RESULT) }
+        scope.launch(start = CoroutineStart.ATOMIC) {
+            try {
+                val words = VoiceNote.send(note) { data.voiceWords(ensure().id, it) }
+                if (words.isEmpty()) {
+                    error(RESULT, res.getString(R.string.ca_quick_nothing_heard))
+                } else {
+                    state.update { it.copy(spoken = it.spoken + (quick to words)) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error(RESULT, words(e))
+            } finally {
+                note.delete()
+                state.update { it.copy(hearing = null) }
             }
         }
     }
@@ -465,9 +549,22 @@ class PrepSession(
         state.update { it.copy(answerLanguage = language) }
     }
 
+    /** A tier chosen: kept for the next prep, and saved as this prep's mode when there is one (a new prep is made with it). */
     fun chooseTier(tier: Tier) {
         prefs.tier = tier.wire
         state.update { it.copy(tier = tier) }
+        val p = state.value.prep ?: return
+        if (p.mode == tier.mode) return
+        val before = tierSave
+        tierSave = scope.launch {
+            before?.join()
+            step(MORE) { data.patch(p.id, fields("mode" to JsonPrimitive(tier.mode)))?.let { keep(merged(state.value.prep ?: p, it)) } }
+        }
+    }
+
+    /** Waits for a tier's mode still being saved (Start, so the call has it). */
+    suspend fun tierSaved() {
+        tierSave?.join()
     }
 
     fun chooseLevel(level: PracticeLevel) {
@@ -534,6 +631,7 @@ class PrepSession(
     fun armForCall() {
         scope.launch {
             step(RESULT) {
+                tierSaved()
                 val p = ensure()
                 val now = clock()
                 val page = state.value
@@ -563,6 +661,7 @@ class PrepSession(
     fun close() {
         cancelVoice()
         polling?.cancel()
+        dropCv()
     }
 
     private fun fields(vararg pairs: Pair<String, JsonElement>): JsonObject = buildJsonObject { pairs.forEach { (k, v) -> put(k, v) } }
@@ -573,6 +672,8 @@ class PrepSession(
         const val MORE = "more"
         const val NAME = "name"
         const val WHO = "who"
+        const val CV = "cv"
+        const val CV_SAVE = "cv-save"
 
         /** The server arms a prep 2 minutes before its time and it waits 10 minutes after (docs/API_ASSIST.md). */
         const val ARM_EARLY_MS = 2 * 60_000L

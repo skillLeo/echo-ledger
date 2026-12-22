@@ -33,12 +33,14 @@ import com.echoledger.mobile.EchoLedgerApp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.assist.AssistChoice
 import com.echoledger.mobile.assist.AssistHub
+import com.echoledger.mobile.assist.PracticeFrom
+import com.echoledger.mobile.assist.PracticeQuestion
+import com.echoledger.mobile.assist.PrepContext
 import com.echoledger.mobile.core.Problems
 import com.echoledger.mobile.recording.RecordingService
 import com.echoledger.mobile.ui.v2.live.LiveEntry
 import com.echoledger.mobile.ui.v2.shell.UiFlags
 import java.io.File
-import java.time.Instant
 import java.util.Calendar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,8 +51,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
 
 /** What the Assistant page shows over the tab: a prep, or a practice. */
 sealed interface AssistantPage {
@@ -108,6 +108,9 @@ class AssistantHost internal constructor(
     private var pendingCamera: File? = null
     private var afterMicrophone: (() -> Unit)? = null
 
+    /** The microphone was asked for a quick question's spoken answer (its refusal says so, not a voice note's). */
+    private var afterMicrophoneQuick = false
+
     // ---- the hub ----------------------------------------------------------------------------------------------------
 
     /** Coming up, Past sessions, the plan, the projects and the profile's name. */
@@ -130,9 +133,14 @@ class AssistantHost internal constructor(
         scope.launch {
             runCatching { data.plan() }.getOrNull()?.let { p ->
                 plan = p
-                hub = hub.copy(free = p.planKey == "free")
+                hub = hub.copy(free = p.planKey == "free", liveInPlan = p.liveInPlan)
+                // Minutes left (time added, or another plan): Help on every call tries again this month.
+                if (p.liveLeft) com.echoledger.mobile.assist.EveryCall.Budget.of(context).minutesLeft()
                 (page as? AssistantPage.PrepOpen)?.session?.planCame(p)
             }
+        }
+        scope.launch {
+            graphOf(context)?.settings?.current()?.let { hub = hub.copy(everyCall = it.assistEveryCall) }
         }
         scope.launch {
             val api = graphOf(context)?.api() ?: return@launch
@@ -161,7 +169,10 @@ class AssistantHost internal constructor(
         }
     }
 
-    /** Coming up's Start: on the call recording now, else the prep waits for the next call on this phone. */
+    /**
+     * Coming up's Start (only on a prep that waits for its call): on the call recording now, else it waits for the next
+     * call on this phone again, from its own window; nothing changes on the server.
+     */
     override fun start(prep: Prep) {
         if (hub.starting != null) return
         hub = hub.copy(starting = prep.id, problem = null)
@@ -172,15 +183,14 @@ class AssistantHost internal constructor(
                     started(result, onHub = true)
                 } else {
                     val now = System.currentTimeMillis()
-                    data.patch(
-                        prep.id,
-                        buildJsonObject {
-                            put("scheduled_at", JsonPrimitive(Instant.ofEpochMilli(now).toString()))
-                            put("status", JsonPrimitive("scheduled"))
-                        }
-                    )
-                    val until = runCatching { data.arm(prep.id) }.getOrNull() ?: (now + PrepSession.ARM_WAIT_MS)
-                    AssistHub.arm(prep.id, now, until)
+                    val window = PrepRules.armWindow(prep)?.takeIf { it.untilMs > now }
+                    if (window != null) {
+                        AssistHub.arm(window.prepId, window.fromMs, window.untilMs)
+                    } else {
+                        // Its wait is over: armed again on the server, from now.
+                        val until = runCatching { data.arm(prep.id) }.getOrNull() ?: (now + PrepSession.ARM_WAIT_MS)
+                        AssistHub.arm(prep.id, now, until)
+                    }
                     refresh()
                 }
             } catch (e: Exception) {
@@ -208,6 +218,44 @@ class AssistantHost internal constructor(
     }
 
     override fun retry() = refresh()
+
+    /**
+     * Coming up's Delete, once the person said so: the prep goes on the server (its notes, files and voice notes; their
+     * project files and saved CVs stay, and calls started from it keep their reports), and it no longer waits for its
+     * call on this phone. Coming up is read again quietly, so the next prep takes its place.
+     */
+    override fun delete(prep: Prep) {
+        if (hub.deleting != null) return
+        hub = hub.copy(deleting = prep.id, problem = null)
+        scope.launch {
+            try {
+                data.delete(prep.id)
+                AssistHub.disarm(prep.id)
+                hub = hub.copy(comingUp = hub.comingUp?.filterNot { it.id == prep.id })
+                Toast.makeText(context, res.getString(R.string.ca_session_deleted), Toast.LENGTH_SHORT).show()
+                runCatching { data.preps(null) }.getOrNull()?.let { list ->
+                    AssistHub.rearm(list.mapNotNull(PrepRules::armWindow))
+                    hub = hub.copy(comingUp = PrepRules.comingUp(list).take(COMING_UP))
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                hub = hub.copy(problem = PrepSession.fallback(res, e))
+            } finally {
+                hub = hub.copy(deleting = null)
+            }
+        }
+    }
+
+    /** "Help on every call automatically": kept on this phone at once (turned back when it can't be kept). */
+    override fun everyCall(on: Boolean) {
+        val graph = graphOf(context) ?: return
+        hub = hub.copy(everyCall = on)
+        scope.launch {
+            val kept = runCatching { graph.settings.update { it.copy(assistEveryCall = on) } }.isSuccess
+            if (!kept) hub = hub.copy(everyCall = !on)
+        }
+    }
 
     // ---- pages ------------------------------------------------------------------------------------------------------
 
@@ -310,6 +358,8 @@ class AssistantHost internal constructor(
         val graph = graphOf(context) ?: return AssistHub.Start.Failed(Problems.SIGN_IN)
         val api = graph.api() ?: return AssistHub.Start.Failed(Problems.SIGN_IN)
         val settings = graph.settings.current()
+        // With no prep of its own, the one armed for this call is used: after a restart its arm is read again first.
+        if (prepId == null) AssistHub.rearmFromServer(api)
         return AssistHub.start(
             api,
             settings.relayPins,
@@ -318,9 +368,7 @@ class AssistantHost internal constructor(
             mode = mode,
             endOther = endOther,
             remembered = AssistChoice.of(settings.assistHintLevel, settings.assistThinking),
-            markKeyWords = settings.uiFlags[UiFlags.CARD_V2] == true,
-            // Card v2 shows the relay's upgrade line itself (1.10.1).
-            showsUpgradeHint = settings.uiFlags[UiFlags.CARD_V2] == true,
+            cardV2 = settings.uiFlags[UiFlags.CARD_V2] == true,
             onChosen = { choice ->
                 graph.scope.launch {
                     graph.settings.update { it.copy(assistHintLevel = choice.hintLevel?.wire, assistThinking = choice.thinking?.wire) }
@@ -332,21 +380,24 @@ class AssistantHost internal constructor(
 
     // ---- practice ---------------------------------------------------------------------------------------------------
 
-    /** Practice first, Start practice: a practice on this prep (the microphone is asked for first). */
-    override fun practise() {
+    /**
+     * Practice first, Practice this ([question]: its place among the questions with words), Start practice: a practice
+     * on this prep (the microphone is asked for first).
+     */
+    override fun practise(question: Int?) {
         val s = session ?: return
-        practise(s, endOther = false)
+        practise(s, endOther = false, question?.let { PracticeFrom(question = it) })
     }
 
-    private fun practise(from: PrepSession, endOther: Boolean) {
+    private fun practise(from: PrepSession, endOther: Boolean, at: PracticeFrom? = null) {
         if (start.starting) return
         withMicrophone {
-            lastAsk = { practise(from, endOther = true) }
+            lastAsk = { practise(from, endOther = true, at) }
             start = StartUi(starting = true)
             scope.launch {
                 val page = from.page.value
                 val prep = page.prep
-                val result = startPractice(prep?.id, page.level, endOther)
+                val result = startPractice(prep?.id, page.level, endOther, at)
                 when (result) {
                     is AssistHub.Start.Started -> {
                         start = StartUi()
@@ -362,8 +413,18 @@ class AssistantHost internal constructor(
                             start = StartUi(problem = res.getString(R.string.v2_vm_sign_in_first))
                             return@launch
                         }
-                        val opening = prep?.build?.result?.opening?.takeIf { !page.kind.interview && it.isNotBlank() }
-                        val controller = PracticeController(context, api, result.assist, opening, PracticeController.preparedAnswers(prep))
+                        // The opening line only from the beginning (Practice this and Practice these again start at a question).
+                        val opening = prep?.build?.result?.opening?.takeIf { at == null && !page.kind.interview && it.isNotBlank() }
+                        val chosen = at?.questions?.takeIf { it.isNotEmpty() }?.let(PrepContext::practiceQuestions)
+                        val controller = PracticeController(
+                            context,
+                            api,
+                            result.assist,
+                            opening,
+                            chosen?.let { PracticeController.preparedAnswers(it) } ?: PracticeController.preparedAnswers(prep),
+                            languageHelp = AssistHub.practiceLanguageHelp(prep?.languageHelp),
+                            limit = chosen?.size
+                        )
                         this@AssistantHost.page = AssistantPage.PracticeOpen(controller, from, prep?.id)
                         controller.start()
                     }
@@ -374,7 +435,7 @@ class AssistantHost internal constructor(
         }
     }
 
-    private suspend fun startPractice(prepId: String?, level: PracticeLevel, endOther: Boolean): AssistHub.Start {
+    private suspend fun startPractice(prepId: String?, level: PracticeLevel, endOther: Boolean, from: PracticeFrom?): AssistHub.Start {
         val graph = graphOf(context) ?: return AssistHub.Start.Failed(Problems.SIGN_IN)
         val api = graph.api() ?: return AssistHub.Start.Failed(Problems.SIGN_IN)
         val settings = graph.settings.current()
@@ -386,7 +447,8 @@ class AssistantHost internal constructor(
             level.wire,
             uiLanguage,
             recordingNow = RecordingService.isRecording,
-            endOther = endOther
+            endOther = endOther,
+            from = from
         )
     }
 
@@ -415,16 +477,17 @@ class AssistantHost internal constructor(
         override fun urduFirst() = c.urduFirst()
         override fun inEnglish() = c.inEnglish()
         override fun hintMore() = c.hintMore()
+        override fun explain() = c.explain()
         override fun repeat() = c.repeat()
         override fun setSlower(on: Boolean) = c.setSlower(on)
         override fun end() = c.end()
 
-        override fun again() {
+        override fun again(questions: List<PracticeQuestion>?) {
             c.release()
             val from = open.from
             if (from != null) {
                 page = AssistantPage.PrepOpen(from)
-                practise(from, endOther = false)
+                practise(from, endOther = false, questions?.takeIf { it.isNotEmpty() }?.let { PracticeFrom(questions = it) })
             } else {
                 back()
             }
@@ -508,11 +571,11 @@ class AssistantHost internal constructor(
         override fun level(): Float = session?.level() ?: 0f
     }
 
-    /** A quick question answered by voice: into the extra box of an interview, the notes of a meeting. */
+    /** A quick question answered by voice: its words only, for its field (the server keeps nothing). */
     override fun speak(key: String) {
         val s = session ?: return
-        if (s.page.value.recording != null) return
-        withMicrophone { s.startVoice(if (s.page.value.kind.interview) "extra" else "notes", quick = key) }
+        if (s.page.value.recording != null || s.page.value.hearing != null) return
+        withMicrophone(quick = true) { s.startVoice(if (s.page.value.kind.interview) "extra" else "notes", quick = key) }
     }
 
     /** Files picked for the box asked: copied one after another, each checked against the limits, then sent. */
@@ -559,9 +622,11 @@ class AssistantHost internal constructor(
     private fun micAllowed() =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    private fun withMicrophone(then: () -> Unit) {
+    /** Runs [then] once the microphone is allowed ([quick]: for a quick question's spoken answer, not a voice note). */
+    private fun withMicrophone(quick: Boolean = false, then: () -> Unit) {
         if (micAllowed()) return then()
         afterMicrophone = then
+        afterMicrophoneQuick = quick
         askMicrophone?.invoke()
     }
 
@@ -572,7 +637,8 @@ class AssistantHost internal constructor(
             then?.invoke()
         } else {
             val s = session
-            if (s != null) s.error(PrepSession.RESULT, res.getString(R.string.ca_voice_no_mic))
+            val words = if (afterMicrophoneQuick) R.string.ca_quick_no_mic else R.string.ca_voice_no_mic
+            if (s != null) s.error(PrepSession.RESULT, res.getString(words))
         }
     }
 
@@ -693,7 +759,9 @@ fun AssistantPageView(host: AssistantHost, page: AssistantPage, modifier: Modifi
                 connected = features != null,
                 slower = slower,
                 opening = page.controller.openingText,
-                canStartCall = page.from != null && page.from.page.value.kind != CallKind.Practice
+                canStartCall = page.from != null && page.from.page.value.kind != CallKind.Practice,
+                languageHelp = page.controller.languageHelp,
+                againQuestions = page.controller::againQuestions
             )
         }
     }

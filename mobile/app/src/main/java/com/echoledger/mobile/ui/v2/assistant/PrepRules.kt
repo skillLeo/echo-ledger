@@ -55,6 +55,9 @@ enum class Tier(val wire: String, val nameRes: Int, val lineRes: Int, val mode: 
 
     companion object {
         fun of(wire: String?): Tier? = entries.firstOrNull { it.wire == wire }
+
+        /** The tier a prep's mode was saved with: fast is Light, balanced Standard, deep Best; none for another. */
+        fun ofMode(mode: String?): Tier? = entries.firstOrNull { it.mode == mode }
     }
 }
 
@@ -403,10 +406,42 @@ object PrepRules {
 
     /**
      * Coming up (as the desktop's), from every prep the server lists: the scheduled and the armed ones, and the drafts
-     * with something in them, in the server's order. Done and cancelled ones, and empty drafts, are left out.
+     * with something in them, in the server's order (1.10.2: armed first, then scheduled soonest first, then drafts
+     * last changed first, then meetings that are over, the latest first). Done and cancelled ones, and empty drafts,
+     * are left out.
      */
     fun comingUp(preps: List<Prep>): List<Prep> =
         preps.filter { it.status == "scheduled" || it.status == "armed" || (it.status == "draft" && hasContent(it)) }
+
+    /**
+     * A Coming up row's second line, its parts: the time first (a narrow row never cuts it off), the kind when the row
+     * has a title of its own, who it is with. An untitled row is named by its kind already, so not again; with neither
+     * a time nor a person, its first file's name says which one it is, else when it was saved ([saved]). [whenOf] and
+     * [own] give a time and the person's words as the row shows them.
+     */
+    fun comingUpMeta(
+        p: Prep,
+        kindName: String,
+        whenOf: (String) -> String?,
+        saved: (String) -> String?,
+        own: (String) -> String = { it }
+    ): List<String> {
+        val titled = p.title.isNotBlank()
+        val parts = listOfNotNull(
+            p.scheduledAt?.let(whenOf),
+            kindName.takeIf { titled },
+            p.counterpart.trim().ifEmpty { null }?.let(own)
+        )
+        if (titled || parts.isNotEmpty()) return parts
+        p.items.firstNotNullOfOrNull { it.name?.trim()?.ifEmpty { null } }?.let { return listOf(own(it)) }
+        return listOfNotNull(p.updatedAt?.let(saved))
+    }
+
+    /**
+     * Whether the quick questions take a spoken answer: only once the server puts spoken words into a field without
+     * keeping a voice note (`limits.voice_words`), so an answer never uses up one of the prep's voice notes.
+     */
+    fun quickVoiceOn(limits: PrepLimits?): Boolean = limits?.voiceWords == true
 
     /** Whether the page asks again: a bubble is being read, or Get ready runs. */
     fun needsPolling(prep: Prep?): Boolean = prep != null && (prep.items.any { it.status == "reading" } || prep.build?.status == "building")
@@ -436,10 +471,14 @@ object PrepRules {
         return Tier.entries.filter { it.wire in given }.takeIf { it.isNotEmpty() }
     }
 
-    /** The tier chosen first: the one kept from last time when the plan has it, else the server's default, else the first. */
-    fun firstTier(tiers: List<Tier>?, kept: String?, limits: PrepLimits?): Tier? {
+    /**
+     * The tier chosen first (as the desktop's): a saved prep ([saved]) opens with its own tier (its mode) when the plan
+     * has it; a new one with the one kept from last time when the plan has it; else the server's default, else the first.
+     */
+    fun firstTier(tiers: List<Tier>?, kept: String?, limits: PrepLimits?, saved: Prep? = null): Tier? {
         if (tiers == null) return null
-        Tier.of(kept)?.takeIf { it in tiers }?.let { return it }
+        val own = if (saved != null) Tier.ofMode(saved.mode) else Tier.of(kept)
+        own?.takeIf { it in tiers }?.let { return it }
         Tier.of(limits?.defaultTier)?.takeIf { it in tiers }?.let { return it }
         return tiers.first()
     }

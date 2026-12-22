@@ -28,9 +28,11 @@ function uiFlagsOf(User $user): array
     return [$answer->json('ui_flags'), $answer->json('ui_classic')];
 }
 
-/** Every flag false but [$on]. */
+/** Every flag false but [$on], and the ones the run turns on for everyone (every ca_ flag in the flags-on run). */
 function flagsWith(array $on = []): array
 {
+    $on = [...$on, ...flagsOnInRun()];
+
     return array_combine(InterfaceFlags::names(), array_map(fn (string $f): bool => in_array($f, $on, true), InterfaceFlags::names()));
 }
 
@@ -54,8 +56,34 @@ it('answers every flag, off, by default, in the contract\'s order', function () 
         'ca_names',
         // Since 2.0.0-aw.
         'ca_tiers',
+        // Since 2.0.0-bd: the Call Assistant's switches the apps read.
+        'ca_project_folder', 'ca_mic_prompt_v2', 'ca_privacy_v2', 'ca_card_v2', 'ca_prep_v2',
+        // Since 2.0.0-bb.
+        'ca_phone_view',
     ])->and($classic)->toBeFalse();
 });
+
+it('lists every ca_ flag on the admin page with a plain description, off or everyone, never opt-in, off by default', function () {
+    $ca = array_values(array_filter(InterfaceFlags::names(), fn (string $f): bool => str_starts_with($f, 'ca_')));
+    [$flags] = uiFlagsOf(Fx::user());
+
+    expect($ca)->toBe(['ca_screen_help', 'ca_names', 'ca_tiers', 'ca_project_folder', 'ca_mic_prompt_v2', 'ca_privacy_v2', 'ca_card_v2', 'ca_prep_v2', 'ca_phone_view']);
+    foreach ($ca as $flag) {
+        expect(InterfaceFlags::LABELS[$flag] ?? '')->not->toBe('')->not->toContain('_')
+            ->and(InterfaceFlags::hasOptIn($flag))->toBeFalse()
+            ->and($flags[$flag])->toBeFalse();
+    }
+})->skip(fn (): bool => flagsOnRun(), FLAGS_ON_RUN);
+
+it('turns every ca_ flag on for everyone in the flags-on run, in the server and in GET /api/config', function () {
+    $ca = array_values(array_filter(InterfaceFlags::names(), fn (string $f): bool => str_starts_with($f, 'ca_')));
+    [$flags] = uiFlagsOf(Fx::user());
+
+    expect($ca)->not->toBe([])->and(flagsOnInRun())->toBe($ca);
+    foreach ($ca as $flag) {
+        expect(app(InterfaceFlags::class)->forEveryone($flag))->toBeTrue($flag)->and($flags[$flag] ?? null)->toBeTrue($flag);
+    }
+})->skip(fn (): bool => ! flagsOnRun(), 'only in the flags-on run (TEST_FLAGS_ON=ca_)');
 
 describe('the v2.1 flags (contract 2.0.0-r)', function () {
     it('starts each off with empty lists, so it is off for everyone until the admin lists someone', function () {
@@ -178,10 +206,10 @@ it('turns every ui_v2 flag off with Switch back to classic, but not live_assist,
     $api->putJson('/api/account/ui', ['classic' => true])->assertOk()
         // Since 2.0.0-r the v2.1 flags are not the design either: classic leaves them as the admin set them (since
         // 2.0.0-w call_rules too).
-        ->assertExactJson(['ui_flags' => flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES, InterfaceFlags::CA_SCREEN_HELP, InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS]), 'ui_classic' => true,
+        ->assertExactJson(['ui_flags' => flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES, InterfaceFlags::CA_SCREEN_HELP, InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS, ...InterfaceFlags::CA_APPS, InterfaceFlags::CA_PHONE_VIEW]), 'ui_classic' => true,
             // A person who went back to classic can try the new design again.
             'ui_design' => ['choice' => 'classic', 'current' => 'classic', 'can_try' => true, 'can_switch_back' => false]]);
-    expect($api->getJson('/api/config')->json('ui_flags'))->toBe(flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES, InterfaceFlags::CA_SCREEN_HELP, InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS]))
+    expect($api->getJson('/api/config')->json('ui_flags'))->toBe(flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES, InterfaceFlags::CA_SCREEN_HELP, InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS, ...InterfaceFlags::CA_APPS, InterfaceFlags::CA_PHONE_VIEW]))
         ->and($user->fresh()->ui_classic)->toBeTrue();
 
     $api->putJson('/api/account/ui', ['classic' => false])->assertOk()->assertJsonPath('ui_classic', false);

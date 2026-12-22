@@ -44,6 +44,12 @@ interface GetReady {
 
     suspend fun deleteItem(id: String, item: String)
 
+    /** The prep goes (its notes, files and voice notes); the person's project files and saved CVs stay. */
+    suspend fun delete(id: String)
+
+    /** Spoken words for a field (`voice-words`): nothing is added to the prep or kept; empty when nothing was heard. */
+    suspend fun voiceWords(id: String, audio: File): String
+
     suspend fun prepare(id: String, tier: String?)
 
     suspend fun correct(id: String, text: String)
@@ -51,6 +57,9 @@ interface GetReady {
     suspend fun answer(id: String, n: Int, text: String)
 
     suspend fun library(): List<LibraryFile>
+
+    /** Saves [file] as a CV for next time (`POST /api/assist/library`); null when the answer can't be read. */
+    suspend fun saveCv(file: Attachment): LibraryFile?
 
     suspend fun plan(): AssistantPlan
 }
@@ -102,6 +111,11 @@ class ApiGetReady(private val client: suspend () -> ApiClient?) : GetReady {
 
     override suspend fun deleteItem(id: String, item: String) = api().assistPrepItemDelete(id, item)
 
+    override suspend fun delete(id: String) = api().assistPrepDelete(id)
+
+    override suspend fun voiceWords(id: String, audio: File): String =
+        api().assistPrepVoiceWords(id, audio, VoiceNote.MIME).unwrapped()?.text("text")?.trim().orEmpty()
+
     override suspend fun prepare(id: String, tier: String?) = api().assistPrepPrepare(id, tier)
 
     override suspend fun correct(id: String, text: String) = api().assistPrepCorrect(id, text)
@@ -109,6 +123,8 @@ class ApiGetReady(private val client: suspend () -> ApiClient?) : GetReady {
     override suspend fun answer(id: String, n: Int, text: String) = api().assistPrepAnswer(id, n, text)
 
     override suspend fun library(): List<LibraryFile> = LibraryFile.listFrom(api().assistLibrary())
+
+    override suspend fun saveCv(file: Attachment): LibraryFile? = LibraryFile.of(api().assistLibrarySave(file.name, file.mime, file.file))
 
     override suspend fun plan(): AssistantPlan = AssistantPlan.of(api().entitlementsJson())
 }
@@ -133,14 +149,21 @@ object Attachments {
     /** The server's own list: PDF, Word (.docx), text, Markdown and JPEG, PNG or WebP photos. */
     val TYPES = listOf("application/pdf", DOCX, "text/plain", "text/markdown", "image/jpeg", "image/png", "image/webp")
 
-    /** What the share sheet offers EchoLedger for a box (text arrives as words, not a file). */
-    val SHARE_TYPES = listOf("application/pdf", DOCX, "image/*")
+    /** The photos the server reads: JPEG, PNG and WebP. */
+    val PHOTO_TYPES = listOf("image/jpeg", "image/png", "image/webp")
 
-    /** A picked type the server reads, or null: a Word or text file by its name when the provider says only "a file". */
+    /** What the share sheet offers EchoLedger for a box (text arrives as words, not a file). */
+    val SHARE_TYPES = listOf("application/pdf", DOCX) + PHOTO_TYPES
+
+    /**
+     * A picked type the server reads, or null: a Word or text file by its name when the provider says only "a file". A
+     * photo of another kind (HEIC, GIF…) is refused whatever its name says.
+     */
     fun typeOf(mime: String?, name: String): String? {
         val bare = mime?.let(ShareIntentParser::bareType)
         if (bare in TYPES) return bare
         if (bare == "image/jpg") return "image/jpeg"
+        if (bare != null && bare.startsWith("image/")) return null
         return when (name.substringAfterLast('.', "").lowercase()) {
             "pdf" -> "application/pdf"
             "docx" -> DOCX
@@ -212,17 +235,50 @@ object Attachments {
             val written = context.contentResolver.openInputStream(uri)?.use { input ->
                 out.outputStream().use { output -> copyAtMost(input, output, maxBytes) }
             } ?: return Copy.Unreadable.also { out.delete() }
-            if (written < 0) {
-                out.delete()
-                Copy.TooLarge
-            } else {
-                Copy.Ready(Attachment(out, picked.name.take(200), mime))
+            when {
+                written < 0 -> {
+                    out.delete()
+                    Copy.TooLarge
+                }
+
+                // A photo is what its first bytes say: a JPEG, a PNG or a WebP, else it is refused here.
+                mime.startsWith("image/") && photoType(out) != mime -> {
+                    out.delete()
+                    Copy.WrongType
+                }
+
+                else -> Copy.Ready(Attachment(out, picked.name.take(200), mime))
             }
         } catch (_: Exception) {
             out.delete()
             Copy.Unreadable
         }
     }
+
+    /** A photo's type by its first bytes: JPEG, PNG or WebP; null for anything else. */
+    fun photoType(head: ByteArray): String? {
+        fun at(i: Int) = head.getOrNull(i)?.toInt()?.and(0xFF)
+        fun ascii(from: Int, text: String) = text.indices.all { at(from + it) == text[it].code }
+        return when {
+            at(0) == 0xFF && at(1) == 0xD8 && at(2) == 0xFF -> "image/jpeg"
+            at(0) == 0x89 && ascii(1, "PNG") && at(4) == 0x0D && at(5) == 0x0A && at(6) == 0x1A && at(7) == 0x0A -> "image/png"
+            ascii(0, "RIFF") && ascii(8, "WEBP") -> "image/webp"
+            else -> null
+        }
+    }
+
+    private fun photoType(file: File): String? = runCatching {
+        file.inputStream().use { input ->
+            val head = ByteArray(12)
+            var n = 0
+            while (n < head.size) {
+                val read = input.read(head, n, head.size - n)
+                if (read < 0) break
+                n += read
+            }
+            photoType(head.copyOf(n))
+        }
+    }.getOrNull()
 
     /** Copies at most [maxBytes]; -1 when there was more. */
     internal fun copyAtMost(input: java.io.InputStream, output: java.io.OutputStream, maxBytes: Long?): Long {

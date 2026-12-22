@@ -253,6 +253,7 @@ it('starts and marks only the person\'s own recordings in a mixed selection, and
 });
 
 it('starts recordings on Free with the person\'s own Groq key: they are not charged to the month, so its 0 minutes don\'t stop them', function () {
+    freeOnOwnKey();
     selectionPlan($this, 'free', 0);
     $this->owner->forceFill(['transcription_key' => 'gsk_'.str_repeat('a', 40).'WXYZ', 'transcription_key_provider' => 'groq'])->save();
     Queue::fake();
@@ -413,6 +414,7 @@ it('starts a mixed selection: the audio-only one through TranscribeLater, the fa
 });
 
 it('starts nothing on Free without the person\'s own key, and says where to add it, never the server\'s words', function () {
+    freeOnOwnKey();
     selectionPlan($this, 'free', 0);
     Queue::fake();
     $saved = selectionAudioOnly($this, 'Saved call', 60_000);

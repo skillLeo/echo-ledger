@@ -80,7 +80,8 @@ class FakeGetReady(
         val next = p.copy(
             status = status ?: p.status,
             myName = fields["my_name"]?.toString()?.trim('"') ?: p.myName,
-            scheduledAt = fields["scheduled_at"]?.toString()?.trim('"') ?: p.scheduledAt
+            scheduledAt = fields["scheduled_at"]?.toString()?.trim('"') ?: p.scheduledAt,
+            mode = fields["mode"]?.toString()?.trim('"') ?: p.mode
         )
         preps[id] = next
         // A PATCH answers without the bubbles' words.
@@ -131,6 +132,22 @@ class FakeGetReady(
         preps[id] = p.copy(items = p.items.filter { it.id != item })
     }
 
+    override suspend fun delete(id: String) {
+        check("delete $id")
+        preps.remove(id)
+        upcoming.removeAll { it.id == id }
+    }
+
+    /** What the server hears in a spoken answer. */
+    var heard = "Two weeks"
+
+    override suspend fun voiceWords(id: String, audio: File): String {
+        sentFiles += audio.name to audio.exists()
+        hold?.await()
+        check("words $id")
+        return heard
+    }
+
     /** What Get ready leaves: building first, then [built] on the next read. */
     var built: PrepBuild = PrepBuild(status = "ready", result = PrepResult(summary = "You are ready."), correctionsLeft = 5)
 
@@ -156,9 +173,18 @@ class FakeGetReady(
         check("answer $id $n")
     }
 
+    /** The saved CVs ("My documents"). */
+    val saved = CopyOnWriteArrayList(listOf(LibraryFile("cv1", "Ayesha CV.pdf", "ready")))
+
     override suspend fun library(): List<LibraryFile> {
         check("library")
-        return listOf(LibraryFile("cv1", "Ayesha CV.pdf", "ready"))
+        return saved.toList()
+    }
+
+    override suspend fun saveCv(file: Attachment): LibraryFile? {
+        check("saveCv")
+        sentFiles += file.name to file.file.exists()
+        return LibraryFile("cv${saved.size + 1}", file.name, "extracting").also { saved += it }
     }
 
     override suspend fun plan(): AssistantPlan {

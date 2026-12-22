@@ -212,6 +212,86 @@ class RecordingServiceTest : AppTest() {
         )
     }
 
+    /**
+     * The call still records after the session Help on every call started ended: its captions stopped, but the
+     * recording's server session stays (the hub's On a call card, Start on a prep for this call), and a start turns
+     * the captions on again first, for that session alone; captions the person opened meanwhile stay theirs, and with
+     * captions off in Settings nothing starts.
+     */
+    @Test
+    @org.robolectric.annotation.Config(sdk = [34])
+    fun `a start on the call turns its stopped captions on again, and they stop with it while the call's session stays`() {
+        com.echoledger.mobile.assist.AssistHub.reset()
+        app.graph.helper.attach(OneTrackHelper(seconds = 60), source = "adb")
+        app.getSystemService(android.media.AudioManager::class.java).mode = android.media.AudioManager.MODE_IN_COMMUNICATION
+        val controller = buildService(
+            RecordingService::class.java,
+            Intent(app, RecordingService::class.java).setAction(RecordingService.ACTION_TOGGLE)
+        ).create()
+        val captions = com.echoledger.mobile.assist.AssistHub.captions
+        assertNotNull("the service keeps the call's captions for a start", captions)
+        val forStart = { runBlocking { captions!!.forStart() } }
+        val running = com.echoledger.mobile.assist.AssistHub.ForStart.Running
+        assertEquals("nothing records: nothing to turn on", running, forStart())
+        controller.startCommand(0, 1)
+        pumpUntil("the recording to start") { RecordingService.isRecording }
+        // The captions' first start gave the recording its server session.
+        com.echoledger.mobile.assist.AssistHub.recordingSession("rec-1")
+        val log = java.io.File(app.filesDir, "capture-log.txt")
+        val stops = { log.readText().split("on every call: captions stopped").size - 1 }
+
+        val first = forStart()
+        assertTrue("off: turned on for the start", first is com.echoledger.mobile.assist.AssistHub.ForStart.Started)
+        assertTrue(log.readText().contains("captions started again for a start"))
+        assertEquals("running: left alone", running, forStart())
+        // The session ends: they stop, and the call's session stays.
+        (first as com.echoledger.mobile.assist.AssistHub.ForStart.Started).stop()
+        pumpUntil("the captions to stop") { stops() == 1 }
+        assertEquals("rec-1", com.echoledger.mobile.assist.AssistHub.recordingSessionId.value)
+
+        // Turned on again for the next start; the person opens captions meanwhile: they are theirs now, and stay.
+        val second = forStart() as com.echoledger.mobile.assist.AssistHub.ForStart.Started
+        controller.get().onStartCommand(Intent(app, RecordingService::class.java).setAction(RecordingService.ACTION_CAPTIONS), 0, 2)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        second.stop()
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        assertEquals("opened by the person: not stopped", 1, stops())
+        assertEquals("they still run", running, forStart())
+
+        controller.get().onStartCommand(Intent(app, RecordingService::class.java).setAction(RecordingService.ACTION_TOGGLE), 0, 3)
+        pumpUntil("the recording to be saved") { !RecordingService.isRecording }
+        assertEquals("nothing records any more", running, forStart())
+        com.echoledger.mobile.assist.AssistHub.reset()
+    }
+
+    /** Captions off in Settings: a start on the call would hear nothing, so the service says so and turns nothing on. */
+    @Test
+    @org.robolectric.annotation.Config(sdk = [34])
+    fun `with captions off in Settings a start on the call is told so, and no captions start`() {
+        com.echoledger.mobile.assist.AssistHub.reset()
+        runBlocking { app.graph.settings.update { it.copy(captionsEnabled = false) } }
+        app.graph.helper.attach(OneTrackHelper(seconds = 60), source = "adb")
+        app.getSystemService(android.media.AudioManager::class.java).mode = android.media.AudioManager.MODE_IN_COMMUNICATION
+        val controller = buildService(
+            RecordingService::class.java,
+            Intent(app, RecordingService::class.java).setAction(RecordingService.ACTION_TOGGLE)
+        ).create()
+        controller.startCommand(0, 1)
+        // The record button reads the settings before the recording starts.
+        pumpUntil("the recording to start") { RecordingService.isRecording }
+        com.echoledger.mobile.assist.AssistHub.recordingSession("rec-1")
+        val log = java.io.File(app.filesDir, "capture-log.txt")
+        val before = log.readText().length
+        assertEquals(
+            com.echoledger.mobile.assist.AssistHub.ForStart.Off,
+            runBlocking { com.echoledger.mobile.assist.AssistHub.captions!!.forStart() }
+        )
+        assertFalse("no captions started", log.readText().drop(before).contains("captions started again for a start"))
+        controller.get().onStartCommand(Intent(app, RecordingService::class.java).setAction(RecordingService.ACTION_TOGGLE), 0, 2)
+        pumpUntil("the recording to be saved") { !RecordingService.isRecording }
+        com.echoledger.mobile.assist.AssistHub.reset()
+    }
+
     /** The capture journal (v1.8 0.2b) from the service: the stages a call reached, and why it stopped. */
     @Test
     fun `a call the helper reports goes into the capture journal stage by stage, with why it stopped`() {
@@ -1389,6 +1469,57 @@ class RecordingServiceTest : AppTest() {
         assertEquals(1, pills().size)
         assertTrue("the recording never stopped", RecordingService.isRecording)
         assertTrue(CaptureLog.lines(app).any { it.contains("screenshot: asked on the pill") })
+    }
+
+    /**
+     * Screen help's look carries its press's number to Android's dialog and back. A dialog left open past the 60 s
+     * timeout and accepted after a new press is a late answer: the windows stay away for the new press's dialog.
+     */
+    @Test
+    fun `a look's press number goes to Android's dialog, and an earlier look's late answer leaves the windows away`() {
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
+        val (service, id) = whatsAppCall(ScriptedHelper(stereo(speech(90_000), speech(90_000))))
+
+        fun look(press: Int) {
+            service.onStartCommand(
+                RecordingService.intent(app, RecordingService.ACTION_SCREEN_LOOK).putExtra(RecordingService.EXTRA_LOOK_PRESS, press),
+                0,
+                98
+            )
+            val asked = com.echoledger.mobile.screenshot.Screenshots.Request.from(shadowOf(app).nextStartedActivity)!!
+            assertEquals(id, asked.recordingId)
+            assertTrue(asked.look)
+            assertEquals(press, asked.press)
+            assertEquals("no EchoLedger window in the picture", emptyList<android.view.View>(), windows())
+        }
+
+        fun answer(press: Int, look: Boolean = true) {
+            service.onStartCommand(
+                RecordingService.intent(app, RecordingService.ACTION_SCREENSHOT)
+                    .putExtra(RecordingService.EXTRA_SHOT_OUTCOME, com.echoledger.mobile.screenshot.Screenshots.Outcome.LOOKED.wire)
+                    .putExtra(RecordingService.EXTRA_SHOT_RECORDING, id)
+                    .putExtra(RecordingService.EXTRA_SHOT_LOOK, look)
+                    .putExtra(RecordingService.EXTRA_SHOT_PRESS, press),
+                0,
+                99
+            )
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        }
+
+        look(4)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(
+            RecordingService.SHOT_TIMEOUT_MS + 1_000,
+            java.util.concurrent.TimeUnit.MILLISECONDS
+        )
+        assertEquals("no answer in time: the pill is back", 1, pills().size)
+        look(5)
+        answer(4)
+        assertEquals("the new look's dialog is still up", emptyList<android.view.View>(), windows())
+        answer(0, look = false)
+        assertEquals("a pill screenshot's late answer is not the look's either", emptyList<android.view.View>(), windows())
+        answer(5)
+        assertEquals(1, pills().size)
+        assertTrue(RecordingService.isRecording)
     }
 
     @Test

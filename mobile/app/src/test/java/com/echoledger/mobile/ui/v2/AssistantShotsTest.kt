@@ -1,9 +1,11 @@
 package com.echoledger.mobile.ui.v2
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -15,6 +17,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -52,10 +55,15 @@ import com.echoledger.mobile.ui.v2.assistant.PrepResult
 import com.echoledger.mobile.ui.v2.assistant.PrepScreen
 import com.echoledger.mobile.ui.v2.assistant.PrepSession
 import com.echoledger.mobile.ui.v2.assistant.VoiceNote
+import com.echoledger.mobile.ui.v2.components.EchoDialogContent
+import com.echoledger.mobile.ui.v2.components.EchoIcons
+import com.echoledger.mobile.ui.v2.components.EchoSheetContent
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
+import com.echoledger.mobile.ui.v2.library.MenuRow
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
+import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -184,6 +192,13 @@ class AssistantShotsTest : ScreenTest() {
             meetingType = "new_client",
             title = if (urdu) "نیا کلائنٹ: بیکری" else "New client: the bakery",
             status = "draft"
+        ),
+        // An untitled draft: named by its kind, its first file says which one it is.
+        Prep(
+            "p4",
+            meetingType = "interview",
+            status = "draft",
+            items = listOf(PrepItem("i1", "job", "file", name = if (urdu) "ملازمت کا اشتہار.pdf" else "Job ad.pdf"))
         )
     )
 
@@ -209,12 +224,52 @@ class AssistantShotsTest : ScreenTest() {
             chosen = CallKind.Interview,
             onCall = stringResource(R.string.ca_on_call) + " · 2:15",
             comingUp = comingUp(urdu),
-            past = past(urdu)
+            past = past(urdu),
+            everyCall = false
         )
     )
 
     @Test
     fun hub() = shots("hub") { BusyHub() }
+
+    /** A Coming up row's long press: its menu, with Delete. */
+    @Test
+    fun hubMenu() = shots("hub-menu") {
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) { BusyHub() }
+            Box(
+                Modifier.fillMaxSize().background(if (dark) EchoTokens.Dark.scrimDefault else EchoTokens.Light.scrimDefault),
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                EchoSheetContent(comingUp(urdu)[1].title, onClose = {}) {
+                    MenuRow(EchoIcons.Delete, stringResource(R.string.ca_delete), {}, danger = true)
+                }
+            }
+        }
+    }
+
+    /** Coming up's Delete asks first: the question over the hub. */
+    @Test
+    fun hubDelete() = shots("hub-delete") {
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) { BusyHub() }
+            Box(
+                Modifier.fillMaxSize().background(if (dark) EchoTokens.Dark.scrimDefault else EchoTokens.Light.scrimDefault),
+                contentAlignment = Alignment.Center
+            ) {
+                EchoDialogContent(
+                    stringResource(R.string.ca_delete_session_title),
+                    stringResource(R.string.ca_delete_session_body),
+                    stringResource(R.string.ca_delete),
+                    {},
+                    stringResource(R.string.ca_cancel),
+                    {},
+                    destructive = true,
+                    modifier = Modifier.padding(horizontal = EchoTokens.Space.s24)
+                )
+            }
+        }
+    }
 
     @Test
     fun hubFirstVisit() = shots("hub-first") { Hub(HubUi(free = true, howSeen = false, comingUp = emptyList(), past = emptyList())) }
@@ -234,7 +289,7 @@ class AssistantShotsTest : ScreenTest() {
     private val host = object : PrepHost {
         override fun back() = Unit
         override fun start(endOther: Boolean) = Unit
-        override fun practise() = Unit
+        override fun practise(question: Int?) = Unit
         override fun speak(key: String) = Unit
         override fun pickTime() = Unit
         override fun copyConsent() = Unit
@@ -313,14 +368,15 @@ class AssistantShotsTest : ScreenTest() {
         )
     )
 
-    private fun boxes(name: String, recording: Boolean = false, small: Boolean = false) {
+    private fun boxes(name: String, recording: Boolean = false, small: Boolean = false, cvOffer: Boolean = false) {
         val english = session(interview(false))
         val urdu = session(interview(true))
         if (recording) listOf(english, urdu).forEach { it.startVoice("cv") }
         val content: @Composable ColumnScope.() -> Unit = {
             val s = if (this@AssistantShotsTest.urdu) urdu else english
             val page by s.page.collectAsState()
-            PrepScreen(page, s, box(s), host, now = { 1_000L + 42_000L })
+            // "Save this CV for next time?" as it shows after the first CV sent while none is saved.
+            PrepScreen(if (cvOffer) page.copy(cvOffer = "Ayesha CV.pdf") else page, s, box(s), host, now = { 1_000L + 42_000L })
         }
         if (small) largeText(name, content) else shots(name, content)
     }
@@ -333,12 +389,18 @@ class AssistantShotsTest : ScreenTest() {
     fun composerRecording() = boxes("composer-recording", recording = true)
 
     @Test
+    @Config(qualifiers = "w411dp-h1500dp-420dpi")
+    fun composerCvOffer() = boxes("composer-cv-offer", cvOffer = true)
+
+    @Test
     @Config(qualifiers = "w360dp-h1500dp-xhdpi")
     fun composerOnASmallPhone() = boxes("composer", small = true)
 
     // ---- Here's what I understood -----------------------------------------------------------------------------------
 
+    // The server reads a spoken answer and keeps nothing: the quick question has its microphone.
     private fun understood(urdu: Boolean): Prep = interview(urdu).copy(
+        limits = PrepLimits(voiceWords = true),
         build = PrepBuild(
             status = "ready",
             tier = "standard",
@@ -392,6 +454,19 @@ class AssistantShotsTest : ScreenTest() {
         }
     }
 
+    /** A quick question answered by speaking, while it records: Cancel and Done under its field. */
+    @Test
+    @Config(qualifiers = "w411dp-h2200dp-420dpi")
+    fun understoodQuickRecording() {
+        val english = session(understood(false)).also { it.startVoice("extra", quick = "notice") }
+        val urdu = session(understood(true)).also { it.startVoice("extra", quick = "notice") }
+        shots("understood-quick-recording") {
+            val s = if (this@AssistantShotsTest.urdu) urdu else english
+            val page by s.page.collectAsState()
+            PrepScreen(page, s, box(s), host)
+        }
+    }
+
     // ---- practice ---------------------------------------------------------------------------------------------------
 
     private val practiceActions = object : PracticeActions {
@@ -401,10 +476,11 @@ class AssistantShotsTest : ScreenTest() {
         override fun urduFirst() = Unit
         override fun inEnglish() = Unit
         override fun hintMore() = Unit
+        override fun explain() = Unit
         override fun repeat() = Unit
         override fun setSlower(on: Boolean) = Unit
         override fun end() = Unit
-        override fun again() = Unit
+        override fun again(questions: List<com.echoledger.mobile.assist.PracticeQuestion>?) = Unit
         override fun startCall() = Unit
         override fun close() = Unit
     }
@@ -459,6 +535,25 @@ class AssistantShotsTest : ScreenTest() {
     }
 
     @Test
+    fun practiceExplain() = shots("practice-explain") {
+        PracticeScreen(
+            PracticeUi(
+                phase = PracticePhase.Question,
+                question = question,
+                suggestionId = "g-2",
+                suggestion = "Say what you built and what it changed.\n" +
+                    "Urdu: وہ پوچھ رہے ہیں کہ آپ نے کون سا ڈیزائن سسٹم بنایا اور اس سے کیا فرق پڑا۔",
+                explain = true,
+                listeningSinceMs = 0,
+                asked = 2,
+                total = 8
+            ),
+            practiceActions,
+            now = { 4_000L }
+        )
+    }
+
+    @Test
     fun practiceDone() = shots("practice-done") {
         PracticeScreen(
             PracticeUi(
@@ -470,7 +565,10 @@ class AssistantShotsTest : ScreenTest() {
                 } else {
                     listOf("You gave a clear example from your own work.", "Your introduction was short and calm.")
                 },
-                again = listOf("What is your expected salary?", "Why do you want to leave your job?")
+                log = listOf(
+                    com.echoledger.mobile.ui.v2.assistant.PracticeRecord("q-7", "What is your expected salary?", prepared = true),
+                    com.echoledger.mobile.ui.v2.assistant.PracticeRecord("q-8", "Why do you want to leave your job?", prepared = true)
+                )
             ),
             practiceActions,
             canStartCall = true

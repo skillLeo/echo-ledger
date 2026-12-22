@@ -24,6 +24,62 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class GetReadyRulesTest {
+    @Test
+    fun `a prep says when it last changed and whether the server reads spoken words`() {
+        val p = Prep.of(
+            kotlinx.serialization.json.Json.parseToJsonElement(
+                """{"id":"p1","updated_at":"2026-12-20T09:30:00Z","limits":{"voice_words":true,"voice_notes":10}}"""
+            )
+        )!!
+        assertEquals("2026-12-20T09:30:00Z", p.updatedAt)
+        assertEquals(true, p.limits?.voiceWords)
+        assertTrue(PrepRules.quickVoiceOn(p.limits))
+        val older = Prep.of(kotlinx.serialization.json.Json.parseToJsonElement("""{"id":"p2","limits":{"voice_notes":10}}"""))!!
+        assertNull("an older server: no", older.limits?.voiceWords)
+        assertFalse(PrepRules.quickVoiceOn(older.limits))
+        assertFalse(PrepRules.quickVoiceOn(null))
+    }
+
+    @Test
+    fun `Coming up keeps the server's order, and an untitled draft says its first file, else when it was saved`() {
+        val list = listOf(
+            Prep("a", status = "armed", title = "Acme"),
+            Prep("s", status = "scheduled", scheduledAt = "2026-12-23T10:00:00Z"),
+            Prep("d", status = "draft", goals = "Ship it"),
+            Prep("e", status = "draft"),
+            Prep("o", status = "scheduled", scheduledAt = "2026-12-01T10:00:00Z")
+        )
+        assertEquals("the server's order, an empty draft left out", listOf("a", "s", "d", "o"), PrepRules.comingUp(list).map { it.id })
+
+        val whenOf = { iso: String -> "at $iso" }
+        val saved = { iso: String -> "Saved $iso" }
+        val titled = Prep("t", title = "Acme weekly", counterpart = "Sara", scheduledAt = "T1")
+        assertEquals(listOf("at T1", "Client", "Sara"), PrepRules.comingUpMeta(titled, "Client", whenOf, saved))
+        // Untitled: its kind is its title already.
+        assertEquals(listOf("at T1", "Sara"), PrepRules.comingUpMeta(titled.copy(title = ""), "Client", whenOf, saved))
+        val file = PrepItem("i1", "job", "file", name = " Job ad.pdf ")
+        val draft = Prep("u", items = listOf(PrepItem("i0", "job", "text"), file), updatedAt = "D1")
+        assertEquals(listOf("Job ad.pdf"), PrepRules.comingUpMeta(draft, "Job interview", whenOf, saved))
+        assertEquals(listOf("Saved D1"), PrepRules.comingUpMeta(draft.copy(items = emptyList()), "Job interview", whenOf, saved))
+        assertEquals(emptyList<String>(), PrepRules.comingUpMeta(Prep("x"), "Job interview", whenOf, saved))
+        assertEquals(
+            "the person's words as the row shows them",
+            listOf("<Job ad.pdf>"),
+            PrepRules.comingUpMeta(draft, "Job interview", whenOf, saved) {
+                "<$it>"
+            }
+        )
+    }
+
+    @Test
+    fun `a saved day reads in the screen's language with Latin digits`() {
+        val utc = java.time.ZoneOffset.UTC
+        assertEquals("20 Dec", AssistantWords.dayOf("2026-12-20T09:30:00Z", java.util.Locale.ENGLISH, utc))
+        val ur = AssistantWords.dayOf("2026-12-20T09:30:00Z", java.util.Locale("ur"), utc)!!
+        assertTrue(ur, ur.startsWith("20 "))
+        assertNull(AssistantWords.dayOf("not a time", java.util.Locale.ENGLISH, utc))
+    }
+
     private val res = ApplicationProvider.getApplicationContext<Context>().resources
 
     private fun json(text: String) = Json.parseToJsonElement(text)
@@ -71,6 +127,28 @@ class GetReadyRulesTest {
         assertEquals(3L, plan.prepLimits?.files)
         assertEquals(listOf("light"), plan.tiers)
         assertEquals(AssistantPlan(), AssistantPlan.of(json("""{"plan":{"key":"pro"}}""")).copy(planKey = null))
+    }
+
+    @Test
+    fun `the plan's Call Assistant minutes on calls, none, some left, used up, or no limit`() {
+        fun live(body: String) = AssistantPlan.of(json("""{"limits":{"assist_seconds":$body}}"""))
+        val none = live("""{"limit":0,"used":0}""")
+        assertEquals(false, none.liveInPlan)
+        assertFalse(none.liveLeft)
+        val some = live("""{"limit":900,"used":180}""")
+        assertEquals(true, some.liveInPlan)
+        assertEquals(720L, some.liveSecondsLeft)
+        assertTrue(some.liveLeft)
+        val used = live("""{"limit":900,"used":900}""")
+        assertEquals(0L, used.liveSecondsLeft)
+        assertFalse("used up: still in the plan, none left", used.liveLeft)
+        val unlimited = live("""{"limit":null,"used":4000}""")
+        assertEquals(true, unlimited.liveInPlan)
+        assertNull(unlimited.liveSecondsLeft)
+        assertTrue(unlimited.liveLeft)
+        val unsaid = AssistantPlan.of(json("""{"limits":{}}"""))
+        assertNull("an older server: not said", unsaid.liveInPlan)
+        assertFalse(unsaid.liveLeft)
     }
 
     @Test
@@ -253,5 +331,88 @@ class GetReadyRulesTest {
         )
         assertEquals(listOf("s1", "a1", "d2", "d3", "d4"), PrepRules.comingUp(list).map { it.id })
         assertFalse("Get ready that never ran is no content", PrepRules.hasContent(empty))
+    }
+
+    @Test
+    fun `photos are JPEG, PNG or WebP by their first bytes, and the share sheet offers only those`() {
+        fun bytes(vararg b: Int) = ByteArray(b.size) { b[it].toByte() }
+        assertEquals("image/jpeg", Attachments.photoType(bytes(0xFF, 0xD8, 0xFF, 0xE0)))
+        assertEquals("image/png", Attachments.photoType(bytes(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)))
+        assertEquals("image/webp", Attachments.photoType("RIFF\u0000\u0000\u0000\u0000WEBP".toByteArray()))
+        assertNull("a HEIC", Attachments.photoType("\u0000\u0000\u0000\u0018ftypheic".toByteArray()))
+        assertNull("a GIF", Attachments.photoType("GIF89a".toByteArray()))
+        assertNull(Attachments.photoType(ByteArray(0)))
+        // A photo of another kind is refused whatever its name says; a Word file named so is still read.
+        assertNull(Attachments.typeOf("image/heic", "IMG_1.jpg"))
+        assertNull(Attachments.typeOf("image/gif", "a.png"))
+        assertEquals("image/jpeg", Attachments.typeOf("image/jpg", "a.jpg"))
+        assertEquals(Attachments.DOCX, Attachments.typeOf("application/octet-stream", "CV.docx"))
+        assertTrue(com.echoledger.mobile.share.ShareIntake.accepted("image/webp"))
+        assertFalse(com.echoledger.mobile.share.ShareIntake.accepted("image/heic"))
+        assertEquals(listOf("application/pdf", Attachments.DOCX, "image/jpeg", "image/png", "image/webp"), Attachments.SHARE_TYPES)
+    }
+
+    @Test
+    fun `a saved prep opens with its own tier, a new one with the one kept from last time`() {
+        val p = Prep.of(json(prepJson))!!
+        val tiers = listOf(Tier.Light, Tier.Standard)
+        assertEquals(Tier.Light, Tier.ofMode("fast"))
+        assertEquals(Tier.Best, Tier.ofMode("deep"))
+        assertNull(Tier.ofMode("other"))
+        assertEquals(Tier.Light, PrepRules.firstTier(tiers, "standard", p.limits, p.copy(mode = "fast")))
+        assertEquals(
+            "its own mode wins over the one kept",
+            Tier.Standard,
+            PrepRules.firstTier(tiers, "light", p.limits, p.copy(mode = "balanced"))
+        )
+        assertEquals(
+            "a tier the plan doesn't have: the default",
+            Tier.Standard,
+            PrepRules.firstTier(tiers, "light", p.limits, p.copy(mode = "deep"))
+        )
+        assertEquals(Tier.Light, PrepRules.firstTier(tiers, "light", p.limits, null))
+    }
+
+    @Test
+    fun `practice starts at the question chosen, or asks only the chosen questions`() {
+        val base = Prep.of(json(prepJson))!!
+        val q = { text: String -> PrepResult.PreparedQuestion(text, "Answer to $text", "role", false) }
+        val p = base.copy(
+            build = base.build!!.copy(
+                result = base.build!!.result!!.copy(questions = listOf(q("Why Acme?"), q(""), q("Your weakness?"), q("Salary?")))
+            )
+        )
+        // Practice this: the second question with words, said first in the brief and put first, the ones before it after.
+        assertEquals("Your weakness?", PrepContext.preparedQuestionAt(p, 1))
+        assertNull(PrepContext.preparedQuestionAt(p, 9))
+        val from = PrepContext.of(p, null, com.echoledger.mobile.assist.PracticeFrom(question = 1))
+        assertTrue(
+            from.first["brief"]!!.jsonObject["instructions"]!!.jsonPrimitive.content.endsWith(
+                "Start the practice with this question: Your weakness?"
+            )
+        )
+        val asked = (from.prepared!!["prep"]!!.jsonObject["questions"] as JsonArray).map { it.jsonObject["q"]!!.jsonPrimitive.content }
+        assertEquals(listOf("Your weakness?", "Salary?", "Why Acme?"), asked)
+        // From the beginning: nothing said, nothing moved.
+        val plain = PrepContext.of(p, null)
+        assertEquals(p.instructions, plain.first["brief"]!!.jsonObject["instructions"]!!.jsonPrimitive.content)
+        // Practice these again: those questions only, the preparation kept.
+        val chosen = listOf(
+            com.echoledger.mobile.assist.PracticeQuestion("Salary?", "Fair for the role.", "prepared"),
+            com.echoledger.mobile.assist.PracticeQuestion("  ", "x", "likely")
+        )
+        val again = PrepContext.of(p, null, com.echoledger.mobile.assist.PracticeFrom(questions = chosen)).prepared!!["prep"]!!.jsonObject
+        assertEquals(listOf("Salary?"), (again["questions"] as JsonArray).map { it.jsonObject["q"]!!.jsonPrimitive.content })
+        assertEquals("## Your preparation", again["pack"]!!.jsonPrimitive.content)
+        // Without a prep: the questions alone, and no brief to send.
+        val alone = PrepContext.chosen(chosen)
+        assertTrue(alone.first.isEmpty())
+        assertEquals(1, (alone.prepared!!["prep"]!!.jsonObject["questions"] as JsonArray).size)
+        assertEquals(
+            40,
+            PrepContext.practiceQuestions(
+                listOf(com.echoledger.mobile.assist.PracticeQuestion("Q", "", "t".repeat(90)))
+            ).single().type.length
+        )
     }
 }

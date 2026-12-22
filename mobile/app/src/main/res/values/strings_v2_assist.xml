@@ -4,7 +4,6 @@
     <string name="v2_assist_title">Call Assistant</string>
     <string name="v2_assist_consent">Just so you know: I record this call and use an AI assistant that takes notes and suggests points to me. Is that okay with you?</string>
     <string name="v2_assist_consent_label">Say this before you start:</string>
-    <string name="v2_assist_interview_note">Some interviews don\'t allow AI help. Check the rules.</string>
     <string name="v2_assist_copy">Copy</string>
     <string name="v2_assist_ok">OK</string>
     <string name="v2_assist_help_now">Help me now</string>
@@ -43,6 +42,8 @@
     <string name="v2_assist_error_budget_wait">Try again in a moment.</string>
     <string name="v2_assist_error_update_app">Call Assistant needs the latest version of the app.</string>
     <string name="v2_assist_error_cant_connect">Call Assistant can\'t connect right now. Try again in a few minutes.</string>
+    <!-- A start on a call whose captions are off in Settings: Call Assistant hears the call through them. -->
+    <string name="v2_assist_captions_off">Live captions are off in Settings, Captions, so Call Assistant can\'t hear this call.</string>
     <string name="v2_assist_error_unreachable">Call Assistant couldn\'t reach the server. Try again.</string>
     <string name="v2_assist_error_other">Something went wrong with Call Assistant. Recording goes on.</string>
     <string name="v2_assist_practice_question">Question %1$d of %2$d</string>

@@ -1,4 +1,48 @@
-# Live Assist contract — revision 1.10.3 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22)
+# Live Assist contract — revision 1.10.7 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22; 1.10.6 2026-12-22; 1.10.7 2026-12-22)
+
+1.10.7 (CA-A10 in Admin › Plans; built on 1.10.6): each plan's **Standard model** and **Best model** are switches in
+Admin › Plans (default: the plan's live modes, as before), and the token's `tiers` and its Go deeper `models` follow
+them; the live modes (`modes`, `plan`) don't. The Light line is a setting too (Admin › Plans › Light line, 50 to 100%;
+default `assist.light_from`, 0.9), and so `budget.light_at_cents`. No message changes.
+
+1.10.6 (names only where they can be taken back; built on 1.10.5): a running Call Assistant session's prep names and
+terms go only into captions tokens on AssemblyAI (`POST /api/stt/token` for the recording beside it), whose open stream
+takes them back with `captions.assemblyai.restore` when the session ends. An ElevenLabs captions token (its terms are
+in the stream's address) and a Soniox one that takes over from a busy AssemblyAI (its terms are in its first message)
+carry the project's and the server's key terms only, as plain captions do: neither stream can take them back while the
+recording goes on. `captions` gains no field, but `captions.assemblyai` is now there for every live session beside a
+recording, whatever engine the recording's stored language picks: each device's stream follows the language it
+streams in now (the chip), so a stream moved to an AssemblyAI language mid-call takes `update`, and `restore` at the
+end. The apps still send the messages only to streams that run on AssemblyAI. The session's own `stt` block (its own
+stream, which ends with the session) keeps the prep's terms.
+
+1.10.5 (V23-33, Show on my phone: the phone's own token audience, and the server's part; built on 1.10.4): a companion
+token carries `aud` "assist-relay-companion" with `role: "companion"`; the session's own token keeps `aud`
+"assist-relay" and no `role`. The relay accepts the companion audience only with that role, and the role only with that
+audience (else 401 `token_invalid`), so 1.10.4's phone token (`aud` "assist-relay" with the role) never joins. A relay
+before 1.10.5 (1.10.4 included) checks `aud` "assist-relay" alone and refuses every phone token at auth, so after a
+relay rollback no phone token can run a session as the desktop's, with no wait for tokens to run out. The server mints
+the phone's tokens with the new `aud`; the desktop's token, the phone's messages and everything else are unchanged.
+`/healthz` names its contract and features: `{"status": "ok", "version": "…", "contract": "1.10.5", "features":
+["companion"]}`. The server's part: `POST /api/assist/companion` (see "Sessions") mints the phone's companion token for
+the person's own running session, only while the interface flag `ca_phone_view` is on for the person (off by default;
+docs/API.md 2.0.0-bb) and only when the relay's `/healthz` lists `companion` (and, when it names a `contract`, 1.10.5
+or later; an older relay lists neither), else `409 companion_not_offered`. Minting reads the session and writes
+nothing: no `claimed_cents`, no refresh time, no usage row. Refreshing a phone token is the same call, so turning the
+flag off stops refreshes too. A phone refused `401 token_invalid` on a fresh token backs off instead of looping and
+shows its view as unavailable. Additions only.
+
+1.10.4 (V23-33, Show on my phone, the relay part; built on 1.10.3): the person's signed-in phone follows their running
+session read-only, as a calm second screen with larger text. The desktop offers it with `companion_offer` (relay
+`ready.features` lists `companion`) and hears `companion` when the phone joins or leaves. The phone connects to the
+same relay address with a companion token: the relay token's claims for the session, the same user and workspace,
+and `role: "companion"` (since 1.10.5 with its own `aud`; see "Relay token"). It gets `companion_ready`, then the card's answers, chips' results and
+hints at the same moment as the desktop, and `companion_end` when the session ends or the desktop stops it. It may
+press Help me now and the chips while the desktop allows it (`allow_companion_actions`, on by default), never send
+audio, context or screen pictures; one phone at a time; no model cost and no usage of its own. Details:
+services/assist-relay/PROTOCOL.md "The phone's view". The server mints the companion token (a server item of its
+own); the phone and desktop builds follow. Additions only: a relay token without `role` and an app that never sends
+`companion_offer` see no change.
 
 1.10.3 (CA-A9, speech-to-text capacity on launch day; built on 1.10.2): the recording's captions a Call Assistant
 session listens to, and a practice's speech, come from `POST /api/stt/token` (docs/API.md 2.0.0-ba). Past AssemblyAI's
@@ -264,7 +308,8 @@ lost to our own failures (`POST /api/internal/assist/uncharged`, at most 30 minu
 ### Tiers and counts per person (since 1.9.0-v, V23-15)
 
 Go deeper answers on a tier the plan gives: Light (the fast model) on every plan, Standard (Sonnet) with `balanced`,
-Best (Opus) with `deep`. The super admin has every tier and no counts (their usage is still recorded). The counts are a
+Best (Opus) with `deep`, unless Admin › Plans switches Standard or Best on or off for the plan (since 1.10.7; its live
+modes stay). The super admin has every tier and no counts (their usage is still recorded). The counts are a
 month's, per person (two people on one Business team each have their own), editable in Admin › Plans (empty: the
 default), and the 7-day Pro trial has its own (Admin › Plans › Trial) in place of Pro's while it runs, counted from
 its start. After it, the plan's month counts from the later of the 1st and the trial's end (or, for a plan bought
@@ -548,11 +593,15 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   ```
   Send `update` as a text frame on the recording's open AssemblyAI captions streams when the session starts, and
   `restore` when it ends (the project's and the server's terms and the server's own turn silence again); send them
-  only to streams that run on AssemblyAI (never to a Soniox fallback stream, since 1.10.3: its grant has the terms
-  already). `assemblyai` follows the engine the recording's language picks (else the
-  server's default) and is `null` when that is another engine; the device's own stream follows its language, and a
-  captions token refreshed while the session runs (`POST /api/stt/token` with the recording's `session_id`) takes the
-  device's language as before and already carries the terms and the 128 ms.
+  only to streams that run on AssemblyAI (never to an ElevenLabs stream or a Soniox fallback stream). Since 1.10.6
+  `assemblyai` is there whatever engine the recording's stored language picks (it was `null` for another engine): the
+  device's own stream follows the language it streams in now, so one moved to an AssemblyAI language mid-call takes
+  `update`, and `restore` at the end. Its `min_turn_silence` is for the model of the recording's language (else the
+  server's default); a Fast English stream never ends a line before 320 ms whatever it is sent. A captions token
+  refreshed while the session runs (`POST /api/stt/token` with the recording's `session_id`) takes the device's
+  language as before; on AssemblyAI it already carries the terms and the 128 ms. Since 1.10.6 only an AssemblyAI token
+  carries the prep's terms: an ElevenLabs token, or a Soniox one in a busy AssemblyAI's place, carries the project's
+  and the server's terms only (neither stream can take them back).
 - Final turns: for the `other` channel the apps send the relay's `turn_id` as the turn's `client_ref`, so the report
   pairs each hint with its question; `me` turns use the app's own ref.
 - `POST /api/assist/sessions/{id}/token` → `200` with new `relay` and `stt` blocks, (since 1.9.0-w) `captions` and (since 1.9.0-r) `plan`, as at the
@@ -561,6 +610,25 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   apps refresh 2 minutes early and on a relay `error.code = "token_expired"`). In HTTP mode it answers `transport`,
   `"relay": null`, a fresh `http` block (its `ready` holds the mode as it is now) and `stt`; the app still refreshes
   every 13 minutes, which keeps the session on (a session not refreshed for 20 minutes is ended).
+- `POST /api/assist/companion` (since 1.10.5, V23-33) — `stt:token`, 30 a minute per person (all their devices
+  together), from the person's signed-in phone for Show on my phone. `{"session_id": "01JC…"}` (optional; without it,
+  the person's newest running session in the device's workspace) →
+  ```json
+  {"session_id": "01JC…",
+   "relay": {"url": "wss://relay.example/v1/assist", "token": "…", "expires_at": "…"}}
+  ```
+  The token is the phone's companion token (see "Relay token"): the session's `sid`, `sub` and `ws`, `aud`
+  `"assist-relay-companion"`, `role: "companion"`, at most 15 minutes, no modes, models or budget. Asking writes
+  nothing: the session's money, refresh time and usage stay as they are, so a phone never keeps a session running. The
+  phone asks again about 2 minutes before `expires_at` (and on `token_expired`) and sends the new token as
+  `token_refresh`. `Cache-Control: no-store`. `404` while `ca_phone_view` (or `live_assist`) is off for the person, for
+  minting and refreshing alike; `403 wrong_session` for a session that isn't the person's own in the device's
+  workspace (an unknown id answers the same); `409 session_not_live` when there's no running session, it ended, or its
+  app stopped refreshing; `409 companion_not_offered` for a session in HTTP mode or while the relay's `GET /healthz`
+  doesn't say it takes a phone's token (`companion` in `features` and, when it names a `contract`, 1.10.5 or later)
+  or failed its last check (the server asks it at most once a minute, one request at a time); `503
+  provider_not_configured` while the relay isn't set up; `429 rate_limited` with `Retry-After`; `422` for a malformed
+  `session_id`.
 - `POST /api/assist/sessions/{id}/turns` — final turns in batches (every 5 s or 10 turns):
   `{"turns": [{"client_ref": "…", "channel": "other", "start_ms": 81200, "end_ms": 86400, "text": "…",
   "language": "en", "is_question": true}]}` → `200 {"accepted": 3}`; a repeated `client_ref` is ignored.
@@ -641,9 +709,16 @@ Since CA-A10 `screen_looks_left`; since 1.9.0-v the plan claims (services/assist
 Go deeper units left, a number such as 28.5) and `grace_left_secs` (the month's grace left after the live minutes; 0
 once used, and always 0 in Practice: then the relay answers no more past the minutes and captions go on). The super
 admin's token has every tier and feature, a large `screen_looks_left`, and no `deeper_left` or `grace_left_secs`.
-Since 1.10.1 `budget.light_at_cents`: the month's Light line in US cents left (config/assist.php `light_from`, 0.9, of
-the live budget spent), at or below which the relay runs the deep jobs on Light and sends `budget_light`; HTTP mode
+Since 1.10.1 `budget.light_at_cents`: the month's Light line in US cents left (Admin › Plans › Light line since
+1.10.7, else config/assist.php `light_from`, 0.9, of the live budget spent), at or below which the relay runs the deep jobs on Light and sends `budget_light`; HTTP mode
 switches at the same point (1.10.0). None in Practice, on a plan with no tier above Light (Free), or for the super admin.
+Since 1.10.4 `role`: `"companion"` for the phone's view of a running session (below); absent for the session's own
+token; any other value is refused. A companion token carries the session's `sid`, `sub` and `ws`; the relay reads
+none of its plan or budget claims and never lets it run or take over the session. Since 1.10.5 its `aud` is
+"assist-relay-companion", always with `role: "companion"` (the relay refuses the one without the other); a relay
+before 1.10.5 refuses that audience at auth. The server mints it only with `POST /api/assist/companion`: its `modes`
+and `models` are `[]`, its `budget` is 0 and 0, and it has no `tiers`, `features`, `deeper_left`, `grace_left_secs`,
+`screen_looks_left` or `light_at_cents`.
 
 ## WebSocket (relay)
 
@@ -693,6 +768,9 @@ downgrade: `max → deep → balanced → fast → captions_only`, with `reason`
   or missing list means Live Assist can't connect yet), read before the first connection. A pin mismatch refuses the connection with a clear message; recording is
   unaffected.
 - Clients set `TCP_NODELAY` on the socket.
+- `GET https://<relay>/healthz` (no token, no session data): `200 {"status": "ok", "version": "…"}`; since 1.10.5 it
+  names its contract and features too, `"contract": "1.10.5"` and `"features": ["companion"]`. The server mints a
+  phone's token only for a relay whose `features` lists `companion`.
 
 ### Suggestions, fallbacks and upgrades (since 1.9.0-e, revised in 1.9.0-f)
 
@@ -773,6 +851,40 @@ Rules: a suggestion is never triggered from the `me` channel; a speculative star
 like a question (≥ 128 ms of silence) is cancelled and restarted if they keep talking within 700 ms; a balanced draft
 is replaced by its upgrade only if the person has not started speaking; captions never stop when the budget runs out.
 The relay's own draft of these messages is `services/assist-relay/PROTOCOL.md`; this file wins where they differ.
+
+### Show on my phone (since 1.10.4, V23-33)
+
+- **Desktop:** `companion_offer` `{"on": true, "allow_companion_actions": true}` (both default `true`) once the person
+  chooses Show on my phone, only to a relay whose `ready.features` lists `companion`. Answer and updates: `companion`
+  `{"offered", "connected"}`, also when the phone joins or leaves and after `ready` on a reconnect. `on: false`
+  closes the phone's view. The offer lasts the session.
+- **Server (since 1.10.5):** the phone gets its companion token, and each refresh, from `POST /api/assist/companion`
+  (see "Sessions"), only while `ca_phone_view` is on for the person, and only from a relay whose `GET /healthz` lists
+  `companion` in `features` and, when it names a `contract`, 1.10.5 or later (1.10.4 knows the phone's view but
+  refuses its audience); otherwise `409 companion_not_offered`.
+- **Phone:** connects to `relay.url` with its companion token (`aud` "assist-relay-companion", `role: "companion"`;
+  `Authorization: Bearer`, or the first-message `auth`).
+  Refused: `409 session_not_live` (close `4404`) when the session isn't running, `403 wrong_session` (close `4403`)
+  for another person's or another workspace's session, `error companion_not_offered` (`fatal`, `retry: true`, close
+  `4404`) before the desktop offers it. `401 token_invalid` on a token just minted (a relay that doesn't take phone
+  tokens, such as one rolled back before 1.10.5): no loop; the phone shows the view as unavailable and tries again
+  only after a back-off (30 s at the earliest, doubling up to 5 minutes) or when Live now is opened again. Then
+  `companion_ready` (`session_id`, `mode`, `practice`, `actions`,
+  `rewrites`, `key_words`, `expires_at`), the card as it is when it joins mid-call (the latest answer's start, its
+  words or screen help's Say sentences and answer so far, its end, and a `better_ready` offered for it; nothing after
+  a SKIP or an error), and from then on `suggestion_start`, `token`, `suggestion_end`, `skip`, `better_ready`,
+  `new_question`, `upgrade_hint`, `notice`, `mode_changed`, `say_delta`, `screen_answer` (never its `edits`: they
+  come from the person's own files and only the desktop applies them), the practice messages, and a failed
+  suggestion's `error`, in the same moment as the desktop. A phone 512 messages behind is let go (`companion`
+  `connected: false` to the desktop, its socket closed within about 2 s); it reconnects.
+- **The phone sends** `token_refresh` with its next companion token; while `actions` is on `help_now`, the rewrites
+  and `go_deeper` (as the desktop's, charged the same; errors about them go to the phone); nothing else
+  (`companion_read_only`). `companion_actions {"allowed"}` when the desktop changes it; `companion_actions_off`,
+  `companion_desktop_away` (`retry: true`) when a press can't run.
+- **Closing:** `companion_end` (`session_ended`, or `stopped` by the desktop), then close `4410` (don't reconnect);
+  a newer phone replaces an older one (`4409`); an expired companion token closes `4401` (join again with a new
+  one); a relay restart `1012`.
+- **Cost:** none of its own: no model call, no usage row, no assist time.
 
 ### Screen help (since 1.9.0-t)
 

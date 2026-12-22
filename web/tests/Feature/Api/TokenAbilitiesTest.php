@@ -264,6 +264,8 @@ function abilityRoutes(): array
         'write to support' => ['POST', '/api/support/messages', 'sessions:write'],
         'assist: start a session' => ['POST', '/api/assist/sessions', 'stt:token'],
         'assist: refresh its tokens' => ['POST', "/api/assist/sessions/{$id}/token", 'stt:token'],
+        // Since 1.10.5 (V23-33): Show on my phone's token, the same ability as the session's own.
+        'assist: a phone token' => ['POST', '/api/assist/companion', 'stt:token'],
     ];
 }
 

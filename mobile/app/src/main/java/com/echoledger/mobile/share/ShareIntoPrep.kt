@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.core.content.IntentCompat
 import com.echoledger.mobile.R
 import com.echoledger.mobile.ui.v2.assistant.AssistantIcons
+import com.echoledger.mobile.ui.v2.assistant.AssistantWords
 import com.echoledger.mobile.ui.v2.assistant.Attachment
 import com.echoledger.mobile.ui.v2.assistant.Attachments
 import com.echoledger.mobile.ui.v2.assistant.BoxSpec
@@ -36,6 +37,7 @@ import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoSettingRow
 import com.echoledger.mobile.ui.v2.components.EchoSkeletonList
 import com.echoledger.mobile.ui.v2.theme.EchoV2
+import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,10 +66,10 @@ object ShareIntake {
 
     data class SharedFile(val uri: Uri, val mime: String)
 
-    /** A type a box takes: PDF, Word, text, Markdown, or a photo (the server reads JPEG, PNG and WebP). */
+    /** A type a box takes: PDF, Word, text, Markdown, or a photo the server reads (JPEG, PNG or WebP). */
     fun accepted(mime: String?): Boolean {
         val m = mime?.let(ShareIntentParser::bareType) ?: return false
-        return m in Attachments.TYPES || m.startsWith("image/")
+        return m in Attachments.TYPES || m == "image/jpg"
     }
 
     /** [parse] with this app's own package and providers. */
@@ -145,10 +147,13 @@ class ShareIntoPrep(private val data: GetReady, private val res: Resources) {
         state.value = ShareStep.Choose(runCatching { PrepRules.comingUp(data.preps(null)) }.getOrDefault(emptyList()).take(MAX_PREPS))
     }
 
-    /** The largest file (or [photo]) [target] takes, in bytes: its prep's limits, else the plan's; null: the server checks. */
-    fun maxBytes(target: ShareTarget, photo: Boolean): Long? {
+    /**
+     * The largest file (or [photo]) [target] takes, in bytes: its prep's limits, else the plan's; with neither read,
+     * [MAX_MB_UNKNOWN], so no shared file is copied whole into the cache whatever its size (the server checks its own).
+     */
+    fun maxBytes(target: ShareTarget, photo: Boolean): Long {
         val limits = target.prep?.limits ?: planLimits
-        return (if (photo) limits?.photoMb else limits?.fileMb)?.let { it * 1024 * 1024 }
+        return ((if (photo) limits?.photoMb else limits?.fileMb) ?: MAX_MB_UNKNOWN) * 1024 * 1024
     }
 
     fun choose(target: ShareTarget) {
@@ -190,6 +195,9 @@ class ShareIntoPrep(private val data: GetReady, private val res: Resources) {
     companion object {
         /** The upcoming preps the sheet lists. */
         const val MAX_PREPS = 10
+
+        /** The largest shared file copied when no limits could be read, in MB. */
+        const val MAX_MB_UNKNOWN = 50L
     }
 }
 
@@ -218,12 +226,15 @@ fun ColumnScope.ShareChooserBody(
             step.preps.forEach { p ->
                 val kind = CallKind.ofMeeting(p.meetingType)
                 val kindName = stringResource(kind.nameRes)
-                val title = p.title.ifBlank { kindName }
-                val sub = listOfNotNull(
-                    // The time first (a narrow row never cuts it off), in its own direction on the Urdu screens.
-                    p.scheduledAt?.let { whenOf(it) }?.let(::isolated),
-                    kindName.takeIf { p.title.isNotBlank() }
-                ).joinToString(" · ").ifEmpty { null }
+                val title = p.title.trim().ifEmpty { kindName }
+                // As Coming up says it: the time first (a narrow row never cuts it off), and an untitled draft's first
+                // file, else when it was saved; times and names in their own direction on the Urdu screens.
+                val at = p.scheduledAt?.let { whenOf(it) }?.let(::isolated)
+                val saved = p.updatedAt?.let { AssistantWords.dayOf(it, screenLocale()) }
+                    ?.let { stringResource(R.string.ca_saved_on, isolated(it)) }
+                val sub = PrepRules.comingUpMeta(p, kindName, whenOf = { at }, saved = { saved }, own = ::isolated)
+                    .joinToString(" · ")
+                    .ifEmpty { null }
                 EchoSettingRow(title, subtitle = sub, icon = AssistantIcons.of(kind), content = true, onClick = {
                     onChoose(ShareTarget(p, kind))
                 })

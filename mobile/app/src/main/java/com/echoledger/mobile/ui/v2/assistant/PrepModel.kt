@@ -41,7 +41,9 @@ data class Prep(
     val items: List<PrepItem> = emptyList(),
     val build: PrepBuild? = null,
     val limits: PrepLimits? = null,
-    val documents: List<PrepDocument> = emptyList()
+    val documents: List<PrepDocument> = emptyList(),
+    /** When the prep or one of its bubbles last changed (1.10.2): an untitled draft's row says when it was saved. */
+    val updatedAt: String? = null
 ) {
     override fun toString(): String = "Prep($id, $meetingType, $status, ${items.size} items, build ${build?.status})"
 
@@ -74,7 +76,8 @@ data class Prep(
                 items = o.array("items").mapNotNull { PrepItem.of(it) },
                 build = (o["prep"] as? JsonObject)?.let(PrepBuild::of),
                 limits = (o["limits"] as? JsonObject)?.let(PrepLimits::of),
-                documents = o.array("documents").mapNotNull { PrepDocument.of(it) }
+                documents = o.array("documents").mapNotNull { PrepDocument.of(it) },
+                updatedAt = o.text("updated_at")?.ifBlank { null }
             )
         }
 
@@ -265,7 +268,12 @@ data class PrepLimits(
     val voiceSeconds: Long? = null,
     val itemChars: Long? = null,
     val tiers: List<String>? = null,
-    val defaultTier: String? = null
+    val defaultTier: String? = null,
+    /**
+     * The server puts spoken words into a field now, keeping nothing (`voice_words`, 1.10.2): the quick questions'
+     * microphone shows only then. Absent (an older server): no.
+     */
+    val voiceWords: Boolean? = null
 ) {
     companion object {
         fun of(o: JsonObject) = PrepLimits(
@@ -281,7 +289,8 @@ data class PrepLimits(
             voiceSeconds = o.count("voice_seconds"),
             itemChars = o.count("item_chars"),
             tiers = (o["tiers"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content },
-            defaultTier = o.text("default_tier")
+            defaultTier = o.text("default_tier"),
+            voiceWords = o.flag("voice_words")
         )
     }
 }
@@ -289,6 +298,12 @@ data class PrepLimits(
 /** A saved CV ("My documents", `GET /api/assist/library`). */
 data class LibraryFile(val id: String, val name: String, val status: String) {
     companion object {
+        fun of(answer: JsonElement?): LibraryFile? {
+            val o = answer.unwrapped() ?: return null
+            val id = o.text("id")?.takeIf { it.isNotBlank() } ?: return null
+            return LibraryFile(id, o.text("name").orEmpty(), o.text("status").orEmpty())
+        }
+
         fun listFrom(answer: JsonElement?): List<LibraryFile> = answer.listed().mapNotNull { e ->
             val o = e as? JsonObject ?: return@mapNotNull null
             val id = o.text("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
@@ -305,18 +320,35 @@ data class AssistantPlan(
     val planKey: String? = null,
     val prepLimits: PrepLimits? = null,
     val tiers: List<String>? = null,
-    val features: List<String>? = null
+    val features: List<String>? = null,
+    /** Call Assistant on calls is in the plan (`limits.assist_seconds.limit` above 0, or no limit); null: not said. */
+    val liveInPlan: Boolean? = null,
+    /** The month's Call Assistant seconds left on calls; null with no limit, or when not said. */
+    val liveSecondsLeft: Long? = null
 ) {
+    /** The plan says minutes are left this month (no limit, or some left). */
+    val liveLeft: Boolean get() = liveInPlan == true && (liveSecondsLeft == null || liveSecondsLeft > 0)
+
     companion object {
         fun of(answer: JsonElement?): AssistantPlan {
             val o = answer as? JsonObject ?: return AssistantPlan()
             val limits = o["limits"] as? JsonObject
             val ca = o["call_assistant"] as? JsonObject
+            // `{"limit": 900, "used": 180}` in seconds; `limit: 0` none in the plan, `limit: null` no limit.
+            val live = limits?.get("assist_seconds") as? JsonObject
+            val liveLimit = live?.count("limit")
+            val unlimited = live != null && (live["limit"] == null || live["limit"] is JsonNull)
             return AssistantPlan(
                 planKey = (o["plan"] as? JsonObject)?.text("key"),
                 prepLimits = (limits?.get("prep") as? JsonObject)?.let(PrepLimits::of),
                 tiers = (ca?.get("tiers") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
-                features = (ca?.get("features") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                features = (ca?.get("features") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
+                liveInPlan = when {
+                    unlimited -> true
+                    liveLimit != null -> liveLimit > 0
+                    else -> null
+                },
+                liveSecondsLeft = liveLimit?.takeIf { !unlimited }?.let { (it - (live?.count("used") ?: 0)).coerceAtLeast(0) }
             )
         }
     }

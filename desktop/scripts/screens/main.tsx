@@ -903,7 +903,7 @@ if (params.get("assistant") === "1") {
     "p-client": {
       ...base, id: "p-client", meeting_type: "existing_client", title: "Mehran Foods weekly", counterpart: "Bilal Qureshi", scheduled_at: iso(3 * 3600_000),
       // "&voicewords=1": a server that reads a spoken answer's words without keeping a voice note (the quick questions' mic).
-      limits: params.get("voicewords") === "1" ? { voice_words: true } : null,
+      limits: params.get("voicewords") === "1" || params.get("voicewords") === "off" ? { voice_words: true } : null,
       items: [
         item({ id: "b1", section: "client_asked", text: "Guest checkout by Friday, and the estimate for phase two." }),
         item({ id: "b2", section: "my_work", text: "Login done. Payments 70%. Waiting for the API keys." }),
@@ -938,8 +938,11 @@ if (params.get("assistant") === "1") {
   const read = (id: string) => PREPS[id] ?? PREPS["p-new"];
   // The list carries the bubbles without their words (AssistPrepController@index).
   const strip = (p: Record<string, unknown>) => ({ ...p, items: ((p.items ?? []) as Record<string, unknown>[]).map((i) => ({ ...i, text: null })) });
-  // As the server lists them (AssistPrepController@index): every prep with no status, else only those in it.
-  commands.assist_preps_list = ({ status }) => Object.values(PREPS).filter((p) => status == null || p.status === status).map(strip);
+  // As the server lists them (AssistPrepController@index, 1.10.2): with no status what is coming up (armed, scheduled,
+  // and drafts with something in them; never a done prep or an empty draft), else only that status's.
+  const coming = (p: Record<string, unknown>) => p.status === "armed" || p.status === "scheduled"
+    || (p.status === "draft" && (String(p.title ?? "").trim() !== "" || ((p.items as unknown[] | undefined)?.length ?? 0) > 0));
+  commands.assist_preps_list = ({ status }) => Object.values(PREPS).filter((p) => (status == null ? coming(p) : p.status === status)).map(strip);
   commands.assist_prep_get = ({ prepId }) => read(String(prepId));
   commands.assist_prep_save = () => strip(PREPS["p-new"]);
   commands.assist_prep_set_fields = ({ prepId }) => read(String(prepId));
@@ -964,6 +967,13 @@ if (params.get("assistant") === "1") {
   commands.voice_note_cancel = () => {
     if (ticking !== null) window.clearInterval(ticking);
     return null;
+  };
+  // A quick question's spoken answer: only its words come back (POST …/voice-words). "&voicewords=off": the server
+  // can't hear spoken words now (503 voice_not_set_up), so the question says to type.
+  commands.voice_note_words = () => {
+    if (ticking !== null) window.clearInterval(ticking);
+    if (params.get("voicewords") === "off") return Promise.reject({ code: "voice_not_set_up", status: 503, text: "Voice notes are not set up." });
+    return urdu ? "قیمت 1,20,000 روپے بتائی تھی۔" : "I said 120,000 rupees for phase two.";
   };
   const tiers = free ? ["light"] : pro ? ["light", "standard"] : ["light", "standard", "best"];
   commands.entitlements_get = () => {
@@ -1052,7 +1062,8 @@ async function render() {
   if (screen === "controls-assist-v2") {
     // CA-A2: the Call Assistant's card v2 (with ca_card_v2 in uiflags) mid-call: the session in its header, the question,
     // the answer with its key words tinted, the row. "&older=1" has two earlier answers folded; "&menu=1" opens ⋯;
-    // "&lang=ur": the main window keeps Urdu.
+    // "&lang=ur": the main window keeps Urdu. V23-33 (with ca_phone_view in uiflags): "&phone=takes" a relay that takes
+    // Show on my phone, "&phone=offered" offered and the phone still to open, "&phone=on" the phone following the call.
     if (params.get("lang") === "ur") localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
     const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
     const { emit } = await import("@tauri-apps/api/event");
@@ -1072,9 +1083,11 @@ async function render() {
             title: "Mehran Foods call", source_app: "google_meet", started_at: new Date(Date.now() - 355_000).toISOString() },
           { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced", "fast"], resumed: false, practice: false,
             meeting_type: "existing_client", thinking: { level: "less", model: "claude-haiku-5-5", first_words_ms: { less: 800, medium: 1500, more: 3000, measured: false } },
-            rewrites: ["regenerate", "shorter", "detailed", "deeper", "translate"] },
+            rewrites: ["regenerate", "shorter", "detailed", "deeper", "translate"], ...(params.get("phone") ? { features: ["me_speaking", "companion"] } : {}) },
           { type: "budget", seconds_left: 14_400, seconds_total: 18_000 },
         ];
+        const phone = params.get("phone");
+        if (phone === "offered" || phone === "on") messages.push({ type: "companion", offered: true, connected: phone === "on" });
         if (params.get("older") === "1") {
           messages.push({ type: "turn", turn_id: "t0", channel: "other", text: "Can you also add export to Excel?", final: true },
             ...answer("s0", "t0", "Sure, that's doable. It's not in this sprint, so I'd add it after ⟦payments⟧. It's about ⟦two days⟧ of work."),

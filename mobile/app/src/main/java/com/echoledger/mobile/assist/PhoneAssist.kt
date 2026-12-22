@@ -568,9 +568,9 @@ class PhoneAssist(
     /** A screen help request with no answer (or no new words) by then is given up (V23-28). */
     private val screenWaitMs: Long = ScreenHelp.ANSWER_WAIT_MS,
     /**
-     * The card shows the relay's `upgrade_hint` itself (card v2): the session says so in its settings (1.10.1), and Go
-     * deeper goes to a relay that knows it (1.9.0-t) even when its plan has none (Free): the relay answers with the
-     * line and starts nothing.
+     * The card shows the relay's `upgrade_hint` itself (card v2): the session says so in its settings (1.10.1). Go deeper
+     * the plan has none of (Free) stays on the card only where the relay holds the plan's limits ([freeDeeper]): the
+     * relay answers with the line and starts nothing.
      */
     private val showsUpgradeHint: Boolean = false,
     /** The prep this session reads (V23-24, F2): its brief, documents and memory first, its preparation after `ready`. */
@@ -587,6 +587,9 @@ class PhoneAssist(
 
     /** The rewrites the relay takes (its `ready.rewrites`); null from a relay before 1.9.0-t. */
     private var rewrites: List<String>? = null
+
+    /** The relay's `ready.features` lists `plan_limits` (never HTTP mode's). */
+    private var planLimits = false
 
     /** The settings as the person chose them; the relay hears them as it takes them ([AssistSettings.forRelay]). */
     private var settings =
@@ -640,6 +643,31 @@ class PhoneAssist(
 
     /** Called once when the session ended (after [AssistMessage.Ended]); the hub forgets it then. */
     @Volatile var whenFinished: (() -> Unit)? = null
+
+    /**
+     * After [whenFinished], once the server has answered the session's end; never when the session goes on elsewhere
+     * (replaced or someone else's): its recording's end stands for it then.
+     */
+    @Volatile var whenServerEnded: (() -> Unit)? = null
+
+    /** A token refresh asked for the captions' names ([askNames]) is on its way. */
+    private val askingNames = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * The recording's captions began while this session had no names for them (it started with none beside it): a
+     * token refresh brings them, and their restore for the end (V23-32). One at a time.
+     */
+    fun askNames() {
+        if (ended || practice || !askingNames.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                fresh()
+            } finally {
+                askingNames.set(false)
+            }
+        }
+    }
+
     private var batcher: Job? = null
 
     private val relay: LiveTransport = when (grant) {
@@ -681,7 +709,7 @@ class PhoneAssist(
         // The settings first (paused for a mono recording, so nothing is suggested from the mixed channel).
         relay.send(synchronized(lock) { settings.forRelay(controls) })
         // A prep's brief, documents and the project's memory (F2): the relay reads them from its first answer on.
-        prep?.let { relay.send(ClientMessage.ContextUpdate(it.first)) }
+        prep?.first?.takeIf { it.isNotEmpty() }?.let { relay.send(ClientMessage.ContextUpdate(it)) }
         synchronized(lock) { chosenType }?.let { type ->
             relay.send(ClientMessage.ContextUpdate(meetingTypeUpdate(type)))
             emit(AssistMessage.MeetingChosen(type))
@@ -887,8 +915,14 @@ class PhoneAssist(
         relay.send(ClientMessage.Command(kind, language = kind.language))
     }
 
-    /** The relay takes Go deeper: it lists it, or (card v2 showing the upgrade line) it knows the rewrites at all. */
-    private fun deeperTaken(): Boolean = synchronized(lock) { rewrites }?.let { "deeper" in it || showsUpgradeHint } ?: false
+    /** The relay takes Go deeper: it lists it, or it answers an unlisted one with the plan's line ([freeDeeper]). */
+    private fun deeperTaken(): Boolean = synchronized(lock) { rewrites }?.let { "deeper" in it || freeDeeper() } ?: false
+
+    /**
+     * Go deeper the plan has none of (Free) stays, its press bringing the upgrade line, as the desktop's card: only when
+     * the card shows the line itself, the relay's ready lists `plan_limits` (so never in HTTP mode), and not in a practice.
+     */
+    private fun freeDeeper(): Boolean = showsUpgradeHint && !practice && synchronized(lock) { planLimits }
 
     override fun setHintLevel(level: HintLevel) = choose { it.copy(hintLevel = level) }
 
@@ -947,6 +981,7 @@ class PhoneAssist(
                     val changed = controls != (event.thinking != null)
                     controls = event.thinking != null
                     rewrites = event.rewrites
+                    planLimits = !http && "plan_limits" in event.features.orEmpty()
                     // V23-26: the person speaking goes only to a relay that lists it (never in HTTP mode).
                     turns.meSpeaking = !http && "me_speaking" in event.features.orEmpty()
                     // Card v2 asks for the key words' marks, only from a relay that says it marks them.
@@ -977,7 +1012,7 @@ class PhoneAssist(
                         hintLevel = now.hintLevel,
                         rewrites = event.rewrites,
                         keyWords = now.keyWords,
-                        upgradeHint = showsUpgradeHint
+                        upgradeHint = freeDeeper()
                     )
                 )
             }
@@ -1021,9 +1056,14 @@ class PhoneAssist(
         synchronized(lock) { screenTimer?.cancel() }
         emit(AssistMessage.Ended)
         whenFinished?.invoke()
+        val elsewhere = why == RelayEnd.Replaced || why == RelayEnd.WrongSession
         scope.launch {
-            sendTurns()
-            if (why != RelayEnd.Replaced && why != RelayEnd.WrongSession) runCatching { server.end(sessionId) }
+            try {
+                sendTurns()
+                if (!elsewhere) runCatching { server.end(sessionId) }
+            } finally {
+                if (!elsewhere) whenServerEnded?.invoke()
+            }
         }
     }
 

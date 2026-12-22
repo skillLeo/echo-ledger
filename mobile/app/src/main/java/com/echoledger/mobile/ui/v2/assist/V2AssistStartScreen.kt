@@ -73,14 +73,12 @@ fun V2AssistStartScreen(
             when (ui) {
                 AssistStartUi.NeedsRecording -> {
                     Body(stringResource(R.string.v2_assist_start_intro))
-                    Rules()
                     Body(stringResource(R.string.v2_assist_start_needs_recording))
                     EchoButton(stringResource(R.string.v2_assist_start_record), onRecord, Modifier.fillMaxWidth())
                 }
 
                 is AssistStartUi.CanStart -> {
                     Body(stringResource(R.string.v2_assist_start_intro))
-                    Rules()
                     Text(stringResource(R.string.v2_assist_consent_label), style = EchoV2.type.label, color = c.textSecondary)
                     // The sentence to say is English in every language: laid out left to right, so its "?" stays at the end.
                     // In the system face and laid out left to right, as on the card.
@@ -135,12 +133,6 @@ fun V2AssistStartScreen(
     }
 }
 
-/** The card's interview line, the same words before the call: some interviews don't allow AI help. */
-@Composable
-private fun Rules() {
-    Text(stringResource(R.string.v2_assist_interview_note), style = EchoV2.type.body, color = EchoV2.colors.textSecondary)
-}
-
 @Composable
 private fun Body(text: String) {
     Text(text, style = EchoV2.type.body, color = EchoV2.colors.textPrimary)
@@ -177,6 +169,7 @@ fun V2AssistStart(
     fun said(words: String): String = own[words] ?: words
     val updateApp = stringResource(R.string.v2_assist_error_update_app)
     val cantConnect = stringResource(R.string.v2_assist_error_cant_connect)
+    val captionsOff = stringResource(R.string.v2_assist_captions_off)
 
     val ui = when {
         active != null -> AssistStartUi.On(cardAllowed())
@@ -201,6 +194,7 @@ fun V2AssistStart(
                         is AssistHub.Start.Failed -> said(result.words)
                         AssistHub.Start.UpdateApp -> updateApp
                         AssistHub.Start.CantConnect -> cantConnect
+                        AssistHub.Start.CaptionsOff -> captionsOff
                         AssistHub.Start.Busy, AssistHub.Start.NoRecording -> null
                     }
                 }

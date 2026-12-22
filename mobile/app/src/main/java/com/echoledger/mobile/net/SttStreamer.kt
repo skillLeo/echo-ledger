@@ -13,12 +13,14 @@ import okio.ByteString.Companion.toByteString
 /**
  * One provider streaming session for one mono channel (16 kHz s16le). Connects with the server-minted token URL,
  * sends the grant's init messages after the session-start message, then audio frames of the grant's frame size.
- * The provider host is NOT pinned (third-party); only the EchoLedger server is.
+ * The provider host is NOT pinned (third-party); only the EchoLedger server is. A recording's AssemblyAI captions stream
+ * hears the Call Assistant session's names ([terms], V23-32): what it owes at Begin before any audio, then each frame.
  */
 class SttStreamer(
     private val grant: Grant,
     private val onEvent: (SttEvent) -> Unit,
-    client: OkHttpClient = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
+    client: OkHttpClient = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build(),
+    private val terms: AssistTerms.Listener? = null
 ) {
     private val http = client
     private val elevenLabs = grant.protocol == "elevenlabs_realtime"
@@ -71,6 +73,8 @@ class SttStreamer(
             val event = if (elevenLabs) SttProtocol.parseElevenLabs(text) else SttProtocol.parseAssemblyAi(text)
             if (event == SttEvent.Started && !started) {
                 grant.initMessages.forEach { webSocket.send(it.toString()) }
+                // The Call Assistant session's names, or the terms back, before any audio (AssemblyAI only).
+                if (assemblyAi && !closed) terms?.begin { webSocket.send(it) }
                 started = true
                 flush(webSocket)
             }
@@ -87,6 +91,7 @@ class SttStreamer(
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            terms?.close()
             if (openedAtMs != null && closedAtMs == null) closedAtMs = System.currentTimeMillis()
             if (!closed) onEvent(SttEvent.Error(t.message ?: "connection failed"))
         }
@@ -97,10 +102,12 @@ class SttStreamer(
                 refusalTold = true
                 SttRefusals.onProviderClosed(code, providerError ?: reason)
             }
+            terms?.close()
             webSocket.close(1000, null)
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            terms?.close()
             if (openedAtMs != null && closedAtMs == null) closedAtMs = System.currentTimeMillis()
         }
     }
@@ -136,6 +143,8 @@ class SttStreamer(
     fun stop() {
         if (closed) return
         closed = true
+        // No names after Terminate.
+        terms?.close()
         socket?.let { ws ->
             if (elevenLabs) ws.send(SttProtocol.elevenLabsAudio(ByteArray(0), commit = true)) else ws.send(SttProtocol.ASSEMBLYAI_TERMINATE)
             Thread {
