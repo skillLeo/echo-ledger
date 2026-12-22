@@ -6,7 +6,7 @@ namespace App\Mail;
 
 use App\Support\Brand;
 
-/** "Export my data" finished: the ZIP's link, which works for 24 hours. */
+/** "Export my data" finished: a link to Privacy & data, where the signed-in owner downloads it for 24 hours. */
 final class ExportReadyMail extends AccountMail
 {
     public function __construct(public readonly string $url, public readonly string $expires, public readonly string $size) {}

@@ -447,12 +447,13 @@ trait ManagesAccountPages
         $ready = fn (): ?AccountExport => ($export = app(AccountExports::class)->latest($this->account()))?->downloadable() === true ? $export : null;
 
         return Action::make('exportData')->label('Export my data')
-            ->modalHeading(fn (): string => $ready() !== null ? __('Download your export?') : 'Export my data?')
-            ->modalDescription(fn (): string => trim(($ready() !== null ? '' : 'One ZIP with your recordings, their transcripts, the screens and your projects\' files and notes. We email you a link, which works for 24 hours.')
+            ->modalHeading(fn (): string => $ready() !== null ? __('Download your export?') : __('Export my data?'))
+            // The email only says it is ready; the download is here, after "Confirm it's you" (SW-03).
+            ->modalDescription(fn (): string => trim(($ready() !== null ? '' : __('One ZIP with your recordings, their transcripts, the screens and your projects\' files and notes. We email you when it is ready, and you download it here for 24 hours.'))
                 .(ConfirmItsYou::done() ? '' : ' '.ConfirmItsYou::line())))
             ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
             ->schema([ConfirmItsYou::field()])
-            ->modalSubmitActionLabel(fn (): string => $ready() !== null ? __('Download') : 'Make the export')
+            ->modalSubmitActionLabel(fn (): string => $ready() !== null ? __('Download') : __('Make the export'))
             ->action(function (array $data, Schema $schema) use ($ready): void {
                 ConfirmItsYou::confirm($data, $schema);
                 $export = $ready();
@@ -462,7 +463,7 @@ trait ManagesAccountPages
                     return;
                 }
                 app(AccountExports::class)->start($this->account());
-                Notification::make()->title('Making your export')->body('The link comes by email.')->success()->send();
+                Notification::make()->title(__('Making your export'))->body(__('We email you when it is ready.'))->success()->send();
             });
     }
 
