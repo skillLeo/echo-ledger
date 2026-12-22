@@ -64,7 +64,7 @@ it('shows the notifications in Urdu, with the names isolated and the full stop a
     expect($words)->toContain('ٹرانسکرپشن نہیں ہو سکی')
         ->toContain(W218_FSI.'Call with <b>Omar</b>'.W218_PDI.': '.W218_FSI.'اس ریکارڈنگ میں کچھ سنائی نہیں دیا۔'.W218_PDI)
         ->toContain(W218_FSI.'Weekly sync'.W218_PDI.' کی اپ لوڈ مکمل نہیں ہوئی۔ جس ڈیوائس نے اسے ریکارڈ کیا وہ اسے دوبارہ بھیج سکتی ہے۔')
-        ->toContain('ٹرانسکرپشن ماہانہ حد کے '.W218_FSI.'80'.W218_PDI.'% پر')
+        ->toContain('ٹرانسکرپشن ماہانہ حد کے '.W218_FSI.'80%'.W218_PDI.' پر')
         ->toContain('اس مہینے '.W218_FSI.'412'.W218_PDI.' منٹ استعمال ہوئے۔')
         ->not->toContain('did not finish uploading')->not->toContain('minutes used this month')->not->toContain('Nothing could be heard');
 });
