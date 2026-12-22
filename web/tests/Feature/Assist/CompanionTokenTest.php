@@ -146,7 +146,7 @@ it('starts off for everyone, and is one of the ui_flags the apps read', function
     $this->api(Fx::token($device))->getJson('/api/config')->assertOk()->assertJsonPath('ui_flags.ca_phone_view', false);
     phoneViewOn($device);
     $this->api(Fx::token($device))->getJson('/api/config')->assertOk()->assertJsonPath('ui_flags.ca_phone_view', true);
-});
+})->skip(fn (): bool => flagsOnRun(), FLAGS_ON_RUN);
 
 it('answers 409 session_not_live with no running session: none started, ended, or left without a token for long', function () {
     $desktop = assistPerson();
