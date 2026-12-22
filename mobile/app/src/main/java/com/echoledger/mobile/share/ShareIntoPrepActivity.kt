@@ -115,8 +115,11 @@ class ShareIntoPrepActivity : FragmentActivity() {
         when {
             lock.machine.state != LockState.Locked -> done(true)
 
-            // Made again while the prompt showed (dark mode, the text size): its answer comes here.
-            lock.prompting -> reconnectUnlockPrompt(this, done)
+            // Made again while the prompt showed (dark mode, the text size): a fingerprint or face prompt answers here.
+            // The system PIN, pattern or password screen answers only the sheet that opened it, so it is asked again:
+            // the sheet is never left empty.
+            lock.prompting ->
+                if (lockAvailability(this).method == Method.Biometric) reconnectUnlockPrompt(this, done) else prompt(this, done)
 
             else -> {
                 lock.prompting = true

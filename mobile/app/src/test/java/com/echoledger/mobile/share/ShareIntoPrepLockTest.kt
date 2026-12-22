@@ -7,11 +7,13 @@ import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.testsupport.simulateBiometrics
+import com.echoledger.mobile.testsupport.simulateScreenLock
 import com.echoledger.mobile.ui.LockAfter
 import java.time.Duration
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -29,14 +31,16 @@ class ShareIntoPrepLockTest : AppTest() {
     val compose = createEmptyComposeRule()
 
     private var prompts = 0
-    private var answer = true
+
+    /** The person's answer; null leaves the prompt up (the system unlock screen still showing). */
+    private var answer: Boolean? = true
     private val prompt = ShareIntoPrepActivity.prompt
 
     @Before
     fun lockOn() {
         ShareIntoPrepActivity.prompt = { _, done ->
             prompts++
-            done(answer)
+            answer?.let(done)
         }
         app.simulateBiometrics(true)
         runBlocking {
@@ -92,6 +96,21 @@ class ShareIntoPrepLockTest : AppTest() {
         // Dark mode changed meanwhile: the sheet is made again as it comes back, before it has read the settings.
         sheet.recreate()
         sheet.restart().start().resume()
+        shown(sheet, asked = 2)
+        assertEquals(2, prompts)
+    }
+
+    @Test
+    fun `with a PIN, pattern or password, made again while the unlock screen is up, it asks again`() {
+        app.simulateBiometrics(false)
+        app.simulateScreenLock(true)
+        answer = null
+        val sheet = open()
+        pumpUntil("asked") { prompts == 1 }
+        assertFalse("nothing shown before the unlock", sheet.get().sheetShown)
+        // Dark mode changed while the system unlock screen showed: its answer is lost with the sheet that opened it.
+        answer = true
+        sheet.recreate()
         shown(sheet, asked = 2)
         assertEquals(2, prompts)
     }
