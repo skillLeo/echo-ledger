@@ -110,8 +110,9 @@ class Plans extends Page implements HasTable
         $record = Plan::query()->whereNull('archived_at')->findOrFail($plan);
         $features = $record->featureMap();
         $features[$feature] = ! $features[$feature];
-        // The Call Assistant's features (since V23-15) stay as the plan has them.
-        $record->forceFill(['features' => [...array_intersect_key(is_array($record->features) ? $record->features : [], array_flip(AssistPlans::FEATURES)), ...$features]])->save();
+        // The Call Assistant's features (since V23-15) and model tiers (CA-A10) stay as the plan has them.
+        $kept = array_flip([...AssistPlans::FEATURES, ...array_values(AssistPlans::TIER_SWITCHES)]);
+        $record->forceFill(['features' => [...array_intersect_key(is_array($record->features) ? $record->features : [], $kept), ...$features]])->save();
         app(Entitlements::class)->forget();
         app(AuditLog::class)->record('plan_changed', (int) auth()->id(), $record, Plan::featureLabel($feature).($features[$feature] ? ' added to ' : ' taken out of ')."the {$record->name} plan");
         Notification::make()->title(e(Plan::featureLabel($feature).($features[$feature] ? ' is in ' : ' is not in ').$record->name.' now'))->success()->send();
@@ -273,6 +274,26 @@ class Plans extends Page implements HasTable
                         }
                         Notification::make()->title('Trial saved')->success()->send();
                     }),
+                // CA-A10: where the month's Light line falls, for live calls and for Get ready (90% by default).
+                Action::make('lightLine')->label('Light line')->icon(Heroicon::OutlinedAdjustmentsHorizontal)->color('gray')
+                    ->authorize(fn (): bool => StaffAccess::can('plans.manage'))
+                    ->modalHeading('Light line')->modalSubmitActionLabel('Save')
+                    ->modalDescription('Once this share of a person\'s monthly budget is spent, the deep jobs run on the Light model to save the rest: Go deeper and screen help\'s Go deeper in calls, and Get ready. Every plan with Standard or Best; never Practice or the super admin.')
+                    ->fillForm(fn (): array => ['live' => (int) round(AssistPlans::lightFrom(AssistPlans::LIGHT_LIVE) * 100), 'prep' => (int) round(AssistPlans::lightFrom(AssistPlans::LIGHT_PREP) * 100)])
+                    ->schema([Grid::make(['default' => 2])->schema([
+                        TextInput::make('live')->label('Live calls (% of the live budget)')->integer()->required()->minValue(50)->maxValue(100)->suffix('%')->helperText('Default 90.'),
+                        TextInput::make('prep')->label('Get ready (% of the preparing budget)')->integer()->required()->minValue(50)->maxValue(100)->suffix('%')->helperText('Default 90.'),
+                    ])])
+                    ->action(function (array $data): void {
+                        $before = ['live' => AssistPlans::lightFrom(AssistPlans::LIGHT_LIVE), 'prep' => AssistPlans::lightFrom(AssistPlans::LIGHT_PREP)];
+                        $after = ['live' => max(50, min(100, (int) $data['live'])) / 100, 'prep' => max(50, min(100, (int) $data['prep'])) / 100];
+                        app(SettingsRepository::class)->setMany([AssistPlans::LIGHT_LIVE => $after['live'], AssistPlans::LIGHT_PREP => $after['prep']]);
+                        $changes = collect($after)->filter(fn (float $v, string $k): bool => abs($v - $before[$k]) > 0.0001)->map(fn (float $v, string $k): array => ['from' => $before[$k], 'to' => $v])->all();
+                        if ($changes !== []) {
+                            app(AuditLog::class)->record('light_line_changed', (int) auth()->id(), null, 'Call Assistant\'s Light line changed', ['changes' => $changes]);
+                        }
+                        Notification::make()->title('Light line saved')->success()->send();
+                    }),
                 Action::make('create')->label('New plan')->icon(Heroicon::OutlinedPlus)
                     ->authorize(fn (): bool => StaffAccess::can('plans.manage'))
                     ->schema(fn (): array => [
@@ -286,7 +307,8 @@ class Plans extends Page implements HasTable
                         'addons_allowed' => true, 'full_device_days' => Plan::FULL_DEVICE_DAYS_DEFAULT,
                         ...array_fill_keys(array_map(fn (string $f): string => "feature_{$f}", Plan::FEATURES), false),
                         // A new plan's Call Assistant features are Free's (screen help with its looks) until switched.
-                        ...self::assistFeatures(AssistPlans::config(Plan::FREE)['features'])])
+                        ...self::assistFeatures(AssistPlans::config(Plan::FREE)['features']),
+                        ...self::assistTiers(AssistPlans::config(Plan::FREE)['tiers'])])
                     ->action(function (array $data): void {
                         $plan = Plan::query()->create(['key' => $data['key'], ...self::fromForm($data)]);
                         self::keepOneDefault($plan);
@@ -461,6 +483,11 @@ class Plans extends Page implements HasTable
                         ->helperText('Defaults: Free 0, Pro 30, Business 100. A Best answer counts 2.5. Screen help\'s Go deeper shares it.'),
                     TextInput::make('prep_usd')->label('Preparing budget (US$ a month)')->numeric()->minValue(0)->maxValue(10000)->step(0.01)
                         ->helperText('Reading files and voice notes, building and correcting preps. Defaults: $0.15, $1.50, $2.00.'),
+                    // CA-A10: the models above Light Go deeper and Get ready may use (Light always).
+                    Toggle::make('assist_tier_standard')->label('Standard model')->inline(false)
+                        ->helperText('Go deeper and Get ready may use Standard. Default: Pro and Business.'),
+                    Toggle::make('assist_tier_best')->label('Best model')->inline(false)
+                        ->helperText('Go deeper and Get ready may use Best (counts 2.5). Default: Business.'),
                     // Since V23-15: the Call Assistant's own features (Features::CALL_ASSISTANT), each person's on the plan.
                     ...array_map(fn (string $feature): Toggle => Toggle::make("assist_feature_{$feature}")->label(Features::CALL_ASSISTANT[$feature]['name'])
                         ->helperText(Features::CALL_ASSISTANT[$feature]['description'])->inline(false), AssistPlans::FEATURES),
@@ -561,6 +588,7 @@ class Plans extends Page implements HasTable
             ...collect($plan->featureMap())->mapWithKeys(fn (bool $on, string $f): array => ["feature_{$f}" => $on])->all(),
             // Since V23-15: as the plan has them, the server's default where it never set one.
             ...self::assistFeatures(AssistPlans::config($plan->key, $plan)['features']),
+            ...self::assistTiers(AssistPlans::config($plan->key, $plan)['tiers']),
         ];
     }
 
@@ -611,6 +639,7 @@ class Plans extends Page implements HasTable
             'features' => [
                 ...collect(Plan::FEATURES)->mapWithKeys(fn (string $f): array => [$f => (bool) ($data["feature_{$f}"] ?? false)])->all(),
                 ...collect(AssistPlans::FEATURES)->mapWithKeys(fn (string $f): array => [$f => (bool) ($data["assist_feature_{$f}"] ?? false)])->all(),
+                ...collect(AssistPlans::TIER_SWITCHES)->mapWithKeys(fn (string $switch, string $tier): array => [$switch => (bool) ($data["assist_tier_{$tier}"] ?? false)])->all(),
             ],
         ];
     }
@@ -624,6 +653,17 @@ class Plans extends Page implements HasTable
     private static function assistFeatures(array $on): array
     {
         return collect(AssistPlans::FEATURES)->mapWithKeys(fn (string $f): array => ["assist_feature_{$f}" => in_array($f, $on, true)])->all();
+    }
+
+    /**
+     * The model tier switches of the form, on for [$tiers].
+     *
+     * @param  list<string>  $tiers
+     * @return array<string, bool>
+     */
+    private static function assistTiers(array $tiers): array
+    {
+        return collect(AssistPlans::TIER_SWITCHES)->mapWithKeys(fn (string $switch, string $tier): array => ["assist_tier_{$tier}" => in_array($tier, $tiers, true)])->all();
     }
 
     /**

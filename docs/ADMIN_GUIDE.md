@@ -259,10 +259,14 @@ reports.
     Business 2.00, Personal 5.00.
 
   At 90% of a person's month's money, Go deeper and Get ready run on the light model for the rest of the month, so
-  the counts never cost more than the budget.
+  the counts never cost more than the budget. **Light line** (at the top of the page) moves that point, from 50% to
+  100%, once for live calls (of the live budget) and once for Get ready (of the preparing budget); it applies to
+  every plan with Standard or Best, never to Practice or to you, and each change goes in the activity log. A call
+  already running picks it up when its app next renews the call's token.
 
-  Which models a plan may use: Light on every plan, Standard on Pro and up, Best on Business and Personal. You (the
-  super admin) get every model and no counts.
+  Which models Go deeper and Get ready may use: Light on every plan; **Standard model** (on by default for Pro and up)
+  and **Best model** (on by default for Business and Personal), switches in the same section. They don't change the
+  plan's live modes. You (the super admin) get every model and no counts.
   - **Screen help** and **Project folder** (switches in the same section): screen help is on for every plan by
     default (Free tries it with its 5 looks); the project folder is on for Business and Personal. A plan without
     screen help has no looks. People see the change the next time their app asks for a call.

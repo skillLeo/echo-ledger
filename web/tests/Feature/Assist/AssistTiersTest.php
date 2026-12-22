@@ -13,6 +13,8 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Assist\AssistBudget;
 use App\Services\Assist\AssistPlans;
+use App\Services\Assist\AssistRoutes;
+use App\Services\Assist\PrepLimits;
 use App\Services\InterfaceFlags;
 use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
@@ -196,6 +198,76 @@ describe('the plan\'s Call Assistant features (Admin › Plans)', function () {
         expect($claims['features'])->toBe(['project_folder'])->and($claims['screen_looks_left'])->toBe(0);
         tierApi($this, $device)->getJson('/api/me/entitlements')->assertOk()
             ->assertJsonPath('call_assistant.features', ['project_folder'])->assertJsonPath('limits.screen_looks.limit', 0);
+    });
+});
+
+describe('the plan\'s models and the Light line (Admin › Plans)', function () {
+    it('has every CA-A10 number with its default: Get ready, Go deeper and screen looks per plan', function () {
+        $value = fn (string $key, string $field): int => AssistPlans::config($key, Plan::query()->where('key', $key)->first())[$field];
+
+        expect(array_map(fn (string $key): array => [$value($key, 'prep_builds'), $value($key, 'deeper_units'), $value($key, 'screen_looks')], ['free', 'pro', 'business']))
+            ->toBe([[3, 0, 5], [30, 30, 60], [100, 100, 200]]);
+        $this->actingAs(Fx::superAdmin(), 'web');
+        Filament::setCurrentPanel('admin');
+        Livewire::test(Plans::class)->mountTableAction('edit', Plan::query()->where('key', 'free')->firstOrFail())
+            ->assertTableActionDataSet(['assist_tier_standard' => false, 'assist_tier_best' => false])
+            ->callMountedTableAction()->assertHasNoTableActionErrors();
+        // Saved as they were: still the defaults.
+        expect(AssistPlans::config('free', Plan::query()->where('key', 'free')->first())['tiers'])->toBe(['light']);
+    });
+
+    it('switches a plan\'s Standard and Best models, audited; Go deeper, Get ready and the token follow, the live modes stay', function () {
+        $pro = Plan::query()->where('key', 'pro')->firstOrFail();
+        $business = Plan::query()->where('key', 'business')->firstOrFail();
+        expect(AssistPlans::config('pro', $pro)['tiers'])->toBe(['light', 'standard'])
+            ->and(AssistPlans::config('business', $business)['tiers'])->toBe(['light', 'standard', 'best']);
+
+        $this->actingAs($admin = Fx::superAdmin(), 'web');
+        Filament::setCurrentPanel('admin');
+        Livewire::test(Plans::class)->mountTableAction('edit', $pro)
+            ->assertTableActionDataSet(['assist_tier_standard' => true, 'assist_tier_best' => false])
+            ->setTableActionData(['assist_tier_best' => true])
+            ->callMountedTableAction()->assertHasNoTableActionErrors();
+        Livewire::test(Plans::class)->mountTableAction('edit', $business)
+            ->setTableActionData(['assist_tier_best' => false])
+            ->callMountedTableAction()->assertHasNoTableActionErrors();
+        auth('web')->logout();
+
+        $pro = $pro->fresh();
+        expect($pro->features)->toMatchArray(['tier_standard' => true, 'tier_best' => true])
+            ->and(AuditEvent::query()->where('event', 'plan_changed')->latest('id')->value('meta')['changes'] ?? [])->toHaveKey('features')
+            // The live modes are the plan's either way: the relay allows them by the token's plan.
+            ->and(AssistPlans::config('pro', $pro))->toMatchArray(['tiers' => ['light', 'standard', 'best'], 'live_modes' => ['fast', 'balanced']])
+            ->and(AssistPlans::config('business', $business->fresh()))->toMatchArray(['tiers' => ['light', 'standard'], 'live_modes' => ['fast', 'balanced', 'deep', 'max']])
+            ->and(PrepLimits::planTiers('pro', $pro))->toBe(['tiers' => ['light', 'standard', 'best'], 'default' => 'standard'])
+            ->and(PrepLimits::planTiers('business', $business->fresh())['tiers'])->toBe(['light', 'standard']);
+        // A box of the plans' matrix leaves them as they are.
+        $this->actingAs($admin, 'web');
+        Livewire::test(Plans::class)->call('toggleFeature', $pro->id, Plan::FEATURES[0])->call('toggleFeature', $pro->id, Plan::FEATURES[0]);
+        auth('web')->logout();
+        expect($pro->fresh()->features)->toMatchArray(['tier_standard' => true, 'tier_best' => true]);
+        $device = assistPerson('pro');
+        // The relay runs a Go deeper only on a model the token allows: Best's now, while the modes stay Pro's.
+        $claims = tierClaims($this, $device);
+        expect($claims['tiers'])->toBe(['light', 'standard', 'best'])->and($claims['modes'])->toBe(['fast', 'balanced'])
+            ->and($claims['models'])->toContain(AssistRoutes::model('deeper', 'best'), AssistRoutes::model('deeper', 'standard'));
+        tierApi($this, $device)->getJson('/api/me/entitlements')->assertOk()->assertJsonPath('call_assistant.tiers', ['light', 'standard', 'best']);
+    });
+
+    it('moves the Light line of live calls and of Get ready, audited, and the token follows', function () {
+        $this->actingAs(Fx::superAdmin(), 'web');
+        Filament::setCurrentPanel('admin');
+        expect(AssistPlans::lightFrom(AssistPlans::LIGHT_LIVE))->toBe(0.9)->and(AssistPlans::lightFrom(AssistPlans::LIGHT_PREP))->toBe(0.9);
+        Livewire::test(Plans::class)->callTableAction('lightLine', data: ['live' => 40, 'prep' => 90])->assertHasTableActionErrors(['live']);
+        Livewire::test(Plans::class)->callTableAction('lightLine', data: ['live' => 80, 'prep' => 75])->assertHasNoTableActionErrors();
+        auth('web')->logout();
+
+        expect(AssistPlans::lightFrom(AssistPlans::LIGHT_LIVE))->toBe(0.8)->and(AssistPlans::lightFrom(AssistPlans::LIGHT_PREP))->toBe(0.75)
+            ->and(AuditEvent::query()->where('event', 'light_line_changed')->latest('id')->value('meta')['changes'] ?? [])
+            ->toBe(['live' => ['from' => 0.9, 'to' => 0.8], 'prep' => ['from' => 0.9, 'to' => 0.75]]);
+        $pro = assistPerson('pro');
+        $budget = app(AssistPlans::class)->allowance($pro->workspace_id, false, $pro->user_id)['cents'];
+        expect(tierClaims($this, $pro)['budget']['light_at_cents'])->toBe((int) round($budget * 0.2));
     });
 });
 
