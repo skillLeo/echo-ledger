@@ -1,8 +1,8 @@
 // V23-08: a practice on the card, in its own window (560 x 440): the question to answer now ("Your turn · Question 2 of
 // 8" with Next question at its end, the question, its hint held back until the person has answered), the same once they
-// have ("answered": the hint shows) and Practice done (Practice again, Close); card v2 and the card before it,
-// English and Urdu (right to left), light and dark, into the folder given (default
-// docs/design/screens/desktop/assist-practice/<name>.png). The run fails when a state's words or buttons are missing.
+// have ("answered": the hint shows) and Practice done (Practice again, Close); card v2 with the launch's flags (the card
+// before it is a hidden fallback, without pictures), English and Urdu (right to left), light and dark, into the folder
+// given (default docs/design/screens/desktop/assist-practice/<name>.png). The run fails when a state's words or buttons are missing.
 //   node scripts/assistPractice.mjs [out-dir]
 import { createServer } from "vite";
 import { chromium } from "playwright";
@@ -25,14 +25,14 @@ const browser = await chromium.launch();
 await mkdir(out, { recursive: true });
 const problems = [];
 try {
-  for (const card of ["v2", "v1"]) {
+  for (const card of ["v2"]) {
     for (const lang of ["en", "ur"]) {
       for (const theme of ["light", "dark"]) {
         for (const state of ["question", "answered", "done"]) {
           const name = `practice-${card}-${lang}-${theme}-${state}`;
           const page = await browser.newPage({ viewport: { width: 560, height: 440 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
           const urdu = lang === "ur" ? ",v21_urdu&lang=ur&applang=ur" : "";
-          const flags = `${FLAGS},ca_names${card === "v2" ? ",ca_card_v2" : ""}`;
+          const flags = FLAGS;
           await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-practice&theme=${theme}&uiflags=${flags}${urdu}${state === "done" ? "&done=1" : state === "answered" ? "&answered=1" : ""}`);
           const area = page.locator(`[data-testid=practice-${state === "done" ? "done" : "question"}]`).first();
           await area.waitFor({ timeout: 60_000 });

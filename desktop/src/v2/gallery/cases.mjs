@@ -1,7 +1,10 @@
 // The desktop v2 screens the checks open (the gallery's sample screens and the app's own v2 screens in fixture mode,
 // scripts/screens/main.tsx), with the steps that reach each one. The bug bash (bugbash.mjs) checks every one; the Gate
 // 3 set (shoot.mjs --app) photographs the ones GATE3 names.
-export const FLAGS = "ui_v2.ask,ui_v2.shell,ui_v2.library,ui_v2.settings,ui_v2.setup_health,ui_v2.home,ui_v2.live,live_assist,ui_v2.recording_controls,ui_v2.after_call";
+/** The Call Assistant flags the launch turns on for everyone: card v2, the Assistant page, the new names and the
+ * Quality tiers. Every picture shows them; the card before v2 stays in the code as a hidden fallback, without pictures. */
+export const LAUNCH_FLAGS = "ca_card_v2,ca_prep_v2,ca_names,ca_tiers";
+export const FLAGS = `ui_v2.ask,ui_v2.shell,ui_v2.library,ui_v2.settings,ui_v2.setup_health,ui_v2.home,ui_v2.live,live_assist,ui_v2.recording_controls,ui_v2.after_call,${LAUNCH_FLAGS}`;
 /** Every Call Assistant flag (src/v2/flags.ts CA_FLAG_NAMES, held to it by flags.test.ts), as the owner turns them on together. */
 export const CA_FLAGS = "ca_screen_help,ca_project_folder,ca_mic_prompt_v2,ca_privacy_v2,ca_card_v2,ca_names,ca_prep_v2,ca_tiers";
 /** The Call Assistant flags a picture script asks for: its own (`own`), or every one with CA_FLAGS_ON=1. */
@@ -75,9 +78,10 @@ export const CASES = [
   ["a-screen-viewer", "app", app("library"), ["en"], async (page) => { await page.getByRole("button", { name: "Weekly sync with Northwind", exact: true }).click(); await page.waitForTimeout(1500); await page.getByRole("region", { name: /screens?$/ }).getByRole("button").first().click(); await page.waitForTimeout(800); }],
   ["a-trash", "app", app("library"), ["en"], async (page) => { await page.getByRole("button", { name: "Trash", exact: true }).click(); await page.waitForTimeout(1200); }],
   ["a-home", "app", app("library"), ["en"], nav("Home")],
-  ["a-live", "app", app("library"), ["en"], nav("Live")],
-  ["a-live-translate", "app", app("library"), ["en"], async (page) => { await page.locator('nav[data-nav="main"]').getByRole("button", { name: "Live", exact: true }).click(); await page.waitForTimeout(1200); await page.getByRole("button", { name: "Live Translate", exact: true }).click(); await page.waitForTimeout(800); }],
-  ["a-live-translate-ended", "app", `${app("library")}&translate=ended`, ["en"], async (page) => { await page.locator('nav[data-nav="main"]').getByRole("button", { name: "Live", exact: true }).click(); await page.waitForTimeout(1200); await page.getByRole("button", { name: "Live Translate", exact: true }).click(); await page.waitForTimeout(800); }],
+  // The launch's names (LAUNCH_FLAGS): Live is Tools, Coach is the Assistant (its page the hub, where a prep starts).
+  ["a-live", "app", app("library"), ["en"], nav("Tools")],
+  ["a-live-translate", "app", app("library"), ["en"], async (page) => { await page.locator('nav[data-nav="main"]').getByRole("button", { name: "Tools", exact: true }).click(); await page.waitForTimeout(1200); await page.getByRole("button", { name: "Live Translate", exact: true }).click(); await page.waitForTimeout(800); }],
+  ["a-live-translate-ended", "app", `${app("library")}&translate=ended`, ["en"], async (page) => { await page.locator('nav[data-nav="main"]').getByRole("button", { name: "Tools", exact: true }).click(); await page.waitForTimeout(1200); await page.getByRole("button", { name: "Live Translate", exact: true }).click(); await page.waitForTimeout(800); }],
   ["a-ask", "app", app("library"), ["en"], nav("Ask")],
   ["a-workspace", "app", app("project"), ["en"], async (page) => {
     await page.getByRole("button", { name: "Acme Holdings", exact: true }).first().click();
@@ -91,7 +95,7 @@ export const CASES = [
     await page.getByRole("button", { name: "Project menu" }).click();
     await page.waitForTimeout(300);
   }],
-  ["a-prep", "app", app("library"), ["en"], async (page) => { await nav("Live")(page); await page.getByRole("button", { name: "New session" }).click(); await page.waitForTimeout(800); }],
+  ["a-prep", "app", `${app("library")}&assistant=1`, ["en"], async (page) => { await page.locator('nav[data-nav="main"] .el-rail__item[data-place="coach"]').click(); await page.waitForTimeout(1200); await page.locator(".el-hub-choice", { hasText: "Job interview" }).click(); await page.waitForTimeout(800); }],
   ["a-settings", "app", app("settings"), ["en"]],
   ["a-settings-page", "app", app("settings"), ["en"], async (page) => { await page.locator(".el-row__hit").first().click(); await page.waitForTimeout(1200); }],
   ["a-setup", "app", app("settings-mac"), ["en"], async (page) => { await page.getByRole("button", { name: "Setup & health" }).click(); await page.waitForTimeout(1500); }],
@@ -155,10 +159,10 @@ export const GATE3 = [
   ["screen-viewer", "a-screen-viewer", "A screen moment, opened"],
   ["trash", "a-trash", "Trash"],
   ["project", "a-workspace", "A project's workspace"],
-  ["live", "a-live", "Live"],
-  ["live-translate", "a-live-translate", "Live › Live Translate", ".el-translate"],
-  ["live-translate-ended", "a-live-translate-ended", "Live › Live Translate, a session that ended on its own", ".el-translate__ended"],
-  ["live-assist-prep", "a-prep", "Live Assist: preparing a session"],
+  ["live", "a-live", "Tools"],
+  ["live-translate", "a-live-translate", "Tools › Live Translate", ".el-translate"],
+  ["live-translate-ended", "a-live-translate-ended", "Tools › Live Translate, a session that ended on its own", ".el-translate__ended"],
+  ["live-assist-prep", "a-prep", "Call Assistant: preparing a session"],
   ["recording-controls", "a-controls", "The recording controls window"],
   ["ask", "a-ask", "Ask"],
   ["settings", "a-settings", "Settings"],
