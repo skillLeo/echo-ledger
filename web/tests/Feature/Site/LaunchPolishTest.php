@@ -216,3 +216,26 @@ it('names the coach table\'s column as pricing does, and says free in Urdu', fun
     expect($ur)->toContain('<th scope="col">'.oldNameNow('کالز کے دوران لائیو اسسٹ').'</th>')
         ->and($free[1])->toContain('<td>مفت</td>');
 });
+
+it('shows the classic Library\'s failed uploads in the warning tone, not the accent', function () {
+    $theme = (string) file_get_contents(resource_path('css/filament/admin/theme.css'));
+
+    expect($theme)->toContain(".el-waiting-chip.el-failed-chip {\n    margin-top: var(--space-2);\n    background-color: var(--warning-soft);\n    color: var(--warning);\n}")
+        ->toContain(".el-failed-chip .el-waiting-chip-action {\n    color: var(--warning);\n}");
+    // The warning's ground, light and dark, is the settings' (a meter near its limit), which the theme loads first.
+    $settings = (string) file_get_contents(resource_path('css/filament/admin/settings.css'));
+    expect($theme)->toContain("@import './settings.css';")->not->toContain('--warning-soft:')
+        ->and($settings)->toMatch('/:root \{[^}]*--warning-soft: #fff7e0;/')->toMatch('/\.dark \{[^}]*--warning-soft: #302008;/');
+    // FailedUploadsTest: the chip carries both classes.
+});
+
+it('gives the Urdu sign-in room under the logo and a taller Continue, for Nastaliq\'s height', function () {
+    $theme = (string) file_get_contents(resource_path('css/filament/admin/theme.css'));
+    expect($theme)->toContain("html[lang='ur'] .fi-simple-main .fi-logo {\n    margin-bottom: var(--space-6);\n}")
+        ->toContain("html[lang='ur'] .fi-simple-main .fi-simple-header-heading {\n    line-height: 44px;\n}")
+        ->toContain("html[lang='ur'] .fi-simple-main .fi-simple-header-subheading {\n    line-height: 28px;\n}")
+        ->toContain("html[lang='ur'] .fi-simple-main .fi-btn {\n    min-height: 48px;\n}");
+
+    $page = (string) $this->get('/app/login?lang=ur')->assertOk()->getContent();
+    expect($page)->toContain('lang="ur"')->toContain('fi-logo');
+});

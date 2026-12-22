@@ -44,10 +44,11 @@ class Activity extends Page
     public const NEEDS_ACTION = ['transcript_failed', 'upload_failed', 'budget_reached', 'missed_recording'];
 
     /**
-     * Kinds whose line ends with its point, so on a phone it wraps rather than cut it off: why a recording was missed,
-     * why a transcript failed, and how much of a person's Call Assistant budget is used.
+     * Kinds whose line ends with its point, so it wraps to a second line rather than cut it off: why a recording was
+     * missed, why a transcript failed, what happens to a failed upload or once the month's limit is reached (every red
+     * item), and how much of a person's Call Assistant budget is used.
      */
-    public const LINE_WRAPS = ['missed_recording', 'transcript_failed', 'assist_budget'];
+    public const LINE_WRAPS = ['missed_recording', 'transcript_failed', 'upload_failed', 'budget_reached', 'assist_budget'];
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBell;
 
