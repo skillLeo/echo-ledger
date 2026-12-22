@@ -2765,6 +2765,8 @@
   "Meeting window · :app": "میٹنگ ونڈو · :app",
   "Files to change": "بدلنے والی فائلیں",
   "(new)": "(نئی)",
+  "screen_help_context.file_new": "نئی",
+  "screen_help_context.file_changed": "بدلی ہوئی",
   "Apply to my project": "میرے پروجیکٹ میں لگائیں",
   "Say": "کہیں",
   "Code": "کوڈ",

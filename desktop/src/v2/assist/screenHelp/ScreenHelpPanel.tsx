@@ -11,7 +11,7 @@ import { lineDir, t, tc } from "../../../i18n";
 import { formatTime } from "../../../lib/format";
 import { LucideFolderInputIcon } from "../../../components/Icons";
 import { Button, Icon, Icons, Segmented } from "../../components";
-import { screenCode } from "../hintCodes";
+import { SCREEN_CODES, screenCode } from "../hintCodes";
 import { ScreenHelpSheet } from "./ScreenHelpSheet";
 import {
   CONFIRM_LINE, HELP_KEYS_TAKEN, ONE_LINE, QUICK_LOOK, SECRET_QUESTION, UNREAD_QUESTION, blockTitle, changeWords, changesData, codeLines, copyAllText, keyWordParts,
@@ -82,6 +82,11 @@ function Say({ text, small = false }: { text: string; small?: boolean }) {
       {keyWordParts(text).map((p, i) => (p.key ? <mark key={i} className="el-sh__key">{p.text}</mark> : <span key={i}>{p.text}</span>))}
     </p>
   );
+}
+
+/** See plans, in an upgrade or limit line: a link to the plans, never mistaken for the line's words. */
+function PlansLink({ onPlans }: { onPlans: () => void }) {
+  return <Button size="sm" variant="quiet" className="el-sh__plans" onClick={onPlans}>{t("See plans")}</Button>;
 }
 
 /**
@@ -222,7 +227,7 @@ function AnswerView({ answer, state, checks, confirming, actions, onAgain, worki
             <h3 className="el-caption">{t("The change")}</h3>
             {answer.plan.length > 0 && (
               <ul className="el-sh__plan" aria-label={t("Files to change")}>
-                {answer.plan.map((f) => <li key={f.file}><span dir="ltr">{f.file}</span> <span className="el-caption"><bdi dir="ltr">{changeWords(f.change, t)}</bdi></span></li>)}
+                {answer.plan.map((f) => <li key={f.file}><span dir="ltr">{f.file}</span> <span className="el-caption"><bdi>{changeWords(f.change, t)}</bdi></span></li>)}
               </ul>
             )}
             {answer.code.map((block, i) => <CodeBox key={i} block={block} onCopy={actions.onCopy} />)}
@@ -271,7 +276,7 @@ function LookedLine({ state, actions }: { state: ScreenHelpState; actions: Scree
           </button>
         )}
         <span className="el-caption el-sh__looked-words">
-          <bdi>{words}</bdi> · <bdi dir="auto">{formatTime(new Date(looked.at_ms))}</bdi>{!looked.kept && <> · {t("Not kept")}</>}
+          <bdi>{words}</bdi> · <bdi dir="auto">{formatTime(new Date(looked.at_ms))}</bdi>{!looked.kept && <> · <span className="el-sh__nowrap">{t("Not kept")}</span></>}
         </span>
         {/* Keep's place at the row's end: Keep, busy while the recording stores it, then Kept in its place. Look closer
             stays last, greyed while a look runs, so a second click never lands on something else. */}
@@ -323,7 +328,7 @@ function Folder({ state, locked, hits, actions }: { state: ScreenHelpState; lock
     return (
       <p className="el-sh__upgrade">
         <span>{t("Connect project folder comes with :plan.", { plan: locked.plan })}</span>
-        <Button size="sm" variant="quiet" onClick={actions.onPlans}>{t("See plans")}</Button>
+        <PlansLink onPlans={actions.onPlans} />
       </p>
     );
   }
@@ -399,7 +404,7 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
       <section className="el-sh" aria-label={t("Screen help")}>
         <p className="el-sh__upgrade">
           <span>{notInPlan.plan ? t("Screen help comes with :plan.", { plan: notInPlan.plan }) : t("Screen help isn't in your plan.")}</span>
-          <Button size="sm" variant="quiet" onClick={actions.onPlans}>{t("See plans")}</Button>
+          <PlansLink onPlans={actions.onPlans} />
         </p>
       </section>
     );
@@ -423,24 +428,35 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
   };
   const featureName = name ?? t("Call Assistant");
   const oneLine = t(ONE_LINE, { name: featureName });
-  const errorLine = error && !error.hide ? t(error.line) : null;
+  // The month's screen looks used up: said once, in the caption's colour (a limit, not an error); with a window picked
+  // (a look would use one), See plans takes Look at screen's place. Questions without the screen still go.
+  const usedUp = state.looks_left === 0 || answers.error?.code === "screen_help_limit";
+  const plansInstead = usedUp && !!state.window;
+  const limitLine = usedUp ? t(SCREEN_CODES.screen_help_limit.line) : null;
+  const errorLine = error && !error.hide && answers.error?.code !== "screen_help_limit" ? t(error.line) : null;
   // A new look: the line to say until its own answer's first words come.
   const lookingNow = running?.kind === "look" && (latest?.suggestion_id ?? null) === running.before;
-  const shownLabel = state.busy ? t("Looking") : state.window ? t("Look at screen") : t("Ask");
+  const shownLabel = plansInstead ? t("See plans") : state.busy ? t("Looking") : state.window ? t("Look at screen") : t("Ask");
+  const rowShown = !hidden && state.permission;
+  // The shortcut is shown once: beside the button, else in the line that asks for a look.
+  const keysShown = rowShown && !!state.hotkey && !plansInstead;
+  // One teal button at a time in the panel: while it asks about a secret, Don't send is the one.
+  const lookVariant = plansInstead || (state.secret_pending && !state.busy) ? "secondary" : "primary";
   return (
     <section className="el-sh" aria-label={t("Screen help")}>
-      {!hidden && state.permission && (
+      {rowShown && (
         <div className="el-sh__row">
-          <Button size="sm" variant="primary" className={`el-sh__look${state.nudge && !state.busy ? " el-sh__look--nudge" : ""}`} loading={state.busy}
-            disabled={state.busy} onClick={() => look()} title={state.hotkey ? `${oneLine} (${state.hotkey})` : oneLine}>
+          <Button size="sm" variant={lookVariant} className={`el-sh__look${state.nudge && !state.busy && !plansInstead ? " el-sh__look--nudge" : ""}`}
+            loading={state.busy && !plansInstead} disabled={state.busy && !plansInstead} onClick={() => (plansInstead ? actions.onPlans() : look())}
+            title={plansInstead ? undefined : oneLine}>
             {/* Every label it can show, in one place: it keeps the width of the widest, so it never moves under the pointer. */}
             <span className="el-sh__look-label">
-              {[t("Look at screen"), t("Ask"), t("Looking")].map((words) => (
+              {[t("Look at screen"), t("Ask"), t("Looking"), t("See plans")].map((words) => (
                 <span key={words} aria-hidden={words === shownLabel ? undefined : true} data-shown={words === shownLabel || undefined}>{words}</span>
               ))}
             </span>
           </Button>
-          {state.hotkey && <kbd className="el-sh__key-hint" dir="ltr">{state.hotkey}</kbd>}
+          {keysShown && <kbd className="el-sh__key-hint" dir="ltr">{state.hotkey}</kbd>}
           <span className="el-caption el-sh__looks">
             {state.window ? (
               <>
@@ -474,22 +490,29 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
       )}
       {state.nudge && !state.busy && (
         <p className="el-caption" role="status">
-          {state.hotkey ? t("They asked about the screen. Press Look at screen (:keys).", { keys: state.hotkey }) : t("They asked about the screen. Press Look at screen.")}
+          {state.hotkey && !keysShown ? t("They asked about the screen. Press Look at screen (:keys).", { keys: state.hotkey }) : t("They asked about the screen. Press Look at screen.")}
         </p>
       )}
+      {/* The safe answer is the main one: Don't send is the teal button, last as in every dialog; Send anyway is plain. */}
       {state.secret_pending && !state.busy && (
         <div className="el-assist__note el-sh__apply" role="alert">
           <span>{t(state.unread ? UNREAD_QUESTION : SECRET_QUESTION)}</span>
-          <Button size="sm" variant="primary" onClick={actions.onSendAnyway}>{t("Send anyway")}</Button>
-          <Button size="sm" variant="quiet" onClick={actions.onDropLook}>{t("Don't send")}</Button>
+          <Button size="sm" variant="secondary" onClick={actions.onSendAnyway}>{t("Send anyway")}</Button>
+          <Button size="sm" variant="primary" onClick={actions.onDropLook}>{t("Don't send")}</Button>
         </div>
       )}
       {state.help_keys_taken && <p className="el-caption" role="status">{t(HELP_KEYS_TAKEN)}</p>}
       {state.notice && <p className="el-caption" role="status" dir={lineDir(state.notice)}>{t(state.notice)}</p>}
+      {limitLine && (
+        <p className="el-caption el-sh__upgrade" role="status" dir={lineDir(limitLine)}>
+          <span>{limitLine}</span>
+          {!plansInstead && <PlansLink onPlans={actions.onPlans} />}
+        </p>
+      )}
       {errorLine && (
         <p className="el-field__error el-sh__upgrade" role="alert" dir={lineDir(errorLine)}>
           <span>{errorLine}</span>
-          {error?.plans && <Button size="sm" variant="quiet" onClick={actions.onPlans}>{t("See plans")}</Button>}
+          {error?.plans && <PlansLink onPlans={actions.onPlans} />}
         </p>
       )}
       {!hidden && (
@@ -499,8 +522,7 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
             placeholder={state.window ? t("Ask about this window (optional)") : t("Ask for code, SQL or logic")} />
         </form>
       )}
-      {state.looks_left != null && <p className="el-caption" role="status">{tc(":count screen look left|:count screen looks left", state.looks_left)}</p>}
-      {!latest && !state.looked && !state.busy && !hidden && <p className="el-caption el-sh__one-line">{oneLine}</p>}
+      {state.looks_left != null && !usedUp && <p className="el-caption" role="status">{tc(":count screen look left|:count screen looks left", state.looks_left)}</p>}
       <LookedLine state={state} actions={actions} />
       {lookingNow ? (
         <div aria-live="polite"><Say text={QUICK_LOOK} /></div>

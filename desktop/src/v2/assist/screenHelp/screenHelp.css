@@ -14,6 +14,8 @@
 /* Look at screen keeps its place (first in the row) and its width: its labels share one cell, the one shown visible, so
    Looking never makes it narrower. What it looks at follows, Change a quiet link-like button. */
 .el-sh__look { flex: none; }
+/* Looking: greyed, and still a button's outline where it stands (the card's ground is the disabled fill in dark). */
+.el-sh__look:disabled { border-color: var(--el-role-border-strong); }
 .el-sh__look-label { display: inline-grid; }
 .el-sh__look-label > * { grid-area: 1 / 1; text-align: center; }
 .el-sh__look-label > :not([data-shown]) { visibility: hidden; }
@@ -32,11 +34,16 @@
 /* The first-time sheet on the card: a titled panel, its three lines, Not now and Turn on at its end. */
 .el-sh__sheet { display: flex; flex-direction: column; gap: var(--el-space-8); padding: var(--el-space-12); border-radius: var(--el-radius-md); background: var(--el-role-bg-subtle); }
 .el-sh__sheet-title { margin: 0; font-size: var(--el-text-body-size); line-height: var(--el-text-body-line); font-weight: var(--el-text-body-strong-weight); }
-.el-sh__sheet-lines { margin: 0; padding-inline-start: var(--el-space-20); display: flex; flex-direction: column; gap: var(--el-space-4); }
+/* Its lines start where its title starts: no list indent, no bullets. */
+.el-sh__sheet-lines { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--el-space-4); }
 .el-sh__sheet-actions { display: flex; justify-content: flex-end; gap: var(--el-space-8); }
 /* The last look: a small picture (larger on a press), what and when, Keep and Look closer. */
 .el-sh__looked-block { display: flex; flex-direction: column; gap: var(--el-space-8); }
 .el-sh__looked-words { flex: 1 1 0; min-inline-size: 0; }
+/* "Not kept" never breaks across two lines. */
+.el-sh__nowrap { white-space: nowrap; }
+/* Look closer while a look runs: greyed, and still seen on the dark card. */
+.el-sh__looked .el-button:disabled { color: var(--el-role-text-secondary); }
 /* Kept, in Keep's place. */
 .el-sh__kept { flex: none; display: inline-flex; align-items: center; gap: var(--el-space-4); color: var(--el-role-text-secondary); }
 .el-sh__thumb { flex: none; padding: 0; border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-sm); background: none; cursor: zoom-in; overflow: hidden; display: inline-flex; }
@@ -45,6 +52,9 @@
 .el-sh__thumb:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-space-2); }
 .el-sh__picture { display: block; max-inline-size: 100%; border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-sm); }
 .el-sh__upgrade { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); margin: 0; }
+/* See plans in a line: a link (the accent's text colour, underlined), never read as the line's own words. */
+.el-button.el-sh__plans { padding-inline: var(--el-space-4); color: var(--el-role-accent-text); text-decoration: underline; text-underline-offset: var(--el-space-2); }
+.el-button.el-sh__plans:hover:not(:disabled) { background: transparent; text-decoration-thickness: var(--el-border-strong); }
 .el-sh__ask { margin: 0; }
 .el-sh__ask > input { inline-size: 100%; }
 
@@ -88,6 +98,14 @@
 }
 /* An answer's code: its first lines, then Show all shows every line (the panel scrolls, never the block). */
 .el-sh__code--nowrap { white-space: pre; overflow-wrap: normal; overflow-x: auto; max-block-size: none; }
+/* A code line longer than the block: its scrollbar always shows (never only while scrolling), so the cut edge says the
+   line goes on. A styled scrollbar is drawn always, in both webviews (WebKit on macOS, Chromium on Windows); a
+   standard scrollbar-width or scrollbar-color (the app sets both on every element) would give it back to the system,
+   which hides it until a scroll, so the block sets both back to auto. */
+.el-sh__code { scrollbar-width: auto; scrollbar-color: auto; }
+.el-sh__code::-webkit-scrollbar { height: var(--el-space-8); width: var(--el-space-8); }
+.el-sh__code::-webkit-scrollbar-thumb { background: var(--el-role-border-strong); border-radius: var(--el-radius-sm); border: var(--el-space-2) solid transparent; background-clip: padding-box; }
+.el-sh__code::-webkit-scrollbar-track, .el-sh__code::-webkit-scrollbar-corner { background: transparent; }
 .el-sh__more { margin-inline: var(--el-space-4); align-self: flex-start; }
 /* Check it before running it: grey, and amber (with its words, never the colour alone) for code that changes data. */
 .el-sh__check { margin: 0; padding: var(--el-space-4) var(--el-space-8); color: var(--el-role-text-secondary); border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }

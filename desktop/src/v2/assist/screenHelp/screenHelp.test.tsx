@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { resetLanguageForTests, setLanguage } from "../../../i18n";
+import { resetLanguageForTests, setLanguage, t } from "../../../i18n";
 import { formatTime } from "../../../lib/format";
 import { SCREEN_CODES, screenCode } from "../hintCodes";
 import { ScreenHelpSheet } from "./ScreenHelpSheet";
@@ -225,8 +225,8 @@ describe("what the card keeps of screen help", () => {
   });
 
   it("names each file of a plan and each code block plainly", () => {
-    const t = (k: string) => k;
-    expect([changeWords("new", t), changeWords("edit", t), changeWords("+2 lines", t), changeWords("+1 line", t)]).toEqual(["(new)", "(edit)", "+2", "+1"]);
+    // Words beside each file, never a bare "+1": New, or Changed however many lines.
+    expect([changeWords("new", t), changeWords("edit", t), changeWords("+2 lines", t), changeWords("+1 line", t), changeWords("moved", t)]).toEqual(["New", "Changed", "Changed", "Changed", "moved"]);
     expect(blockTitle(EXPLAIN.code[0])).toBe("app/Http/Controllers/OrderController.php");
     expect(blockTitle({ language: "sql", code: "", file_hint: null, note: null })).toBe("sql");
   });
@@ -246,6 +246,9 @@ describe("the screen help panel", () => {
     const sheet = screen.getByRole("group", { name: "Turn on screen help?" });
     expect(within(sheet).getAllByRole("listitem").map((l) => l.textContent)).toEqual([...SHEET_LINES]);
     expect(sheet.textContent).not.toMatch(/interview|rules|allow AI/i);
+    // Its lines start where its title starts: no list indent.
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "screenHelp.css"), "utf8");
+    expect(css).toContain(".el-sh__sheet-lines { margin: 0; padding: 0; list-style: none;");
     fireEvent.click(within(sheet).getByRole("button", { name: "Turn on" }));
     expect(a.onSheetDone).toHaveBeenCalledWith(true);
     fireEvent.click(within(sheet).getByRole("button", { name: "Not now" }));
@@ -265,10 +268,13 @@ describe("the screen help panel", () => {
     const a = panel();
     expect(screen.queryByText("Screen help on")).toBeNull();
     const look = screen.getByRole("button", { name: "Look at screen" });
-    expect(look).toHaveAttribute("title", `${ONE_LINE.replace(":name", "Call Assistant")} (⌃⌥⌘L)`);
-    expect(screen.getByText("⌃⌥⌘L")).toBeInTheDocument();
+    // The shortcut once, beside the button; what it does in the button's tip, never as a standing line (D9: that line
+    // is the turn-on sheet's).
+    expect(look).toHaveAttribute("title", ONE_LINE.replace(":name", "Call Assistant"));
+    expect(screen.getAllByText("⌃⌥⌘L", { exact: false })).toHaveLength(1);
     expect(document.querySelector(".el-sh__looks")).toHaveTextContent("Looks at: Visual Studio Code · Change");
-    expect(screen.getByText(ONE_LINE.replace(":name", "Call Assistant"))).toBeInTheDocument();
+    expect(screen.queryByText(ONE_LINE.replace(":name", "Call Assistant"))).toBeNull();
+    expect(document.querySelector(".el-sh__one-line")).toBeNull();
     fireEvent.change(screen.getByLabelText("Ask about this window"), { target: { value: "What does index return?" } });
     fireEvent.click(look);
     expect(a.onLook).toHaveBeenCalledWith("What does index return?");
@@ -309,13 +315,32 @@ describe("the screen help panel", () => {
   it("each error says its code's line; a limit or a plan's refusal offers See plans; can't-look codes take the row away", () => {
     const error = (code: string) => ({ list: [EXPLAIN], error: { code, message: "the core's sentence" } });
     let a = panel({ answers: error("screen_help_limit") });
-    expect(screen.getByRole("alert")).toHaveTextContent("You've used this month's screen looks.");
-    fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "See plans" }));
-    expect(a.onPlans).toHaveBeenCalled();
+    // The month's looks used up: a limit, not an error. The line in the caption's colour, and See plans in Look at
+    // screen's place (a look can't go).
+    const limit = screen.getByText("You've used this month's screen looks.").closest("p")!;
+    expect(limit).toHaveClass("el-caption");
+    expect(limit).not.toHaveClass("el-field__error");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Look at screen" })).toBeNull();
+    const plans = screen.getByRole("button", { name: "See plans" });
+    expect(plans).toHaveClass("el-sh__look", "el-button--secondary");
+    fireEvent.click(plans);
+    expect(a.onPlans).toHaveBeenCalledTimes(1);
+    expect(a.onLook).not.toHaveBeenCalled();
+    expect(screen.queryByText("⌃⌥⌘L")).toBeNull();
+    cleanup();
+    // Known from the looks left too, after an answer cleared the error; with no window, questions still go (Ask) and
+    // See plans is in the line.
+    a = panel({ state: { ...ON, window: null, looks_left: 0 } });
+    expect(screen.getByRole("button", { name: "Ask" })).toBeInTheDocument();
+    expect(screen.queryByText("0 screen looks left")).toBeNull();
+    fireEvent.click(within(screen.getByText("You've used this month's screen looks.").closest("p")!).getByRole("button", { name: "See plans" }));
+    expect(a.onPlans).toHaveBeenCalledTimes(1);
     cleanup();
     panel({ answers: error("deeper_locked") });
     expect(screen.getByRole("alert")).toHaveTextContent("Go deeper on the screen isn't in your plan.");
-    expect(within(screen.getByRole("alert")).getByRole("button", { name: "See plans" })).toBeInTheDocument();
+    // See plans in a line reads as a link.
+    expect(within(screen.getByRole("alert")).getByRole("button", { name: "See plans" })).toHaveClass("el-sh__plans");
     cleanup();
     panel({ answers: error("deeper_used_up") });
     expect(screen.getByRole("alert")).toHaveTextContent("Go deeper is used up for now. Plain looks still work.");
@@ -387,7 +412,7 @@ describe("the screen help panel", () => {
     expect([...steps.querySelectorAll("h3")].map((h) => h.textContent)).toEqual(["Where it goes", "The change"]);
     expect(screen.getByRole("heading", { name: "What to say" }).closest("ol")).toBeNull();
     expect(steps).toHaveTextContent("In app/Http/Controllers/UserController.php, in the store method.");
-    expect(within(screen.getByRole("list", { name: "Files to change" })).getAllByRole("listitem").map((l) => l.textContent)).toEqual(["app/Http/Controllers/UserController.php +2", "database/migrations/add_phone.php (new)"]);
+    expect(within(screen.getByRole("list", { name: "Files to change" })).getAllByRole("listitem").map((l) => l.textContent)).toEqual(["app/Http/Controllers/UserController.php Changed", "database/migrations/add_phone.php New"]);
     expect(document.querySelectorAll("pre.el-sh__code")).toHaveLength(2);
     expect(screen.getByText("Connect your project folder to add the new files.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Apply to my project" })).toBeNull();
@@ -401,7 +426,9 @@ describe("the screen help panel", () => {
 
   it("they asked about the screen: a soft highlight on Look at screen and a line; nothing is sent by itself", () => {
     const a = panel({ state: { ...ON, nudge: true } });
-    expect(screen.getByText("They asked about the screen. Press Look at screen (⌃⌥⌘L).")).toBeInTheDocument();
+    // The shortcut is beside the button: the line doesn't say it again.
+    expect(screen.getByText("They asked about the screen. Press Look at screen.")).toBeInTheDocument();
+    expect(screen.getAllByText("⌃⌥⌘L", { exact: false })).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Look at screen" })).toHaveClass("el-sh__look--nudge");
     expect(a.onLook).not.toHaveBeenCalled();
     cleanup();
@@ -425,6 +452,8 @@ describe("the screen help panel", () => {
     const a = panel({ state: { ...ON, window: ZOOM, looked }, answers: answered(EXPLAIN) });
     const line = document.querySelector(".el-sh__looked")!;
     expect(line).toHaveTextContent(`Looked at: Zoom meeting window · ${formatTime(new Date(at))} · Not kept`);
+    // "Not kept" is never broken across two lines.
+    expect(screen.getByText("Not kept")).toHaveClass("el-sh__nowrap");
     fireEvent.click(within(line as HTMLElement).getByRole("button", { name: "Keep" }));
     expect(a.onKeep).toHaveBeenCalled();
     fireEvent.click(within(line as HTMLElement).getByRole("button", { name: "Look closer" }));
@@ -457,6 +486,10 @@ describe("the screen help panel", () => {
     fireEvent.click(keep);
     expect(a.onKeep).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Look closer" })).toBeDisabled();
+    // Greyed, still seen in dark: the secondary text colour, never the disabled one.
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "screenHelp.css"), "utf8");
+    expect(css).toContain(".el-sh__looked .el-button:disabled { color: var(--el-role-text-secondary); }");
+    expect(css).toContain(".el-sh__nowrap { white-space: nowrap; }");
     expect(document.querySelector(".el-sh__looked")).toHaveTextContent("Not kept");
     // Stored: Kept in Keep's place.
     a.view.rerender(<ScreenHelpPanel {...a.props} state={{ ...ON, window: ZOOM, looked: { ...looked, keep: false, kept: true } }} />);
@@ -469,11 +502,15 @@ describe("the screen help panel", () => {
     const a = panel();
     const button = screen.getByRole("button", { name: "Look at screen" });
     const labels = () => [...button.querySelectorAll(".el-sh__look-label > span")].map((s) => [s.textContent, s.getAttribute("aria-hidden"), s.hasAttribute("data-shown")]);
-    expect(labels()).toEqual([["Look at screen", null, true], ["Ask", "true", false], ["Looking", "true", false]]);
+    expect(labels()).toEqual([["Look at screen", null, true], ["Ask", "true", false], ["Looking", "true", false], ["See plans", "true", false]]);
     a.view.rerender(<ScreenHelpPanel {...a.props} state={{ ...ON, busy: true }} />);
     const busy = screen.getByRole("button", { name: "Looking" });
     expect(busy).toBe(button);
-    expect(labels()).toEqual([["Look at screen", "true", false], ["Ask", "true", false], ["Looking", null, true]]);
+    expect(labels()).toEqual([["Look at screen", "true", false], ["Ask", "true", false], ["Looking", null, true], ["See plans", "true", false]]);
+    // The month's looks used up: See plans in the same button, the same width.
+    a.view.rerender(<ScreenHelpPanel {...a.props} state={{ ...ON, looks_left: 0 }} />);
+    expect(screen.getByRole("button", { name: "See plans" })).toBe(button);
+    expect(labels()).toEqual([["Look at screen", "true", false], ["Ask", "true", false], ["Looking", "true", false], ["See plans", null, true]]);
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "screenHelp.css"), "utf8");
     expect(css).toContain(".el-sh__look-label > * { grid-area: 1 / 1;");
     expect(css).toContain(".el-sh__look-label > :not([data-shown]) { visibility: hidden; }");
@@ -490,9 +527,13 @@ describe("the screen help panel", () => {
     expect(screen.getByText("sql")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Show all (20 lines)" }));
     expect(document.querySelector("pre.el-sh__code")!.textContent!.split("\n")).toHaveLength(20);
-    // Every line shows, none cut off in a box of its own (the panel scrolls).
+    // Every line shows, none cut off in a box of its own (the panel scrolls); a long line's scrollbar always shows.
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "screenHelp.css"), "utf8");
     expect(css).toMatch(/\.el-sh__code--nowrap \{[^}]*max-block-size: none;/);
+    expect(css).toContain(".el-sh__code::-webkit-scrollbar { height: var(--el-space-8);");
+    expect(css).toContain(".el-sh__code::-webkit-scrollbar-thumb { background: var(--el-role-border-strong);");
+    expect(css).not.toMatch(/\.el-sh__code \{[^}]*scrollbar-(width|color): (?!auto)/);
+    expect(css).toContain(".el-sh__code { scrollbar-width: auto; scrollbar-color: auto; }");
     fireEvent.click(within(document.querySelector(".el-sh__file") as HTMLElement).getByRole("button", { name: "Copy" }));
     expect(a.onCopy).toHaveBeenCalledWith(long);
   });
@@ -562,6 +603,11 @@ describe("the screen help panel", () => {
   it("a screen that seems to show a secret: the question, Send anyway and Don't send", () => {
     const a = panel({ state: { ...ON, secret_pending: true } });
     expect(screen.getByRole("alert")).toHaveTextContent(SECRET_QUESTION);
+    // The safe answer is the main one, and the only teal button in the panel.
+    expect(screen.getByRole("button", { name: "Don't send" })).toHaveClass("el-button--primary");
+    expect(screen.getByRole("button", { name: "Send anyway" })).toHaveClass("el-button--secondary");
+    expect(screen.getByRole("button", { name: "Look at screen" })).not.toHaveClass("el-button--primary");
+    expect(document.querySelectorAll(".el-sh .el-button--primary")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Send anyway" }));
     expect(a.onSendAnyway).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Don't send" }));
