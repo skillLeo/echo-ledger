@@ -1,6 +1,6 @@
-# Live Assist contract — revision 1.10.1 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22)
+# Live Assist contract — revision 1.10.2 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22)
 
-1.10.1 (Get ready, built on 1.10.0): words spoken into a box. `POST /api/assist/preps/{id}/voice-words` multipart
+1.10.2 (Get ready, built on 1.10.1): words spoken into a box. `POST /api/assist/preps/{id}/voice-words` multipart
 `{audio}` → `200 {"text"}`: heard as a voice note is, with its refusals and one of the person's `voice_notes_month`,
 but nothing is added to the prep (no bubble, none of its `voice_notes`, no `stale` preparation) and nothing is kept.
 The apps show its microphone only when the prep's `limits.voice_words` is `true` (also in `GET /api/me/entitlements`
@@ -8,6 +8,16 @@ as `limits.prep.voice_words`, beside `call_assistant.server_features: ["prep_voi
 `voice_notes_added`. `GET /api/assist/preps` with no `status` lists only what is coming up and has something in it,
 armed first, then scheduled soonest first, then drafts last changed first; empty drafts are never listed, so they
 never push a prep out of the 200. See "Get ready". Additions only, but for the list's rows and order.
+
+1.10.1 (V23-21, the plan rules on the relay; built on 1.10.0): the relay token gains `budget.light_at_cents`, the
+month's Light line (see "Relay token"). Past it the relay runs the card's Go deeper and screen help's on Light, quietly,
+and sends `notice budget_light` once; a session that starts past the line gets it right after `ready` (whose mode is
+`fast` already), with no `mode_changed`. A plan with no Go deeper (Free): Go deeper answers `upgrade_hint`
+(`tier_locked`); an app that declares `context_update.settings.app_features: ["upgrade_hint"]` then starts nothing, an
+older app still gets its Light answer. Screen help's Go deeper on Free: `upgrade_hint`, then `error tier_locked`. HTTP
+mode switches at the same point (1.10.0) and has no Light answer for older apps. `ready.rewrites` lists `deeper` only
+when the plan has Go deeper and the session isn't Practice. Deploy the relay before the apps that declare
+`upgrade_hint`. Additions only.
 
 1.10.0: routes, not modes (the relay since V23-06, HTTP mode and the server's route catalog since V23-07). Every live
 answer and rewrite runs on the answer route (Claude Haiku 5.5, `openai/gpt-oss-120b` its fallback) whatever the mode,
@@ -278,7 +288,8 @@ Each usage kind draws from one budget (config/assist.php `budgets`; a test keeps
 | The session's (live or Practice, as before) | `report`, `ask` |
 
 Voice notes for Get ready count against the plan's transcription minutes. At 90% of a month's money the relay steps
-deep jobs down to Light and the app gets the code `budget_light` (the apps hold the sentence).
+deep jobs down to Light and the app gets the code `budget_light` (the apps hold the sentence): the line is the relay
+token's `budget.light_at_cents`, from `assist.light_from` (see "Relay token").
 
 ### Worst case per person (estimates)
 
@@ -312,13 +323,13 @@ Errors added by Live Assist:
 
 ### Preps
 - `GET /api/assist/preps?status=` · `POST /api/assist/preps`. The list (at most 200, never an item's text):
-  - Since 1.10.1, with no `status`, what is coming up: armed preps still waiting, scheduled ones, and drafts with
+  - Since 1.10.2, with no `status`, what is coming up: armed preps still waiting, scheduled ones, and drafts with
     something in them (a bubble, a project file, a preparation or a field typed). Armed first, then scheduled, each
     soonest `scheduled_at` first (one with no time after those with one), then drafts with the latest `updated_at`
     first. Done and cancelled preps and empty drafts are left out.
   - With a `status`, that status's preps: `draft` (never an empty one), `scheduled` and `armed` (one past its wait
     is `cancelled`) in the same order; `done` and `cancelled` with the latest `scheduled_at`, then `created_at`, first.
-  - Before 1.10.1 the list had every prep, latest `scheduled_at` first, and the 200 were counted before a `status`
+  - Before 1.10.2 the list had every prep, latest `scheduled_at` first, and the 200 were counted before a `status`
     was applied.
 - `GET /api/assist/preps/{id}`
 - `PATCH /api/assist/preps/{id}`
@@ -360,7 +371,7 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
               "default_tier": "standard", "voice_words": true},
    "voice_notes_added": 2, "created_at": "…", "updated_at": "…"}
   ```
-  Since 1.10.1: `voice_notes_added` is how many of `limits.voice_notes` this prep has used (deleting a note gives none
+  Since 1.10.2: `voice_notes_added` is how many of `limits.voice_notes` this prep has used (deleting a note gives none
   back), `updated_at` when the prep or one of its bubbles last changed, and `limits.voice_words` whether the server
   takes words spoken into a box (below; absent from an older server, which the apps read as `false`).
   Item `text`, `prep.result` and `prep.pack` are on the single read (and an item's own answers) only, never in lists.
@@ -396,7 +407,7 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   atomically, after the note is decoded and just before the engine is asked; deleting a note or a prep gives none back.
   `422 voice_type_not_supported`, `422 voice_too_long`, `422 voice_unreadable`, `403 limit_reached` (`voice_notes`,
   `voice_notes_month`), `403 budget_exceeded` (the plan's minutes), `503 voice_not_set_up`.
-- `POST /api/assist/preps/{id}/voice-words` multipart `{audio}` (since 1.10.1, when `limits.voice_words` is `true`)
+- `POST /api/assist/preps/{id}/voice-words` multipart `{audio}` (since 1.10.2, when `limits.voice_words` is `true`)
   → `200 {"text": "…"}`: words spoken into a box, for the person to read and change before sending them as a bubble
   (`POST …/items`). The audio is heard as a voice note's is (the same types, at most 3 minutes, the same engine) and
   deleted when the request ends; the words are not kept, and nothing is added to the prep: no bubble, none of its
@@ -439,7 +450,7 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
 - Retention: a prep, its bubbles, their originals and its preparation are deleted 180 days after its meeting (after its
   last change without one) unless `keep`; `DELETE /api/assist/preps/{id}` deletes the bubbles and originals at once.
 - The same `limits` are in `GET /api/me/entitlements` as `limits.prep`; the apps read them from there or the prep.
-  Since 1.10.1 the entitlements' `call_assistant.server_features` lists what this server's Get ready does beyond
+  Since 1.10.2 the entitlements' `call_assistant.server_features` lists what this server's Get ready does beyond
   1.9.0-t, whatever the plan: `prep_voice_words` (`…/voice-words`).
 
 ### Sessions
@@ -596,6 +607,9 @@ Since CA-A10 `screen_looks_left`; since 1.9.0-v the plan claims (services/assist
 Go deeper units left, a number such as 28.5) and `grace_left_secs` (the month's grace left after the live minutes; 0
 once used, and always 0 in Practice: then the relay answers no more past the minutes and captions go on). The super
 admin's token has every tier and feature, a large `screen_looks_left`, and no `deeper_left` or `grace_left_secs`.
+Since 1.10.1 `budget.light_at_cents`: the month's Light line in US cents left (config/assist.php `light_from`, 0.9, of
+the live budget spent), at or below which the relay runs the deep jobs on Light and sends `budget_light`; HTTP mode
+switches at the same point (1.10.0). None in Practice, on a plan with no tier above Light (Free), or for the super admin.
 
 ## WebSocket (relay)
 

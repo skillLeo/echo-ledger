@@ -99,7 +99,7 @@ describe('GET /api/me/entitlements', function () {
                 'go_deeper' => ['limit' => 0, 'used' => 0, 'resets_at' => now('UTC')->startOfMonth()->addMonthNoOverflow()->toAtomString()],
                 'get_ready' => ['limit' => 3, 'used' => 0, 'resets_at' => now('UTC')->startOfMonth()->addMonthNoOverflow()->toAtomString()],
             ])
-            // Since V23-15: Call Assistant's tiers and features, as the relay token has them; since 1.10.1 what the
+            // Since V23-15: Call Assistant's tiers and features, as the relay token has them; since 1.10.2 what the
             // server's Get ready does beyond 1.9.0-t.
             ->and($body['call_assistant'])->toBe(['tiers' => ['light'], 'features' => ['screen_help'], 'trial' => false, 'view_as' => null,
                 'server_features' => ['prep_voice_words']])

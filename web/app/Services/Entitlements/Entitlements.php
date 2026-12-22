@@ -339,7 +339,7 @@ final class Entitlements
                 'features' => app(AssistPlans::class)->features($workspaceId, $user->id),
                 'trial' => app(AssistPlans::class)->counts($workspaceId, $user->id)['trial'],
                 'view_as' => app(AssistPlans::class)->viewAs($user->id),
-                // Since 1.10.1 (docs/API_ASSIST.md): what this server's Get ready does beyond 1.9.0-t, whatever the plan;
+                // Since 1.10.2 (docs/API_ASSIST.md): what this server's Get ready does beyond 1.9.0-t, whatever the plan;
                 // the apps offer a feature only where it is listed.
                 'server_features' => AssistPrepWork::SERVER_FEATURES,
             ],

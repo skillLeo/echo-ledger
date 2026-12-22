@@ -44,7 +44,7 @@ final class AssistPrepWork
 {
     /**
      * What this server's Get ready does beyond 1.9.0-t, as `call_assistant.server_features` in GET /api/me/entitlements:
-     * the apps offer it only where it is listed. `prep_voice_words` (since 1.10.1): POST …/voice-words.
+     * the apps offer it only where it is listed. `prep_voice_words` (since 1.10.2): POST …/voice-words.
      */
     public const SERVER_FEATURES = ['prep_voice_words'];
 

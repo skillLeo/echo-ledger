@@ -404,7 +404,7 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::post('preps/{id}/items', [AssistPrepItemController::class, 'store'])->name('api.assist.preps.items.store');
             Route::post('preps/{id}/items/file', [AssistPrepItemController::class, 'file'])->middleware('throttle:assist-prep-upload')->name('api.assist.preps.items.file');
             Route::post('preps/{id}/items/voice', [AssistPrepItemController::class, 'voice'])->middleware('throttle:assist-prep-upload')->name('api.assist.preps.items.voice');
-            // Since 1.10.1: words spoken into a box, given back and never added (docs/API_ASSIST.md "Get ready").
+            // Since 1.10.2: words spoken into a box, given back and never added (docs/API_ASSIST.md "Get ready").
             Route::post('preps/{id}/voice-words', [AssistPrepItemController::class, 'voiceWords'])->middleware('throttle:assist-prep-upload')->name('api.assist.preps.voice_words');
             Route::post('preps/{id}/items/saved', [AssistPrepItemController::class, 'saved'])->name('api.assist.preps.items.saved');
             Route::patch('preps/{id}/items/{item}', [AssistPrepItemController::class, 'update'])->name('api.assist.preps.items.update');

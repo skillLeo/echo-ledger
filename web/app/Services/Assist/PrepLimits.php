@@ -48,7 +48,7 @@ final class PrepLimits
             'item_chars' => (int) config('assist_prep.item_chars', 20000),
             'tiers' => $tiers['tiers'],
             'default_tier' => $tiers['default'],
-            // Since 1.10.1: this server takes words spoken into a box (POST …/voice-words, AssistPrepWork::
+            // Since 1.10.2: this server takes words spoken into a box (POST …/voice-words, AssistPrepWork::
             // SERVER_FEATURES' `prep_voice_words`); the apps show its microphone only when this is true. Each takes one
             // of `voice_notes_month`, never one of `voice_notes`.
             'voice_words' => true,

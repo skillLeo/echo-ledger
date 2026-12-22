@@ -29,7 +29,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 final class AssistPrepController extends Controller
 {
     /**
-     * GET /api/assist/preps?status=. Without a status (since 1.10.1): what is coming up, the preps with something in them
+     * GET /api/assist/preps?status=. Without a status (since 1.10.2): what is coming up, the preps with something in them
      * (armed ones still waiting, scheduled ones, and drafts with a bubble, a project file, a preparation or a field
      * typed), armed first, then scheduled soonest first, then drafts last changed first. With one, that status's (an
      * armed prep past its wait is `cancelled`; an empty draft is never listed). Chosen before the 200 are counted, so
@@ -67,7 +67,7 @@ final class AssistPrepController extends Controller
                 ->orWhereExists(fn ($e) => $e->selectRaw('1')->from('assist_prep_documents')->whereColumn('assist_prep_documents.assist_prep_id', 'assist_preps.id'));
         });
         if (in_array($status, ['done', 'cancelled'], true)) {
-            // The past, the latest first, as before 1.10.1.
+            // The past, the latest first, as before 1.10.2.
             return $query->where(fn (Builder $q) => $q->where('status', $status)->when($status === 'cancelled', fn (Builder $q) => $q
                 ->orWhere(fn (Builder $q) => $q->where('status', 'armed')->where('armed_until', '<=', $now))))
                 ->orderByDesc('scheduled_at')->orderByDesc('created_at');
@@ -239,7 +239,7 @@ final class AssistPrepController extends Controller
                 ...($withText ? ['result' => $prep->prep_result, 'pack' => $prep->prep_pack] : []),
             ],
             'limits' => $limits ?? app(PrepLimits::class)->for($prep->workspace_id, $prep->user_id),
-            // Since 1.10.1: the voice notes this prep has used of `limits.voice_notes` (deleting one gives none back).
+            // Since 1.10.2: the voice notes this prep has used of `limits.voice_notes` (deleting one gives none back).
             'voice_notes_added' => $prep->voice_notes_added,
             'created_at' => $prep->created_at?->toAtomString(),
             // When the prep or its bubbles last changed.
