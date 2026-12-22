@@ -68,7 +68,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.echoledger.mobile.core.PlanFormat
 import com.echoledger.mobile.core.PlanState
@@ -80,6 +79,7 @@ import com.echoledger.mobile.data.UpgradeRequestDto
 import com.echoledger.mobile.ui.design.BannerKind
 import com.echoledger.mobile.ui.design.ButtonKind
 import com.echoledger.mobile.ui.design.CopyRow
+import com.echoledger.mobile.ui.design.Dialog
 import com.echoledger.mobile.ui.design.EchoButton
 import com.echoledger.mobile.ui.design.InlineBanner
 import com.echoledger.mobile.ui.design.OutlinedTextField

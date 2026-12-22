@@ -6,6 +6,7 @@ namespace App\Services\Accounts;
 
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
+use App\Filament\Auth\EditProfile;
 use App\Http\Controllers\Api\Assist\AssistPrepController;
 use App\Http\Controllers\Api\Assist\AssistSessionController;
 use App\Mail\ExportReadyMail;
@@ -153,7 +154,8 @@ final class AccountExporter
 
         $export->forceFill(['status' => 'ready', 'path' => $relative, 'bytes' => $bytes, 'error' => null, 'completed_at' => now(), 'expires_at' => now()->addHours(AccountExport::HOURS)])->save();
         $expires = $export->expires_at?->copy()->setTimezone($this->settings->displayTimezone())->format('M j, Y \a\t g:i A T') ?? '';
-        Mail::to($user->email)->queue(new ExportReadyMail((string) $export->downloadUrl(), $expires, Formats::size($bytes)));
+        // The email opens Privacy & data, which asks for the sign-in and "Confirm it's you" before the download (SW-03).
+        Mail::to($user->email)->queue(new ExportReadyMail(EditProfile::settingsUrl('privacy', 'privacy.export'), $expires, Formats::size($bytes)));
         $this->audit->record('account_exported', $user->id, null, 'Data exported: '.count($manifest['recordings']).' recordings, '.count($manifest['projects']).' projects');
     }
 

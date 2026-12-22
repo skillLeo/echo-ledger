@@ -10,6 +10,7 @@ use App\Enums\SttUseCase;
 use App\Models\AssistSession;
 use App\Models\CaptureSession;
 use App\Models\Device;
+use App\Models\SttGrant;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
 use App\Services\Assist\PracticeSpeech;
@@ -84,7 +85,10 @@ final class UsageLedger
             ['user_id' => $device->user_id, 'report_id' => $data['report_id']],
             // A function: a repeat of a report is stored already and takes nothing from what the device has left.
             function () use ($device, $practice, $sessionId, $provider, $useCase, $streamed, $channels, $data): array {
-                $priced = $this->pricing($provider, $useCase, $this->grants->take($device, $streamed), $channels);
+                $counted = $this->grants->take($device, $streamed);
+                // Since launch (2.3): the grant it came under is marked; under one charged already, what goes beyond.
+                $counted = app(SttGrants::class)->report($device, self::grantKinds($data['use_case'], $practice), $provider->value, $streamed, $counted, $this->clampedEnd($data['ended_at'] ?? null));
+                $priced = $this->pricing($provider, $useCase, $counted, $channels);
                 if ($practice !== null) {
                     $priced = [...$priced, 'use_case' => PracticeSpeech::USE_CASE, 'billed_ms' => 0];
                 }
@@ -102,6 +106,53 @@ final class UsageLedger
         );
 
         return ['entry' => $entry, 'duplicate' => ! $entry->wasRecentlyCreated];
+    }
+
+    /**
+     * The kinds of grant (SttGrants) a report of [$useCase] may have come under, in the order they are matched: a
+     * practice's speech and dictation run on the same engine, so each may close the other's.
+     *
+     * @return list<string>
+     */
+    private static function grantKinds(string $useCase, ?AssistSession $practice): array
+    {
+        return match (true) {
+            $practice !== null, $useCase === PracticeSpeech::USE_CASE => [SttGrants::KIND_PRACTICE, SttGrants::KIND_DICTATION],
+            $useCase === SttUseCase::LiveCaptions->value => [SttGrants::KIND_CAPTIONS],
+            in_array($useCase, [SttUseCase::GameTranslate->value, SttUseCase::WatchTranslate->value], true) => [SttGrants::KIND_TRANSLATE],
+            default => [SttGrants::KIND_DICTATION, SttGrants::KIND_PRACTICE],
+        };
+    }
+
+    /**
+     * Since launch (2.3): a grant no report came under, charged at its full length (SttGrants::chargeExpired):
+     * `grant/{id}`, its length on each channel priced as its use case (a practice's as dictation on one channel, kept
+     * as `practice` with no billed minutes, as its reports are), in the month it was given. Once per grant.
+     */
+    public function recordGrantCharge(SttGrant $grant): ?UsageLedgerEntry
+    {
+        $provider = SttProviderKey::tryFrom($grant->provider);
+        if ($provider === null) {
+            return null;
+        }
+        $practice = $grant->kind === SttGrants::KIND_PRACTICE;
+        $useCase = $practice ? SttUseCase::Dictation : (SttUseCase::tryFrom($grant->use_case) ?? SttUseCase::Dictation);
+        $priced = $this->pricing($provider, $useCase, $grant->length_seconds * 1000, $practice ? 1 : $grant->channels);
+        if ($practice) {
+            $priced = [...$priced, 'use_case' => PracticeSpeech::USE_CASE, 'billed_ms' => 0];
+        }
+
+        return UsageLedgerEntry::query()->withoutGlobalScopes()->firstOrCreate(
+            ['user_id' => $grant->user_id, 'report_id' => 'grant/'.$grant->id],
+            [
+                'workspace_id' => $grant->workspace_id,
+                'device_id' => $grant->device_id,
+                'source' => UsageLedgerEntry::SOURCE_SERVER,
+                ...$priced,
+                'model' => SttGrants::CHARGE_MODEL,
+                'occurred_at' => $grant->minted_at,
+            ],
+        );
     }
 
     /**

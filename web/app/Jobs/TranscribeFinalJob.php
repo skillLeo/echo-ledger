@@ -123,10 +123,15 @@ final class TranscribeFinalJob implements ShouldQueue
         }
         // Monthly limit (A5 server cap or the workspace plan, B20): nothing is sent to a paid provider once it is reached
         // (Retry from the console after raising it). A person's own key is theirs: no limit of the server applies to it.
-        if (! $ownKey && UsageLedger::isBillable($provider) && (app(BudgetGuard::class)->limitReached() || app(PlanLimits::class)->minutesReached($session->workspace_id, $session->user_id))) {
-            $store->failWith($transcript, TranscriptErrorCode::BudgetExceeded);
+        // Since launch (2.3) the plan's minutes are what is used, what is on its way (the transcripts started before this
+        // one) and this recording: one that would pass the limit waits, so uploads at once near it cannot all pass.
+        if (! $ownKey && UsageLedger::isBillable($provider)) {
+            $left = app(PlanLimits::class)->minutesLeft($session->workspace_id, $session->user_id, $transcript);
+            if (app(BudgetGuard::class)->limitReached() || ($left !== null && ($left <= 0 || PlanLimits::estimatedMinutes($session, $provider) > $left))) {
+                $store->failWith($transcript, TranscriptErrorCode::BudgetExceeded);
 
-            return;
+                return;
+            }
         }
 
         $driver = $stt->driver($provider);
