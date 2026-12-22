@@ -116,5 +116,11 @@ describe("the Call Assistant's names (ca_names)", () => {
     for (const file of ["v2/shell/NavShell.tsx", "v2/live/LiveV2.tsx", "v2/live/CoachV2.tsx", "v2/controls/RecordingPill.tsx", "views/overlay/OverlayApp.tsx"]) {
       expect(readFileSync(join(src, file), "utf8"), `${file}: the assistant's places`).not.toMatch(/SparkleIcon/);
     }
+    // The menus' commands too (actions.json): every Call Assistant command is drawn with the headset.
+    const { actions } = JSON.parse(readFileSync(join(src, "v2", "actions", "actions.json"), "utf8")) as { actions: { id: string; icon?: string }[] };
+    const assistant = actions.filter((a) => /assist|coach/i.test(a.id) && !/stop/i.test(a.id) && a.icon);
+    expect(assistant.map((a) => a.id)).toEqual(expect.arrayContaining(["file.newWithAssist", "go.coach", "live.startAssist", "live.openAssistant"]));
+    expect(assistant.filter((a) => a.icon !== "HeadsetIcon").map((a) => `${a.id}: ${a.icon}`)).toEqual([]);
+    expect(actions.filter((a) => a.icon === "SparkleIcon").map((a) => a.id), "no command keeps the sparkle").toEqual([]);
   });
 });
