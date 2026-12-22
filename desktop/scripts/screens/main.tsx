@@ -886,7 +886,7 @@ if (params.get("assistant") === "1") {
   const iso = (ms: number) => new Date(now + ms).toISOString();
   const base = {
     title: "", counterpart: "", company: "", project_id: null, goals: "", done: "", not_done: "", to_discuss: "", instructions: "", hint_level: "natural",
-    mode: "balanced", language_help: "off", scheduled_at: null, status: "scheduled", documents: [], my_name: "Sara", use_project: true, keep: null,
+    mode: "balanced", language_help: "off", scheduled_at: null, status: "scheduled", documents: [], my_name: "Ayesha", use_project: true, keep: null,
     // As the server sends a prep that hasn't been through Get ready.
     prep: { status: "none", tier: null, model: null, built_at: null, error: null, notice: null, corrections_used: 0, corrections_left: 3 },
     limits: null, created_at: iso(-5 * 86_400_000), updated_at: iso(-5 * 86_400_000),
@@ -899,7 +899,7 @@ if (params.get("assistant") === "1") {
   const result = { summary: urdu ? "کیسٹرل فوڈز کے بلال کے ساتھ ہفتہ وار کال۔ گیسٹ چیک آؤٹ جمعہ تک دینا ہے؛ پیمنٹس API کیز کے انتظار میں ہیں۔" : english, summary_en: english };
   const PREPS: Record<string, Record<string, unknown>> = {
     "p-int": {
-      ...base, id: "p-int", meeting_type: "interview", title: "Frontend developer", company: "Systems Ltd", scheduled_at: iso(26 * 3600_000), status: "armed",
+      ...base, id: "p-int", meeting_type: "interview", title: "Frontend developer", company: "Kestrel Labs", scheduled_at: iso(26 * 3600_000), status: "armed",
       items: [
         item({ id: "a1", section: "job", text: "Frontend developer (React). 2+ years. Lahore, on site. Testing with Jest. Good English." }),
         item({ id: "a2", section: "cv", kind: "file", name: "Ayesha Khan CV.pdf", mime: "application/pdf", pages: 2, library_file_id: "cv1" }),
