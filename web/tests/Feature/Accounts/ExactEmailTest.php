@@ -26,9 +26,12 @@ require_once __DIR__.'/Support/account_helpers.php';
 | the same). The production database compares text without accents or case, so these tests compare that way too.
 */
 
-/** The database's comparison as production's: case and accents ignored, ß as ss. */
+/** On SQLite, the database's comparison as production's: case and accents ignored, ß as ss. */
 function foldingComparison(bool $on): void
 {
+    if (DB::connection()->getDriverName() !== 'sqlite') {
+        return; // MariaDB and MySQL compare this way already.
+    }
     $fold = static fn (string $s): string => mb_strtolower((string) preg_replace('/\p{Mn}/u', '', (string) Normalizer::normalize(str_replace('ß', 'ss', $s), Normalizer::FORM_D)));
     DB::connection()->getPdo()->sqliteCreateCollation('BINARY', $on ? static fn (string $a, string $b): int => strcmp($fold($a), $fold($b)) : static fn (string $a, string $b): int => strcmp($a, $b));
 }
@@ -38,9 +41,11 @@ beforeEach(function () {
     Mail::fake();
     $this->owner = Fx::user(['email' => 'owner@gmail.com', 'password' => 'a-good-password-42']);
     app(SettingsRepository::class)->set('signup.mode', SignUp::ANYONE);
-    // An index lookup would compare byte by byte: without it every comparison is the folding one (rolled back after).
-    DB::statement('DROP INDEX IF EXISTS users_email_unique');
-    DB::statement('DROP INDEX IF EXISTS workspace_invitations_email_index');
+    if (DB::connection()->getDriverName() === 'sqlite') {
+        // An index lookup would compare byte by byte: without it every comparison is the folding one (rolled back after).
+        DB::statement('DROP INDEX IF EXISTS users_email_unique');
+        DB::statement('DROP INDEX IF EXISTS workspace_invitations_email_index');
+    }
     foldingComparison(true);
 });
 
