@@ -97,7 +97,7 @@ it('tells the staff who see usage once a month when a person passes 80% of their
     app()->setLocale('ur');
     $isolated = fn (string $words): string => "\u{2068}{$words}\u{2069}";
     expect(ActivityFeed::localized(budgetAlerts($boss)->sole()))->toBe([
-        'title' => 'کال اسسٹنٹ ماہانہ بجٹ کے '.$isolated('80').'% پر',
+        'title' => 'کال اسسٹنٹ ماہانہ بجٹ کے '.$isolated('80%').' پر',
         'body' => 'اس مہینے '.$isolated('Sara Khan').' ('.$isolated('sara@example.test').') نے لائیو کالز پر '.$isolated('$15.00').' میں سے '.$isolated('$12.00').' استعمال کیے۔',
     ]);
     app()->setLocale('en');
