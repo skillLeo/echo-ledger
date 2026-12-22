@@ -12,6 +12,7 @@
 // session and start this one; the core's `offer` asks whether to start Live Assist for the call.
 // The app's words are in the window's language (D-264), or in English where a caller asks for it (classic's prep).
 import { PDI, isRtl, language, numberLocale, wordsIn, type Lang } from "../../i18n";
+import { namedLine } from "../../i18n/names";
 import type { AssistMessage, AssistMode, FirstWords, LiveMode, MeetingType, SessionActive, SuggestionKind, Thinking } from "./adapter";
 
 export type Suggestion = {
@@ -516,12 +517,13 @@ export function sessionActiveOf(e: unknown): SessionActive {
 }
 
 /** What the card says of a running session when it is drawn: the core's words (English) in an English window, else the
- * app's in the window's language (or `lang`). */
+ * app's in the window's language (or `lang`); either in the assistant's name the window uses (ca_names: namedLine, and
+ * t() says the app's line by its new key). */
 export function sessionActiveWords(a: SessionActive, lang?: Lang): { text: string; action: string } {
   const { t } = wordsIn(lang);
   const core = (lang ?? language()) === "en";
   return {
-    text: (core ? a.text : null) ?? (a.practice ? t("A practice session is running.") : t("Another Live Assist session is running.")),
+    text: (core && a.text ? namedLine(a.text) : null) ?? (a.practice ? t("A practice session is running.") : t("Another Live Assist session is running.")),
     action: (core ? a.action : null) ?? t("End it and start this one"),
   };
 }
