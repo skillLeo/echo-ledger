@@ -112,6 +112,16 @@ describe("the template look stays out of v2", () => {
     expect(isPurple("#111113")).toBe(false);
   });
 
+  it("the captions' speaker label for Me is never indigo: the strong text colour of where it shows (the other side stays teal)", () => {
+    const src = join(here, "..");
+    const declared = ["styles.css", "views/controls.css"].flatMap((file) =>
+      [...readFileSync(join(src, file), "utf8").matchAll(/--me:\s*([^;]+);/g)].map((m) => [file, m[1].trim()] as const));
+    expect(declared.length, "the window's two themes, the captions and the pill").toBeGreaterThanOrEqual(4);
+    for (const [file, value] of declared) expect(value, file).toMatch(/^var\(--(text|glass-text|ctl-text)\)$/);
+    const preview = /DEFAULT_ME_COLOR = "([^"]+)"/.exec(readFileSync(join(src, "views", "main", "CaptureSettings.tsx"), "utf8"))![1];
+    expect(isPurple(preview), `the classic preview's Me ${preview}`).toBe(false);
+  });
+
   it("the design values v2 uses have no purple either", () => {
     const tokens = readFileSync(join(here, "..", "tokens.css"), "utf8");
     const purple = (tokens.match(COLOUR_VALUE) ?? []).filter(isPurple);

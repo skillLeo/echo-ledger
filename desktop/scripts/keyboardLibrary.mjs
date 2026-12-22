@@ -13,7 +13,7 @@ import { createServer } from "vite";
 import { chromium } from "playwright";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS as V2_FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS as V2_FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
@@ -46,7 +46,7 @@ async function walk(lang, platform) {
   page.setDefaultTimeout(120_000);
   const mod = platform === "windows" ? "Control" : "Meta";
   const where = platform === "windows" ? "&platform=windows" : "&platform=macos&lights=1";
-  const flags = platform === "windows" ? `${V2_FLAGS},v21_win_titlebar` : V2_FLAGS;
+  const flags = platform === "windows" ? `${V2_FLAGS},${LAUNCH_FLAGS},v21_win_titlebar` : `${V2_FLAGS},${LAUNCH_FLAGS}`;
   await page.goto(`${base}scripts/screens/index.html?screen=library&uiflags=${flags}${where}${lang === "ur" ? "&lang=ur" : ""}`);
   await page.locator('nav[data-nav="main"]').waitFor();
   await page.waitForTimeout(1500);

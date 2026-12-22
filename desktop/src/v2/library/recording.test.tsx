@@ -16,7 +16,7 @@ vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).
 
 const NOW = new Date(2026, 10, 17, 15, 0);
 const BILAL: LibraryItem = makeItem("bilal", {
-  title: "Bilal Qureshi", source_app: "whatsapp", source_app_label: "WhatsApp", started_at: new Date(2026, 10, 17, 11, 42).toISOString(),
+  title: "Bilal Usmani", source_app: "whatsapp", source_app_label: "WhatsApp", started_at: new Date(2026, 10, 17, 11, 42).toISOString(),
   duration_ms: 3_730_000, language: "ur", screen_count: 0,
   transcript: { final_status: "completed", final_transcript_id: "tr-bilal", live_available: false, preview: "Assalam o alaikum, kya haal hai" },
 });
@@ -37,7 +37,7 @@ async function open(transcript = makeTranscript({ id: "tr-bilal", views: { avail
   respond("transcript_detail", transcript);
   render(<LibraryV2 />);
   await act(flushAsync);
-  fireEvent.click(screen.getByRole("button", { name: "Bilal Qureshi" }));
+  fireEvent.click(screen.getByRole("button", { name: "Bilal Usmani" }));
   await act(flushAsync);
 }
 
@@ -71,14 +71,14 @@ describe("the recording page", () => {
   });
 
   it("Export ▸ For AI, with screens: the server's ZIP or PDF of the open transcript, saved where the person chooses (AIX-01)", async () => {
-    respond("export_for_ai", "/Users/me/Downloads/Bilal Qureshi 2026-11-17 (for AI).zip");
+    respond("export_for_ai", "/Users/me/Downloads/Bilal Usmani 2026-11-17 (for AI).zip");
     await open();
     const tools = screen.getByRole("toolbar", { name: "Share, copy and export" });
     fireEvent.click(within(tools).getByRole("button", { name: "Export" }));
     fireEvent.click(menuItem("ZIP (.zip)"));
     await act(flushAsync);
     expect(callsOf("export_for_ai").at(-1)).toEqual({ id: "tr-bilal", format: "ai_zip" });
-    expect(screen.getByRole("status", { name: "Notifications" })).toHaveTextContent("Saved to /Users/me/Downloads/Bilal Qureshi 2026-11-17 (for AI).zip");
+    expect(screen.getByRole("status", { name: "Notifications" })).toHaveTextContent("Saved to /Users/me/Downloads/Bilal Usmani 2026-11-17 (for AI).zip");
 
     respond("export_for_ai", null);
     fireEvent.click(within(tools).getByRole("button", { name: "Export" }));
@@ -235,7 +235,7 @@ describe("the recording page", () => {
     };
     expect(await pick("Copy with timestamps")).toMatch(/^\[0:00\] Me: Hello, this is Sam\.\n\[0:12\] Bilal:/);
     const ai = await pick("Copy for AI");
-    expect(ai).toMatch(/^# Bilal Qureshi\n17 November 2026, 11:42 am · WhatsApp · 1:02:10\nPeople: Me, Bilal\nLanguage: ur\n\nNote: \[\?word\]/);
+    expect(ai).toMatch(/^# Bilal Usmani\n17 November 2026, 11:42 am · WhatsApp · 1:02:10\nPeople: Me, Bilal\nLanguage: ur\n\nNote: \[\?word\]/);
     expect(screen.getByRole("status", { name: "Notifications" })).toHaveTextContent("Copied for AI");
   });
 
@@ -372,11 +372,11 @@ describe("the recording page", () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Recording actions" }));
     fireEvent.keyDown(screen.getByRole("menu", { name: "Recording actions" }), { key: "Escape" });
-    expect(screen.getByRole("heading", { level: 1, name: "Bilal Qureshi" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Bilal Usmani" })).toBeInTheDocument();
     fireEvent.keyDown(document.body, { key: "Escape" });
     await act(flushAsync);
     expect(screen.getByRole("list", { name: "Recordings" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Bilal Qureshi" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Bilal Usmani" })).toHaveFocus();
   });
 
   it("Send to WhatsApp… under the player opens the sheet with the text of the view on screen", async () => {

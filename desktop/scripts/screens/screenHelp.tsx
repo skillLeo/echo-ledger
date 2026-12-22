@@ -4,9 +4,13 @@
 // The project folder (V23-29): a change's plan with the folder connected, its diff before Apply, the change applied with
 // Undo, the looks going without files when no Go deeper is left or the plan has no folder, and the upgrade line on Pro.
 // A long change shows its first rows, then how many more with Show all (Apply waits for it); an applied change keeps
-// its Undo under the folder after the next look.
-//   screenHelp.html?scene=explain|kept|looking|change|sql|error|secrets|limits|sheet|after|folder|upgrade|reconnecting|project-plan|
-//     project-diff|project-applied|project-files-off|project-locked|project-upgrade|project-long|project-kept&theme=light|dark&lang=en|ur[&names=on]
+// its Undo under the folder after the next look. "fit": a three-line answer after a look with the folder not connected,
+// for the card at its default size and at its smallest ("&look=1": the look played, its answer coming after it).
+//   screenHelp.html?scene=explain|kept|looking|change|sql|error|secrets|limits|sheet|after|folder|upgrade|reconnecting|menu|
+//     project-plan|project-diff|project-applied|project-files-off|project-locked|project-upgrade|project-long|project-kept|fit
+//     &theme=light|dark&lang=en|ur[&names=on]
+// "menu": the explanation with this month's minutes known, for ⋯ at its longest (screen help's own items, the model and
+// the minutes left, and Show on my phone with ca_phone_view on, V23-33).
 // The assistant's name follows "&names=on" (ca_names: Call Assistant, else Live Assist), as the card window says it.
 // "reconnecting": the core's notice while the relay reconnects (screen_help::RECONNECTING, through words::named), as
 // the panel says it (t()); scripts/coreNameNotices.mjs takes its pictures.
@@ -14,13 +18,16 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import "../../src/styles.css";
 import "../../src/views/controls.css";
-import { setLanguage } from "../../src/i18n";
+import { setLanguage, t } from "../../src/i18n";
 import { setNewNames } from "../../src/i18n/names";
 import { assistantName } from "../../src/lib/assistantName";
+import { preloadArabicScriptFonts } from "../../src/lib/fonts";
 import { AssistCardV2 } from "../../src/v2/assist/AssistCardV2";
 import { EMPTY_CARD, cardReducer } from "../../src/v2/assist/card";
+import { menuHeight, neededHeight } from "../../src/v2/assist/followCard";
 import type { AssistMessage } from "../../src/v2/assist/adapter";
-import { ScreenHelpPanel, type ScreenHelpActions, type ScreenHelpPanelProps } from "../../src/v2/assist/screenHelp/ScreenHelpPanel";
+import { ScreenHelpPanel, panelChips, type ScreenHelpActions, type ScreenHelpPanelProps } from "../../src/v2/assist/screenHelp/ScreenHelpPanel";
+import { screenChipsFor } from "../../src/v2/assist/screenHelp/useScreenHelp";
 import { NO_ANSWERS, OFF_STATE, answersReducer, type Answers, type ScreenAnswer, type ScreenHelpState } from "../../src/v2/assist/screenHelp/screenHelp";
 import { NO_CHANGES, type ChangePreview, type ProjectChanges } from "../../src/v2/assist/screenHelp/ProjectChange";
 
@@ -34,18 +41,22 @@ localStorage.setItem("echoledger-theme", theme);
 document.documentElement.dataset.theme = theme;
 document.documentElement.style.colorScheme = theme;
 document.documentElement.dataset.window = "assist";
+// The card window's Urdu and Arabic faces as it opens (src/lib/fonts.ts), so every picture has them.
+void preloadArabicScriptFonts();
 document.body.style.background = "#3b4250";
 
 const SESSION: AssistMessage[] = [
-  { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced", "fast"], resumed: false, practice: false, meeting_type: "existing_client" },
+  // The relay takes all three rewrites (its ready.rewrites), as the live one does: the card's one chip row.
+  { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced", "fast"], resumed: false, practice: false, meeting_type: "existing_client",
+    rewrites: ["regenerate", "shorter", "detailed", "deeper", "translate"] } as AssistMessage,
   { type: "turn", turn_id: "t1", channel: "other", text: "Can you walk me through what this orders page does?", final: true },
-  { type: "suggestion_start", suggestion_id: "s1", turn_id: "t1", kind: "answer", speculative: false, replaces: null, mode: "balanced", model: "m", draft: false },
+  { type: "suggestion_start", suggestion_id: "s1", turn_id: "t1", kind: "answer", speculative: false, replaces: null, mode: "balanced", model: "claude-haiku-5-5", draft: false },
   { type: "token", suggestion_id: "s1", text: "Sure, I'll walk you through the orders page from the top." },
   { type: "suggestion_end", suggestion_id: "s1", status: "done" },
   { type: "turn", turn_id: "t2", channel: "me", text: "Sure, let me open it.", final: true },
 ];
+if (scene === "menu") SESSION.push({ type: "budget", seconds_left: 14_400, seconds_total: 18_000 } as AssistMessage);
 const live = SESSION.reduce(cardReducer, EMPTY_CARD);
-const card = scene === "after" ? cardReducer(live, { type: "ended" } as AssistMessage) : live;
 
 const BASE = { where: null, plan: [], code: [], open_next: null, scroll_down: false, estimate: null, looks_left: null };
 const EXPLAIN: ScreenAnswer = {
@@ -121,6 +132,14 @@ const LONG: ChangePreview = {
   files: [DIFF.files[0], { path: "database/seeders/statuses.sql", new: true, added: SEEDS.length, removed: 0, lines: SEEDS }],
 };
 
+// Three lines of what to say after a look, nothing else: the card at its default size (560 × 360) and at its smallest.
+const THREE: ScreenAnswer = {
+  ...BASE,
+  suggestion_id: "sh-5",
+  intent: "explain",
+  say: "This is the ⟦orders page⟧. It checks that the user is logged in, then loads their ⟦orders⟧ from the database, newest first, ten to a page, each with its status and a link to its details.",
+};
+
 const SQL: ScreenAnswer = {
   ...BASE,
   suggestion_id: "sh-3",
@@ -149,13 +168,19 @@ const ON: ScreenHelpState = { ...OFF_STATE, session_id: "as-1", on: true, suppor
 const LOOKED = { window: VSCODE, at_ms: AT, thumb: THUMB, kept: false, keep: true };
 const folder = { name: "shop", files: 214, capped: false };
 const answered = (...list: ScreenAnswer[]): Answers => list.reduce((s, a) => answersReducer(s, { type: "screen_answer", ...a } as never), NO_ANSWERS);
-// The assistant's name as the card window says it (AssistApp's featureName).
+// The assistant's name as the card window says it (AssistApp's featureName: in the window's language, so read once
+// the language is set).
 const NAME = assistantName("Call Assistant", names);
+const featureName = () => t(NAME);
 const base: ScreenHelpPanelProps = { state: ON, answers: NO_ANSWERS, locked: null, folderShown: false, folderLocked: null, sheet: false, windows: null, hits: null, actions, name: NAME };
 const connected: ScreenHelpState = { ...ON, looked: LOOKED, folder, appliable: [PROJECT.suggestion_id] };
 const changes: ProjectChanges = { ...NO_CHANGES, previews: { [PROJECT.suggestion_id]: DIFF } };
 
 function props(): ScreenHelpPanelProps {
+  return { ...sceneProps(), name: t(NAME) };
+}
+
+function sceneProps(): ScreenHelpPanelProps {
   switch (scene) {
     case "looking":
       return { ...base, state: { ...ON, busy: true, looked: { ...LOOKED, window: ZOOM }, window: ZOOM } };
@@ -200,6 +225,8 @@ function props(): ScreenHelpPanelProps {
         state: { ...connected, appliable: [PROJECT.suggestion_id], applied: [PROJECT.suggestion_id],
           applied_changes: [{ id: PROJECT.suggestion_id, files: ["app/Http/Controllers/OrderController.php", "resources/views/orders/_filter.blade.php"] }] },
       };
+    case "fit":
+      return { ...base, state: { ...ON, looked: LOOKED }, answers: answered(THREE), folderShown: true };
     case "project-upgrade":
       return { ...base, state: { ...ON, looked: LOOKED }, answers: answered(CHANGE), folderShown: true, folderLocked: { plan: "Business" } };
     default:
@@ -207,12 +234,51 @@ function props(): ScreenHelpPanelProps {
   }
 }
 
+// The app's own rules (AssistApp, useScreenHelp): the card hears the screen answers after the call's answer, in order,
+// so it knows screen help's is the latest (screenLast); its three chips go under it, ready from the look's hold, the
+// panel being busy and the answer still being written.
+const shown = props();
+function cardOf(p: ScreenHelpPanelProps) {
+  const latest = p.answers.list[p.answers.list.length - 1];
+  const heard = p.answers.list.reduce((state, answer) => cardReducer(state, { type: "screen_answer", ...answer } as AssistMessage), live);
+  const card = scene === "after" ? cardReducer(heard, { type: "ended" } as AssistMessage) : heard;
+  return { card, screenChips: card.screenLast ? screenChipsFor(!p.ended, p.state, latest, noop) : null };
+}
+
+// "&look=1": the look plays as in a call (its line to say while it looks, then its answer when the script calls
+// window.__answer()), and the panel brings the answer into sight by itself: the picture is never scrolled by the script.
+const playsLook = params.get("look") === "1";
+const looking: ScreenHelpPanelProps = { ...shown, state: { ...shown.state, busy: true }, answers: NO_ANSWERS };
+
+function Scene() {
+  const [p, setP] = React.useState(playsLook ? looking : shown);
+  React.useEffect(() => {
+    (window as unknown as { __answer: () => void }).__answer = () => setP(shown);
+  }, []);
+  const { card, screenChips } = cardOf(p);
+  return (
+    <AssistCardV2 state={card} hint="natural" muted={false} name={featureName()} names={names} screenHelp={<ScreenHelpPanel {...p} name={featureName()} chips={panelChips(true, card.screenLast)} />} screenChips={screenChips}
+      screenHelpMenu={{ on: scene !== "sheet" && scene !== "upgrade" && scene !== "after", onToggle: noop }} phoneMenu={scene === "menu" ? { on: true, onToggle: noop } : null}
+      actions={new Proxy({}, { get: () => noop }) as never} />
+  );
+}
+
+// Whether screen help shows an answer (the window may grow taller then, overlay/follow.rs): scripts/screenHelpShots.mjs.
+(window as unknown as { __screenAnswer: boolean }).__screenAnswer = shown.answers.list.length > 0;
+
+// How tall the card needs its window to be (card v2's window follows it, ⋯ open too): scripts/followCard.mjs sizes the
+// window so.
+(window as unknown as { __neededHeight: () => number | null }).__neededHeight = () => {
+  const root = document.querySelector<HTMLElement>(".el-assist-root");
+  const needed = root ? neededHeight(root) : null;
+  return needed === null ? null : Math.max(needed, (root && menuHeight(root)) ?? 0);
+};
+
 void (urdu ? setLanguage("ur") : Promise.resolve()).then(() => {
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
       <div className="el-root el-embedded el-assist-root" data-ready="true">
-        <AssistCardV2 state={card} hint="natural" muted={false} name={NAME} names={names} screenHelp={<ScreenHelpPanel {...props()} />}
-          screenHelpMenu={{ on: scene !== "sheet" && scene !== "upgrade" && scene !== "after", onToggle: noop }} actions={new Proxy({}, { get: () => noop }) as never} />
+        <Scene />
       </div>
     </React.StrictMode>,
   );

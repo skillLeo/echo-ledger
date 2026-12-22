@@ -69,7 +69,7 @@ const WS: ClientWorkspace = {
 const ITEMS = [
   makeItem("bilal", { title: "Payment terms for the March shipment", client: { id: "c1", name: "Qureshi Textiles" }, started_at: at(26, 9), duration_ms: 1_104_000 }),
   makeItem("order", { title: "Cutting schedule", client: { id: "c1a", name: "March order" }, started_at: at(25, 11) }),
-  makeItem("other", { title: "Weekly sales review", client: { id: "c2", name: "Mehran Foods" } }),
+  makeItem("other", { title: "Weekly sales review", client: { id: "c2", name: "Kestrel Foods" } }),
 ];
 const ACCOUNT = { name: "Ayesha Siddiqui", email: "ayesha@qureshitextiles.pk", email_verified: true, two_factor: false, google: false, created_at: null, workspace: null, deletes_at: null };
 const link = (over: Record<string, unknown>) => ({ id: "l1", session_id: null, has_password: false, include_audio: true, expires_at: null, revoked_at: null, active: true,

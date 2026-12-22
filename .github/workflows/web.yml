@@ -1,0 +1,86 @@
+# The web server's tests (web/: the API, the console, the admin panel and the website) whenever the web changes: the
+# whole Pest suite twice, as it ships and with every Call Assistant interface flag on for everyone (TEST_FLAGS_ON=ca_,
+# tests/TestCase.php), as the owner turns them on at launch. A change that only holds with the flags off, or only on,
+# shows here before it merges. Tests that check the flags' own defaults skip in the second run (flagsOnRun() in
+# tests/Pest.php); words that carry the assistant's name follow the flag (oldNameNow()). Both runs use SQLite in memory
+# and the test keys in phpunit.xml: no secrets.
+name: Web
+
+on:
+  push:
+    # Branch pushes run only when the web, a file outside web/ its tests read, or this file changed.
+    branches: ['**']
+    paths:
+      - 'web/**'
+      - 'services/assist-relay/**'
+      - 'desktop/src-tauri/src/detect/sites.rs'
+      - 'desktop/src/lib/format.ts'
+      - 'desktop/src/v2/assistant/prep.ts'
+      - 'desktop/src/i18n/ur.json'
+      - 'docs/API.md'
+      - 'docs/API_ASSIST.md'
+      - 'docs/api-samples/**'
+      - 'docs/USER_GUIDE.md'
+      - 'docs/DEPLOY_VPS.md'
+      - 'docs/design/brand/**'
+      - 'docs/v2/assist-card-sequences.json'
+      - 'docs/v2/audit/parity.csv'
+      - 'deploy/check-php.sh'
+      - 'tools/repo-policy.test.mjs'
+      - '.github/workflows/web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-${{ github.ref }}
+  # A newer push to a branch cancels its older run, but never on v1.1 or main: each merge gets its own result.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/v1.1' && github.ref != 'refs/heads/main' }}
+
+jobs:
+  tests:
+    name: Tests (${{ matrix.label }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: as it ships
+            flags_on: ''
+          - label: every Call Assistant flag on
+            flags_on: ca_
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # ffmpeg for the audio tests, qpdf for the PDF exports' (docs/DEPLOY_VPS.md "Software"); Node for the player's.
+      - name: Tools the tests use
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg qpdf
+
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.4'
+          extensions: bcmath, exif, fileinfo, gd, intl, mbstring, pdo_sqlite, sodium, sqlite3, zip
+          ini-values: memory_limit=-1
+          coverage: none
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+
+      - name: Composer packages
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Environment
+        run: cp .env.example .env && php artisan key:generate
+
+      - name: Tests
+        env:
+          TEST_FLAGS_ON: ${{ matrix.flags_on }}
+        run: php vendor/bin/pest --parallel --processes=4

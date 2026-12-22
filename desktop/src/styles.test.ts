@@ -56,7 +56,11 @@ function tokens(theme: Theme): Record<string, string> {
   return theme === "dark" ? read(":root") : { ...read(":root"), ...read(':root[data-theme="light"]') };
 }
 
-const resolve = (value: string, theme: Theme) => value.replace(/var\((--[\w-]+)\)/g, (_, name: string) => tokens(theme)[name] ?? name);
+/** A value with its custom properties put in, again while one names another (`--me: var(--text)`). */
+const resolve = (value: string, theme: Theme): string => {
+  const next = value.replace(/var\((--[\w-]+)\)/g, (_, name: string) => tokens(theme)[name] ?? name);
+  return next !== value && next.includes("var(") ? resolve(next, theme) : next;
+};
 
 function parseColour(value: string): Colour {
   const hex = value.match(/^#([0-9a-f]{6})$/i);

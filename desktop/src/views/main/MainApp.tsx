@@ -44,6 +44,7 @@ import { useAvatar } from "./AccountFlows";
 import { forgetPersonPictures } from "../../v2/activity/ActorAvatar";
 import { SYNC_NOW_EVENT } from "../../lib/nativeFeel";
 import { SPEAK_EVENT } from "../../lib/speak";
+import { createRecordedClock, RecordedClockContext } from "../../lib/recordedClock";
 import { LibraryView } from "./LibraryView";
 import type { PendingFocus } from "./LibraryQueue";
 import { SettingsView } from "./SettingsView";
@@ -643,6 +644,12 @@ export default function MainApp() {
 
   // C9: the status poll runs only while the window is on screen; the tray and events keep it current otherwise.
   const shown = useWindowShown();
+  // One clock for a recording's time in this window: the side bar, Home and the Assistant page's call row show the same
+  // second (lib/recordedClock). Only they draw again as it ticks, and it stands while the window is off screen.
+  const [recordedClock] = useState(createRecordedClock);
+  useLayoutEffect(() => recordedClock.feed({ active: !!status?.recording, paused: !!status?.paused, elapsedMs: status?.elapsedMs ?? 0 }),
+    [recordedClock, status?.recording, status?.paused, status?.elapsedMs]);
+  useLayoutEffect(() => recordedClock.setShown(shown), [recordedClock, shown]);
   useEffect(() => {
     if (!shown) return;
     refreshStatus();
@@ -1086,7 +1093,7 @@ export default function MainApp() {
   // One way for every control (the tray's, the core's auto_record_set): while the account's call rules are kept, its
   // After each call; status.autoMode says whether calls record by themselves either way.
   // Its message names it as Live's line and Record's menu do (UX-10: one name).
-  const toggleAutoRecord = () => void run(() => api.autoRecordSet(!status.autoMode), status.autoMode ? t("Auto-record calls & meetings: Off") : t("Auto-record calls & meetings: On"));
+  const toggleAutoRecord = () => void run(() => api.autoRecordSet(!status.autoMode), status.autoMode ? t("Auto-record calls and meetings: Off") : t("Auto-record calls and meetings: On"));
   /** The Library on a smart folder (null: every recording). */
   const openFolder = (folder: SmartFolder | null) => {
     setTab("library");
@@ -1280,7 +1287,7 @@ export default function MainApp() {
     pinned: 0,
   }, tab === "library" ? libraryFolder : null);
   // What Settings offers here (v1.7): the same availability for the window's search (the palette) and Settings' own.
-  const settingsAvailable = settingsAvailability({ platform: status.platform, account, entitlements, role: roleOf(account, status), rail: ui.flags["ui_v2.library"], zoom: ui.flags.v21_zoom, urdu, callRules: ui.flags.call_rules, privacyV2: ui.flags.ca_privacy_v2, screenHelp: ui.flags.ca_screen_help });
+  const settingsAvailable = settingsAvailability({ platform: status.platform, account, entitlements, role: roleOf(account, status), rail: ui.flags["ui_v2.library"], zoom: ui.flags.v21_zoom, urdu, callRules: ui.flags.call_rules, privacyV2: ui.flags.ca_privacy_v2, screenHelp: ui.flags.ca_screen_help, phoneView: ui.flags.ca_phone_view });
   const findSettings = (query: string) => paletteSettings(query, settingsAvailable, openAccount);
   const upgradeOpen = !!openUpgradeRequest(entitlements);
   // Every page, place, project and Settings page by name, for the window's search (the palette), in the window's
@@ -1562,7 +1569,7 @@ export default function MainApp() {
   // The new app shell (ui_v2.shell): the five modules around today's pages, without the classic sidebar and top bar.
   if (ui.flags["ui_v2.shell"]) {
     return (
-      <>
+      <RecordedClockContext.Provider value={recordedClock}>
         {/* macOS, a normal window, the classic sidebar: the empty strip for the window's own buttons, which drags and zooms
             the window (D-214, lib/titlebar.ts); in full screen it is not drawn and the classic strip below keeps 2.0.12's
             window. The three levels have their title row instead (UX-20): the buttons sit in the rail's top cell. */}
@@ -1719,7 +1726,7 @@ export default function MainApp() {
           </ShellV2>
         </Suspense>
         {overlays}
-      </>
+      </RecordedClockContext.Provider>
     );
   }
 

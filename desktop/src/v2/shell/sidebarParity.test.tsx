@@ -15,6 +15,7 @@ import { shellChip, shellStatus } from "./status";
 import { HomeV2 } from "../home/HomeV2";
 import { sourceAppLabel } from "../../lib/format";
 import { loadCollapsed } from "../../lib/shell";
+import { keepsFlagsAsSet, oldNameNow } from "../../test/caFlags";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -25,8 +26,8 @@ const nav = () => screen.getByRole("navigation", { name: "Main" });
 
 function backend(flags: Record<string, boolean>, status = makeStatus()) {
   respond("app_status", status);
-  respond("library_list", [makeItem("a", { title: "Bilal Qureshi" }), makeItem("b", { title: "Weekly Zoom" })]);
-  respond("library_refresh", [makeItem("a", { title: "Bilal Qureshi" }), makeItem("b", { title: "Weekly Zoom" })]);
+  respond("library_list", [makeItem("a", { title: "Bilal Usmani" }), makeItem("b", { title: "Weekly Zoom" })]);
+  respond("library_refresh", [makeItem("a", { title: "Bilal Usmani" }), makeItem("b", { title: "Weekly Zoom" })]);
   respond("get_settings", makeSettings());
   respond("list_clients", { data: [] });
   respond("mic_users", []);
@@ -220,6 +221,8 @@ describe("the sidebar", () => {
 });
 
 describe("Help & shortcuts in the new design", () => {
+  // Help without screen help's keys (ca_screen_help off): it stays as set in the flag runs (src/test/caFlags.ts).
+  keepsFlagsAsSet(["ca_screen_help"]);
   it("DT-NAV-019 and DT-HLP-001: the ? key opens Help on its Shortcuts tab: every key of this window, and the global ones as set", async () => {
     backend({ "ui_v2.shell": true, "ui_v2.settings": true });
     respond("get_settings", { ...makeSettings(), shortcuts: { ...makeSettings().shortcuts, record_now: "CommandOrControl+Shift+R" } });
@@ -319,7 +322,7 @@ describe("Help & shortcuts in the new design", () => {
     fireEvent.keyDown(document.body, { key: "?" });
     await act(flushAsync);
     await act(flushAsync);
-    expect(await screen.findByTestId("capture-help")).toHaveTextContent("only the live words (Live Assist, captions, translation) are hidden from them. For support, send Copy diagnostics");
+    expect(await screen.findByTestId("capture-help")).toHaveTextContent(oldNameNow("only the live words (Live Assist, captions, translation) are hidden from them. For support, send Copy diagnostics"));
     fireEvent.click(screen.getByRole("button", { name: "Open Screen-share privacy" }));
     await act(flushAsync);
     await act(flushAsync);
@@ -414,7 +417,7 @@ describe("the Library after the main window opens again", () => {
     respond("main_view_set", undefined);
     await app();
     await act(flushAsync);
-    expect(await screen.findByRole("heading", { level: 1, name: "Bilal Qureshi" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Bilal Usmani" })).toBeInTheDocument();
     fireEvent.click(document.querySelector<HTMLButtonElement>(".el-page__back")!);
     await act(async () => {
       await new Promise((r) => setTimeout(r, 300));

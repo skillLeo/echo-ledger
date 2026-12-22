@@ -15,18 +15,30 @@ import okio.ByteString.Companion.toByteString
  * sends the grant's init messages after the session-start message, then audio frames of the grant's frame size.
  * The provider host is NOT pinned (third-party); only the EchoLedger server is. A recording's AssemblyAI captions stream
  * hears the Call Assistant session's names ([terms], V23-32): what it owes at Begin before any audio, then each frame.
+ *
+ * Soniox's real-time stream (`soniox_rt`, CA-A9: the server's fallback when AssemblyAI is busy) sends nothing first:
+ * its configuration (the grant's one init message) is the first frame and the audio follows at once; it has started at
+ * its first reply that is no error, or [SttCapacity.SONIOX_GRACE_MS] on with neither. A stream that ends without [stop]
+ * says how ([onEnd]): a busy provider is never an [SttEvent.Error] for its users, only [SttCapacity.End.Busy]. One the
+ * provider hasn't started [openTimeoutMs] after it was asked for (the desktop's `OPEN_TIMEOUT`) ends as dropped, so a
+ * bubble never says "Connecting…" for ever.
  */
 class SttStreamer(
     private val grant: Grant,
     private val onEvent: (SttEvent) -> Unit,
-    client: OkHttpClient = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build(),
-    private val terms: AssistTerms.Listener? = null
+    client: OkHttpClient = client(),
+    private val terms: AssistTerms.Listener? = null,
+    private val onEnd: (SttCapacity.End) -> Unit = {},
+    private val openTimeoutMs: Long = OPEN_TIMEOUT_MS
 ) {
     private val http = client
     private val elevenLabs = grant.protocol == "elevenlabs_realtime"
 
     /** AssemblyAI's Universal-Streaming: the only engine whose refusals the server counts (ADM-01, as the desktop). */
     private val assemblyAi = grant.protocol == "assemblyai_v3"
+
+    /** Soniox's lines, for a Soniox stream (CA-A9). */
+    private val soniox = if (grant.protocol == SttCapacity.SONIOX) com.echoledger.mobile.translate.SonioxLines() else null
     private val frameBytes = 16_000 * 2 * (grant.audio?.frameMs ?: 50).coerceIn(50, 250) / 1000
     private val pending = ByteArrayOutputStream()
     private var socket: WebSocket? = null
@@ -34,6 +46,9 @@ class SttStreamer(
     @Volatile private var started = false
 
     @Volatile private var closed = false
+
+    /** Its audio went to the next stream ([handOver]): it takes no more and says nothing more, but [stop] still closes it. */
+    @Volatile private var handedOver = false
 
     @Volatile private var openedAtMs: Long? = null
 
@@ -45,6 +60,13 @@ class SttStreamer(
     @Volatile private var providerError: String? = null
 
     @Volatile private var refusalTold = false
+
+    /** How it ended was told ([onEnd], once); its start was told (Soniox's, once). */
+    private val endTold = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val startTold = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** The check that it started within [openTimeoutMs] ([start]). */
+    @Volatile private var openCheck: java.util.concurrent.ScheduledFuture<*>? = null
 
     /**
      * How long the socket was open (the provider bills streaming by open time, idle included), or the provider's own
@@ -61,21 +83,48 @@ class SttStreamer(
     fun start() {
         val url = grant.wsUrl ?: error("grant has no ws_url")
         socket = http.newWebSocket(Request.Builder().url(url).header("User-Agent", "EchoLedger-Android").build(), listener)
+        openCheck = openChecks.schedule(::openTimedOut, openTimeoutMs, TimeUnit.MILLISECONDS)
+    }
+
+    /** The provider started it: Begin (AssemblyAI, ElevenLabs), or Soniox's first good reply or grace. */
+    private fun providerStarted(): Boolean = if (soniox != null) startTold.get() else started
+
+    /** Not started [openTimeoutMs] after it was asked for: a dropped connection, its socket let go. */
+    private fun openTimedOut() {
+        if (closed || handedOver || endTold.get() || providerStarted()) return
+        onEvent(SttEvent.Error("the stream did not start within ${openTimeoutMs / 1_000} s"))
+        ended(SttCapacity.End.Dropped)
+        socket?.cancel()
     }
 
     private val listener = object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
             openedAtMs = System.currentTimeMillis()
+            if (soniox == null) return
+            // Soniox sends nothing first: its configuration goes now, the audio right after it.
+            grant.initMessages.forEach { webSocket.send(it.toString()) }
+            started = true
+            flush(webSocket)
+            Thread {
+                Thread.sleep(SttCapacity.SONIOX_GRACE_MS)
+                if (!endTold.get() && !closed) startedNow()
+            }.apply { isDaemon = true }.start()
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
+            soniox?.let {
+                heardSoniox(webSocket, it.take(text))
+                return
+            }
             if (!elevenLabs) SttProtocol.assemblyAiSessionSeconds(text)?.let { providerSeconds = it }
             val event = if (elevenLabs) SttProtocol.parseElevenLabs(text) else SttProtocol.parseAssemblyAi(text)
             if (event == SttEvent.Started && !started) {
                 grant.initMessages.forEach { webSocket.send(it.toString()) }
-                // The Call Assistant session's names, or the terms back, before any audio (AssemblyAI only).
-                if (assemblyAi && !closed) terms?.begin { webSocket.send(it) }
+                // The Call Assistant session's names, or the terms back, before any audio (AssemblyAI only), with this
+                // stream's model's own turn silence.
+                if (assemblyAi && !closed) terms?.begin(AssistTerms.modelOf(grant.wsUrl)) { webSocket.send(it) }
                 started = true
+                openCheck?.cancel(false)
                 flush(webSocket)
             }
             // ADM-01: AssemblyAI refused the session (its Error message comes before the close); the admin console hears.
@@ -85,6 +134,8 @@ class SttStreamer(
                     refusalTold = true
                     SttRefusals.onProviderError(event.message)
                 }
+                // Busy is never an error for the stream's users: its close says so ([onEnd]).
+                if (SttCapacity.endOf(null, event.message) == SttCapacity.End.Busy) return
             }
             event?.let(onEvent)
             if (event == SttEvent.Terminated) webSocket.close(1000, null)
@@ -93,7 +144,14 @@ class SttStreamer(
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             terms?.close()
             if (openedAtMs != null && closedAtMs == null) closedAtMs = System.currentTimeMillis()
-            if (!closed) onEvent(SttEvent.Error(t.message ?: "connection failed"))
+            if (closed || endTold.get()) return
+            // A provider that turns the connection away as busy (429, 503) is busy, as its close would be.
+            val how = when (response?.code) {
+                429, 503 -> SttCapacity.End.Busy
+                else -> SttCapacity.endOf(null, t.message)
+            }
+            if (how != SttCapacity.End.Busy) onEvent(SttEvent.Error(t.message ?: "connection failed"))
+            ended(how)
         }
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -103,6 +161,7 @@ class SttStreamer(
                 SttRefusals.onProviderClosed(code, providerError ?: reason)
             }
             terms?.close()
+            ended(SttCapacity.endOf(code, providerError ?: reason))
             webSocket.close(1000, null)
         }
 
@@ -112,17 +171,54 @@ class SttStreamer(
         }
     }
 
+    /** One Soniox reply: an error ends the stream (busy never as an error); else its lines, and its last ends it. */
+    private fun heardSoniox(webSocket: WebSocket, read: com.echoledger.mobile.translate.SonioxLines.Read) {
+        read.errorCode?.let { code ->
+            val words = SttCapacity.sonioxError(code, read.errorMessage)
+            val how = SttCapacity.endOf(null, words)
+            if (how != SttCapacity.End.Busy && !closed) onEvent(SttEvent.Error(words))
+            ended(how)
+            webSocket.close(1000, null)
+            return
+        }
+        // Its first reply that is no error: Soniox took the stream.
+        startedNow()
+        read.finals.forEach { onEvent(SttEvent.Final(it.text, it.startMs, it.endMs)) }
+        read.partial?.let { onEvent(SttEvent.Partial(it)) }
+        if (read.finished) {
+            onEvent(SttEvent.Terminated)
+            webSocket.close(1000, null)
+        }
+    }
+
+    private fun startedNow() {
+        if (!startTold.compareAndSet(false, true)) return
+        openCheck?.cancel(false)
+        onEvent(SttEvent.Started)
+    }
+
+    /** The stream ended without [stop]: said once, and never after [stop] or [handOver]. */
+    private fun ended(how: SttCapacity.End) {
+        openCheck?.cancel(false)
+        if (closed || handedOver || !endTold.compareAndSet(false, true)) return
+        onEnd(how)
+    }
+
     /** Queue PCM; frames are sent once the provider has started the session. */
     @Synchronized
     fun sendPcm(bytes: ByteArray) {
-        if (closed) return
+        if (closed || handedOver) return
         pending.write(bytes)
-        if (pending.size() > frameBytes * 200) { // cap buffered audio before start (~10 s)
-            val all = pending.toByteArray()
-            pending.reset()
-            pending.write(all, all.size - frameBytes * 200, frameBytes * 200)
-        }
+        capPending()
         socket?.let { if (started) flush(it) }
+    }
+
+    /** Buffered audio before the start is capped (about 10 s): the newest stays. */
+    private fun capPending() {
+        if (pending.size() <= frameBytes * 200) return
+        val all = pending.toByteArray()
+        pending.reset()
+        pending.write(all, all.size - frameBytes * 200, frameBytes * 200)
     }
 
     @Synchronized
@@ -139,18 +235,83 @@ class SttStreamer(
         if (offset < data.size) pending.write(data, offset, data.size - offset)
     }
 
-    /** Asks the provider to finish (final turn is still delivered), then closes. */
+    /**
+     * A stream that ended busy hands its audio not yet sent to the next one (CA-A9): it takes no more after this and says
+     * nothing more of how it ended; [stop] still closes it.
+     */
+    @Synchronized
+    fun handOver(): ByteArray {
+        handedOver = true
+        terms?.close()
+        val waiting = pending.toByteArray()
+        pending.reset()
+        return waiting
+    }
+
+    /** The audio an earlier stream of this channel had not sent ([handOver]): it goes before this one's own. */
+    @Synchronized
+    fun carry(audio: ByteArray) {
+        if (closed || handedOver || audio.isEmpty()) return
+        val own = pending.toByteArray()
+        pending.reset()
+        pending.write(audio)
+        pending.write(own)
+        capPending()
+        socket?.let { if (started) flush(it) }
+    }
+
+    /** Asks the provider to finish (final turn is still delivered), then closes; one not open yet is let go at once. */
     fun stop() {
         if (closed) return
         closed = true
+        openCheck?.cancel(false)
         // No names after Terminate.
         terms?.close()
+        if (openedAtMs == null) {
+            // Nothing to finish: the connection still being made goes now, never left to its timeout.
+            socket?.cancel()
+            return
+        }
         socket?.let { ws ->
-            if (elevenLabs) ws.send(SttProtocol.elevenLabsAudio(ByteArray(0), commit = true)) else ws.send(SttProtocol.ASSEMBLYAI_TERMINATE)
+            when {
+                // An empty frame: Soniox sends what it still has, then its last reply (`finished`).
+                soniox != null -> ws.send(com.echoledger.mobile.translate.SonioxProtocol.END_OF_AUDIO)
+
+                elevenLabs -> ws.send(SttProtocol.elevenLabsAudio(ByteArray(0), commit = true))
+
+                else -> ws.send(SttProtocol.ASSEMBLYAI_TERMINATE)
+            }
             Thread {
                 Thread.sleep(2_500)
                 ws.close(1000, null)
             }.start()
         }
+    }
+
+    companion object {
+        /** How long a provider gets to take the connection, and to answer it (its upgrade); an open stream is pinged. */
+        const val CONNECT_TIMEOUT_MS = 10_000L
+        const val READ_TIMEOUT_MS = 15_000L
+        private const val PING_MS = 20_000L
+
+        /** A stream the provider hasn't started this long after it was asked for is a dropped one (the desktop's). */
+        const val OPEN_TIMEOUT_MS = 20_000L
+
+        /** One daemon thread for every stream's [openTimedOut] check. */
+        private val openChecks = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { run ->
+            Thread(run, "el-stt-open").apply { isDaemon = true }
+        }
+
+        /**
+         * A client for speech streams: a provider that takes the connection and never answers ends the stream as dropped
+         * after [readTimeoutMs] (OkHttp's read timeout covers the upgrade only; an open stream has its pings).
+         */
+        fun client(connectTimeoutMs: Long = CONNECT_TIMEOUT_MS, readTimeoutMs: Long = READ_TIMEOUT_MS): OkHttpClient =
+            OkHttpClient.Builder()
+                .connectTimeout(connectTimeoutMs, TimeUnit.MILLISECONDS)
+                .readTimeout(readTimeoutMs, TimeUnit.MILLISECONDS)
+                .writeTimeout(CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                .pingInterval(PING_MS, TimeUnit.MILLISECONDS)
+                .build()
     }
 }

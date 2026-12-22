@@ -91,7 +91,7 @@ export function SharedView({ tab, onTab, notify, projects, onOpenShared, onOpenR
       {error && (
         <div className="notice error sync-error" role="alert">
           <span>Couldn't load everything. {error}</span>
-          <button type="button" className="btn compact" onClick={load}>Retry</button>
+          <button type="button" className="btn compact" onClick={load}>Try again</button>
         </div>
       )}
       <div role="tabpanel" aria-label={SHARED_TABS.find(([id]) => id === tab)?.[1]}>

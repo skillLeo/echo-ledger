@@ -7,7 +7,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS as V2_FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS as V2_FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.env.A11Y_OUT ?? join(desktop, "..", "docs", "design", "screens", "desktop", "fix-06");
@@ -22,7 +22,7 @@ try {
   for (const [width, lang, theme] of [[1024, "en", "light"], [1280, "en", "light"], [1280, "en", "dark"], [1280, "ur", "light"]]) {
     const page = await browser.newPage({ viewport: { width, height: 800 }, colorScheme: theme, reducedMotion: "reduce" });
     page.setDefaultTimeout(120_000);
-    await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${V2_FLAGS}&platform=macos&lights=1${lang === "ur" ? "&lang=ur" : ""}`);
+    await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}&platform=macos&lights=1${lang === "ur" ? "&lang=ur" : ""}`);
     const rail = page.locator('nav[data-nav="main"]');
     await rail.waitFor();
     await rail.getByRole("button", { name: /^Library/ }).click();

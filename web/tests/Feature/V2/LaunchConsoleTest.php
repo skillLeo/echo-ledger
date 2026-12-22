@@ -56,6 +56,14 @@ function launchConsoleWords(string $html): string
     return preg_replace('/\s+/u', ' ', str_replace(["\u{2068}", "\u{2069}"], '', $text)) ?? '';
 }
 
+/** The Plan & billing page's Call Assistant meter: what a screen reader hears, its name and its value, as shown. */
+function launchAssistMeter(string $html): ?array
+{
+    $found = preg_match('#id="setting-plan\.usage\.live_assist"[^>]*aria-label="([^"]*)">\s*<div class="el-meter-top">\s*<span class="el-set-title">([^<]*)</span>.*?<bdi>([^<]*)</bdi>#su', $html, $m);
+
+    return $found === 1 ? ['label' => html_entity_decode($m[1], ENT_QUOTES), 'title' => html_entity_decode($m[2], ENT_QUOTES), 'value' => html_entity_decode($m[3], ENT_QUOTES)] : null;
+}
+
 /** A finished live session (or Practice) of [$user] this month that ran [$minutes] and cost [$usd]. */
 function launchAssistUsed(User $user, int $minutes, float $usd = 0.0, bool $practice = false): void
 {
@@ -74,7 +82,7 @@ describe('Live Assist time left (PR-C02)', function () {
         $user = launchConsoleAs($this, assistPerson('free')->user, 'en');
 
         $plan = launchConsoleWords((string) $this->get(EditProfile::settingsUrl('plan'))->assertOk()->getContent());
-        expect($plan)->toContain('Live Assist 15 minutes of 15 minutes left')->toContain('Practice: 30 minutes left');
+        expect($plan)->toContain(oldNameNow('Live Assist 15 minutes of 15 minutes left'))->toContain('Practice: 30 minutes left')->not->toContain(otherNameNow());
         $html = (string) $this->get(EditProfile::settingsUrl('plan'))->getContent();
         expect($html)->toContain('id="setting-plan.usage.live_assist"');
 
@@ -106,18 +114,39 @@ describe('Live Assist time left (PR-C02)', function () {
         config(['assist.plans.free.live_modes' => []]);
         launchConsoleAs($this, assistPerson('free')->user, 'en');
         $html = launchConsoleWords((string) $this->get(EditProfile::settingsUrl('plan'))->assertOk()->getContent());
-        expect($html)->toContain('Practice: 30 minutes left')->toContain('Live Assist in calls is not in your plan');
+        expect($html)->toContain('Practice: 30 minutes left')->toContain(oldNameNow('Live Assist in calls is not in your plan'));
 
         launchConsoleAs($this, assistPerson('pro', flag: false)->user, 'en');
         $html = (string) $this->get(EditProfile::settingsUrl('plan'))->assertOk()->getContent();
         expect($html)->not->toContain('setting-plan.usage.live_assist')->not->toContain('Practice:');
     });
 
+    it('says the super admin has no time limit, as Call Assistant sessions does, not a number of hours', function () {
+        $user = assistPerson('free')->user;
+        $user->forceFill(['is_super_admin' => true])->save();
+        app(InterfaceFlags::class)->set(InterfaceFlags::CA_NAMES, true, 0, [], [], 'everyone');
+        launchConsoleAs($this, $user, 'en');
+
+        // The meter itself: its name, its value and what a screen reader hears, not only words somewhere on the page.
+        $html = (string) $this->get(EditProfile::settingsUrl('plan'))->assertOk()->getContent();
+        expect(launchAssistMeter($html))->toBe(['label' => 'Call Assistant in calls, No time limit', 'title' => 'Call Assistant', 'value' => 'No time limit']);
+        $plan = launchConsoleWords($html);
+        expect($plan)->toContain('No time limit')->toContain('Practice: No time limit')->not->toContain('hours left')
+            ->not->toMatch('/Practice: [\d,]+ (hours?|minutes?)/')->not->toMatch('/[\d,]+ (hours?|minutes?) of [\d,]+ (hours?|minutes?) left/');
+
+        launchConsoleAs($this, $user, 'ur');
+        $html = (string) $this->get(EditProfile::settingsUrl('plan'))->assertOk()->getContent();
+        expect(launchAssistMeter($html))->toBe(['label' => "کالز میں کال اسسٹنٹ، \u{2068}وقت کی کوئی حد نہیں\u{2069}", 'title' => 'کال اسسٹنٹ', 'value' => 'وقت کی کوئی حد نہیں']);
+        $plan = launchConsoleWords($html);
+        expect($plan)->toContain('وقت کی کوئی حد نہیں')->toContain('مشق: وقت کی کوئی حد نہیں')->not->toContain('گھنٹے باقی')
+            ->not->toMatch('/مشق: [\d,]+/u');
+    });
+
     it('reads in Urdu', function () {
         launchConsoleAs($this, assistPerson('free')->user, 'ur');
 
         $html = launchConsoleWords((string) $this->get(EditProfile::settingsUrl('plan'))->assertOk()->getContent());
-        expect($html)->toContain('لائیو اسسٹ')->toContain('15 منٹ میں سے 15 منٹ باقی')->toContain('مشق: 30 منٹ باقی')
+        expect($html)->toContain(oldNameNow('لائیو اسسٹ'))->toContain('15 منٹ میں سے 15 منٹ باقی')->toContain('مشق: 30 منٹ باقی')
             ->not->toContain('minutes left');
     });
 });

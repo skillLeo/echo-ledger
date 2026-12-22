@@ -30,7 +30,7 @@ final class SettingsTourSeeder extends Seeder
     public const PEOPLE = [
         'free@echoledger.local' => ['Ayesha Khan', 'free', 0, null],
         'pro@echoledger.local' => ['Sara Khan', 'pro', 492, null],
-        'ultra@echoledger.local' => ['Farah Ahmed', 'business', 1180, null],
+        'business@echoledger.local' => ['Farah Ahmed', 'business', 1180, null],
         'awaiting@echoledger.local' => ['Bilal Raza', 'free', 0, 'awaiting_payment'],
         'review@echoledger.local' => ['Ayesha Malik', 'free', 0, 'in_review'],
         'receipt@echoledger.local' => ['Usman Tariq', 'free', 0, 'needs_receipt'],
@@ -43,7 +43,6 @@ final class SettingsTourSeeder extends Seeder
         if (! app()->environment('local')) {
             throw new RuntimeException('SettingsTourSeeder makes sample accounts with a known password: local only.');
         }
-        Plan::query()->where('key', 'business')->where('name', 'Business')->update(['name' => 'Ultra']);
         // Sample bank details (made up), as staff would enter them under Admin → Plans → Payment details.
         app(SettingsRepository::class)->setMany(['payment.bank' => 'Example Bank', 'payment.branch' => 'Main Branch (0001)', 'payment.account_title' => 'EXAMPLE PRIVATE LIMITED',
             'payment.account_number' => '0123456789', 'payment.iban' => 'PK36SCBL0000001123456702']);

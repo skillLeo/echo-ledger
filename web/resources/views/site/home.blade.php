@@ -12,8 +12,8 @@
         .pr-faq-item { border-bottom: 1px solid var(--line); }
         .pr-faq-item summary { display: flex; justify-content: space-between; gap: 16px; padding: 16px 0; cursor: pointer; font-weight: 600; list-style: none; }
         .pr-faq-item summary::-webkit-details-marker { display: none; }
-        .pr-faq-item summary::after { content: '+'; color: var(--muted); font-weight: 400; }
-        .pr-faq-item[open] summary::after { content: '−'; }
+        .pr-faq-item summary::after { content: '+'; content: '+' / ''; color: var(--muted); font-weight: 400; }
+        .pr-faq-item[open] summary::after { content: '\2212'; content: '\2212' / ''; }
         .pr-faq-item p { max-width: 680px; margin: 0 0 18px; color: var(--muted); }
         .pr-more { margin: 20px 0 0; color: var(--muted); }
     </style>
@@ -43,9 +43,10 @@
             @media (min-width: 760px) { .home-coach { grid-template-columns: 1.1fr 1fr; align-items: center; } }
             .home-coach h2 { margin: 0 0 8px; font-size: 24px; line-height: 1.25; }
             .home-coach p { margin: 0 0 12px; }
-            .home-coach ol { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; counter-reset: coach; }
-            .home-coach li { display: flex; gap: 12px; align-items: baseline; padding: 12px 14px; border-radius: 12px; background: var(--accent-soft); }
-            .home-coach li::before { counter-increment: coach; content: counter(coach); flex: none; width: 24px; height: 24px; border-radius: 999px; background: var(--card); color: var(--accent); font-size: 13px; font-weight: 600; line-height: 24px; text-align: center; }
+            .home-coach ol { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+            .home-coach li { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; background: var(--accent-soft); }
+            /* The coach page's own icons for the three steps (not numbered badges). */
+            .home-coach-icon { flex: none; width: 20px; height: 20px; margin-top: 2px; color: var(--accent); }
             .home-coach li strong { display: block; }
             .home-coach li span { color: var(--muted); font-size: 15px; }
         </style>
@@ -57,9 +58,9 @@
             <a class="button" href="{{ route('site.interview-coach') }}">{{ __('See how it works') }}</a>
         </div>
         <ol aria-label="{{ __('How it works') }}">
-            <li><div><strong>{{ __('Prepare') }}</strong><span>{{ __('The job description, your CV, your notes.') }}</span></div></li>
-            <li><div><strong>{{ __('Practise') }}</strong><span>{{ __('Real questions, out loud, with a report after.') }}</span></div></li>
-            <li><div><strong>{{ __('Get help live') }}</strong><span>{{ __('A short answer on your screen while you talk.') }}</span></div></li>
+            <li><x-el.v2.icon name="file" class="home-coach-icon" /><div><strong>{{ __('Prepare') }}</strong><span>{{ __('The job description, your CV, your notes.') }}</span></div></li>
+            <li><x-el.v2.icon name="mic" class="home-coach-icon" /><div><strong>{{ __('Practise') }}</strong><span>{{ __('Real questions, out loud, with a report after.') }}</span></div></li>
+            <li><x-el.v2.icon name="headset" class="home-coach-icon" /><div><strong>{{ __('Get help live') }}</strong><span>{{ __('A short answer on your screen while you talk.') }}</span></div></li>
         </ol>
     </section>
 

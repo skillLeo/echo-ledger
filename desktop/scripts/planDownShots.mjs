@@ -3,15 +3,16 @@
 // Change plan on Pro (what changes, storage over Pro's first, the box to tick), on Free (Move to Free, nothing to pay),
 // Free asked for (when it starts), Storage's Change plan (both groups) and someone who may not change the plan. In
 // English and in Urdu (right to left), on a Mac, light and dark, at 1280 × 800, in the screens fixture with
-// &plan=ultra&plandown=1. Each picture is docs/design/screens/desktop/plan-down/<scene>-<lang>-<theme>.png. The run
-// fails when a scene doesn't show, when the Urdu window isn't right to left, or when the sheet's words run out of it.
+// &plan=ultra&plandown=1 and the launch's flags (the side bar as people will see it). Each picture is
+// docs/design/screens/desktop/plan-down/<scene>-<lang>-<theme>.png. The run fails when a scene doesn't show, when the
+// Urdu window isn't right to left, or when the sheet's words run out of it.
 //   node scripts/planDownShots.mjs            (ONLY=change-pro,change-free takes those scenes only; LANGS=ur one language)
 import { createServer } from "vite";
 import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "plan-down");
@@ -45,7 +46,7 @@ try {
           const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
           window.localStorage.setItem("echoledger-storage-full-sheet", day);
         });
-        const flags = `${FLAGS}${lang === "ur" ? ",v21_urdu&applang=ur" : ""}`;
+        const flags = `${FLAGS},${LAUNCH_FLAGS}${lang === "ur" ? ",v21_urdu&applang=ur" : ""}`;
         await page.goto(`${base}scripts/screens/index.html?screen=settings&plan=ultra&plandown=1${query}&uiflags=${flags}&platform=macos&lights=1&theme=${theme}`);
         if (lang === "ur") await page.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 30_000 }).catch(() => undefined);
         await page.locator("[data-v2=settings]").first().waitFor();
@@ -71,7 +72,7 @@ try {
           await page.waitForTimeout(800);
         }
         if (scene === "change-free-done") {
-          await page.locator("[data-testid=change-plan] .el-change-plan__confirm input").click();
+          await page.locator("[data-testid=change-plan-confirm] input").click();
           await page.locator(".el-dialog__actions .el-button--primary").click();
           await page.locator("[data-testid=change-plan-done]").waitFor();
         }

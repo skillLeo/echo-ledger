@@ -17,6 +17,7 @@ export const RENAMED: Readonly<Record<string, string>> = {
   "Live Assist, interview and meeting coach": "Call Assistant: help in interviews and client meetings",
   "Live Assist · your interview and meeting coach": "Call Assistant",
   "Live Assist card": "Call Assistant card",
+  ":count Live Assist minute left this month|:count Live Assist minutes left this month": ":count Call Assistant minute left this month|:count Call Assistant minutes left this month",
   "Live words (Live Assist, captions, translation) are hidden from screen shares. To show one, use its own window's menu.":
     "Live words (Call Assistant, captions, translation) are hidden from screen shares. To show one, use its own window's menu.",
   "On Windows, EchoLedger's windows (the pill, captions and Live Assist too) are also hidden from your own screen shares for the whole recording.":
@@ -48,6 +49,14 @@ export const RENAMED: Readonly<Record<string, string>> = {
   "Start Live Assist for :title?": "Start Call Assistant for :title?",
   "Start Live Assist for this call with :caller?": "Start Call Assistant for this call with :caller?",
   "Start Live Assist for this call?": "Start Call Assistant for this call?",
+  // The card's ⋯ (AssistCardV2): the minutes line says the name, never "assist".
+  ":count minute of assist left this month|:count minutes of assist left this month":
+    ":count minute of Call Assistant left this month|:count minutes of Call Assistant left this month",
+  // The card's notes on its time (card.ts modeNote): Call Assistant's time, never "assist hours" or "Assist is paused".
+  "This month's assist hours are used. Assist is paused; captions go on.": "This month's Call Assistant time is used up. Captions go on.",
+  "Switched to :mode to stay within your assist hours.": "Switched to :mode to stay within your Call Assistant time.",
+  // Settings' group for captions, the assistant and share privacy, in the side bar's word: Live is Tools.
+  "Live & overlays": "Tools & overlays",
 };
 
 /** The 30 days after the rename, people who used Live Assist read this once on its page. */

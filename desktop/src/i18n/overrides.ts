@@ -30,4 +30,8 @@ export const DESKTOP_OVERRIDES: Readonly<Record<string, string>> = {
     "Two forms, as the line it renames (V23-02); the web has the same key since V23-04. Both names stay while the flag does: remove the old key when ca_names is on for everyone.",
   "Report":
     "A verb here (the Live Assist card's Report: tell us about a bad answer, شکایت کریں), where the web's Report is a document (رپورٹ).",
+  "Try:":
+    "A tip to try here (a practice answer's feedback: یہ آزمائیں), where the web's Try: is a phrasing to say (the report's better answer: یوں کہیں).",
+  ":time total":
+    "The calls-waiting line puts it right after a date (… · 22 دسمبر · مجموعی 0:36): مجموعی can only mean in all, where the web's کل there also reads as tomorrow or yesterday.",
 };

@@ -663,14 +663,14 @@ describe("Find in the Library", () => {
       await import("./syncClock").then((m) => m.syncLibrary().catch(() => undefined));
     });
     await act(flushAsync);
-    expect(line).toHaveTextContent("Couldn't sync · Retry");
+    expect(line).toHaveTextContent("Couldn't sync · Try again");
     await act(() => new Promise((r) => requestAnimationFrame(() => r(undefined))));
     expect(said).toHaveTextContent("Couldn't sync");
     fireEvent.click(within(line).getByRole("button", { name: /^Couldn't sync/ }));
     expect(screen.getByRole("menu", { name: "Status and sync" }).querySelector(".el-menu__title")).toHaveTextContent(/^Couldn't sync: The server didn't answer\.$/);
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     respond("library_refresh", ITEMS.slice(0, 2));
-    fireEvent.click(within(line).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
     await act(flushAsync);
     expect(line).toHaveTextContent("Synced · Auto-record on");
   });

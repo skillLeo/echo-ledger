@@ -310,7 +310,7 @@ describe("the recording pill", () => {
     expect(screen.getByRole("button", { name: /^Paused 02:14/ })).toHaveTextContent("Couldn't resume");
     expect(screen.getByRole("button", { name: "Resume recording" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitemcheckbox", { name: "Capture slides automatically" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(a.onRetry).toHaveBeenCalledTimes(1);
   });
 });
@@ -600,11 +600,11 @@ describe("the windows with the flags", () => {
     // The command module is loaded on first use (a dynamic import, slow on a busy machine), then the core is asked.
     await waitFor(() => expect(callsOf("screens_capture_now")).toHaveLength(1), { timeout: 10_000 });
     await waitFor(() => expect(screen.getByRole("button", { name: /controls$/ })).toHaveTextContent("Screens are paused. Turn them on to capture this screen."));
-    expect(screen.queryByRole("button", { name: /Retry$/ }), "the line says what to do: a press again won't help").toBeNull();
+    expect(screen.queryByRole("button", { name: /Try again$/ }), "the line says what to do: a press again won't help").toBeNull();
     await act(() => emitEvent("screens:missed", { text: "Couldn't capture the screen. Try again." }));
     expect(screen.getByRole("button", { name: /controls$/ })).toHaveTextContent("Couldn't capture the screen. Try again.");
     respond("screens_capture_now", { ...REC, screens: { on: true, reason: null, count: 2 } });
-    fireEvent.click(screen.getByRole("button", { name: /Retry$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Try again$/ }));
     await waitFor(() => expect(callsOf("screens_capture_now")).toHaveLength(2));
   });
 
@@ -624,7 +624,7 @@ describe("the windows with the flags", () => {
     fireEvent.click(screen.getByRole("button", { name: "Capture screen now" }));
     await waitFor(() => expect(screen.getByRole("button", { name: /controls$/ })).toHaveTextContent("Couldn't capture the screen"), { timeout: 10_000 });
     expect(screen.getByRole("button", { name: /controls$/ })).not.toHaveTextContent("IO error");
-    expect(screen.getByRole("button", { name: /Retry$/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Try again$/ })).toBeInTheDocument();
   });
 
   it("ui_v2.recording_controls: Capture slides automatically switches it for this app in the core", async () => {

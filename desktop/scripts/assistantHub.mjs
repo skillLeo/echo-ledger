@@ -7,15 +7,16 @@
 // a scene doesn't show, the page runs wider than the window, the three choices are not the same size, an Urdu window
 // isn't right to left, or a banned word shows.
 //   node scripts/assistantHub.mjs [out-dir]        (ONLY=hub,understood takes those scenes; LANGS=ur, SIZES=1280)
+// CA_FLAGS_ON=1: with every Call Assistant flag on, into docs/design/screens/desktop/ca-flags-on/assistant.
 import { createServer } from "vite";
 import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS, caFlags, caFlagsFolder } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
-const out = process.argv[2] ? resolve(process.argv[2]) : join(desktop, "..", "docs", "design", "screens", "desktop", "assistant-hub");
+const out = process.argv[2] ? resolve(process.argv[2]) : join(desktop, "..", "docs", "design", "screens", "desktop", caFlagsFolder("assistant") ?? "assistant-hub");
 process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
 const ALL_SIZES = [{ width: 1280, height: 800 }, { width: 1024, height: 700 }, { width: 800, height: 600 }];
 const SIZES = process.env.SIZES ? ALL_SIZES.filter((s) => process.env.SIZES.split(",").includes(String(s.width))) : ALL_SIZES;
@@ -24,8 +25,8 @@ const ONLY = process.env.ONLY ? process.env.ONLY.split(",") : null;
 const wanted = (scene) => !ONLY || ONLY.includes(scene);
 const BANNED = /undetectable|stealth|invisible to|cheat|bypass/i;
 const WORDS = {
-  en: { rail: "Assistant", interview: "Job interview", client: "Client or boss meeting", practice: "Practice", back: "Call Assistant", int: "Frontend developer", meeting: "Mehran Foods weekly", mic: "Record a voice note for About you", coming: "Coming up", draft: "Landlord about the deposit", kind: "Sara Khan CV.pdf" },
-  ur: { rail: "اسسٹنٹ", interview: "نوکری کا انٹرویو", client: "کلائنٹ یا باس سے میٹنگ", practice: "مشق", back: "کال اسسٹنٹ", int: "Frontend developer", meeting: "Mehran Foods weekly", mic: "About you", coming: "آنے والے", draft: "Landlord about the deposit", kind: "Sara Khan CV.pdf" },
+  en: { rail: "Assistant", interview: "Job interview", client: "Client or boss meeting", practice: "Practice", back: "Call Assistant", int: "Frontend developer", meeting: "Kestrel Foods weekly", coming: "Coming up", draft: "Landlord about the deposit", kind: "Ayesha Khan CV.pdf" },
+  ur: { rail: "اسسٹنٹ", interview: "نوکری کا انٹرویو", client: "کلائنٹ یا باس سے میٹنگ", practice: "مشق", back: "کال اسسٹنٹ", int: "Frontend developer", meeting: "Kestrel Foods weekly", coming: "آنے والے", draft: "Landlord about the deposit", kind: "Ayesha Khan CV.pdf" },
 };
 
 const server = await createServer({ root: desktop, logLevel: "error", server: { port: 5287, strictPort: false, fs: { allow: [join(desktop, "..")] } } });
@@ -40,7 +41,7 @@ async function open(size, theme, lang, query) {
   page.setDefaultTimeout(60_000);
   await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel", configurable: true }));
   const urdu = lang === "ur" ? ",v21_urdu&applang=ur&lang=ur" : "";
-  await page.goto(`${base}scripts/screens/index.html?${query}&assistant=1&theme=${theme}&uiflags=${FLAGS},ca_names,ca_prep_v2,ca_tiers${urdu}&platform=macos&lights=1&computer=macos`);
+  await page.goto(`${base}scripts/screens/index.html?${query}&assistant=1&theme=${theme}&uiflags=${FLAGS},${caFlags(LAUNCH_FLAGS)}${urdu}&platform=macos&lights=1&computer=macos`);
   if (lang === "ur") await page.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 30_000 }).catch(() => undefined);
   return page;
 }
@@ -87,6 +88,24 @@ try {
           if (await back.count()) await back.first().click();
           await page.locator('[data-v2="assistant"]').waitFor();
         };
+        /**
+         * The page's own scroller (scrollIntoView would move the window's title bar too) puts a block's top edge 16 px under
+         * its top; when the page ends before that, the nearest edge above it that fits (a block before it, or one it is
+         * in), so a picture never starts in the middle of a line.
+         */
+        const toEdge = (locator) => locator.evaluate((el) => {
+          let s = el.parentElement;
+          while (s && s.scrollHeight <= s.clientHeight + 1) s = s.parentElement;
+          if (!s) return;
+          const max = s.scrollHeight - s.clientHeight;
+          const top = (node) => node.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop - 16;
+          const edges = [];
+          for (let n = el; n && n !== s; n = n.parentElement) {
+            edges.push(top(n));
+            for (let p = n.previousElementSibling; p; p = p.previousElementSibling) edges.push(top(p));
+          }
+          s.scrollTop = Math.max(0, edges.filter((e) => e <= max + 0.5).sort((a, b) => b - a)[0] ?? 0);
+        });
         const scroll = (where) => page.evaluate((to) => {
           const el = document.querySelector('[data-v2^="assistant"]');
           let s = el;
@@ -105,12 +124,7 @@ try {
         if (wanted("coming-up") || wanted("delete")) {
           const coming = page.locator(`section.el-group[aria-label="${w.coming}"]`);
           await coming.locator(".el-row").first().waitFor();
-          // Only the page's own scroller moves: scrollIntoView would move the window's title bar too.
-          await coming.evaluate((el) => {
-            let s = el.parentElement;
-            while (s && s.scrollHeight <= s.clientHeight + 1) s = s.parentElement;
-            if (s) s.scrollTop += el.getBoundingClientRect().top - s.getBoundingClientRect().top - 16;
-          });
+          await toEdge(coming);
           // Armed first, then the soonest scheduled, then the drafts by their last change; the empty draft isn't listed.
           const titles = await coming.locator(".el-row").evaluateAll((rows) => rows.map((r) => r.textContent ?? ""));
           const order = [w.int, w.meeting, w.draft, w.kind].map((x) => titles.findIndex((t) => t.includes(x)));
@@ -142,7 +156,7 @@ try {
           await scroll("top");
           if (wanted("interview")) await shot("interview", ".el-bubble");
           if (wanted("voice-note")) {
-            await page.locator('[data-prep-box="cv"] button[aria-label*="' + (lang === "ur" ? "وائس نوٹ" : "voice note") + '"]').first().click();
+            await page.locator('[data-prep-box="cv"] button[aria-label="' + (lang === "ur" ? "وائس نوٹ" : "Voice note") + '"]').first().click();
             await page.locator(".el-box__input--recording").waitFor();
             await page.waitForTimeout(3600);
             await shot("voice-note", ".el-box__input--recording");
@@ -186,7 +200,7 @@ try {
           await page.locator(".el-understood__quick .el-understood__quick-input button").first().click();
           await page.locator(".el-understood__quick .el-box__input--recording").waitFor();
           await page.waitForTimeout(2600);
-          await page.evaluate(() => document.querySelector(".el-understood__quick")?.scrollIntoView({ block: "center" }));
+          await toEdge(page.locator(".el-understood__card", { has: page.locator(".el-understood__quick") }).first());
           await shot("quick-voice", ".el-understood__quick .el-box__input--recording");
           await page.close();
         }
@@ -224,9 +238,22 @@ try {
           await page.waitForTimeout(1500);
           await page.locator("#plans-below [data-testid=plan-pro] button").first().click();
           await page.locator('[data-testid="change-plan-assistant"]').waitFor();
-          await page.evaluate(() => document.querySelector('[data-testid="change-plan-assistant"]')?.scrollIntoView({ block: "center" }));
+          // The section's heading whole at the top of the scrolled list, clear of the title's hairline and its fade.
+          await page.evaluate(() => {
+            const section = document.querySelector('[data-testid="change-plan-assistant"]');
+            const body = section?.closest(".el-dialog__body");
+            if (!section || !body) return;
+            body.scrollTop = Math.max(0, section.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 24);
+          });
           await page.mouse.move(0, 0);
           await page.waitForTimeout(700);
+          await page.evaluate(() => document.fonts.ready);
+          const heading = await page.evaluate(() => {
+            const head = document.querySelector('[data-testid="change-plan-assistant"] h3')?.getBoundingClientRect();
+            const body = document.querySelector(".el-dialog__body")?.getBoundingClientRect();
+            return head && body ? head.top >= body.top + 16 && head.bottom <= body.bottom : false;
+          });
+          if (!heading) problems.push(`${label("plan-rows")}: the section's heading isn't whole in view`);
           const rows = await page.locator('[data-testid="change-plan-assistant"] .el-change-row').count();
           if (rows < 2) problems.push(`${label("plan-rows")}: ${rows} rows`);
           if (lang === "ur" && (await page.evaluate(() => document.documentElement.dir)) !== "rtl") problems.push(`${label("plan-rows")}: not right to left`);

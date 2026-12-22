@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { resetTauriMock, respond } from "../../test/tauri";
+import { oldNameNow } from "../../test/caFlags";
 import { makeSettings } from "../../test/fixtures";
 import { ActivityPanel, AskPanel, LivePanel, SettingsPanel } from "./PlacePanels";
 import { SettingsV2 } from "../settings/SettingsV2";
@@ -52,7 +53,7 @@ describe("the places' panels", () => {
     const onOpen = vi.fn();
     render(<SettingsPanel current="mic" onOpen={onOpen} available={everything} />);
     const groups = screen.getAllByRole("button").map((b) => b.textContent);
-    expect(groups.slice(0, 4)).toEqual(["Recording", "Transcription & language", "Live & overlays", "Privacy & data"]);
+    expect(groups.slice(0, 4)).toEqual(["Recording", "Transcription & language", oldNameNow("Live & overlays"), "Privacy & data"]);
     expect(screen.getByRole("button", { name: "Recording" })).toHaveAttribute("aria-current", "page");
     fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
     expect(onOpen).toHaveBeenLastCalledWith("appearance");

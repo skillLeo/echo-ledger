@@ -7,11 +7,12 @@ import MainApp from "../../views/main/MainApp";
 import { RecordView } from "../../views/main/RecordView";
 import { callsOf, flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { makeItem, makeSettings, makeStatus } from "../../test/fixtures";
+import { oldNameNow } from "../../test/caFlags";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
-const PREP = { id: "p1", title: "Interview at Mehran Foods", meeting_type: "interview", counterpart: "Ayesha Siddiqui", company: "Mehran Foods",
+const PREP = { id: "p1", title: "Interview at Kestrel Foods", meeting_type: "interview", counterpart: "Ayesha Siddiqui", company: "Kestrel Foods",
   scheduled_at: "2026-11-19T10:00:00Z", status: "scheduled", mode: "outline", client_id: null, goals: null, done: null, not_done: null,
   documents: [], created_at: null, updated_at: null };
 
@@ -43,25 +44,25 @@ describe("Live Assist in classic", () => {
     await screen.findByRole("navigation", { name: "Main" });
     fireEvent.click(within(document.querySelector(".sidebar") as HTMLElement).getByRole("button", { name: /^Home/ }));
     await settle();
-    const section = await screen.findByRole("region", { name: "Live Assist" });
+    const section = await screen.findByRole("region", { name: oldNameNow("Live Assist") });
     expect(document.querySelector("[data-shell=v2]")).toBeNull(); // still classic
-    await waitFor(() => expect(within(section).getByRole("button", { name: /^Interview at Mehran Foods/ })).toBeInTheDocument());
+    await waitFor(() => expect(within(section).getByRole("button", { name: /^Interview at Kestrel Foods/ })).toBeInTheDocument());
     expect(callsOf("assist_preps_list")).toEqual([{ status: "scheduled" }]);
     fireEvent.click(within(section).getByRole("button", { name: "New session" }));
     await settle();
-    expect(await screen.findByRole("heading", { level: 1, name: "New Live Assist session" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: oldNameNow("New Live Assist session") })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Live" }));
     await settle();
-    expect(await screen.findByRole("region", { name: "Live Assist" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: oldNameNow("Live Assist") })).toBeInTheDocument();
   });
 
   it("nothing while live_assist is off, or for a viewer", async () => {
     const { unmount } = render(<RecordView status={makeStatus()} run={run} assistOn={false} />);
     await settle();
-    expect(screen.queryByRole("region", { name: "Live Assist" })).toBeNull();
+    expect(screen.queryByRole("region", { name: oldNameNow("Live Assist") })).toBeNull();
     unmount();
     render(<RecordView status={makeStatus({ plan: { ...makeStatus().plan, role: "viewer" } })} run={run} assistOn />);
     await settle();
-    expect(screen.queryByRole("region", { name: "Live Assist" })).toBeNull();
+    expect(screen.queryByRole("region", { name: oldNameNow("Live Assist") })).toBeNull();
   });
 });

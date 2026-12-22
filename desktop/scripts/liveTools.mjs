@@ -1,6 +1,7 @@
 // UX-10: the Live page is the live tools. One line under its title for Auto-record calls & meetings, with the panel
 // foot's status dot ("On · Change"; "Needs setup · Fix" while the Ready check finds a problem, "&older=1"; for a viewer,
-// "Recording is off for viewers" with nothing to press), then Live Assist, Live Translate, Dictation and Captions, with
+// "Recording is off for viewers" with nothing to press), then Live Translate, Dictation and Captions (the Call Assistant
+// has its own place in the rail with the launch's names: the page is Tools), with
 // no Record or Voice note of its own (Record is the rail's), and no second Auto-record in Live's panel. In the screens
 // fixture (every v2 flag on, 1280 × 800, and 1024 wide), on a Mac (its keys) and on Windows, light and dark, in English
 // and right to left (Urdu). Saved under docs/design/screens/desktop/ux-10-live/<platform>-<theme>-<lang>[-<width>]
@@ -13,7 +14,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "ux-10-live");
@@ -31,8 +32,8 @@ const CASES = [
   { platform: "windows", theme: "light", lang: "en", width: 1024 },
 ];
 const WANT = {
-  en: { on: "Auto-record calls & meetings: On · Change", setup: "Auto-record calls & meetings: Needs setup · Fix", viewer: "Recording is off for viewers", change: "Change", fix: "Fix", live: "Live" },
-  ur: { on: "کالز اور میٹنگز کی خودکار ریکارڈنگ: آن · بدلیں", change: "بدلیں", live: "لائیو" },
+  en: { on: "Auto-record calls and meetings: On · Change", setup: "Auto-record calls and meetings: Needs setup · Fix", viewer: "Recording is off for viewers", change: "Change", fix: "Fix", live: "Tools" },
+  ur: { on: "کالز اور میٹنگز کی خودکار ریکارڈنگ: آن · بدلیں", change: "بدلیں", live: "ٹولز" },
 };
 const strip = (s) => (s ?? "").replace(/[⁦-⁩‎‏]/g, "").replace(/\s+/g, " ").trim();
 
@@ -47,7 +48,7 @@ try {
   for (const c of CASES) {
     const label = `${c.platform}-${c.theme}-${c.lang}${c.width ? `-${c.width}` : ""}${c.setup ? "-setup" : c.viewer ? "-viewer" : ""}`;
     const words = WANT[c.lang];
-    const page = await browser.newPage({ viewport: { width: c.width ?? 1280, height: 800 }, colorScheme: c.theme, reducedMotion: "reduce" });
+    const page = await browser.newPage({ viewport: { width: c.width ?? 1280, height: 800 }, colorScheme: c.theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
     page.setDefaultTimeout(120_000);
     // The computer the browser says it runs on, as the shot's platform: the title row reads it for its keys.
     await page.addInitScript((name) => Object.defineProperty(Navigator.prototype, "platform", { get: () => name, configurable: true }),
@@ -55,7 +56,7 @@ try {
     // A Mac's look and its keys (⌘, not Ctrl): the computer is a Mac too.
     const where = c.platform === "windows" ? "&platform=windows" : "&platform=macos&lights=1&computer=macos";
     const urdu = c.lang === "ur" ? ",v21_urdu&applang=ur&lang=ur" : "";
-    await page.goto(`${base}scripts/screens/index.html?screen=library${c.viewer ? "-viewer" : ""}&theme=${c.theme}&uiflags=${FLAGS}${urdu}${where}${c.setup ? "&older=1" : ""}`);
+    await page.goto(`${base}scripts/screens/index.html?screen=library${c.viewer ? "-viewer" : ""}&theme=${c.theme}&uiflags=${FLAGS},${LAUNCH_FLAGS}${urdu}${where}${c.setup ? "&older=1" : ""}`);
     const rail = page.locator('nav[data-nav="main"]');
     await rail.waitFor();
     await page.waitForTimeout(1000);
@@ -69,6 +70,10 @@ try {
     }
     await page.mouse.move(0, 0);
     await page.waitForTimeout(600);
+    // Every face loaded first (the Urdu one too: the screens fetch it as they start).
+    await page.evaluate(() => document.fonts.ready);
+    // No focus ring left on a picture (the rail's button keeps focus after a click or Escape).
+    await page.evaluate(() => document.activeElement?.blur?.());
     await page.screenshot({ path: join(out, `${label}.png`) });
     const m = await page.evaluate(() => {
       const line = document.querySelector('[data-testid="live-auto-record"]');

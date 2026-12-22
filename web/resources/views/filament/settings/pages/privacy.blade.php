@@ -1,6 +1,6 @@
 {{-- Settings › Privacy & data: recording consent, your export, support access and deleting the account. --}}
 <x-el.section>
-    <x-el.row setting="privacy.consent" :title="__('Recording consent')" :value="$consent" click="mountAction('consent')" />
+    <x-el.row setting="privacy.consent" :title="__('Recording consent')" :value="$consent" click="mountAction('consent')" :wrap="true" />
     @if ($exportUrl)
         <x-el.row setting="privacy.export" :title="__('Export my data')" :value="$export" :href="$exportUrl" />
     @else

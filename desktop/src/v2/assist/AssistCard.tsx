@@ -15,6 +15,7 @@ import { Button, Icons, Progress, Segmented } from "../components";
 import { AnswerFeedback } from "../ask/AnswerFeedback";
 import { CONSENT_LINE, THINKING_LEVELS, type AssistMode, type HintLevel, type SendKind, type Thinking, type YourNotes } from "./adapter";
 import { PracticeArea, PracticeHold } from "./PracticeArea";
+import { PhoneLine, PhoneMenuItem, type PhoneMenu } from "./phoneView";
 import { boldParts, errorText, modeLabel, modeNote, offerQuestion, parseSuggestion, practiceHolds, sessionActiveWords, shown, thinkingWords, waitWords, type CardState, type ParsedSuggestion } from "./card";
 
 export { CONSENT_LINE } from "./adapter";
@@ -93,6 +94,8 @@ export type AssistCardActions = {
   onHeadphonesShown?: () => void;
   /** The headphones line's OK. */
   onHeadphonesOk?: () => void;
+  /** Card v2's Show on "New question": the answer waiting off the card takes it. */
+  onShowWaiting?: () => void;
 };
 
 /** Your notes (V23-27), from the prep held on this computer: the opening or introduction, the stories, the questions to
@@ -238,7 +241,7 @@ function Bold({ text }: { text: string }) {
   return <>{boldParts(text).map((p, i) => (p.bold ? <strong key={i}>{p.text}</strong> : <span key={i}>{p.text}</span>))}</>;
 }
 
-export function AssistCard({ state, hint, muted, paused = false, badge, offerBadge = false, shareLine, shareNote, frame = null, screenHelp, screenHelpMenu = null, actions, reveal = 0, helpWaiting = false, names = false }: {
+export function AssistCard({ state, hint, muted, paused = false, badge, offerBadge = false, shareLine, shareNote, frame = null, screenHelp, screenHelpMenu = null, phoneMenu = null, actions, reveal = 0, helpWaiting = false, names = false }: {
   state: CardState;
   hint: HintLevel;
   muted: boolean;
@@ -256,6 +259,8 @@ export function AssistCard({ state, hint, muted, paused = false, badge, offerBad
   screenHelp?: ReactNode;
   /** Screen help on or off in More (shown while screen help may be used). */
   screenHelpMenu?: { on: boolean; onToggle: () => void } | null;
+  /** Show on my phone in More (V23-33: `ca_phone_view`, and a relay that takes it). */
+  phoneMenu?: PhoneMenu | null;
   /** The offer before a session shows the toggle too (CA-A4, with ca_privacy_v2). */
   offerBadge?: boolean;
   /** The quiet line at its foot: what screen shares and recordings see of the card now. */
@@ -322,46 +327,58 @@ export function AssistCard({ state, hint, muted, paused = false, badge, offerBad
   // Only with a start to make again: the card's own (its offer) or the one the core says was refused (`again`).
   const activeWords = state.sessionActive ? sessionActiveWords(state.sessionActive) : null;
   const note = state.modeChange ? modeNote(state.modeChange.mode, state.modeChange.reason) : null;
-  const sessionActive = state.sessionActive && state.pendingStart && (
-    <div className="el-assist__note" role="alert">
+  // "Another session is running": its words and buttons in one banner, and × at its end when nothing is above it.
+  const activeBanner = (close?: ReactNode) => state.sessionActive && state.pendingStart && (
+    <div className="el-assist__note" role="alert" onPointerDown={close ? (e) => dragStart(e, actions) : undefined}>
       <span dir={lineDir(activeWords?.text ?? "")}>{activeWords?.text}</span>
       <Button size="sm" variant="primary" onClick={actions.onEndAndStart}>{activeWords?.action}</Button>
       <Button size="sm" variant="quiet" onClick={actions.onKeepRunning}>{t("Keep running")}</Button>
+      {close}
     </div>
   );
+  const sessionActive = activeBanner();
   // What the state keeps (codes, the core's own words) is worded here, at draw time, so it follows a language change.
   const errorLine = state.error ? errorText(state.error, undefined, state.practice) : "";
   const error = state.error && <p className="el-field__error" role="alert" dir={lineDir(errorLine)}>{errorLine}</p>;
   // Before a session: the core's offer for a prepared meeting's call (it never starts by itself); or, while the server
-  // holds a start back (CA-A9), that it is starting, with nothing to help with or change yet: Stop ends the start (the
-  // menus' word for it), × only hides the card.
+  // holds a start back (CA-A9), that it is starting, with nothing to help with or change yet. One way out each: while it
+  // starts, Stop (it ends the start, the menus' word for it); else × only hides the card, in the bar when the bar says
+  // something (the offer's privacy badge), else at the end of the first row: no empty band above it.
   if (!state.sessionId) {
     const startingOnly = state.starting && !offer && !sessionActive;
     if (!state.offer && !sessionActive && !state.error && !startingOnly) return null;
+    const stop = startingOnly && actions.onStopStart
+      ? <Button size="sm" variant="quiet" onClick={actions.onStopStart}>{names ? t("Stop Call Assistant") : t("Stop Live Assist")}</Button>
+      : null;
+    const hide = stop ? null : <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Hide the card")} onClick={actions.onHide} />;
+    const withBar = startingOnly || (offerBadge && !!badge);
+    const inRow = withBar ? null : hide;
+    const lead = (content: ReactNode, close: ReactNode) => (
+      <div className="el-assist__lead" onPointerDown={(e) => dragStart(e, actions)}>{content}{close}</div>
+    );
     return (
       <section className={`el-assist el-assist--offer${framed}`} data-hit aria-label={t("Live Assist")} data-testid="assist-card">
-        <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
-          {startingOnly && (
+        {withBar && (
+          <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
             <span className="el-assist__session">
-              <span className="el-assist__listening" role="status"><span className="el-assist__listening-dot" aria-hidden="true" />{t("Starting…")}</span>
+              {startingOnly && <span className="el-assist__listening" role="status"><span className="el-assist__listening-dot" aria-hidden="true" />{t("Starting…")}</span>}
             </span>
-          )}
-          {offerBadge && badge}
-          <span className="el-assist__budget" />
-          {startingOnly && actions.onStopStart && <Button size="sm" variant="quiet" onClick={actions.onStopStart}>{names ? t("Stop Call Assistant") : t("Stop Live Assist")}</Button>}
-          <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Hide the card")} onClick={actions.onHide} />
-        </div>
+            {offerBadge && badge}
+            {stop}
+            {hide}
+          </div>
+        )}
         {offer && (
           <div className="el-assist__offer">
-            <p className="el-assist__first" dir={lineDir(offer)}>{offer}</p>
+            {lead(<p className="el-assist__first" dir={lineDir(offer)}>{offer}</p>, inRow)}
             <div className="el-assist__actions">
               <Button size="sm" variant="primary" onClick={actions.onStartOffer}>{t("Start")}</Button>
               <Button size="sm" variant="quiet" onClick={actions.onDismissOffer}>{t("Not now")}</Button>
             </div>
           </div>
         )}
-        {sessionActive}
-        {error}
+        {offer ? sessionActive : activeBanner(inRow ?? undefined)}
+        {!offer && !sessionActive && inRow ? lead(error, inRow) : error}
         {shareLine}
       </section>
     );
@@ -387,7 +404,7 @@ export function AssistCard({ state, hint, muted, paused = false, badge, offerBad
             <Progress label={t("Assist time left")} value={state.budget.left} max={state.budget.total} valueText={tc(":count minute of assist left this month|:count minutes of assist left this month", minutesLeft)} />
           </span>
         ) : <span className="el-assist__budget" />}
-        {(actions.onResetPlace || screenHelpMenu) && (
+        {(actions.onResetPlace || screenHelpMenu || phoneMenu) && (
           <Button size="sm" variant="quiet" icon={Icons.MoreIcon} aria-label={t("More")} title={t("More")} aria-haspopup="menu" aria-expanded={menuOpen}
             onClick={() => setMenuOpen((open) => !open)} />
         )}
@@ -395,12 +412,13 @@ export function AssistCard({ state, hint, muted, paused = false, badge, offerBad
           aria-label={minimised ? t("Show the whole card") : t("Minimize the card")} title={minimised ? t("Show the whole card") : t("Minimize the card")}
           onClick={() => setMinimised((m) => !m)} />
         {/* A practice's × ends it (nothing brings its card back); a call's only hides the card. */}
-        <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={state.practice ? t("End practice") : t("Hide the card")}
-          title={state.practice ? t("End practice") : undefined} onClick={actions.onHide} />
+        <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={done ? t("Close") : state.practice ? t("End practice") : t("Hide the card")}
+          title={done ? t("Close") : state.practice ? t("End practice") : undefined} onClick={actions.onHide} />
       </div>
-      {menuOpen && (actions.onResetPlace || screenHelpMenu) && (
+      {menuOpen && (actions.onResetPlace || screenHelpMenu || phoneMenu) && (
         <div className="el-assist__menu" role="menu" aria-label={t("Live Assist")}>
           {screenHelpMenu && <ScreenHelpMenuItem on={screenHelpMenu.on} onToggle={() => { setMenuOpen(false); screenHelpMenu.onToggle(); }} />}
+          {phoneMenu && <PhoneMenuItem menu={phoneMenu} className="el-button el-button--quiet el-button--sm" onPick={() => { setMenuOpen(false); phoneMenu.onToggle(); }} />}
           {actions.onResetPlace && <Button size="sm" variant="quiet" role="menuitem" onClick={() => { setMenuOpen(false); actions.onResetPlace?.(); }}>{t("Reset position")}</Button>}
         </div>
       )}
@@ -417,6 +435,7 @@ export function AssistCard({ state, hint, muted, paused = false, badge, offerBad
           <Button size="sm" variant="quiet" onClick={() => setNoteSeen(true)}>{t("OK")}</Button>
         </div>
       )}
+      {!state.ended && <PhoneLine phone={state.phone} />}
       {note && <p className="el-assist__mode el-caption" role="status">{note}</p>}
       <CallLines key={state.sessionId ?? ""} state={state} paused={paused} onFix={actions.onFixAudio} onRetry={actions.onRetryAudio} onHeadphonesShown={actions.onHeadphonesShown} onHeadphonesOk={actions.onHeadphonesOk} />
       {sessionActive}

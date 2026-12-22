@@ -11,7 +11,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS as V2_FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS as V2_FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.env.PANEL_RESIZE_OUT ?? join(desktop, "..", "docs", "design", "screens", "desktop", "panel-resize");
@@ -28,7 +28,7 @@ await mkdir(out, { recursive: true });
 const open = async (lang, theme) => {
   const page = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT }, colorScheme: theme, reducedMotion: "reduce" });
   page.setDefaultTimeout(120_000);
-  await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${V2_FLAGS}&platform=macos&lights=1${lang === "ur" ? "&lang=ur" : ""}`);
+  await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}&platform=macos&lights=1${lang === "ur" ? "&lang=ur" : ""}`);
   await page.locator('nav[data-nav="main"]').getByRole("button", { name: "Library", exact: true }).click();
   await page.locator("button[data-row-id]").first().waitFor();
   await page.evaluate(() => document.fonts.ready);

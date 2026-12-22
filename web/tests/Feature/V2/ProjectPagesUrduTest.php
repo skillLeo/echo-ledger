@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Filament\Support\SettingsContext;
+use App\Models\Client;
+use App\Models\ClientFile;
 
 /*
  * W-209: a project's page (and the Projects list's rows) were hard-coded English, so the new frame in Urdu showed them
@@ -90,4 +92,15 @@ it('isolates a name inside a translated sentence once in Urdu (the translator do
     expect($html)->toContain("\u{2068}Qureshi Textiles\u{2069}")
         ->not->toContain("\u{2068}\u{2068}Qureshi Textiles");
     expect(projectPage($this, true, 'en', 'project-recordings'))->not->toContain("\u{2068}");
+});
+
+// A document's size reads as written in Urdu ("1.2 MB", never "MB 1.2"): the view isolates it, as Get ready's files do.
+it('keeps a project document\'s size in its own direction in Urdu, and as before in English', function () {
+    $client = Client::query()->where('name', 'Qureshi Textiles')->sole();
+    ClientFile::query()->create(['workspace_id' => $client->workspace_id, 'client_id' => $client->id, 'user_id' => $this->owner->id,
+        'name' => 'Rate card.pdf', 'path' => 'client-files/rate-card.pdf', 'mime' => 'application/pdf', 'size_bytes' => 1_258_291, 'status' => 'ready']);
+
+    $ur = projectPage($this, true, 'ur', 'project-files');
+    expect($ur)->toContain("el-row-meta\">PDF · \u{2068}1.2 MB\u{2069}<")->not->toContain("\u{2068}\u{2068}1.2 MB");
+    expect(projectPage($this, true, 'en', 'project-files'))->toContain('el-row-meta">PDF · 1.2 MB<')->not->toContain("\u{2068}1.2 MB");
 });

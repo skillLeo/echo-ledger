@@ -215,7 +215,7 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
           {failed.map((item) => (
             <UploadRow key={item.id} item={item} meta={meta(item, item.startedAt, item.durationMs, item.lastError)}
               control={<span className="el-page__actions">
-                <Button size="sm" variant="primary" disabled={busy === item.id} onClick={() => void q.retry(item)}>{t("Retry")}</Button>
+                <Button size="sm" variant="primary" disabled={busy === item.id} onClick={() => void q.retry(item)}>{t("Try again")}</Button>
                 <Button size="sm" disabled={busy === item.id} onClick={() => void q.discardUpload(item)}>{t("Discard")}</Button>
               </span>} />
           ))}
@@ -262,7 +262,7 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
         <Dialog open title={t("Rename")} onClose={() => setRenaming(null)} closeLabel={t("Close")} initialFocus={field}
           actions={<><Button onClick={() => setRenaming(null)}>{t("Cancel")}</Button><Button variant="primary" onClick={() => void saveRename()}>{t("Save")}</Button></>}>
           <form onSubmit={(e) => { e.preventDefault(); void saveRename(); }}>
-            <TextField ref={field} label={t("Title")} dir="auto" maxLength={MAX_TITLE_CHARS} value={renaming.text} placeholder={pendingTitle({ ...renaming.item, title: null })}
+            <TextField ref={field} label={t("Title")} maxLength={MAX_TITLE_CHARS} value={renaming.text} placeholder={pendingTitle({ ...renaming.item, title: null })}
               onChange={(e) => setRenaming({ ...renaming, text: e.target.value })} />
           </form>
         </Dialog>

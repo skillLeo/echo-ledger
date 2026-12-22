@@ -35,7 +35,7 @@
   --ctl-muted: var(--pill-muted);
   --ctl-hover: var(--pill-hover);
   --ctl-press: var(--pill-press);
-  --me: #9eb1ff;
+  --me: var(--ctl-text);
   --client: #0bd8b6;
   --danger: #ff9592;
   --accent-text: #9eb1ff;

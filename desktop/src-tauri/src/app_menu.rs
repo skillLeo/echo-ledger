@@ -758,7 +758,7 @@ mod tests {
                 {"kind":"separator"},
                 {"kind":"native","action":"file.closeWindow","native":"closeWindow"},
                 {"kind":"submenu","action":"file.openRecent","label":"Open Recent","enabled":true,"items":[
-                  {"kind":"item","action":"file.openRecent","value":"r1","label":"Bilal Qureshi","accelerator":null,"enabled":true,"checked":false}]}]},
+                  {"kind":"item","action":"file.openRecent","value":"r1","label":"Bilal Usmani","accelerator":null,"enabled":true,"checked":false}]}]},
               {"title":"Window","role":"window","items":[]}]}"#,
         )
         .unwrap();

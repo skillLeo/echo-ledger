@@ -61,6 +61,7 @@ fn customised() -> Settings {
         assist_thinking: Some("more".into()),
         assist_answer_languages: [("01JB8Q4C1D2E3F4G5H6J7K8M9P".to_string(), "roman_urdu".to_string())].into(),
         assist_screen_help: true,
+        assist_phone_actions: false,
         screen_help_target: "mine".into(),
         assist_style_reset: true,
         assist_headphones_tip: true,
@@ -159,6 +160,7 @@ fn a_fresh_install_has_the_documented_defaults() {
     assert!(s.dictation_replacements.is_empty() && s.dictation_snippets.is_empty());
     assert!(s.screen_moments, "screen moments are on, shown in the pill with one-tap pause");
     assert_eq!(s.screen_target, "meeting_window", "the meeting window, not the whole screen");
+    assert!(s.assist_phone_actions, "Let my phone press Help me now is on (V23-33)");
     assert!(s.screen_excluded_apps.iter().any(|a| a == "1Password") && s.screen_excluded_apps.iter().any(|a| a == "Bitwarden"), "password managers are excluded");
 }
 
@@ -221,6 +223,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "assistEveryCall",
             "assistHeadphonesTip",
             "assistHintLevel",
+            "assistPhoneActions",
             "assistScreenHelp",
             "assistStyleReset",
             "assistThinking",
@@ -292,7 +295,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "trayTipShown"
         ]
     );
-    assert_eq!(keys.len(), 83, "section 4.7 of the IPC contract, the one-time Private during calls migration and its line (V23-11), the Automation permission asked once (CA-A6), whether the captions' saved place holds their screen-share line (CA-A4), with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number), FIX-12's three (closing, its tip, the tray tip), the pill's place per display, the shortcuts' version, the apps whose slides are not captured automatically (MOM-01), the captions' and the Live Assist card's places relative to the pill (PILL-06), which recordings keep screens (SCR-01), where the person dragged or resized the captions and the card, where the dictation capsule was dragged to, and the Live Assist card's last style and thinking level, whether Live Assist helps on every call, the recording reminder (PR-H07), and whether the card's choices went back to Natural once (CA-A2), the prep's Screen help switch (CA-C1), what screen help looks at (V23-17), the language the card answers in for each prep (V23-22), and whether headphones were suggested (V23-27)");
+    assert_eq!(keys.len(), 84, "section 4.7 of the IPC contract, the one-time Private during calls migration and its line (V23-11), the Automation permission asked once (CA-A6), whether the captions' saved place holds their screen-share line (CA-A4), with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number), FIX-12's three (closing, its tip, the tray tip), the pill's place per display, the shortcuts' version, the apps whose slides are not captured automatically (MOM-01), the captions' and the Live Assist card's places relative to the pill (PILL-06), which recordings keep screens (SCR-01), where the person dragged or resized the captions and the card, where the dictation capsule was dragged to, and the Live Assist card's last style and thinking level, whether Live Assist helps on every call, the recording reminder (PR-H07), and whether the card's choices went back to Natural once (CA-A2), the prep's Screen help switch (CA-C1), what screen help looks at (V23-17), the language the card answers in for each prep (V23-22), Let my phone press Help me now (V23-33) and whether headphones were suggested (V23-27)");
     assert_eq!(v["mainShareHide"], json!({"until": {"kind": "at", "at_ms": 1_795_000_000_000_i64}, "sinceMs": 1_794_999_100_000_i64}));
     assert_eq!(v["dictationMode"], "push_to_talk");
     assert_eq!(v["dictationReplacements"][0]["to"], "as soon as possible");
