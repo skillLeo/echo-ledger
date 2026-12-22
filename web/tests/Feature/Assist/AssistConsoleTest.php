@@ -316,13 +316,17 @@ describe('Get ready in the console (V23-30)', function () {
             // Kept encrypted, as the apps' bubbles are.
             ->and((string) DB::table('assist_prep_items')->where('section', 'job')->value('text'))->not->toContain('Mehran');
 
-        // The plan's tiers only (Pro: Light and Standard); the name is kept with the prep.
-        $page->assertSee('Go deeper and Get ready use')->assertSeeHtml('<option value="standard"')->assertDontSeeHtml('<option value="best"')
-            ->set('myName', 'Ayesha')->set('tier', 'standard')->call('getReady')
+        // Quality, the plan's tiers only (Pro: Light and Standard), each with the desktop's line; choosing one sets the
+        // prep's mode as the desktop does. The name is kept with the prep.
+        $page->assertSee('Quality')->assertSee('Fastest. Good for most calls.')->assertSee('Smarter on “why” and “how” questions.')
+            ->assertSeeHtml('name="prep-quality" value="standard"')->assertDontSeeHtml('name="prep-quality" value="best"')->assertDontSee('Go deeper and Get ready use')
+            ->set('tier', 'light');
+        expect($prep->fresh()->mode)->toBe('fast');
+        $page->set('myName', 'Ayesha')->set('tier', 'standard')->call('getReady')
             ->assertSee('Here’s what I understood')->assertSee("I'm Ayesha. I've sold textiles to about 40 shops for two years.")
             ->assertSee('Tell me about yourself.')->assertSee('A few quick questions')->assertSee('What is your notice period?')
             ->assertSee('Get ready again');
-        expect($prep->fresh())->toMatchArray(['prep_status' => 'ready', 'prep_tier' => 'standard', 'my_name' => 'Ayesha'])
+        expect($prep->fresh())->toMatchArray(['prep_status' => 'ready', 'prep_tier' => 'standard', 'my_name' => 'Ayesha', 'mode' => 'balanced'])
             ->and(collect($ai->calls)->where('call', 'build')->first()['model'])->toBe('claude-sonnet-5-5');
 
         // The apps read the same prep: its bubbles and its preparation.
@@ -364,7 +368,7 @@ describe('Get ready in the console (V23-30)', function () {
 
         $page = Livewire::test(AssistPrepPage::class, ['prep' => $prep->id])
             ->assertSee('What did they ask for?')->assertSee('What have you done, and what’s left?')
-            ->assertDontSee('Go deeper and Get ready use');
+            ->assertDontSeeHtml('name="prep-quality"');
         foreach (['a', 'b', 'c'] as $name) {
             $page->set('uploads.client_asked', UploadedFile::fake()->createWithContent("{$name}.txt", "Brief {$name}: login and payments."));
         }

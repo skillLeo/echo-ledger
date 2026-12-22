@@ -146,15 +146,16 @@
                         <span class="el-caption">{{ __('How you introduce yourself in the call.') }}</span>
                     </label>
                     @if (count($tiers) > 1)
-                        <label class="el-prep-label">
-                            <span>{{ __('Go deeper and Get ready use') }}</span>
-                            <select class="el-field-input" wire:model="tier">
-                                @foreach ($tiers as $key => $label)
-                                    <option value="{{ $key }}">{{ $label }}</option>
-                                @endforeach
-                            </select>
-                            <span class="el-caption">{{ isset($tiers['best']) ? __('Best is the most careful, and uses more of this month’s preparing.') : __('Standard is more careful than Light.') }}</span>
-                        </label>
+                        {{-- Quality (the desktop's words): each tier with its one line. --}}
+                        <fieldset class="el-prep-quality">
+                            <legend>{{ __('Quality') }}</legend>
+                            @foreach ($tiers as $key => $label)
+                                <label class="el-prep-quality-option">
+                                    <input type="radio" name="prep-quality" value="{{ $key }}" wire:model.live="tier">
+                                    <span><span class="el-prep-quality-name">{{ $label }}</span><span class="el-caption">{{ __(\App\Filament\Pages\LiveAssist\AssistPrepPage::TIER_LINES[$key]) }}</span></span>
+                                </label>
+                            @endforeach
+                        </fieldset>
                     @endif
                 </div>
                 <div class="el-prep-go">
@@ -344,7 +345,15 @@
         .el-prep-part { display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--border); }
         .el-prep-part > .el-section-header { margin: 0; }
         .el-prep-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--space-4); }
-        .el-prep-quote { margin: 0; padding: var(--space-2) var(--space-3); border-inline-start: 3px solid var(--accent); background-color: var(--surface-2); border-radius: var(--radius-sm); font-size: 15px; line-height: 23px; }
+        .el-prep-quote { margin: 0; padding: var(--space-2) var(--space-3); background-color: var(--surface-2); border-radius: var(--radius-sm); font-size: 15px; line-height: 23px; }
+        .el-prep-quality { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; border: 0; min-width: 0; }
+        .el-prep-quality > legend { padding: 0; margin-bottom: var(--space-1); font-size: 14px; font-weight: 600; }
+        .el-prep-quality-option { display: flex; align-items: flex-start; gap: var(--space-2); font-size: 14px; cursor: pointer; }
+        .el-prep-quality-option > input { margin-top: 3px; accent-color: var(--accent); }
+        .el-prep-quality-option > span { display: flex; flex-direction: column; }
+        .el-prep-quality-name { font-weight: 600; }
+        /* An empty box follows the page's direction, so a placeholder mixing Urdu and English reads in order; typed words follow their own (dir="auto"). */
+        [dir="rtl"] .el-prep textarea:placeholder-shown, [dir="rtl"] .el-prep input:placeholder-shown { direction: rtl; unicode-bidi: isolate; }
         .el-prep-list { margin: 0; padding-inline-start: 1.25rem; list-style: disc; display: flex; flex-direction: column; gap: 4px; }
         .el-prep-qa { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-3); }
         .el-prep-q { margin: 0; font-weight: 600; }

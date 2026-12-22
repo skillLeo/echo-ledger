@@ -72,6 +72,12 @@ class AssistPrepPage extends Page
     /** The tiers' names, as the apps say them. */
     public const TIERS = ['light' => 'Light', 'standard' => 'Standard', 'best' => 'Best'];
 
+    /** Each tier's line under Quality, the desktop's own (CA-A10). */
+    public const TIER_LINES = ['light' => 'Fastest. Good for most calls.', 'standard' => 'Smarter on “why” and “how” questions.', 'best' => 'Strongest for hard technical rounds.'];
+
+    /** The mode a call from the prep asks for with each tier, as the desktop saves it when the Quality changes. */
+    public const TIER_MODES = ['light' => 'fast', 'standard' => 'balanced', 'best' => 'deep'];
+
     #[Locked]
     public string $prepId = '';
 
@@ -102,7 +108,25 @@ class AssistPrepPage extends Page
         $person = auth()->user();
         $this->myName = (string) ($own->my_name ?? ($person instanceof User ? $person->name : ''));
         $limits = $this->limits();
-        $this->tier = in_array($own->prep_tier, $limits['tiers'], true) ? (string) $own->prep_tier : $limits['default_tier'];
+        // The tier Get ready last ran on, else the one the prep's mode stands for (the desktop's Quality), else the plan's.
+        $fromMode = array_search($own->mode, self::TIER_MODES, true);
+        $this->tier = match (true) {
+            in_array($own->prep_tier, $limits['tiers'], true) => (string) $own->prep_tier,
+            is_string($fromMode) && in_array($fromMode, $limits['tiers'], true) => $fromMode,
+            default => $limits['default_tier'],
+        };
+    }
+
+    /** Quality: the prep's calls ask for its tier's mode, as on the desktop; Get ready takes it when pressed. */
+    public function updatedTier(): void
+    {
+        if (! self::canChange() || ! in_array($this->tier, $this->limits()['tiers'], true)) {
+            return;
+        }
+        $prep = $this->prep();
+        if ($prep->mode !== self::TIER_MODES[$this->tier]) {
+            $prep->forceFill(['mode' => self::TIER_MODES[$this->tier]])->save();
+        }
     }
 
     public function getTitle(): string
@@ -115,7 +139,7 @@ class AssistPrepPage extends Page
     public function getSubheading(): string
     {
         $prep = $this->prep();
-        $parts = [__(AssistRecords::MEETING_TYPES[$prep->meeting_type] ?? 'General')];
+        $parts = [__(AssistRecords::MEETING_TYPES[$prep->meeting_type] ?? 'Other meeting')];
         if ($prep->counterpart !== null && trim($prep->counterpart) !== '') {
             $parts[] = __('with :name', ['name' => $prep->counterpart]);
         }
