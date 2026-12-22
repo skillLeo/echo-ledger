@@ -1651,7 +1651,8 @@ class RecordingService : LifecycleService() {
         val notice = { words: String, calm: Boolean ->
             main.post { if (stillWanted()) captionFeed.value = captionFeed.value.copy(notice = words, calm = calm) }
         }
-        val outcome = CaptionTokens(api).fetch(
+        // The Call Assistant session's names reach these captions (V23-32): noted before the token is asked for.
+        val outcome = CaptionTokens(api, terms = com.echoledger.mobile.net.AssistTerms.shared).fetch(
             settings.serverIsV1_1,
             open,
             channels,
@@ -1693,7 +1694,9 @@ class RecordingService : LifecycleService() {
         for (grant in token.grants) {
             if (grant.protocol !in setOf("assemblyai_v3", "elevenlabs_realtime")) continue
             val channel = if (grant.channel == "client") 2 else 1
-            val streamer = SttStreamer(grant, { event -> onCaption(session, channel, event) }, wsClient)
+            // Only AssemblyAI streams hear the session's names (never ElevenLabs).
+            val names = (outcome as? CaptionTokens.Outcome.Token)?.names?.takeIf { grant.protocol == "assemblyai_v3" }?.forSocket()
+            val streamer = SttStreamer(grant, { event -> onCaption(session, channel, event) }, wsClient, terms = names)
             streamer.start()
             session.streamers[channel] = streamer
         }

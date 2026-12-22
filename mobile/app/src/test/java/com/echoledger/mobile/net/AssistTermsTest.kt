@@ -1,0 +1,173 @@
+package com.echoledger.mobile.net
+
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * A Call Assistant session's names on the recording's captions (V23-32, docs/API_ASSIST.md 1.9.0-w): the update at its
+ * start and each refresh, the restore at its end and always last, and what a socket owes at its Begin, as the
+ * desktop's (stt/terms.rs).
+ */
+class AssistTermsTest {
+    private fun captions(vararg terms: String = arrayOf("Mehran Foods", "Sara Khan"), silence: String = "128"): JsonElement {
+        val list = terms.joinToString(",") { "\"$it\"" }
+        return Json.parseToJsonElement(
+            """{"keyterms":[$list],"assemblyai":{
+                "update":{"type":"UpdateConfiguration","keyterms_prompt":[$list],"min_turn_silence":$silence},
+                "restore":{"type":"UpdateConfiguration","keyterms_prompt":["Acme Holdings"],"min_turn_silence":80}}}"""
+        )
+    }
+
+    private fun sent(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
+
+    private fun silence(text: String) = sent(text)["min_turn_silence"]!!.jsonPrimitive.long
+
+    private fun names(text: String) = sent(text)["keyterms_prompt"].toString()
+
+    @Test
+    fun `a reply's assemblyai block gives the update and the restore, the update's turn silence at least 128 ms`() {
+        val (update, restore) = AssistTerms.assemblyAiFrames(captions())!!
+        assertEquals(
+            sent("""{"type":"UpdateConfiguration","keyterms_prompt":["Mehran Foods","Sara Khan"],"min_turn_silence":128}"""),
+            sent(update)
+        )
+        assertEquals(sent("""{"type":"UpdateConfiguration","keyterms_prompt":["Acme Holdings"],"min_turn_silence":80}"""), sent(restore))
+        assertEquals(128, silence(AssistTerms.assemblyAiFrames(captions(silence = "80"))!!.first))
+        assertEquals("a slower one the server chose stays", 400, silence(AssistTerms.assemblyAiFrames(captions(silence = "400"))!!.first))
+        val none = Json.parseToJsonElement(
+            """{"assemblyai":{"update":{"type":"UpdateConfiguration","keyterms_prompt":["A"]},
+                "restore":{"type":"UpdateConfiguration","keyterms_prompt":[],"min_turn_silence":80}}}"""
+        )
+        assertEquals(128, silence(AssistTerms.assemblyAiFrames(none)!!.first))
+        // No block, another engine, or something else: nothing.
+        assertNull(AssistTerms.assemblyAiFrames(null))
+        assertNull(AssistTerms.assemblyAiFrames(JsonNull))
+        assertNull(AssistTerms.assemblyAiFrames(Json.parseToJsonElement("""{"keyterms":["Mehran Foods"],"assemblyai":null}""")))
+        val odd = Json.parseToJsonElement(
+            """{"assemblyai":{"update":{"type":"Terminate"},"restore":{"type":"UpdateConfiguration","keyterms_prompt":[]}}}"""
+        )
+        assertNull("only an UpdateConfiguration is ever sent", AssistTerms.assemblyAiFrames(odd))
+        val half = Json.parseToJsonElement("""{"assemblyai":{"update":{"type":"UpdateConfiguration","keyterms_prompt":["A"]}}}""")
+        assertNull("never names it can't put back", AssistTerms.assemblyAiFrames(half))
+    }
+
+    @Test
+    fun `a session's names go at its start and each refresh, and its restore at its end`() {
+        val terms = AssistTerms()
+        // No captions block: nothing, and its end sends nothing either.
+        assertFalse(terms.sessionStarted("s0", null))
+        assertFalse(terms.sessionEnded("s0"))
+        assertNull(terms.frame())
+        assertTrue(terms.sessionStarted("s1", captions()))
+        val update = terms.frame()!!
+        assertTrue("a stream that opens during the session hears them too", update.onBegin)
+        assertEquals("""["Mehran Foods","Sara Khan"]""", names(update.text))
+        // The same names again send nothing; new ones go; another session's refresh changes nothing.
+        assertFalse(terms.sessionRefreshed("s1", captions()))
+        assertTrue(terms.sessionRefreshed("s1", captions("Mehran Foods", "Sara Khan", "Laravel")))
+        assertEquals("""["Mehran Foods","Sara Khan","Laravel"]""", names(terms.frame()!!.text))
+        assertFalse(terms.sessionRefreshed("s2", captions()))
+        assertFalse("a refresh with no block changes nothing", terms.sessionRefreshed("s1", null))
+        assertFalse("another session's end", terms.sessionEnded("s2"))
+        // The end: the restore, which a stream opening later doesn't send (its token has the plain terms).
+        assertTrue(terms.sessionEnded("s1"))
+        val restore = terms.frame()!!
+        assertEquals(80, silence(restore.text))
+        assertFalse(restore.onBegin)
+        assertFalse("once", terms.sessionEnded("s1"))
+        assertFalse("a refresh answered after the end", terms.sessionRefreshed("s1", captions("Laravel")))
+        assertEquals(restore, terms.frame())
+        // A session whose end never came here: the next one's names replace its own, or with none, its restore goes.
+        assertTrue(terms.sessionStarted("s3", captions("Laravel")))
+        assertTrue(terms.sessionStarted("s4", null))
+        assertEquals(AssistTerms.Frame(AssistTerms.assemblyAiFrames(captions("Laravel"))!!.second, onBegin = false), terms.frame())
+        assertFalse("s3 is over", terms.sessionEnded("s3"))
+        assertFalse("s4 brought no names to put back", terms.sessionEnded("s4"))
+    }
+
+    @Test
+    fun `an end that lands while a refresh sends still puts the terms back last`() {
+        val terms = AssistTerms()
+        val socket = terms.listen()
+        val frames = java.util.concurrent.CopyOnWriteArrayList<String>()
+        socket.begin { frames += it }
+        assertTrue(terms.sessionStarted("s1", captions()))
+        // The session's end comes between the refresh's check and its send.
+        val ended = AtomicReference<Thread>()
+        val endResult = AtomicReference<Boolean>()
+        terms.gap = {
+            ended.set(thread { endResult.set(terms.sessionEnded("s1")) })
+            Thread.sleep(150)
+        }
+        assertTrue("the refresh it was already sending", terms.sessionRefreshed("s1", captions("Mehran Foods", "Sara Khan", "Laravel")))
+        ended.get().join(5_000)
+        assertEquals("the end puts the terms back after it", true, endResult.get())
+        assertEquals(3, frames.size)
+        assertEquals("""["Mehran Foods","Sara Khan","Laravel"]""", names(frames[1]))
+        assertEquals("the restore is the last frame", 80, silence(frames.last()))
+        assertFalse(terms.frame()!!.onBegin)
+        assertFalse("and nothing of the session after it", terms.sessionRefreshed("s1", captions("Laravel")))
+        assertEquals(3, frames.size)
+    }
+
+    @Test
+    fun `a socket owes at its begin the update of a running session, or the restore of one built into its token`() {
+        val terms = AssistTerms()
+        // Asked for while the session ran, begun after its end: the restore.
+        assertTrue(terms.sessionStarted("s1", captions()))
+        val during = terms.listen()
+        assertTrue(terms.sessionEnded("s1"))
+        val restore = during.atBegin()
+        assertNotNull("the restore", restore)
+        assertFalse(restore!!.onBegin)
+        assertEquals(80, silence(restore.text))
+        // Asked for after the end: its token has the plain terms, nothing to send.
+        assertNull(terms.listen().atBegin())
+        // Asked for with no session, one that started and ended before it began: maybe in its token, so the restore.
+        val between = terms.listen()
+        assertTrue(terms.sessionStarted("s2", captions()))
+        assertTrue(terms.sessionEnded("s2"))
+        assertEquals(false, between.atBegin()?.onBegin)
+        // Each socket of one run keeps the note taken before its token was asked for.
+        val pair = terms.listen()
+        val second = pair.forSocket()
+        assertTrue(terms.sessionStarted("s3", captions()))
+        assertTrue(terms.sessionEnded("s3"))
+        assertEquals(false, pair.atBegin()?.onBegin)
+        assertEquals(false, second.atBegin()?.onBegin)
+        // Begun while a session runs: its update, whenever it was asked for.
+        val before = terms.listen()
+        assertTrue(terms.sessionStarted("s4", captions()))
+        assertEquals(true, before.atBegin()?.onBegin)
+        assertEquals(true, terms.listen().atBegin()?.onBegin)
+    }
+
+    @Test
+    fun `a socket that began hears each frame in order, and a closed one nothing more`() {
+        val terms = AssistTerms()
+        val heard = mutableListOf<String>()
+        val socket = terms.listen()
+        assertTrue(terms.sessionStarted("s1", captions()))
+        socket.begin { heard += it }
+        assertEquals("its update at its begin", 1, heard.size)
+        assertTrue(terms.sessionRefreshed("s1", captions("Laravel")))
+        assertTrue(terms.sessionEnded("s1"))
+        assertEquals(listOf(128L, 128L, 80L), heard.map(::silence))
+        socket.close()
+        assertTrue(terms.sessionStarted("s2", captions()))
+        assertEquals(3, heard.size)
+    }
+}

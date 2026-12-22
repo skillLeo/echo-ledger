@@ -7,10 +7,13 @@ package com.echoledger.mobile.assist
  */
 class ApiAssistServer(
     private val api: suspend () -> com.echoledger.mobile.net.ApiClient?,
-    private val relayPins: suspend () -> List<String>
+    private val relayPins: suspend () -> List<String>,
+    /** The recording's captions hear the session's names: a refresh brings them anew (V23-32). */
+    private val terms: com.echoledger.mobile.net.AssistTerms = com.echoledger.mobile.net.AssistTerms.shared
 ) : AssistServer {
     override suspend fun token(sessionId: String): LiveGrant? = runCatching {
         val answer = (api() ?: return null).assistToken(sessionId)
+        terms.sessionRefreshed(sessionId, answer.captions)
         val seconds = answer.plan?.secondsLeft
         when {
             answer.transport == "http" -> answer.http?.let { HttpGrant.of(it, sessionId, seconds) }
