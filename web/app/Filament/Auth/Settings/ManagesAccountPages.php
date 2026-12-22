@@ -6,6 +6,7 @@ namespace App\Filament\Auth\Settings;
 
 use App\Exceptions\ApiError;
 use App\Filament\Pages\AccountBeingDeleted;
+use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\InitialsAvatarProvider;
@@ -16,6 +17,7 @@ use App\Filament\Support\SettingsContext;
 use App\Filament\Support\Shell;
 use App\Filament\Support\UpgradeFlow;
 use App\Filament\Support\UsageMeter;
+use App\Models\AccountExport;
 use App\Models\ConnectedApp;
 use App\Models\Device;
 use App\Models\User;
@@ -380,7 +382,8 @@ trait ManagesAccountPages
                 $export->status === 'failed' => __("Couldn't make the export"),
                 default => null,
             },
-            'exportUrl' => $export?->downloadable() === true ? $export->downloadUrl() : null,
+            // The link itself only after a recent "Confirm it's you"; until then the row opens Export my data, which asks.
+            'exportUrl' => $export?->downloadable() === true && ConfirmItsYou::done() ? $export->downloadUrl() : null,
             'support' => $until !== null && $until->isFuture() ? __('On until :date, :time', ['date' => self::privacyDay($until), 'time' => self::privacyTime($until)]) : __('Off'),
             'supportOn' => $until !== null && $until->isFuture(),
             'deleting' => $user->deletes_at !== null ? __('Deletes on :date', ['date' => self::privacyDay($user->deletes_at, year: true)]) : null,
@@ -405,14 +408,30 @@ trait ManagesAccountPages
             });
     }
 
-    /** Privacy & data › Export my data: one ZIP, made in the background, the link by email. */
+    /**
+     * Privacy & data › Export my data: one ZIP, made in the background, the link by email. Everything the account holds
+     * leaves with it, so the window asks "Confirm it's you" first (ConfirmItsYou), and once an export is ready the same
+     * window downloads it for a browser that has not confirmed yet.
+     */
     public function exportDataAction(): Action
     {
+        $ready = fn (): ?AccountExport => ($export = app(AccountExports::class)->latest($this->account()))?->downloadable() === true ? $export : null;
+
         return Action::make('exportData')->label('Export my data')
-            ->modalHeading('Export my data?')
-            ->modalDescription('One ZIP with your recordings, their transcripts, the screens and your projects\' files and notes. We email you a link, which works for 24 hours.')
-            ->modalSubmitActionLabel('Make the export')
-            ->action(function (): void {
+            ->modalHeading(fn (): string => $ready() !== null ? __('Download your export?') : 'Export my data?')
+            ->modalDescription(fn (): string => trim(($ready() !== null ? '' : 'One ZIP with your recordings, their transcripts, the screens and your projects\' files and notes. We email you a link, which works for 24 hours.')
+                .(ConfirmItsYou::done() ? '' : ' '.ConfirmItsYou::line())))
+            ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
+            ->schema([ConfirmItsYou::field()])
+            ->modalSubmitActionLabel(fn (): string => $ready() !== null ? __('Download') : 'Make the export')
+            ->action(function (array $data, Schema $schema) use ($ready): void {
+                ConfirmItsYou::confirm($data, $schema);
+                $export = $ready();
+                if ($export !== null) {
+                    $this->redirect((string) $export->downloadUrl());
+
+                    return;
+                }
                 app(AccountExports::class)->start($this->account());
                 Notification::make()->title('Making your export')->body('The link comes by email.')->success()->send();
             });
