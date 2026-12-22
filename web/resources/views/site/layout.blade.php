@@ -9,6 +9,10 @@
     $locale = str_replace('_', '-', app()->getLocale());
     $rtl = $locale === 'ur';
     $pricingOn = \App\Support\SitePricing::on(request());
+    // A page for a person who is signed in (connecting an app: @section('signed-in-as', $email)) names them in the header,
+    // in place of Sign in and Get started. Its @if lines start at the line's start, so every other page renders byte for
+    // byte as before (tests/Feature/V2/SiteClassicGoldenTest.php).
+    $signedInAs = trim(html_entity_decode($__env->yieldContent('signed-in-as'), ENT_QUOTES | ENT_HTML5));
 @endphp
 <!doctype html>
 <html lang="{{ $locale }}"{!! $rtl ? ' dir="rtl"' : '' !!}>
@@ -36,6 +40,12 @@
         .brand { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 18px; letter-spacing: -0.4px; color: var(--text); text-decoration: none; }
         header.site .brand { margin-inline-end: auto; }
         header.site .header-action { padding: 6px 16px; font-size: 15px; }
+@if ($signedInAs !== '')
+        .header-account { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 260px; font-size: 14px; color: var(--muted); }
+        .header-avatar { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent-soft); color: var(--text); font-size: 13px; font-weight: 600; }
+        .header-email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .header-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+@endif
         /* On a phone the page's own primary action is enough: the header keeps its links (as the new frame). */
         @media (max-width: 720px) { header.site .header-action { display: none; } }
         nav.site { display: flex; gap: 16px; flex-wrap: wrap; font-size: 15px; }
@@ -79,9 +89,15 @@
         <a href="{{ route('site.interview-coach') }}" @if (request()->routeIs('site.interview-coach')) aria-current="page" @endif>{{ \App\Support\AssistName::site('Call Assistant', 'Interview coach') }}</a>
         @if ($pricingOn)<a href="{{ route('site.pricing') }}" @if (request()->routeIs('site.pricing')) aria-current="page" @endif>{{ __('Pricing') }}</a>@endif
         <a href="{{ route('downloads') }}" @if (request()->routeIs('downloads')) aria-current="page" @endif>{{ __('Download') }}</a>
+@if ($signedInAs === '')
         <a href="{{ url('/app') }}">{{ __('Sign in') }}</a>
+@endif
     </nav>
+@if ($signedInAs !== '')
+    <span class="header-account"><span class="header-avatar" aria-hidden="true">{{ mb_strtoupper(mb_substr($signedInAs, 0, 1)) }}</span><span class="header-sr">{{ __('Signed in as') }} </span><span class="header-email" dir="ltr">{{ $signedInAs }}</span></span>
+@else
     <a class="button header-action" href="{{ route('sign-up') }}">{{ __('Get started') }}</a>
+@endif
 </header>
 <main>
     @yield('content')

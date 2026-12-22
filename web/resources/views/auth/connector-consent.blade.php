@@ -2,6 +2,8 @@
 
 @section('title', 'Connect an app · '.\App\Support\Brand::name())
 
+@section('signed-in-as', $email)
+
 @section('content')
     @include('auth.form-styles')
     <div class="account">
