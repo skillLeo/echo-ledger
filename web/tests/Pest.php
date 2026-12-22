@@ -127,7 +127,6 @@ const FLAGS_ON_RUN = 'a test of the flags\' defaults: every Call Assistant flag 
  * [$old], words written with the assistant's old name, as the page says them now: the same while ca_names is off, the
  * new name once the owner turns it on for everyone (the flags-on run, and launch): Live Assist → Call Assistant,
  * لائیو اسسٹ → کال اسسٹنٹ, and the website's link Interview coach → Call Assistant when [$site] (AssistName::site).
- * The desktop's tests follow the flag the same way.
  */
 function oldNameNow(string $old, bool $site = false): string
 {
