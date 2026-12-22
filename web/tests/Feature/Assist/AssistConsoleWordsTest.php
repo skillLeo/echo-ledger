@@ -314,3 +314,25 @@ it('words the preps\' and sessions\' dates in the console\'s language and clock,
     expect($sessions)->toContain('Dec 7, 2026 · 16:30')->not->toContain('4:30 PM')->toContain('Practice: 5 h left')->not->toContain('5 h 0 min')
         ->and((string) $this->get(AssistPreps::getUrl())->getContent())->toContain('Dec 9, 2026 · 17:00')->not->toContain('5:00 PM');
 });
+
+it('says each Quality line on the prep page word for word as the desktop does, in English and Urdu', function () {
+    $device = assistPerson('business');
+    $prep = AssistPrep::query()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'meeting_type' => 'interview',
+        'title' => 'Laravel role', 'hint_level' => 'outline', 'mode' => 'balanced', 'language_help' => 'off', 'status' => 'draft']);
+    $lines = [
+        'Fastest. Good for most calls.' => 'سب سے تیز۔ زیادہ تر کالز کے لیے اچھا۔',
+        'Smarter on “why” and “how” questions.' => '“کیوں” اور “کیسے” والے سوالوں پر زیادہ سمجھدار۔',
+        'Strongest for hard technical rounds.' => 'مشکل تکنیکی راؤنڈز کے لیے سب سے مضبوط۔',
+    ];
+    expect(array_values(AssistPrepPage::TIER_LINES))->toBe(array_keys($lines));
+
+    foreach (['en' => array_keys($lines), 'ur' => array_values($lines)] as $language => $said) {
+        wordsConsole($device, $language);
+        $html = html_entity_decode((string) $this->get(AssistPrepPage::getUrl(['prep' => $prep->id]))->assertOk()->getContent(), ENT_QUOTES);
+        foreach ($said as $line) {
+            expect($html)->toContain($line);
+        }
+        // The line before the desktop's words, in neither language.
+        expect($html)->not->toContain('more careful')->not->toContain('احتیاط سے کام کرتا');
+    }
+});
