@@ -1,7 +1,8 @@
 //! One live speech stream per recording (PILL-05). Live captions and Live Assist subscribe to it; turning either on or
 //! off never opens a new provider session. The session opens when the first feature needs it, keeps its audio back and
 //! stays alive (KeepAlive) for [`LINGER`] after the last one lets go, and ends at once with the recording, on quit, after
-//! sleep or when the connection changes.
+//! sleep or when the connection changes. A practice held back (its card muted or paused, the question read aloud) keeps
+//! its session the same way: KeepAlive only, for [`LINGER`] at most, then it ends until the practice hears again.
 //!
 //! AssemblyAI limits how many NEW streaming sessions an account opens per minute, and refuses the next ones with close
 //! code 1008 and "Unauthorized Connection: Too many concurrent sessions". Only that refusal is retried; any other 1008
@@ -80,7 +81,7 @@ pub fn message(shown: Shown) -> Option<&'static str> {
 }
 
 /// How long a session with no feature left stays open (audio held back, KeepAlive) before it ends: captions turned
-/// off and on again within it use the same session.
+/// off and on again within it use the same session. A practice held back keeps its session as long, no longer.
 pub const LINGER: Duration = Duration::from_secs(60);
 
 /// The waits before each new try after a refusal for too many sessions or a dropped connection; then no more.
@@ -167,11 +168,14 @@ pub struct StreamPlan {
     /// server's Soniox counts its 2 minutes from).
     last_open: Option<Instant>,
     refused_start: Option<Instant>,
+    /// Since when practice has been held back (its card muted or paused, the question read aloud): its session sends
+    /// only KeepAlive meanwhile, and ends once the hold passes [`LINGER`] ([`StreamPlan::hold_practice`]).
+    held_since: Option<Instant>,
 }
 
 impl Default for StreamPlan {
     fn default() -> Self {
-        Self { wanted: BTreeSet::new(), phase: Phase::Idle, failures: 0, starts: VecDeque::new(), opened_total: 0, went_live: false, capacity: None, busy: 0, last_open: None, refused_start: None }
+        Self { wanted: BTreeSet::new(), phase: Phase::Idle, failures: 0, starts: VecDeque::new(), opened_total: 0, went_live: false, capacity: None, busy: 0, last_open: None, refused_start: None, held_since: None }
     }
 }
 
@@ -206,13 +210,21 @@ impl StreamPlan {
         matches!(self.phase, Phase::Opening { .. } | Phase::Open | Phase::Lingering { .. })
     }
 
-    /// When the plan next needs a [`StreamPlan::tick`]: a linger or a wait ending, or an open taking too long.
+    /// When the plan next needs a [`StreamPlan::tick`]: a linger or a wait ending, an open taking too long, or a hold of
+    /// practice's passing [`LINGER`].
     pub fn due(&self) -> Option<Instant> {
-        match self.phase {
+        let phase = match self.phase {
             Phase::Lingering { until } | Phase::Waiting { until } => Some(until),
             Phase::Opening { since } => Some(since + OPEN_TIMEOUT),
             _ => None,
-        }
+        };
+        let hold = self.held_since.filter(|_| self.holds_a_session()).map(|since| since + LINGER);
+        phase.into_iter().chain(hold).min()
+    }
+
+    /// Since when practice has been held back, while it is.
+    pub fn practice_held_since(&self) -> Option<Instant> {
+        self.held_since
     }
 
     /// What `feature`'s window says.
@@ -232,10 +244,11 @@ impl StreamPlan {
         }
     }
 
-    /// `feature` needs the stream.
+    /// `feature` needs the stream. A practice wanted anew starts heard (an earlier one's hold goes).
     pub fn want(&mut self, feature: Feature, now: Instant) -> Vec<Step> {
         let first = self.wanted.is_empty();
         self.wanted.insert(feature);
+        let unheld = feature == Feature::Practice && self.held_since.take().is_some();
         match self.phase {
             Phase::Idle => self.begin(now),
             Phase::GaveUp => self.retry(now),
@@ -243,13 +256,30 @@ impl StreamPlan {
                 self.phase = Phase::Open;
                 vec![Step::Audio(true)]
             }
-            Phase::Opening { .. } if first => vec![Step::Audio(true)],
+            Phase::Opening { .. } | Phase::Open if first || unheld => vec![Step::Audio(true)],
             Phase::Opening { .. } | Phase::Open | Phase::Waiting { .. } => Vec::new(),
         }
     }
 
+    /// Practice is held back now (`held`: its card muted or paused, the question read aloud) or hears again. Its session
+    /// stays meanwhile, sending only KeepAlive, so an answer soon after is heard at once; once the hold passes [`LINGER`]
+    /// it ends, as a linger does ([`StreamPlan::tick`]), and none opens while the hold lasts. Hearing again after that
+    /// opens one (within the start window). Nothing for a stream practice doesn't want; a hold that only changes its
+    /// reason keeps its start.
+    pub fn hold_practice(&mut self, held: bool, now: Instant) -> Vec<Step> {
+        if !self.wanted.contains(&Feature::Practice) || self.held_since.is_some() == held {
+            return Vec::new();
+        }
+        self.held_since = held.then_some(now);
+        // Practice is wanted with no session only once its hold ended one.
+        if !held && self.phase == Phase::Idle { self.begin(now) } else { Vec::new() }
+    }
+
     /// `feature` no longer needs the stream. The last one to go keeps the audio back and starts the linger.
     pub fn release(&mut self, feature: Feature, now: Instant) -> Vec<Step> {
+        if feature == Feature::Practice {
+            self.held_since = None;
+        }
         if !self.wanted.remove(&feature) || !self.wanted.is_empty() {
             return Vec::new();
         }
@@ -380,8 +410,17 @@ impl StreamPlan {
         if was_running { vec![Step::Terminate] } else { Vec::new() }
     }
 
-    /// Every second: a linger or a wait that is over, or an open with no Begin after [`OPEN_TIMEOUT`].
+    /// Every second: a linger or a wait that is over, an open with no Begin after [`OPEN_TIMEOUT`], or a hold of
+    /// practice's that passed [`LINGER`].
     pub fn tick(&mut self, now: Instant) -> Vec<Step> {
+        // The hold ends the session (a wait for one too): none opens until practice hears again, and that start is a
+        // fresh one.
+        if self.holds_a_session() && self.held_since.is_some_and(|since| now.saturating_duration_since(since) >= LINGER) {
+            let was_running = self.running();
+            self.phase = Phase::Idle;
+            self.forget();
+            return if was_running { vec![Step::Terminate] } else { Vec::new() };
+        }
         match self.phase {
             Phase::Opening { since } if now.saturating_duration_since(since) >= OPEN_TIMEOUT => self.ended(Ended::Dropped, now),
             Phase::Lingering { until } if now >= until => {
@@ -402,9 +441,10 @@ impl StreamPlan {
         }
     }
 
-    /// Retry (the caption window's button, or captions on again after giving up): one more try, within the window.
+    /// Retry (the caption window's button, or captions on again after giving up): one more try, within the window. None
+    /// while a hold of practice's has ended the session (it opens when practice hears again).
     pub fn retry(&mut self, now: Instant) -> Vec<Step> {
-        if self.wanted.is_empty() || self.running() {
+        if self.wanted.is_empty() || self.running() || (self.phase == Phase::Idle && self.held_since.is_some()) {
             return Vec::new();
         }
         self.failures = 0;
@@ -449,9 +489,15 @@ impl StreamPlan {
     pub fn stop(&mut self) -> Vec<Step> {
         let was_running = self.running();
         self.wanted.clear();
+        self.held_since = None;
         self.phase = Phase::Idle;
         self.forget();
         if was_running { vec![Step::Terminate] } else { Vec::new() }
+    }
+
+    /// A session runs, opens or waits to open: what a hold of practice's ends once it passes [`LINGER`].
+    fn holds_a_session(&self) -> bool {
+        matches!(self.phase, Phase::Opening { .. } | Phase::Open | Phase::Waiting { .. })
     }
 
     /// Nothing carried over to the next start: failures, whether it went live, the provider's busy refusals.
