@@ -2,8 +2,9 @@
 //! no pin — third-party host), send init messages after the session-start message, stream PCM frames, and on stop
 //! send the provider's terminate message and wait for the last transcript. Soniox (`soniox_rt`, the CA-A9 fallback)
 //! sends nothing first: its configuration is the first frame and the audio follows at once, but the session has started
-//! only at its first reply that is no error, or [`SONIOX_GRACE`] on with neither an error nor a close; one started so
-//! that then sends nothing back for [`SONIOX_UNHEARD`] of audio has dropped. A provider that never finishes opening
+//! only at its first reply that is no error, or [`SONIOX_GRACE`] on with neither an error nor a close. A Soniox that
+//! sends nothing for [`SONIOX_QUIET`] is pinged, and one that answers neither the ping nor anything else within half as
+//! long again has dropped (a quiet one, during silence, answers the ping). A provider that never finishes opening
 //! (its handshake) is given up after the stream's open timeout, at once when the session is stopped meanwhile.
 
 use std::time::Duration;
@@ -95,6 +96,9 @@ pub struct SessionOptions {
     /// A recording's captions (V23-32): the Call Assistant session's names to send, as they change; only an AssemblyAI
     /// socket sends them. None: nothing is ever sent (dictation, practice).
     pub terms: Option<super::terms::TermsListener>,
+    /// Soniox: after this long with nothing from it a WebSocket ping goes, and with nothing within half as long again
+    /// (not even its pong) the run has dropped ([`SONIOX_QUIET`]).
+    pub quiet: Duration,
 }
 
 impl PartialEq for SessionOptions {
@@ -111,15 +115,20 @@ impl PartialEq for SessionOptions {
             (Some(a), Some(b)) => a.same_channel(b),
             _ => false,
         };
-        self.pre_begin == other.pre_begin && self.keepalive == other.keepalive && same(&self.probe, &other.probe) && same(&self.audio, &other.audio) && same_terms
+        self.pre_begin == other.pre_begin
+            && self.keepalive == other.keepalive
+            && self.quiet == other.quiet
+            && same(&self.probe, &other.probe)
+            && same(&self.audio, &other.audio)
+            && same_terms
     }
 }
 
 impl SessionOptions {
     /// Captions and Live Assist: one second, so a provider throttled to about 1.25x real time never starts behind.
-    pub const LIVE: Self = Self { pre_begin: Duration::from_secs(1), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None };
+    pub const LIVE: Self = Self { pre_begin: Duration::from_secs(1), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET };
     /// Dictation: ten seconds, because its first words are the result.
-    pub const DICTATION: Self = Self { pre_begin: Duration::from_secs(10), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None };
+    pub const DICTATION: Self = Self { pre_begin: Duration::from_secs(10), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET };
 
     /// The same options with a latency probe.
     pub fn with_probe(self, probe: Option<std::sync::Arc<super::latency::Probe>>) -> Self {
@@ -129,6 +138,11 @@ impl SessionOptions {
     /// The same options with another KeepAlive interval.
     pub fn with_keepalive(self, keepalive: Duration) -> Self {
         Self { keepalive, ..self }
+    }
+
+    /// The same options with another wait before a quiet Soniox is pinged.
+    pub fn with_quiet(self, quiet: Duration) -> Self {
+        Self { quiet, ..self }
     }
 
     /// The same options with the one stream's audio gate.
@@ -249,9 +263,10 @@ async fn stream_socket(
     // that is no error, or once SONIOX_GRACE passed with neither; until then the stream's open timeout still runs.
     let mut soniox = (protocol == Protocol::SonioxRt).then(SonioxLines::default);
     let mut soniox_grace: Option<tokio::time::Instant> = None;
-    // Started by the grace: the audio sent since while Soniox sent nothing back at all (SONIOX_UNHEARD ends the run).
-    let mut unheard: Option<usize> = None;
-    let unheard_most = audio_bytes(SONIOX_UNHEARD);
+    // The last time Soniox sent anything (a reply, a pong), and when a ping went since: nothing within `options.quiet`
+    // sends a ping, nothing within half as long again ends the run (a dropped connection).
+    let mut heard_at = tokio::time::Instant::now();
+    let mut pinged: Option<tokio::time::Instant> = None;
     if soniox.is_some() {
         for init in &grant.init_messages {
             tx.send(Message::text(init.to_string())).await.map_err(|e| e.to_string())?;
@@ -301,11 +316,15 @@ async fn stream_socket(
                 }
             }
             msg = rx.next() => {
+                // Anything from Soniox (a reply, its pong) says it is there.
+                if soniox.is_some() && matches!(msg, Some(Ok(_))) {
+                    heard_at = tokio::time::Instant::now();
+                    pinged = None;
+                }
                 match msg {
                     Some(Ok(Message::Text(text))) if soniox.is_some() => {
                         let lines = soniox.as_mut().expect("a Soniox stream");
                         let events = lines.take(text.as_str());
-                        unheard = None;
                         // Its first reply that is no error: Soniox took the stream.
                         if soniox_grace.is_some() && !terminating && !matches!(events.first(), Some(SttEvent::Error(_))) {
                             soniox_grace = None;
@@ -416,16 +435,6 @@ async fn stream_socket(
                                 waits.sent(&frame);
                                 probe_sent(&options, &frame);
                                 last_sent = tokio::time::Instant::now();
-                                // A Soniox that started by the grace and has sent nothing back for this much audio
-                                // hears nothing: the run has dropped (a new one, or AssemblyAI, takes over), never
-                                // shown as live with no words.
-                                if let Some(sent) = unheard.as_mut() {
-                                    *sent += frame.len();
-                                    if *sent >= unheard_most {
-                                        let _ = tx.send(Message::Close(None)).await;
-                                        return Err(SONIOX_UNHEARD_ERROR.to_string());
-                                    }
-                                }
                             }
                         } else if pending.len() > max_buffer {
                             let excess = pending.len() - max_buffer;
@@ -445,8 +454,18 @@ async fn stream_socket(
             // Soniox said nothing for SONIOX_GRACE after its configuration, and neither refused it nor closed: started.
             _ = tokio::time::sleep_until(soniox_grace.unwrap_or_else(tokio::time::Instant::now)), if soniox_grace.is_some() && !terminating => {
                 soniox_grace = None;
-                unheard = Some(0);
                 on_event(SttEvent::Started);
+            }
+            // Soniox sent nothing for `options.quiet`: a ping (a quiet Soniox answers it during silence too). Nothing
+            // within half as long again, not even its pong: the run has dropped (a new one, or AssemblyAI, takes over),
+            // never shown as live with no words.
+            _ = tokio::time::sleep_until(pinged.map_or(heard_at + options.quiet, |at| at + options.quiet / 2)), if soniox.is_some() && !terminating => {
+                if pinged.is_some() {
+                    let _ = tx.send(Message::Close(None)).await;
+                    return Err(SONIOX_SILENT_ERROR.to_string());
+                }
+                tx.send(Message::Ping(Default::default())).await.map_err(|e| e.to_string())?;
+                pinged = Some(tokio::time::Instant::now());
             }
             _ = tokio::time::sleep_until(terminate_deadline.unwrap_or_else(tokio::time::Instant::now)), if terminate_deadline.is_some() => {
                 // The provider never confirmed the end: close and return instead of holding the session open.
@@ -515,16 +534,12 @@ pub const TERMINATE_WAIT: Duration = Duration::from_secs(3);
 /// Soniox's configuration went and it neither replied, refused it nor closed for this long: the stream has started.
 pub const SONIOX_GRACE: Duration = Duration::from_millis(1_500);
 
-/// A Soniox stream started by [`SONIOX_GRACE`] that has sent nothing back at all for this much audio has dropped.
-pub const SONIOX_UNHEARD: Duration = Duration::from_secs(10);
+/// A Soniox stream that sent nothing for this long is pinged; with nothing within half as long again (5 s), not even
+/// its pong, it has dropped.
+pub const SONIOX_QUIET: Duration = Duration::from_secs(10);
 
-/// How a run that [`SONIOX_UNHEARD`] ended ends (a dropped connection to `one_stream::classify`).
-pub const SONIOX_UNHEARD_ERROR: &str = "Soniox sent nothing back for 10 s of audio.";
-
-/// The bytes of `length` of the streams' audio (16 kHz mono PCM, 16-bit) (pure).
-pub fn audio_bytes(length: Duration) -> usize {
-    (16_000 * 2 * length.as_millis() / 1000) as usize
-}
+/// How a run that [`SONIOX_QUIET`] ended ends (a dropped connection to `one_stream::classify`).
+pub const SONIOX_SILENT_ERROR: &str = "Soniox answered neither its audio nor a ping.";
 
 /// `connect` until it opens, at most `limit`: a provider that takes the connection and never finishes its handshake
 /// holds nothing (the run ends, a dropped connection to `one_stream::classify`). None when the session is stopped

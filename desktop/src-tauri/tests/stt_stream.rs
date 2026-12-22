@@ -1750,46 +1750,79 @@ async fn a_soniox_that_reads_and_never_replies_starts_at_the_grace_and_still_end
 }
 
 #[tokio::test]
-async fn a_soniox_started_by_the_grace_that_sends_nothing_back_for_ten_seconds_of_audio_has_dropped() {
-    use desktop_lib::stt::one_stream::{Ended, classify};
-    use desktop_lib::stt::stream::{SONIOX_UNHEARD, audio_bytes};
-    let (port, _server) = serve(move |ws| soniox_server(ws, Arc::default(), vec![], None)).await;
-    let client = start_client(grant("soniox_rt", port, 50, vec![soniox_config()]));
-    wait_for("the start", Duration::from_secs(5), || client.events().contains(&SttEvent::Started)).await;
-    // Just under ten seconds of audio: still on.
-    let most = audio_bytes(SONIOX_UNHEARD);
-    client.pcm.send(pcm_bytes(most - 3_200, 4)).unwrap();
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert!(!client.task.is_finished(), "under ten seconds of audio");
-    // Ten seconds of audio and not one reply: dropped, so the stream opens again (or on AssemblyAI) instead of showing
-    // live captions with no words.
-    client.pcm.send(pcm_bytes(3_200, 5)).unwrap();
-    let ended = tokio::time::timeout(Duration::from_secs(5), client.task).await.expect("it ends by itself").unwrap();
-    let error = ended.expect_err("dropped");
-    assert_eq!(classify(&error), Ended::Dropped, "{error}");
-    // One reply, even with no words, and it goes on.
+async fn a_quiet_soniox_that_answers_its_ping_goes_on() {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    // It reads everything and never replies, but answers each ping (as a quiet Soniox does during silence).
+    let pings = Arc::new(AtomicUsize::new(0));
+    let counted = pings.clone();
     let (port, _server) = serve(move |mut ws: Ws| async move {
-        let mut replied = false;
         while let Some(Ok(message)) = ws.next().await {
-            if let (Message::Binary(_), false) = (&message, replied) {
-                tokio::time::sleep(desktop_lib::stt::stream::SONIOX_GRACE + Duration::from_millis(300)).await;
-                ws.send(Message::text(json!({"tokens": [], "final_audio_proc_ms": 0, "total_audio_proc_ms": 100}).to_string())).await.unwrap();
-                replied = true;
-            }
-            if let Message::Close(_) = message {
-                return;
+            match message {
+                Message::Ping(data) => {
+                    counted.fetch_add(1, SeqCst);
+                    let _ = ws.send(Message::Pong(data)).await;
+                }
+                Message::Close(_) => return,
+                _ => {}
             }
         }
     })
     .await;
-    let client = start_client(grant("soniox_rt", port, 50, vec![soniox_config()]));
-    client.pcm.send(pcm_bytes(1_600, 6)).unwrap();
-    wait_for("the start", Duration::from_secs(5), || client.events().contains(&SttEvent::Started)).await;
-    tokio::time::sleep(Duration::from_millis(800)).await;
-    client.pcm.send(pcm_bytes(most + 3_200, 7)).unwrap();
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert!(!client.task.is_finished(), "it heard back once");
+    let options = SessionOptions::LIVE.with_quiet(Duration::from_millis(800));
+    let client = start_client_with(grant("soniox_rt", port, 50, vec![soniox_config()]), options);
+    tokio::time::sleep(Duration::from_millis(3_500)).await;
+    assert!(pings.load(SeqCst) >= 3, "a ping each quiet 800 ms: {}", pings.load(SeqCst));
+    assert!(!client.task.is_finished(), "each pong keeps it");
+    assert_eq!(client.events(), [SttEvent::Started], "started by the grace, nothing else");
     client.finish(Duration::from_secs(5)).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_soniox_that_answers_neither_its_audio_nor_a_ping_has_dropped() {
+    use desktop_lib::stt::one_stream::{Ended, classify};
+    // It takes the connection and reads nothing more: no reply, no pong.
+    let (port, _server) = serve(move |ws: Ws| async move {
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        drop(ws);
+    })
+    .await;
+    let quiet = Duration::from_secs(2);
+    let asked = std::time::Instant::now();
+    let client = start_client_with(grant("soniox_rt", port, 50, vec![soniox_config()]), SessionOptions::LIVE.with_quiet(quiet));
+    client.pcm.send(pcm_bytes(3_200, 4)).unwrap();
+    let events = client.events.clone();
+    let ended = tokio::time::timeout(Duration::from_secs(8), client.task).await.expect("it ends by itself").unwrap();
+    let error = ended.expect_err("dropped");
+    assert_eq!(classify(&error), Ended::Dropped, "{error}");
+    assert!(asked.elapsed() >= quiet + quiet / 2, "the ping, then half as long again: {:?}", asked.elapsed());
+    assert_eq!(*events.lock().unwrap(), [SttEvent::Started], "live once the grace passed, until then");
+}
+
+#[tokio::test]
+async fn every_soniox_reply_puts_its_ping_off() {
+    use desktop_lib::stt::one_stream::{Ended, classify};
+    // It never reads (so never answers a ping) but replies every 500 ms for 3 s, then goes quiet.
+    let (port, _server) = serve(move |ws: Ws| async move {
+        let (mut write, _read) = ws.split();
+        for _ in 0..6 {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let reply = json!({"tokens": [], "final_audio_proc_ms": 0, "total_audio_proc_ms": 100});
+            if write.send(Message::text(reply.to_string())).await.is_err() {
+                return;
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(20)).await;
+    })
+    .await;
+    let quiet = Duration::from_millis(900);
+    let client = start_client_with(grant("soniox_rt", port, 50, vec![soniox_config()]), SessionOptions::LIVE.with_quiet(quiet));
+    tokio::time::sleep(Duration::from_millis(2_800)).await;
+    assert!(!client.task.is_finished(), "each reply within 900 ms: never pinged unanswered");
+    // Quiet from about 3 s: pinged at 3.9 s, dropped at about 4.35 s.
+    let asked = std::time::Instant::now();
+    let ended = tokio::time::timeout(Duration::from_secs(5), client.task).await.expect("it ends by itself").unwrap();
+    assert_eq!(classify(&ended.expect_err("dropped")), Ended::Dropped);
+    assert!(asked.elapsed() >= Duration::from_millis(1_000), "counted from its last reply, not from the start: {:?}", asked.elapsed());
 }
 
 #[tokio::test]
