@@ -340,7 +340,7 @@
   --el-role-danger-soft: #FEF3F2;
   --el-role-state-hover: #1A1A1A08;
   --el-role-state-selected: #1A1A1A12;
-  --el-role-speaker-me: #3A5BC7;
+  --el-role-speaker-me: #2B63C6;
   --el-role-speaker-them: #00715D;
   --el-role-scrim-default: #1A1A1A66;
   --el-role-label-grey-fill: #EEEEEC;
@@ -423,7 +423,7 @@
     --el-role-danger-soft: #2A0E0B;
     --el-role-state-hover: #FFFFFF08;
     --el-role-state-selected: #FFFFFF12;
-    --el-role-speaker-me: #9EB1FF;
+    --el-role-speaker-me: #9CC0FF;
     --el-role-speaker-them: #0BD8B6;
     --el-role-scrim-default: #00000099;
     --el-role-label-grey-fill: #353431;
@@ -506,7 +506,7 @@
   --el-role-danger-soft: #2A0E0B;
   --el-role-state-hover: #FFFFFF08;
   --el-role-state-selected: #FFFFFF12;
-  --el-role-speaker-me: #9EB1FF;
+  --el-role-speaker-me: #9CC0FF;
   --el-role-speaker-them: #0BD8B6;
   --el-role-scrim-default: #00000099;
   --el-role-label-grey-fill: #353431;

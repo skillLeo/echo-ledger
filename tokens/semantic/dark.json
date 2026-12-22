@@ -145,7 +145,8 @@
       "$description": "Who spoke: the speaker's name in captions and transcripts, and the two sides of the level bars",
       "me": {
         "$type": "color",
-        "$value": "#9EB1FF"
+        "$value": "#9CC0FF",
+        "$description": "Blue at hue 218: the phone's #9EB1FF and #3A5BC7 sit in the indigo band the design rules leave out (225-300)"
       },
       "them": {
         "$type": "color",

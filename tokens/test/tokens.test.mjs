@@ -70,6 +70,14 @@ for (const theme of ['light', 'dark']) {
     for (const k of ['me', 'them']) {
       for (const bg of bgs) assert.ok(ratio(col(r.speaker[k].$value), bg) >= 4.5, `speaker.${k} on ${bg}: ${ratio(col(r.speaker[k].$value), bg).toFixed(2)}`);
     }
+    for (const k of ['me', 'them']) {
+      const [R, G, B] = [1, 3, 5].map((i) => parseInt(col(r.speaker[k].$value).slice(i, i + 2), 16) / 255);
+      const max = Math.max(R, G, B), min = Math.min(R, G, B), l = (max + min) / 2;
+      const sat = max === min ? 0 : (max - min) / (1 - Math.abs(2 * l - 1));
+      let hue = max === min ? 0 : max === R ? 60 * (((G - B) / (max - min)) % 6) : max === G ? 60 * ((B - R) / (max - min) + 2) : 60 * ((R - G) / (max - min) + 4);
+      hue = (hue + 360) % 360;
+      assert.ok(!(hue >= 225 && hue <= 300 && sat >= 0.15), `speaker.${k} is purple, indigo or violet: hue ${hue.toFixed(0)}`);
+    }
     assert.ok(ratio(v('danger', 'default'), col(r.record.stop.$value)) >= 4.5, 'danger.default on record.stop');
     for (const wash of [r.state.hover, r.state.selected, r.accent['tint-selected'], r.accent['tint-playing']]) {
       for (const bg of bgs) {
