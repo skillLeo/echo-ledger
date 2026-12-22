@@ -131,7 +131,7 @@ describe('who sees it', function () {
         consoleAs(assistPerson('free'));
 
         $this->get(AssistSessions::getUrl())->assertOk()->assertSee(oldNameNow('Live Assist: 15 min left'))->assertSee('Practice: 30 min left')
-            ->assertDontSee(oldNameNow('Live Assist in calls is not in your plan'));
+            ->assertDontSee(oldNameNow('Live Assist in calls is not in your plan'))->assertDontSee(otherNameNow());
 
         config(['assist.plans.free.live_modes' => []]);
         $this->get(AssistSessions::getUrl())->assertOk()->assertSee(oldNameNow('Live Assist in calls is not in your plan'))->assertSee('Practice: 30 min left');

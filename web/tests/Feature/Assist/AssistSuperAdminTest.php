@@ -136,7 +136,8 @@ it('says No time limit on the Sessions page for a super admin, in Urdu too, and 
     superAdminUsedUp($device);
     $this->actingAs($device->user->fresh(), 'web');
 
-    $this->get(AssistSessions::getUrl())->assertOk()->assertSee(oldNameNow('Live Assist: No time limit'))->assertSee('Practice: No time limit')->assertDontSee('0 min left');
+    $this->get(AssistSessions::getUrl())->assertOk()->assertSee(oldNameNow('Live Assist: No time limit'))->assertSee('Practice: No time limit')->assertDontSee('0 min left')
+        ->assertDontSee(otherNameNow());
     app()->setLocale('ur');
     expect((new AssistSessions)->getSubheading())->toBe(oldNameNow("اس مہینے · \u{2068}لائیو اسسٹ: وقت کی کوئی حد نہیں\u{2069} · مشق: وقت کی کوئی حد نہیں"));
     app()->setLocale('en');

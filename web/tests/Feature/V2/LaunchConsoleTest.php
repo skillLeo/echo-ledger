@@ -74,7 +74,7 @@ describe('Live Assist time left (PR-C02)', function () {
         $user = launchConsoleAs($this, assistPerson('free')->user, 'en');
 
         $plan = launchConsoleWords((string) $this->get(EditProfile::settingsUrl('plan'))->assertOk()->getContent());
-        expect($plan)->toContain(oldNameNow('Live Assist 15 minutes of 15 minutes left'))->toContain('Practice: 30 minutes left');
+        expect($plan)->toContain(oldNameNow('Live Assist 15 minutes of 15 minutes left'))->toContain('Practice: 30 minutes left')->not->toContain(otherNameNow());
         $html = (string) $this->get(EditProfile::settingsUrl('plan'))->getContent();
         expect($html)->toContain('id="setting-plan.usage.live_assist"');
 

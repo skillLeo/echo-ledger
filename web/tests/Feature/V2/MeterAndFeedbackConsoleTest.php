@@ -143,7 +143,7 @@ it('shows the month\'s meter on Settings › Profile: minutes left of Free\'s, a
     expect($html)->toContain('data-setting="profile.meter"');
     $text = meterText($html);
     expect($text)->toContain('52 of 120 free minutes left this month')
-        ->toContain(oldNameNow('Live Assist: 12 of 15 minutes left'))
+        ->toContain(oldNameNow('Live Assist: 12 of 15 minutes left'))->not->toContain(otherNameNow())
         ->and(preg_match('~<span class="el-meter-reset">(.*?)</span>~s', $html, $reset))->toBe(1)
         ->and(meterText($reset[1]))->toBe('Resets 1 Jan 2027')
         ->and($html)->toMatch('~<span class="el-meter-bar" role="progressbar"[^>]*aria-valuenow="68" aria-valuemin="0" aria-valuemax="120"~')
