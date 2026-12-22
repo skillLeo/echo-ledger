@@ -222,6 +222,15 @@ describe('Ask', function () {
         $this->get(Ask::getUrl())->assertOk()->assertSee('Ask your recordings')->assertSee('Qureshi Textiles');
         $this->get(Live::getUrl())->assertOk()->assertSee('Voice note')->assertSee('In the Android app')->assertSee('Get the apps');
     });
+
+    it('puts where a row of the Assistant page works under its words on a phone, so its title keeps the row\'s width', function () {
+        consoleV2For($this->admin, ['ui_v2.shell']);
+        $this->get(Live::getUrl())->assertOk()->assertSee('class="v2-page v2-stack v2-live"', false);
+
+        $css = (string) file_get_contents(resource_path('css/v2/console.css'));
+        expect($css)->toMatch('/@media \(max-width: 720px\) \{\s*\.v2-live \.v2-row\.is-off \{\s*flex-wrap: wrap;/')
+            ->toMatch('/\.v2-live \.v2-row\.is-off > \.v2-row-value \{[^}]*flex-basis: 100%;[^}]*text-align: start;/');
+    });
 });
 
 it('decides the v2.0 parts per person, in the customer console only', function () {
