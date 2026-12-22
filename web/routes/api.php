@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\ActivityController;
 use App\Http\Controllers\Api\AiFeedbackController;
 use App\Http\Controllers\Api\AppFeedbackController;
 use App\Http\Controllers\Api\AskController;
+use App\Http\Controllers\Api\Assist\AssistCompanionController;
 use App\Http\Controllers\Api\Assist\AssistLibraryController;
 use App\Http\Controllers\Api\Assist\AssistLiveController;
 use App\Http\Controllers\Api\Assist\AssistPrepController;
@@ -427,6 +428,8 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
         Route::middleware(['abilities:stt:token', EnsureLiveAssist::class])->group(function (): void {
             Route::post('sessions', [AssistSessionController::class, 'store'])->name('api.assist.sessions.store');
             Route::post('sessions/{id}/token', [AssistSessionController::class, 'token'])->name('api.assist.sessions.token');
+            // Show on my phone (1.10.5, V23-33): the person's phone follows their running session read-only.
+            Route::post('companion', [AssistCompanionController::class, 'store'])->middleware('throttle:assist-companion')->name('api.assist.companion');
         });
     });
 
