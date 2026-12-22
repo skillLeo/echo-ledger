@@ -13,7 +13,8 @@ import { resetEntitlementsForTests } from "../../lib/entitlements";
 import type { AssistPrepV2, Entitlements, PrepItem, PrepResult } from "../../lib/ipc";
 import { Hub, HUB_LINE, HUB_TITLE, type HubProps } from "./Hub";
 import { PrepForm } from "./PrepForm";
-import { HOW_IT_WORKS_KEY, KIND_KEY, remember } from "./prep";
+import { litBars } from "./Composer";
+import { HOW_IT_WORKS_KEY, KIND_KEY, PREP_INTRO, remember } from "./prep";
 import { assistantPlanRows } from "./planRows";
 import { CONSENT_LINE } from "../assist/adapter";
 import { Icons } from "../components";
@@ -128,7 +129,11 @@ describe("the page", () => {
     const { unmount } = hub();
     await act(flushAsync);
     const how = screen.getByRole("region", { name: "How Call Assistant works" });
-    expect(how.textContent?.split(/\s+/).length).toBeLessThan(110);
+    // A plain card: its title, three short steps and two quiet buttons (OK is no second accent button by the page's).
+    expect(within(how).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Tell it about the call.", "Get ready.", "Start the call. It listens and helps."]);
+    expect(how.textContent?.split(/\s+/).length).toBeLessThan(30);
+    expect(within(how).getByRole("button", { name: "OK" })).not.toHaveClass("el-button--primary");
+    expect(how.querySelector(".el-how__icon")).toBeNull();
     fireEvent.click(within(how).getByRole("button", { name: "OK" }));
     expect(screen.queryByRole("region", { name: "How Call Assistant works" })).toBeNull();
     expect(localStorage.getItem(HOW_IT_WORKS_KEY)).toBe("1");
@@ -140,6 +145,13 @@ describe("the page", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Practice" })).toBeInTheDocument();
   });
 
+  it("How it works never shows during a call, even the first time", async () => {
+    hub({ call: { clientRef: "rec-7", sourceApp: "zoom", startedAt: new Date().toISOString(), elapsedMs: 0, paused: false } });
+    await act(flushAsync);
+    expect(screen.queryByRole("region", { name: "How Call Assistant works" })).toBeNull();
+    expect(localStorage.getItem(HOW_IT_WORKS_KEY)).toBeNull();
+  });
+
   it("during a call with no assistant: 'On a call · Zoom · m:ss' and Get help on this call, on that recording", async () => {
     respond("assist_start", { session_id: "s1" });
     // The recorded time is the core's (a paused minute not counted), not the time since the call started.
@@ -148,12 +160,26 @@ describe("the page", () => {
     const view = hub({ call: { clientRef: "rec-7", sourceApp: "zoom", startedAt, elapsedMs: 135_000, paused: false } });
     await act(flushAsync);
     expect(screen.getByText("On a call · Zoom · 2:15")).toBeInTheDocument();
+    // The window's one recording clock drives it (the side bar's too): never a second of its own.
     await act(async () => { vi.advanceTimersByTime(2_000); });
+    expect(screen.getByText("On a call · Zoom · 2:15")).toBeInTheDocument();
+    view.rerender(<Hub projects={[]} call={{ clientRef: "rec-7", sourceApp: "zoom", startedAt, elapsedMs: 137_000, paused: false }} run={(fn) => fn()} tiersOn={false} />);
     expect(screen.getByText("On a call · Zoom · 2:17")).toBeInTheDocument();
     // Paused: it stands still.
     view.rerender(<Hub projects={[]} call={{ clientRef: "rec-7", sourceApp: "zoom", startedAt, elapsedMs: 140_000, paused: true }} run={(fn) => fn()} tiersOn={false} />);
     await act(async () => { vi.advanceTimersByTime(3_000); });
     expect(screen.getByText("On a call · Zoom · 2:20")).toBeInTheDocument();
+    // A core that sent no elapsed time: from the call's start, ticking here.
+    view.rerender(<Hub projects={[]} call={{ clientRef: "rec-7", sourceApp: "zoom", startedAt, paused: false }} run={(fn) => fn()} tiersOn={false} />);
+    await act(flushAsync);
+    const seconds = () => {
+      const [m, sec] = (screen.getByText(/^On a call · Zoom · \d+:\d\d$/).textContent ?? "").split(" · ")[2].split(":").map(Number);
+      return m * 60 + sec;
+    };
+    const from = seconds();
+    expect(from).toBeGreaterThanOrEqual(600);
+    await act(async () => { vi.advanceTimersByTime(2_000); });
+    expect(seconds() - from).toBe(2);
     vi.useRealTimers();
     fireEvent.click(screen.getByRole("button", { name: "Get help on this call" }));
     await act(flushAsync);
@@ -277,6 +303,26 @@ describe("the boxes (CA-B2)", () => {
     expect(job).toHaveValue("");
   });
 
+  it("says once, under the title, that any language is fine; under the boxes only the counts", async () => {
+    form({ prep: prep({ limits: { files: 10, voice_notes: 10 } }) });
+    await act(flushAsync);
+    expect(document.querySelector(".el-prep > .el-page__line")).toHaveTextContent(PREP_INTRO);
+    expect(document.body.textContent?.split("Any language is fine.").length).toBe(2);
+    const hints = [...document.querySelectorAll(".el-box__hint")].map((p) => p.textContent);
+    expect(hints).toEqual(["0 of 10 files · 0 of 10 voice notes"]);
+    // A box with no line under it isn't described by one.
+    const fields = screen.getAllByRole("textbox").filter((f) => f.classList.contains("el-box__field"));
+    expect(fields.map((f) => !!f.getAttribute("aria-describedby"))).toEqual([false, true]);
+  });
+
+  it("More options opens with the app's chevron, not the browser's triangle", async () => {
+    form();
+    await act(flushAsync);
+    const more = screen.getByText("More options").closest("summary")!;
+    expect(more.closest("details")).toHaveClass("el-more");
+    expect(more.querySelector("svg")).not.toBeNull();
+  });
+
   it("the footer says each plan's own limits: two payloads, two lines", async () => {
     const { unmount } = render(<PrepForm kind="interview" prep={prep({ items: [item({ kind: "file", name: "cv.pdf", section: "cv" })], limits: { files: 10, voice_notes: 10 } })}
       projects={[]} callRef={null} entitlements={makeEntitlements()} tiersOn={false} profileName="" onBack={vi.fn()} onStarted={vi.fn()} />);
@@ -336,8 +382,19 @@ describe("the boxes (CA-B2)", () => {
     expect(callsOf("voice_note_start").at(-1)).toEqual({ longestSecs: 180 });
     // The other box's mic waits.
     expect(micOf("The job (optional)")).toBeDisabled();
-    await act(async () => emitEvent("voice_note:level", { level: 0.5, seconds: 7 }));
+    await act(async () => emitEvent("voice_note:level", { level: 0.15, seconds: 7 }));
     expect(screen.getByLabelText("Recording a voice note, 0:07")).toBeInTheDocument();
+    // The level is a meter of five small bars (three lit for ordinary speech), never a line beside "0:07 / 3:00" that
+    // reads as progress.
+    const meter = document.querySelector(".el-box__level") as HTMLElement;
+    expect(meter.querySelectorAll(".el-box__bar")).toHaveLength(5);
+    expect(meter.querySelectorAll(".el-box__bar--on")).toHaveLength(3);
+    expect(meter.querySelector("[style]")).toBeNull();
+    await act(async () => emitEvent("voice_note:level", { level: 0, seconds: 8 }));
+    expect(document.querySelectorAll(".el-box__bar--on")).toHaveLength(0);
+    // The core's RMS on the Record meters' scale: the room's hum lights none, quiet speech one, ordinary speech three,
+    // a loud voice all five.
+    expect([0, 0.003, 0.012, 0.06, 0.15, 0.25, 2, Number.NaN].map(litBars)).toEqual([0, 0, 0, 1, 3, 5, 5, 0]);
     fireEvent.click(screen.getByRole("button", { name: "Send the voice note" }));
     await act(flushAsync);
     expect(callsOf("voice_note_send").at(-1)).toEqual({ prepId: "p1", section: "cv" });
@@ -401,13 +458,13 @@ describe("the boxes (CA-B2)", () => {
     const e: Entitlements = makeEntitlements({ call_assistant: { tiers: ["light", "standard", "best"], features: [], trial: null } });
     const { unmount } = form({ entitlements: e, tiersOn: true });
     await act(flushAsync);
-    const tiers = screen.getByRole("group", { name: "Go deeper and Get ready use" });
+    const tiers = screen.getByRole("group", { name: "Quality" });
     expect(within(tiers).getAllByRole("radio").map((r) => r.getAttribute("value"))).toEqual(["light", "standard", "best"]);
     expect(tiers.textContent).not.toMatch(/2\.5|Counts as/);
     unmount();
     form({ entitlements: makeEntitlements(), tiersOn: true });
     await act(flushAsync);
-    expect(screen.queryByRole("group", { name: "Go deeper and Get ready use" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Quality" })).toBeNull();
   });
 });
 
@@ -431,7 +488,7 @@ describe("Here's what I understood (CA-B3)", () => {
     expect(screen.getAllByRole("textbox").filter((b) => b.id.startsWith("quick-"))).toHaveLength(3);
     expect(screen.queryByText("A fourth question?")).toBeNull();
     fireEvent.change(screen.getByLabelText("When can you start?"), { target: { value: "In two weeks" } });
-    fireEvent.click(screen.getByRole("button", { name: "Update my preparation" }));
+    fireEvent.click(screen.getByRole("button", { name: "Update my prep" }));
     await act(flushAsync);
     expect(callsOf("assist_prep_correct").at(-1)).toEqual({ prepId: "p1", text: "When can you start?\nIn two weeks" });
   });
@@ -557,7 +614,11 @@ describe("Get ready's details", () => {
     check.unmount();
     // The bar names an answer: its words come back, no voice note is kept.
     expect(within(row).getByRole("timer")).toHaveAccessibleName("Recording your answer, 0:00");
-    expect(within(row).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    // Its two buttons say their words (Cancel, Done), never a voice note.
+    expect(within(row).getByRole("button", { name: "Cancel" })).toHaveTextContent("Cancel");
+    expect(done).toHaveTextContent("Done");
+    expect(row.textContent).not.toMatch(/voice note/i);
+    for (const b of within(row).getAllByRole("button")) expect(b.getAttribute("aria-label") ?? "").not.toMatch(/voice note/i);
     expect(within(row).queryByRole("button", { name: "Send the voice note" })).toBeNull();
     expect(within(row).queryByRole("textbox")).toBeNull();
     // The other questions' microphones wait, and the page stays while it records: its words would be lost.
@@ -625,7 +686,7 @@ describe("Get ready's details", () => {
     expect(document.activeElement).toBe(field);
     expect(field).toHaveAttribute("aria-describedby", line.id);
     fireEvent.change(field, { target: { value: "In two weeks" } });
-    expect(screen.getByRole("button", { name: "Update my preparation" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Update my prep" })).toBeEnabled();
     expect(within(quickRow("When can you start?")).queryByRole("status"), "the next answer clears it").toBeNull();
     expect(screen.queryByRole("button", { name: /^Answer by speaking/ }), "the microphone stays hidden").toBeNull();
   });
@@ -684,11 +745,11 @@ describe("Get ready's details", () => {
     respond("assist_prep_correct", ready({ limits: { voice_words: true } }));
     form({ prep: ready({ limits: { voice_words: true } }) });
     await act(flushAsync);
-    // Update my preparation took another answer: the refusal under the first question goes with the old result.
+    // Update my prep took another answer: the refusal under the first question goes with the old result.
     await speakTo();
     expect(within(quickRow("When can you start?")).getByRole("alert")).toHaveTextContent("I couldn't hear your answer. Try again.");
     fireEvent.change(within(quickRow("What salary do you expect?")).getByRole("textbox"), { target: { value: "Market rate" } });
-    fireEvent.click(screen.getByRole("button", { name: "Update my preparation" }));
+    fireEvent.click(screen.getByRole("button", { name: "Update my prep" }));
     await act(flushAsync);
     expect(callsOf("assist_prep_correct")).toHaveLength(1);
     expect(screen.queryByRole("alert")).toBeNull();
@@ -785,7 +846,7 @@ describe("Get ready's details", () => {
     remember("echoledger.assistantTier", "light");
     form({ prep: prep({ items: [item()], mode: "balanced" }), entitlements: e, tiersOn: true });
     await act(flushAsync);
-    const radios = within(screen.getByRole("group", { name: "Go deeper and Get ready use" })).getAllByRole("radio") as HTMLInputElement[];
+    const radios = within(screen.getByRole("group", { name: "Quality" })).getAllByRole("radio") as HTMLInputElement[];
     expect(radios.find((r) => r.checked)?.value).toBe("standard");
     const other = radios.find((r) => r.value === "light") as HTMLInputElement;
     fireEvent.click(other);
@@ -982,6 +1043,26 @@ describe("in Urdu", () => {
     const data = [RESULT.summary, RESULT.intro, ...(RESULT.questions ?? []).flatMap((q) => [q.q, q.answer]), ...(RESULT.missing_info ?? []).map((m) => m.question), ...(RESULT.ask_them ?? [])];
     expect(latinLines(data as string[])).toEqual([]);
     expect(screen.getByRole("heading", { name: "میں نے یہ سمجھا" })).toBeInTheDocument();
+  });
+
+  it("an empty box reads right to left, its English example in its place; typed, it reads as its words", async () => {
+    await urdu();
+    form({ kind: "client" });
+    await act(flushAsync);
+    const field = screen.getAllByRole("textbox").find((f) => f.classList.contains("el-box__field") && /API/.test(f.getAttribute("placeholder") ?? ""))!;
+    expect(field).toHaveAttribute("dir", "rtl");
+    fireEvent.change(field, { target: { value: "Login done" } });
+    expect(field).toHaveAttribute("dir", "auto");
+  });
+
+  it("Here's what I understood's own field reads right to left while empty, too", async () => {
+    await urdu();
+    const view = render(<PrepForm kind="interview" prep={ready()} projects={[]} callRef={null} entitlements={makeEntitlements()} tiersOn={false} profileName="Sara" onBack={vi.fn()} onStarted={vi.fn()} />);
+    await act(flushAsync);
+    const tell = view.container.querySelector<HTMLInputElement>("#understood-tell")!;
+    expect(tell).toHaveAttribute("dir", "rtl");
+    fireEvent.change(tell, { target: { value: "I left in March" } });
+    expect(tell).toHaveAttribute("dir", "auto");
   });
 
   it("the plan rows in Urdu", async () => {

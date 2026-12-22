@@ -5,10 +5,14 @@
 //! unfocusable (never `show()` or `set_focus()` — tao ≥ 0.37.1 would steal focus; tao builds them with
 //! `WS_EX_NOACTIVATE` and `SW_SHOWNOACTIVATE`, so one built mid-call never takes focus either); "hidden" = the view
 //! renders nothing and reports no hit regions, so the window is fully click-through. docs/research/desktop-tauri.md §2.
+//! The one exception: the Call Assistant card takes the keyboard while its Ask field is in use, and only then
+//! ([`keyboard`]).
 
 pub mod drag;
+pub mod follow;
 pub mod geometry;
 pub mod hud;
+pub mod keyboard;
 pub mod pill_life;
 pub mod place;
 pub mod stack;
@@ -411,7 +415,8 @@ pub fn text_scale() -> f64 {
     }
 }
 /// The Live Assist card's window as it first opens: the card fills it (a long suggestion scrolls), and the person
-/// resizes it from its edges (`place`); minimised to its bar, the rest lets clicks through.
+/// resizes it from its edges (`place`); minimised to its bar, the rest lets clicks through. Card v2's window follows its
+/// card ([`follow`]), this tall at most until the person drags it taller or shorter.
 pub const ASSIST_SIZE: (f64, f64) = (560.0, 360.0);
 const MARGIN_LOGICAL: f64 = 18.0;
 const PILL_MARGIN_LOGICAL: f64 = 12.0;
@@ -938,7 +943,7 @@ pub fn move_to_other_display<R: Runtime>(app: &AppHandle<R>) -> Result<(), Strin
         }
         // Captions the person placed keep their new place there (with their size), not the one on the display they left.
         if label == OVERLAY && app.try_state::<crate::AppState>().is_some_and(|s| place::saved(&s.settings(), OVERLAY).is_some()) {
-            place::keep(app, OVERLAY);
+            place::keep(app, OVERLAY, None);
         }
     }
     Ok(())
@@ -1166,7 +1171,7 @@ pub fn resize_captions<R: Runtime>(app: &AppHandle<R>, caption_lines: u8, style:
     if placed {
         if shape_changed && let Some((at, _)) = frame_of(&window) {
             set_frame(&window, at, (w, h), None);
-            place::keep(app, OVERLAY);
+            place::keep(app, OVERLAY, None);
         }
         return;
     }
@@ -1283,10 +1288,13 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                 // (it still reaches the app in front), only while the window shows something. Over the captions and
                 // the card: over what takes clicks; over a running dictation: anywhere on its box, whose only click is
                 // its small ×, its frame asked of the system only while Esc is held.
+                // While the card's Ask field has the keyboard, Esc is the field's (it gives the keyboard back): seen,
+                // never the card's ×, and still down after that it is no new press, read before or after the field
+                // gave the keyboard back ([`keyboard::quiet`]).
                 if CLOSE_ON_ESCAPE.contains(&label) {
                     let held = regions.contains_key(label) && pointer::escape_held();
                     let escape = held && (!want_ignore || (label == DICTATION && over_window(&window, (cursor.x, cursor.y), cursor_scale).unwrap_or(false)));
-                    if escape_news(escape_over.get(label).copied().unwrap_or(false), escape, held) {
+                    if !keyboard::quiet(label, pointer::escape_held()) && escape_news(escape_over.get(label).copied().unwrap_or(false), escape, held) {
                         let _ = app.emit_to(label, "window:escape", ());
                     }
                     escape_over.insert(label, escape);

@@ -10,20 +10,10 @@
 }
 .el-hub-now__line { display: inline-flex; align-items: center; gap: var(--el-space-8); color: var(--el-role-text-primary); }
 
-.el-how {
-  display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--el-space-16); align-items: start;
-  padding: var(--el-space-20); margin-block-end: var(--el-space-20);
-  background: var(--el-role-accent-soft);
-  border: var(--el-border-hairline) solid var(--el-role-border-default);
-  border-radius: var(--el-component-card-radius);
-}
-.el-how__icon {
-  display: inline-flex; align-items: center; justify-content: center;
-  inline-size: var(--el-space-48); block-size: var(--el-space-48); border-radius: var(--el-radius-full);
-  background: var(--el-role-bg-surface); color: var(--el-role-accent-text);
-}
-.el-how__text { display: flex; flex-direction: column; gap: var(--el-space-8); }
-.el-how__text > h2, .el-how__text > p { margin: 0; }
+/* How it works, the first time: a plain card (the page's surface, no tint, no icon tile), its title, three short steps
+   and its two quiet buttons. */
+.el-how { display: flex; flex-direction: column; gap: var(--el-space-8); padding: var(--el-space-16); }
+.el-how > h2 { margin: 0; }
 .el-how__steps { margin: 0; padding-inline-start: var(--el-space-20); display: flex; flex-direction: column; gap: var(--el-space-4); list-style: decimal; }
 .el-how__steps > li { padding-inline-start: var(--el-space-4); }
 .el-how__actions { display: flex; flex-wrap: wrap; gap: var(--el-space-8); margin-block-start: var(--el-space-4); }
@@ -59,14 +49,18 @@
 .el-hub-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4); margin: 0 0 var(--el-space-20); }
 
 /* ---- Get ready ----------------------------------------------------------------------------------------------------- */
-.el-prep__head { display: flex; align-items: center; gap: var(--el-space-12); }
-.el-prep-who { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); margin-block-end: var(--el-space-16); }
+/* Saved sits beside the title, never alone at the far end. */
+.el-prep__head { display: flex; align-items: center; justify-content: flex-start; gap: var(--el-space-12); }
+/* Get ready's parts are spaced by the page's own gap alone (a margin on top of it doubled the space). */
+/* The line under the title: close under it, the page's gap before the boxes. */
+.el-prep > .el-page__line { margin: calc(var(--el-space-8) * -1) 0 0; }
+.el-prep-who { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
 .el-prep-who .el-chip[aria-checked="true"] {
   background: var(--el-role-accent-soft); border-color: var(--el-role-accent-default); color: var(--el-role-accent-text);
   font-weight: var(--el-text-body-strong-weight);
 }
-.el-prep-project { display: flex; flex-direction: column; gap: var(--el-space-8); margin-block-end: var(--el-space-16); }
-.el-prep__boxes { display: flex; flex-direction: column; gap: var(--el-space-16); margin-block-end: var(--el-space-16); }
+.el-prep-project { display: flex; flex-direction: column; gap: var(--el-space-8); }
+.el-prep__boxes { display: flex; flex-direction: column; gap: var(--el-space-16); }
 
 .el-box {
   display: flex; flex-direction: column; gap: var(--el-space-8);
@@ -117,10 +111,16 @@
   background: transparent; border: 0; outline: none;
 }
 .el-box__field::placeholder { color: var(--el-role-text-secondary); }
+/* A quick answer's bar: Cancel, the time and Done (worded buttons) on one middle line. */
+.el-box__input--recording { align-items: center; }
 .el-box__recording { flex: 1; display: flex; align-items: center; gap: var(--el-space-12); min-block-size: var(--el-component-field-height); padding-inline: var(--el-space-8); }
 .el-box__dot { inline-size: var(--el-space-8); block-size: var(--el-space-8); border-radius: var(--el-radius-full); background: var(--el-role-record-default); }
-.el-box__level { flex: 1; block-size: var(--el-space-4); border-radius: var(--el-radius-full); background: var(--el-role-bg-subtle); overflow: hidden; }
-.el-box__level > span { display: block; block-size: 100%; background: var(--el-role-accent-default); }
+/* The microphone's level: five small bars, the middle tallest, lit from the first as it hears (a meter, not progress). */
+.el-box__level { display: inline-flex; align-items: center; gap: var(--el-space-2); block-size: var(--el-space-16); }
+.el-box__bar { inline-size: var(--el-space-4); block-size: 40%; border-radius: var(--el-radius-full); background: var(--el-role-border-strong); }
+.el-box__bar:nth-child(2), .el-box__bar:nth-child(4) { block-size: 70%; }
+.el-box__bar:nth-child(3) { block-size: 100%; }
+.el-box__bar--on { background: var(--el-role-accent-default); }
 .el-box__error, .el-box__hint { margin: 0; }
 .el-box__hint { color: var(--el-role-text-secondary); }
 
@@ -128,12 +128,12 @@
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--el-space-8);
   padding: var(--el-space-8) var(--el-space-12); border-radius: var(--el-radius-md); background: var(--el-role-accent-soft);
 }
-.el-prep__under { display: flex; flex-direction: column; gap: var(--el-space-16); padding: var(--el-space-16); margin-block-end: var(--el-space-16); }
+.el-prep__under { display: flex; flex-direction: column; gap: var(--el-space-16); padding: var(--el-space-16); }
 .el-prep__under .el-segmented { align-self: flex-start; }
-.el-prep__more { margin-block: var(--el-space-16); }
-.el-prep__more > summary { cursor: pointer; padding-block: var(--el-space-8); }
-.el-prep__more > .el-form { margin-block-start: var(--el-space-8); }
-.el-prep .el-consent { margin-block-end: var(--el-space-16); }
+/* More options: the app's one details style (its chevron, turned when open), in the body text's colour. */
+.el-prep__more { align-self: stretch; }
+.el-prep__more > summary { color: var(--el-role-text-primary); padding-block: var(--el-space-4); }
+.el-prep__more > .el-form { margin-block-start: var(--el-space-12); }
 .el-prep__armed { margin-block-start: var(--el-space-8); }
 
 /* ---- Here's what I understood -------------------------------------------------------------------------------------- */
@@ -148,6 +148,8 @@
 .el-understood__card, .el-card.el-understood { display: flex; flex-direction: column; gap: var(--el-space-12); padding: var(--el-space-16); }
 .el-understood__card > .el-button, .el-understood__part > .el-button { align-self: flex-start; }
 .el-understood__summary { margin: 0; white-space: pre-wrap; }
+/* Show in English (or in my language): its words start where the summary's do (the button's own padding outside). */
+.el-understood__card > .el-understood__switch { margin-inline-start: calc(var(--el-space-8) * -1); margin-block-start: calc(var(--el-space-8) * -1); }
 .el-understood__part { display: flex; flex-direction: column; gap: var(--el-space-4); }
 .el-understood__head { margin: 0; color: var(--el-role-text-secondary); }
 .el-understood__list { margin: 0; padding-inline-start: var(--el-space-20); list-style: disc; display: flex; flex-direction: column; gap: var(--el-space-4); }

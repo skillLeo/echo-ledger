@@ -12,6 +12,7 @@ import { api } from "../../lib/ipc";
 import { nativeItems, shortcutOf, type ActionContext } from "../actions/registry";
 import { isolate, isRtl, t } from "../../i18n";
 import { levelOf, unlimited, useKnownStorage } from "../../lib/storage";
+import { useRecordedTime } from "../../lib/recordedClock";
 
 /** Whether menus are the system's own here: the Mac app (the core marks <html data-platform="macos"> before the page). */
 const nativeMenus = () => typeof document !== "undefined" && document.documentElement.dataset.platform === "macos";
@@ -19,7 +20,7 @@ const nativeMenus = () => typeof document !== "undefined" && document.documentEl
 /** What the button shows: nothing recording, a recording running, or one paused. */
 export type RecordState = "idle" | "recording" | "paused";
 
-export function RecordButton({ state, time, menu, ctx, onEmpty }: {
+export function RecordButton({ state, time: given, menu, ctx, onEmpty }: {
   state: RecordState;
   /** The recording's time ("1:40"), under the button while one runs. */
   time?: string;
@@ -29,6 +30,8 @@ export function RecordButton({ state, time, menu, ctx, onEmpty }: {
   /** With nothing in the menu (a viewer's computer records nothing), a press does this instead (opens Home). */
   onEmpty?: () => void;
 }) {
+  // The window's one recording clock (lib/recordedClock): the same second as the status line and Home.
+  const time = useRecordedTime(given);
   const button = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   // A press on the button while its menu is open closes it (the menu has gone by the click, on the press).

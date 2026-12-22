@@ -183,7 +183,7 @@ describe("the status line in Urdu", () => {
     view = render(live());
     await act(flushAsync);
     let auto = screen.getByTestId("live-auto-record");
-    expect(auto).toHaveTextContent("Auto-record calls & meetings: On · Change");
+    expect(auto).toHaveTextContent("Auto-record calls and meetings: On · Change");
     expect(within(auto).getByRole("button", { name: "Change" })).toBeInTheDocument();
     expect(auto.textContent).not.toMatch(/[\u0600-\u06FF]/);
     view.unmount();
