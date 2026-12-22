@@ -46,6 +46,7 @@ use App\Services\Documents\PdfTool;
 use App\Services\Entitlements\PromoCodes;
 use App\Services\Health\ErrorAlerts;
 use App\Services\Health\ServerHealth;
+use App\Services\Health\Uptime;
 use App\Services\InterfaceFlags;
 use App\Services\Library\LibraryFacets;
 use App\Services\MailSettings;
@@ -89,6 +90,7 @@ use Illuminate\Mail\SendQueuedMailable;
 use Illuminate\Notifications\SendQueuedNotifications;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Queue\Events\Looping;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
@@ -102,6 +104,7 @@ use Illuminate\Translation\Translator;
 use Illuminate\Validation\Rules\Password;
 use League\Flysystem\Filesystem;
 use RuntimeException;
+use Throwable;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -232,6 +235,15 @@ class AppServiceProvider extends ServiceProvider
             // Filament's mails for changing an email are queued notifications.
             if (in_array($event->job->payload()['data']['commandName'] ?? null, [SendQueuedMailable::class, SendQueuedNotifications::class], true)) {
                 app(MailSettings::class)->apply();
+            }
+        });
+        // Since the deploy preflight: each queue's worker marks itself alive as it waits for jobs (Uptime::workerBeat).
+        // Void and never throwing: the worker pauses when a Looping listener answers false, and stops on an error.
+        Event::listen(Looping::class, static function (Looping $event): void {
+            try {
+                Uptime::workerBeat($event->queue);
+            } catch (Throwable) {
+                // A beat that could not be written (the cache down) is simply missing; the preflight says so.
             }
         });
         // Since QA-H10: a queued job that failed for good is told off the server too (ErrorAlerts, when set).

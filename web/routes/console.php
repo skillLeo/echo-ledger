@@ -39,6 +39,13 @@ Schedule::command('queue:work ai-exports --queue=ai-exports --stop-when-empty --
     ->runInBackground()
     ->when(fn (): bool => (bool) config('queue.via_scheduler', true));
 
+// Since launch (2.3): a transcript's views on their own queue, one at a time (a job can run 30 minutes).
+Schedule::command('queue:work transcript-views --queue=transcript-views --stop-when-empty --max-time=55 --tries=1 --timeout=1800')
+    ->everyMinute()
+    ->withoutOverlapping(35)
+    ->runInBackground()
+    ->when(fn (): bool => (bool) config('queue.via_scheduler', true));
+
 // Since v1.9: Live Assist's reservations left behind and reports that never came (AssistBudget, MakeAssistReportJob).
 Schedule::command('assist:sweep')->everyFiveMinutes()->withoutOverlapping(10);
 // Since B4: the relay's health once every 5 minutes, for the admin's up/down and uptime (7 days kept).

@@ -151,6 +151,17 @@ describe("the workflows run the smoke test", () => {
     expect(mac.match(/contents: write/g)).toHaveLength(1);
   });
 
+  it("a newer push cancels a branch's run, never v1.1's or main's, so each of their pushes is checked whole", () => {
+    // Every v1.1 Mac run was cancelled by the next merge's push, so v1.1 never had a whole Mac check.
+    for (const name of ["desktop-mac.yml", "desktop-windows.yml"]) {
+      const head = workflow(name).slice(0, workflow(name).indexOf("jobs:"));
+      const concurrency = head.slice(head.indexOf("concurrency:"));
+      expect(concurrency, name).toContain(`group: ${name.replace(".yml", "")}-\${{ github.ref }}\n`);
+      expect(concurrency, name).toContain("cancel-in-progress: ${{ github.ref != 'refs/heads/v1.1' && github.ref != 'refs/heads/main' }}\n");
+      expect(concurrency, name).not.toContain("cancel-in-progress: true");
+    }
+  });
+
   it("on every Windows runner there is", () => {
     const windows = workflow("desktop-windows.yml");
     for (const runner of ["windows-2022", "windows-2025", "windows-11-arm"]) expect(windows).toContain(`runner: ${runner}`);
