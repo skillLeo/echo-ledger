@@ -177,7 +177,7 @@ describe("Live Translate in the Live tab follows the plan", () => {
     render(<LiveV2 status={makeStatus()} {...props} />);
     await act(flushAsync);
     const row = within(screen.getByRole("list", { name: "Live tools" })).getByRole("button", { name: "Start translating" });
-    expect(row).toHaveAccessibleDescription(/Not in your plan/);
+    expect(row).toHaveAccessibleDescription("Translate what a game or video says, as it is said Not in your plan");
     fireEvent.click(row);
     const panel = screen.getByRole("region", { name: "Live Translate" });
     expect(within(panel).getByRole("status")).toHaveTextContent("Not in your plan");
@@ -190,7 +190,8 @@ describe("Live Translate in the Live tab follows the plan", () => {
     render(<LiveV2 status={makeStatus({ platform: "macos" })} {...props} />);
     await act(flushAsync);
     const row = within(screen.getByRole("list", { name: "Live tools" })).getByRole("button", { name: "Start translating" });
-    expect(row).toHaveAccessibleDescription(/Live Translate needs macOS 14.2 or later/);
+    // On Tools it says what it does, and what it needs as its state.
+    expect(row).toHaveAccessibleDescription("Translate what a game or video says, as it is said Needs macOS 14.2 or later");
     fireEvent.click(row);
     expect(within(screen.getByRole("region", { name: "Live Translate" })).getByRole("status")).toHaveTextContent("Live Translate needs macOS 14.2 or later");
     expect(callsOf("translate_apps")).toHaveLength(0);
@@ -200,7 +201,7 @@ describe("Live Translate in the Live tab follows the plan", () => {
     respond("live_translate_status", { available: false, reason: "platform" });
     render(<LiveV2 status={makeStatus({ platform: "windows" })} {...props} />);
     await act(flushAsync);
-    expect(within(screen.getByRole("list", { name: "Live tools" })).getByRole("button", { name: "Start translating" })).toHaveAccessibleDescription(/needs macOS 14.2 or later/);
+    expect(within(screen.getByRole("list", { name: "Live tools" })).getByRole("button", { name: "Start translating" })).toHaveAccessibleDescription(/Needs macOS 14.2 or later/);
     expect(translateAvailability(null, "windows", true)).toEqual({ available: true, reason: null });
     expect(translateAvailability(null, "windows", false)).toEqual({ available: false, reason: "plan" });
   });

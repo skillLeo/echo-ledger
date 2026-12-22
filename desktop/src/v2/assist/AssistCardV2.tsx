@@ -19,7 +19,7 @@ import { AnswerFeedback } from "../ask/AnswerFeedback";
 import type { HintLevel, SendKind } from "./adapter";
 import type { AssistCardActions } from "./AssistCard";
 import { fitWholeLines } from "./AssistCard";
-import { PracticeArea, PracticeHold } from "./PracticeArea";
+import { PracticeArea, PracticeDone, PracticeDoneActions, PracticeHold } from "./PracticeArea";
 import { liftMenu } from "./followCard";
 import { PhoneLine, PhoneMenuItem, type PhoneMenu } from "./phoneView";
 import { errorText, modeNote, newQuestion, offerQuestion, planLineWords, practiceHolds, sessionActiveWords, shown, type CardState, type Suggestion, type TierPlans } from "./card";
@@ -538,14 +538,16 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
   const asked = Object.keys(state.turns).length > 0;
   const styles = OLDER_STYLE[hint] ? [...STYLES, { level: hint, words: OLDER_STYLE[hint]! }] : STYLES;
   const send = (kind: SendKind) => actions.onSend(kind);
+  const practiceActions = { onNext: () => actions.onPracticeNext?.(), onAgain: () => actions.onPracticeAgain?.(), onClose: actions.onHide };
 
   return (
     <section ref={cardEl} className={`el-assist el-assist--v2${minimised ? " el-assist--minimised" : ""}${earlierOpen ? " el-assist--earlier" : ""}${framed}`} data-hit aria-label={featureName} data-testid="assist-card">
       <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
-        {/* ● 5:55 · the session's name: what this card is about, never a button. */}
+        {/* ● 5:55 · the session's name: what this card is about, never a button. A practice done says its minutes in its
+            summary, so its name stands alone (no stopped clock, no grey dot). */}
         <span className="el-assist__session" data-testid="assist-session">
-          <span className={`el-assist__live${state.ended ? " el-assist__live--off" : ""}`} aria-hidden="true" />
-          {state.startedAt && <Elapsed startedAt={state.startedAt} ended={state.ended} />}
+          {!done && <span className={`el-assist__live${state.ended ? " el-assist__live--off" : ""}`} aria-hidden="true" />}
+          {!done && state.startedAt && <Elapsed startedAt={state.startedAt} ended={state.ended} />}
           <span className="el-assist__title" dir="auto">{sessionName}</span>
         </span>
         {/* The window's privacy in screen shares. */}
@@ -555,8 +557,8 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
         <Button size="sm" variant="quiet" icon={minimised ? Icons.ChevronDownIcon : Icons.MinusIcon} aria-expanded={!minimised}
           aria-label={minimised ? t("Show the whole card") : t("Minimize the card")} title={minimised ? t("Show the whole card") : t("Minimize the card")}
           onClick={() => setMinimised((m) => !m)} />
-        <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={state.practice ? t("End practice") : t("Hide the card")}
-          title={state.practice ? t("End practice") : undefined} onClick={actions.onHide} />
+        <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={done ? t("Close") : state.practice ? t("End practice") : t("Hide the card")}
+          title={done ? t("Close") : state.practice ? t("End practice") : undefined} onClick={actions.onHide} />
       </div>
       {menu && (
         <div ref={menuEl} className="el-assist__menu el-assist__menu--v2" role="menu" aria-label={t("More")} onKeyDown={arrows} data-hit>
@@ -629,7 +631,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
           {!state.ended && <PhoneLine phone={state.phone} />}
           {note && <p className="el-assist__mode el-caption" role="status">{note}</p>}
           {sessionActive}
-          <PracticeArea state={state} actions={{ onNext: () => actions.onPracticeNext?.(), onAgain: () => actions.onPracticeAgain?.(), onClose: actions.onHide }} />
+          {done ? <PracticeDone state={state} /> : <PracticeArea state={state} actions={practiceActions} />}
           {!done && <div className="el-assist__body" ref={body} data-below={below || undefined} tabIndex={0} aria-label={t("Answer")} data-testid="assist-answer">
             <div className="el-assist__said" aria-live="polite" aria-busy={writing}>
               {question && <p className="el-assist__question el-caption" dir="auto" lang={scriptLang(question)}>{question}</p>}
@@ -707,6 +709,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
           </div>
         )}
         {panelOpen && planLine}
+        {done && <PracticeDoneActions state={state} actions={practiceActions} />}
         {/* Said when the three chips go to screen help's answer or come back (always there, so the change is heard). */}
         <p className="el-visually-hidden" role="status" data-testid="assist-chips-moved">
           {chipsMoved === "screen" ? t("Shorter, More detail and Go deeper are now under the screen help answer.")

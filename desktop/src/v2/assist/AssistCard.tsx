@@ -292,8 +292,8 @@ export function AssistCard({ state, hint, muted, paused = false, badge, offerBad
           aria-label={minimised ? t("Show the whole card") : t("Minimize the card")} title={minimised ? t("Show the whole card") : t("Minimize the card")}
           onClick={() => setMinimised((m) => !m)} />
         {/* A practice's × ends it (nothing brings its card back); a call's only hides the card. */}
-        <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={state.practice ? t("End practice") : t("Hide the card")}
-          title={state.practice ? t("End practice") : undefined} onClick={actions.onHide} />
+        <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={done ? t("Close") : state.practice ? t("End practice") : t("Hide the card")}
+          title={done ? t("Close") : state.practice ? t("End practice") : undefined} onClick={actions.onHide} />
       </div>
       {menuOpen && (actions.onResetPlace || screenHelpMenu || phoneMenu) && (
         <div className="el-assist__menu" role="menu" aria-label={t("Live Assist")}>

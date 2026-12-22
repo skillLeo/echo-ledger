@@ -438,12 +438,12 @@ describe("the words the page shows, from lib", () => {
       makePendingItem("b", { startedAt: new Date(2026, 10, 16, 10).toISOString(), durationMs: 60_000 })];
     expect(waitingLine(items)).toBe(`${iso(2)} کالز انتظار میں`);
     const oldest = whenParts(new Date(2026, 10, 15, 10).toISOString())!.day;
-    expect(waitingSummary(items)).toBe(`${iso(2)} کالز انتظار میں · سب سے پرانی ${iso(oldest)} · کل ${iso("2:00")}`);
+    expect(waitingSummary(items)).toBe(`${iso(2)} کالز انتظار میں · سب سے پرانی ${iso(oldest)} · مجموعی ${iso("2:00")}`);
     // One waiting call: its day in whenParts' shape, in its own isolate, in the time zone asked for.
     const one = [makePendingItem("a", { startedAt: "2026-10-31T02:00:00Z", durationMs: 36_000 })];
     const day = (timeZone: string) => new Intl.DateTimeFormat("ur-PK", { month: "short", day: "numeric", timeZone }).format(Date.parse("2026-10-31T02:00:00Z"));
-    expect(waitingSummary(one, "UTC")).toBe(`${iso(1)} کال انتظار میں · ${iso(day("UTC"))} · کل ${iso("0:36")}`);
-    expect(waitingSummary(one, "America/New_York")).toBe(`${iso(1)} کال انتظار میں · ${iso(day("America/New_York"))} · کل ${iso("0:36")}`);
+    expect(waitingSummary(one, "UTC")).toBe(`${iso(1)} کال انتظار میں · ${iso(day("UTC"))} · مجموعی ${iso("0:36")}`);
+    expect(waitingSummary(one, "America/New_York")).toBe(`${iso(1)} کال انتظار میں · ${iso(day("America/New_York"))} · مجموعی ${iso("0:36")}`);
     expect(day("UTC")).not.toBe(day("America/New_York"));
     // A phone call's title is its label once.
     expect(uploadTitle(makeUploadItem("u", { sourceApp: "phone_call" }))).toBe("فون کال");

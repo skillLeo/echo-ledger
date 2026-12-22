@@ -150,7 +150,9 @@ describe("the Record page in Urdu", () => {
     await urdu();
     const view = await home({ recording: CALL, elapsedMs: 134_000, uploadErrors: ["a", "b", "c", "d", "e"] });
     const strip = screen.getByRole("region", { name: "حالت" });
-    expect(strip).toHaveTextContent(`ریکارڈنگ ${iso("2:14")}`);
+    // The time in its own left-to-right span (no isolates needed), beside the words said aloud.
+    expect(strip).toHaveTextContent("ریکارڈنگ · 2:14");
+    expect(within(strip).getByRole("status")).toHaveTextContent(/^ریکارڈنگ$/);
     expect(within(strip).getByRole("button", { name: "روکیں اور محفوظ کریں" })).toBeInTheDocument();
     const now = within(screen.getByRole("region", { name: "موجودہ ریکارڈنگ" }));
     expect(now.getByRole("status")).toHaveTextContent(`ریکارڈنگ · ${iso("Zoom")}`);
@@ -308,12 +310,23 @@ describe("Live in Urdu", () => {
     expect(screen.getByRole("status")).toHaveTextContent("آپ کے پلان میں نہیں");
   });
 
+  it("on Tools, an older Mac's state reads right to left with macOS in its place; its line says what it does", async () => {
+    await urdu();
+    respond("live_translate_status", { available: false, reason: "platform" });
+    render(<LiveV2 status={makeStatus({ platform: "macos", plan: { ...makeStatus().plan, liveTranslate: true } })} assistOn={false} projects={[]} {...liveProps()} />);
+    await act(flushAsync);
+    const state = document.querySelector(".el-live-card__state")!;
+    expect(stripIsolates(state.textContent ?? "")).toBe("macOS 14.2 یا بعد کا ورژن چاہیے");
+    expect(state).toHaveAttribute("dir", "rtl");
+    expect(state.closest(".el-live-card")?.querySelector(".el-live-card__purpose")).toHaveTextContent("گیم یا ویڈیو کی آواز کا ساتھ ساتھ ترجمہ");
+  });
+
   it("the words its helper gives: Auto-record's line, in the window's language", async () => {
     const lines = () => [autoRecordLine({ autoMode: true, callsReady: true }), autoRecordLine({ autoMode: false, callsReady: true }), autoRecordLine({ autoMode: true, callsReady: false }),
       autoRecordLine({ autoMode: false, callsReady: false }), autoRecordLine({ autoMode: true, callsReady: true }, false)];
     expect(lines()).toEqual([
-      { text: "Auto-record calls & meetings: On", action: "change", kind: "ready" }, { text: "Auto-record calls & meetings: Off", action: "change", kind: "idle" },
-      { text: "Auto-record calls & meetings: Needs setup", action: "fix", kind: "setup" }, { text: "Auto-record calls & meetings: Off", action: "change", kind: "idle" },
+      { text: "Auto-record calls and meetings: On", action: "change", kind: "ready" }, { text: "Auto-record calls and meetings: Off", action: "change", kind: "idle" },
+      { text: "Auto-record calls and meetings: Needs setup", action: "fix", kind: "setup" }, { text: "Auto-record calls and meetings: Off", action: "change", kind: "idle" },
       { text: "Recording is off for viewers", action: null, kind: "idle" }]);
     await urdu();
     expect(lines().map((l) => l.text)).toEqual(["کالز اور میٹنگز کی خودکار ریکارڈنگ: آن", "کالز اور میٹنگز کی خودکار ریکارڈنگ: آف",
@@ -324,7 +337,7 @@ describe("Live in Urdu", () => {
     render(<LiveV2 status={makeStatus({ autoMode: false, callsReady: true })} assistOn projects={[]} {...liveProps()} />);
     await act(flushAsync);
     expect(screen.getByRole("heading", { level: 1, name: "Live" })).toBeInTheDocument();
-    expect(screen.getByTestId("live-auto-record")).toHaveTextContent("Auto-record calls & meetings: Off · Change");
+    expect(screen.getByTestId("live-auto-record")).toHaveTextContent("Auto-record calls and meetings: Off · Change");
     expect(within(screen.getByRole("list", { name: "Live tools" })).getByRole("button", { name: "Prepare a call" })).toBeInTheDocument();
     expect(screen.getByText("Translate what a game or video says, as it is said")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/[؀-ۿ⁦-⁩]/);

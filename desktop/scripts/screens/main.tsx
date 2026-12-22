@@ -925,9 +925,10 @@ if (params.get("assistant") === "1") {
         corrections_used: 1, corrections_left: 2,
         result: {
           ...result,
-          asked: ["Guest checkout by Friday", "Estimate for phase two"],
-          done: ["Login", "Product pages"],
-          not_done: [{ item: "Payments", status: "70%", reason: "Waiting for the API keys", date: "Friday" }],
+          // In the summary's language: an Urdu window's prep has its bullets in Urdu too.
+          asked: urdu ? ["جمعہ تک گیسٹ چیک آؤٹ", "فیز ٹو کا تخمینہ"] : ["Guest checkout by Friday", "Estimate for phase two"],
+          done: urdu ? ["لاگ اِن", "پروڈکٹ کے صفحات"] : ["Login", "Product pages"],
+          not_done: [urdu ? { item: "پیمنٹس", status: "70%", reason: "API کیز کا انتظار ہے", date: "جمعہ" } : { item: "Payments", status: "70%", reason: "Waiting for the API keys", date: "Friday" }],
           opening: "Hi Bilal. Quick update: login is done and payments are at 70%. Guest checkout is on track for Friday once the API keys come.",
           questions: [
             { q: "When will payments be live?", answer: "Two days after the API keys arrive. I will test on staging the same day." },
@@ -972,7 +973,7 @@ if (params.get("assistant") === "1") {
     ticking = window.setInterval(async () => {
       seconds += 0.5;
       const { emit } = await import("@tauri-apps/api/event");
-      void emit("voice_note:level", { level: 0.35 + 0.3 * Math.abs(Math.sin(seconds)), seconds: Math.floor(seconds) });
+      void emit("voice_note:level", { level: 0.08 + 0.07 * Math.abs(Math.sin(seconds)), seconds: Math.floor(seconds) });
     }, 500);
     return null;
   };
@@ -1151,10 +1152,13 @@ async function render() {
     // Question 2 of 8" with Next question at its end, the question, and its hint held back while the person is still
     // answering; "&answered=1": they have said their answer, so the hint shows; "&done=1": Practice done with Practice
     // again and Close; "&stopped=budget": stopped, this month's Practice time used up (Close only); "&stopped=parked":
-    // the server ended it, parked (Practice again and Close).
+    // the server ended it, parked (Practice again and Close). An ended practice has a short log: two answers with their
+    // feedback, so its end shows what went well and the pace, against last time's filler words.
     // "&lang=ur": the main window keeps Urdu (the question is the relay's, in the prep's language).
     const urdu = params.get("lang") === "ur";
     if (urdu) localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
+    const ending = params.get("done") === "1" || !!params.get("stopped");
+    localStorage.setItem("echoledger-practice-fillers", JSON.stringify({ pr1: 9 }));
     const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
     const { emit } = await import("@tauri-apps/api/event");
     document.documentElement.dataset.window = "assist";
@@ -1176,8 +1180,20 @@ async function render() {
             ? "ایک ⟦ادائیگی⟧ کا مسئلہ بتائیں: کیا ہوا، آپ نے وجہ کیسے ڈھونڈی، اور ⟦نتیجہ⟧ کیا نکلا۔"
             : "Pick one real bug: what broke, how you found the ⟦cause⟧, and the ⟦result⟧. Keep it to a minute." },
           { type: "suggestion_end", suggestion_id: "h2", status: "done" },
-          { type: "turn", turn_id: "m-4", channel: "me", text: urdu ? "میری پچھلی کمپنی میں ادائیگیاں دو بار کٹ رہی تھیں…" : "At my last company, payments were charged twice…", final: params.get("answered") === "1" },
+          { type: "turn", turn_id: "m-4", channel: "me", text: urdu ? "میری پچھلی کمپنی میں ادائیگیاں دو بار کٹ رہی تھیں…" : "At my last company, payments were charged twice…", final: params.get("answered") === "1" || ending },
         ];
+        if (ending) {
+          const feedback = (n: number, good: string, fillers: number, words: number) => ({
+            type: "practice_feedback", question_id: `pq-${n}`, attempt: 1, words, wpm: 128, fillers, english_fix: null, prepared_answer: null, good,
+            tip: urdu ? "آخر میں ایک جملے میں نتیجہ بتائیں۔" : "End with the result in one sentence.", better_answer: "",
+          });
+          // Question 1 answered before question 2, and question 2's feedback after its answer.
+          messages.splice(3, 0,
+            { type: "practice_question", question_id: "pq-1", turn_id: "q-1", index: 1, total: 8, text: urdu ? "اپنے بارے میں بتائیں۔" : "Tell me about yourself." },
+            { type: "turn", turn_id: "m-1", channel: "me", text: urdu ? "میں عائشہ ہوں…" : "I'm Ayesha…", final: true },
+            feedback(1, urdu ? "پُرسکون اور گرمجوش شروعات۔" : "A calm, warm start.", 3, 90));
+          messages.push(feedback(2, urdu ? "آپ نے نتیجہ صاف بتایا۔" : "You said the result clearly.", 6, 70));
+        }
         if (params.get("done") === "1") messages.push({ type: "practice_done", asked: 8 }, { type: "ended", reason: "practice_done", message: null });
         const stopped = params.get("stopped");
         if (stopped) messages.push({ type: "ended", reason: stopped === "budget" ? "practice_budget" : "practice_parked", message: null });
