@@ -27,7 +27,9 @@ permissions:
 
 concurrency:
   group: desktop-windows-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer push to a branch cancels its older run, but never on v1.1 or main: each of their runs finishes, so every
+  # merge gets its own result (the next one waits, and only the newest waiting run is kept).
+  cancel-in-progress: ${{ github.ref != 'refs/heads/v1.1' && github.ref != 'refs/heads/main' }}
 
 jobs:
   build:

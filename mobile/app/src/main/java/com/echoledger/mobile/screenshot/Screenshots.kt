@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import com.echoledger.mobile.recording.RecordingService
+import com.echoledger.mobile.recording.RecordingShots
 import java.nio.ByteBuffer
 import java.time.Instant
 import java.time.ZoneId
@@ -28,7 +29,10 @@ object Screenshots {
         FAILED("failed"),
 
         /** Cancel in Android's dialog: nothing is said, the windows just come back. */
-        CANCELLED("cancelled");
+        CANCELLED("cancelled"),
+
+        /** Screen help's look (V23-28): the picture went to the card's screen help, never to the gallery. */
+        LOOKED("looked");
 
         companion object {
             fun of(wire: String?): Outcome? = entries.firstOrNull { it.wire == wire }
@@ -90,6 +94,42 @@ object Screenshots {
     }
 
     /**
+     * Keep on screen help's last look (V23-28): its JPEG saved in Pictures/Screenshots as the phone's screenshots are and
+     * noted with [recordingId] at its place, unless that recording is being deleted (or went meanwhile: the picture goes
+     * too). False when it couldn't be.
+     */
+    fun keepLook(context: Context, look: com.echoledger.mobile.assist.ScreenLooks.Kept, recordingId: String): Boolean {
+        if (beingDeleted(context, recordingId)) return false
+        val uri = saveJpeg(context, look.jpeg, look.takenAtMs) ?: return false
+        if (RecordingShots.add(context, recordingId, com.echoledger.mobile.recording.Shot(uri, look.takenAtMs, look.offsetMs))) return true
+        // The recording was deleted for good meanwhile: nothing of the look stays in the gallery either.
+        runCatching { context.contentResolver.delete(uri, null, null) }
+        return false
+    }
+
+    /** [jpeg] in Pictures/Screenshots through MediaStore, as [save] does a PNG; its URI, or null (nothing left behind). */
+    private fun saveJpeg(context: Context, jpeg: ByteArray, takenAtMs: Long): Uri? {
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, fileName(takenAtMs).removeSuffix(".png") + ".jpg")
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Screenshots")
+            put(MediaStore.Images.Media.DATE_TAKEN, takenAtMs)
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val uri = runCatching {
+            resolver.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
+        }.getOrNull() ?: return null
+        val written = runCatching { resolver.openOutputStream(uri)?.use { it.write(jpeg) } != null }.getOrDefault(false)
+        if (!written) {
+            runCatching { resolver.delete(uri, null, null) }
+            return null
+        }
+        runCatching { resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null) }
+        return uri
+    }
+
+    /**
      * [recordingId] is being deleted, as the phone has it now: the recording under way with its Stop and delete counting
      * down, or a stored one waiting out its Undo to be deleted. A picture taken meanwhile is not kept with it.
      */
@@ -99,13 +139,21 @@ object Screenshots {
         return graph.recordings.get(recordingId)?.state == com.echoledger.mobile.calls.Decisions.DISCARDING
     }
 
-    /** The recording service hears what came of [request] (only while it runs: otherwise nothing waits for it). */
+    /**
+     * The recording service hears what came of [request] (only while it runs: otherwise nothing waits for it); screen
+     * help's look hears it first ([Request.look]: its press waits for the picture).
+     */
     fun tell(context: Context, request: Request?, outcome: Outcome) {
+        if (request?.look == true) {
+            com.echoledger.mobile.assist.ScreenLooks.current()
+                ?.shotEnded(taken = outcome == Outcome.LOOKED || outcome == Outcome.SAVED, cancelled = outcome == Outcome.CANCELLED)
+        }
         if (!RecordingService.running) return
         runCatching {
             context.startService(
                 RecordingService.intent(context, RecordingService.ACTION_SCREENSHOT)
                     .putExtra(RecordingService.EXTRA_SHOT_OUTCOME, outcome.wire)
+                    .putExtra(RecordingService.EXTRA_SHOT_LOOK, request?.look == true)
                     .apply { request?.let { putExtra(RecordingService.EXTRA_SHOT_RECORDING, it.recordingId) } }
             )
         }
@@ -113,9 +161,10 @@ object Screenshots {
 
     /**
      * One Take a screenshot, from the pill to the saved picture: the recording [recordingId], how far into its audio it
-     * was asked ([offsetMs], recorded time) and when ([askedAtMs]).
+     * was asked ([offsetMs], recorded time) and when ([askedAtMs]). [look]: screen help's Look at screen (V23-28), whose
+     * picture goes to the card's screen help in memory, never to the gallery.
      */
-    data class Request(val recordingId: String, val offsetMs: Long, val askedAtMs: Long) {
+    data class Request(val recordingId: String, val offsetMs: Long, val askedAtMs: Long, val look: Boolean = false) {
         /** Where a picture taken at [takenAtMs] sits in the recording's audio. */
         fun offsetAt(takenAtMs: Long): Long = offsetMs + (takenAtMs - askedAtMs).coerceAtLeast(0)
 
@@ -123,15 +172,22 @@ object Screenshots {
             .putExtra(EXTRA_RECORDING, recordingId)
             .putExtra(EXTRA_OFFSET, offsetMs)
             .putExtra(EXTRA_ASKED_AT, askedAtMs)
+            .putExtra(EXTRA_LOOK, look)
 
         companion object {
             private const val EXTRA_RECORDING = "shot_recording"
             private const val EXTRA_OFFSET = "shot_offset_ms"
             private const val EXTRA_ASKED_AT = "shot_asked_at_ms"
+            private const val EXTRA_LOOK = "shot_look"
 
             fun from(intent: Intent?): Request? {
                 val id = intent?.getStringExtra(EXTRA_RECORDING) ?: return null
-                return Request(id, intent.getLongExtra(EXTRA_OFFSET, 0L), intent.getLongExtra(EXTRA_ASKED_AT, System.currentTimeMillis()))
+                return Request(
+                    id,
+                    intent.getLongExtra(EXTRA_OFFSET, 0L),
+                    intent.getLongExtra(EXTRA_ASKED_AT, System.currentTimeMillis()),
+                    intent.getBooleanExtra(EXTRA_LOOK, false)
+                )
             }
         }
     }
