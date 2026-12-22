@@ -1,0 +1,103 @@
+# Published advisories against what ships, for every part: the relay's and the desktop app's Rust crates (cargo audit),
+# the desktop app's and the web console's npm packages without the development tools (npm audit --omit=dev), and the
+# web console's Composer packages (composer audit). Each audit reads only a lockfile: nothing is installed and no
+# package script runs.
+#
+# It runs when a branch changes a lockfile or a manifest (or this file), once a week (new advisories arrive for code
+# that has not changed), and by hand. GitHub runs the weekly one on the default branch only, once this file is there.
+# Dependabot's alerts also read only the default branch, so this is what reports on the branches that ship.
+name: Dependency audit
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - '.github/workflows/dependency-audit.yml'
+      - 'services/assist-relay/Cargo.lock'
+      - 'services/assist-relay/Cargo.toml'
+      - 'desktop/src-tauri/Cargo.lock'
+      - 'desktop/src-tauri/Cargo.toml'
+      - 'desktop/package.json'
+      - 'desktop/package-lock.json'
+      - 'web/package.json'
+      - 'web/package-lock.json'
+      - 'web/composer.json'
+      - 'web/composer.lock'
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-audit-${{ github.ref }}
+  # A newer push to a branch cancels its older run, but never on v1.1 or main: each merge gets its own result.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/v1.1' && github.ref != 'refs/heads/main' }}
+
+# Each part is its own step, and a later one runs even when an earlier one found something, so one run names
+# everything there is to fix.
+jobs:
+  rust:
+    name: Rust crates (relay, desktop)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # A fixed release, built from its own lockfile.
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked --version 0.23.0
+
+      # Vulnerabilities fail the step. Unmaintained, unsound or yanked crates are listed as warnings and don't: the
+      # desktop's come through Tauri and Linux-only crates and have no fixed version yet.
+      - name: The relay (services/assist-relay)
+        run: cargo audit --file services/assist-relay/Cargo.lock
+
+      - name: The desktop app (desktop/src-tauri)
+        if: ${{ !cancelled() }}
+        run: cargo audit --file desktop/src-tauri/Cargo.lock
+
+  npm:
+    name: npm packages that ship (desktop, web)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: lts/*
+
+      # Any advisory in a package that ships fails the step, whatever its level.
+      - name: The desktop app (desktop)
+        working-directory: desktop
+        run: npm audit --omit=dev
+
+      - name: The web console (web)
+        if: ${{ !cancelled() }}
+        working-directory: web
+        run: npm audit --omit=dev
+
+  composer:
+    name: Composer packages (web)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.4'
+          coverage: none
+
+      # Advisories fail the step; abandoned packages are listed without failing it.
+      - name: The web console (web)
+        working-directory: web
+        run: composer audit --locked --abandoned=report
