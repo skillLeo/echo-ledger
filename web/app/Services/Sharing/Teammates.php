@@ -66,7 +66,9 @@ final class Teammates
     public function send(User $sender, CaptureSession|Client $target, array $emails, ?string $note): int
     {
         $wanted = array_slice(array_values(array_unique(array_map(fn (string $e): string => mb_strtolower(trim($e)), $emails))), 0, self::MAX_RECIPIENTS);
-        $people = User::query()->whereIn(DB::raw('LOWER(email)'), $wanted)->whereNotNull('email_verified_at')->get();
+        // Only the accounts whose stored address is one asked for (User::sameAddress): the database may take other spellings for it.
+        $people = User::query()->whereIn(DB::raw('LOWER(email)'), $wanted)->whereNotNull('email_verified_at')->get()
+            ->filter(fn (User $person): bool => collect($wanted)->contains(fn (string $e): bool => User::sameAddress($person->email, $e)))->values();
         if ($people->isEmpty()) {
             return count($wanted);
         }
