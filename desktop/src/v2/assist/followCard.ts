@@ -6,8 +6,9 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import { listenTo } from "../../lib/ipc";
 import { assist } from "./adapter";
 
-/** The boxes whose height the window gives: they stretch with it or scroll what it can't show. */
-const GIVES = ".el-assist__scroll, .el-assist__body, .el-assist > .el-sh";
+/** The boxes whose height the window gives: they stretch with it or scroll what it can't show (screen help's panel, and
+ * its middle, the look and its answer, between its controls and its foot). */
+const GIVES = ".el-assist__scroll, .el-assist__body, .el-assist > .el-sh, .el-assist > .el-sh > .el-sh__scroll";
 
 const px = (value: string) => Number.parseFloat(value) || 0;
 

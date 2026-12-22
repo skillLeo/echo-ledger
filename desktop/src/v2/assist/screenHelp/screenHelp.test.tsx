@@ -699,6 +699,109 @@ describe("the screen help panel", () => {
     expect(a.onKeyboard).toHaveBeenLastCalledWith(false);
   });
 
+  it("a screen reader's focus on the Ask field takes the keyboard as a press does (VoiceOver, Narrator)", () => {
+    const a = panel({ state: ON });
+    const field = screen.getByLabelText("Ask about this window");
+    field.focus();
+    expect(a.onKeyboard).toHaveBeenCalledTimes(1);
+    expect(a.onKeyboard).toHaveBeenLastCalledWith(true);
+    fireEvent.pointerDown(field);
+    expect(a.onKeyboard, "once").toHaveBeenCalledTimes(1);
+    field.blur();
+    expect(a.onKeyboard).toHaveBeenLastCalledWith(false);
+  });
+
+  it("Esc in the Ask field stops there: nothing outside the field hears it", () => {
+    panel({ state: ON });
+    const field = screen.getByLabelText("Ask about this window");
+    const outside = vi.fn();
+    window.addEventListener("keydown", outside);
+    try {
+      field.focus();
+      fireEvent.keyDown(field, { key: "Escape" });
+      expect(outside).not.toHaveBeenCalled();
+      fireEvent.keyDown(field, { key: "a" });
+      expect(outside).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener("keydown", outside);
+    }
+  });
+
+  it("the middle is watched by one observer for as long as it shows, never one more for each streamed word", () => {
+    const made: string[] = [];
+    vi.stubGlobal("ResizeObserver", class { constructor() { made.push("resize"); } observe() {} unobserve() {} disconnect() {} });
+    const watched = vi.spyOn(MutationObserver.prototype, "observe");
+    try {
+      const looked = { window: ON.window!, at_ms: 0, thumb: null, kept: false, keep: false };
+      const streamed = (say: string) => answered({ ...EXPLAIN, say, partial: true });
+      const a = panel({ state: { ...ON, looked }, answers: streamed("This") });
+      for (const say of ["This is", "This is the", "This is the order page.", "This is the order page. First it checks"]) {
+        a.view.rerender(<ScreenHelpPanel {...a.props} answers={streamed(say)} />);
+      }
+      a.view.rerender(<ScreenHelpPanel {...a.props} answers={answered(EXPLAIN)} />);
+      expect(made).toEqual(["resize"]);
+      expect(watched.mock.calls.filter(([el]) => (el as Element).classList?.contains("el-sh__scroll"))).toHaveLength(1);
+    } finally {
+      watched.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("a look starting and its first words bring the looked line to the top of what scrolls; a chip's answer stays put", () => {
+    const frames: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((f) => frames.push(f));
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("prefers-reduced-motion"), media: query, onchange: null,
+      addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined, dispatchEvent: () => false,
+    }));
+    const rect = (top: number) => ({ top, bottom: top, left: 0, right: 0, width: 0, height: 0, x: 0, y: top, toJSON: () => null }) as DOMRect;
+    const at = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return rect(this.classList.contains("el-sh__looked-block") ? 260 : this.classList.contains("el-sh__scroll") ? 120 : this.classList.contains("el-sh") ? 40 : 0);
+    });
+    // `el` scrolls (more than it shows, overflow auto); its scrollTo is recorded.
+    const scrolling = (el: HTMLElement, yes: boolean) => {
+      Object.defineProperty(el, "scrollHeight", { configurable: true, value: yes ? 900 : 100 });
+      Object.defineProperty(el, "clientHeight", { configurable: true, value: 100 });
+      el.style.overflowY = yes ? "auto" : "visible";
+      const to = vi.fn();
+      el.scrollTo = to as never;
+      return to;
+    };
+    const run = () => act(() => {
+      for (let i = 0; i < 3; i++) frames.splice(0).forEach((f) => f(0));
+    });
+    try {
+      const looked = { window: ON.window!, at_ms: 0, thumb: null, kept: false, keep: false };
+      const a = panel({ state: { ...ON, looked }, answers: answered(EXPLAIN) });
+      const middle = document.querySelector<HTMLElement>(".el-sh__scroll")!;
+      const toMiddle = scrolling(middle, true);
+      run();
+      expect(toMiddle, "as it first draws: where it is").not.toHaveBeenCalled();
+      // A look starts: the looked line to the middle's top, at once (reduced motion).
+      a.view.rerender(<ScreenHelpPanel {...a.props} state={{ ...ON, busy: true, looked }} />);
+      run();
+      expect(toMiddle).toHaveBeenLastCalledWith({ top: 140, behavior: "auto" });
+      // Its first words: again (the answer under the looked line comes into sight).
+      const next = { ...EXPLAIN, suggestion_id: "1f3a-2", partial: true };
+      a.view.rerender(<ScreenHelpPanel {...a.props} state={{ ...ON, busy: true, looked }} answers={answered(EXPLAIN, next)} />);
+      run();
+      expect(toMiddle).toHaveBeenCalledTimes(2);
+      a.view.rerender(<ScreenHelpPanel {...a.props} state={{ ...ON, looked }} answers={answered(EXPLAIN, { ...next, partial: false })} />);
+      run();
+      expect(toMiddle, "a finished answer is not a new one").toHaveBeenCalledTimes(2);
+      // The smallest card: the panel scrolls as a whole, so the panel is brought there.
+      scrolling(middle, false);
+      const toPanel = scrolling(document.querySelector<HTMLElement>(".el-sh")!, true);
+      a.view.rerender(<ScreenHelpPanel {...a.props} state={{ ...ON, busy: true, looked }} answers={answered(EXPLAIN, { ...next, partial: false })} />);
+      run();
+      expect(toPanel).toHaveBeenLastCalledWith({ top: 220, behavior: "auto" });
+    } finally {
+      at.mockRestore();
+      vi.unstubAllGlobals();
+      raf.mockRestore();
+    }
+  });
+
   it("a screen whose text couldn't be read to check it asks first too", () => {
     panel({ state: { ...ON, secret_pending: true, unread: true } });
     expect(screen.getByRole("alert")).toHaveTextContent(UNREAD_QUESTION);

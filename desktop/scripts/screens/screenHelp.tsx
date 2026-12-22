@@ -5,7 +5,7 @@
 // Undo, the looks going without files when no Go deeper is left or the plan has no folder, and the upgrade line on Pro.
 // A long change shows its first rows, then how many more with Show all (Apply waits for it); an applied change keeps
 // its Undo under the folder after the next look. "fit": a three-line answer after a look with the folder not connected,
-// for the card at its default size and at its smallest.
+// for the card at its default size and at its smallest ("&look=1": the look played, its answer coming after it).
 //   screenHelp.html?scene=explain|kept|looking|change|sql|error|secrets|limits|sheet|after|folder|upgrade|reconnecting|menu|
 //     project-plan|project-diff|project-applied|project-files-off|project-locked|project-upgrade|project-long|project-kept|fit
 //     &theme=light|dark&lang=en|ur[&names=on]
@@ -230,10 +230,30 @@ function props(): ScreenHelpPanelProps {
 // so it knows screen help's is the latest (screenLast); its three chips go under it, ready from the look's hold, the
 // panel being busy and the answer still being written.
 const shown = props();
-const latest = shown.answers.list[shown.answers.list.length - 1];
-const heard = shown.answers.list.reduce((state, answer) => cardReducer(state, { type: "screen_answer", ...answer } as AssistMessage), live);
-const card = scene === "after" ? cardReducer(heard, { type: "ended" } as AssistMessage) : heard;
-const screenChips = card.screenLast ? screenChipsFor(!shown.ended, shown.state, latest, noop) : null;
+function cardOf(p: ScreenHelpPanelProps) {
+  const latest = p.answers.list[p.answers.list.length - 1];
+  const heard = p.answers.list.reduce((state, answer) => cardReducer(state, { type: "screen_answer", ...answer } as AssistMessage), live);
+  const card = scene === "after" ? cardReducer(heard, { type: "ended" } as AssistMessage) : heard;
+  return { card, screenChips: card.screenLast ? screenChipsFor(!p.ended, p.state, latest, noop) : null };
+}
+
+// "&look=1": the look plays as in a call (its line to say while it looks, then its answer when the script calls
+// window.__answer()), and the panel brings the answer into sight by itself: the picture is never scrolled by the script.
+const playsLook = params.get("look") === "1";
+const looking: ScreenHelpPanelProps = { ...shown, state: { ...shown.state, busy: true }, answers: NO_ANSWERS };
+
+function Scene() {
+  const [p, setP] = React.useState(playsLook ? looking : shown);
+  React.useEffect(() => {
+    (window as unknown as { __answer: () => void }).__answer = () => setP(shown);
+  }, []);
+  const { card, screenChips } = cardOf(p);
+  return (
+    <AssistCardV2 state={card} hint="natural" muted={false} name={featureName()} names={names} screenHelp={<ScreenHelpPanel {...p} name={featureName()} chips={panelChips(true, card.screenLast)} />} screenChips={screenChips}
+      screenHelpMenu={{ on: scene !== "sheet" && scene !== "upgrade" && scene !== "after", onToggle: noop }} phoneMenu={scene === "menu" ? { on: true, onToggle: noop } : null}
+      actions={new Proxy({}, { get: () => noop }) as never} />
+  );
+}
 
 // Whether screen help shows an answer (the window may grow taller then, overlay/follow.rs): scripts/screenHelpShots.mjs.
 (window as unknown as { __screenAnswer: boolean }).__screenAnswer = shown.answers.list.length > 0;
@@ -250,9 +270,7 @@ void (urdu ? setLanguage("ur") : Promise.resolve()).then(() => {
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
       <div className="el-root el-embedded el-assist-root" data-ready="true">
-        <AssistCardV2 state={card} hint="natural" muted={false} name={featureName()} names={names} screenHelp={<ScreenHelpPanel {...shown} name={featureName()} chips={panelChips(true, card.screenLast)} />} screenChips={screenChips}
-          screenHelpMenu={{ on: scene !== "sheet" && scene !== "upgrade" && scene !== "after", onToggle: noop }} phoneMenu={scene === "menu" ? { on: true, onToggle: noop } : null}
-          actions={new Proxy({}, { get: () => noop }) as never} />
+        <Scene />
       </div>
     </React.StrictMode>,
   );

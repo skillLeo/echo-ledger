@@ -400,6 +400,20 @@ function Folder({ state, locked, planSaid = false, hits, changes, shown, actions
   );
 }
 
+/** Brings the looked line (else the line to say, or the answer) in `middle` to the top of what scrolls: the middle, or
+ * the panel when it scrolls as a whole (the smallest card); at once under reduced motion. */
+function lookedToTop(middle: HTMLElement) {
+  const target = middle.querySelector(".el-sh__looked-block") ?? middle.querySelector(".el-sh__say, .el-sh__answer");
+  if (!target) return;
+  const scrolls = (el: Element | null): el is HTMLElement =>
+    el instanceof HTMLElement && el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY);
+  const scroller = [middle, middle.closest(".el-sh")].find(scrolls);
+  if (!scroller) return;
+  const top = scroller.scrollTop + target.getBoundingClientRect().top - scroller.getBoundingClientRect().top - (parseFloat(getComputedStyle(scroller).paddingTop) || 0);
+  const instant = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  scroller.scrollTo?.({ top: Math.max(0, top), behavior: instant ? "auto" : "smooth" });
+}
+
 export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLocked, sheet, ended = false, name, windows, changes = NO_CHANGES, hits, chips = "own", asked: askedBy, actions }: ScreenHelpPanelProps) {
   const [menu, setMenu] = useState(false);
   const [question, setQuestion] = useState("");
@@ -422,11 +436,14 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
   const running = runningRef.current;
   // The middle (the look and its answer) never has less than the looked line (and what else stands above the answer)
   // and two lines of the answer: that height, as drawn (Urdu's taller lines, a wrapped line too), for screenHelp.css's
-  // minimum. Read again when anything in it changes size (the card's width, a font arriving), never on the middle's own
-  // size, which that minimum sets.
-  const middle = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = middle.current;
+  // minimum. Read again when anything in it changes size or comes and goes (the card's width, a font arriving, the
+  // answer coming), never on the middle's own size, which that minimum sets. One watch for as long as the middle shows.
+  const middleEl = useRef<HTMLDivElement | null>(null);
+  const unwatch = useRef<(() => void) | null>(null);
+  const middle = useCallback((el: HTMLDivElement | null) => {
+    unwatch.current?.();
+    unwatch.current = null;
+    middleEl.current = el;
     if (!el) return;
     let alive = true;
     const measure = () => {
@@ -435,15 +452,40 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
       const head = answer ? answer.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop : 0;
       setHeightVar(el, "--el-sh-head", head > 0 ? head : null);
     };
-    measure();
-    void document.fonts?.ready.then(measure);
     const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    for (const child of el.children) resized?.observe(child);
-    return () => {
+    const watch = () => {
+      resized?.disconnect();
+      for (const child of el.children) resized?.observe(child);
+      measure();
+    };
+    const changed = typeof MutationObserver === "undefined" ? null : new MutationObserver(watch);
+    changed?.observe(el, { childList: true });
+    watch();
+    void document.fonts?.ready.then(measure);
+    unwatch.current = () => {
       alive = false;
       resized?.disconnect();
+      changed?.disconnect();
     };
-  });
+  }, []);
+  // A new look: the line to say until its own answer's first words come.
+  const lookingNow = running?.kind === "look" && (latest?.suggestion_id ?? null) === running.before;
+  // A look starting, and its answer's first words coming: the looked line is brought to the top of what scrolls (the
+  // middle, or on the smallest card the panel as a whole), at once under reduced motion, so the answer comes into
+  // sight. A chip's better answer stays where it is.
+  const showing = lookingNow ? "look" : latest?.suggestion_id ?? null;
+  const shownBefore = useRef(showing);
+  useLayoutEffect(() => {
+    const was = shownBefore.current;
+    shownBefore.current = showing;
+    if (was === showing || (showing !== "look" && was !== "look")) return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        if (middleEl.current) lookedToTop(middleEl.current);
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [showing]);
   // The card takes the keyboard only while the Ask field is in use: a press on it asks for it; Esc, sending, leaving the
   // field (a press elsewhere, another app) or the field going gives it back.
   const keyboard = useRef(false);
@@ -510,8 +552,6 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
   const plansInstead = usedUp && !!state.window;
   const limitLine = usedUp ? t(SCREEN_CODES.screen_help_limit.line) : null;
   const errorLine = error && !error.hide && answers.error?.code !== "screen_help_limit" ? t(error.line) : null;
-  // A new look: the line to say until its own answer's first words come.
-  const lookingNow = running?.kind === "look" && (latest?.suggestion_id ?? null) === running.before;
   const shownLabel = plansInstead ? t("See plans") : state.busy ? t("Looking") : state.window ? t("Look at screen") : t("Ask");
   const rowShown = !hidden && state.permission;
   // The shortcut is shown once: beside the button, else in the line that asks for a look.
@@ -610,10 +650,12 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
           <form className="el-input el-sh__ask" onSubmit={look}>
             <label htmlFor={questionId} className="el-visually-hidden">{state.window ? t("Ask about this window") : t("Ask for code, SQL or logic")}</label>
             <input id={questionId} ref={askField} dir="auto" value={question} onChange={(e) => setQuestion(e.target.value)}
-              onPointerDown={() => takeKeyboard(true)} onBlur={() => takeKeyboard(false)}
+              onPointerDown={() => takeKeyboard(true)} onFocus={() => takeKeyboard(true)} onBlur={() => takeKeyboard(false)}
               onKeyDown={(e) => {
+                // Esc leaves the field and gives the keyboard back; it is the field's, never the card's ×.
                 if (e.key !== "Escape") return;
                 e.preventDefault();
+                e.stopPropagation();
                 e.currentTarget.blur();
                 takeKeyboard(false);
               }}

@@ -982,6 +982,34 @@ describe("screen help on the card's window (V23-18)", () => {
     await act(flushAsync);
   };
 
+  it("Esc in the Ask field leaves the field and gives the keyboard back; the card stays (it is no Esc of the card's)", async () => {
+    respond("assist_keyboard", null);
+    await open(true);
+    const field = screen.getByLabelText("Ask about this window");
+    fireEvent.pointerDown(field);
+    field.focus();
+    await act(flushAsync);
+    expect(callsOf("assist_keyboard")).toEqual([{ on: true }]);
+    fireEvent.keyDown(field, { key: "Escape" });
+    await act(flushAsync);
+    expect(callsOf("assist_keyboard")).toEqual([{ on: true }, { on: false }]);
+    expect(callsOf("assist_card_hide")).toHaveLength(0);
+    expect(screen.getByTestId("assist-card")).toBeInTheDocument();
+    // An Esc already taken, or one typed in any text field, is never the card's either.
+    const taken = new KeyboardEvent("keydown", { key: "Escape", cancelable: true, bubbles: true });
+    taken.preventDefault();
+    window.dispatchEvent(taken);
+    const note = document.body.appendChild(document.createElement("textarea"));
+    fireEvent.keyDown(note, { key: "Escape" });
+    note.remove();
+    await act(flushAsync);
+    expect(callsOf("assist_card_hide")).toHaveLength(0);
+    // Esc anywhere else on the card still hides it, as its × does.
+    fireEvent.keyDown(window, { key: "Escape" });
+    await act(flushAsync);
+    expect(callsOf("assist_card_hide")).toHaveLength(1);
+  });
+
   it("the recording notice adds what screen help reads only while it is on for the call", async () => {
     await open(true);
     fireEvent.click(screen.getByRole("button", { name: "More" }));

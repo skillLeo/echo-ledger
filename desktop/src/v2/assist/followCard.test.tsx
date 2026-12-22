@@ -81,6 +81,24 @@ describe("what the card needs", () => {
     expect(liftMenu(short)).toBe(300 - (360 - 64 - 8));
   });
 
+  it("screen help's middle (the look and its answer) scrolls what the window doesn't show: the window grows for it", () => {
+    // A 440 px window: the card's answer (100 px, all shown), then the panel, whose middle shows 121 px of its 221.
+    document.body.innerHTML = `<div class="el-assist-root" style="padding-bottom: 8px"><section class="el-assist">
+      <div class="el-assist__bar"></div><div class="el-assist__scroll"><div class="said"></div></div>
+      <section class="el-sh"><div class="controls"></div><div class="el-sh__scroll"><div class="look"></div></div></section></section></div>`;
+    const $ = (s: string) => document.querySelector<HTMLElement>(s)!;
+    box($(".el-assist-root"), 0, 440);
+    box($(".el-assist"), 8, 424);
+    box($(".el-assist__bar"), 9, 40);
+    box($(".el-assist__scroll"), 57, 100);
+    box($(".said"), 57, 100);
+    box($(".el-sh"), 165, 268);
+    box($(".controls"), 165, 139);
+    box($(".el-sh__scroll"), 312, 121);
+    box($(".look"), 312, 221);
+    expect(neededHeight($(".el-assist-root"))).toBe(440 + 100);
+  });
+
   it("no card: nothing to say", () => {
     document.body.innerHTML = `<div class="el-assist-root"></div>`;
     expect(neededHeight(document.querySelector<HTMLElement>(".el-assist-root")!)).toBeNull();

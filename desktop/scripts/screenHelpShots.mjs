@@ -3,8 +3,8 @@
 // while it looks, a change with its steps and the time line, an SQL write with its amber line, an error with See plans,
 // the secrets question, the limits line, the first-time sheet, the list after the call, the project folder's search,
 // the plan's upgrade line, a small card (the card's answer whole, the panel scrolling under it), ⋯ at its longest, and a
-// three-line answer after a look on the card at its default size (560 × 360) and at its smallest (320 × 344, as it opens
-// and with the panel scrolled to the answer); the project folder (V23-29): a change's plan with the folder connected, its
+// three-line answer after a look on the card at its default size (560 × 360) and at its smallest (320 × 344, the look
+// played: its answer brought into sight by the panel itself); the project folder (V23-29): a change's plan with the folder connected, its
 // diff before Apply, the change applied with Undo, looks without files when no Go deeper is left, looks without files on
 // a plan without the folder (its line with See plans), the folder's upgrade line on Pro, a long change's Show all, and an
 // applied change's Undo kept after the next look; English and Urdu, light and dark, into
@@ -41,7 +41,7 @@ const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"]
 await mkdir(out, { recursive: true });
 /** Each scene, the button pressed before the picture (if any), words it must show in English, the height the person
  * dragged the window to (else the core's own most: the window follows the card, overlay/follow.rs), whether the panel is
- * scrolled to its end (the diff and its Apply; "panel": the panel as a whole, on the smallest card), its width (else
+ * scrolled to its end (the diff and its Apply), its width (else
  * 560), and how it must fit ("whole": the panel with no scroll of its own; "min": the minimums kept, the panel scrolling
  * as a whole where they don't all fit). */
 const CODE = ["radio", "Code", "کوڈ"];
@@ -74,8 +74,7 @@ const SCENES = [
   ["project-long", CODE, "Show all of the change to apply it.", null, true],
   ["project-kept", null, "Applied to your project: app/Http/Controllers/OrderController.php"],
   ["fit", null, "ten to a page", 360, false, 560, "whole"],
-  ["fit-min", null, "Look at screen", 344, false, 320, "min"],
-  ["fit-min-scrolled", null, "ten to a page", 344, "panel", 320, "min"],
+  ["fit-min", null, "ten to a page", 344, false, 320, "min"],
 ].filter(([scene]) => only.length === 0 || only.some((named) => scene.startsWith(named)));
 const problems = [];
 try {
@@ -84,25 +83,29 @@ try {
       for (const [scene, press, words, dragged, end, width = 560, fit] of SCENES) {
         const page = await browser.newPage({ viewport: { width, height: dragged ?? OWN }, reducedMotion: "reduce", deviceScaleFactor: 2 });
         const drawn = scene === "code" || scene === "small" ? "explain" : scene.startsWith("fit") ? "fit" : scene;
-        await page.goto(`${base}scripts/screens/screenHelp.html?scene=${drawn}&theme=${theme}&lang=${lang}`);
+        // The smallest card plays its look: the answer comes after the line to say, and the panel brings it into sight
+        // by itself (never scrolled here).
+        const plays = scene === "fit-min";
+        await page.goto(`${base}scripts/screens/screenHelp.html?scene=${drawn}&theme=${theme}&lang=${lang}${plays ? "&look=1" : ""}`);
         await page.locator('[data-ready="true"]').waitFor({ timeout: 60_000 });
         await page.evaluate(() => document.fonts.ready);
+
         if (press) await page.getByRole(press[0], { name: lang === "ur" ? press[2] : press[1], exact: true }).click();
         // The window as tall as the card needs (it follows the card), never a blank band under it, at most its own
         // height or the one for a screen answer.
         const answering = await page.evaluate(() => window.__screenAnswer === true);
         const most = dragged ?? (answering ? ANSWERING : OWN);
         await followCard(page, width, most);
+        // The look's answer comes now (the card's window as it was while it looked): the panel scrolls by itself, and
+        // the picture is taken while its scrollbar still shows from that.
+        if (plays) {
+          await page.evaluate(() => window.__answer());
+          await page.locator(".el-sh__answer").waitFor({ timeout: 10_000 });
+          await page.waitForTimeout(120);
+        }
         // The part of the panel that scrolls: between its controls and its foot during the call, else the panel itself.
         if (end) {
-          // "panel": the smallest card's panel, one scroll, brought to the look's answer.
-          await page.evaluate((whole) => {
-            const panel = document.querySelector(".el-assist > .el-sh");
-            const middle = document.querySelector(".el-sh__scroll");
-            const answer = document.querySelector(".el-sh__answer");
-            if (whole && panel && answer) panel.scrollTop += answer.getBoundingClientRect().top - panel.getBoundingClientRect().top;
-            else (middle ?? panel)?.scrollTo({ top: 1e6 });
-          }, end === "panel");
+          await page.evaluate(() => (document.querySelector(".el-sh__scroll") ?? document.querySelector(".el-assist > .el-sh"))?.scrollTo({ top: 1e6 }));
           await page.waitForTimeout(300);
         }
         const name = `${scene}-${lang}-${theme}`;
@@ -136,6 +139,21 @@ try {
         if (kept && !fit && !(kept.answerWhole && kept.middleScrolls && kept.footIn)) problems.push(`${name}: the card's answer is cut, the panel doesn't scroll, or its foot is cut`);
         // The default size: everything whole, with no scroll of the panel's own (its controls and the look in sight).
         if (kept && fit === "whole" && !kept.panelWhole) problems.push(`${name}: the panel scrolls as a whole at the default size`);
+        // The look played: its looked line at the top of what scrolls (or as far as it scrolls), its answer in sight.
+        if (plays) {
+          const sight = await page.evaluate(() => {
+            const looked = document.querySelector(".el-sh__looked-block");
+            const answer = document.querySelector(".el-sh__answer");
+            const scroller = [document.querySelector(".el-sh__scroll"), document.querySelector(".el-assist > .el-sh")]
+              .find((el) => el && el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY));
+            if (!looked || !answer || !scroller) return { top: false, inSight: false };
+            const box = scroller.getBoundingClientRect();
+            const gap = looked.getBoundingClientRect().top - box.top - (parseFloat(getComputedStyle(scroller).paddingTop) || 0);
+            const end = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
+            return { top: scroller.scrollTop > 0 && (Math.abs(gap) <= 2 || end), inSight: answer.getBoundingClientRect().top < Math.min(box.bottom, window.innerHeight) };
+          });
+          if (!sight.top || !sight.inSight) problems.push(`${name}: the look's answer didn't come into sight by itself (${JSON.stringify(sight)})`);
+        }
         // An answer's chips above the fold (its Code view scrolls in the panel: the code first).
         const fold = await page.evaluate(() => {
           const chips = document.querySelector("[data-testid=screen-help-chips]");

@@ -23,6 +23,9 @@
 .el-sh__controls > *, .el-sh__scroll > * { flex-shrink: 0; }
 /* Its scrollbar sits in the room at its end (over the card's own padding), never over the words. */
 .el-assist > .el-sh > .el-sh__scroll { flex: 1 1 0; min-block-size: 0; contain: size; overflow-y: auto; overscroll-behavior: contain; padding-inline: var(--el-space-4) var(--el-space-8); margin-inline: calc(var(--el-space-4) * -1) calc(var(--el-space-8) * -1); }
+/* Right to left its scrollbar is on the left, where a line in English starts: it takes the card's whole padding there
+   and the words keep clear of it. */
+[dir="rtl"] .el-assist > .el-sh > .el-sh__scroll { padding-inline-end: var(--el-space-16); margin-inline-end: calc(var(--el-space-12) * -1); }
 /* With a look's answer (or the line to say while it looks): the looked line (and what else stands above the answer; the
    panel measures it) and two lines of the answer, always. */
 .el-assist > .el-sh > .el-sh__scroll:has(.el-sh__say, .el-sh__answer) { min-block-size: calc(var(--el-sh-head, calc(var(--el-space-32) + var(--el-sh-gap))) + 2 * var(--el-sh-say-line)); }
@@ -43,6 +46,8 @@
    middle's is). The looked line's words take its width, Keep and Look closer under them. */
 @container assist-card (max-height: 400px) and (max-width: 400px) {
   .el-assist > .el-sh--call { padding-inline: var(--el-space-4) var(--el-space-8); margin-inline: calc(var(--el-space-4) * -1) calc(var(--el-space-8) * -1); }
+  [dir="rtl"] .el-assist > .el-sh--call { padding-inline-end: var(--el-space-16); margin-inline-end: calc(var(--el-space-12) * -1); }
+  [dir="rtl"] .el-assist > .el-sh > .el-sh__scroll { padding-inline-end: var(--el-space-8); margin-inline-end: calc(var(--el-space-8) * -1); }
   .el-assist > .el-sh > .el-sh__scroll, .el-assist > .el-sh > .el-sh__scroll:has(.el-sh__say, .el-sh__answer) { flex: none; min-block-size: auto; contain: none; overflow: visible; }
   .el-sh--call .el-sh__looked > .el-sh__looked-words { flex-basis: 100%; }
 }
