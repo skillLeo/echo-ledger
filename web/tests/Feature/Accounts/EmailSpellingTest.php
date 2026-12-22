@@ -9,6 +9,7 @@ use App\Models\CaptureSession;
 use App\Models\EmailCode;
 use App\Models\SentItem;
 use App\Models\User;
+use App\Services\Accounts\EmailChange;
 use App\Services\Accounts\EmailCodes;
 use App\Services\Accounts\SignInGuard;
 use App\Services\Accounts\SignUp;
@@ -115,4 +116,12 @@ it('sends a recording only to the account whose address was typed', function () 
     app(Teammates::class)->send($this->owner, $session, ['bob@gmail.com'], null);
 
     expect(SentItem::query()->where('to_user_id', $other->id)->exists())->toBeFalse();
+});
+
+it('keeps an address reserved for a restore window under either spelling of its domain', function () {
+    $this->owner->forceFill(['email_restore_address' => 'old@exämple.test', 'email_restore_until' => now()->addDay()])->saveQuietly();
+
+    expect(EmailChange::isReserved('old@xn--exmple-cua.test'))->toBeTrue()
+        ->and(EmailChange::isReserved('Old@Exämple.test'))->toBeTrue()
+        ->and(EmailChange::isReserved('new@exämple.test'))->toBeFalse();
 });

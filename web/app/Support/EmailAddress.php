@@ -40,6 +40,21 @@ final class EmailAddress
         return is_string($ascii) && $ascii !== '' ? $ascii : $domain;
     }
 
+    /**
+     * Every spelling [$email] may have been saved under: the ASCII form, the domain's own letters (an address saved
+     * before the ASCII form was), and as typed. For lookups of rows saved before; compare the result with User::sameAddress().
+     *
+     * @return list<string>
+     */
+    public static function spellings(string $email): array
+    {
+        $ascii = self::normalize($email);
+        $domain = Str::afterLast($ascii, '@');
+        $unicode = str_contains($ascii, '@') ? idn_to_utf8($domain, IDNA_NONTRANSITIONAL_TO_UNICODE, INTL_IDNA_VARIANT_UTS46) : false;
+
+        return array_values(array_unique(array_filter([$ascii, is_string($unicode) && $unicode !== '' ? Str::beforeLast($ascii, '@').'@'.$unicode : '', Str::lower(trim($email))])));
+    }
+
     /** Whether the address is ASCII throughout once its domain is: what a new account's address must be. */
     public static function isAscii(string $email): bool
     {

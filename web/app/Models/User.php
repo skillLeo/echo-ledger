@@ -22,7 +22,6 @@ use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Casts\Attribute;
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -168,17 +167,21 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
     /**
      * The account whose stored address is exactly [$email] (letters A to Z in either case count as the same; nothing else
      * does), or null. The database's own comparison may take other spellings for an address, so it never decides alone.
-     * The typed domain is looked up in ASCII (EmailAddress), and as typed for an address saved before that.
+     * Every spelling an address may have been saved under is looked up (EmailAddress::spellings()).
      */
     public static function byEmail(string $email): ?self
     {
-        return self::spelledLike($email)->first(fn (self $user): bool => self::sameAddress($user->email, $email));
+        return self::query()->whereIn('email', EmailAddress::spellings($email))->get()
+            ->first(fn (self $user): bool => self::sameAddress($user->email, $email));
     }
 
-    /** Whether the database matches [$email] to an account, and only to ones whose stored address is spelled otherwise. */
+    /**
+     * Whether the database matches [$email], in the ASCII spelling an account would be saved under, only to accounts
+     * whose stored address is spelled otherwise.
+     */
     public static function lookAlikeTaken(string $email): bool
     {
-        $found = self::spelledLike($email);
+        $found = self::query()->where('email', EmailAddress::normalize($email))->get();
 
         return $found->isNotEmpty() && ! $found->contains(fn (self $user): bool => self::sameAddress($user->email, $email));
     }
@@ -190,12 +193,6 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
     public static function sameAddress(string $stored, string $typed): bool
     {
         return strtolower(EmailAddress::asciiDomain(trim($stored))) === strtolower(EmailAddress::asciiDomain(trim($typed)));
-    }
-
-    /** @return Collection<int, self> the accounts the database takes [$email] for */
-    private static function spelledLike(string $email): Collection
-    {
-        return self::query()->whereIn('email', array_unique([EmailAddress::normalize($email), strtolower(trim($email))]))->get();
     }
 
     /**

@@ -106,7 +106,7 @@ final class Invitations
     public function pendingFor(string $email): ?WorkspaceInvitation
     {
         // Only one whose sender may still invite (since v1.8 P6.3): a removed or deleted sender's lets nobody in.
-        return WorkspaceInvitation::query()->whereIn('email', array_unique([EmailAddress::normalize($email), Str::lower(trim($email))]))->whereNull('accepted_at')
+        return WorkspaceInvitation::query()->whereIn('email', EmailAddress::spellings($email))->whereNull('accepted_at')
             ->where('expires_at', '>', now())->latest('id')->with('workspace')->limit(20)->get()
             ->first(fn (WorkspaceInvitation $i): bool => User::sameAddress($i->email, $email) && self::inviterMay($i, $i->workspace));
     }

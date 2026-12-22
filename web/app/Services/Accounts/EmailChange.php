@@ -255,7 +255,7 @@ final class EmailChange
             self::$hasReservationColumn = true;
         }
 
-        return User::query()->where('email_restore_address', EmailAddress::normalize($email))->where('email_restore_until', '>', now())
+        return User::query()->whereIn('email_restore_address', EmailAddress::spellings($email))->where('email_restore_until', '>', now())
             ->when($exceptUserId !== null, fn ($q) => $q->whereKeyNot($exceptUserId))->exists();
     }
 
