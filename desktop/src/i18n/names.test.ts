@@ -62,12 +62,16 @@ describe("the Call Assistant's names (ca_names)", () => {
     expect(t("Coach")).toBe("Assistant");
     expect(t("Show Live Assist card")).toBe("Show the assistant card");
     expect(tc("Live Assist: :left of :limit minutes left", 12, { left: 12, limit: 30 })).toBe("Call Assistant: 12 of 30 minutes left");
+    // The card's ⋯ (AssistCardV2): its minutes line says the name, never "assist".
+    const minutes = ":count minute of assist left this month|:count minutes of assist left this month";
+    expect([tc(minutes, 240), tc(minutes, 1)]).toEqual(["240 minutes of Call Assistant left this month", "1 minute of Call Assistant left this month"]);
     resetLanguageForTests(catalogue);
     await act(() => setLanguage("ur", { root: false }));
     setNewNames(true);
     expect(t("Live Assist")).toBe("کال اسسٹنٹ");
     expect(t("Coach")).toBe("اسسٹنٹ");
     expect(stripIsolates(placeName("live"))).toBe("ٹولز");
+    expect(stripIsolates(tc(minutes, 240))).toBe("اس مہینے کال اسسٹنٹ کے 240 منٹ باقی ہیں");
     setNewNames(false);
     expect(t("Live Assist")).toBe("لائیو اسسٹ");
   });

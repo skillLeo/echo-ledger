@@ -48,6 +48,9 @@ export const RENAMED: Readonly<Record<string, string>> = {
   "Start Live Assist for :title?": "Start Call Assistant for :title?",
   "Start Live Assist for this call with :caller?": "Start Call Assistant for this call with :caller?",
   "Start Live Assist for this call?": "Start Call Assistant for this call?",
+  // The card's ⋯ (AssistCardV2): the minutes line says the name, never "assist".
+  ":count minute of assist left this month|:count minutes of assist left this month":
+    ":count minute of Call Assistant left this month|:count minutes of Call Assistant left this month",
 };
 
 /** The 30 days after the rename, people who used Live Assist read this once on its page. */
