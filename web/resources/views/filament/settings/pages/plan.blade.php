@@ -135,7 +135,7 @@
                 <tbody>
                     @foreach ($features as $feature)
                         <tr id="setting-plan.feature.{{ $feature['key'] }}" data-setting="plan.feature.{{ $feature['key'] }}" tabindex="-1">
-                            <td>{{ __($feature['name']) }}</td>
+                            <td>{{ $feature['name'] }}</td>
                             @foreach ($matrixPlans as $column)
                                 <td>
                                     @if (in_array($feature['key'], $column['features'], true))
