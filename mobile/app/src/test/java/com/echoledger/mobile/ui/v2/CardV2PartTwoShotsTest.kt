@@ -283,7 +283,7 @@ class CardV2PartTwoShotsTest : ScreenTest() {
 
     /**
      * At [scale] text on a small phone the chips are stacked over Help me now, and each chip's words keep [inset] from its
-     * edges (s8, and s4 more for Nastaliq's strokes in Urdu): the words never touch the border.
+     * edges (s8, and s4 more for Nastaliq's strokes in Urdu): the words never touch the border, and no word is broken.
      */
     private fun stackedWordsInside(urdu: Boolean, scale: Float) {
         RuntimeEnvironment.setFontScale(scale)
@@ -312,6 +312,27 @@ class CardV2PartTwoShotsTest : ScreenTest() {
                 label.left >= chip.left + inset && label.right <= chip.right - inset
             )
             assertTrue("${words[i]}'s words inside its chip: $label in $chip", label.top >= chip.top && label.bottom <= chip.bottom)
+        }
+        // The card's name whole (a second line rather than "Call Assist…").
+        val title = V2Testing.resources(language(urdu)).getString(com.echoledger.mobile.R.string.v2_assist_title)
+        val heading = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        compose.onNodeWithText(title, useUnmergedTree = true).fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(heading)
+        assertTrue("$title whole", !heading.first().hasVisualOverflow)
+        // No word broken: each line ends where a word does.
+        words.forEach { w ->
+            val node = compose.onNodeWithText(w, useUnmergedTree = true).fetchSemanticsNode()
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            node.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+            val layout = layouts.first()
+            val text = layout.layoutInput.text.text
+            for (line in 0 until layout.lineCount - 1) {
+                val end = layout.getLineEnd(line, visibleEnd = true)
+                assertTrue(
+                    "$w broken after \"${text.take(end)}\"",
+                    end >= text.length || !text[end].isLetter() || !text[end - 1].isLetter()
+                )
+            }
         }
     }
 

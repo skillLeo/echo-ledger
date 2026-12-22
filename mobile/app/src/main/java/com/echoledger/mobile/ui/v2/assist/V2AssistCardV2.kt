@@ -546,11 +546,12 @@ private fun Header(
                 .size(EchoTokens.Component.statusDotSize)
                 .background(if (state.ended) c.borderStrong else c.success, CircleShape)
         )
+        // At large text the name may take a second line rather than lose its end.
         Text(
             title,
             style = EchoV2.type.label,
             color = c.textSecondary,
-            maxLines = 1,
+            maxLines = if (com.echoledger.mobile.ui.v2.theme.largeText()) 2 else 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(start = EchoTokens.Space.s8).semantics { heading() }
         )
@@ -775,6 +776,8 @@ private const val LOCK = "lock"
  * (s12, else s8); else the chips share one row in equal widths (a long name wraps inside its chip, never cut) and Help me
  * now takes the whole width under them. Each child keeps its own sides (s8), so stacked its words never touch its edge.
  * At large text they are always stacked: a word's measured width leaves out how far Nastaliq's strokes reach past it.
+ * Where a chip's longest word wouldn't fit its share of the row, the chips go one under another, each the whole width:
+ * a word is never broken.
  */
 @Composable
 private fun ChipsAndHelp(modifier: Modifier, content: @Composable () -> Unit) {
@@ -812,13 +815,17 @@ private fun ChipsAndHelp(modifier: Modifier, content: @Composable () -> Unit) {
                 placed.last().let { it.placeRelative(max - it.width, 0) }
             }
         } else {
-            val each = if (chips.isEmpty()) 0 else (max - gapPx * (chips.size - 1)) / chips.size
+            val shared = if (chips.isEmpty()) 0 else (max - gapPx * (chips.size - 1)) / chips.size
+            // A chip's min intrinsic width is its longest word and its sides.
+            val perRow = if (chips.all { it.minIntrinsicWidth(Constraints.Infinity) <= shared }) chips.size.coerceAtLeast(1) else 1
+            val each = if (perRow == 1) max else shared
             val chipHeight = chips.maxOfOrNull { it.minIntrinsicHeight(each) } ?: 0
             val placedChips = chips.map { it.measure(Constraints.fixed(each, chipHeight)) }
             val placedHelp = help.measure(Constraints.fixed(max, help.minIntrinsicHeight(max)))
-            val top = if (chips.isEmpty()) 0 else chipHeight + gapPx
+            val rows = (chips.size + perRow - 1) / perRow
+            val top = rows * (chipHeight + gapPx)
             layout(max, top + placedHelp.height) {
-                placedChips.forEachIndexed { i, it -> it.placeRelative(i * (each + gapPx), 0) }
+                placedChips.forEachIndexed { i, it -> it.placeRelative((i % perRow) * (each + gapPx), (i / perRow) * (chipHeight + gapPx)) }
                 placedHelp.placeRelative(0, top)
             }
         }
