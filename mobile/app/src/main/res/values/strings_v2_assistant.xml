@@ -342,7 +342,6 @@
     </plurals>
     <!-- Coming up: Delete, and an untitled draft's second line (V23-22 re-check). -->
     <string name="ca_saved_on">Saved %1$s</string>
-    <string name="ca_delete_named">Delete %1$s</string>
     <string name="ca_delete_session_title">Delete this session?</string>
     <string name="ca_delete_session_body">Its notes, files and voice notes are deleted. Your project files and saved CVs stay. Sessions started from it keep their reports.</string>
     <string name="ca_session_deleted">Session deleted</string>

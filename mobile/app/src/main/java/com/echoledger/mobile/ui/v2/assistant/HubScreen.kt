@@ -33,19 +33,21 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
+import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoCard
 import com.echoledger.mobile.ui.v2.components.EchoDialog
 import com.echoledger.mobile.ui.v2.components.EchoGroupCard
-import com.echoledger.mobile.ui.v2.components.EchoIconButton
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoListRow
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
@@ -53,6 +55,7 @@ import com.echoledger.mobile.ui.v2.components.EchoSkeletonList
 import com.echoledger.mobile.ui.v2.components.EchoStatus
 import com.echoledger.mobile.ui.v2.components.EchoStatusKind
 import com.echoledger.mobile.ui.v2.components.EchoSwitch
+import com.echoledger.mobile.ui.v2.library.MenuRow
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
@@ -124,7 +127,9 @@ fun AssistantHub(ui: HubUi, actions: HubActions, modifier: Modifier = Modifier) 
         Choices(ui.chosen, ui.free, actions::choose)
         MoreTypes(actions::choose)
         ui.problem?.let { Problem(it, Modifier.padding(horizontal = margin, vertical = EchoTokens.Space.s8)) }
-        // Delete asks first; the row it asks for is kept by its id, so a turn of the phone keeps the question.
+        // A Coming up row's long press opens its menu (Delete), as the list rows' does; Delete asks first. The row each
+        // is for is kept by its id, so a turn of the phone keeps the menu or the question.
+        var menuFor by rememberSaveable { mutableStateOf<String?>(null) }
         var asking by rememberSaveable { mutableStateOf<String?>(null) }
         Sessions(
             title = stringResource(R.string.ca_coming_up),
@@ -134,9 +139,18 @@ fun AssistantHub(ui: HubUi, actions: HubActions, modifier: Modifier = Modifier) 
             onOpen = actions::open,
             onStart = actions::start,
             onRetry = actions::retry,
+            onMenu = { menuFor = it.id },
             onDelete = { asking = it.id },
             deleting = ui.deleting
         )
+        ui.comingUp?.firstOrNull { it.id == menuFor }?.let { p ->
+            EchoBottomSheet(onDismiss = { menuFor = null }, title = rowTitle(p)) {
+                MenuRow(EchoIcons.Delete, stringResource(R.string.ca_delete), {
+                    menuFor = null
+                    asking = p.id
+                }, danger = true)
+            }
+        }
         ui.comingUp?.firstOrNull { it.id == asking }?.let { p ->
             EchoDialog(
                 title = stringResource(R.string.ca_delete_session_title),
@@ -353,7 +367,10 @@ private fun MoreTypes(onChoose: (CallKind) -> Unit) {
     }
 }
 
-/** Coming up (with Start or Continue, and Delete) or Past sessions; an empty one isn't shown. */
+/**
+ * Coming up (with Start or Continue; a long press opens the row's menu ([onMenu]), and screen readers offer Delete
+ * ([onDelete]) on the row itself) or Past sessions; an empty one isn't shown.
+ */
 @Composable
 private fun Sessions(
     title: String,
@@ -363,6 +380,7 @@ private fun Sessions(
     onOpen: (Prep) -> Unit,
     onStart: ((Prep) -> Unit)?,
     onRetry: () -> Unit,
+    onMenu: ((Prep) -> Unit)? = null,
     onDelete: ((Prep) -> Unit)? = null,
     deleting: String? = null
 ) {
@@ -382,7 +400,7 @@ private fun Sessions(
             rows == null -> EchoSkeletonList(2, avatar = false)
 
             else -> rows.forEachIndexed { i, p ->
-                SessionRow(p, starting == p.id, i < rows.lastIndex, onOpen, onStart, onDelete, deleting)
+                SessionRow(p, starting == p.id, i < rows.lastIndex, onOpen, onStart, onMenu, onDelete, deleting)
             }
         }
     }
@@ -395,13 +413,14 @@ private fun SessionRow(
     divider: Boolean,
     onOpen: (Prep) -> Unit,
     onStart: ((Prep) -> Unit)?,
+    onMenu: ((Prep) -> Unit)?,
     onDelete: ((Prep) -> Unit)?,
     deleting: String?
 ) {
     val c = EchoV2.colors
     val kind = CallKind.ofMeeting(p.meetingType)
     val kindName = stringResource(kind.nameRes)
-    val title = p.title.trim().ifEmpty { kindName }
+    val title = rowTitle(p)
     val locale = screenLocale()
     val is24 = android.text.format.DateFormat.is24HourFormat(LocalContext.current)
     val res = LocalContext.current.resources
@@ -415,6 +434,11 @@ private fun SessionRow(
         own = ::isolated
     ).joinToString(" · ").ifEmpty { null }
     val armed = p.status == "armed"
+    // Delete only while no other Delete, nor this row's Start, is under way.
+    val menu = onMenu?.takeIf { deleting == null && !starting }
+    val ask = onDelete?.takeIf { deleting == null && !starting }
+    val deleteWord = stringResource(R.string.ca_delete)
+    val moreWord = stringResource(R.string.ca_more_options)
     EchoListRow(
         title = title,
         meta = meta,
@@ -427,45 +451,50 @@ private fun SessionRow(
                 tint = c.textSecondary
             )
         },
-        // Start only on a prep that waits for its call; any other is opened to go on with it. Each has Delete.
+        // Start only on a prep that waits for its call; any other is opened to go on with it.
         trailing = onStart?.let { start ->
             {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (armed) {
-                        EchoButton(
-                            stringResource(R.string.ca_start),
-                            { start(p) },
-                            Modifier.testTag("$SESSION_START_TAG-${p.id}"),
-                            kind = EchoButtonKind.Secondary,
-                            loading = starting,
-                            loadingText = stringResource(R.string.ca_starting)
-                        )
-                    } else {
-                        EchoButton(
-                            stringResource(R.string.ca_continue),
-                            { onOpen(p) },
-                            Modifier.testTag("$CONTINUE_TAG-${p.id}"),
-                            kind = EchoButtonKind.Secondary
-                        )
-                    }
-                    onDelete?.let { delete ->
-                        EchoIconButton(
-                            EchoIcons.Delete,
-                            stringResource(R.string.ca_delete_named, title),
-                            { delete(p) },
-                            Modifier.testTag("$SESSION_DELETE_TAG-${p.id}"),
-                            enabled = deleting == null && !starting,
-                            tint = c.textSecondary
-                        )
-                    }
+                if (armed) {
+                    EchoButton(
+                        stringResource(R.string.ca_start),
+                        { start(p) },
+                        Modifier.testTag("$SESSION_START_TAG-${p.id}"),
+                        kind = EchoButtonKind.Secondary,
+                        loading = starting,
+                        loadingText = stringResource(R.string.ca_starting)
+                    )
+                } else {
+                    EchoButton(
+                        stringResource(R.string.ca_continue),
+                        { onOpen(p) },
+                        Modifier.testTag("$CONTINUE_TAG-${p.id}"),
+                        kind = EchoButtonKind.Secondary
+                    )
                 }
             }
         },
         divider = divider,
-        modifier = Modifier.testTag("$SESSION_TAG-${p.id}"),
+        modifier = Modifier.testTag("$SESSION_TAG-${p.id}").then(
+            ask?.let { delete ->
+                Modifier.semantics {
+                    customActions = listOf(
+                        CustomAccessibilityAction(deleteWord) {
+                            delete(p)
+                            true
+                        }
+                    )
+                }
+            } ?: Modifier
+        ),
+        onLongClickLabel = menu?.let { moreWord },
+        onLongClick = menu?.let { open -> { open(p) } },
         onClick = { onOpen(p) }
     )
 }
+
+/** A prep's name on its row and its menu: its title, else its kind's name. */
+@Composable
+private fun rowTitle(p: Prep): String = p.title.trim().ifEmpty { stringResource(CallKind.ofMeeting(p.meetingType).nameRes) }
 
 /** A line saying why something didn't happen. */
 @Composable
@@ -478,7 +507,6 @@ internal fun Problem(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-const val SESSION_DELETE_TAG = "assistant-session-delete"
 const val DELETE_CONFIRM_TAG = "assistant-session-delete-confirm"
 const val HUB_TAG = "assistant-hub"
 const val HOW_TAG = "assistant-how"

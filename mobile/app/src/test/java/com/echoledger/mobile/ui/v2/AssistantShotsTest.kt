@@ -56,7 +56,10 @@ import com.echoledger.mobile.ui.v2.assistant.PrepScreen
 import com.echoledger.mobile.ui.v2.assistant.PrepSession
 import com.echoledger.mobile.ui.v2.assistant.VoiceNote
 import com.echoledger.mobile.ui.v2.components.EchoDialogContent
+import com.echoledger.mobile.ui.v2.components.EchoIcons
+import com.echoledger.mobile.ui.v2.components.EchoSheetContent
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
+import com.echoledger.mobile.ui.v2.library.MenuRow
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
@@ -228,6 +231,22 @@ class AssistantShotsTest : ScreenTest() {
 
     @Test
     fun hub() = shots("hub") { BusyHub() }
+
+    /** A Coming up row's long press: its menu, with Delete. */
+    @Test
+    fun hubMenu() = shots("hub-menu") {
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) { BusyHub() }
+            Box(
+                Modifier.fillMaxSize().background(if (dark) EchoTokens.Dark.scrimDefault else EchoTokens.Light.scrimDefault),
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                EchoSheetContent(comingUp(urdu)[1].title, onClose = {}) {
+                    MenuRow(EchoIcons.Delete, stringResource(R.string.ca_delete), {}, danger = true)
+                }
+            }
+        }
+    }
 
     /** Coming up's Delete asks first: the question over the hub. */
     @Test

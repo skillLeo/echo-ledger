@@ -7,6 +7,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsActions.OnLongClick
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -21,6 +23,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -29,6 +32,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import com.echoledger.mobile.assist.PracticeEvent
 import com.echoledger.mobile.share.ShareChooserBody
 import com.echoledger.mobile.share.ShareStep
@@ -115,16 +119,31 @@ class AssistantScreenTest : ScreenTest() {
         assertEquals("Continue opens the others", listOf("s1", "d1"), opened)
     }
 
+    /** The row's TalkBack action [label], run as a screen reader runs it. */
+    private fun talkBackAction(tag: String, label: String) {
+        val action = compose.onNodeWithTag(tag).fetchSemanticsNode().config[SemanticsActions.CustomActions].single { it.label == label }
+        compose.runOnIdle { action.action() }
+    }
+
+    private val noRowActions = SemanticsMatcher("no long press and no TalkBack actions") {
+        OnLongClick !in it.config && SemanticsActions.CustomActions !in it.config
+    }
+
     @Test
-    fun eachComingUpRowHasDeleteThatAsksFirstAndPastSessionsHaveNone() {
+    fun aComingUpRowsLongPressOpensItsMenuWhoseDeleteAsksFirstAndPastSessionsHaveNone() {
         val armed = Prep("a1", meetingType = "interview", title = "Acme interview", status = "armed")
         val draft = Prep("d1", meetingType = "existing_client", title = "Draft", status = "draft")
         val done = Prep("x1", meetingType = "general", title = "Supplier call", status = "done")
         v2 { AssistantHub(HubUi(comingUp = listOf(armed, draft), past = listOf(done)), hubActions) }
-        compose.onNodeWithTag("$SESSION_DELETE_TAG-x1").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Delete Acme interview").assertExists()
+        // No button of its own on the row: the title and the time keep the row's width.
+        compose.onAllNodesWithContentDescription("Delete", substring = true).assertCountEquals(0)
+        compose.onNodeWithTag("$SESSION_TAG-x1").assert(noRowActions)
+        compose.onNodeWithTag("$SESSION_TAG-d1").assert(
+            SemanticsMatcher("the long press says More options") { it.config.getOrNull(OnLongClick)?.label == "More options" }
+        )
 
-        compose.onNodeWithTag("$SESSION_DELETE_TAG-d1").performClick()
+        compose.onNodeWithTag("$SESSION_TAG-d1").performTouchInput { longClick() }
+        compose.onNodeWithText("Delete").performClick()
         compose.onNodeWithText("Delete this session?").assertExists()
         compose.onNodeWithText(
             "Its notes, files and voice notes are deleted. Your project files and saved CVs stay. Sessions started from it keep their reports."
@@ -132,8 +151,14 @@ class AssistantScreenTest : ScreenTest() {
         compose.onNodeWithText("Cancel").performClick()
         compose.onNodeWithText("Delete this session?").assertDoesNotExist()
         assertEquals("nothing without a yes", emptyList<String>(), deleted)
+        assertEquals("a long press opens nothing", emptyList<String>(), opened)
+    }
 
-        compose.onNodeWithTag("$SESSION_DELETE_TAG-a1").performClick()
+    @Test
+    fun screenReadersFindDeleteOnTheRowItselfAndItAsksFirst() {
+        val armed = Prep("a1", meetingType = "interview", title = "Acme interview", status = "armed")
+        v2 { AssistantHub(HubUi(comingUp = listOf(armed), past = emptyList()), hubActions) }
+        talkBackAction("$SESSION_TAG-a1", "Delete")
         compose.onNodeWithTag(DELETE_CONFIRM_TAG).performClick()
         assertEquals(listOf("a1"), deleted)
         compose.onNodeWithText("Delete this session?").assertDoesNotExist()
@@ -144,8 +169,8 @@ class AssistantScreenTest : ScreenTest() {
         val one = Prep("d1", meetingType = "existing_client", title = "One", status = "draft")
         val two = Prep("d2", meetingType = "existing_client", title = "Two", status = "draft")
         v2 { AssistantHub(HubUi(comingUp = listOf(one, two), past = emptyList(), deleting = "d1"), hubActions) }
-        compose.onNodeWithTag("$SESSION_DELETE_TAG-d1").assertIsNotEnabled()
-        compose.onNodeWithTag("$SESSION_DELETE_TAG-d2").assertIsNotEnabled()
+        compose.onNodeWithTag("$SESSION_TAG-d1").assert(noRowActions)
+        compose.onNodeWithTag("$SESSION_TAG-d2").assert(noRowActions)
     }
 
     @Test

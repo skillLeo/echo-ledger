@@ -342,7 +342,6 @@
     </plurals>
     <!-- Coming up: Delete, and an untitled draft's second line (V23-22 re-check). -->
     <string name="ca_saved_on">%1$s کو محفوظ کیا گیا</string>
-    <string name="ca_delete_named">%1$s حذف کریں</string>
     <string name="ca_delete_session_title">یہ سیشن حذف کریں؟</string>
     <string name="ca_delete_session_body">اس کے نوٹس، فائلیں اور وائس نوٹس حذف ہو جاتے ہیں۔ آپ کی پروجیکٹ فائلیں اور محفوظ CV رہتی ہیں۔ اس سے شروع ہونے والے سیشنز کی رپورٹس رہتی ہیں۔</string>
     <string name="ca_session_deleted">سیشن حذف ہو گیا</string>
