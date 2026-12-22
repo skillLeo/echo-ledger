@@ -17,8 +17,11 @@ sign-up, signed DNS (DNSSEC), and one place to switch it all off again.
    be **empty**, and must have been empty since the apps were first signed in. Cloudflare changes its certificates
    often and does not support pinning them; a device that holds pins stops connecting after the switch. Emptying the
    list later does not reach those devices: the desktop app replaces its pins only with a new non-empty set, and the
-   phone keeps the pins from its sign-in QR code. If the list is, or ever was, not empty, stop: the switch needs an app
-   release first.
+   phone keeps the pins from its sign-in QR code. If the list is, or ever was, not empty, stop: the switch waits for an
+   app release in which an empty list clears the pins on the device (planned, desktop and phone). Once it is out, make it
+   the lowest version in Admin panel → App versions with "Refuse older apps" on, so every device that still connects
+   runs it; then empty the list, wait until each device has opened the app since, and only then change the name
+   servers.
 3. **The whole domain moves.** Cloudflare's free plan cannot take only `<server>`: the name servers of
    `<your-domain>` change, so every record of the domain (email included) must be copied correctly (step 2).
 4. **Hostinger's CDN goes off.** Hostinger's own CDN is in front of the site today. Two CDNs one behind the other
