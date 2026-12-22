@@ -206,9 +206,11 @@ class AppPanelProvider extends PanelProvider
             ->emailVerification(EmailVerificationPrompt::class, isRequired: true)
             // A new address takes effect once the link sent to it is opened: nobody takes an address they do not read.
             ->emailChangeVerification()
-            // Optional TOTP 2FA with one-time recovery codes: offered in the profile, not forced at login.
+            // Optional TOTP 2FA with one-time recovery codes: offered in the profile, not forced at login. Since the
+            // launch check only a code of about now (30 seconds either side), not Filament's 4 minutes either side, so a
+            // guess has 3 right answers, not 17 (the apps' sign-in uses this provider too, TwoFactorCodes).
             ->multiFactorAuthentication([
-                AppAuthentication::make()->recoverable()->brandName(Brand::name()),
+                AppAuthentication::make()->recoverable()->brandName(Brand::name())->codeWindow(1),
             ], isRequired: false)
             ->revealablePasswords(true)
             ->defaultThemeMode(ThemeMode::System)
