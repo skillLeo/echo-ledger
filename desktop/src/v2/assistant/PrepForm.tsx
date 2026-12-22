@@ -15,14 +15,14 @@ import { assist, CONSENT_LINE, type LanguageHelp, type PrepDraft, type SessionAc
 import { isSessionActive, sessionActiveOf, sessionActiveWords } from "../assist/card";
 import { ScreenHelpPrepSwitch } from "../assist/screenHelp/PrepSwitch";
 import { Composer, RecordingBar, type BoxActions, type Recording } from "./Composer";
-import { Understood, type Spoken, type UnderstoodActions } from "./Understood";
+import { Understood, type QuickLine, type Spoken, type UnderstoodActions } from "./Understood";
 import { ProjectRow, WhoChips } from "./PrepClient";
 import { SaveCvOffer } from "./PrepInterview";
 import { replacePractice, startPractice } from "./practiceEntry";
 import {
   ANSWER_LANGUAGES, ANSWER_UNHEARD, boxesOf, draftOf, fileName, filesFull, firstTier, getReady, itemsOf, KIND_WORDS, limitsLine, limitsOf, localInput, needsPolling,
   planTiers, POLL_MS, readyState, refusalWords, remember, remembered, rememberWho, sizesOf, TIER_KEY, TIER_WORDS, tierName, tooLong, voiceFull,
-  quickVoiceOn, spokenRefusal, voiceNotesUsed, whoOf, type CallKind, type Tier, type Who,
+  quickRefusalWords, quickVoiceOn, SPEAKING_OFF, spokenRefusal, voiceNotesUsed, whoOf, type CallKind, type Tier, type Who,
 } from "./prep";
 
 export type PrepFormProps = {
@@ -103,6 +103,9 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
   const [spoken, setSpoken] = useState<Spoken>(null);
   /** The server said it can't hear spoken words now (503 voice_not_set_up): the quick questions' microphone goes. */
   const [voiceWordsOff, setVoiceWordsOff] = useState(false);
+  /** Each quick question's own line under its field: why its spoken answer was refused, or that speaking is off now. */
+  const [quickLines, setQuickLines] = useState<Record<string, QuickLine | null>>({});
+  const setQuickLine = (key: string, line: QuickLine | null) => setQuickLines((l) => ({ ...l, [key]: line }));
   // Voice notes removed here: the plan still counts them, whether or not the server says so yet.
   const [voiceGone, setVoiceGone] = useState(0);
   /** The server said this prep's corrections are used (429 corrections_used): Tell me asks for Get ready again. */
@@ -302,12 +305,26 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
     },
   };
 
+  // A quick question's spoken answer: busy and refused under its own question, never at the foot of the page.
+  const quickStep = async (key: string, fn: () => Promise<void>) => {
+    setBusy(`quick:${key}`);
+    setQuickLine(key, null);
+    try {
+      await fn();
+    } catch (e) {
+      setQuickLine(key, { text: quickRefusalWords(e, limits, (k) => planName(entitlements?.plans.find((p) => p.key === k) ?? { key: k, name: "" })), error: true });
+    } finally {
+      setBusy(null);
+    }
+  };
+
   // The microphone starts with nothing made on the server: the prep is made when the note is sent (a microphone that
   // is refused, or a note cancelled, leaves nothing behind). A quick answer's words take none of the prep's voice notes.
   const startVoice = async (section: PrepSection, quick?: string) => {
     const full = quick ? null : voiceFull(voiceNotesUsed(prepRef.current, voiceGone), limits);
     if (full) return setError(section, full);
-    await step(quick ? "result" : section, async () => {
+    const run = (fn: () => Promise<void>) => (quick ? quickStep(quick, fn) : step(section, fn));
+    await run(async () => {
       voiceStarting.current = true;
       try {
         await api.voiceNoteStart(limits?.voice_seconds ?? null);
@@ -325,7 +342,8 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
   voiceSendRef.current = async () => {
     const r = recordingRef.current;
     if (!r) return;
-    await step(r.quick ? "result" : r.section, async () => {
+    const run = (fn: () => Promise<void>) => (r.quick ? quickStep(r.quick, fn) : step(r.section, fn));
+    await run(async () => {
       try {
         let id: string;
         try {
@@ -343,12 +361,15 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
             text = await api.voiceNoteWords(id);
           } catch (e) {
             const refused = spokenRefusal(e);
-            // The server can't hear spoken words now: its microphone goes, quietly (typing still answers).
-            if (refused === "off") return setVoiceWordsOff(true);
-            if (refused === "unheard") return setError("result", t(ANSWER_UNHEARD));
+            // The server can't hear spoken words now: the microphone goes, and the question says to type instead.
+            if (refused === "off") {
+              setVoiceWordsOff(true);
+              return setQuickLine(key, { text: t(SPEAKING_OFF), error: false });
+            }
+            if (refused === "unheard") return setQuickLine(key, { text: t(ANSWER_UNHEARD), error: true });
             throw e;
           }
-          if (!text.trim()) return setError("result", t(ANSWER_UNHEARD));
+          if (!text.trim()) return setQuickLine(key, { text: t(ANSWER_UNHEARD), error: true });
           setSpoken((was) => ({ key, text, n: (was?.n ?? 0) + 1 }));
           return;
         }
@@ -473,6 +494,10 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
     ownAnswer: async (n, text) => corrected(async () => getReady.ownAnswer((await ensure()).id, n, text)),
     // Its words come back for the question's field alone (the box is only the recording's, never sent to).
     speak: (key) => startVoice(boxes[0].section, key),
+    // Applied to its field once: a page drawn again never brings it back.
+    spokenUsed: () => setSpoken(null),
+    // A new answer typed: the question's line has said its piece.
+    quickTyped: (key) => setQuickLines((l) => (l[key] ? { ...l, [key]: null } : l)),
     practise,
     start,
     prepare: () => void prepare(),
@@ -484,7 +509,7 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
   const english = rtl ? { lang: "en", dir: "ltr" as const } : {};
   // A quick question's voice note: its recording bar in place of that question's field.
   const quickRecording = recording?.quick
-    ? { key: recording.quick, bar: <RecordingBar recording={recording} longest={limits?.voice_seconds ?? null} busy={busy === "result"} onCancel={actions.voiceCancel} onSend={() => void voiceSendRef.current()} answer /> }
+    ? { key: recording.quick, bar: <RecordingBar recording={recording} longest={limits?.voice_seconds ?? null} busy={busy === `quick:${recording.quick}`} onCancel={actions.voiceCancel} onSend={() => void voiceSendRef.current()} answer /> }
     : null;
   const sessionActive = activeFor && (
     <div className="el-consent" role="alert">
@@ -507,7 +532,7 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
       {view === "result" && prep ? (
         <>
           <Understood prep={prep} kind={kind} actions={understoodActions} error={errors.result ?? null} spoken={spoken} startLabel={startLabel} ready={armed}
-            correctionsUsed={correctionsUsed} quickRecording={quickRecording} quickVoice={quickVoiceOn(limits) && !voiceWordsOff} />
+            correctionsUsed={correctionsUsed} quickRecording={quickRecording} quickVoice={quickVoiceOn(limits) && !voiceWordsOff} quickLines={quickLines} />
           {armed && <p className="el-secondary el-prep__armed" role="status" dir="auto">{t("Ready for your call. When it starts, the card asks to help.")}</p>}
           {sessionActive}
         </>

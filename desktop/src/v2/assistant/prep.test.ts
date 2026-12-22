@@ -6,7 +6,7 @@ import type { PrepItem, PrepLimits } from "../../lib/ipc";
 import { makeEntitlements } from "../../test/fixtures";
 import {
   boxesOf, bubbleLines, clock, comingUp, comingUpMeta, filesFull, firstTier, hasContent, KIND_KEY, kindOf, lastKind, limitsLine, limitsOf, localInput,
-  meetingTypeOf, pastedPictureName, planTiers, quickVoiceOn, progressLine, spokenRefusal, refusalWords, remember, sizesOf, tierOfMode, voiceFull, voiceNotesUsed,
+  meetingTypeOf, pastedPictureName, planTiers, quickRefusalWords, quickVoiceOn, progressLine, spokenRefusal, refusalWords, remember, sizesOf, tierOfMode, voiceFull, voiceNotesUsed,
 } from "./prep";
 
 const item = (over: Partial<PrepItem> = {}): PrepItem => ({
@@ -69,6 +69,10 @@ describe("limits, from the server only", () => {
     for (const other of [{ code: "limit_reached", limit: "voice_notes_month" }, { code: "budget_exceeded" }, { code: "voice_too_long" }, "offline", null]) {
       expect(spokenRefusal(other), JSON.stringify(other)).toBeNull();
     }
+    // Too long is an answer, never a voice note; the rest as a voice note's.
+    expect(quickRefusalWords({ code: "voice_too_long" }, { voice_seconds: 90 })).toBe("Answers can be up to 1:30.");
+    expect(quickRefusalWords({ code: "voice_too_long" }, null)).toBe("This answer is too long.");
+    expect(quickRefusalWords({ code: "budget_exceeded" })).toBe(refusalWords({ code: "budget_exceeded" }));
     expect(voiceNotesUsed({ items: one }, 2), "the ones removed here still count").toBe(3);
     expect(voiceNotesUsed({ items: one, voice_notes_added: 4 }, 2), "the server's count has them already").toBe(4);
     expect(voiceFull(voiceNotesUsed({ items: [], voice_notes_added: 3 }), { voice_notes: 3 })).toBe("This prep takes 3 voice notes.");

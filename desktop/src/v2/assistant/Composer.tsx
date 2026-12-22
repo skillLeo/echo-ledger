@@ -121,6 +121,11 @@ export function RecordingBar({ recording, longest, busy, onCancel, onSend, answe
   answer?: boolean;
 }) {
   const time = clock(recording.seconds);
+  // An answer's bar stands where its field was: the keyboard goes to its Done as it shows.
+  const done = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (answer) done.current?.focus();
+  }, [answer]);
   return (
     <>
       <Button variant="quiet" icon={Icons.CloseIcon} aria-label={answer ? t("Cancel") : t("Cancel the voice note")} disabled={busy} onClick={onCancel} />
@@ -133,7 +138,7 @@ export function RecordingBar({ recording, longest, busy, onCancel, onSend, answe
         <span className="el-box__level" aria-hidden="true"><span style={{ inlineSize: `${Math.round(Math.min(1, Math.max(0, recording.level)) * 100)}%` }} /></span>
       </span>
       {/* An answer's words take a moment to read: the button says so while it waits. */}
-      <Button variant="primary" icon={Icons.SendIcon} directional loading={busy} onClick={onSend}
+      <Button ref={done} variant="primary" icon={answer ? Icons.CheckIcon : Icons.SendIcon} directional={!answer} loading={busy} onClick={onSend}
         aria-label={answer ? (busy ? t("Reading your answer…") : t("Done")) : t("Send the voice note")} />
     </>
   );
