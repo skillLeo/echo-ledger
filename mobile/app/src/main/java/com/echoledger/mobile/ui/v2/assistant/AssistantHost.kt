@@ -319,6 +319,8 @@ class AssistantHost internal constructor(
             endOther = endOther,
             remembered = AssistChoice.of(settings.assistHintLevel, settings.assistThinking),
             markKeyWords = settings.uiFlags[UiFlags.CARD_V2] == true,
+            // Card v2 shows the relay's upgrade line itself (1.10.1).
+            showsUpgradeHint = settings.uiFlags[UiFlags.CARD_V2] == true,
             onChosen = { choice ->
                 graph.scope.launch {
                     graph.settings.update { it.copy(assistHintLevel = choice.hintLevel?.wire, assistThinking = choice.thinking?.wire) }
