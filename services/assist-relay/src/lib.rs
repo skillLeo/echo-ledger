@@ -9,6 +9,7 @@ pub mod budget;
 pub mod config;
 pub mod context;
 pub mod domain;
+pub mod error_reports;
 pub mod eval;
 pub mod internal;
 pub mod latency;

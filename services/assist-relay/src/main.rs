@@ -13,6 +13,8 @@ fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("--check-health") {
         return assist_relay::health_check(std::env::var("RELAY_BIND").ok().as_deref());
     }
+    // Before anything can fail, so a start failure or a panic is reported too (only with SENTRY_DSN set).
+    let _error_reports = assist_relay::error_reports::init(std::env::var("SENTRY_DSN").ok().as_deref());
     let settings = match Settings::from_env() {
         Ok(settings) => settings,
         Err(error) => {
