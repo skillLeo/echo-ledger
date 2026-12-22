@@ -125,13 +125,6 @@ final class SttTokenController extends Controller
             $limits->assertMinutes($device->workspace_id, $device->user_id);
         }
 
-        // Since V23-32: captions a running Call Assistant listens to (its session beside this recording) hear the prep's
-        // names and terms, merged with the project's and the server's own, and end a line after at least 128 ms of
-        // silence, so fewer questions are split in two. Plain captions stay as they are. Read only once the captions
-        // are on and within the month's limits.
-        $assist = $useCase === SttUseCase::LiveCaptions ? PrepKeyTerms::runningAssist((int) $device->user_id, $data['session_id'] ?? null) : null;
-        $keyterms = $assist !== null ? app(PrepKeyTerms::class)->merged(PrepKeyTerms::prepOf($assist), $client) : $stt->keytermsFor($client);
-
         // The language picks the engine for live captions too (App\Stt\LanguageRouter): the device's choice (the chip
         // on the pill or the notification), else the recording's, the client's, the console default.
         $language = LanguageChoice::normalize($data['language'] ?? null)
@@ -139,6 +132,17 @@ final class SttTokenController extends Controller
             ?? LanguageChoice::normalize($client?->language) ?? LanguageChoice::normalize($settings->get('default_language'));
         $provider = $useCase === SttUseCase::LiveCaptions ? $router->live($language)->provider : $settings->providerFor($useCase);
         $driver = $stt->driver($provider);
+
+        // Since V23-32: captions a running Call Assistant listens to (its session beside this recording) end a line
+        // after at least 128 ms of silence, so fewer questions are split in two; on AssemblyAI they also hear the prep's
+        // names and terms, merged with the project's and the server's own. Only AssemblyAI: its open stream takes them
+        // back when the session ends (`captions.assemblyai.restore`), while ElevenLabs carries its terms in the
+        // stream's address and Soniox in its first message, for the whole stream, the recording's after the call too.
+        // Those get the project's and the server's terms, as plain captions do. Read only once the captions are on and
+        // within the month's limits.
+        $assist = $useCase === SttUseCase::LiveCaptions ? PrepKeyTerms::runningAssist((int) $device->user_id, $data['session_id'] ?? null) : null;
+        $plain = $stt->keytermsFor($client);
+        $keyterms = $assist !== null && $provider === SttProviderKey::AssemblyAi ? app(PrepKeyTerms::class)->merged(PrepKeyTerms::prepOf($assist), $client) : $plain;
 
         // Each channel's grant starts one provider session: AssemblyAI refuses an account's new sessions past its limit
         // per minute (close 1008), so a start past this device's or person's share, or the account's limit, is not sent
@@ -175,7 +179,9 @@ final class SttTokenController extends Controller
             if (! SonioxFallback::spokenBy($data['protocols'] ?? null, $data['fallback'] ?? null) || ! $fallbacks->available($language)) {
                 throw self::busy($busyFor);
             }
-            $grant = $fallbacks->grant($device, $streaming, $busyFor, $asked);
+            // Soniox in AssemblyAI's place: the project's and the server's terms only (above).
+            $grant = $fallbacks->grant($device, new StreamingRequest($streaming->useCase, $streaming->channels, $streaming->sampleRate,
+                $streaming->language, $plain, $streaming->assist), $busyFor, $asked);
             if (is_int($grant)) {
                 throw self::busy($grant);
             }
