@@ -289,6 +289,12 @@ data class PrepLimits(
 /** A saved CV ("My documents", `GET /api/assist/library`). */
 data class LibraryFile(val id: String, val name: String, val status: String) {
     companion object {
+        fun of(answer: JsonElement?): LibraryFile? {
+            val o = answer.unwrapped() ?: return null
+            val id = o.text("id")?.takeIf { it.isNotBlank() } ?: return null
+            return LibraryFile(id, o.text("name").orEmpty(), o.text("status").orEmpty())
+        }
+
         fun listFrom(answer: JsonElement?): List<LibraryFile> = answer.listed().mapNotNull { e ->
             val o = e as? JsonObject ?: return@mapNotNull null
             val id = o.text("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null

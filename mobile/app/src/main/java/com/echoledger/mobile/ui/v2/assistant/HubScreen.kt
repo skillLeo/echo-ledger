@@ -45,6 +45,7 @@ import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoSkeletonList
 import com.echoledger.mobile.ui.v2.components.EchoStatus
 import com.echoledger.mobile.ui.v2.components.EchoStatusKind
+import com.echoledger.mobile.ui.v2.components.EchoSwitch
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
@@ -68,7 +69,9 @@ data class HubUi(
     /** Another session runs: End it and start here. */
     val busy: Boolean = false,
     /** The prep a Start is under way for. */
-    val starting: String? = null
+    val starting: String? = null,
+    /** "Help on every call automatically"; null until the phone's settings are read. */
+    val everyCall: Boolean? = null
 )
 
 /** What the hub's taps do. */
@@ -79,6 +82,9 @@ interface HubActions {
     fun helpNow(endOther: Boolean = false)
     fun howSeen(practice: Boolean)
     fun retry()
+
+    /** "Help on every call automatically" turned on or off. */
+    fun everyCall(on: Boolean) {}
 }
 
 /**
@@ -121,6 +127,22 @@ fun AssistantHub(ui: HubUi, actions: HubActions, modifier: Modifier = Modifier) 
             onOpen = actions::open,
             onStart = null,
             onRetry = actions::retry
+        )
+        ui.everyCall?.let { on -> EveryCallSwitch(on, actions::everyCall) }
+    }
+}
+
+/** On every call: "Help on every call automatically", and what it does (as the desktop's hub). */
+@Composable
+private fun EveryCallSwitch(on: Boolean, onChange: (Boolean) -> Unit) {
+    EchoSectionHeader(stringResource(R.string.ca_every_call_title))
+    EchoGroupCard {
+        EchoSwitch(
+            checked = on,
+            onCheckedChange = onChange,
+            label = stringResource(R.string.ca_every_call),
+            modifier = Modifier.testTag(EVERY_CALL_TAG),
+            supporting = stringResource(R.string.ca_every_call_hint)
         )
     }
 }
@@ -396,3 +418,4 @@ const val CHOICE_TAG = "assistant-choice"
 const val SESSION_TAG = "assistant-session"
 const val SESSION_START_TAG = "assistant-session-start"
 const val CONTINUE_TAG = "assistant-session-continue"
+const val EVERY_CALL_TAG = "assistant-every-call"

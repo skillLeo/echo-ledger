@@ -49,7 +49,7 @@ class PracticeMic(
         onWords: (Words) -> Unit,
         onTrouble: (Trouble) -> Unit,
         onLevel: (Float) -> Unit = {}
-    ) : this(sessionId, onWords, onTrouble, onLevel, AndroidParts(context.applicationContext, api))
+    ) : this(sessionId, onWords, onTrouble, onLevel, AndroidParts(context.applicationContext, api, sessionId))
 
     /** What the speech engine heard: a partial or a final, timed from the stream's start. */
     sealed interface Words {
@@ -62,8 +62,11 @@ class PracticeMic(
         }
     }
 
-    /** Why practice can't hear the person (said in words that never mention a call or a recording). */
-    enum class Trouble { Budget, NotSetUp, Unavailable, NoMicrophone }
+    /**
+     * Why practice can't hear the person (said in words that never mention a call or a recording): [PracticeBudget] the
+     * month's Practice time is used; [Ended] the practice's session ended (said by nothing: the practice ends).
+     */
+    enum class Trouble { Budget, PracticeBudget, NotSetUp, Unavailable, NoMicrophone, Ended }
 
     /** A speech stream (the provider's socket). */
     interface Stream {
@@ -280,10 +283,13 @@ class PracticeMic(
         }
     }
 
-    /** The phone's own parts: its speech token, [SttStreamer], [AudioRecord] and the usage worker. */
-    private class AndroidParts(private val context: Context, private val api: ApiClient) : Parts {
+    /**
+     * The phone's own parts: its speech token (`practice` with the session since API 2.0.0-aw: the Practice budget's,
+     * never the transcription minutes), [SttStreamer], [AudioRecord] and the usage worker.
+     */
+    private class AndroidParts(private val context: Context, private val api: ApiClient, private val sessionId: String) : Parts {
         override suspend fun token(language: String?): SttTokenResponse =
-            api.sttToken("dictation", listOf("me"), clientId = null, language = language)
+            api.sttToken(USE_CASE, listOf("me"), clientId = null, sessionId = sessionId, language = language)
 
         override fun stream(grant: Grant, onEvent: (SttEvent) -> Unit): Stream {
             val stream = SttStreamer(grant, onEvent)
@@ -338,8 +344,13 @@ class PracticeMic(
         /** Stopping waits this long for the reader to end. */
         const val STOP_WAIT_MS = 1_000L
 
+        /** A practice's speech token: the Practice budget's (API 2.0.0-aw). */
+        const val USE_CASE = "practice"
+
         /** A token refusal's code as what practice says. */
         fun troubleOf(code: String?): Trouble = when (code) {
+            "budget_exhausted" -> Trouble.PracticeBudget
+            "session_ended" -> Trouble.Ended
             "budget_exceeded" -> Trouble.Budget
             "provider_not_configured", "stt_not_configured" -> Trouble.NotSetUp
             else -> Trouble.Unavailable

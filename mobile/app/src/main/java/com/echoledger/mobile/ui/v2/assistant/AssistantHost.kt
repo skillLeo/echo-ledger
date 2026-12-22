@@ -33,6 +33,9 @@ import com.echoledger.mobile.EchoLedgerApp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.assist.AssistChoice
 import com.echoledger.mobile.assist.AssistHub
+import com.echoledger.mobile.assist.PracticeFrom
+import com.echoledger.mobile.assist.PracticeQuestion
+import com.echoledger.mobile.assist.PrepContext
 import com.echoledger.mobile.core.Problems
 import com.echoledger.mobile.recording.RecordingService
 import com.echoledger.mobile.ui.v2.live.LiveEntry
@@ -135,6 +138,9 @@ class AssistantHost internal constructor(
             }
         }
         scope.launch {
+            graphOf(context)?.settings?.current()?.let { hub = hub.copy(everyCall = it.assistEveryCall) }
+        }
+        scope.launch {
             val api = graphOf(context)?.api() ?: return@launch
             runCatching { api.clients() }.getOrNull()?.let { list -> projects = list.data.map { it.id to it.name } }
             if (profileName.isEmpty()) {
@@ -208,6 +214,16 @@ class AssistantHost internal constructor(
     }
 
     override fun retry() = refresh()
+
+    /** "Help on every call automatically": kept on this phone at once (turned back when it can't be kept). */
+    override fun everyCall(on: Boolean) {
+        val graph = graphOf(context) ?: return
+        hub = hub.copy(everyCall = on)
+        scope.launch {
+            val kept = runCatching { graph.settings.update { it.copy(assistEveryCall = on) } }.isSuccess
+            if (!kept) hub = hub.copy(everyCall = !on)
+        }
+    }
 
     // ---- pages ------------------------------------------------------------------------------------------------------
 
@@ -330,21 +346,24 @@ class AssistantHost internal constructor(
 
     // ---- practice ---------------------------------------------------------------------------------------------------
 
-    /** Practice first, Start practice: a practice on this prep (the microphone is asked for first). */
-    override fun practise() {
+    /**
+     * Practice first, Practice this ([question]: its place among the questions with words), Start practice: a practice
+     * on this prep (the microphone is asked for first).
+     */
+    override fun practise(question: Int?) {
         val s = session ?: return
-        practise(s, endOther = false)
+        practise(s, endOther = false, question?.let { PracticeFrom(question = it) })
     }
 
-    private fun practise(from: PrepSession, endOther: Boolean) {
+    private fun practise(from: PrepSession, endOther: Boolean, at: PracticeFrom? = null) {
         if (start.starting) return
         withMicrophone {
-            lastAsk = { practise(from, endOther = true) }
+            lastAsk = { practise(from, endOther = true, at) }
             start = StartUi(starting = true)
             scope.launch {
                 val page = from.page.value
                 val prep = page.prep
-                val result = startPractice(prep?.id, page.level, endOther)
+                val result = startPractice(prep?.id, page.level, endOther, at)
                 when (result) {
                     is AssistHub.Start.Started -> {
                         start = StartUi()
@@ -360,8 +379,18 @@ class AssistantHost internal constructor(
                             start = StartUi(problem = res.getString(R.string.v2_vm_sign_in_first))
                             return@launch
                         }
-                        val opening = prep?.build?.result?.opening?.takeIf { !page.kind.interview && it.isNotBlank() }
-                        val controller = PracticeController(context, api, result.assist, opening, PracticeController.preparedAnswers(prep))
+                        // The opening line only from the beginning (Practice this and Practice these again start at a question).
+                        val opening = prep?.build?.result?.opening?.takeIf { at == null && !page.kind.interview && it.isNotBlank() }
+                        val chosen = at?.questions?.takeIf { it.isNotEmpty() }?.let(PrepContext::practiceQuestions)
+                        val controller = PracticeController(
+                            context,
+                            api,
+                            result.assist,
+                            opening,
+                            chosen?.let { PracticeController.preparedAnswers(it) } ?: PracticeController.preparedAnswers(prep),
+                            languageHelp = AssistHub.practiceLanguageHelp(prep?.languageHelp),
+                            limit = chosen?.size
+                        )
                         this@AssistantHost.page = AssistantPage.PracticeOpen(controller, from, prep?.id)
                         controller.start()
                     }
@@ -372,7 +401,7 @@ class AssistantHost internal constructor(
         }
     }
 
-    private suspend fun startPractice(prepId: String?, level: PracticeLevel, endOther: Boolean): AssistHub.Start {
+    private suspend fun startPractice(prepId: String?, level: PracticeLevel, endOther: Boolean, from: PracticeFrom?): AssistHub.Start {
         val graph = graphOf(context) ?: return AssistHub.Start.Failed(Problems.SIGN_IN)
         val api = graph.api() ?: return AssistHub.Start.Failed(Problems.SIGN_IN)
         val settings = graph.settings.current()
@@ -384,7 +413,8 @@ class AssistantHost internal constructor(
             level.wire,
             uiLanguage,
             recordingNow = RecordingService.isRecording,
-            endOther = endOther
+            endOther = endOther,
+            from = from
         )
     }
 
@@ -413,16 +443,17 @@ class AssistantHost internal constructor(
         override fun urduFirst() = c.urduFirst()
         override fun inEnglish() = c.inEnglish()
         override fun hintMore() = c.hintMore()
+        override fun explain() = c.explain()
         override fun repeat() = c.repeat()
         override fun setSlower(on: Boolean) = c.setSlower(on)
         override fun end() = c.end()
 
-        override fun again() {
+        override fun again(questions: List<PracticeQuestion>?) {
             c.release()
             val from = open.from
             if (from != null) {
                 page = AssistantPage.PrepOpen(from)
-                practise(from, endOther = false)
+                practise(from, endOther = false, questions?.takeIf { it.isNotEmpty() }?.let { PracticeFrom(questions = it) })
             } else {
                 back()
             }
@@ -691,7 +722,9 @@ fun AssistantPageView(host: AssistantHost, page: AssistantPage, modifier: Modifi
                 connected = features != null,
                 slower = slower,
                 opening = page.controller.openingText,
-                canStartCall = page.from != null && page.from.page.value.kind != CallKind.Practice
+                canStartCall = page.from != null && page.from.page.value.kind != CallKind.Practice,
+                languageHelp = page.controller.languageHelp,
+                againQuestions = page.controller::againQuestions
             )
         }
     }

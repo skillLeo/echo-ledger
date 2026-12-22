@@ -320,4 +320,22 @@
         <item quantity="one">%1$d filler word, like \"um\". A short pause works better.</item>
         <item quantity="other">%1$d filler words, like \"um\". A short pause works better.</item>
     </plurals>
+    <string name="ca_pr_explain_urdu">Explain in Urdu</string>
+    <string name="ca_pr_explain_roman_urdu">Explain in Roman Urdu</string>
+    <string name="ca_pr_explain_arabic">Explain in Arabic</string>
+    <string name="ca_pr_explaining">Explaining…</string>
+    <string name="ca_pr_no_explanation">No explanation came for this one.</string>
+    <string name="ca_pr_hint_finding">Finding a hint…</string>
+    <string name="ca_pr_trouble_practice_budget">This month\'s Practice time is used up. It starts again next month.</string>
+    <string name="ca_cv_offer">Save this CV for next time?</string>
+    <string name="ca_not_now">Not now</string>
+    <string name="ca_every_call_title">On every call</string>
+    <string name="ca_every_call">Help on every call automatically</string>
+    <string name="ca_every_call_hint">Starts Call Assistant on every call that records by itself, with no prep. Each call uses your plan\'s Call Assistant minutes.</string>
+    <string name="ca_every_call_off">Call Assistant isn\'t helping on this call. The call is still recording.</string>
+    <string name="ca_every_call_minutes_used">This month\'s Call Assistant minutes are used up. They start again next month.</string>
+    <plurals name="ca_pr_again_these">
+        <item quantity="one">Practice this one again</item>
+        <item quantity="other">Practice these %1$d again</item>
+    </plurals>
 </resources>

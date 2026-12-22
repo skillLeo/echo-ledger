@@ -61,7 +61,12 @@ class AssistantScreenTest : ScreenTest() {
         override fun helpNow(endOther: Boolean) = Unit
         override fun howSeen(practice: Boolean) = Unit
         override fun retry() = Unit
+        override fun everyCall(on: Boolean) {
+            everyCall += on
+        }
     }
+
+    private val everyCall = mutableListOf<Boolean>()
 
     @Test
     fun theHubOffersThreeChoicesAndFreeOnlyOnTheFreePlan() {
@@ -148,6 +153,8 @@ class AssistantScreenTest : ScreenTest() {
         assertEquals(listOf("job:Senior designer"), boxActions.sent)
     }
 
+    private val pressed = mutableListOf<String>()
+
     private val practiceActions = object : PracticeActions {
         override fun next() = Unit
         override fun done() = Unit
@@ -155,10 +162,15 @@ class AssistantScreenTest : ScreenTest() {
         override fun urduFirst() = Unit
         override fun inEnglish() = Unit
         override fun hintMore() = Unit
+        override fun explain() {
+            pressed += "explain"
+        }
         override fun repeat() = Unit
         override fun setSlower(on: Boolean) = Unit
         override fun end() = Unit
-        override fun again() = Unit
+        override fun again(questions: List<com.echoledger.mobile.assist.PracticeQuestion>?) {
+            pressed += "again ${questions?.map { it.q }}"
+        }
         override fun startCall() = Unit
         override fun close() = Unit
     }
@@ -243,7 +255,7 @@ class AssistantScreenTest : ScreenTest() {
         val host = object : PrepHost {
             override fun back() = Unit
             override fun start(endOther: Boolean) = Unit
-            override fun practise() = Unit
+            override fun practise(question: Int?) = Unit
             override fun speak(key: String) = Unit
             override fun pickTime() = Unit
             override fun copyConsent() = Unit
@@ -256,5 +268,110 @@ class AssistantScreenTest : ScreenTest() {
         compose.onNodeWithTag(TELL_TAG).performScrollTo()
         compose.onNodeWithText("Press Get ready again.").assertExists()
         compose.onNodeWithText("Get ready again").assertExists()
+    }
+
+    @Test
+    fun explainInUrduShowsItsLineOrSaysWhyNotAndTheTimerIsNeverSaid() {
+        val question = PracticeEvent.Question("q-1", "o-1", 1, 5, "Tell me about yourself.")
+        var ui by mutableStateOf(
+            PracticeUi(phase = PracticePhase.Question, question = question, asked = 1, total = 5, listeningSinceMs = 0)
+        )
+        v2 { PracticeScreen(ui, practiceActions, now = { 61_000L }, languageHelp = "roman_urdu") }
+        compose.onNodeWithText("Explain in Roman Urdu").performClick()
+        assertEquals(listOf("explain"), pressed)
+        // The ticking time is drawn but never read out.
+        compose.onNodeWithText("1:01").assertDoesNotExist()
+
+        ui = ui.copy(explain = true)
+        compose.onNodeWithText("Explaining…").assertExists()
+        ui = ui.copy(suggestionId = "g-1", suggestion = "Say it.\nRoman Urdu: Woh poochh rahe hain")
+        compose.onNodeWithTag(EXPLANATION_TAG).assertExists()
+        compose.onNodeWithText("Woh poochh rahe hain").assertExists()
+        ui = ui.copy(suggestion = "Say it.", suggestionDone = true)
+        compose.onNodeWithText("No explanation came for this one.").assertExists()
+    }
+
+    @Test
+    fun theEndOffersThePractiseAgainQuestionsByTheirCountElsePracticeAgain() {
+        val two = listOf(PracticeRecord("q-1", "Why us?", true), PracticeRecord("q-2", "Your weakness?", false))
+        var ui by mutableStateOf(PracticeUi(phase = PracticePhase.Done, asked = 2, total = 2, log = two))
+        v2 {
+            PracticeScreen(
+                ui,
+                practiceActions,
+                now = { 0L },
+                againQuestions = { PracticeController.againQuestions(ui.again, emptyMap()) }
+            )
+        }
+        compose.onNodeWithText("Practice these 2 again").performClick()
+        ui = ui.copy(log = two.take(1))
+        compose.onNodeWithText("Practice this one again").performClick()
+        ui = ui.copy(log = emptyList())
+        compose.onNodeWithText("Practice again").performClick()
+        assertEquals(listOf("again [Why us?, Your weakness?]", "again [Why us?]", "again null"), pressed)
+    }
+
+    @Test
+    fun practiceThisStartsThePracticeAtThatQuestion() {
+        val context = app.applicationContext
+        val result = PrepResult(
+            summary = "A designer role.",
+            questions = listOf(
+                PrepResult.PreparedQuestion("Why Acme?", "Because of growth.", "role", false),
+                PrepResult.PreparedQuestion("", "x", "role", false),
+                PrepResult.PreparedQuestion("Your weakness?", "Patience.", "role", false)
+            )
+        )
+        val prep = Prep(
+            "p1",
+            meetingType = "interview",
+            items = listOf(PrepItem("i1", "job", "text", text = "Designer", position = 0)),
+            build = PrepBuild(status = "ready", tier = "standard", result = result)
+        )
+        val session = PrepSession(
+            CallKind.Interview,
+            prep,
+            FakeGetReady(),
+            scope,
+            context.resources,
+            AssistantPrefs(context.getSharedPreferences("assistant-screen-test", 0)),
+            VoiceNote(File(context.cacheDir, "screen-notes"), FakeRecorder()),
+            null,
+            tiersOn = false
+        )
+        val practised = mutableListOf<Int?>()
+        val host = object : PrepHost {
+            override fun back() = Unit
+            override fun start(endOther: Boolean) = Unit
+            override fun practise(question: Int?) {
+                practised += question
+            }
+            override fun speak(key: String) = Unit
+            override fun pickTime() = Unit
+            override fun copyConsent() = Unit
+            override fun replace() = Unit
+        }
+        v2 {
+            val page by session.page.collectAsState()
+            PrepScreen(page, session, boxActions, host)
+        }
+        compose.onNodeWithText("Your weakness?").performScrollTo().performClick()
+        compose.onNodeWithTag("$PRACTICE_THIS_TAG-1").performScrollTo().performClick()
+        assertEquals("its place among the questions with words", listOf<Int?>(1), practised)
+    }
+
+    @Test
+    fun onEveryCallIsASwitchThatSaysWhatItDoes() {
+        var ui by mutableStateOf(HubUi(everyCall = null))
+        v2 { AssistantHub(ui, hubActions) }
+        compose.onNodeWithTag(EVERY_CALL_TAG).assertDoesNotExist()
+        ui = ui.copy(everyCall = false)
+        compose.onNodeWithText("On every call").assertExists()
+        compose.onNodeWithText(
+            "Starts Call Assistant on every call that records by itself, with no prep. Each call uses your plan's Call Assistant minutes.",
+            substring = true
+        ).assertExists()
+        compose.onNodeWithTag(EVERY_CALL_TAG).performClick()
+        assertEquals(listOf(true), everyCall)
     }
 }

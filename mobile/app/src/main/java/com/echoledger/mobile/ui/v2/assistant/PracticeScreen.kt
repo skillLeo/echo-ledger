@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -56,12 +57,15 @@ interface PracticeActions {
     fun urduFirst()
     fun inEnglish()
     fun hintMore()
+
+    /** Explain in Urdu (or Roman Urdu, or Arabic): the line that explains the question. */
+    fun explain()
     fun repeat()
     fun setSlower(on: Boolean)
     fun end()
 
-    /** Practice again: a new practice on the same prep. */
-    fun again()
+    /** Practice again: a new practice on the same prep; [questions]: these only (Practice these again). */
+    fun again(questions: List<com.echoledger.mobile.assist.PracticeQuestion>? = null)
 
     /** Start the call: back to the prep, ready for its call. */
     fun startCall()
@@ -88,6 +92,10 @@ fun PracticeScreen(
     opening: String? = null,
     /** Start the call is offered at the end (a prep to start). */
     canStartCall: Boolean = false,
+    /** The practice's language help, for Explain in Urdu's name (`urdu`, `roman_urdu`, `arabic`). */
+    languageHelp: String = "urdu",
+    /** The end's questions to practise again, as asked again. */
+    againQuestions: () -> List<com.echoledger.mobile.assist.PracticeQuestion> = { emptyList() },
     now: () -> Long = android.os.SystemClock::elapsedRealtime
 ) {
     val c = EchoV2.colors
@@ -117,8 +125,8 @@ fun PracticeScreen(
             when (ui.phase) {
                 PracticePhase.Starting -> Starting(ui, connected)
                 PracticePhase.Opening -> OpeningStep(opening.orEmpty())
-                PracticePhase.Question, PracticePhase.Feedback -> Asked(ui, actions, slower, now)
-                PracticePhase.Done -> Done(ui, actions, canStartCall)
+                PracticePhase.Question, PracticePhase.Feedback -> Asked(ui, actions, slower, now, languageHelp)
+                PracticePhase.Done -> Done(ui, actions, canStartCall, againQuestions)
             }
         }
         if (ui.phase != PracticePhase.Done) Bar(ui, actions)
@@ -153,7 +161,7 @@ private fun OpeningStep(opening: String) {
 
 /** A question, what was heard, the hint, the Urdu step and the feedback. */
 @Composable
-private fun Asked(ui: PracticeUi, actions: PracticeActions, slower: Boolean, now: () -> Long) {
+private fun Asked(ui: PracticeUi, actions: PracticeActions, slower: Boolean, now: () -> Long, languageHelp: String) {
     val c = EchoV2.colors
     val q = ui.question ?: return
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
@@ -172,7 +180,7 @@ private fun Asked(ui: PracticeUi, actions: PracticeActions, slower: Boolean, now
             color = c.textPrimary,
             modifier = Modifier.semantics { if (!ui.readAloud) liveRegion = LiveRegionMode.Polite }
         )
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
             EchoButton(
                 stringResource(R.string.ca_pr_repeat),
                 actions::repeat,
@@ -180,15 +188,23 @@ private fun Asked(ui: PracticeUi, actions: PracticeActions, slower: Boolean, now
                 icon = AssistantIcons.Repeat,
                 enabled = !ui.reading
             )
-            EchoSegmented(
-                listOf(stringResource(R.string.ca_pr_normal), stringResource(R.string.ca_pr_slower)),
-                if (slower) 1 else 0,
-                { actions.setSlower(it == 1) },
-                Modifier.weight(1f),
-                label = stringResource(R.string.ca_pr_speed)
+            EchoButton(
+                stringResource(explainWords(languageHelp)),
+                actions::explain,
+                Modifier.testTag(EXPLAIN_TAG),
+                kind = EchoButtonKind.Quiet,
+                icon = com.echoledger.mobile.ui.v2.components.EchoIcons.Translate
             )
         }
+        EchoSegmented(
+            listOf(stringResource(R.string.ca_pr_normal), stringResource(R.string.ca_pr_slower)),
+            if (slower) 1 else 0,
+            { actions.setSlower(it == 1) },
+            Modifier.fillMaxWidth(),
+            label = stringResource(R.string.ca_pr_speed)
+        )
     }
+    if (ui.explain) Explanation(ui)
     if (ui.phase == PracticePhase.Question) Listening(ui, now)
     Heard(ui)
     Lines(ui)
@@ -235,8 +251,9 @@ private fun Listening(ui: PracticeUi, now: () -> Long) {
             color = c.textPrimary,
             modifier = Modifier.weight(1f).semantics { if (!ui.reading) liveRegion = LiveRegionMode.Polite }
         )
+        // The ticking time is out of what a screen reader says, so the line is said once, never each second.
         if (!ui.reading && !ui.starting && ui.listeningSinceMs != null) {
-            Text(PrepRules.clock(seconds), style = EchoV2.type.meta, color = c.textSecondary)
+            Text(PrepRules.clock(seconds), style = EchoV2.type.meta, color = c.textSecondary, modifier = Modifier.clearAndSetSemantics { })
         }
     }
     if (ui.pauseTip) {
@@ -274,8 +291,16 @@ private fun Lines(ui: PracticeUi) {
     ui.trouble?.let { trouble ->
         val line = when (trouble) {
             PracticeMic.Trouble.Budget -> R.string.ca_pr_trouble_budget
+
+            PracticeMic.Trouble.PracticeBudget -> R.string.ca_pr_trouble_practice_budget
+
+            // The practice ended with it: nothing is said.
+            PracticeMic.Trouble.Ended -> return
+
             PracticeMic.Trouble.NotSetUp -> R.string.ca_pr_trouble_setup
+
             PracticeMic.Trouble.Unavailable -> R.string.ca_pr_trouble_off
+
             PracticeMic.Trouble.NoMicrophone -> R.string.ca_pr_no_mic
         }
         Problem(stringResource(line), Modifier.testTag(TROUBLE_TAG))
@@ -320,8 +345,14 @@ private fun UrduStep(ui: PracticeUi, actions: PracticeActions) {
 private fun Hint(ui: PracticeUi, actions: PracticeActions) {
     val c = EchoV2.colors
     val source = ui.hintSource
-    if (source.isBlank() && ui.hintStep == 0) return
-    if (ui.hintStep >= 1) {
+    if (ui.findingHint) {
+        Text(
+            stringResource(R.string.ca_pr_hint_finding),
+            style = EchoV2.type.meta,
+            color = c.textSecondary,
+            modifier = Modifier.testTag(HINT_TAG).semantics { liveRegion = LiveRegionMode.Polite }
+        )
+    } else if (ui.hintStep >= 1 && source.isNotBlank()) {
         Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8), modifier = Modifier.testTag(HINT_TAG)) {
             Text(stringResource(R.string.ca_pr_hint_words), style = EchoV2.type.captionStrong, color = c.textSecondary)
             FlowRow(
@@ -350,6 +381,37 @@ private fun Hint(ui: PracticeUi, actions: PracticeActions) {
             modifier = Modifier.testTag(HINT_BUTTON_TAG)
         )
     }
+}
+
+/** Explain in Urdu's line (its own direction: Urdu and Arabic right to left, Roman Urdu left to right), or why not yet. */
+@Composable
+private fun Explanation(ui: PracticeUi) {
+    val c = EchoV2.colors
+    val line = ui.explanation
+    when {
+        line != null -> EchoCard(Modifier.testTag(EXPLANATION_TAG)) { Words(line.text, EchoV2.type.body) }
+
+        ui.suggestionDone -> Text(
+            stringResource(R.string.ca_pr_no_explanation),
+            style = EchoV2.type.meta,
+            color = c.textSecondary,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+        )
+
+        else -> Text(
+            stringResource(R.string.ca_pr_explaining),
+            style = EchoV2.type.meta,
+            color = c.textSecondary,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+        )
+    }
+}
+
+/** Explain in Urdu's name by the practice's language help: Urdu unless it is Roman Urdu or Arabic. */
+internal fun explainWords(languageHelp: String): Int = when (languageHelp) {
+    "roman_urdu" -> R.string.ca_pr_explain_roman_urdu
+    "arabic" -> R.string.ca_pr_explain_arabic
+    else -> R.string.ca_pr_explain_urdu
 }
 
 /** Gentle feedback: Good, Try, the pace, the fillers when many, one English fix; a better answer a tap away. */
@@ -403,9 +465,17 @@ private fun Feedback(f: com.echoledger.mobile.assist.PracticeEvent.Feedback, ui:
     }
 }
 
-/** Practice done: the questions asked, what went well, two to practise again; Practice again, Start the call, Done. */
+/**
+ * Practice done: the questions asked, what went well, two to practise again; Practice these again (else Practice
+ * again), Start the call, Done.
+ */
 @Composable
-private fun Done(ui: PracticeUi, actions: PracticeActions, canStartCall: Boolean) {
+private fun Done(
+    ui: PracticeUi,
+    actions: PracticeActions,
+    canStartCall: Boolean,
+    againQuestions: () -> List<com.echoledger.mobile.assist.PracticeQuestion>
+) {
     val c = EchoV2.colors
     Column(Modifier.testTag(DONE_TAG), verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s16)) {
         Text(
@@ -429,13 +499,23 @@ private fun Done(ui: PracticeUi, actions: PracticeActions, canStartCall: Boolean
                 ui.wentWell.take(3).forEach { Text(it, style = EchoV2.type.content(it, EchoV2.type.body), color = c.textPrimary) }
             }
         }
-        if (ui.again.isNotEmpty()) {
+        val again = ui.again
+        if (again.isNotEmpty()) {
             EchoCard {
                 Text(stringResource(R.string.ca_pr_practise_these), style = EchoV2.type.captionStrong, color = c.textSecondary)
-                ui.again.take(2).forEach { Text(it, style = EchoV2.type.content(it, EchoV2.type.body), color = c.textPrimary) }
+                again.forEach { Words(it.text, EchoV2.type.body) }
             }
+            EchoButton(
+                pluralStringResource(R.plurals.ca_pr_again_these, again.size, again.size),
+                { actions.again(againQuestions()) },
+                Modifier.fillMaxWidth().testTag(AGAIN_TAG),
+                icon = AssistantIcons.Practice
+            )
+        } else {
+            EchoButton(stringResource(R.string.ca_pr_again), {
+                actions.again(null)
+            }, Modifier.fillMaxWidth().testTag(AGAIN_TAG), icon = AssistantIcons.Practice)
         }
-        EchoButton(stringResource(R.string.ca_pr_again), actions::again, Modifier.fillMaxWidth(), icon = AssistantIcons.Practice)
         if (canStartCall) {
             EchoButton(
                 stringResource(R.string.ca_start_call),
@@ -509,3 +589,6 @@ const val BAR_TAG = "practice-bar"
 const val RETRY_TAG = "practice-retry"
 const val DONE_ANSWERING_TAG = "practice-done-answering"
 const val NEXT_TAG = "practice-next"
+const val EXPLAIN_TAG = "practice-explain"
+const val EXPLANATION_TAG = "practice-explanation"
+const val AGAIN_TAG = "practice-again"

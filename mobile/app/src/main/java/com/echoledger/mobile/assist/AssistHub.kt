@@ -37,8 +37,8 @@ object AssistHub {
         /** A session runs already (`409 session_active`), here or on another device. */
         data object Busy : Start
 
-        /** Refused for this person (plan, budget, consent): the server's words. */
-        data class Refused(val words: String) : Start
+        /** Refused for this person (plan, budget, consent): the server's words, and its code (`budget_exhausted`…). */
+        data class Refused(val words: String, val code: String? = null) : Start
 
         /** Offline, the server, the certificate: words for people. */
         data class Failed(val words: String) : Start
@@ -181,7 +181,8 @@ object AssistHub {
     /**
      * Starts a practice (V23-24): no recording and no call's stream; the person's microphone alone. Refused while a
      * recording runs ([PRACTICE_DURING_RECORDING]). [prepId]: the prep whose questions are practised (none: general questions);
-     * [level] `gentle` | `real` | `tough`; [uiLanguage] the feedback's own words (`en` | `ur`).
+     * [level] `gentle` | `real` | `tough`; [uiLanguage] the feedback's own words (`en` | `ur`); [from]: where it starts
+     * (Practice this's question, or Practice these again's chosen questions).
      */
     suspend fun startPractice(
         api: ApiClient,
@@ -191,11 +192,13 @@ object AssistHub {
         level: String,
         uiLanguage: String,
         recordingNow: Boolean,
-        endOther: Boolean = false
+        endOther: Boolean = false,
+        from: PracticeFrom? = null
     ): Start {
         current.value?.let { return if (it.practice) Start.Started(it) else Start.Busy }
         if (recordingNow || recording.value != null) return Start.Refused(PRACTICE_DURING_RECORDING)
-        val context = prepId?.let { readPrep(api, it) }
+        val chosen = from?.questions?.takeIf { it.isNotEmpty() }
+        val context = prepId?.let { readPrep(api, it, from) } ?: chosen?.let { PrepContext.chosen(it) }
         return open(api, relayPins, scope, prepId, null, null, practice = true, endOther = endOther) { server, grant, id, seconds ->
             PhoneAssist(
                 id,
@@ -223,14 +226,14 @@ object AssistHub {
     fun practiceLanguageHelp(prepHelp: String?): String = prepHelp?.takeIf { it.isNotBlank() && it != "off" } ?: "urdu"
 
     /** A prep as the relay reads it, with its project's memory (waited for at most 3 s); null when it can't be read. */
-    private suspend fun readPrep(api: ApiClient, id: String): PrepContext? {
+    private suspend fun readPrep(api: ApiClient, id: String, from: PracticeFrom? = null): PrepContext? {
         val prep = runCatching { Prep.of(api.assistPrep(id)) }.getOrNull() ?: return null
         val memory = PrepContext.readsProject(prep)?.let { project ->
             withTimeoutOrNull(PrepContext.PROJECT_READ_WAIT_MS) {
                 runCatching { PrepContext.memory(api.workspaceJson(project)) }.getOrNull()
             }
         }
-        return PrepContext.of(prep, memory)
+        return PrepContext.of(prep, memory, from)
     }
 
     /** The server's session and the transport it chose; [build] makes the phone's side of it. */
@@ -265,7 +268,7 @@ object AssistHub {
                 // An older server without the route, or Live Assist not configured there.
                 e.status == 404 || e.code == "provider_not_configured" -> return Start.NotSetUp
 
-                e.status in 400..499 -> return Start.Refused(Problems.text(e, NOT_STARTED))
+                e.status in 400..499 -> return Start.Refused(Problems.text(e, NOT_STARTED), e.code)
 
                 else -> return Start.Failed(Problems.text(e, NOT_STARTED))
             }

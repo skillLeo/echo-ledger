@@ -64,10 +64,10 @@ object ShareIntake {
 
     data class SharedFile(val uri: Uri, val mime: String)
 
-    /** A type a box takes: PDF, Word, text, Markdown, or a photo (the server reads JPEG, PNG and WebP). */
+    /** A type a box takes: PDF, Word, text, Markdown, or a photo the server reads (JPEG, PNG or WebP). */
     fun accepted(mime: String?): Boolean {
         val m = mime?.let(ShareIntentParser::bareType) ?: return false
-        return m in Attachments.TYPES || m.startsWith("image/")
+        return m in Attachments.TYPES || m == "image/jpg"
     }
 
     /** [parse] with this app's own package and providers. */
