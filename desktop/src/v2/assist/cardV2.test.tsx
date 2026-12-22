@@ -375,7 +375,7 @@ describe("the plan's line for Go deeper (V23-21)", () => {
     const plans = tierPlans(PLANS);
     expect(plans).toEqual({ standard: "Pro", best: "Business" });
     expect(planLineWords({ code: "tier_locked", tier: "best" }, plans).text).toBe("Go deeper uses the Best model, which comes with Business.");
-    expect(planLineWords({ code: "deeper_used_up", tier: "standard" }, plans)).toEqual({ text: "This month's Go deeper is used up. Fast answers continue.", keepFast: false });
+    expect(planLineWords({ code: "deeper_used_up", tier: "standard" }, plans)).toEqual({ text: "Go deeper is used up for now. Fast answers continue.", keepFast: false });
     // No plan on offer is known: the line still says what isn't in the plan.
     expect(planLineWords({ code: "tier_locked", tier: "standard" }, {}).text).toBe("Go deeper isn't in your plan.");
     expect(planLineWords({ code: "tier_locked", tier: "best" }, {}).text).toBe("The Best model isn't in your plan.");
@@ -386,7 +386,7 @@ describe("the plan's line for Go deeper (V23-21)", () => {
     expect(play([...FREE, HINT, { ...STARTED, session_id: "as-2" } as AssistMessage]).planLine, "a new session starts without it").toBeNull();
     // Every line has its Urdu.
     for (const words of ["Go deeper uses the Standard model, which comes with :plan.", "Go deeper uses the Best model, which comes with :plan.", "Go deeper isn't in your plan.",
-      "The Best model isn't in your plan.", "This month's Go deeper is used up. Fast answers continue.", "Keep fast answers", "See plans"]) {
+      "The Best model isn't in your plan.", "Go deeper is used up for now. Fast answers continue.", "Keep fast answers", "See plans"]) {
       expect(catalogue[words], words).toBeTruthy();
       expect(catalogue[words].replace(":plan", "")).not.toMatch(/[A-Za-z]/);
     }

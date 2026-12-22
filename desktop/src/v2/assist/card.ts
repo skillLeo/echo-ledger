@@ -167,12 +167,12 @@ export const EMPTY_CARD: CardState = {
 
 /**
  * The plan's line in words (pure), in the window's language, or in `lang`: Go deeper's tier and the plan it comes with
- * (the CA-A10 names), or that this month's Go deeper is used up. `keepFast`: the line also offers Keep fast answers,
+ * (the CA-A10 names), or that Go deeper is used up for now. `keepFast`: the line also offers Keep fast answers,
  * which puts it away (7.8); every line offers See plans.
  */
 export function planLineWords(line: Pick<PlanLine, "code" | "tier">, plans: TierPlans, lang?: Lang): { text: string; keepFast: boolean } {
   const { t } = wordsIn(lang);
-  if (line.code === "deeper_used_up") return { text: t("This month's Go deeper is used up. Fast answers continue."), keepFast: false };
+  if (line.code === "deeper_used_up") return { text: t("Go deeper is used up for now. Fast answers continue."), keepFast: false };
   const plan = plans[line.tier];
   if (line.tier === "best") {
     return { text: plan ? t("Go deeper uses the Best model, which comes with :plan.", { plan }) : t("The Best model isn't in your plan."), keepFast: true };
