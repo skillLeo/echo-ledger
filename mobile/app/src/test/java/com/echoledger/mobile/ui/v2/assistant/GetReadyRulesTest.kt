@@ -74,6 +74,28 @@ class GetReadyRulesTest {
     }
 
     @Test
+    fun `the plan's Call Assistant minutes on calls, none, some left, used up, or no limit`() {
+        fun live(body: String) = AssistantPlan.of(json("""{"limits":{"assist_seconds":$body}}"""))
+        val none = live("""{"limit":0,"used":0}""")
+        assertEquals(false, none.liveInPlan)
+        assertFalse(none.liveLeft)
+        val some = live("""{"limit":900,"used":180}""")
+        assertEquals(true, some.liveInPlan)
+        assertEquals(720L, some.liveSecondsLeft)
+        assertTrue(some.liveLeft)
+        val used = live("""{"limit":900,"used":900}""")
+        assertEquals(0L, used.liveSecondsLeft)
+        assertFalse("used up: still in the plan, none left", used.liveLeft)
+        val unlimited = live("""{"limit":null,"used":4000}""")
+        assertEquals(true, unlimited.liveInPlan)
+        assertNull(unlimited.liveSecondsLeft)
+        assertTrue(unlimited.liveLeft)
+        val unsaid = AssistantPlan.of(json("""{"limits":{}}"""))
+        assertNull("an older server: not said", unsaid.liveInPlan)
+        assertFalse(unsaid.liveLeft)
+    }
+
+    @Test
     fun `the boxes, and each kind's meeting type`() {
         assertEquals(listOf("job", "cv"), PrepRules.boxesOf(CallKind.Interview).map { it.section })
         assertEquals(listOf("client_asked", "my_work"), PrepRules.boxesOf(CallKind.Client).map { it.section })

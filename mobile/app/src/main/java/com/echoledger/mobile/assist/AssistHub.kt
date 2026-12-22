@@ -5,6 +5,7 @@ import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.net.ApiException
 import com.echoledger.mobile.ui.v2.assist.MeetingType
 import com.echoledger.mobile.ui.v2.assistant.Prep
+import com.echoledger.mobile.ui.v2.assistant.PrepRules
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -97,6 +98,18 @@ object AssistHub {
     }
 
     /**
+     * The arms read again from the server's preps when none covers now. They live only while the app runs, so a start
+     * with no prep of its own (Help on every call, Live › Call Assistant, Get help on this call, the hub's) reads them
+     * first after a restart: at most [ARMS_READ_WAIT_MS], and a list that can't be read changes nothing. Nothing is read
+     * while a session runs or nothing records (that start asks the server for nothing either).
+     */
+    suspend fun rearmFromServer(api: ApiClient) {
+        if (current.value != null || recording.value == null || armedNow() != null) return
+        val preps = withTimeoutOrNull(ARMS_READ_WAIT_MS) { runCatching { Prep.listFrom(api.assistPreps(null)) }.getOrNull() } ?: return
+        rearm(preps.mapNotNull(PrepRules::armWindow))
+    }
+
+    /**
      * The recording's server session is known (captions started), or the recording ended (null; the session ends too). A
      * practice ends when a recording starts: it hears the microphone alone, never the call's two-sided stream.
      */
@@ -141,8 +154,12 @@ object AssistHub {
         remembered: AssistChoice = AssistChoice(),
         /** Keeps a style or thinking level picked on the card for the next call. */
         onChosen: (AssistChoice) -> Unit = {},
-        /** Card v2 (`ca_card_v2`) tints key words: the session asks a relay that marks them for the marks. */
-        markKeyWords: Boolean = false,
+        /**
+         * The session is for card v2 (`ca_card_v2`), whichever start made it (the person's, Live Assist's, or On every
+         * call): it asks a relay that marks key words for the marks, and says the card shows the relay's `upgrade_hint`
+         * itself (1.10.1), so on Free its Go deeper stays and brings the plan's line.
+         */
+        cardV2: Boolean = false,
         /**
          * Card v2 (V23-10): a start without a prep asks on the card what kind of call it is, beginning with the one last
          * picked there ([startType], sent at once).
@@ -177,7 +194,8 @@ object AssistHub {
                 prepHintLevel = prepHintLevel ?: context?.hintLevel,
                 remembered = remembered,
                 onChosen = onChosen,
-                markKeyWords = markKeyWords,
+                markKeyWords = cardV2,
+                showsUpgradeHint = cardV2,
                 prep = context,
                 // Card v2: a start with no prep and no kind asks on the card what kind of call it is.
                 oneClick = askType && usePrep == null && meetingType == null,
@@ -310,6 +328,9 @@ object AssistHub {
     fun end() {
         current.value?.end()
     }
+
+    /** How long a start waits for the server's preps when it reads the arms again ([rearmFromServer]). */
+    const val ARMS_READ_WAIT_MS = 3_000L
 
     /** Tests: forgets the session, the recording and the armed prep. */
     internal fun reset() {

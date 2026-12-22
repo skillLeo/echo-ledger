@@ -95,14 +95,15 @@ pub fn feature_text_with(feature: Option<&str>, lowest_plan: Option<&str>) -> St
     }
 }
 
-/// Live Assist in the plan that has it, as said when a start is refused for the plan (`403 feature_not_in_plan`).
-pub const ASSIST_IN_PLAN: &str = "Live Assist is in the :plan plan. Open Settings → Account → Plan & usage to ask for it.";
+/// Live Assist in the plan that has it, as said when a start is refused for the plan (`403 feature_not_in_plan`). These
+/// four are written with the new name and said through `words::named`.
+pub const ASSIST_IN_PLAN: &str = "Call Assistant is in the :plan plan. Open Settings → Account → Plan & usage to ask for it.";
 /// A Live Assist mode (Deep, Max) in the plan that has it.
-pub const ASSIST_MODE_IN_PLAN: &str = "This Live Assist mode is in the :plan plan. Open Settings → Account → Plan & usage to ask for it.";
+pub const ASSIST_MODE_IN_PLAN: &str = "This Call Assistant mode is in the :plan plan. Open Settings → Account → Plan & usage to ask for it.";
 /// No plan on offer has it (or its name could not be read): the workspace owner decides.
-pub const ASSIST_NOT_IN_PLAN: &str = "Live Assist is not in your workspace's plan. The workspace owner can change the plan in the console.";
+pub const ASSIST_NOT_IN_PLAN: &str = "Call Assistant is not in your workspace's plan. The workspace owner can change the plan in the console.";
 /// The same for a Live Assist mode.
-pub const ASSIST_MODE_NOT_IN_PLAN: &str = "This Live Assist mode is not in your workspace's plan. The workspace owner can change the plan in the console.";
+pub const ASSIST_MODE_NOT_IN_PLAN: &str = "This Call Assistant mode is not in your workspace's plan. The workspace owner can change the plan in the console.";
 
 /// What the app says when Live Assist is refused for the plan (pure), in `words`: `feature` as the answer names it
 /// (`live_assist`, or `assist_mode` for a mode the plan leaves out) and the display name of the plan that has it, as
@@ -110,8 +111,8 @@ pub const ASSIST_MODE_NOT_IN_PLAN: &str = "This Live Assist mode is not in your 
 pub fn assist_refusal_in(words: &crate::words::Words, feature: Option<&str>, plan: Option<&str>) -> String {
     let mode = feature == Some("assist_mode");
     match plan.map(str::trim).filter(|p| !p.is_empty() && p.chars().count() <= 32) {
-        Some(plan) => crate::words::tr_with_in(words, if mode { ASSIST_MODE_IN_PLAN } else { ASSIST_IN_PLAN }, &[("plan", plan)]),
-        None => crate::words::tr_in(words, if mode { ASSIST_MODE_NOT_IN_PLAN } else { ASSIST_NOT_IN_PLAN }),
+        Some(plan) => crate::words::tr_with_in(words, &crate::words::named(if mode { ASSIST_MODE_IN_PLAN } else { ASSIST_IN_PLAN }), &[("plan", plan)]),
+        None => crate::words::tr_in(words, &crate::words::named(if mode { ASSIST_MODE_NOT_IN_PLAN } else { ASSIST_NOT_IN_PLAN })),
     }
 }
 
@@ -252,23 +253,26 @@ mod tests {
         assert_eq!(offered_name(&plans, Some("team")), None);
         assert_eq!(offered_name(&plans, Some("unnamed")), None);
         assert_eq!(offered_name(&plans, None), None);
-        assert_eq!(assist_refusal_in(&english, Some("live_assist"), None), ASSIST_NOT_IN_PLAN);
-        assert_eq!(assist_refusal_in(&english, Some("assist_mode"), None), ASSIST_MODE_NOT_IN_PLAN);
+        assert_eq!(assist_refusal_in(&english, Some("live_assist"), None), "Live Assist is not in your workspace's plan. The workspace owner can change the plan in the console.");
+        assert_eq!(assist_refusal_in(&english, Some("assist_mode"), None), "This Live Assist mode is not in your workspace's plan. The workspace owner can change the plan in the console.");
     }
 
     #[test]
     fn a_live_assist_refusal_is_said_in_urdu_in_an_urdu_window() {
         let catalogue: std::collections::HashMap<String, String> = serde_json::from_str(include_str!("../../src/i18n/ur.json")).unwrap();
-        let lines = [ASSIST_IN_PLAN, ASSIST_MODE_IN_PLAN, ASSIST_NOT_IN_PLAN, ASSIST_MODE_NOT_IN_PLAN];
-        for line in lines {
-            assert!(crate::words::known().iter().any(|k| k == line), "in src/i18n/coreWords.json: {line}");
+        // Each in both names (ca_names on and off).
+        let lines: Vec<String> = [ASSIST_IN_PLAN, ASSIST_MODE_IN_PLAN, ASSIST_NOT_IN_PLAN, ASSIST_MODE_NOT_IN_PLAN].into_iter().flat_map(|l| [l.to_string(), crate::assist::stop::named(l, false)]).collect();
+        for line in &lines {
+            assert!(crate::words::known().contains(line), "in src/i18n/coreWords.json: {line}");
             assert!(catalogue.get(line).is_some_and(|ur| ur.chars().any(|c| ('\u{0600}'..='\u{06FF}').contains(&c))), "Urdu for {line}");
         }
-        let ur = crate::words::accept("ur", lines.iter().map(|l| (l.to_string(), catalogue[*l].clone())).collect());
+        let ur = crate::words::accept("ur", lines.iter().map(|l| (l.clone(), catalogue[l].clone())).collect());
         let said = assist_refusal_in(&ur, Some("live_assist"), Some("Pro"));
-        assert_eq!(said, catalogue[ASSIST_IN_PLAN].replace(":plan", "\u{2068}Pro\u{2069}"), "the plan's name kept as it is, isolated");
+        let old = |line: &str| catalogue[&crate::assist::stop::named(line, false)].clone();
+        assert_eq!(said, old(ASSIST_IN_PLAN).replace(":plan", "\u{2068}Pro\u{2069}"), "the plan's name kept as it is, isolated");
         assert!(!said.replace("Pro", "").chars().any(|c| c.is_ascii_alphabetic()), "no other Latin word: {said}");
         let generic = assist_refusal_in(&ur, Some("assist_mode"), None);
-        assert_eq!(generic, catalogue[ASSIST_MODE_NOT_IN_PLAN]);
+        assert_eq!(generic, old(ASSIST_MODE_NOT_IN_PLAN));
+        assert_eq!(crate::words::tr_in(&ur, ASSIST_MODE_NOT_IN_PLAN), old(ASSIST_MODE_NOT_IN_PLAN).replace("لائیو اسسٹ", "کال اسسٹنٹ"), "with ca_names");
     }
 }

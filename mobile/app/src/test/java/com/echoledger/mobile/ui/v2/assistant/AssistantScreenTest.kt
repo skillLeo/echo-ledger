@@ -8,7 +8,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -281,6 +284,9 @@ class AssistantScreenTest : ScreenTest() {
         assertEquals(listOf("explain"), pressed)
         // The ticking time is drawn but never read out.
         compose.onNodeWithText("1:01").assertDoesNotExist()
+        compose.onNodeWithTag(PRACTICE_TIMER_TAG).assertIsDisplayed()
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Text))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
 
         ui = ui.copy(explain = true)
         compose.onNodeWithText("Explaining…").assertExists()
@@ -373,5 +379,11 @@ class AssistantScreenTest : ScreenTest() {
         ).assertExists()
         compose.onNodeWithTag(EVERY_CALL_TAG).performClick()
         assertEquals(listOf(true), everyCall)
+        // A plan with no Call Assistant minutes on calls: it could never start, so it isn't offered.
+        ui = ui.copy(liveInPlan = false)
+        compose.onNodeWithTag(EVERY_CALL_TAG).assertDoesNotExist()
+        compose.onNodeWithText("On every call").assertDoesNotExist()
+        ui = ui.copy(liveInPlan = true)
+        compose.onNodeWithTag(EVERY_CALL_TAG).assertExists()
     }
 }

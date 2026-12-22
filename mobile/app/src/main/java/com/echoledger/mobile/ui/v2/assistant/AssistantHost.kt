@@ -41,7 +41,6 @@ import com.echoledger.mobile.recording.RecordingService
 import com.echoledger.mobile.ui.v2.live.LiveEntry
 import com.echoledger.mobile.ui.v2.shell.UiFlags
 import java.io.File
-import java.time.Instant
 import java.util.Calendar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,8 +51,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
 
 /** What the Assistant page shows over the tab: a prep, or a practice. */
 sealed interface AssistantPage {
@@ -133,7 +130,9 @@ class AssistantHost internal constructor(
         scope.launch {
             runCatching { data.plan() }.getOrNull()?.let { p ->
                 plan = p
-                hub = hub.copy(free = p.planKey == "free")
+                hub = hub.copy(free = p.planKey == "free", liveInPlan = p.liveInPlan)
+                // Minutes left (time added, or another plan): Help on every call tries again this month.
+                if (p.liveLeft) com.echoledger.mobile.assist.EveryCall.Budget.of(context).minutesLeft()
                 (page as? AssistantPage.PrepOpen)?.session?.planCame(p)
             }
         }
@@ -167,7 +166,10 @@ class AssistantHost internal constructor(
         }
     }
 
-    /** Coming up's Start: on the call recording now, else the prep waits for the next call on this phone. */
+    /**
+     * Coming up's Start (only on a prep that waits for its call): on the call recording now, else it waits for the next
+     * call on this phone again, from its own window; nothing changes on the server.
+     */
     override fun start(prep: Prep) {
         if (hub.starting != null) return
         hub = hub.copy(starting = prep.id, problem = null)
@@ -178,15 +180,14 @@ class AssistantHost internal constructor(
                     started(result, onHub = true)
                 } else {
                     val now = System.currentTimeMillis()
-                    data.patch(
-                        prep.id,
-                        buildJsonObject {
-                            put("scheduled_at", JsonPrimitive(Instant.ofEpochMilli(now).toString()))
-                            put("status", JsonPrimitive("scheduled"))
-                        }
-                    )
-                    val until = runCatching { data.arm(prep.id) }.getOrNull() ?: (now + PrepSession.ARM_WAIT_MS)
-                    AssistHub.arm(prep.id, now, until)
+                    val window = PrepRules.armWindow(prep)?.takeIf { it.untilMs > now }
+                    if (window != null) {
+                        AssistHub.arm(window.prepId, window.fromMs, window.untilMs)
+                    } else {
+                        // Its wait is over: armed again on the server, from now.
+                        val until = runCatching { data.arm(prep.id) }.getOrNull() ?: (now + PrepSession.ARM_WAIT_MS)
+                        AssistHub.arm(prep.id, now, until)
+                    }
                     refresh()
                 }
             } catch (e: Exception) {
@@ -326,6 +327,8 @@ class AssistantHost internal constructor(
         val graph = graphOf(context) ?: return AssistHub.Start.Failed(Problems.SIGN_IN)
         val api = graph.api() ?: return AssistHub.Start.Failed(Problems.SIGN_IN)
         val settings = graph.settings.current()
+        // With no prep of its own, the one armed for this call is used: after a restart its arm is read again first.
+        if (prepId == null) AssistHub.rearmFromServer(api)
         return AssistHub.start(
             api,
             settings.relayPins,
@@ -334,7 +337,7 @@ class AssistantHost internal constructor(
             mode = mode,
             endOther = endOther,
             remembered = AssistChoice.of(settings.assistHintLevel, settings.assistThinking),
-            markKeyWords = settings.uiFlags[UiFlags.CARD_V2] == true,
+            cardV2 = settings.uiFlags[UiFlags.CARD_V2] == true,
             onChosen = { choice ->
                 graph.scope.launch {
                     graph.settings.update { it.copy(assistHintLevel = choice.hintLevel?.wire, assistThinking = choice.thinking?.wire) }

@@ -190,7 +190,7 @@ private fun CardV2Body(
     val s = state.shown
     val writing = s?.status == SuggestionStatus.Streaming
     val hasAnswer = s != null && s.text.isNotBlank() && !writing && state.rewriteOpen(pendingAt)
-    val chips = CardV2.chipsShown(state.rewrites, state.controls)
+    val chips = CardV2.chipsShown(state.rewrites, state.controls, state.upgradeHint)
     val older = state.suggestions.filter { it.id != state.shownId && it.text.isNotBlank() && it.status == SuggestionStatus.Done }.reversed()
     val send = { kind: SendKind ->
         if (kind.rewrite) pendingAt = state.replies
@@ -867,8 +867,10 @@ object CardV2 {
      * Which of the three chips the relay takes: the ones its `ready.rewrites` lists; from an older relay, Shorter, and
      * More detail with the answer controls (1.9.0-s). Go deeper only when listed.
      */
-    fun chipsShown(rewrites: List<String>?, controls: Boolean): Chips = if (rewrites != null) {
-        Chips("shorter" in rewrites, "detailed" in rewrites, "deeper" in rewrites)
+    fun chipsShown(rewrites: List<String>?, controls: Boolean, upgradeHint: Boolean = false): Chips = if (rewrites != null) {
+        // A relay of 1.10.1 lists no Go deeper on Free: a card that shows the upgrade line keeps it, and its press brings
+        // that line (CA-A10: Go deeper on Free is the upgrade line).
+        Chips("shorter" in rewrites, "detailed" in rewrites, "deeper" in rewrites || upgradeHint)
     } else {
         Chips(shorter = true, detailed = controls, deeper = false)
     }

@@ -872,7 +872,7 @@ impl ApiClient {
     /// comes back as the usual error (`426`, `409 session_ended`, `429`, `503` …).
     pub async fn assist_live(&self, live_url: &str, body: String) -> AppResult<reqwest::Response> {
         if !live_url.starts_with(&format!("{}/api/", self.base)) {
-            return Err(AppError::msg("Live Assist's address is not on this server."));
+            return Err(AppError::msg(crate::words::named("Call Assistant's address is not on this server.")));
         }
         let token = self.token.as_deref().ok_or(AppError::NotPaired)?;
         let resp = self

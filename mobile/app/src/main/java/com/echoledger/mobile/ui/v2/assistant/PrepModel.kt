@@ -311,18 +311,35 @@ data class AssistantPlan(
     val planKey: String? = null,
     val prepLimits: PrepLimits? = null,
     val tiers: List<String>? = null,
-    val features: List<String>? = null
+    val features: List<String>? = null,
+    /** Call Assistant on calls is in the plan (`limits.assist_seconds.limit` above 0, or no limit); null: not said. */
+    val liveInPlan: Boolean? = null,
+    /** The month's Call Assistant seconds left on calls; null with no limit, or when not said. */
+    val liveSecondsLeft: Long? = null
 ) {
+    /** The plan says minutes are left this month (no limit, or some left). */
+    val liveLeft: Boolean get() = liveInPlan == true && (liveSecondsLeft == null || liveSecondsLeft > 0)
+
     companion object {
         fun of(answer: JsonElement?): AssistantPlan {
             val o = answer as? JsonObject ?: return AssistantPlan()
             val limits = o["limits"] as? JsonObject
             val ca = o["call_assistant"] as? JsonObject
+            // `{"limit": 900, "used": 180}` in seconds; `limit: 0` none in the plan, `limit: null` no limit.
+            val live = limits?.get("assist_seconds") as? JsonObject
+            val liveLimit = live?.count("limit")
+            val unlimited = live != null && (live["limit"] == null || live["limit"] is JsonNull)
             return AssistantPlan(
                 planKey = (o["plan"] as? JsonObject)?.text("key"),
                 prepLimits = (limits?.get("prep") as? JsonObject)?.let(PrepLimits::of),
                 tiers = (ca?.get("tiers") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
-                features = (ca?.get("features") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                features = (ca?.get("features") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
+                liveInPlan = when {
+                    unlimited -> true
+                    liveLimit != null -> liveLimit > 0
+                    else -> null
+                },
+                liveSecondsLeft = liveLimit?.takeIf { !unlimited }?.let { (it - (live?.count("used") ?: 0)).coerceAtLeast(0) }
             )
         }
     }

@@ -71,7 +71,9 @@ data class HubUi(
     /** The prep a Start is under way for. */
     val starting: String? = null,
     /** "Help on every call automatically"; null until the phone's settings are read. */
-    val everyCall: Boolean? = null
+    val everyCall: Boolean? = null,
+    /** The plan has Call Assistant on calls (false: no live minutes, so no On every call); null until it is read. */
+    val liveInPlan: Boolean? = null
 )
 
 /** What the hub's taps do. */
@@ -128,7 +130,8 @@ fun AssistantHub(ui: HubUi, actions: HubActions, modifier: Modifier = Modifier) 
             onStart = null,
             onRetry = actions::retry
         )
-        ui.everyCall?.let { on -> EveryCallSwitch(on, actions::everyCall) }
+        // Not on a plan with no Call Assistant minutes on calls: it could never start.
+        ui.everyCall?.takeIf { ui.liveInPlan != false }?.let { on -> EveryCallSwitch(on, actions::everyCall) }
     }
 }
 
