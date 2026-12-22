@@ -8,9 +8,9 @@ import android.media.MediaRecorder
 import com.echoledger.mobile.data.Grant
 import com.echoledger.mobile.data.SttTokenResponse
 import com.echoledger.mobile.data.UsageReport
-import com.echoledger.mobile.dictation.DictationTokens
 import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.net.ApiException
+import com.echoledger.mobile.net.SttCapacity
 import com.echoledger.mobile.net.SttEvent
 import com.echoledger.mobile.net.SttStreamer
 import com.echoledger.mobile.net.UsageWorker
@@ -20,7 +20,10 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
+import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -32,6 +35,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * transcribed and the stream stays open for the answer. "Say it in Urdu first" listens in Urdu ([listenIn]): the stream
  * opens again in that language, nothing is sent while it does, and when it can't (within 10 s) the microphone stops.
  * Each stream's time is reported as `practice` with the session.
+ *
+ * A busy provider is never a trouble (CA-A9): the server's queue is waited out, and a stream refused as busy opens again
+ * on a new token after the plan's wait, the audio it held going first; after a refusal and its two retries the token
+ * asks for Soniox.
  *
  * [stop] may come at any moment, also while [start] or [listenIn] is still opening: whatever opened after it is closed
  * at once, so nothing keeps streaming.
@@ -76,6 +83,12 @@ class PracticeMic(
         fun stop()
         fun opened(): Boolean
         fun streamedMs(): Long
+
+        /** Ended busy (CA-A9): the audio it holds, for the next stream; it takes no more. */
+        fun handOver(): ByteArray = ByteArray(0)
+
+        /** The audio an earlier stream held, sent before this one's own. */
+        fun carry(audio: ByteArray) = Unit
     }
 
     /** The microphone itself: 16 kHz mono 16-bit. */
@@ -90,9 +103,11 @@ class PracticeMic(
 
     /** What a practice's microphone is made of (the phone's own, or a test's). */
     interface Parts {
-        /** A speech token for the microphone alone, in [language] (null: the person's own). */
-        suspend fun token(language: String?): SttTokenResponse
-        fun stream(grant: Grant, onEvent: (SttEvent) -> Unit): Stream
+        /** A speech token for the microphone alone, in [language] (null: the person's own); [fallback] asks for Soniox (CA-A9). */
+        suspend fun token(language: String?, fallback: Boolean): SttTokenResponse
+
+        /** A stream of [grant]: its events, and how it ended when it wasn't stopped ([onEnd]). */
+        fun stream(grant: Grant, onEvent: (SttEvent) -> Unit, onEnd: (SttCapacity.End) -> Unit): Stream
 
         /** The microphone opened, or null when it can't be. */
         fun microphone(): Microphone?
@@ -101,6 +116,17 @@ class PracticeMic(
         /** Runs [work] away from the caller's thread (stopping waits for the reader). */
         fun background(work: () -> Unit) {
             thread(name = "el-practice-mic-stop") { work() }
+        }
+
+        /** The busy refusals' plan (CA-A9). */
+        fun plan(): SttCapacity.Plan = SttCapacity.Plan()
+
+        /** Runs [work] [ms] from now, away from the caller (a busy stream's new start). */
+        fun later(ms: Long, work: () -> Unit) {
+            thread(name = "el-practice-mic-busy") {
+                Thread.sleep(ms)
+                work()
+            }
         }
     }
 
@@ -115,13 +141,17 @@ class PracticeMic(
 
     @Volatile private var reader: Thread? = null
 
-    @Volatile private var provider: String? = null
+    /** This microphone's busy refusals (CA-A9). */
+    private val capacity = parts.plan()
 
     /** The language listened in now (null: the person's own). */
     @Volatile var language: String? = null
         private set
 
-    private val streamer = AtomicReference<Stream?>(null)
+    /** A stream in use, and its engine (its time is reported as that engine's). */
+    private class Open(val stream: Stream, val provider: String?)
+
+    private val streamer = AtomicReference<Open?>(null)
     private val order = Mutex()
 
     /** How many troubles were said (a failed switch says one only when nothing else did). */
@@ -177,29 +207,25 @@ class PracticeMic(
         held = on
     }
 
-    /** A token, then the stream in [language]; null (with its trouble said, unless stopped) when it can't open. */
+    /**
+     * A token, then the stream in [language] in place of the one in use (a busy one: the audio it held goes first); null
+     * (with its trouble said, unless stopped) when it can't open.
+     */
     private suspend fun open(language: String?): Stream? {
-        val token = try {
-            parts.token(language)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: ApiException) {
-            if (!stopped) trouble(troubleOf(e.code))
-            return null
-        } catch (e: Exception) {
-            if (!stopped) trouble(Trouble.Unavailable)
-            return null
-        }
+        val token = token(language) ?: return null
         if (stopped) return null
-        val grant = token.grants.firstOrNull { it.protocol in DictationTokens.PROTOCOLS }
+        val grant = token.grants.firstOrNull { it.protocol in SttCapacity.STREAMS }
         if (token.mode != "cloud" || grant == null) {
             trouble(Trouble.NotSetUp)
             return null
         }
-        provider = token.provider
+        capacity.granted(token.provider)
         val mine = generation.incrementAndGet()
-        val stream = parts.stream(grant) { event -> if (generation.get() == mine) heard(event) }
-        streamer.set(stream)
+        val stream = parts.stream(grant, { event -> if (generation.get() == mine) heard(event) }, { end -> ended(end, mine) })
+        streamer.getAndSet(Open(stream, token.provider))?.let { earlier ->
+            stream.carry(earlier.stream.handOver())
+            close(earlier)
+        }
         stream.start()
         // Stopped while it opened: it closes at once.
         if (stopped) {
@@ -209,7 +235,45 @@ class PracticeMic(
         return stream
     }
 
+    /** A token in [language]; the server's queue is waited out as it says while not stopped. Null when refused. */
+    private suspend fun token(language: String?): SttTokenResponse? {
+        while (true) {
+            try {
+                return parts.token(language, capacity.fallback())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                if (e.code == "streaming_busy" && !stopped) {
+                    delay(SttCapacity.queueWaitMs(e) + Random.nextLong(0, SttCapacity.QUEUE_SPREAD_MS + 1))
+                    if (stopped) return null
+                    continue
+                }
+                if (!stopped) trouble(troubleOf(e.code))
+                return null
+            } catch (e: Exception) {
+                if (!stopped) trouble(Trouble.Unavailable)
+                return null
+            }
+        }
+    }
+
+    /**
+     * Stream [mine] ended without being stopped: refused as busy, it opens again after the plan's wait while it is still
+     * the one in use; one that can't stops the microphone (its trouble said). Anything else is said by its events.
+     */
+    private fun ended(end: SttCapacity.End, mine: Int) {
+        if (end != SttCapacity.End.Busy || stopped || generation.get() != mine) return
+        parts.later(capacity.refused()) {
+            runBlocking {
+                order.withLock {
+                    if (!stopped && generation.get() == mine && open(language) == null && !stopped) stop()
+                }
+            }
+        }
+    }
+
     private fun heard(event: SttEvent) {
+        if (event == SttEvent.Started) capacity.started()
         when (event) {
             is SttEvent.Partial -> if (!held) onWords(Words.Partial(event.text))
             is SttEvent.Final -> if (event.text.isNotBlank()) onWords(Words.Final(event.text.trim(), event.startMs, event.endMs))
@@ -241,7 +305,7 @@ class PracticeMic(
                     }
                     if (n == 0) continue
                     val chunk = if (held) ShortArray(n) else shorts.copyOf(n)
-                    streamer.get()?.send(Pcm.toLittleEndianBytes(chunk))
+                    streamer.get()?.stream?.send(Pcm.toLittleEndianBytes(chunk))
                     val now = System.currentTimeMillis()
                     if (now - lastLevel >= LEVEL_MS) {
                         lastLevel = now
@@ -262,11 +326,12 @@ class PracticeMic(
         streamer.getAndSet(null)?.let(::close)
     }
 
-    private fun close(stream: Stream) {
+    private fun close(open: Open) {
+        val stream = open.stream
         stream.stop()
         if (!stream.opened()) return
         // A server without practice usage yet answers 422: the report is dropped then, never retried in a loop.
-        parts.report(usage(UUID.randomUUID().toString(), provider, sessionId, stream.streamedMs(), Instant.now().toString()))
+        parts.report(usage(UUID.randomUUID().toString(), open.provider, sessionId, stream.streamedMs(), Instant.now().toString()))
     }
 
     /** Closes the microphone and the stream (waiting for the reader away from the caller), and reports its time. */
@@ -289,17 +354,19 @@ class PracticeMic(
      * never the transcription minutes), [SttStreamer], [AudioRecord] and the usage worker.
      */
     private class AndroidParts(private val context: Context, private val api: ApiClient, private val sessionId: String) : Parts {
-        override suspend fun token(language: String?): SttTokenResponse =
-            api.sttToken(USE_CASE, listOf("me"), clientId = null, sessionId = sessionId, language = language)
+        override suspend fun token(language: String?, fallback: Boolean): SttTokenResponse =
+            api.sttToken(USE_CASE, listOf("me"), clientId = null, sessionId = sessionId, language = language, fallback = fallback)
 
-        override fun stream(grant: Grant, onEvent: (SttEvent) -> Unit): Stream {
-            val stream = SttStreamer(grant, onEvent)
+        override fun stream(grant: Grant, onEvent: (SttEvent) -> Unit, onEnd: (SttCapacity.End) -> Unit): Stream {
+            val stream = SttStreamer(grant, onEvent, onEnd = onEnd)
             return object : Stream {
                 override fun start() = stream.start()
                 override fun send(pcm: ByteArray) = stream.sendPcm(pcm)
                 override fun stop() = stream.stop()
                 override fun opened(): Boolean = stream.opened()
                 override fun streamedMs(): Long = stream.streamedMs()
+                override fun handOver(): ByteArray = stream.handOver()
+                override fun carry(audio: ByteArray) = stream.carry(audio)
             }
         }
 
