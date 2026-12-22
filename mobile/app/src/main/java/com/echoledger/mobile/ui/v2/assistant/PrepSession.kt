@@ -442,7 +442,7 @@ class PrepSession(
         if (quick != null && !quickVoice()) return
         if (quick == null) voiceFull()?.let { return error(key, it) }
         if (!voice.start(limits?.voiceSeconds) { scope.launch { sendVoice() } }) {
-            return error(key, res.getString(R.string.ca_voice_no_mic))
+            return error(key, res.getString(if (quick != null) R.string.ca_quick_no_mic else R.string.ca_voice_no_mic))
         }
         state.update { it.copy(recording = VoiceRec(section, clock(), quick), errors = it.errors - key) }
     }

@@ -353,13 +353,8 @@ private fun QuickQuestions(quick: List<PrepResult.MissingInfo>, page: PrepPage, 
                     modifier = Modifier.weight(1f)
                 )
                 when {
-                    recording == key -> EchoIconButton(
-                        EchoIcons.Stop,
-                        stringResource(R.string.ca_quick_stop),
-                        session::sendVoice,
-                        Modifier.testTag("$QUICK_MIC_TAG-$key"),
-                        tint = EchoV2.colors.record
-                    )
+                    // Recording: Cancel and Done under the field instead.
+                    recording == key -> Unit
 
                     voice || page.hearing == key -> EchoIconButton(
                         EchoIcons.Mic,
@@ -367,6 +362,27 @@ private fun QuickQuestions(quick: List<PrepResult.MissingInfo>, page: PrepPage, 
                         { host.speak(key) },
                         Modifier.testTag("$QUICK_MIC_TAG-$key"),
                         enabled = !page.held
+                    )
+                }
+            }
+            if (recording == key) {
+                // As the desktop's: Cancel drops the recording (nothing is sent), Done sends it for its words.
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    EchoButton(
+                        stringResource(R.string.ca_cancel),
+                        session::cancelVoice,
+                        Modifier.testTag("$QUICK_CANCEL_TAG-$key"),
+                        kind = EchoButtonKind.Quiet
+                    )
+                    EchoButton(
+                        stringResource(R.string.ca_done),
+                        session::sendVoice,
+                        Modifier.testTag("$QUICK_DONE_TAG-$key"),
+                        kind = EchoButtonKind.Secondary
                     )
                 }
             }
@@ -513,6 +529,8 @@ const val QUESTIONS_TAG = "assistant-questions"
 const val TELL_TAG = "assistant-tell"
 const val QUICK_TAG = "assistant-quick"
 const val QUICK_MIC_TAG = "assistant-quick-mic"
+const val QUICK_DONE_TAG = "assistant-quick-done"
+const val QUICK_CANCEL_TAG = "assistant-quick-cancel"
 const val EDIT_PREP_TAG = "assistant-edit-prep"
 const val GET_READY_AGAIN_TAG = "assistant-get-ready-again"
 const val OPENING_TAG = "assistant-opening"

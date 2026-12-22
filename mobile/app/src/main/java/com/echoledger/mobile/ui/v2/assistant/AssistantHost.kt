@@ -108,6 +108,9 @@ class AssistantHost internal constructor(
     private var pendingCamera: File? = null
     private var afterMicrophone: (() -> Unit)? = null
 
+    /** The microphone was asked for a quick question's spoken answer (its refusal says so, not a voice note's). */
+    private var afterMicrophoneQuick = false
+
     // ---- the hub ----------------------------------------------------------------------------------------------------
 
     /** Coming up, Past sessions, the plan, the projects and the profile's name. */
@@ -572,7 +575,7 @@ class AssistantHost internal constructor(
     override fun speak(key: String) {
         val s = session ?: return
         if (s.page.value.recording != null || s.page.value.hearing != null) return
-        withMicrophone { s.startVoice(if (s.page.value.kind.interview) "extra" else "notes", quick = key) }
+        withMicrophone(quick = true) { s.startVoice(if (s.page.value.kind.interview) "extra" else "notes", quick = key) }
     }
 
     /** Files picked for the box asked: copied one after another, each checked against the limits, then sent. */
@@ -619,9 +622,11 @@ class AssistantHost internal constructor(
     private fun micAllowed() =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    private fun withMicrophone(then: () -> Unit) {
+    /** Runs [then] once the microphone is allowed ([quick]: for a quick question's spoken answer, not a voice note). */
+    private fun withMicrophone(quick: Boolean = false, then: () -> Unit) {
         if (micAllowed()) return then()
         afterMicrophone = then
+        afterMicrophoneQuick = quick
         askMicrophone?.invoke()
     }
 
@@ -632,7 +637,8 @@ class AssistantHost internal constructor(
             then?.invoke()
         } else {
             val s = session
-            if (s != null) s.error(PrepSession.RESULT, res.getString(R.string.ca_voice_no_mic))
+            val words = if (afterMicrophoneQuick) R.string.ca_quick_no_mic else R.string.ca_voice_no_mic
+            if (s != null) s.error(PrepSession.RESULT, res.getString(words))
         }
     }
 

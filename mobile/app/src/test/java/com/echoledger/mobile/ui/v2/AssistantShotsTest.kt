@@ -454,6 +454,19 @@ class AssistantShotsTest : ScreenTest() {
         }
     }
 
+    /** A quick question answered by speaking, while it records: Cancel and Done under its field. */
+    @Test
+    @Config(qualifiers = "w411dp-h2200dp-420dpi")
+    fun understoodQuickRecording() {
+        val english = session(understood(false)).also { it.startVoice("extra", quick = "notice") }
+        val urdu = session(understood(true)).also { it.startVoice("extra", quick = "notice") }
+        shots("understood-quick-recording") {
+            val s = if (this@AssistantShotsTest.urdu) urdu else english
+            val page by s.page.collectAsState()
+            PrepScreen(page, s, box(s), host)
+        }
+    }
+
     // ---- practice ---------------------------------------------------------------------------------------------------
 
     private val practiceActions = object : PracticeActions {

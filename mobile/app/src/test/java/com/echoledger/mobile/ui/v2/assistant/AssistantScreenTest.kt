@@ -449,8 +449,10 @@ class AssistantScreenTest : ScreenTest() {
         compose.onNodeWithTag(EDIT_PREP_TAG).assertIsNotEnabled()
         compose.onNodeWithTag(GET_READY_AGAIN_TAG).assertIsNotEnabled()
 
+        // Done and Cancel, as the desktop's: no voice note is spoken of.
+        compose.onNodeWithTag("$QUICK_CANCEL_TAG-notice").assert(hasText("Cancel"))
         data.hold = kotlinx.coroutines.CompletableDeferred()
-        compose.onNodeWithContentDescription("Stop recording").performClick()
+        compose.onNodeWithTag("$QUICK_DONE_TAG-notice").assert(hasText("Done")).performClick()
         compose.onNodeWithText("Reading your answer…").assertExists()
         compose.onNodeWithTag(EDIT_PREP_TAG).assertIsNotEnabled()
         data.hold!!.complete(Unit)
@@ -460,6 +462,23 @@ class AssistantScreenTest : ScreenTest() {
         compose.onNodeWithTag(EDIT_PREP_TAG).assertIsEnabled()
         compose.onNodeWithTag(GET_READY_AGAIN_TAG).assertIsEnabled()
         assertTrue("words only: no voice note", data.calls.none { it.startsWith("voice") })
+    }
+
+    @Test
+    fun aQuickAnswersCancelDropsTheRecordingAndSendsNothing() {
+        val data = FakeGetReady()
+        val session = quickPage(voiceWords = true, data)
+        showPage(session)
+        compose.onNodeWithTag(QUICK_TAG).performScrollTo()
+        compose.onNodeWithContentDescription("Answer by speaking: What is your notice period?").performClick()
+        compose.onNodeWithTag(EDIT_PREP_TAG).assertIsNotEnabled()
+        compose.onNodeWithTag("$QUICK_CANCEL_TAG-notice").performClick()
+        compose.waitForIdle()
+        assertTrue("nothing sent", data.calls.none { it.startsWith("words") || it.startsWith("voice") })
+        compose.onNodeWithTag("$QUICK_DONE_TAG-notice").assertDoesNotExist()
+        compose.onNodeWithTag(EDIT_PREP_TAG).assertIsEnabled()
+        compose.onNodeWithContentDescription("Answer by speaking: What is your notice period?").assertIsEnabled()
+        assertTrue("the recording's file is gone", File(app.applicationContext.cacheDir, "screen-notes").listFiles().orEmpty().isEmpty())
     }
 
     @Test

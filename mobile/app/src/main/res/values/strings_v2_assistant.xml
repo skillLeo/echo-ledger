@@ -346,7 +346,7 @@
     <string name="ca_delete_session_body">Its notes, files and voice notes are deleted. Your project files and saved CVs stay. Sessions started from it keep their reports.</string>
     <string name="ca_session_deleted">Session deleted</string>
     <!-- A quick question answered by speaking: its words only, nothing kept. -->
-    <string name="ca_quick_stop">Stop recording</string>
     <string name="ca_quick_reading">Reading your answer…</string>
     <string name="ca_quick_nothing_heard">Nothing was heard</string>
+    <string name="ca_quick_no_mic">Allow the microphone to answer by speaking.</string>
 </resources>
