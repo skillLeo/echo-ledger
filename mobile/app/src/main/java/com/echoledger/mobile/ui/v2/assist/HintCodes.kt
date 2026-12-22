@@ -59,6 +59,64 @@ object HintCodes {
      */
     fun coversModeChange(hint: CardHint?): Boolean = hint?.code == BUDGET_LIGHT || hint?.code == LIVE_MINUTES_USED
 
+    /** A screen help error's line (V23-28): its words, whether it offers See plans, and whether it hides Look at screen. */
+    data class ScreenLine(val words: Int, val plans: Boolean = false, val hide: Boolean = false, val hideAll: Boolean = false)
+
+    /**
+     * The card's plan line says screen help's error [code] already: the relay's `upgrade_hint` came before it
+     * (PROTOCOL.md 1.10.1), screen help's for a plan without it, or one without a feature for a Go deeper on Free.
+     */
+    fun planLineSays(code: String?, hint: CardHint?): Boolean = hint?.code == "tier_locked" &&
+        when (code) {
+            "screen_help_not_in_plan" -> hint.feature == "screen_help"
+            "deeper_locked" -> hint.feature == null
+            else -> false
+        }
+
+    /**
+     * Screen help's errors as the desktop's SCREEN_CODES say them (hintCodes.ts), plus the phone's own: no answer in
+     * time. A code this app doesn't know says screen help couldn't answer.
+     */
+    fun screenLine(code: String): ScreenLine = when (code) {
+        "screen_help_limit" -> ScreenLine(R.string.sh_code_limit, plans = true)
+
+        "screen_help_not_in_plan", "tier_locked" -> ScreenLine(R.string.sh_code_not_in_plan, plans = true)
+
+        "deeper_locked" -> ScreenLine(R.string.sh_code_deeper_locked, plans = true)
+
+        "deeper_used_up" -> ScreenLine(R.string.sh_code_deeper_used_up)
+
+        "deeper_unavailable_in_grace" -> ScreenLine(R.string.sh_code_deeper_grace)
+
+        "frame_invalid" -> ScreenLine(R.string.sh_code_frame_invalid)
+
+        "frame_skipped" -> ScreenLine(R.string.sh_code_frame_skipped)
+
+        "nothing_to_answer" -> ScreenLine(R.string.sh_code_nothing)
+
+        // No picture is taken on this token: Look at screen goes, a question alone still works.
+        "screen_help_unavailable" -> ScreenLine(R.string.sh_code_unavailable, hide = true)
+
+        "bad_message" -> ScreenLine(R.string.sh_code_unavailable, hide = true, hideAll = true)
+
+        "screen_http_unavailable" -> ScreenLine(R.string.sh_code_http, hide = true, hideAll = true)
+
+        "rate_limited" -> ScreenLine(R.string.sh_busy)
+
+        "model_declined" -> ScreenLine(R.string.sh_code_declined)
+
+        "screen_no_answer" -> ScreenLine(R.string.sh_no_answer)
+
+        else -> ScreenLine(R.string.sh_code_other)
+    }
+
+    /** Every screen help code the card has its own words for (the catalogue the tests check in both languages). */
+    val SCREEN_CODES: List<String> = listOf(
+        "screen_help_limit", "screen_help_not_in_plan", "tier_locked", "deeper_locked", "deeper_used_up", "deeper_unavailable_in_grace",
+        "frame_invalid", "frame_skipped", "nothing_to_answer", "screen_help_unavailable", "bad_message", "screen_http_unavailable",
+        "rate_limited", "model_declined", "screen_no_answer"
+    )
+
     /** Every line the card knows, one of each (the catalogue the tests check in both languages). */
     val ALL: List<CardHint> = listOf(
         CardHint("tier_locked", tier = "standard"),

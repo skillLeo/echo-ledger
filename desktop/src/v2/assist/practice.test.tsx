@@ -412,6 +412,24 @@ describe("the practice card", () => {
     expect(a.onNext).toHaveBeenCalledTimes(1);
   });
 
+  it("out of Practice time (API 2.0.0-ax): stopped with the plan's line, what was done so far, nothing to practise again; an ended one is parked with it", () => {
+    const a = actions();
+    const asked = play([STARTED, READY, question(1, "Tell me about yourself."), mine("m-1", "I am Ayesha."), feedback({ question_id: "pq-1", good: "A warm start.", words: 40 }),
+      question(2, "Why this company?")]);
+    const { rerender } = render(<PracticeCard state={play([{ type: "ended", reason: "practice_budget", message: null }], asked)} muted={false} actions={a} />);
+    const done = screen.getByTestId("practice-done");
+    expect(done).toHaveTextContent("Practice stopped");
+    expect(screen.getByTestId("practice-stopped")).toHaveTextContent("This month's Practice time is used up. It starts again next month.");
+    expect(done).toHaveTextContent("2 questions");
+    expect(done).toHaveTextContent("A warm start.");
+    expect(screen.queryByRole("button", { name: /^Practice/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(a.onHide).toHaveBeenCalledTimes(1);
+    rerender(<PracticeCard state={play([{ type: "ended", reason: "practice_parked", message: null }], asked)} muted={false} actions={a} />);
+    expect(screen.getByTestId("practice-stopped")).toHaveTextContent("This practice has ended. You can start a new one.");
+    expect(screen.getByRole("button", { name: /^Practice/ })).toBeInTheDocument();
+  });
+
   it("the end: what went well, two to practise again, the pace and filler words against last time; no score", async () => {
     setNewNames(true);
     localStorage.setItem("echoledger-practice-fillers", JSON.stringify({ pr1: 15 }));

@@ -1,9 +1,10 @@
 // A practice's end (V23-23), on the practice card and on the card's own practice area: how many questions and minutes,
-// what went well, the two to practise again, the pace and filler words against last time. Each part under a heading of
+// what went well, the two to practise again, the pace and filler words against last time; a practice the server stopped
+// (API 2.0.0-ax) says why. Each part under a heading of
 // its own; a question in English keeps its bullet on the page's side, its words in their own direction.
 import { useEffect, useState, type ReactNode } from "react";
 import { t, tc } from "../../i18n";
-import type { CardState } from "./card";
+import { practiceStoppedWords, type CardState } from "./card";
 import { scriptLang } from "./AssistCardV2";
 import { endFillerWords, lastFillerRate, practiceSummary, rememberFillerRate } from "./practice";
 
@@ -32,7 +33,8 @@ export function PracticeEnd({ state, minutes, again = true, children }: { state:
   const toPractise = again ? summary.again : [];
   return (
     <div className="el-practice__done" data-testid="practice-done" role="status">
-      <p className="el-assist__practice-title">{t("Practice done")}</p>
+      <p className="el-assist__practice-title">{state.practiceDone?.stopped ? t("Practice stopped") : t("Practice done")}</p>
+      {state.practiceDone?.stopped && <p dir="auto" data-testid="practice-stopped">{practiceStoppedWords(state.practiceDone.stopped)}</p>}
       <p className="el-caption">{head}</p>
       {summary.wentWell.length > 0 && (
         <section className="el-practice__part">

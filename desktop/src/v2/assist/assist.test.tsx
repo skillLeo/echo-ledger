@@ -1210,6 +1210,61 @@ describe("practice on the card (V23-08)", () => {
     }
   });
 
+  // API 2.0.0-ax: the core stops a practice whose speech token the server refused for good (`402`: Practice time used
+  // up; `409`: the practice ended on the server, parked) and says so in `ended`'s reason.
+  const BUDGET: AssistMessage = { type: "ended", reason: "practice_budget", message: null };
+  const PARKED: AssistMessage = { type: "ended", reason: "practice_parked", message: null };
+  const PLAN_LINE = "This month's Practice time is used up. It starts again next month.";
+  const PARKED_LINE = "This practice has ended. You can start a new one.";
+
+  it("the reducer keeps a practice the server stopped on the card, stopped, with why and how many were asked", () => {
+    const two = play([PRACTICE_STARTED, PRACTICE_READY, question(1, "Tell me about yourself?"), question(2, "Why this role?")]);
+    const asking = reduce(two, { type: "practice_asked" });
+    expect(play([BUDGET], asking)).toMatchObject({ ended: true, practiceQuestion: null, practiceAsking: false, practiceDone: { asked: 2, stopped: "budget" } });
+    expect(play([PARKED], two)).toMatchObject({ ended: true, practiceDone: { asked: 2, stopped: "ended" } });
+    // A call's session never reads them as a practice's; any other end stays as it was.
+    const call = play([{ ...PRACTICE_STARTED, practice: false } as AssistMessage, { ...PRACTICE_READY, practice: false }]);
+    expect(play([BUDGET], call).practiceDone).toBeNull();
+    expect(play([{ type: "ended", reason: "closed" }], two).practiceDone).toBeNull();
+  });
+
+  for (const v2 of [false, true]) {
+    const Card = v2 ? AssistCardV2 : AssistCard;
+    it(`${v2 ? "card v2" : "the card"}: out of Practice time it stops with the plan's line and Close; an ended practice is parked with Practice again`, () => {
+      const a = cardActions();
+      const asked = play([PRACTICE_STARTED, PRACTICE_READY, question(2, "Why do you want this role?")]);
+      const { rerender } = render(<Card state={play([BUDGET], asked)} hint="full" muted={false} actions={a} />);
+      const stopped = screen.getByTestId("practice-done");
+      expect(stopped).toHaveTextContent("Practice stopped");
+      expect(screen.getByTestId("practice-stopped")).toHaveTextContent(PLAN_LINE);
+      expect(screen.queryByTestId("practice-question")).toBeNull();
+      expect(within(stopped).queryByRole("button", { name: "Practice again" }), "nothing to practise again this month").toBeNull();
+      fireEvent.click(within(stopped).getByRole("button", { name: "Close" }));
+      expect(a.onHide).toHaveBeenCalledTimes(1);
+      rerender(<Card state={play([PARKED], asked)} hint="full" muted={false} actions={a} />);
+      const parked = screen.getByTestId("practice-done");
+      expect(screen.getByTestId("practice-stopped")).toHaveTextContent(PARKED_LINE);
+      fireEvent.click(within(parked).getByRole("button", { name: "Practice again" }));
+      expect(a.onPracticeAgain).toHaveBeenCalledTimes(1);
+    });
+  }
+
+  it("in Urdu: the plan's line and the parked line", async () => {
+    resetLanguageForTests(catalogue);
+    try {
+      await act(() => setLanguage("ur", { root: false }));
+      const asked = play([PRACTICE_STARTED, PRACTICE_READY, question(1, "Tell me about yourself?")]);
+      const { rerender } = render(<AssistCardV2 state={play([BUDGET], asked)} hint="full" muted={false} actions={cardActions()} />);
+      expect(screen.getByTestId("practice-done")).toHaveTextContent(catalogue["Practice stopped"]);
+      expect(stripIsolates(screen.getByTestId("practice-stopped").textContent ?? "")).toBe(catalogue[PLAN_LINE]);
+      rerender(<AssistCard state={play([PARKED], asked)} hint="full" muted={false} actions={cardActions()} />);
+      expect(stripIsolates(screen.getByTestId("practice-stopped").textContent ?? "")).toBe(catalogue[PARKED_LINE]);
+      for (const key of ["Practice stopped", PLAN_LINE, PARKED_LINE]) expect(catalogue[key], key).toBeTruthy();
+    } finally {
+      resetLanguageForTests();
+    }
+  });
+
   describe("in the assist window", () => {
     beforeEach(() => {
       resetTauriMock();
@@ -1217,6 +1272,19 @@ describe("practice on the card (V23-08)", () => {
       respond("set_hit_regions", null);
       respond("assist_send", null);
       respond("ui_flags", { ui_flags: { live_assist: true, "ui_v2.live": true } });
+    });
+
+    it("a practice out of Practice time stays on the card, stopped, until closed; nothing starts again by itself", async () => {
+      respond("assist_start", { session_id: "as-q", auto_saved: true, mode: "fast", allowed_modes: ["fast"], seconds_left: 1800, practice: true });
+      render(<AssistApp />);
+      await act(flushAsync);
+      for (const m of [PRACTICE_STARTED, PRACTICE_READY, question(1, "Tell me about yourself?"), BUDGET]) await act(() => emitEvent("assist:message", m));
+      const stopped = await screen.findByTestId("practice-done");
+      expect(screen.getByTestId("practice-stopped")).toHaveTextContent(PLAN_LINE);
+      await act(flushAsync);
+      expect(callsOf("assist_start")).toEqual([]);
+      expect(callsOf("assist_send")).toEqual([]);
+      expect(within(stopped).queryByRole("button", { name: "Practice again" })).toBeNull();
     });
 
     it("Next question sends practice_next once; Practice done stays until closed; Practice again starts the same prep", async () => {

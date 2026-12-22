@@ -270,6 +270,49 @@ class PhoneAssistTest {
         older.end()
     }
 
+    /**
+     * Contract 1.10.1 (CA-A10): card v2 shows the upgrade line itself, so its session says so in its first settings; on
+     * Free the relay lists no Go deeper, and a press goes as the deeper rewrite all the same: the relay answers with the
+     * line and starts nothing. A session that doesn't show it never says so, and never sends an unlisted Go deeper.
+     */
+    @Test
+    fun `card v2 declares the upgrade line, and on free its go deeper goes for the relay's line`() = runBlocking {
+        acceptWith("""{"type":"ready","seq":1,"session_id":"s1","mode":"fast","rewrites":["shorter","detailed"]}""")
+        val free = PhoneAssist(
+            "s1",
+            RelayGrant(wsUrl, "t1", null, emptyList()),
+            null,
+            Server(),
+            scope,
+            3600,
+            elapsed = { 0 },
+            markKeyWords = true,
+            showsUpgradeHint = true
+        )
+        free.start()
+        val features = firstSettings()["app_features"]!!.jsonArray.map { it.jsonPrimitive.content }
+        assertEquals(listOf("upgrade_hint"), features)
+        pumpReady(free)
+        assertTrue(free.snapshot().filterIsInstance<AssistMessage.Ready>().single().upgradeHint)
+        free.send(SendKind.Deeper)
+        assertEquals("deeper", next().s("type"))
+        // Its later settings keep it (each one replaces the list before).
+        free.setHintLevel(HintLevel.Keywords)
+        assertEquals(features, next()["settings"]!!.jsonObject["app_features"]!!.jsonArray.map { it.jsonPrimitive.content })
+        free.end()
+
+        acceptWith("""{"type":"ready","seq":1,"session_id":"s1","mode":"fast","rewrites":["shorter","detailed"]}""")
+        val old = session()
+        old.start()
+        assertNull(firstSettings()["app_features"])
+        pumpReady(old)
+        assertFalse(old.snapshot().filterIsInstance<AssistMessage.Ready>().single().upgradeHint)
+        old.send(SendKind.Deeper)
+        old.send(SendKind.HelpNow)
+        assertEquals("Go deeper was not sent", "help_now", next().s("type"))
+        old.end()
+    }
+
     /** A one-click start (V23-10): the card asks what kind of call it is, beginning with the one last picked. */
     @Test
     fun `a one-click start sends the kind of call last picked, and a pick on the card goes once, never over a prep's own`() = runBlocking {

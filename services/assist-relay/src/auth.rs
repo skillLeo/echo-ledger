@@ -24,6 +24,9 @@ pub const MAX_TTL_SECS: i64 = 15 * 60;
 pub const LEEWAY_SECS: i64 = 30;
 /// A longer header value is not a token.
 pub const MAX_TOKEN_BYTES: usize = 4096;
+/// The `role` of a token for the phone's read-only view of a running session (V23-33). A token without a role is the
+/// session's own (the app that runs the call); any other role is refused.
+pub const ROLE_COMPANION: &str = "companion";
 const MAX_ID_CHARS: usize = 128;
 const MAX_MODELS: usize = 32;
 
@@ -69,6 +72,10 @@ pub struct Claims {
     pub exp: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jti: Option<String>,
+    /// `companion`: the person's signed-in phone following the running session `sid` read-only (V23-33). It never
+    /// starts or takes over the session, and its budget claims are not used. Absent: the session's own token.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
 }
 
 /// What the person has left when the server mints the token. The relay counts down from it: what this session
@@ -97,6 +104,11 @@ impl Claims {
     pub fn token_key(&self) -> (i64, Option<String>) {
         (self.iat, self.jti.clone())
     }
+
+    /// A token for the phone's read-only view of the session (`role: "companion"`).
+    pub fn is_companion(&self) -> bool {
+        self.role.as_deref() == Some(ROLE_COMPANION)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -123,6 +135,8 @@ pub enum AuthError {
     WrongSession,
     #[error("the assist token is older than the one this session already uses")]
     Superseded,
+    #[error("the session is not running on this relay")]
+    NotLive,
 }
 
 impl AuthError {
@@ -132,6 +146,7 @@ impl AuthError {
             AuthError::Missing => "token_missing",
             AuthError::Expired => "token_expired",
             AuthError::WrongSession => "wrong_session",
+            AuthError::NotLive => "session_not_live",
             _ => "token_invalid",
         }
     }
@@ -150,6 +165,7 @@ impl AuthError {
             AuthError::Claims => "claims",
             AuthError::WrongSession => "wrong_session",
             AuthError::Superseded => "superseded",
+            AuthError::NotLive => "not_live",
         }
     }
 }
@@ -239,6 +255,7 @@ impl TokenVerifier {
             || claims.jti.as_deref().is_some_and(|j| !valid_id(j))
             || claims.models.len() > MAX_MODELS
             || claims.models.iter().any(|m| !valid_id(m))
+            || claims.role.as_deref().is_some_and(|r| r != ROLE_COMPANION)
         {
             return Err(AuthError::Claims);
         }
@@ -349,6 +366,7 @@ mod tests {
             iat: NOW - 10,
             exp: NOW + 600,
             jti: Some("01JTOKEN".into()),
+            role: None,
         }
     }
 

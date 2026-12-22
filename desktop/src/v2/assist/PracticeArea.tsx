@@ -12,12 +12,14 @@ export type PracticeActions = { onNext: () => void; onAgain: () => void; onClose
 export function PracticeArea({ state, actions }: { state: CardState; actions: PracticeActions }) {
   if (!state.practice) return null;
   if (state.practiceDone) {
-    // The practice card's end (questions · minutes, what went well, the pace): one summary for both.
+    // The practice card's end (questions · minutes, what went well, the pace): one summary for both. Stopped by the
+    // server (API 2.0.0-ax), it says why; with its Practice time used up, nothing to start again this month.
+    const stopped = state.practiceDone.stopped;
     return (
       <div className="el-assist__practice el-assist__practice--done">
         <PracticeEnd state={state} minutes={practiceMinutes(state.startedAt)} again={false}>
           <div className="el-assist__practice-actions">
-            <Button size="sm" variant="primary" onClick={actions.onAgain}>{t("Practice again")}</Button>
+            {stopped !== "budget" && <Button size="sm" variant="primary" onClick={actions.onAgain}>{t("Practice again")}</Button>}
             <Button size="sm" variant="quiet" onClick={actions.onClose}>{t("Close")}</Button>
           </div>
         </PracticeEnd>

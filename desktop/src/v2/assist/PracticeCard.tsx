@@ -271,9 +271,11 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
       </>
     );
     const again = practiceSummary(state.practiceLog, minutes ?? 0, null).again;
+    // This month's Practice time used up (API 2.0.0-ax): nothing to practise again until next month.
+    const outOfTime = state.practiceDone.stopped === "budget";
     foot = (
       <div className="el-assist__actions el-practice__foot">
-        {again.length > 0 ? (
+        {outOfTime ? null : again.length > 0 ? (
           <Button size="sm" variant="primary" onClick={() => actions.onPracticeAgain(againQuestions(again))}>
             {again.length === 1 ? t("Practice this one again") : t("Practice these :count again", { count: again.length })}
           </Button>
