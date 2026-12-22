@@ -289,8 +289,10 @@ transcripts, and every look shows in your activity log. **Stop now** ends it at 
   closes, **/** searches, **N** starts or stops a voice note, **Space** plays or pauses, **←** and **→** jump 5 seconds
   (**Shift** with them 10), **?** lists them all.
 - **Shortcuts that work in any app**, such as **Record now** and **Hide EchoLedger windows**, are under **Global
-  shortcuts** (in **Keyboard shortcuts**, or **Account → Preferences**); change or clear them there. **Help me now** and
-  **Look at screen** are there too and work during calls only (section 6c).
+  shortcuts** (in **Keyboard shortcuts**, or **Account → Preferences**); change or clear them there. Two more are there
+  for the Call Assistant (section 6c):
+  - **Help me now**: **Ctrl+Alt+H**, or **⌃⌥H** on a Mac. Works during calls only.
+  - **Look at screen**: **Ctrl+Alt+Shift+L**, or **⌃⌥⌘L** on a Mac. Works during calls only.
 - **Account** has tabs: **Profile**, **Password & sign-in methods**, **Devices**, **Notifications**, **Preferences**
   (theme, sidebar style, density, 12- or 24-hour times, the transcription language, shortcuts), **Plan & usage**,
   **Transcription key** (Free plan), **Privacy & data** (export your data, delete your account), then this computer's:
