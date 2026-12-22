@@ -115,6 +115,9 @@ pub fn relay_message(message: &ServerMessage, meeting_type: Option<&str>) -> Opt
         ServerMessage::PracticeDone(done) => tagged("practice_done", done),
         ServerMessage::PracticeFeedback(feedback) => tagged("practice_feedback", feedback),
         ServerMessage::PracticeEnglish(english) => tagged("practice_english", english),
+        // The plan's line under the chips (1.10.1): its code, tier and feature; the card holds the words.
+        ServerMessage::UpgradeHint(hint) if hint.code.is_empty() => return None,
+        ServerMessage::UpgradeHint(hint) => tagged("upgrade_hint", hint),
         ServerMessage::TokenRefreshed { .. } | ServerMessage::Unknown => return None,
     })
 }
@@ -237,6 +240,10 @@ impl Card {
     /// Keeps a message for later windows. A finished suggestion's tokens become one; past [`MAX_KEPT`] the oldest go
     /// (the first `ready` stays).
     pub fn record(&mut self, message: &Value) {
+        // The plan's line is of its moment (it goes after a few seconds): a window opened later never shows it again.
+        if message["type"] == "upgrade_hint" {
+            return;
+        }
         if message["type"] == "suggestion_end"
             && let Some(id) = message["suggestion_id"].as_str()
         {
@@ -523,6 +530,25 @@ mod tests {
         assert!(include_str!("card.rs").contains("\"captions_off\" => \"Live captions are off on this server, so Call Assistant can't hear the call.\","));
         assert_eq!(relay_message(&ServerMessage::TokenRefreshed { expires_at: "x".into() }, None), None);
         assert_eq!(relay_message(&ServerMessage::Unknown, None), None);
+    }
+
+    #[test]
+    fn the_plan_s_upgrade_line_reaches_the_card_as_its_code_and_is_never_read_back_later() {
+        use crate::assist::protocol::{UpgradeHint, parse};
+        let (_, hint) = parse(r#"{"type":"upgrade_hint","seq":33,"code":"tier_locked","tier":"standard"}"#).unwrap();
+        assert_eq!(hint, ServerMessage::UpgradeHint(UpgradeHint { code: "tier_locked".into(), tier: Some("standard".into()), feature: None }));
+        let sent = relay_message(&hint, None).unwrap();
+        assert_eq!(sent, json!({"type": "upgrade_hint", "code": "tier_locked", "tier": "standard"}), "a code: the card holds the words");
+        let (_, used) = parse(r#"{"type":"upgrade_hint","seq":34,"code":"deeper_used_up","tier":"best"}"#).unwrap();
+        assert_eq!(relay_message(&used, None).unwrap(), json!({"type": "upgrade_hint", "code": "deeper_used_up", "tier": "best"}));
+        let (_, feature) = parse(r#"{"type":"upgrade_hint","seq":35,"code":"tier_locked","tier":"standard","feature":"screen_help"}"#).unwrap();
+        assert_eq!(relay_message(&feature, None).unwrap()["feature"], "screen_help");
+        let (_, empty) = parse(r#"{"type":"upgrade_hint","seq":36}"#).unwrap();
+        assert_eq!(relay_message(&empty, None), None, "no code: nothing to say");
+        // A line of its moment: a window opened later never shows it again.
+        let mut card = Card::new(None, None);
+        card.record(&sent);
+        assert!(card.snapshot(chrono::Utc::now()).messages.is_empty());
     }
 
     #[test]

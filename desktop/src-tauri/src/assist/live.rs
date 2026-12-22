@@ -424,13 +424,16 @@ pub fn card_style(remembered: Remembered, card_v2: bool, already_reset: bool) ->
 /// and the thinking level and the answer language not at all.
 /// `marked`: the relay announced `ready.key_words` and card v2 is on: it is asked to mark key words (`key_words:
 /// "marked"`), in every settings send; never otherwise.
+/// Every send says what the app shows itself (`app_features`, 1.10.1): the upgrade line, so a Go deeper the plan
+/// doesn't give starts nothing.
 pub fn for_relay(settings: &Settings, controls: bool, marked: bool) -> Settings {
     let key_words = marked.then(|| "marked".to_string());
+    let app_features = super::protocol::app_features();
     if controls {
-        return Settings { key_words, ..settings.clone() };
+        return Settings { key_words, app_features, ..settings.clone() };
     }
     let hint_level = settings.hint_level.as_deref().map(|level| if level == "natural" { "full" } else { level }.to_string());
-    Settings { hint_level, thinking: None, key_words, answer_language: None, ..settings.clone() }
+    Settings { hint_level, thinking: None, key_words, answer_language: None, app_features, ..settings.clone() }
 }
 
 /// What the relay's `ready` changes in what it is sent (pure): the person's settings whole again when the relay now
@@ -483,6 +486,7 @@ pub fn first_context(prep: Option<&Prep>, mode: &str, remembered: &Remembered) -
         practice_level: None,
         ui_language: None,
         answer_language: remembered.answer_language.clone(),
+        app_features: None,
     };
     // The documents' extracted text (contract 1.9.0-m), after Your preparation, all within the relay's limits.
     let documents = prep.map(|p| documents_after(pack_document(p), &p.documents)).unwrap_or_default();
@@ -720,6 +724,7 @@ pub fn settings_update(current: &Settings, change: &CardSettings, quiet: bool) -
         practice_level: current.practice_level.clone(),
         ui_language: current.ui_language.clone(),
         answer_language: current.answer_language.clone(),
+        app_features: None,
     }
 }
 
@@ -731,6 +736,16 @@ fn emit(app: &AppHandle, message: &serde_json::Value) {
 /// the running session's card says so (`code`: [`card::stream_trouble_message`]), so it never runs silently.
 pub fn stream_trouble(app: &AppHandle, code: &'static str) {
     let message = card::stream_trouble_message(code);
+    let state = app.state::<crate::AppState>();
+    if state.assist.with_current(|r| r.card.record(&message)).is_some() {
+        emit(app, &message);
+    }
+}
+
+/// Screen help's own line on its panel (`code`, as [`card::screen_error_message`] says it) for the running session,
+/// when the app knows the answer without asking the relay.
+pub fn screen_line(app: &AppHandle, code: &str) {
+    let message = card::screen_error_message(&super::protocol::RelayError { code: code.to_string(), message: String::new(), retry: false, suggestion_id: None, in_reply_to: None, fatal: false });
     let state = app.state::<crate::AppState>();
     if state.assist.with_current(|r| r.card.record(&message)).is_some() {
         emit(app, &message);
@@ -1075,6 +1090,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
         ready: false,
         help_queued: false,
         rewrites: None,
+        plan_without_deeper: false,
         card_v2,
         marked: false,
         started_recording,
@@ -1707,6 +1723,7 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
                     r.turns.me_speaking = me_speaking;
                     r.ready = true;
                     r.rewrites = ready.rewrites.clone();
+                    r.plan_without_deeper = ready.plan_without_deeper();
                     r.help_queued = false;
                     let marked = r.card_v2 && ready.key_words == Some(true);
                     let before = (r.controls, r.marked);
@@ -2002,6 +2019,13 @@ pub fn rewrite_listed(kind: &str, rewrites: Option<&[String]>) -> bool {
     kind != "deeper" || rewrites.is_some_and(|listed| listed.iter().any(|r| r == "deeper"))
 }
 
+/// Whether a card button's message may go to this relay (pure): [`rewrite_listed`], and card v2's `deeper` on a plan
+/// without Go deeper (`free_deeper`: card v2, which shows the plan's line itself, and Free on a relay that says the
+/// plan's limits): the relay answers with that line and starts nothing (V23-21), as on the phone.
+pub fn may_send(kind: &str, rewrites: Option<&[String]>, free_deeper: bool) -> bool {
+    rewrite_listed(kind, rewrites) || (kind == "deeper" && free_deeper)
+}
+
 /// A button on the card. Help me now while screen help looks at a window sends the look instead (the answer then
 /// reads the screen).
 pub fn send(app: &AppHandle, kind: &str) -> AppResult<()> {
@@ -2020,7 +2044,7 @@ pub fn send(app: &AppHandle, kind: &str) -> AppResult<()> {
     let message = state
         .assist
         .with_current(|r| {
-            let message = send_message(kind, r.controls).filter(|_| rewrite_listed(kind, r.rewrites.as_deref()))?;
+            let message = send_message(kind, r.controls).filter(|_| may_send(kind, r.rewrites.as_deref(), r.card_v2 && r.plan_without_deeper))?;
             let (goes, queued) = help_while_connecting(kind, r.ready, r.help_queued);
             r.help_queued = queued;
             if goes {
@@ -2889,6 +2913,16 @@ mod tests {
         assert!(!rewrite_listed("deeper", Some(&listed[..2])), "a plan or a practice without it");
         assert!(!rewrite_listed("deeper", None), "a relay before 1.9.0-t");
         assert!(rewrite_listed("shorter", None), "the other buttons as before");
+        // Free's Go deeper on card v2 (V23-21): the same `deeper` rewrite, unlisted, and the relay answers with the plan's
+        // line; nothing else goes unlisted, and a relay or card that doesn't say the plan's line never gets it.
+        assert!(send_message("go_deeper", true).is_none(), "one Go deeper message, the rewrite");
+        assert!(may_send("deeper", Some(&listed[..2]), true));
+        assert!(may_send("deeper", Some(&listed), false), "Pro and Business, as before");
+        assert!(!may_send("deeper", Some(&listed[..2]), false), "a practice, an older relay, or the classic card");
+        assert!(may_send("shorter", None, false));
+        let live = include_str!("live.rs");
+        assert!(live.contains("may_send(kind, r.rewrites.as_deref(), r.card_v2 && r.plan_without_deeper)"));
+        assert!(live.contains("r.plan_without_deeper = ready.plan_without_deeper();"));
     }
 
     #[test]
@@ -3166,9 +3200,9 @@ mod tests {
 
     #[test]
     fn a_relay_without_the_answer_controls_never_gets_them() {
-        let chosen = Settings { mode: Some("balanced".into()), hint_level: Some("natural".into()), language_help: Some("off".into()), assist: Some("on".into()), thinking: Some("more".into()), key_words: None, practice_level: None, ui_language: None, answer_language: None };
-        assert_eq!(serde_json::to_value(for_relay(&chosen, false, false)).unwrap(), json!({"mode": "balanced", "hint_level": "full", "language_help": "off", "assist": "on"}), "natural as full, no thinking");
-        assert_eq!(for_relay(&chosen, true, false), chosen, "a relay that takes them gets the choice as it is");
+        let chosen = Settings { mode: Some("balanced".into()), hint_level: Some("natural".into()), language_help: Some("off".into()), assist: Some("on".into()), thinking: Some("more".into()), key_words: None, practice_level: None, ui_language: None, answer_language: None, app_features: None };
+        assert_eq!(serde_json::to_value(for_relay(&chosen, false, false)).unwrap(), json!({"mode": "balanced", "hint_level": "full", "language_help": "off", "assist": "on", "app_features": ["upgrade_hint"]}), "natural as full, no thinking");
+        assert_eq!(for_relay(&chosen, true, false), Settings { app_features: Some(vec!["upgrade_hint".into()]), ..chosen }, "a relay that takes them gets the choice as it is");
         let live = include_str!("live.rs");
         let start = &live[live.find("async fn start_as(app: &AppHandle").unwrap()..];
         assert!(start.contains("settings: Some(for_relay(&settings, false, false))"), "the first context goes before the relay's ready");
@@ -3176,6 +3210,22 @@ mod tests {
         assert!(set[..set.find("\n}\n").unwrap()].matches("for_relay(&settings, r.controls, r.marked)").count() == 2, "every change, and a mute's end");
         let on_event = &live[live.find("fn on_event(").unwrap()..];
         assert!(on_event.contains("let controls = ready.thinking.is_some();"), "ready.thinking is the sign");
+    }
+
+    #[test]
+    fn every_settings_send_says_the_app_shows_the_upgrade_line() {
+        // 1.10.1: with `app_features: ["upgrade_hint"]` a Go deeper the plan doesn't give starts nothing; the relay keeps
+        // it for the session, and every send (the first, after `ready`, each change) carries it, a reconnect's too.
+        for (controls, marked) in [(false, false), (true, false), (true, true)] {
+            let sent = serde_json::to_value(for_relay(&Settings::default(), controls, marked)).unwrap();
+            assert_eq!(sent["app_features"], json!(["upgrade_hint"]), "{controls} {marked}");
+        }
+        let live = include_str!("live.rs");
+        let code = &live[..live.find("#[cfg(test)]").unwrap()];
+        let sends: Vec<&str> = code.lines().filter(|l| l.contains("ClientMessage::ContextUpdate(") && l.contains("settings: Some(")).collect();
+        assert_eq!(sends.len(), 5);
+        assert!(sends.iter().all(|l| l.contains("settings: Some(for_relay(") || l.contains("settings: Some(now)")), "{sends:?}");
+        assert!(code.contains("let now = for_relay(&r.settings, controls, marked);"));
     }
 
     fn utc(text: &str) -> DateTime<Utc> {

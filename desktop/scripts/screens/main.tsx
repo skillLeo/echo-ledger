@@ -1056,6 +1056,21 @@ async function render() {
     if (params.get("lang") === "ur") localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
     const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
     const { emit } = await import("@tauri-apps/api/event");
+    // V23-21 "&free=1": Free on a 1.10.1 relay (Go deeper shows, its press answers with the plan's line), the plans on
+    // offer with their tiers; window.__planHint() sends the relay's upgrade_hint. "&panel=1": screen help's panel open.
+    const freePlan = params.get("free") === "1";
+    if (freePlan) {
+      commands.entitlements_get = () => {
+        const e = sampleEntitlements("free");
+        e.plans = e.plans.map((p) => ({ ...p, call_assistant: p.key === "free" ? { tiers: ["light"], features: [] } : p.key === "pro" ? { tiers: ["light", "standard"], features: ["screen_help"] } : { tiers: ["light", "standard", "best"], features: ["screen_help", "project_folder"] } }));
+        return e;
+      };
+      (window as unknown as { __planHint: () => Promise<void> }).__planHint = () => emit("assist:message", { type: "upgrade_hint", code: "tier_locked", tier: "standard" });
+    }
+    if (params.get("panel") === "1") {
+      const { OFF_STATE } = await import("../../src/v2/assist/screenHelp/screenHelp");
+      commands.screen_help_state = () => ({ ...OFF_STATE, session_id: "as-1", on: true, permission: true, supported: true });
+    }
     document.documentElement.dataset.window = "assist";
     document.body.style.background = "#3b4250";
     root.render(<AssistApp />);
@@ -1072,7 +1087,7 @@ async function render() {
             title: "Mehran Foods call", source_app: "google_meet", started_at: new Date(Date.now() - 355_000).toISOString() },
           { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced", "fast"], resumed: false, practice: false,
             meeting_type: "existing_client", thinking: { level: "less", model: "claude-haiku-5-5", first_words_ms: { less: 800, medium: 1500, more: 3000, measured: false } },
-            rewrites: ["regenerate", "shorter", "detailed", "deeper", "translate"] },
+            ...(freePlan ? { rewrites: ["regenerate", "shorter", "detailed", "translate"], features: ["go_deeper", "plan_limits", "prep"] } : { rewrites: ["regenerate", "shorter", "detailed", "deeper", "translate"] }) },
           { type: "budget", seconds_left: 14_400, seconds_total: 18_000 },
         ];
         if (params.get("older") === "1") {
