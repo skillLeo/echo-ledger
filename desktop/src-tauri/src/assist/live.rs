@@ -1943,7 +1943,7 @@ pub fn stop_practice(app: &AppHandle, stop: crate::stt::shared::PracticeStop) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         super::screen_help::session_ended(&app, &taken.id);
-        release_stream(&app);
+        release_stream(&app, &taken.id);
         if stop == crate::stt::shared::PracticeStop::Budget {
             send_last_turns(&app, &taken).await;
             if let Ok(api) = app.state::<crate::AppState>().api()
@@ -3202,7 +3202,8 @@ mod tests {
         let release = &live[live.find("fn release_stream(app: &AppHandle, id: &str) {").unwrap()..];
         assert!(release[..release.find("\n}\n").unwrap()].contains("state.live.terms.session_ended(id);"));
         assert_eq!(live.matches("release_stream(app, &taken.id);").count(), 4, "the card's end, an end by itself, a practice's, and one without its last turns");
-        assert_eq!(live.matches("release_stream(").count(), 5);
+        assert_eq!(live.matches("release_stream(&app, &taken.id);").count(), 1, "a practice out of Practice time or ended on the server");
+        assert_eq!(live.matches("release_stream(").count(), 6);
     }
 
     fn utc(text: &str) -> DateTime<Utc> {
