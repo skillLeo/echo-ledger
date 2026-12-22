@@ -10,7 +10,7 @@ import { chromium } from "playwright";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { appAtLaunch, CASES, FLAGS, LAUNCH_FLAGS } from "./cases.mjs";
+import { appAtLaunch, CASES, closePanel, FLAGS, LAUNCH_FLAGS } from "./cases.mjs";
 import { focusWalk, layoutAudit, sweepAudit } from "./sweepChecks.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -166,14 +166,17 @@ const settingsCases = GROUPS.flatMap((group) => ["top", "middle", "end"].map((at
     }, at);
     await page.waitForTimeout(400);
   }]));
-// Steps the app has outgrown: Home is no longer a rail item (REC-04) but the palette's "Home" (go.recordPage).
+// The palette's steps with its words in the page's language: Home is no longer a rail item (REC-04) but the palette's
+// "Home" (go.recordPage). A narrow window's panel, opened by the rail's first click, is closed before and after.
 const palette = (words) => async (page, lang) => {
+  await closePanel(page);
   await page.keyboard.press("Control+K");
   await page.waitForTimeout(400);
   await page.keyboard.type(lang === "ur" ? ur[words] ?? words : words);
   await page.waitForTimeout(400);
   await page.keyboard.press("Enter");
   await page.waitForTimeout(1200);
+  await closePanel(page);
 };
 const helpTab = (tab) => async (page, lang) => {
   await palette("Help")(page, lang);
@@ -185,14 +188,7 @@ const REPLACED = {
   "a-help": palette("Help"),
   "a-whats-new": helpTab("What's new"),
   "a-contact": helpTab("Contact support"),
-  "a-home": async (page, lang) => {
-    await page.keyboard.press("Control+K");
-    await page.waitForTimeout(400);
-    await page.keyboard.type(lang === "ur" ? ur.Home : "Home");
-    await page.waitForTimeout(400);
-    await page.keyboard.press("Enter");
-    await page.waitForTimeout(1200);
-  },
+  "a-home": palette("Home"),
 };
 const tasks = [];
 for (const [name, kind, path, , own] of [...CASES, ...settingsCases.map(([n, p, st]) => [n, "app", p, null, st])]) {

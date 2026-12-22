@@ -8,7 +8,7 @@ import { chromium } from "playwright";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { appAtLaunch } from "./cases.mjs";
+import { appAtLaunch, changeDictation, click, everyFeature, firstRecording, fromPanel, guides, help, macCheck, northwind, palette, place, screenMoment, settings, steps, tab } from "./cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1];
@@ -21,52 +21,7 @@ const axePath = join(desktop, "node_modules", "axe-core", "axe.min.js");
 process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
 
 const app = appAtLaunch;
-const rail = (page) => page.locator('nav[data-nav="main"]');
-/** A rail place by its id (NavRail's data-place), whatever the launch calls it: "live" is Tools, "coach" Call Assistant. */
-const place = (id) => async (page) => {
-  await rail(page).locator(`[data-place="${id}"]`).first().click();
-  await page.waitForTimeout(1200);
-};
-/** A command by its words in the palette (Ctrl+K): Home is no longer a rail place (REC-04) but the palette's "Home". */
-const palette = (words) => async (page) => {
-  await page.keyboard.press("Control+K");
-  await page.waitForTimeout(400);
-  await page.keyboard.type(words);
-  await page.waitForTimeout(400);
-  await page.keyboard.press("Enter");
-  await page.waitForTimeout(1200);
-};
-const steps = (...all) => async (page) => {
-  for (const step of all) await step(page);
-};
-const click = (name, wait = 900) => async (page) => {
-  await page.getByRole("button", { name, exact: true }).first().click();
-  await page.waitForTimeout(wait);
-};
-const tab = (name, wait = 800) => async (page) => {
-  await page.getByRole("tab", { name, exact: true }).first().click();
-  await page.waitForTimeout(wait);
-};
 const project = click("Acme Holdings", 1200);
-/** The Library's first recording (its row, by the recording it opens). */
-const firstRecording = steps(place("library"), async (page) => {
-  await page.locator("button[data-row-id]").first().click();
-  await page.waitForTimeout(1200);
-});
-const northwind = steps(place("library"), click("Weekly sync with Northwind", 1500));
-/**
- * Settings is two levels: a group from the panel's list, whose page holds its pages as sections. `section` scrolls one
- * into view; `open` opens a row's own page (Replacements, Call sites) by its name.
- */
-const settings = (group, { section, open } = {}) => async (page) => {
-  await page.locator(".el-panel").getByRole("button", { name: group, exact: true }).first().click();
-  await page.getByRole("heading", { name: group, exact: true }).first().waitFor();
-  await page.waitForTimeout(900);
-  if (section) await page.getByRole("heading", { name: section, exact: true }).first().scrollIntoViewIfNeeded();
-  if (open) await click(open)(page);
-};
-const help = click("Help", 1200);
-const guides = steps(help, tab("Guides"));
 
 /** [name, path, steps] */
 const SCREENS = [
@@ -84,13 +39,13 @@ const SCREENS = [
   ["a-library", app("library"), place("library")],
   ["a-recording", app("library"), firstRecording],
   ["a-recording-screens", app("library"), northwind],
-  ["a-screen-viewer", app("library"), steps(northwind, async (page) => { await page.getByRole("region", { name: /screens?$/ }).getByRole("button").first().click(); await page.waitForTimeout(800); })],
-  ["a-trash", app("library"), click("Trash", 1200)],
+  ["a-screen-viewer", app("library"), screenMoment],
+  ["a-trash", app("library"), fromPanel("Trash", 1200)],
   ["a-home", app("library"), palette("Home")],
   // The launch's names: Live is Tools; a prep starts from Call Assistant's page's choices (Get ready).
   ["a-live", app("library"), place("live")],
-  ["a-live-translate", app("library"), steps(place("live"), click("Live Translate", 800))],
-  ["a-live-translate-ended", `${app("library")}&translate=ended`, steps(place("live"), click("Live Translate", 800))],
+  ["a-live-translate", app("library"), steps(place("live"), fromPanel("Live Translate", 800))],
+  ["a-live-translate-ended", `${app("library")}&translate=ended`, steps(place("live"), fromPanel("Live Translate", 800))],
   ["a-prep", app("library"), steps(place("coach"), async (page) => { await page.locator('.el-hub-choice[data-kind="client"]').click(); await page.waitForTimeout(800); })],
   ["a-ask", app("library"), place("ask")],
   ["a-project", app("project"), project],
@@ -129,17 +84,17 @@ const SCREENS = [
   ["a-set-storage", `${app("settings")}&plan=pro`, settings("Storage")],
   ["a-set-appearance", app("settings"), settings("Appearance")],
   ["a-set-shortcuts", app("settings"), settings("Shortcuts & start-up", { section: "Keyboard shortcuts" })],
-  ["a-set-shortcuts-mac", app("settings-mac"), settings("Shortcuts & start-up", { open: "Change Dictation" })],
+  ["a-set-shortcuts-mac", app("settings-mac"), changeDictation],
   ["a-set-profile", app("settings"), settings("Account & plan", { section: "Profile" })],
-  ["a-set-plan-free", `${app("settings")}&plan=free`, steps(settings("Account & plan", { section: "Plan & usage" }), async (page) => { await page.getByRole("button", { name: /^See every feature/ }).first().click(); await page.waitForTimeout(500); })],
+  ["a-set-plan-free", `${app("settings")}&plan=free`, everyFeature],
   ["a-set-plan-pro", `${app("settings")}&plan=pro`, settings("Account & plan", { section: "Plan & usage" })],
   ["a-set-plan-request", `${app("settings")}&plan=free&request=awaiting_payment`, settings("Account & plan", { section: "Plan & usage" })],
   ["a-set-plan-near", `${app("settings")}&plan=pro&near=1`, settings("Account & plan", { section: "Plan & usage" })],
   ["a-set-devices", app("settings"), settings("Account & plan", { section: "Devices" })],
   ["a-set-about", app("settings"), settings("About & help", { section: "About" })],
   ["a-set-technical", app("settings"), settings("About & help", { open: "Technical details" })],
-  ["a-set-mac-check", app("settings-mac"), steps(guides, async (page) => { await page.getByRole("button", { name: /^Mac check/ }).first().click(); await page.waitForTimeout(900); })],
-  ["a-set-mac-check-report", app("settings-mac-check"), steps(guides, async (page) => { await page.getByRole("button", { name: /^Mac check/ }).first().click(); await page.waitForTimeout(900); })],
+  ["a-set-mac-check", app("settings-mac"), macCheck],
+  ["a-set-mac-check-report", app("settings-mac-check"), macCheck],
   // The controls canvas is taller than the window (the pill below its fold, where nothing scrolls): opened by its keys.
   ["a-controls", app("controls"), async (page) => { await page.getByRole("button", { name: /Show the controls/ }).press("Enter"); await page.waitForTimeout(400); }],
 ];
