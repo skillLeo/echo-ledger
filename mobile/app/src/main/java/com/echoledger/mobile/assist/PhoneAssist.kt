@@ -644,7 +644,10 @@ class PhoneAssist(
     /** Called once when the session ended (after [AssistMessage.Ended]); the hub forgets it then. */
     @Volatile var whenFinished: (() -> Unit)? = null
 
-    /** After [whenFinished], once the server has answered the session's end (or it was never to be asked). */
+    /**
+     * After [whenFinished], once the server has answered the session's end; never when the session goes on elsewhere
+     * (replaced or someone else's): its recording's end stands for it then.
+     */
     @Volatile var whenServerEnded: (() -> Unit)? = null
 
     /** A token refresh asked for the captions' names ([askNames]) is on its way. */
@@ -1053,12 +1056,13 @@ class PhoneAssist(
         synchronized(lock) { screenTimer?.cancel() }
         emit(AssistMessage.Ended)
         whenFinished?.invoke()
+        val elsewhere = why == RelayEnd.Replaced || why == RelayEnd.WrongSession
         scope.launch {
             try {
                 sendTurns()
-                if (why != RelayEnd.Replaced && why != RelayEnd.WrongSession) runCatching { server.end(sessionId) }
+                if (!elsewhere) runCatching { server.end(sessionId) }
             } finally {
-                whenServerEnded?.invoke()
+                if (!elsewhere) whenServerEnded?.invoke()
             }
         }
     }

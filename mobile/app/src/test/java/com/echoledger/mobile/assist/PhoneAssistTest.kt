@@ -277,7 +277,9 @@ class PhoneAssistTest {
      */
     @Test
     fun `card v2 declares the upgrade line, and on free its go deeper goes for the relay's line`() = runBlocking {
-        acceptWith("""{"type":"ready","seq":1,"session_id":"s1","mode":"fast","rewrites":["shorter","detailed"],"features":["plan_limits"]}""")
+        acceptWith(
+            """{"type":"ready","seq":1,"session_id":"s1","mode":"fast","rewrites":["shorter","detailed"],"features":["plan_limits"]}"""
+        )
         val free = PhoneAssist(
             "s1",
             RelayGrant(wsUrl, "t1", null, emptyList()),
@@ -332,7 +334,9 @@ class PhoneAssistTest {
             showsUpgradeHint = true
         )
         // No plan_limits: no Go deeper, though the card shows the line itself.
-        acceptWith("""{"type":"ready","seq":1,"session_id":"s1","mode":"fast","rewrites":["shorter","detailed"],"features":["go_deeper"]}""")
+        acceptWith(
+            """{"type":"ready","seq":1,"session_id":"s1","mode":"fast","rewrites":["shorter","detailed"],"features":["go_deeper"]}"""
+        )
         val unlisted = free(practice = false)
         unlisted.start()
         firstSettings()
@@ -344,7 +348,9 @@ class PhoneAssistTest {
         unlisted.end()
 
         // A practice: none, even from a relay that lists plan_limits.
-        acceptWith("""{"type":"ready","seq":1,"session_id":"s1","mode":"fast","rewrites":["shorter","detailed"],"features":["plan_limits"]}""")
+        acceptWith(
+            """{"type":"ready","seq":1,"session_id":"s1","mode":"fast","rewrites":["shorter","detailed"],"features":["plan_limits"]}"""
+        )
         val practice = free(practice = true)
         practice.start()
         firstSettings()
@@ -584,17 +590,24 @@ class PhoneAssistTest {
 
     @Test
     fun `replaced by another connection, this phone stops following without ending the session`() {
-        accept()
-        val assist = session()
-        assist.start()
-        val deadline = System.currentTimeMillis() + 5_000
-        while (sockets.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(10)
-        sockets[0].close(4409, "replaced")
-        while (!assist.ended && System.currentTimeMillis() < deadline) Thread.sleep(10)
-        assertTrue(assist.ended)
-        Thread.sleep(300)
-        assertFalse(calls.any { it.startsWith("end") })
-        assertTrue(runBlocking { assist.snapshot() }.last() == AssistMessage.Ended)
+        listOf(4409 to "replaced", 4403 to "someone else's").forEach { (code, why) ->
+            accept()
+            val assist = session()
+            val serverEnded = java.util.concurrent.atomic.AtomicBoolean(false)
+            assist.whenServerEnded = { serverEnded.set(true) }
+            val before = sockets.size
+            assist.start()
+            val deadline = System.currentTimeMillis() + 5_000
+            while (sockets.size == before && System.currentTimeMillis() < deadline) Thread.sleep(10)
+            sockets[before].close(code, why)
+            while (!assist.ended && System.currentTimeMillis() < deadline) Thread.sleep(10)
+            assertTrue(assist.ended)
+            Thread.sleep(300)
+            assertFalse(calls.any { it.startsWith("end") })
+            assertTrue(runBlocking { assist.snapshot() }.last() == AssistMessage.Ended)
+            // The session goes on elsewhere: its end isn't confirmed here (the recording's end confirms it).
+            assertFalse("$code", serverEnded.get())
+        }
     }
 
     @Test
