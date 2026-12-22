@@ -68,6 +68,11 @@ export type CardState = {
   suggestions: Suggestion[];
   /** The suggestion on the card (the latest one that took it). */
   shownId: string | null;
+  /**
+   * New questions' answers while I speak (1.10.0 `new_question`): each waits beside an answer I'm reading and never takes
+   * the card from it; on a card with nothing to read it shows as any answer does.
+   */
+  waiting: string[];
   /** The other side's turns by id, for the question line. */
   turns: Record<string, string>;
   /** The captions strip: the last two lines. */
@@ -138,7 +143,7 @@ export type CardState = {
 };
 
 export const EMPTY_CARD: CardState = {
-  sessionId: null, rewrites: null, title: null, sourceApp: null, startedAt: null, model: null, connected: false, practice: false, meetingType: null, mode: "balanced", requestedMode: null, allowedModes: [], suggestions: [], shownId: null, turns: {},
+  sessionId: null, rewrites: null, title: null, sourceApp: null, startedAt: null, model: null, connected: false, practice: false, meetingType: null, mode: "balanced", requestedMode: null, allowedModes: [], suggestions: [], shownId: null, waiting: [], turns: {},
   captions: [], modeChange: null, error: null, skipped: false, budget: { left: null, total: null }, ended: false, starting: false,
   offer: null, sessionActive: null, pendingStart: null, thinking: { level: "less", waits: null }, practiceQuestion: null, practiceDone: null,
   practiceAsking: false, practiceStuck: false, practiceSpoke: false, practiceEarlier: [], prepId: null,
@@ -304,10 +309,14 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
     case "suggestion_start": {
       const s: Suggestion = { id: m.suggestion_id, turnId: m.turn_id, kind: m.kind, replaces: m.replaces, draft: m.draft, speculative: m.speculative, text: "", status: "streaming" };
       const current = state.suggestions.find((x) => x.id === state.shownId);
-      // A replacement waits off the card while the one it replaces still has words on it.
-      const waits = m.replaces !== null && m.replaces === state.shownId && !!current?.text;
-      return { ...state, suggestions: [...state.suggestions.slice(-19), s], shownId: waits ? state.shownId : m.suggestion_id, skipped: false, error: null, model: m.model || state.model };
+      // A replacement waits off the card while the one it replaces still has words on it; so does a new question's
+      // answer while I speak, beside the answer I'm reading.
+      const waits = (m.replaces !== null && m.replaces === state.shownId) || state.waiting.includes(m.suggestion_id);
+      return { ...state, suggestions: [...state.suggestions.slice(-19), s], shownId: waits && !!current?.text ? state.shownId : m.suggestion_id, skipped: false, error: null, model: m.model || state.model };
     }
+    // A new question while I speak (1.10.0): its answer, when it starts, waits beside the card.
+    case "new_question":
+      return state.waiting.includes(m.suggestion_id) ? state : { ...state, waiting: [...state.waiting.slice(-19), m.suggestion_id] };
     case "token": {
       const s = state.suggestions.find((x) => x.id === m.suggestion_id);
       if (!s || s.status !== "streaming") return state;
@@ -410,6 +419,10 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
     case "screen_answer":
     case "say_delta":
     case "screen_error":
+      return state;
+    // Anything else changes nothing: a newer core's message, or `better_ready` (1.10.0: a better answer offered for the
+    // one on the card, never swapped in; the core doesn't pass it on yet).
+    default:
       return state;
   }
 }

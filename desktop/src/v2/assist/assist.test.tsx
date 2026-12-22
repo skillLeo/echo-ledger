@@ -56,6 +56,24 @@ describe("the card's rules (1.9.0-f)", () => {
     expect(shown(s)!.id).toBe("s1");
   });
 
+  it("a new question's answer while I speak waits beside the answer I'm reading, and shows on a card with nothing to read", () => {
+    const asked: AssistMessage = { type: "new_question", suggestion_id: "s2", turn_id: "t2" };
+    const reading = play([READY, start("s1"), token("s1", "Our team is five people."), asked, start("s2", { turn_id: "t2" }), token("s2", "Yes, from March.")]);
+    expect(shown(reading)).toMatchObject({ id: "s1", text: "Our team is five people." });
+    expect(reading.suggestions.find((x) => x.id === "s2")).toMatchObject({ text: "Yes, from March.", status: "streaming" });
+    // Nothing on the card yet: no answer to finish, so it shows as any answer does.
+    expect(shown(play([READY, asked, start("s2", { turn_id: "t2" })]))!.id).toBe("s2");
+    // Told twice, kept once.
+    expect(play([asked, asked], reading).waiting).toEqual(["s2"]);
+  });
+
+  it("a message the card doesn't know changes nothing (better_ready is offered, never swapped in)", () => {
+    const s = play([READY, start("s1"), token("s1", "Draft answer.")]);
+    const better = { type: "better_ready", suggestion_id: "s2", for_suggestion: "s1", text: "Yes, it holds for sixty days." } as unknown as AssistMessage;
+    expect(cardReducer(s, better)).toBe(s);
+    expect(cardReducer(s, { type: "something_new" } as unknown as AssistMessage)).toBe(s);
+  });
+
   it("a failure ends with an error naming the suggestion: its text goes and the card says so", () => {
     const s = play([READY, start("s1"), token("s1", "Half"),
       { type: "error", code: "provider_error", message: "That suggestion didn't come through.", retry: true, suggestion_id: "s1", in_reply_to: null, fatal: false }]);

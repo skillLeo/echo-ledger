@@ -104,6 +104,7 @@ pub fn relay_message(message: &ServerMessage, meeting_type: Option<&str>) -> Opt
         ServerMessage::SuggestionStart(start) => tagged("suggestion_start", start),
         ServerMessage::Token(token) => tagged("token", token),
         ServerMessage::SuggestionEnd(end) => tagged("suggestion_end", end),
+        ServerMessage::NewQuestion(question) => tagged("new_question", question),
         ServerMessage::Skip(skip) => tagged("skip", skip),
         ServerMessage::Error(error) if handled_by_app(&error.code) => return None,
         ServerMessage::Error(error) => tagged("error", &super::protocol::RelayError { message: error_sentence(&error.code, error.retry).to_string(), ..error.clone() }),
@@ -514,6 +515,37 @@ mod tests {
         assert_eq!(relay_message(&ServerMessage::Error(off), None).unwrap()["message"], "Suggestions are off: this month's Live Assist time is used up. Captions go on.");
         assert_eq!(relay_message(&ServerMessage::TokenRefreshed { expires_at: "x".into() }, None), None);
         assert_eq!(relay_message(&ServerMessage::Unknown, None), None);
+    }
+
+    #[test]
+    fn the_shared_card_sequences_reach_the_card_as_the_relay_sends_them() {
+        // docs/v2/assist-card-sequences.json, which the card plays (cardSequences.test.ts): each message comes to the card
+        // with every field the file gives it (but `seq`, and an error's words, which are the app's), Go deeper's kind and a
+        // new question while I speak included; better_ready doesn't (the card keeps what it has, as the file says).
+        let file: Value = serde_json::from_str(include_str!("../../../../docs/v2/assist-card-sequences.json")).unwrap();
+        let mut types = HashSet::new();
+        for list in ["sequences", "deeper_sequences"] {
+            for sequence in file[list].as_array().unwrap() {
+                for step in sequence["steps"].as_array().unwrap() {
+                    let sent = &step["message"];
+                    let (_, message) = crate::assist::protocol::parse(&sent.to_string()).unwrap_or_else(|| panic!("{}: {sent}", sequence["name"]));
+                    let Some(card) = relay_message(&message, None) else {
+                        assert_eq!(sent["type"], "better_ready", "{}", sequence["name"]);
+                        continue;
+                    };
+                    for (field, value) in sent.as_object().unwrap() {
+                        if field == "seq" || (sent["type"] == "error" && field == "message") {
+                            continue;
+                        }
+                        assert_eq!(&card[field], value, "{}: {field} of {}", sequence["name"], sent["type"]);
+                    }
+                    types.insert(format!("{}{}", sent["type"].as_str().unwrap(), sent["kind"].as_str().map(|k| format!(" {k}")).unwrap_or_default()));
+                }
+            }
+        }
+        for played in ["suggestion_start deeper", "suggestion_end", "new_question", "token"] {
+            assert!(types.contains(played), "{played}");
+        }
     }
 
     #[test]

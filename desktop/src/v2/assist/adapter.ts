@@ -65,7 +65,9 @@ export type Prep = PrepDraft & { id: string; status: PrepStatus; documents: Prep
 
 export type AssistStarted = { session_id: string; auto_saved: boolean; mode: AssistMode | "captions_only"; allowed_modes: AssistMode[]; seconds_left: number | null };
 
-export type SuggestionKind = "answer" | "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "upgrade";
+export type SuggestionKind = "answer" | "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "upgrade"
+  /** Go deeper's answer (1.10.0): it replaces the one on the card from its first words, as any replacement does. */
+  | "deeper";
 export type SendKind = "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "cancel"
   /** Practice's Next question (V23-08). */
   | "practice_next"
@@ -94,6 +96,9 @@ export type AssistMessage =
   | { type: "suggestion_start"; suggestion_id: string; turn_id: string | null; kind: SuggestionKind; speculative: boolean; replaces: string | null; mode: LiveMode; model: string; draft: boolean }
   | { type: "token"; suggestion_id: string; text: string }
   | { type: "suggestion_end"; suggestion_id: string; status: "done" | "cancelled" | "superseded" }
+  /** A new question while I speak (1.10.0, `me_speaking`): its answer, `suggestion_id`, starts with `replaces: null` and
+   * waits beside the answer I'm reading, which finishes. */
+  | { type: "new_question"; suggestion_id: string; turn_id: string | null }
   | { type: "skip"; suggestion_id?: string | null; turn_id?: string | null }
   | { type: "mode_changed"; from?: LiveMode; to: LiveMode; reason: "budget" | "budget_restored" | "plan" | "assist_time" | "requested"; requested?: AssistMode | null }
   /** `answers`: the core's `practice_next` when the error answers a practice's Next question (V23-08). */
