@@ -195,7 +195,10 @@ const tasks = [];
 for (const [name, kind, path, , own] of [...CASES, ...settingsCases.map(([n, p, st]) => [n, "app", p, null, st])]) {
   const step = REPLACED[name] ?? own;
   if (kind !== "app" || (onlyCases && !onlyCases.some((c) => name === c || (c.endsWith("*") && name.startsWith(c.slice(0, -1)))))) continue;
-  for (const lang of LANGS) for (const look of LOOKS) tasks.push([[name, path, step], lang, look]);
+  // The floating windows (the recording controls, the after-call card, the captions: screen=controls) never zoom; only
+  // the main window does (main.tsx). They are checked at 100 % only.
+  const zooms = !/[?&]screen=controls/.test(path);
+  for (const lang of LANGS) for (const look of LOOKS) if (zooms || look[1] === 100) tasks.push([[name, path, step], lang, look]);
 }
 try {
   let next = 0;
