@@ -348,6 +348,8 @@ class PrepSession(
 
     /** "Save this CV for next time?" Save: in the saved CVs from now on; its copy goes. */
     fun saveCv() {
+        // A second press while it is being saved does nothing.
+        if (state.value.busy == CV_SAVE) return
         val copy = cvCopy ?: return
         scope.launch {
             step(CV_SAVE) {

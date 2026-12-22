@@ -29,6 +29,8 @@ object AssistQuickStart {
         val api = graph.api() ?: return AssistHub.Start.Failed(Problems.SIGN_IN)
         val settings = graph.settings.current()
         val cardV2 = settings.uiFlags[UiFlags.CARD_V2] == true
+        // A prep armed for this call is used: after a restart its arm is read again first.
+        AssistHub.rearmFromServer(api)
         return AssistHub.start(
             api,
             settings.relayPins,

@@ -5,6 +5,7 @@ import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.net.ApiException
 import com.echoledger.mobile.ui.v2.assist.MeetingType
 import com.echoledger.mobile.ui.v2.assistant.Prep
+import com.echoledger.mobile.ui.v2.assistant.PrepRules
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -94,6 +95,18 @@ object AssistHub {
     fun armedNow(): String? {
         val at = now()
         return arms.value.lastOrNull { it.covers(at) }?.prepId
+    }
+
+    /**
+     * The arms read again from the server's preps when none covers now. They live only while the app runs, so a start
+     * with no prep of its own (Help on every call, Live › Call Assistant, Get help on this call, the hub's) reads them
+     * first after a restart: at most [ARMS_READ_WAIT_MS], and a list that can't be read changes nothing. Nothing is read
+     * while a session runs or nothing records (that start asks the server for nothing either).
+     */
+    suspend fun rearmFromServer(api: ApiClient) {
+        if (current.value != null || recording.value == null || armedNow() != null) return
+        val preps = withTimeoutOrNull(ARMS_READ_WAIT_MS) { runCatching { Prep.listFrom(api.assistPreps(null)) }.getOrNull() } ?: return
+        rearm(preps.mapNotNull(PrepRules::armWindow))
     }
 
     /**
@@ -310,6 +323,9 @@ object AssistHub {
     fun end() {
         current.value?.end()
     }
+
+    /** How long a start waits for the server's preps when it reads the arms again ([rearmFromServer]). */
+    const val ARMS_READ_WAIT_MS = 3_000L
 
     /** Tests: forgets the session, the recording and the armed prep. */
     internal fun reset() {

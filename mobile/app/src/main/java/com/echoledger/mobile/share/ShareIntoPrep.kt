@@ -145,10 +145,13 @@ class ShareIntoPrep(private val data: GetReady, private val res: Resources) {
         state.value = ShareStep.Choose(runCatching { PrepRules.comingUp(data.preps(null)) }.getOrDefault(emptyList()).take(MAX_PREPS))
     }
 
-    /** The largest file (or [photo]) [target] takes, in bytes: its prep's limits, else the plan's; null: the server checks. */
-    fun maxBytes(target: ShareTarget, photo: Boolean): Long? {
+    /**
+     * The largest file (or [photo]) [target] takes, in bytes: its prep's limits, else the plan's; with neither read,
+     * [MAX_MB_UNKNOWN], so no shared file is copied whole into the cache whatever its size (the server checks its own).
+     */
+    fun maxBytes(target: ShareTarget, photo: Boolean): Long {
         val limits = target.prep?.limits ?: planLimits
-        return (if (photo) limits?.photoMb else limits?.fileMb)?.let { it * 1024 * 1024 }
+        return ((if (photo) limits?.photoMb else limits?.fileMb) ?: MAX_MB_UNKNOWN) * 1024 * 1024
     }
 
     fun choose(target: ShareTarget) {
@@ -190,6 +193,9 @@ class ShareIntoPrep(private val data: GetReady, private val res: Resources) {
     companion object {
         /** The upcoming preps the sheet lists. */
         const val MAX_PREPS = 10
+
+        /** The largest shared file copied when no limits could be read, in MB. */
+        const val MAX_MB_UNKNOWN = 50L
     }
 }
 

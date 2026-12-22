@@ -40,8 +40,12 @@ class ShareIntoPrepActivity : FragmentActivity() {
     private lateinit var work: ShareIntoPrep
     private var shared: ShareIntake.Shared? = null
 
+    /** Unlocked once for this share: the sheet made again (a turn, dark mode, the text size) doesn't ask again. */
+    private var unlockedHere = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        unlockedHere = savedInstanceState?.getBoolean(UNLOCKED) == true
         val words = AppWords.resources(this)
         val app = application as EchoLedgerApp
         lifecycleScope.launch { app.graph.settings.settings.collect { window.applySecureScreen(it.blockScreens) } }
@@ -66,13 +70,21 @@ class ShareIntoPrepActivity : FragmentActivity() {
                 return@launch
             }
             // The app lock: unlocked first, before any prep's title is read or anything is added.
-            if (settings.appLockEnabled && !unlocked()) {
-                finish()
-                return@launch
+            if (settings.appLockEnabled && !unlockedHere) {
+                if (!unlocked()) {
+                    finish()
+                    return@launch
+                }
+                unlockedHere = true
             }
             showSheet()
             work.load()
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(UNLOCKED, unlockedHere)
     }
 
     /** The person unlocks (fingerprint, face or the screen lock); a phone with nothing to unlock with lets them in. */
@@ -131,8 +143,7 @@ class ShareIntoPrepActivity : FragmentActivity() {
                                 Attachments.Copy.TooLarge -> if (photo) {
                                     words.getString(R.string.ca_err_photo_too_large)
                                 } else {
-                                    most?.let { words.getString(R.string.ca_err_file_too_large, (it / (1024 * 1024)).toInt()) }
-                                        ?: words.getString(R.string.ca_err_file_too_large_plain)
+                                    words.getString(R.string.ca_err_file_too_large, (most / (1024 * 1024)).toInt())
                                 }
 
                                 else -> words.getString(R.string.ca_err_file_unreadable)
@@ -145,5 +156,10 @@ class ShareIntoPrepActivity : FragmentActivity() {
             }
             work.add(target, section, text, files)
         }
+    }
+
+    private companion object {
+        /** Saved with the sheet: it was unlocked already. */
+        const val UNLOCKED = "unlocked"
     }
 }

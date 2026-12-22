@@ -248,7 +248,7 @@
     <string name="ca_pr_done_title">Practice done</string>
     <string name="ca_pr_asked">Questions asked: %1$d</string>
     <string name="ca_pr_went_well">What went well</string>
-    <string name="ca_pr_practise_these">Practise these again</string>
+    <string name="ca_pr_practise_these">Practice these again</string>
     <string name="ca_pr_again">Practice again</string>
     <string name="ca_pr_close">Done</string>
     <string name="ca_pr_end">End practice</string>
@@ -334,6 +334,8 @@
     <string name="ca_every_call_hint">Starts Call Assistant on every call that records by itself, with no prep. Each call uses your plan\'s Call Assistant minutes.</string>
     <string name="ca_every_call_off">Call Assistant isn\'t helping on this call. The call is still recording.</string>
     <string name="ca_every_call_minutes_used">This month\'s Call Assistant minutes are used up. They start again next month.</string>
+    <string name="ca_every_call_no_overlay">Allow EchoLedger to display over other apps, so Call Assistant can show its card on every call.</string>
+    <string name="ca_every_call_captions_off">Live captions are off in Settings, Captions, so Call Assistant can\'t hear your calls.</string>
     <plurals name="ca_pr_again_these">
         <item quantity="one">Practice this one again</item>
         <item quantity="other">Practice these %1$d again</item>

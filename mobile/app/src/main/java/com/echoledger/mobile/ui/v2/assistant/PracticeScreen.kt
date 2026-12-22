@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import com.echoledger.mobile.R
 import com.echoledger.mobile.assist.PracticeMic
 import com.echoledger.mobile.ui.v2.components.EchoButton
@@ -253,7 +254,12 @@ private fun Listening(ui: PracticeUi, now: () -> Long) {
         )
         // The ticking time is out of what a screen reader says, so the line is said once, never each second.
         if (!ui.reading && !ui.starting && ui.listeningSinceMs != null) {
-            Text(PrepRules.clock(seconds), style = EchoV2.type.meta, color = c.textSecondary, modifier = Modifier.clearAndSetSemantics { })
+            Text(
+                PrepRules.clock(seconds),
+                style = EchoV2.type.meta,
+                color = c.textSecondary,
+                modifier = Modifier.clearAndSetSemantics { testTag = PRACTICE_TIMER_TAG }
+            )
         }
     }
     if (ui.pauseTip) {
@@ -367,7 +373,7 @@ private fun Hint(ui: PracticeUi, actions: PracticeActions) {
             }
             if (ui.hintStep >= 3) {
                 Text(stringResource(R.string.ca_pr_hint_answer), style = EchoV2.type.captionStrong, color = c.textSecondary)
-                Words(Practice.plain(source), EchoV2.type.body)
+                Words(Practice.plainHint(source), EchoV2.type.body)
             }
             if (ui.hintStep >= 2 && ui.holds) Text(stringResource(R.string.ca_pr_hold), style = EchoV2.type.meta, color = c.textSecondary)
         }
@@ -592,3 +598,6 @@ const val NEXT_TAG = "practice-next"
 const val EXPLAIN_TAG = "practice-explain"
 const val EXPLANATION_TAG = "practice-explanation"
 const val AGAIN_TAG = "practice-again"
+
+/** Practice's ticking time while it listens (drawn, never read out), for tests. */
+const val PRACTICE_TIMER_TAG = "practice-timer"

@@ -17,6 +17,7 @@ import com.echoledger.mobile.net.UsageWorker
 import com.echoledger.mobile.recording.Pcm
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CancellationException
@@ -110,7 +111,7 @@ class PracticeMic(
     @Volatile private var stopped = false
 
     /** The stream's generation: a stream closed for a new one (or at the end) is no longer heard. */
-    @Volatile private var generation = 0
+    private val generation = AtomicInteger(0)
 
     @Volatile private var reader: Thread? = null
 
@@ -124,10 +125,10 @@ class PracticeMic(
     private val order = Mutex()
 
     /** How many troubles were said (a failed switch says one only when nothing else did). */
-    @Volatile private var troubles = 0
+    private val troubles = AtomicInteger(0)
 
     private fun trouble(t: Trouble) {
-        troubles++
+        troubles.incrementAndGet()
         onTrouble(t)
     }
 
@@ -158,12 +159,12 @@ class PracticeMic(
         if (language == this.language) return true
         this.language = language
         closeCurrent()
-        val said = troubles
+        val said = troubles.get()
         val opened = withTimeoutOrNull(SWITCH_MS) { open(language) }
         if (opened == null) {
             if (!stopped) {
                 // Out of time: said as unavailable (a refusal said its own).
-                if (troubles == said) trouble(Trouble.Unavailable)
+                if (troubles.get() == said) trouble(Trouble.Unavailable)
                 stop()
             }
             return false
@@ -196,8 +197,8 @@ class PracticeMic(
             return null
         }
         provider = token.provider
-        val mine = ++generation
-        val stream = parts.stream(grant) { event -> if (generation == mine) heard(event) }
+        val mine = generation.incrementAndGet()
+        val stream = parts.stream(grant) { event -> if (generation.get() == mine) heard(event) }
         streamer.set(stream)
         stream.start()
         // Stopped while it opened: it closes at once.
@@ -257,7 +258,7 @@ class PracticeMic(
 
     /** Closes the stream under way (its words no longer heard) and reports its time. */
     private fun closeCurrent() {
-        generation++
+        generation.incrementAndGet()
         streamer.getAndSet(null)?.let(::close)
     }
 
@@ -273,7 +274,7 @@ class PracticeMic(
         if (stopped) return
         stopped = true
         reading = false
-        generation++
+        generation.incrementAndGet()
         val stream = streamer.getAndSet(null)
         val running = reader
         reader = null
@@ -284,7 +285,7 @@ class PracticeMic(
     }
 
     /**
-     * The phone's own parts: its speech token (`practice` with the session since API 2.0.0-aw: the Practice budget's,
+     * The phone's own parts: its speech token (`practice` with the session since API 2.0.0-ax: the Practice budget's,
      * never the transcription minutes), [SttStreamer], [AudioRecord] and the usage worker.
      */
     private class AndroidParts(private val context: Context, private val api: ApiClient, private val sessionId: String) : Parts {
@@ -344,7 +345,7 @@ class PracticeMic(
         /** Stopping waits this long for the reader to end. */
         const val STOP_WAIT_MS = 1_000L
 
-        /** A practice's speech token: the Practice budget's (API 2.0.0-aw). */
+        /** A practice's speech token: the Practice budget's (API 2.0.0-ax). */
         const val USE_CASE = "practice"
 
         /** A token refusal's code as what practice says. */

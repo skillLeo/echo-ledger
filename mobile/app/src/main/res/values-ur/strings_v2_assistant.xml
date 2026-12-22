@@ -334,6 +334,8 @@
     <string name="ca_every_call_hint">خودبخود ریکارڈ ہونے والی ہر کال پر، تیاری کے بغیر، کال اسسٹنٹ شروع کرتا ہے۔ ہر کال آپ کے پلان کے کال اسسٹنٹ منٹ استعمال کرتی ہے۔</string>
     <string name="ca_every_call_off">کال اسسٹنٹ اس کال میں مدد نہیں کر رہا۔ کال اب بھی ریکارڈ ہو رہی ہے۔</string>
     <string name="ca_every_call_minutes_used">اس مہینے کے کال اسسٹنٹ منٹ ختم ہو گئے۔ اگلے مہینے دوبارہ ملیں گے۔</string>
+    <string name="ca_every_call_no_overlay">EchoLedger کو دوسری ایپس کے اوپر دکھانے کی اجازت دیں، تاکہ کال اسسٹنٹ ہر کال پر اپنا کارڈ دکھا سکے۔</string>
+    <string name="ca_every_call_captions_off">لائیو کیپشنز ترتیبات، کیپشنز میں بند ہیں، اس لیے کال اسسٹنٹ آپ کی کالیں نہیں سن سکتا۔</string>
     <plurals name="ca_pr_again_these">
         <item quantity="one">اس سوال کی دوبارہ مشق کریں</item>
         <item quantity="other">ان %1$d سوالوں کی دوبارہ مشق کریں</item>
