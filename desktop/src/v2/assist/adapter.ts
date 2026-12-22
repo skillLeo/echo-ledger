@@ -126,6 +126,8 @@ export type AssistMessage =
   | { type: "practice_english"; question_id: string; text: string }
   /** Show on my phone (V23-33): the session is offered to the person's phone, and the phone follows it now. */
   | { type: "companion"; offered: boolean; connected: boolean }
+  /** The core's: Show on my phone was turned off during this call (`ca_phone_view`); the phone's view is closed. */
+  | { type: "companion_off" }
   | { type: "screen_error"; code: string; message: string; retry: boolean; suggestion_id: string | null };
 
 /** How the relay asks in a practice (V23-23). */

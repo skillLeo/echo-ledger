@@ -6,12 +6,18 @@ import { t } from "../../i18n";
 import { Icons } from "../components";
 import type { CardState } from "./card";
 
-/** ⋯'s item: on or off for this call, and what a press does. */
+/** ⋯'s item: on or off for this call, and what a press does. Kept while the phone shows the call, whatever the flag,
+ * so it can always be stopped. */
 export type PhoneMenu = { on: boolean; onToggle: () => void };
 
-/** ⋯'s words for the item (pure): what pressing it does. */
-export function phoneMenuWords(on: boolean): string {
-  return on ? t("Stop showing on my phone") : t("Show on my phone");
+/** ⋯'s item: "Show on my phone", checked while on (its tick at the end, as a submenu's › is). */
+export function PhoneMenuItem({ menu, onPick, className }: { menu: PhoneMenu; onPick: () => void; className?: string }) {
+  return (
+    <button type="button" role="menuitemcheckbox" aria-checked={menu.on} className={className} data-testid="assist-phone-menu" onClick={onPick}>
+      {t("Show on my phone")}
+      <span className="el-assist__more el-assist__tick" aria-hidden="true">{menu.on ? <Icons.CheckIcon /> : null}</span>
+    </button>
+  );
 }
 
 /** The card's line about the phone (pure): following now, or offered and waiting for the phone; none when not offered. */

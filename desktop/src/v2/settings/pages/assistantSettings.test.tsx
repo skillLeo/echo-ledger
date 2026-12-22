@@ -125,7 +125,7 @@ describe("Settings › Call Assistant › Show on my phone (V23-33)", () => {
     expect(screen.queryByRole("switch", { name: "Screen help" }), "screen help's group only with ca_screen_help").toBeNull();
     const toggle = screen.getByRole("switch", { name: "Let my phone press Help me now" });
     expect(toggle).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByText("While your phone shows the call, it can press Help me now and the answer's buttons.")).toBeInTheDocument();
+    expect(screen.getByText("While your phone shows Call Assistant, it can press Help me now and the answer's buttons.")).toBeInTheDocument();
     expect(screen.getByText("During a call, choose Show on my phone in the card's More menu.")).toBeInTheDocument();
     fireEvent.click(toggle);
     await act(flushAsync);

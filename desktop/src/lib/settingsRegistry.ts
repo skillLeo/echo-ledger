@@ -260,7 +260,7 @@ export const SETTINGS: readonly SettingEntry[] = [
   { id: "assistant.excluded", title: "Apps never captured", page: "assistant", kind: "link", requires: { screenHelp: true },
     keywords: ["excluded apps", "password managers", "private apps"] },
   { id: "assistant.phone_actions", title: "Let my phone press Help me now", page: "assistant", kind: "switch", requires: { phoneView: true },
-    description: "While your phone shows the call, it can press Help me now and the answer's buttons.",
+    description: "While your phone shows Call Assistant, it can press Help me now and the answer's buttons.",
     keywords: ["show on my phone", "phone", "second screen", "companion"], ru: ["phone", "mobile"], ur: ["فون", "موبائل"] },
   { id: "share_privacy", title: "Screen-share privacy", page: null, root: "App", kind: "page",
     keywords: ["privacy", "screen sharing", "screen share", "hide from screen sharing", "presentation", "private notes", "zoom", "teams", "meet"], ru: ["screen share", "chupao"], ur: ["اسکرین شیئر"] },

@@ -18,7 +18,7 @@ import type { HintLevel, SendKind } from "./adapter";
 import type { AssistCardActions } from "./AssistCard";
 import { fitWholeLines } from "./AssistCard";
 import { PracticeArea, PracticeHold } from "./PracticeArea";
-import { PhoneLine, phoneMenuWords, type PhoneMenu } from "./phoneView";
+import { PhoneLine, PhoneMenuItem, type PhoneMenu } from "./phoneView";
 import { errorText, modeNote, offerQuestion, practiceHolds, sessionActiveWords, shown, type CardState, type Suggestion } from "./card";
 
 /** The marks a key word comes in (⟦ ⟧, CA-A3) or, from an older relay, bold (`**`). */
@@ -360,11 +360,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
                   {menuWords(screenHelpMenu.on)}
                 </button>
               )}
-              {phoneMenu && (
-                <button type="button" role="menuitemcheckbox" aria-checked={phoneMenu.on} className="el-assist__item" data-testid="assist-phone-menu" onClick={pick(phoneMenu.onToggle)}>
-                  {phoneMenuWords(phoneMenu.on)}
-                </button>
-              )}
+              {phoneMenu && <PhoneMenuItem menu={phoneMenu} className="el-assist__item" onPick={pick(phoneMenu.onToggle)} />}
               {actions.onResetPlace && <button type="button" role="menuitem" className="el-assist__item" onClick={pick(() => actions.onResetPlace?.())}>{t("Reset position")}</button>}
               {/* Information only: never a button. */}
               {(model || minutesLeft != null) && <span className="el-assist__sep" role="separator" />}

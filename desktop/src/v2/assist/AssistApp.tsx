@@ -277,9 +277,10 @@ export default function AssistApp() {
   if (!showing) return <div className="el-root el-embedded el-assist-root" />;
   // CA-A2: the card v2 (Natural first, fewer buttons) while `ca_card_v2` is on; the card before it otherwise.
   const Card = ui.flags.ca_card_v2 ? AssistCardV2 : AssistCard;
-  // Show on my phone (V23-33): in ⋯ while `ca_phone_view` is on and the session's relay takes it, until the call ends.
-  // A refusal takes it back and says why.
-  const phoneMenu = ui.flags.ca_phone_view && state.phoneTakes && !state.ended ? {
+  // Show on my phone (V23-33): in ⋯ while `ca_phone_view` is on and the session's relay takes it, until the call ends;
+  // with the flag turned off, only while the phone still shows the call (the core stops it; the item can too). A
+  // refusal takes it back and says why.
+  const phoneMenu = state.phoneTakes && !state.phoneOff && !state.ended && (ui.flags.ca_phone_view || !!state.phone) ? {
     on: !!state.phone,
     onToggle: () => {
       const on = !state.phone;

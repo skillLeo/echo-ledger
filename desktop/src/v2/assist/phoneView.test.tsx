@@ -12,7 +12,7 @@ import AssistApp, { reduce } from "./AssistApp";
 import { AssistCardV2 } from "./AssistCardV2";
 import { AssistCard } from "./AssistCard";
 import { EMPTY_CARD, cardReducer, type CardState } from "./card";
-import { phoneLineWords, phoneMenuWords } from "./phoneView";
+import { phoneLineWords } from "./phoneView";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -49,7 +49,7 @@ describe("the card's state for Show on my phone", () => {
 
   it("a relay that restarted keeps the line (the core offers again); one that no longer takes it, or the end, clears it", () => {
     const following = play([STARTED, ready(["companion"]), companion(true, true)]);
-    expect(play([ready(["companion"], false)], following).phone).toEqual({ offered: true, connected: true });
+    expect(play([ready(["companion"], false)], following).phone, "still offered, the phone to open again").toEqual({ offered: true, connected: false });
     expect(play([ready(["companion"], true)], following).phone).toEqual({ offered: true, connected: true });
     expect(play([ready(["me_speaking"], false)], following).phone).toBeNull();
     expect(play([{ type: "ended", reason: "closed" }], following).phone).toBeNull();
@@ -66,7 +66,10 @@ describe("the card's state for Show on my phone", () => {
     expect(phoneLineWords(null)).toBeNull();
     expect(phoneLineWords({ offered: true, connected: false })).toBe("Open EchoLedger on your phone");
     expect(phoneLineWords({ offered: true, connected: true })).toBe("Showing on your phone");
-    expect([phoneMenuWords(false), phoneMenuWords(true)]).toEqual(["Show on my phone", "Stop showing on my phone"]);
+    // Turned off during the call (the core's companion_off): the line goes, and the relay's later word brings nothing back.
+    const off = play([{ type: "companion_off" }], play([companion(true, true)], takes));
+    expect([off.phone, off.phoneOff]).toEqual([null, true]);
+    expect(play([ready(["companion"], false), companion(true, false)], off).phone).toBeNull();
   });
 });
 
@@ -101,7 +104,10 @@ describe("card v2's ⋯ and its line", () => {
     expect(scroll.contains(line)).toBe(true);
     expect(line.compareDocumentPosition(screen.getByTestId("assist-answer")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "More" }));
-    expect(screen.getByRole("menuitemcheckbox", { name: "Stop showing on my phone" })).toHaveAttribute("aria-checked", "true");
+    // The same words, checked (its tick at the end), as the transcript's item says its state.
+    const checked = screen.getByRole("menuitemcheckbox", { name: "Show on my phone" });
+    expect(checked).toHaveAttribute("aria-checked", "true");
+    expect(checked.querySelector(".el-assist__tick svg")).not.toBeNull();
     view.rerender(<AssistCardV2 state={play([companion(true, true)], offered)} hint="natural" muted={false} actions={actions()} phoneMenu={{ on: true, onToggle: vi.fn() }} />);
     expect(screen.getByTestId("assist-phone")).toHaveTextContent("Showing on your phone");
     expect(screen.getByTestId("assist-phone")).toHaveClass("el-assist__phone--on");
@@ -115,7 +121,9 @@ describe("card v2's ⋯ and its line", () => {
     render(<AssistCard state={offered} hint="outline" muted={false} actions={actions()} phoneMenu={{ on: true, onToggle }} />);
     expect(screen.getByTestId("assist-phone")).toHaveTextContent("Showing on your phone");
     fireEvent.click(screen.getByRole("button", { name: "More" }));
-    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Stop showing on my phone" }));
+    const item = screen.getByRole("menuitemcheckbox", { name: "Show on my phone" });
+    expect(item).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(item);
     expect(onToggle).toHaveBeenCalledOnce();
   });
 
@@ -123,14 +131,13 @@ describe("card v2's ⋯ and its line", () => {
     resetLanguageForTests(catalogue);
     try {
       await act(() => setLanguage("ur", { root: false }));
-      expect([phoneMenuWords(false), phoneMenuWords(true)]).toEqual(["میرے فون پر دکھائیں", "میرے فون پر دکھانا بند کریں"]);
       expect(phoneLineWords({ offered: true, connected: true })).toBe("آپ کے فون پر دکھ رہا ہے");
       expect(phoneLineWords({ offered: true, connected: false })).toBe("اپنے فون پر EchoLedger کھولیں");
       const state = play([STARTED, ready(["companion"]), companion(true, false), ...ANSWER]);
       render(<AssistCardV2 state={state} hint="natural" muted={false} actions={actions()} phoneMenu={{ on: true, onToggle: vi.fn() }} />);
       expect(stripIsolates(screen.getByTestId("assist-phone").textContent ?? "").replace("EchoLedger", "")).not.toMatch(/[A-Za-z]/);
       fireEvent.click(screen.getByRole("button", { name: catalogue["More"] }));
-      expect(screen.getByRole("menuitemcheckbox", { name: "میرے فون پر دکھانا بند کریں" })).toBeInTheDocument();
+      expect(screen.getByRole("menuitemcheckbox", { name: "میرے فون پر دکھائیں" })).toHaveAttribute("aria-checked", "true");
     } finally {
       resetLanguageForTests();
     }
@@ -170,7 +177,7 @@ describe("the assist window with ca_phone_view", () => {
     await act(() => emitEvent("assist:message", companion(true, false)));
     expect(screen.getByTestId("assist-phone")).toHaveTextContent("Open EchoLedger on your phone");
     fireEvent.click(screen.getByRole("button", { name: "More" }));
-    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Stop showing on my phone" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Show on my phone", checked: true }));
     await act(flushAsync);
     expect(callsOf("assist_phone_view")).toEqual([{ on: true }, { on: false }]);
     expect(screen.queryByTestId("assist-phone")).toBeNull();
@@ -186,6 +193,26 @@ describe("the assist window with ca_phone_view", () => {
     await act(flushAsync);
     expect(screen.queryByTestId("assist-phone")).toBeNull();
     expect(screen.getByRole("alert")).toHaveTextContent("That isn't something Call Assistant can do.");
+  });
+
+  it("turned off during the call: the item and the line go together, and stay gone after a relay restart", async () => {
+    respondWith("assist_phone_view", () => null);
+    await open({ ca_phone_view: true }, ["companion"]);
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Show on my phone" }));
+    await act(flushAsync);
+    await act(() => emitEvent("assist:message", companion(true, true)));
+    expect(screen.getByTestId("assist-phone")).toHaveTextContent("Showing on your phone");
+    // The core closed the phone's view (companion_off); the relay's own word follows.
+    await act(() => emitEvent("assist:message", { type: "companion_off" }));
+    expect(screen.queryByTestId("assist-phone")).toBeNull();
+    expect(menuHas("Show on my phone")).toBe(false);
+    await act(() => emitEvent("assist:message", companion(false, false)));
+    await act(() => emitEvent("assist:message", ready(["companion"], false)));
+    await act(() => emitEvent("assist:message", companion(true, false)));
+    expect(screen.queryByTestId("assist-phone")).toBeNull();
+    expect(menuHas("Show on my phone")).toBe(false);
+    expect(callsOf("assist_phone_view")).toEqual([{ on: true }]);
   });
 
   it("not in ⋯ without the flag, or with a relay that doesn't take it", async () => {

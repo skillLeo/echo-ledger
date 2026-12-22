@@ -1,5 +1,5 @@
-// V23-33: Show on my phone (ca_phone_view). Card v2 in its own window (560 x 440): ⋯ open with Show on my phone, the
-// line while the phone is still to open, and while it follows the call; Settings › Call Assistant's Let my phone press
+// V23-33: Show on my phone (ca_phone_view). Card v2 in its own window (560 x 440): ⋯ open with Show on my phone (and
+// with it on: its tick), the line while the phone is still to open, and while it follows the call; Settings › Call Assistant's Let my phone press
 // Help me now. English and Urdu (right to left), light and dark, into docs/design/screens/desktop/phone-view/. The run
 // fails when the item or a line is missing, the row of chips moves for the line, or an Urdu line has Latin letters (the
 // app's name aside).
@@ -29,22 +29,25 @@ try {
   for (const lang of ["en", "ur"]) {
     for (const theme of ["light", "dark"]) {
       const rows = {};
-      for (const view of ["menu", "offered", "on"]) {
+      for (const view of ["menu", "menu-on", "offered", "on"]) {
         const name = `card-${lang}-${theme}-${view}`;
         const page = await browser.newPage({ viewport: { width: 560, height: 440 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
         const urdu = lang === "ur" ? ",v21_urdu&lang=ur&applang=ur" : "";
-        const phone = view === "menu" ? "takes" : view;
+        const phone = view === "menu" ? "takes" : view === "menu-on" ? "on" : view;
         await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-v2&theme=${theme}&uiflags=${FLAGS},ca_card_v2,ca_names,ca_phone_view${urdu}&phone=${phone}`);
         const card = page.locator("[data-testid=assist-card]").first();
         await card.waitFor({ timeout: 60_000 });
         await page.locator("mark.el-assist__key").first().waitFor({ timeout: 10_000 });
         await page.evaluate(() => document.fonts.ready);
-        if (view === "menu") {
+        if (view.startsWith("menu")) {
           await page.locator(".el-assist__bar button").first().click();
           const item = page.locator("[data-testid=assist-phone-menu]");
           await item.waitFor({ timeout: 10_000 });
           const words = (await item.innerText()).trim();
           if (words !== say(lang, "Show on my phone")) problems.push(`${name}: the item says ${JSON.stringify(words)}`);
+          const checked = await item.getAttribute("aria-checked");
+          if (checked !== String(view === "menu-on")) problems.push(`${name}: aria-checked is ${checked}`);
+          if ((await item.locator(".el-assist__tick svg").count()) !== (view === "menu-on" ? 1 : 0)) problems.push(`${name}: the tick doesn't follow the state`);
           // The item never has the keyboard's ring in the picture: the pointer opened ⋯.
           await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
         } else {

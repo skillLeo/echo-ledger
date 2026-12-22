@@ -15,7 +15,7 @@ import { Button, Icons, Progress, Segmented } from "../components";
 import { AnswerFeedback } from "../ask/AnswerFeedback";
 import { CONSENT_LINE, THINKING_LEVELS, type AssistMode, type HintLevel, type SendKind, type Thinking } from "./adapter";
 import { PracticeArea, PracticeHold } from "./PracticeArea";
-import { PhoneLine, phoneMenuWords, type PhoneMenu } from "./phoneView";
+import { PhoneLine, PhoneMenuItem, type PhoneMenu } from "./phoneView";
 import { boldParts, errorText, modeLabel, modeNote, offerQuestion, parseSuggestion, practiceHolds, sessionActiveWords, shown, thinkingWords, waitWords, type CardState, type ParsedSuggestion } from "./card";
 
 export { CONSENT_LINE } from "./adapter";
@@ -284,7 +284,7 @@ export function AssistCard({ state, hint, muted, paused = false, badge, offerBad
       {menuOpen && (actions.onResetPlace || screenHelpMenu || phoneMenu) && (
         <div className="el-assist__menu" role="menu" aria-label={t("Live Assist")}>
           {screenHelpMenu && <ScreenHelpMenuItem on={screenHelpMenu.on} onToggle={() => { setMenuOpen(false); screenHelpMenu.onToggle(); }} />}
-          {phoneMenu && <Button size="sm" variant="quiet" role="menuitemcheckbox" aria-checked={phoneMenu.on} onClick={() => { setMenuOpen(false); phoneMenu.onToggle(); }}>{phoneMenuWords(phoneMenu.on)}</Button>}
+          {phoneMenu && <PhoneMenuItem menu={phoneMenu} className="el-button el-button--quiet el-button--sm" onPick={() => { setMenuOpen(false); phoneMenu.onToggle(); }} />}
           {actions.onResetPlace && <Button size="sm" variant="quiet" role="menuitem" onClick={() => { setMenuOpen(false); actions.onResetPlace?.(); }}>{t("Reset position")}</Button>}
         </div>
       )}

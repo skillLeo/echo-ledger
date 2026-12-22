@@ -177,6 +177,8 @@ pub fn announce(app: &AppHandle) {
         crate::wintitle::follow(app, &flags);
         // CA-A4: every window's screen-share policy follows `ca_privacy_v2` at once.
         crate::privacy::flag_changed(app, flags.is_on("ca_privacy_v2"));
+        // V23-33: Show on my phone turned off during a call: the phone's view closes at once.
+        crate::assist::live::phone_flag_follow(app, flags.is_on(crate::assist::live::PHONE_FLAG));
         // CA-A1: the Jump List's Call Assistant follows `ca_names` (the tray and the Dock follow the status).
         crate::taskbar::jump_list_again(app);
         // Turned on: the scheduled preps get their arming timers.
