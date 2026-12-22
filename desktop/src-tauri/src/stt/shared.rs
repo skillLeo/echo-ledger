@@ -482,9 +482,15 @@ impl SharedStream {
         });
     }
 
-    /// The provider started run `generation` (its Begin).
+    /// The provider started run `generation` (its Begin): every socket of the run has.
     pub fn started(&self, app: &impl Carrier, generation: u64) {
         self.change_for(app, generation, |plan| plan.started(Instant::now()));
+    }
+
+    /// One socket of run `generation` started and another has not yet ([`StreamPlan::started_some`]: live, its busy
+    /// refusals still counting toward Soniox).
+    pub fn started_some(&self, app: &impl Carrier, generation: u64) {
+        self.change_for(app, generation, |plan| plan.started_some(Instant::now()));
     }
 
     /// A socket of run `generation` (on `provider`'s engine) ended. One we did not end is a failure of the run: the

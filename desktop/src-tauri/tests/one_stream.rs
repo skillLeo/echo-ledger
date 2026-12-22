@@ -9,7 +9,7 @@ use std::thread;
 
 use desktop_lib::stt::one_stream::{
     BACKOFF, CAPACITY_WAITS, CONNECTING, FALLBACK_AFTER, FALLBACK_WITHIN, DICTATION_BUSY, DICTATION_DROPPED, DICTATION_UNAVAILABLE, Ended, Feature, LINGER, OPEN_TIMEOUT, RECONNECTING, STARTS_PER_WINDOW, START_WINDOW,
-    Phase, STARTING, Shown, Step, StreamPlan, UNAVAILABLE, classify, message, plain_end, refusal_kind,
+    Phase, STARTING, SetStarts, Shown, Step, StreamPlan, UNAVAILABLE, UNAVAILABLE_AFTER, classify, message, plain_end, refusal_kind,
 };
 use desktop_lib::stt::practice_mic::PracticeRelay;
 use desktop_lib::stt::shared::{Carrier, PRACTICE_PARK_MAX, PRACTICE_URDU_LANGUAGE, PracticeHold, PracticeMic, Resume, SharedStream};
@@ -144,6 +144,104 @@ fn a_busy_provider_at_the_start_says_starting_and_never_gives_up() {
     plan.started(now + secs(1));
     assert_eq!(plan.shown(Feature::Captions), Shown::Live);
     assert!(!plan.fallback(now + secs(2)));
+}
+
+#[test]
+fn a_channel_always_let_in_beside_one_always_refused_as_busy_still_gets_to_soniox() {
+    // Two channels, the microphone's stream let in every time and the other side's refused as busy every time: one
+    // stream's start never clears the busy count, so the third refusal's retry asks for Soniox instead of both streams
+    // being replaced every 5 s for ever.
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    assert_eq!(plan.want(Feature::Captions, t0), vec![Step::Open]);
+    let mut now = t0;
+    let mut asked = vec![plan.fallback(now)];
+    for _ in 0..FALLBACK_AFTER {
+        plan.started_some(now + secs(1));
+        assert_eq!(plan.shown(Feature::Captions), Shown::Live, "one stream started is live");
+        plan.ended(Ended::TooManySessions, now + secs(2));
+        now = plan.due().expect("a wait");
+        assert_eq!(plan.tick(now), vec![Step::Open]);
+        asked.push(plan.fallback(now));
+    }
+    assert_eq!(asked, [false, false, false, true], "the start, two retries, then Soniox");
+    // Its first stream on Soniox starts: still asking for it until the other one has started too.
+    plan.started_some(now + secs(1));
+    assert!(plan.fallback(now + secs(1)));
+    plan.started(now + secs(2));
+    assert!(!plan.fallback(now + secs(2)), "every stream of the set started: the count starts again");
+    // A set that starts whole before each refusal: each start clears the count, as before.
+    let mut whole = StreamPlan::default();
+    whole.want(Feature::Captions, t0);
+    let mut at = t0;
+    for _ in 0..FALLBACK_AFTER + 1 {
+        whole.started(at + secs(1));
+        whole.ended(Ended::TooManySessions, at + secs(2));
+        at = whole.due().expect("a wait");
+        assert_eq!(whole.tick(at), vec![Step::Open]);
+        assert!(!whole.fallback(at));
+    }
+}
+
+#[test]
+fn a_channel_always_let_in_beside_one_always_dropped_before_it_starts_ends_in_captions_aren_t_available() {
+    // Two channels, the microphone's stream let in every time and the other side's dropped every time before it starts:
+    // one stream's start never clears the failures in a row, so the waits grow and the window says captions aren't
+    // available, instead of both streams being replaced every 5 s for ever.
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Captions, t0);
+    let mut now = t0;
+    let (mut shown, mut waits) = (Vec::new(), Vec::new());
+    loop {
+        plan.started_some(now + secs(1));
+        assert_eq!(plan.shown(Feature::Captions), Shown::Live, "one stream started is live");
+        plan.ended(Ended::Dropped, now + secs(2));
+        shown.push(plan.shown(Feature::Captions));
+        let Some(until) = plan.due() else { break };
+        waits.push(until.saturating_duration_since(now + secs(2)));
+        now = until;
+        assert_eq!(plan.tick(now), vec![Step::Open]);
+    }
+    assert_eq!(waits, BACKOFF, "the waits grow, never 5 s again and again");
+    assert_eq!(shown, [Shown::Reconnecting, Shown::Reconnecting, Shown::Unavailable, Shown::Unavailable, Shown::Unavailable]);
+    assert_eq!(UNAVAILABLE_AFTER, 3);
+    assert_eq!(plan.phase(), Phase::GaveUp);
+    // A set that starts whole before each drop: each start clears the failures, as before.
+    let mut whole = StreamPlan::default();
+    whole.want(Feature::Captions, t0);
+    let mut at = t0;
+    for _ in 0..UNAVAILABLE_AFTER + 2 {
+        whole.started(at + secs(1));
+        whole.ended(Ended::Dropped, at + secs(2));
+        assert_eq!(whole.shown(Feature::Captions), Shown::Reconnecting);
+        let until = whole.due().expect("a wait");
+        assert_eq!(until.saturating_duration_since(at + secs(2)), BACKOFF[0]);
+        at = until;
+        assert_eq!(whole.tick(at), vec![Step::Open]);
+    }
+    // Every stream of a set started after drops: the count starts again.
+    let mut again = StreamPlan::default();
+    again.want(Feature::Captions, t0);
+    let mut at = t0;
+    for _ in 0..2 {
+        again.started_some(at + secs(1));
+        again.ended(Ended::Dropped, at + secs(2));
+        at = again.due().expect("a wait");
+        again.tick(at);
+    }
+    again.started_some(at + secs(1));
+    again.started(at + secs(2));
+    again.ended(Ended::Dropped, at + secs(3));
+    assert_eq!(again.due().map(|until| until.saturating_duration_since(at + secs(3))), Some(BACKOFF[0]), "a first failure again");
+}
+
+#[test]
+fn a_set_of_streams_has_started_once_each_of_them_has() {
+    let two = SetStarts::new(2);
+    assert!(!two.one_started(), "the first of two");
+    assert!(two.one_started(), "the second");
+    assert!(SetStarts::new(1).one_started(), "a set of one");
 }
 
 #[test]
@@ -807,6 +905,35 @@ fn a_provider_refusal_is_reported_once_by_kind_and_feature() {
 }
 
 #[test]
+fn a_run_whose_one_socket_starts_and_the_other_is_refused_as_busy_gets_to_soniox() {
+    // The run's microphone socket starts (live) and the other side's is refused as busy, on every try: the busy count
+    // still reaches 3, so the fourth token asks for Soniox.
+    let busy = "provider closed the session (1008): Unauthorized Connection: Too many concurrent sessions";
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Captions);
+    let mut at = Instant::now();
+    for wait in &BACKOFF[..3] {
+        stream.started_some(&app, app.last_open());
+        stream.session_ended(&app, app.last_open(), AAI, Err(busy.into()));
+        at += *wait + secs(1);
+        stream.tick(&app, at, false);
+    }
+    let asked: Vec<String> = app.log().into_iter().filter(|l| l.starts_with("open ")).collect();
+    assert_eq!(asked.len(), 4, "tried again each time: {asked:?}");
+    assert_eq!(asked[3], format!("open {} soniox", app.last_open()), "after the refusal and its two retries, Soniox: {asked:?}");
+    assert!(asked[..3].iter().all(|l| !l.ends_with(" soniox")), "{asked:?}");
+    // The app's runs: the last of a run's sockets to start (each said once) starts the run, one before it is only one
+    // of its streams.
+    let runs = include_str!("../src/stt/mod.rs");
+    assert!(runs.contains("one_stream::SetStarts::new(granted.grants.len())"));
+    assert!(runs.contains("&& !said_started.swap(true, Ordering::SeqCst)"));
+    let last = runs.find("if set.one_started() {").expect("the set's starts");
+    let (whole, some) = (runs[last..].find("stream.started(&hub_app, generation)"), runs[last..].find("stream.started_some(&hub_app, generation)"));
+    assert!(whole.is_some_and(|w| some.is_some_and(|s| w < s)), "the run's start when every socket has, else one of its streams");
+}
+
+#[test]
 fn each_kind_of_refusal_is_reported_once_a_recording_and_only_for_assemblyai() {
     let busy = "provider closed the session (1008): Unauthorized Connection: Too many concurrent sessions";
     let balance = "provider closed the session (1008): Unauthorized Connection: Insufficient account balance";
@@ -1365,6 +1492,28 @@ fn next_open(stream: &SharedStream, app: &Recorder) -> u64 {
         }
     }
     panic!("never reopened: {:?}", app.log());
+}
+
+#[test]
+fn a_run_whose_one_socket_starts_and_the_other_always_drops_ends_in_captions_aren_t_available() {
+    // The run's microphone socket starts (live) and the other side's drops before it starts, on every try: the
+    // failures in a row still count, so the waits grow and captions say they aren't available.
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Captions);
+    let (mut shown, mut waits) = (Vec::new(), Vec::new());
+    for _ in 0..5 {
+        stream.started_some(&app, app.last_open());
+        assert_eq!(stream.shown(Feature::Captions), Shown::Live);
+        stream.session_ended(&app, app.last_open(), AAI, Err("websocket: IO error: connection reset by peer".into()));
+        shown.push(stream.shown(Feature::Captions));
+        if shown.len() < 5 {
+            waits.push(next_open(&stream, &app));
+        }
+    }
+    assert_eq!(waits, BACKOFF.map(|w| w.as_secs()), "the waits grow: {:?}", app.log());
+    assert_eq!(shown, [Shown::Reconnecting, Shown::Reconnecting, Shown::Unavailable, Shown::Unavailable, Shown::Unavailable]);
+    assert_eq!(app.opens(), 5);
 }
 
 #[test]
