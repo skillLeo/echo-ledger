@@ -1,0 +1,72 @@
+# The Live Assist relay's systemd unit (deploy/relay/HARDENING.md). Install it as
+# /etc/systemd/system/assist-relay.service, then: sudo systemctl daemon-reload && sudo systemctl enable --now assist-relay
+# It is the unit in services/assist-relay/DEPLOY.md section 5 with the limits HARDENING.md adds (marked "Added").
+# deploy/relay/tests/check-unit.sh checks this file. Nothing in it is secret.
+
+[Unit]
+Description=EchoLedger Live Assist relay
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+User=assist-relay
+Group=assist-relay
+EnvironmentFile=/etc/assist-relay/relay.env
+# The relay's only secret, decrypted by systemd into a private in-memory folder at start ($CREDENTIALS_DIRECTORY).
+LoadCredentialEncrypted=relay_secret:/etc/credstore.encrypted/relay_secret
+# Only during a secret rotation (services/assist-relay/DEPLOY.md section 2, steps 2 to 5):
+# LoadCredentialEncrypted=relay_secret_previous:/etc/credstore.encrypted/relay_secret_previous
+ExecStart=/opt/assist-relay/current/assist-relay
+Restart=on-failure
+RestartSec=2
+# Exit code 2 is a settings error: restarting will not fix it.
+RestartPreventExitStatus=2
+# SIGTERM: every app gets close 1012 and reconnects; the relay waits up to 5 s for them, then exits 0.
+KillSignal=SIGTERM
+TimeoutStopSec=15
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=assist-relay
+
+# Resources. 1000 sessions at about 1 MiB each at most fit in 2 GB (LOADTEST.md).
+LimitNOFILE=65536
+MemoryMax=2G
+# Added: the relay's memory holds provider keys and live transcripts, so it never goes to swap or a core file.
+MemorySwapMax=0
+LimitCORE=0
+# Added: a few worker threads and a small blocking pool are all the relay uses; this stops a runaway (or a fork bomb)
+# long before the machine's own limit.
+TasksMax=512
+
+# Sandbox: the relay only listens on loopback, connects out over TCP, and reads the system's CA certificates.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+# Added: no System V or POSIX IPC objects outlive the service.
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# Added: a call outside the filter fails with EPERM instead of killing the process (and every live call with it).
+SystemCallErrorNumber=EPERM
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
