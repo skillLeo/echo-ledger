@@ -53,17 +53,18 @@ it('applies the stored theme before first paint to avoid a flash of the wrong th
         ->and(strpos($html, 'filament:theme:mode'))->toBeLessThan(strpos($html, '<body'));
 });
 
-it('uses the phone\'s indigo as the accent and its slate greys, with its red, amber, green and teal', function () {
+it('uses the brand\'s teal as the accent (since launch) and the phone\'s slate greys, with its red, amber, green and teal', function () {
     $colors = $this->panel->getColors();
 
     expect($colors)->toHaveKeys(['primary', 'gray', 'danger', 'warning', 'success', 'info']);
     $html = $this->get('/app/login')->assertOk()->getContent();
-    $palettes = ['primary' => Palette::INDIGO, 'gray' => Palette::SLATE, 'danger' => Palette::RED, 'warning' => Palette::AMBER, 'success' => Palette::GREEN, 'info' => Palette::TEAL];
+    $palettes = ['primary' => Palette::ACCENT, 'gray' => Palette::SLATE, 'danger' => Palette::RED, 'warning' => Palette::AMBER, 'success' => Palette::GREEN, 'info' => Palette::TEAL];
     foreach ($palettes as $name => $palette) {
         expect($html)->toContain("--{$name}-500:".Color::convertToOklch($palette[500]).';');
     }
-    // The design system's brand, background and text colours (docs/DESIGN_SYSTEM.md).
-    expect(Palette::INDIGO[600])->toBe('#3E63DD')
+    // The brand's accent (tokens/: accent default on light, on dark) and the background colours (docs/DESIGN_SYSTEM.md).
+    expect(Palette::ACCENT[600])->toBe('#0F6E6A')
+        ->and(Palette::ACCENT[400])->toBe('#3FB8AF')
         ->and(Palette::SLATE[50])->toBe('#F9F9FB')
         ->and(Palette::SLATE[950])->toBe('#111113');
 });
@@ -71,8 +72,8 @@ it('uses the phone\'s indigo as the accent and its slate greys, with its red, am
 it('declares the phone\'s colour tokens for both themes in the console theme', function () {
     $css = (string) file_get_contents(resource_path('css/filament/admin/theme.css'));
 
-    expect($css)->toContain('--bg: #f9f9fb;')->toContain('--accent: #3e63dd;')->toContain('--text: #1c2024;')
-        ->toContain('--bg: #111113;')->toContain('--accent-text: #9eb1ff;')
+    expect($css)->toContain('--bg: #f9f9fb;')->toContain('--accent: #0f6e6a;')->toContain('--text: #1c2024;')
+        ->toContain('--bg: #111113;')->toContain('--accent-text: #3fb8af;')
         ->toContain("'Inter'")->not->toContain('#7c3aed');
 });
 
