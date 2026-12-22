@@ -54,7 +54,9 @@ pub struct WindowsBackend {
 impl WindowsBackend {
     pub fn start(streams: Streams, tx: Sender<AudioChunk>) -> Result<Self, CaptureError> {
         let stop = Arc::new(AtomicBool::new(false));
-        let process_loopback = !forced_windows_10() && os_build().is_some_and(supports_process_loopback);
+        let process_loopback = os_build().is_some_and(supports_process_loopback);
+        // A debug build asked to record their voice the Windows 10 way does so on any build (never a release build).
+        let process_loopback = process_loopback && !forced_windows_10();
         let kind = if process_loopback { BackendKind::ProcessLoopback } else { BackendKind::EndpointLoopback };
         let mut threads = Vec::new();
         let log = DeviceLog::default();
