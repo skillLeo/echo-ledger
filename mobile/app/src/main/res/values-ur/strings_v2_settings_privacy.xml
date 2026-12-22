@@ -62,7 +62,7 @@
     <string name="v2_priv_share_off">کالز کے دوران EchoLedger اسکرین شیئرز میں نظر آتا ہے۔</string>
     <string name="v2_priv_share_note">کال میں پِل، کیپشنز، کارڈ اور لائیو ترجمہ نجی شروع ہوتے ہیں، ہر ایک کا اپنا سوئچ ہے۔</string>
     <string name="v2_priv_share_note_old">کال میں پِل، کیپشنز، کارڈ اور لائیو ترجمہ نجی شروع ہوتے ہیں اور کھلے ہوں تو اسکرین شاٹس روکتے ہیں۔</string>
-    <string name="v2_priv_decides_line">یہ فون نہیں بتا سکتا کہ آپ اسکرین کب شیئر کرتے ہیں، اس لیے کوئی نجی چیز کھلی ہو تو اسکرین شاٹس نہیں لیے جا سکتے۔</string>
+    <string name="v2_priv_decides_line">یہ فون نہیں بتا سکتا کہ آپ اسکرین کب شیئر کرتے ہیں، اس لیے نجی پِل، کیپشنز یا کارڈ کھلا ہو تو اسکرین شاٹس نہیں لیے جا سکتے۔</string>
     <string name="v2_priv_not_checked_line">اس فون پر ابھی تصدیق نہیں ہوئی: Android 15 اور بعد کے ورژنز میں یہ اسکرین شیئرز سے باہر رہنے چاہییں۔</string>
     <string name="v2_priv_learn_more">مزید جانیں</string>
     <string name="v2_priv_learn_more_sub">اسکرین شیئر پرائیویسی کیسے کام کرتی ہے</string>

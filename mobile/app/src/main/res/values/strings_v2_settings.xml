@@ -94,7 +94,6 @@
     <string name="v2_set_value_theme_light">Light theme</string>
     <string name="v2_set_value_theme_dark">Dark theme</string>
     <string name="v2_set_value_plan">%1$s plan</string>
-    <string name="v2_set_value_devices">%1$d of %2$d devices</string>
     <string name="v2_set_value_signed_out">Not signed in</string>
     <string name="v2_set_value_raw_mic">Raw microphone</string>
     <string name="v2_set_value_tap_to_start">Tap to start</string>

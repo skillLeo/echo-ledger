@@ -62,7 +62,7 @@
     <string name="v2_priv_share_off">EchoLedger shows in screen shares during calls.</string>
     <string name="v2_priv_share_note">In a call, the pill, captions, card and Live Translate start Private, each with its own switch.</string>
     <string name="v2_priv_share_note_old">In a call, the pill, captions, card and Live Translate start Private and block screenshots while open.</string>
-    <string name="v2_priv_decides_line">This phone can\'t tell when you share your screen, so screenshots are blocked while a private one is open.</string>
+    <string name="v2_priv_decides_line">This phone can\'t tell when you share your screen, so a private pill, captions or card blocks screenshots.</string>
     <string name="v2_priv_not_checked_line">Not yet confirmed on this phone: Android 15 and later should keep these out of screen shares.</string>
     <string name="v2_priv_learn_more">Learn more</string>
     <string name="v2_priv_learn_more_sub">How screen-share privacy works</string>

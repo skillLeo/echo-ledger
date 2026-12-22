@@ -94,7 +94,6 @@
     <string name="v2_set_value_theme_light">لائٹ تھیم</string>
     <string name="v2_set_value_theme_dark">ڈارک تھیم</string>
     <string name="v2_set_value_plan">%1$s پلان</string>
-    <string name="v2_set_value_devices">%2$d میں سے %1$d ڈیوائسز</string>
     <string name="v2_set_value_signed_out">سائن اِن نہیں</string>
     <string name="v2_set_value_raw_mic">خام مائیکروفون</string>
     <string name="v2_set_value_tap_to_start">شروع کرنے کے لیے ٹیپ کریں</string>

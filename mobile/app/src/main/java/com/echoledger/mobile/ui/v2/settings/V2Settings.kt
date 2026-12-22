@@ -523,8 +523,8 @@ internal const val HELP_PRIVACY_GUIDE = "screen-share-privacy-on-the-phone"
 
 /**
  * Where a goal stands, as a row of WhatsApp's or Instagram's settings says it: Auto-record on, the language of new
- * recordings, Captions on, App lock off, Quiet 22:00–07:00, the theme and the app's language, 2 of 5 devices (or the
- * plan), the version.
+ * recordings, Captions on, App lock off, Quiet 22:00–07:00, the theme and the app's language, the plan (Pro plan), the
+ * version.
  * Null keeps the line that says what is inside (Storage has its own line; Setup & health opens its checks).
  */
 @Composable
@@ -555,8 +555,8 @@ internal fun goalValue(goal: SettingsGoal, settings: AppSettings, signedIn: Bool
                 else -> R.string.v2_set_value_theme_system
             }
         )
-        // The language the app speaks now: the person's choice, else the phone's.
-        val urdu = when (settings.appLanguage) {
+        // The language the app speaks now: the account's when signed in, else the person's choice, else the phone's.
+        val urdu = when (com.echoledger.mobile.ui.v2.shell.AppLook.choice(settings)) {
             "ur" -> true
             "en" -> false
             else -> androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "ur"
@@ -564,16 +564,14 @@ internal fun goalValue(goal: SettingsGoal, settings: AppSettings, signedIn: Bool
         theme + SETTINGS_VALUE_GAP + stringResource(if (urdu) R.string.v2_set_language_ur else R.string.v2_set_language_en)
     }
 
-    // The devices signed in of the plan's ("2 of 5 devices"; the card above already names the plan), else the plan.
+    // The plan by the server's name, as the profile card names it ("Pro plan", never its badge's capitals); Free while
+    // the server has named none.
     SettingsGoal.Account -> if (signedIn) {
-        val devices = settings.plan.limits["devices"]
-        val used = devices?.used
-        val limit = devices?.limit
-        if (used != null && limit != null) {
-            stringResource(R.string.v2_set_value_devices, used, limit)
-        } else {
-            (settings.plan.badge ?: settings.plan.name)?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.v2_set_value_plan, it) }
-        }
+        val plan = settings.plan
+        val name = plan.name?.takeIf { it.isNotBlank() }
+            ?: plan.key?.takeIf { it.isNotBlank() }?.let { com.echoledger.mobile.core.PlanState.planName(it) }
+            ?: stringResource(R.string.ca_free)
+        stringResource(R.string.v2_set_value_plan, name)
     } else {
         stringResource(R.string.v2_set_value_signed_out)
     }

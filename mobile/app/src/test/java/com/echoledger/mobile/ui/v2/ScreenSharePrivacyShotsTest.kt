@@ -148,6 +148,17 @@ class ScreenSharePrivacyShotsTest : ScreenTest() {
         ShareGuard.setAccountDefault(private = true, kept = true)
         inCall()
         privacy("privacy-account-rows-small-200", v2312, scrollTo = shareRowTag(LiveWindow.ASSIST), all = true, scale = 2f)
+        // Under its name (the card isn't open), its state starts where the name does (the last picture is Urdu's).
+        val title = V2Testing.resources(EchoLanguage.Urdu).getString(com.echoledger.mobile.R.string.share_row_card)
+        val name = compose.onNode(
+            androidx.compose.ui.test.hasText(title) and
+                androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag(shareRowTag(LiveWindow.ASSIST))),
+            useUnmergedTree = true
+        ).fetchSemanticsNode().boundsInRoot
+        val value = compose.onNodeWithTag(com.echoledger.mobile.ui.v2.settings.shareValueTag(LiveWindow.ASSIST), useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        // Urdu reads from the right: there the two start at the right.
+        assertTrue("\"Private\" in line with the name: $value under $name", kotlin.math.abs(value.right - name.right) <= 1f)
     }
 
     /**

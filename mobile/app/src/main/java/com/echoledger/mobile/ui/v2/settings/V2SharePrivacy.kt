@@ -134,13 +134,16 @@ private fun ShareWindowRow(title: String, window: LiveWindow, hidden: Boolean, o
                 name = stringResource(R.string.share_switch_named, midSentence(title))
             )
         } else {
-            // A window that isn't open has nothing to switch: the state it starts with, as plain words.
+            // A window that isn't open has nothing to switch: the state it starts with, as plain words. Beside the words
+            // it keeps in line with the switches' outlines above and below it; under them (large text), with the words.
+            val stacked = SettingsRowLayout.stacked(LocalDensity.current.fontScale)
             Text(
                 stringResource(if (hidden) R.string.share_private else R.string.share_visible),
                 style = EchoV2.type.meta,
                 color = c.textSecondary,
-                // In line with the switches' outlines above and below it.
-                modifier = Modifier.padding(horizontal = EchoTokens.Space.s4).testTag(shareValueTag(window))
+                modifier = Modifier
+                    .padding(horizontal = if (stacked) EchoTokens.Space.s0 else EchoTokens.Space.s4)
+                    .testTag(shareValueTag(window))
             )
         }
     }

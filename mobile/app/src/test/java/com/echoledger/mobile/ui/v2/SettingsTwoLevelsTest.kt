@@ -82,6 +82,7 @@ class SettingsTwoLevelsTest : ScreenTest() {
         SettingsGoal.Privacy -> "App lock off"
         SettingsGoal.Notifications -> "On"
         SettingsGoal.Appearance -> "System theme · English"
+        SettingsGoal.Account -> "Free plan"
         SettingsGoal.About -> "EchoLedger " + com.echoledger.mobile.BuildConfig.VERSION_NAME
         else -> en.getString(goal.description)
     }
@@ -129,7 +130,7 @@ class SettingsTwoLevelsTest : ScreenTest() {
             SettingsGoal.Privacy to "App lock on",
             SettingsGoal.Notifications to "Quiet 22:00–07:00",
             SettingsGoal.Appearance to "Dark theme · English",
-            SettingsGoal.Account to "2 of 5 devices"
+            SettingsGoal.Account to "Pro plan"
         )
         for ((goal, line) in lines) {
             val row = hasClickAction() and hasText(en.getString(goal.title)) and hasText(line)
@@ -140,6 +141,28 @@ class SettingsTwoLevelsTest : ScreenTest() {
         val account = hasClickAction() and hasText(en.getString(SettingsGoal.Account.title)) and hasText("Not signed in")
         list().performScrollToNode(account)
         compose.onNode(account).assertExists()
+    }
+
+    /** Account & plan names the plan as the profile card does, Free while none is named; Appearance the language spoken. */
+    @Test
+    fun theAccountRowNamesThePlanAndAppearanceTheLanguageSpoken() {
+        var settings by androidx.compose.runtime.mutableStateOf(
+            AppSettings(plan = com.echoledger.mobile.core.PlanState(key = "free", badge = "Free"), appLanguage = "ur")
+        )
+        themed { V2SettingsRoot(settings, ProfileState.Loading, true, {}, {}, { _, _ -> }, {}, {}) }
+        fun row(goal: SettingsGoal, line: String) = (hasClickAction() and hasText(en.getString(goal.title)) and hasText(line)).also {
+            list().performScrollToNode(it)
+            compose.onNode(it).assertExists()
+        }
+        row(SettingsGoal.Account, "Free plan")
+        settings = settings.copy(plan = com.echoledger.mobile.core.PlanState())
+        row(SettingsGoal.Account, "Free plan")
+        // The server's name, never its badge's capitals.
+        settings = settings.copy(plan = com.echoledger.mobile.core.PlanState(name = "Business", key = "business", badge = "BUSINESS"))
+        row(SettingsGoal.Account, "Business plan")
+        // Signed in, the account's language is the one spoken, whatever this phone chose before.
+        settings = settings.copy(serverUrl = "https://echoledger.test", deviceId = "d1", accountLanguage = "en")
+        row(SettingsGoal.Appearance, "System theme · English")
     }
 
     @Test
