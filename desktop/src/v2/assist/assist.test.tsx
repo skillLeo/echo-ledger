@@ -625,13 +625,49 @@ describe("contract 1.9.0-n on the card", () => {
     render(<AssistCard state={play([{ type: "stream_starting" }])} hint="outline" muted={false} actions={actions} />);
     const card = screen.getByTestId("assist-card");
     expect(within(card).getByText("Starting…").closest("[role=status]")).not.toBeNull();
-    // No session yet: Help me now and the modes would only say Live Assist isn't running. Stop ends the start (the
-    // menus' word, the old name without ca_names); × only hides the card.
-    expect(within(card).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Stop Live Assist", "Hide the card"]);
+    // No session yet: Help me now and the modes would only say Live Assist isn't running. One way out: Stop ends the
+    // start (the menus' word, the old name without ca_names); no × beside it.
+    expect(within(card).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Stop Live Assist"]);
     fireEvent.click(within(card).getByRole("button", { name: "Stop Live Assist" }));
     expect(actions.onStopStart).toHaveBeenCalledOnce();
     expect(actions.onHide).not.toHaveBeenCalled();
     expect(card.textContent).not.toMatch(/fail|didn't start/i);
+    cleanup();
+    // A window that can't stop a start still has ×.
+    const { onStopStart: _, ...withoutStop } = actions;
+    render(<AssistCard state={play([{ type: "stream_starting" }])} hint="outline" muted={false} actions={withoutStop} />);
+    expect(within(screen.getByTestId("assist-card")).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Hide the card"]);
+  });
+
+  it("before a session × sits in the first row when the bar has nothing else to say: no empty band above a banner", () => {
+    const a = { onSend: vi.fn(), onMode: vi.fn(), onHint: vi.fn(), onThinking: vi.fn(), onMute: vi.fn(), onHide: vi.fn(), onCopyConsent: vi.fn(), onStartOffer: vi.fn(), onDismissOffer: vi.fn(), onEndAndStart: vi.fn(), onKeepRunning: vi.fn() };
+    const active = play([
+      { type: "session_active", session_id: "as-0", practice: true, text: "A practice is already running for you on this computer.", action: "End it and start this one" },
+    ]);
+    const view = render(<AssistCard state={{ ...active, pendingStart: { prepId: null, clientRef: null } }} hint="outline" muted={false} actions={a} />);
+    const shown = screen.getByTestId("assist-card");
+    expect(shown.querySelector(".el-assist__bar")).toBeNull();
+    const banner = within(shown).getByRole("alert");
+    expect(within(banner).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["End it and start this one", "Keep running", "Hide the card"]);
+    fireEvent.click(within(banner).getByRole("button", { name: "Hide the card" }));
+    expect(a.onHide).toHaveBeenCalledOnce();
+    // An offer with the privacy badge keeps its bar: × stays there.
+    const offerMessage = { type: "offer", prep_id: "p1", title: "Mehran Foods call", client_ref: "rec-1" } as AssistMessage;
+    view.rerender(<AssistCard state={play([offerMessage])} hint="outline" muted={false} actions={a} badge={<span>badge</span>} offerBadge />);
+    const offer = screen.getByTestId("assist-card");
+    expect(within(offer.querySelector<HTMLElement>(".el-assist__bar")!).getByRole("button", { name: "Hide the card" })).toBeInTheDocument();
+    // Without it, × is at the end of the offer's question, and that row drags the card.
+    view.rerender(<AssistCard state={play([offerMessage])} hint="outline" muted={false} actions={a} />);
+    const plain = screen.getByTestId("assist-card");
+    expect(plain.querySelector(".el-assist__bar")).toBeNull();
+    const lead = plain.querySelector<HTMLElement>(".el-assist__lead")!;
+    expect(lead.querySelector(".el-assist__first")).not.toBeNull();
+    expect(within(lead).getByRole("button", { name: "Hide the card" })).toBeInTheDocument();
+    // An error alone: × at the end of its line.
+    view.rerender(<AssistCard state={play([{ type: "error", code: "provider_not_configured", message: "x", retry: false, suggestion_id: null, in_reply_to: null, fatal: true }])} hint="outline" muted={false} actions={a} />);
+    const failed = screen.getByTestId("assist-card");
+    expect(failed.querySelector(".el-assist__bar")).toBeNull();
+    expect(within(failed.querySelector<HTMLElement>(".el-assist__lead")!).getByRole("button", { name: "Hide the card" })).toBeInTheDocument();
   });
 
   it("another session's question comes after a card that said Starting… or ended, and it no longer starts", () => {
@@ -892,8 +928,9 @@ describe("Keep running", () => {
 
   it("sits next to End it and start this one and keeps the running session", async () => {
     await ask();
-    const buttons = within(screen.getByRole("alert")).getAllByRole("button").map((b) => b.textContent);
-    expect(buttons).toEqual(["End it and start this one", "Keep running"]);
+    // Nothing above the banner: its × is at the banner's end.
+    const buttons = within(screen.getByRole("alert")).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent);
+    expect(buttons).toEqual(["End it and start this one", "Keep running", "Hide the card"]);
     fireEvent.click(screen.getByRole("button", { name: "Keep running" }));
     await act(flushAsync);
     expect(callsOf("assist_keep_running")).toHaveLength(1);

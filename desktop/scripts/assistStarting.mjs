@@ -1,7 +1,8 @@
 // The Live Assist card while the server holds a start back (CA-A9), before any session exists: "Starting…" with Stop
 // (the menus' word: Stop Call Assistant, or Stop Live Assist without ca_names), no Help me now or modes (nothing runs
-// yet); card v2 has that one way out, the card before it Hide too; then the same card when another session turns out to
-// be running ("End it and start this one"), card v2's × at the end of that banner (no empty band above it). English and Urdu (right to left), light and dark, card v2 and the card before it, into
+// yet), that one way out on either card; then the same card when another session turns out to be running ("End it
+// and start this one"), × at the end of that banner (no empty band above it). English and Urdu (right to left), light
+// and dark, card v2 and the card before it, into
 // docs/design/screens/desktop/assist-starting/<card>-<lang>-<theme>-<view>.png. The run fails when the starting card
 // shows anything to press but its way out, or the question's button is missing.
 //   node scripts/assistStarting.mjs
@@ -47,12 +48,12 @@ try {
           if (view === "starting") {
             if (!(await card.getByText(say("Starting…")).count())) problems.push(`${name}: no Starting…`);
             const stop = say(cardName === "v2" ? "Stop Call Assistant" : "Stop Live Assist");
-            const expected = cardName === "v2" ? [stop] : [stop, say("Hide the card")];
-            if (JSON.stringify(buttons) !== JSON.stringify(expected)) problems.push(`${name}: buttons ${JSON.stringify(buttons)}`);
+            if (JSON.stringify(buttons) !== JSON.stringify([stop])) problems.push(`${name}: buttons ${JSON.stringify(buttons)}`);
           } else {
             if (!buttons.includes(say("End it and start this one"))) problems.push(`${name}: no End it and start this one in ${JSON.stringify(buttons)}`);
             if (await card.getByText(say("Starting…")).count()) problems.push(`${name}: still says Starting…`);
-            if (cardName === "v2" && !(await card.getByRole("alert").getByRole("button", { name: say("Hide the card") }).count())) problems.push(`${name}: × not in the banner`);
+            if (!(await card.getByRole("alert").getByRole("button", { name: say("Hide the card") }).count())) problems.push(`${name}: × not in the banner`);
+            if (await card.locator(".el-assist__bar").count()) problems.push(`${name}: an empty bar above the banner`);
           }
           await page.screenshot({ path: join(out, `${name}.png`) });
           console.log(`${name}: ${buttons.join(" · ")}`);

@@ -204,46 +204,58 @@ export function AssistCard({ state, hint, muted, paused = false, badge, offerBad
   // Only with a start to make again: the card's own (its offer) or the one the core says was refused (`again`).
   const activeWords = state.sessionActive ? sessionActiveWords(state.sessionActive) : null;
   const note = state.modeChange ? modeNote(state.modeChange.mode, state.modeChange.reason) : null;
-  const sessionActive = state.sessionActive && state.pendingStart && (
-    <div className="el-assist__note" role="alert">
+  // "Another session is running": its words and buttons in one banner, and × at its end when nothing is above it.
+  const activeBanner = (close?: ReactNode) => state.sessionActive && state.pendingStart && (
+    <div className="el-assist__note" role="alert" onPointerDown={close ? (e) => dragStart(e, actions) : undefined}>
       <span dir={lineDir(activeWords?.text ?? "")}>{activeWords?.text}</span>
       <Button size="sm" variant="primary" onClick={actions.onEndAndStart}>{activeWords?.action}</Button>
       <Button size="sm" variant="quiet" onClick={actions.onKeepRunning}>{t("Keep running")}</Button>
+      {close}
     </div>
   );
+  const sessionActive = activeBanner();
   // What the state keeps (codes, the core's own words) is worded here, at draw time, so it follows a language change.
   const errorLine = state.error ? errorText(state.error, undefined, state.practice) : "";
   const error = state.error && <p className="el-field__error" role="alert" dir={lineDir(errorLine)}>{errorLine}</p>;
   // Before a session: the core's offer for a prepared meeting's call (it never starts by itself); or, while the server
-  // holds a start back (CA-A9), that it is starting, with nothing to help with or change yet: Stop ends the start (the
-  // menus' word for it), × only hides the card.
+  // holds a start back (CA-A9), that it is starting, with nothing to help with or change yet. One way out each: while it
+  // starts, Stop (it ends the start, the menus' word for it); else × only hides the card, in the bar when the bar says
+  // something (the offer's privacy badge), else at the end of the first row: no empty band above it.
   if (!state.sessionId) {
     const startingOnly = state.starting && !offer && !sessionActive;
     if (!state.offer && !sessionActive && !state.error && !startingOnly) return null;
+    const stop = startingOnly && actions.onStopStart
+      ? <Button size="sm" variant="quiet" onClick={actions.onStopStart}>{names ? t("Stop Call Assistant") : t("Stop Live Assist")}</Button>
+      : null;
+    const hide = stop ? null : <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Hide the card")} onClick={actions.onHide} />;
+    const withBar = startingOnly || (offerBadge && !!badge);
+    const inRow = withBar ? null : hide;
+    const lead = (content: ReactNode, close: ReactNode) => (
+      <div className="el-assist__lead" onPointerDown={(e) => dragStart(e, actions)}>{content}{close}</div>
+    );
     return (
       <section className={`el-assist el-assist--offer${framed}`} data-hit aria-label={t("Live Assist")} data-testid="assist-card">
-        <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
-          {startingOnly && (
+        {withBar && (
+          <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
             <span className="el-assist__session">
-              <span className="el-assist__listening" role="status"><span className="el-assist__listening-dot" aria-hidden="true" />{t("Starting…")}</span>
+              {startingOnly && <span className="el-assist__listening" role="status"><span className="el-assist__listening-dot" aria-hidden="true" />{t("Starting…")}</span>}
             </span>
-          )}
-          {offerBadge && badge}
-          <span className="el-assist__budget" />
-          {startingOnly && actions.onStopStart && <Button size="sm" variant="quiet" onClick={actions.onStopStart}>{names ? t("Stop Call Assistant") : t("Stop Live Assist")}</Button>}
-          <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Hide the card")} onClick={actions.onHide} />
-        </div>
+            {offerBadge && badge}
+            {stop}
+            {hide}
+          </div>
+        )}
         {offer && (
           <div className="el-assist__offer">
-            <p className="el-assist__first" dir={lineDir(offer)}>{offer}</p>
+            {lead(<p className="el-assist__first" dir={lineDir(offer)}>{offer}</p>, inRow)}
             <div className="el-assist__actions">
               <Button size="sm" variant="primary" onClick={actions.onStartOffer}>{t("Start")}</Button>
               <Button size="sm" variant="quiet" onClick={actions.onDismissOffer}>{t("Not now")}</Button>
             </div>
           </div>
         )}
-        {sessionActive}
-        {error}
+        {offer ? sessionActive : activeBanner(inRow ?? undefined)}
+        {!offer && !sessionActive && inRow ? lead(error, inRow) : error}
         {shareLine}
       </section>
     );
