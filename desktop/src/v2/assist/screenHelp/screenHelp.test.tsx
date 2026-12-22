@@ -14,6 +14,7 @@ import ur from "../../../i18n/ur.json";
 import { EMPTY_CARD, cardReducer } from "../card";
 import { AssistCard } from "../AssistCard";
 import { AssistCardV2 } from "../AssistCardV2";
+import { shortCardQuery } from "../cardSize";
 import type { AssistMessage } from "../adapter";
 import { ScreenHelpPanel, type ScreenHelpActions, type ScreenHelpPanelProps } from "./ScreenHelpPanel";
 import {
@@ -613,10 +614,11 @@ describe("the screen help panel", () => {
     expect(none.view.container).toBeEmptyDOMElement();
   });
 
-  it("a screen that seems to show a secret: the question, Send anyway and Don't send", () => {
+  it("a screen that seems to show a secret: the question, Send anyway and Don't send, the panel's focused button (the card never takes the keyboard for it)", () => {
     const a = panel({ state: { ...ON, secret_pending: true } });
     expect(screen.getByRole("alert")).toHaveTextContent(SECRET_QUESTION);
-    // The safe answer is the default: the main button, the only teal one in the panel, and it has the keyboard.
+    // The safe answer is the default: the main button, the only teal one in the panel, and the page's focused element
+    // (where a screen reader starts); the card's window takes no keyboard for it.
     expect(screen.getByRole("button", { name: "Don't send" })).toHaveClass("el-button--primary");
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Don't send" }));
     expect(screen.getByRole("button", { name: "Send anyway" })).toHaveClass("el-button--secondary");
@@ -886,18 +888,81 @@ describe("the screen help panel", () => {
 });
 
 describe("the card carries screen help", () => {
-  it("the card's own answer keeps its height while the panel shows; the panel's controls and its foot stay whole, what is between them scrolls, and the answer gives way only when they wouldn't fit", () => {
+  it("the look's answer keeps the looked line and two lines; the card's answer gives way first, down to its question and first line; the smallest card's panel is one scroll", () => {
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "screenHelp.css"), "utf8");
-    // The answer: its whole height up to half the card; beside the call's panel it shrinks only past the panel's own
-    // minimum (never beside the list after the call, which scrolls).
+    // The answer: its whole height up to half the card (beside the list after the call, which scrolls, it never shrinks).
     expect(css).toContain(".el-assist:has(> .el-sh) > .el-assist__scroll { flex: 0 0 auto; max-block-size: 50%; }");
-    expect(css).toContain(".el-assist:has(> .el-sh--call) > .el-assist__scroll { flex-shrink: 1; }");
     expect(css).toMatch(/\.el-assist > \.el-sh \{ flex: 1 1 auto; min-block-size: 0; overflow-y: auto;/);
-    // During the call the panel's minimum is its controls and foot: the middle counts for nothing (size contained) and scrolls.
-    expect(css).toContain(".el-assist > .el-sh--call { min-block-size: auto; overflow: visible; }");
+    // Beside the call's panel it takes the whole shortfall first (its weight), never below its question (as measured)
+    // and its first line.
+    expect(css).toContain(".el-assist:has(> .el-sh--call) > .el-assist__scroll {\n  flex-shrink: 1000000;\n  min-block-size: calc(var(--el-assist-question-block, var(--el-text-caption-line)) + var(--el-space-8) + var(--el-text-title-s-line)");
+    // The middle scrolls between the controls and the foot, never less than the looked line (as measured) and two
+    // lines of the answer, Urdu's taller lines too.
     expect(css).toMatch(/\.el-assist > \.el-sh > \.el-sh__scroll \{ flex: 1 1 0; min-block-size: 0; contain: size; overflow-y: auto;/);
-    expect(css).not.toMatch(/\.el-assist > \.el-sh \{ flex: 0 8/);
+    expect(css).toContain(".el-assist > .el-sh > .el-sh__scroll:has(.el-sh__say, .el-sh__answer) { min-block-size: calc(var(--el-sh-head, calc(var(--el-space-32) + var(--el-sh-gap))) + 2 * var(--el-sh-say-line)); }");
+    expect(css).toContain(".el-sh--call:lang(ur), :lang(ur) .el-sh--call { --el-sh-say-line: var(--el-text-urdu-body-line); }");
+    // A short card halves the gaps, makes the question box a small button's height and drops the looked line's picture;
+    // the smallest is one scroll, never a scroll inside a scroll.
+    const short = css.slice(css.indexOf("@container assist-card (max-height: 400px) {"));
+    expect(short).toContain(".el-sh--call { --el-sh-gap: var(--el-space-4); }");
+    expect(short).toContain(".el-sh--call .el-sh__looked > .el-sh__thumb { display: none; }");
+    const smallest = css.slice(css.indexOf("@container assist-card (max-height: 400px) and (max-width: 400px) {"));
+    expect(smallest).toContain("{ flex: none; min-block-size: auto; contain: none; overflow: visible; }");
+    expect(css).not.toContain(".el-assist > .el-sh--call { min-block-size: auto; overflow: visible; }");
     expect(css).not.toContain("position: sticky");
+  });
+
+  it("the panel measures the looked line above the answer for the middle's minimum, and the card its question", async () => {
+    const frames: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((f) => frames.push(f));
+    try {
+      const rect = (top: number) => ({ top, bottom: top, left: 0, right: 0, width: 0, height: 0, x: 0, y: top, toJSON: () => null }) as DOMRect;
+      const at = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+        return rect(this.classList.contains("el-sh__answer") ? 162 : this.classList.contains("el-sh__scroll") ? 120 : 0);
+      });
+      panel({ state: { ...ON, looked: { window: ON.window!, at_ms: 0, thumb: null, kept: false, keep: false } }, answers: answered(EXPLAIN) });
+      const middle = document.querySelector<HTMLElement>(".el-sh__scroll")!;
+      // Written on the next frame (never inside a resize observer's callback), and only when it changed.
+      expect(middle.style.getPropertyValue("--el-sh-head")).toBe("");
+      act(() => frames.splice(0).forEach((f) => f(0)));
+      expect(middle.style.getPropertyValue("--el-sh-head")).toBe("42px");
+      at.mockRestore();
+    } finally {
+      raf.mockRestore();
+    }
+    const card = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "AssistCardV2.tsx"), "utf8");
+    expect(card).toContain('setHeightVar(el.parentElement, "--el-assist-question-block", question?.offsetHeight ?? 0)');
+    expect(card).toContain("new ResizeObserver(later)");
+  });
+
+  it("on a short card (its default 360 too) Connect project folder scrolls at the end of the look's answer; on a taller one it is the foot", () => {
+    const media = (short: boolean) => vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      matches: short && query.startsWith("(max-height:"), media: query, onchange: null,
+      addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined, dispatchEvent: () => false,
+    }) as MediaQueryList);
+    const looked = { window: ON.window!, at_ms: 0, thumb: null, kept: false, keep: false };
+    window.matchMedia ??= (() => null) as never;
+    const root = document.documentElement.style;
+    root.setProperty("--el-breakpoint-short", "400px");
+    root.setProperty("--el-space-8", "8px");
+    let spy = media(true);
+    panel({ state: { ...ON, looked }, answers: answered(EXPLAIN), folderShown: true });
+    expect([...document.querySelector(".el-sh")!.children].map((c) => c.className)).toEqual(["el-sh__controls", "el-sh__scroll"]);
+    expect(within(document.querySelector(".el-sh__scroll") as HTMLElement).getByRole("button", { name: "Connect project folder" })).toBeInTheDocument();
+    // Nothing to scroll (no look yet): it stays the foot.
+    cleanup();
+    panel({ state: ON, folderShown: true });
+    expect([...document.querySelector(".el-sh")!.children].map((c) => c.className)).toEqual(["el-sh__controls", "el-sh__row el-sh__foot"]);
+    cleanup();
+    spy.mockRestore();
+    spy = media(false);
+    panel({ state: { ...ON, looked }, answers: answered(EXPLAIN), folderShown: true });
+    expect([...document.querySelector(".el-sh")!.children].map((c) => c.className)).toEqual(["el-sh__controls", "el-sh__scroll", "el-sh__row el-sh__foot"]);
+    spy.mockRestore();
+    root.removeProperty("--el-breakpoint-short");
+    root.removeProperty("--el-space-8");
+    // The short card's query is the card's own breakpoint and padding, read from the tokens.
+    expect(shortCardQuery("400px", "8px")).toBe("(max-height: 416px)");
   });
 
   it("in the panel: the row, what it asks and the question box on top; the look and its answer in the middle; Connect project folder at the foot, outside what scrolls", () => {

@@ -4,9 +4,10 @@
 // The project folder (V23-29): a change's plan with the folder connected, its diff before Apply, the change applied with
 // Undo, the looks going without files when no Go deeper is left or the plan has no folder, and the upgrade line on Pro.
 // A long change shows its first rows, then how many more with Show all (Apply waits for it); an applied change keeps
-// its Undo under the folder after the next look.
+// its Undo under the folder after the next look. "fit": a three-line answer after a look with the folder not connected,
+// for the card at its default size and at its smallest.
 //   screenHelp.html?scene=explain|kept|looking|change|sql|error|secrets|limits|sheet|after|folder|upgrade|reconnecting|project-plan|
-//     project-diff|project-applied|project-files-off|project-locked|project-upgrade|project-long|project-kept&theme=light|dark&lang=en|ur[&names=on]
+//     project-diff|project-applied|project-files-off|project-locked|project-upgrade|project-long|project-kept|fit&theme=light|dark&lang=en|ur[&names=on]
 // The assistant's name follows "&names=on" (ca_names: Call Assistant, else Live Assist), as the card window says it.
 // "reconnecting": the core's notice while the relay reconnects (screen_help::RECONNECTING, through words::named), as
 // the panel says it (t()); scripts/coreNameNotices.mjs takes its pictures.
@@ -123,6 +124,14 @@ const LONG: ChangePreview = {
   files: [DIFF.files[0], { path: "database/seeders/statuses.sql", new: true, added: SEEDS.length, removed: 0, lines: SEEDS }],
 };
 
+// Three lines of what to say after a look, nothing else: the card at its default size (560 × 360) and at its smallest.
+const THREE: ScreenAnswer = {
+  ...BASE,
+  suggestion_id: "sh-5",
+  intent: "explain",
+  say: "This is the ⟦orders page⟧. It checks that the user is logged in, then loads their ⟦orders⟧ from the database, newest first, ten to a page, each with its status and a link to its details.",
+};
+
 const SQL: ScreenAnswer = {
   ...BASE,
   suggestion_id: "sh-3",
@@ -203,6 +212,8 @@ function props(): ScreenHelpPanelProps {
         state: { ...connected, appliable: [PROJECT.suggestion_id], applied: [PROJECT.suggestion_id],
           applied_changes: [{ id: PROJECT.suggestion_id, files: ["app/Http/Controllers/OrderController.php", "resources/views/orders/_filter.blade.php"] }] },
       };
+    case "fit":
+      return { ...base, state: { ...ON, looked: LOOKED }, answers: answered(THREE), folderShown: true };
     case "project-upgrade":
       return { ...base, state: { ...ON, looked: LOOKED }, answers: answered(CHANGE), folderShown: true, folderLocked: { plan: "Business" } };
     default:

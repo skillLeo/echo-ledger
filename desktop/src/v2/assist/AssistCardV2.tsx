@@ -7,6 +7,7 @@
 // the transcript is hidden until ⋯ › Show transcript. Tab order: header → answer → chips → Help me now.
 import { ONE_LINE } from "./screenHelp/screenHelp";
 import { EarlierOpen } from "./earlierOpen";
+import { setHeightVar } from "./cardSize";
 import { menuWords } from "./screenHelp/useScreenHelp";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { ResizeHandles } from "../../components/ResizeHandles";
@@ -237,11 +238,26 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
   useLayoutEffect(() => {
     const el = body.current;
     if (!el) return;
-    const fit = () => setBelow(fitWholeLines(el));
+    const fit = () => {
+      setBelow(fitWholeLines(el));
+      // The question's own height (it wraps, never cut): beside screen help the card's answer keeps it and its first line.
+      const question = el.querySelector<HTMLElement>(".el-assist__question");
+      if (el.parentElement) setHeightVar(el.parentElement, "--el-assist-question-block", question?.offsetHeight ?? 0);
+    };
     fit();
-    const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
+    // On a resize, on the next frame: fitting sets the answer's own height, which inside the observer's callback would
+    // resize what it observes in the same frame (a loop the browser reports).
+    let frame = 0;
+    const later = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    };
+    const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(later);
     resized?.observe(el);
-    return () => resized?.disconnect();
+    return () => {
+      cancelAnimationFrame(frame);
+      resized?.disconnect();
+    };
   });
 
   // A practice's answer to its question waits until the person has said theirs (V23-08): nothing of it shows before.

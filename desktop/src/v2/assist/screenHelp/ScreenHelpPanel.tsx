@@ -6,12 +6,13 @@
 // ask again about the same picture. The first time it is turned on, the sheet's three lines; after the call, the list
 // of this call's answers with Copy all. Errors read from hintCodes.ts. Off, nothing of it is on the card. Drawn from
 // props only (useScreenHelp feeds it), so the screenshots and the tests draw it as the card does.
-import { useContext, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { lineDir, t, tc } from "../../../i18n";
 import { formatTime } from "../../../lib/format";
 import { LucideFolderInputIcon } from "../../../components/Icons";
 import { Button, Icon, Icons, Segmented } from "../../components";
 import { EarlierOpen } from "../earlierOpen";
+import { setHeightVar, useShortCard } from "../cardSize";
 import { SCREEN_CODES, screenCode } from "../hintCodes";
 import { ScreenHelpSheet } from "./ScreenHelpSheet";
 import { AppliedChanges, NO_CHANGES, ProjectChange, type ProjectChanges } from "./ProjectChange";
@@ -304,7 +305,8 @@ function Folder({ state, locked, planSaid = false, hits, changes, shown, actions
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
   const id = useId();
-  // Unconnected (or not in the plan), the folder's row is the panel's foot: always whole under what scrolls.
+  // Unconnected (or not in the plan), the folder's row is the panel's foot: always whole under what scrolls (on a short
+  // card, at the end of what scrolls, so the look's answer has the room).
   if (locked) {
     return (
       <p className="el-sh__upgrade el-sh__foot">
@@ -380,6 +382,7 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
   const questionId = useId();
   // The card's Earlier answers are open: only the row (and what asks for an answer) stays, so the list has the room.
   const { open: folded, close: unfold } = useContext(EarlierOpen);
+  const short = useShortCard();
   const latest = answers.list[answers.list.length - 1] ?? null;
   // What the running request is: a new look (the line to say shows at once, in the last answer's place) or a chip asked
   // about the last one (that answer stays, a better one is coming). A look started by its keys is a look too.
@@ -392,6 +395,30 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
     asked.current = null;
   }
   const running = runningRef.current;
+  // The middle (the look and its answer) never has less than the looked line (and what else stands above the answer)
+  // and two lines of the answer: that height, as drawn (Urdu's taller lines, a wrapped line too), for screenHelp.css's
+  // minimum. Read again when anything in it changes size (the card's width, a font arriving), never on the middle's own
+  // size, which that minimum sets.
+  const middle = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = middle.current;
+    if (!el) return;
+    let alive = true;
+    const measure = () => {
+      if (!alive) return;
+      const answer = el.querySelector(".el-sh__answer") ?? el.querySelector(".el-sh__say");
+      const head = answer ? answer.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop : 0;
+      setHeightVar(el, "--el-sh-head", head > 0 ? head : null);
+    };
+    measure();
+    void document.fonts?.ready.then(measure);
+    const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    for (const child of el.children) resized?.observe(child);
+    return () => {
+      alive = false;
+      resized?.disconnect();
+    };
+  });
   // A look started (its button, its keys or a chip) while Earlier answers is open: the list closes, so the look and its
   // answer show here. Opening the list while a look runs keeps it open.
   const busy = !!state.busy;
@@ -448,13 +475,16 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
   const keysShown = rowShown && !!state.hotkey && !plansInstead;
   // One teal button on the card: Help me now, the card's own. Look at screen (or Ask) is plain beside it; only while a
   // look waits on a password seen is Don't send, the safe answer, teal.
-  // Unconnected (or not in the plan) the folder is the foot; connected, it scrolls with the answer above it.
+  // Unconnected (or not in the plan) the folder is the foot; connected (or on a short card), it scrolls with the answer.
   const footFolder = !!folderLocked || !state.folder;
   const folder = (
     <Folder state={state} locked={folderLocked} planSaid={answers.error?.code === "folder_locked"} hits={hits} changes={changes} actions={actions}
       shown={latest && state.folder && state.appliable.includes(editsId(latest)) ? editsId(latest) : null} />
   );
   const moreShown = !folded && ((state.looks_left != null && !usedUp) || !!state.looked || lookingNow || !!latest || (folderShown && !footFolder));
+  // A short card (its default 360 too): the look and its answer have the room, and Connect project folder (or its plan's
+  // line) scrolls at their end instead of standing under them.
+  const footInside = folderShown && footFolder && short && moreShown;
   return (
     <section className={`el-sh el-sh--call${folded ? " el-sh--folded" : ""}`} aria-label={t("Screen help")}>
       {/* What it does and asks stays whole at the top; the look and its answer (and a connected folder) scroll between it
@@ -509,8 +539,9 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
             {state.hotkey && !keysShown ? t("They asked about the screen. Press Look at screen (:keys).", { keys: state.hotkey }) : t("They asked about the screen. Press Look at screen.")}
           </p>
         )}
-        {/* The safe answer is the default: Don't send is the teal button, last as in every dialog, and takes the keyboard
-            when the question comes (Enter keeps the picture); Send anyway is plain. */}
+        {/* The safe answer is the default: Don't send is the teal button, last as in every dialog, and the panel's focused
+            button when the question comes (where a screen reader starts); the card itself never takes the keyboard for it
+            (only its Ask field does, while in use). Send anyway is plain. */}
         {state.secret_pending && !state.busy && (
           <div className="el-assist__note el-sh__apply" role="alert">
             <span>{t(state.unread ? UNREAD_QUESTION : SECRET_QUESTION)}</span>
@@ -541,7 +572,7 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
         )}
       </div>
       {moreShown && (
-        <div className="el-sh__scroll">
+        <div className="el-sh__scroll" ref={middle}>
           {state.looks_left != null && !usedUp && <p className="el-caption" role="status">{tc(":count screen look left|:count screen looks left", state.looks_left)}</p>}
           <LookedLine state={state} actions={actions} />
           {lookingNow ? (
@@ -551,10 +582,10 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
               {latest && <AnswerView key={latest.suggestion_id} answer={latest} state={state} changes={changes} actions={actions} onAgain={again} working={running?.kind === "again"} />}
             </>
           )}
-          {folderShown && !footFolder && folder}
+          {folderShown && (!footFolder || footInside) && folder}
         </div>
       )}
-      {!folded && folderShown && footFolder && folder}
+      {!folded && folderShown && footFolder && !footInside && folder}
     </section>
   );
 }
