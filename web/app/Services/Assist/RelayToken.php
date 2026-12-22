@@ -24,6 +24,15 @@ final class RelayToken
 
     public const PATH = '/v1/assist';
 
+    /** The role of a token for the person's phone following their running session (V23-33, contract 1.10.4). */
+    public const ROLE_COMPANION = 'companion';
+
+    /**
+     * A phone token's own audience (1.10.5): a relay of 1.10.4 or later takes it for the companion role only, and an
+     * older relay refuses it outright, so it can never stand for the session's own token.
+     */
+    public const AUDIENCE_COMPANION = 'assist-relay-companion';
+
     public function __construct(private readonly RelaySecret $secret, private readonly AssistPlans $plans, private readonly SettingsRepository $settings) {}
 
     /** `503 provider_not_configured` while the relay's address or secret is missing: checked before a session starts. */
@@ -59,6 +68,44 @@ final class RelayToken
             return $claims;
         });
         $token = self::sign($claims, $key);
+
+        return ['url' => $url, 'token' => $token, 'expires_at' => now()->setTimestamp($expires)->toAtomString()];
+    }
+
+    /**
+     * `{"url", "token", "expires_at"}` for the person's phone following [$session] read-only (V23-33, docs/API_ASSIST.md
+     * 1.10.5): the session's person, workspace and id with `role: "companion"` and the phone's own audience
+     * (AUDIENCE_COMPANION), at most 15 minutes. Nothing to spend
+     * (no modes, no models, a budget of 0: the relay reads none of it for the phone), and nothing written: the session's
+     * claim, its token time and the month's usage stay as they are.
+     *
+     * @return array{url: string, token: string, expires_at: string}
+     */
+    public function companion(AssistSession $session): array
+    {
+        $url = self::url($this->settings->get('relay.url'));
+        $key = $this->secret->signing();
+        if ($url === null || $key === null) {
+            throw new ApiError(503, 'provider_not_configured', 'Live Assist is not set up on the server yet.');
+        }
+        $now = now()->getTimestamp();
+        $expires = $now + min(900, (int) config('assist.token_ttl_seconds', 900));
+        $token = self::sign([
+            'iss' => self::ISSUER,
+            'aud' => self::AUDIENCE_COMPANION,
+            'sub' => (string) $session->user_id,
+            'ws' => (string) $session->workspace_id,
+            'sid' => $session->id,
+            'plan' => $this->plans->for($session->workspace_id, $session->user_id)['claim'],
+            'modes' => [],
+            'models' => [],
+            'budget' => ['seconds_left' => 0, 'cents_left' => 0],
+            'practice' => $session->practice,
+            'iat' => $now,
+            'exp' => $expires,
+            'jti' => (string) Str::ulid(),
+            'role' => self::ROLE_COMPANION,
+        ], $key);
 
         return ['url' => $url, 'token' => $token, 'expires_at' => now()->setTimestamp($expires)->toAtomString()];
     }

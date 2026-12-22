@@ -280,6 +280,11 @@ reports.
   Plan's **See every feature** and the website's **Pricing** look as before. On a person's list, their plan page
   shows a **Call Assistant** group (Get ready, Go deeper, screen looks, Best model, project folder, each plan's own);
   Pricing shows the same rows only once it is on for everyone. The counts themselves apply either way.
+- **Show on my phone** (since 2.3): **Interface flags › Call Assistant: Show on my phone** (`ca_phone_view`) is off
+  until you turn it on. On a person's list (or for everyone), the desktop offers **Show on my phone** during a call and
+  the person's signed-in phone follows that call's card, read-only, with no cost of its own. Turning it off stops new
+  phones and, within 15 minutes, any phone already following. It works only with the dedicated relay, once the relay
+  reports that it supports the phone's view; on shared hosting the desktop doesn't offer it.
 - **Launch values** (set on 16 Dec 2026):
 
   | Plan | Price | Minutes a month | People | Live Assist live | Practice |

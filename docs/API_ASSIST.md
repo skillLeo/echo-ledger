@@ -1,4 +1,13 @@
-# Live Assist contract — revision 1.10.4 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22)
+# Live Assist contract — revision 1.10.5 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22)
+
+1.10.5 (V23-33, Show on my phone, the server part; built on 1.10.4): `POST /api/assist/companion` (see "Sessions")
+mints the phone's companion token for the person's own running session. The token has its own audience,
+`aud: "assist-relay-companion"`, beside `role: "companion"` (see "Relay token"): a relay from 1.10.4 on takes that
+audience for the phone's view only, and an older relay refuses it, so a phone token can never run or take over a
+session. Minting reads the session and writes nothing: no `claimed_cents`, no refresh time, no usage row. It is
+offered only while the interface flag `ca_phone_view` is on for the person (off by default; docs/API.md 2.0.0-bb) and
+only on a relay whose `GET /healthz` says it can (`contract` 1.10.4 or later, or `companion` in `features`); refreshing
+a phone token is the same call, so turning the flag off stops refreshes too. Additions only.
 
 1.10.4 (V23-33, Show on my phone, the relay part; built on 1.10.3): the person's signed-in phone follows their running
 session read-only, as a calm second screen with larger text. The desktop offers it with `companion_offer` (relay
@@ -573,6 +582,24 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   apps refresh 2 minutes early and on a relay `error.code = "token_expired"`). In HTTP mode it answers `transport`,
   `"relay": null`, a fresh `http` block (its `ready` holds the mode as it is now) and `stt`; the app still refreshes
   every 13 minutes, which keeps the session on (a session not refreshed for 20 minutes is ended).
+- `POST /api/assist/companion` (since 1.10.5, V23-33) — `stt:token`, 30 a minute per person (all their devices
+  together), from the person's signed-in phone for Show on my phone. `{"session_id": "01JC…"}` (optional; without it,
+  the person's newest running session in the device's workspace) →
+  ```json
+  {"session_id": "01JC…",
+   "relay": {"url": "wss://relay.example/v1/assist", "token": "…", "expires_at": "…"}}
+  ```
+  The token is the phone's companion token (see "Relay token"): the session's `sid`, `sub` and `ws`, `aud`
+  `"assist-relay-companion"`, `role: "companion"`, at most 15 minutes, no modes, models or budget. Asking writes
+  nothing: the session's money, refresh time and usage stay as they are, so a phone never keeps a session running. The
+  phone asks again about 2 minutes before `expires_at` (and on `token_expired`) and sends the new token as
+  `token_refresh`. `Cache-Control: no-store`. `404` while `ca_phone_view` (or `live_assist`) is off for the person, for
+  minting and refreshing alike; `403 wrong_session` for a session that isn't the person's own in the device's
+  workspace (an unknown id answers the same); `409 session_not_live` when there's no running session, it ended, or its
+  app stopped refreshing; `409 companion_not_offered` for a session in HTTP mode or while the relay's `GET /healthz`
+  doesn't say it knows the phone's view (`contract` 1.10.4 or later, or `companion` in `features`); `503
+  provider_not_configured` while the relay isn't set up; `429 rate_limited` with `Retry-After`; `422` for a malformed
+  `session_id`.
 - `POST /api/assist/sessions/{id}/turns` — final turns in batches (every 5 s or 10 turns):
   `{"turns": [{"client_ref": "…", "channel": "other", "start_ms": 81200, "end_ms": 86400, "text": "…",
   "language": "en", "is_question": true}]}` → `200 {"accepted": 3}`; a repeated `client_ref` is ignored.
@@ -659,6 +686,10 @@ switches at the same point (1.10.0). None in Practice, on a plan with no tier ab
 Since 1.10.4 `role`: `"companion"` for the phone's view of a running session (below); absent for the session's own
 token; any other value is refused. A companion token carries the session's `sid`, `sub` and `ws`; the relay reads
 none of its plan or budget claims and never lets it run or take over the session.
+Since 1.10.5 a companion token has its own `aud`, `"assist-relay-companion"` (minted by `POST /api/assist/companion`
+only): the relay takes it for `role: "companion"` and nothing else. Its `modes` and `models` are `[]`, its `budget`
+is 0 and 0, and it has no `tiers`, `features`, `deeper_left`, `grace_left_secs`, `screen_looks_left` or
+`light_at_cents`. A relay before 1.10.4 knows only `"assist-relay"`, so it refuses a phone's token outright.
 
 ## WebSocket (relay)
 
@@ -795,6 +826,11 @@ The relay's own draft of these messages is `services/assist-relay/PROTOCOL.md`; 
   chooses Show on my phone, only to a relay whose `ready.features` lists `companion`. Answer and updates: `companion`
   `{"offered", "connected"}`, also when the phone joins or leaves and after `ready` on a reconnect. `on: false`
   closes the phone's view. The offer lasts the session.
+- **Server (since 1.10.5):** the phone gets its companion token, and each refresh, from `POST /api/assist/companion`
+  (see "Sessions"), only while `ca_phone_view` is on for the person. The relay's `GET /healthz` says whether it knows
+  the phone's view: `{"status": "ok", "version": "…", "contract": "1.10.4", "features": ["companion"]}` (`contract`
+  the newest revision of this contract it follows, `features` lower-case names); the server mints no companion token
+  for a relay that says neither (`409 companion_not_offered`).
 - **Phone:** connects to `relay.url` with its companion token (`Authorization: Bearer`, or the first-message `auth`).
   Refused: `409 session_not_live` (close `4404`) when the session isn't running, `403 wrong_session` (close `4403`)
   for another person's or another workspace's session, `error companion_not_offered` (`fatal`, `retry: true`, close

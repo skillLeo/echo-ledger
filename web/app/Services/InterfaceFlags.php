@@ -60,6 +60,13 @@ final class InterfaceFlags
      */
     public const CA_TIERS = 'ca_tiers';
 
+    /**
+     * Since 2.0.0-bb (V23-33, docs/API_ASSIST.md 1.10.5): Show on my phone, the person's phone following their running
+     * Call Assistant session read-only. Off (the admin's lists) or everyone, like V21. While it is off for the person,
+     * the desktop offers no Show on my phone and `POST /api/assist/companion` answers 404.
+     */
+    public const CA_PHONE_VIEW = 'ca_phone_view';
+
     /** The nine console flags: "the new design" a person can try, and what `ui_design.current` reads. */
     public const CONSOLE = [
         'ui_v2.shell', 'ui_v2.home', 'ui_v2.library', 'ui_v2.recording_controls', 'ui_v2.after_call', 'ui_v2.live',
@@ -103,6 +110,8 @@ final class InterfaceFlags
         'ca_names' => 'Call Assistant: the new name in the apps and the console (the website once it is on for everyone)',
         // Since 2.0.0-aw.
         'ca_tiers' => 'Call Assistant: Get ready, Go deeper, screen looks and models in the plan comparisons (Pricing once it is on for everyone)',
+        // Since 2.0.0-bb.
+        'ca_phone_view' => 'Call Assistant: Show on my phone (the phone follows the running session, read-only)',
     ];
 
     /** @var array<string, InterfaceFlag>|null */
@@ -111,7 +120,7 @@ final class InterfaceFlags
     /** @return list<string> every flag, in the contract's order */
     public static function names(): array
     {
-        return [...self::UI_V2, self::LIVE_ASSIST, ...self::V21, self::CALL_RULES, self::CA_SCREEN_HELP, self::CA_NAMES, self::CA_TIERS];
+        return [...self::UI_V2, self::LIVE_ASSIST, ...self::V21, self::CALL_RULES, self::CA_SCREEN_HELP, self::CA_NAMES, self::CA_TIERS, self::CA_PHONE_VIEW];
     }
 
     /** Whether [$flag] can be opt-in: only the design's ui_v2.* flags; live_assist and the v21 flags are off or everyone. */
