@@ -3288,10 +3288,10 @@ mod tests {
         assert_eq!(named_app(&prep("Zoom or Teams")), None, "two apps: none for sure");
         assert_eq!(named_app(&prep("Zoomed-out review")), None, "a word, not a part of one");
         let offer = offer_message(&armed("p1", "Weekly sync", "", "2026-12-01T10:00:00Z"), Some("Sara"), "rec-7");
-        assert_eq!(offer, json!({"type": "offer", "prep_id": "p1", "title": "Weekly sync", "caller": "Sara", "question": "Start Live Assist for Weekly sync?", "client_ref": "rec-7"}));
-        assert_eq!(offer_message(&armed("p1", " ", "", "2026-12-01T10:00:00Z"), None, "rec-7")["question"], "Start Live Assist for this call?");
+        assert_eq!(offer, json!({"type": "offer", "prep_id": "p1", "title": "Weekly sync", "caller": "Sara", "question": crate::words::old_name_now("Start Live Assist for Weekly sync?"), "client_ref": "rec-7"}));
+        assert_eq!(offer_message(&armed("p1", " ", "", "2026-12-01T10:00:00Z"), None, "rec-7")["question"], crate::words::old_name_now("Start Live Assist for this call?"));
         // The prep's title as written: only the line's own name follows ca_names.
-        assert_eq!(offer_message(&armed("p1", "Call Assistant demo", "", "2026-12-01T10:00:00Z"), None, "rec-7")["question"], "Start Live Assist for Call Assistant demo?");
+        assert_eq!(offer_message(&armed("p1", "Call Assistant demo", "", "2026-12-01T10:00:00Z"), None, "rec-7")["question"], crate::words::old_name_now("Start Live Assist for Call Assistant demo?"));
         assert!(!format!("{:?}", armed("p1", "SECRET title", "SECRET person", "2026-12-01T10:00:00Z")).contains("SECRET"));
     }
 
@@ -3373,11 +3373,11 @@ mod tests {
         let active = crate::net::models::ActiveAssist { session_id: "01JCOLD".into(), practice: false, device_id: Some("dev-1".into()) };
         let again = Again::default();
         let here = active_message(&active, Some("dev-1"), &again);
-        assert_eq!(here, json!({"type": "session_active", "session_id": "01JCOLD", "practice": false, "here": true, "text": "Live Assist is already running for you on this computer.", "action": "End it and start this one",
+        assert_eq!(here, json!({"type": "session_active", "session_id": "01JCOLD", "practice": false, "here": true, "text": crate::words::old_name_now("Live Assist is already running for you on this computer."), "action": "End it and start this one",
             "again": {"prep_id": null, "client_ref": null, "mode": "", "practice": false}}));
-        assert_eq!(active_message(&active, Some("dev-2"), &again)["text"], "Live Assist is already running for you on another device.");
+        assert_eq!(active_message(&active, Some("dev-2"), &again)["text"], crate::words::old_name_now("Live Assist is already running for you on another device."));
         let practice = crate::net::models::ActiveAssist { practice: true, ..active };
-        assert_eq!(active_message(&practice, None, &again)["text"], "A Live Assist practice is already running for you on another device.");
+        assert_eq!(active_message(&practice, None, &again)["text"], crate::words::old_name_now("A Live Assist practice is already running for you on another device."));
     }
 
     #[test]
@@ -3389,10 +3389,10 @@ mod tests {
         let message = active_message(&active, Some("dev-1"), &again);
         assert_eq!(message["again"], json!({"prep_id": "p1", "client_ref": "rec-1", "mode": "fast", "practice": false}));
         let refused = AppError::coded("session_active", message);
-        assert_eq!(refused.to_string(), "A Live Assist practice is already running for you on this computer.", "what a plain caller shows");
+        assert_eq!(refused.to_string(), crate::words::old_name_now("A Live Assist practice is already running for you on this computer."), "what a plain caller shows");
         let sent = serde_json::to_value(&refused).unwrap();
         assert_eq!(sent["code"], "session_active");
-        assert_eq!(sent["message"], "A Live Assist practice is already running for you on this computer.");
+        assert_eq!(sent["message"], crate::words::old_name_now("A Live Assist practice is already running for you on this computer."));
         assert_eq!(sent["session_id"], "01JPRAC");
         assert_eq!(sent["practice"], true);
         assert_eq!(sent["again"]["prep_id"], "p1");
@@ -3436,10 +3436,10 @@ mod tests {
         // The server's own text ("… Captions keep working.") is never shown: the app's sentence, with its code kept.
         let used_up = || AppError::Server { status: 402, message: "This month's Live Assist time is used up. Captions keep working.".into(), code: Some("budget_exhausted".into()), retry_after_secs: None };
         let off = refusal_without_recording(used_up(), false);
-        assert_eq!(off.to_string(), "This month's Live Assist time is used up.");
+        assert_eq!(off.to_string(), crate::words::old_name_now("This month's Live Assist time is used up."));
         assert_eq!(off.code(), Some("budget_exhausted"), "the Live Assist buttons still know it is the month's time");
         let on_a_call = refusal_without_recording(used_up(), true);
-        assert_eq!(on_a_call.to_string(), "This month's Live Assist time is used up. Captions go on.", "without ca_names, the old name");
+        assert_eq!(on_a_call.to_string(), crate::words::old_name_now("This month's Live Assist time is used up. Captions go on."), "without ca_names, the old name");
         assert!(matches!(on_a_call, AppError::Server { status: 402, .. }), "Help on every call still knows the month is used");
         assert_eq!(crate::error::assist_code_text("budget_exhausted", true).as_deref(), Some(USED_UP_CAPTIONS_GO_ON), "the same sentence as every budget_exhausted");
         assert_eq!(refusal_without_recording(AppError::msg("other"), false).to_string(), "other");

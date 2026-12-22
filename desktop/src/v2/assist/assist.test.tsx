@@ -14,6 +14,7 @@ import ur from "../../i18n/ur.json";
 import AssistApp, { reduce } from "./AssistApp";
 import { EDGES } from "../../components/ResizeHandles";
 import { OFF_STATE, consentLine } from "./screenHelp/screenHelp";
+import { keepsFlagsAsSet } from "../../test/caFlags";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -275,6 +276,8 @@ describe("the card", () => {
 });
 
 describe("the assist window", () => {
+  // Says the card before v2 and the old name (ca_card_v2 and ca_names off): those stay as set in `npm run test:ca-flags-on` (src/test/caFlags.ts).
+  keepsFlagsAsSet(["ca_card_v2", "ca_names"]);
   beforeEach(() => {
     resetTauriMock();
     respond("assist_state", null);
@@ -502,6 +505,8 @@ describe("the assist window", () => {
 });
 
 describe("contract 1.9.0-n on the card", () => {
+  // Says the assistant's old name (ca_names off): those stay as set in `npm run test:ca-flags-on` (src/test/caFlags.ts).
+  keepsFlagsAsSet(["ca_names"]);
   const err = (code: string, retry: boolean, suggestion_id: string | null = null): AssistMessage =>
     ({ type: "error", code, message: "relay text", retry, suggestion_id, in_reply_to: null, fatal: false });
 
@@ -671,6 +676,8 @@ describe("session_active only after a start from the card", () => {
 });
 
 describe("the offer and session_active in the assist window", () => {
+  // Says the assistant's old name (ca_names off): those stay as set in `npm run test:ca-flags-on` (src/test/caFlags.ts).
+  keepsFlagsAsSet(["ca_names"]);
   beforeEach(() => {
     resetTauriMock();
     respond("assist_state", null);
@@ -712,6 +719,8 @@ describe("the offer and session_active in the assist window", () => {
 });
 
 describe("session_active for a start made elsewhere (the pill, the Live page)", () => {
+  // Says the assistant's old name (ca_names off): those stay as set in `npm run test:ca-flags-on` (src/test/caFlags.ts).
+  keepsFlagsAsSet(["ca_names"]);
   beforeEach(() => {
     resetTauriMock();
     respond("assist_state", null);
@@ -969,6 +978,22 @@ describe("screen help on the card's window (V23-18)", () => {
     await act(flushAsync);
     expect(screen.queryByRole("region", { name: /Screen help answers/ })).toBeNull();
     expect(screen.queryByTestId("assist-card")).toBeNull();
+  });
+
+  it("a state the card can't read (none, or parts missing) never blanks the card: screen help reads as off, then as sent", async () => {
+    // Every Call Assistant flag on in the screens' fixture once drew no card at all: its core answered nothing here.
+    respond("screen_help_state", null);
+    render(<AssistApp />);
+    await act(flushAsync);
+    await act(() => emitEvent("assist:message", READY));
+    await act(flushAsync);
+    expect(screen.getByTestId("assist-card")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Look at screen" })).toBeNull();
+    // An event with only some of its parts: the rest as off, never undefined.
+    await act(() => emitEvent("screen_help:state", { session_id: "as-1", on: true, supported: true, window: { kind: "meeting", title: "Zoom Meeting", app: "Zoom" } }));
+    await act(flushAsync);
+    expect(screen.getByTestId("assist-card")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Look at screen" })).toBeInTheDocument();
   });
 
   it("a call with no screen help answers ends as before: the card goes", async () => {

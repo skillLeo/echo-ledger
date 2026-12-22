@@ -501,7 +501,7 @@ mod tests {
         assert_eq!(card.snapshot(chrono::Utc::now()).thinking, "more", "a window opened later shows the level the relay uses");
         let error = |code: &str| RelayError { code: code.into(), message: "RELAY TEXT from the provider".into(), retry: true, suggestion_id: Some("s2".into()), in_reply_to: None, fatal: false };
         let sent = relay_message(&ServerMessage::Error(error("provider_timeout")), None).unwrap();
-        assert_eq!(sent, json!({"type": "error", "code": "provider_timeout", "message": "Live Assist couldn't make this suggestion. Try again, or press Help now.", "retry": true, "suggestion_id": "s2", "in_reply_to": null, "fatal": false}));
+        assert_eq!(sent, json!({"type": "error", "code": "provider_timeout", "message": crate::words::old_name_now("Live Assist couldn't make this suggestion. Try again, or press Help now."), "retry": true, "suggestion_id": "s2", "in_reply_to": null, "fatal": false}));
         // Every code of contract 1.9.0-n has the app's sentence.
         for code in ["rate_limited", "documents_too_large", "nothing_to_rewrite", "budget_exhausted", "provider_not_configured", "provider_unavailable", "provider_timeout", "model_declined", "bad_message", "something_new"] {
             let shown = relay_message(&ServerMessage::Error(error(code)), None).unwrap();
@@ -515,9 +515,9 @@ mod tests {
         }
         // The two kinds of budget_exhausted.
         let held = RelayError { retry: true, ..error("budget_exhausted") };
-        assert_eq!(relay_message(&ServerMessage::Error(held), None).unwrap()["message"], "Live Assist is busy. Try again in a moment.");
+        assert_eq!(relay_message(&ServerMessage::Error(held), None).unwrap()["message"], crate::words::old_name_now("Live Assist is busy. Try again in a moment."));
         let off = RelayError { retry: false, ..error("budget_exhausted") };
-        assert_eq!(relay_message(&ServerMessage::Error(off), None).unwrap()["message"], "Suggestions are off: this month's Live Assist time is used up. Captions go on.");
+        assert_eq!(relay_message(&ServerMessage::Error(off), None).unwrap()["message"], crate::words::old_name_now("Suggestions are off: this month's Live Assist time is used up. Captions go on."));
         // With ca_names, the new name (written so: words::named gives the old one without it).
         assert_eq!(crate::assist::stop::named(&error_sentence("captions_off", false), true), "Live captions are off on this server, so Live Assist can't hear the call.", "the flag is off in tests");
         assert!(include_str!("card.rs").contains("\"captions_off\" => \"Live captions are off on this server, so Call Assistant can't hear the call.\","));

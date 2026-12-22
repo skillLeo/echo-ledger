@@ -7,6 +7,7 @@ import MainApp from "../../views/main/MainApp";
 import { RecordView } from "../../views/main/RecordView";
 import { callsOf, flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { makeItem, makeSettings, makeStatus } from "../../test/fixtures";
+import { keepsFlagsAsSet } from "../../test/caFlags";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -36,6 +37,8 @@ const settle = async () => {
 const run = <T,>(fn: () => Promise<T>) => fn().catch(() => undefined);
 
 describe("Live Assist in classic", () => {
+  // Says the assistant's old name (ca_names off): those stay as set in `npm run test:ca-flags-on` (src/test/caFlags.ts).
+  keepsFlagsAsSet(["ca_names"]);
   it("classic's Home (its Record page) lists the sessions and New session opens the same prep screen as the new design", async () => {
     respond("ui_flags", { ui_flags: { live_assist: true }, ui_classic: true });
     render(<MainApp />);

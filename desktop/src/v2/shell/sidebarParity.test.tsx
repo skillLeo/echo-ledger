@@ -15,6 +15,7 @@ import { shellChip, shellStatus } from "./status";
 import { HomeV2 } from "../home/HomeV2";
 import { sourceAppLabel } from "../../lib/format";
 import { loadCollapsed } from "../../lib/shell";
+import { keepsFlagsAsSet } from "../../test/caFlags";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -220,6 +221,8 @@ describe("the sidebar", () => {
 });
 
 describe("Help & shortcuts in the new design", () => {
+  // Says the assistant's old name (ca_names off): those stay as set in `npm run test:ca-flags-on` (src/test/caFlags.ts).
+  keepsFlagsAsSet(["ca_names"]);
   it("DT-NAV-019 and DT-HLP-001: the ? key opens Help on its Shortcuts tab: every key of this window, and the global ones as set", async () => {
     backend({ "ui_v2.shell": true, "ui_v2.settings": true });
     respond("get_settings", { ...makeSettings(), shortcuts: { ...makeSettings().shortcuts, record_now: "CommandOrControl+Shift+R" } });

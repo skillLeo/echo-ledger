@@ -4,6 +4,7 @@ import PillApp, { SCREEN_PRESS_WORDS, shareHideOf } from "./PillApp";
 import { callsOf, currentWindow, emitEvent, fail, flushAsync, listenerCount, resetTauriMock, respond, respondAll, respondWith, setWindowLabel } from "../../test/tauri";
 import { makeRecording, makeRecordingState, makeSettings, makeStatus } from "../../test/fixtures";
 import type { RecordingState } from "../../lib/ipc";
+import { keepsFlagsAsSet } from "../../test/caFlags";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -1566,6 +1567,8 @@ describe("the pill and a full storage (STO-C)", () => {
 });
 
 describe("the Live Assist button on a call's pill", () => {
+  // Says the assistant's old name (ca_names off): those stay as set in `npm run test:ca-flags-on` (src/test/caFlags.ts).
+  keepsFlagsAsSet(["ca_names"]);
   beforeEach(() => {
     resetTauriMock();
     setWindowLabel("pill");

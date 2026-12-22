@@ -1054,6 +1054,12 @@ async function render() {
     // the answer with its key words tinted, the row. "&older=1" has two earlier answers folded; "&menu=1" opens ⋯;
     // "&lang=ur": the main window keeps Urdu.
     if (params.get("lang") === "ur") localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
+    // With ca_screen_help in uiflags (every Call Assistant flag on: CA_FLAGS_ON=1 node scripts/cardV2.mjs), screen help is
+    // on for the call with the meeting's window picked, as such a call shows the card.
+    if ((params.get("uiflags") ?? "").split(",").includes("ca_screen_help")) {
+      const { OFF_STATE } = await import("../../src/v2/assist/screenHelp/screenHelp");
+      commands.screen_help_state = () => ({ ...OFF_STATE, session_id: "as-1", on: true, supported: true, window: { kind: "meeting", title: "Mehran Foods call", app: "Google Meet" } });
+    }
     const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
     const { emit } = await import("@tauri-apps/api/event");
     document.documentElement.dataset.window = "assist";

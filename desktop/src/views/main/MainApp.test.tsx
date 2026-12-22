@@ -9,6 +9,7 @@ import { fakeAnimations, prefersReducedMotion } from "../../test/motion";
 import { answerConfirm } from "../../test/confirm";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import { speak } from "../../lib/speak";
+import { keepsFlagsAsSet } from "../../test/caFlags";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -214,6 +215,8 @@ describe("MainApp navigation", () => {
 });
 
 describe("MainApp sidebar and keys", () => {
+  // Says the assistant's old name (ca_names off): those stay as set in `npm run test:ca-flags-on` (src/test/caFlags.ts).
+  keepsFlagsAsSet(["ca_names"]);
   it("lists Home, Library, Projects, Activity, Shared and Upload, and collapses to a rail of icons that keep their names", async () => {
     await renderPaired();
     expect([...document.querySelectorAll(".nav .nav-btn")].map((b) => b.textContent)).toEqual(["Home", "Library", "Projects", "Activity", "Shared", "Upload"]);

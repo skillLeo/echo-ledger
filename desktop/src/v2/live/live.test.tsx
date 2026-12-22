@@ -8,6 +8,7 @@ import { PrepScreen, TEMPLATES, newDraft, withType } from "../assist/PrepScreen"
 import { CONSENT_LINE } from "../assist/AssistCard";
 import { LiveV2 } from "./LiveV2";
 import { CoachV2 } from "./CoachV2";
+import { keepsFlagsAsSet } from "../../test/caFlags";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -367,6 +368,8 @@ describe("the Live tab's and the prep's states", () => {
 });
 
 describe("the app with ui_v2.live", () => {
+  // Says the assistant's old name (ca_names off): those stay as set in `npm run test:ca-flags-on` (src/test/caFlags.ts).
+  keepsFlagsAsSet(["ca_names"]);
   it("the shell's Live opens the Live tab", async () => {
     respond("app_status", makeStatus());
     respond("library_list", [makeItem("a")]);

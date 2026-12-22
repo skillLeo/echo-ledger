@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useLayoutEffect, useState } from "react";
-import { ALL_OFF, DESIGN_KEY, DESKTOP_V2_FLAGS, READ_RETRY_MS, anyV2, applyDesign, chooseDesign, designOffer, parseUiState, readDesign, readUiState, setClassic, useUiFlags } from "./flags";
+import { ALL_OFF, CA_FLAG_NAMES, DESIGN_KEY, DESKTOP_V2_FLAGS, READ_RETRY_MS, UI_FLAG_NAMES, anyV2, applyDesign, chooseDesign, designOffer, parseUiState, readDesign, readUiState, setClassic, useUiFlags } from "./flags";
+import { caFlagsOnForTests, caFlagsSwitchOn, keepCaFlagsForTests } from "./caFlagsSwitch";
+import { keepsFlagsAsSet } from "../test/caFlags";
+import { CA_FLAGS } from "./gallery/cases.mjs";
 import { callsOf, emitEvent, fail, flushAsync, listen, listenerCount, resetTauriMock, respond, respondWith } from "../test/tauri";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../test/tauri")).coreModule);
@@ -14,6 +17,39 @@ beforeEach(() => {
 /** Classic chosen on this computer. */
 const CLASSIC = { ...ALL_OFF, classic: true };
 afterEach(() => window.history.replaceState(null, "", "/"));
+// The reader's own contract: every flag as the core sends it, also in `npm run test:ca-flags-on`.
+keepsFlagsAsSet(CA_FLAG_NAMES);
+
+describe("every Call Assistant flag on in tests (npm run test:ca-flags-on)", () => {
+  it("turns on every ca_* flag the reader knows, whatever the core says, but the ones a test keeps; off, the core's answer stands", async () => {
+    expect(CA_FLAG_NAMES).toEqual(UI_FLAG_NAMES.filter((n) => n.startsWith("ca_")));
+    expect(CA_FLAG_NAMES).toEqual(["ca_screen_help", "ca_project_folder", "ca_mic_prompt_v2", "ca_privacy_v2", "ca_card_v2", "ca_names", "ca_prep_v2", "ca_tiers"]);
+    // The picture scripts' CA_FLAGS_ON=1 asks for the same ones (scripts/cardV2.mjs, assistantHub.mjs, screenHelpShots.mjs).
+    expect(CA_FLAGS.split(",")).toEqual([...CA_FLAG_NAMES]);
+    const was = caFlagsSwitchOn();
+    try {
+      respond("ui_flags", { ui_flags: { "ui_v2.library": true, ca_names: false, ca_tiers: true }, ui_classic: false });
+      keepCaFlagsForTests([]);
+      caFlagsOnForTests(false);
+      const asSent = await readUiState();
+      expect(CA_FLAG_NAMES.filter((n) => asSent.flags[n])).toEqual(["ca_tiers"]);
+      caFlagsOnForTests(true);
+      const allOn = await readUiState();
+      expect(CA_FLAG_NAMES.every((n) => allOn.flags[n])).toBe(true);
+      // Only the Call Assistant's: the rest is the core's answer as before.
+      expect(UI_FLAG_NAMES.filter((n) => !n.startsWith("ca_") && allOn.flags[n])).toEqual(["ui_v2.library"]);
+      // A test of one flag's off state keeps it as it sets it; the others stay on.
+      keepCaFlagsForTests(["ca_names"]);
+      const kept = await readUiState();
+      expect(CA_FLAG_NAMES.filter((n) => !kept.flags[n])).toEqual(["ca_names"]);
+      // The parser itself never changes what the core said.
+      expect(parseUiState({ ui_flags: {} })).toEqual(ALL_OFF);
+    } finally {
+      caFlagsOnForTests(was);
+      keepCaFlagsForTests(CA_FLAG_NAMES);
+    }
+  });
+});
 
 describe("reading the interface flags", () => {
   it("keeps the known flags, ignores unknown ones and treats missing or non-true as off", () => {

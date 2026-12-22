@@ -408,8 +408,8 @@ mod server_text_tests {
             let answer = server(status, "ElevenLabs (scribe_v1) said: quota", Some("something_new")).to_string();
             assert_eq!(answer, said);
         }
-        assert_eq!(server(402, "Allowance used", Some("budget_exhausted")).to_string(), "This month's Live Assist time is used up. Captions go on.");
-        assert_eq!(server(409, "Active", Some("session_active")).to_string(), "Live Assist is already running for you on another device.");
+        assert_eq!(server(402, "Allowance used", Some("budget_exhausted")).to_string(), crate::words::old_name_now("This month's Live Assist time is used up. Captions go on."));
+        assert_eq!(server(409, "Active", Some("session_active")).to_string(), crate::words::old_name_now("Live Assist is already running for you on another device."));
         assert_eq!(super::assist_code_text("session_ended", true).as_deref(), Some("This Call Assistant session has ended."), "with ca_names");
         assert_eq!(super::assist_code_text("session_ended", false).as_deref(), Some("This Live Assist session has ended."));
         assert_eq!(super::assist_code_text("busy", true), None);
