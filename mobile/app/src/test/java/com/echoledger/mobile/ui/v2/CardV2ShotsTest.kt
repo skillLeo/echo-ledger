@@ -49,7 +49,7 @@ import org.robolectric.annotation.GraphicsMode
  * and a dark app, in English and in Urdu, as the live card draws it (with 👍, 👎 and Report under a finished answer): an
  * answer with its key words tinted and the three chips, its first use, the card waiting for a question, a mono
  * recording's line, an answer being written, the earlier answers open, ⋯'s menu, the report open, a problem's line, the
- * call ended, captions only; and the start screen Start Call Assistant opens, light and dark.
+ * call ended, captions only; and the start screen Get help on this call opens, light and dark.
  */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-420dpi")
@@ -220,7 +220,7 @@ class CardV2ShotsTest : ScreenTest() {
         answered(it, AssistMessage.ModeChanged(LiveMode.CaptionsOnly, ModeReason.Plan))
     }
 
-    /** The start screen Start Call Assistant opens: before a recording, ready to start, and on. */
+    /** The start screen Get help on this call opens: before a recording, ready to start, and on. */
     @Test
     fun startScreen() {
         var ui by mutableStateOf<AssistStartUi>(AssistStartUi.CanStart())
