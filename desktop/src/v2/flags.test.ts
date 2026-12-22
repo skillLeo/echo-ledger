@@ -23,7 +23,7 @@ keepsFlagsAsSet(CA_FLAG_NAMES);
 describe("every Call Assistant flag on in tests (npm run test:ca-flags-on)", () => {
   it("turns on every ca_* flag the reader knows, whatever the core says, but the ones a test keeps; off, the core's answer stands", async () => {
     expect(CA_FLAG_NAMES).toEqual(UI_FLAG_NAMES.filter((n) => n.startsWith("ca_")));
-    expect(CA_FLAG_NAMES).toEqual(["ca_screen_help", "ca_project_folder", "ca_mic_prompt_v2", "ca_privacy_v2", "ca_card_v2", "ca_names", "ca_prep_v2", "ca_tiers"]);
+    expect(CA_FLAG_NAMES).toEqual(["ca_screen_help", "ca_project_folder", "ca_mic_prompt_v2", "ca_privacy_v2", "ca_card_v2", "ca_names", "ca_prep_v2", "ca_tiers", "ca_phone_view"]);
     // The picture scripts' CA_FLAGS_ON=1 asks for the same ones (scripts/cardV2.mjs, assistantHub.mjs, screenHelpShots.mjs).
     expect(CA_FLAGS.split(",")).toEqual([...CA_FLAG_NAMES]);
     // Every picture shows the launch's flags (the launch decision): card v2, the Assistant page, the names, the tiers.

@@ -108,6 +108,9 @@ class AssistantHost internal constructor(
     private var pendingCamera: File? = null
     private var afterMicrophone: (() -> Unit)? = null
 
+    /** The microphone was asked for a quick question's spoken answer (its refusal says so, not a voice note's). */
+    private var afterMicrophoneQuick = false
+
     // ---- the hub ----------------------------------------------------------------------------------------------------
 
     /** Coming up, Past sessions, the plan, the projects and the profile's name. */
@@ -215,6 +218,34 @@ class AssistantHost internal constructor(
     }
 
     override fun retry() = refresh()
+
+    /**
+     * Coming up's Delete, once the person said so: the prep goes on the server (its notes, files and voice notes; their
+     * project files and saved CVs stay, and calls started from it keep their reports), and it no longer waits for its
+     * call on this phone. Coming up is read again quietly, so the next prep takes its place.
+     */
+    override fun delete(prep: Prep) {
+        if (hub.deleting != null) return
+        hub = hub.copy(deleting = prep.id, problem = null)
+        scope.launch {
+            try {
+                data.delete(prep.id)
+                AssistHub.disarm(prep.id)
+                hub = hub.copy(comingUp = hub.comingUp?.filterNot { it.id == prep.id })
+                Toast.makeText(context, res.getString(R.string.ca_session_deleted), Toast.LENGTH_SHORT).show()
+                runCatching { data.preps(null) }.getOrNull()?.let { list ->
+                    AssistHub.rearm(list.mapNotNull(PrepRules::armWindow))
+                    hub = hub.copy(comingUp = PrepRules.comingUp(list).take(COMING_UP))
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                hub = hub.copy(problem = PrepSession.fallback(res, e))
+            } finally {
+                hub = hub.copy(deleting = null)
+            }
+        }
+    }
 
     /** "Help on every call automatically": kept on this phone at once (turned back when it can't be kept). */
     override fun everyCall(on: Boolean) {
@@ -540,11 +571,11 @@ class AssistantHost internal constructor(
         override fun level(): Float = session?.level() ?: 0f
     }
 
-    /** A quick question answered by voice: into the extra box of an interview, the notes of a meeting. */
+    /** A quick question answered by voice: its words only, for its field (the server keeps nothing). */
     override fun speak(key: String) {
         val s = session ?: return
-        if (s.page.value.recording != null) return
-        withMicrophone { s.startVoice(if (s.page.value.kind.interview) "extra" else "notes", quick = key) }
+        if (s.page.value.recording != null || s.page.value.hearing != null) return
+        withMicrophone(quick = true) { s.startVoice(if (s.page.value.kind.interview) "extra" else "notes", quick = key) }
     }
 
     /** Files picked for the box asked: copied one after another, each checked against the limits, then sent. */
@@ -591,9 +622,11 @@ class AssistantHost internal constructor(
     private fun micAllowed() =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    private fun withMicrophone(then: () -> Unit) {
+    /** Runs [then] once the microphone is allowed ([quick]: for a quick question's spoken answer, not a voice note). */
+    private fun withMicrophone(quick: Boolean = false, then: () -> Unit) {
         if (micAllowed()) return then()
         afterMicrophone = then
+        afterMicrophoneQuick = quick
         askMicrophone?.invoke()
     }
 
@@ -604,7 +637,8 @@ class AssistantHost internal constructor(
             then?.invoke()
         } else {
             val s = session
-            if (s != null) s.error(PrepSession.RESULT, res.getString(R.string.ca_voice_no_mic))
+            val words = if (afterMicrophoneQuick) R.string.ca_quick_no_mic else R.string.ca_voice_no_mic
+            if (s != null) s.error(PrepSession.RESULT, res.getString(words))
         }
     }
 

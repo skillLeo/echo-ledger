@@ -267,7 +267,8 @@
         "ca_mic_prompt_v2": false,
         "ca_privacy_v2": false,
         "ca_card_v2": false,
-        "ca_prep_v2": false
+        "ca_prep_v2": false,
+        "ca_phone_view": false
     },
     "ui_classic": false,
     "ui_design": {

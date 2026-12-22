@@ -21,7 +21,7 @@ export const nav = (name) => async (page) => {
 /** The app as people will see it: the v2 screens' FLAGS with the launch's (LAUNCH_FLAGS). Every case opens it. */
 export const appAtLaunch = (screen) => `${app(screen)},${LAUNCH_FLAGS}`;
 /** Every Call Assistant flag (src/v2/flags.ts CA_FLAG_NAMES, held to it by flags.test.ts), as the owner turns them on together. */
-export const CA_FLAGS = "ca_screen_help,ca_project_folder,ca_mic_prompt_v2,ca_privacy_v2,ca_card_v2,ca_names,ca_prep_v2,ca_tiers";
+export const CA_FLAGS = "ca_screen_help,ca_project_folder,ca_mic_prompt_v2,ca_privacy_v2,ca_card_v2,ca_names,ca_prep_v2,ca_tiers,ca_phone_view";
 /** The Call Assistant flags a picture script asks for: the launch's (`own`, LAUNCH_FLAGS), or every one with CA_FLAGS_ON=1. */
 export const caFlags = (own) => (process.env.CA_FLAGS_ON === "1" ? CA_FLAGS : own);
 /** Where a picture script writes with CA_FLAGS_ON=1: docs/design/screens/desktop/ca-flags-on/<name>. */

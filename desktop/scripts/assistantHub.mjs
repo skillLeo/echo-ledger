@@ -204,6 +204,23 @@ try {
           await shot("quick-voice", ".el-understood__quick .el-box__input--recording");
           await page.close();
         }
+        // The server can't hear spoken words now (503): the microphone goes, and that question says to type.
+        if (wanted("quick-voice-off")) {
+          page = await open(size, theme, lang, "screen=library&plan=pro&voicewords=off");
+          await page.locator('nav[data-nav="main"]').waitFor();
+          await page.waitForTimeout(800);
+          await page.locator('nav[data-nav="main"] .el-rail__item', { hasText: w.rail }).first().click();
+          await page.locator(".el-row", { hasText: w.meeting }).first().click();
+          await page.locator('[data-testid="understood"]').waitFor();
+          await page.locator(".el-understood__quick .el-understood__quick-input button").first().click();
+          await page.locator(".el-understood__quick .el-box__input--recording button").last().click();
+          await page.locator('.el-understood__quick [role="status"]').waitFor();
+          await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+          await page.evaluate(() => document.querySelector(".el-understood__quick")?.scrollIntoView({ block: "center" }));
+          await page.waitForTimeout(400);
+          await shot("quick-voice-off", ".el-understood__quick");
+          await page.close();
+        }
         if (wanted("on-call")) {
           page = await open(size, theme, lang, "screen=library&plan=pro&rec=1");
           await page.locator('nav[data-nav="main"]').waitFor();

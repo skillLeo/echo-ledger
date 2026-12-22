@@ -41,7 +41,9 @@ data class Prep(
     val items: List<PrepItem> = emptyList(),
     val build: PrepBuild? = null,
     val limits: PrepLimits? = null,
-    val documents: List<PrepDocument> = emptyList()
+    val documents: List<PrepDocument> = emptyList(),
+    /** When the prep or one of its bubbles last changed (1.10.2): an untitled draft's row says when it was saved. */
+    val updatedAt: String? = null
 ) {
     override fun toString(): String = "Prep($id, $meetingType, $status, ${items.size} items, build ${build?.status})"
 
@@ -74,7 +76,8 @@ data class Prep(
                 items = o.array("items").mapNotNull { PrepItem.of(it) },
                 build = (o["prep"] as? JsonObject)?.let(PrepBuild::of),
                 limits = (o["limits"] as? JsonObject)?.let(PrepLimits::of),
-                documents = o.array("documents").mapNotNull { PrepDocument.of(it) }
+                documents = o.array("documents").mapNotNull { PrepDocument.of(it) },
+                updatedAt = o.text("updated_at")?.ifBlank { null }
             )
         }
 
@@ -265,7 +268,12 @@ data class PrepLimits(
     val voiceSeconds: Long? = null,
     val itemChars: Long? = null,
     val tiers: List<String>? = null,
-    val defaultTier: String? = null
+    val defaultTier: String? = null,
+    /**
+     * The server puts spoken words into a field now, keeping nothing (`voice_words`, 1.10.2): the quick questions'
+     * microphone shows only then. Absent (an older server): no.
+     */
+    val voiceWords: Boolean? = null
 ) {
     companion object {
         fun of(o: JsonObject) = PrepLimits(
@@ -281,7 +289,8 @@ data class PrepLimits(
             voiceSeconds = o.count("voice_seconds"),
             itemChars = o.count("item_chars"),
             tiers = (o["tiers"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content },
-            defaultTier = o.text("default_tier")
+            defaultTier = o.text("default_tier"),
+            voiceWords = o.flag("voice_words")
         )
     }
 }
