@@ -259,7 +259,6 @@ pub fn practice_message(kind: &str, question_id: Option<String>) -> Option<Clien
     })
 }
 
-/// A practice of chosen questions has asked them all (pure): its next question is its end, said here.
 /// A question that counts toward a practice of chosen questions (pure): a prepared one asked the first time; never a
 /// follow-up, a question the relay wrote, or a Try again.
 pub fn counts_as_chosen(question: &super::protocol::PracticeQuestion) -> bool {
@@ -275,6 +274,7 @@ pub fn practice_numbers(limit: Option<u32>, count: u32, relay: (u32, u32)) -> (u
     }
 }
 
+/// A practice of chosen questions has asked them all (pure): its next question is its end, said here.
 pub fn practice_finished_here(limit: Option<u32>, count: u32) -> bool {
     limit.is_some_and(|limit| count >= limit)
 }
