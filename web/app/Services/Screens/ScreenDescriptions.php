@@ -9,6 +9,7 @@ use App\Models\Screen;
 use App\Models\UsageLedgerEntry;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
+use App\Services\Usage\AiPause;
 use App\Support\UrduText;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -35,11 +36,12 @@ final class ScreenDescriptions
         private readonly ScreenDescriber $describer,
     ) {}
 
+    /** On, with a key, and since launch (2.3) not while the month's AI spend is at its stop (AiPause). */
     public function enabled(): bool
     {
         $key = $this->vault->get('anthropic', 'api_key');
 
-        return (bool) $this->settings->get(self::SETTING, true) && is_string($key) && $key !== '';
+        return (bool) $this->settings->get(self::SETTING, true) && is_string($key) && $key !== '' && ! AiPause::on();
     }
 
     /**

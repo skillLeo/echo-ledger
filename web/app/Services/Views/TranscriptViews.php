@@ -16,6 +16,8 @@ use App\Services\FastPath;
 use App\Services\SettingsRepository;
 use App\Services\ShortNoteCheck;
 use App\Services\Titles\AutoTitles;
+use App\Services\Usage\AiPause;
+use App\Services\Usage\UsagePeriod;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\LanguageChoice;
 use App\Stt\ScriptCheck;
@@ -23,6 +25,7 @@ use App\Support\ProviderText;
 use App\Support\UnsureMarkers;
 use App\Support\UrduText;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
 use WeakMap;
@@ -71,6 +74,32 @@ final class TranscriptViews
 
     /** The reason a "making" state that went quiet reads as failed. */
     public const TOOK_TOO_LONG = 'Converting took too long. Try again.';
+
+    /**
+     * Since launch (2.3), the views' own limits (Admin › Settings › Recording, beside Show as): what one workspace's
+     * views may cost in a month (US$, null for no limit), the longest transcript they are made for (characters of its
+     * lines), and how long they wait after an edit before they are made again, so a run of edits makes them once.
+     */
+    public const MONTHLY_USD_SETTING = 'views.monthly_usd';
+
+    public const MAX_CHARS_SETTING = 'views.max_chars';
+
+    public const EDIT_WAIT_SETTING = 'views.edit_wait_seconds';
+
+    public const DEFAULT_MONTHLY_USD = 15.0;
+
+    public const DEFAULT_MAX_CHARS = 120_000;
+
+    public const DEFAULT_EDIT_WAIT_SECONDS = 120;
+
+    /** The longest wait after an edit the setting takes: well inside STALE_AFTER_MINUTES. */
+    public const MAX_EDIT_WAIT_SECONDS = 600;
+
+    /** Said when the workspace's views cost this month's views budget. */
+    public const MONTH_USED_UP = 'This month\'s views are used up for this workspace. They start again next month; the transcript is here in its own words.';
+
+    /** Said for a transcript longer than the views take. */
+    public const TOO_LONG = 'This transcript is too long for views. Read and search it in its own words.';
 
     /** US$ per million input / output tokens of the models offered (Anthropic list prices, checked 2026-10-28). */
     private const PRICES = [
@@ -436,12 +465,15 @@ final class TranscriptViews
         return array_combine($available, array_fill(0, count($available), ['done' => $done, 'total' => $total]));
     }
 
-    /** Keeps how many lines are done while the views are made, without touching anything else of the making state. */
-    private function rememberProgress(Transcript $transcript, int $done, int $total): void
+    /**
+     * Keeps how many lines are done while the views are made, without touching anything else of the making state (and
+     * since launch, 2.3, only while it is [$run]'s).
+     */
+    private function rememberProgress(Transcript $transcript, int $done, int $total, ?string $run = null): void
     {
         $fresh = Transcript::query()->find($transcript->id);
         $views = $fresh?->meta['views'] ?? null;
-        if ($fresh === null || ! is_array($views) || ($views['status'] ?? null) !== 'making') {
+        if ($fresh === null || ! is_array($views) || ($views['status'] ?? null) !== 'making' || ($run !== null && ($views['run'] ?? null) !== $run)) {
             return;
         }
         $fresh->forceFill(['meta' => [...($fresh->meta ?? []), 'views' => [...$views, 'lines_done' => $done, 'lines_total' => $total, 'touched_at' => now()->toAtomString()]]])->saveQuietly();
@@ -463,9 +495,10 @@ final class TranscriptViews
 
     /**
      * Makes the views of a finished transcript at once when its language opens in one (Roman Urdu for Urdu calls by
-     * default) and a key is set: after the final transcript, a re-transcription or an edit. Never throws.
+     * default) and a key is set: after the final transcript, a re-transcription or an edit (since launch, 2.3, once the
+     * edits stop for views.edit_wait_seconds: [$afterEdit]). Never throws.
      */
-    public function autoMake(Transcript $transcript): void
+    public function autoMake(Transcript $transcript, bool $afterEdit = false): void
     {
         if (! $this->configured() || $transcript->status !== TranscriptStatus::Completed || ! self::entitled($transcript)) {
             return;
@@ -475,7 +508,7 @@ final class TranscriptViews
             return;
         }
         try {
-            $this->request($transcript);
+            $this->request($transcript, $afterEdit);
         } catch (Throwable $e) {
             Log::info('Show as not started', ['transcript' => $transcript->id, 'error' => mb_substr($e->getMessage(), 0, 200)]);
         }
@@ -500,18 +533,23 @@ final class TranscriptViews
 
     /**
      * Starts making the views unless they are ready or being made. Throws when the transcript has none or no key is
-     * set.
+     * set, and since launch (2.3) when the views may not be made now (refusal(), the reason then kept as the views'
+     * failure). After an edit ([$afterEdit]) they are made once the transcript has not changed for the edit wait
+     * (views.edit_wait_seconds): each edit starts the wait again, and only the last one's run is made. Asked for
+     * while that wait runs, they are made at once.
      *
      * @return array<string, mixed> the state after the request
      */
-    public function request(Transcript $transcript): array
+    public function request(Transcript $transcript, bool $afterEdit = false): array
     {
         $stored = self::storedStatus($transcript);
         if ($stored === 'unavailable') {
             throw new RuntimeException('This transcript has no Show as view yet: it is not finished.');
         }
         // As stored: a view about to be made, or that never came (expected), is started here.
-        if (in_array($stored, ['ready', 'making'], true)) {
+        $views = $transcript->meta['views'] ?? null;
+        $waiting = $stored === 'making' && is_array($views) && is_string($views['due_at'] ?? null) && now()->lt($views['due_at']);
+        if ($stored === 'ready' || ($stored === 'making' && ($afterEdit || ! $waiting))) {
             return $this->state($transcript);
         }
         // Since v1.6 the views are a paid feature (403 feature_not_in_plan with the plan that has them).
@@ -521,11 +559,87 @@ final class TranscriptViews
         if (! $this->configured()) {
             throw new RuntimeException(self::missingKeyMessage());
         }
-        $this->remember($transcript, ['status' => 'making', 'fingerprint' => self::fingerprint($transcript), 'started_at' => now()->toAtomString()]);
-        // Since v1.5: a note of a minute or less gets its views on the fast path, not after the next queue run.
-        FastPath::dispatch(new MakeTranscriptViewsJob($transcript->id), FastPath::isShortTranscript($transcript));
+        // Since launch (2.3): kept as the views' failure, so every app shows why (and Try again once it is over).
+        $refusal = $this->refusal($transcript);
+        if ($refusal !== null) {
+            $this->remember($transcript, ['status' => 'failed', 'fingerprint' => self::fingerprint($transcript), 'failed_at' => now()->toAtomString(), 'error' => $refusal]);
+
+            throw new RuntimeException(__($refusal));
+        }
+        // Since launch (2.3): each run has its own id; a job whose run is no longer the stored one makes nothing.
+        $run = (string) Str::ulid();
+        $wait = $afterEdit ? self::editWaitSeconds() : 0;
+        $this->remember($transcript, ['status' => 'making', 'fingerprint' => self::fingerprint($transcript), 'started_at' => now()->toAtomString(), 'run' => $run,
+            ...($wait > 0 ? ['due_at' => now()->addSeconds($wait)->toAtomString()] : [])]);
+        $job = new MakeTranscriptViewsJob($transcript->id, $run);
+        if ($wait > 0) {
+            dispatch($job->delay(now()->addSeconds($wait)));
+        } else {
+            // Since v1.5: a note of a minute or less gets its views on the fast path, not after the next queue run.
+            FastPath::dispatch($job, FastPath::isShortTranscript($transcript));
+        }
 
         return $this->state($transcript->refresh());
+    }
+
+    /**
+     * Why the views of [$transcript] may not be made now, or null (since launch, 2.3): the month's AI spend at its stop
+     * (AiPause), a transcript longer than views.max_chars, or the workspace's views this month at views.monthly_usd.
+     */
+    public function refusal(Transcript $transcript): ?string
+    {
+        if (AiPause::on()) {
+            return AiPause::VIEWS;
+        }
+        if (self::sourceChars($transcript) > self::maxChars()) {
+            return self::TOO_LONG;
+        }
+        $limit = self::monthlyUsd();
+        $workspaceId = CaptureSession::acrossPeople()->withTrashed()->whereKey($transcript->capture_session_id)->value('workspace_id');
+        if ($limit !== null && $workspaceId !== null && self::spentThisMonth((int) $workspaceId) >= $limit) {
+            return self::MONTH_USED_UP;
+        }
+
+        return null;
+    }
+
+    /** Characters of the transcript's lines, what a run of the views reads. */
+    public static function sourceChars(Transcript $transcript): int
+    {
+        return array_sum(array_map(fn ($s): int => mb_strlen((string) ($s['text'] ?? '')), $transcript->segments ?? []));
+    }
+
+    /** What [$workspaceId]'s views cost this month (US$), runs on their way included. */
+    public static function spentThisMonth(int $workspaceId): float
+    {
+        $period = UsagePeriod::current(app(SettingsRepository::class));
+
+        return (float) UsageLedgerEntry::query()->withoutGlobalScopes()->where('workspace_id', $workspaceId)->where('use_case', 'show_as')
+            ->where('occurred_at', '>=', $period['start'])->where('occurred_at', '<', $period['end'])->sum('cost_usd');
+    }
+
+    /** views.monthly_usd: a workspace's views budget a month in US$, null for none. */
+    public static function monthlyUsd(): ?float
+    {
+        $value = app(SettingsRepository::class)->get(self::MONTHLY_USD_SETTING, self::DEFAULT_MONTHLY_USD);
+
+        return is_numeric($value) && (float) $value > 0 ? (float) $value : null;
+    }
+
+    /** views.max_chars: the longest transcript the views are made for, in characters of its lines. */
+    public static function maxChars(): int
+    {
+        $value = app(SettingsRepository::class)->get(self::MAX_CHARS_SETTING, self::DEFAULT_MAX_CHARS);
+
+        return is_numeric($value) && (int) $value >= 1000 ? (int) $value : self::DEFAULT_MAX_CHARS;
+    }
+
+    /** views.edit_wait_seconds: how long the views wait after an edit (0 to MAX_EDIT_WAIT_SECONDS). */
+    public static function editWaitSeconds(): int
+    {
+        $value = app(SettingsRepository::class)->get(self::EDIT_WAIT_SETTING, self::DEFAULT_EDIT_WAIT_SECONDS);
+
+        return is_numeric($value) ? max(0, min(self::MAX_EDIT_WAIT_SECONDS, (int) $value)) : self::DEFAULT_EDIT_WAIT_SECONDS;
     }
 
     /** Whether the person whose recording it is may have views made (since v1.6, the plan's `views`). */
@@ -545,11 +659,28 @@ final class TranscriptViews
     /** @var WeakMap<Transcript, bool>|null whether each loaded transcript's plan has views (entitled) */
     private static ?WeakMap $entitled = null;
 
-    /** Makes the views (on the queue) and stores them with the transcript, or the reason they failed. */
-    public function make(Transcript $transcript): void
+    /**
+     * Makes the views (on the queue) and stores them with the transcript, or the reason they failed. Since launch (2.3)
+     * the job names its [$run] (request()): a run that is no longer the stored one (an edit or a new request came
+     * after it) makes nothing, and writes nothing over the newer one when it is overtaken on its way. A run that waited
+     * past a reason the views may not be made now (refusal()) spends nothing. Its usage row is written before the first
+     * request and kept up to date after each part, with the worst case of the part on its way, so a run stopped at its
+     * time limit is billed too.
+     */
+    public function make(Transcript $transcript, ?string $run = null): void
     {
+        if (! $this->owns($transcript, $run)) {
+            return;
+        }
         $available = self::available($transcript);
         $fingerprint = self::fingerprint($transcript);
+        $refusal = $this->refusal($transcript);
+        if ($refusal !== null) {
+            $this->remember($transcript, ['status' => 'failed', 'fingerprint' => $fingerprint, 'failed_at' => now()->toAtomString(), 'error' => $refusal]);
+
+            return;
+        }
+        $reportId = 'views/'.$transcript->id.'/'.now()->format('YmdHis');
         $lines = [];
         // Unsure words go in as "[?word]", so every view keeps them on the same word (plan A4).
         $threshold = UnsureMarkers::settings()['threshold'];
@@ -573,9 +704,11 @@ final class TranscriptViews
         $misheard = [];
         $language = self::sourceLanguage($transcript);
         $linesDone = 0;
-        $this->rememberProgress($transcript, 0, count($lines));
+        $this->rememberProgress($transcript, 0, count($lines), $run);
         try {
             foreach (self::chunks($lines) as $chunk) {
+                // Since launch (2.3): billed before it is asked, at its worst case, and set right once it answered.
+                $this->bill($transcript, $model, self::withWorstCase($tokens, $chunk, count($available)), $reportId);
                 $answer = $this->convertAll($chunk, $language, $available, $tokens, $model, $misheard);
                 // Lines that fail the checks are asked once more (Roman Urdu word by word, since v1.5); a view that fails
                 // again keeps the original words.
@@ -609,12 +742,15 @@ final class TranscriptViews
                     $result[$i] = array_map(self::withoutAlternatives(...), $view);
                 }
                 $linesDone += count($chunk);
-                $this->rememberProgress($transcript, $linesDone, count($lines));
+                $this->bill($transcript, $model, $tokens, $reportId);
+                $this->rememberProgress($transcript, $linesDone, count($lines), $run);
             }
         } catch (Throwable $e) {
             Log::warning('Show as failed', ['transcript' => $transcript->id, 'error' => mb_substr($e->getMessage(), 0, 300)]);
-            $this->remember($transcript, ['status' => 'failed', 'fingerprint' => $fingerprint, 'failed_at' => now()->toAtomString(), 'error' => $e instanceof RuntimeException ? $e->getMessage() : 'The views could not be made.']);
-            $this->bill($transcript, $model, $tokens);
+            $this->bill($transcript, $model, $tokens, $reportId);
+            if ($this->owns($transcript, $run)) {
+                $this->remember($transcript, ['status' => 'failed', 'fingerprint' => $fingerprint, 'failed_at' => now()->toAtomString(), 'error' => $e instanceof RuntimeException ? $e->getMessage() : 'The views could not be made.']);
+            }
 
             return;
         }
@@ -626,11 +762,41 @@ final class TranscriptViews
                 $views[$view][(string) $i] = $result[$i][$view] ?? $text;
             }
         }
+        $this->bill($transcript, $model, $tokens, $reportId);
+        // Overtaken on its way (an edit, a new request): the newer run makes the views; this one's are not kept.
+        if (! $this->owns($transcript, $run)) {
+            return;
+        }
         $this->remember($transcript, $views);
         // Since U19: an automatic title in Urdu letters is written again in Roman Urdu once the Roman view is in.
         app(AutoTitles::class)->afterViews($transcript);
         $this->suggestMisheard($transcript, $misheard);
-        $this->bill($transcript, $model, $tokens);
+    }
+
+    /** Whether [$run] is still the stored run of [$transcript]'s views (always, for a call without one). */
+    private function owns(Transcript $transcript, ?string $run): bool
+    {
+        if ($run === null) {
+            return true;
+        }
+        $views = Transcript::query()->whereKey($transcript->id)->value('meta')['views'] ?? null;
+
+        return is_array($views) && ($views['run'] ?? null) === $run && ($views['status'] ?? null) === 'making';
+    }
+
+    /**
+     * [$tokens] with the worst case of [$chunk] added (since launch, 2.3): what its request may use, about two
+     * characters a token in and the same again for each view out, with room for the instructions and a second try.
+     *
+     * @param  array{input: int, output: int}  $tokens
+     * @param  array<int, string>  $chunk
+     * @return array{input: int, output: int}
+     */
+    private static function withWorstCase(array $tokens, array $chunk, int $views): array
+    {
+        $chars = array_sum(array_map(mb_strlen(...), $chunk));
+
+        return ['input' => $tokens['input'] + (int) ceil($chars / 2) + 2000, 'output' => $tokens['output'] + (int) ceil($chars / 2 * max(1, $views) * 1.5)];
     }
 
     /** Open suggested fixes from one run of the views at most (the model's "probably misheard"). */
@@ -836,13 +1002,17 @@ final class TranscriptViews
     }
 
     /**
-     * One usage row per run (token-priced; no audio minutes).
+     * One usage row per run (token-priced; no audio minutes), [$reportId]; since launch (2.3) written again with what the
+     * run used so far each time it is called.
      *
      * @param  array{input: int, output: int}  $tokens
      */
-    private function bill(Transcript $transcript, ?string $model, array $tokens): void
+    private function bill(Transcript $transcript, ?string $model, array $tokens, string $reportId): void
     {
         if ($tokens['input'] + $tokens['output'] === 0) {
+            // Nothing was used after all (the first request failed): the worst case written before it goes.
+            UsageLedgerEntry::query()->withoutGlobalScopes()->where('report_id', $reportId)->where('transcript_id', $transcript->id)->delete();
+
             return;
         }
         $session = CaptureSession::withTrashed()->find($transcript->capture_session_id);
@@ -851,13 +1021,11 @@ final class TranscriptViews
         }
         [$in, $out] = self::PRICES[$model ?? ''] ?? self::PRICES['claude-opus-5-5'];
         $cost = round(($tokens['input'] * $in + $tokens['output'] * $out) / 1_000_000, 6);
-        UsageLedgerEntry::query()->create([
-            'user_id' => $session->user_id,
+        UsageLedgerEntry::query()->withoutGlobalScopes()->updateOrCreate(['user_id' => $session->user_id, 'report_id' => $reportId], [
             'workspace_id' => $session->workspace_id,
             'device_id' => $session->device_id,
             'capture_session_id' => $session->id,
             'transcript_id' => $transcript->id,
-            'report_id' => 'views/'.$transcript->id.'/'.now()->format('YmdHis'),
             'source' => UsageLedgerEntry::SOURCE_SERVER,
             'use_case' => 'show_as',
             'provider' => 'claude',

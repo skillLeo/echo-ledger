@@ -31,6 +31,7 @@ use App\Services\SettingsTransfer;
 use App\Services\Staff\StaffAccess;
 use App\Services\TextReplacements;
 use App\Services\Usage\StreamingStarts;
+use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\DialectHint;
@@ -154,6 +155,12 @@ class Settings extends Page
             'client_ai_monthly_usd' => (float) ($all['client_ai.monthly_usd'] ?? 5.0),
             'claude_model' => (string) ($all['claude.model'] ?? 'claude-sonnet-5-5'),
             'views_short_model' => is_string($all['views.short_model'] ?? null) ? $all['views.short_model'] : null,
+            'views_monthly_usd' => array_key_exists('views.monthly_usd', $all)
+                ? (is_numeric($all['views.monthly_usd']) && (float) $all['views.monthly_usd'] > 0 ? (float) $all['views.monthly_usd'] : null)
+                : TranscriptViews::DEFAULT_MONTHLY_USD,
+            'views_max_chars' => is_numeric($all['views.max_chars'] ?? null) && (int) $all['views.max_chars'] >= 1000 ? (int) $all['views.max_chars'] : TranscriptViews::DEFAULT_MAX_CHARS,
+            'views_edit_wait_seconds' => is_numeric($all['views.edit_wait_seconds'] ?? null)
+                ? max(0, min(TranscriptViews::MAX_EDIT_WAIT_SECONDS, (int) $all['views.edit_wait_seconds'])) : TranscriptViews::DEFAULT_EDIT_WAIT_SECONDS,
             'screens_describe' => (bool) ($all['screens.describe'] ?? true),
             'live_translate_game_target' => (string) ($all['live_translate.game_target'] ?? 'en'),
             'live_translate_game_spoken' => array_values(array_intersect(array_keys(self::LIVE_TRANSLATE_LANGUAGES), (array) ($all['live_translate.game_spoken'] ?? ['ar', 'en']))),
@@ -235,10 +242,12 @@ class Settings extends Page
         $minutes = $all['budget.monthly_minutes'] ?? null;
         $usd = $all['budget.monthly_usd'] ?? null;
         $warn = $all['budget.warn_percent'] ?? null;
+        $aiStop = $all['budget.ai_stop_percent'] ?? null;
         $state = [
             'monthly_minutes' => is_int($minutes) && $minutes >= 1 ? $minutes : null,
             'monthly_usd' => (is_int($usd) || is_float($usd)) && $usd >= 0.01 ? $usd : null,
             'warn_percent' => is_int($warn) && $warn >= 1 && $warn <= 100 ? $warn : 80,
+            'ai_stop_percent' => is_int($aiStop) && $aiStop >= 1 && $aiStop <= 100 ? $aiStop : 90,
         ];
         $stored = is_array($all['budget.prices'] ?? null) ? $all['budget.prices'] : [];
         foreach (self::priceFields() as $field => [$provider, $useCase]) {
@@ -373,6 +382,13 @@ class Settings extends Page
                                 ->helperText('The Claude model that writes the views (key on API Credentials → Anthropic). An hour of Urdu call costs about US$0.50 with Sonnet, about US$1 with Opus.'),
                             Select::make('views_short_model')->label('Views of short notes (3 minutes or less)')->options(self::CLAUDE_MODELS)->placeholder('Same as above')->columnSpan(2)
                                 ->helperText('A cheaper model for the views of voice notes and short calls, for example Claude Haiku 5.5. Pick it only when it is as good on your own notes.'),
+                            // Since launch (2.3): the views' own limits (TranscriptViews).
+                            TextInput::make('views_monthly_usd')->label('Views budget per workspace (US$ a month)')->numeric()->minValue(0.5)->maxValue(1000)->step(0.5)->nullable()
+                                ->helperText('A workspace\'s views stop for the month when they cost this much, and start again next month. Leave empty for no limit. Default $15.'),
+                            TextInput::make('views_max_chars')->label('Longest transcript for views (characters)')->integer()->minValue(1000)->maxValue(1_000_000)->required()
+                                ->helperText('A longer transcript is read in its own words only. 120,000 by default, about two hours of call, which fits in one run.'),
+                            TextInput::make('views_edit_wait_seconds')->label('Wait after an edit (seconds)')->integer()->minValue(0)->maxValue(TranscriptViews::MAX_EDIT_WAIT_SECONDS)->required()
+                                ->helperText('The views are made again once the transcript has not been edited for this long, so many edits in a row make them once. 0 makes them after every edit. Default 120.'),
                             Select::make('views_default_ur')->label('Open Urdu calls as')->required()
                                 ->options(['original' => 'Original (as transcribed)', 'roman' => 'Roman Urdu', 'urdu' => 'اردو', 'english' => 'English'])
                                 ->helperText('Roman Urdu is made as soon as the transcript is ready; the original is always one tap away.'),
@@ -523,6 +539,10 @@ class Settings extends Page
                                 ->numeric()->minValue(0.01)->step(0.01)->nullable(),
                             TextInput::make('warn_percent')->label('Warn at (%)')
                                 ->integer()->minValue(1)->maxValue(100)->default(80)->required(),
+                            // Since launch (2.3): the AI features stop first, so the end of the month is kept for transcription.
+                            TextInput::make('ai_stop_percent')->label('AI stops at (% of the US$ limit)')
+                                ->integer()->minValue(1)->maxValue(100)->default(90)->required()
+                                ->helperText('Views, screen descriptions, project AI and Live Assist pause for everyone when this month\'s cost reaches this share of the limit in US$; recording and transcription go on until the limit itself. 100: they stop with transcription. Default 90.'),
                             Section::make('Prices (US$ per audio hour per channel)')
                                 ->description('Defaults follow the providers\' list prices. Edit them when you change model or plan.')
                                 ->collapsible()->collapsed()->columns(2)->columnSpanFull()
@@ -874,6 +894,9 @@ class Settings extends Page
             'client_ai.monthly_usd' => max(0.0, min(1000.0, (float) ($state['client_ai_monthly_usd'] ?? 5.0))),
             'claude.model' => in_array($state['claude_model'] ?? null, array_keys(self::CLAUDE_MODELS), true) ? $state['claude_model'] : 'claude-sonnet-5-5',
             'views.short_model' => in_array($state['views_short_model'] ?? null, array_keys(self::CLAUDE_MODELS), true) ? $state['views_short_model'] : null,
+            'views.monthly_usd' => filled($state['views_monthly_usd'] ?? null) ? max(0.5, min(1000.0, round((float) $state['views_monthly_usd'], 2))) : null,
+            'views.max_chars' => filled($state['views_max_chars'] ?? null) ? max(1000, min(1_000_000, (int) $state['views_max_chars'])) : TranscriptViews::DEFAULT_MAX_CHARS,
+            'views.edit_wait_seconds' => filled($state['views_edit_wait_seconds'] ?? null) ? max(0, min(TranscriptViews::MAX_EDIT_WAIT_SECONDS, (int) $state['views_edit_wait_seconds'])) : TranscriptViews::DEFAULT_EDIT_WAIT_SECONDS,
             'screens.describe' => (bool) ($state['screens_describe'] ?? true),
             'views.default_ur' => in_array($state['views_default_ur'] ?? null, ['original', 'roman', 'urdu', 'english'], true) ? $state['views_default_ur'] : 'roman',
             'views.default_en' => in_array($state['views_default_en'] ?? null, ['original', 'urdu'], true) ? $state['views_default_en'] : 'original',
@@ -917,6 +940,7 @@ class Settings extends Page
             'budget.monthly_minutes' => filled($state['monthly_minutes'] ?? null) ? (int) $state['monthly_minutes'] : null,
             'budget.monthly_usd' => filled($state['monthly_usd'] ?? null) ? round((float) $state['monthly_usd'], 2) : null,
             'budget.warn_percent' => filled($state['warn_percent'] ?? null) ? (int) $state['warn_percent'] : 80,
+            'budget.ai_stop_percent' => filled($state['ai_stop_percent'] ?? null) ? max(1, min(100, (int) $state['ai_stop_percent'])) : 90,
             'budget.prices' => self::pricesFromState($state),
             'markers.tags' => SessionMarkers::presets($state['marker_tags'] ?? []),
             'live_translate.game_target' => array_key_exists($state['live_translate_game_target'] ?? '', self::LIVE_TRANSLATE_LANGUAGES) ? $state['live_translate_game_target'] : 'en',

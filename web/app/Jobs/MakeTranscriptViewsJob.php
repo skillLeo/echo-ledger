@@ -28,7 +28,11 @@ final class MakeTranscriptViewsJob implements ShouldQueue
     /** The queue (and its connection) of its own: config/queue.php `transcript-views`. */
     public const QUEUE = 'transcript-views';
 
-    public function __construct(public readonly string $transcriptId)
+    /**
+     * [$run]: since launch (2.3) the run request() stored; the job makes nothing once another run took its place (an
+     * edit or a new request came after it). Null for a job queued before, which runs as it did.
+     */
+    public function __construct(public readonly string $transcriptId, public readonly ?string $run = null)
     {
         $this->onConnection(self::QUEUE)->onQueue(self::QUEUE);
     }
@@ -39,7 +43,7 @@ final class MakeTranscriptViewsJob implements ShouldQueue
         if ($transcript === null) {
             return;
         }
-        $views->make($transcript);
+        $views->make($transcript, $this->run);
         // Accuracy Lab (since v1.5): a comparison run's Roman Urdu view is scored against the Roman Urdu reference.
         if ($transcript->kind === TranscriptKind::Trial
             && CaptureSession::query()->withoutGlobalScopes()->whereKey($transcript->capture_session_id)->whereNotNull('reference_roman')->exists()) {

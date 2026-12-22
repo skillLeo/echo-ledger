@@ -73,6 +73,11 @@ final class SettingsRepository
         'views.default_ur' => 'roman',                   // the view Urdu and mixed calls open in (plan A3)
         'views.default_en' => 'original',                // English calls (the Urdu translation is one tap away)
         'views.default_ar' => 'original',                // Arabic calls
+        // Since launch (2.3), the views' own limits (App\Services\Views\TranscriptViews): a workspace's views budget a
+        // month (US$, null = none), the longest transcript they are made for (characters), the wait after an edit (s).
+        'views.monthly_usd' => 15.0,
+        'views.max_chars' => 120_000,
+        'views.edit_wait_seconds' => 120,
         'unsure.style' => 'brackets',                   // unsure words in copies and exports: [?word] | word(?) | off (plan A4)
         'unsure.threshold' => 0.5,                      // a word scored below this is unsure
         'unsure.note' => true,                          // the "Note: [?word] = …" line on copies and exports
@@ -143,6 +148,9 @@ final class SettingsRepository
         'vocabulary.keyterms' => [],                   // keyterms for every recording, after the client's
         'vocabulary.replacements' => [],               // text replacements for every final transcript
         'budget.warn_percent' => 80,                 // 1-100
+        // Since launch (2.3): the AI features (views, screen descriptions, project AI, Live Assist) stop at this share of
+        // the US$ limit, so the rest of the month is kept for transcription (BudgetGuard::aiStopped). 1-100.
+        'budget.ai_stop_percent' => 90,
         // US$ per audio hour per channel; pairs that are missing price 0 (provider list prices, 2026-10).
         'budget.prices' => [
             'assemblyai' => ['live_captions' => 0.45, 'dictation' => 0.45, 'final_transcript' => 0.26, 'voice_note' => 0.26],
@@ -327,6 +335,17 @@ final class SettingsRepository
         $value = $this->get('budget.warn_percent', 80);
 
         return is_int($value) && $value >= 1 && $value <= 100 ? $value : 80;
+    }
+
+    /** The share of the monthly US$ limit the AI features stop at (since launch, 2.3): 1-100, 90 when not set. */
+    public function aiStopPercent(): int
+    {
+        $value = $this->get('budget.ai_stop_percent', 90);
+        if (is_float($value) && floor($value) === $value) {
+            $value = (int) $value;
+        }
+
+        return is_int($value) && $value >= 1 && $value <= 100 ? $value : 90;
     }
 
     /**

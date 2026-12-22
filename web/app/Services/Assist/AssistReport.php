@@ -12,6 +12,7 @@ use App\Models\AssistUsage;
 use App\Models\Client;
 use App\Models\ClientMemoryItem;
 use App\Services\SettingsRepository;
+use App\Services\Usage\AiPause;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -259,6 +260,11 @@ final class AssistReport
             return ($previous['ai']['status'] ?? null) === 'ready'
                 ? [$ai('ready', null, $previous['ai']['model'] ?? null), self::fromReport($previous)]
                 : [$ai('failed', 'unavailable'), self::empty()];
+        }
+        // Since launch (2.3): no new report while the month's AI spend is at its stop (AiPause), as when the budget is
+        // spent.
+        if (AiPause::on()) {
+            return [$ai('skipped', 'budget'), self::empty()];
         }
         $input = $this->input($session, $prep, $turns, $qa);
         // Its worst case is reserved first from what is left of the allowance (Practice's for Practice), with the
