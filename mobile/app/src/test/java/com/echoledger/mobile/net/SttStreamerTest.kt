@@ -302,6 +302,112 @@ class SttStreamerTest {
         assertTrue(received[1] as String, (received[1] as String).contains("\"commit\":true"))
     }
 
+    // ---- V23-32: a Call Assistant session's names on the captions ---------------------------------------------------
+
+    private fun captions(vararg names: String, silence: Int = 128) = Json.parseToJsonElement(
+        """{"keyterms":${names.toList().map { "\"$it\"" }},"assemblyai":{
+            "update":{"type":"UpdateConfiguration","keyterms_prompt":${names.toList().map { "\"$it\"" }},"min_turn_silence":$silence},
+            "restore":{"type":"UpdateConfiguration","keyterms_prompt":["Acme Holdings"],"min_turn_silence":80}}}"""
+    )
+
+    /** The text frames in order, without the audio. */
+    private fun texts() = received.filterIsInstance<String>()
+
+    private fun isUpdate(frame: String, name: String) = frame.contains("UpdateConfiguration") && frame.contains(name)
+
+    private fun isRestore(frame: String) = frame.contains("UpdateConfiguration") && frame.contains("\"min_turn_silence\":80")
+
+    private fun named(terms: AssistTerms, grant: Grant) = SttStreamer(grant, { events += it }, terms = terms.listen().forSocket())
+
+    @Test
+    fun `a stream that opens while a session runs says its names after the init frames and before any audio`() {
+        val terms = AssistTerms()
+        terms.sessionStarted("as-1", captions("Mehran Foods", "Sara Khan"))
+        upgrade(null)
+        val sut = named(terms, grant(initMessages = listOf("""{"type":"UpdateConfiguration","keyterms_prompt":["Acme"]}""")))
+        sut.start()
+        assertTrue(connected.await(5, TimeUnit.SECONDS))
+        sut.sendPcm(ByteArray(1_600) { 3 })
+        Thread.sleep(150)
+        assertEquals("nothing before Begin", 0, received.size)
+
+        serverSocket!!.send(begin)
+        awaitFrames(3)
+        assertEquals("""{"type":"UpdateConfiguration","keyterms_prompt":["Acme"]}""", received[0])
+        assertTrue(received[1] as String, isUpdate(received[1] as String, "Mehran Foods"))
+        assertTrue("then the audio", received[2] is ByteArray)
+    }
+
+    @Test
+    fun `a refresh and the session's end reach the open stream in order, the restore last, and nothing after stop`() {
+        val terms = AssistTerms()
+        terms.sessionStarted("as-1", captions("Mehran Foods"))
+        upgrade(begin)
+        val sut = named(terms, grant())
+        sut.start()
+        awaitEvent { it == SttEvent.Started }
+        awaitFrames(1)
+
+        terms.sessionRefreshed("as-1", captions("Mehran Foods", "Laravel"))
+        terms.sessionEnded("as-1")
+        awaitFrames(3)
+        val frames = texts()
+        assertTrue(frames[1], isUpdate(frames[1], "Laravel"))
+        assertTrue("the restore is the last frame", isRestore(frames[2]))
+
+        sut.stop()
+        awaitFrames(4)
+        assertEquals("""{"type":"Terminate"}""", received[3])
+        terms.sessionStarted("as-2", captions("Bilal"))
+        Thread.sleep(200)
+        assertEquals("a stopped stream hears no more names", 4, received.size)
+    }
+
+    @Test
+    fun `a stream whose token was asked during the session and whose Begin came after its end puts the terms back first`() {
+        val terms = AssistTerms()
+        terms.sessionStarted("as-1", captions("Mehran Foods"))
+        upgrade(null)
+        val sut = named(terms, grant())
+        sut.start()
+        assertTrue(connected.await(5, TimeUnit.SECONDS))
+        terms.sessionEnded("as-1")
+
+        serverSocket!!.send(begin)
+        awaitFrames(1)
+        assertTrue(received[0] as String, isRestore(received[0] as String))
+        Thread.sleep(150)
+        assertEquals("once", 1, received.size)
+    }
+
+    @Test
+    fun `ElevenLabs and a stream without the session's names never get them`() {
+        val terms = AssistTerms()
+        terms.sessionStarted("as-1", captions("Mehran Foods"))
+        upgrade("""{"message_type":"session_started"}""")
+        val eleven = named(terms, grant(protocol = "elevenlabs_realtime", frameMs = 100))
+        eleven.start()
+        awaitEvent { it == SttEvent.Started }
+        terms.sessionRefreshed("as-1", captions("Mehran Foods", "Laravel"))
+        terms.sessionEnded("as-1")
+        Thread.sleep(200)
+        assertTrue("$received", texts().none { it.contains("UpdateConfiguration") })
+        eleven.stop()
+    }
+
+    @Test
+    fun `dictation's stream, made without names, hears no session`() {
+        val terms = AssistTerms()
+        terms.sessionStarted("as-1", captions("Mehran Foods"))
+        upgrade(begin)
+        val plain = streamer(grant())
+        plain.start()
+        awaitEvent { it == SttEvent.Started }
+        terms.sessionEnded("as-1")
+        Thread.sleep(200)
+        assertEquals(0, received.size)
+    }
+
     // ---- ADM-01: AssemblyAI's refusals are reported ------------------------------------------------------------------
 
     private val kinds = CopyOnWriteArrayList<String>()

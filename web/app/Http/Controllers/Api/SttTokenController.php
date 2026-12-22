@@ -25,6 +25,7 @@ use App\Stt\Data\StreamingRequest;
 use App\Stt\Exceptions\ProviderNotConfigured;
 use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
+use App\Stt\SonioxFallback;
 use App\Stt\SttManager;
 use App\Stt\SttRefusals;
 use Illuminate\Http\Client\ConnectionException;
@@ -40,12 +41,21 @@ use Throwable;
  * Checks run in the documented order: validation → session → client → captions off → monthly limit → new sessions this
  * minute → provider.
  *
- * Since 2.0.0-aw use case `practice` with the person's practice session hears a practice's answers: dictation's engine
+ * Since 2.0.0-ax use case `practice` with the person's practice session hears a practice's answers: dictation's engine
  * and one channel, checked against the server's monthly limit and the Practice budget instead of the person's own
  * transcription minutes (PracticeSpeech), so someone with no minutes left can still practise; each such token is noted
  * as the practice's grant, which its usage reports count against. A session of theirs that is not a practice gets
  * dictation's token and checks; someone else's, or a practice another device started, answers 404; a practice that is
  * deleted, ended, abandoned or older than 4 hours 409.
+ *
+ * Since 2.0.0-ba (CA-A9, launch day): a start past AssemblyAI's new sessions this minute (StreamingStarts) streams from
+ * Soniox instead, for an app that speaks Soniox's stream (`protocols` has `soniox_rt`), with Soniox's key and in a
+ * language it takes (App\Stt\SonioxFallback); an app that AssemblyAI refused as busy anyway (close 1008) asks again
+ * with `fallback: "soniox"` and gets Soniox at once (only within StreamingStarts::HINT_WINDOW_SECONDS of a start this
+ * device was admitted to, once). A Soniox key goes only to a device AssemblyAI's count held back or refused in the last
+ * minute, within Soniox's own starts a minute per device, person, workspace and site (FallbackStarts). Otherwise, and
+ * for every older app, the start waits its turn (429 streaming_busy with Retry-After and `retry_after_ms`), never an
+ * error the app shows.
  */
 final class SttTokenController extends Controller
 {
@@ -61,7 +71,7 @@ final class SttTokenController extends Controller
     /** `429 streaming_busy`: the account's new live sessions for this minute are used; the app asks again after Retry-After. */
     public const BUSY = 'Many live sessions started this minute. Try again in a moment.';
 
-    public function __invoke(Request $request, SttManager $stt, SettingsRepository $settings, BudgetGuard $budget, PlanLimits $limits, LanguageRouter $router, StreamingGrants $grants, StreamingStarts $starts, SttRefusals $refusals, PracticeSpeech $practices): JsonResponse
+    public function __invoke(Request $request, SttManager $stt, SettingsRepository $settings, BudgetGuard $budget, PlanLimits $limits, LanguageRouter $router, StreamingGrants $grants, StreamingStarts $starts, SttRefusals $refusals, PracticeSpeech $practices, SonioxFallback $fallbacks): JsonResponse
     {
         /** @var Device $device */
         $device = $request->user();
@@ -73,6 +83,11 @@ final class SttTokenController extends Controller
             'channels.*' => ['string', Rule::in(['me', 'client'])],
             'sample_rate' => ['nullable', 'integer', Rule::in([8000, 16000, 24000, 44100, 48000])],
             'language' => ['nullable', 'string', 'max:16'],
+            // Since 2.0.0-ba: grant protocols the app speaks besides assemblyai_v3 and elevenlabs_realtime (unknown ones
+            // are ignored), and the hint after AssemblyAI refused its stream as busy.
+            'protocols' => ['nullable', 'array', 'max:8'],
+            'protocols.*' => ['string', 'max:32'],
+            'fallback' => ['nullable', 'string', Rule::in([SonioxFallback::HINT])],
         ]);
 
         $practice = $data['use_case'] === PracticeSpeech::USE_CASE ? $practices->forToken($device, $data['session_id'] ?? null) : null;
@@ -110,13 +125,6 @@ final class SttTokenController extends Controller
             $limits->assertMinutes($device->workspace_id, $device->user_id);
         }
 
-        // Since V23-32: captions a running Call Assistant listens to (its session beside this recording) hear the prep's
-        // names and terms, merged with the project's and the server's own, and end a line after at least 128 ms of
-        // silence, so fewer questions are split in two. Plain captions stay as they are. Read only once the captions
-        // are on and within the month's limits.
-        $assist = $useCase === SttUseCase::LiveCaptions ? PrepKeyTerms::runningAssist((int) $device->user_id, $data['session_id'] ?? null) : null;
-        $keyterms = $assist !== null ? app(PrepKeyTerms::class)->merged(PrepKeyTerms::prepOf($assist), $client) : $stt->keytermsFor($client);
-
         // The language picks the engine for live captions too (App\Stt\LanguageRouter): the device's choice (the chip
         // on the pill or the notification), else the recording's, the client's, the console default.
         $language = LanguageChoice::normalize($data['language'] ?? null)
@@ -125,53 +133,73 @@ final class SttTokenController extends Controller
         $provider = $useCase === SttUseCase::LiveCaptions ? $router->live($language)->provider : $settings->providerFor($useCase);
         $driver = $stt->driver($provider);
 
+        // Since V23-32: captions a running Call Assistant listens to (its session beside this recording) end a line
+        // after at least 128 ms of silence, so fewer questions are split in two; on AssemblyAI they also hear the prep's
+        // names and terms, merged with the project's and the server's own. Only AssemblyAI: its open stream takes them
+        // back when the session ends (`captions.assemblyai.restore`), while ElevenLabs carries its terms in the
+        // stream's address and Soniox in its first message, for the whole stream, the recording's after the call too.
+        // Those get the project's and the server's terms, as plain captions do. Read only once the captions are on and
+        // within the month's limits.
+        $assist = $useCase === SttUseCase::LiveCaptions ? PrepKeyTerms::runningAssist((int) $device->user_id, $data['session_id'] ?? null) : null;
+        $plain = $stt->keytermsFor($client);
+        $keyterms = $assist !== null && $provider === SttProviderKey::AssemblyAi ? app(PrepKeyTerms::class)->merged(PrepKeyTerms::prepOf($assist), $client) : $plain;
+
         // Each channel's grant starts one provider session: AssemblyAI refuses an account's new sessions past its limit
-        // per minute (close 1008), so a start past this device's or person's share, or the account's limit, waits here
-        // instead (counts logged, nothing else). A grant that fails gives its starts back.
+        // per minute (close 1008), so a start past this device's or person's share, or the account's limit, is not sent
+        // there (counts logged, nothing else). A grant that fails gives its starts back.
+        $streaming = new StreamingRequest(
+            useCase: $useCase,
+            channels: $channels,
+            sampleRate: (int) ($data['sample_rate'] ?? 16000),
+            language: $language,
+            keyterms: $keyterms,
+            assist: $assist !== null,
+        );
+        $asked = ($data['fallback'] ?? null) === SonioxFallback::HINT;
         $admitted = null;
+        $busyFor = null;
         if ($provider === SttProviderKey::AssemblyAi) {
-            $admitted = $starts->admit((int) $device->user_id, (string) $device->id, $provider->value, count($channels));
-            if (is_int($admitted)) {
-                throw new ApiError(429, 'streaming_busy', self::BUSY, [], ['Retry-After' => (string) $admitted]);
+            if ($asked) {
+                // AssemblyAI refused this device's stream as busy although this count let it through (another server
+                // on the account, or AssemblyAI's own window). Taken only within a short window after a start this
+                // device was admitted to, once, against its own share; otherwise ignored, the start admitted as any.
+                $busyFor = $starts->refused((int) $device->user_id, (string) $device->id, $provider->value);
+            }
+            if ($busyFor === null) {
+                $admitted = $starts->admit((int) $device->user_id, (string) $device->id, $provider->value, count($channels));
+                if (is_int($admitted)) {
+                    [$busyFor, $admitted] = [$admitted, null];
+                }
             }
         }
 
-        try {
+        if ($busyFor !== null) {
+            // CA-A9: past AssemblyAI's minute, an app that speaks Soniox's stream streams from Soniox now, within
+            // Soniox's own limits; any other start waits its turn, as before.
+            if (! SonioxFallback::spokenBy($data['protocols'] ?? null, $data['fallback'] ?? null) || ! $fallbacks->available($language)) {
+                throw self::busy($busyFor);
+            }
+            // Soniox in AssemblyAI's place: the project's and the server's terms only (above).
+            $grant = $fallbacks->grant($device, new StreamingRequest($streaming->useCase, $streaming->channels, $streaming->sampleRate,
+                $streaming->language, $plain, $streaming->assist), $busyFor, $asked);
+            if (is_int($grant)) {
+                throw self::busy($grant);
+            }
+        } else {
             try {
-                $grant = $driver->streamingGrant(new StreamingRequest(
-                    useCase: $useCase,
-                    channels: $channels,
-                    sampleRate: (int) ($data['sample_rate'] ?? 16000),
-                    language: $language,
-                    keyterms: $keyterms,
-                    assist: $assist !== null,
-                ));
-            } catch (ProviderNotConfigured $e) {
-                // The apps get a plain sentence for people; which credential is missing (it names the provider) is for
-                // the operator, in the server log (since v1.8.1, W-003).
-                Log::warning('Streaming token refused: the speech provider is not configured', ['use_case' => $useCase->value, 'detail' => $e->getMessage()]);
-
-                throw new ApiError(503, 'provider_not_configured', $useCase === SttUseCase::Dictation ? self::DICTATION_NOT_SET_UP : self::NOT_SET_UP);
-            } catch (RequestException $e) {
-                report($e);
-
-                throw new ApiError(502, 'provider_error', 'The speech provider rejected the token request.');
-            } catch (ConnectionException $e) {
-                report($e);
-
-                throw new ApiError(502, 'provider_error', 'The speech provider could not be reached.');
-            }
-        } catch (Throwable $e) {
-            if ($admitted instanceof AdmittedStart) {
-                try {
-                    $starts->giveBack($admitted);
-                } catch (Throwable $giveBack) {
-                    // The start stays counted until its minute ends; the app hears the grant's own failure.
-                    Log::warning('Live sessions not given back after a failed grant', ['provider' => $admitted->provider, 'sessions' => $admitted->sessions, 'error' => $giveBack::class]);
+                $grant = $driver->streamingGrant($streaming);
+            } catch (Throwable $e) {
+                if ($admitted instanceof AdmittedStart) {
+                    try {
+                        $starts->giveBack($admitted);
+                    } catch (Throwable $giveBack) {
+                        // The start stays counted until its minute ends; the app hears the grant's own failure.
+                        Log::warning('Live sessions not given back after a failed grant', ['provider' => $admitted->provider, 'sessions' => $admitted->sessions, 'error' => $giveBack::class]);
+                    }
                 }
-            }
 
-            throw $e;
+                throw $this->grantError($e, $useCase);
+            }
         }
 
         // What this device reports with POST /api/usage counts from here on; a practice's reports, under this grant.
@@ -189,6 +217,36 @@ final class SttTokenController extends Controller
         }
 
         return response()->json($grant->toArray())->header('Cache-Control', 'no-store');
+    }
+
+    /**
+     * `429 streaming_busy`: nothing started; the app keeps "Starting…" and asks again after Retry-After (also in the
+     * body as `retry_after_ms`, since 2.0.0-ba).
+     */
+    private static function busy(int $seconds): ApiError
+    {
+        $seconds = max(1, $seconds);
+
+        return new ApiError(429, 'streaming_busy', self::BUSY, ['retry_after_ms' => $seconds * 1000], ['Retry-After' => (string) $seconds]);
+    }
+
+    /** What the app hears when the provider gave no grant: a plain sentence and a code, the details in the server log. */
+    private function grantError(Throwable $e, SttUseCase $useCase): Throwable
+    {
+        if ($e instanceof ProviderNotConfigured) {
+            // The apps get a plain sentence for people; which credential is missing (it names the provider) is for the
+            // operator, in the server log (since v1.8.1, W-003).
+            Log::warning('Streaming token refused: the speech provider is not configured', ['use_case' => $useCase->value, 'detail' => $e->getMessage()]);
+
+            return new ApiError(503, 'provider_not_configured', $useCase === SttUseCase::Dictation ? self::DICTATION_NOT_SET_UP : self::NOT_SET_UP);
+        }
+        if ($e instanceof RequestException || $e instanceof ConnectionException) {
+            report($e);
+
+            return new ApiError(502, 'provider_error', $e instanceof RequestException ? 'The speech provider rejected the token request.' : 'The speech provider could not be reached.');
+        }
+
+        return $e;
     }
 
     /** Live captions need an open session of this device, still `recording` and younger than four hours. */

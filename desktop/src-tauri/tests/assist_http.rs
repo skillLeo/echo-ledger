@@ -384,7 +384,7 @@ async fn a_503_is_said_on_the_card_and_a_426_ends_the_session_in_plain_words() {
     wait_for("the end", || events.all().iter().any(|e| matches!(e, AssistEvent::Ended(_)))).await;
     let ended = events.all().into_iter().find_map(|e| if let AssistEvent::Ended(reason) = e { Some(reason) } else { None }).unwrap();
     assert_eq!(ended, EndReason::AppUpdateRequired);
-    assert_eq!(session::end_sentence(&ended), Some("Live Assist needs the latest version of the app."));
+    assert_eq!(session::end_sentence(&ended).as_deref(), Some("Live Assist needs the latest version of the app."));
     let (sent, _) = events.card();
     assert_eq!(sent.last().unwrap()["message"], "Live Assist needs the latest version of the app.");
 }
@@ -438,7 +438,7 @@ async fn a_session_the_server_put_on_http_mode_connects_through_it() {
     assert!(session::uses_http(&answer));
     let events = Events::default();
     let on_plan: session::OnPlan = Arc::new(|_| {});
-    let handle = session::connect(server.api(), &answer, vec![], on_plan, events.sink());
+    let handle = session::connect(server.api(), &answer, vec![], on_plan, Arc::new(|_| {}), events.sink());
     handle.send(ClientMessage::HelpNow { turn_id: None });
     wait_for("the stream", || events.messages() == 1 + sequence().len()).await;
     assert_eq!(server.posted()[0].0, "/api/assist/sessions/01JCASSIST0SESSION00000001/live");

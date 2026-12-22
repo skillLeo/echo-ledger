@@ -199,7 +199,7 @@ internal fun assistReport(state: CardState, on: Suggestion, verdict: AnswerVerdi
  * Help me now and the rewrites (Regenerate, Shorter, Detailed; More rewrites: Professional, Humanize, Explain in Urdu),
  * which wait while an answer is still being written. Its bar has the answer style; under the rewrites the thinking level
  * (Less, Medium, More) shows each level's expected wait, from the relay. Both apply from the next answer on. The
- * interview reminder or the consent line shows once per session. Under a finished suggestion: 👍, 👎 and Report
+ * consent line shows once per session, but not on an interview. Under a finished suggestion: 👍, 👎 and Report
  * ([onFeedback]). It floats over the call, so it uses the dark roles. A component on [CardState]; the core feeds it
  * through [AssistAdapter].
  */
@@ -356,8 +356,9 @@ private fun AssistExpanded(
                 if (share != null) ShareCaptureButton(share, Modifier.testTag(SHARE_TAG), textStyle = EchoV2.type.caption)
                 EchoIconButton(EchoIcons.Expand, stringResource(R.string.v2_assist_collapse), { onExpand(false) }, tint = c.textSecondary)
             }
-            if (!noteSeen && state.meetingType != null) {
-                Reminder(state.meetingType, onCopyConsent, onOk = { noteSeen = true })
+            // The recording consent line, once per session; an interview has none (D9).
+            if (!noteSeen && state.meetingType != null && state.meetingType != MeetingType.Interview) {
+                Reminder(onCopyConsent, onOk = { noteSeen = true })
             }
             if (state.autoPaused) {
                 Text(
@@ -580,9 +581,9 @@ private fun ThinkingRow(level: ThinkingLevel, waits: FirstWords, onThinking: (Th
     }
 }
 
-/** Once per session: the interview reminder, or for other meetings the consent line to say, with Copy. */
+/** Once per session, on a call that isn't an interview: the consent line to say, with Copy. */
 @Composable
-private fun Reminder(meeting: MeetingType, onCopyConsent: () -> Unit, onOk: () -> Unit) {
+private fun Reminder(onCopyConsent: () -> Unit, onOk: () -> Unit) {
     val c = EchoV2.colors
     Column(
         Modifier
@@ -591,33 +592,20 @@ private fun Reminder(meeting: MeetingType, onCopyConsent: () -> Unit, onOk: () -
             .background(c.bgSubtle, RoundedCornerShape(EchoTokens.Component.cardRadius))
             .padding(start = EchoTokens.Space.s8, top = EchoTokens.Space.s8)
     ) {
-        if (meeting == MeetingType.Interview) {
+        Text(stringResource(R.string.v2_assist_consent_label), style = EchoV2.type.caption, color = c.textSecondary)
+        // The sentence to say is English in every language: laid out left to right as a whole (its own direction,
+        // alignment and layout), so on an Urdu screen its "?" stays at the end of the last line.
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Text(
-                stringResource(R.string.v2_assist_interview_note),
-                style = EchoV2.type.meta,
+                stringResource(R.string.v2_assist_consent),
+                style = EchoV2.type.metaLatin.copy(textDirection = TextDirection.Ltr),
                 color = c.textPrimary,
-                modifier = Modifier.padding(end = EchoTokens.Space.s8)
+                textAlign = TextAlign.Left,
+                modifier = Modifier.fillMaxWidth().padding(end = EchoTokens.Space.s8).testTag(CONSENT_TAG)
             )
-        } else {
-            Text(stringResource(R.string.v2_assist_consent_label), style = EchoV2.type.caption, color = c.textSecondary)
-            // The sentence to say is English in every language: laid out left to right as a whole (its own direction,
-            // alignment and layout), so on an Urdu screen its "?" stays at the end of the last line.
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Text(
-                    stringResource(R.string.v2_assist_consent),
-                    style = EchoV2.type.metaLatin.copy(textDirection = TextDirection.Ltr),
-                    color = c.textPrimary,
-                    textAlign = TextAlign.Left,
-                    modifier = Modifier.fillMaxWidth().padding(end = EchoTokens.Space.s8).testTag(CONSENT_TAG)
-                )
-            }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            if (meeting !=
-                MeetingType.Interview
-            ) {
-                EchoButton(stringResource(R.string.v2_assist_copy), onCopyConsent, kind = EchoButtonKind.Quiet)
-            }
+            EchoButton(stringResource(R.string.v2_assist_copy), onCopyConsent, kind = EchoButtonKind.Quiet)
             EchoButton(stringResource(R.string.v2_assist_ok), onOk, kind = EchoButtonKind.Quiet)
         }
     }

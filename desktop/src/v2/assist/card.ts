@@ -99,9 +99,10 @@ export type CardState = {
    * and each level's time to the first words; null waits until a relay tells them.
    */
   thinking: { level: Thinking; waits: FirstWords | null };
-  /** Practice (V23-08): the question to answer now, and once every one was asked, how many. */
+  /** Practice (V23-08): the question to answer now, and once every one was asked, how many; or once the server refused
+   * its speech for good (API 2.0.0-ax), how many were asked and why it `stopped`. */
   practiceQuestion: { id: string; turnId: string | null; index: number; total: number; text: string } | null;
-  practiceDone: { asked: number } | null;
+  practiceDone: { asked: number; stopped?: PracticeStopped } | null;
   /** Next question was pressed: its button waits for the relay's answer (a question, done, or an error that answers it). */
   practiceAsking: boolean;
   /** The question didn't come (an error that answers Next question): before question 1, Next question is offered. */
@@ -281,6 +282,22 @@ export function errorWords(code: string, retry: boolean, _message = "", lang?: L
   }
 }
 
+/**
+ * Why a practice stopped before its end (the core's `ended` reasons, API 2.0.0-ax): `budget`, this month's Practice time
+ * is used up (`practice_budget`); `ended`, the server ended the practice, so it is parked as it was (`practice_parked`).
+ */
+export type PracticeStopped = "budget" | "ended";
+
+function practiceStoppedBy(reason: string | undefined): PracticeStopped | null {
+  return reason === "practice_budget" ? "budget" : reason === "practice_parked" ? "ended" : null;
+}
+
+/** What a stopped practice's card says (the plan's line when its time is used up), in the window's language or `lang`. */
+export function practiceStoppedWords(stopped: PracticeStopped, lang?: Lang): string {
+  const { t } = wordsIn(lang);
+  return stopped === "budget" ? t("This month's Practice time is used up. It starts again next month.") : t("This practice has ended. You can start a new one.");
+}
+
 /** The codes the core sends when the words of the call can't reach Live Assist (PILL-05). */
 const STREAM_TROUBLE = ["captions_budget", "captions_off", "captions_unavailable"];
 
@@ -394,8 +411,15 @@ export function cardReducer(state: CardState, m: AssistMessage | CallLineAction)
     }
     case "budget":
       return { ...state, budget: { left: m.seconds_left, total: m.seconds_total } };
-    case "ended":
+    case "ended": {
+      // A practice the server stopped (its speech token refused for good): it stays on the card, stopped, with why.
+      const stopped = state.practice ? practiceStoppedBy(m.reason) : null;
+      if (stopped) {
+        return { ...state, ended: true, starting: false, practiceAsking: false, practiceStuck: false, practiceWaiting: null, practiceQuestion: null,
+          practiceDone: { asked: state.practiceDone?.asked ?? state.practiceLog.length, stopped }, otherSilent: false, audioFix: "none", offline: false };
+      }
       return { ...state, ended: true, starting: false, practiceAsking: false, otherSilent: false, audioFix: "none", offline: false };
+    }
     // Practice (V23-08): the question takes the card's practice area (and is Them's turn, for the answer's question line).
     case "practice_question": {
       const same = state.practiceQuestion?.id === m.question_id;

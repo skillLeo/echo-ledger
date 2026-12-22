@@ -142,7 +142,9 @@ data class AssistStartDto(
     val transport: String = "relay",
     val relay: AssistRelayDto? = null,
     val http: AssistHttpDto? = null,
-    val plan: AssistPlanDto? = null
+    val plan: AssistPlanDto? = null,
+    /** The session's names for the recording's captions (1.9.0-w); null for Practice or with no recording beside it. */
+    val captions: kotlinx.serialization.json.JsonElement? = null
 )
 
 /** `POST /api/assist/sessions/{id}/token`: a fresh `relay` or `http` block, as [transport] says. */
@@ -151,7 +153,9 @@ data class AssistTokenDto(
     val transport: String = "relay",
     val relay: AssistRelayDto? = null,
     val http: AssistHttpDto? = null,
-    val plan: AssistPlanDto? = null
+    val plan: AssistPlanDto? = null,
+    /** As at the start, with the session's names now (1.9.0-w). */
+    val captions: kotlinx.serialization.json.JsonElement? = null
 )
 
 /** Help (contract 2.0.0-d): `GET /api/help/guides?q=` rows. */
@@ -651,7 +655,9 @@ data class EntitlementsDto(
     val engines: List<String> = emptyList(),
     @SerialName("transcription_key") val transcriptionKey: TranscriptionKeyDto? = null,
     @SerialName("upgrade_request") val upgradeRequest: UpgradeRequestDto? = null,
-    val plans: List<PlanOfferDto> = emptyList()
+    val plans: List<PlanOfferDto> = emptyList(),
+    /** Since 1.9.0-v (V23-15): Call Assistant's tiers and features on this plan; null from an older server. */
+    @SerialName("call_assistant") val callAssistant: CallAssistantDto? = null
 )
 
 @Serializable
@@ -690,8 +696,49 @@ data class FeatureDto(
     @SerialName("lowest_plan") val lowestPlan: String? = null
 )
 
+/**
+ * One limit of the plan. Since 1.9.0-v (V23-15) `limits.go_deeper` and `limits.get_ready` count in units, so `used` may
+ * be a fraction (a Best answer is 2.5): [used] keeps its whole part, as every other limit's, and [usedUnits] the count as
+ * sent ([LimitDtoSerializer]); a fraction never fails the whole answer.
+ */
+@OptIn(ExperimentalSerializationApi::class)
+@kotlinx.serialization.KeepGeneratedSerializer
+@Serializable(with = LimitDtoSerializer::class)
+data class LimitDto(
+    val limit: Long? = null,
+    val used: Long? = null,
+    @SerialName("resets_at") val resetsAt: String? = null,
+    /** The count as the server sent it when it is not whole (units), else null. */
+    @SerialName("used_units") val usedUnits: Double? = null
+)
+
+/** Reads a limit whose `limit` or `used` is a fraction: the whole part in the number, the count itself in `used_units`. */
+@OptIn(ExperimentalSerializationApi::class)
+object LimitDtoSerializer : kotlinx.serialization.json.JsonTransformingSerializer<LimitDto>(LimitDto.generatedSerializer()) {
+    override fun transformDeserialize(element: JsonElement): JsonElement {
+        val o = element as? kotlinx.serialization.json.JsonObject ?: return element
+        var out: Map<String, JsonElement> = o
+        for (key in listOf("limit", "used")) {
+            val n = o[key] as? kotlinx.serialization.json.JsonPrimitive ?: continue
+            if (n is kotlinx.serialization.json.JsonNull || n.isString || n.content.toLongOrNull() != null) continue
+            val units = n.content.toDoubleOrNull()?.takeIf { it.isFinite() }
+            out = if (units == null) {
+                out - key
+            } else {
+                val whole = out + (key to kotlinx.serialization.json.JsonPrimitive(kotlin.math.floor(units).toLong()))
+                if (key == "used") whole + ("used_units" to kotlinx.serialization.json.JsonPrimitive(units)) else whole
+            }
+        }
+        return if (out === o) o else kotlinx.serialization.json.JsonObject(out)
+    }
+}
+
+/**
+ * `call_assistant` of the entitlements (1.9.0-v, V23-15): the Go deeper and Get ready tiers this plan has, and its
+ * features (`screen_help`, `project_folder`). Absent on an older server.
+ */
 @Serializable
-data class LimitDto(val limit: Long? = null, val used: Long? = null, @SerialName("resets_at") val resetsAt: String? = null)
+data class CallAssistantDto(val tiers: List<String> = emptyList(), val features: List<String> = emptyList(), val trial: Boolean = false)
 
 @Serializable
 data class TranscriptionKeyDto(val provider: String = "groq", val set: Boolean = false, val last4: String? = null)

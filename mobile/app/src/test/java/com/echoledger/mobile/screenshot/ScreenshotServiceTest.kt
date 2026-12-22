@@ -1,11 +1,14 @@
 package com.echoledger.mobile.screenshot
 
 import android.app.Activity
+import android.app.Notification
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.MediaStore
+import com.echoledger.mobile.assist.ScreenLooks
 import com.echoledger.mobile.calls.Decisions
+import com.echoledger.mobile.notify.NoticeWords
 import com.echoledger.mobile.recording.RecordingService
 import com.echoledger.mobile.recording.RecordingShots
 import com.echoledger.mobile.testsupport.AppTest
@@ -16,6 +19,8 @@ import java.io.IOException
 import java.io.OutputStream
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -52,7 +57,7 @@ class ScreenshotServiceTest : AppTest() {
         assertTrue(RecordingService.running)
     }
 
-    private fun take(): ScreenshotService {
+    private fun take(request: Screenshots.Request = this.request): ScreenshotService {
         val controller = buildService(
             ScreenshotService::class.java,
             ScreenshotService.intent(app, Activity.RESULT_OK, Intent("consent"), request)
@@ -203,5 +208,99 @@ class ScreenshotServiceTest : AppTest() {
         take()
 
         assertEquals(null, shadowOf(app).nextStartedService)
+    }
+
+    /**
+     * Screen help's look carries its press's number from the press to the picture: a dialog accepted after its press
+     * was over (left open past the 60 s timeout, then a new press) gives its picture to nobody.
+     */
+    @Test
+    fun `a look's picture reaches only the press it was asked for`() {
+        val asked = mutableListOf<Int>()
+        val looks = ScreenLooks(capture = { _, number -> asked.add(number) })
+        ScreenLooks.replace(looks)
+        try {
+            looks.follow(com.echoledger.mobile.ui.v2.assist.FixtureAssistAdapter(meetingType = null, stepMs = 0))
+            looks.setOn(true)
+            looks.look("What is this error?")
+            val number = asked.single()
+            val light = IntArray(270 * 600) { android.graphics.Color.rgb(240, 240, 236) }
+            ScreenshotService.grab = ScreenGrab { _, _, _ -> Bitmap.createBitmap(light, 270, 600, Bitmap.Config.ARGB_8888) }
+            val back = Screenshots.Request.from(request.copy(look = true, press = number).into(Intent()))
+            assertEquals(Screenshots.Request(request.recordingId, request.offsetMs, request.askedAtMs, true, number), back)
+
+            take(request.copy(look = true, press = number + 1))
+            assertTrue("the press still waits for its own picture", looks.state.value.capturing)
+            assertNull(looks.state.value.ask)
+
+            take(request.copy(look = true, press = number))
+            assertFalse(looks.state.value.capturing)
+            assertEquals("its own picture: asked about before it goes", ScreenLooks.Ask.Unread, looks.state.value.ask)
+            assertTrue("a look is never saved", shadowOf(app.contentResolver).insertStatements.isEmpty())
+        } finally {
+            ScreenLooks.replace(null)
+        }
+    }
+
+    /** Screen help's look (V23-28) is no screenshot: its notification says what happens, in the app's language. */
+    @Test
+    fun `while screen help looks, its notification says so, in English and Urdu`() {
+        assertEquals("Looking at your screen", titleWhileTaking(request.copy(look = true)))
+        assertEquals("the pill's screenshot keeps its words", "Taking a screenshot", titleWhileTaking(request))
+        val en = com.echoledger.mobile.notify.AppWords.resources(app, "en")
+        val ur = com.echoledger.mobile.notify.AppWords.resources(app, "ur")
+        assertEquals(
+            NoticeWords.RLM + "آپ کی اسکرین دیکھی جا رہی ہے",
+            NoticeWords.say(ur, en, "Looking at your screen")
+        )
+    }
+
+    /** The foreground notification's title while [request]'s picture is being taken (it goes once the picture is). */
+    private fun titleWhileTaking(request: Screenshots.Request): String? {
+        val release = java.util.concurrent.CountDownLatch(1)
+        ScreenshotService.grab = ScreenGrab { _, _, _ ->
+            release.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            null
+        }
+        val controller = buildService(
+            ScreenshotService::class.java,
+            ScreenshotService.intent(app, Activity.RESULT_OK, Intent("consent"), request)
+        ).create()
+        controller.startCommand(0, 1)
+        val title = shadowOf(controller.get()).lastForegroundNotification?.extras?.getString(Notification.EXTRA_TITLE)
+        release.countDown()
+        pumpUntil("the service to stop") { shadowOf(controller.get()).isStoppedBySelf }
+        return title
+    }
+
+    /**
+     * Keep on screen help's last look: a JPEG in Pictures/Screenshots noted with its recording; when that recording is
+     * deleted for good between the check and the note, the picture is taken out of the gallery again.
+     */
+    @Test
+    fun `a kept look is saved with its recording, and taken out again when the recording went meanwhile`() {
+        val jpeg = byteArrayOf(-1, -40, -1, -32, 1, 2, 3)
+        val look = ScreenLooks.Kept(jpeg, System.currentTimeMillis(), 12_000)
+        val resolver = shadowOf(app.contentResolver)
+        nextEntry(31)
+        val written = ByteArrayOutputStream()
+        resolver.registerOutputStream(Uri.parse("content://media/external_primary/images/media/31"), written)
+        assertTrue(Screenshots.keepLook(app, look, "rec-look-1"))
+        assertEquals("image/jpeg", resolver.insertStatements.single().contentValues.getAsString(MediaStore.Images.Media.MIME_TYPE))
+        assertTrue(written.toByteArray().contentEquals(jpeg))
+        assertEquals(12_000L, RecordingShots.forRecording("rec-look-1").single().offsetMs)
+        assertTrue(resolver.deleteStatements.isEmpty())
+
+        RecordingShots.forget(app, "rec-look-gone")
+        nextEntry(32)
+        resolver.registerOutputStream(Uri.parse("content://media/external_primary/images/media/32"), ByteArrayOutputStream())
+        assertFalse(Screenshots.keepLook(app, look, "rec-look-gone"))
+        assertEquals(2, resolver.insertStatements.size)
+        assertEquals(
+            "nothing left in the gallery",
+            Uri.parse("content://media/external_primary/images/media/32"),
+            resolver.deleteStatements.single().uri
+        )
+        assertTrue(RecordingShots.forRecording("rec-look-gone").isEmpty())
     }
 }

@@ -265,7 +265,7 @@ class RelayClient(
 
             is RelayEvent.Error -> if (event.code == "token_refresh_rejected") scheduleRefreshIn(policy.refreshRetryMs)
 
-            is RelayEvent.Card -> Unit
+            is RelayEvent.Card, is RelayEvent.Practice -> Unit
         }
         onEvent(event)
     }
@@ -279,8 +279,12 @@ class RelayClient(
             val message = outbox.take() ?: return
             val wait = lastSentMs + gap - elapsed()
             if (wait > 0) delay(wait)
+            // Screen help's errors name the request by its seq (`in_reply_to`): known before any reply can come.
+            val screen = message as? ClientMessage.ScreenHelp
+            screen?.sentSeq = seq + 1
             if (!ws.send(message.frame(++seq))) {
                 seq--
+                screen?.sentSeq = null
                 outbox.putBack(message)
                 return
             }

@@ -675,9 +675,9 @@ mod tests {
         assert_eq!(super::super::speech_sleep(true), Duration::from_millis(50));
         // The voice level is the stream's own.
         assert_eq!(SpeechConfig::default().voice_rms, (crate::stt::stream::VOICE_RMS / 32_768.0) as f32);
-        // End to end goes with the shown report.
+        // End to end goes with the shown report (an automatic answer's only: live.rs `shown_e2e`).
         let live = include_str!("live.rs");
-        assert!(live.contains("let e2e = super::turns::e2e_ms(state.assist.other_voiced_wall_ms(), painted_at_ms);"));
+        assert!(live.contains("then(|| super::turns::e2e_ms(other_voiced_wall_ms, painted_wall_ms))"));
     }
 
 }

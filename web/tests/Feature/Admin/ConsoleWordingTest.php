@@ -149,8 +149,8 @@ describe('the word for a folder', function () {
             'app/Models/Transcript.php' => ['/^(Speaker(?: [A-Za-z0-9]{1,3})?|Me|Client)$/'],
             'app/Filament/Admin/Pages/Settings.php' => ['Both (Me + Client)', 'Client only (half the streaming cost)'],
             'app/Services/SettingsSearch.php' => ['engine provider channels client only cost streaming'],
-            // Live Assist's meeting types (v1.9): the clients people meet, as docs/API_ASSIST.md names them.
-            'app/Services/Assist/AssistRecords.php' => ['Existing client', 'New client'],
+            // Call Assistant's meeting types (v1.9, named as D4 since the launch polish): the clients people meet.
+            'app/Services/Assist/AssistRecords.php' => ['Client or boss meeting', 'Prospective client', 'Client meeting'],
             // The person the notes are about (the heading the apps also show, in docs/API.md).
             'app/Models/CallNote.php' => ['To confirm with the client'],
             // Google's own names for its sign-in credentials, as its console shows them.
@@ -172,7 +172,9 @@ describe('the word for a folder', function () {
             // Call Assistant on the website (V23-04, D1): help in calls with the clients a person meets.
             'resources/views/site/home.blade.php' => ['Call Assistant: help in interviews and client calls', 'Prepare for an interview or a client call, practise out loud, and get short suggestions on your screen while you talk.'],
             'resources/views/site/v2/home.blade.php' => ['Call Assistant: help in interviews and client calls', 'Prepare for an interview or a client call, practise out loud, and get short suggestions on your screen while you talk.'],
-            'resources/views/site/interview-coach.blade.php' => ['Call Assistant: help in interviews and client calls', 'Prepare for an interview or a client call, practise out loud, and get short suggestions on your screen while you talk.', 'You decide where you use it. Follow each company\'s rules. Many people use Practice first, then use the Assistant in their client calls and meetings.'],
+            'resources/views/site/interview-coach.blade.php' => ['Call Assistant: help in interviews and client calls', 'Prepare for an interview or a client call, practise out loud, and get short suggestions on your screen while you talk.', 'You decide where you use it. Follow each company\'s rules. Many people use Practice first, then use the Assistant in their client calls and meetings.',
+                // The card's picture at the top of the page (launch, 2.3), described for screen readers.
+                'The Call Assistant card on a client call: the question just asked, and a short answer to put in your own words.'],
             'resources/views/site/partials/home-faq.blade.php' => ['You decide where you use it. Follow each company\'s rules. Many people use Practice first, then use the Assistant in their client calls and meetings.'],
             'resources/views/site/partials/pricing.blade.php' => ['Help in interviews and client calls. It follows the call with you and suggests what to say, live during a call or in a practice interview.'],
         ]);

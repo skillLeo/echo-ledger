@@ -3969,6 +3969,8 @@ fn took_ui_answer(app: &AppHandle, answer: crate::net::models::UiAnswer) -> crat
         if answer.ui_design.is_some() {
             config.ui_design = answer.ui_design.clone();
         }
+        // The core's own lines follow the new flags at once too (V23-34), as apply_config does.
+        crate::words::follow_names(config.ui().is_on("ca_names"));
     }
     crate::actions::emit_status(app);
     let reader = app.clone();
@@ -3984,9 +3986,9 @@ fn took_ui_answer(app: &AppHandle, answer: crate::net::models::UiAnswer) -> crat
     crate::ui_flags::UiFlags::read(answer.ui_flags.as_ref(), answer.ui_classic).with_design(answer.ui_design.as_ref())
 }
 
-// ---- Live Assist (docs/API_ASSIST.md 1.9.0-g; the card's commands, desktop/src/v2/assist/adapter.ts) ----------------
+// ---- Live Assist (docs/API_ASSIST.md 1.10.2; the card's commands, desktop/src/v2/assist/adapter.ts) -----------------
 
-/// The person's preps (`GET /api/assist/preps?status=`), all of them without a status.
+/// The person's preps (`GET /api/assist/preps?status=`): with no status, what is coming up (since 1.10.2).
 #[tauri::command]
 pub async fn assist_preps_list(app: AppHandle, status: Option<String>) -> AppResult<Vec<crate::net::models::Prep>> {
     crate::assist::live::preps(&app, status).await
@@ -4205,6 +4207,13 @@ pub async fn voice_note_send(app: AppHandle, prep_id: String, section: String) -
     crate::assist::voice_note::send_to(&app, &prep_id, &section).await
 }
 
+/// The voice note's words for a quick question's answer (`voice-words`): nothing is added to the prep, and its file is
+/// deleted whether or not it was sent. Empty when nothing was heard.
+#[tauri::command]
+pub async fn voice_note_words(app: AppHandle, prep_id: String) -> AppResult<String> {
+    crate::assist::voice_note::words_for(&app, &prep_id).await
+}
+
 /// The voice note is dropped and deleted.
 #[tauri::command]
 pub fn voice_note_cancel() {
@@ -4382,9 +4391,10 @@ pub async fn screen_help_folder_connect(app: AppHandle) -> AppResult<crate::assi
     Err(AppError::msg("Connecting a project folder isn't available on this system."))
 }
 
+/// Disconnect, on a worker thread: it waits for an Apply or an Undo writing to the folder.
 #[tauri::command]
-pub fn screen_help_folder_forget(app: AppHandle) -> crate::assist::screen_help::HelpState {
-    crate::assist::screen_help::forget_folder(&app)
+pub async fn screen_help_folder_forget(app: AppHandle) -> AppResult<crate::assist::screen_help::HelpState> {
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::forget_folder(&app)).await.map_err(|e| AppError::msg(e.to_string()))
 }
 
 /// Files of the connected folder by name, then by what they hold.
@@ -4399,10 +4409,10 @@ pub fn screen_help_pin(app: AppHandle, path: String, pinned: bool) -> crate::ass
     crate::assist::screen_help::pin(&app, &path, pinned)
 }
 
-/// Why an answer's edits can't be applied now; none when they can.
+/// What Apply would write for an answer, as a diff of each file now and after (shown before Apply; writes nothing).
 #[tauri::command]
-pub async fn screen_help_check(app: AppHandle, request_id: String) -> Option<String> {
-    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::check(&app, &request_id)).await.unwrap_or(None)
+pub async fn screen_help_preview(app: AppHandle, request_id: String) -> AppResult<crate::assist::screen_help::Preview> {
+    tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::preview(&app, &request_id)).await.map_err(|e| AppError::msg(e.to_string()))?
 }
 
 /// Apply to my project: the answer's edits written to the connected folder, all or none, with Undo.
@@ -5139,7 +5149,7 @@ pub fn pinned_for_set(label: &str, which: Option<crate::privacy::share::Pinned>,
 #[tauri::command]
 pub fn privacy_share_tip_once(window: WebviewWindow, app: AppHandle, session: String) -> AppResult<bool> {
     if window.label() != crate::privacy::ASSIST {
-        return Err(AppError::msg("Only the Live Assist card can ask this."));
+        return Err(AppError::msg(crate::words::named("Only the Call Assistant card can ask this.")));
     }
     Ok(app.state::<crate::privacy::Privacy>().share_tip_once(&session))
 }

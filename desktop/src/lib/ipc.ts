@@ -1110,6 +1110,8 @@ export interface PrepLimits {
   item_chars?: number;
   tiers?: string[];
   default_tier?: string;
+  /** The server reads a spoken answer's words without keeping a voice note (`voice-words`). */
+  voice_words?: boolean;
 }
 /** A prep with Get ready's parts (1.9.0-t). */
 export type AssistPrepV2 = AssistPrep & {
@@ -1119,6 +1121,11 @@ export type AssistPrepV2 = AssistPrep & {
   items: PrepItem[];
   prep: PrepBuild | null;
   limits: PrepLimits | null;
+  /** The voice notes ever added to this prep (the server's count: a deleted one gives none back); none from a server
+   *  that doesn't say, when the bubbles are counted. */
+  voice_notes_added?: number | null;
+  /** When the prep last changed (RFC 3339): Coming up's drafts, newest first. */
+  updated_at?: string | null;
 };
 /** A saved CV ("My documents"). */
 export interface LibraryFile {
@@ -2992,7 +2999,7 @@ export const api = {
   supportContact: () => invoke<SupportContact | null>("support_contact"),
   /** WhatsApp support: the config's own WhatsApp link in the browser (the window passes no address). */
   supportWhatsappOpen: () => invoke<void>("support_whatsapp_open"),
-  /** Live Assist (API_ASSIST.md 1.9.0-g): the person's preps, all of them without a status. */
+  /** Live Assist (API_ASSIST.md 1.10.2): the person's preps; with no status, what is coming up. */
   assistPrepsList: (status: AssistPrepStatus | null = null) => invoke<AssistPrep[]>("assist_preps_list", { status }),
   assistPrepSave: (prep: AssistPrepDraft) => invoke<AssistPrep>("assist_prep_save", { prep }),
   assistPrepDelete: (id: string) => invoke<void>("assist_prep_delete", { id }),
@@ -3030,6 +3037,9 @@ export const api = {
   /** A voice note for a box: the microphone until Send or Cancel (`voice_note:level`, `voice_note:full`). */
   voiceNoteStart: (longestSecs: number | null = null) => invoke<void>("voice_note_start", { longestSecs }),
   voiceNoteSend: (prepId: string, section: PrepSection) => invoke<PrepItem>("voice_note_send", { prepId, section }),
+  /** The note's words for a quick question's answer (`voice-words`, 1.10.2): nothing is added to the prep; "" when
+   * nothing was heard. Refused as a voice note is (`voice_not_set_up` …). */
+  voiceNoteWords: (prepId: string) => invoke<string>("voice_note_words", { prepId }),
   voiceNoteCancel: () => invoke<void>("voice_note_cancel"),
   /** Check my setup (V23-27): about 20 s of both sides' levels (`assist:setup_level`), then what was heard; refused
    * with code `setup_check_busy` during a call, a recording, a dictation or a voice note. `run` names the check (a
@@ -3093,7 +3103,8 @@ export const api = {
   screenHelpSearch: (query: string) => invoke<unknown>("screen_help_search", { query }),
   screenHelpPin: (path: string, pinned: boolean) => invoke<unknown>("screen_help_pin", { path, pinned }),
   /** Why an answer's edits can't be applied now; null when they can. */
-  screenHelpCheck: (requestId: string) => invoke<string | null>("screen_help_check", { requestId }),
+  /** What Apply would write for an answer, as a diff of each file now and after, with the hash Apply names (writes nothing). */
+  screenHelpPreview: (requestId: string) => invoke<unknown>("screen_help_preview", { requestId }),
   /** `confirmed`: the second click for a file other tools can run on their own. */
   screenHelpApply: (requestId: string, shown: string, confirmed = false) => invoke<string[]>("screen_help_apply", { requestId, shown, confirmed }),
   screenHelpUndo: (requestId: string) => invoke<void>("screen_help_undo", { requestId }),

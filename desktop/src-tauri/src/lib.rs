@@ -481,6 +481,8 @@ impl AppState {
         // The config is never refused, so it says whether the queue still waits: in maintenance or refused it holds
         // again, otherwise a hold from an earlier answer is over.
         *self.upload_hold.lock().unwrap_or_else(|p| p.into_inner()) = server_notice::hold_from_config(&config, std::time::Instant::now());
+        // The assistant's name in the core's own lines (V23-34): the flag as the menus read it (`ui_flags::cached`).
+        words::follow_names(config.ui().is_on("ca_names"));
         *self.server_config.lock().unwrap_or_else(|p| p.into_inner()) = Some(config);
     }
 
@@ -849,6 +851,7 @@ pub fn run() {
             commands::assist_setup_check_stop,
             commands::assist_headphones_shown,
             commands::voice_note_send,
+            commands::voice_note_words,
             commands::voice_note_cancel,
             commands::assist_schedule,
             commands::assist_start,
@@ -879,7 +882,7 @@ pub fn run() {
             commands::screen_help_folder_forget,
             commands::screen_help_search,
             commands::screen_help_pin,
-            commands::screen_help_check,
+            commands::screen_help_preview,
             commands::screen_help_apply,
             commands::screen_help_undo,
             commands::screen_help_plans,

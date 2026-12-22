@@ -11,16 +11,27 @@ use App\Services\Views\TranscriptViews;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
-/** "Show as" (since v1.2): makes the Roman Urdu and English views of one transcript. Runs once; a failure is stored. */
+/**
+ * "Show as" (since v1.2): makes the Roman Urdu and English views of one transcript. Runs once; a failure is stored.
+ * Since launch (2.3) on a queue and connection of its own, as For AI exports: it may run 30 minutes, and the default
+ * connection gives a job back after 960 s (a transcription's quick retry), so there a second worker would take it over.
+ */
 final class MakeTranscriptViewsJob implements ShouldQueue
 {
     use Queueable;
 
     public int $tries = 1;
 
+    /** Its worker's own limit (--timeout=1800), a minute below its connection's retry_after (1860). */
     public int $timeout = 1800;
 
-    public function __construct(public readonly string $transcriptId) {}
+    /** The queue (and its connection) of its own: config/queue.php `transcript-views`. */
+    public const QUEUE = 'transcript-views';
+
+    public function __construct(public readonly string $transcriptId)
+    {
+        $this->onConnection(self::QUEUE)->onQueue(self::QUEUE);
+    }
 
     public function handle(TranscriptViews $views): void
     {

@@ -15,14 +15,14 @@ import { assist, CONSENT_LINE, type LanguageHelp, type PrepDraft, type SessionAc
 import { isSessionActive, sessionActiveOf, sessionActiveWords } from "../assist/card";
 import { ScreenHelpPrepSwitch } from "../assist/screenHelp/PrepSwitch";
 import { Composer, RecordingBar, type BoxActions, type Recording } from "./Composer";
-import { Understood, type UnderstoodActions } from "./Understood";
+import { Understood, type QuickLine, type Spoken, type UnderstoodActions } from "./Understood";
 import { ProjectRow, WhoChips } from "./PrepClient";
 import { SaveCvOffer } from "./PrepInterview";
 import { replacePractice, startPractice } from "./practiceEntry";
 import {
-  ANSWER_LANGUAGES, boxesOf, draftOf, fileName, filesFull, firstTier, getReady, itemsOf, KIND_WORDS, limitsLine, limitsOf, needsPolling,
-  planTiers, POLL_MS, readyState, refusalWords, remember, remembered, rememberWho, sizesOf, TIER_KEY, TIER_WORDS, tierName, tooLong, voiceFull, whoOf,
-  type CallKind, type Tier, type Who,
+  ANSWER_LANGUAGES, ANSWER_UNHEARD, boxesOf, draftOf, fileName, filesFull, firstTier, getReady, itemsOf, KIND_WORDS, limitsLine, limitsOf, localInput, needsPolling,
+  planTiers, POLL_MS, readyState, refusalWords, remember, remembered, rememberWho, sizesOf, TIER_KEY, TIER_WORDS, tierName, tooLong, voiceFull,
+  quickRefusalWords, quickVoiceOn, SPEAKING_OFF, spokenRefusal, voiceNotesUsed, whoOf, type CallKind, type Tier, type Who,
 } from "./prep";
 
 export type PrepFormProps = {
@@ -82,7 +82,9 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
   const [who, setWho] = useState<Who>(() => whoOf(given));
   const [name, setName] = useState(() => given?.my_name || profileName);
   const [when, setWhen] = useState<"now" | "later">(given?.scheduled_at ? "later" : "now");
-  const [at, setAt] = useState(given?.scheduled_at?.slice(0, 16) ?? "");
+  // The meeting's time as it is here (the server keeps it in UTC); Start schedules again only when it was changed.
+  const givenAt = useMemo(() => localInput(given?.scheduled_at), [given?.scheduled_at]);
+  const [at, setAt] = useState(givenAt);
   const [answerLanguage, setAnswerLanguage] = useState("english");
   const languageRef = useRef(answerLanguage);
   languageRef.current = answerLanguage;
@@ -97,9 +99,18 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
   const [dropOver, setDropOver] = useState<PrepSection | null>(null);
   const [armed, setArmed] = useState(given?.status === "armed");
   const [activeFor, setActiveFor] = useState<{ practice: boolean; question: number | null; running: SessionActive } | null>(null);
-  const [spoken, setSpoken] = useState<Record<string, string>>({});
-  /** Spoken answers to the quick questions waiting for their words: the bubble's id → the question's key. */
-  const [quickItems, setQuickItems] = useState<Record<string, string>>({});
+  /** The last spoken answer to a quick question, for its field. */
+  const [spoken, setSpoken] = useState<Spoken>(null);
+  /** The server said it can't hear spoken words now (503 voice_not_set_up): the quick questions' microphone goes. */
+  const [voiceWordsOff, setVoiceWordsOff] = useState(false);
+  /** Each quick question's own line under its field: why its spoken answer was refused, or that speaking is off now. */
+  const [quickLines, setQuickLines] = useState<Record<string, QuickLine | null>>({});
+  const setQuickLine = (key: string, line: QuickLine | null) => setQuickLines((l) => ({ ...l, [key]: line }));
+  /** A new result (Get ready again, or a change it took): the refusals under its questions have said their piece; only
+   * the note that speaking isn't available stays, as speaking stays off. */
+  const quickLinesForNewResult = () => setQuickLines((l) => Object.fromEntries(Object.entries(l).filter(([, line]) => line && !line.error)));
+  // Voice notes removed here: the plan still counts them, whether or not the server says so yet.
+  const [voiceGone, setVoiceGone] = useState(0);
   /** The server said this prep's corrections are used (429 corrections_used): Tell me asks for Get ready again. */
   const [correctionsUsed, setCorrectionsUsed] = useState(false);
   const creating = useRef<Promise<AssistPrepV2> | null>(null);
@@ -126,9 +137,11 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
   const boxes = useMemo(() => boxesOf(kind), [kind]);
   const limits = limitsOf(prep, entitlements);
   const tiers = tiersOn ? planTiers(limits, entitlements) : null;
-  const [tier, setTier] = useState<Tier | null>(() => firstTier(tiers, remembered(TIER_KEY), limits));
+  // A saved prep opens with its own tier (its mode); a new one with the tier kept from last time.
+  const saved = given ? { mode: given.mode } : undefined;
+  const [tier, setTier] = useState<Tier | null>(() => firstTier(tiers, remembered(TIER_KEY), limits, saved));
   useEffect(() => {
-    if (tiers && (!tier || !tiers.includes(tier))) setTier(firstTier(tiers, remembered(TIER_KEY), limits));
+    if (tiers && (!tier || !tiers.includes(tier))) setTier(firstTier(tiers, remembered(TIER_KEY), limits, saved));
   }, [tiers?.join(), limits?.default_tier]); // eslint-disable-line react-hooks/exhaustive-deps
   const mode = tier ? TIER_WORDS[tier].mode : prep?.mode ?? null;
   const items = prep?.items ?? [];
@@ -197,26 +210,6 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
     };
   }, []);
 
-  // A quick question's spoken answer: once its words are read they go into the question's field, and its bubble is
-  // deleted (it was only the way to the words, never a note of the prep). One that couldn't be read goes too.
-  useEffect(() => {
-    if (!prep) return;
-    const id = prep.id;
-    for (const [itemId, key] of Object.entries(quickItems)) {
-      const item = prep.items.find((i) => i.id === itemId);
-      if (item && item.status !== "failed" && !item.text) continue;
-      setQuickItems((q) => Object.fromEntries(Object.entries(q).filter(([k]) => k !== itemId)));
-      if (item?.text) setSpoken((sp) => ({ ...sp, [key]: item.text as string }));
-      if (item?.status === "failed") setError("result", t("I couldn't hear this voice note. Try again."));
-      if (item) {
-        void api.assistPrepItemDelete(id, itemId).then(
-          () => keep((p) => (p && p.id === id ? { ...p, items: p.items.filter((i) => i.id !== itemId) } : p)),
-          () => undefined,
-        );
-      }
-    }
-  }, [prep, quickItems, keep]);
-
   const addPaths = async (section: PrepSection, paths: string[]) => {
     for (const path of paths) {
       const full = filesFull(prepRef.current?.items ?? [], section, limits, perBox);
@@ -284,6 +277,7 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
       const paths = await getReady.pickFiles().catch(() => [] as string[]);
       if (paths.length) await addPaths(section, paths);
     },
+    photoRefused: (section) => setError(section, words({ code: "file_type_not_supported" })),
     photo: async (section, fname, data) => {
       const full = filesFull(prepRef.current?.items ?? [], section, limits, perBox);
       if (full) return setError(section, full);
@@ -303,6 +297,7 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
       await step(item.section, async () => {
         await api.assistPrepItemDelete((await ensure()).id, item.id);
         keep((p) => (p ? { ...p, items: p.items.filter((i) => i.id !== item.id) } : p));
+        if (item.kind === "voice") setVoiceGone((n) => n + 1);
       });
     },
     voiceStart: async (section) => startVoice(section),
@@ -313,11 +308,26 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
     },
   };
 
+  // A quick question's spoken answer: busy and refused under its own question, never at the foot of the page.
+  const quickStep = async (key: string, fn: () => Promise<void>) => {
+    setBusy(`quick:${key}`);
+    setQuickLine(key, null);
+    try {
+      await fn();
+    } catch (e) {
+      setQuickLine(key, { text: quickRefusalWords(e, limits, (k) => planName(entitlements?.plans.find((p) => p.key === k) ?? { key: k, name: "" })), error: true });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // The microphone starts with nothing made on the server: the prep is made when the note is sent (a microphone that
+  // is refused, or a note cancelled, leaves nothing behind). A quick answer's words take none of the prep's voice notes.
   const startVoice = async (section: PrepSection, quick?: string) => {
-    const full = voiceFull(prepRef.current?.items ?? [], limits);
-    if (full) return setError(quick ? "result" : section, full);
-    await step(quick ? "result" : section, async () => {
-      await ensure();
+    const full = quick ? null : voiceFull(voiceNotesUsed(prepRef.current, voiceGone), limits);
+    if (full) return setError(section, full);
+    const run = (fn: () => Promise<void>) => (quick ? quickStep(quick, fn) : step(section, fn));
+    await run(async () => {
       voiceStarting.current = true;
       try {
         await api.voiceNoteStart(limits?.voice_seconds ?? null);
@@ -334,14 +344,39 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
   };
   voiceSendRef.current = async () => {
     const r = recordingRef.current;
-    const id = prepRef.current?.id;
-    if (!r || !id) return;
-    await step(r.quick ? "result" : r.section, async () => {
+    if (!r) return;
+    const run = (fn: () => Promise<void>) => (r.quick ? quickStep(r.quick, fn) : step(r.section, fn));
+    await run(async () => {
       try {
-        const item = await api.voiceNoteSend(id, r.section);
-        putItem(item);
-        // A quick question's answer: its words go to the question, then its bubble goes (the effect above).
-        if (r.quick) setQuickItems((q) => ({ ...q, [item.id]: r.quick as string }));
+        let id: string;
+        try {
+          id = (await ensure()).id;
+        } catch (e) {
+          // No prep to send it to: the note goes (its file too), and the refusal shows.
+          void api.voiceNoteCancel().catch(() => undefined);
+          throw e;
+        }
+        if (r.quick) {
+          // A quick question's answer: only its words come back, for its field; nothing is added to the prep.
+          const key = r.quick;
+          let text: string;
+          try {
+            text = await api.voiceNoteWords(id);
+          } catch (e) {
+            const refused = spokenRefusal(e);
+            // The server can't hear spoken words now: the microphone goes, and the question says to type instead.
+            if (refused === "off") {
+              setVoiceWordsOff(true);
+              return setQuickLine(key, { text: t(SPEAKING_OFF), error: false });
+            }
+            if (refused === "unheard") return setQuickLine(key, { text: t(ANSWER_UNHEARD), error: true });
+            throw e;
+          }
+          if (!text.trim()) return setQuickLine(key, { text: t(ANSWER_UNHEARD), error: true });
+          setSpoken((was) => ({ key, text, n: (was?.n ?? 0) + 1 }));
+          return;
+        }
+        putItem(await api.voiceNoteSend(id, r.section));
       } finally {
         setRecording(null);
       }
@@ -390,6 +425,7 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
         if ((e as { code?: string })?.code !== "prep_building") throw e;
         keep(await getReady.get(p.id));
       }
+      quickLinesForNewResult();
       setView("result");
     });
   };
@@ -410,10 +446,14 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
 
   // Start: a call running gets it now; otherwise the prep waits for the call (now, or at the time chosen). A tier's mode
   // still being saved is saved first.
+  // What was chosen under the boxes before anything was sent (the answer language, the name, who it is with): a Start
+  // on a call makes the prep first, so the call has them.
+  const chosenHere = answerLanguage !== "english" || name.trim() !== profileName.trim() || who !== whoOf(null);
   const start = () => {
     void step("result", async () => {
       await tierSave.current;
       if (callRef) {
+        if (!prepRef.current && chosenHere) await ensure();
         const id = prepRef.current?.id ?? null;
         try {
           await unlessStarting(() => assist.start(id, mode, callRef));
@@ -425,8 +465,9 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
         return;
       }
       const p = await ensure();
-      const time = when === "later" && at ? new Date(at) : new Date();
-      keep({ ...p, ...(await assist.schedule(p.id, time.toISOString())), items: p.items, prep: p.prep, limits: p.limits, my_name: p.my_name, use_project: p.use_project, keep: p.keep });
+      // The field's local time; the meeting's own time when the field wasn't changed (never moved by a time zone).
+      const time = when === "later" && at ? (at === givenAt && given?.scheduled_at ? given.scheduled_at : new Date(at).toISOString()) : new Date().toISOString();
+      keep({ ...p, ...(await assist.schedule(p.id, time)), items: p.items, prep: p.prep, limits: p.limits, my_name: p.my_name, use_project: p.use_project, keep: p.keep });
       setArmed(true);
     });
   };
@@ -446,6 +487,7 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
   const corrected = async (fn: () => Promise<AssistPrepV2>): Promise<boolean> => !!(await step("result", async () => {
     try {
       keep(await fn());
+      quickLinesForNewResult();
     } catch (e) {
       if ((e as { code?: string })?.code === "corrections_used") setCorrectionsUsed(true);
       throw e;
@@ -455,8 +497,12 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
   const understoodActions: UnderstoodActions = {
     correct: async (text) => corrected(async () => getReady.correct((await ensure()).id, text)),
     ownAnswer: async (n, text) => corrected(async () => getReady.ownAnswer((await ensure()).id, n, text)),
-    // Into a box this kind shows (its first), so a bubble whose words never came can still be seen and deleted.
+    // Its words come back for the question's field alone (the box is only the recording's, never sent to).
     speak: (key) => startVoice(boxes[0].section, key),
+    // Applied to its field once: a page drawn again never brings it back.
+    spokenUsed: () => setSpoken(null),
+    // A new answer typed: the question's line has said its piece.
+    quickTyped: (key) => setQuickLines((l) => (l[key] ? { ...l, [key]: null } : l)),
     practise,
     start,
     prepare: () => void prepare(),
@@ -468,7 +514,7 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
   const english = rtl ? { lang: "en", dir: "ltr" as const } : {};
   // A quick question's voice note: its recording bar in place of that question's field.
   const quickRecording = recording?.quick
-    ? { key: recording.quick, bar: <RecordingBar recording={recording} longest={limits?.voice_seconds ?? null} busy={busy === "result"} onCancel={actions.voiceCancel} onSend={() => void voiceSendRef.current()} /> }
+    ? { key: recording.quick, bar: <RecordingBar recording={recording} longest={limits?.voice_seconds ?? null} busy={busy === `quick:${recording.quick}`} onCancel={actions.voiceCancel} onSend={() => void voiceSendRef.current()} answer /> }
     : null;
   const sessionActive = activeFor && (
     <div className="el-consent" role="alert">
@@ -491,7 +537,7 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
       {view === "result" && prep ? (
         <>
           <Understood prep={prep} kind={kind} actions={understoodActions} error={errors.result ?? null} spoken={spoken} startLabel={startLabel} ready={armed}
-            correctionsUsed={correctionsUsed} quickRecording={quickRecording} waiting={Object.values(quickItems)} />
+            correctionsUsed={correctionsUsed} quickRecording={quickRecording} quickVoice={quickVoiceOn(limits) && !voiceWordsOff} quickLines={quickLines} />
           {armed && <p className="el-secondary el-prep__armed" role="status" dir="auto">{t("Ready for your call. When it starts, the card asks to help.")}</p>}
           {sessionActive}
         </>
@@ -510,7 +556,7 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
                 recording={recording && !recording.quick && recording.section === spec.section ? recording : null}
                 otherRecording={!!recording && recording.section !== spec.section} error={errors[spec.section] ?? null}
                 busy={busy === spec.section} dropOver={dropOver === spec.section} longest={limits?.voice_seconds ?? null}
-                savedCvs={spec.section === "cv" ? library : undefined} footer={i === boxes.length - 1 ? limitsLine(items, limits) : null} />
+                savedCvs={spec.section === "cv" ? library : undefined} footer={i === boxes.length - 1 ? limitsLine(items, limits, voiceNotesUsed(prep, voiceGone)) : null} />
             ))}
             {cvOffer && (
               <SaveCvOffer name={fileName(cvOffer)} busy={busy === "cv-save"}
@@ -583,11 +629,12 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
             {kind === "practice" ? (
               <>
                 <Button variant="primary" icon={Icons.PracticeIcon} loading={busy === "result"} loadingLabel={t("Starting…")} onClick={() => practise(null)}>{t("Start practice")}</Button>
-                {items.length > 0 && <Button variant="secondary" loading={busy === "go"} loadingLabel={t("Getting ready…")} onClick={() => void prepare()}>{t("Get ready")}</Button>}
+                {items.length > 0 && <Button variant="secondary" loading={busy === "go"} loadingLabel={t("Getting ready…")} disabled={!!recording} onClick={() => void prepare()}>{t("Get ready")}</Button>}
               </>
             ) : (
               <>
-                <Button variant="primary" loading={busy === "go"} loadingLabel={t("Getting ready…")} onClick={() => void prepare()}>{t("Get ready")}</Button>
+                {/* Not while a box's voice note records: its words would be missing from the result. */}
+                <Button variant="primary" loading={busy === "go"} loadingLabel={t("Getting ready…")} disabled={!!recording} onClick={() => void prepare()}>{t("Get ready")}</Button>
                 <Button variant="secondary" icon={armed ? Icons.CheckIcon : Icons.HeadsetIcon} disabled={armed || (when === "later" && !at && !callRef)}
                   loading={busy === "result"} loadingLabel={t("Starting…")} onClick={start}>{startLabel}</Button>
               </>

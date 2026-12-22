@@ -321,6 +321,7 @@ impl Runner {
             iat: now,
             exp: now + 900,
             jti: Some(format!("golden-{id}")),
+            role: None,
         }
     }
 

@@ -1,7 +1,7 @@
 // V23-22: the Assistant page (ca_prep_v2, ca_tiers) in the main window, in the screens fixture with &assistant=1: the
 // page with How it works, the page during a Zoom call, a new Job interview (its boxes, the name, when, the answer
 // language and the tiers), the interview prep filled in (typed text, a CV, a voice note), a voice note recording,
-// a Client or boss meeting, Practice, "Here's what I understood" (top and end), a quick question answered by voice (the
+// a Client or boss meeting, Practice, Coming up (an armed prep, a scheduled one and two drafts) and its Delete question, "Here's what I understood" (top and end), a quick question answered by voice (the
 // recording bar in its field's place), and Call Assistant's rows on the Change plan sheet. At 1280 × 800, 1024 × 700 and 800 × 600, English and Urdu, light and dark, window only, into
 // docs/design/screens/desktop/assistant-hub/<lang>-<theme>-<width>-<scene>.png (or the folder given). The run fails when
 // a scene doesn't show, the page runs wider than the window, the three choices are not the same size, an Urdu window
@@ -24,8 +24,8 @@ const ONLY = process.env.ONLY ? process.env.ONLY.split(",") : null;
 const wanted = (scene) => !ONLY || ONLY.includes(scene);
 const BANNED = /undetectable|stealth|invisible to|cheat|bypass/i;
 const WORDS = {
-  en: { rail: "Assistant", interview: "Job interview", client: "Client or boss meeting", practice: "Practice", back: "Call Assistant", int: "Frontend developer", meeting: "Mehran Foods weekly", mic: "Record a voice note for About you" },
-  ur: { rail: "اسسٹنٹ", interview: "نوکری کا انٹرویو", client: "کلائنٹ یا باس سے میٹنگ", practice: "مشق", back: "کال اسسٹنٹ", int: "Frontend developer", meeting: "Mehran Foods weekly", mic: "About you" },
+  en: { rail: "Assistant", interview: "Job interview", client: "Client or boss meeting", practice: "Practice", back: "Call Assistant", int: "Frontend developer", meeting: "Mehran Foods weekly", mic: "Record a voice note for About you", coming: "Coming up", draft: "Landlord about the deposit", kind: "Sara Khan CV.pdf" },
+  ur: { rail: "اسسٹنٹ", interview: "نوکری کا انٹرویو", client: "کلائنٹ یا باس سے میٹنگ", practice: "مشق", back: "کال اسسٹنٹ", int: "Frontend developer", meeting: "Mehran Foods weekly", mic: "About you", coming: "آنے والے", draft: "Landlord about the deposit", kind: "Sara Khan CV.pdf" },
 };
 
 const server = await createServer({ root: desktop, logLevel: "error", server: { port: 5287, strictPort: false, fs: { allow: [join(desktop, "..")] } } });
@@ -66,7 +66,7 @@ try {
             const box = pageEl?.getBoundingClientRect();
             const wide = pageEl ? [...pageEl.querySelectorAll("*")].filter((el) => {
               const r = el.getBoundingClientRect();
-              return r.width > 0 && box && (r.right > box.right + 1.5 || r.left < box.left - 1.5) && !el.closest("details:not([open])") && !el.closest(".el-page__back");
+              return r.width > 0 && box && (r.right > box.right + 1.5 || r.left < box.left - 1.5) && !el.closest("details:not([open])") && !el.closest(".el-page__back") && !el.closest(".el-scrim");
             }).slice(0, 3).map((el) => el.className || el.tagName) : [];
             const tiles = [...document.querySelectorAll(".el-hub-choice")].map((el) => { const r = el.getBoundingClientRect(); return `${Math.round(r.width)}x${Math.round(r.height)}`; });
             return { wide, tiles, text: document.body.innerText, dir: document.documentElement.dir || "ltr", scroll: document.documentElement.scrollWidth - document.documentElement.clientWidth };
@@ -102,6 +102,29 @@ try {
         await rail.locator(".el-rail__item", { hasText: w.rail }).first().click();
         await page.locator('[data-v2="assistant"]').waitFor();
         if (wanted("hub")) await shot("hub", ".el-hub-choices");
+        if (wanted("coming-up") || wanted("delete")) {
+          const coming = page.locator(`section.el-group[aria-label="${w.coming}"]`);
+          await coming.locator(".el-row").first().waitFor();
+          // Only the page's own scroller moves: scrollIntoView would move the window's title bar too.
+          await coming.evaluate((el) => {
+            let s = el.parentElement;
+            while (s && s.scrollHeight <= s.clientHeight + 1) s = s.parentElement;
+            if (s) s.scrollTop += el.getBoundingClientRect().top - s.getBoundingClientRect().top - 16;
+          });
+          // Armed first, then the soonest scheduled, then the drafts by their last change; the empty draft isn't listed.
+          const titles = await coming.locator(".el-row").evaluateAll((rows) => rows.map((r) => r.textContent ?? ""));
+          const order = [w.int, w.meeting, w.draft, w.kind].map((x) => titles.findIndex((t) => t.includes(x)));
+          if (order.some((i, n) => i !== n) || titles.length !== 4) problems.push(`${label("coming-up")}: rows ${JSON.stringify(titles)}`);
+          if (wanted("coming-up")) await shot("coming-up", `section.el-group[aria-label="${w.coming}"] .el-row`);
+          if (wanted("delete")) {
+            await coming.locator(".el-row", { hasText: w.draft }).locator("button[aria-label]").last().click();
+            await page.locator('[role="alertdialog"]').waitFor();
+            await shot("delete", '[role="alertdialog"]');
+            await page.keyboard.press("Escape");
+            await page.locator('[role="alertdialog"]').waitFor({ state: "detached" });
+          }
+          await scroll("top");
+        }
 
         if (wanted("interview-new")) {
           await page.locator(".el-hub-choice", { hasText: w.interview }).click();
@@ -146,20 +169,44 @@ try {
           await page.locator('[data-testid="understood"]').waitFor();
           await scroll("top");
           await shot("understood", '[data-testid="understood"]');
-          if (wanted("quick-voice")) {
-            await page.locator(".el-understood__quick .el-understood__quick-input button").first().click();
-            await page.locator(".el-understood__quick .el-box__input--recording").waitFor();
-            await page.waitForTimeout(2600);
-            await page.evaluate(() => document.querySelector(".el-understood__quick")?.scrollIntoView({ block: "center" }));
-            await shot("quick-voice", ".el-understood__quick .el-box__input--recording");
-            await page.locator(".el-understood__quick .el-box__input--recording button").first().click();
-          }
           await scroll("end");
           await shot("understood-end", ".el-understood__go");
           await toHub();
         }
         await page.close();
 
+        // The quick questions' mic shows only on a server that reads a spoken answer without keeping a voice note.
+        if (wanted("quick-voice")) {
+          page = await open(size, theme, lang, "screen=library&plan=pro&voicewords=1");
+          await page.locator('nav[data-nav="main"]').waitFor();
+          await page.waitForTimeout(800);
+          await page.locator('nav[data-nav="main"] .el-rail__item', { hasText: w.rail }).first().click();
+          await page.locator(".el-row", { hasText: w.meeting }).first().click();
+          await page.locator('[data-testid="understood"]').waitFor();
+          await page.locator(".el-understood__quick .el-understood__quick-input button").first().click();
+          await page.locator(".el-understood__quick .el-box__input--recording").waitFor();
+          await page.waitForTimeout(2600);
+          await page.evaluate(() => document.querySelector(".el-understood__quick")?.scrollIntoView({ block: "center" }));
+          await shot("quick-voice", ".el-understood__quick .el-box__input--recording");
+          await page.close();
+        }
+        // The server can't hear spoken words now (503): the microphone goes, and that question says to type.
+        if (wanted("quick-voice-off")) {
+          page = await open(size, theme, lang, "screen=library&plan=pro&voicewords=off");
+          await page.locator('nav[data-nav="main"]').waitFor();
+          await page.waitForTimeout(800);
+          await page.locator('nav[data-nav="main"] .el-rail__item', { hasText: w.rail }).first().click();
+          await page.locator(".el-row", { hasText: w.meeting }).first().click();
+          await page.locator('[data-testid="understood"]').waitFor();
+          await page.locator(".el-understood__quick .el-understood__quick-input button").first().click();
+          await page.locator(".el-understood__quick .el-box__input--recording button").last().click();
+          await page.locator('.el-understood__quick [role="status"]').waitFor();
+          await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+          await page.evaluate(() => document.querySelector(".el-understood__quick")?.scrollIntoView({ block: "center" }));
+          await page.waitForTimeout(400);
+          await shot("quick-voice-off", ".el-understood__quick");
+          await page.close();
+        }
         if (wanted("on-call")) {
           page = await open(size, theme, lang, "screen=library&plan=pro&rec=1");
           await page.locator('nav[data-nav="main"]').waitFor();

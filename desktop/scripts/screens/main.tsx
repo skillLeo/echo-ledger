@@ -21,6 +21,8 @@ import { inFolderHere } from "../../src/lib/folders";
 import type { AfterCallState, SmartFolder, UploadItem } from "../../src/lib/ipc";
 import conf from "../../src-tauri/tauri.conf.json";
 import { applyTitlebar, applyWinTitlebar, titlebarMode, watchTitlebar } from "../../src/lib/titlebar";
+import { assistantName } from "../../src/lib/assistantName";
+import urCatalogue from "../../src/i18n/ur.json";
 
 const params = new URLSearchParams(location.search);
 const screen = params.get("screen") ?? "library";
@@ -608,6 +610,17 @@ const commands: Record<string, (args: Args) => unknown> = {
   client_ask: () => ({ data: ANSWER }),
   // Helpful, Not helpful and Report this answer (PR-H08): the server keeps it.
   ai_feedback: () => ({ id: "fb_1" }),
+  // `&assiststart=practice` (V23-34): Get help on this call is refused because a practice runs on this computer, with
+  // the core's words as it says them: written with the new name, "Live Assist" without ca_names (words::named), then in
+  // the window's language (words::tr). The main window's notice shows them.
+  ...(params.get("assiststart") === "practice" ? {
+    assist_start: () => {
+      const names = (params.get("uiflags") ?? "").split(",").includes("ca_names");
+      const said = assistantName("A Call Assistant practice is already running for you on this computer.", names);
+      const message = params.get("lang") === "ur" ? (urCatalogue as Record<string, string>)[said] ?? said : said;
+      return Promise.reject({ code: "session_active", message, session_id: "as-practice", practice: true, here: true, text: message });
+    },
+  } : {}),
   // `&mic=never_failed`: Never for … couldn't be saved (the settings file not written): the prompt's line says so.
   ...(params.get("mic") === "never_failed" ? { ask_answer: ({ answer }: Args) => (answer === "never" ? Promise.reject(new Error("Couldn't save your settings.")) : null) } : {}),
   // `&pagemenus=1`: no system menus here, so a menu is drawn by the page (Record's, to see its items).
@@ -867,8 +880,10 @@ if (params.get("assistant") === "1") {
   const iso = (ms: number) => new Date(now + ms).toISOString();
   const base = {
     title: "", counterpart: "", company: "", project_id: null, goals: "", done: "", not_done: "", to_discuss: "", instructions: "", hint_level: "natural",
-    mode: "balanced", language_help: "off", scheduled_at: null, status: "scheduled", documents: [], my_name: "Sara", use_project: true, keep: null, prep: null,
-    limits: null,
+    mode: "balanced", language_help: "off", scheduled_at: null, status: "scheduled", documents: [], my_name: "Sara", use_project: true, keep: null,
+    // As the server sends a prep that hasn't been through Get ready.
+    prep: { status: "none", tier: null, model: null, built_at: null, error: null, notice: null, corrections_used: 0, corrections_left: 3 },
+    limits: null, created_at: iso(-5 * 86_400_000), updated_at: iso(-5 * 86_400_000),
   };
   const item = (over: Record<string, unknown>) => ({
     id: "i", section: "job", kind: "text", name: null, mime: null, size_bytes: null, pages: null, duration_ms: null, library_file_id: null, language: null,
@@ -887,6 +902,8 @@ if (params.get("assistant") === "1") {
     },
     "p-client": {
       ...base, id: "p-client", meeting_type: "existing_client", title: "Mehran Foods weekly", counterpart: "Bilal Qureshi", scheduled_at: iso(3 * 3600_000),
+      // "&voicewords=1": a server that reads a spoken answer's words without keeping a voice note (the quick questions' mic).
+      limits: params.get("voicewords") === "1" || params.get("voicewords") === "off" ? { voice_words: true } : null,
       items: [
         item({ id: "b1", section: "client_asked", text: "Guest checkout by Friday, and the estimate for phase two." }),
         item({ id: "b2", section: "my_work", text: "Login done. Payments 70%. Waiting for the API keys." }),
@@ -910,18 +927,31 @@ if (params.get("assistant") === "1") {
       },
     },
     "p-done": { ...base, id: "p-done", meeting_type: "interview", title: "Mock interview", status: "done", scheduled_at: iso(-2 * 86_400_000), items: [] },
-    "p-draft": { ...base, id: "p-draft", meeting_type: "general", title: "Landlord about the deposit", status: "draft", items: [] },
+    "p-draft": { ...base, id: "p-draft", meeting_type: "general", title: "Landlord about the deposit", status: "draft", items: [], updated_at: iso(-3_600_000) },
+    // Untitled, with only a file in it: its row is named by its kind and the file.
+    "p-cv": {
+      ...base, id: "p-cv", meeting_type: "interview", status: "draft", updated_at: iso(-86_400_000),
+      items: [item({ id: "c1", section: "cv", kind: "file", name: "Sara Khan CV.pdf", mime: "application/pdf", pages: 2, library_file_id: "cv1" })],
+    },
     "p-new": { ...base, id: "p-new", meeting_type: "interview", status: "draft", items: [] },
   };
   const read = (id: string) => PREPS[id] ?? PREPS["p-new"];
-  const strip = (p: Record<string, unknown>) => ({ ...p, items: undefined, prep: undefined, limits: undefined });
-  // As the server lists them (AssistPrepController@index): every prep with no status, else only those in it.
-  commands.assist_preps_list = ({ status }) => Object.values(PREPS).filter((p) => status == null || p.status === status).map(strip);
+  // The list carries the bubbles without their words (AssistPrepController@index).
+  const strip = (p: Record<string, unknown>) => ({ ...p, items: ((p.items ?? []) as Record<string, unknown>[]).map((i) => ({ ...i, text: null })) });
+  // As the server lists them (AssistPrepController@index, 1.10.2): with no status what is coming up (armed, scheduled,
+  // and drafts with something in them; never a done prep or an empty draft), else only that status's.
+  const coming = (p: Record<string, unknown>) => p.status === "armed" || p.status === "scheduled"
+    || (p.status === "draft" && (String(p.title ?? "").trim() !== "" || ((p.items as unknown[] | undefined)?.length ?? 0) > 0));
+  commands.assist_preps_list = ({ status }) => Object.values(PREPS).filter((p) => (status == null ? coming(p) : p.status === status)).map(strip);
   commands.assist_prep_get = ({ prepId }) => read(String(prepId));
   commands.assist_prep_save = () => strip(PREPS["p-new"]);
   commands.assist_prep_set_fields = ({ prepId }) => read(String(prepId));
   commands.assist_prep_prepare = ({ prepId }) => ({ ...read(String(prepId)), prep: { ...(PREPS["p-client"].prep as object), status: "building", result: null } });
   commands.assist_schedule = ({ prepId }) => ({ ...strip(read(String(prepId))), status: "armed" });
+  commands.assist_prep_delete = ({ id }) => {
+    delete PREPS[String(id)];
+    return null;
+  };
   commands.assist_answer_language = () => null;
   commands.assist_library_list = () => [{ id: "cv1", kind: "cv", name: "Sara Khan CV.pdf", mime: "application/pdf", size_bytes: 182_000, pages: 2, language: "en", status: "ready", error: null, created_at: iso(-30 * 86_400_000) }];
   let ticking: number | null = null;
@@ -964,6 +994,13 @@ if (params.get("assistant") === "1") {
   // The core's own run numbers (assist_setup_check_start): 1, 2, …
   let setupRuns = 0;
   commands.assist_setup_check_start = () => ++setupRuns;
+  // A quick question's spoken answer: only its words come back (POST …/voice-words). "&voicewords=off": the server
+  // can't hear spoken words now (503 voice_not_set_up), so the question says to type.
+  commands.voice_note_words = () => {
+    if (ticking !== null) window.clearInterval(ticking);
+    if (params.get("voicewords") === "off") return Promise.reject({ code: "voice_not_set_up", status: 503, text: "Voice notes are not set up." });
+    return urdu ? "قیمت 1,20,000 روپے بتائی تھی۔" : "I said 120,000 rupees for phase two.";
+  };
   const tiers = free ? ["light"] : pro ? ["light", "standard"] : ["light", "standard", "best"];
   commands.entitlements_get = () => {
     const e = entitlementsHere();
@@ -1091,7 +1128,8 @@ async function render() {
     // V23-08: a practice on the card (card v2 with ca_card_v2 in uiflags, the card before it without): "Your turn ·
     // Question 2 of 8" with Next question at its end, the question, and its hint held back while the person is still
     // answering; "&answered=1": they have said their answer, so the hint shows; "&done=1": Practice done with Practice
-    // again and Close.
+    // again and Close; "&stopped=budget": stopped, this month's Practice time used up (Close only); "&stopped=parked":
+    // the server ended it, parked (Practice again and Close).
     // "&lang=ur": the main window keeps Urdu (the question is the relay's, in the prep's language).
     const urdu = params.get("lang") === "ur";
     if (urdu) localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
@@ -1119,6 +1157,8 @@ async function render() {
           { type: "turn", turn_id: "m-4", channel: "me", text: urdu ? "میری پچھلی کمپنی میں ادائیگیاں دو بار کٹ رہی تھیں…" : "At my last company, payments were charged twice…", final: params.get("answered") === "1" },
         ];
         if (params.get("done") === "1") messages.push({ type: "practice_done", asked: 8 }, { type: "ended", reason: "practice_done", message: null });
+        const stopped = params.get("stopped");
+        if (stopped) messages.push({ type: "ended", reason: stopped === "budget" ? "practice_budget" : "practice_parked", message: null });
         for (const m of messages) await emit("assist:message", m);
       })();
     }, 600);
@@ -1128,7 +1168,8 @@ async function render() {
     // V23-23: the practice card, for a relay that takes the beginner practice. "&state=levels": how they should ask;
     // "question": the question with Explain in Urdu and the hint's key words open (the script presses them);
     // "listening": listening with its time and the line that a pause is fine; "feedback": Good, Try, the pace and one
-    // English fix, the better answer open; "end": Practice done. The voice here ends at once (no sound in pictures).
+    // English fix, the better answer open; "end": Practice done; "stopped": stopped part-way, this month's Practice time
+    // used up (API 2.0.0-ax). The voice here ends at once (no sound in pictures).
     const urdu = params.get("lang") === "ur";
     if (urdu) localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
     localStorage.removeItem("echoledger-practice-level");
@@ -1177,6 +1218,11 @@ async function render() {
             q(2, bug), me("m-2", "Payments were charged twice…"), feedback(2, { good: urdu ? "آپ نے نتیجہ صاف بتایا۔" : "You said the result clearly.", fillers: 6, words: 70, english_fix: "x" }),
             q(3, "Why do you want to leave your current job?", true),
             { type: "practice_done", asked: 8 }, { type: "ended", reason: "practice_done", message: null });
+        }
+        if (state === "stopped") {
+          messages.push(
+            q(1, "Tell me about yourself.", true), me("m-1", "I'm Ayesha…"), feedback(1, { good: urdu ? "پُرسکون اور گرمجوش شروعات۔" : "A calm, warm start.", fillers: 3, words: 90 }),
+            q(2, bug), { type: "ended", reason: "practice_budget", message: null });
         }
         for (const m of messages) await emit("assist:message", m);
       })();

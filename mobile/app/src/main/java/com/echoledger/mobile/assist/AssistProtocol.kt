@@ -1,12 +1,15 @@
 package com.echoledger.mobile.assist
 
 import com.echoledger.mobile.ui.v2.assist.AssistMessage
+import com.echoledger.mobile.ui.v2.assist.CodeBlock
 import com.echoledger.mobile.ui.v2.assist.EndStatus
 import com.echoledger.mobile.ui.v2.assist.FirstWords
 import com.echoledger.mobile.ui.v2.assist.HintLevel
 import com.echoledger.mobile.ui.v2.assist.LiveMode
 import com.echoledger.mobile.ui.v2.assist.MeetingType
 import com.echoledger.mobile.ui.v2.assist.ModeReason
+import com.echoledger.mobile.ui.v2.assist.PlanItem
+import com.echoledger.mobile.ui.v2.assist.ScreenAnswer
 import com.echoledger.mobile.ui.v2.assist.SendKind
 import com.echoledger.mobile.ui.v2.assist.SuggestionKind
 import com.echoledger.mobile.ui.v2.assist.ThinkingInfo
@@ -15,6 +18,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
@@ -48,6 +52,29 @@ sealed class ClientMessage(val type: String) {
 
     data object PracticeNext : ClientMessage("practice_next")
 
+    /**
+     * Screen help (V23-28, PROTOCOL.md `screen_help`): the question (none: the other side's latest line) and one picture
+     * of the phone's screen, taken on a press ([picture]; none: a question alone). `trigger` is always `tap`: one picture
+     * per press, never in the background. [sentSeq] is the `seq` it went with on the relay, so an `error` about it
+     * (`in_reply_to`) is told apart from the card's.
+     */
+    class ScreenHelp(val question: String, val picture: com.echoledger.mobile.assist.ScreenHelp.Encoded?, val deeper: Boolean = false) :
+        ClientMessage("screen_help") {
+        @Volatile var sentSeq: Int? = null
+    }
+
+    /**
+     * The person finished answering ("I'm done", or a pause after they spoke): gentle feedback on their answer comes back
+     * as `practice_feedback` (pack 2.1). Only to a relay whose `ready.features` lists `prep` and `practice_feedback`.
+     */
+    data class PracticeAnswered(val questionId: String?) : ClientMessage("practice_answered")
+
+    /** The same question again (`practice_question` with its next `attempt`, no model call). Same relays only. */
+    data object PracticeRetry : ClientMessage("practice_retry")
+
+    /** The person answered in Urdu or Roman Urdu: it comes back in simple English (`practice_english`). Same relays only. */
+    data class PracticeInEnglish(val questionId: String) : ClientMessage("practice_in_english")
+
     /** The JSON text with this connection's [seq]. */
     fun frame(seq: Int): String = json(seq)
 
@@ -74,7 +101,31 @@ sealed class ClientMessage(val type: String) {
 
             is TokenRefresh -> put("token", token)
 
-            PracticeNext -> Unit
+            PracticeNext, PracticeRetry -> Unit
+
+            is PracticeAnswered -> questionId?.let { put("question_id", it) }
+
+            is PracticeInEnglish -> put("question_id", questionId)
+
+            is ScreenHelp -> {
+                if (question.isNotBlank()) put("question", question.take(com.echoledger.mobile.assist.ScreenHelp.MAX_QUESTION))
+                put("intent", "auto")
+                put("trigger", "tap")
+                put("deeper", deeper)
+                picture?.let { f ->
+                    put(
+                        "frame",
+                        buildJsonObject {
+                            put("media_type", "image/jpeg")
+                            put("data", f.data)
+                            put("width", f.width)
+                            put("height", f.height)
+                            put("source", com.echoledger.mobile.assist.ScreenHelp.SOURCE)
+                            put("screen_of", "me")
+                        }
+                    )
+                }
+            }
         }
     }.toString()
 
@@ -138,6 +189,56 @@ sealed interface RelayEvent {
 
     /** Any message the card shows. */
     data class Card(val message: AssistMessage) : RelayEvent
+
+    /** A practice session's own message (V23-24): the practice screen reads [event]; [card] is what a card shows of it. */
+    data class Practice(val event: PracticeEvent, val card: AssistMessage? = null) : RelayEvent
+}
+
+/** What the relay says in a practice session (docs/API_ASSIST.md, PROTOCOL.md "practice_question" and after). */
+sealed interface PracticeEvent {
+    /**
+     * The next question ([prepared]: one of the person's prepared questions, which gets no hint; [followUp]: a follow-up
+     * on their last answer; [attempt] 2 or more after `practice_retry`). [turnId] is its `other` turn in the transcript.
+     */
+    data class Question(
+        val questionId: String,
+        val turnId: String,
+        val index: Int,
+        val total: Int,
+        val text: String,
+        val prepared: Boolean = false,
+        val followUp: Boolean = false,
+        val attempt: Int = 1
+    ) : PracticeEvent {
+        override fun toString(): String = "Question($questionId, $index of $total, attempt $attempt)"
+    }
+
+    /**
+     * Gentle feedback on an answer, never a score: [good] and [tip] in the person's language; [betterAnswer] and
+     * [englishFix] in English; [words], [wpm] and [fillers] counted by the relay; [preparedAnswer] for a prepared question.
+     */
+    data class Feedback(
+        val questionId: String,
+        val attempt: Int,
+        val good: String?,
+        val tip: String?,
+        val betterAnswer: String?,
+        val englishFix: String?,
+        val words: Int?,
+        val wpm: Int?,
+        val fillers: Int?,
+        val preparedAnswer: String?
+    ) : PracticeEvent {
+        override fun toString(): String = "Feedback($questionId, attempt $attempt)"
+    }
+
+    /** An answer given in Urdu or Roman Urdu, as simple first-person English. */
+    data class English(val questionId: String, val text: String) : PracticeEvent {
+        override fun toString(): String = "English($questionId)"
+    }
+
+    /** Every question was asked. */
+    data class Done(val asked: Int) : PracticeEvent
 }
 
 /** Reads the relay's messages (an unknown `type` or bad JSON is null: the relay may add messages). */
@@ -173,18 +274,30 @@ object RelayDecoder {
                 inReplyTo = o.int("in_reply_to")
             )
 
-            "suggestion_start" -> RelayEvent.Card(
-                AssistMessage.SuggestionStart(
-                    suggestionId = o.str("suggestion_id").orEmpty(),
-                    turnId = o.str("turn_id"),
-                    kind = kind(o.str("kind")),
-                    speculative = o.bool("speculative") ?: false,
-                    replaces = o.str("replaces"),
-                    mode = LiveMode.from(o.str("mode")),
-                    draft = o.bool("draft") ?: false,
-                    receivedAtMs = receivedAtMs
+            // A screen answer starts (V23-28): it never takes the card's place.
+            "suggestion_start" -> if (o.str("kind") == "screen_help") {
+                RelayEvent.Card(AssistMessage.ScreenStart(o.str("suggestion_id").orEmpty()))
+            } else {
+                RelayEvent.Card(
+                    AssistMessage.SuggestionStart(
+                        suggestionId = o.str("suggestion_id").orEmpty(),
+                        turnId = o.str("turn_id"),
+                        kind = kind(o.str("kind")),
+                        speculative = o.bool("speculative") ?: false,
+                        replaces = o.str("replaces"),
+                        mode = LiveMode.from(o.str("mode")),
+                        draft = o.bool("draft") ?: false,
+                        receivedAtMs = receivedAtMs
+                    )
                 )
+            }
+
+            // Screen help's spoken part as it is written, then the whole answer (V23-28).
+            "say_delta" -> RelayEvent.Card(
+                AssistMessage.SayDelta(o.str("suggestion_id").orEmpty(), o.str("text").orEmpty(), o.bool("reset") ?: false)
             )
+
+            "screen_answer" -> RelayEvent.Card(AssistMessage.ScreenAnswered(screenAnswer(o)))
 
             "token" -> RelayEvent.Card(AssistMessage.Token(o.str("suggestion_id").orEmpty(), o.str("text").orEmpty()))
 
@@ -196,17 +309,44 @@ object RelayDecoder {
                 AssistMessage.ModeChanged(LiveMode.from(o.str("to") ?: o.str("mode")), reason(o.str("reason")))
             )
 
-            "practice_question" -> RelayEvent.Card(
-                AssistMessage.PracticeQuestion(
-                    o.str("question_id").orEmpty(),
-                    o.str("turn_id").orEmpty(),
-                    o.int("index") ?: 0,
-                    o.int("total") ?: 0,
-                    o.str("text").orEmpty()
+            "practice_question" -> {
+                val question = PracticeEvent.Question(
+                    questionId = o.str("question_id").orEmpty(),
+                    turnId = o.str("turn_id").orEmpty(),
+                    index = o.int("index") ?: 0,
+                    total = o.int("total") ?: 0,
+                    text = o.str("text").orEmpty(),
+                    prepared = o.bool("prepared") ?: false,
+                    followUp = o.bool("follow_up") ?: false,
+                    attempt = o.int("attempt")?.takeIf { it > 0 } ?: 1
+                )
+                RelayEvent.Practice(
+                    question,
+                    AssistMessage.PracticeQuestion(question.questionId, question.turnId, question.index, question.total, question.text)
+                )
+            }
+
+            "practice_feedback" -> RelayEvent.Practice(
+                PracticeEvent.Feedback(
+                    questionId = o.str("question_id").orEmpty(),
+                    attempt = o.int("attempt")?.takeIf { it > 0 } ?: 1,
+                    good = o.str("good")?.trim()?.ifEmpty { null },
+                    tip = o.str("tip")?.trim()?.ifEmpty { null },
+                    betterAnswer = o.str("better_answer")?.trim()?.ifEmpty { null },
+                    englishFix = o.str("english_fix")?.trim()?.ifEmpty { null },
+                    words = o.int("words")?.takeIf { it >= 0 },
+                    wpm = o.int("wpm")?.takeIf { it >= 0 },
+                    fillers = o.int("fillers")?.takeIf { it >= 0 },
+                    preparedAnswer = o.str("prepared_answer")?.trim()?.ifEmpty { null }
                 )
             )
 
-            "practice_done" -> RelayEvent.Card(AssistMessage.PracticeDone(o.int("asked") ?: 0))
+            "practice_english" -> RelayEvent.Practice(PracticeEvent.English(o.str("question_id").orEmpty(), o.str("text").orEmpty().trim()))
+
+            "practice_done" -> {
+                val asked = o.int("asked") ?: 0
+                RelayEvent.Practice(PracticeEvent.Done(asked), AssistMessage.PracticeDone(asked))
+            }
 
             // V23-21: codes only; the card holds the words (HintCodes). Without a code there is nothing to say.
             "upgrade_hint" -> o.str("code")?.takeIf { it.isNotEmpty() }?.let {
@@ -224,6 +364,36 @@ object RelayDecoder {
             else -> null
         }
     }
+
+    /** A `screen_answer` as the card keeps it: at most six code blocks; an unknown intent reads as `explain`. */
+    private fun screenAnswer(o: JsonObject): ScreenAnswer {
+        val estimate = o.obj("estimate")?.let { e -> e.int("min_minutes")?.let { min -> e.int("max_minutes")?.let { min to it } } }
+        return ScreenAnswer(
+            suggestionId = o.str("suggestion_id").orEmpty(),
+            intent = o.str("intent")?.takeIf { it in setOf("explain", "change", "write") } ?: "explain",
+            say = o.str("say").orEmpty(),
+            where = o.str("where")?.takeIf { it.isNotBlank() },
+            plan = o.objects("plan").mapNotNull { p ->
+                p.str("file")?.takeIf { it.isNotBlank() }?.let { PlanItem(it, p.str("change").orEmpty()) }
+            },
+            code = o.objects("code").mapNotNull { c ->
+                c.str("code")?.takeIf {
+                    it.isNotBlank()
+                }?.let { CodeBlock(c.str("language").orEmpty(), it, c.str("file_hint"), c.str("note")) }
+            }.take(MAX_CODE_BLOCKS),
+            openNext = o.str("open_next")?.takeIf { it.isNotBlank() },
+            scrollDown = o.bool("scroll_down") ?: false,
+            estimate = estimate,
+            truncated = o.bool("truncated") ?: false,
+            looksLeft = o.int("looks_left")
+        )
+    }
+
+    private fun JsonObject.objects(key: String): List<JsonObject> =
+        runCatching { this[key]?.jsonArray?.mapNotNull { it as? JsonObject } }.getOrNull().orEmpty()
+
+    /** A screen answer's code blocks: one per file, at most this many. */
+    const val MAX_CODE_BLOCKS = 6
 
     private fun kind(wire: String?): SuggestionKind = when (wire) {
         "help_now" -> SuggestionKind.HelpNow
@@ -290,15 +460,32 @@ data class AssistChoice(val hintLevel: HintLevel? = null, val thinking: Thinking
 
 /**
  * The phone's side of `context_update.settings` (docs/API_ASSIST.md 1.9.0-s), as the person chose it: the style, the
- * thinking level and whether automatic suggestions are paused. The phone never picks a mode on the card, so `mode` and
- * `language_help` stay as the session started.
+ * thinking level and whether automatic suggestions are paused. The phone never picks a mode on the card; a prep's own
+ * [mode] and [languageHelp] (V23-24), the answer language chosen under Get ready's boxes, and practice's level and
+ * language go with every send, because `settings` replaces what the relay had.
  */
 data class AssistSettings(
     val hintLevel: HintLevel,
     val thinking: ThinkingLevel,
     val paused: Boolean,
     /** Ask for key words marked `⟦ ⟧` (card v2 tints them): only to a relay whose `ready.key_words` says it marks them. */
-    val keyWords: Boolean = false
+    val keyWords: Boolean = false,
+    /** `fast` | `balanced` | `deep` | `max`: the prep's or the tier's; null leaves the relay's default. */
+    val mode: String? = null,
+    /** `off` | `urdu` | `roman_urdu` | `arabic`: the prep's. */
+    val languageHelp: String? = null,
+    /** `english` | `roman_urdu` | `urdu` | `arabic` (1.9.0-t): only to a relay that takes the answer controls. */
+    val answerLanguage: String? = null,
+    /** Practice's `gentle` | `real` | `tough` (1.9.0-t): only to a relay that takes the answer controls. */
+    val practiceLevel: String? = null,
+    /** `en` | `ur`: the language of practice feedback's own words (1.9.0-t), with the same relays. */
+    val uiLanguage: String? = null,
+    /**
+     * The card shows the relay's `upgrade_hint` as its one line (card v2): said in every settings frame as
+     * `app_features: ["upgrade_hint"]` (1.10.1), so a Go deeper the plan doesn't give starts nothing, and a relay that
+     * restarted hears it again with the whole context. An older relay ignores it.
+     */
+    val upgradeHint: Boolean = false
 ) {
     /**
      * The message for a relay: to one without the answer controls ([controls] false: its `ready` had no `thinking`),
@@ -310,15 +497,26 @@ data class AssistSettings(
                 "settings",
                 buildJsonObject {
                     put("hint_level", hintLevel.forRelay(controls).wire)
+                    mode?.let { put("mode", it) }
+                    languageHelp?.let { put("language_help", it) }
                     put("assist", if (paused) "paused" else "on")
                     if (controls) put("thinking", thinking.wire)
                     if (keyWords) put("key_words", "marked")
+                    if (upgradeHint) put("app_features", buildJsonArray { add(JsonPrimitive(UPGRADE_HINT)) })
+                    if (controls) {
+                        answerLanguage?.let { put("answer_language", it) }
+                        practiceLevel?.let { put("practice_level", it) }
+                        uiLanguage?.let { put("ui_language", it) }
+                    }
                 }
             )
         }
     )
 
     companion object {
+        /** The app feature that says the card shows `upgrade_hint` itself (`settings.app_features`, 1.10.1). */
+        const val UPGRADE_HINT = "upgrade_hint"
+
         /**
          * A session's first settings: the prep's own style, else (Start now, or a prep without one) the one last chosen
          * on the card, else Natural (D3, V23-10). A thinking level kept from the card before is ignored: live answers

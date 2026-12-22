@@ -1,6 +1,6 @@
 //! Live Assist preps, turns and suggestion actions against the server (docs/API_ASSIST.md 1.9.0-g "Preps" and
 //! "Sessions"), with fixtures written from the contract while the server side is built: the card's shapes, the
-//! requests' paths and bodies, and the batches of final turns.
+//! requests' paths and bodies, and the batches of final turns; and Get ready's spoken words for a field (1.10.2).
 
 mod common;
 
@@ -146,4 +146,52 @@ fn a_prep_answer_that_is_not_a_prep_is_refused_in_plain_words() {
     assert_eq!(Prep::from_answer(json!("nope")).unwrap_err().to_string(), "The server sent a prep this app can't read.");
     assert_eq!(Prep::from_answer(json!({"id": "p1"})).unwrap().meeting_type, "general", "a bare object works too");
     assert!(Prep::list_from_answer(json!([{"id": "p1"}])).len() == 1, "a bare list works too");
+}
+
+#[test]
+fn a_prep_brings_its_last_change_and_the_voice_notes_it_took_in() {
+    let listed = Prep::list_from_answer(json!({"data": [
+        {"id": "p1", "updated_at": "2026-12-03T09:00:00+00:00", "voice_notes_added": 2},
+        {"id": "p2", "updated_at": null, "voice_notes_added": "two"}
+    ]}));
+    assert_eq!(listed[0].updated_at.as_deref(), Some("2026-12-03T09:00:00+00:00"));
+    assert_eq!(listed[0].voice_notes_added, Some(2), "a removed voice note still counts");
+    assert_eq!((listed[1].updated_at.as_deref(), listed[1].voice_notes_added), (None, None), "what can't be read is left out, the prep isn't");
+    let sent = serde_json::to_value(&listed[0]).unwrap();
+    assert_eq!((&sent["updated_at"], &sent["voice_notes_added"]), (&json!("2026-12-03T09:00:00+00:00"), &json!(2)), "the window gets them");
+}
+
+#[tokio::test]
+async fn spoken_words_come_back_for_a_field_and_nothing_names_a_box() {
+    let words = format!("/api/assist/preps/{PREP}/voice-words");
+    let server = MockServer::start(Router::new().fixed("POST", &words, Reply::json(200, json!({"text": "  In two weeks.\n"}))));
+    let api = client(&server);
+    let audio = b"RIFF\x24\x00\x00\x00WAVEfmt ".to_vec();
+    assert_eq!(api.assist_prep_voice_words(PREP, audio).await.unwrap(), "In two weeks.", "the words, trimmed");
+    let sent = &server.requests_to("POST", &words)[0];
+    let kind = sent.header("content-type").unwrap();
+    assert!(kind.starts_with("multipart/form-data; boundary=echoledger-"), "{kind}");
+    let body = String::from_utf8_lossy(&sent.body);
+    assert!(body.contains("name=\"audio\"; filename=\"voice-note.wav\"") && body.contains("RIFF"), "the audio, as a voice note's");
+    assert!(!body.contains("name=\"section\""), "a field's words go into no box");
+    assert_eq!(server.requests().len(), 1, "nothing else is asked: no bubble to read or delete");
+
+    // Nothing heard: no words, not a refusal.
+    let quiet = MockServer::start(Router::new().fixed("POST", &words, Reply::json(200, json!({"text": ""}))));
+    assert_eq!(client(&quiet).assist_prep_voice_words(PREP, b"RIFF".to_vec()).await.unwrap(), "");
+    let odd = MockServer::start(Router::new().fixed("POST", &words, Reply::json(200, json!({"words": "hi"}))));
+    assert_eq!(client(&odd).assist_prep_voice_words(PREP, b"RIFF".to_vec()).await.unwrap(), "", "an answer without its text says nothing was heard");
+}
+
+#[tokio::test]
+async fn spoken_words_are_refused_with_a_voice_note_s_codes() {
+    let words = format!("/api/assist/preps/{PREP}/voice-words");
+    let off = MockServer::start(Router::new().fixed("POST", &words, Reply::json(503, json!({"code": "voice_not_set_up", "message": "Voice notes are not set up."}))));
+    let refused = client(&off).assist_prep_voice_words(PREP, b"RIFF".to_vec()).await.unwrap_err();
+    assert_eq!(refused.code(), Some("voice_not_set_up"), "the window hides its microphone on this code");
+    let month = MockServer::start(Router::new().fixed("POST", &words, Reply::json(403, json!({"code": "limit_reached", "limit": "voice_notes_month", "value": 100}))));
+    let refused = client(&month).assist_prep_voice_words(PREP, b"RIFF".to_vec()).await.unwrap_err();
+    assert_eq!(refused.code(), Some("limit_reached"));
+    let detail = serde_json::to_value(&refused).unwrap();
+    assert_eq!((&detail["limit"], &detail["value"], &detail["status"]), (&json!("voice_notes_month"), &json!(100), &json!(403)), "the limit is named, for the plan's words");
 }

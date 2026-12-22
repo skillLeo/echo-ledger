@@ -35,6 +35,26 @@ return [
 
     'max_recording_bytes' => (int) env('ECHOLEDGER_MAX_RECORDING_BYTES', 2 * 1024 * 1024 * 1024),
 
+    // CA-A9, launch day: AssemblyAI starts only so many new live sessions a minute (Admin › Settings › AssemblyAI, 5 on
+    // its Free plan). A start past them, from an app that speaks Soniox's stream (`protocols: ["soniox_rt"]`, or
+    // `fallback: "soniox"` after AssemblyAI refused it as busy), streams from Soniox instead, with its key, in one of
+    // these languages (Auto included) on this real-time model (App\Stt\SonioxFallback). Off, no Soniox key or another
+    // language: the start waits its turn (429 streaming_busy), as it does for every older app.
+    'stt_fallback' => [
+        'enabled' => (bool) env('ECHOLEDGER_STT_FALLBACK', true),
+        'soniox_model' => env('ECHOLEDGER_SONIOX_REALTIME_MODEL', 'stt-rt-v5'),
+        'soniox_languages' => ['en', 'ur', 'ar', 'fr', 'de', 'es', 'it', 'pt', 'nl', 'tr', 'ru'],
+        // New Soniox sessions a minute (one per channel; a start of captions is two) per device, person, workspace and
+        // for the whole site (App\Services\Usage\FallbackStarts), never below 2; past one, the start waits for the next
+        // minute.
+        'limits' => [
+            'device' => (int) env('ECHOLEDGER_STT_FALLBACK_DEVICE_PER_MINUTE', 4),
+            'user' => (int) env('ECHOLEDGER_STT_FALLBACK_USER_PER_MINUTE', 6),
+            'workspace' => (int) env('ECHOLEDGER_STT_FALLBACK_WORKSPACE_PER_MINUTE', 30),
+            'site' => (int) env('ECHOLEDGER_STT_FALLBACK_SITE_PER_MINUTE', 120),
+        ],
+    ],
+
     // STO-E: the same person's second upload of the very same file reads the stored copy instead of storing it again.
     // false: every upload stores its own file (what was shared stays shared; `php artisan recordings:unshare` undoes
     // that, and must run before rolling the code back past STO-E).
@@ -150,6 +170,21 @@ return [
         'heartbeat_url' => env('HEALTHCHECK_PING_URL'),
         // The counts live in the file cache, which works while the database does not.
         'cache_store' => env('ERROR_ALERT_CACHE_STORE', 'file'),
+    ],
+
+    // The deploy preflight, `php artisan echoledger:preflight` (docs/ADMIN_GUIDE.md "Before turning on flags").
+    'preflight' => [
+        // The relay's prompt pack folder (services/assist-relay/DEPLOY.md): its own environment file (no secret in it)
+        // when it is on this host, else RELAY_PACK_DIR here. Unset, the relay uses the pack it carries.
+        'relay_pack_dir' => env('RELAY_PACK_DIR'),
+        'relay_env_file' => env('RELAY_ENV_FILE', '/etc/assist-relay/relay.env'),
+        // Where cron looks for a bare command name: qpdf must be there unless ASSIST_QPDF_BINARY is its full path.
+        'cron_path' => '/usr/bin:/bin',
+        // New AssemblyAI live sessions a minute the server must have stored (Admin › Settings): the account's plan.
+        'assemblyai_starts_per_minute' => (int) env('PREFLIGHT_ASSEMBLYAI_STARTS', 5),
+        // The packages whose installed version must be composer.lock's.
+        'locked_packages' => ['mpdf/mpdf', 'filament/filament'],
+        'composer_lock' => env('PREFLIGHT_COMPOSER_LOCK'),
     ],
 
     // Since QA-H01 (docs/ADMIN_GUIDE.md "Backups"): the nightly `echoledger:backup` (App\Services\Backup\Backups).

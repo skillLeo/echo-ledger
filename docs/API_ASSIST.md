@@ -1,4 +1,72 @@
-# Live Assist contract — revision 1.10.1 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22)
+# Live Assist contract — revision 1.10.7 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22; 1.10.6 2026-12-22; 1.10.7 2026-12-22)
+
+1.10.7 (CA-A10 in Admin › Plans; built on 1.10.6): each plan's **Standard model** and **Best model** are switches in
+Admin › Plans (default: the plan's live modes, as before), and the token's `tiers` and its Go deeper `models` follow
+them; the live modes (`modes`, `plan`) don't. The Light line is a setting too (Admin › Plans › Light line, 50 to 100%;
+default `assist.light_from`, 0.9), and so `budget.light_at_cents`. No message changes.
+
+1.10.6 (names only where they can be taken back; built on 1.10.5): a running Call Assistant session's prep names and
+terms go only into captions tokens on AssemblyAI (`POST /api/stt/token` for the recording beside it), whose open stream
+takes them back with `captions.assemblyai.restore` when the session ends. An ElevenLabs captions token (its terms are
+in the stream's address) and a Soniox one that takes over from a busy AssemblyAI (its terms are in its first message)
+carry the project's and the server's key terms only, as plain captions do: neither stream can take them back while the
+recording goes on. `captions` gains no field, but `captions.assemblyai` is now there for every live session beside a
+recording, whatever engine the recording's stored language picks: each device's stream follows the language it
+streams in now (the chip), so a stream moved to an AssemblyAI language mid-call takes `update`, and `restore` at the
+end. The apps still send the messages only to streams that run on AssemblyAI. The session's own `stt` block (its own
+stream, which ends with the session) keeps the prep's terms.
+
+1.10.5 (V23-33, Show on my phone: the phone's own token audience, and the server's part; built on 1.10.4): a companion
+token carries `aud` "assist-relay-companion" with `role: "companion"`; the session's own token keeps `aud`
+"assist-relay" and no `role`. The relay accepts the companion audience only with that role, and the role only with that
+audience (else 401 `token_invalid`), so 1.10.4's phone token (`aud` "assist-relay" with the role) never joins. A relay
+before 1.10.5 (1.10.4 included) checks `aud` "assist-relay" alone and refuses every phone token at auth, so after a
+relay rollback no phone token can run a session as the desktop's, with no wait for tokens to run out. The server mints
+the phone's tokens with the new `aud`; the desktop's token, the phone's messages and everything else are unchanged.
+`/healthz` names its contract and features: `{"status": "ok", "version": "…", "contract": "1.10.5", "features":
+["companion"]}`. The server's part: `POST /api/assist/companion` (see "Sessions") mints the phone's companion token for
+the person's own running session, only while the interface flag `ca_phone_view` is on for the person (off by default;
+docs/API.md 2.0.0-bb) and only when the relay's `/healthz` lists `companion` (and, when it names a `contract`, 1.10.5
+or later; an older relay lists neither), else `409 companion_not_offered`. Minting reads the session and writes
+nothing: no `claimed_cents`, no refresh time, no usage row. Refreshing a phone token is the same call, so turning the
+flag off stops refreshes too. A phone refused `401 token_invalid` on a fresh token backs off instead of looping and
+shows its view as unavailable. Additions only.
+
+1.10.4 (V23-33, Show on my phone, the relay part; built on 1.10.3): the person's signed-in phone follows their running
+session read-only, as a calm second screen with larger text. The desktop offers it with `companion_offer` (relay
+`ready.features` lists `companion`) and hears `companion` when the phone joins or leaves. The phone connects to the
+same relay address with a companion token: the relay token's claims for the session, the same user and workspace,
+and `role: "companion"` (since 1.10.5 with its own `aud`; see "Relay token"). It gets `companion_ready`, then the card's answers, chips' results and
+hints at the same moment as the desktop, and `companion_end` when the session ends or the desktop stops it. It may
+press Help me now and the chips while the desktop allows it (`allow_companion_actions`, on by default), never send
+audio, context or screen pictures; one phone at a time; no model cost and no usage of its own. Details:
+services/assist-relay/PROTOCOL.md "The phone's view". The server mints the companion token (a server item of its
+own); the phone and desktop builds follow. Additions only: a relay token without `role` and an app that never sends
+`companion_offer` see no change.
+
+1.10.3 (CA-A9, speech-to-text capacity on launch day; built on 1.10.2): the recording's captions a Call Assistant
+session listens to, and a practice's speech, come from `POST /api/stt/token` (docs/API.md 2.0.0-ba). Past AssemblyAI's
+new live sessions a minute (5 on its Free plan) an app that sends `protocols: ["soniox_rt"]` gets a Soniox grant in the
+same shape (`provider: "soniox"`, `protocol: "soniox_rt"`) instead of waiting, and `fallback: "soniox"` after AssemblyAI
+refused its stream as busy (close 1008); an older app waits its turn (`429 streaming_busy`, `Retry-After`,
+`retry_after_ms`). The card says "Starting…" while it waits and never "Failed". The hint counts only within 2 minutes
+of that device's own AssemblyAI start, once; a Soniox key goes only to a device held back or refused in the last minute,
+opens its stream within 60 seconds, and Soniox has its own starts a minute per device, person, workspace and site, past
+which the start waits too. A Soniox captions stream takes no `captions.assemblyai` update (it is for AssemblyAI streams
+only); its key terms come with its grant. The session's own `stt` block was Soniox already and is unchanged. Additions
+only.
+
+1.10.2 (Get ready, built on 1.10.1): the microphone that puts spoken words into a field (a box of the composer, or
+the answer to one of Get ready's quick questions). `POST /api/assist/preps/{id}/voice-words` multipart `{audio}` →
+`200 {"text"}`: heard as a voice note is, with its refusals and one of the person's `voice_notes_month`, but nothing is
+added to the prep (no bubble, none of its `voice_notes`, no `stale` preparation) and nothing is kept. Voice notes
+(`…/items/voice`) are unaffected. The apps show this microphone only when the prep's `limits.voice_words` is `true`:
+the server can hear it now, with ffmpeg and an engine set up (also in `GET /api/me/entitlements` as
+`limits.prep.voice_words`, beside `call_assistant.server_features: ["prep_voice_words"]`). A prep also sends
+`voice_notes_added`. `GET /api/assist/preps` with no `status` lists only what is coming up and has something in it,
+armed first, then scheduled soonest first, then drafts last changed first, then scheduled meetings that are over, the
+latest first; empty drafts are never listed, so they never push a prep out of the 200. See "Get ready". Additions
+only, but for the list's rows and order.
 
 1.10.1 (V23-21, the plan rules on the relay; built on 1.10.0): the relay token gains `budget.light_at_cents`, the
 month's Light line (see "Relay token"). Past it the relay runs the card's Go deeper and screen help's on Light, quietly,
@@ -7,36 +75,46 @@ and sends `notice budget_light` once; a session that starts past the line gets i
 (`tier_locked`); an app that declares `context_update.settings.app_features: ["upgrade_hint"]` then starts nothing, an
 older app still gets its Light answer. Screen help's Go deeper on Free: `upgrade_hint`, then `error tier_locked`. HTTP
 mode switches at the same point (1.10.0) and has no Light answer for older apps. `ready.rewrites` lists `deeper` only
-when the plan has Go deeper and the session isn't Practice. Deploy the relay before the apps that declare
-`upgrade_hint`. Additions only.
+when the plan has Go deeper and the session isn't Practice, on the relay and in HTTP mode's `http.ready` alike. Deploy
+the relay before the apps that declare `upgrade_hint`. Additions, and two changes: on Free, screen help's Go deeper
+gives `upgrade_hint` and `error tier_locked` in place of `error screen_help_unavailable`; on Free and in Practice,
+`deeper` leaves `ready.rewrites`.
 
 1.10.0: routes, not modes (the relay since V23-06, HTTP mode and the server's route catalog since V23-07). Every live
 answer and rewrite runs on the answer route (Claude Haiku 5.5, `openai/gpt-oss-120b` its fallback) whatever the mode,
 streamed, with the whole transcript; a refusal after words were shown is replaced by the fallback's answer as before.
-The mode still sets the budget ladder and caps Go deeper's tier. `GET /api/internal/assist/providers` adds `routes`
-(each route's model per tier, its fallback, pinned options, `hold_until_complete`, caps and Go deeper's first-token
-timeout and beta): the relay takes them in place of its own, so a route changes without an app update; the relay
-token's `models` are those of the plan's tiers. New messages, the same on the relay and in HTTP mode:
+The mode still sets the budget ladder and caps Go deeper's tier. `GET /api/internal/assist/providers` adds `routes`:
+`answer`, `deeper_standard` and `deeper_best` (each its `model`, `fallback`, null for Go deeper, pinned scalar
+`options`, `max_output_tokens`, `first_token_timeout_ms`, `stream` and `thinking_tokens`) and the timing
+(`hedge_after_ms`, `deeper_gap_ms`, `idle_refresh_secs`, `deeper_refresh_secs`). The relay takes them in place of its
+own, so a route changes without an app update; the beta header of Go deeper's server-side fallback is the relay's own
+and fixed, never sent. The relay token's `models` are those of the plan's tiers. New messages, the same on the relay and in HTTP mode:
 - **`go_deeper`** (with an optional `turn_id`; the `deeper` rewrite names a `suggestion_id`): the card's answer made
   fuller on the plan's heavier model, **streamed** as a replacement (`kind: "deeper"`, `replaces` the card's answer):
   Standard (Claude Sonnet 5.5, plans with `balanced`) or Best (Claude Opus 5.5, plans with `deep`), chosen by
   `context_update.settings.deeper` (`light` | `standard` default | `best`), with adaptive thinking (never shown), the
   provider's server-side fallback for refusals and an hour-long cache. A plan with no Go deeper (Free) gets
   **`upgrade_hint`** `{"code": "tier_locked", "tier": "standard"}` and nothing starts (answers go on), for `go_deeper`
-  and the `deeper` rewrite alike. A plan without the tier asked for gets the one it has and `upgrade_hint`
-  `{"code": "tier_locked", "tier": "best"}`; a budget that stepped the mode down lowers the tier quietly, and past the
-  month's Light line (CA-A10: 90% of the live budget spent, `assist.light_from`; none on Free, in Practice or for the
-  super admin) Go deeper runs on Light quietly and counts nothing. The month's Go deeper units (Pro 30, Business 100,
+  and the `deeper` rewrite alike. Past the month's Light line (CA-A10: 90% of the live budget spent,
+  `assist.light_from`; none on Free, in Practice or for the super admin) Go deeper runs on Light quietly and counts
+  nothing, whatever tier was asked for: no `tier_locked` then. Otherwise a plan without the tier asked for gets the one
+  it has and `upgrade_hint` `{"code": "tier_locked", "tier": "best"}`, and a budget that stepped the mode down lowers
+  the tier quietly. The month's Go deeper units (Pro 30, Business 100,
   the plan's own in Admin › Plans; Standard 1, Best 2.5): Best steps to Standard when fewer than 2.5 are left, and
-  with fewer than the tier's, `upgrade_hint` `{"code": "deeper_used_up", "tier"}` and nothing starts. Heavier Go
-  deepers per session: Free 0, Pro 10, Business 20; past it, `deeper_used_up` too. One at a time and at least 5 s
-  from the last start, else `error rate_limited` (`retry: true`); while one is being written a rewrite (Shorter,
+  with fewer than the tier's, `upgrade_hint` `{"code": "deeper_used_up", "tier"}` and nothing starts. A Go deeper
+  holds its units from its start, taken in one step per person with its budget reservation, so two calls of the same
+  person never both take the last ones (`deeperLeft` and the relay token's `deeper_left` count them while it runs);
+  one that fails or is cancelled before its first words gives them back, and one whose request was killed keeps them
+  (the sweep settles its record as `lost`). Heavier
+  Go deepers per session: Free 0, Pro 10, Business 20; past it, `deeper_used_up` too. One at a time (held for as long
+  as its model may stay silent, renewed while it streams) and at least 5 s from the last start, else
+  `error rate_limited` (`retry: true`); while one is being written a rewrite (Shorter,
   Formal, …) answers `rate_limited` "One change at a time: try again in a moment." too, so nothing cuts it short; no
   finished answer: `error nothing_to_rewrite`; with no `suggestion_id` while a newer answer is still being written:
   `nothing_to_rewrite` with `retry: true`. An answer only offered as `better_ready` is never its target. A refusal with
   no fallback left ends it `superseded` and the card keeps the answer it replaces. Usage kind `deeper`,
   `route: "go_deeper"`, `deeper_units` 1 (Standard) or 2.5 (Best) once its first words were shown, whatever the
-  outcome (0 on Light); action `deepened` for a used one.
+  outcome (0 on Light, and 0 when none were shown); action `deepened` for a used one.
 - **`notice`** `{"code": "budget_light"}` (HTTP mode too): once while the deep jobs run on Light, past the month's
   Light line or because the budget stepped the mode down to Fast; past the line the mode asked for steps down to Fast
   (`mode_changed` reason `budget`). It may come again once the money is back.
@@ -49,12 +127,14 @@ token's `models` are those of the plan's tiers. New messages, the same on the re
   answer comes complete as `better_ready` for the draft, never in its place.
 - `ready.features` lists what a relay does beyond protocol 1 (`go_deeper`, `me_speaking`, `task_lines_v2`,
   `plan_limits`, `prep`, `prepared`, `opening`, `practice_feedback`); an app sends `go_deeper` and `me_speaking` only
-  where they are listed. HTTP mode's `http.ready` has `features` (all but `plan_limits`) and `rewrites` too.
+  where they are listed. HTTP mode's `http.ready` has `features` (all but `plan_limits`) and `rewrites` too, `deeper`
+  among them only on a plan with Go deeper's Standard or Best tier and never in Practice.
 - Costs: a cancelled answer is charged the input side the provider counted when the stream opened, plus the words so
   far as an estimate, and on Go deeper's heavier tiers the route's whole thinking room (never seen, so billed as used);
   with server-side fallback every attempt the provider opened is billed at its own model's price (one the catalog
   doesn't know, or a handoff that names none, at the dearest it knows), also when the answer is cut short after a
-  handoff or the last attempt refuses too, and a refusal on the way is kept as the usage record's `refusal` category.
+  handoff or the last attempt refuses too; counts with no attempts after a handoff are billed at the dearest of the
+  models that wrote, and a refusal on the way is kept as the usage record's `refusal` category.
   A mode is priced from its routes as the relay prices it: an answer on the answer route and a share of one on the
   mode's Go deeper model (the automatic upgrade's share only while it is on), and at worst an answer with its
   fallback and a Go deeper with its thinking room. A tech check's instant reply is kept for neither the report nor
@@ -228,7 +308,8 @@ lost to our own failures (`POST /api/internal/assist/uncharged`, at most 30 minu
 ### Tiers and counts per person (since 1.9.0-v, V23-15)
 
 Go deeper answers on a tier the plan gives: Light (the fast model) on every plan, Standard (Sonnet) with `balanced`,
-Best (Opus) with `deep`. The super admin has every tier and no counts (their usage is still recorded). The counts are a
+Best (Opus) with `deep`, unless Admin › Plans switches Standard or Best on or off for the plan (since 1.10.7; its live
+modes stay). The super admin has every tier and no counts (their usage is still recorded). The counts are a
 month's, per person (two people on one Business team each have their own), editable in Admin › Plans (empty: the
 default), and the 7-day Pro trial has its own (Admin › Plans › Trial) in place of Pro's while it runs, counted from
 its start. After it, the plan's month counts from the later of the 1st and the trial's end (or, for a plan bought
@@ -313,7 +394,17 @@ Errors added by Live Assist:
 | 409 | `session_active` | A second live session from the same person while one runs |
 
 ### Preps
-- `GET /api/assist/preps?status=` · `POST /api/assist/preps`
+- `GET /api/assist/preps?status=` · `POST /api/assist/preps`. The list (at most 200, never an item's text):
+  - Since 1.10.2, with no `status`, what is coming up: armed preps still waiting, scheduled ones, and drafts with
+    something in them (a bubble, a project file, a preparation or a field typed). Armed first, then scheduled ones
+    still to come, each soonest `scheduled_at` first (one with no time after those with one), then drafts with the
+    latest `updated_at` first, then scheduled ones whose meeting is over (more than 10 minutes, the wait of an armed
+    prep, past `scheduled_at`), the latest first: last week's meeting never sits on top. Done and cancelled preps and
+    empty drafts are left out.
+  - With a `status`, that status's preps: `draft` (never an empty one), `scheduled` and `armed` (one past its wait
+    is `cancelled`) in the same order; `done` and `cancelled` with the latest `scheduled_at`, then `created_at`, first.
+  - Before 1.10.2 the list had every prep, latest `scheduled_at` first, and the 200 were counted before a `status`
+    was applied.
 - `GET /api/assist/preps/{id}`
 - `PATCH /api/assist/preps/{id}`
 - `DELETE /api/assist/preps/{id}`
@@ -351,8 +442,13 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
             "notice": null, "corrections_used": 1, "corrections_left": 4, "result": {…}, "pack": "## Your preparation…"},
    "limits": {"files": 10, "pages": 30, "voice_notes": 10, "saved_cvs": 3, "voice_notes_month": 100, "corrections": 5, "file_mb": 20,
               "photo_mb": 10, "voice_seconds": 180, "item_chars": 20000, "tiers": ["light", "standard"],
-              "default_tier": "standard"}}
+              "default_tier": "standard", "voice_words": true},
+   "voice_notes_added": 2, "created_at": "…", "updated_at": "…"}
   ```
+  Since 1.10.2: `voice_notes_added` is how many of `limits.voice_notes` this prep has used (deleting a note gives none
+  back), `updated_at` when the prep or one of its bubbles last changed, and `limits.voice_words` whether the server
+  can put spoken words into a field now (below: ffmpeg and an engine that hears a clip are set up; absent from an
+  older server, which the apps read as `false`).
   Item `text`, `prep.result` and `prep.pack` are on the single read (and an item's own answers) only, never in lists.
   `section`: `job` | `cv` | `extra` (interview) | `client_asked` | `my_work` | `notes` (client or boss); `kind`: `text` |
   `file` | `voice` | `saved_cv` | `project`; item `status`: `ready` | `reading` (a PDF or photo waiting for the prep
@@ -362,8 +458,8 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   `prep.notice`: `prep_light_to_save` when Get ready ran on Light to save the month's budget. The apps poll `GET` every
   2 s while a bubble is `reading` or the prep is `building`.
 - At most one Get ready is built per person at a time and three files wait to be read (`429 prep_busy`, `limit`:
-  `queued_builds` or `queued_reads`); Get ready and corrections are limited to 12 a minute per person, file, voice and
-  saved-CV uploads to 30 (`429`). Every model call (each read, digest, build and correction) checks the month's prep
+  `queued_builds` or `queued_reads`); Get ready and corrections are limited to 12 a minute per person, file, voice,
+  voice-words and saved-CV uploads to 30 together (`429`). Every model call (each read, digest, build and correction) checks the month's prep
   budget just before it is made.
 - `POST /api/assist/preps/{id}/items` `{"section", "text"}` (at most 20,000 characters) → `201` item.
 - `POST /api/assist/preps/{id}/items/file` multipart `{section, file}` → `201` item. PDF, Word (.docx), text,
@@ -386,6 +482,17 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   atomically, after the note is decoded and just before the engine is asked; deleting a note or a prep gives none back.
   `422 voice_type_not_supported`, `422 voice_too_long`, `422 voice_unreadable`, `403 limit_reached` (`voice_notes`,
   `voice_notes_month`), `403 budget_exceeded` (the plan's minutes), `503 voice_not_set_up`.
+- `POST /api/assist/preps/{id}/voice-words` multipart `{audio}` (since 1.10.2, when `limits.voice_words` is `true`)
+  → `200 {"text": "…"}`: the microphone that puts spoken words into a field, for the person to read and change: a box
+  of the composer (then sent as a bubble, `POST …/items`) or the answer to one of Get ready's quick questions. Voice
+  notes (`…/items/voice`) are unaffected: they still add a bubble and take one of the prep's `voice_notes`. The audio is heard as a voice note's is (the same types, at most 3 minutes, the same engine) and
+  deleted when the request ends; the words are not kept, and nothing is added to the prep: no bubble, none of its
+  `voice_notes`, no change to `items_version`, `updated_at` or the preparation. It takes one of the person's
+  `voice_notes_month`, atomically, just before the engine is asked (nothing given back), and its minutes count as
+  transcription minutes (usage `voice_note`). `text` may be empty when nothing was heard. The same refusals as a voice
+  note: `422 voice_type_not_supported`, `422 voice_too_long`, `422 voice_unreadable`, `403 limit_reached`
+  (`voice_notes_month` only), `403 budget_exceeded` (the plan's minutes), `503 voice_not_set_up`, `429` (the uploads'
+  30 a minute); another person's or another workspace's prep, `404`.
 - `POST /api/assist/preps/{id}/items/saved` `{"section": "cv", "library_file_id"}` → `201` item: a copy of the saved CV's
   words (replacing the CV later never changes an old prep).
 - `PATCH /api/assist/preps/{id}/items/{item}` `{"text"}` (fix a transcript; the item becomes `edited`) | `{"section"}` |
@@ -419,6 +526,8 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
 - Retention: a prep, its bubbles, their originals and its preparation are deleted 180 days after its meeting (after its
   last change without one) unless `keep`; `DELETE /api/assist/preps/{id}` deletes the bubbles and originals at once.
 - The same `limits` are in `GET /api/me/entitlements` as `limits.prep`; the apps read them from there or the prep.
+  Since 1.10.2 the entitlements' `call_assistant.server_features` lists what this server's Get ready does beyond
+  1.9.0-t, whatever the plan: `prep_voice_words` (`…/voice-words`).
 
 ### Sessions
 - `POST /api/assist/sessions` — start (also "Start now" from a prep):
@@ -484,10 +593,15 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   ```
   Send `update` as a text frame on the recording's open AssemblyAI captions streams when the session starts, and
   `restore` when it ends (the project's and the server's terms and the server's own turn silence again); send them
-  only to streams that run on AssemblyAI. `assemblyai` follows the engine the recording's language picks (else the
-  server's default) and is `null` when that is another engine; the device's own stream follows its language, and a
-  captions token refreshed while the session runs (`POST /api/stt/token` with the recording's `session_id`) takes the
-  device's language as before and already carries the terms and the 128 ms.
+  only to streams that run on AssemblyAI (never to an ElevenLabs stream or a Soniox fallback stream). Since 1.10.6
+  `assemblyai` is there whatever engine the recording's stored language picks (it was `null` for another engine): the
+  device's own stream follows the language it streams in now, so one moved to an AssemblyAI language mid-call takes
+  `update`, and `restore` at the end. Its `min_turn_silence` is for the model of the recording's language (else the
+  server's default); a Fast English stream never ends a line before 320 ms whatever it is sent. A captions token
+  refreshed while the session runs (`POST /api/stt/token` with the recording's `session_id`) takes the device's
+  language as before; on AssemblyAI it already carries the terms and the 128 ms. Since 1.10.6 only an AssemblyAI token
+  carries the prep's terms: an ElevenLabs token, or a Soniox one in a busy AssemblyAI's place, carries the project's
+  and the server's terms only (neither stream can take them back).
 - Final turns: for the `other` channel the apps send the relay's `turn_id` as the turn's `client_ref`, so the report
   pairs each hint with its question; `me` turns use the app's own ref.
 - `POST /api/assist/sessions/{id}/token` → `200` with new `relay` and `stt` blocks, (since 1.9.0-w) `captions` and (since 1.9.0-r) `plan`, as at the
@@ -496,6 +610,25 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   apps refresh 2 minutes early and on a relay `error.code = "token_expired"`). In HTTP mode it answers `transport`,
   `"relay": null`, a fresh `http` block (its `ready` holds the mode as it is now) and `stt`; the app still refreshes
   every 13 minutes, which keeps the session on (a session not refreshed for 20 minutes is ended).
+- `POST /api/assist/companion` (since 1.10.5, V23-33) — `stt:token`, 30 a minute per person (all their devices
+  together), from the person's signed-in phone for Show on my phone. `{"session_id": "01JC…"}` (optional; without it,
+  the person's newest running session in the device's workspace) →
+  ```json
+  {"session_id": "01JC…",
+   "relay": {"url": "wss://relay.example/v1/assist", "token": "…", "expires_at": "…"}}
+  ```
+  The token is the phone's companion token (see "Relay token"): the session's `sid`, `sub` and `ws`, `aud`
+  `"assist-relay-companion"`, `role: "companion"`, at most 15 minutes, no modes, models or budget. Asking writes
+  nothing: the session's money, refresh time and usage stay as they are, so a phone never keeps a session running. The
+  phone asks again about 2 minutes before `expires_at` (and on `token_expired`) and sends the new token as
+  `token_refresh`. `Cache-Control: no-store`. `404` while `ca_phone_view` (or `live_assist`) is off for the person, for
+  minting and refreshing alike; `403 wrong_session` for a session that isn't the person's own in the device's
+  workspace (an unknown id answers the same); `409 session_not_live` when there's no running session, it ended, or its
+  app stopped refreshing; `409 companion_not_offered` for a session in HTTP mode or while the relay's `GET /healthz`
+  doesn't say it takes a phone's token (`companion` in `features` and, when it names a `contract`, 1.10.5 or later)
+  or failed its last check (the server asks it at most once a minute, one request at a time); `503
+  provider_not_configured` while the relay isn't set up; `429 rate_limited` with `Retry-After`; `422` for a malformed
+  `session_id`.
 - `POST /api/assist/sessions/{id}/turns` — final turns in batches (every 5 s or 10 turns):
   `{"turns": [{"client_ref": "…", "channel": "other", "start_ms": 81200, "end_ms": 86400, "text": "…",
   "language": "en", "is_question": true}]}` → `200 {"accepted": 3}`; a repeated `client_ref` is ignored.
@@ -547,9 +680,11 @@ Signed with HMAC-SHA256 over `timestamp + "\n" + method + "\n" + path + "\n" + b
 `X-Assist-Timestamp` (±60 s); the secret is generated in Admin → API Credentials (`assist_relay`) and given to the relay
 at deploy time. Never reachable with a device token.
 - `GET /api/internal/assist/providers` → models, mode → model map, prices, provider keys (memory only on the relay),
-  and since 1.10.0 `routes` (answer, rewrite, deeper, screen, screen_deeper: a model per tier, the fallback, pinned
-  options, `hold_until_complete`, caps, Go deeper's `thinking_tokens`, first-token timeout and beta), which the relay
-  takes in place of its own.
+  and since 1.10.0 `routes`, which the relay takes in place of its own: `answer`, `deeper_standard` and `deeper_best`,
+  each `{"model", "fallback", "options", "max_output_tokens", "first_token_timeout_ms", "stream", "thinking_tokens"}`
+  (`fallback` null for Go deeper, `options` the pinned scalar ones), and `hedge_after_ms`, `deeper_gap_ms`,
+  `idle_refresh_secs` and `deeper_refresh_secs`. Rewrites run on the answer route and screen help on the relay's own
+  lists (relay.toml); the beta header of server-side fallback is fixed in the relay, never sent.
 - `POST /api/internal/assist/usage` — per suggestion: session, model, tokens (input / cached / written / output),
   cost, latency stages; idempotent per `suggestion_id`. Since V23-31 also `route`, `error`, `refusal` (codes: lower
   case letters, digits, `_`, `-`, `.`; at most 24, 40 and 32 characters) and `deeper_units` (0 to 10), stored for the
@@ -574,9 +709,16 @@ Since CA-A10 `screen_looks_left`; since 1.9.0-v the plan claims (services/assist
 Go deeper units left, a number such as 28.5) and `grace_left_secs` (the month's grace left after the live minutes; 0
 once used, and always 0 in Practice: then the relay answers no more past the minutes and captions go on). The super
 admin's token has every tier and feature, a large `screen_looks_left`, and no `deeper_left` or `grace_left_secs`.
-Since 1.10.1 `budget.light_at_cents`: the month's Light line in US cents left (config/assist.php `light_from`, 0.9, of
-the live budget spent), at or below which the relay runs the deep jobs on Light and sends `budget_light`; HTTP mode
+Since 1.10.1 `budget.light_at_cents`: the month's Light line in US cents left (Admin › Plans › Light line since
+1.10.7, else config/assist.php `light_from`, 0.9, of the live budget spent), at or below which the relay runs the deep jobs on Light and sends `budget_light`; HTTP mode
 switches at the same point (1.10.0). None in Practice, on a plan with no tier above Light (Free), or for the super admin.
+Since 1.10.4 `role`: `"companion"` for the phone's view of a running session (below); absent for the session's own
+token; any other value is refused. A companion token carries the session's `sid`, `sub` and `ws`; the relay reads
+none of its plan or budget claims and never lets it run or take over the session. Since 1.10.5 its `aud` is
+"assist-relay-companion", always with `role: "companion"` (the relay refuses the one without the other); a relay
+before 1.10.5 refuses that audience at auth. The server mints it only with `POST /api/assist/companion`: its `modes`
+and `models` are `[]`, its `budget` is 0 and 0, and it has no `tiers`, `features`, `deeper_left`, `grace_left_secs`,
+`screen_looks_left` or `light_at_cents`.
 
 ## WebSocket (relay)
 
@@ -626,6 +768,9 @@ downgrade: `max → deep → balanced → fast → captions_only`, with `reason`
   or missing list means Live Assist can't connect yet), read before the first connection. A pin mismatch refuses the connection with a clear message; recording is
   unaffected.
 - Clients set `TCP_NODELAY` on the socket.
+- `GET https://<relay>/healthz` (no token, no session data): `200 {"status": "ok", "version": "…"}`; since 1.10.5 it
+  names its contract and features too, `"contract": "1.10.5"` and `"features": ["companion"]`. The server mints a
+  phone's token only for a relay whose `features` lists `companion`.
 
 ### Suggestions, fallbacks and upgrades (since 1.9.0-e, revised in 1.9.0-f)
 
@@ -693,8 +838,12 @@ downgrade: `max → deep → balanced → fast → captions_only`, with `reason`
   `{"action": "shown", "render_ms": 412, "e2e_ms": 1480}`: `render_ms` from the relay's `suggestion_start` to the first
   text on screen, `e2e_ms` (since V23-25 / V23-31) from the other side's last voiced sound to the first word painted;
   whole ms, 0 to 600,000, each optional. The desktop app (V23-25) adds `e2e_ms` when it knows it: from the other side's
-  last voiced moment (their audio above about -36 dBFS) to the first word painted, numbers only. It is left out when
-  either moment is unknown or the gap is over a minute; a server that does not read it ignores it (unknown fields are
+  last voiced moment (their audio above about -36 dBFS) to the first word painted, numbers only. It sends `e2e_ms` only
+  for automatic answers (`suggestion_start.kind` `answer`, which the relay starts on the other side's question,
+  including its fallback). It leaves it out for suggestions started by a press, whose timing would skew the speed
+  numbers: Help me now, Regenerate, the chips' rewrites (Shorter, More detail, Go deeper), screen looks, a Balanced
+  draft's `upgrade` and every answer in a practice. `render_ms` goes for all of them. It is also left out when either
+  moment is unknown or the gap is over a minute; a server that does not read it ignores it (unknown fields are
   dropped). The first ones sent stay, and `shown` never changes what the person did with the suggestion (before V23-31
   the server answered `shown` with 422).
 
@@ -702,6 +851,40 @@ Rules: a suggestion is never triggered from the `me` channel; a speculative star
 like a question (≥ 128 ms of silence) is cancelled and restarted if they keep talking within 700 ms; a balanced draft
 is replaced by its upgrade only if the person has not started speaking; captions never stop when the budget runs out.
 The relay's own draft of these messages is `services/assist-relay/PROTOCOL.md`; this file wins where they differ.
+
+### Show on my phone (since 1.10.4, V23-33)
+
+- **Desktop:** `companion_offer` `{"on": true, "allow_companion_actions": true}` (both default `true`) once the person
+  chooses Show on my phone, only to a relay whose `ready.features` lists `companion`. Answer and updates: `companion`
+  `{"offered", "connected"}`, also when the phone joins or leaves and after `ready` on a reconnect. `on: false`
+  closes the phone's view. The offer lasts the session.
+- **Server (since 1.10.5):** the phone gets its companion token, and each refresh, from `POST /api/assist/companion`
+  (see "Sessions"), only while `ca_phone_view` is on for the person, and only from a relay whose `GET /healthz` lists
+  `companion` in `features` and, when it names a `contract`, 1.10.5 or later (1.10.4 knows the phone's view but
+  refuses its audience); otherwise `409 companion_not_offered`.
+- **Phone:** connects to `relay.url` with its companion token (`aud` "assist-relay-companion", `role: "companion"`;
+  `Authorization: Bearer`, or the first-message `auth`).
+  Refused: `409 session_not_live` (close `4404`) when the session isn't running, `403 wrong_session` (close `4403`)
+  for another person's or another workspace's session, `error companion_not_offered` (`fatal`, `retry: true`, close
+  `4404`) before the desktop offers it. `401 token_invalid` on a token just minted (a relay that doesn't take phone
+  tokens, such as one rolled back before 1.10.5): no loop; the phone shows the view as unavailable and tries again
+  only after a back-off (30 s at the earliest, doubling up to 5 minutes) or when Live now is opened again. Then
+  `companion_ready` (`session_id`, `mode`, `practice`, `actions`,
+  `rewrites`, `key_words`, `expires_at`), the card as it is when it joins mid-call (the latest answer's start, its
+  words or screen help's Say sentences and answer so far, its end, and a `better_ready` offered for it; nothing after
+  a SKIP or an error), and from then on `suggestion_start`, `token`, `suggestion_end`, `skip`, `better_ready`,
+  `new_question`, `upgrade_hint`, `notice`, `mode_changed`, `say_delta`, `screen_answer` (never its `edits`: they
+  come from the person's own files and only the desktop applies them), the practice messages, and a failed
+  suggestion's `error`, in the same moment as the desktop. A phone 512 messages behind is let go (`companion`
+  `connected: false` to the desktop, its socket closed within about 2 s); it reconnects.
+- **The phone sends** `token_refresh` with its next companion token; while `actions` is on `help_now`, the rewrites
+  and `go_deeper` (as the desktop's, charged the same; errors about them go to the phone); nothing else
+  (`companion_read_only`). `companion_actions {"allowed"}` when the desktop changes it; `companion_actions_off`,
+  `companion_desktop_away` (`retry: true`) when a press can't run.
+- **Closing:** `companion_end` (`session_ended`, or `stopped` by the desktop), then close `4410` (don't reconnect);
+  a newer phone replaces an older one (`4409`); an expired companion token closes `4401` (join again with a new
+  one); a relay restart `1012`.
+- **Cost:** none of its own: no model call, no usage row, no assist time.
 
 ### Screen help (since 1.9.0-t)
 

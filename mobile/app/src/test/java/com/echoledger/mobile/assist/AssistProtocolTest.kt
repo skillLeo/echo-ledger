@@ -15,6 +15,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -243,6 +244,22 @@ class AssistProtocolTest {
         assertEquals("marked", json(marked.body())["settings"]!!.jsonObject.s("key_words"))
         val plain = AssistSettings(HintLevel.Natural, ThinkingLevel.Less, paused = false).forRelay(controls = true)
         assertNull("never asked for unless the card shows them", json(plain.body())["settings"]!!.jsonObject["key_words"])
+    }
+
+    /**
+     * Contract 1.10.1: an app that shows the upgrade line itself says so in every settings frame
+     * (`settings.app_features`), so a relay that restarted hears it again with the whole context; one that doesn't, never.
+     */
+    @Test
+    fun `a card that shows the upgrade line declares it with its settings, and no other app does`() {
+        val declared = AssistSettings(HintLevel.Natural, ThinkingLevel.Less, paused = false, upgradeHint = true).forRelay(controls = true)
+        val features = json(declared.body())["settings"]!!.jsonObject["app_features"]!!.jsonArray.map { it.jsonPrimitive.content }
+        assertEquals(listOf("upgrade_hint"), features)
+        // To an older relay too: it ignores a setting it doesn't know.
+        val older = AssistSettings(HintLevel.Natural, ThinkingLevel.Less, paused = false, upgradeHint = true).forRelay(controls = false)
+        assertEquals(declared.fields["settings"]!!.jsonObject["app_features"], older.fields["settings"]!!.jsonObject["app_features"])
+        val plain = AssistSettings(HintLevel.Natural, ThinkingLevel.Less, paused = false).forRelay(controls = true)
+        assertNull(json(plain.body())["settings"]!!.jsonObject["app_features"])
     }
 
     @Test

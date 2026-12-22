@@ -25,7 +25,7 @@ require_once __DIR__.'/Support/golden.php';
 function classicTablesConsole(): array
 {
     Carbon::setTestNow(Carbon::parse('2026-11-17 11:42:00', 'UTC'));
-    expect(config('app.debug'))->toBeFalse('the saved pages need debug off: run the suite with APP_DEBUG unset');
+    expect(config('app.debug'))->toBeFalse('the saved pages need debug off, as phpunit.xml forces it');
     $owner = Fx::user(['name' => 'Bilal Qureshi', 'email' => 'bilal@qureshi-textiles.example']);
     $device = Fx::device($owner, ['name' => 'Galaxy S25']);
     $client = Fx::client($owner, 'Qureshi Textiles');

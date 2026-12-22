@@ -286,6 +286,7 @@ it('shows the Upload page\'s intro and record box in Urdu, and keeps them in Eng
 });
 
 it('says a limited plan\'s meters in Urdu: amounts of their limits, the near, paused and full lines, Upgrade and the labels', function () {
+    freeOnOwnKey();
     $workspace = (int) $this->owner->current_workspace_id;
     $plan = fn (string $key) => Workspace::query()->whereKey($workspace)->update(['plan_id' => Plan::query()->where('key', $key)->value('id'),
         'plan_expires_at' => $key === 'free' ? null : now()->addDays(30)]);

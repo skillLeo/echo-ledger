@@ -204,6 +204,8 @@ function isoWorld(bool $sameWorkspace = false): array
         'platform' => 'android', 'source_app' => 'whatsapp', 'call_started_at' => now()->subHour(), 'call_duration_s' => 60, 'reason' => 'permission']);
     // Since v1.9 (L1): Live Assist on for everyone, and Bob's prep and session with words of his.
     app(InterfaceFlags::class)->set('live_assist', true, 0, [], []);
+    // Since 2.0.0-bb: Show on my phone on for everyone, so its token endpoint looks the session up.
+    app(InterfaceFlags::class)->set(InterfaceFlags::CA_PHONE_VIEW, true, 0, [], []);
     $assistPrep = AssistPrep::query()->create(['workspace_id' => $device->workspace_id, 'user_id' => $bob->id, 'meeting_type' => 'boss', 'title' => 'BOB-SECRET-TITLE prep',
         'hint_level' => 'full', 'mode' => 'fast', 'language_help' => 'off', 'status' => 'draft']);
     // Since 1.9.0-t (Get ready): Bob's bubble and his saved CV.
@@ -559,6 +561,8 @@ function isoApiCases(array $b): array
         'api.assist.preps.items.store' => ['POST', "/api/assist/preps/{$b['assistPrep']->id}/items", ['section' => 'job', 'text' => 'HIJACK'], 404],
         'api.assist.preps.items.file' => ['POST', "/api/assist/preps/{$b['assistPrep']->id}/items/file", ['section' => 'job'], fn (TestResponse $r): bool => in_array($r->status(), [404, 422], true)],
         'api.assist.preps.items.voice' => ['POST', "/api/assist/preps/{$b['assistPrep']->id}/items/voice", ['section' => 'job'], fn (TestResponse $r): bool => in_array($r->status(), [404, 422], true)],
+        // Since 1.10.2: words spoken into a field of Bob's prep.
+        'api.assist.preps.voice_words' => ['POST', "/api/assist/preps/{$b['assistPrep']->id}/voice-words", [], 404],
         'api.assist.preps.items.saved' => ['POST', "/api/assist/preps/{$b['assistPrep']->id}/items/saved", ['section' => 'cv', 'library_file_id' => $b['assistLibraryFile']->id], 404],
         'api.assist.preps.items.update' => ['PATCH', "/api/assist/preps/{$b['assistPrep']->id}/items/{$b['assistPrepItem']->id}", ['text' => 'HIJACK'], 404],
         'api.assist.preps.items.destroy' => ['DELETE', "/api/assist/preps/{$b['assistPrep']->id}/items/{$b['assistPrepItem']->id}", [], 404],
@@ -574,6 +578,10 @@ function isoApiCases(array $b): array
         'api.assist.sessions.show' => ['GET', "/api/assist/sessions/{$b['assistSession']->id}", [], 404],
         'api.assist.sessions.report' => ['GET', "/api/assist/sessions/{$b['assistSession']->id}/report", [], 404],
         'api.assist.sessions.token' => ['POST', "/api/assist/sessions/{$b['assistSession']->id}/token", [], 404],
+        // Since 1.10.5: a phone token for Bob's running session is refused as anyone's but Alice's own; without an id,
+        // Alice has no running session of her own.
+        'api.assist.companion' => ['POST', '/api/assist/companion', ['session_id' => $b['assistSession']->id],
+            fn (TestResponse $r): bool => $r->status() === 403 && $r->json('code') === 'wrong_session'],
         'api.assist.sessions.turns' => ['POST', "/api/assist/sessions/{$b['assistSession']->id}/turns", ['turns' => [['client_ref' => 'x', 'channel' => 'other', 'start_ms' => 0, 'end_ms' => 1, 'text' => 'HIJACK']]], 404],
         'api.assist.sessions.end' => ['POST', "/api/assist/sessions/{$b['assistSession']->id}/end", [], 404],
         'api.assist.sessions.destroy' => ['DELETE', "/api/assist/sessions/{$b['assistSession']->id}", [], 404],

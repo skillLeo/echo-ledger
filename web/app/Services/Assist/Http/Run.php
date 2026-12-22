@@ -189,7 +189,8 @@ final class Run
      * What the attempt in hand cost, in micro-dollars: with server-side fallback each attempt at its own model's price,
      * from the provider's counts or, cut short, from estimate() (an attempt that names no model is the run's when the
      * provider's counts say so, and one the catalog doesn't know, or an unnamed handoff, is at the dearest price it
-     * knows, so it is never under-charged).
+     * knows, so it is never under-charged). Counts with no attempts after a handoff can't say which model wrote what:
+     * all of them at the dearest of the run's model and the models handed to.
      *
      * @param  array{input: int, cached: int, written: int, output: int}  $tokens
      */
@@ -200,15 +201,27 @@ final class Run
             $this->attempts !== null => array_map(fn (array $a): array => ['model' => $a['model'] ?? $this->model, 'tokens' => $a['tokens']], $this->attempts),
             default => null,
         };
+        if ($attempts === null && $this->handoffs !== []) {
+            return max(array_map(fn (?string $model): int => self::price($model, $tokens), [$this->model, ...array_column($this->handoffs, 'model')]));
+        }
         if ($attempts === null) {
             return Pricing::cost($this->model, $tokens);
         }
         $micros = 0;
         foreach ($attempts as $attempt) {
-            $model = $attempt['model'];
-            $micros += $model !== null && config("assist.models.{$model}") !== null ? Pricing::cost($model, $attempt['tokens']) : Pricing::dearest($attempt['tokens']);
+            $micros += self::price($attempt['model'], $attempt['tokens']);
         }
 
         return $micros;
+    }
+
+    /**
+     * [$tokens] at [$model]'s price; at the dearest the catalog knows when it names none or one the catalog doesn't know.
+     *
+     * @param  array{input: int, cached: int, written: int, output: int}  $tokens
+     */
+    private static function price(?string $model, array $tokens): int
+    {
+        return $model !== null && $model !== '' && config("assist.models.{$model}") !== null ? Pricing::cost($model, $tokens) : Pricing::dearest($tokens);
     }
 }

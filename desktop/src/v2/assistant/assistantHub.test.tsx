@@ -16,6 +16,7 @@ import { PrepForm } from "./PrepForm";
 import { HOW_IT_WORKS_KEY, KIND_KEY, remember } from "./prep";
 import { assistantPlanRows } from "./planRows";
 import { CONSENT_LINE } from "../assist/adapter";
+import { Icons } from "../components";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
@@ -25,10 +26,12 @@ vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).
 const NEVER = /cheat|invisible/i;
 const ACCOUNT = { name: "Sara Khan", email: "sara@example.com", email_verified: true, two_factor: false, google: false, created_at: null, workspace: null, deletes_at: null };
 
+// As the server sends a prep (AssistPrepController::payload): its Get ready is always there, "none" until it ran.
+const NOT_BUILT = { status: "none", tier: null, model: null, built_at: null, error: null, notice: null, corrections_used: 0, corrections_left: 5 } as unknown as AssistPrepV2["prep"];
 const prep = (over: Partial<AssistPrepV2> = {}): AssistPrepV2 => ({
   id: "p1", meeting_type: "interview", title: "", counterpart: "", company: "", project_id: null, goals: "", done: "", not_done: "", to_discuss: "",
   instructions: "", hint_level: "natural", mode: "balanced", language_help: "off", scheduled_at: null, status: "draft", documents: [],
-  my_name: "Sara", use_project: null, keep: null, items: [], prep: null, limits: null, ...over,
+  my_name: "Sara", use_project: null, keep: null, items: [], prep: NOT_BUILT, limits: null, updated_at: "2026-12-03T09:00:00+00:00", ...over,
 } as AssistPrepV2);
 const item = (over: Partial<PrepItem> = {}): PrepItem => ({
   id: "i1", section: "job", kind: "text", name: null, mime: null, size_bytes: null, pages: null, duration_ms: null, library_file_id: null,
@@ -187,6 +190,42 @@ describe("the page", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Client or boss meeting" })).toBeInTheDocument();
   });
 
+  it("Coming up: armed, then soonest, then drafts by their last change; an untitled draft's line; Delete after asking", async () => {
+    const all = [
+      prep({ id: "d1", meeting_type: "interview", status: "draft", goals: "x", updated_at: "2026-12-01T09:00:00+00:00" }),
+      prep({ id: "s1", title: "Late review", meeting_type: "boss", status: "scheduled", scheduled_at: "2026-12-30T10:00:00Z" }),
+      prep({ id: "d2", meeting_type: "general", status: "draft", items: [item({ kind: "file", name: "agenda.pdf" })], updated_at: "2026-12-20T09:00:00+00:00" }),
+      prep({ id: "a1", title: "Acme catch-up", meeting_type: "existing_client", status: "armed", scheduled_at: "2026-12-22T10:00:00Z" }),
+      prep({ id: "s2", title: "Soon review", meeting_type: "boss", status: "scheduled", scheduled_at: "2026-12-23T10:00:00Z" }),
+      // The server's Get ready that never ran is nothing: an empty draft stays out.
+      prep({ id: "e1", meeting_type: "interview", status: "draft" }),
+    ];
+    let listed = all;
+    respondWith("assist_preps_list", ({ status }) => listed.filter((p) => status == null || p.status === status));
+    respond("assist_prep_delete", null);
+    hub();
+    await act(flushAsync);
+    const rows = () => within(screen.getByRole("region", { name: "Coming up" })).getAllByRole("listitem");
+    expect(rows().map((r) => r.querySelector(".el-row__title")?.textContent)).toEqual(["Acme catch-up", "Soon review", "Late review", "Other meeting", "Job interview"]);
+    // An untitled draft is named by its kind once: its first file, or when it was saved.
+    expect(rows()[3].textContent).toContain("agenda.pdf");
+    expect(rows()[3].textContent?.match(/Other meeting/g)).toHaveLength(1);
+    expect(rows()[4].textContent).toMatch(/Saved \S+/);
+    expect(rows()[4].textContent?.match(/Job interview/g)).toHaveLength(1);
+    // Delete asks first; Cancel keeps it.
+    fireEvent.click(within(rows()[1]).getByRole("button", { name: "Delete Soon review" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Delete this session?" });
+    expect(dialog).toHaveTextContent("Its notes, files and voice notes are deleted. Your project files and saved CVs stay. Sessions started from it keep their reports.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(callsOf("assist_prep_delete")).toHaveLength(0);
+    fireEvent.click(within(rows()[1]).getByRole("button", { name: "Delete Soon review" }));
+    listed = all.filter((p) => p.id !== "s2");
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete" }));
+    await act(flushAsync);
+    expect(callsOf("assist_prep_delete")).toEqual([{ id: "s2" }]);
+    expect(rows().map((r) => r.querySelector(".el-row__title")?.textContent)).not.toContain("Soon review");
+  });
+
   it("the menus' Practice opens Practice", async () => {
     const { rerender } = render(<Hub projects={[]} call={null} run={(fn) => fn()} tiersOn={false} practiceRequest={0} />);
     await act(flushAsync);
@@ -286,6 +325,45 @@ describe("the boxes (CA-B2)", () => {
     expect(callsOf("voice_note_cancel")).toHaveLength(1);
   });
 
+  it("a voice note makes the prep only when it is sent: a refused microphone or a cancelled note leaves nothing", async () => {
+    respondWith("voice_note_start", () => Promise.reject({ code: "microphone_off", text: "The microphone is off for EchoLedger." }));
+    respond("voice_note_cancel", null);
+    respond("voice_note_send", item({ id: "v1", kind: "voice", section: "cv", text: "I built two shops." }));
+    form();
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("button", { name: "Record a voice note for About you" }));
+    await act(flushAsync);
+    expect(screen.getByRole("alert")).toHaveTextContent("The microphone is off for EchoLedger.");
+    expect(callsOf("assist_prep_save"), "refused: nothing made").toHaveLength(0);
+    respond("voice_note_start", null);
+    fireEvent.click(screen.getByRole("button", { name: "Record a voice note for About you" }));
+    await act(flushAsync);
+    // Get ready waits while it records.
+    expect(screen.getByRole("button", { name: "Get ready" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel the voice note" }));
+    await act(flushAsync);
+    expect(callsOf("assist_prep_save"), "cancelled: nothing made").toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Get ready" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Record a voice note for About you" }));
+    await act(flushAsync);
+    expect(callsOf("assist_prep_save")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Send the voice note" }));
+    await act(flushAsync);
+    expect(callsOf("assist_prep_save"), "made at Send").toHaveLength(1);
+    expect(callsOf("voice_note_send").at(-1)).toEqual({ prepId: "p1", section: "cv" });
+    expect(screen.getByText("I built two shops.")).toBeInTheDocument();
+  });
+
+  it("voice notes count as the server counts them: a deleted one still counts", async () => {
+    form({ prep: prep({ limits: { voice_notes: 3 }, voice_notes_added: 3, items: [item()] }) });
+    await act(flushAsync);
+    expect(screen.getByText(/3 of 3 voice notes/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Record a voice note for About you" }));
+    await act(flushAsync);
+    expect(screen.getByRole("alert")).toHaveTextContent("This prep takes 3 voice notes.");
+    expect(callsOf("voice_note_start")).toHaveLength(0);
+  });
+
   it("every control has a name a screen reader says", async () => {
     form({ prep: prep({ items: [item()] }) });
     await act(flushAsync);
@@ -365,6 +443,52 @@ describe("Here's what I understood (CA-B3)", () => {
     expect(p.onStarted).toHaveBeenCalled();
   });
 
+  it("Start on a call with nothing sent: the prep is made first when Answers in, the name or who it is with was chosen", async () => {
+    respond("assist_answer_language_set", "urdu");
+    const plain = form({ callRef: "rec-7" });
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("button", { name: "Start on this call" }));
+    await act(flushAsync);
+    expect(callsOf("assist_prep_save"), "nothing chosen: nothing made").toHaveLength(0);
+    expect(callsOf("assist_start").at(-1)).toMatchObject({ prepId: null, clientRef: "rec-7" });
+    plain.unmount();
+    form({ callRef: "rec-7" });
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("combobox", { name: /Answers in/ }));
+    fireEvent.click(screen.getByRole("option", { name: "Urdu" }));
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("button", { name: "Start on this call" }));
+    await act(flushAsync);
+    expect(callsOf("assist_prep_save")).toHaveLength(1);
+    expect(callsOf("assist_answer_language_set").at(-1)).toEqual({ prepId: "p1", language: "urdu" });
+    expect(callsOf("assist_start").at(-1)).toMatchObject({ prepId: "p1", clientRef: "rec-7" });
+  });
+
+  it("a meeting's time shows as it is here (UTC+5) and isn't moved when Start leaves it as it was", async () => {
+    const zone = process.env.TZ;
+    process.env.TZ = "Asia/Karachi";
+    try {
+      expect(new Date("2026-12-23T10:00:00Z").getHours(), "this run is in UTC+5").toBe(15);
+      respond("assist_schedule", prep({ status: "scheduled", scheduled_at: "2026-12-23T10:00:00+00:00" }));
+      const view = form({ prep: prep({ status: "scheduled", scheduled_at: "2026-12-23T10:00:00+00:00" }) });
+      await act(flushAsync);
+      expect(screen.getByLabelText("Date and time")).toHaveValue("2026-12-23T15:00");
+      fireEvent.click(screen.getByRole("button", { name: "Start at that time" }));
+      await act(flushAsync);
+      expect(callsOf("assist_schedule").at(-1)).toEqual({ prepId: "p1", at: "2026-12-23T10:00:00+00:00" });
+      view.unmount();
+      form({ prep: prep({ status: "scheduled", scheduled_at: "2026-12-23T10:00:00+00:00" }) });
+      await act(flushAsync);
+      fireEvent.change(screen.getByLabelText("Date and time"), { target: { value: "2026-12-23T16:30" } });
+      fireEvent.click(screen.getByRole("button", { name: "Start at that time" }));
+      await act(flushAsync);
+      expect(callsOf("assist_schedule").at(-1)).toEqual({ prepId: "p1", at: "2026-12-23T11:30:00.000Z" });
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+  });
+
   it("Start with no call: the prep waits for the call, and the page says it is ready", async () => {
     respond("assist_schedule", ready({ status: "armed" }));
     form({ prep: ready() });
@@ -380,47 +504,225 @@ describe("Here's what I understood (CA-B3)", () => {
 describe("Get ready's details", () => {
   const quickRow = (question: string) => screen.getByText(question, { selector: "label" }).closest("li") as HTMLElement;
 
-  it("a quick question answered by voice: the bar in its field's place, the words into the field, the bubble deleted", async () => {
+  /** Speaks an answer to "When can you start?" and presses Done: the bar's last step. */
+  const speakTo = async (question = "When can you start?") => {
+    fireEvent.click(screen.getByRole("button", { name: `Answer by speaking: ${question}` }));
+    await act(flushAsync);
+    fireEvent.click(within(quickRow(question)).getByRole("button", { name: "Done" }));
+    await act(flushAsync);
+  };
+
+  it("a quick question answered by voice: the bar in its field's place, only the words back into the field, nothing added to the prep", async () => {
     respond("voice_note_start", null);
-    respond("voice_note_send", item({ id: "v9", kind: "voice", section: "job", text: "In two weeks" }));
-    respond("assist_prep_item_delete", null);
-    form({ prep: ready() });
+    let heard: (text: string) => void = () => undefined;
+    respondWith("voice_note_words", () => new Promise((resolve) => { heard = resolve; }));
+    form({ prep: ready({ limits: { voice_words: true } }) });
     await act(flushAsync);
     fireEvent.click(screen.getByRole("button", { name: "Answer by speaking: When can you start?" }));
     await act(flushAsync);
     const row = quickRow("When can you start?");
-    expect(within(row).getByRole("button", { name: "Send the voice note" })).toBeInTheDocument();
+    // The keyboard goes to the bar's Done (a check: it ends the answer, it sends nothing).
+    const done = within(row).getByRole("button", { name: "Done" });
+    expect(document.activeElement).toBe(done);
+    const glyph = (el: Element | null) => [...(el?.querySelectorAll("svg path, svg polyline") ?? [])].map((p) => p.getAttribute("d") ?? p.getAttribute("points")).join("|");
+    const check = render(<Icons.CheckIcon />);
+    expect(glyph(done)).not.toBe("");
+    expect(glyph(done)).toBe(glyph(check.container));
+    check.unmount();
+    // The bar names an answer: its words come back, no voice note is kept.
+    expect(within(row).getByRole("timer")).toHaveAccessibleName("Recording your answer, 0:00");
+    expect(within(row).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: "Send the voice note" })).toBeNull();
     expect(within(row).queryByRole("textbox")).toBeNull();
-    // The other questions' microphones wait.
+    // The other questions' microphones wait, and the page stays while it records: its words would be lost.
     expect(screen.getByRole("button", { name: "Answer by speaking: What salary do you expect?" })).toBeDisabled();
-    fireEvent.click(within(row).getByRole("button", { name: "Send the voice note" }));
+    expect(screen.getByRole("button", { name: "Edit prep" })).toBeDisabled();
+    fireEvent.click(within(row).getByRole("button", { name: "Done" }));
     await act(flushAsync);
-    // Into a box an interview shows (its first), never a hidden one; then deleted once its words are in the field.
-    expect(callsOf("voice_note_send").at(-1)).toEqual({ prepId: "p1", section: "job" });
+    expect(within(quickRow("When can you start?")).getByRole("button", { name: "Reading your answer…" })).toHaveAttribute("aria-busy", "true");
+    await act(async () => heard("In two weeks"));
+    await act(flushAsync);
+    expect(callsOf("voice_note_words")).toEqual([{ prepId: "p1" }]);
     expect(within(quickRow("When can you start?")).getByRole("textbox")).toHaveValue("In two weeks");
-    expect(callsOf("assist_prep_item_delete")).toEqual([{ prepId: "p1", item: "v9" }]);
+    expect(document.activeElement, "back to its field as the bar goes").toBe(within(quickRow("When can you start?")).getByRole("textbox"));
+    expect(callsOf("voice_note_send"), "no bubble: nothing is added to the prep").toHaveLength(0);
+    expect(callsOf("assist_prep_item_delete")).toHaveLength(0);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: "Edit prep" })).toBeEnabled();
   });
 
-  it("a spoken answer whose words come later waits for them, then its bubble goes", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+  it("the quick questions take no spoken answer until the server reads its words without keeping a voice note", async () => {
+    form({ prep: ready() });
+    await act(flushAsync);
+    expect(screen.queryByRole("button", { name: /^Answer by speaking/ }), "no voice note used up for a quick answer").toBeNull();
+    expect(within(quickRow("When can you start?")).getByRole("textbox")).toBeEnabled();
+  });
+
+  it("a spoken answer takes none of the prep's voice notes: its microphone works with them all used", async () => {
     respond("voice_note_start", null);
-    respond("voice_note_send", item({ id: "v9", kind: "voice", section: "client_asked", status: "reading", text: null }));
-    respond("assist_prep_item_delete", null);
-    const client = ready({ meeting_type: "existing_client", prep: { ...ready().prep!, result: { ...RESULT, opening: "Hello Bilal." } } });
-    respond("assist_prep_get", { ...client, items: [...client.items, item({ id: "v9", kind: "voice", section: "client_asked", text: "Friday" })] });
-    form({ kind: "client", prep: client });
+    respond("voice_note_words", "In two weeks");
+    form({ prep: ready({ limits: { voice_notes: 1, voice_words: true }, voice_notes_added: 1 }) });
+    await act(flushAsync);
+    await speakTo();
+    expect(callsOf("voice_note_start")).toHaveLength(1);
+    expect(within(quickRow("When can you start?")).getByRole("textbox")).toHaveValue("In two weeks");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("spoken words come after what was typed, and the same words said again come again", async () => {
+    respond("voice_note_start", null);
+    respond("voice_note_words", " next month ");
+    form({ prep: ready({ limits: { voice_words: true } }) });
+    await act(flushAsync);
+    fireEvent.change(within(quickRow("When can you start?")).getByRole("textbox"), { target: { value: "Early " } });
+    await speakTo();
+    expect(within(quickRow("When can you start?")).getByRole("textbox")).toHaveValue("Early next month");
+    await speakTo();
+    expect(within(quickRow("When can you start?")).getByRole("textbox")).toHaveValue("Early next month next month");
+    expect(within(quickRow("What salary do you expect?")).getByRole("textbox"), "only the question spoken to").toHaveValue("");
+  });
+
+  it("a server that can't hear spoken words now: the microphone goes, the question says to type, typing still answers", async () => {
+    respond("voice_note_start", null);
+    respondWith("voice_note_words", () => Promise.reject({ code: "voice_not_set_up", status: 503, text: "Voice notes are not set up." }));
+    form({ prep: ready({ limits: { voice_words: true } }) });
+    await act(flushAsync);
+    await speakTo();
+    expect(screen.queryByRole("alert"), "nothing to fix: no error").toBeNull();
+    expect(screen.queryByRole("button", { name: /^Answer by speaking/ })).toBeNull();
+    const row = quickRow("When can you start?");
+    const line = within(row).getByRole("status");
+    expect(line).toHaveTextContent("Speaking isn't available right now. Type your answer.");
+    expect(within(quickRow("What salary do you expect?")).queryByRole("status"), "in that question's place alone").toBeNull();
+    const field = within(row).getByRole("textbox");
+    expect(field).toHaveValue("");
+    expect(document.activeElement).toBe(field);
+    expect(field).toHaveAttribute("aria-describedby", line.id);
+    fireEvent.change(field, { target: { value: "In two weeks" } });
+    expect(screen.getByRole("button", { name: "Update my preparation" })).toBeEnabled();
+    expect(within(quickRow("When can you start?")).queryByRole("status"), "the next answer clears it").toBeNull();
+    expect(screen.queryByRole("button", { name: /^Answer by speaking/ }), "the microphone stays hidden").toBeNull();
+  });
+
+  it("Cancel and a refused microphone: the keyboard back in the field, the refusal under its own question", async () => {
+    respond("voice_note_start", null);
+    respond("voice_note_cancel", null);
+    form({ prep: ready({ limits: { voice_words: true } }) });
     await act(flushAsync);
     fireEvent.click(screen.getByRole("button", { name: "Answer by speaking: When can you start?" }));
     await act(flushAsync);
-    fireEvent.click(screen.getByRole("button", { name: "Send the voice note" }));
+    expect(document.activeElement).toBe(within(quickRow("When can you start?")).getByRole("button", { name: "Done" }));
+    fireEvent.click(within(quickRow("When can you start?")).getByRole("button", { name: "Cancel" }));
     await act(flushAsync);
-    expect(callsOf("voice_note_send").at(-1)).toEqual({ prepId: "p1", section: "client_asked" });
-    expect(callsOf("assist_prep_item_delete")).toHaveLength(0);
-    await act(async () => { vi.advanceTimersByTime(2_100); });
+    expect(document.activeElement).toBe(within(quickRow("When can you start?")).getByRole("textbox"));
+    // The microphone refused as it starts (microphone_off): said under that question, never at the page's foot.
+    respondWith("voice_note_start", () => Promise.reject({ code: "microphone_off", text: "The microphone is off for EchoLedger. Allow it in your computer's privacy settings." }));
+    fireEvent.click(screen.getByRole("button", { name: "Answer by speaking: What salary do you expect?" }));
     await act(flushAsync);
-    expect(within(quickRow("When can you start?")).getByRole("textbox")).toHaveValue("Friday");
-    expect(callsOf("assist_prep_item_delete")).toEqual([{ prepId: "p1", item: "v9" }]);
-    vi.useRealTimers();
+    const row = quickRow("What salary do you expect?");
+    const alert = within(row).getByRole("alert");
+    expect(alert).toHaveTextContent("The microphone is off for EchoLedger. Allow it in your computer's privacy settings.");
+    expect(screen.getAllByRole("alert")).toEqual([alert]);
+    expect(within(row).getByRole("textbox")).toHaveAttribute("aria-describedby", alert.id);
+    expect(within(quickRow("When can you start?")).getByRole("textbox")).not.toHaveAttribute("aria-describedby");
+    fireEvent.change(within(row).getByRole("textbox"), { target: { value: "Market rate" } });
+    expect(within(quickRow("What salary do you expect?")).queryByRole("alert"), "the next answer clears it").toBeNull();
+  });
+
+  it("the bar going leaves a keyboard taken elsewhere meanwhile where it is", async () => {
+    respond("voice_note_start", null);
+    let heard: (text: string) => void = () => undefined;
+    respondWith("voice_note_words", () => new Promise((resolve) => { heard = resolve; }));
+    form({ prep: ready({ limits: { voice_words: true } }) });
+    await act(flushAsync);
+    // Done pressed, and while its words are read the person goes to "Something wrong? Tell me".
+    await speakTo();
+    const tell = screen.getByLabelText("Something wrong? Tell me");
+    act(() => tell.focus());
+    await act(async () => heard("In two weeks"));
+    await act(flushAsync);
+    expect(within(quickRow("When can you start?")).getByRole("textbox")).toHaveValue("In two weeks");
+    expect(document.activeElement, "never pulled out of Tell me").toBe(tell);
+    // Or to another question's field: it stays there too.
+    await speakTo();
+    const salary = within(quickRow("What salary do you expect?")).getByRole("textbox");
+    act(() => salary.focus());
+    await act(async () => heard("next month"));
+    await act(flushAsync);
+    expect(document.activeElement).toBe(salary);
+  });
+
+  it("a new result clears the refusals under the quick questions; the note that speaking is off stays", async () => {
+    respond("voice_note_start", null);
+    respondWith("voice_note_words", () => Promise.reject({ code: "voice_unreadable", status: 422 }));
+    respond("assist_prep_correct", ready({ limits: { voice_words: true } }));
+    form({ prep: ready({ limits: { voice_words: true } }) });
+    await act(flushAsync);
+    // Update my preparation took another answer: the refusal under the first question goes with the old result.
+    await speakTo();
+    expect(within(quickRow("When can you start?")).getByRole("alert")).toHaveTextContent("I couldn't hear your answer. Try again.");
+    fireEvent.change(within(quickRow("What salary do you expect?")).getByRole("textbox"), { target: { value: "Market rate" } });
+    fireEvent.click(screen.getByRole("button", { name: "Update my preparation" }));
+    await act(flushAsync);
+    expect(callsOf("assist_prep_correct")).toHaveLength(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(within(quickRow("When can you start?")).getByRole("textbox")).not.toHaveAttribute("aria-describedby");
+    // A refusal under one question, then speaking off under another; Edit prep and Get ready: only the note stays.
+    await speakTo("What salary do you expect?");
+    expect(within(quickRow("What salary do you expect?")).getByRole("alert")).toBeInTheDocument();
+    respondWith("voice_note_words", () => Promise.reject({ code: "voice_not_set_up", status: 503 }));
+    await speakTo();
+    expect(within(quickRow("When can you start?")).getByRole("status")).toHaveTextContent("Speaking isn't available right now. Type your answer.");
+    respond("assist_prep_prepare", ready({ limits: { voice_words: true } }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit prep" }));
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("button", { name: "Get ready" }));
+    await act(flushAsync);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(within(quickRow("What salary do you expect?")).getByRole("textbox")).not.toHaveAttribute("aria-describedby");
+    const note = within(quickRow("When can you start?")).getByRole("status");
+    expect(note).toHaveTextContent("Speaking isn't available right now. Type your answer.");
+    expect(within(quickRow("When can you start?")).getByRole("textbox")).toHaveAttribute("aria-describedby", note.id);
+    expect(screen.queryByRole("button", { name: /^Answer by speaking/ }), "speaking stays off").toBeNull();
+  });
+
+  it("an answer too long says so as an answer; one applied comes back nowhere when the page is drawn again", async () => {
+    respond("voice_note_start", null);
+    respondWith("voice_note_words", () => Promise.reject({ code: "voice_too_long", status: 422 }));
+    form({ prep: ready({ limits: { voice_words: true, voice_seconds: 60 } }) });
+    await act(flushAsync);
+    await speakTo();
+    expect(within(quickRow("When can you start?")).getByRole("alert")).toHaveTextContent("Answers can be up to 1:00.");
+    respond("voice_note_words", "In two weeks");
+    await speakTo();
+    expect(within(quickRow("When can you start?")).queryByRole("alert")).toBeNull();
+    expect(within(quickRow("When can you start?")).getByRole("textbox")).toHaveValue("In two weeks");
+    // Edit prep and Get ready again: the result is drawn afresh, without the answer said before.
+    respond("assist_prep_prepare", ready({ limits: { voice_words: true, voice_seconds: 60 } }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit prep" }));
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("button", { name: "Get ready" }));
+    await act(flushAsync);
+    expect(within(quickRow("When can you start?")).getByRole("textbox")).toHaveValue("");
+  });
+
+  it("nothing heard, or audio the server couldn't read: said as an answer, the field kept as it was", async () => {
+    respond("voice_note_start", null);
+    respond("voice_note_words", "  ");
+    form({ prep: ready({ limits: { voice_words: true } }) });
+    await act(flushAsync);
+    await speakTo();
+    // Under its own question.
+    expect(within(quickRow("When can you start?")).getByRole("alert")).toHaveTextContent("I couldn't hear your answer. Try again.");
+    expect(within(quickRow("When can you start?")).getByRole("textbox")).toHaveValue("");
+    respondWith("voice_note_words", () => Promise.reject({ code: "voice_unreadable", status: 422 }));
+    await speakTo();
+    expect(within(quickRow("When can you start?")).getByRole("alert")).toHaveTextContent("I couldn't hear your answer. Try again.");
+    // A limit says the plan's words, as a voice note's does; the microphone stays for next month.
+    respondWith("voice_note_words", () => Promise.reject({ code: "limit_reached", limit: "voice_notes_month", value: 100, status: 403 }));
+    await speakTo();
+    expect(within(quickRow("When can you start?")).getByRole("alert")).toHaveTextContent("You've used this month's 100 voice notes.");
+    expect(screen.getByRole("button", { name: "Answer by speaking: When can you start?" })).toBeEnabled();
   });
 
   it("leaving the page while a voice note starts or records stops it", async () => {
@@ -453,12 +755,16 @@ describe("Get ready's details", () => {
     respondWith("assist_prep_save", () => new Promise((resolve) => { saved = resolve; }));
     respond("assist_schedule", prep({ status: "armed" }));
     const e: Entitlements = makeEntitlements({ call_assistant: { tiers: ["light", "standard"], features: [], trial: null } });
-    form({ prep: prep({ items: [item()] }), entitlements: e, tiersOn: true });
+    // A saved prep opens with its own tier (balanced: Standard), not the one kept from another prep.
+    remember("echoledger.assistantTier", "light");
+    form({ prep: prep({ items: [item()], mode: "balanced" }), entitlements: e, tiersOn: true });
     await act(flushAsync);
-    const other = within(screen.getByRole("group", { name: "Go deeper and Get ready use" })).getAllByRole("radio").find((r) => !(r as HTMLInputElement).checked) as HTMLInputElement;
+    const radios = within(screen.getByRole("group", { name: "Go deeper and Get ready use" })).getAllByRole("radio") as HTMLInputElement[];
+    expect(radios.find((r) => r.checked)?.value).toBe("standard");
+    const other = radios.find((r) => r.value === "light") as HTMLInputElement;
     fireEvent.click(other);
     await act(flushAsync);
-    expect(callsOf("assist_prep_save").at(-1)).toMatchObject({ prep: { id: "p1", mode: other.value === "light" ? "fast" : "balanced" } });
+    expect(callsOf("assist_prep_save").at(-1)).toMatchObject({ prep: { id: "p1", mode: "fast" } });
     fireEvent.click(screen.getByRole("button", { name: "Start the call" }));
     await act(flushAsync);
     expect(callsOf("assist_schedule")).toHaveLength(0);
@@ -515,6 +821,15 @@ describe("Get ready's details", () => {
     await act(flushAsync);
     expect(callsOf("assist_prep_add_data")).toHaveLength(1);
     expect(callsOf("assist_prep_add_data").at(-1)).toMatchObject({ prepId: "p1", section: "job", name: "Pasted picture.png" });
+    // The extension from the type; a picture that isn't a JPEG, PNG or WebP is refused in the file-type words.
+    fireEvent.paste(job, { clipboardData: { files: [new File([new Uint8Array([255, 216])], "photo.png", { type: "image/jpeg" })], getData: () => "" } });
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    await act(flushAsync);
+    expect(callsOf("assist_prep_add_data").at(-1)).toMatchObject({ name: "photo.jpg" });
+    fireEvent.paste(job, { clipboardData: { files: [new File([new Uint8Array([71, 73, 70])], "moving.gif", { type: "image/gif" })], getData: () => "" } });
+    await act(flushAsync);
+    expect(callsOf("assist_prep_add_data")).toHaveLength(2);
+    expect(screen.getByRole("alert")).toHaveTextContent("Add a PDF, a Word file, a photo or text.");
   });
 
   it("Team is kept for the prep on this computer; a meeting type that changed elsewhere wins", async () => {

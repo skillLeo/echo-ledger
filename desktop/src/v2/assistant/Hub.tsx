@@ -8,12 +8,12 @@ import { useEffect, useId, useRef, useState } from "react";
 import { newNames } from "../../i18n/names";
 import { isolate, isRtl, lineDir, t, useLanguage } from "../../i18n";
 import { api, type AssistPrepV2, type Settings } from "../../lib/ipc";
-import { formatWhen } from "../../lib/format";
+import { dayMonth, formatWhen } from "../../lib/format";
 import { elapsedAt, sourceLabel, type TimerAnchor } from "../../lib/controls";
 import { useEntitlements } from "../../lib/entitlements";
 import { unlessStarting } from "../../lib/assistButton";
 import { useAccount } from "../../views/main/AccountSettings";
-import { Badge, Button, Card, EmptyState, Icon, Icons, List, ListRow, Loading, SkeletonRow, Toggle } from "../components";
+import { Badge, Button, Card, Dialog, EmptyState, Icon, Icons, List, ListRow, Loading, SkeletonRow, Toggle } from "../components";
 import { assist, type Prep } from "../assist/adapter";
 import { PanelToggle } from "../shell/NavRail";
 import { useAssistHelp } from "../live/offered";
@@ -22,7 +22,7 @@ import { useRenameNotice } from "../live/CoachV2";
 import { HowItWorks } from "./HowItWorks";
 import { SetupCheck } from "./SetupCheck";
 import { PrepForm } from "./PrepForm";
-import { clock, comingUp, getReady, HOW_IT_WORKS_KEY, KIND_KEY, KIND_WORDS, kindOf, lastKind, MAIN_KINDS, MORE_KINDS, remember, remembered, type CallKind } from "./prep";
+import { clock, comingUp, comingUpMeta, getReady, HOW_IT_WORKS_KEY, KIND_KEY, KIND_WORDS, kindOf, lastKind, MAIN_KINDS, MORE_KINDS, remember, remembered, type CallKind } from "./prep";
 import "./assistant.css";
 
 export const HUB_TITLE = "Call Assistant";
@@ -97,15 +97,17 @@ function Choices({ chosen, free, onChoose }: { chosen: CallKind | null; free: bo
 
 /**
  * Coming up or Past sessions: a row opens its prep. Coming up reads every prep (the server's list with no status) and
- * keeps the scheduled, the armed and the drafts with something in them; an armed row has Start, the others Continue,
- * which opens the prep and never schedules it.
+ * keeps the armed, the scheduled and the drafts with something in them, in that order; an armed row has Start, the
+ * others Continue, which opens the prep and never schedules it; each has Delete.
  */
-function Sessions({ title, status, onOpen, onStart, attempt, onRetry }: {
+function Sessions({ title, status, onOpen, onStart, onDelete, attempt, onRetry }: {
   title: string;
   status: "coming" | "done";
   onOpen: (p: Prep) => void;
   /** Start for an armed prep (Coming up only). */
   onStart?: (p: Prep) => void;
+  /** Delete, after the person says so (Coming up only). */
+  onDelete?: (p: Prep) => void;
   attempt: number;
   onRetry: () => void;
 }) {
@@ -136,13 +138,21 @@ function Sessions({ title, status, onOpen, onStart, attempt, onRetry }: {
           <List label={title} className="el-group__rows">
             {rows.map((p) => {
               const kind = t(KIND_WORDS[kindOf(p.meeting_type)].name);
+              const title = p.title?.trim() || kind;
+              // An untitled one is named by its kind already: its second line never says it again.
+              const meta = comingUpMeta({ ...p, counterpart: p.counterpart ? named(p.counterpart) : "" }, kind, (iso) => formatWhen(iso), (iso) => dayMonth(new Date(iso)));
               return (
-                <ListRow key={p.id} compact icon={status === "done" ? Icons.HeadsetIcon : Icons.ClockIcon} iconStyle="plain" title={p.title || kind}
-                  meta={[kind, p.counterpart ? named(p.counterpart) : null, p.scheduled_at ? formatWhen(p.scheduled_at) : null].filter(Boolean).join(" · ")}
+                <ListRow key={p.id} compact icon={status === "done" ? Icons.HeadsetIcon : Icons.ClockIcon} iconStyle="plain" title={title}
+                  meta={meta.join(" · ")}
                   badge={p.status === "armed" ? <Badge tone="success">{t("Ready")}</Badge> : undefined} chevron={!onStart} onClick={() => onOpen(p)}
-                  actions={onStart ? (p.status === "armed"
-                    ? <Button size="sm" variant="secondary" onClick={() => onStart(p)}>{t("Start")}</Button>
-                    : <Button size="sm" variant="secondary" onClick={() => onOpen(p)}>{t("Continue")}</Button>) : undefined}
+                  actions={onStart ? (
+                    <>
+                      {p.status === "armed"
+                        ? <Button size="sm" variant="secondary" onClick={() => onStart(p)}>{t("Start")}</Button>
+                        : <Button size="sm" variant="secondary" onClick={() => onOpen(p)}>{t("Continue")}</Button>}
+                      {onDelete && <Button size="sm" variant="quiet" icon={Icons.TrashIcon} aria-label={t("Delete :name", { name: title })} onClick={() => onDelete(p)} />}
+                    </>
+                  ) : undefined}
                   actionsShown="always" />
               );
             })}
@@ -166,6 +176,7 @@ export function Hub({ projects, call, run, practiceRequest = 0, tiersOn }: HubPr
   const [problem, setProblem] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const checkLineId = useId();
+  const [deleting, setDeleting] = useState<Prep | null>(null);
   const seq = useRef(0);
   const helpOffered = useAssistHelp(call?.clientRef ?? null);
   const callTime = useCallTime(call?.elapsedMs, !!call?.paused, call?.startedAt ?? null);
@@ -194,6 +205,16 @@ export function Hub({ projects, call, run, practiceRequest = 0, tiersOn }: HubPr
     } catch {
       setProblem(t("This session didn't open. Try again."));
     }
+  };
+  // A session the person prepared goes after they say so: its notes, files and voice notes now; their project files and
+  // saved CVs stay, and the calls started from it keep their reports.
+  const deletePrep = (p: Prep) => {
+    setDeleting(null);
+    void run(async () => {
+      await api.assistPrepDelete(p.id);
+      setAttempt((n) => n + 1);
+      return true;
+    }, t("Session deleted"));
   };
   const startPrep = (p: Prep) => {
     void run(async () => {
@@ -256,7 +277,11 @@ export function Hub({ projects, call, run, practiceRequest = 0, tiersOn }: HubPr
       </p>
       {problem && <p className="el-field__error" role="alert" dir={lineDir(problem)}>{problem}</p>}
 
-      <Sessions title={t("Coming up")} status="coming" onOpen={(p) => void openPrep(p)} onStart={startPrep} attempt={attempt} onRetry={() => setAttempt((n) => n + 1)} />
+      <Sessions title={t("Coming up")} status="coming" onOpen={(p) => void openPrep(p)} onStart={startPrep} onDelete={setDeleting} attempt={attempt} onRetry={() => setAttempt((n) => n + 1)} />
+      <Dialog open={!!deleting} alert title={t("Delete this session?")}
+        description={t("Its notes, files and voice notes are deleted. Your project files and saved CVs stay. Sessions started from it keep their reports.")}
+        onClose={() => setDeleting(null)}
+        actions={<><Button onClick={() => setDeleting(null)}>{t("Cancel")}</Button><Button variant="danger" onClick={() => deleting && deletePrep(deleting)}>{t("Delete")}</Button></>} />
       <Sessions title={t("Past sessions")} status="done" onOpen={(p) => void openPrep(p)} attempt={attempt} onRetry={() => setAttempt((n) => n + 1)} />
 
       <section className="el-group" aria-label={t("Your setup")}>

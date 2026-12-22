@@ -15,8 +15,10 @@ use App\Models\Workspace;
 use App\Services\Assist\AssistPrepBuild;
 use App\Services\Assist\AssistPrepWork;
 use App\Services\Assist\AssistRecords;
+use App\Services\Assist\ClaudeAssistPrepAi;
 use App\Services\Assist\PrepLimits;
 use App\Services\Documents\DocumentText;
+use App\Services\Documents\PdfTool;
 use App\Services\Storage\StorageMeter;
 use App\Services\Workspaces\WorkspaceEraser;
 use App\Services\Workspaces\Workspaces;
@@ -240,6 +242,11 @@ it('reads a long PDF one queued job per part, each within the job\'s time, with 
     expect($row->status)->toBe('ready')->and($row->pages)->toBe(25)->and($row->read_parts)->toBeNull()
         ->and(collect($ai->calls)->where('call', 'pdf'))->toHaveCount(3)
         ->and(AssistUsage::query()->where('assist_prep_id', $id)->where('kind', 'prep_read')->count())->toBe(3);
+});
+
+it('gives qpdf 10 seconds a run, so counting the pages, cutting the part and the model call fit a read\'s job', function () {
+    expect(PdfTool::TIMEOUT)->toBe(10)
+        ->and(2 * PdfTool::TIMEOUT + ClaudeAssistPrepAi::REQUEST_SECONDS)->toBeLessThan((new ReadAssistPrepItemJob('x'))->timeout);
 });
 
 it('never pays twice for a part: a read is tried once, and a part read again starts after the parts kept', function () {

@@ -91,11 +91,56 @@ export function voiceNotesIn(items: readonly PrepItem[]): number {
   return items.filter((i) => i.kind === "voice").length;
 }
 
+/**
+ * The voice notes a prep has used (pure): the server's count when it says (a voice note deleted still counts; a quick
+ * answer's spoken words never do), else the voice bubbles there and the `gone` ones removed while the page was open;
+ * never fewer than those.
+ */
+export function voiceNotesUsed(prep: Pick<AssistPrepV2, "items" | "voice_notes_added"> | null | undefined, gone = 0): number {
+  const here = voiceNotesIn(prep?.items ?? []) + gone;
+  return isNumber(prep?.voice_notes_added) ? Math.max(prep.voice_notes_added, here) : here;
+}
+
+/**
+ * Whether the quick questions take a spoken answer (pure): only once the server reads its words without keeping a voice
+ * note (`limits.voice_words`, `POST …/voice-words`), so an answer never uses up one of the prep's voice notes. Absent
+ * (an older server) is false.
+ */
+export function quickVoiceOn(limits: PrepLimits | null | undefined): boolean {
+  return limits?.voice_words === true;
+}
+
+/** A spoken answer the server heard nothing in, or couldn't read: said as an answer, not as a voice note. */
+export const ANSWER_UNHEARD = "I couldn't hear your answer. Try again.";
+
+/** A quick question's line after the server said it can't hear spoken words now (503 voice_not_set_up). */
+export const SPEAKING_OFF = "Speaking isn't available right now. Type your answer.";
+
+/**
+ * A quick answer's words refused (pure): `off` when the server can't hear spoken words now (`503 voice_not_set_up`:
+ * the microphones go, that question says to type its answer instead (`SPEAKING_OFF`, a note, never an error), and
+ * typing still answers); the unheard line for audio it couldn't read; else none (the refusal's own words: a limit, the
+ * month's minutes, too long).
+ */
+export function spokenRefusal(e: unknown): "off" | "unheard" | null {
+  const code = refusalOf(e).code;
+  return code === "voice_not_set_up" ? "off" : code === "voice_unreadable" || code === "voice_type_not_supported" ? "unheard" : null;
+}
+
+/**
+ * What a quick answer's refusal says (pure): as [`refusalWords`], but one too long is an answer, never a voice note
+ * ("Answers can be up to 1:00.", the plan's longest).
+ */
+export function quickRefusalWords(e: unknown, limits: PrepLimits | null = null, planName?: (key: string) => string): string {
+  if (refusalOf(e).code !== "voice_too_long") return refusalWords(e, limits, planName);
+  return isNumber(limits?.voice_seconds) ? t("Answers can be up to :time.", { time: clock(limits.voice_seconds) }) : t("This answer is too long.");
+}
+
 /** "3 of 10 files · 1 of 10 voice notes" (pure): each part only with the server's number. */
-export function limitsLine(items: readonly PrepItem[], limits: PrepLimits | null): string | null {
+export function limitsLine(items: readonly PrepItem[], limits: PrepLimits | null, voiceUsed: number = voiceNotesIn(items)): string | null {
   const parts: string[] = [];
   if (isNumber(limits?.files)) parts.push(tc(":used of :count file|:used of :count files", limits.files, { used: String(filesIn(items)) }));
-  if (isNumber(limits?.voice_notes)) parts.push(tc(":used of :count voice note|:used of :count voice notes", limits.voice_notes, { used: String(voiceNotesIn(items)) }));
+  if (isNumber(limits?.voice_notes)) parts.push(tc(":used of :count voice note|:used of :count voice notes", limits.voice_notes, { used: String(voiceUsed) }));
   return parts.length ? parts.join(" · ") : null;
 }
 
@@ -107,8 +152,9 @@ export function filesFull(items: readonly PrepItem[], section: string, limits: P
   return null;
 }
 
-export function voiceFull(items: readonly PrepItem[], limits: PrepLimits | null): string | null {
-  return isNumber(limits?.voice_notes) && voiceNotesIn(items) >= limits.voice_notes ? limitWords("voice_notes", limits.voice_notes) : null;
+/** Whether another voice note is refused here before it records (pure): `used` (voiceNotesUsed) at the server's number. */
+export function voiceFull(used: number, limits: PrepLimits | null): string | null {
+  return isNumber(limits?.voice_notes) && used >= limits.voice_notes ? limitWords("voice_notes", limits.voice_notes) : null;
 }
 
 /** The sizes a file is checked against before it is read (the plan's MB), from the limits. */
@@ -335,12 +381,32 @@ export function planTiers(limits: PrepLimits | null, e: Entitlements | null | un
   return tiers.length ? tiers : null;
 }
 
-/** The tier chosen first (pure): the one kept from last time when the plan has it, else the server's default. */
-export function firstTier(tiers: readonly Tier[] | null, kept: string | null, limits: PrepLimits | null): Tier | null {
+/** The tier a prep's mode was saved with (pure): fast is Light, balanced Standard, deep Best; none for another. */
+export function tierOfMode(mode: string | null | undefined): Tier | null {
+  return (TIERS.find((tier) => TIER_WORDS[tier].mode === mode) ?? null);
+}
+
+/**
+ * The tier chosen first (pure). A saved prep (`saved`: its mode) opens with its own tier when the plan has it; a new
+ * prep with the one kept from last time when the plan has it; else the server's default.
+ */
+export function firstTier(tiers: readonly Tier[] | null, kept: string | null, limits: PrepLimits | null, saved?: { mode: string | null }): Tier | null {
   if (!tiers) return null;
-  if (kept && tiers.includes(kept as Tier)) return kept as Tier;
+  const own = saved ? tierOfMode(saved.mode) : kept && tiers.includes(kept as Tier) ? (kept as Tier) : null;
+  if (own && tiers.includes(own)) return own;
   const fallback = limits?.default_tier;
   return fallback && tiers.includes(fallback as Tier) ? (fallback as Tier) : tiers[0];
+}
+
+/**
+ * A meeting's time (RFC 3339, as the server keeps it) in a date-and-time field (pure): the local date and time it is
+ * here, "YYYY-MM-DDTHH:mm"; none when it can't be read.
+ */
+export function localInput(iso: string | null | undefined): string {
+  const at = iso ? new Date(iso) : null;
+  if (!at || Number.isNaN(at.getTime())) return "";
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}T${two(at.getHours())}:${two(at.getMinutes())}`;
 }
 
 /** The answer languages (the relay's `answer_language`), English first. */
@@ -392,22 +458,67 @@ export function whoOf(prep: Pick<AssistPrep, "id" | "meeting_type"> | null | und
   return fromType;
 }
 
-/** A prep as the list gives it (the single read adds its items and Get ready's build). */
-type Listed = Pick<AssistPrep, "status" | "title" | "counterpart" | "company" | "goals" | "done" | "not_done" | "to_discuss" | "instructions">
-  & { documents?: readonly unknown[] | null; items?: readonly unknown[] | null; prep?: unknown };
+/** A prep as the list gives it (the single read adds its items' words and Get ready's result). */
+type Listed = Pick<AssistPrep, "status" | "title" | "counterpart" | "company" | "goals" | "done" | "not_done" | "to_discuss" | "instructions" | "scheduled_at">
+  & { documents?: readonly unknown[] | null; items?: readonly { name?: string | null }[] | null; prep?: { status?: string | null } | null; updated_at?: string | null };
 
-/** Whether a draft prep has anything in it (pure): a box's item, a document, Get ready's result or any field typed. */
+/**
+ * Whether a draft prep has anything in it (pure): a box's item, a document, any field typed, or Get ready run on it.
+ * The server sends every prep's Get ready, as "none" until it ran: that alone is nothing.
+ */
 export function hasContent(prep: Listed): boolean {
   const typed = [prep.title, prep.counterpart, prep.company, prep.goals, prep.done, prep.not_done, prep.to_discuss, prep.instructions].some((f) => (f ?? "").trim() !== "");
-  return typed || (prep.documents ?? []).length > 0 || (prep.items ?? []).length > 0 || !!prep.prep;
+  const built = !!prep.prep && (prep.prep.status ?? "none") !== "none";
+  return typed || (prep.documents ?? []).length > 0 || (prep.items ?? []).length > 0 || built;
+}
+
+const timeOf = (iso: string | null | undefined): number | null => {
+  const ms = iso ? Date.parse(iso) : NaN;
+  return Number.isFinite(ms) ? ms : null;
+};
+
+/**
+ * Coming up (pure), from every prep as the server lists them: the armed ones first, then the scheduled ones soonest
+ * first, then the drafts with something in them, the last changed first (the server's order where nothing says).
+ * Done and cancelled ones, and empty drafts, are left out.
+ */
+export function comingUp<P extends Listed>(preps: readonly P[]): P[] {
+  const group = (p: Listed) => (p.status === "armed" ? 0 : p.status === "scheduled" ? 1 : 2);
+  const kept = preps.filter((p) => p.status === "scheduled" || p.status === "armed" || (p.status === "draft" && hasContent(p)));
+  // Soonest first (a time missing last); drafts by their last change, newest first.
+  const key = (p: Listed): number | null => (group(p) === 2 ? (timeOf(p.updated_at) === null ? null : -(timeOf(p.updated_at) as number)) : timeOf(p.scheduled_at));
+  return kept
+    .map((p, i) => ({ p, i }))
+    .sort((a, b) => {
+      const g = group(a.p) - group(b.p);
+      if (g !== 0) return g;
+      const ka = key(a.p);
+      const kb = key(b.p);
+      if (ka !== kb) return ka === null ? 1 : kb === null ? -1 : ka - kb;
+      return a.i - b.i;
+    })
+    .map(({ p }) => p);
 }
 
 /**
- * Coming up (pure), from every prep as the server lists them: the scheduled and the armed ones, and the drafts with
- * something in them, in the server's order. Done and cancelled ones, and empty drafts, are left out.
+ * A Coming up row's second line (pure, its parts): with a title, the kind first; an untitled one is named by its kind
+ * already, so not again: who it is with and when, else its first file's name, else when it was saved.
  */
-export function comingUp<P extends Listed>(preps: readonly P[]): P[] {
-  return preps.filter((p) => p.status === "scheduled" || p.status === "armed" || (p.status === "draft" && hasContent(p)));
+export function comingUpMeta(p: Listed, kindName: string, when: (iso: string) => string, day: (iso: string) => string): string[] {
+  const parts = [p.counterpart?.trim() || null, p.scheduled_at ? when(p.scheduled_at) : null].filter((x): x is string => !!x);
+  if (p.title?.trim()) return [kindName, ...parts];
+  if (parts.length) return parts;
+  const first = (p.items ?? []).map((i) => i.name?.trim()).find((n): n is string => !!n);
+  if (first) return [first];
+  return p.updated_at && timeOf(p.updated_at) !== null ? [t("Saved :date", { date: day(p.updated_at) })] : [];
+}
+
+/** A pasted picture's file name (pure): JPEG, PNG or WebP, its extension from its type; none for another type. */
+export function pastedPictureName(type: string, name: string | null | undefined): string | null {
+  const ext = ({ "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" } as Record<string, string>)[type];
+  if (!ext) return null;
+  const base = (name ?? "").trim().replace(/\.[^./\\]*$/, "") || "Pasted picture";
+  return `${base}.${ext}`;
 }
 
 /** The last choice (pure on its input): one of the page's kinds, else none (nothing chosen the first time). */

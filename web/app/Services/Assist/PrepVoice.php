@@ -45,6 +45,21 @@ class PrepVoice
     }
 
     /**
+     * Whether a voice note can be heard on this server now: ffmpeg to decode it and an engine that hears a clip, with
+     * its key (PrepLimits' `voice_words`, so the apps show a microphone only where it works).
+     */
+    public function available(): bool
+    {
+        return ($this->audio ?? app(AudioPrep::class))->ffmpeg() !== null && $this->engine() !== null;
+    }
+
+    /** The cheapest engine with a key that hears a clip in any language, or null when there is none (the preflight). */
+    public function engine(): ?SttProviderKey
+    {
+        return $this->engines(null)[0] ?? null;
+    }
+
+    /**
      * The note's words, the language they are in, its length and the audio the engine billed. The audio is decoded
      * once, by ffmpeg reading local files only and at most a little past the longest note; [$reserve] runs after the
      * local checks and before the engine is asked (it takes the voice note from the limits, or throws).
@@ -123,16 +138,27 @@ class PrepVoice
      */
     protected function hear(string $wav, float $seconds, ?string $language): array
     {
+        $engine = $this->engines($language)[0] ?? throw new ApiError(503, 'voice_not_set_up', 'Voice notes are not set up on the server yet.');
+        /** @var ClipTranscriber $driver */
+        $driver = ($this->stt ?? app(SttManager::class))->driver($engine);
+        $result = $driver->transcribeClip($wav, $seconds, $language);
+
+        return ['text' => $result['text'], 'language' => null, 'billed_ms' => $result['billed_ms'], 'engine' => $engine->value];
+    }
+
+    /**
+     * The engines with a key that hear a clip in [$language], the cheapest first.
+     *
+     * @return list<SttProviderKey>
+     */
+    private function engines(?string $language): array
+    {
         $router = $this->router ?? app(LanguageRouter::class);
         $stt = $this->stt ?? app(SttManager::class);
         $settings = $this->settings ?? app(SettingsRepository::class);
         $engines = array_values(array_filter($router->candidates($language), fn (SttProviderKey $e): bool => $stt->driver($e) instanceof ClipTranscriber));
         usort($engines, fn (SttProviderKey $a, SttProviderKey $b): int => $settings->priceFor($a, SttUseCase::VoiceNote) <=> $settings->priceFor($b, SttUseCase::VoiceNote));
-        $engine = $engines[0] ?? throw new ApiError(503, 'voice_not_set_up', 'Voice notes are not set up on the server yet.');
-        /** @var ClipTranscriber $driver */
-        $driver = $stt->driver($engine);
-        $result = $driver->transcribeClip($wav, $seconds, $language);
 
-        return ['text' => $result['text'], 'language' => null, 'billed_ms' => $result['billed_ms'], 'engine' => $engine->value];
+        return $engines;
     }
 }

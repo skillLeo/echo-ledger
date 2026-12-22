@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 use App\Models\CaptureSession;
 use App\Models\Device;
+use App\Models\Plan;
 use App\Models\User;
 use App\Services\RetentionPolicy;
 use App\Services\SettingsRepository;
 use App\Services\Usage\StreamingGrants;
+use App\Services\Usage\StreamingStarts;
 use App\Services\Workspaces\CurrentWorkspace;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -74,6 +76,15 @@ function withoutWorkspace(User $user): User
 }
 
 /**
+ * A paid AssemblyAI account's new live sessions a minute (200), for tests that start more of them in a minute than its
+ * Free plan's 5, the server's default since CA-A9 (tests/Feature/SttCapacityTest.php covers the limit itself).
+ */
+function paidStreamingStarts(): void
+{
+    app(SettingsRepository::class)->set(StreamingStarts::SETTING, 200);
+}
+
+/**
  * Gives the device a token [$hoursAgo] hours ago, as `stt/token` and `live-translate/token` do: its usage reports count
  * only for streaming it was granted, up to the time since then (docs/API.md `POST /api/usage`).
  */
@@ -83,4 +94,17 @@ function grantStreaming(Device $device, int $hoursAgo = 47): void
     Carbon::setTestNow(now()->subHours($hoursAgo));
     app(StreamingGrants::class)->note($device);
     Carbon::setTestNow($now);
+}
+
+/**
+ * The Free plan as it was before the launch's values (and as an admin may set it back, docs/ADMIN_GUIDE.md "Launch
+ * values"): no minutes of the server's engines and no Transcription on EchoLedger, so transcripts come from the
+ * person's own Groq key or the computer. For the tests of that path; a fresh install's Free has 120 minutes made on
+ * the server (2027_01_29_000001).
+ */
+function freeOnOwnKey(): void
+{
+    $free = Plan::query()->where('key', Plan::FREE)->firstOrFail();
+    $free->forceFill(['monthly_minutes' => 0, 'engines' => ['own_groq', 'on_device'], 'features' => [...(array) $free->features, 'platform_transcription' => false],
+        'description' => 'Record, organise, search and share. Transcripts with your own free Groq key, or on your computer.'])->save();
 }

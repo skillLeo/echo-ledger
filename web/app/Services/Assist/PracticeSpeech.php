@@ -15,19 +15,20 @@ use App\Services\SettingsRepository;
 use App\Services\Usage\StreamingGrants;
 use App\Services\Usage\UsageLedger;
 use App\Stt\Data\StreamingGrant;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
  * A practice's speech (V23-08): the desktop hears the person's answers with a streaming speech token and reports the
- * time with use case `practice` and its Live Assist session (docs/API.md 2.0.0-aw). That time is the practice's: its
+ * time with use case `practice` and its Live Assist session (docs/API.md 2.0.0-ax). That time is the practice's: its
  * cost comes off the month's Practice budget (AssistPlans::spent), never the person's transcription minutes, so someone
  * with none left can still practise.
  *
  * Only streaming under a practice token counts so: each token is noted as a grant (the device, the practice, when it was
- * minted, how long its streaming may last), and a report counts against one of that device's grants for the practice,
- * while the grant is open (its lifetime plus GRACE_SECONDS) and has that much time left, and while all of the
- * practice's reports fit in its own time. Anything else is billed as dictation, as is a report once Practice's budget is
- * used up: the spend happened, so it is never dropped.
+ * minted, how long its streaming may last), and a report counts against that device's grants for the practice that
+ * are open (their lifetime plus GRACE_SECONDS), as much from each as it has left, oldest first, while all of the
+ * practice's reports fit in its own time and the report's cost fits in what Practice's budget has left. Anything else
+ * is billed as dictation: the spend happened, so it is never dropped.
  */
 final class PracticeSpeech
 {
@@ -100,9 +101,15 @@ final class PracticeSpeech
     /** US cents ROOM_SECONDS of one channel of dictation cost on [$provider]; 1 for a free engine (some budget left). */
     public function roomCents(SttProviderKey $provider): int
     {
+        return max(1, (int) ceil($this->cents($provider, self::ROOM_SECONDS * 1000)));
+    }
+
+    /** US cents [$ms] of one channel of speech cost on [$provider] at dictation's price, as the usage ledger prices it. */
+    private function cents(SttProviderKey $provider, int $ms): float
+    {
         $price = UsageLedger::isBillable($provider) ? $this->settings->priceFor($provider, SttUseCase::Dictation) : 0.0;
 
-        return max(1, (int) ceil(round($price * self::ROOM_SECONDS / 3600 * 100, 6)));
+        return round($price * $ms / 3_600_000 * 100, 6);
     }
 
     /**
@@ -129,8 +136,8 @@ final class PracticeSpeech
 
     /**
      * Stores [$device]'s report [$data] of use case `practice` about [$practice] (UsageLedger::recordStreaming): as the
-     * practice's speech, one channel, when it counts against one of the device's grants for it (claim()), else as
-     * dictation (dictationChannels()). A repeat returns the stored row and takes nothing from a grant.
+     * practice's speech, one channel, when it counts against the device's grants for it (claim()), else as dictation
+     * (dictationChannels()). A repeat returns the stored row and takes nothing from a grant.
      *
      * @param  array{report_id: string, use_case: string, provider: string, session_id?: string|null, streamed_ms: int|string, channels: int|string, ended_at?: string|null}  $data  validated body
      * @return array{entry: UsageLedgerEntry, duplicate: bool}
@@ -144,7 +151,7 @@ final class PracticeSpeech
             if ($stored instanceof UsageLedgerEntry) {
                 return ['entry' => $stored, 'duplicate' => true];
             }
-            if ($this->claim($device, $practice, $grants->all(), (int) $data['streamed_ms'])) {
+            if ($this->claim($device, $practice, $grants->all(), (int) $data['streamed_ms'], SttProviderKey::from($data['provider']))) {
                 // One channel: a practice's token streams the microphone alone, whatever the report says.
                 return $ledger->recordStreaming($device, [...$data, 'channels' => 1], $practice);
             }
@@ -163,35 +170,62 @@ final class PracticeSpeech
     }
 
     /**
-     * Whether [$streamedMs] reported by [$device] counts as [$practice]'s speech, taken from the first of the device's
-     * [$grants] still open with that much left. Never for a deleted practice, or one that ended more than GRACE_SECONDS
-     * ago; never past the practice's own time and ALLOWANCE_SECONDS; never once Practice's budget is used up.
+     * Whether [$streamedMs] on [$provider] reported by [$device] counts as [$practice]'s speech, taken from the device's
+     * [$grants] still open, oldest first, as much from each as it has left (a stream's report may outlast one token).
+     * Never for a deleted practice, or one that stopped (endOf()) more than GRACE_SECONDS ago; never past the practice's
+     * own time and ALLOWANCE_SECONDS; never when its cost does not fit what Practice's budget has left.
      *
      * @param  list<PracticeSpeechGrant>  $grants  the practice's grants, oldest first, locked
      */
-    private function claim(Device $device, AssistSession $practice, array $grants, int $streamedMs): bool
+    private function claim(Device $device, AssistSession $practice, array $grants, int $streamedMs, SttProviderKey $provider): bool
     {
         $now = now();
-        if ($practice->trashed() || ($practice->ended() && ($practice->ended_at ?? $now)->lt($now->copy()->subSeconds(self::GRACE_SECONDS)))) {
+        $end = $this->endOf($practice);
+        if ($practice->trashed() || ($end !== null && $end->lt($now->copy()->subSeconds(self::GRACE_SECONDS)))) {
             return false;
         }
-        $own = (int) max(0, $practice->started_at->diffInMilliseconds($practice->ended_at ?? $now)) + self::ALLOWANCE_SECONDS * 1000;
+        $own = (int) max(0, $practice->started_at->diffInMilliseconds($end ?? $now)) + self::ALLOWANCE_SECONDS * 1000;
         $used = array_sum(array_map(fn (PracticeSpeechGrant $g): int => $g->used_ms, $grants));
         if ($used + $streamedMs > $own) {
             return false;
         }
-        $grant = null;
-        foreach ($grants as $candidate) {
-            if ($candidate->device_id === $device->id && $candidate->open_until->gte($now) && $candidate->left() >= $streamedMs) {
-                $grant = $candidate;
+        $open = array_values(array_filter($grants, fn (PracticeSpeechGrant $g): bool => $g->device_id === $device->id && $g->open_until->gte($now) && $g->left() > 0));
+        $takes = [];
+        $need = $streamedMs;
+        foreach ($open as $grant) {
+            $take = min($need, $grant->left());
+            $takes[] = [$grant, $take];
+            $need -= $take;
+            if ($need <= 0) {
                 break;
             }
         }
-        if ($grant === null || $this->plans->left($practice->workspace_id, $practice->user_id, true, $practice->id)['cents_left'] <= 0) {
+        if ($open === [] || $need > 0) {
             return false;
         }
-        $grant->forceFill(['used_ms' => $grant->used_ms + $streamedMs])->save();
+        $centsLeft = $this->plans->left($practice->workspace_id, $practice->user_id, true, $practice->id)['cents_left'];
+        if ($centsLeft <= 0 || $this->cents($provider, $streamedMs) > $centsLeft) {
+            return false;
+        }
+        foreach ($takes as [$grant, $take]) {
+            $grant->forceFill(['used_ms' => $grant->used_ms + $take])->save();
+        }
 
         return true;
+    }
+
+    /**
+     * When [$practice] stopped, for its reports: its end; or, while it is still marked on, when its app's last token ran
+     * out ((last_token_at or started_at) + token_ttl_seconds, the rule that ends abandoned sessions) once that has
+     * passed; null while it runs.
+     */
+    private function endOf(AssistSession $practice): ?Carbon
+    {
+        if ($practice->ended()) {
+            return $practice->ended_at ?? now();
+        }
+        $lapsed = ($practice->last_token_at ?? $practice->started_at)->copy()->addSeconds((int) config('assist.token_ttl_seconds', 900));
+
+        return $lapsed->isPast() ? $lapsed : null;
     }
 }

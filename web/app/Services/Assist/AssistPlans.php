@@ -239,7 +239,7 @@ final class AssistPlans
      * US dollars this month's usage of [$userId]'s live sessions, or Practice's, cost. [$withPending] false leaves out
      * the reservations of calls still in flight (HTTP mode's mode choice follows what is spent, so it never moves for a
      * call in flight; the gate that takes a reservation counts them). Practice's include the speech its answers were
-     * heard with (PracticeSpeech, since 2.0.0-aw), from the usage ledger.
+     * heard with (PracticeSpeech, since 2.0.0-ax), from the usage ledger.
      */
     public function spent(int $userId, bool $practice, bool $withPending = true): float
     {
@@ -441,9 +441,25 @@ final class AssistPlans
         if ($practice || $this->hasNoLimit($userId) || $this->tiers($workspaceId, $userId) === ['light']) {
             return null;
         }
-        $share = min(1.0, max(0.0, (float) config('assist.light_from', 0.9)));
+        $share = self::lightFrom(self::LIGHT_LIVE);
 
         return (int) round($this->allowance($workspaceId, false, $userId)['cents'] * (1 - $share));
+    }
+
+    /** The Light lines' settings (Admin › Plans): live calls' (lightAtCents()) and Get ready's (PrepLimits::saving()). */
+    public const LIGHT_LIVE = 'assist.light_from';
+
+    public const LIGHT_PREP = 'assist_prep.light_from';
+
+    /**
+     * Where a month's Light line [$key] falls, as the share of the budget spent (CA-A10, 90% by default): Admin › Plans'
+     * setting of the same name, else the config's; between 0 and 1.
+     */
+    public static function lightFrom(string $key): float
+    {
+        $set = app(SettingsRepository::class)->get($key);
+
+        return min(1.0, max(0.0, is_numeric($set) ? (float) $set : (float) config($key, 0.9)));
     }
 
     /**
@@ -572,7 +588,8 @@ final class AssistPlans
     }
 
     /**
-     * The Live Assist values of one plan key; a plan the file does not name gets Free's.
+     * The Live Assist values of one plan key; a plan the file does not name gets Free's, but for its model tiers
+     * (PrepLimits::newPlanTiers).
      *
      * @return array{claim: string, live_modes: list<string>, seconds: int, cents: int, practice: array{seconds: int, cents: int}, screen_looks: int, deeper_units: int, prep_builds: int, grace_seconds: int, features: list<string>, tiers: list<string>}
      */
@@ -585,6 +602,10 @@ final class AssistPlans
         $cents = fn (mixed $usd, int $fallback): int => $usd !== null ? max(0, (int) round((float) $usd * 100)) : $fallback;
         $count = fn (?int $value, mixed $fallback): int => max(0, $value ?? (int) $fallback);
         $live = array_values(array_filter((array) ($plan['live_modes'] ?? []), fn (mixed $m): bool => in_array($m, (array) config('assist.modes_order'), true)));
+        // The models Go deeper and Get ready may use (Admin › Plans, Light always), each the live modes' until the plan
+        // switches it; a plan the file doesn't name has Get ready's default for it (Light and Standard), so Go deeper,
+        // Get ready and the form agree. The live modes stay the plan's: the relay allows them by the token's `plan`.
+        $tiers = self::planTiers(isset($plans[$planKey]) ? self::tiersOf($live) : PrepLimits::newPlanTiers(), $row);
         // Since V23-15 the Call Assistant's features are the plan's (Admin › Plans), each the config's until it sets it.
         $features = array_values(array_filter(self::FEATURES, function (string $feature) use ($plan, $row): bool {
             $default = in_array($feature, (array) ($plan['features'] ?? []), true);
@@ -611,8 +632,31 @@ final class AssistPlans
             'prep_builds' => $count($row?->prep_builds, $plan['prep_builds'] ?? 0),
             'grace_seconds' => max(0, (int) ($plan['grace_seconds'] ?? 0)),
             'features' => $features,
-            'tiers' => self::tiersOf($live),
+            'tiers' => $tiers,
         ];
+    }
+
+    /** The plan's switches for the model tiers above Light (Admin › Plans), stored with its features. */
+    public const TIER_SWITCHES = ['standard' => 'tier_standard', 'best' => 'tier_best'];
+
+    /**
+     * The model tiers of a plan: Light, and Standard and Best as its row switched them (TIER_SWITCHES), each [$default]'s
+     * until it does.
+     *
+     * @param  list<string>  $default
+     * @return list<string>
+     */
+    public static function planTiers(array $default, ?Plan $row): array
+    {
+        $tiers = ['light'];
+        foreach (self::TIER_SWITCHES as $tier => $switch) {
+            $on = in_array($tier, $default, true);
+            if ($row?->assistFeature($switch, $on) ?? $on) {
+                $tiers[] = $tier;
+            }
+        }
+
+        return $tiers;
     }
 
     /**

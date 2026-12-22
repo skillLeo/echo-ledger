@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\ActivityController;
 use App\Http\Controllers\Api\AiFeedbackController;
 use App\Http\Controllers\Api\AppFeedbackController;
 use App\Http\Controllers\Api\AskController;
+use App\Http\Controllers\Api\Assist\AssistCompanionController;
 use App\Http\Controllers\Api\Assist\AssistLibraryController;
 use App\Http\Controllers\Api\Assist\AssistLiveController;
 use App\Http\Controllers\Api\Assist\AssistPrepController;
@@ -404,6 +405,8 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::post('preps/{id}/items', [AssistPrepItemController::class, 'store'])->name('api.assist.preps.items.store');
             Route::post('preps/{id}/items/file', [AssistPrepItemController::class, 'file'])->middleware('throttle:assist-prep-upload')->name('api.assist.preps.items.file');
             Route::post('preps/{id}/items/voice', [AssistPrepItemController::class, 'voice'])->middleware('throttle:assist-prep-upload')->name('api.assist.preps.items.voice');
+            // Since 1.10.2: words spoken into a field, given back and never added (docs/API_ASSIST.md "Get ready").
+            Route::post('preps/{id}/voice-words', [AssistPrepItemController::class, 'voiceWords'])->middleware('throttle:assist-prep-upload')->name('api.assist.preps.voice_words');
             Route::post('preps/{id}/items/saved', [AssistPrepItemController::class, 'saved'])->name('api.assist.preps.items.saved');
             Route::patch('preps/{id}/items/{item}', [AssistPrepItemController::class, 'update'])->name('api.assist.preps.items.update');
             Route::delete('preps/{id}/items/{item}', [AssistPrepItemController::class, 'destroy'])->name('api.assist.preps.items.destroy');
@@ -425,6 +428,8 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
         Route::middleware(['abilities:stt:token', EnsureLiveAssist::class])->group(function (): void {
             Route::post('sessions', [AssistSessionController::class, 'store'])->name('api.assist.sessions.store');
             Route::post('sessions/{id}/token', [AssistSessionController::class, 'token'])->name('api.assist.sessions.token');
+            // Show on my phone (1.10.5, V23-33): the person's phone follows their running session read-only.
+            Route::post('companion', [AssistCompanionController::class, 'store'])->middleware('throttle:assist-companion')->name('api.assist.companion');
         });
     });
 

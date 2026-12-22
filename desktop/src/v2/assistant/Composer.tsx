@@ -9,13 +9,15 @@ import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardE
 import { lineDir, t } from "../../i18n";
 import type { LibraryFile, PrepItem, PrepSection } from "../../lib/ipc";
 import { Button, Icon, Icons, Menu, type MenuItem } from "../components";
-import { bubbleLines, clock, lookOf, type BoxSpec, type BubbleLook } from "./prep";
+import { bubbleLines, clock, lookOf, pastedPictureName, type BoxSpec, type BubbleLook } from "./prep";
 
 /** What a box asks of its page: each returns once the server answered (the page shows the bubble or the refusal). */
 export type BoxActions = {
   text: (section: PrepSection, text: string) => Promise<boolean>;
   attach: (section: PrepSection) => Promise<void>;
   photo: (section: PrepSection, name: string, base64: string) => Promise<void>;
+  /** A pasted picture that isn't a JPEG, PNG or WebP: refused in the file-type words. */
+  photoRefused: (section: PrepSection) => void;
   saved: (section: PrepSection, cv: LibraryFile) => Promise<void>;
   edit: (item: PrepItem, text: string) => Promise<boolean>;
   move: (item: PrepItem, section: PrepSection) => Promise<void>;
@@ -109,25 +111,35 @@ function Bubble({ item, boxes, actions, editing, onEditing }: {
  * A voice note being recorded: Cancel, its time (and the plan's longest when known) with the microphone's level, Send.
  * Cancel and Send sit where Attach and Send sit when it doesn't record, so nothing moves under the pointer.
  */
-export function RecordingBar({ recording, longest, busy, onCancel, onSend }: {
+export function RecordingBar({ recording, longest, busy, onCancel, onSend, answer = false }: {
   recording: Recording;
   longest: number | null;
   busy: boolean;
   onCancel: () => void;
   onSend: () => void;
+  /** A quick question's spoken answer: only its words come back, so the bar names an answer, never a voice note. */
+  answer?: boolean;
 }) {
+  const time = clock(recording.seconds);
+  // An answer's bar stands where its field was: the keyboard goes to its Done as it shows.
+  const done = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (answer) done.current?.focus();
+  }, [answer]);
   return (
     <>
-      <Button variant="quiet" icon={Icons.CloseIcon} aria-label={t("Cancel the voice note")} disabled={busy} onClick={onCancel} />
+      <Button variant="quiet" icon={Icons.CloseIcon} aria-label={answer ? t("Cancel") : t("Cancel the voice note")} disabled={busy} onClick={onCancel} />
       <span className="el-box__recording">
         <span className="el-box__dot" aria-hidden="true" />
         {/* A timer: read when asked, not every second; the times in their own order in Urdu too. */}
-        <span className="el-tabular" role="timer" dir="ltr" aria-label={t("Recording a voice note, :time", { time: clock(recording.seconds) })}>
-          {clock(recording.seconds)}{longest ? ` / ${clock(longest)}` : ""}
+        <span className="el-tabular" role="timer" dir="ltr" aria-label={answer ? t("Recording your answer, :time", { time }) : t("Recording a voice note, :time", { time })}>
+          {time}{longest ? ` / ${clock(longest)}` : ""}
         </span>
         <span className="el-box__level" aria-hidden="true"><span style={{ inlineSize: `${Math.round(Math.min(1, Math.max(0, recording.level)) * 100)}%` }} /></span>
       </span>
-      <Button variant="primary" icon={Icons.SendIcon} directional aria-label={t("Send the voice note")} loading={busy} onClick={onSend} />
+      {/* An answer's words take a moment to read: the button says so while it waits. */}
+      <Button ref={done} variant="primary" icon={answer ? Icons.CheckIcon : Icons.SendIcon} directional={!answer} loading={busy} onClick={onSend}
+        aria-label={answer ? (busy ? t("Reading your answer…") : t("Done")) : t("Send the voice note")} />
     </>
   );
 }
@@ -184,8 +196,10 @@ export function Composer({ spec, items, boxes, actions, recording, otherRecordin
     const picture = Array.from(e.clipboardData?.files ?? []).find((f) => f.type.startsWith("image/"));
     if (!picture || (e.clipboardData?.getData("text/plain") ?? "").trim() !== "") return;
     e.preventDefault();
-    const ext = picture.type === "image/png" ? "png" : "jpg";
-    void readAsBase64(picture).then((data) => actions.photo(spec.section, picture.name && /\.\w+$/.test(picture.name) ? picture.name : `Pasted picture.${ext}`, data));
+    // Its extension from its type (a JPEG, a PNG or a WebP); any other picture is refused here.
+    const name = pastedPictureName(picture.type, picture.name);
+    if (!name) return actions.photoRefused(spec.section);
+    void readAsBase64(picture).then((data) => actions.photo(spec.section, name, data));
   };
   const cvOffer = (savedCvs ?? []).filter((cv) => cv.status !== "failed" && !items.some((i) => i.library_file_id === cv.id));
   const recordingHere = recording?.section === spec.section;

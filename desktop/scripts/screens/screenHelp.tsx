@@ -1,22 +1,35 @@
 // Screen help on the Call Assistant card's window (CA-C1, CA-C2, CA-C4; wireframe 7.7; V23-18), for screenshots: the
 // real card v2 (AssistCardV2) with a client call's answer and the real screen help panel (ScreenHelpPanel) under its
 // chips, drawn from sample data. scripts/screenHelpShots.mjs takes the pictures.
-//   screenHelp.html?scene=explain|kept|looking|change|sql|error|secrets|limits|sheet|after|folder|upgrade&theme=light|dark&lang=en|ur
+// The project folder (V23-29): a change's plan with the folder connected, its diff before Apply, the change applied with
+// Undo, the looks going without files when no Go deeper is left or the plan has no folder, and the upgrade line on Pro.
+// A long change shows its first rows, then how many more with Show all (Apply waits for it); an applied change keeps
+// its Undo under the folder after the next look.
+//   screenHelp.html?scene=explain|kept|looking|change|sql|error|secrets|limits|sheet|after|folder|upgrade|reconnecting|project-plan|
+//     project-diff|project-applied|project-files-off|project-locked|project-upgrade|project-long|project-kept&theme=light|dark&lang=en|ur[&names=on]
+// The assistant's name follows "&names=on" (ca_names: Call Assistant, else Live Assist), as the card window says it.
+// "reconnecting": the core's notice while the relay reconnects (screen_help::RECONNECTING, through words::named), as
+// the panel says it (t()); scripts/coreNameNotices.mjs takes its pictures.
 import React from "react";
 import ReactDOM from "react-dom/client";
 import "../../src/styles.css";
 import "../../src/views/controls.css";
 import { setLanguage } from "../../src/i18n";
+import { setNewNames } from "../../src/i18n/names";
+import { assistantName } from "../../src/lib/assistantName";
 import { AssistCardV2 } from "../../src/v2/assist/AssistCardV2";
 import { EMPTY_CARD, cardReducer } from "../../src/v2/assist/card";
 import type { AssistMessage } from "../../src/v2/assist/adapter";
 import { ScreenHelpPanel, type ScreenHelpActions, type ScreenHelpPanelProps } from "../../src/v2/assist/screenHelp/ScreenHelpPanel";
 import { NO_ANSWERS, OFF_STATE, answersReducer, type Answers, type ScreenAnswer, type ScreenHelpState } from "../../src/v2/assist/screenHelp/screenHelp";
+import { NO_CHANGES, type ChangePreview, type ProjectChanges } from "../../src/v2/assist/screenHelp/ProjectChange";
 
 const params = new URLSearchParams(location.search);
 const scene = params.get("scene") ?? "say";
 const theme = params.get("theme") === "dark" ? "dark" : "light";
 const urdu = params.get("lang") === "ur";
+const names = params.get("names") === "on";
+setNewNames(names);
 localStorage.setItem("echoledger-theme", theme);
 document.documentElement.dataset.theme = theme;
 document.documentElement.style.colorScheme = theme;
@@ -61,6 +74,53 @@ const CHANGE: ScreenAnswer = {
   estimate: { min_minutes: 15, max_minutes: 30 },
 };
 
+// The same change asked with the folder connected: the relay's edits, and the diff Apply would write (as the core reads it).
+const PROJECT: ScreenAnswer = {
+  ...CHANGE,
+  say: "I'd add a ⟦status filter⟧ to the orders list and a small ⟦filter⟧ view. I've read OrderController.php and the orders views. The logic is right. To make it exact and tested, I'd need about 15 to 30 minutes after the call.",
+  edits: [
+    { path: "app/Http/Controllers/OrderController.php", find: "        ->orders()\n", replace: "        ->orders()\n        ->when($request->status, fn ($q, $s) => $q->where('status', $s))\n" },
+    { path: "resources/views/orders/_filter.blade.php", find: "", replace: "<select name=\"status\">\n    <option value=\"\">All</option>\n</select>\n" },
+  ],
+};
+const DIFF: ChangePreview = {
+  hash: "5f0c2a9d41e7b3c8",
+  reason: null,
+  files: [
+    {
+      path: "app/Http/Controllers/OrderController.php", new: false, added: 1, removed: 0,
+      lines: [
+        { kind: "gap", lines: 13 },
+        { kind: "same", line: 14, text: "    public function index(Request $request)" },
+        { kind: "same", line: 15, text: "    {" },
+        { kind: "same", line: 16, text: "        $orders = $request->user()" },
+        { kind: "same", line: 17, text: "            ->orders()" },
+        { kind: "added", line: 18, text: "            ->when($request->status, fn ($q, $s) => $q->where('status', $s))" },
+        { kind: "same", line: 19, text: "            ->latest()" },
+        { kind: "same", line: 20, text: "            ->paginate(10);" },
+        { kind: "same", line: 21, text: "" },
+        { kind: "gap", lines: 4 },
+      ],
+    },
+    {
+      path: "resources/views/orders/_filter.blade.php", new: true, added: 3, removed: 0,
+      lines: [
+        { kind: "added", line: 1, text: "<select name=\"status\">" },
+        { kind: "added", line: 2, text: "    <option value=\"\">All</option>" },
+        { kind: "added", line: 3, text: "</select>" },
+      ],
+    },
+  ],
+};
+
+// A seeder of 430 rows: its first rows show, then how many more, with Show all.
+const SEEDS = Array.from({ length: 430 }, (_, i) => ({ kind: "added" as const, line: i + 1, text: i === 0 ? "INSERT INTO statuses (name) VALUES" : `    ('status-${i}')${i === 429 ? ";" : ","}` }));
+const LONG: ChangePreview = {
+  ...DIFF,
+  hash: "9b1e04c7aa52d3f6",
+  files: [DIFF.files[0], { path: "database/seeders/statuses.sql", new: true, added: SEEDS.length, removed: 0, lines: SEEDS }],
+};
+
 const SQL: ScreenAnswer = {
   ...BASE,
   suggestion_id: "sh-3",
@@ -89,7 +149,11 @@ const ON: ScreenHelpState = { ...OFF_STATE, session_id: "as-1", on: true, suppor
 const LOOKED = { window: VSCODE, at_ms: AT, thumb: THUMB, kept: false, keep: true };
 const folder = { name: "shop", files: 214, capped: false };
 const answered = (...list: ScreenAnswer[]): Answers => list.reduce((s, a) => answersReducer(s, { type: "screen_answer", ...a } as never), NO_ANSWERS);
-const base: ScreenHelpPanelProps = { state: ON, answers: NO_ANSWERS, locked: null, folderShown: false, folderLocked: null, sheet: false, windows: null, checks: {}, hits: null, actions, name: "Call Assistant" };
+// The assistant's name as the card window says it (AssistApp's featureName).
+const NAME = assistantName("Call Assistant", names);
+const base: ScreenHelpPanelProps = { state: ON, answers: NO_ANSWERS, locked: null, folderShown: false, folderLocked: null, sheet: false, windows: null, hits: null, actions, name: NAME };
+const connected: ScreenHelpState = { ...ON, looked: LOOKED, folder, appliable: [PROJECT.suggestion_id] };
+const changes: ProjectChanges = { ...NO_CHANGES, previews: { [PROJECT.suggestion_id]: DIFF } };
 
 function props(): ScreenHelpPanelProps {
   switch (scene) {
@@ -97,6 +161,8 @@ function props(): ScreenHelpPanelProps {
       return { ...base, state: { ...ON, busy: true, looked: { ...LOOKED, window: ZOOM }, window: ZOOM } };
     case "kept":
       return { ...base, state: { ...ON, looked: { ...LOOKED, kept: true, keep: false } }, answers: answered(EXPLAIN) };
+    case "reconnecting":
+      return { ...base, state: { ...ON, notice: assistantName("Call Assistant is reconnecting. Try again in a moment.", names) } };
     case "change":
       return { ...base, state: { ...ON, looked: LOOKED }, answers: answered(CHANGE) };
     case "sql":
@@ -117,6 +183,25 @@ function props(): ScreenHelpPanelProps {
     case "folder":
       return { ...base, state: { ...ON, folder, pinned: ["routes/web.php"] }, folderShown: true,
         hits: [{ path: "routes/web.php", line: 12, text: "Route::get('/orders', [OrderController::class, 'index']);" }, { path: "app/Http/Controllers/OrderController.php", line: null, text: null }] };
+    case "project-plan":
+    case "project-diff":
+      return { ...base, state: connected, answers: answered(PROJECT), changes, folderShown: true };
+    case "project-applied":
+      return { ...base, state: { ...connected, applied: [PROJECT.suggestion_id] }, answers: answered(PROJECT), changes, folderShown: true };
+    case "project-files-off":
+      return { ...base, state: { ...connected, appliable: [], files_off: true }, answers: answered(EXPLAIN), folderShown: true };
+    case "project-locked":
+      return { ...base, state: { ...connected, appliable: [], files_off: true, folder_locked: true }, answers: answered(EXPLAIN), folderShown: true };
+    case "project-long":
+      return { ...base, state: connected, answers: answered(PROJECT), changes: { ...NO_CHANGES, previews: { [PROJECT.suggestion_id]: LONG } }, folderShown: true };
+    case "project-kept":
+      return {
+        ...base, folderShown: true, answers: answered(PROJECT, { ...EXPLAIN, suggestion_id: "sh-4" }),
+        state: { ...connected, appliable: [PROJECT.suggestion_id], applied: [PROJECT.suggestion_id],
+          applied_changes: [{ id: PROJECT.suggestion_id, files: ["app/Http/Controllers/OrderController.php", "resources/views/orders/_filter.blade.php"] }] },
+      };
+    case "project-upgrade":
+      return { ...base, state: { ...ON, looked: LOOKED }, answers: answered(CHANGE), folderShown: true, folderLocked: { plan: "Business" } };
     default:
       return { ...base, state: { ...ON, looked: LOOKED }, answers: answered(EXPLAIN) };
   }
@@ -126,7 +211,7 @@ void (urdu ? setLanguage("ur") : Promise.resolve()).then(() => {
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
       <div className="el-root el-embedded el-assist-root" data-ready="true">
-        <AssistCardV2 state={card} hint="natural" muted={false} name="Call Assistant" screenHelp={<ScreenHelpPanel {...props()} />}
+        <AssistCardV2 state={card} hint="natural" muted={false} name={NAME} names={names} screenHelp={<ScreenHelpPanel {...props()} />}
           screenHelpMenu={{ on: scene !== "sheet" && scene !== "upgrade" && scene !== "after", onToggle: noop }} actions={new Proxy({}, { get: () => noop }) as never} />
       </div>
     </React.StrictMode>,

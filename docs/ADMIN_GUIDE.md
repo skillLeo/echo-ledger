@@ -231,8 +231,9 @@ reports.
 - What a plan leaves out shows a lock in the apps, and its routes answer "… is not in your plan" with the plan that
   has it. At a limit people see a message in plain words (apps of v1.6 and later get one code for every limit).
 - Retention of a plan applies only to recordings made after it was set; older recordings are never deleted by it.
-- **Live Assist** (since v2.0), in each plan: live minutes and live AI budget (US$) a month, and Practice's own
-  minutes and budget, counted apart, each person their own. An empty box is the server's default for that plan. A
+- **Call Assistant** (since v2.0; Live Assist before the new name), in each plan: **Call Assistant minutes a month**
+  and **Call Assistant AI budget** (US$ a month) for calls, and Practice's own minutes and budget, counted apart, each
+  person their own. An empty box is the server's default for that plan. A
   change applies at once, to this month's allowance too, and goes in the activity log. People see what is left under
   **Settings › Plan & usage** (and on the Live Assist card in the apps): live minutes, then Practice's. The speech a
   practice is heard with (the desktop) comes off Practice's budget too, never the person's transcription minutes, so
@@ -259,15 +260,22 @@ reports.
     Business 2.00, Personal 5.00.
 
   At 90% of a person's month's money, Go deeper and Get ready run on the light model for the rest of the month, so
-  the counts never cost more than the budget.
+  the counts never cost more than the budget. **Light line** (at the top of the page) moves that point, from 50% to
+  100%, once for live calls (of the live budget) and once for Get ready (of the preparing budget); it applies to
+  every plan with Standard or Best, never to Practice or to you, and each change goes in the activity log. A call
+  already running picks it up when its app next renews the call's token.
 
-  Which models a plan may use: Light on every plan, Standard on Pro and up, Best on Business and Personal. You (the
-  super admin) get every model and no counts.
+  Which models Go deeper and Get ready may use: Light on every plan; **Standard model** (on by default for Pro and up,
+  and for a plan you make with **New plan**) and **Best model** (on by default for Business and Personal), switches in
+  the same section. Both Go deeper and Get ready follow them, whatever the plan's live modes; they don't change those
+  modes. You (the super admin) get every model and no counts.
   - **Screen help** and **Project folder** (switches in the same section): screen help is on for every plan by
     default (Free tries it with its 5 looks); the project folder is on for Business and Personal. A plan without
     screen help has no looks. People see the change the next time their app asks for a call.
   When the live minutes run out during a call, the Assistant answers on for up to 10 more minutes a month per person;
-  then captions keep working without answers. Minutes lost to a provider outage or a relay restart are not
+  then captions keep working without answers. Those 10 minutes are set in the server's config only (each plan's
+  `grace_seconds` in `config/assist.php`, 10 minutes on every plan), not in Admin › Plans: the plan numbers CA-A10
+  lists don't include them. Minutes lost to a provider outage or a relay restart are not
   counted (at most 30 minutes a call). **Trial** (at the top of the page) sets the free trial's own counts: Get ready 5,
   Go deeper 5 and screen looks 10 by default. A change goes in the activity log.
 - **View as** (since 2.3, you only, in the console under **Settings › Plan › Call Assistant**): try the Assistant as
@@ -280,6 +288,11 @@ reports.
   Plan's **See every feature** and the website's **Pricing** look as before. On a person's list, their plan page
   shows a **Call Assistant** group (Get ready, Go deeper, screen looks, Best model, project folder, each plan's own);
   Pricing shows the same rows only once it is on for everyone. The counts themselves apply either way.
+- **Show on my phone** (since 2.3): **Interface flags › Call Assistant: Show on my phone** (`ca_phone_view`) is off
+  until you turn it on. On a person's list (or for everyone), the desktop offers **Show on my phone** during a call and
+  the person's signed-in phone follows that call's card, read-only, with no cost of its own. Turning it off stops new
+  phones and, within 15 minutes, any phone already following. It works only with the dedicated relay, once the relay
+  reports that it supports the phone's view; on shared hosting the desktop doesn't offer it.
 - **Launch values** (set on 16 Dec 2026):
 
   | Plan | Price | Minutes a month | People | Live Assist live | Practice |
@@ -288,9 +301,15 @@ reports.
   | Pro | Rs 2,999 / US$ 12 a month; Rs 29,990 / US$ 108 a year | 600 | 1 | 5 hours, $3 | $1 |
   | Business | Rs 12,499 a month per team ("Contact us" outside Pakistan) | 3,000, shared by the team | up to 5 | 3 hours per person, $3 | $1 |
 
-  Live Assist's minutes stop at whichever runs out first, the time or the AI budget; captions keep working. If the
-  costs need to go back, the earlier values were: Free 0 minutes (own Groq key or on the computer) and no live minutes;
-  Pro 300 minutes, $15 live and $5 Practice; Business 10 people, 900 minutes, 600 live minutes and $60, $10 Practice.
+  A new server starts with these values (Free's 120 minutes are made on the server's Groq engine, with **Transcription
+  on EchoLedger** on), and Free's description says so: "Record, organise, search and share. Transcription on
+  EchoLedger: 120 minutes a month." (In the box it reads `{brand}` where the product's name goes; the apps and the
+  website show the name.) A plan you set by hand keeps its values when the server is updated. Live Assist's
+  minutes stop at whichever runs out first, the time or the AI budget; captions keep working. If the costs need to go
+  back, the earlier values were: Free 0 minutes (own Groq key or on the computer, engines own Groq key and on the
+  computer, Transcription on EchoLedger off, description "Record, organise, search and share. Transcripts with your
+  own free Groq key, or on your computer.") and no live minutes; Pro 300 minutes, $15 live and $5 Practice; Business 10
+  people, 900 minutes, 600 live minutes and $60, $10 Practice.
 - **Payment instructions** (since v1.6): the text people read after **Request upgrade** (bank or JazzCash details and
   what to write as the reference), followed by "We'll activate it once confirmed".
 
@@ -335,6 +354,13 @@ Server settings (`.env`):
   on for everyone), **Call Assistant**. The website, `/pricing`, the Terms and the Privacy Policy say **Call
   Assistant** (and the header's link) only once it is on for everyone; until then **Live Assist**, with the header's
   link **Interview coach**. Admin pages say Call Assistant either way.
+- **The apps' Call Assistant switches** (since 2.3): five more flags under **Interface flags**, each off until you
+  turn it on (for your lists or for everyone): `ca_project_folder` (screen help on the desktop may read the call's
+  project folder, on plans with **Project folder**), `ca_mic_prompt_v2` (the desktop's "Record?" prompt names the app
+  or website using the microphone), `ca_privacy_v2` (every EchoLedger window is private in calls by default, each with
+  its own **Show in screen shares** switch, desktop and phone), `ca_card_v2` (the Call Assistant card v2, desktop and
+  phone) and `ca_prep_v2` (the desktop Assistant page's three choices and Get ready's new result). People's apps pick
+  up a change the next time they read their settings; "Switch back to classic" leaves these as they are.
 
 ### Student offer (since 2.2)
 A person adds a university email in **Settings › Plan & billing › Student offer**; we email a link there (it works 24
@@ -485,11 +511,12 @@ instructions** text is shown instead, as before.
     cost. Opening and Prepared answer make no model call: they are counted from the suggestions shown, cost nothing
     and have only the apps' time. **First word by day** has the relay's times per day and route, and the apps' times
     for every route together. The times come from the newest 50,000 calls; when a period has more, a note under the
-    table names the day from which they may be incomplete.
+    table names the day from which they may be incomplete, and the days before it are left out of the table.
   - **Cost by route and plan**, and what each budget paid: **Live calls**, **Practice** and **Get ready**. A super
     admin's own use (View as too) is only in a **Super admin** column and row: never a plan's, and left out of the
     totals, the models, the modes, the routes, the counters, Get ready and the times.
-  - **Counted this period**: Go deeper, on a card or in screen help (one on Best counts 2.5), screen looks (answered
+  - **Counted this period**: Go deeper, on a card or in screen help (one on Best counts 2.5; from an older relay that
+    sent no units, one answered by Go deeper's Best model counts 2.5), screen looks (answered
     ones) and Get ready (a build on Best counts 2.5), with the part used on a free trial beside them (a trial ends at
     its planned end, or earlier when it was ended).
   - **Get ready**: builds, model calls that failed, the wait on the prep queue (p50 / p90; a wait of minutes means the
@@ -509,10 +536,19 @@ A report can no longer claim more than the time since the server granted that de
 grant can still report up to that time on two channels, so one account can use up a small server-wide budget.
 
 **New live sessions per minute.** Settings → AssemblyAI → **New live sessions per minute**: how many live sessions your
-AssemblyAI account may start in a minute, from 2 to 10,000, 200 by default (a paid account's limit).
+AssemblyAI account may start in a minute, from 2 to 10,000, 5 by default (a free account's limit).
 
-- A free AssemblyAI account needs **5**. Set what your AssemblyAI dashboard shows; past it, AssemblyAI refuses new
-  sessions for the rest of the minute.
+- A free AssemblyAI account needs **5**; a paid one starts at 200. Set what your AssemblyAI dashboard shows; past it,
+  AssemblyAI refuses new sessions for the rest of the minute.
+- Past it, the newer apps stream from **Soniox** instead (with a Soniox key in API Credentials), in English, Urdu,
+  Arabic and the More languages, so a busy minute never holds a call back. Older apps wait their turn and show
+  "Starting…". Soniox's minutes count in each person's minutes just as AssemblyAI's do, and cost its own price
+  (Settings → Monthly limit, Soniox · Live captions).
+- Soniox has its own limit of new sessions a minute: 4 per device, 6 per person, 30 per workspace and 120 for the
+  whole server (`ECHOLEDGER_STT_FALLBACK_DEVICE_PER_MINUTE`, `…_USER_…`, `…_WORKSPACE_…`, `…_SITE_PER_MINUTE` in the
+  server's environment; never below 2, since one start of captions is two sessions). Past it, that start waits for
+  the next minute. Only a device whose start was just held back
+  gets a Soniox key, and the key must open its stream within a minute.
 - Live captions open one session for each side of a call, so one start counts two. One device, or one person, may take
   half of the minute, so nobody can shut the others out.
 - The count is per clock minute and it is a soft queue, not a hard cap: a start past it waits its turn (the app shows
@@ -763,6 +799,43 @@ what anyone typed or uploaded. The log has the rest.
 
 Also in `web/.env`: `LOG_STACK=daily` and `LOG_DAILY_DAYS=14`, so the log is a file a day kept two weeks instead of one
 file that grows forever.
+
+## 7e. Before turning on flags
+
+After a deploy, and before you turn on a flag (Admin › Interface flags), run it on the server in the app folder (the
+one that holds `artisan`), as the user the workers run as and with the same PHP the cron entry uses, so it sees what the
+workers see.
+
+On shared hosting, where the server runs today: over SSH as the hosting account, with the PHP path from the cron entry
+(hPanel › Cron Jobs):
+
+```bash
+cd <the app folder> && /opt/alt/php84/usr/bin/php artisan echoledger:preflight
+```
+
+On a VPS ([DEPLOY_VPS.md](DEPLOY_VPS.md)), as the web user:
+
+```bash
+cd /var/www/echoledger/web && sudo -u www-data php artisan echoledger:preflight
+```
+
+It prints one line per check, `OK` or `MISSING` with what to do, and ends with `Ready` (exit 0) or `Not ready`
+(exit 1), so a deploy script can stop there. It says whether a key is set, never the key itself, and never prints a
+file's contents. A check that can't run (the database or the cache not answering) says "could not be checked"; the log
+gets only the kind of error.
+
+| Check | What it needs |
+|---|---|
+| PDF reader (qpdf) | qpdf installed in `/usr/bin` or `/bin` (cron's PATH, where a worker the scheduler starts looks), or `ASSIST_QPDF_BINARY` in `web/.env` set to its full path. |
+| Relay prompt pack | Read from the relay's `/etc/assist-relay/relay.env` when it is on this server (the last `RELAY_PACK_DIR` line counts, as for systemd), else from `web/.env`. Not set is fine: the relay uses the pack it carries. Set, it must name a 2.x pack with nothing wrong in it. Then check the relay itself: its start line in the journal (`journalctl -u assist-relay -o cat \| grep '"listening"' \| tail -n 1`) names the pack it runs, which must be a 2.x one: `"pack":"2.2.0"`, say. |
+| Voice notes and voice words | ffmpeg installed (or `FFMPEG_PATH`), and a speech engine that hears a short clip (Soniox, Groq, Gemini or ElevenLabs) with its key in Admin › API Credentials. |
+| Soniox key | Admin › API Credentials › Soniox: the captions fallback. |
+| AssemblyAI new live sessions per minute | Admin › Settings set to what the AssemblyAI plan allows: 5 on the Free plan (`PREFLIGHT_ASSEMBLYAI_STARTS` if the plan changes). |
+| Database migrations | None pending (`php artisan migrate --force`). |
+| Queue retry window | One line for the default queue and one for each queue with a connection of its own. Each gives a job back to another worker only a minute after its longest job could have finished, else a second worker takes the job over while it still runs. The default queue's longest job runs 900 s: `DB_QUEUE_RETRY_AFTER=960` (or `REDIS_QUEUE_RETRY_AFTER=960` on Redis). The others are set in `config/queue.php` (a transcript's views, the longest at 1800 s, are given back after 1860 s). |
+| Scheduler | A heartbeat in the last 10 minutes (the cron entry, section 7). |
+| Queue workers | A heartbeat from a worker of each queue: the default one, `assist-reports`, `assist-prep`, `ai-exports` and `transcript-views` (the cron entry starts one of each; docs/DEPLOY_VPS.md runs one of each). Each worker writes one while it waits for jobs; one busy with a job writes none, so a queue may go 10 minutes without one, or its retry window and a minute when that is longer (17 minutes for the default queue and `ai-exports`, 32 for `transcript-views`). Right after a deploy, wait a minute and run it again. |
+| mpdf/mpdf, filament/filament | The versions `composer.lock` names (`composer install --no-dev`). |
 
 ## 8. Claude and ChatGPT
 

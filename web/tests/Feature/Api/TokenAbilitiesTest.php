@@ -234,6 +234,7 @@ function abilityRoutes(): array
         'assist: add a bubble' => ['POST', "/api/assist/preps/{$id}/items", 'sessions:write'],
         'assist: add a file' => ['POST', "/api/assist/preps/{$id}/items/file", 'sessions:write'],
         'assist: add a voice note' => ['POST', "/api/assist/preps/{$id}/items/voice", 'sessions:write'],
+        'assist: words spoken into a field' => ['POST', "/api/assist/preps/{$id}/voice-words", 'sessions:write'],
         'assist: add the saved CV' => ['POST', "/api/assist/preps/{$id}/items/saved", 'sessions:write'],
         'assist: change a bubble' => ['PATCH', "/api/assist/preps/{$id}/items/{$id}", 'sessions:write'],
         'assist: delete a bubble' => ['DELETE', "/api/assist/preps/{$id}/items/{$id}", 'sessions:write'],
@@ -263,6 +264,8 @@ function abilityRoutes(): array
         'write to support' => ['POST', '/api/support/messages', 'sessions:write'],
         'assist: start a session' => ['POST', '/api/assist/sessions', 'stt:token'],
         'assist: refresh its tokens' => ['POST', "/api/assist/sessions/{$id}/token", 'stt:token'],
+        // Since 1.10.5 (V23-33): Show on my phone's token, the same ability as the session's own.
+        'assist: a phone token' => ['POST', '/api/assist/companion', 'stt:token'],
     ];
 }
 
