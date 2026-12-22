@@ -81,16 +81,26 @@ describe("the pictures show the launch's flags", () => {
   // homeOneName.mjs pins the side bar before Live had its page (its own flags, on purpose).
   const OWN_FLAGS = ["homeOneName.mjs"];
 
-  it("every picture script opens the app with FLAGS and LAUNCH_FLAGS (the one launch list), or CA_FLAGS_ON's every flag", async () => {
+  it("every picture script, and every gallery script, opens the app with FLAGS and LAUNCH_FLAGS (the one launch list), or CA_FLAGS_ON's every flag", async () => {
     const { readFileSync, readdirSync } = await import("node:fs");
     const { join } = await import("node:path");
     const scripts = join(__dirname, "..", "..", "scripts");
-    const opening = readdirSync(scripts).filter((f) => f.endsWith(".mjs") && !OWN_FLAGS.includes(f) && readFileSync(join(scripts, f), "utf8").includes("uiflags="));
-    expect(opening.length).toBeGreaterThan(40);
-    const wrong = opening.flatMap((file) => {
-      const code = readFileSync(join(scripts, file), "utf8");
+    const gallery = join(__dirname, "gallery");
+    const opens = (dir: string, f: string) => f.endsWith(".mjs") && /uiflags=|\bappAtLaunch\b/.test(readFileSync(join(dir, f), "utf8"));
+    // The picture scripts (desktop/scripts) and the gallery's checks (the sweep, the a11y pass, the bug bash…), which
+    // take cases.mjs's lists from beside it.
+    const opening = [
+      ...readdirSync(scripts).filter((f) => !OWN_FLAGS.includes(f) && opens(scripts, f)).map((f) => ({ file: f, path: join(scripts, f), from: "\\.\\.\\/src\\/v2\\/gallery\\/cases\\.mjs" })),
+      ...readdirSync(gallery).filter((f) => f !== "cases.mjs" && opens(gallery, f)).map((f) => ({ file: `gallery/${f}`, path: join(gallery, f), from: "\\.\\/cases\\.mjs" })),
+    ];
+    expect(opening.filter((o) => !o.file.startsWith("gallery/")).length).toBeGreaterThan(40);
+    expect(opening.map((o) => o.file)).toEqual(expect.arrayContaining(["gallery/a11y.mjs", "gallery/sweep.mjs"]));
+    const wrong = opening.flatMap(({ file, path, from }) => {
+      const code = readFileSync(path, "utf8");
       const problems: string[] = [];
-      if (!/import \{[^}]*\bLAUNCH_FLAGS\b[^}]*\} from "\.\.\/src\/v2\/gallery\/cases\.mjs"/.test(code)) problems.push(`${file}: LAUNCH_FLAGS not imported`);
+      if (!new RegExp(`import \\{[^}]*\\b(LAUNCH_FLAGS|appAtLaunch)\\b[^}]*\\} from "${from}"`).test(code)) problems.push(`${file}: LAUNCH_FLAGS not imported`);
+      // FLAGS is cases.mjs's, never a list of the script's own.
+      if (/\bconst (V2_FLAGS|FLAGS) = /.test(code)) problems.push(`${file}: a FLAGS of its own`);
       // The v2 screens' flags (FLAGS, or its V2_FLAGS name) always with the launch's right after them.
       for (const m of code.matchAll(/\$\{(V2_FLAGS|FLAGS)\}(.{0,30})/g)) {
         if (!/^,\$\{(LAUNCH_FLAGS|caFlags\(LAUNCH_FLAGS\))\}/.test(m[2])) problems.push(`${file}: \${${m[1]}}${m[2]}`);
@@ -98,6 +108,8 @@ describe("the pictures show the launch's flags", () => {
       // Nor FLAGS alone outside a template (comments and the import left out).
       const bare = code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/^import .*$/gm, "");
       for (const m of bare.matchAll(/[^{\w](V2_FLAGS|FLAGS)\b(?![,}])/g)) problems.push(`${file}: ${m[0].trim()} outside a template`);
+      // Nor added to a string ("…&uiflags=" + FLAGS).
+      for (const m of bare.matchAll(/\+\s*(V2_FLAGS|FLAGS)\b|\b(V2_FLAGS|FLAGS)\s*\+/g)) problems.push(`${file}: ${m[0]}`);
       // A flag list of its own beside FLAGS ("${FLAGS},ca_names") says less than the launch.
       if (/\$\{(V2_FLAGS|FLAGS)\},(ca_|\$\{caFlags\(")/.test(code)) problems.push(`${file}: its own Call Assistant flags`);
       return problems;

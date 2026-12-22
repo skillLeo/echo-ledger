@@ -10,7 +10,7 @@ import { chromium } from "playwright";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CASES, FLAGS } from "./cases.mjs";
+import { appAtLaunch, CASES, FLAGS, LAUNCH_FLAGS } from "./cases.mjs";
 import { focusWalk, layoutAudit, sweepAudit } from "./sweepChecks.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -74,7 +74,7 @@ async function shoot([name, path, step], lang, [width, zoom, theme]) {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   try {
-    const url = lang === "ur" ? `${base}${path.replace(`uiflags=${FLAGS}`, `uiflags=${FLAGS},v21_urdu`)}&applang=ur` : `${base}${path}`;
+    const url = lang === "ur" ? `${base}${path.replace(`uiflags=${FLAGS},${LAUNCH_FLAGS}`, `uiflags=${FLAGS},${LAUNCH_FLAGS},v21_urdu`)}&applang=ur` : `${base}${path}`;
     await page.goto(`${url}&theme=${theme}`);
     await page.waitForTimeout(2200);
     // The sample Library reopens its last recording, and a narrow window folds the panel away: when a step can't find
@@ -141,10 +141,11 @@ async function shoot([name, path, step], lang, [width, zoom, theme]) {
 }
 // Settings is two levels: each group's page holds all its pages as sections, so the sweep opens every group (the panel's
 // list) and checks it at the top, the middle and the end of its scroll.
-const GROUPS = ["Recording", "Transcription & language", "Live & overlays", "Privacy & data", "Notifications", "Appearance", "Account & plan",
+// The launch's names (appAtLaunch): Live & overlays is Tools & overlays, as the side bar's Tools.
+const GROUPS = ["Recording", "Transcription & language", "Tools & overlays", "Privacy & data", "Notifications", "Appearance", "Account & plan",
   "Setup & health", "Shortcuts & start-up", "About & help"];
 const settingsCases = GROUPS.flatMap((group) => ["top", "middle", "end"].map((at) => [`s-${group.toLowerCase().replace(/[^a-z]+/g, "-")}-${at}`,
-  "scripts/screens/index.html?screen=settings&plan=pro&uiflags=" + FLAGS, async (page, lang) => {
+  `${appAtLaunch("settings")}&plan=pro`, async (page, lang) => {
     await page.locator(".el-rail").getByRole("button", { name: lang === "ur" ? ur.Settings : "Settings", exact: true }).first().click();
     await page.waitForTimeout(900);
     const word = (en) => (lang === "ur" ? ur[en] ?? en : en);
