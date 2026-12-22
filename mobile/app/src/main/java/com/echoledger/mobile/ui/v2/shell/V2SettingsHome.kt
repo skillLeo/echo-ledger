@@ -38,7 +38,6 @@ import com.echoledger.mobile.ui.v2.components.EchoStatus
 import com.echoledger.mobile.ui.v2.components.EchoStatusKind
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.theme.EchoV2
-import com.echoledger.mobile.ui.v2.theme.largeText
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
 /** The profile card's content: who is signed in, the plan and the month's minutes, and the storage. */
@@ -254,9 +253,11 @@ private fun ProfileCard(profile: Profile, onUpgrade: () -> Unit, modifier: Modif
                 PersonAvatar(initialsOf(profile.name ?: profile.email))
             }
             Column(Modifier.weight(1f)) {
+                // The person's name in its own face (a Latin name keeps the Latin letters on the Urdu screens).
+                val name = profile.name ?: profile.email ?: text.notSignedIn
                 Text(
-                    profile.name ?: profile.email ?: text.notSignedIn,
-                    style = EchoV2.type.bodyStrong,
+                    name,
+                    style = EchoV2.type.content(name, EchoV2.type.bodyStrong),
                     color = c.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -273,38 +274,38 @@ private fun ProfileCard(profile: Profile, onUpgrade: () -> Unit, modifier: Modif
                 if (profile.meter != null) {
                     ProfileMeterLines(profile.meter, Modifier.fillMaxWidth())
                 } else if (showMinutes && profile.usedMinutes != null && profile.monthlyMinutes != null) {
-                    Text(text.minutesUsed(profile.usedMinutes, profile.monthlyMinutes), style = EchoV2.type.meta, color = c.textSecondary)
+                    Text(
+                        EchoV2.type.latinRuns(text.minutesUsed(profile.usedMinutes, profile.monthlyMinutes)),
+                        style = EchoV2.type.meta,
+                        color = c.textSecondary
+                    )
                 }
                 if (profile.storageBytes != null && profile.recordings != null) {
                     val used = text.storageUsed(com.echoledger.mobile.core.StorageRules.size(profile.storageBytes), profile.recordings)
                     // "Audio kept: 2.1 GB in 318 recordings · cleaned up automatically after N days" (classic's line).
                     Text(
-                        profile.retentionDays?.let { days ->
-                            androidx.compose.ui.res.stringResource(
-                                com.echoledger.mobile.R.string.v2_set_audio_kept,
-                                used,
-                                com.echoledger.mobile.ui.v2.library.daysWords(
-                                    androidx.compose.ui.platform.LocalContext.current.resources,
-                                    days
+                        EchoV2.type.latinRuns(
+                            profile.retentionDays?.let { days ->
+                                androidx.compose.ui.res.stringResource(
+                                    com.echoledger.mobile.R.string.v2_set_audio_kept,
+                                    used,
+                                    com.echoledger.mobile.ui.v2.library.daysWords(
+                                        androidx.compose.ui.platform.LocalContext.current.resources,
+                                        days
+                                    )
                                 )
-                            )
-                        } ?: used,
+                            } ?: used
+                        ),
                         style = EchoV2.type.meta,
                         color = c.textSecondary
                     )
                 }
             }
         }
-        if (largeText()) {
-            // From 150 % text Upgrade goes under the usage lines, full width, so they keep the card's width.
-            usage(Modifier.fillMaxWidth())
-            if (upgrade != null) EchoButton(text.upgrade, onClick = onUpgrade, modifier = Modifier.fillMaxWidth(), kind = kind)
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)) {
-                usage(Modifier.weight(1f))
-                if (upgrade != null) EchoButton(text.upgrade, onClick = onUpgrade, kind = kind)
-            }
-        }
+        // Upgrade goes under the usage lines, full width, at every text size: the lines keep the card's width (Urdu's
+        // longer words never squeeze into a narrow column beside it).
+        usage(Modifier.fillMaxWidth())
+        if (upgrade != null) EchoButton(text.upgrade, onClick = onUpgrade, modifier = Modifier.fillMaxWidth(), kind = kind)
     }
 }
 
