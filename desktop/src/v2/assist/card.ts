@@ -12,6 +12,8 @@
 // session and start this one; the core's `offer` asks whether to start Live Assist for the call.
 // The app's words are in the window's language (D-264), or in English where a caller asks for it (classic's prep).
 import { PDI, isRtl, language, numberLocale, wordsIn, type Lang } from "../../i18n";
+import { newNames } from "../../i18n/names";
+import { assistantName } from "../../lib/assistantName";
 import type { AssistMessage, AssistMode, FirstWords, LiveMode, MeetingType, SessionActive, SuggestionKind, Thinking } from "./adapter";
 
 export type Suggestion = {
@@ -68,6 +70,23 @@ export type CardState = {
   suggestions: Suggestion[];
   /** The suggestion on the card (the latest one that took it). */
   shownId: string | null;
+  /**
+   * A new question's answer waiting off the card (1.10.0 `new_question`, card v2 only) while I read the one on it: it
+   * takes the card when I stop speaking (the core's `me_stopped`) or on Show. One at a time; a newer question takes its
+   * place, and it goes with its answer (a skip, a failure, an end other than done, a lost stream).
+   */
+  waitingId: string | null;
+  /** That question's turn, for "New question: …". */
+  waitingTurn: string | null;
+  /** The card can offer a waiting answer with Show (card v2, `ca_card_v2`): the old card shows a new question's answer as
+   * it starts. */
+  offersShow: boolean;
+  /**
+   * Screen help's answer came after the answer on the card took it: the three chips ask about it, under it (D3). Only
+   * another answer taking the card (or Show) makes the card's own answer the latest again; one waiting off the card
+   * (a new question's, a replacement) does not.
+   */
+  screenLast: boolean;
   /** The other side's turns by id, for the question line. */
   turns: Record<string, string>;
   /** The captions strip: the last two lines. */
@@ -146,7 +165,7 @@ export type CardState = {
 };
 
 export const EMPTY_CARD: CardState = {
-  sessionId: null, rewrites: null, title: null, sourceApp: null, startedAt: null, model: null, connected: false, practice: false, meetingType: null, mode: "balanced", requestedMode: null, allowedModes: [], suggestions: [], shownId: null, turns: {},
+  sessionId: null, rewrites: null, title: null, sourceApp: null, startedAt: null, model: null, connected: false, practice: false, meetingType: null, mode: "balanced", requestedMode: null, allowedModes: [], suggestions: [], shownId: null, waitingId: null, waitingTurn: null, offersShow: false, screenLast: false, turns: {},
   captions: [], modeChange: null, error: null, skipped: false, budget: { left: null, total: null }, ended: false, starting: false,
   offer: null, sessionActive: null, pendingStart: null, thinking: { level: "less", waits: null }, practiceQuestion: null, practiceDone: null,
   practiceAsking: false, practiceStuck: false, practiceSpoke: false, practiceEarlier: [], prepId: null,
@@ -214,6 +233,9 @@ const patch = (state: CardState, id: string, change: (s: Suggestion) => Suggesti
   ...state,
   suggestions: state.suggestions.map((s) => (s.id === id ? change(s) : s)),
 });
+
+/** `id` no longer waits off the card (it went without words). */
+const unhold = (state: CardState, id: string): CardState => (id === state.waitingId ? { ...state, waitingId: null, waitingTurn: null } : state);
 
 /** The suggestion the card falls back to when `id` goes without words: the one shown before it, if it still has text. */
 function previousShown(state: CardState, id: string): string | null {
@@ -288,13 +310,19 @@ export function streamTrouble(state: CardState): boolean {
 }
 
 export function cardReducer(state: CardState, m: AssistMessage): CardState {
+  const next = step(state, m);
+  // Another answer took the card (or Show brought the waiting one): the card's answer is the latest again (D3).
+  return next.screenLast && next.shownId !== null && next.shownId !== state.shownId ? { ...next, screenLast: false } : next;
+}
+
+function step(state: CardState, m: AssistMessage): CardState {
   switch (m.type) {
     // The session is registered on this computer: the card is on from now, a new session on a fresh card (one that ended
     // before leaves nothing on it); the same session told again (a window reading the snapshot) changes nothing.
     case "started":
       if (state.sessionId === m.session_id && !state.ended) return state;
       return {
-        ...EMPTY_CARD, thinking: state.thinking,
+        ...EMPTY_CARD, thinking: state.thinking, offersShow: state.offersShow,
         sessionId: m.session_id, practice: m.practice === true, mode: m.mode, allowedModes: m.allowed_modes ?? [], meetingType: m.meeting_type ?? null,
         title: m.title?.trim() || null, sourceApp: m.source_app || null, startedAt: m.started_at ? Date.parse(m.started_at) || null : null,
         prepId: m.prep_id || null, practiceOpening: m.opening?.trim() || null, practiceLanguage: m.language_help || null,
@@ -305,8 +333,11 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
         ? state.suggestions.map((s) => (s.status === "streaming" ? { ...s, text: "", status: "cancelled" as const } : s))
         : state.suggestions;
       const shownGone = m.resumed && state.suggestions.find((s) => s.id === state.shownId)?.status === "streaming";
+      // A new question's answer still being written is gone with it: nothing waits for Show.
+      const waitingGone = m.resumed && state.suggestions.find((s) => s.id === state.waitingId)?.status === "streaming";
       return {
         ...state, suggestions, shownId: shownGone ? null : state.shownId,
+        ...(waitingGone ? { waitingId: null, waitingTurn: null } : {}),
         sessionId: m.session_id, connected: true, rewrites: Array.isArray(m.rewrites) ? m.rewrites : null, practice: m.practice === true, mode: m.mode, requestedMode: m.requested_mode, allowedModes: m.allowed_modes,
         meetingType: m.meeting_type ?? state.meetingType, ended: false, offer: null, sessionActive: null, pendingStart: null,
         error: state.error?.fatal ? null : state.error,
@@ -337,10 +368,30 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       return { ...state, offer: { prepId: m.prep_id, title: m.title, clientRef: m.client_ref, caller: m.caller?.trim() || null }, ended: false };
     case "suggestion_start": {
       const s: Suggestion = { id: m.suggestion_id, turnId: m.turn_id, kind: m.kind, replaces: m.replaces, draft: m.draft, speculative: m.speculative, text: "", status: "streaming" };
-      const current = state.suggestions.find((x) => x.id === state.shownId);
+      const reading = !!state.suggestions.find((x) => x.id === state.shownId)?.text;
       // A replacement waits off the card while the one it replaces still has words on it.
-      const waits = m.replaces !== null && m.replaces === state.shownId && !!current?.text;
-      return { ...state, suggestions: [...state.suggestions.slice(-19), s], shownId: waits ? state.shownId : m.suggestion_id, skipped: false, error: null, model: m.model || state.model };
+      const waits = m.replaces !== null && m.replaces === state.shownId && reading;
+      // A new question's answer (or the one replacing it) waits while I read; a newer question's takes the card and its
+      // place.
+      const held = state.waitingId !== null && (m.suggestion_id === state.waitingId || m.replaces === state.waitingId);
+      const waitingId = held && reading ? m.suggestion_id : held || m.replaces === null ? null : state.waitingId;
+      return {
+        ...state, suggestions: [...state.suggestions.slice(-19), s], shownId: waits || (held && reading) ? state.shownId : m.suggestion_id,
+        waitingId, waitingTurn: waitingId ? state.waitingTurn : null, skipped: false, error: null, model: m.model || state.model,
+      };
+    }
+    // A new question while I speak (1.10.0): its answer waits off the card where Show can bring it (card v2); the old
+    // card shows it as it starts.
+    case "new_question":
+      return state.offersShow ? { ...state, waitingId: m.suggestion_id, waitingTurn: m.turn_id } : state;
+    // The core's: I stopped speaking (`me_speaking` off went to the relay). The new question's answer takes the card.
+    case "me_stopped":
+    // The card's own: Show on "New question".
+    case "show_waiting": {
+      const asked = newQuestion(state);
+      // Show is the person going back to the call's answer: its chips are the card's again.
+      const shows = m.type === "show_waiting" && state.screenLast ? { screenLast: false } : {};
+      return asked || state.waitingId ? { ...state, shownId: asked ? asked.id : state.shownId, waitingId: null, waitingTurn: null, ...shows } : state;
     }
     case "token": {
       const s = state.suggestions.find((x) => x.id === m.suggestion_id);
@@ -351,14 +402,15 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
     }
     case "suggestion_end": {
       if (m.status === "superseded") {
-        const next = patch(state, m.suggestion_id, (x) => ({ ...x, text: "", status: "superseded" }));
+        // A waiting answer that ends other than done takes its bar with it.
+        const next = patch(unhold(state, m.suggestion_id), m.suggestion_id, (x) => ({ ...x, text: "", status: "superseded" }));
         if (state.shownId !== m.suggestion_id) return next;
         // Its replacement, if one has started, takes the card at once (still writing: never a blank card).
         const replacement = [...state.suggestions].reverse().find((x) => x.replaces === m.suggestion_id);
         return replacement ? { ...next, shownId: replacement.id } : next;
       }
       if (m.status === "cancelled") {
-        const next = patch(state, m.suggestion_id, (x) => ({ ...x, status: "cancelled" }));
+        const next = patch(unhold(state, m.suggestion_id), m.suggestion_id, (x) => ({ ...x, status: "cancelled" }));
         return state.shownId === m.suggestion_id ? { ...next, shownId: previousShown(state, m.suggestion_id) } : next;
       }
       return patch(state, m.suggestion_id, (x) => ({ ...x, status: "done" }));
@@ -366,13 +418,13 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
     case "skip": {
       // No reply needed: the suggestion it names ends without words.
       if (!m.suggestion_id) return { ...state, skipped: true };
-      const next = patch(state, m.suggestion_id, (x) => ({ ...x, text: "", status: "skipped" }));
+      const next = patch(unhold(state, m.suggestion_id), m.suggestion_id, (x) => ({ ...x, text: "", status: "skipped" }));
       return { ...next, skipped: true, shownId: state.shownId === m.suggestion_id ? null : state.shownId };
     }
     case "mode_changed":
       return { ...state, mode: m.to, requestedMode: m.requested ?? state.requestedMode, modeChange: m.reason === "requested" ? null : { mode: m.to, reason: m.reason } };
     case "error": {
-      const next = m.suggestion_id ? patch(state, m.suggestion_id, (x) => ({ ...x, text: "", status: "failed" })) : state;
+      const next = m.suggestion_id ? patch(unhold(state, m.suggestion_id), m.suggestion_id, (x) => ({ ...x, text: "", status: "failed" })) : state;
       if (m.code === "session_active") return { ...next, sessionActive: sessionActiveOf(m), error: null, ended: false, starting: false };
       // Whether the card says anything doesn't depend on the language; its words are found when it is drawn.
       // The stream gave up after its minute of tries: it says that, no longer that it starts.
@@ -388,9 +440,10 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
     case "hearing":
       return { ...state, starting: false, error: state.error?.code && STREAM_TROUBLE.includes(state.error.code) ? null : state.error };
     // The speech engine is busy for a moment: asked again for about a minute, the card says it starts (CA-A9).
-    // After a session ended, a new start's busy minute (before its session exists): a fresh card that is starting.
+    // After a session ended, a new start's busy minute (before its session exists): a fresh card that is starting, which
+    // keeps what the window's card offers (its Show on a new question).
     case "stream_starting":
-      return state.ended ? { ...EMPTY_CARD, thinking: state.thinking, starting: true } : { ...state, starting: true };
+      return state.ended ? { ...EMPTY_CARD, thinking: state.thinking, offersShow: state.offersShow, starting: true } : { ...state, starting: true };
     case "turn": {
       const turns = m.channel === "other" ? { ...state.turns, [m.turn_id]: m.text } : state.turns;
       const rest = state.captions.filter((c) => c.turnId !== m.turn_id);
@@ -447,10 +500,15 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       return { ...state, practiceEnglish: m.text, practiceEnglishAttempt: state.practiceAttempt, practiceWaiting: null };
     case "practice_done":
       return { ...state, practiceQuestion: null, practiceDone: { asked: m.asked }, practiceAsking: false, practiceStuck: false, practiceWaiting: null };
-    // Screen help's (screenHelp/): its own panel reads them.
+    // Screen help's (screenHelp/): its own panel reads them; the card only knows its answer is the latest.
     case "screen_answer":
     case "say_delta":
+      return state.screenLast ? state : { ...state, screenLast: true };
     case "screen_error":
+      return state;
+    // Anything else changes nothing: a newer core's message, or `better_ready` (1.10.0: a better answer offered for the
+    // one on the card, never swapped in; the core doesn't pass it on yet).
+    default:
       return state;
   }
 }
@@ -458,6 +516,12 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
 /** The suggestion on the card, if any. */
 export function shown(state: CardState): Suggestion | null {
   return state.suggestions.find((s) => s.id === state.shownId) ?? null;
+}
+
+/** "New question": a new question's answer that started and waits off the card (its bar offers Show). */
+export function newQuestion(state: CardState): Suggestion | null {
+  const id = state.waitingId;
+  return (id && id !== state.shownId && state.suggestions.find((s) => s.id === id)) || null;
 }
 
 /**
@@ -538,7 +602,8 @@ export function sessionActiveWords(a: SessionActive, lang?: Lang): { text: strin
   const { t } = wordsIn(lang);
   const core = (lang ?? language()) === "en";
   return {
-    text: (core ? a.text : null) ?? (a.practice ? t("A practice session is running.") : t("Another Live Assist session is running.")),
+    // The core's words name the assistant as this window's `ca_names` says, as the app's own do.
+    text: (core && a.text ? assistantName(a.text, newNames()) : null) ?? (a.practice ? t("A practice session is running.") : t("Another Live Assist session is running.")),
     action: (core ? a.action : null) ?? t("End it and start this one"),
   };
 }

@@ -4739,6 +4739,15 @@ pub async fn call_card_fit(app: AppHandle, needed: f64, view: f64) -> AppResult<
     Ok(())
 }
 
+/// The Live Assist card's page says how tall its card needs to be (`needed` CSS px of a view `view` tall; `menu`: ⋯ open)
+/// in `session`'s call (none: no call), with screen help showing an answer or not: its window follows it
+/// (`overlay::follow`). Async: the window's size is set on the main thread.
+#[tauri::command]
+pub async fn assist_card_fit(app: AppHandle, needed: f64, menu: Option<f64>, view: f64, session: Option<String>, screen_answer: Option<bool>) -> AppResult<()> {
+    crate::overlay::follow::card_needs(&app, needed, menu, view, session.as_deref(), screen_answer.unwrap_or(false));
+    Ok(())
+}
+
 /// Transcribe on "Saved as audio".
 #[tauri::command]
 pub fn call_done_transcribe(app: AppHandle, id: String) -> AppResult<()> {

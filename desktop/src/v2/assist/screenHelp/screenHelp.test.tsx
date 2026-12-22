@@ -16,7 +16,8 @@ import { AssistCard } from "../AssistCard";
 import { AssistCardV2 } from "../AssistCardV2";
 import { shortCardQuery } from "../cardSize";
 import type { AssistMessage } from "../adapter";
-import { ScreenHelpPanel, type ScreenHelpActions, type ScreenHelpPanelProps } from "./ScreenHelpPanel";
+import { ScreenHelpPanel, panelChips, type ScreenHelpActions, type ScreenHelpPanelProps } from "./ScreenHelpPanel";
+import { screenChipsFor } from "./useScreenHelp";
 import {
   CODE_LINES, CONFIRM_LINE, CONSENT_SCREEN, HELP_KEYS_TAKEN, NO_ANSWERS, OFF_STATE, ONE_LINE, QUICK_LOOK, SECRET_QUESTION, SHEET_LINES, SWITCH_LINE, UNREAD_QUESTION,
   answersReducer, stamped, blockTitle, changeWords, changesData, codeLines, consentLine, copyAllText, keyWordParts, stripMarks, windowWords,
@@ -112,11 +113,42 @@ describe("what the card keeps of screen help", () => {
     expect(failed.list).toEqual([]);
   });
 
-  it("the card's own reducer leaves screen help's messages to its panel", () => {
+  it("the card's own reducer leaves screen help's messages to its panel: it only knows its answer came last (D3)", () => {
     const before = { ...EMPTY_CARD, sessionId: "as-1" };
-    expect(cardReducer(before, { type: "screen_answer", ...EXPLAIN } as AssistMessage)).toBe(before);
+    expect(cardReducer(before, { type: "screen_answer", ...EXPLAIN } as AssistMessage)).toEqual({ ...before, screenLast: true });
     expect(cardReducer(before, { type: "screen_error", code: "x", message: "y", retry: false, suggestion_id: null } as AssistMessage)).toBe(before);
-    expect(cardReducer(before, { type: "say_delta", suggestion_id: "s", text: "x" } as AssistMessage)).toBe(before);
+    expect(cardReducer(before, { type: "say_delta", suggestion_id: "s", text: "x" } as AssistMessage)).toEqual({ ...before, screenLast: true });
+    const last = { ...before, screenLast: true };
+    expect(cardReducer(last, { type: "say_delta", suggestion_id: "s", text: "x" } as AssistMessage)).toBe(last);
+    // A suggestion that starts after it and takes the card is the latest again.
+    const start = (id: string, replaces: string | null = null) => ({ type: "suggestion_start", suggestion_id: id, turn_id: "t1", kind: "answer", replaces, draft: false, speculative: false, model: "" }) as AssistMessage;
+    const started = cardReducer(last, start("s1"));
+    expect(started.screenLast).toBe(false);
+    // One that waits off the card (a replacement of the answer being read) leaves screen help's answer the latest, until
+    // its first words take the card.
+    const reading = { ...[start("s1"), { type: "token", suggestion_id: "s1", text: "Thursday." }, { type: "suggestion_end", suggestion_id: "s1", status: "done" }].reduce(cardReducer, before), screenLast: true } as typeof before;
+    const waits = cardReducer(reading, start("s2", "s1"));
+    expect([waits.shownId, waits.screenLast]).toEqual(["s1", true]);
+    expect(cardReducer(waits, { type: "token", suggestion_id: "s2", text: "Thu." } as AssistMessage).screenLast).toBe(false);
+    // A new question's answer waiting for Show: still screen help's, until Show.
+    const asked = [{ type: "new_question", suggestion_id: "s3", turn_id: "t3" }, start("s3")].reduce(cardReducer, { ...reading, offersShow: true }) as typeof before;
+    expect([asked.shownId, asked.waitingId, asked.screenLast]).toEqual(["s1", "s3", true]);
+    expect(cardReducer(asked, { type: "show_waiting" }).screenLast).toBe(false);
+    expect(cardReducer({ ...reading, offersShow: true, waitingId: "s9" }, { type: "show_waiting" }).screenLast, "Show with the answer not started yet").toBe(false);
+  });
+
+  it("card v2's three chips about the latest answer: while the panel shows it, ready while its look is held and nothing runs", () => {
+    const again = () => undefined;
+    const on = { ...OFF_STATE, on: true, asks_again: ["sh-1"] };
+    const answer = { ...EXPLAIN, suggestion_id: "sh-1" } as ScreenAnswer;
+    expect(screenChipsFor(true, on, answer, again)).toEqual({ ready: true, again });
+    expect(screenChipsFor(true, { ...on, asks_again: [] }, answer, again), "the hold ended: greyed").toEqual({ ready: false, again });
+    expect(screenChipsFor(true, { ...on, busy: true }, answer, again)?.ready).toBe(false);
+    expect(screenChipsFor(true, on, { ...answer, partial: true }, again)?.ready).toBe(false);
+    expect(screenChipsFor(false, on, answer, again), "no panel").toBeNull();
+    expect(screenChipsFor(true, { ...on, on: false }, answer, again)).toBeNull();
+    expect(screenChipsFor(true, on, undefined, again)).toBeNull();
+    expect([panelChips(false, true), panelChips(true, true), panelChips(true, false)]).toEqual(["own", "here", "card"]);
   });
 
   it("tints the ⟦key words⟧ and Copy strips their marks", () => {

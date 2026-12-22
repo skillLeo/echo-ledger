@@ -765,7 +765,8 @@ pub fn settings_update(current: &Settings, change: &CardSettings, quiet: bool) -
     }
 }
 
-fn emit(app: &AppHandle, message: &serde_json::Value) {
+/// Sends the card window a message (`assist:message`).
+pub(crate) fn emit(app: &AppHandle, message: &serde_json::Value) {
     let _ = app.emit(card::EVENT, message);
 }
 
@@ -1853,6 +1854,13 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
             }
             if state.assist.with(id, |r| r.card.record(&value)).is_some() {
                 emit(app, &value);
+            }
+            // A new question while the core hears the person quiet (their `me_speaking` off may have gone before it came):
+            // its answer need not wait for a stop that already happened.
+            if matches!(message, ServerMessage::NewQuestion(_))
+                && let Some(Some(stopped)) = state.assist.with(id, |r| r.card.after_new_question(r.turns.speech.me_on()))
+            {
+                emit(app, &stopped);
             }
         }
         // The menus say when the connection drops and when it is back (`stop::Assistant::Reconnecting`).

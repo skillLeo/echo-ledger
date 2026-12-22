@@ -109,8 +109,11 @@
 .el-sh__said { display: flex; flex-direction: column; gap: var(--el-space-4); }
 .el-sh__said h3 { margin: 0; font-weight: var(--el-text-body-strong-weight); }
 .el-sh__steps-label { margin: 0; }
-/* The chips under an answer, as the card's own. */
+/* The chips under an answer, as the card's own (Urdu's on its caption line, so the words clear the border). */
 .el-sh__chips { display: flex; flex-wrap: wrap; gap: var(--el-space-8); }
+.el-sh__chips:lang(ur) .el-button { min-block-size: calc(var(--el-text-urdu-caption-line) + var(--el-space-8)); padding-block: 0; line-height: var(--el-text-urdu-caption-line); }
+/* Greyed once their look is no longer held: what brings them back, under them. */
+.el-sh__chips-note { margin: 0; color: var(--el-role-text-secondary); }
 .el-sh__working { margin: 0; }
 /* ⟦Key words⟧: tinted, never only by colour (they are bold too). */
 .el-sh__key {
