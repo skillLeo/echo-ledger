@@ -42,6 +42,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -803,6 +804,25 @@ final class ActivityFeed
             'title' => is_array($lines) && $valid($lines['title'] ?? null) ? self::text($lines['title']) : $payload['title'],
             'body' => is_array($lines) && $valid($lines['body'] ?? null) ? self::text($lines['body']) : $payload['body'],
         ];
+    }
+
+    /**
+     * Which of localized()'s words still read in English in [$locale]: the stored ones of a notification made before
+     * W-218 (no line), or a line [$locale] has no words for. The page sets them apart as English, so in Urdu a full
+     * stop stays at the end of its sentence.
+     *
+     * @return array{title: bool, body: bool}
+     */
+    public static function englishIn(DatabaseNotification $n, string $locale): array
+    {
+        $lines = $n->data['viewData']['lines'] ?? null;
+        $english = function (string $field) use ($lines, $locale): bool {
+            $line = is_array($lines) ? ($lines[$field] ?? null) : null;
+
+            return ! is_array($line) || ! is_string($line['key'] ?? null) || ! Lang::has($line['key'], $locale, false);
+        };
+
+        return ['title' => $english('title'), 'body' => $english('body')];
     }
 
     /** @return array<string, mixed> */

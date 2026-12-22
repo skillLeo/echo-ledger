@@ -3,7 +3,10 @@
      UX-18: in the new console an item about a person (a share's sender, a customer for staff) shows their avatar in
      the tile's place; plain PHP picks it, so Livewire adds no block markers and classic's rows stay byte for byte.
      P-043: only an item that opens something is a button. One with nowhere to go is a plain row with no hover, which
-     while unread ends with a quiet Mark as read; plain PHP picks its tags, so an item that opens is the same bytes. --}}
+     while unread ends with a quiet Mark as read; plain PHP picks its tags, so an item that opens is the same bytes.
+     Words that still read in English in a console in another language (stored before W-218, or a line it has no words
+     for) are set apart as English, left to right, so a full stop stays at the end; plain PHP again, so every other row
+     is the same bytes. --}}
 <ul class="el-rows" role="list">
     @foreach ($items as $item)
         <li class="el-row-item">
@@ -12,11 +15,11 @@
 <?php endif; ?>                <span class="el-row-main">
                     <span class="el-row-top">
                         <span @class(['el-row-title', 'el-unread' => ! $item['read']])>
-                            @if (! $item['read'])<span class="el-sr">{{ __('Unread:') }} </span>@endif{{ $item['title'] }}
+                            @if (! $item['read'])<span class="el-sr">{{ __('Unread:') }} </span>@endif<?php if ($item['english']['title'] ?? false): ?><span lang="en" dir="ltr">{{ $item['title'] }}</span><?php else: ?>{{ $item['title'] }}<?php endif; ?>
                         </span>
                         <time class="el-row-time" datetime="{{ $item['at'] }}" title="{{ $item['full_time'] }}">{{ $item['time'] }}</time>
                     </span>
-                    <span class="el-row-sub"><span @class(['el-row-meta', 'el-row-meta-wraps' => $item['wraps'] ?? false])>{{ $item['body'] }}</span></span>
+                    <span class="el-row-sub"><span @class(['el-row-meta', 'el-row-meta-wraps' => $item['wraps'] ?? false])><?php if ($item['english']['body'] ?? false): ?><span lang="en" dir="ltr">{{ $item['body'] }}</span><?php else: ?>{{ $item['body'] }}<?php endif; ?></span></span>
                 </span>
 <?php if (! ($item['opens'] ?? true) && ! $item['read']): ?>                <button type="button" class="el-text-btn" wire:click="markRead('{{ $item['id'] }}')">{{ __('Mark as read') }}</button>
 <?php endif; ?>            </{{ ($item['opens'] ?? true) ? 'button' : 'div' }}>
