@@ -265,7 +265,7 @@ describe("card v2's ⋯", () => {
     expect(css).toContain(".el-assist__menu--v2 > .el-assist__item { min-block-size: var(--el-component-pill-menu-item-height); }");
     expect(css).toContain(".el-assist__menu--v2:lang(ur) > .el-assist__item { line-height: var(--el-text-urdu-body-line); }");
     expect(css).toContain(".el-assist__menu--v2 > * { flex: none; }");
-    expect(css, "lifted over the header in a short window").toContain("- var(--el-assist-menu-lift, 0px));");
+    expect(css, "lifted over the header in a short window").toContain("- var(--el-assist-menu-lift, var(--el-space-0)));");
   });
 
   it("says the minutes left by the assistant's name: 240 Call Assistant minutes left this month", () => {

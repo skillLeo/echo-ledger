@@ -1467,9 +1467,9 @@ button.el-step__head { cursor: pointer; }
    card's inset and padding added; past the card it is its own hit region. */
 .el-assist__menu--v2 {
   position: fixed; z-index: var(--el-layer-menu); inset-inline-end: calc(var(--el-space-8) + var(--el-space-48));
-  inset-block-start: calc(var(--el-space-8) * 2 + var(--el-component-button-height) + var(--el-space-2) - var(--el-assist-menu-lift, 0px));
+  inset-block-start: calc(var(--el-space-8) * 2 + var(--el-component-button-height) + var(--el-space-2) - var(--el-assist-menu-lift, var(--el-space-0)));
   inline-size: max-content; min-inline-size: calc(var(--el-space-64) * 3); max-inline-size: calc(100% - var(--el-space-32));
-  max-block-size: calc(100% - var(--el-space-8) * 3 - var(--el-component-button-height) - var(--el-space-4) + var(--el-assist-menu-lift, 0px)); overflow-y: auto;
+  max-block-size: calc(100% - var(--el-space-8) * 3 - var(--el-component-button-height) - var(--el-space-4) + var(--el-assist-menu-lift, var(--el-space-0))); overflow-y: auto;
   flex-direction: column; flex-wrap: nowrap; gap: 0; padding: var(--el-space-4);
   background: var(--el-role-bg-overlay); border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-lg); box-shadow: var(--el-shadow-2);
 }
