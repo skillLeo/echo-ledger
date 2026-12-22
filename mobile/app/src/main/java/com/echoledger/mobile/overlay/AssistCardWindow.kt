@@ -152,7 +152,9 @@ internal object AssistCardWindow {
                         },
                         closeReport = closeReport.collectAsState().value,
                         share = ShareCapture(hidden, LiveWindow.ASSIST) { ShareGuard.toggleCapture(LiveWindow.ASSIST) },
-                        cardV2 = flag(app, com.echoledger.mobile.ui.v2.shell.UiFlags.CARD_V2),
+                        cardV2 = com.echoledger.mobile.ui.v2.shell.UiFlags.cardV2(
+                            (app as? com.echoledger.mobile.EchoLedgerApp)?.graph?.liveSettings?.value?.uiFlags.orEmpty()
+                        ),
                         screenHelp = screenHelp(app),
                         // After the call, Close on screen help's answers: the card goes (a newer session's card stays).
                         onClose = {

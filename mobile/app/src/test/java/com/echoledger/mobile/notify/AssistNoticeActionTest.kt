@@ -46,7 +46,12 @@ class AssistNoticeActionTest : AppTest() {
         assertEquals(NoticeAction.ShowCard, AssistQuickStart.noticeAction(on, voiceNote = false, running = true))
         assertNull("none for a voice note", AssistQuickStart.noticeAction(on, voiceNote = true, running = false))
         assertNull(
-            "none without card v2",
+            "none while the server turns card v2 off",
+            AssistQuickStart.noticeAction(AppSettings(uiFlags = mapOf(UiFlags.CARD_V2 to false, UiFlags.LIVE_ASSIST to true)), false, false)
+        )
+        // Card v2 is the card from launch: before the server's flags come (or from one that doesn't send it), it is on.
+        assertEquals(
+            NoticeAction.GetHelp,
             AssistQuickStart.noticeAction(AppSettings(uiFlags = mapOf(UiFlags.LIVE_ASSIST to true)), false, false)
         )
         assertNull(

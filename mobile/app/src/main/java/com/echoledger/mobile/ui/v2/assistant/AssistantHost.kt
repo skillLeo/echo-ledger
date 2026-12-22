@@ -368,7 +368,7 @@ class AssistantHost internal constructor(
             mode = mode,
             endOther = endOther,
             remembered = AssistChoice.of(settings.assistHintLevel, settings.assistThinking),
-            cardV2 = settings.uiFlags[UiFlags.CARD_V2] == true,
+            cardV2 = UiFlags.cardV2(settings.uiFlags),
             onChosen = { choice ->
                 graph.scope.launch {
                     graph.settings.update { it.copy(assistHintLevel = choice.hintLevel?.wire, assistThinking = choice.thinking?.wire) }
