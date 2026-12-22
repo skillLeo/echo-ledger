@@ -2985,7 +2985,7 @@ export const api = {
   supportContact: () => invoke<SupportContact | null>("support_contact"),
   /** WhatsApp support: the config's own WhatsApp link in the browser (the window passes no address). */
   supportWhatsappOpen: () => invoke<void>("support_whatsapp_open"),
-  /** Live Assist (API_ASSIST.md 1.9.0-g): the person's preps, all of them without a status. */
+  /** Live Assist (API_ASSIST.md 1.10.2): the person's preps; with no status, what is coming up. */
   assistPrepsList: (status: AssistPrepStatus | null = null) => invoke<AssistPrep[]>("assist_preps_list", { status }),
   assistPrepSave: (prep: AssistPrepDraft) => invoke<AssistPrep>("assist_prep_save", { prep }),
   assistPrepDelete: (id: string) => invoke<void>("assist_prep_delete", { id }),
@@ -3023,6 +3023,9 @@ export const api = {
   /** A voice note for a box: the microphone until Send or Cancel (`voice_note:level`, `voice_note:full`). */
   voiceNoteStart: (longestSecs: number | null = null) => invoke<void>("voice_note_start", { longestSecs }),
   voiceNoteSend: (prepId: string, section: PrepSection) => invoke<PrepItem>("voice_note_send", { prepId, section }),
+  /** The note's words for a quick question's answer (`voice-words`, 1.10.2): nothing is added to the prep; "" when
+   * nothing was heard. Refused as a voice note is (`voice_not_set_up` …). */
+  voiceNoteWords: (prepId: string) => invoke<string>("voice_note_words", { prepId }),
   voiceNoteCancel: () => invoke<void>("voice_note_cancel"),
   /** Schedules a prep for `at` (RFC 3339): armed 2 minutes before, it waits up to 10 minutes for the meeting. */
   assistSchedule: (prepId: string, at: string) => invoke<AssistPrep>("assist_schedule", { prepId, at }),

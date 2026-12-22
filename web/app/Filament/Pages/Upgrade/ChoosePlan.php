@@ -360,7 +360,7 @@ class ChoosePlan extends Page
         }
         // Since 2.0.0-ap: the plans below yours, highest first; what changes shows under them once one is chosen.
         $lowerCards = array_map(fn (Plan $plan): array => ['key' => $plan->key, 'name' => $plan->name,
-            'price' => $plan->costsNothing() ? __('Transcripts use your own free Groq key.') : UpgradeFlow::priceText($plan), 'everything' => null, 'lines' => []],
+            'price' => $plan->costsNothing() ? UpgradeFlow::freeLine($plan) : UpgradeFlow::priceText($plan), 'everything' => null, 'lines' => []],
             array_reverse($context->lowerPlans()));
         $change = $this->changeData();
         $lower = $change !== null;

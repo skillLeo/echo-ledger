@@ -3986,9 +3986,9 @@ fn took_ui_answer(app: &AppHandle, answer: crate::net::models::UiAnswer) -> crat
     crate::ui_flags::UiFlags::read(answer.ui_flags.as_ref(), answer.ui_classic).with_design(answer.ui_design.as_ref())
 }
 
-// ---- Live Assist (docs/API_ASSIST.md 1.9.0-g; the card's commands, desktop/src/v2/assist/adapter.ts) ----------------
+// ---- Live Assist (docs/API_ASSIST.md 1.10.2; the card's commands, desktop/src/v2/assist/adapter.ts) -----------------
 
-/// The person's preps (`GET /api/assist/preps?status=`), all of them without a status.
+/// The person's preps (`GET /api/assist/preps?status=`): with no status, what is coming up (since 1.10.2).
 #[tauri::command]
 pub async fn assist_preps_list(app: AppHandle, status: Option<String>) -> AppResult<Vec<crate::net::models::Prep>> {
     crate::assist::live::preps(&app, status).await
@@ -4136,6 +4136,13 @@ pub fn voice_note_start(app: AppHandle, longest_secs: Option<u64>) -> AppResult<
 #[tauri::command]
 pub async fn voice_note_send(app: AppHandle, prep_id: String, section: String) -> AppResult<crate::net::models::PrepItem> {
     crate::assist::voice_note::send_to(&app, &prep_id, &section).await
+}
+
+/// The voice note's words for a quick question's answer (`voice-words`): nothing is added to the prep, and its file is
+/// deleted whether or not it was sent. Empty when nothing was heard.
+#[tauri::command]
+pub async fn voice_note_words(app: AppHandle, prep_id: String) -> AppResult<String> {
+    crate::assist::voice_note::words_for(&app, &prep_id).await
 }
 
 /// The voice note is dropped and deleted.
