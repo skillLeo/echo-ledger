@@ -43,6 +43,12 @@ class Activity extends Page
     /** Kinds that need the person while they are unread (since v1.8 a missed recording too). */
     public const NEEDS_ACTION = ['transcript_failed', 'upload_failed', 'budget_reached', 'missed_recording'];
 
+    /**
+     * Kinds whose line ends with its point, so on a phone it wraps rather than cut it off: why a recording was missed,
+     * why a transcript failed, and how much of a person's Call Assistant budget is used.
+     */
+    public const LINE_WRAPS = ['missed_recording', 'transcript_failed', 'assist_budget'];
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBell;
 
     protected static string|BackedEnum|null $activeNavigationIcon = Heroicon::Bell;
@@ -186,6 +192,7 @@ class Activity extends Page
                 'icon' => self::icon($item['kind'], $notification->data['icon'] ?? null),
                 // P-043: only an item that opens something is a button; one with nowhere to go is a plain row.
                 'opens' => $target !== null,
+                'wraps' => in_array($item['kind'], self::LINE_WRAPS, true),
                 // UX-22 3b: what its menu leaves out (Open with nothing to open, Mark as read once read, Retry but for a
                 // failed upload).
                 'not' => implode(' ', array_keys(array_filter([
