@@ -61,4 +61,19 @@ describe("the pictures' test data", () => {
     const main = readFileSync(join(scripts, "screens", "main.tsx"), "utf8");
     expect(main).toContain("آج یہ 5 ریکارڈنگز ہیں، \\u2068970 MB\\u2069۔");
   });
+
+  it("the Call Assistant's counts a month are Admin › Plans' defaults, as the contract's table has them (CA-A10)", () => {
+    // docs/API_ASSIST.md "Tiers and counts per person": Free, Pro and Business.
+    const table = readFileSync(join(scripts, "..", "..", "docs", "API_ASSIST.md"), "utf8").split("\n");
+    const row = (name: string) => table.find((line) => line.startsWith(`| ${name}`))!.split("|").slice(2, 5).map((cell) => Number.parseInt(cell.trim(), 10));
+    const [ready, deeper, looks] = [row("Get ready"), row("Go deeper"), row("Screen help looks")];
+    const contract = [0, 1, 2].map((plan) => [ready[plan], deeper[plan], looks[plan]]);
+    expect(contract).toEqual([[3, 0, 5], [30, 30, 60], [100, 100, 200]]);
+    const main = readFileSync(join(scripts, "screens", "main.tsx"), "utf8");
+    const from = main.indexOf("const counts = (key: string) =>");
+    expect(from).toBeGreaterThan(0);
+    const counts = main.slice(from, main.indexOf("commands.entitlements_get", from));
+    const fixture = [...counts.matchAll(/\{ get_ready: (\d+), go_deeper: (\d+), screen_looks: (\d+) \}/g)].map((m) => m.slice(1).map(Number));
+    expect(fixture).toEqual(contract);
+  });
 });

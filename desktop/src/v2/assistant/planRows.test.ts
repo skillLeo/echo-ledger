@@ -60,6 +60,22 @@ describe("Call Assistant on your plan", () => {
     expect(assistantPlanRows(e).map((r) => r.plan)).toEqual([null, null, null, null]);
   });
 
+  it("a count of 0 is not in that plan (the contract's limit 0), and says so: never \"0 of 0 used\" or \"0 a month\"", () => {
+    const base = makeEntitlements();
+    // Free (Go deeper 0, its upgrade line) looking at Pro.
+    const free = makeEntitlements({ limits: { ...base.limits, get_ready: { limit: 3, used: 1 }, go_deeper: { limit: 0, used: 0 } } });
+    const pro = { ...base.plans[0], key: "pro", name: "Pro", limits: { ...base.plans[0].limits, get_ready: 30, go_deeper: 30 } };
+    expect(assistantPlanRows(free, pro).map((r) => [r.id, r.value, r.sub])).toEqual([
+      ["get_ready", "1 of 3 used", "On Pro: 30 a month"], ["go_deeper", "Not in your plan", "On Pro: 30 a month"],
+    ]);
+    // Business looking at Free.
+    const business = makeEntitlements({ limits: { ...base.limits, get_ready: { limit: 100, used: 4 }, go_deeper: { limit: 100, used: 12 } } });
+    const freeCard = { ...base.plans[0], key: "free", name: "Free", limits: { ...base.plans[0].limits, get_ready: 3, go_deeper: 0 } };
+    expect(assistantPlanRows(business, freeCard).map((r) => [r.id, r.value, r.sub])).toEqual([
+      ["get_ready", "4 of 100 used", "On Free: 3 a month"], ["go_deeper", "12 of 100 used", "On Free: not included"],
+    ]);
+  });
+
   it("an older server: no rows at all, never a number of the app's own", () => {
     expect(assistantPlanRows(makeEntitlements())).toEqual([]);
     const half = makeEntitlements({ limits: { ...makeEntitlements().limits, get_ready: { limit: 5, used: null } } });

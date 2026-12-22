@@ -2,8 +2,9 @@
 // help, Best model and Project folder, from the entitlements (V23-15: `limits.get_ready`, `limits.go_deeper`,
 // `call_assistant`). The plan in use says its counts this month; the plan being looked at adds its own count when its
 // card carries one. Each row says whose it is: Screen help, Best model and Project folder of another plan are named as
-// that plan's (the sheet puts them under its name), never read as the plan in use's. A row the server says nothing
-// about is left out: no number is the app's own.
+// that plan's (the sheet puts them under its name), never read as the plan in use's. A count of 0 is not in that plan
+// (the contract's limit 0: Free's Go deeper) and says so. A row the server says nothing about is left out: no number is
+// the app's own.
 import { t } from "../../i18n";
 import { planName } from "../../lib/entitlements";
 import type { Entitlements, LimitEntitlement, OfferedPlan } from "../../lib/ipc";
@@ -28,11 +29,15 @@ const INCLUDED: readonly (readonly [string, string, (ca: Included) => boolean])[
 
 const count = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0;
 
-/** A counted row's value (pure): "3 of 30 used", "No limit" (the server's null limit), none when it sent nothing usable. */
+/**
+ * A counted row's value (pure): "3 of 30 used", "No limit" (the server's null limit), "Not in your plan" (its 0: Free's
+ * Go deeper), none when it sent nothing usable.
+ */
 function counted(limit: LimitEntitlement | undefined): string | null {
   if (!limit) return null;
   if (limit.limit === null) return t("No limit");
   if (!count(limit.limit)) return null;
+  if (limit.limit === 0) return t("Not in your plan");
   return t(":used of :limit used", { used: String(count(limit.used) ? limit.used : 0), limit: String(limit.limit) });
 }
 
@@ -47,7 +52,8 @@ export function assistantPlanRows(e: Entitlements, chosen: OfferedPlan | null = 
     const value = counted(e.limits?.[id]);
     if (value === null) continue;
     const other = chosen?.limits?.[id];
-    const sub = chosen && count(other) ? t("On :plan: :count a month", { plan: planName(chosen), count: String(other) }) : null;
+    const sub = !chosen || !count(other) ? null
+      : other === 0 ? t("On :plan: not included", { plan: planName(chosen) }) : t("On :plan: :count a month", { plan: planName(chosen), count: String(other) });
     rows.push({ id, title: t(title), value, sub, plan: null });
   }
   const another = !!chosen && !!e.plan && chosen.key !== e.plan.key;

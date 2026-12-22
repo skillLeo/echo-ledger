@@ -994,16 +994,23 @@ if (params.get("assistant") === "1") {
     return urdu ? "قیمت 1,20,000 روپے بتائی تھی۔" : "I said 120,000 rupees for phase two.";
   };
   const tiers = free ? ["light"] : pro ? ["light", "standard"] : ["light", "standard", "best"];
+  // The Call Assistant's counts a month as Admin › Plans has them by default (CA-A10, docs/API_ASSIST.md "Tiers and
+  // counts per person"): Get ready 3 / 30 / 100, Go deeper 0 (Free's upgrade line) / 30 / 100 and screen help's looks
+  // 5 / 60 / 200 on Free / Pro / Business; never more used than the limit.
+  const counts = (key: string) => key === "free" ? { get_ready: 3, go_deeper: 0, screen_looks: 5 } : key === "pro" ? { get_ready: 30, go_deeper: 30, screen_looks: 60 }
+    : { get_ready: 100, go_deeper: 100, screen_looks: 200 };
   commands.entitlements_get = () => {
     const e = entitlementsHere();
     if (!e) return e;
-    e.limits.get_ready = { limit: free ? 3 : pro ? 30 : 100, used: free ? 1 : 4 };
-    e.limits.go_deeper = { limit: free ? 10 : null, used: 12 };
+    const own = counts(free ? "free" : pro ? "pro" : "business");
+    e.limits.get_ready = { limit: own.get_ready, used: free ? 1 : 4 };
+    e.limits.go_deeper = { limit: own.go_deeper, used: free ? 0 : 12 };
+    e.limits.screen_looks = { limit: own.screen_looks, used: free ? 1 : 4 };
     e.call_assistant = { tiers, features: free ? [] : pro ? ["screen_help"] : ["screen_help", "project_folder"], trial: null };
     e.prep_limits = { files: free ? 3 : 10, files_per_box: 5, voice_notes: free ? 3 : 10, voice_seconds: 180, file_mb: 20, photo_mb: 10, tiers, default_tier: "light" };
-    // Each plan's card carries its own Call Assistant tiers and features, for the plan being looked at.
+    // Each plan's card carries its own Call Assistant counts, tiers and features, for the plan being looked at.
     e.plans = e.plans.map((p) => ({
-      ...p, limits: { ...p.limits, get_ready: p.key === "free" ? 3 : p.key === "pro" ? 30 : 100 },
+      ...p, limits: { ...p.limits, ...counts(p.key) },
       call_assistant: p.key === "free" ? { tiers: ["light"], features: [] } : p.key === "pro" ? { tiers: ["light", "standard"], features: ["screen_help"] } : { tiers: ["light", "standard", "best"], features: ["screen_help", "project_folder"] },
     }));
     return e;
