@@ -114,7 +114,7 @@ final class InterfaceFlags
         // Since 2.0.0-az.
         'ca_project_folder' => 'Call Assistant desktop: screen help can read the call\'s project folder (on plans that include it)',
         'ca_mic_prompt_v2' => 'Desktop: the "Record?" prompt\'s second look, which names the app or website using the microphone',
-        'ca_privacy_v2' => 'Desktop and phone: every EchoLedger window private in calls by default, each with its own Show in screen shares switch',
+        'ca_privacy_v2' => 'Desktop and phone: every window of the app private in calls by default, each with its own Show in screen shares switch',
         'ca_card_v2' => 'Call Assistant desktop and phone: the card v2, Natural first, with fewer buttons',
         'ca_prep_v2' => 'Call Assistant desktop: the Assistant page with three equal choices and Get ready\'s new result',
     ];
