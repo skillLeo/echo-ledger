@@ -9,6 +9,7 @@ import com.echoledger.mobile.assist.PracticeMic
 import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.recording.RecordingService
 import com.echoledger.mobile.ui.v2.assist.AssistMessage
+import com.echoledger.mobile.ui.v2.assist.SendKind
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,8 +41,15 @@ class PracticeController(
     val assist: PhoneAssist,
     private val opening: String?,
     private val preparedAnswers: Map<String, String>,
+    /** The practice's language help (`urdu`, `roman_urdu`, `arabic`): Explain in Urdu says it. */
+    val languageHelp: String = "urdu",
+    /** A practice of chosen questions (Practice these again): how many; it ends after them. */
+    private val limit: Int? = null,
     private val clock: () -> Long = android.os.SystemClock::elapsedRealtime
 ) {
+    /** The chosen questions asked so far (a follow-up or a Try again is not one). */
+    private var chosen = 0
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val state = MutableStateFlow(PracticeUi(phase = if (opening.isNullOrBlank()) PracticePhase.Starting else PracticePhase.Opening))
     val ui: StateFlow<PracticeUi> = state.asStateFlow()
@@ -73,6 +81,9 @@ class PracticeController(
     private var switching = 0
     private val jobs = mutableListOf<Job>()
 
+    /** The chosen questions to practise again, as the end lists them. */
+    fun againQuestions(): List<com.echoledger.mobile.assist.PracticeQuestion> = againQuestions(state.value.again, preparedAnswers)
+
     /** The opening line to rehearse, shown on the opening step. */
     val openingText: String? get() = opening?.takeIf { it.isNotBlank() }
 
@@ -98,7 +109,12 @@ class PracticeController(
             api,
             assist.sessionId,
             onWords = { words -> scope.launch { heard(words) } },
-            onTrouble = { trouble -> scope.launch { state.update { Practice.trouble(it, trouble) } } },
+            onTrouble = { trouble ->
+                scope.launch {
+                    // The practice's session ended: it ends here too, quietly.
+                    if (trouble == PracticeMic.Trouble.Ended) end(PracticeEnd.Person) else state.update { Practice.trouble(it, trouble) }
+                }
+            },
             onLevel = { levelFlow.value = it }
         ).also { m -> scope.launch(Dispatchers.IO) { m.start() } }
         jobs += scope.launch { assist.practiceEvents.collect(::onPractice) }
@@ -202,7 +218,9 @@ class PracticeController(
                 busyRetries = 0
                 openAtQuestion = turnOpen
                 val prepared = preparedAnswers[key(event.text)]
-                state.update { Practice.question(it, event, prepared) }
+                if (limit != null && Practice.countsAsChosen(event)) chosen++
+                val numbered = Practice.numbers(limit, chosen, event)
+                state.update { Practice.question(it, numbered, prepared) }
                 // The next question is answered in the person's own language again.
                 listenIn(null)
                 read(event.text)
@@ -230,7 +248,15 @@ class PracticeController(
 
             is AssistMessage.Token -> state.update { Practice.token(it, m.suggestionId, m.text) }
 
-            is AssistMessage.Error -> if (m.suggestionId == null) refused(m.code, m.retry)
+            is AssistMessage.SuggestionEnd -> state.update { Practice.suggestionEnd(it, m.suggestionId) }
+
+            is AssistMessage.Error -> if (m.suggestionId ==
+                null
+            ) {
+                refused(m.code, m.retry)
+            } else {
+                state.update { Practice.suggestionEnd(it, m.suggestionId) }
+            }
 
             // A recording that started ends the session too: that is said, not a lost connection.
             AssistMessage.Ended -> if (!stopped) end(if (RecordingService.isRecording) PracticeEnd.Recording else PracticeEnd.Lost)
@@ -256,6 +282,13 @@ class PracticeController(
     fun next() {
         val now = state.value
         if (now.nextAsked || now.phase == PracticePhase.Done || stopped) return
+        // A practice of chosen questions asked them all: it ends here (the relay would go on with its own).
+        if (Practice.finishedHere(limit, chosen)) {
+            state.update { Practice.done(it, chosen) }
+            stopListening()
+            assist.end()
+            return
+        }
         tts?.stop()
         state.update(Practice::asking)
         assist.practiceNext()
@@ -307,8 +340,23 @@ class PracticeController(
         if (assist.practiceInEnglish(q.questionId)) state.update { Practice.answered(it, feedback = true) }
     }
 
+    /** Show a hint, Show more: the next step; a question with no hint asks for one first. */
     fun hintMore() {
+        if (state.value.hintSource.isBlank()) askHint()
         state.update(Practice::hintMore)
+    }
+
+    /** Explain in Urdu: the hint's line that explains the question (the hint is asked for when none came). */
+    fun explain() {
+        state.update(Practice::explain)
+        askHint()
+    }
+
+    /** Asks the relay for the question's hint (`help_now`) once, when none came with it. */
+    private fun askHint() {
+        if (!Practice.needsHint(state.value) || stopped) return
+        state.update(Practice::hintAsked)
+        assist.send(SendKind.HelpNow)
     }
 
     fun repeat() {
@@ -358,5 +406,21 @@ class PracticeController(
         fun preparedAnswers(prep: Prep?): Map<String, String> = prep?.build?.result?.questions.orEmpty()
             .filter { it.answer.isNotBlank() }
             .associate { key(it.q) to it.answer }
+
+        /** The chosen questions' answers by their question (Practice these again). */
+        fun preparedAnswers(questions: List<com.echoledger.mobile.assist.PracticeQuestion>): Map<String, String> =
+            questions.filter { it.answer.isNotBlank() }.associate { key(it.q) to it.answer }
+
+        /** The end's questions to practise again, as a practice of chosen questions asks them (their answers kept). */
+        fun againQuestions(
+            records: List<PracticeRecord>,
+            answers: Map<String, String>
+        ): List<com.echoledger.mobile.assist.PracticeQuestion> = records.map { r ->
+            com.echoledger.mobile.assist.PracticeQuestion(
+                r.text,
+                r.feedback?.preparedAnswer?.takeIf { it.isNotBlank() } ?: answers[key(r.text)].orEmpty(),
+                if (r.prepared) "prepared" else "likely"
+            )
+        }
     }
 }

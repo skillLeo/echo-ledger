@@ -330,6 +330,7 @@ impl ScreenRunner {
             iat: now,
             exp: now + 900,
             jti: Some(format!("screen-eval-{}", case.id)),
+            role: None,
         }
     }
 

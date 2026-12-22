@@ -10,7 +10,7 @@
     $last = $client->capture_sessions_max_started_at ?? null;
     $zone = app(\App\Services\SettingsRepository::class)->displayTimezone();
     $initials = filled($client->avatar) ? $client->avatar : \App\Filament\Support\InitialsAvatarProvider::initials($client->name);
-    $color = preg_match('/^#[0-9A-Fa-f]{6}$/', (string) $client->color) === 1 ? $client->color : '#3E63DD';
+    $color = preg_match('/^#[0-9A-Fa-f]{6}$/', (string) $client->color) === 1 ? $client->color : '#0F6E6A';
     $counts = collect([
         $count === 1 ? __(':n recording', ['n' => 1]) : __(':n recordings', ['n' => \Illuminate\Support\Number::format($count)]),
         $children > 0 ? ($children === 1 ? __(':n subfolder', ['n' => 1]) : __(':n subfolders', ['n' => $children])) : null,

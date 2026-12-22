@@ -55,6 +55,9 @@ enum class Tier(val wire: String, val nameRes: Int, val lineRes: Int, val mode: 
 
     companion object {
         fun of(wire: String?): Tier? = entries.firstOrNull { it.wire == wire }
+
+        /** The tier a prep's mode was saved with: fast is Light, balanced Standard, deep Best; none for another. */
+        fun ofMode(mode: String?): Tier? = entries.firstOrNull { it.mode == mode }
     }
 }
 
@@ -436,10 +439,14 @@ object PrepRules {
         return Tier.entries.filter { it.wire in given }.takeIf { it.isNotEmpty() }
     }
 
-    /** The tier chosen first: the one kept from last time when the plan has it, else the server's default, else the first. */
-    fun firstTier(tiers: List<Tier>?, kept: String?, limits: PrepLimits?): Tier? {
+    /**
+     * The tier chosen first (as the desktop's): a saved prep ([saved]) opens with its own tier (its mode) when the plan
+     * has it; a new one with the one kept from last time when the plan has it; else the server's default, else the first.
+     */
+    fun firstTier(tiers: List<Tier>?, kept: String?, limits: PrepLimits?, saved: Prep? = null): Tier? {
         if (tiers == null) return null
-        Tier.of(kept)?.takeIf { it in tiers }?.let { return it }
+        val own = if (saved != null) Tier.ofMode(saved.mode) else Tier.of(kept)
+        own?.takeIf { it in tiers }?.let { return it }
         Tier.of(limits?.defaultTier)?.takeIf { it in tiers }?.let { return it }
         return tiers.first()
     }

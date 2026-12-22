@@ -12,6 +12,8 @@ import com.echoledger.mobile.ui.v2.assist.AssistAdapter
 import com.echoledger.mobile.ui.v2.assist.AssistMessage
 import com.echoledger.mobile.ui.v2.assist.HintLevel
 import com.echoledger.mobile.ui.v2.assist.MeetingType
+import com.echoledger.mobile.ui.v2.assist.ScreenAsk
+import com.echoledger.mobile.ui.v2.assist.ScreenRequest
 import com.echoledger.mobile.ui.v2.assist.SendKind
 import com.echoledger.mobile.ui.v2.assist.ThinkingLevel
 import kotlinx.coroutines.CoroutineScope
@@ -542,7 +544,7 @@ class PhoneAssist(
     private val elapsed: () -> Long = android.os.SystemClock::elapsedRealtime,
     relayPolicy: RelayPolicy = RelayPolicy(),
     httpPolicy: HttpPolicy = HttpPolicy(),
-    clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = System::currentTimeMillis,
     /**
      * Both sides recorded apart. A mono recording has one mixed channel, so the person's own words would ask for
      * suggestions (the contract forbids that): the session starts with `settings.assist = paused`; Help me now works.
@@ -563,6 +565,8 @@ class PhoneAssist(
     override val oneClick: Boolean = false,
     /** At a one-click start, the kind of call last picked on the card: sent at once, and changed from the card. */
     startType: MeetingType? = null,
+    /** A screen help request with no answer (or no new words) by then is given up (V23-28). */
+    private val screenWaitMs: Long = ScreenHelp.ANSWER_WAIT_MS,
     /**
      * The card shows the relay's `upgrade_hint` itself (card v2): the session says so in its settings (1.10.1), and Go
      * deeper goes to a relay that knows it (1.9.0-t) even when its plan has none (Free): the relay answers with the
@@ -623,8 +627,41 @@ class PhoneAssist(
     @Volatile var ended = false
         private set
 
+    /** Screen help's request on its way (one at a time; a newer one takes its place), until its answer or error. */
+    private class ScreenWait(val message: ClientMessage.ScreenHelp, val deeper: Boolean) {
+        var suggestionId: String? = null
+    }
+
+    private var screenWait: ScreenWait? = null
+
+    /** This session's screen suggestions (the latest [SCREEN_IDS]), to tell their ends and errors from the card's. */
+    private val screenIds = ArrayDeque<String>()
+    private var screenTimer: Job? = null
+
     /** Called once when the session ended (after [AssistMessage.Ended]); the hub forgets it then. */
     @Volatile var whenFinished: (() -> Unit)? = null
+
+    /** After [whenFinished], once the server has answered the session's end (or it was never to be asked). */
+    @Volatile var whenServerEnded: (() -> Unit)? = null
+
+    /** A token refresh asked for the captions' names ([askNames]) is on its way. */
+    private val askingNames = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * The recording's captions began while this session had no names for them (it started with none beside it): a
+     * token refresh brings them, and their restore for the end (V23-32). One at a time.
+     */
+    fun askNames() {
+        if (ended || practice || !askingNames.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                fresh()
+            } finally {
+                askingNames.set(false)
+            }
+        }
+    }
+
     private var batcher: Job? = null
 
     private val relay: LiveTransport = when (grant) {
@@ -666,7 +703,7 @@ class PhoneAssist(
         // The settings first (paused for a mono recording, so nothing is suggested from the mixed channel).
         relay.send(synchronized(lock) { settings.forRelay(controls) })
         // A prep's brief, documents and the project's memory (F2): the relay reads them from its first answer on.
-        prep?.let { relay.send(ClientMessage.ContextUpdate(it.first)) }
+        prep?.first?.takeIf { it.isNotEmpty() }?.let { relay.send(ClientMessage.ContextUpdate(it)) }
         synchronized(lock) { chosenType }?.let { type ->
             relay.send(ClientMessage.ContextUpdate(meetingTypeUpdate(type)))
             emit(AssistMessage.MeetingChosen(type))
@@ -742,6 +779,125 @@ class PhoneAssist(
     private fun fromLevels(message: ClientMessage) {
         relay.send(message)
         if (message is ClientMessage.MeSpeaking && !message.on) emit(AssistMessage.MeStopped)
+    }
+
+    /** Screen help goes on the relay only: HTTP mode carries no picture. */
+    override val screenHelp: Boolean get() = !http
+
+    /**
+     * One screen help request (V23-28): the card hears it was asked at once, then its answer; an error about it
+     * (its `in_reply_to`, or its suggestion) comes as [AssistMessage.ScreenFailed], never as the card's problem.
+     */
+    override fun screenHelp(request: ScreenRequest): Boolean {
+        if (ended) return false
+        val ask = ScreenAsk(
+            looked = request.frame != null,
+            atMs = clock(),
+            rewriteOf = request.rewriteOf,
+            rewrite = request.again?.takeIf { it != ScreenHelp.Again.Deeper },
+            again = request.again != null
+        )
+        if (http) {
+            emit(AssistMessage.ScreenAsked(ask))
+            emit(AssistMessage.ScreenFailed(HTTP_UNAVAILABLE, ""))
+            return false
+        }
+        val message = ClientMessage.ScreenHelp(request.question, request.frame, request.deeper)
+        synchronized(lock) { screenWait = ScreenWait(message, request.deeper) }
+        emit(AssistMessage.ScreenAsked(ask))
+        relay.send(message)
+        waitForScreen()
+        return true
+    }
+
+    /** The screen answer's time starts again (a request, or its next words); none by then: the card is told. */
+    private fun waitForScreen() {
+        val timer = scope.launch {
+            delay(screenWaitMs)
+            val gaveUp = synchronized(lock) { (screenWait != null).also { screenWait = null } }
+            if (gaveUp && !ended) emit(AssistMessage.ScreenGaveUp)
+        }
+        synchronized(lock) {
+            screenTimer?.cancel()
+            screenTimer = timer
+        }
+    }
+
+    /** The request [suggestionId] answers (or the one with no start yet) is over: nothing waits for it. */
+    private fun screenDone(suggestionId: String?) {
+        synchronized(lock) {
+            val wait = screenWait ?: return
+            if (wait.suggestionId != null && wait.suggestionId != suggestionId) return
+            screenWait = null
+            screenTimer?.cancel()
+            screenTimer = null
+        }
+    }
+
+    /**
+     * A relay message of the card, with screen help's own told apart (V23-28): a screen suggestion's start, words, answer
+     * and end go to the screen part; a `skip` of one ends it there, never on the card.
+     */
+    private fun routed(message: AssistMessage): AssistMessage {
+        when (message) {
+            is AssistMessage.ScreenStart -> synchronized(lock) {
+                screenIds.addLast(message.suggestionId)
+                while (screenIds.size > SCREEN_IDS) screenIds.removeFirst()
+                screenWait?.takeIf { it.suggestionId == null }?.suggestionId = message.suggestionId
+            }
+
+            is AssistMessage.SayDelta -> if (synchronized(lock) { screenWait?.suggestionId == message.suggestionId }) waitForScreen()
+
+            is AssistMessage.ScreenAnswered -> {
+                synchronized(lock) { if (message.answer.suggestionId !in screenIds) screenIds.addLast(message.answer.suggestionId) }
+                screenDone(message.answer.suggestionId)
+            }
+
+            is AssistMessage.SuggestionEnd -> if (synchronized(lock) { message.suggestionId in screenIds }) screenDone(message.suggestionId)
+
+            is AssistMessage.Skip -> {
+                val id = message.suggestionId
+                if (id != null && synchronized(lock) { id in screenIds }) {
+                    screenDone(id)
+                    return AssistMessage.SuggestionEnd(id, com.echoledger.mobile.ui.v2.assist.EndStatus.Cancelled)
+                }
+            }
+
+            else -> Unit
+        }
+        return message
+    }
+
+    /**
+     * An `error` about screen help: one naming a screen suggestion, or the request itself (its `in_reply_to` is the
+     * request's `seq`; one with no `seq` known yet falls back to the codes only screen requests get). A refusal for the
+     * plan says what it was about: Go deeper, or screen help itself. Null: the card's.
+     */
+    private fun screenError(e: RelayEvent.Error): AssistMessage.ScreenFailed? {
+        val deeper = synchronized(lock) {
+            val wait = screenWait
+            val byId = e.suggestionId != null && e.suggestionId in screenIds
+            val seq = wait?.message?.sentSeq
+            val aboutRequest = e.suggestionId == null && wait != null && wait.suggestionId == null && when {
+                seq != null && e.inReplyTo != null -> seq == e.inReplyTo
+                seq != null -> false
+                else -> e.code in REQUEST_ERRORS
+            }
+            if (!byId && !aboutRequest) return null
+            val about = wait?.takeIf { aboutRequest || it.suggestionId == e.suggestionId }
+            if (about != null) {
+                screenWait = null
+                screenTimer?.cancel()
+                screenTimer = null
+            }
+            about?.deeper == true
+        }
+        val code = when {
+            deeper && (e.code == "screen_help_unavailable" || e.code == "tier_locked") -> "deeper_locked"
+            e.code == "tier_locked" -> "screen_help_not_in_plan"
+            else -> e.code
+        }
+        return AssistMessage.ScreenFailed(code, e.message, e.suggestionId)
     }
 
     /** A card's request; Explain in Urdu is Urdu whatever the phone's language. */
@@ -848,7 +1004,7 @@ class PhoneAssist(
                 )
             }
 
-            is RelayEvent.Card -> emit(event.message)
+            is RelayEvent.Card -> emit(routed(event.message))
 
             is RelayEvent.Practice -> {
                 event.card?.let(::emit)
@@ -862,7 +1018,8 @@ class PhoneAssist(
                 practiceFlow.tryEmit(practiced)
             }
 
-            is RelayEvent.Error -> emit(AssistMessage.Error(event.code, event.message, event.retry, event.suggestionId, event.fatal))
+            is RelayEvent.Error ->
+                emit(screenError(event) ?: AssistMessage.Error(event.code, event.message, event.retry, event.suggestionId, event.fatal))
 
             is RelayEvent.TokenRefreshed -> Unit
         }
@@ -883,11 +1040,16 @@ class PhoneAssist(
         if (ended) return
         ended = true
         batcher?.cancel()
+        synchronized(lock) { screenTimer?.cancel() }
         emit(AssistMessage.Ended)
         whenFinished?.invoke()
         scope.launch {
-            sendTurns()
-            if (why != RelayEnd.Replaced && why != RelayEnd.WrongSession) runCatching { server.end(sessionId) }
+            try {
+                sendTurns()
+                if (why != RelayEnd.Replaced && why != RelayEnd.WrongSession) runCatching { server.end(sessionId) }
+            } finally {
+                whenServerEnded?.invoke()
+            }
         }
     }
 
@@ -906,5 +1068,17 @@ class PhoneAssist(
     companion object {
         /** The messages a card opened late replays (a session's suggestions and lines, the oldest go first). */
         const val HISTORY = 2_000
+
+        /** Screen suggestions remembered to tell their ends and errors from the card's. */
+        private const val SCREEN_IDS = 20
+
+        /** Screen help can't look on this connection (HTTP mode): the core's own code, as the desktop's. */
+        const val HTTP_UNAVAILABLE = "screen_http_unavailable"
+
+        /** The codes only a screen help request gets, for an error that names no `seq` (the desktop's list). */
+        private val REQUEST_ERRORS = setOf(
+            "deeper_used_up", "deeper_unavailable_in_grace", "tier_locked", "project_too_large", "frame_invalid", "frame_skipped",
+            "screen_help_limit", "screen_help_unavailable", "nothing_to_answer", "rate_limited", "budget_exhausted", "bad_message"
+        )
     }
 }

@@ -1032,6 +1032,8 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
         }
     });
     let started = AssistStarted::from_answer(&answer);
+    // The Go deeper the relay token says is left this month: none, and screen help's looks go without the folder's files.
+    let deeper_left = answer.relay.as_ref().and_then(|relay| super::screen_help::deeper_left(&relay.token));
     let plan = answer.plan.clone().unwrap_or_default();
     let budget = Budget { left_at_start: plan.seconds_left, total: plan.seconds_total, started: Instant::now() };
     // Card v2 (CA-A2): Natural first; the choices kept from the old card go back to Natural once.
@@ -1129,7 +1131,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     }
     show_window(app);
     spawn_upkeep(app, started.session_id.clone());
-    super::screen_help::session_started(app);
+    super::screen_help::session_started(app, deeper_left);
     Ok(started)
 }
 
@@ -1676,7 +1678,7 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
                     }
                     return;
                 }
-                super::screen_help::Route::Screen(value) => {
+                super::screen_help::Route::Screen(value) | super::screen_help::Route::Plain(value) => {
                     if state.assist.with(id, |r| r.card.record(&value)).is_some() {
                         emit(app, &value);
                     }

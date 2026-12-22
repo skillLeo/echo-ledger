@@ -204,6 +204,57 @@ class UsageAndCaptionsTest : AppTest() {
         assertEquals(CaptionTokens.Outcome.Refused(CaptionTokens.Why.UNAVAILABLE, null), fetch(v11 = false))
     }
 
+    // ---- V23-32: a Call Assistant session's names in the captions token ---------------------------------------------
+
+    private val names = kotlinx.serialization.json.Json.parseToJsonElement(
+        """{"keyterms":["Mehran Foods"],"assemblyai":{
+            "update":{"type":"UpdateConfiguration","keyterms_prompt":["Mehran Foods"],"min_turn_silence":128},
+            "restore":{"type":"UpdateConfiguration","keyterms_prompt":["Acme Holdings"],"min_turn_silence":80}}}"""
+    )
+
+    private fun fetchNamed(terms: AssistTerms) = runBlocking {
+        CaptionTokens(app.graph.api()!!, terms = terms).fetch(true, open, listOf("me", "client"), existingSession = null, onClientGone = {})
+    }
+
+    /**
+     * Whether a session's names may be in the token is noted before the token is asked for: a session running then
+     * (its names in the token) that ends before the stream begins is put back at its Begin.
+     */
+    @Test
+    fun `a session that ends while the token is made is put back at the stream's Begin`() {
+        val terms = AssistTerms()
+        terms.sessionStarted("as-1", names)
+        server.on("POST", "/api/sessions", FakeServer.json(201, openAnswer))
+        server.on("POST", "/api/stt/token") { _ ->
+            terms.sessionEnded("as-1")
+            FakeServer.json(200, ServerFixtures.assemblyAiGrants())
+        }
+        val token = fetchNamed(terms) as CaptionTokens.Outcome.Token
+        val owed = token.names!!.forSocket().atBegin()
+        assertEquals(false, owed?.onBegin)
+        assertTrue(owed!!.text, owed.text.contains("Acme Holdings"))
+    }
+
+    @Test
+    fun `a session that starts and ends while the token is made is put back too, and with no session nothing is owed`() {
+        val terms = AssistTerms()
+        server.on("POST", "/api/sessions", FakeServer.json(201, openAnswer))
+        var asked = 0
+        server.on("POST", "/api/stt/token") { _ ->
+            if (asked++ == 0) {
+                terms.sessionStarted("as-1", names)
+                terms.sessionEnded("as-1")
+                // The server answered its end.
+                terms.sessionEndConfirmed("as-1")
+            }
+            FakeServer.json(200, ServerFixtures.assemblyAiGrants())
+        }
+        val during = fetchNamed(terms) as CaptionTokens.Outcome.Token
+        assertEquals(false, during.names!!.forSocket().atBegin()?.onBegin)
+        val after = fetchNamed(terms) as CaptionTokens.Outcome.Token
+        assertNull("asked after the session ended: its token has the plain terms", after.names!!.forSocket().atBegin())
+    }
+
     // ---- the server's queue of new live sessions (429 streaming_busy) ---------------------------------------------
 
     private val busyAnswer = """{"message":"Live captions are starting. Please wait a moment.","code":"streaming_busy"}"""
