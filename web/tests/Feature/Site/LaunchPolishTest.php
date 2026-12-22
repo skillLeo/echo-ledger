@@ -118,6 +118,9 @@ it('leaves no indigo in the classic console: its theme, the settings, the player
         resource_path('views/filament/infolists/transcript-player.blade.php'),
         resource_path('views/filament/clients/card.blade.php'),
         resource_path('views/filament/clients/row.blade.php'),
+        // Home's chart and a meeting's printable pack (its Print button and part links).
+        app_path('Filament/Widgets/SessionsChart.php'),
+        app_path('Services/Screens/MeetingPack.php'),
         ...glob(resource_path('views/site/*.blade.php')) ?: [],
         ...glob(resource_path('views/legal/*.blade.php')) ?: [],
     ];
