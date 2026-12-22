@@ -195,6 +195,18 @@ describe("Captions v2", () => {
     expect(style[2]?.meColor).toBe("#22d3ee");
   });
 
+  it("a chosen colour keeps its ring, and focus on it draws a second ring outside it: focus never looks like no focus", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const css = readFileSync(join(process.cwd(), "src", "v2", "styles", "v2.css"), "utf8");
+    // The choice's ring (an outline) wins over the focus ring's at the same specificity, so focus adds its own.
+    expect(css).toMatch(/\.el-swatch\[aria-checked="true"\] \{ outline: var\(--el-focus-width\) solid var\(--el-role-accent-default\);/);
+    const ring = /\.el-swatch\[aria-checked="true"\]:focus-visible::after \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(ring).toContain("border: var(--el-focus-width) solid var(--el-role-accent-focus)");
+    expect(ring).toContain("inset: calc(-1 * (var(--el-focus-offset) * 2 + var(--el-focus-width) * 2 + var(--el-border-hairline)))");
+    expect(css).toMatch(/\.el-swatch \{[^}]*position: relative;/);
+  });
+
   it("Reset to defaults asks first", async () => {
     await show("captions.style");
     const asked = answerConfirm();
@@ -218,6 +230,10 @@ describe("Calls & meetings v2", () => {
     expect(patches()).toEqual([{ autoRecordApps: { zoom: false } }, { askUnknownApps: !SETTINGS.askUnknownApps }, { skipCallsShorterThanS: 30 }]);
     expect(screen.queryByRole("switch", { name: "Read browser tab addresses" })).toBeNull();
     expect(screen.getByTestId("why-not-recorded")).toHaveTextContent(/Google Meet|chrome/i);
+    // Each app's name is its own (Code is VS Code, not a word to translate): kept as written, and marked so.
+    const apps = [...screen.getByTestId("why-not-recorded").querySelectorAll(".el-body-strong")];
+    expect(apps.length).toBeGreaterThan(0);
+    for (const app of apps) expect(app).toHaveAttribute("translate", "no");
     fireEvent.click(screen.getByRole("button", { name: "Call sites" }));
     expect(screen.getByRole("heading", { level: 1, name: "Call sites" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Calls & meetings" }));
@@ -884,6 +900,8 @@ describe("Plan & usage v2", () => {
     fireEvent.click(screen.getByRole("button", { name: /^See every feature/ }));
     expect(screen.getByRole("table", { name: "Every feature" })).toBeInTheDocument();
     expect(within(screen.getByRole("table", { name: "Every feature" })).getAllByRole("columnheader").map((c) => c.textContent)).toEqual(["Feature", "Free (yours)", "Pro", "Business"]);
+    // Plan names are names (LEAD 23): kept as written in every language, and marked so.
+    expect([...screen.getByRole("table", { name: "Every feature" }).querySelectorAll('thead [translate="no"]')].map((n) => n.textContent)).toEqual(["Free", "Pro", "Business"]);
     expect(screen.getByRole("button", { name: /^See every feature/ })).toHaveAttribute("aria-expanded", "true");
     fireEvent.click(screen.getByRole("button", { name: "Promo code" }));
     expect(screen.getByTestId("sheet")).toHaveTextContent("pro|choose");

@@ -2009,7 +2009,7 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
 .el-range { inline-size: calc(var(--el-space-64) * 2.5); accent-color: var(--el-role-accent-default); cursor: pointer; margin: 0; }
 .el-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
 .el-swatch {
-  inline-size: var(--el-space-24); block-size: var(--el-space-24); padding: 0; cursor: pointer;
+  position: relative; inline-size: var(--el-space-24); block-size: var(--el-space-24); padding: 0; cursor: pointer;
   border-radius: var(--el-radius-full); border: var(--el-border-hairline) solid var(--el-role-border-strong);
 }
 .el-swatch--auto {
@@ -2017,6 +2017,12 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
   background: var(--el-role-bg-subtle); color: var(--el-role-text-primary); font: inherit; font-size: var(--el-text-caption-size);
 }
 .el-swatch[aria-checked="true"] { outline: var(--el-focus-width) solid var(--el-role-accent-default); outline-offset: var(--el-focus-offset); }
+/* A chosen swatch's ring is its choice (it wins over the focus ring at the same specificity), so focus on it draws a
+   second ring outside that one, a gap apart: focus never looks like no focus. */
+.el-swatch[aria-checked="true"]:focus-visible::after {
+  content: ""; position: absolute; pointer-events: none; border-radius: var(--el-radius-full);
+  inset: calc(-1 * (var(--el-focus-offset) * 2 + var(--el-focus-width) * 2 + var(--el-border-hairline))); border: var(--el-focus-width) solid var(--el-role-accent-focus);
+}
 .el-settings-v2__pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(var(--el-space-64) * 3), 1fr)); gap: var(--el-space-12); }
 .el-settings-v2__reset { display: flex; justify-content: flex-start; }
 .el-settings-v2 .set-preview { margin: 0; }
