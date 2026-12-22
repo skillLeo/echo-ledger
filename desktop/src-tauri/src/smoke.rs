@@ -86,8 +86,10 @@ pub fn mac_app_problem(answers_quits: bool, main: &crate::mac_check::WindowFacts
     if let Some(w) = windows.iter().find(|w| w.shown && empty(w)) {
         return Some(format!("the {} window is on the screen with nothing drawn in it ({})", w.label, w.line()));
     }
+    // A page that drew later than its window waits for (longer in a smoke test on an Intel Mac: `overlay::show_fallback`).
     if let Some(w) = windows.iter().find(|w| w.shown_by_fallback) {
-        return Some(format!("the {} window came on by the 10 s fallback, not when its page drew ({})", w.label, w.line()));
+        let wait = overlay::show_fallback(true, cfg!(target_arch = "x86_64")).as_secs();
+        return Some(format!("the {} window came on by the {wait} s fallback, not when its page drew ({})", w.label, w.line()));
     }
     // A smoke run has no server (so no `ca_privacy_v2`) and no call: the policy as it is then.
     let defaults = crate::privacy::Choice::of(&crate::settings::Settings::default(), false, 0, false, true, [None; 4], false);
@@ -643,9 +645,11 @@ mod tests {
         for label in overlay::WINDOWS {
             assert_eq!(!overlay::comes_on_when_ready(label), [overlay::REVIEW, overlay::MIC_PROMPT].contains(&label), "{label}");
         }
-        // Shown by the 10 s fallback, not when its page said it drew: the page never said so in time.
+        // Shown by the fallback, not when its page said it drew: the page never said so in time. The wait it names is
+        // this chip's in a smoke test (10 s, 40 s on an Intel Mac).
         let late = crate::mac_check::WindowFacts { shown_by_fallback: true, ..pill };
-        assert!(mac_app_problem(true, &main, &[late]).unwrap().starts_with("the pill window came on by the 10 s fallback, not when its page drew"));
+        let wait = if cfg!(target_arch = "x86_64") { 40 } else { 10 };
+        assert!(mac_app_problem(true, &main, &[late]).unwrap().starts_with(&format!("the pill window came on by the {wait} s fallback, not when its page drew")));
     }
 
     #[test]
