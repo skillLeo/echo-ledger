@@ -67,6 +67,48 @@ extern "C-unwind" fn never(_panel: *mut AnyObject, _cmd: Sel) -> Bool {
     Bool::NO
 }
 
+/// The panel whose keyboard was asked for (its NSWindow's address; 0: none): the card while its Ask field is in use
+/// (`overlay::keyboard`). Every other panel, and this one at any other time, never takes the keyboard.
+static KEYBOARD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Whether `panel` may become key (pure): its keyboard was asked for, and only then.
+pub fn takes_keyboard(asked: usize, panel: usize) -> bool {
+    asked != 0 && asked == panel
+}
+
+/// The card is gone: no panel takes the keyboard (one made later at the same address never could).
+pub fn forget_keyboard() {
+    KEYBOARD.store(0, Ordering::SeqCst);
+}
+
+/// `canBecomeKeyWindow`: no, but for the panel whose keyboard was asked for, while it is.
+extern "C-unwind" fn key_when_asked(panel: *mut AnyObject, _cmd: Sel) -> Bool {
+    Bool::new(takes_keyboard(KEYBOARD.load(Ordering::SeqCst), panel as usize))
+}
+
+/// The card's Ask field is in use (`on`): its panel becomes the key window, so the field takes typing. It stays a
+/// non-activating panel, so the app in front stays the active app (its menu bar, its window in front of the others).
+/// Done with (`off`): the panel never takes the keyboard again, and if it has it, it gives it back. AppKit has no call
+/// for that (`resignKeyWindow` is only AppKit's own), so the panel leaves the screen and comes back at once, in the same
+/// run of the main loop (never drawn without it), in front as it was: the window server gives the keyboard to the app in
+/// front's own window as soon as the key window is gone.
+pub fn keyboard<R: Runtime>(window: &WebviewWindow<R>, on: bool) {
+    let target = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let Ok(pointer) = target.ns_window() else { return };
+        let address = pointer as usize;
+        // SAFETY: the window's own NSWindow (alive while `target` is), on the main thread.
+        let ns_window: &NSWindow = unsafe { &*(pointer as *const NSWindow) };
+        if on {
+            KEYBOARD.store(address, Ordering::SeqCst);
+            ns_window.makeKeyWindow();
+        } else if KEYBOARD.compare_exchange(address, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok() && ns_window.isKeyWindow() {
+            ns_window.orderOut(None);
+            ns_window.orderFrontRegardless();
+        }
+    });
+}
+
 /// `NSEventTypeLeftMouseDown`, `NSEventTypeLeftMouseUp` and `NSEventTypeLeftMouseDragged`.
 const LEFT_MOUSE_DOWN: usize = 1;
 const LEFT_MOUSE_UP: usize = 2;
@@ -206,7 +248,7 @@ fn panel_class() -> Option<&'static AnyClass> {
         // SAFETY: each function has the signature of the method it answers (BOOL from self and _cmd; void from self,
         // _cmd and an NSEvent).
         unsafe {
-            builder.add_method(sel!(canBecomeKeyWindow), never as extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool);
+            builder.add_method(sel!(canBecomeKeyWindow), key_when_asked as extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool);
             builder.add_method(sel!(canBecomeMainWindow), never as extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool);
             builder.add_method(sel!(sendEvent:), send_event as extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject));
         }
@@ -496,7 +538,8 @@ pub fn window_facts<R: Runtime>(window: &WebviewWindow<R>, label: &'static str) 
             spaces_ok: mac_follows_spaces(ns_window.collectionBehavior().0),
             class: object.class().name().to_string_lossy().into_owned(),
             style,
-            panel: is_panel && style & MAC_NONACTIVATING as u64 != 0 && !ns_window.canBecomeKeyWindow(),
+            // Never key, but for the card while its Ask field has the keyboard (`keyboard`).
+            panel: is_panel && style & MAC_NONACTIVATING as u64 != 0 && (!ns_window.canBecomeKeyWindow() || takes_keyboard(KEYBOARD.load(Ordering::SeqCst), object as *const AnyObject as usize)),
             ns_panel: is_panel,
             activation_setter: activation_setter_applied(ns_window),
             sharing: ns_window.sharingType().0 as u64,

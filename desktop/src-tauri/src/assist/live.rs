@@ -2338,6 +2338,8 @@ pub fn card_offered(running: bool, shown: bool) -> bool {
 
 /// The card hides: a call's session goes on (the pill brings the card back); a practice's ends.
 pub fn hide_card(app: &AppHandle) {
+    // The keyboard its Ask field had goes back to the app in front first.
+    crate::overlay::keyboard::give_back(app);
     // Off the screen now (its page draws nothing and its clicks go through); the window itself goes after the grace.
     crate::lifecycle::emit(app, WINDOW, VISIBILITY, false);
     crate::overlay::make_click_through(app, WINDOW);

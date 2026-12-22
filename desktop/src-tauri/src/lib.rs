@@ -861,6 +861,7 @@ pub fn run() {
             commands::assist_feedback,
             commands::assist_shown,
             commands::assist_card_hide,
+            commands::assist_keyboard,
             commands::assist_card_show,
             commands::screen_help_state,
             commands::screen_help_set,

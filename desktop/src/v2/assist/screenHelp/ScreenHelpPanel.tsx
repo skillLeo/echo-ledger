@@ -6,7 +6,7 @@
 // ask again about the same picture. The first time it is turned on, the sheet's three lines; after the call, the list
 // of this call's answers with Copy all. Errors read from hintCodes.ts. Off, nothing of it is on the card. Drawn from
 // props only (useScreenHelp feeds it), so the screenshots and the tests draw it as the card does.
-import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { lineDir, t, tc } from "../../../i18n";
 import { formatTime } from "../../../lib/format";
 import { LucideFolderInputIcon } from "../../../components/Icons";
@@ -53,6 +53,9 @@ export type ScreenHelpActions = {
   onApply: (requestId: string, shown: string, confirmed?: boolean) => void;
   onUndo: (requestId: string) => void;
   onPlans: () => void;
+  /** The Ask field is in use (`on`: a press on it) or done with (Esc, sent, left, gone): the card takes the keyboard only
+   * meanwhile (it never does otherwise, so the app in front keeps it during the call). */
+  onKeyboard?: (on: boolean) => void;
 };
 
 export type ScreenHelpPanelProps = {
@@ -419,6 +422,21 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
       resized?.disconnect();
     };
   });
+  // The card takes the keyboard only while the Ask field is in use: a press on it asks for it; Esc, sending, leaving the
+  // field (a press elsewhere, another app) or the field going gives it back.
+  const keyboard = useRef(false);
+  const onKeyboard = useRef(actions.onKeyboard);
+  useEffect(() => {
+    onKeyboard.current = actions.onKeyboard;
+  });
+  const takeKeyboard = useCallback((on: boolean) => {
+    if (keyboard.current === on) return;
+    keyboard.current = on;
+    onKeyboard.current?.(on);
+  }, []);
+  const askField = useCallback((el: HTMLInputElement | null) => {
+    if (!el) takeKeyboard(false);
+  }, [takeKeyboard]);
   // A look started (its button, its keys or a chip) while Earlier answers is open: the list closes, so the look and its
   // answer show here. Opening the list while a look runs keeps it open.
   const busy = !!state.busy;
@@ -453,6 +471,9 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
     asked.current = "look";
     actions.onLook(question);
     setQuestion("");
+    // Sent: the keyboard goes back to the app in front.
+    if (e) (e.currentTarget as HTMLFormElement).querySelector("input")?.blur();
+    takeKeyboard(false);
   };
   const again = (kind: Again) => {
     if (!latest) return;
@@ -566,7 +587,14 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
         {!folded && !hidden && (
           <form className="el-input el-sh__ask" onSubmit={look}>
             <label htmlFor={questionId} className="el-visually-hidden">{state.window ? t("Ask about this window") : t("Ask for code, SQL or logic")}</label>
-            <input id={questionId} dir="auto" value={question} onChange={(e) => setQuestion(e.target.value)}
+            <input id={questionId} ref={askField} dir="auto" value={question} onChange={(e) => setQuestion(e.target.value)}
+              onPointerDown={() => takeKeyboard(true)} onBlur={() => takeKeyboard(false)}
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") return;
+                e.preventDefault();
+                e.currentTarget.blur();
+                takeKeyboard(false);
+              }}
               placeholder={state.window ? t("Ask about this window (optional)") : t("Ask for code, SQL or logic")} />
           </form>
         )}

@@ -4229,6 +4229,13 @@ pub fn assist_card_hide(app: AppHandle) {
     crate::assist::live::hide_card(&app);
 }
 
+/// The card's Ask field is in use (`on`: a press on it) or done with (Esc, sent, left): the card takes the keyboard only
+/// meanwhile, and gives it back to the app that had it (`overlay::keyboard`).
+#[tauri::command]
+pub fn assist_keyboard(app: AppHandle, on: bool) {
+    crate::overlay::keyboard::set(&app, on);
+}
+
 /// Screen help's state for the card (PROTOCOL.md "Screen help"); also sent as `screen_help:state` on every change.
 #[tauri::command]
 pub fn screen_help_state(app: AppHandle) -> crate::assist::screen_help::HelpState {

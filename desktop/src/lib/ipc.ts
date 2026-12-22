@@ -3047,6 +3047,8 @@ export const api = {
   assistShown: (suggestionId: string, renderMs: number, paintedAtMs?: number) => invoke<void>("assist_shown", { suggestionId, renderMs, paintedAtMs: paintedAtMs ?? null }),
   /** Hides the card; the session goes on. */
   assistCardHide: () => invoke<void>("assist_card_hide"),
+  /** The card's Ask field is in use (`on`: a press on it) or done with: the card takes the keyboard only meanwhile. */
+  assistKeyboard: (on: boolean) => invoke<void>("assist_keyboard", { on }),
   /** The pill's More › Show Live Assist card: the running session's card comes back (PILL-06). */
   assistCardShow: () => invoke<void>("assist_card_show"),
   /** The Live Assist button on a call's pill and on the captions: the running session's card comes on the screen (opened

@@ -159,6 +159,7 @@ export function useScreenHelp(sessionId: string | null, flags: Record<string, bo
       onCopy: (text) => void navigator.clipboard?.writeText(text).catch(() => undefined),
       onApply: (id, shown, confirmed = false) => changes.apply(id, shown, confirmed),
       onUndo: (id) => changes.undo(id),
+      onKeyboard: (on) => void api.assistKeyboard(on).catch(() => undefined),
       onPlans: () => {
         rereadPlan();
         void screenHelp.plans().catch(() => undefined);

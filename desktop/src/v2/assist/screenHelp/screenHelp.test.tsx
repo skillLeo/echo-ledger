@@ -67,7 +67,7 @@ function actions(): ScreenHelpActions {
   return {
     onTurnOff: vi.fn(), onSheetDone: vi.fn(), onOpenWindows: vi.fn(), onPick: vi.fn(), onPickSystem: vi.fn(), onLook: vi.fn(), onLookCloser: vi.fn(),
     onAgain: vi.fn(), onKeep: vi.fn(), onAllowCapture: vi.fn(), onConnectFolder: vi.fn(), onForgetFolder: vi.fn(), onSearch: vi.fn(), onPin: vi.fn(),
-    onCopy: vi.fn(), onApply: vi.fn(), onUndo: vi.fn(), onPlans: vi.fn(), onSendAnyway: vi.fn(), onDropLook: vi.fn(),
+    onCopy: vi.fn(), onApply: vi.fn(), onUndo: vi.fn(), onPlans: vi.fn(), onKeyboard: vi.fn(), onSendAnyway: vi.fn(), onDropLook: vi.fn(),
   };
 }
 
@@ -628,6 +628,43 @@ describe("the screen help panel", () => {
     expect(a.onSendAnyway).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Don't send" }));
     expect(a.onDropLook).toHaveBeenCalled();
+    expect(a.onKeyboard).not.toHaveBeenCalled();
+  });
+
+  it("the Ask field takes the keyboard only while in use: a press on it asks once; Esc, sending, leaving it or the field going gives it back", () => {
+    const a = panel({ state: ON });
+    const field = screen.getByLabelText("Ask about this window");
+    // Nothing before a press on it.
+    expect(a.onKeyboard).not.toHaveBeenCalled();
+    fireEvent.pointerDown(field);
+    field.focus();
+    fireEvent.pointerDown(field);
+    expect(a.onKeyboard).toHaveBeenCalledTimes(1);
+    expect(a.onKeyboard).toHaveBeenLastCalledWith(true);
+    // Esc: the field's, back to the app in front (once, though it also leaves the field).
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(a.onKeyboard).toHaveBeenCalledTimes(2);
+    expect(a.onKeyboard).toHaveBeenLastCalledWith(false);
+    expect(document.activeElement).not.toBe(field);
+    // Typed and sent with Enter: the look goes with the question, and the keyboard goes back.
+    fireEvent.pointerDown(field);
+    field.focus();
+    fireEvent.change(field, { target: { value: "why is this slow" } });
+    fireEvent.submit(field.closest("form")!);
+    expect(a.onLook).toHaveBeenCalledWith("why is this slow");
+    expect(a.onKeyboard).toHaveBeenCalledTimes(4);
+    expect(a.onKeyboard).toHaveBeenLastCalledWith(false);
+    // Left for another place (a press elsewhere, another app): given back.
+    fireEvent.pointerDown(field);
+    field.focus();
+    field.blur();
+    expect(a.onKeyboard).toHaveBeenCalledTimes(6);
+    expect(a.onKeyboard).toHaveBeenLastCalledWith(false);
+    // The field goes (the card closes) while it has the keyboard: given back.
+    fireEvent.pointerDown(field);
+    cleanup();
+    expect(a.onKeyboard).toHaveBeenCalledTimes(8);
+    expect(a.onKeyboard).toHaveBeenLastCalledWith(false);
   });
 
   it("a screen whose text couldn't be read to check it asks first too", () => {

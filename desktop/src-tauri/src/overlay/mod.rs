@@ -5,10 +5,13 @@
 //! unfocusable (never `show()` or `set_focus()` — tao ≥ 0.37.1 would steal focus; tao builds them with
 //! `WS_EX_NOACTIVATE` and `SW_SHOWNOACTIVATE`, so one built mid-call never takes focus either); "hidden" = the view
 //! renders nothing and reports no hit regions, so the window is fully click-through. docs/research/desktop-tauri.md §2.
+//! The one exception: the Call Assistant card takes the keyboard while its Ask field is in use, and only then
+//! ([`keyboard`]).
 
 pub mod drag;
 pub mod geometry;
 pub mod hud;
+pub mod keyboard;
 pub mod pill_life;
 pub mod place;
 pub mod stack;
@@ -1256,10 +1259,12 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                 // (it still reaches the app in front), only while the window shows something. Over the captions and
                 // the card: over what takes clicks; over a running dictation: anywhere on its box, whose only click is
                 // its small ×, its frame asked of the system only while Esc is held.
+                // While the card's Ask field has the keyboard, Esc is the field's (it gives the keyboard back): seen,
+                // never the card's ×, and still down after that it is no new press.
                 if CLOSE_ON_ESCAPE.contains(&label) {
                     let held = regions.contains_key(label) && pointer::escape_held();
                     let escape = held && (!want_ignore || (label == DICTATION && over_window(&window, (cursor.x, cursor.y), cursor_scale).unwrap_or(false)));
-                    if escape_news(escape_over.get(label).copied().unwrap_or(false), escape, held) {
+                    if !keyboard::held(label) && escape_news(escape_over.get(label).copied().unwrap_or(false), escape, held) {
                         let _ = app.emit_to(label, "window:escape", ());
                     }
                     escape_over.insert(label, escape);
