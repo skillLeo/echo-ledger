@@ -315,6 +315,8 @@ pub fn fit_to_text_size<R: Runtime>(app: &AppHandle<R>, label: &str) {
     } else if label == MIC_PROMPT {
         if window.set_size(LogicalSize::new(wanted.0, wanted.1)).is_ok() {
             place_prompt(&window);
+            // Moved and grown (a text size changed): the windows attached to the pill keep clear of it.
+            restack_later(app);
         }
     } else if let Some(((x, y), (_, height))) = before {
         // The pill keeps its centre, and its bottom when it grew upwards: size and position in one step, so it is never
@@ -529,6 +531,18 @@ fn build_window<R: Runtime>(app: &AppHandle<R>, label: &str, size: (f64, f64)) -
 /// `macos::unseen_until_drawn`). A page that never says so fails the smoke test; its window still comes on here.
 pub const SHOW_FALLBACK: Duration = Duration::from_secs(10);
 
+/// How long the floating windows of a smoke test on an Intel Mac wait for their page. A first WebKit start on an Intel
+/// runner is slow: its pages, the main window's included (which waits for no fallback), drew 4 to 9 s after they were
+/// asked for, and once all of them 17 s after (run 50910334407), past [`SHOW_FALLBACK`] with nothing else wrong. A page
+/// that draws later than this still fails the test (`smoke::mac_app_problem`); a person's Mac keeps [`SHOW_FALLBACK`].
+pub const SMOKE_INTEL_SHOW_FALLBACK: Duration = Duration::from_secs(40);
+
+/// How long a floating window waits for its page before it shows anyway (pure): [`SHOW_FALLBACK`], or
+/// [`SMOKE_INTEL_SHOW_FALLBACK`] in a smoke test on an Intel Mac.
+pub fn show_fallback(smoke: bool, intel: bool) -> Duration {
+    if smoke && intel { SMOKE_INTEL_SHOW_FALLBACK } else { SHOW_FALLBACK }
+}
+
 /// The page of the floating window `label` has drawn (`lifecycle::ready`): it shows (a Mac; [`create_overlay`] shows it
 /// after [`SHOW_FALLBACK`] at the latest).
 pub fn drawn<R: Runtime>(app: &AppHandle<R>, label: &str) {
@@ -609,8 +623,9 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
         // after-call window: with no card drawn in it, it stays see-through (`regions_drawn`).
         if comes_on_when_ready(label) {
             let built = window.clone();
+            let wait = show_fallback(crate::smoke::active(), cfg!(target_arch = "x86_64"));
             tauri::async_runtime::spawn(async move {
-                tokio::time::sleep(SHOW_FALLBACK).await;
+                tokio::time::sleep(wait).await;
                 if seen_now(built.label(), lifecycle::on_screen(built.app_handle(), built.label())) {
                     macos::show_drawn(&built, true);
                 }
@@ -926,6 +941,11 @@ pub fn pill_position<R: Runtime>(window: &WebviewWindow<R>) -> Option<PillPositi
 /// placed them (`place`); the stack keeps clear of them.
 pub const ATTACHED: [&str; 3] = [DICTATION, OVERLAY, ASSIST];
 
+/// The floating windows placed by their own rule, which the stack keeps clear of (PILL-06): the after-call card beside
+/// the pill (`after_call_card::card_spot`) and the Record? prompt at the top right of the main display ([`prompt_spot`]).
+/// A card that went beside the pill on a display about 1920 wide once opened under the prompt (smoke run 50908488755).
+pub const OWN_PLACE: [&str; 2] = [REVIEW, MIC_PROMPT];
+
 /// The room between two windows of the stack (logical px).
 const STACK_GAP_LOGICAL: f64 = 8.0;
 
@@ -1015,11 +1035,11 @@ fn restack<R: Runtime>(app: &AppHandle<R>) {
     // Where the person put a window it stays: the stack goes around it, as around the after-call card.
     let placed_by_person = |label: &str| place::saved(&settings, label).is_some();
     // A window being dragged or resized is left alone until it is let go (its drop or resize keeps its place and puts
-    // the stack in order then).
-    let others: Vec<stack::Frame> = [REVIEW, OVERLAY, ASSIST, DICTATION]
+    // the stack in order then). The windows placed by their own rule ([`OWN_PLACE`]) are kept clear of too.
+    let others: Vec<stack::Frame> = [REVIEW, MIC_PROMPT, OVERLAY, ASSIST, DICTATION]
         .iter()
         .filter(|l| !drag::holds(l))
-        .filter(|l| **l == REVIEW || placed_by_person(l))
+        .filter(|l| OWN_PLACE.contains(l) || placed_by_person(l))
         .filter(|l| lifecycle::on_screen(app, l))
         .filter_map(|l| app.get_webview_window(l))
         .filter_map(|w| frame_of(&w))
@@ -1716,7 +1736,12 @@ mod tests {
         assert!(!include_str!("../commands.rs").contains("pub fn overlay_snap("), "a dropped caption box is never snapped to a corner");
         assert!(!include_str!("../assist/live.rs").contains("fn rest_later("));
         let restack = body("fn restack<");
-        assert!(restack.contains(".filter(|l| !placed_by_person(l))") && restack.contains(".filter(|l| **l == REVIEW || placed_by_person(l))"), "{restack}");
+        assert!(restack.contains(".filter(|l| !placed_by_person(l))") && restack.contains(".filter(|l| OWN_PLACE.contains(l) || placed_by_person(l))"), "{restack}");
+        // The windows placed by their own rule are among those it reads (the after-call card and the Record? prompt).
+        assert!(restack.contains("let others: Vec<stack::Frame> = [REVIEW, MIC_PROMPT, OVERLAY, ASSIST, DICTATION]"), "{restack}");
+        assert_eq!(OWN_PLACE, [REVIEW, MIC_PROMPT]);
+        // The prompt moved and grown for the system's text size: the stack keeps clear of it where it went.
+        assert!(body("pub fn fit_to_text_size<").contains("place_prompt(&window);\n            // Moved and grown (a text size changed): the windows attached to the pill keep clear of it.\n            restack_later(app);"));
         // A window being dragged or resized is the person's until they let go: a restack meanwhile (a rescale on the way
         // to another display, a show or hide elsewhere) never puts it back, and it is not an obstacle at its old place.
         assert!(restack.contains(".filter(|l| !drag::holds(l))"), "{restack}");
@@ -1811,7 +1836,7 @@ mod tests {
         assert!(place_now.contains("if settings.dictation_place.is_none() && lifecycle::on_screen(app, PILL) {\n        return;"), "{place_now}");
         // Once dropped, the stack goes around it as around the captions and the card; nothing moves it while dragged.
         let restack = body("fn restack<");
-        assert!(restack.contains("[REVIEW, OVERLAY, ASSIST, DICTATION]"), "{restack}");
+        assert!(restack.contains("[REVIEW, MIC_PROMPT, OVERLAY, ASSIST, DICTATION]"), "{restack}");
         assert!(restack.contains(".filter(|l| !drag::holds(l))"));
         assert!(body("fn keep_on_screen<").contains("if drag::holds(label) {\n            continue;"));
         // It follows the system's text size, like the pill.
@@ -1880,13 +1905,26 @@ mod tests {
         assert!(code[code.find("pub fn drawn<").unwrap()..].contains("macos::show_drawn(&window, false);"), "its page drew");
         let create = &code[code.find("pub fn create_overlay<").unwrap()..];
         let create = &create[..create.find("\n}\n").unwrap()];
-        assert!(create.contains("tokio::time::sleep(SHOW_FALLBACK).await;\n                if seen_now(built.label(), lifecycle::on_screen(built.app_handle(), built.label())) {\n                    macos::show_drawn(&built, true);"), "{create}");
+        assert!(create.contains("let wait = show_fallback(crate::smoke::active(), cfg!(target_arch = \"x86_64\"));"), "{create}");
+        assert!(create.contains("tokio::time::sleep(wait).await;\n                if seen_now(built.label(), lifecycle::on_screen(built.app_handle(), built.label())) {\n                    macos::show_drawn(&built, true);"), "{create}");
         assert!(SHOW_FALLBACK >= Duration::from_secs(5) && SHOW_FALLBACK <= Duration::from_secs(15), "longer than a busy Mac's first paint");
         // The smoke test reads it on a real Mac: clear, see-through when built, shown once drawn.
         let facts = &mac[mac.find("pub fn window_facts<").unwrap()..];
         for fact in ["clear: !ns_window.isOpaque() && ns_window.backgroundColor().alphaComponent() == 0.0", "shown: ns_window.alphaValue() >= 1.0", "seen_before_drawn: SEEN_AT_BUILD", "shown_by_fallback: SHOWN_BY_FALLBACK"] {
             assert!(facts.contains(fact), "{fact}");
         }
+    }
+
+    #[test]
+    fn only_a_smoke_test_on_an_intel_mac_waits_longer_for_a_floating_window_s_page() {
+        assert_eq!(show_fallback(false, false), SHOW_FALLBACK);
+        assert_eq!(show_fallback(false, true), SHOW_FALLBACK, "a person's Intel Mac");
+        assert_eq!(show_fallback(true, false), SHOW_FALLBACK, "Apple Silicon's smoke test keeps the tighter check");
+        assert_eq!(show_fallback(true, true), SMOKE_INTEL_SHOW_FALLBACK);
+        // Past the slowest Intel runner seen (every page about 17 s after it was asked for), with the smoke test's own
+        // limit still well after it: a page later than the wait fails on the fallback, not on the hang guard.
+        assert!(SMOKE_INTEL_SHOW_FALLBACK >= Duration::from_secs(30), "{SMOKE_INTEL_SHOW_FALLBACK:?}");
+        assert!(SMOKE_INTEL_SHOW_FALLBACK + crate::smoke::SETTLE + crate::smoke::STACK_SETTLE_WITHIN < crate::smoke::TIMEOUT);
     }
 
     #[test]
