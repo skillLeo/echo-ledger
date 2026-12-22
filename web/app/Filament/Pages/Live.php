@@ -12,7 +12,7 @@ use Filament\Pages\Page;
 use Illuminate\Contracts\Support\Htmlable;
 
 /**
- * Live (v2.0, docs/v2/IA.md 3): everything during a call. On the web that is a voice note recorded in the browser and,
+ * Assistant (v2.0, docs/v2/IA.md 3, named Live until the launch polish gave it the desktop's name): everything during a call. On the web that is a voice note recorded in the browser and,
  * where it is on, Call Assistant's sessions and preps; recording calls and meetings, Live Translate, Dictation and
  * Captions are in the apps, so they are listed with where to find them, never hidden. Only under ui_v2.shell.
  */
@@ -31,7 +31,7 @@ class Live extends Page
 
     public function getTitle(): string|Htmlable
     {
-        return __('Live');
+        return __('Assistant');
     }
 
     /** @return array<string, mixed> */

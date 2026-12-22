@@ -6,7 +6,9 @@ namespace App\Filament\Pages\LiveAssist;
 
 use App\Exceptions\ApiError;
 use App\Filament\Concerns\LiveAssistOnly;
+use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\Notice as Notification;
+use App\Filament\Support\Shell;
 use App\Models\AssistLibraryFile;
 use App\Models\AssistPrep;
 use App\Models\AssistPrepItem;
@@ -72,6 +74,12 @@ class AssistPrepPage extends Page
     /** The tiers' names, as the apps say them. */
     public const TIERS = ['light' => 'Light', 'standard' => 'Standard', 'best' => 'Best'];
 
+    /** Each tier's line under Quality, the desktop's own (CA-A10). */
+    public const TIER_LINES = ['light' => 'Fastest. Good for most calls.', 'standard' => 'Smarter on “why” and “how” questions.', 'best' => 'Strongest for hard technical rounds.'];
+
+    /** The mode a call from the prep asks for with each tier, as the desktop saves it when the Quality changes. */
+    public const TIER_MODES = ['light' => 'fast', 'standard' => 'balanced', 'best' => 'deep'];
+
     #[Locked]
     public string $prepId = '';
 
@@ -102,7 +110,26 @@ class AssistPrepPage extends Page
         $person = auth()->user();
         $this->myName = (string) ($own->my_name ?? ($person instanceof User ? $person->name : ''));
         $limits = $this->limits();
-        $this->tier = in_array($own->prep_tier, $limits['tiers'], true) ? (string) $own->prep_tier : $limits['default_tier'];
+        // Quality as the desktop opens it (prep.ts firstTier): the tier the prep's mode stands for, which Quality saves,
+        // when the plan has it; else the tier Get ready last ran on; else the plan's.
+        $fromMode = array_search($own->mode, self::TIER_MODES, true);
+        $this->tier = match (true) {
+            is_string($fromMode) && in_array($fromMode, $limits['tiers'], true) => $fromMode,
+            in_array($own->prep_tier, $limits['tiers'], true) => (string) $own->prep_tier,
+            default => $limits['default_tier'],
+        };
+    }
+
+    /** Quality: the prep's calls ask for its tier's mode, as on the desktop; Get ready takes it when pressed. */
+    public function updatedTier(): void
+    {
+        if (! self::canChange() || ! in_array($this->tier, $this->limits()['tiers'], true)) {
+            return;
+        }
+        $prep = $this->prep();
+        if ($prep->mode !== self::TIER_MODES[$this->tier]) {
+            $prep->forceFill(['mode' => self::TIER_MODES[$this->tier]])->save();
+        }
     }
 
     public function getTitle(): string
@@ -115,12 +142,12 @@ class AssistPrepPage extends Page
     public function getSubheading(): string
     {
         $prep = $this->prep();
-        $parts = [__(AssistRecords::MEETING_TYPES[$prep->meeting_type] ?? 'General')];
+        $parts = [__(AssistRecords::MEETING_TYPES[$prep->meeting_type] ?? 'Other meeting')];
         if ($prep->counterpart !== null && trim($prep->counterpart) !== '') {
             $parts[] = __('with :name', ['name' => $prep->counterpart]);
         }
         if ($prep->scheduled_at !== null) {
-            $parts[] = $prep->scheduled_at->copy()->setTimezone(app(SettingsRepository::class)->displayTimezone())->format('M j, Y · g:i A');
+            $parts[] = ConsoleDates::dateTime($prep->scheduled_at->copy()->setTimezone(app(SettingsRepository::class)->displayTimezone()), Shell::timeFormat());
         }
 
         return implode(' · ', $parts);
@@ -148,9 +175,9 @@ class AssistPrepPage extends Page
                 // After the call it was for (the next interview round, the next weekly call).
                 ->visible(fn (): bool => self::canChange() && $this->prep()->currentStatus() === 'done' && $this->prep()->items()->where('status', 'ready')->exists())
                 ->action(fn () => $this->useAgain()),
-            Action::make('delete')->label(__('Delete'))->icon(Heroicon::OutlinedTrash)->color('gray')
+            Action::make('delete')->label(__('Delete'))->icon(Heroicon::OutlinedTrash)->color('danger')->outlined()
                 ->visible(fn (): bool => self::canChange())
-                ->requiresConfirmation()->modalIconColor('danger')->modalSubmitAction(fn (Action $a) => $a->color('danger'))->modalHeading(__('Delete this prep?'))
+                ->requiresConfirmation()->modalHeading(__('Delete this prep?'))
                 ->modalDescription(__('Its notes and documents go now. Sessions started from it keep their reports.'))
                 ->action(function (): void {
                     AssistRecords::erasePrep($this->prep());

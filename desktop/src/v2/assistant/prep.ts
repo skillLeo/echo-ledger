@@ -92,9 +92,9 @@ export function voiceNotesIn(items: readonly PrepItem[]): number {
 }
 
 /**
- * The voice notes a prep has used (pure): the server's count when it says (a voice note deleted, or a quick answer's
- * note that was only the way to its words, still counts), else the voice bubbles there and the `gone` ones removed
- * while the page was open; never fewer than those.
+ * The voice notes a prep has used (pure): the server's count when it says (a voice note deleted still counts; a quick
+ * answer's spoken words never do), else the voice bubbles there and the `gone` ones removed while the page was open;
+ * never fewer than those.
  */
 export function voiceNotesUsed(prep: Pick<AssistPrepV2, "items" | "voice_notes_added"> | null | undefined, gone = 0): number {
   const here = voiceNotesIn(prep?.items ?? []) + gone;
@@ -103,10 +103,36 @@ export function voiceNotesUsed(prep: Pick<AssistPrepV2, "items" | "voice_notes_a
 
 /**
  * Whether the quick questions take a spoken answer (pure): only once the server reads its words without keeping a voice
- * note (`limits.voice_words`), so an answer never uses up one of the prep's voice notes.
+ * note (`limits.voice_words`, `POST …/voice-words`), so an answer never uses up one of the prep's voice notes. Absent
+ * (an older server) is false.
  */
 export function quickVoiceOn(limits: PrepLimits | null | undefined): boolean {
   return limits?.voice_words === true;
+}
+
+/** A spoken answer the server heard nothing in, or couldn't read: said as an answer, not as a voice note. */
+export const ANSWER_UNHEARD = "I couldn't hear your answer. Try again.";
+
+/** A quick question's line after the server said it can't hear spoken words now (503 voice_not_set_up). */
+export const SPEAKING_OFF = "Speaking isn't available right now. Type your answer.";
+
+/**
+ * A quick answer's words refused (pure): `off` when the server can't hear spoken words now (`503 voice_not_set_up`:
+ * the microphone goes, quietly, and typing still answers); the unheard line for audio it couldn't read; else none (the
+ * refusal's own words: a limit, the month's minutes, too long).
+ */
+export function spokenRefusal(e: unknown): "off" | "unheard" | null {
+  const code = refusalOf(e).code;
+  return code === "voice_not_set_up" ? "off" : code === "voice_unreadable" || code === "voice_type_not_supported" ? "unheard" : null;
+}
+
+/**
+ * What a quick answer's refusal says (pure): as [`refusalWords`], but one too long is an answer, never a voice note
+ * ("Answers can be up to 1:00.", the plan's longest).
+ */
+export function quickRefusalWords(e: unknown, limits: PrepLimits | null = null, planName?: (key: string) => string): string {
+  if (refusalOf(e).code !== "voice_too_long") return refusalWords(e, limits, planName);
+  return isNumber(limits?.voice_seconds) ? t("Answers can be up to :time.", { time: clock(limits.voice_seconds) }) : t("This answer is too long.");
 }
 
 /** "3 of 10 files · 1 of 10 voice notes" (pure): each part only with the server's number. */

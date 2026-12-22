@@ -6,6 +6,7 @@ use App\Console\Commands\SweepAssist;
 use App\Models\AssistSession;
 use App\Models\AssistSuggestion;
 use App\Models\AssistUsage;
+use App\Models\Plan;
 use App\Services\Assist\AssistBudget;
 use App\Services\Assist\AssistPlans;
 use App\Services\Assist\AssistTransport;
@@ -115,6 +116,39 @@ describe('Go deeper', function () {
         expect(assistNames($pro))->toBe(['upgrade_hint', 'suggestion_start', 'token', 'suggestion_end', 'end'])
             ->and($pro[0]['data'])->toMatchArray(['code' => 'tier_locked', 'tier' => 'best'])
             ->and($pro[1]['data']['model'])->toBe('claude-sonnet-5-5');
+    });
+
+    it('gives Pro Best on Opus when Admin › Plans switched Best on, as the relay does, though Pro\'s live modes stop at Balanced', function () {
+        $pro = Plan::query()->where('key', 'pro')->firstOrFail();
+        $pro->forceFill(['features' => [...(array) $pro->features, 'tier_best' => true]])->save();
+        [$api, $id, , $models] = deeperAnswered($this, 'pro', ['deeper' => 'best']);
+        $models->on('claude-opus-5-5', ['Fuller.', ['usage' => [900, 0, 0, 5]]]);
+
+        $events = assistLive($api, $id, ['type' => 'go_deeper']);
+
+        expect(assistNames($events))->toBe(['suggestion_start', 'token', 'suggestion_end', 'end'])
+            ->and($events[0]['data']['model'])->toBe('claude-opus-5-5')
+            ->and(AssistUsage::query()->where('assist_session_id', $id)->where('kind', 'deeper')->value('deeper_units'))->toBe(2.5);
+    });
+
+    it('gives Free Go deeper on Standard when Admin › Plans switched Standard on, past the config\'s per-session none, as far as its month\'s units go', function () {
+        $free = Plan::query()->where('key', 'free')->firstOrFail();
+        $free->forceFill(['features' => [...(array) $free->features, 'tier_standard' => true], 'deeper_units' => 2])->save();
+        [$api, $id, $answer, $models] = deeperAnswered($this, 'free');
+        $models->on('claude-sonnet-5-5', ['Fuller.', ['usage' => [900, 0, 0, 5]]])->on('claude-sonnet-5-5', ['Fuller still.', ['usage' => [900, 0, 0, 5]]]);
+
+        $first = assistLive($api, $id, ['type' => 'go_deeper']);
+        $this->travel(6)->seconds();
+        $second = assistLive($api, $id, ['type' => 'deeper', 'suggestion_id' => $answer]);
+        $this->travel(6)->seconds();
+        // The month's two units are gone: refused now, by the month's count.
+        $third = assistLive($api, $id, ['type' => 'go_deeper']);
+
+        expect(assistNames($first))->toBe(['suggestion_start', 'token', 'suggestion_end', 'end'])
+            ->and($first[0]['data']['model'])->toBe('claude-sonnet-5-5')
+            ->and(assistNames($second))->toBe(['suggestion_start', 'token', 'suggestion_end', 'end'])
+            ->and(assistNames($third))->toBe(['upgrade_hint', 'end'])->and($third[0]['data'])->toMatchArray(['code' => 'deeper_used_up', 'tier' => 'standard'])
+            ->and(AssistUsage::query()->where('assist_session_id', $id)->where('kind', 'deeper')->sum('deeper_units'))->toEqual(2.0);
     });
 
     it('starts nothing for Free and tells the app Standard is a plan away, for go_deeper and the deeper rewrite alike', function () {

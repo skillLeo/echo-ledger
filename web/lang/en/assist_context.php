@@ -8,8 +8,6 @@ declare(strict_types=1);
  * <area>_context, never a plain word: a group file named like a one-word key would answer __() for that key.
  */
 return [
-    // The sessions table's column: which app it ran on (Computer, Phone, …).
-    'col_platform' => 'On',
     // The relay's state on Call Assistant now.
     'relay_up' => 'Up',
     'relay_down' => 'Down',

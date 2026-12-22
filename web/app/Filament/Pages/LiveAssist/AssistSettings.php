@@ -13,6 +13,7 @@ use App\Services\Assist\AssistRecords;
 use App\Support\AssistName;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Actions;
@@ -78,10 +79,10 @@ class AssistSettings extends Page
     {
         $sections = [];
         foreach (AssistPrep::MEETING_TYPES as $type) {
-            $sections[] = Section::make(__(AssistRecords::MEETING_TYPES[$type]))->compact()->statePath($type)->schema([
-                Grid::make(['default' => 1, 'sm' => 3])->schema([
-                    Select::make('mode')->label(__('Mode'))->options(self::words(AssistRecords::MODES))->required()->selectablePlaceholder(false)
-                        ->helperText(__('Your plan decides which modes start.')),
+            $sections[] = Section::make(__(AssistRecords::MEETING_CHOICES[$type]))->compact()->statePath($type)->schema([
+                // The mode stays as saved (the old speed choice is gone; a prep's Quality sets its own).
+                Hidden::make('mode'),
+                Grid::make(['default' => 1, 'sm' => 2])->schema([
                     Select::make('hint_level')->label(__('Hints'))->options(self::words(AssistRecords::HINT_LEVELS))->required()->selectablePlaceholder(false),
                     Select::make('language_help')->label(__('Language help'))->options(self::words(AssistRecords::LANGUAGE_HELP))->required()->selectablePlaceholder(false),
                 ]),

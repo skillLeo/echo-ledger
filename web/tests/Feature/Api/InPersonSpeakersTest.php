@@ -225,6 +225,8 @@ it('labels one speaker Speaker 1 on every engine when the speakers were asked fo
 });
 
 it('keeps a recording in one room made with the person\'s own Groq key on Groq, on Auto too, and never on the server\'s engines', function () {
+    // Free as it was before the launch's values: its transcripts come from the person's own key.
+    freeOnOwnKey();
     // The Free plan: transcribed only with the person's own Groq key; Soniox, AssemblyAI and ElevenLabs have the server's.
     Workspace::query()->whereKey($this->device->workspace_id)->update(['plan_id' => Plan::free()->id]);
     $this->device->user->forceFill(['transcription_key' => 'gsk_own_person_key_ABCDEFGH1234567890_3f9a', 'transcription_key_provider' => 'groq',

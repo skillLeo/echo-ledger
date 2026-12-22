@@ -899,7 +899,8 @@ impl ApiClient {
         Self::parse::<serde_json::Value>(resp).await.map(|_| ())
     }
 
-    /// `GET /api/assist/preps?status=`: the person's preps, all of them without `status`.
+    /// `GET /api/assist/preps?status=`: with no `status`, what is coming up (armed, scheduled, drafts with something in
+    /// them, then meetings that are over; since 1.10.2); with one, that status's preps.
     pub async fn assist_preps(&self, status: Option<&str>) -> AppResult<Vec<Prep>> {
         let mut request = self.http.get(self.url("assist/preps"));
         if let Some(status) = status {
@@ -1002,6 +1003,23 @@ impl ApiClient {
             .send()
             .await?;
         PrepItem::from_answer(Self::prep_answer(resp).await?)
+    }
+
+    /// `POST /api/assist/preps/{id}/voice-words` multipart `{audio}` (1.10.2): the words spoken into a field (a quick
+    /// question's answer), `{"text"}`, empty when nothing was heard. Nothing is added to the prep; it takes one of the
+    /// month's voice notes, never one of the prep's. Its refusals are a voice note's (`503 voice_not_set_up` …).
+    pub async fn assist_prep_voice_words(&self, id: &str, audio: Vec<u8>) -> AppResult<String> {
+        let boundary = format!("echoledger-{}", uuid::Uuid::new_v4().simple());
+        let body = multipart_form(&boundary, &[], "audio", "voice-note.wav", "audio/wav", &audio);
+        drop(audio);
+        let resp = self
+            .authed(self.http.post(self.url(&format!("assist/preps/{id}/voice-words"))))?
+            .header("Content-Type", format!("multipart/form-data; boundary={boundary}"))
+            .timeout(std::time::Duration::from_secs(300))
+            .body(body)
+            .send()
+            .await?;
+        Ok(spoken_words(&Self::prep_answer(resp).await?))
     }
 
     /// `POST /api/assist/preps/{id}/items/saved` `{"section": "cv", "library_file_id"}`: a copy of the saved CV's words.
@@ -2474,6 +2492,11 @@ pub fn multipart_form(boundary: &str, fields: &[(&str, String)], field: &str, fi
     }
     body.extend_from_slice(&multipart_file(boundary, field, filename, mime, bytes));
     body
+}
+
+/// The words of a `voice-words` answer (pure): its `text`, trimmed; nothing when it has none (nothing was heard).
+pub fn spoken_words(answer: &serde_json::Value) -> String {
+    answer.get("text").and_then(serde_json::Value::as_str).map(str::trim).unwrap_or_default().to_string()
 }
 
 /// A refusal of Get ready's routes as the window gets it (pure): its code with the server's numbers (`limit`, `value`,

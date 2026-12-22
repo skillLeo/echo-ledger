@@ -81,15 +81,37 @@ final class PrepLimits
             return ['tiers' => self::TIERS, 'default' => 'standard'];
         }
 
-        return self::planTiers($this->assist->plan($workspaceId, $userId)->key);
+        $plan = $this->assist->plan($workspaceId, $userId);
+
+        return self::planTiers($plan->key, $plan);
     }
 
-    /** @return array{tiers: list<string>, default: string} */
-    public static function planTiers(string $planKey): array
+    /**
+     * The model tiers of a plan config/assist_prep.php doesn't name (one made in Admin › Plans): its `default`, Light and
+     * Standard. The one default for such a plan's tier switches, for Get ready, Go deeper (AssistPlans::config) and the
+     * form alike.
+     *
+     * @return list<string>
+     */
+    public static function newPlanTiers(): array
+    {
+        $tiers = array_values(array_intersect(self::TIERS, (array) config('assist_prep.plan_tiers.default.tiers', ['light', 'standard'])));
+
+        return in_array('light', $tiers, true) ? $tiers : ['light', ...$tiers];
+    }
+
+    /**
+     * The tiers of [$planKey] (config/assist_prep.php), or, since the plans' model tiers are switches in Admin › Plans,
+     * as its [$row] switched them (AssistPlans::planTiers), the default Standard when it has it.
+     *
+     * @return array{tiers: list<string>, default: string}
+     */
+    public static function planTiers(string $planKey, ?Plan $row = null): array
     {
         $all = (array) config('assist_prep.plan_tiers', []);
         $plan = (array) ($all[$planKey] ?? $all['default'] ?? ['tiers' => ['light'], 'default' => 'light']);
         $tiers = array_values(array_intersect(self::TIERS, (array) ($plan['tiers'] ?? ['light'])));
+        $tiers = AssistPlans::planTiers($tiers === [] ? ['light'] : $tiers, $row);
 
         return ['tiers' => $tiers === [] ? ['light'] : $tiers, 'default' => in_array($plan['default'] ?? null, $tiers, true) ? (string) $plan['default'] : $tiers[0] ?? 'light'];
     }
@@ -110,7 +132,7 @@ final class PrepLimits
         if ($tiers['tiers'] === ['light']) {
             return 'light';
         }
-        throw new ApiError(403, 'feature_not_in_plan', 'This tier is not in the plan.', ['feature' => 'prep_'.$asked, 'lowest_plan' => $this->lowestPlan(fn (string $key): bool => in_array($asked, self::planTiers($key)['tiers'], true))]);
+        throw new ApiError(403, 'feature_not_in_plan', 'This tier is not in the plan.', ['feature' => 'prep_'.$asked, 'lowest_plan' => $this->lowestPlan(fn (string $key, Plan $row): bool => in_array($asked, self::planTiers($key, $row)['tiers'], true))]);
     }
 
     public static function model(string $tier): string
@@ -143,7 +165,7 @@ final class PrepLimits
     private function lowestPlan(callable $fits): ?string
     {
         foreach (app(Entitlements::class)->offered() as $plan) {
-            if ($fits($plan->key)) {
+            if ($fits($plan->key, $plan)) {
                 return $plan->key;
             }
         }
@@ -214,12 +236,12 @@ final class PrepLimits
         }
     }
 
-    /** Whether Get ready should run on Light to save the month's budget (at `light_from` of it). */
+    /** Whether Get ready should run on Light to save the month's budget (at its Light line, 90% by default). */
     public function saving(int $workspaceId, int $userId): bool
     {
         $budget = $this->budgetCents($workspaceId, $userId);
 
-        return $budget !== PHP_INT_MAX && $this->spentCents($userId) >= $budget * (float) config('assist_prep.light_from', 0.9);
+        return $budget !== PHP_INT_MAX && $this->spentCents($userId) >= $budget * AssistPlans::lightFrom(AssistPlans::LIGHT_PREP);
     }
 
     /**

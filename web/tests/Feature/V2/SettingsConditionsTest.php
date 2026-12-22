@@ -68,6 +68,7 @@ function v2SetShows(string $html, string $prefix): bool
 }
 
 it('WEB-SET-015: the Groq key box shows on Free without a key, the saved key and Remove key once one is saved, and the page is gone on Pro', function () {
+    freeOnOwnKey();
     $free = v2SetPerson('free');
     $html = v2SetPage($free, 'transcription-key');
     expect(v2SetShows($html, 'input|groq key'))->toBeTrue('the Groq key box')

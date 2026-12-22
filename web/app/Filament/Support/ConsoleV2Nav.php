@@ -39,7 +39,8 @@ final class ConsoleV2Nav
     ];
 
     /**
-     * The modules in order (parity plan 2): Home, Library, Projects, Live, Ask, then Settings (at the sidebar's foot):
+     * The modules in order (parity plan 2): Home, Library, Projects, Assistant (Live before the launch polish: one name
+     * with the desktop), Ask, then Settings (at the sidebar's foot):
      * key, label, icon, where it goes (null when it can't open here, with the reason) and whether you are in it.
      *
      * @return list<array{key: string, label: string, icon: string, url: string|null, reason: string|null, active: bool}>
@@ -55,7 +56,7 @@ final class ConsoleV2Nav
                 'reason' => __('Your workspace shows you what is shared with you.'), 'active' => $is(array_values(array_diff(self::LIBRARY_ROUTES, ['filament.app.resources.clients.*'])))],
             ['key' => 'projects', 'label' => __('Projects'), 'icon' => 'folder', 'url' => ClientResource::canAccess() ? ClientResource::getUrl('index') : null,
                 'reason' => __('Your role in this workspace can\'t open projects.'), 'active' => $is('filament.app.resources.clients.*')],
-            ['key' => 'live', 'label' => __('Live'), 'icon' => 'live', 'url' => Live::canAccess() ? Live::getUrl() : null,
+            ['key' => 'live', 'label' => __('Assistant'), 'icon' => 'live', 'url' => Live::canAccess() ? Live::getUrl() : null,
                 'reason' => __('Recording calls and meetings is in the phone and computer apps.'), 'active' => $is(['filament.app.pages.live', 'filament.app.pages.live-assist.*'])],
             ['key' => 'ask', 'label' => __('Ask'), 'icon' => 'ask', 'url' => Ask::canAccess() ? Ask::getUrl() : null,
                 'reason' => __('Ask works on a project\'s recordings, which your role in this workspace can\'t open.'), 'active' => $is('filament.app.pages.ask')],
