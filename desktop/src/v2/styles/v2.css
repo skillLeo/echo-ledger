@@ -2036,7 +2036,7 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
    right one) still lines up with the column it sits in, at the window's start edge. */
 /* Chromium (WebView2) and WebKit read only the prefixed value; others read the standard one. */
 .el-row__title, .el-row__meta-text, .el-row__value-text, .el-group__note, .el-plan-card__body p, .el-health__title,
-.el-filter__label, .el-import__file > span, .el-screens-strip__title, .el-nav-item__label, .el-nav-item__sub {
+.el-filter__label, .el-import__file > span, .el-screens-strip__title, .el-nav-item__label, .el-nav-item__sub, .el-nav-item__line {
   text-align: match-parent;
   text-align: -webkit-match-parent;
 }
@@ -2637,7 +2637,10 @@ span.el-projects__fold { cursor: default; }
 /* A row with a line under its name (Settings' Storage: what is used, how long recordings are kept). */
 .el-nav-item--two-lines { padding-block: var(--el-space-4); }
 .el-nav-item__text { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; }
-.el-nav-item__sub { font-weight: var(--el-text-body-weight); overflow-wrap: anywhere; }
+.el-nav-item__sub, .el-nav-item__line { font-weight: var(--el-text-body-weight); overflow-wrap: anywhere; }
+/* The line seen is drawn from its data-line (not words of the row's own), so the row's name holds all it shows; readers
+   hear the hidden .el-nav-item__sub as its description. */
+.el-nav-item__line::before { content: attr(data-line); }
 .el-nav-item--row .el-nav-item__count { min-inline-size: 0; padding-inline: 0; border-radius: 0; background: none; color: var(--el-role-text-secondary); }
 .el-nav-item--row .el-nav-item__count--strong { color: var(--el-role-text-primary); font-weight: var(--el-text-body-strong-weight); }
 .el-nav-item__fold { display: inline-flex; margin-inline-start: auto; color: var(--el-role-text-secondary); }

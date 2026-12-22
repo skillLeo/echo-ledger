@@ -2,6 +2,9 @@
 // live line under its name (what is used, of how much, and how long recordings are kept; amber from warning, red when
 // full; the size alone from an older server), found by "storage", "space" and their Urdu, and Privacy & data no longer
 // about what is kept.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { flushAsync, resetTauriMock, respond } from "../../test/tauri";
@@ -148,6 +151,28 @@ describe("the Storage row's live line", () => {
     expect(forever.textContent).toContain("ہمیشہ رکھی جاتی ہیں");
     expect(sub).toHaveAttribute("dir", "rtl");
     expect(sub.textContent).not.toMatch(/used|kept|days/);
+  });
+
+  it("the row shows only its name as words of its own: the line is drawn from a hidden-to-readers copy, so the name holds all the row's text (WCAG 2.5.3)", async () => {
+    const sub = await line(makeSpace({ level: "warning", used_bytes: Math.round(1.6 * GB) }));
+    const row = screen.getByRole("button", { name: "Storage" });
+    // What readers hear as the description is out of sight; what is seen is a copy readers skip.
+    expect(sub).toHaveClass("el-visually-hidden");
+    const drawn = row.querySelector<HTMLElement>(".el-nav-item__line")!;
+    expect(drawn, "the row draws its line").not.toBeNull();
+    expect(drawn).toHaveAttribute("aria-hidden", "true");
+    expect(drawn.dataset.line).toBe(sub.textContent);
+    expect(drawn.textContent, "drawn by the stylesheet, not words in the page").toBe("");
+    expect(drawn).toHaveAttribute("dir", sub.getAttribute("dir")!);
+    expect(drawn).toHaveClass("el-caption", "el-storage-value--warn");
+    // The row's own words on screen (neither the hidden description nor what readers skip): just its name.
+    const onScreen = (node: Node): string => node.nodeType === Node.TEXT_NODE ? node.textContent ?? ""
+      : node instanceof HTMLElement && (node.classList.contains("el-visually-hidden") || node.getAttribute("aria-hidden") === "true") ? ""
+        : [...node.childNodes].map(onScreen).join("");
+    expect(onScreen(row).trim()).toBe("Storage");
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
+    expect(css).toMatch(/\.el-nav-item__line::before \{ content: attr\(data-line\); \}/);
+    expect(css).toMatch(/\.el-nav-item__sub, \.el-nav-item__line \{ font-weight: var\(--el-text-body-weight\); overflow-wrap: anywhere; \}/);
   });
 
   it("the one-level Settings home says the same line as the Storage row's value", async () => {
