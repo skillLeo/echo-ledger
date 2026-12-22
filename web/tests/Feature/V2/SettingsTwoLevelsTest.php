@@ -222,6 +222,7 @@ it('words the Profile section in Urdu: the name, the email, the role and Save ch
 });
 
 it('names its page on each Reset of a group of several, and resets only that page', function () {
+    freeOnOwnKey();
     Workspace::query()->whereKey($this->owner->current_workspace_id)->update(['plan_id' => Plan::query()->where('key', 'free')->value('id'), 'plan_expires_at' => null]);
     twoLevelsAs($this);
     $html = twoLevelsHtml($this, '/app/settings/language');

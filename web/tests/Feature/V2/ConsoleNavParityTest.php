@@ -51,7 +51,7 @@ function navRail(string $html): string
     return substr($frame, 0, (int) (strpos($frame, 'id="v2-panels"') ?: strlen($frame)));
 }
 
-it('puts the logo (Home) and ● Record at the top of the rail, then Library, Projects, Live, Ask and Activity, and Help, Settings and the avatar at its foot', function () {
+it('puts the logo (Home) and ● Record at the top of the rail, then Library, Projects, Assistant, Ask and Activity, and Help, Settings and the avatar at its foot', function () {
     // docs/PLAN_NAV_3_LEVELS.md section 2: the rail replaces the sidebar; Trash is the Library panel's foot.
     $rail = navRail(navPage($this, $this->owner, $this->pages['library']));
     $at = fn (string $needle): int => (int) strpos($rail, $needle);

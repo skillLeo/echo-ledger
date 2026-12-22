@@ -263,6 +263,11 @@
         "ca_screen_help": false,
         "ca_names": false,
         "ca_tiers": false,
+        "ca_project_folder": false,
+        "ca_mic_prompt_v2": false,
+        "ca_privacy_v2": false,
+        "ca_card_v2": false,
+        "ca_prep_v2": false,
         "ca_phone_view": false
     },
     "ui_classic": false,

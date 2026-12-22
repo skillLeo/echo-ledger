@@ -231,8 +231,9 @@ reports.
 - What a plan leaves out shows a lock in the apps, and its routes answer "… is not in your plan" with the plan that
   has it. At a limit people see a message in plain words (apps of v1.6 and later get one code for every limit).
 - Retention of a plan applies only to recordings made after it was set; older recordings are never deleted by it.
-- **Live Assist** (since v2.0), in each plan: live minutes and live AI budget (US$) a month, and Practice's own
-  minutes and budget, counted apart, each person their own. An empty box is the server's default for that plan. A
+- **Call Assistant** (since v2.0; Live Assist before the new name), in each plan: **Call Assistant minutes a month**
+  and **Call Assistant AI budget** (US$ a month) for calls, and Practice's own minutes and budget, counted apart, each
+  person their own. An empty box is the server's default for that plan. A
   change applies at once, to this month's allowance too, and goes in the activity log. People see what is left under
   **Settings › Plan & usage** (and on the Live Assist card in the apps): live minutes, then Practice's. The speech a
   practice is heard with (the desktop) comes off Practice's budget too, never the person's transcription minutes, so
@@ -259,15 +260,22 @@ reports.
     Business 2.00, Personal 5.00.
 
   At 90% of a person's month's money, Go deeper and Get ready run on the light model for the rest of the month, so
-  the counts never cost more than the budget.
+  the counts never cost more than the budget. **Light line** (at the top of the page) moves that point, from 50% to
+  100%, once for live calls (of the live budget) and once for Get ready (of the preparing budget); it applies to
+  every plan with Standard or Best, never to Practice or to you, and each change goes in the activity log. A call
+  already running picks it up when its app next renews the call's token.
 
-  Which models a plan may use: Light on every plan, Standard on Pro and up, Best on Business and Personal. You (the
-  super admin) get every model and no counts.
+  Which models Go deeper and Get ready may use: Light on every plan; **Standard model** (on by default for Pro and up,
+  and for a plan you make with **New plan**) and **Best model** (on by default for Business and Personal), switches in
+  the same section. Both Go deeper and Get ready follow them, whatever the plan's live modes; they don't change those
+  modes. You (the super admin) get every model and no counts.
   - **Screen help** and **Project folder** (switches in the same section): screen help is on for every plan by
     default (Free tries it with its 5 looks); the project folder is on for Business and Personal. A plan without
     screen help has no looks. People see the change the next time their app asks for a call.
   When the live minutes run out during a call, the Assistant answers on for up to 10 more minutes a month per person;
-  then captions keep working without answers. Minutes lost to a provider outage or a relay restart are not
+  then captions keep working without answers. Those 10 minutes are set in the server's config only (each plan's
+  `grace_seconds` in `config/assist.php`, 10 minutes on every plan), not in Admin › Plans: the plan numbers CA-A10
+  lists don't include them. Minutes lost to a provider outage or a relay restart are not
   counted (at most 30 minutes a call). **Trial** (at the top of the page) sets the free trial's own counts: Get ready 5,
   Go deeper 5 and screen looks 10 by default. A change goes in the activity log.
 - **View as** (since 2.3, you only, in the console under **Settings › Plan › Call Assistant**): try the Assistant as
@@ -293,9 +301,15 @@ reports.
   | Pro | Rs 2,999 / US$ 12 a month; Rs 29,990 / US$ 108 a year | 600 | 1 | 5 hours, $3 | $1 |
   | Business | Rs 12,499 a month per team ("Contact us" outside Pakistan) | 3,000, shared by the team | up to 5 | 3 hours per person, $3 | $1 |
 
-  Live Assist's minutes stop at whichever runs out first, the time or the AI budget; captions keep working. If the
-  costs need to go back, the earlier values were: Free 0 minutes (own Groq key or on the computer) and no live minutes;
-  Pro 300 minutes, $15 live and $5 Practice; Business 10 people, 900 minutes, 600 live minutes and $60, $10 Practice.
+  A new server starts with these values (Free's 120 minutes are made on the server's Groq engine, with **Transcription
+  on EchoLedger** on), and Free's description says so: "Record, organise, search and share. Transcription on
+  EchoLedger: 120 minutes a month." (In the box it reads `{brand}` where the product's name goes; the apps and the
+  website show the name.) A plan you set by hand keeps its values when the server is updated. Live Assist's
+  minutes stop at whichever runs out first, the time or the AI budget; captions keep working. If the costs need to go
+  back, the earlier values were: Free 0 minutes (own Groq key or on the computer, engines own Groq key and on the
+  computer, Transcription on EchoLedger off, description "Record, organise, search and share. Transcripts with your
+  own free Groq key, or on your computer.") and no live minutes; Pro 300 minutes, $15 live and $5 Practice; Business 10
+  people, 900 minutes, 600 live minutes and $60, $10 Practice.
 - **Payment instructions** (since v1.6): the text people read after **Request upgrade** (bank or JazzCash details and
   what to write as the reference), followed by "We'll activate it once confirmed".
 
@@ -340,6 +354,13 @@ Server settings (`.env`):
   on for everyone), **Call Assistant**. The website, `/pricing`, the Terms and the Privacy Policy say **Call
   Assistant** (and the header's link) only once it is on for everyone; until then **Live Assist**, with the header's
   link **Interview coach**. Admin pages say Call Assistant either way.
+- **The apps' Call Assistant switches** (since 2.3): five more flags under **Interface flags**, each off until you
+  turn it on (for your lists or for everyone): `ca_project_folder` (screen help on the desktop may read the call's
+  project folder, on plans with **Project folder**), `ca_mic_prompt_v2` (the desktop's "Record?" prompt names the app
+  or website using the microphone), `ca_privacy_v2` (every EchoLedger window is private in calls by default, each with
+  its own **Show in screen shares** switch, desktop and phone), `ca_card_v2` (the Call Assistant card v2, desktop and
+  phone) and `ca_prep_v2` (the desktop Assistant page's three choices and Get ready's new result). People's apps pick
+  up a change the next time they read their settings; "Switch back to classic" leaves these as they are.
 
 ### Student offer (since 2.2)
 A person adds a university email in **Settings › Plan & billing › Student offer**; we email a link there (it works 24

@@ -117,7 +117,8 @@ class AssistReportPage extends Page
             Action::make('print')->label(__('Print'))->icon(Heroicon::OutlinedPrinter)->color('gray')
                 ->visible(fn (): bool => $this->session()->report !== null)
                 ->alpineClickHandler('window.print()'),
-            Action::make('delete')->label(__('Delete'))->icon(Heroicon::OutlinedTrash)->color('danger')
+            // A quiet danger button (outlined, as a recording's Delete): Ask stays the one filled button.
+            Action::make('delete')->label(__('Delete'))->icon(Heroicon::OutlinedTrash)->color('danger')->outlined()
                 ->visible(fn (): bool => self::canChange())
                 ->requiresConfirmation()->modalHeading(__('Delete this session?'))
                 ->modalDescription(__('Its words, suggestions and report go now. The time it used still counts this month.'))
@@ -162,6 +163,7 @@ class AssistReportPage extends Page
     {
         $session = $this->session();
         $prep = $session->prep;
+        $own = $this->ownPrep();
 
         return [
             'session' => $session,
@@ -170,7 +172,10 @@ class AssistReportPage extends Page
             'meetingType' => __(AssistRecords::MEETING_TYPES[$prep instanceof AssistPrep ? $prep->meeting_type : 'general']),
             'tz' => app(SettingsRepository::class)->displayTimezone(),
             'answers' => $this->answers,
-            'canUseAgain' => $session->report !== null && $this->ownPrep() instanceof AssistPrep,
+            'canUseAgain' => $session->report !== null && $own instanceof AssistPrep,
+            // The prep the call used, named and linked under From your prep (the person's own, while it is there).
+            'prepLink' => $own instanceof AssistPrep ? ['title' => filled($own->title) ? (string) $own->title : __(AssistRecords::MEETING_TYPES[$own->meeting_type] ?? 'Other meeting'),
+                'url' => AssistPrepPage::getUrl(['prep' => $own->id])] : null,
         ];
     }
 

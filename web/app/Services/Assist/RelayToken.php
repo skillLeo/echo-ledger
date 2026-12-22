@@ -120,6 +120,7 @@ final class RelayToken
     {
         $plan = $this->plans->for($session->workspace_id, $session->user_id);
         $modes = $this->plans->modes($session->workspace_id, $session->practice, $session->user_id);
+        $tiers = $this->plans->tiers($session->workspace_id, $session->user_id);
 
         $claims = [
             'iss' => self::ISSUER,
@@ -129,7 +130,8 @@ final class RelayToken
             'sid' => $session->id,
             'plan' => $plan['claim'],
             'modes' => $modes,
-            'models' => self::models($modes),
+            // A live session's Go deeper models are its plan's tiers' (Admin › Plans may switch them apart from its modes).
+            'models' => self::models($modes, $session->practice ? null : $tiers),
             // Practice's own allowance for a Practice session (1.9.0-h), the live one otherwise.
             'budget' => $this->plans->left($session->workspace_id, $session->user_id, $session->practice, exceptClaimOf: $session->id),
             'practice' => $session->practice,
@@ -144,7 +146,7 @@ final class RelayToken
         // deeper units left, and the grace left after the month's live minutes (0 once used, and in Practice: then the
         // relay answers no more past the minutes and the session goes on with captions). The super admin's token has
         // every tier and feature and no counts (the relay counts nothing without them).
-        $claims['tiers'] = $this->plans->tiers($session->workspace_id, $session->user_id);
+        $claims['tiers'] = $tiers;
         $claims['features'] = $this->plans->features($session->workspace_id, $session->user_id);
         if (! $this->plans->hasNoLimit($session->user_id)) {
             $claims['deeper_left'] = (float) $this->plans->deeperLeft($session->workspace_id, $session->user_id);
@@ -162,12 +164,13 @@ final class RelayToken
 
     /**
      * Every model the relay may use for [$modes]: each one's primary, fallback and upgrade, and (V23-07) the routes'
-     * models on the Go deeper tiers the modes give (Free: Light only).
+     * models on the Go deeper [$tiers], the ones the modes give when null (Free: Light only).
      *
      * @param  list<string>  $modes
+     * @param  list<string>|null  $tiers
      * @return list<string>
      */
-    public static function models(array $modes): array
+    public static function models(array $modes, ?array $tiers = null): array
     {
         $models = [];
         foreach ($modes as $mode) {
@@ -179,7 +182,7 @@ final class RelayToken
             }
         }
 
-        return array_values(array_unique([...$models, ...AssistRoutes::models(AssistRoutes::tiers($modes))]));
+        return array_values(array_unique([...$models, ...AssistRoutes::models($tiers ?? AssistRoutes::tiers($modes))]));
     }
 
     /**
