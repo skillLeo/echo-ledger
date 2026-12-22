@@ -354,8 +354,8 @@ mod tests {
         assert!(stop.contains("Stopping::Session => stop_assistant(app)"));
         // The live connection's events say when it drops and comes back.
         let live = include_str!("live.rs");
-        assert!(live.contains("AssistEvent::Reconnecting { .. } => super::stop::note_connection(id, true)"));
-        assert!(live.contains("AssistEvent::Connected { .. } => super::stop::note_connection(id, false)"));
+        assert!(live.contains("AssistEvent::Reconnecting { .. } => {\n            super::stop::note_connection(id, true);"));
+        assert!(live.contains("AssistEvent::Connected { .. } => {\n            super::stop::note_connection(id, false);"));
     }
 
     fn armed(prep_id: &str) -> crate::assist::live::Armed {
@@ -408,6 +408,7 @@ mod tests {
             started: std::time::Instant::now(),
             settings: Default::default(),
             prepared: None,
+            watch: Default::default(),
             phone: crate::assist::Phone::default(),
         });
         registry.armed().push(armed("prep-stop-kept"));

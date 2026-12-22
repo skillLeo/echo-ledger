@@ -19,6 +19,7 @@ use App\Services\Entitlements\PromoCodes;
 use App\Services\Entitlements\StudentOffer;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Services\SettingsRepository;
+use App\Services\Storage\StorageAccount;
 use App\Services\Storage\StorageAddons;
 use App\Support\AssistName;
 use App\Support\Formats;
@@ -439,9 +440,13 @@ final class UpgradeFlow
             $out[] = $assist;
         }
 
-        $storage = (array) ($limits['storage_bytes'] ?? []);
-        $meter = self::meter((int) ($storage['used'] ?? 0), isset($storage['limit']) ? (int) $storage['limit'] : null);
-        $value = self::ofLimit(Formats::size((int) ($storage['used'] ?? 0)), isset($storage['limit']) ? Formats::size((int) $storage['limit']) : null);
+        // The person's storage as Settings › Storage and its panel line say it (StorageAccount: the counter uploads are
+        // checked against, of the plan, bonus and add-ons), so Settings has one number for it.
+        $account = app(StorageAccount::class);
+        $used = $account->usedBytes($context->user->id);
+        $total = $account->totalBytes($context->user->id);
+        $meter = self::meter($used, $total);
+        $value = self::ofLimit(Formats::size($used), $total !== null ? Formats::size($total) : null);
         $out[] = ['id' => 'plan.usage.storage', 'title' => 'Storage', 'value' => $value, 'percent' => $meter['percent'], 'tone' => $meter['tone'],
             'line' => $meter['percent'] !== null && $meter['percent'] >= 100 ? ($buyer ? __("New recordings can't upload until you free up space or upgrade.") : __("New recordings can't upload until you free up space.")) : null,
             'link' => null, 'after' => null, 'label' => __('Storage, :value used', ['value' => $value])];

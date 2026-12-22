@@ -18,7 +18,7 @@ import { Button, Icon, Icons } from "../components";
 import { AnswerFeedback } from "../ask/AnswerFeedback";
 import type { HintLevel, SendKind } from "./adapter";
 import type { AssistCardActions } from "./AssistCard";
-import { fitWholeLines } from "./AssistCard";
+import { CallLines, fitWholeLines } from "./AssistCard";
 import { PracticeArea, PracticeDone, PracticeDoneActions, PracticeHold } from "./PracticeArea";
 import { liftMenu } from "./followCard";
 import { PhoneLine, PhoneMenuItem, type PhoneMenu } from "./phoneView";
@@ -630,6 +630,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
           {/* Show on my phone: offered, and whether the phone follows the call now. */}
           {!state.ended && <PhoneLine phone={state.phone} />}
           {note && <p className="el-assist__mode el-caption" role="status">{note}</p>}
+          <CallLines key={state.sessionId ?? ""} state={state} paused={paused} onFix={actions.onFixAudio} onRetry={actions.onRetryAudio} onHeadphonesShown={actions.onHeadphonesShown} onHeadphonesOk={actions.onHeadphonesOk} />
           {sessionActive}
           {done ? <PracticeDone state={state} /> : <PracticeArea state={state} actions={practiceActions} />}
           {!done && <div className="el-assist__body" ref={body} data-below={below || undefined} tabIndex={0} aria-label={t("Answer")} data-testid="assist-answer">

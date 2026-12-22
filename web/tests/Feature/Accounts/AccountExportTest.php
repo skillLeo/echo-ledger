@@ -12,6 +12,7 @@ use App\Models\Client;
 use App\Models\Screen;
 use App\Models\Transcript;
 use App\Services\Accounts\AccountExporter;
+use App\Services\Accounts\WebProof;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\RecordingCipher;
 use App\Services\Screens\ScreenStore;
@@ -158,6 +159,8 @@ it('deletes the ZIP after 24 hours, after which the link no longer works', funct
 it('starts an export from the profile and offers the download once it is ready', function () {
     $user = Fx::user();
     $this->actingAs($user, 'web');
+    // Since the launch check the window asks "Confirm it's you" first (ExportProofTest); here it was given just now.
+    WebProof::remember();
 
     Livewire::test(EditProfile::class, ['subpage' => 'privacy'])->assertSee('Export my data')
         ->callAction('exportData')->assertNotified('Making your export');
