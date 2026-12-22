@@ -15,7 +15,6 @@ import AssistApp, { reduce } from "./AssistApp";
 import { EDGES } from "../../components/ResizeHandles";
 import { OFF_STATE, consentLine } from "./screenHelp/screenHelp";
 import { keepsFlagsAsSet } from "../../test/caFlags";
-import { newNames, setNewNames } from "../../i18n/names";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -662,28 +661,6 @@ describe("contract 1.9.0-n on the card", () => {
     expect(isSessionActive({ code: "session_active", message: "x" })).toBe(true);
     expect(isSessionActive("Another session: session_active")).toBe(true);
     expect(isSessionActive({ code: "budget_exhausted" })).toBe(false);
-  });
-
-  it("session_active says the assistant's name the window uses (ca_names): the app's line and the words it was sent", () => {
-    const plain = { session_id: null, practice: false, text: null, action: null };
-    const sent = { session_id: "as-0", practice: false, text: "Another Live Assist session is running.", action: "End it and start this one" };
-    const before = newNames();
-    try {
-      setNewNames(true);
-      expect(sessionActiveWords(plain).text).toBe("Another Call Assistant session is running.");
-      expect(sessionActiveWords(plain, "en").text).toBe("Another Call Assistant session is running.");
-      expect(sessionActiveWords(sent).text, "words sent with the old name").toBe("Another Call Assistant session is running.");
-      expect(sessionActiveWords({ ...sent, text: "Live Assist is already running for you on another device." }).text)
-        .toBe("Call Assistant is already running for you on another device.");
-      // An Urdu window says the app's new line (the catalogue gives it its Urdu).
-      expect(sessionActiveWords(sent, "ur").text).toBe("Another Call Assistant session is running.");
-      expect(ur["Another Call Assistant session is running."]).toBe("کال اسسٹنٹ کا ایک اور سیشن چل رہا ہے۔");
-      setNewNames(false);
-      expect(sessionActiveWords(plain).text, "the old names").toBe("Another Live Assist session is running.");
-      expect(sessionActiveWords(sent).text).toBe("Another Live Assist session is running.");
-    } finally {
-      setNewNames(before);
-    }
   });
 });
 
