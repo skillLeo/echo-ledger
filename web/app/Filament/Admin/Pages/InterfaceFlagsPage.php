@@ -25,7 +25,8 @@ use UnitEnum;
 
 /**
  * Admin panel → Interface flags (since 2.0.0-a): the super admin turns each redesigned screen and Call Assistant on for
- * everyone, for a share of accounts (the same accounts every time), for workspaces or for people. Off by default.
+ * everyone, for a share of accounts (the same accounts every time), for workspaces or for people. Off by default, but
+ * the flags on by default (since 2.0.0-be, InterfaceFlags::ON_BY_DEFAULT), which show Everyone until saved otherwise.
  * Since 2.0.0-g each flag has an availability: Off (not available: only the lists below), Opt-in (people may try the
  * new design in Settings › Appearance) or Everyone; the nine console screens can be set together. Since 2.0.0-r also
  * v2.1's five flags, off or everyone like Call Assistant.
@@ -63,7 +64,7 @@ class InterfaceFlagsPage extends Page
         foreach (InterfaceFlags::names() as $name) {
             $rule = $rules[$name] ?? null;
             $state[self::key($name)] = [
-                'availability' => $rule !== null ? InterfaceFlags::availabilityOf($rule) : 'off',
+                'availability' => $rule !== null ? InterfaceFlags::availabilityOf($rule) : InterfaceFlags::defaultAvailability($name),
                 'percent' => $rule !== null ? $rule->percent : 0,
                 'workspaces' => array_map('intval', $rule !== null ? ($rule->workspace_ids ?? []) : []),
                 'people' => array_map('intval', $rule !== null ? ($rule->user_ids ?? []) : []),
@@ -100,7 +101,8 @@ class InterfaceFlagsPage extends Page
         ];
         foreach (InterfaceFlags::names() as $name) {
             $key = self::key($name);
-            $sections[] = Section::make(InterfaceFlags::LABELS[$name])->description($name)->statePath($key)->columns(2)->schema([
+            // Through __(): a line with its own Urdu (lang/ur.json) reads in Urdu in an Urdu request; the panel is English.
+            $sections[] = Section::make(__(InterfaceFlags::LABELS[$name]))->description($name)->statePath($key)->columns(2)->schema([
                 Select::make('availability')->label('Availability')->options(self::availabilities($name))->required()->selectablePlaceholder(false)
                     ->helperText('The lists below get it whatever is chosen here, for testing.'),
                 TextInput::make('percent')->label('Share of accounts')->suffix('%')->integer()->minValue(0)->maxValue(100)->required()
@@ -132,7 +134,7 @@ class InterfaceFlagsPage extends Page
         $data = $this->form->getState();
         foreach (InterfaceFlags::names() as $name) {
             $row = (array) ($data[self::key($name)] ?? []);
-            $availability = (string) ($row['availability'] ?? 'off');
+            $availability = (string) ($row['availability'] ?? InterfaceFlags::defaultAvailability($name));
             $flags->set($name, $availability === 'everyone', (int) ($row['percent'] ?? 0), (array) ($row['workspaces'] ?? []), (array) ($row['people'] ?? []), $availability);
         }
         app(AuditLog::class)->record('settings_changed', (int) auth()->id(), null, 'Interface flags changed');
