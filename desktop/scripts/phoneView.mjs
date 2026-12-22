@@ -80,10 +80,10 @@ try {
       await page.goto(`${base}scripts/screens/index.html?screen=settings&plan=pro&platform=macos&theme=${theme}&uiflags=${FLAGS},${LAUNCH_FLAGS},ca_screen_help,ca_phone_view${urdu}`);
       await page.locator('[data-v2="settings"], [data-v2="settings-group"]').first().waitFor();
       if (lang === "ur") await page.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 30_000 }).catch(() => undefined);
-      // The rail's Settings, then Live & overlays, which holds Call Assistant.
+      // The rail's Settings, then Tools & overlays (the launch's name), which holds Call Assistant.
       const groups = page.locator(".el-panel .el-nav-list .el-nav-item--row");
       if (!(await groups.count())) await page.locator('.el-rail__item[data-place="settings"]').first().click();
-      await groups.filter({ hasText: say(lang, "Live & overlays") }).first().click();
+      await groups.filter({ hasText: say(lang, "Tools & overlays") }).first().click();
       const row = page.locator('[data-setting="assistant.phone_actions"]').first();
       await row.waitFor();
       await page.evaluate(() => document.querySelector('[data-setting="assistant.phone_actions"]')?.scrollIntoView({ block: "center" }));
