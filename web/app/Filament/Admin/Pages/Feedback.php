@@ -95,7 +95,7 @@ class Feedback extends Page implements HasTable
             ])
             ->filtersTriggerAction(fn (Action $action, Table $table): Action => $action
                 ->extraAttributes(fn (): array => ['data-active-filters' => (string) $table->getActiveFiltersCount()])
-                ->label(fn (): string => 'Filters ('.$table->getActiveFiltersCount().' active)'))
+                ->label(fn (): string => 'Filters, '.$table->getActiveFiltersCount().' active'))
             ->filters([
                 SelectFilter::make('kind')->label('Kind')->options(AppFeedback::KINDS),
                 SelectFilter::make('state')->label('Status')->options(self::STATES)
