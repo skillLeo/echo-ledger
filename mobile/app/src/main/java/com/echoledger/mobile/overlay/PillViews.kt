@@ -317,7 +317,12 @@ internal fun PillToolbar(
             }
             // Last, away from Stop, in the text colour: a call's Stop and delete is the toolbar's last line, below.
             if (!s.call) {
-                PillButton(Icons.Rounded.Delete, "Discard now", showHint) { deleteAsked = true }
+                // The same words as the question it asks ("Stop and delete"), and as a call's line.
+                PillButton(
+                    Icons.Rounded.Delete,
+                    androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_pill_stop_delete),
+                    showHint
+                ) { deleteAsked = true }
             }
         }
         // A call's Stop and delete: never next to Stop (P-032), but last, past a gap and a rule under the buttons.
