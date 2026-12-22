@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Mail\StorageAlertMail;
 use App\Mail\VerifyEmailMail;
 use App\Services\InterfaceFlags;
+use App\Support\AssistName;
 
 /*
  * The launch polish (2.3) of the website and the classic console: the Call Assistant page in the new site's frame and
@@ -76,8 +77,8 @@ it('marks the questions open or closed with + and − at the line\'s end, not th
     $site = (string) file_get_contents(resource_path('css/v2/site.css'));
     expect($site)->toMatch('/\.pr-faq-item summary \{[^}]*justify-content: space-between;[^}]*list-style: none;/')
         ->toContain(".pr-faq-item summary::-webkit-details-marker {\n    display: none;")
-        ->toContain(".pr-faq-item summary::after {\n    content: '+';")
-        ->toContain(".pr-faq-item[open] summary::after {\n    content: '\\2212';");
+        ->toContain(".pr-faq-item summary::after {\n    content: '+' / '';")
+        ->toContain(".pr-faq-item[open] summary::after {\n    content: '\\2212' / '';");
 });
 
 it('links Pricing from the new frame only where the pricing page shows', function () {
@@ -172,4 +173,46 @@ it('draws the share pages and every email in the brand\'s teal tokens, with the 
     $storage = (new StorageAlertMail('warning', 'en', 'Storage at 92%', 'You have used 92 MB of 100 MB.', 'Free up space now.', '92 MB of 100 MB used', 92.0, 'https://ledger.test/a', 'https://ledger.test/b', 'Get more storage'))->render();
     expect(launchIndigoIn($storage))->toBe([])->and($storage)->toContain('background: #E4E4E0')->toContain('background: #B54708')
         ->not->toContain('#e5e7eb')->not->toContain('#2563eb');
+});
+
+it('says the same words in the classic and the new site\'s header and footer: Download, and Get started', function () {
+    $header = fn (string $page): string => (string) preg_replace('/^.*?(<header\b.*?<\/header>).*$/s', '$1', $page);
+    $classic = (string) $this->get('/about')->assertOk()->getContent();
+    app(InterfaceFlags::class)->set('ui_v2.website', true, 0, [], []);
+    $v2 = (string) $this->get('/')->assertOk()->getContent();
+
+    foreach (['classic' => $classic, 'new' => $v2] as $frame => $page) {
+        expect($header($page))->toContain('>Download</a>')->not->toContain('>Downloads<')
+            ->toContain('href="'.route('sign-up').'">Get started</a>');
+        preg_match('/<footer\b.*?<\/footer>/s', $page, $footer);
+        expect($footer[0])->toContain('>Download</a>')->not->toContain('>Downloads<');
+    }
+    // On a phone the page's own action is enough, as in the new frame.
+    expect($classic)->toContain('<a class="button header-action" href="'.route('sign-up').'">Get started</a>')
+        ->toMatch('/@media \(max-width: 720px\) \{[^}]*header\.site \.header-action \{ display: none; \}/');
+
+    app(InterfaceFlags::class)->set('ui_v2.website', false, 0, [], []);
+    expect((string) $this->get('/about?lang=ur')->getContent())->toContain('>ڈاؤن لوڈ کریں</a>')->toContain('>شروع کریں</a>');
+});
+
+it('hides the questions\' + and − from screen readers, on the new site and the classic one', function () {
+    $site = (string) file_get_contents(resource_path('css/v2/site.css'));
+    expect($site)->toContain(".pr-faq-item summary::after {\n    content: '+' / '';")
+        ->toContain(".pr-faq-item[open] summary::after {\n    content: '\\2212' / '';");
+    foreach (['home', 'pricing'] as $view) {
+        $page = (string) file_get_contents(resource_path("views/site/{$view}.blade.php"));
+        expect($page)->toContain(".pr-faq-item summary::after { content: '+' / '';")
+            ->toContain(".pr-faq-item[open] summary::after { content: '\\2212' / ''; }");
+    }
+});
+
+it('names the coach table\'s column as pricing does, and says free in Urdu', function () {
+    $en = (string) $this->get('/interview-coach')->getContent();
+    expect($en)->toContain('<th scope="col">'.AssistName::site('Call Assistant during calls').'</th>')
+        ->not->toContain('Live during calls');
+
+    $ur = (string) $this->get('/interview-coach?lang=ur')->getContent();
+    preg_match('/<tr data-coach-plan="free">(.*?)<\/tr>/s', $ur, $free);
+    expect($ur)->toContain('<th scope="col">'.oldNameNow('کالز کے دوران لائیو اسسٹ').'</th>')
+        ->and($free[1])->toContain('<td>مفت</td>');
 });

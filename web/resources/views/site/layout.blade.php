@@ -1,8 +1,9 @@
 {{--
-    The public site's frame: the name, Pricing, Downloads and Sign in, then the page, then the footer with every
-    company and legal page and the company's name. A page that reads in Urdu too says so (@section('languages')):
-    its footer offers English and Urdu, and in Urdu the frame turns right to left. Since launch (2.3) in the brand's
-    teal (tokens/, as the new site), with the logo left to right in Urdu too and each language named in its own face.
+    The public site's frame: the name, Call Assistant, Pricing, Download, Sign in and Get started (the new frame's words,
+    site.v2.layout), then the page, then the footer with every company and legal page and the company's name. A page
+    that reads in Urdu too says so (@section('languages')): its footer offers English and Urdu, and in Urdu the frame
+    turns right to left. Since launch (2.3) in the brand's teal (tokens/, as the new site), with the logo left to right
+    in Urdu too and each language named in its own face.
 --}}
 @php
     $locale = str_replace('_', '-', app()->getLocale());
@@ -31,8 +32,12 @@
         body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; }
         a { color: var(--accent); }
         header.site, main, footer.site { max-width: 960px; margin: 0 auto; padding: 0 16px; }
-        header.site { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 20px; padding-bottom: 20px; }
+        header.site { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding-top: 20px; padding-bottom: 20px; }
         .brand { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 18px; letter-spacing: -0.4px; color: var(--text); text-decoration: none; }
+        header.site .brand { margin-inline-end: auto; }
+        header.site .header-action { padding: 8px 16px; font-size: 15px; }
+        /* On a phone the page's own primary action is enough: the header keeps its links (as the new frame). */
+        @media (max-width: 720px) { header.site .header-action { display: none; } }
         nav.site { display: flex; gap: 16px; flex-wrap: wrap; font-size: 15px; }
         nav.site a { color: var(--muted); text-decoration: none; }
         nav.site a:hover, nav.site a:focus-visible, nav.site a[aria-current='page'] { color: var(--text); }
@@ -73,9 +78,10 @@
     <nav class="site" aria-label="{{ __('Site') }}">
         <a href="{{ route('site.interview-coach') }}" @if (request()->routeIs('site.interview-coach')) aria-current="page" @endif>{{ \App\Support\AssistName::site('Call Assistant', 'Interview coach') }}</a>
         @if ($pricingOn)<a href="{{ route('site.pricing') }}" @if (request()->routeIs('site.pricing')) aria-current="page" @endif>{{ __('Pricing') }}</a>@endif
-        <a href="{{ route('downloads') }}">{{ __('Downloads') }}</a>
+        <a href="{{ route('downloads') }}" @if (request()->routeIs('downloads')) aria-current="page" @endif>{{ __('Download') }}</a>
         <a href="{{ url('/app') }}">{{ __('Sign in') }}</a>
     </nav>
+    <a class="button header-action" href="{{ route('sign-up') }}">{{ __('Get started') }}</a>
 </header>
 <main>
     @yield('content')
@@ -84,7 +90,7 @@
     <nav class="footer-links" aria-label="{{ __('More about :name', ['name' => \App\Support\Brand::name()]) }}">
         <a href="{{ route('site.interview-coach') }}">{{ \App\Support\AssistName::site('Call Assistant', 'Interview coach') }}</a>
         @if ($pricingOn)<a href="{{ route('site.pricing') }}">{{ __('Pricing') }}</a>@endif
-        <a href="{{ route('downloads') }}">{{ __('Downloads') }}</a>
+        <a href="{{ route('downloads') }}">{{ __('Download') }}</a>
         <a href="{{ route('site.about') }}">{{ __('About') }}</a>
         <a href="{{ route('site.security') }}">{{ __('Security') }}</a>
         <a href="{{ route('site.contact') }}">{{ __('Contact') }}</a>

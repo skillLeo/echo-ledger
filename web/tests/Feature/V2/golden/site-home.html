@@ -35,8 +35,12 @@
         body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; }
         a { color: var(--accent); }
         header.site, main, footer.site { max-width: 960px; margin: 0 auto; padding: 0 16px; }
-        header.site { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 20px; padding-bottom: 20px; }
+        header.site { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding-top: 20px; padding-bottom: 20px; }
         .brand { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 18px; letter-spacing: -0.4px; color: var(--text); text-decoration: none; }
+        header.site .brand { margin-inline-end: auto; }
+        header.site .header-action { padding: 8px 16px; font-size: 15px; }
+        /* On a phone the page's own primary action is enough: the header keeps its links (as the new frame). */
+        @media (max-width: 720px) { header.site .header-action { display: none; } }
         nav.site { display: flex; gap: 16px; flex-wrap: wrap; font-size: 15px; }
         nav.site a { color: var(--muted); text-decoration: none; }
         nav.site a:hover, nav.site a:focus-visible, nav.site a[aria-current='page'] { color: var(--text); }
@@ -69,8 +73,8 @@
         .pr-faq-item { border-bottom: 1px solid var(--line); }
         .pr-faq-item summary { display: flex; justify-content: space-between; gap: 16px; padding: 16px 0; cursor: pointer; font-weight: 600; list-style: none; }
         .pr-faq-item summary::-webkit-details-marker { display: none; }
-        .pr-faq-item summary::after { content: '+'; color: var(--muted); font-weight: 400; }
-        .pr-faq-item[open] summary::after { content: '−'; }
+        .pr-faq-item summary::after { content: '+' / ''; color: var(--muted); font-weight: 400; }
+        .pr-faq-item[open] summary::after { content: '\2212' / ''; }
         .pr-faq-item p { max-width: 680px; margin: 0 0 18px; color: var(--muted); }
         .pr-more { margin: 20px 0 0; color: var(--muted); }
     </style>
@@ -91,9 +95,10 @@
     <a class="brand" href="https://echoledger.test" dir="ltr"><img src="https://echoledger.test/mark.svg" width="24" height="24" alt="">EchoLedger</a>
     <nav class="site" aria-label="Site">
         <a href="https://echoledger.test/interview-coach" >Interview coach</a>
-        <a href="https://echoledger.test/pricing" >Pricing</a>        <a href="https://echoledger.test/downloads">Downloads</a>
+        <a href="https://echoledger.test/pricing" >Pricing</a>        <a href="https://echoledger.test/downloads" >Download</a>
         <a href="https://echoledger.test/app">Sign in</a>
     </nav>
+    <a class="button header-action" href="https://echoledger.test/sign-up">Get started</a>
 </header>
 <main>
         <section>
@@ -183,7 +188,7 @@
 <footer class="site">
     <nav class="footer-links" aria-label="More about EchoLedger">
         <a href="https://echoledger.test/interview-coach">Interview coach</a>
-        <a href="https://echoledger.test/pricing">Pricing</a>        <a href="https://echoledger.test/downloads">Downloads</a>
+        <a href="https://echoledger.test/pricing">Pricing</a>        <a href="https://echoledger.test/downloads">Download</a>
         <a href="https://echoledger.test/about">About</a>
         <a href="https://echoledger.test/security">Security</a>
         <a href="https://echoledger.test/contact">Contact</a>
