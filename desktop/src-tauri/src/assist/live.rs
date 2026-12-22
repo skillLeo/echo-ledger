@@ -181,10 +181,13 @@ fn checked(id: &str) -> AppResult<&str> {
 
 /// Live Assist lets the words go: a call's session releases the recording's stream (it lingers for captions); a
 /// practice's run ends at once, its microphone with it.
-fn release_stream(app: &AppHandle) {
+/// Session `id` stops listening: the stream goes on only for what else wants it, and the recording's captions get their
+/// own terms and turn silence back (V23-32).
+fn release_stream(app: &AppHandle, id: &str) {
     let state = app.state::<crate::AppState>();
     state.stream.release(app, crate::stt::one_stream::Feature::Assist);
     state.stream.end_practice(app);
+    state.live.terms.session_ended(id);
 }
 
 /// Practice can't start while a call records (it hears the microphone alone) or without the microphone.
@@ -1022,7 +1025,12 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
         });
         return Err(if stopped { start_stopped() } else { AppError::msg(OFFER_GONE) });
     }
-    let handle = session::connect(api, &answer, pins, on_plan, move |event| {
+    // Each token refresh brings the session's names for the recording's captions as they are now (V23-32).
+    let (terms_app, terms_id) = (app.clone(), answer.session.id.clone());
+    let on_captions: session::OnCaptions = Arc::new(move |captions| {
+        terms_app.state::<crate::AppState>().live.terms.session_refreshed(&terms_id, captions);
+    });
+    let handle = session::connect(api, &answer, pins, on_plan, on_captions, move |event| {
         let mut early = events.lock().unwrap_or_else(|p| p.into_inner());
         match early.id.clone() {
             Some(id) => on_event(&events_app, &id, meeting.as_deref(), event),
@@ -1060,6 +1068,12 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     let explain_in = if practice { practice_settings(&settings, None, "en").language_help } else { None };
     // Before the relay's `ready` says it takes the answer controls: what any relay takes; `ready` sends the rest.
     handle.send(ClientMessage::ContextUpdate(Box::new(ContextUpdate { settings: Some(for_relay(&settings, false, false)), ..context })));
+    // The recording's open AssemblyAI captions hear the prep's names from now on (V23-32: the start's `captions`; a
+    // practice has none). Before the session is registered, so however soon it ends, its end puts them back
+    // ([`release_stream`]).
+    if !practice {
+        state.live.terms.session_started(&started.session_id, answer.captions.as_ref());
+    }
     state.assist.begin(Running {
         id: started.session_id.clone(),
         handle,
@@ -1787,7 +1801,7 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
             let Some(taken) = state.assist.take_session(id) else { return };
             // The card stays (it says how the session ended), with this call's screen answers if any.
             super::screen_help::session_ended(app, &taken.id);
-            release_stream(app);
+            release_stream(app, &taken.id);
             emit(app, &card::ended_message(session::end_word(&reason), session::end_sentence(&reason)));
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
@@ -1841,7 +1855,7 @@ pub async fn end(app: &AppHandle) -> AppResult<()> {
 async fn finish_end(app: &AppHandle, taken: super::Taken) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
     let screen_answers = super::screen_help::session_ended(app, &taken.id);
-    release_stream(app);
+    release_stream(app, &taken.id);
     send_last_turns(app, &taken).await;
     let ended = match state.api()?.assist_end(&taken.id).await {
         // Already ended on the server (from another device, or by its time): what was wanted.
@@ -1869,7 +1883,7 @@ async fn practice_done(app: &AppHandle, id: &str) {
     // This practice only: a session started meanwhile is never ended for it.
     let Some(taken) = state.assist.take_session(id) else { return };
     super::screen_help::session_ended(app, &taken.id);
-    release_stream(app);
+    release_stream(app, &taken.id);
     send_last_turns(app, &taken).await;
     if let Ok(api) = state.api()
         && let Err(e) = api.assist_end(&taken.id).await
@@ -1911,7 +1925,7 @@ pub fn end_without_last_turns(app: &AppHandle) {
 fn end_taken_without_last_turns(app: &AppHandle, taken: super::Taken) {
     // Nothing of this call stays on the card, screen answers included.
     super::screen_help::session_ended(app, &taken.id);
-    release_stream(app);
+    release_stream(app, &taken.id);
     emit(app, &card::ended_message("closed", None));
     crate::lifecycle::hide(app, WINDOW, "assist");
     let (app, id) = (app.clone(), taken.id);
@@ -3127,6 +3141,21 @@ mod tests {
         assert!(set[..set.find("\n}\n").unwrap()].matches("for_relay(&settings, r.controls, r.marked)").count() == 2, "every change, and a mute's end");
         let on_event = &live[live.find("fn on_event(").unwrap()..];
         assert!(on_event.contains("let controls = ready.thinking.is_some();"), "ready.thinking is the sign");
+    }
+
+    #[test]
+    fn a_call_s_session_puts_its_names_on_the_recording_s_captions_and_takes_them_off_at_its_end() {
+        // V23-32: the start's `captions` once the session runs (a practice has none), each refresh's while it runs, and
+        // every way a session ends gives the captions their own terms back.
+        let live = include_str!("live.rs");
+        let live = &live[..live.find("#[cfg(test)]").unwrap()];
+        let named = live.find("state.live.terms.session_started(&started.session_id, answer.captions.as_ref());").expect("at the start");
+        assert!(live[..named].ends_with("if !practice {\n        ") && named < live.find("state.assist.begin(Running {").unwrap(), "before the session can end");
+        assert!(live.contains("terms_app.state::<crate::AppState>().live.terms.session_refreshed(&terms_id, captions);"));
+        let release = &live[live.find("fn release_stream(app: &AppHandle, id: &str) {").unwrap()..];
+        assert!(release[..release.find("\n}\n").unwrap()].contains("state.live.terms.session_ended(id);"));
+        assert_eq!(live.matches("release_stream(app, &taken.id);").count(), 4, "the card's end, an end by itself, a practice's, and one without its last turns");
+        assert_eq!(live.matches("release_stream(").count(), 5);
     }
 
     fn utc(text: &str) -> DateTime<Utc> {

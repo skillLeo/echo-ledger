@@ -74,6 +74,9 @@ pub struct SessionOptions {
     /// The one stream's gate (PILL-05): while it is false no feature listens, so the audio is dropped here and only
     /// KeepAlive goes. None: always open.
     pub audio: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// A recording's captions (V23-32): the Call Assistant session's names to send, as they change; only an AssemblyAI
+    /// socket sends them. None: nothing is ever sent (dictation, practice).
+    pub terms: Option<super::terms::TermsListener>,
 }
 
 impl PartialEq for SessionOptions {
@@ -85,15 +88,20 @@ impl PartialEq for SessionOptions {
                 _ => false,
             }
         }
-        self.pre_begin == other.pre_begin && self.keepalive == other.keepalive && same(&self.probe, &other.probe) && same(&self.audio, &other.audio)
+        let same_terms = match (&self.terms, &other.terms) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.same_channel(b),
+            _ => false,
+        };
+        self.pre_begin == other.pre_begin && self.keepalive == other.keepalive && same(&self.probe, &other.probe) && same(&self.audio, &other.audio) && same_terms
     }
 }
 
 impl SessionOptions {
     /// Captions and Live Assist: one second, so a provider throttled to about 1.25x real time never starts behind.
-    pub const LIVE: Self = Self { pre_begin: Duration::from_secs(1), probe: None, keepalive: KEEPALIVE_AFTER, audio: None };
+    pub const LIVE: Self = Self { pre_begin: Duration::from_secs(1), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None };
     /// Dictation: ten seconds, because its first words are the result.
-    pub const DICTATION: Self = Self { pre_begin: Duration::from_secs(10), probe: None, keepalive: KEEPALIVE_AFTER, audio: None };
+    pub const DICTATION: Self = Self { pre_begin: Duration::from_secs(10), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None };
 
     /// The same options with a latency probe.
     pub fn with_probe(self, probe: Option<std::sync::Arc<super::latency::Probe>>) -> Self {
@@ -108,6 +116,11 @@ impl SessionOptions {
     /// The same options with the one stream's audio gate.
     pub fn with_audio_gate(self, audio: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Self {
         Self { audio: Some(audio), ..self }
+    }
+
+    /// The same options listening to a Call Assistant session's names ([`super::terms::AssistTerms::listen`]).
+    pub fn with_terms(self, terms: super::terms::TermsListener) -> Self {
+        Self { terms: Some(terms), ..self }
     }
 
     /// Whether audio may go to the provider now.
@@ -211,6 +224,8 @@ async fn stream_socket(
     let mut last_sent = tokio::time::Instant::now();
     // The provider's own words for an error, kept for the close that follows it (its reason is only "See Error message").
     let mut provider_error: Option<String> = None;
+    // A Call Assistant session's names (V23-32): AssemblyAI's only; another engine never hears of them.
+    let mut terms = options.terms.clone().filter(|_| protocol == Protocol::AssemblyAiV3);
 
     loop {
         tokio::select! {
@@ -287,6 +302,12 @@ async fn stream_socket(
                                     for init in &grant.init_messages {
                                         tx.send(Message::text(init.to_string())).await.map_err(|e| e.to_string())?;
                                     }
+                                    // A session's names before the first words: a stream that opens while it runs hears
+                                    // them from the start (a restore that came before is its token's already).
+                                    let frame = terms.as_mut().and_then(|t| t.borrow_and_update().clone()).filter(|f| f.on_begin);
+                                    if let Some(frame) = frame {
+                                        tx.send(Message::text(frame.text.to_string())).await.map_err(|e| e.to_string())?;
+                                    }
                                     // Whole frames only: AssemblyAI ends the session (3007) on a chunk shorter than
                                     // 50 ms, so a remainder waits in `pending` for the next audio (A6.DR1).
                                     let whole = pending.len() - pending.len() % frame_bytes;
@@ -357,6 +378,18 @@ async fn stream_socket(
                 end_turn(&mut tx, protocol).await?;
                 last_sent = tokio::time::Instant::now();
             }
+            changed = next_terms(&mut terms), if started && !terminating && terms.is_some() => {
+                match changed {
+                    // A Call Assistant session started, its names changed, or it ended (their restore).
+                    Some(Some(frame)) => {
+                        tx.send(Message::text(frame.text.to_string())).await.map_err(|e| e.to_string())?;
+                        last_sent = tokio::time::Instant::now();
+                    }
+                    Some(None) => {}
+                    // Nothing more will come.
+                    None => terms = None,
+                }
+            }
             _ = tokio::time::sleep_until(last_sent + options.keepalive), if started && !terminating && protocol == Protocol::AssemblyAiV3 => {
                 // Silence, or audio held back: the session stays open without a new one being started (PILL-05).
                 tx.send(Message::text(ASSEMBLYAI_KEEPALIVE)).await.map_err(|e| e.to_string())?;
@@ -369,6 +402,18 @@ async fn stream_socket(
                 }
             }
         }
+    }
+}
+
+/// The next frame a Call Assistant session sends the socket: `Some` with it as it changes, `None` once nothing more can
+/// come (never resolves without a listener).
+async fn next_terms(terms: &mut Option<super::terms::TermsListener>) -> Option<Option<super::terms::TermsFrame>> {
+    match terms {
+        Some(listener) => match listener.changed().await {
+            Ok(()) => Some(listener.borrow_and_update().clone()),
+            Err(_) => None,
+        },
+        None => std::future::pending().await,
     }
 }
 

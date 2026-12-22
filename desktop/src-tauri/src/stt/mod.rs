@@ -10,6 +10,7 @@ pub mod practice_mic;
 pub mod protocol;
 pub mod shared;
 pub mod stream;
+pub mod terms;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -190,6 +191,8 @@ pub struct LiveCaptions {
     /// Provider sockets still running (also after `stop`, until they have closed).
     running: Arc<AtomicUsize>,
     idle: Arc<Notify>,
+    /// A Call Assistant session's names for the recording's captions (V23-32): its live captions sockets listen.
+    pub terms: terms::AssistTerms,
 }
 
 impl LiveCaptions {
@@ -301,6 +304,10 @@ impl LiveCaptions {
         let mut options = stream::SessionOptions::for_use_case(use_case);
         if let Some(hooks) = &hooks {
             options = options.with_audio_gate(hooks.audio.clone());
+        }
+        // A recording's captions hear a Call Assistant session's names (V23-32); dictation and practice never do.
+        if listens_for_terms(use_case) {
+            options = options.with_terms(self.terms.listen());
         }
         // Development only (`ECHOLEDGER_LATENCY_PROBE=1` in a debug build): timings of speech to word on screen.
         let probing = latency::enabled() && use_case == "live_captions";
@@ -477,6 +484,11 @@ async fn grants_for(app: &AppHandle, use_case: &str, channels: &[Channel], sessi
         return Err(AppError::msg("This live-caption engine is not supported on desktop yet. Choose AssemblyAI or ElevenLabs for live captions."));
     }
     Ok(Granted { provider: token.provider, grants })
+}
+
+/// Whether a run of `use_case` listens for a Call Assistant session's names (pure): a recording's live captions only.
+pub fn listens_for_terms(use_case: &str) -> bool {
+    use_case == "live_captions"
 }
 
 /// The feature a provider refused, as `POST /api/v1/stt/refusals` names it. Live Translate is never one: it runs on
