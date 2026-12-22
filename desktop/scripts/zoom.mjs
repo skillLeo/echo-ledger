@@ -22,13 +22,13 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS as V2_FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS as V2_FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.env.ZOOM_OUT ?? join(desktop, "..", "docs", "design", "screens", "desktop", "zoom");
 process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
 const ZOOMS = process.argv[2] ? process.argv[2].split(",").map(Number) : [67, 100, 150, 175, 200];
-const FLAGS = `${V2_FLAGS},v21_zoom`;
+const ZOOM_FLAGS = `${V2_FLAGS},${LAUNCH_FLAGS},v21_zoom`;
 const WIDTHS = [1024, 1280, 1440];
 const HEIGHT = 740;
 /** Every window measured: 1024, 1280 and 1440 by 740 (Urdu at 150%); the least window, 720×560, at 175% and 200%, where
@@ -65,7 +65,7 @@ async function open(width, zoom, lang, theme, { height = HEIGHT, platform = "mac
   page.setDefaultTimeout(120_000);
   await page.addInitScript((kept) => { try { localStorage.setItem("echoledger-zoom", String(kept)); } catch { /* none */ } }, zoom);
   const where = platform === "windows" ? "&platform=windows&wintitle=1" : "&platform=macos&lights=1";
-  await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${FLAGS}${platform === "windows" ? ",v21_win_titlebar" : ""}${where}&zoom=${zoom}${lang === "ur" ? "&lang=ur" : ""}${long ? "&longtitle=1" : ""}`);
+  await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${ZOOM_FLAGS}${platform === "windows" ? ",v21_win_titlebar" : ""}${where}&zoom=${zoom}${lang === "ur" ? "&lang=ur" : ""}${long ? "&longtitle=1" : ""}`);
   await page.locator('nav[data-nav="main"]').waitFor();
   // The Library from the rail when it is there (in the least window at 200% it may be in the avatar's menu).
   // (The fixture opens a recording: pressing the Library, already the page, starts it over on its list.)

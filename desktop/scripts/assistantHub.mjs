@@ -13,7 +13,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS, caFlags, caFlagsFolder } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS, caFlags, caFlagsFolder } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.argv[2] ? resolve(process.argv[2]) : join(desktop, "..", "docs", "design", "screens", "desktop", caFlagsFolder("assistant") ?? "assistant-hub");
@@ -25,8 +25,8 @@ const ONLY = process.env.ONLY ? process.env.ONLY.split(",") : null;
 const wanted = (scene) => !ONLY || ONLY.includes(scene);
 const BANNED = /undetectable|stealth|invisible to|cheat|bypass/i;
 const WORDS = {
-  en: { rail: "Assistant", interview: "Job interview", client: "Client or boss meeting", practice: "Practice", back: "Call Assistant", int: "Frontend developer", meeting: "Kestrel Foods weekly", mic: "Record a voice note for About you", coming: "Coming up", draft: "Landlord about the deposit", kind: "Ayesha Khan CV.pdf" },
-  ur: { rail: "اسسٹنٹ", interview: "نوکری کا انٹرویو", client: "کلائنٹ یا باس سے میٹنگ", practice: "مشق", back: "کال اسسٹنٹ", int: "Frontend developer", meeting: "Kestrel Foods weekly", mic: "About you", coming: "آنے والے", draft: "Landlord about the deposit", kind: "Ayesha Khan CV.pdf" },
+  en: { rail: "Assistant", interview: "Job interview", client: "Client or boss meeting", practice: "Practice", back: "Call Assistant", int: "Frontend developer", meeting: "Kestrel Foods weekly", coming: "Coming up", draft: "Landlord about the deposit", kind: "Ayesha Khan CV.pdf" },
+  ur: { rail: "اسسٹنٹ", interview: "نوکری کا انٹرویو", client: "کلائنٹ یا باس سے میٹنگ", practice: "مشق", back: "کال اسسٹنٹ", int: "Frontend developer", meeting: "Kestrel Foods weekly", coming: "آنے والے", draft: "Landlord about the deposit", kind: "Ayesha Khan CV.pdf" },
 };
 
 const server = await createServer({ root: desktop, logLevel: "error", server: { port: 5287, strictPort: false, fs: { allow: [join(desktop, "..")] } } });
@@ -41,7 +41,7 @@ async function open(size, theme, lang, query) {
   page.setDefaultTimeout(60_000);
   await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel", configurable: true }));
   const urdu = lang === "ur" ? ",v21_urdu&applang=ur&lang=ur" : "";
-  await page.goto(`${base}scripts/screens/index.html?${query}&assistant=1&theme=${theme}&uiflags=${FLAGS},${caFlags("ca_names,ca_prep_v2,ca_tiers")}${urdu}&platform=macos&lights=1&computer=macos`);
+  await page.goto(`${base}scripts/screens/index.html?${query}&assistant=1&theme=${theme}&uiflags=${FLAGS},${caFlags(LAUNCH_FLAGS)}${urdu}&platform=macos&lights=1&computer=macos`);
   if (lang === "ur") await page.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 30_000 }).catch(() => undefined);
   return page;
 }
@@ -156,7 +156,7 @@ try {
           await scroll("top");
           if (wanted("interview")) await shot("interview", ".el-bubble");
           if (wanted("voice-note")) {
-            await page.locator('[data-prep-box="cv"] button[aria-label*="' + (lang === "ur" ? "وائس نوٹ" : "voice note") + '"]').first().click();
+            await page.locator('[data-prep-box="cv"] button[aria-label="' + (lang === "ur" ? "وائس نوٹ" : "Voice note") + '"]').first().click();
             await page.locator(".el-box__input--recording").waitFor();
             await page.waitForTimeout(3600);
             await shot("voice-note", ".el-box__input--recording");

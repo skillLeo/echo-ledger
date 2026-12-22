@@ -28,8 +28,7 @@ describe("every Call Assistant flag on in tests (npm run test:ca-flags-on)", () 
     expect(CA_FLAGS.split(",")).toEqual([...CA_FLAG_NAMES]);
     // Every picture shows the launch's flags (the launch decision): card v2, the Assistant page, the names, the tiers.
     expect(LAUNCH_FLAGS.split(",")).toEqual(["ca_card_v2", "ca_prep_v2", "ca_names", "ca_tiers"]);
-    expect(FLAGS.split(",")).toEqual(expect.arrayContaining(LAUNCH_FLAGS.split(",")));
-    for (const flag of FLAGS.split(",")) expect(UI_FLAG_NAMES, flag).toContain(flag);
+    for (const flag of [...FLAGS.split(","), ...LAUNCH_FLAGS.split(",")]) expect(UI_FLAG_NAMES, flag).toContain(flag);
     const was = caFlagsSwitchMode();
     try {
       respond("ui_flags", { ui_flags: { "ui_v2.library": true, ca_names: false, ca_tiers: true }, ui_classic: false });
@@ -75,6 +74,47 @@ describe("the flag runs in the builds", () => {
       expect(workflow, name).toContain("npx vitest run --config vitest.launch-flags.config.ts");
       expect(workflow, name).toMatch(/ECHOLEDGER_TEST_CA_FLAGS_ON[ =]+"?1"?[\s\S]*cargo test --lib --no-fail-fast/);
     }
+  });
+});
+
+describe("the pictures show the launch's flags", () => {
+  // homeOneName.mjs pins the side bar before Live had its page (its own flags, on purpose).
+  const OWN_FLAGS = ["homeOneName.mjs"];
+
+  it("every picture script opens the app with FLAGS and LAUNCH_FLAGS (the one launch list), or CA_FLAGS_ON's every flag", async () => {
+    const { readFileSync, readdirSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const scripts = join(__dirname, "..", "..", "scripts");
+    const opening = readdirSync(scripts).filter((f) => f.endsWith(".mjs") && !OWN_FLAGS.includes(f) && readFileSync(join(scripts, f), "utf8").includes("uiflags="));
+    expect(opening.length).toBeGreaterThan(40);
+    const wrong = opening.flatMap((file) => {
+      const code = readFileSync(join(scripts, file), "utf8");
+      const problems: string[] = [];
+      if (!/import \{[^}]*\bLAUNCH_FLAGS\b[^}]*\} from "\.\.\/src\/v2\/gallery\/cases\.mjs"/.test(code)) problems.push(`${file}: LAUNCH_FLAGS not imported`);
+      // The v2 screens' flags (FLAGS, or its V2_FLAGS name) always with the launch's right after them.
+      for (const m of code.matchAll(/\$\{(V2_FLAGS|FLAGS)\}(.{0,30})/g)) {
+        if (!/^,\$\{(LAUNCH_FLAGS|caFlags\(LAUNCH_FLAGS\))\}/.test(m[2])) problems.push(`${file}: \${${m[1]}}${m[2]}`);
+      }
+      // Nor FLAGS alone outside a template (comments and the import left out).
+      const bare = code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/^import .*$/gm, "");
+      for (const m of bare.matchAll(/[^{\w](V2_FLAGS|FLAGS)\b(?![,}])/g)) problems.push(`${file}: ${m[0].trim()} outside a template`);
+      // A flag list of its own beside FLAGS ("${FLAGS},ca_names") says less than the launch.
+      if (/\$\{(V2_FLAGS|FLAGS)\},(ca_|\$\{caFlags\(")/.test(code)) problems.push(`${file}: its own Call Assistant flags`);
+      return problems;
+    });
+    expect(wrong).toEqual([]);
+  });
+
+  it("the gallery's cases open the app with the launch's flags", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const cases = readFileSync(join(__dirname, "gallery", "cases.mjs"), "utf8");
+    expect(cases.match(/\bapp\(/g)).toHaveLength(1);
+    const { CASES, appAtLaunch } = await import("./gallery/cases.mjs");
+    expect(appAtLaunch("library")).toContain(`uiflags=${FLAGS},${LAUNCH_FLAGS}`);
+    const app = CASES.filter((c: unknown[]) => c[1] === "app");
+    expect(app.length).toBeGreaterThan(20);
+    for (const c of app) expect(String(c[2]), String(c[0])).toContain(`uiflags=${FLAGS},${LAUNCH_FLAGS}`);
   });
 });
 

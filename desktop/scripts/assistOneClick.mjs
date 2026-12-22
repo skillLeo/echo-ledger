@@ -13,7 +13,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.argv[2] ? resolve(process.argv[2]) : join(desktop, "..", "docs", "design", "screens", "desktop", "assist-one-click");
@@ -31,7 +31,7 @@ try {
   for (const lang of ["en", "ur"]) {
     for (const theme of ["light", "dark"]) {
       const page = await browser.newPage({ viewport: { width: 1200, height: 1100 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
-      await page.goto(`${base}scripts/screens/index.html?screen=controls&theme=${theme}&uiflags=${FLAGS}&assist=on${lang === "ur" ? "&applang=ur" : ""}`);
+      await page.goto(`${base}scripts/screens/index.html?screen=controls&theme=${theme}&uiflags=${FLAGS},${LAUNCH_FLAGS}&assist=on${lang === "ur" ? "&applang=ur" : ""}`);
       const pill = page.locator("[data-testid=recording-pill-v2]").first();
       await pill.waitFor({ timeout: 60_000 });
       // The pill window closed, as the core sizes it (overlay::PILL_SIZE, 352 x 84).
@@ -133,7 +133,7 @@ try {
   // No face says a word cut short, in any picture: its text never ends in an ellipsis, and nothing in it overflows.
   for (const lang of ["en", "ur"]) {
     const page = await browser.newPage({ viewport: { width: 1200, height: 1100 }, reducedMotion: "reduce", deviceScaleFactor: 1 });
-    await page.goto(`${base}scripts/screens/index.html?screen=controls&uiflags=${FLAGS}&assist=on${lang === "ur" ? "&applang=ur" : ""}`);
+    await page.goto(`${base}scripts/screens/index.html?screen=controls&uiflags=${FLAGS},${LAUNCH_FLAGS}&assist=on${lang === "ur" ? "&applang=ur" : ""}`);
     await page.locator("[data-testid=recording-pill-v2]").first().waitFor({ timeout: 60_000 });
     await page.evaluate(() => document.fonts.ready);
     for (const [step, emit] of [["name", null], ["no-sound", ["capture:far_side", { silent: true, seconds: 30 }]]]) {
@@ -154,7 +154,7 @@ try {
       const name = `card-${lang}-${theme}-${ready ? "listening" : "connecting"}`;
       const page = await browser.newPage({ viewport: { width: 560, height: 440 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
       const urdu = lang === "ur" ? ",v21_urdu&lang=ur&applang=ur" : "";
-      await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-listening&theme=${theme}&uiflags=${FLAGS}${urdu}${ready ? "&ready=1" : ""}`);
+      await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-listening&theme=${theme}&uiflags=${FLAGS},${LAUNCH_FLAGS}${urdu}${ready ? "&ready=1" : ""}`);
       const card = page.locator("[data-testid=assist-card]").first();
       await card.waitFor({ timeout: 60_000 });
       await page.evaluate(() => document.fonts.ready);

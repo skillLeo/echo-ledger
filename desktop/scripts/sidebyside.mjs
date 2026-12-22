@@ -8,7 +8,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1];
@@ -17,7 +17,7 @@ const only = arg("screen");
 process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
 
 const classic = (screen) => `scripts/screens/index.html?screen=${screen}`;
-const v2 = (screen) => `scripts/screens/index.html?screen=${screen}&uiflags=${FLAGS}`;
+const v2 = (screen) => `scripts/screens/index.html?screen=${screen}&uiflags=${FLAGS},${LAUNCH_FLAGS}`;
 const click = (name) => async (page) => {
   await page.getByRole("button", { name, exact: true }).first().click();
   await page.waitForTimeout(900);

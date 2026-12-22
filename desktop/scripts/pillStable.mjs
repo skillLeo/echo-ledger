@@ -13,7 +13,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "pill-stable");
@@ -40,7 +40,7 @@ try {
     for (const lang of ["en", "ur"]) {
       for (const theme of ["light", "dark"]) {
         const page = await browser.newPage({ viewport: { width: 1200, height: 1100 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
-        await page.goto(`${base}scripts/screens/index.html?screen=controls&theme=${theme}&uiflags=${FLAGS}${lang === "ur" ? "&applang=ur" : ""}${kind === "note" ? "&note=1" : ""}`);
+        await page.goto(`${base}scripts/screens/index.html?screen=controls&theme=${theme}&uiflags=${FLAGS},${LAUNCH_FLAGS}${lang === "ur" ? "&applang=ur" : ""}${kind === "note" ? "&note=1" : ""}`);
         const pill = page.locator("[data-testid=recording-pill-v2]").first();
         await pill.waitFor({ timeout: 60_000 });
         // The pill window closed, as the core sizes it (overlay::PILL_SIZE, 352 x 84).
@@ -122,7 +122,7 @@ try {
     for (const lang of ["en", "ur", "en-withheld", "ur-withheld"]) {
       for (const theme of ["light", "dark"]) {
         const page = await browser.newPage({ viewport: { width: 1200, height: 1100 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
-        await page.goto(`${base}scripts/screens/index.html?screen=controls&note=1&theme=${theme}${look === "v2" ? `&uiflags=${FLAGS}` : ""}${lang.startsWith("ur") ? "&applang=ur" : ""}`);
+        await page.goto(`${base}scripts/screens/index.html?screen=controls&note=1&theme=${theme}${look === "v2" ? `&uiflags=${FLAGS},${LAUNCH_FLAGS}` : ""}${lang.startsWith("ur") ? "&applang=ur" : ""}`);
         await page.locator(look === "v2" ? "[data-testid=recording-pill-v2]" : "[data-testid=recording-pill]").first().waitFor({ timeout: 60_000 });
         // As the core sizes the pill window: closed (overlay::PILL_SIZE, 84 px), or with the warning's room (132 px) when
         // the page asks for it (a line taller than 84 px).

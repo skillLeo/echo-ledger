@@ -14,7 +14,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "ux-10-live");
@@ -56,7 +56,7 @@ try {
     // A Mac's look and its keys (⌘, not Ctrl): the computer is a Mac too.
     const where = c.platform === "windows" ? "&platform=windows" : "&platform=macos&lights=1&computer=macos";
     const urdu = c.lang === "ur" ? ",v21_urdu&applang=ur&lang=ur" : "";
-    await page.goto(`${base}scripts/screens/index.html?screen=library${c.viewer ? "-viewer" : ""}&theme=${c.theme}&uiflags=${FLAGS}${urdu}${where}${c.setup ? "&older=1" : ""}`);
+    await page.goto(`${base}scripts/screens/index.html?screen=library${c.viewer ? "-viewer" : ""}&theme=${c.theme}&uiflags=${FLAGS},${LAUNCH_FLAGS}${urdu}${where}${c.setup ? "&older=1" : ""}`);
     const rail = page.locator('nav[data-nav="main"]');
     await rail.waitFor();
     await page.waitForTimeout(1000);

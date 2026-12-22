@@ -11,7 +11,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.argv[2] ? resolve(process.argv[2]) : join(desktop, "..", "docs", "design", "screens", "desktop", "assist-practice");
@@ -35,7 +35,7 @@ try {
           const name = `practice-${card}-${lang}-${theme}-${state}`;
           const page = await browser.newPage({ viewport: { width: 560, height: 440 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
           const urdu = lang === "ur" ? ",v21_urdu&lang=ur&applang=ur" : "";
-          const flags = FLAGS;
+          const flags = `${FLAGS},${LAUNCH_FLAGS}`;
           await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-practice&theme=${theme}&uiflags=${flags}${urdu}${state === "done" ? "&done=1" : state === "answered" ? "&answered=1" : state === "budget" || state === "parked" ? `&stopped=${state}` : ""}`);
           const area = page.locator(`[data-testid=practice-${ended ? "done" : "question"}]`).first();
           await area.waitFor({ timeout: 60_000 });

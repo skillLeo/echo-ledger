@@ -11,7 +11,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "assist-starting");
@@ -33,7 +33,7 @@ try {
           const name = `${cardName}-${lang}-${theme}-${view}`;
           const page = await browser.newPage({ viewport: { width: 560, height: 440 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
           const urdu = lang === "ur" ? ",v21_urdu&lang=ur&applang=ur" : "";
-          const flags = `${FLAGS}${urdu}`;
+          const flags = `${FLAGS},${LAUNCH_FLAGS}${urdu}`;
           await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-starting&theme=${theme}&uiflags=${flags}${view === "question" ? "&then=active" : ""}`);
           const card = page.locator("[data-testid=assist-card]").first();
           await card.waitFor({ timeout: 60_000 });

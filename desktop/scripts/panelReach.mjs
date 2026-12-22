@@ -9,7 +9,7 @@ import { createServer } from "vite";
 import { chromium } from "playwright";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const width = Number(process.argv[2] ?? 1024);
@@ -36,7 +36,7 @@ const settle = async (page) => {
 let reached = 0;
 try {
   const page = await browser.newPage({ viewport: { width, height: 800 }, reducedMotion: "reduce" });
-  await page.goto(`${base}scripts/screens/index.html?screen=library&theme=light&uiflags=${FLAGS},v21_panel_flyout`);
+  await page.goto(`${base}scripts/screens/index.html?screen=library&theme=light&uiflags=${FLAGS},${LAUNCH_FLAGS},v21_panel_flyout`);
   await page.getByRole("button", { name: "Library", exact: true }).last().click();
   await page.locator("button[data-row-id]").first().waitFor();
   const rail = page.locator('nav[data-nav="main"]');

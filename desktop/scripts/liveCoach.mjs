@@ -11,7 +11,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.env.LIVE_COACH_OUT ?? join(desktop, "..", "docs", "design", "screens", "desktop", "live-coach");
@@ -52,7 +52,7 @@ try {
         page.setDefaultTimeout(120_000);
         await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel", configurable: true }));
         const urdu = lang === "ur" ? ",v21_urdu&applang=ur&lang=ur" : "";
-        await page.goto(`${base}scripts/screens/index.html?screen=library&theme=light&uiflags=${FLAGS}${urdu}&platform=macos&lights=1&computer=macos${rec ? "&rec=1" : ""}`);
+        await page.goto(`${base}scripts/screens/index.html?screen=library&theme=light&uiflags=${FLAGS},${LAUNCH_FLAGS}${urdu}&platform=macos&lights=1&computer=macos${rec ? "&rec=1" : ""}`);
         const rail = page.locator('nav[data-nav="main"]');
         await rail.waitFor();
         await page.waitForTimeout(1000);

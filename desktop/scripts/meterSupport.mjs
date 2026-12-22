@@ -9,7 +9,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "meter-support");
@@ -76,7 +76,7 @@ try {
         const w = WORDS[lang];
         const page = await browser.newPage({ viewport: { width: 1024, height: 800 }, reducedMotion: "reduce" });
         page.setDefaultTimeout(120_000);
-        const urdu = lang === "ur" ? `&uiflags=${FLAGS},v21_urdu&applang=ur` : `&uiflags=${FLAGS}`;
+        const urdu = lang === "ur" ? `&uiflags=${FLAGS},${LAUNCH_FLAGS},v21_urdu&applang=ur` : `&uiflags=${FLAGS},${LAUNCH_FLAGS}`;
         await page.goto(`${base}scripts/screens/index.html?screen=settings&plan=${plan}&meter=1${query}&platform=macos&lights=1&theme=${theme}${urdu}`);
         await page.locator('[data-v2="settings"], [data-v2="settings-group"]').first().waitFor();
         if (lang === "ur") await page.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 30_000 }).catch(() => undefined);

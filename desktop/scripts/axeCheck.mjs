@@ -10,7 +10,7 @@ import { chromium } from "playwright";
 import { writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS as V2_FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS as V2_FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1];
@@ -66,7 +66,7 @@ try {
       page.setDefaultTimeout(120_000);
       if (win.zoom !== 100) await page.addInitScript((kept) => { try { localStorage.setItem("echoledger-zoom", String(kept)); } catch { /* none */ } }, win.zoom);
       const where = name.endsWith("-win") ? "&platform=windows" : "&platform=macos&lights=1";
-      await page.goto(`${base}scripts/screens/index.html?screen=${screen}&theme=${theme}&uiflags=${V2_FLAGS}${win.zoom !== 100 ? ",v21_zoom" : ""}${where}${win.zoom !== 100 ? `&zoom=${win.zoom}` : ""}${lang === "ur" ? "&lang=ur" : ""}`);
+      await page.goto(`${base}scripts/screens/index.html?screen=${screen}&theme=${theme}&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}${win.zoom !== 100 ? ",v21_zoom" : ""}${where}${win.zoom !== 100 ? `&zoom=${win.zoom}` : ""}${lang === "ur" ? "&lang=ur" : ""}`);
       await rail(page).waitFor();
       await page.waitForTimeout(1200);
       const label = `${name} ${win.width}${win.zoom !== 100 ? `@${win.zoom}%` : ""}${win.flyout ? " flyout" : ""} ${lang} ${theme}`;
@@ -101,7 +101,7 @@ try {
     // The rail by keyboard: one Tab stop, ↓ moves.
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
     page.setDefaultTimeout(120_000);
-    await page.goto(`${base}scripts/screens/index.html?screen=library&uiflags=${V2_FLAGS}&platform=macos&lights=1`);
+    await page.goto(`${base}scripts/screens/index.html?screen=library&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}&platform=macos&lights=1`);
     await rail(page).waitFor();
     await page.waitForTimeout(1200);
     const stops = await page.evaluate(() => [...document.querySelectorAll(".el-rail button")].filter((b) => b.tabIndex >= 0).map((b) => b.getAttribute("aria-label") ?? b.textContent.trim()));
