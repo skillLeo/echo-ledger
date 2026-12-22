@@ -9,8 +9,7 @@
 
     $accept = '.pdf,.docx,.txt,.md,.markdown,.png,.jpg,.jpeg,.webp,application/pdf,text/plain,text/markdown,image/png,image/jpeg,image/webp,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
     $full = $files >= $limits['files'];
-    $kindIcon = ['file' => 'heroicon-s-document-text', 'voice' => 'heroicon-s-microphone', 'saved_cv' => 'heroicon-s-identification', 'project' => 'heroicon-s-folder'];
-    $kindTile = ['file' => 'el-tile-indigo', 'voice' => 'el-tile-teal', 'saved_cv' => 'el-tile-violet', 'project' => 'el-tile-amber'];
+    $kindIcon = ['file' => 'heroicon-o-document-text', 'voice' => 'heroicon-o-microphone', 'saved_cv' => 'heroicon-o-identification', 'project' => 'heroicon-o-folder'];
     $clock = fn (int $ms): string => sprintf('%d:%02d', intdiv(intdiv($ms, 1000), 60), intdiv($ms, 1000) % 60);
     $meta = function (\App\Models\AssistPrepItem $item) use ($clock): string {
         $parts = [];
@@ -41,7 +40,7 @@
     $r = $result ?? [];
     $list = fn (string $key): array => array_values(array_filter((array) ($r[$key] ?? []), fn ($v) => is_string($v) && trim($v) !== ''));
 @endphp
-<x-filament-panels::page>
+<x-filament-panels::page class="el-prep-page">
     <div class="el-prep" @if ($state === 'building' || $reading) wire:poll.2s @endif>
         <p class="el-muted el-prep-lead">{{ __('Tell the assistant what you know, in any language. Type, paste or attach, then press Get ready.') }}</p>
 
@@ -57,8 +56,8 @@
                         @foreach ($box['items'] as $item)
                             <li class="el-prep-bubble" wire:key="item-{{ $item->id }}" data-kind="{{ $item->kind }}">
                                 @if ($item->kind !== 'text')
-                                    <span class="el-tile el-prep-tile {{ $kindTile[$item->kind] ?? 'el-tile-slate' }}" aria-hidden="true">
-                                        @svg(str_starts_with((string) $item->mime, 'image/') ? 'heroicon-s-photo' : ($kindIcon[$item->kind] ?? 'heroicon-s-document-text'))
+                                    <span class="el-prep-kind" aria-hidden="true">
+                                        @svg(str_starts_with((string) $item->mime, 'image/') ? 'heroicon-o-photo' : ($kindIcon[$item->kind] ?? 'heroicon-o-document-text'))
                                     </span>
                                 @endif
                                 <div class="el-prep-bubble-main">
@@ -127,7 +126,7 @@
                                 </label>
                                 <span class="el-caption" wire:loading wire:target="uploads.{{ $section }}" role="status">{{ __('Uploading…') }}</span>
                             @endif
-                            <button type="submit" class="el-pill el-pill-primary el-pill-sm el-prep-add" wire:loading.attr="disabled" wire:target="send">{{ __('Add') }}</button>
+                            <button type="submit" class="el-pill el-pill-sm el-prep-add" wire:loading.attr="disabled" wire:target="send">{{ __('Add') }}</button>
                         </div>
                     </form>
                 @elseif ($box['items']->isEmpty())
@@ -146,15 +145,16 @@
                         <span class="el-caption">{{ __('How you introduce yourself in the call.') }}</span>
                     </label>
                     @if (count($tiers) > 1)
-                        <label class="el-prep-label">
-                            <span>{{ __('Go deeper and Get ready use') }}</span>
-                            <select class="el-field-input" wire:model="tier">
-                                @foreach ($tiers as $key => $label)
-                                    <option value="{{ $key }}">{{ $label }}</option>
-                                @endforeach
-                            </select>
-                            <span class="el-caption">{{ isset($tiers['best']) ? __('Best is the most careful, and uses more of this month’s preparing.') : __('Standard is more careful than Light.') }}</span>
-                        </label>
+                        {{-- Quality (the desktop's words): each tier with its one line. --}}
+                        <fieldset class="el-prep-quality">
+                            <legend>{{ __('Quality') }}</legend>
+                            @foreach ($tiers as $key => $label)
+                                <label class="el-prep-quality-option">
+                                    <input type="radio" name="prep-quality" value="{{ $key }}" wire:model.live="tier">
+                                    <span><span class="el-prep-quality-name">{{ $label }}</span><span class="el-caption">{{ __(\App\Filament\Pages\LiveAssist\AssistPrepPage::TIER_LINES[$key]) }}</span></span>
+                                </label>
+                            @endforeach
+                        </fieldset>
                     @endif
                 </div>
                 <div class="el-prep-go">
@@ -312,6 +312,8 @@
 
     <style>
         .el-prep { display: flex; flex-direction: column; gap: var(--space-4); max-width: 760px; }
+        /* The title, its crumbs and Details · Delete end where the column ends, in both directions. */
+        .el-prep-page .fi-header { max-width: 760px; }
         .el-prep-lead { margin: 0; font-size: 15px; }
         .el-prep-box { display: flex; flex-direction: column; gap: var(--space-3); transition: border-color var(--motion-fast, .15s); }
         .el-prep-box[data-over] { border-color: var(--accent); }
@@ -320,7 +322,9 @@
             background-color: var(--accent-soft); }
         .el-prep-bubble-main { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; padding-block: 4px; }
         .el-prep-bubble-tools { display: flex; flex: none; gap: 2px; }
-        .el-prep-tile { width: 40px; height: 40px; }
+        /* A file's or voice note's kind: a plain icon at the line's start, no coloured tile. */
+        .el-prep-kind { display: inline-flex; flex: none; padding-block: 5px; color: var(--text-muted); }
+        .el-prep-kind > svg { width: 20px; height: 20px; }
         .el-prep-text { margin: 0; font-size: 15px; line-height: 22px; white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden; }
         .el-prep-name { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
         .el-prep-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; }
@@ -344,7 +348,15 @@
         .el-prep-part { display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--border); }
         .el-prep-part > .el-section-header { margin: 0; }
         .el-prep-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--space-4); }
-        .el-prep-quote { margin: 0; padding: var(--space-2) var(--space-3); border-inline-start: 3px solid var(--accent); background-color: var(--surface-2); border-radius: var(--radius-sm); font-size: 15px; line-height: 23px; }
+        .el-prep-quote { margin: 0; padding: var(--space-2) var(--space-3); background-color: var(--surface-2); border-radius: var(--radius-sm); font-size: 15px; line-height: 23px; }
+        .el-prep-quality { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; border: 0; min-width: 0; }
+        .el-prep-quality > legend { padding: 0; margin-bottom: var(--space-1); font-size: 14px; font-weight: 600; }
+        .el-prep-quality-option { display: flex; align-items: flex-start; gap: var(--space-2); font-size: 14px; cursor: pointer; }
+        .el-prep-quality-option > input { margin-top: 3px; accent-color: var(--accent); }
+        .el-prep-quality-option > span { display: flex; flex-direction: column; }
+        .el-prep-quality-name { font-weight: 600; }
+        /* An empty box follows the page's direction, so a placeholder mixing Urdu and English reads in order; typed words follow their own (dir="auto"). */
+        [dir="rtl"] .el-prep textarea:placeholder-shown, [dir="rtl"] .el-prep input:placeholder-shown { direction: rtl; unicode-bidi: isolate; }
         .el-prep-list { margin: 0; padding-inline-start: 1.25rem; list-style: disc; display: flex; flex-direction: column; gap: 4px; }
         .el-prep-qa { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-3); }
         .el-prep-q { margin: 0; font-weight: 600; }

@@ -17,8 +17,16 @@ use App\Support\AssistName;
  */
 final class AssistRecords
 {
-    public const MEETING_TYPES = ['interview' => 'Interview', 'boss' => 'Boss', 'existing_client' => 'Existing client', 'new_client' => 'New client', 'general' => 'General'];
+    /**
+     * A meeting type as people read it (the names the apps use, D4): an interview is a job interview, and a client's and
+     * a boss's meeting are one kind.
+     */
+    public const MEETING_TYPES = ['interview' => 'Job interview', 'boss' => 'Client or boss meeting', 'existing_client' => 'Client or boss meeting', 'new_client' => 'Prospective client', 'general' => 'Other meeting'];
 
+    /** Each type on its own, where one is chosen (a prep's Details, Call Assistant settings): the client or boss meeting's two as the apps' "with". */
+    public const MEETING_CHOICES = ['interview' => 'Job interview', 'existing_client' => 'Client meeting', 'boss' => 'Boss or team meeting', 'new_client' => 'Prospective client', 'general' => 'Other meeting'];
+
+    /** The modes a prep may keep (the apps set one from its Quality); never shown since the old speed modes went. */
     public const MODES = ['fast' => 'Fast', 'balanced' => 'Balanced', 'deep' => 'Deep', 'max' => 'Max'];
 
     public const HINT_LEVELS = ['keywords' => 'Keywords', 'outline' => 'Outline', 'full' => 'Full answer', 'natural' => 'Humanize answers'];
@@ -68,7 +76,7 @@ final class AssistRecords
         $kind = ($report['practice'] ?? false) ? 'Practice' : AssistName::key('Call Assistant', $user);
         $title = trim((string) ($report['title'] ?? ''));
         $out = ['# '.($title !== '' ? $one($title) : $kind.' report'), ''];
-        $out[] = self::md(sprintf('%s · %s · %s · %s', $kind, self::MEETING_TYPES[$report['meeting_type'] ?? 'general'] ?? 'General', $when, self::duration((int) ($report['seconds'] ?? 0))));
+        $out[] = self::md(sprintf('%s · %s · %s · %s', $kind, self::MEETING_TYPES[$report['meeting_type'] ?? 'general'] ?? 'Other meeting', $when, self::duration((int) ($report['seconds'] ?? 0), 'en')));
         $out[] = '';
         if (is_string($report['summary'] ?? null) && trim($report['summary']) !== '') {
             $out = [...$out, '## Summary', '', self::paragraphs($report['summary']), ''];
@@ -85,7 +93,7 @@ final class AssistRecords
             $out = [...$out, '## Practice again', '', ...array_map(fn (mixed $q): string => '- '.$one(is_array($q) ? ($q['question'] ?? '') : ''), (array) $report['practice_again']), ''];
         }
         if (is_array($report['prep_coverage'] ?? null)) {
-            $out = [...$out, '## From my prep', '', sprintf('%d of %d questions came up.', (int) ($report['prep_coverage']['came_up'] ?? 0), (int) ($report['prep_coverage']['total'] ?? 0)),
+            $out = [...$out, '## From my prep', '', sprintf((int) ($report['prep_coverage']['total'] ?? 0) === 1 ? '%d of %d question came up.' : '%d of %d questions came up.', (int) ($report['prep_coverage']['came_up'] ?? 0), (int) ($report['prep_coverage']['total'] ?? 0)),
                 ...array_map(fn (mixed $q): string => '- '.$one($q), (array) ($report['prep_coverage']['questions'] ?? [])), ''];
         }
         if (($report['qa'] ?? []) !== []) {
@@ -101,6 +109,8 @@ final class AssistRecords
             ['promises', 'Promises I made', $one],
             ['action_items', 'Action items', $one],
         ];
+        // A promise that Action items already lists is written there only.
+        $report['promises'] = self::newPromises((array) ($report['promises'] ?? []), (array) ($report['action_items'] ?? []));
         foreach ($lists as [$key, $heading, $format]) {
             if (($report[$key] ?? []) !== []) {
                 $out = [...$out, '## '.$heading, '', ...array_map(fn (mixed $item): string => '- '.$format($item), (array) $report[$key]), ''];
@@ -150,8 +160,42 @@ final class AssistRecords
         return implode("\n\n", array_map(fn (string $l): string => self::md((string) preg_replace('/\s+/u', ' ', $l)), $lines));
     }
 
-    public static function duration(int $seconds): string
+    /**
+     * A call's length in the console's language, a part that is 0 left out and none padded: 25 min, 25 min 7 s, 45 s,
+     * 1 h 5 min, 2 h (25 منٹ 7 سیکنڈ in Urdu, with 1 گھنٹہ and 2 گھنٹے). The Markdown download asks for English.
+     */
+    public static function duration(int $seconds, ?string $locale = null): string
     {
-        return $seconds >= 3600 ? sprintf('%d h %02d min', intdiv($seconds, 3600), intdiv($seconds % 3600, 60)) : sprintf('%d min %02d s', intdiv($seconds, 60), $seconds % 60);
+        $seconds = max(0, $seconds);
+        if ($seconds >= 3600) {
+            [$hours, $minutes] = [intdiv($seconds, 3600), intdiv($seconds % 3600, 60)];
+
+            // One "h" in English; Urdu says گھنٹہ for 1 and گھنٹے for more (its two forms in ur.json).
+            return $minutes === 0 ? trans_choice(':hours h', $hours, ['hours' => $hours], $locale)
+                : trans_choice(':hours h :minutes min', $hours, ['hours' => $hours, 'minutes' => $minutes], $locale);
+        }
+        [$minutes, $rest] = [intdiv($seconds, 60), $seconds % 60];
+
+        return match (true) {
+            $minutes === 0 => __(':seconds s', ['seconds' => $rest], $locale),
+            $rest === 0 => __(':minutes min', ['minutes' => $minutes], $locale),
+            default => __(':minutes min :seconds s', ['minutes' => $minutes, 'seconds' => $rest], $locale),
+        };
+    }
+
+    /**
+     * The promises Action items doesn't already say: the report's AI writes both lists, and a promise ("Send the code
+     * sample by Friday") is often an action item word for word. Compared without case, spaces or a closing full stop.
+     *
+     * @param  array<int, mixed>  $promises
+     * @param  array<int, mixed>  $actions
+     * @return list<mixed>
+     */
+    public static function newPromises(array $promises, array $actions): array
+    {
+        $key = fn (mixed $line): string => is_string($line) ? mb_strtolower((string) preg_replace(['/\s+/u', '/[\s.。۔]+$/u'], [' ', ''], trim($line))) : '';
+        $said = array_flip(array_filter(array_map($key, $actions)));
+
+        return array_values(array_filter($promises, fn (mixed $p): bool => ! is_string($p) || ! isset($said[$key($p)])));
     }
 }

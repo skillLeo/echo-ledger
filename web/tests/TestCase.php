@@ -2,10 +2,12 @@
 
 namespace Tests;
 
+use App\Services\InterfaceFlags;
 use Filament\Facades\Filament;
 use Filament\Navigation\NavigationManager;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -20,6 +22,16 @@ abstract class TestCase extends BaseTestCase
         // A test that runs as production goes through TrustHosts, which sets this on Symfony's Request for the whole
         // process: the next test in the same worker must not inherit it.
         Request::setTrustedHosts([]);
+        // A flags-on run (TEST_FLAGS_ON=ca_ for every Call Assistant flag): each test starts with every interface flag
+        // whose name begins so on for everyone, as when the owner turns them all on; a test may still set one itself.
+        $prefix = (string) getenv('TEST_FLAGS_ON');
+        if ($prefix !== '' && Schema::hasTable('interface_flags')) {
+            foreach (InterfaceFlags::names() as $flag) {
+                if (str_starts_with($flag, $prefix)) {
+                    app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
+                }
+            }
+        }
     }
 
     /**

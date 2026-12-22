@@ -558,6 +558,19 @@ final class UpgradeFlow
     }
 
     /**
+     * A free plan's line where a price would be, from the plan's own row (Admin › Plans): its transcription minutes when
+     * EchoLedger makes its transcripts ("120 transcription minutes a month, free."), else the person's own Groq key.
+     */
+    public static function freeLine(Plan $plan): string
+    {
+        $minutes = $plan->limit('monthly_minutes');
+
+        return $plan->allows('platform_transcription') && $minutes !== null && (int) $minutes > 0
+            ? __(':minutes transcription minutes a month, free.', ['minutes' => number_format((int) $minutes)])
+            : __('Transcripts use your own free Groq key.');
+    }
+
+    /**
      * Since PR-H06: the plan's price for [$user] with the student offer ("Rs 2,099 a month"), or null when they don't
      * have it for this plan.
      */

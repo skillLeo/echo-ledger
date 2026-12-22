@@ -26,6 +26,8 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 */
 
 beforeEach(function () {
+    // Free as it was before the launch's values (its own Groq key), whose Transcription key page these tests read.
+    freeOnOwnKey();
     Plan::query()->where('key', 'business')->update(['name' => 'Ultra']);
     Filament::setCurrentPanel('app');
 });

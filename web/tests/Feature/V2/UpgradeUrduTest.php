@@ -40,6 +40,8 @@ require_once __DIR__.'/Support/golden.php';
 require_once __DIR__.'/../Workspaces/Support/receipt_helpers.php';
 
 beforeEach(function () {
+    // The saved pages hold Free as it was before the launch's values (its own Groq key).
+    freeOnOwnKey();
     [$this->owner, $this->pages] = webParityWorld();
     Mail::fake();
 });
@@ -184,7 +186,7 @@ it('words the Upgrade page in Urdu, with the plan names and prices kept whole, a
         // A price in a sentence, and a plan name in a sentence.
         '<span class="el-plan-card-price" style="margin-top:2px">'.upgradeUrduIsolated('Rs 2,999').' ماہانہ</span>',
         upgradeUrduIsolated('Personal').' میں سب کچھ، اور یہ بھی:',
-        '<span>ہر مہینے '.upgradeUrduIsolated('600').' ٹرانسکرپشن منٹ</span>', '<span>زیادہ سے زیادہ '.upgradeUrduIsolated('10').' افراد کی ٹیم</span>',
+        '<span>ہر مہینے '.upgradeUrduIsolated('600').' ٹرانسکرپشن منٹ</span>', '<span>زیادہ سے زیادہ '.upgradeUrduIsolated('5').' افراد کی ٹیم</span>',
         '<span>مشکل آڈیو کے لیے زیادہ درست ٹرانسکرپشن</span>', '<span>گیمز اور ویڈیوز کے لیے Live Translate</span>',
         '<span class="el-set-title">پرومو کوڈ</span>', '<span class="el-set-value">شامل کریں</span>',
         '<label for="el-note">ہماری ٹیم کے لیے نوٹ (اختیاری)</label>', 'placeholder="مثلاً، میری کمپنی کے نام پر انوائس"',
@@ -193,7 +195,7 @@ it('words the Upgrade page in Urdu, with the plan names and prices kept whole, a
     ], [
         '<h1 class="el-set-h1">Upgrade</h1>', 'Plan & billing</a>', 'aria-label="Plan"', 'Upgrading Personal', "You're on Personal.",
         '<span class="el-plan-card-price" style="margin-top:2px">Rs 2,999 a month</span>', 'Everything in Personal, plus:',
-        '<span>600 transcription minutes a month</span>', '<span>A team of up to 10 people</span>',
+        '<span>600 transcription minutes a month</span>', '<span>A team of up to 5 people</span>',
         '<span>More accurate transcription for difficult audio</span>', '<span class="el-set-title">Promo code</span>',
         '<label for="el-note">Note for our team (optional)</label>', "For example, an invoice in my company's name",
         '<span class="el-copy-label">To pay</span>', 'Request Pro', "You'll see our bank details on the next screen.",

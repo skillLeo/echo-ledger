@@ -86,7 +86,7 @@ describe('who sees it', function () {
     it('is in the sidebar and opens for a person the flag is on for, as Live Assist while ca_names is off for them', function () {
         consoleAs(assistPerson('pro'));
 
-        $html = (string) $this->get(AssistSessions::getUrl())->assertOk()->assertSee('Practice: 5 h 0 min left')->assertSee('Live Assist: 5 h 0 min left')->getContent();
+        $html = (string) $this->get(AssistSessions::getUrl())->assertOk()->assertSee('Practice: 5 h left')->assertSee('Live Assist: 5 h left')->getContent();
         expect($html)->toContain('Live Assist sessions')->toContain(AssistPreps::getUrl())->not->toContain('Call Assistant');
         $this->get(AssistPreps::getUrl())->assertOk()->assertSee('No preps yet')->assertSee('Live Assist preps')->assertDontSee('Call Assistant');
     });
@@ -122,7 +122,7 @@ describe('who sees it', function () {
         // Someone else on the same server, not on the list, keeps the old name.
         consoleAs($other);
         $html = html_entity_decode((string) $this->get(AssistSessions::getUrl())->assertOk()->getContent(), ENT_QUOTES);
-        expect($html)->toContain('Live Assist sessions')->toContain('Live Assist: 5 h 0 min left')->not->toContain('Call Assistant');
+        expect($html)->toContain('Live Assist sessions')->toContain('Live Assist: 5 h left')->not->toContain('Call Assistant');
     });
 
     it('says Free\'s 15 live minutes beside Practice\'s 30, and a plan without live modes that calls are not in it', function () {
@@ -167,10 +167,11 @@ describe('preps', function () {
         // Someone else's project, sent anyway: refused, nothing changes.
         Livewire::test(AssistPreps::class)->callAction(TestAction::make('edit')->table($prep), ['client_id' => $theirs->id])->assertHasActionErrors(['client_id']);
         expect($prep->fresh()->client_id)->toBe($project->id);
-        // Without a time it is a draft again; a field left empty is cleared.
+        // Without a time it is a draft again; a field left empty is cleared. The mode is the prep page's Quality: an edit
+        // here keeps it, whatever the hidden field says.
         Livewire::test(AssistPreps::class)->callAction(TestAction::make('edit')->table($prep), ['client_id' => null, 'file_ids' => [], 'title' => '',
             'mode' => 'fast', 'hint_level' => 'keywords', 'scheduled_at' => null])->assertHasNoActionErrors();
-        expect($prep->fresh())->toMatchArray(['client_id' => null, 'status' => 'draft', 'mode' => 'fast'])->and($prep->fresh()->title)->toBeNull()
+        expect($prep->fresh())->toMatchArray(['client_id' => null, 'status' => 'draft', 'mode' => 'balanced'])->and($prep->fresh()->title)->toBeNull()
             ->and($prep->fresh()->documents)->toHaveCount(0)->and($prep->fresh()->goals)->toBe('Get the offer');
 
         $prep->refresh()->forceFill(['status' => 'scheduled', 'scheduled_at' => now()->addDay()])->save();
@@ -316,14 +317,23 @@ describe('Get ready in the console (V23-30)', function () {
             // Kept encrypted, as the apps' bubbles are.
             ->and((string) DB::table('assist_prep_items')->where('section', 'job')->value('text'))->not->toContain('Mehran');
 
-        // The plan's tiers only (Pro: Light and Standard); the name is kept with the prep.
-        $page->assertSee('Go deeper and Get ready use')->assertSeeHtml('<option value="standard"')->assertDontSeeHtml('<option value="best"')
-            ->set('myName', 'Ayesha')->set('tier', 'standard')->call('getReady')
+        // Quality, the plan's tiers only (Pro: Light and Standard), each with the desktop's line; choosing one sets the
+        // prep's mode as the desktop does. The name is kept with the prep.
+        $page->assertSee('Quality')->assertSee('Fastest. Good for most calls.')->assertSee('Smarter on “why” and “how” questions.')
+            ->assertSeeHtml('name="prep-quality" value="standard"')->assertDontSeeHtml('name="prep-quality" value="best"')->assertDontSee('Go deeper and Get ready use')
+            ->set('tier', 'light');
+        expect($prep->fresh()->mode)->toBe('fast');
+        $page->set('myName', 'Ayesha')->set('tier', 'standard')->call('getReady')
             ->assertSee('Here’s what I understood')->assertSee("I'm Ayesha. I've sold textiles to about 40 shops for two years.")
             ->assertSee('Tell me about yourself.')->assertSee('A few quick questions')->assertSee('What is your notice period?')
             ->assertSee('Get ready again');
-        expect($prep->fresh())->toMatchArray(['prep_status' => 'ready', 'prep_tier' => 'standard', 'my_name' => 'Ayesha'])
+        expect($prep->fresh())->toMatchArray(['prep_status' => 'ready', 'prep_tier' => 'standard', 'my_name' => 'Ayesha', 'mode' => 'balanced'])
             ->and(collect($ai->calls)->where('call', 'build')->first()['model'])->toBe('claude-sonnet-5-5');
+        // Quality set after Get ready ran on Standard is kept: the page opens again on it, as the desktop does.
+        $page->set('tier', 'light');
+        Livewire::test(AssistPrepPage::class, ['prep' => $prep->id])->assertSet('tier', 'light');
+        $page->set('tier', 'standard');
+        Livewire::test(AssistPrepPage::class, ['prep' => $prep->id])->assertSet('tier', 'standard');
 
         // The apps read the same prep: its bubbles and its preparation.
         $api = $this->api(Fx::token($device));
@@ -364,7 +374,7 @@ describe('Get ready in the console (V23-30)', function () {
 
         $page = Livewire::test(AssistPrepPage::class, ['prep' => $prep->id])
             ->assertSee('What did they ask for?')->assertSee('What have you done, and what’s left?')
-            ->assertDontSee('Go deeper and Get ready use');
+            ->assertDontSeeHtml('name="prep-quality"');
         foreach (['a', 'b', 'c'] as $name) {
             $page->set('uploads.client_asked', UploadedFile::fake()->createWithContent("{$name}.txt", "Brief {$name}: login and payments."));
         }

@@ -1,4 +1,9 @@
-# Live Assist contract — revision 1.10.6 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22; 1.10.6 2026-12-22)
+# Live Assist contract — revision 1.10.7 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22; 1.10.6 2026-12-22; 1.10.7 2026-12-22)
+
+1.10.7 (CA-A10 in Admin › Plans; built on 1.10.6): each plan's **Standard model** and **Best model** are switches in
+Admin › Plans (default: the plan's live modes, as before), and the token's `tiers` and its Go deeper `models` follow
+them; the live modes (`modes`, `plan`) don't. The Light line is a setting too (Admin › Plans › Light line, 50 to 100%;
+default `assist.light_from`, 0.9), and so `budget.light_at_cents`. No message changes.
 
 1.10.6 (names only where they can be taken back; built on 1.10.5): a running Call Assistant session's prep names and
 terms go only into captions tokens on AssemblyAI (`POST /api/stt/token` for the recording beside it), whose open stream
@@ -298,7 +303,8 @@ lost to our own failures (`POST /api/internal/assist/uncharged`, at most 30 minu
 ### Tiers and counts per person (since 1.9.0-v, V23-15)
 
 Go deeper answers on a tier the plan gives: Light (the fast model) on every plan, Standard (Sonnet) with `balanced`,
-Best (Opus) with `deep`. The super admin has every tier and no counts (their usage is still recorded). The counts are a
+Best (Opus) with `deep`, unless Admin › Plans switches Standard or Best on or off for the plan (since 1.10.7; its live
+modes stay). The super admin has every tier and no counts (their usage is still recorded). The counts are a
 month's, per person (two people on one Business team each have their own), editable in Admin › Plans (empty: the
 default), and the 7-day Pro trial has its own (Admin › Plans › Trial) in place of Pro's while it runs, counted from
 its start. After it, the plan's month counts from the later of the 1st and the trial's end (or, for a plan bought
@@ -679,8 +685,8 @@ Since CA-A10 `screen_looks_left`; since 1.9.0-v the plan claims (services/assist
 Go deeper units left, a number such as 28.5) and `grace_left_secs` (the month's grace left after the live minutes; 0
 once used, and always 0 in Practice: then the relay answers no more past the minutes and captions go on). The super
 admin's token has every tier and feature, a large `screen_looks_left`, and no `deeper_left` or `grace_left_secs`.
-Since 1.10.1 `budget.light_at_cents`: the month's Light line in US cents left (config/assist.php `light_from`, 0.9, of
-the live budget spent), at or below which the relay runs the deep jobs on Light and sends `budget_light`; HTTP mode
+Since 1.10.1 `budget.light_at_cents`: the month's Light line in US cents left (Admin › Plans › Light line since
+1.10.7, else config/assist.php `light_from`, 0.9, of the live budget spent), at or below which the relay runs the deep jobs on Light and sends `budget_light`; HTTP mode
 switches at the same point (1.10.0). None in Practice, on a plan with no tier above Light (Free), or for the super admin.
 Since 1.10.4 `role`: `"companion"` for the phone's view of a running session (below); absent for the session's own
 token; any other value is refused. A companion token carries the session's `sid`, `sub` and `ws`; the relay reads

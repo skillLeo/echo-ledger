@@ -336,7 +336,7 @@ class SuggestionEngine
      * than asked (`upgrade_hint` `tier_locked`); null when nothing starts: a plan with no Go deeper (Free: `tier_locked`
      * Standard), or the session's heavier Go deepers used up (`deeper_used_up`).
      *
-     * Me's choice within the plan's tiers and the models the session's modes allow; a mode the budget stepped down
+     * Me's choice within the plan's tiers (and in Practice the models its modes allow); a mode the budget stepped down
      * lowers it quietly, and past the month's Light line (CA-A10, ModeChoice::lightZone) it is Light, quietly, and
      * counts nothing. The month's units are taken with the reservation (reserve(), under the person's lock).
      */
@@ -358,7 +358,9 @@ class SuggestionEngine
         }
         $asked = $this->context->get($session)['settings']['deeper'] ?? null;
         $choice = in_array($asked, AssistRoutes::TIERS, true) ? $asked : 'standard';
-        $allowed = AssistRoutes::tiers($this->plans->modes($session->workspace_id, $session->practice, $session->user_id));
+        // A live session's tiers are the plan's switches alone (Admin › Plans may switch them apart from its modes), as
+        // the relay token's models; Practice keeps to the tiers its own modes give.
+        $allowed = $session->practice ? AssistRoutes::tiers($this->plans->modes($session->workspace_id, true, $session->user_id)) : $plan;
         $has = fn (string $tier): bool => $tier === 'light'
             || (in_array($tier, $plan, true) && in_array($tier, $allowed, true) && $this->enabled(AssistRoutes::model('deeper', $tier)));
         if ($choice === 'best' && $has('best')) {
@@ -381,7 +383,7 @@ class SuggestionEngine
         }
         if ($tier !== 'light' && ! $this->plans->hasNoLimit($session->user_id)) {
             $claim = AssistPlans::config((string) ($session->plan ?? $this->plans->for($session->workspace_id)['key']))['claim'];
-            if ($this->state->deepers($session) >= (int) config("assist.deeper.per_session.{$claim}", PHP_INT_MAX)) {
+            if ($this->state->deepers($session) >= self::deeperPerSession($claim, $plan)) {
                 $stream->send('upgrade_hint', ['code' => 'deeper_used_up', 'tier' => $tier]);
 
                 return null;
@@ -389,6 +391,25 @@ class SuggestionEngine
         }
 
         return $tier;
+    }
+
+    /**
+     * A session's heavier Go deepers (`assist.deeper.per_session`): the plan's claim's, or the tier its switches give
+     * when that is more (Standard Pro's, Best Ultra's). So a Free plan with Standard switched on has Go deeper in a
+     * session, as many as its month's units leave (reserve()), not none.
+     *
+     * @param  list<string>  $tiers  the plan's tiers (AssistPlans::tiers)
+     */
+    private static function deeperPerSession(string $claim, array $tiers): int
+    {
+        $cap = fn (string $of): int => (int) config("assist.deeper.per_session.{$of}", PHP_INT_MAX);
+        $byTier = match (true) {
+            in_array('best', $tiers, true) => 'ultra',
+            in_array('standard', $tiers, true) => 'pro',
+            default => 'free',
+        };
+
+        return max($cap($claim), $cap($byTier));
     }
 
     /** A Go deeper tier's units (config assist.tier_units: Standard 1, Best 2.5); Light counts none. */
