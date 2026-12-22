@@ -148,6 +148,7 @@ fn token(signer: &TokenSigner, session: &str) -> String {
         iat: now,
         exp: now + 900,
         jti: Some(format!("load-{session}-{now}")),
+        role: None,
     })
 }
 

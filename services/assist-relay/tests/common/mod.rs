@@ -57,7 +57,14 @@ pub fn claims(session: &str) -> Claims {
         iat: now,
         exp: now + 600,
         jti: Some(format!("jti-{session}-{now}")),
+        role: None,
     }
+}
+
+/// A companion token for `session` (V23-33): the same person's phone following it, read-only.
+pub fn companion_claims(session: &str) -> Claims {
+    let base = claims(session);
+    Claims { role: Some(assist_relay::auth::ROLE_COMPANION.into()), jti: Some(format!("phone-{session}-{}", base.iat)), ..base }
 }
 
 pub fn sign(claims: &Claims) -> String {
@@ -125,6 +132,14 @@ impl Harness {
         let (inbound, in_rx) = mpsc::channel(256);
         self.state.registry.connect(claims, out_tx, in_rx).expect("connect");
         Driver { out, inbound, seq: 0 }
+    }
+
+    /// A connection the registry may refuse (a phone's companion token, for one).
+    pub fn try_connect(&self, claims: Claims) -> Result<Driver, assist_relay::auth::AuthError> {
+        let (out_tx, out) = mpsc::channel(4096);
+        let (inbound, in_rx) = mpsc::channel(256);
+        self.state.registry.connect(claims, out_tx, in_rx)?;
+        Ok(Driver { out, inbound, seq: 0 })
     }
 
     pub fn mock(&self, kind: ProviderKind) -> &Arc<MockProvider> {
