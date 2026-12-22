@@ -4,7 +4,7 @@ import { useLayoutEffect, useState } from "react";
 import { ALL_OFF, CA_FLAG_NAMES, DESIGN_KEY, DESKTOP_V2_FLAGS, READ_RETRY_MS, UI_FLAG_NAMES, anyV2, applyDesign, chooseDesign, designOffer, parseUiState, readDesign, readUiState, setClassic, useUiFlags } from "./flags";
 import { caFlagsOnForTests, caFlagsSwitchOn, keepCaFlagsForTests } from "./caFlagsSwitch";
 import { keepsFlagsAsSet } from "../test/caFlags";
-import { CA_FLAGS } from "./gallery/cases.mjs";
+import { CA_FLAGS, FLAGS, LAUNCH_FLAGS } from "./gallery/cases.mjs";
 import { callsOf, emitEvent, fail, flushAsync, listen, listenerCount, resetTauriMock, respond, respondWith } from "../test/tauri";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../test/tauri")).coreModule);
@@ -26,6 +26,10 @@ describe("every Call Assistant flag on in tests (npm run test:ca-flags-on)", () 
     expect(CA_FLAG_NAMES).toEqual(["ca_screen_help", "ca_project_folder", "ca_mic_prompt_v2", "ca_privacy_v2", "ca_card_v2", "ca_names", "ca_prep_v2", "ca_tiers"]);
     // The picture scripts' CA_FLAGS_ON=1 asks for the same ones (scripts/cardV2.mjs, assistantHub.mjs, screenHelpShots.mjs).
     expect(CA_FLAGS.split(",")).toEqual([...CA_FLAG_NAMES]);
+    // Every picture shows the launch's flags (the launch decision): card v2, the Assistant page, the names, the tiers.
+    expect(LAUNCH_FLAGS.split(",")).toEqual(["ca_card_v2", "ca_prep_v2", "ca_names", "ca_tiers"]);
+    expect(FLAGS.split(",")).toEqual(expect.arrayContaining(LAUNCH_FLAGS.split(",")));
+    for (const flag of FLAGS.split(",")) expect(UI_FLAG_NAMES, flag).toContain(flag);
     const was = caFlagsSwitchOn();
     try {
       respond("ui_flags", { ui_flags: { "ui_v2.library": true, ca_names: false, ca_tiers: true }, ui_classic: false });

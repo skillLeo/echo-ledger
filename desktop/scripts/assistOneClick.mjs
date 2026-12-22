@@ -1,8 +1,8 @@
-// Live Assist in one click during a call: the Live Assist button on a call's pill (closed; the pointer resting on it,
+// The Call Assistant in one click during a call: its button on a call's pill (closed; the pointer resting on it,
 // which opens nothing; the controls opened from the face, in its place; a click that started nothing, its line under
-// the pill) and in the captions' header, in English and Urdu windows, light and dark; and the card the
-// moment Live Assist turns on, before the relay is ready and with nothing heard (Listening…, Connecting, Help me now),
-// light and dark.
+// the pill) and in the captions' header, in English and Urdu windows, light and dark; and the card the moment it turns
+// on, before the relay is ready and with nothing heard (Listening…, Connecting, Help me now), light and dark. With the
+// launch's flags (cases.mjs FLAGS): the new name, its headset and card v2.
 // Each picture is the window alone, at the size the core gives it, into the folder given (default
 // docs/design/screens/desktop/assist-one-click/<name>.png). The run fails when a button is missing, cut, not in its
 // language, or moves when the controls open.
@@ -26,7 +26,7 @@ const base = server.resolvedUrls.local[0];
 const browser = await chromium.launch();
 await mkdir(out, { recursive: true });
 const problems = [];
-const word = (lang) => (lang === "ur" ? UR["Live Assist"] : "Live Assist");
+const word = (lang) => (lang === "ur" ? UR["Call Assistant"] : "Call Assistant");
 try {
   for (const lang of ["en", "ur"]) {
     for (const theme of ["light", "dark"]) {

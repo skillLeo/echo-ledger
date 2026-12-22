@@ -17,6 +17,7 @@ import "../../src/views/controls.css";
 import { setLanguage } from "../../src/i18n";
 import { setNewNames } from "../../src/i18n/names";
 import { assistantName } from "../../src/lib/assistantName";
+import { preloadArabicScriptFonts } from "../../src/lib/fonts";
 import { AssistCardV2 } from "../../src/v2/assist/AssistCardV2";
 import { EMPTY_CARD, cardReducer } from "../../src/v2/assist/card";
 import type { AssistMessage } from "../../src/v2/assist/adapter";
@@ -34,6 +35,8 @@ localStorage.setItem("echoledger-theme", theme);
 document.documentElement.dataset.theme = theme;
 document.documentElement.style.colorScheme = theme;
 document.documentElement.dataset.window = "assist";
+// The card window's Urdu and Arabic faces as it opens (src/lib/fonts.ts), so every picture has them.
+void preloadArabicScriptFonts();
 document.body.style.background = "#3b4250";
 
 const SESSION: AssistMessage[] = [

@@ -1,6 +1,6 @@
-// Live in parts and Coach: Live's overview (four cards, each with its Start; during a call Live Assist's is "Get help on
-// this call"), each tool's own page (Live Translate, Dictation, Captions) and Coach (Live Assist, the interview and
-// meeting coach: the wide card, the upcoming sessions, Help on every call automatically). In the screens fixture (every
+// Tools in parts and the Assistant, with the launch's flags (cases.mjs FLAGS: the new names and the Assistant page):
+// Tools' overview (three cards, each with its Start: the Call Assistant has its own place in the rail), each tool's own
+// page (Live Translate, Dictation, Captions) and the Assistant page, also during a call. In the screens fixture (every
 // v2 flag on), light, in English and Urdu, at 1280 × 800, 1024 × 700 and 860 × 700. Saved under
 // docs/design/screens/desktop/live-coach/<lang>-<width>-<page>.png (LIVE_COACH_OUT for another folder; LIVE_COACH_BEFORE=1
 // shoots only the overview and Coach's place, for a build without them). The run fails when the overview scrolls at 1280 ×
@@ -19,8 +19,8 @@ const before = process.env.LIVE_COACH_BEFORE === "1";
 process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
 const SIZES = [{ width: 1280, height: 800, fits: true }, { width: 1024, height: 700, fits: true }, { width: 860, height: 700, fits: false }];
 const WORDS = {
-  en: { live: "Live", coach: "Coach", translate: "Start translating", dictation: "How to dictate", captions: "Captions settings" },
-  ur: { live: "لائیو", coach: "کوچ", translate: "ترجمہ شروع کریں", dictation: "ڈکٹیشن کیسے کریں", captions: "کیپشنز کی ترتیبات" },
+  en: { live: "Tools", coach: "Assistant", translate: "Start translating", dictation: "How to dictate", captions: "Captions settings" },
+  ur: { live: "ٹولز", coach: "اسسٹنٹ", translate: "ترجمہ شروع کریں", dictation: "ڈکٹیشن کیسے کریں", captions: "کیپشنز کی ترتیبات" },
 };
 const NEVER = /undetectable|stealth|cheat/i;
 
@@ -66,6 +66,8 @@ try {
           await page.waitForTimeout(500);
         };
         const shot = async (name) => {
+          // Every face loaded first (the Urdu one too: the screens fetch it as they start).
+          await page.evaluate(() => document.fonts.ready);
           await page.screenshot({ path: join(out, `${label(name)}.png`) });
           const text = await page.evaluate(() => document.body.innerText);
           if (NEVER.test(text)) problems.push(`${label(name)}: says ${text.match(NEVER)[0]}`);
@@ -77,7 +79,7 @@ try {
         if (!before) {
           const cards = await page.locator(".el-live-card").count();
           const starts = await page.locator(".el-live-card .el-live-card__start").count();
-          if (cards !== 4 || starts !== 4) problems.push(`${label("overview")}: ${cards} cards, ${starts} Starts`);
+          if (cards !== 3 || starts !== 3) problems.push(`${label("overview")}: ${cards} cards, ${starts} Starts`);
         }
         if (size.fits && await scrolls(page)) problems.push(`${label(rec ? "overview-call" : "overview")}: the overview scrolls`);
         if (!rec && !before) {
@@ -93,15 +95,15 @@ try {
           const coach = rail.locator(".el-rail__item", { hasText: w.coach });
           if (await coach.count()) {
             await coach.first().click();
-            await page.locator('[data-v2="coach"]').waitFor();
+            await page.locator('[data-v2="assistant"]').waitFor();
             await closeFlyout();
             await shot("coach");
-          } else if (!before) problems.push(`${label("coach")}: no Coach in the rail`);
+          } else if (!before) problems.push(`${label("coach")}: no Assistant in the rail`);
         }
         if (rec && !before) {
           const coach = rail.locator(".el-rail__item", { hasText: w.coach });
           await coach.first().click();
-          await page.locator('[data-v2="coach"]').waitFor();
+          await page.locator('[data-v2="assistant"]').waitFor();
           await closeFlyout();
           await shot("coach-call");
         }

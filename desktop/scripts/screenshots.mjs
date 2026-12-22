@@ -665,19 +665,20 @@ const SCREENS = [
   ["controls-translate-box", "controls-translate-box", async (page) => { await page.waitForSelector(".translate-overlay [data-testid=privacy-badge]"); }, { width: 480, height: 120 }],
   ["controls-translate-subtitles", "controls-translate-subtitles", async (page) => { await page.waitForSelector(".translate-overlay [data-testid=privacy-badge]"); }, { width: 720, height: 90 }],
   ["controls-check-card", "controls-check-card", async (page) => { await page.waitForSelector("[data-testid=check-card]"); }, { width: 640, height: 360 }],
-  // The Live Assist card's window at its first size: the card fills it (resized from its edges), and minimised to its bar.
-  ["controls-assist-card", "controls-assist&assistfixture=1", async (page) => {
-    await page.waitForSelector("[data-testid=assist-card] .el-assist__first");
+  // The Call Assistant card's window at its first size (card v2, the launch's flags): the card fills it (resized from its
+  // edges), and minimised to its bar.
+  ["controls-assist-card", `controls-assist&assistfixture=1&uiflags=${V2_FLAGS}`, async (page) => {
+    await page.waitForSelector("[data-testid=assist-card] [data-testid=assist-answer]");
     await page.hover(".el-assist__body");
     return { keepPointer: true };
   }, { width: 560, height: 360 }],
-  ["controls-assist-minimised", "controls-assist&assistfixture=1", async (page) => {
-    await page.waitForSelector("[data-testid=assist-card] .el-assist__first");
+  ["controls-assist-minimised", `controls-assist&assistfixture=1&uiflags=${V2_FLAGS}`, async (page) => {
+    await page.waitForSelector("[data-testid=assist-card] [data-testid=assist-answer]");
     await page.getByRole("button", { name: "Minimize the card" }).click();
     await page.waitForSelector(".el-assist--minimised");
   }, { width: 560, height: 360 }],
-  ["controls-assist-menu", "controls-assist&assistfixture=1", async (page) => {
-    await page.waitForSelector("[data-testid=assist-card] .el-assist__first");
+  ["controls-assist-menu", `controls-assist&assistfixture=1&uiflags=${V2_FLAGS}`, async (page) => {
+    await page.waitForSelector("[data-testid=assist-card] [data-testid=assist-answer]");
     await page.getByRole("button", { name: "More", exact: true }).click();
     await page.waitForSelector(".el-assist__menu");
   }, { width: 560, height: 360 }],
@@ -687,15 +688,15 @@ const SCREENS = [
     await page.waitForSelector(".overlay-card .caption-line");
     await page.addStyleTag({ content: SHOW_EDGES });
   }]),
-  ...[["controls-assist-edges", "controls-assist&assistfixture=1"], ["controls-assist-edges-urdu", "controls-assist&assistfixture=1&lang=ur"]].map(([name, screen]) => [name, screen, async (page) => {
-    await page.waitForSelector("[data-testid=assist-card] .el-assist__first");
+  ...[["controls-assist-edges", `controls-assist&assistfixture=1&uiflags=${V2_FLAGS}`], ["controls-assist-edges-urdu", `controls-assist&assistfixture=1&uiflags=${V2_FLAGS},v21_urdu&lang=ur`]].map(([name, screen]) => [name, screen, async (page) => {
+    await page.waitForSelector("[data-testid=assist-card] [data-testid=assist-answer]");
     await page.addStyleTag({ content: SHOW_EDGES });
   }, { width: 560, height: 360 }]),
   // CA-A4: each window with its own toggle, private and visible, in English and Urdu (light and dark), the window alone.
   ...["private", "visible"].flatMap((state) => ["", "-urdu"].flatMap((lang) => {
     const ur = lang ? "&lang=ur" : "";
     return [
-      [`share-card-${state}${lang}`, `controls-assist&assistfixture=1&share=${state}${ur}`, async (page) => {
+      [`share-card-${state}${lang}`, `controls-assist&assistfixture=1&uiflags=${V2_FLAGS}${ur ? ",v21_urdu" : ""}&share=${state}${ur}`, async (page) => {
         await page.waitForSelector("[data-testid=assist-card] [data-testid=share-line]");
         return { clip: "[data-testid=assist-card]" };
       }, { width: 560, height: 360 }],
@@ -717,7 +718,7 @@ const SCREENS = [
   ...["", "-urdu"].flatMap((lang) => {
     const ur = lang ? "&lang=ur" : "";
     return [
-      [`share-reason-card${lang}`, `controls-assist&assistfixture=1&share=account${ur}`, async (page) => {
+      [`share-reason-card${lang}`, `controls-assist&assistfixture=1&uiflags=${V2_FLAGS}${ur ? ",v21_urdu" : ""}&share=account${ur}`, async (page) => {
         await page.waitForSelector("[data-testid=assist-card] [data-testid=share-line-reason]");
         return { clip: "[data-testid=assist-card]" };
       }, { width: 560, height: 360 }],
