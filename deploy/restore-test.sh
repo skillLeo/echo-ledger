@@ -148,7 +148,10 @@ note "opened in $(( $(now) - t )) s: $(( $(wc -c <"$backup") / 1048576 )) MB enc
 
 step "Throwaway MariaDB on a private socket (no network)"
 "$bin/mariadb-install-db" --no-defaults --datadir="$work/data" --auth-root-authentication-method=normal --skip-test-db >"$work/install.log" 2>&1
-"$bin/mariadbd" --no-defaults --datadir="$work/data" --socket="$sock" --skip-networking \
+# --secure-file-priv: the server may read or write files only in an empty private folder, so a dump cannot reach any
+# other file on this Mac (SELECT ... INTO OUTFILE, LOAD_FILE), not even as root.
+mkdir -m 700 "$work/nofiles"
+"$bin/mariadbd" --no-defaults --datadir="$work/data" --socket="$sock" --skip-networking --secure-file-priv="$work/nofiles" \
   --log-error="$work/error.log" --max-allowed-packet=64M --innodb-buffer-pool-size=256M &
 pid=$!
 for _ in $(seq 1 240); do [ -S "$sock" ] && break; sleep 0.5; done   # up to 2 minutes on a busy Mac
@@ -163,9 +166,9 @@ CREATE USER 'restore'@'localhost' IDENTIFIED BY '%s'; GRANT ALL ON %s.* TO 'rest
 
 step "Importing"
 t=$(now)
-# --sandbox: the dump may run SQL only, never the client's shell or file commands. On an error only its code and line
-# are shown: the rest of the message can quote the data.
-gunzip -c "$work/db.sql.gz" | root --sandbox "$db" 2>"$work/import.log" \
+# --sandbox: the dump may run SQL only, never the client's shell or file commands; --local-infile=0: nor read a file
+# here with LOAD DATA LOCAL. On an error only its code and line are shown: the rest of the message can quote the data.
+gunzip -c "$work/db.sql.gz" | root --sandbox --local-infile=0 "$db" 2>"$work/import.log" \
   || fail "the import stopped ($(grep -oE 'ERROR( [0-9]+ \([^)]*\))? at line [0-9]+' "$work/import.log" | head -1))"
 rm -f "$work/db.sql.gz"   # the opened copy is no longer needed
 note "imported in $(( $(now) - t )) s"

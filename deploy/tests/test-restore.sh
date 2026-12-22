@@ -56,6 +56,9 @@ INSERT INTO credentials (provider, `key`, value) VALUES (\"assemblyai\", \"api_k
   file_put_contents("compress.zlib://$dir/db-20261221-210000.sql.gz", $sql);
   // A dump that tries the client'"'"'s shell escape: the import must refuse it, and the command must never run.
   file_put_contents("compress.zlib://$dir/db-20261221-210001.sql.gz", $sql."\\! touch $dir/shell-ran\n");
+  // And one that tries to write a file through the server, and to read one through the client.
+  file_put_contents("compress.zlib://$dir/db-20261221-210002.sql.gz", $sql."SELECT 1 INTO OUTFILE \"$dir/outfile-ran\";\n");
+  file_put_contents("compress.zlib://$dir/db-20261221-210003.sql.gz", $sql."CREATE TABLE stolen (line text);\nLOAD DATA LOCAL INFILE \"$dir/keys.env\" INTO TABLE stolen;\n");
   App\Services\Backup\BackupCipher::configured()->encryptFile("$dir/db-20261221-210000.sql.gz", "$dir/db-20261221-210000.sql.gz.enc");
   unlink("$dir/db-20261221-210000.sql.gz");
 ')
@@ -112,6 +115,11 @@ run 1 "RESTORE TEST FAILED" "a cut-short backup fails" -- --backup "$t/db-202612
 run 1 "the import stopped (ERROR at line" "a dump that runs a shell command is refused" -- \
   --backup "$t/db-20261221-210001.sql.gz" --web "$web" --keys "$t/keys.env"
 [ ! -e "$t/shell-ran" ] || { echo "FAIL: the dump's shell command ran"; failures=$((failures + 1)); }
+run 1 "the import stopped (ERROR 1290" "a dump that writes a file through the server is refused" -- \
+  --backup "$t/db-20261221-210002.sql.gz" --web "$web" --keys "$t/keys.env"
+[ ! -e "$t/outfile-ran" ] || { echo "FAIL: the dump wrote a file"; failures=$((failures + 1)); }
+run 1 "the import stopped (ERROR" "a dump that reads a local file is refused" -- \
+  --backup "$t/db-20261221-210003.sql.gz" --web "$web" --keys "$t/keys.env"
 
 cp "$t/keys.env" "$t/keys-open.env" && chmod 644 "$t/keys-open.env"
 run 2 "Refusing: others can read" "a key file others can read is refused" -- --backup "$enc" --web "$web" --keys "$t/keys-open.env"
