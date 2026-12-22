@@ -540,32 +540,36 @@ fn names_another_place(file: &fs::File) -> bool {
 }
 
 /// Renames the file an open handle (opened with DELETE access) names to `name` inside the folder `dir` is open on,
-/// replacing a file of that name (Windows `FILE_RENAME_INFO` with `ReplaceIfExists` and `RootDirectory`): neither
-/// side by a path, so a folder swapped for a link meanwhile is never followed.
+/// replacing a file of that name (`NtSetInformationFile` with `FILE_RENAME_INFORMATION`, `ReplaceIfExists` and
+/// `RootDirectory`): neither side by a path, so a folder swapped for a link meanwhile is never followed. Never through
+/// `SetFileInformationByHandle`, whose `FileRenameInfo` turns the name into a full path (of the current folder, for a
+/// bare name), so a name inside `RootDirectory` can't be given that way.
 #[cfg(windows)]
 fn rename_by_handle(file: &fs::File, dir: &fs::File, name: &std::ffi::OsStr) -> bool {
     use std::os::windows::ffi::OsStrExt;
     use std::os::windows::io::AsRawHandle;
+    use windows::Wdk::Storage::FileSystem::{FILE_RENAME_INFORMATION, FileRenameInformation, NtSetInformationFile};
     use windows::Win32::Foundation::HANDLE;
-    use windows::Win32::Storage::FileSystem::{FILE_RENAME_INFO, FileRenameInfo, SetFileInformationByHandle};
+    use windows::Win32::System::IO::IO_STATUS_BLOCK;
     let name: Vec<u16> = name.encode_wide().collect();
     if name.is_empty() || name.iter().any(|c| *c == u16::from(b'\\') || *c == u16::from(b'/')) {
         return false;
     }
-    let head = std::mem::offset_of!(FILE_RENAME_INFO, FileName);
+    let head = std::mem::offset_of!(FILE_RENAME_INFORMATION, FileName);
     let size = head + (name.len() + 1) * std::mem::size_of::<u16>();
     // Whole u64 words: aligned for the struct (it holds a handle), zeroed (the name ends with a NUL).
     let mut buf = vec![0u64; size.div_ceil(std::mem::size_of::<u64>())];
-    let info = buf.as_mut_ptr().cast::<FILE_RENAME_INFO>();
-    // SAFETY: `buf` is at least `size` bytes, aligned for FILE_RENAME_INFO, and lives for the call; the name goes in
-    // after the header, inside `buf`; both handles are the open files'.
+    let info = buf.as_mut_ptr().cast::<FILE_RENAME_INFORMATION>();
+    let mut status = IO_STATUS_BLOCK::default();
+    // SAFETY: `buf` is at least `size` bytes, aligned for FILE_RENAME_INFORMATION, and lives for the call; the name goes
+    // in after the header, inside `buf`; `status` lives for the call; both handles are the open files'.
     unsafe {
         // The one byte ReplaceIfExists is (the rest of `buf` stays zero).
         std::ptr::addr_of_mut!((*info).Anonymous.ReplaceIfExists).write(true);
         (*info).RootDirectory = HANDLE(dir.as_raw_handle());
         (*info).FileNameLength = (name.len() * std::mem::size_of::<u16>()) as u32;
         std::ptr::copy_nonoverlapping(name.as_ptr(), info.cast::<u8>().add(head).cast::<u16>(), name.len());
-        SetFileInformationByHandle(HANDLE(file.as_raw_handle()), FileRenameInfo, info.cast_const().cast(), size as u32).is_ok()
+        NtSetInformationFile(HANDLE(file.as_raw_handle()), &mut status, info.cast_const().cast(), size as u32, FileRenameInformation).0 >= 0
     }
 }
 
