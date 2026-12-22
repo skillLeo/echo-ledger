@@ -85,6 +85,8 @@ export type AssistCardActions = {
   onPracticeAgain?: () => void;
   /** A practice's mute or pause ends (its microphone hears again). */
   onUnmute?: () => void;
+  /** Card v2's Show on "New question": the answer waiting off the card takes it. */
+  onShowWaiting?: () => void;
 };
 
 /**

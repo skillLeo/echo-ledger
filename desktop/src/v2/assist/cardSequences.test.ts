@@ -40,9 +40,9 @@ function cardOf(state: CardState, also: Expect["also"]): Expect {
   return card;
 }
 
-/** Plays a sequence through the card, checking the card after each message. */
-function play(seq: Sequence) {
-  let state = EMPTY_CARD;
+/** Plays a sequence through the card (`from`: the card before it), checking the card after each message. */
+function play(seq: Sequence, from: CardState = EMPTY_CARD) {
+  let state = from;
   seq.steps.forEach((step, i) => {
     state = cardReducer(state, step.message);
     expect(cardOf(state, step.expect.also), `step ${i + 1} (${step.message.type})`).toEqual(step.expect);
@@ -60,7 +60,8 @@ describe("the shared Live Assist card sequences", () => {
 
   it.each(sequences.map((s) => [s.name, s] as const))("%s", (_, seq) => play(seq));
 
-  describe("Go deeper, a new question while I speak, and better_ready (deeper_sequences)", () => {
-    it.each(deeper.map((s) => [s.name, s] as const))("%s", (_, seq) => play(seq));
+  // Card v2's: a new question's answer waits off the card only where Show can bring it (the old card shows it at once).
+  describe("Go deeper, a new question while I speak, and better_ready (deeper_sequences), on card v2", () => {
+    it.each(deeper.map((s) => [s.name, s] as const))("%s", (_, seq) => play(seq, { ...EMPTY_CARD, offersShow: true }));
   });
 });

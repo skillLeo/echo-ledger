@@ -139,6 +139,12 @@ pub fn starting_message() -> Value {
     json!({"type": "stream_starting"})
 }
 
+/// The person stopped speaking (`me_speaking` off went to the relay): a new question's answer waiting off the card takes
+/// it (PROTOCOL.md `new_question`: "shows the new one when I stop").
+pub fn me_stopped_message() -> Value {
+    json!({"type": "me_stopped"})
+}
+
 /// The words of the call reach Live Assist again: the card drops its [`stream_trouble_message`].
 pub fn hearing_message() -> Value {
     json!({"type": "hearing"})
@@ -227,6 +233,19 @@ pub struct Card {
 impl Card {
     pub fn new(meeting_type: Option<String>, hint_level: Option<String>) -> Self {
         Card { messages: VecDeque::new(), hint_level: hint_level.unwrap_or_else(|| "outline".into()), thinking: "less".into(), paused: false, muted_until: None, meeting_type }
+    }
+
+    /// The person stopped speaking: the card's [`me_stopped_message`], kept for later windows and returned for this one,
+    /// only when a `new_question` came since the last (so its answer may wait off the card); None otherwise, so the
+    /// pauses of a call never fill what is kept.
+    pub fn me_stopped(&mut self) -> Option<Value> {
+        let asked = self.messages.iter().rev().take_while(|m| m["type"] != "me_stopped").any(|m| m["type"] == "new_question");
+        if !asked {
+            return None;
+        }
+        let message = me_stopped_message();
+        self.record(&message);
+        Some(message)
     }
 
     /// Keeps a message for later windows. A finished suggestion's tokens become one; past [`MAX_KEPT`] the oldest go
@@ -515,6 +534,24 @@ mod tests {
         assert_eq!(relay_message(&ServerMessage::Error(off), None).unwrap()["message"], "Suggestions are off: this month's Live Assist time is used up. Captions go on.");
         assert_eq!(relay_message(&ServerMessage::TokenRefreshed { expires_at: "x".into() }, None), None);
         assert_eq!(relay_message(&ServerMessage::Unknown, None), None);
+    }
+
+    #[test]
+    fn a_stop_in_speaking_reaches_the_card_only_while_a_new_question_may_wait() {
+        let mut card = Card::new(None, None);
+        card.record(&json!({"type": "suggestion_start", "suggestion_id": "s1"}));
+        assert_eq!(card.me_stopped(), None, "no new question: a pause is nothing to the card");
+        card.record(&json!({"type": "new_question", "suggestion_id": "s2", "turn_id": "t2"}));
+        card.record(&json!({"type": "suggestion_start", "suggestion_id": "s2"}));
+        assert_eq!(card.me_stopped(), Some(json!({"type": "me_stopped"})));
+        assert_eq!(card.me_stopped(), None, "once");
+        let kept = card.snapshot(chrono::Utc::now()).messages;
+        assert_eq!(kept.iter().filter(|m| m["type"] == "me_stopped").count(), 1, "a window opened later shows it too");
+        // The core says it as `me_speaking` off goes to the relay.
+        let registry = include_str!("mod.rs");
+        let tick = &registry[registry.find("pub fn tick_speech(").unwrap()..];
+        let tick = &tick[..tick.find("\n    }\n").unwrap()];
+        assert!(tick.contains("protocol::ClientMessage::MeSpeaking { on: false }") && tick.contains("running.card.me_stopped()"), "{tick}");
     }
 
     #[test]

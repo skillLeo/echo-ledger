@@ -721,7 +721,8 @@ pub fn settings_update(current: &Settings, change: &CardSettings, quiet: bool) -
     }
 }
 
-fn emit(app: &AppHandle, message: &serde_json::Value) {
+/// Sends the card window a message (`assist:message`).
+pub(crate) fn emit(app: &AppHandle, message: &serde_json::Value) {
     let _ = app.emit(card::EVENT, message);
 }
 

@@ -1025,6 +1025,7 @@ async function render() {
   if (screen === "controls-assist-v2") {
     // CA-A2: the Call Assistant's card v2 (with ca_card_v2 in uiflags) mid-call: the session in its header, the question,
     // the answer with its key words tinted, the row. "&older=1" has two earlier answers folded; "&menu=1" opens ⋯;
+    // "&waiting=1": a new question asked while I speak waits under its bar with Show (1.10.0 `new_question`);
     // "&lang=ur": the main window keeps Urdu.
     if (params.get("lang") === "ur") localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
     const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
@@ -1056,6 +1057,11 @@ async function render() {
         }
         messages.push({ type: "turn", turn_id: "t1", channel: "other", text: "Why is the payment page still not done? You said last week.", final: true },
           ...answer("s1", "t1", "You're right, I said last week. The payment company changed their API, so I rebuilt the ⟦checkout⟧ part. It's about 70% done. It'll be ready by ⟦Thursday⟧ once I get the ⟦API keys⟧ from you."));
+        if (params.get("waiting") === "1") {
+          messages.push({ type: "turn", turn_id: "t2", channel: "other", text: "And what will the second phase cost?", final: true },
+            { type: "new_question", suggestion_id: "s2", turn_id: "t2" },
+            ...answer("s2", "t2", "The second phase is ⟦40,000 rupees⟧, the same rate as the first."));
+        }
         for (const m of messages) await emit("assist:message", m);
       })();
     }, 600);

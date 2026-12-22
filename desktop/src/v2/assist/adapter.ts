@@ -99,6 +99,10 @@ export type AssistMessage =
   /** A new question while I speak (1.10.0, `me_speaking`): its answer, `suggestion_id`, starts with `replaces: null` and
    * waits beside the answer I'm reading, which finishes. */
   | { type: "new_question"; suggestion_id: string; turn_id: string | null }
+  /** The core's: I stopped speaking (`me_speaking` off went to the relay): a new question's waiting answer takes the card. */
+  | { type: "me_stopped" }
+  /** The card's own: Show on "New question". */
+  | { type: "show_waiting" }
   | { type: "skip"; suggestion_id?: string | null; turn_id?: string | null }
   | { type: "mode_changed"; from?: LiveMode; to: LiveMode; reason: "budget" | "budget_restored" | "plan" | "assist_time" | "requested"; requested?: AssistMode | null }
   /** `answers`: the core's `practice_next` when the error answers a practice's Next question (V23-08). */

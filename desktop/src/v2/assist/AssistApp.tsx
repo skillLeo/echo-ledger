@@ -42,14 +42,20 @@ type Action =
   /** No question came for a long while (a lost connection): Next question may be pressed again. */
   | { type: "practice_wait_over" }
   /** I'm done or Make it English was pressed (V23-23): it waits for the relay's answer. */
-  | { type: "practice_waiting"; what: "feedback" | "english" };
+  | { type: "practice_waiting"; what: "feedback" | "english" }
+  /** Which card draws (`ca_card_v2`): only card v2 has Show, so only there does a new question's answer wait. */
+  | { type: "card_v2"; on: boolean };
 
 /** How long Next question waits for a question before it may be pressed again (the relay's answer usually comes in seconds). */
 export const PRACTICE_WAIT_MS = 30_000;
 
 export function reduce(state: CardState, a: Action): CardState {
   switch (a.type) {
-    case "reset": return a.messages.reduce(cardReducer, EMPTY_CARD);
+    case "reset": return a.messages.reduce(cardReducer, { ...EMPTY_CARD, offersShow: state.offersShow });
+    // The old card has no Show: an answer waiting off the card comes onto it at once.
+    case "card_v2":
+      if (a.on === state.offersShow) return state;
+      return a.on ? { ...state, offersShow: true } : cardReducer({ ...state, offersShow: false }, { type: "show_waiting" });
     // A failure the app met itself (a command refused): its words as said then (failureText), the core's text or the app's.
     // A start that failed is not one to start again.
     // A practice's Next question or I'm done the app couldn't send: it may be pressed again.
@@ -124,6 +130,8 @@ export default function AssistApp() {
   // to the card, never one look to another.
   const [ui, , readFor] = useUiFlags(true, "assist", false);
   const [state, dispatch, local] = useAssistCard(fixture);
+  const cardV2 = !!ui.flags.ca_card_v2;
+  useEffect(() => dispatch({ type: "card_v2", on: cardV2 }), [cardV2, dispatch]);
   // After the call its answers stay for the list (memory only) until the card closes.
   const screenHelp = useScreenHelp(state.sessionId, ui.flags, state.ended);
   const [now, setNow] = useState(() => Date.now());
@@ -270,7 +278,7 @@ export default function AssistApp() {
 
   if (!showing) return <div className="el-root el-embedded el-assist-root" />;
   // CA-A2: the card v2 (Natural first, fewer buttons) while `ca_card_v2` is on; the card before it otherwise.
-  const Card = ui.flags.ca_card_v2 ? AssistCardV2 : AssistCard;
+  const Card = cardV2 ? AssistCardV2 : AssistCard;
   // The feature's name: Call Assistant with `ca_names` (D1), Live Assist before it.
   const featureName = ui.flags.ca_names ? t("Call Assistant") : t("Live Assist");
   if (beginner) {
@@ -380,6 +388,7 @@ export default function AssistApp() {
           onCopyConsent: () => run(() => navigator.clipboard.writeText(consentLine(CONSENT_LINE, screenHelp.on))),
           onStartOffer: () => state.offer && start(state.offer.prepId, state.offer.clientRef),
           onDismissOffer: () => dispatch({ type: "offer_dismissed" }),
+          onShowWaiting: () => dispatch({ type: "show_waiting" }),
           onEndAndStart: () => {
             const again = state.pendingStart;
             const running = state.sessionActive;

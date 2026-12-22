@@ -56,15 +56,11 @@ describe("the card's rules (1.9.0-f)", () => {
     expect(shown(s)!.id).toBe("s1");
   });
 
-  it("a new question's answer while I speak waits beside the answer I'm reading, and shows on a card with nothing to read", () => {
-    const asked: AssistMessage = { type: "new_question", suggestion_id: "s2", turn_id: "t2" };
-    const reading = play([READY, start("s1"), token("s1", "Our team is five people."), asked, start("s2", { turn_id: "t2" }), token("s2", "Yes, from March.")]);
-    expect(shown(reading)).toMatchObject({ id: "s1", text: "Our team is five people." });
-    expect(reading.suggestions.find((x) => x.id === "s2")).toMatchObject({ text: "Yes, from March.", status: "streaming" });
-    // Nothing on the card yet: no answer to finish, so it shows as any answer does.
-    expect(shown(play([READY, asked, start("s2", { turn_id: "t2" })]))!.id).toBe("s2");
-    // Told twice, kept once.
-    expect(play([asked, asked], reading).waiting).toEqual(["s2"]);
+  it("on the card before card v2 (no Show) a new question's answer takes the card as it starts", () => {
+    const reading = play([READY, start("s1"), token("s1", "Our team is five people."), { type: "suggestion_end", suggestion_id: "s1", status: "done" }]);
+    const asked = play([{ type: "new_question", suggestion_id: "s2", turn_id: "t2" }, start("s2", { turn_id: "t2" }), token("s2", "Yes, from March.")], reading);
+    expect(shown(asked)).toMatchObject({ id: "s2", text: "Yes, from March." });
+    expect(asked.waitingId).toBeNull();
   });
 
   it("a message the card doesn't know changes nothing (better_ready is offered, never swapped in)", () => {

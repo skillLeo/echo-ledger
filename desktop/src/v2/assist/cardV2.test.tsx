@@ -314,6 +314,112 @@ describe("card v2 in Urdu", () => {
   });
 });
 
+describe("a new question while I speak (1.10.0 new_question)", () => {
+  const V2 = { ...EMPTY_CARD, offersShow: true };
+  const ASKED: AssistMessage[] = [
+    { type: "turn", turn_id: "t2", channel: "other", text: "And the price for the second phase?", final: true },
+    { type: "new_question", suggestion_id: "s2", turn_id: "t2" },
+    { type: "suggestion_start", suggestion_id: "s2", turn_id: "t2", kind: "answer", speculative: false, replaces: null, mode: "balanced", model: "m", draft: false },
+    { type: "token", suggestion_id: "s2", text: "The second phase is 40,000 rupees." },
+  ];
+  const reading = play(SESSION, V2);
+  const asked = play(ASKED, reading);
+  const textOf = (state: CardState) => state.suggestions.find((x) => x.id === state.shownId)?.text;
+
+  it("waits off the card while I read, and takes it when I stop speaking", () => {
+    expect(asked.shownId, "what I'm reading stays").toBe("s1");
+    expect(asked.waitingId).toBe("s2");
+    const stopped = play([{ type: "me_stopped" }], asked);
+    expect(stopped.shownId).toBe("s2");
+    expect(textOf(stopped)).toBe("The second phase is 40,000 rupees.");
+    expect(stopped.waitingId).toBeNull();
+    // A stop with nothing waiting changes nothing.
+    expect(cardReducer(reading, { type: "me_stopped" })).toBe(reading);
+  });
+
+  it("one waits at a time: a newer question's answer takes the card and its place; it goes with its answer", () => {
+    const newer = play([{ type: "suggestion_start", suggestion_id: "s3", turn_id: "t3", kind: "answer", speculative: false, replaces: null, mode: "balanced", model: "m", draft: false }], asked);
+    expect([newer.shownId, newer.waitingId]).toEqual(["s3", null]);
+    const swapped = play([{ type: "new_question", suggestion_id: "s4", turn_id: "t4" }], asked);
+    expect(swapped.waitingId, "the newest question waits").toBe("s4");
+    for (const [name, end] of [
+      ["skip", { type: "skip", suggestion_id: "s2", turn_id: "t2" }],
+      ["failure", { type: "error", code: "provider_timeout", message: "", retry: true, suggestion_id: "s2", in_reply_to: null, fatal: false }],
+      ["cancelled", { type: "suggestion_end", suggestion_id: "s2", status: "cancelled" }],
+      ["superseded", { type: "suggestion_end", suggestion_id: "s2", status: "superseded" }],
+      ["lost stream", { ...READY, resumed: true }],
+    ] as [string, AssistMessage][]) {
+      const gone = play([end], asked);
+      expect([gone.waitingId, gone.shownId], name).toEqual([null, "s1"]);
+    }
+    // Done, it still waits for me.
+    expect(play([{ type: "suggestion_end", suggestion_id: "s2", status: "done" }], asked).waitingId).toBe("s2");
+    // With nothing on the card to read, it takes the card as it starts.
+    expect(play(ASKED, play([STARTED, READY], V2)).shownId).toBe("s2");
+  });
+
+  it("the bar says the question once, Show brings the answer, and it is no earlier answer", () => {
+    const a = { ...actions(), onShowWaiting: vi.fn() };
+    // An earlier answer (s0), the one I'm reading (s1), and the new question's (s2), finished, waiting beside.
+    const before = play([STARTED, READY, ...answered("s0", "An older answer.", "t0"), QUESTION, ...answered("s1", ANSWER)], V2);
+    const waiting = play([...ASKED, { type: "suggestion_end", suggestion_id: "s2", status: "done" }], before);
+    expect([waiting.shownId, waiting.waitingId]).toEqual(["s1", "s2"]);
+    const view = card(waiting, a);
+    const bar = screen.getByTestId("assist-new-question");
+    expect(within(bar).getByRole("status")).toHaveTextContent("New question: And the price for the second phase?");
+    // Said once: the question's caption changing afterwards doesn't make the bar say it again.
+    view.rerender(<AssistCardV2 state={{ ...waiting, turns: { ...waiting.turns, t2: "And the price for the second phase, roughly?" } }} hint="natural" muted={false} actions={a} />);
+    expect(within(screen.getByTestId("assist-new-question")).getByRole("status")).toHaveTextContent(/^New question: And the price for the second phase\?$/);
+    fireEvent.click(within(bar).getByRole("button", { name: "Show" }));
+    expect(a.onShowWaiting).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: /Earlier answers \(1\)/ }), "the waiting answer is not counted").toBeInTheDocument();
+    expect(play([{ type: "show_waiting" }], waiting).shownId).toBe("s2");
+  });
+
+  it("the bar in Urdu", async () => {
+    const before = play([STARTED, READY, ...answered("s0", "An older answer.", "t0"), QUESTION, ...answered("s1", ANSWER)], V2);
+    resetLanguageForTests(catalogue);
+    try {
+      await act(() => setLanguage("ur", { root: false }));
+      card(play(ASKED, before));
+      const bar = screen.getByTestId("assist-new-question");
+      expect(stripIsolates(within(bar).getByRole("status").textContent ?? "")).toBe(catalogue["New question: :question"].replace(":question", "And the price for the second phase?"));
+      expect(within(bar).getByRole("button", { name: catalogue["Show"] })).toBeInTheDocument();
+    } finally {
+      resetLanguageForTests();
+    }
+  });
+
+  it("in the window: Show and stopping speaking bring the answer in; with the flag off it shows at once", async () => {
+    respond("assist_state", null);
+    respond("set_hit_regions", null);
+    respond("ui_flags", { ui_flags: { live_assist: true, ca_card_v2: true } });
+    const view = render(<AssistApp />);
+    await act(flushAsync);
+    for (const m of [...SESSION, ...ASKED]) await act(() => emitEvent("assist:message", m));
+    expect(screen.getByTestId("assist-answer")).toHaveTextContent("70% done");
+    fireEvent.click(within(screen.getByTestId("assist-new-question")).getByRole("button", { name: "Show" }));
+    expect(screen.getByTestId("assist-answer")).toHaveTextContent("The second phase is 40,000 rupees.");
+    expect(screen.queryByTestId("assist-new-question")).toBeNull();
+    view.unmount();
+    const again = render(<AssistApp />);
+    await act(flushAsync);
+    for (const m of [...SESSION, ...ASKED]) await act(() => emitEvent("assist:message", m));
+    expect(screen.getByTestId("assist-new-question")).toBeInTheDocument();
+    await act(() => emitEvent("assist:message", { type: "me_stopped" }));
+    expect(screen.getByTestId("assist-answer")).toHaveTextContent("The second phase is 40,000 rupees.");
+    again.unmount();
+    respond("ui_flags", { ui_flags: { live_assist: true } });
+    render(<AssistApp />);
+    await act(flushAsync);
+    for (const m of [...SESSION, ...ASKED]) await act(() => emitEvent("assist:message", m));
+    const old = screen.getByTestId("assist-card");
+    expect(old, "the old card shows it as it starts").toHaveTextContent("The second phase is 40,000 rupees.");
+    expect(old).not.toHaveTextContent("70% done");
+    expect(screen.queryByTestId("assist-new-question")).toBeNull();
+  });
+});
+
 describe("the assist window with ca_card_v2", () => {
   it("shows card v2 while the flag is on, and the card before it while off", async () => {
     respond("assist_state", null);

@@ -18,7 +18,7 @@ import type { HintLevel, SendKind } from "./adapter";
 import type { AssistCardActions } from "./AssistCard";
 import { fitWholeLines } from "./AssistCard";
 import { PracticeArea, PracticeHold } from "./PracticeArea";
-import { errorText, modeNote, offerQuestion, practiceHolds, sessionActiveWords, shown, type CardState, type Suggestion } from "./card";
+import { errorText, modeNote, newQuestion, offerQuestion, practiceHolds, sessionActiveWords, shown, type CardState, type Suggestion } from "./card";
 
 /** The marks a key word comes in (⟦ ⟧, CA-A3) or, from an older relay, bold (`**`). */
 const KEY = /(⟦[^⟦⟧]+⟧|\*\*[^*]+\*\*)/;
@@ -98,6 +98,33 @@ const EXPLAIN: readonly { kind: SendKind; words: () => string }[] = [
 /** A line's language as its letters say (pure): Urdu or Arabic letters keep the window's; Latin ones are English. */
 export function scriptLang(text: string): "en" | undefined {
   return /[\u0600-\u06FF]/.test(text) ? undefined : "en";
+}
+
+/**
+ * "New question: …" with Show (1.10.0 `new_question`): the answer being read stays until I stop speaking or press Show.
+ * Its words are said once (role="status", kept as they were when it came, so a question still being captioned doesn't
+ * say it again); the answer itself is read by the answer's own live region when it takes the card.
+ */
+function WaitingBar({ state, onShow }: { state: CardState; onShow?: () => void }) {
+  const lang = useLanguage();
+  const said = useRef<{ key: string; words: string } | null>(null);
+  const asked = newQuestion(state);
+  if (!asked) {
+    said.current = null;
+    return null;
+  }
+  const key = `${asked.id}|${lang}`;
+  if (said.current?.key !== key) {
+    const turn = asked.turnId ?? state.waitingTurn;
+    const question = (turn && state.turns[turn]?.replace(/\s+/g, " ").trim()) || "";
+    said.current = { key, words: question ? t("New question: :question", { question }) : t("New question") };
+  }
+  return (
+    <div className="el-assist__waiting" data-testid="assist-new-question">
+      <p className="el-assist__waiting-text el-caption" role="status" dir="auto">{said.current.words}</p>
+      <Button size="sm" variant="quiet" onClick={onShow}>{t("Show")}</Button>
+    </div>
+  );
 }
 
 /** Earlier answers by the question they answered, newest first (pure): a question asked again keeps its answers together. */
@@ -253,8 +280,9 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
   // A practice that asked every question shows Practice done alone.
   const done = state.practice && !!state.practiceDone;
   const captionsOnly = state.mode === "captions_only";
+  // The new question's answer waiting off the card is under its own bar, never among the earlier answers.
   const older: Suggestion[] = state.suggestions
-    .filter((x) => x.id !== state.shownId && x.text && x.status === "done" && !(held && x.turnId && x.turnId === state.practiceQuestion?.turnId))
+    .filter((x) => x.id !== state.shownId && x.id !== state.waitingId && x.text && x.status === "done" && !(held && x.turnId && x.turnId === state.practiceQuestion?.turnId))
     .reverse();
   const note = state.modeChange ? modeNote(state.modeChange.mode, state.modeChange.reason) : null;
   const errorLine = state.error ? errorText(state.error, undefined, state.practice) : "";
@@ -393,6 +421,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
           {note && <p className="el-assist__mode el-caption" role="status">{note}</p>}
           {sessionActive}
           <PracticeArea state={state} actions={{ onNext: () => actions.onPracticeNext?.(), onAgain: () => actions.onPracticeAgain?.(), onClose: actions.onHide }} />
+          <WaitingBar state={state} onShow={actions.onShowWaiting} />
           {!done && <div className="el-assist__body" ref={body} data-below={below || undefined} tabIndex={0} aria-label={t("Answer")} data-testid="assist-answer">
             <div className="el-assist__said" aria-live="polite" aria-busy={writing}>
               {question && <p className="el-assist__question el-caption" dir="auto" lang={scriptLang(question)}>{question}</p>}

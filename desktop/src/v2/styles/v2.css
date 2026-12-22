@@ -1466,6 +1466,9 @@ button.el-step__head { cursor: pointer; }
 .el-assist__sep { display: block; block-size: var(--el-border-hairline); margin: var(--el-space-4) 0; background: var(--el-role-border-default); }
 .el-assist__info { padding: var(--el-space-2) var(--el-space-8); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); }
 .el-assist__earlier { display: flex; flex-direction: column; gap: var(--el-space-4); }
+/* "New question: …" with Show: the answer being read stays; one quiet line in the accent's soft colour. */
+.el-assist__waiting { display: flex; align-items: center; gap: var(--el-space-8); min-block-size: calc(var(--el-space-32) + var(--el-space-4)); padding-block: var(--el-space-4); padding-inline: var(--el-space-12) var(--el-space-4); border-radius: var(--el-radius-sm); background: var(--el-role-accent-soft); }
+.el-assist__waiting-text { flex: 1; min-inline-size: 0; margin: 0; color: var(--el-role-text-primary); overflow-wrap: anywhere; }
 .el-assist__disclosure { align-self: flex-start; padding: var(--el-space-2) 0; border: 0; background: transparent; color: var(--el-role-text-secondary); font: inherit; font-size: var(--el-text-caption-size); cursor: pointer; }
 .el-assist__older { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--el-space-8); }
 .el-assist__older > li { display: flex; flex-direction: column; gap: var(--el-space-2); }
