@@ -82,6 +82,8 @@ pub const WINDOW_GONE: &str = "That window closed. Pick it again.";
 pub const CAPTURE_FAILED: &str = "Couldn't capture that window. Try again.";
 pub const NO_ANSWER: &str = "Screen help didn't answer. Try again.";
 /// Apply of a file tools can run on their own (or a dot file) asks for a second click with this line.
+/// Undo copies older than this many days are removed when the folder is connected.
+pub const UNDO_KEPT_DAYS: i64 = 30;
 pub const CONFIRM: &str = "This adds a file other tools can run on their own. Check the code, then press Apply anyway.";
 pub const ALLOW_CAPTURE: &str = crate::screens::ALLOW_SCREEN_CAPTURE;
 
@@ -398,6 +400,8 @@ struct Waiting {
     suggestion_id: Option<String>,
     /// Sent with the project folder (`project.connected`): only then are the answer's edits taken.
     with_folder: bool,
+    /// The folder's files that went with it: only these may an edit change (a new file may be any).
+    files: Vec<String>,
     /// The `seq` it left with (the client says it): the relay's errors about it name it in `in_reply_to`.
     seq: Option<u64>,
     at: Instant,
@@ -435,6 +439,8 @@ pub struct Helper {
     running: bool,
     /// The screen help suggestions whose request went with the project folder.
     with_folder_ids: Vec<String>,
+    /// The folder's files each of those requests sent: an answer's edit may change only one of them.
+    sent_files: VecDeque<(String, Vec<String>)>,
     /// The relay connection is up (its `ready`, until it drops): only then does a request go.
     connected: bool,
     /// Numbers the Say's sentences in arrival order ([`Route::Numbered`]).
@@ -612,6 +618,9 @@ pub struct HelpState {
     pub pinned: Vec<String>,
     /// The answers applied (Undo shows for them).
     pub applied: Vec<String>,
+    /// Every change applied this call, oldest first, with the files it wrote: each keeps its Undo on the panel until it
+    /// is undone or the call ends, whatever answer shows.
+    pub applied_changes: Vec<AppliedView>,
     /// The answers whose edits can be applied to the connected folder.
     pub appliable: Vec<String>,
     /// Screen looks left, said only when few ([`FEW_LOOKS`]).
@@ -698,6 +707,13 @@ pub struct WindowView {
     pub app: String,
 }
 
+/// One change applied this call: its answer and the files it wrote.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct AppliedView {
+    pub id: String,
+    pub files: Vec<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct FolderView {
     pub name: String,
@@ -706,6 +722,8 @@ pub struct FolderView {
 }
 
 pub const NOTHING_TO_APPLY: &str = "There's nothing to apply.";
+/// An answer's change to a file that didn't go with its question: never applied (Copy only).
+pub const NOT_SENT: &str = "A file the change is for didn't go with the question, so it can't be applied.";
 
 /// Suggestion ids are the relay's; one used as a folder name for Undo is checked first.
 pub fn valid_id(id: &str) -> bool {
@@ -745,6 +763,9 @@ pub enum Route {
     Rewrite { n: Option<u64>, of: String, again: &'static str },
     /// A screen answer for the card, with the window its own request looked at (none: a question alone).
     Answer { looked_at: Option<WindowView> },
+    /// A look with the folder's files refused for Go deeper (none left, or the folder not in the plan): the same look
+    /// goes again at once without them ([`route`]); this error shows only when it can't.
+    Plain(serde_json::Value),
 }
 
 impl Helper {
@@ -915,7 +936,7 @@ impl Helper {
         if self.busy.as_ref().is_some_and(|w| now.duration_since(w.at) < ANSWER_WAIT) {
             return Err(BUSY);
         }
-        self.busy = Some(Waiting { suggestion_id: None, with_folder: false, seq: None, at: now, again: None, window: None });
+        self.busy = Some(Waiting { suggestion_id: None, with_folder: false, files: Vec::new(), seq: None, at: now, again: None, window: None });
         self.held = None;
         self.notice = None;
         self.nudge_at = None;
@@ -924,8 +945,14 @@ impl Helper {
 
     /// The request in flight goes with the project folder.
     pub fn with_folder(&mut self) {
+        self.with_files(Vec::new());
+    }
+
+    /// The request in flight goes with the project folder and these of its files.
+    pub fn with_files(&mut self, files: Vec<String>) {
         if let Some(waiting) = self.busy.as_mut() {
             waiting.with_folder = true;
+            waiting.files = files;
         }
     }
 
@@ -959,6 +986,10 @@ impl Helper {
                     waiting.suggestion_id = Some(start.suggestion_id.clone());
                     if waiting.with_folder {
                         self.with_folder_ids.push(start.suggestion_id.clone());
+                        self.sent_files.push_back((start.suggestion_id.clone(), waiting.files.clone()));
+                        while self.sent_files.len() > KEPT_ANSWERS {
+                            self.sent_files.pop_front();
+                        }
                     }
                     if let Some((of, again)) = waiting.again.clone().filter(|(_, a)| *a != Again::Deeper) {
                         self.rewrites.push_back((start.suggestion_id.clone(), of, again));
@@ -1037,10 +1068,15 @@ impl Helper {
                 }
                 // A look with the folder's files is a Go deeper, and needs the plan's project folder: none left, or not
                 // in the plan, and the next looks go without them.
+                let shown = super::card::screen_error_message(&super::protocol::RelayError { code: code.to_string(), ..error.clone() });
                 if folder && matches!(code, "deeper_used_up" | "deeper_unavailable_in_grace" | "folder_locked") {
                     self.files_off = true;
+                    // The same look goes again at once without the files, as a plain look (the error only when it can't).
+                    if self.last.as_ref().is_some_and(|l| l.message.project.is_some()) {
+                        return Route::Plain(shown);
+                    }
                 }
-                Route::Screen(super::card::screen_error_message(&super::protocol::RelayError { code: code.to_string(), ..error.clone() }))
+                Route::Screen(shown)
             }
             _ => Route::Card,
         }
@@ -1070,6 +1106,11 @@ impl Helper {
         }
         self.supported = Some(true);
         self.looks_left = answer.looks_left;
+        // A chip's answer changes only what is said: the change stays the one of the answer it rewrites, kept, applied
+        // and undone by that answer's id.
+        if self.rewrite_of(&answer.suggestion_id).is_some() {
+            return;
+        }
         // Only what the panel shows ([`preview`]): the relay's edits (changes and new files) when the
         // request went with the folder, else the new files the answer plans.
         let from_relay = self.with_folder_ids.contains(&answer.suggestion_id) && !answer.edits.is_empty();
@@ -1084,6 +1125,18 @@ impl Helper {
 
     pub fn edits(&self, id: &str) -> Option<&[Edit]> {
         self.edits.iter().find(|(i, _)| i == id).map(|(_, e)| e.as_slice())
+    }
+
+    /// An answer's edits for its diff and Apply: a change to a file that exists only when that file went with its
+    /// request (the relay saw it whole); a new file may be anywhere the folder allows.
+    pub fn edits_to_apply(&self, id: &str) -> Result<Vec<Edit>, &'static str> {
+        let edits = self.edits(id).ok_or(NOTHING_TO_APPLY)?;
+        let sent = self.sent_files.iter().find(|(i, _)| i == id).map(|(_, f)| f.as_slice()).unwrap_or_default();
+        let same = |a: &str, b: &str| super::project::safe_relative(a).is_some_and(|a| super::project::safe_relative(b).is_some_and(|b| a == b));
+        if edits.iter().any(|e| !e.find.is_empty() && !sent.iter().any(|p| same(p, &e.path))) {
+            return Err(NOT_SENT);
+        }
+        Ok(edits.to_vec())
     }
 
     /// The latest sample of the window.
@@ -1118,6 +1171,7 @@ impl Helper {
             folder: self.folder.as_ref().map(|f| FolderView { name: f.name().to_string(), files: f.files().len(), capped: f.capped }),
             pinned: self.pinned.clone(),
             applied: self.done.iter().map(|d| d.id.clone()).collect(),
+            applied_changes: self.done.iter().map(|d| AppliedView { id: d.id.clone(), files: d.applied.written() }).collect(),
             appliable: if self.folder.is_some() { self.edits.iter().map(|(id, _)| id.clone()).collect() } else { Vec::new() },
             looks_left: self.looks_left.filter(|n| *n <= FEW_LOOKS),
             notice: self.notice.clone(),
@@ -1194,6 +1248,8 @@ pub fn project_for(folder: Option<&Folder>, files_off: bool, question: &str, tit
 // ---- The app's side ----------------------------------------------------------------------------------------------
 
 static HELPER: LazyLock<Mutex<Helper>> = LazyLock::new(Mutex::default);
+/// Held by each Apply and Undo while it writes: never two at once.
+static WRITING: Mutex<()> = Mutex::new(());
 
 fn helper() -> MutexGuard<'static, Helper> {
     HELPER.lock().unwrap_or_else(|p| p.into_inner())
@@ -1297,13 +1353,30 @@ pub fn set_on(app: &AppHandle, on: bool) -> AppResult<HelpState> {
 
 /// A session started: screen help comes on when the prep's switch asked for it (Settings `assist_screen_help`), and with
 /// it the call's keys ([`hold_hotkey`]); a call without screen help holds none.
-pub fn session_started(app: &AppHandle) {
+pub fn session_started(app: &AppHandle, deeper_left: Option<f64>) {
+    // No Go deeper left by the relay token: the folder's files never go this call (each look with them is a Go deeper).
+    if no_deeper_left(deeper_left) {
+        current(app).files_off = true;
+    }
     if app.state::<crate::AppState>().settings().assist_screen_help && flag_on(app, FLAG) {
         let app = app.clone();
         tauri::async_runtime::spawn_blocking(move || {
             let _ = set_on(&app, true);
         });
     }
+}
+
+/// The Go deeper units the relay token says are left this month (its `deeper_left` claim; none for a token without it,
+/// such as the super admin's): read from the token's claims part only, never checked, never kept or logged (pure).
+pub fn deeper_left(token: &str) -> Option<f64> {
+    let claims = token.split('.').nth(1)?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(claims.trim_end_matches('=')).ok()?;
+    serde_json::from_slice::<serde_json::Value>(&bytes).ok()?.get("deeper_left")?.as_f64()
+}
+
+/// Whether the token's Go deeper left is less than one Standard answer's unit: a look with the folder's files can't go.
+pub fn no_deeper_left(deeper_left: Option<f64>) -> bool {
+    deeper_left.is_some_and(|left| left < 1.0)
 }
 
 /// The person picked a window from the app's list: found again now, never an excluded app.
@@ -1598,7 +1671,8 @@ fn send_look(app: &AppHandle, handle: &super::client::AssistHandle, ready: Ready
         note(app, why)
     };
     if ready.with_folder {
-        current(app).with_folder();
+        let files = ready.message.project.as_ref().map(|p| p.files.iter().map(|f| f.path.clone()).collect()).unwrap_or_default();
+        current(app).with_files(files);
     }
     // The connection may have dropped while the window was captured: nothing waits for the next one.
     if !current(app).connected {
@@ -1620,6 +1694,24 @@ fn send_look(app: &AppHandle, handle: &super::client::AssistHandle, ready: Ready
     current(app).sent(ready.luma);
     give_up_later(app);
     state(app)
+}
+
+/// The look a Go deeper refusal answered, sent again at once without the folder's files: the same picture and
+/// question as a plain look (never a new capture), so the person still gets an answer. False when it can't go.
+fn resend_plain(app: &AppHandle) -> bool {
+    let Some((_, handle)) = app.state::<crate::AppState>().assist.current() else { return false };
+    let (message, window) = {
+        let mut h = current(app);
+        let Some(last) = h.last.as_ref().filter(|l| l.message.project.is_some()) else { return false };
+        let plain = ScreenHelp { project: None, ..last.message.clone() };
+        let window = last.window.clone();
+        if h.begin(Instant::now()).is_err() {
+            return false;
+        }
+        (plain, window)
+    };
+    send_look(app, &handle, Ready { message, luma: None, with_folder: false, window });
+    true
 }
 
 /// A request with no answer in [`ANSWER_WAIT`] is given up, and said.
@@ -1891,6 +1983,11 @@ pub fn route(app: &AppHandle, id: &str, message: &ServerMessage) -> Route {
         }
         h.route(message)
     };
+    if let Route::Plain(error) = routed {
+        let routed = if resend_plain(app) { Route::Swallow } else { Route::Screen(error) };
+        emit_state(app);
+        return routed;
+    }
     let screen = matches!(message, ServerMessage::Ready(_) | ServerMessage::ScreenAnswer(_)) || routed != Route::Card;
     if screen {
         emit_state(app);
@@ -2063,6 +2160,8 @@ pub fn connect_folder(app: &AppHandle, path: &std::path::Path) -> AppResult<Help
         return Err(AppError::msg(NOT_AVAILABLE));
     }
     let folder = Folder::index(path).map_err(AppError::msg)?;
+    // Undo copies a month old are no help any more.
+    folder.prune_undo(UNDO_KEPT_DAYS);
     {
         let mut h = current(app);
         h.folder = Some(Arc::new(folder));
@@ -2124,7 +2223,7 @@ pub fn pin(app: &AppHandle, path: &str, pinned: bool) -> HelpState {
 fn folder_and_edits(app: &AppHandle, request_id: &str) -> AppResult<(Arc<Folder>, Vec<Edit>)> {
     let h = current(app);
     let folder = h.folder.clone().ok_or_else(|| AppError::msg("Connect your project folder first."))?;
-    let edits = h.edits(request_id).ok_or_else(|| AppError::msg(NOTHING_TO_APPLY))?.to_vec();
+    let edits = h.edits_to_apply(request_id).map_err(AppError::msg)?;
     Ok((folder, edits))
 }
 
@@ -2157,9 +2256,12 @@ pub fn apply(app: &AppHandle, request_id: &str, shown: &str, confirmed: bool) ->
         return Err(AppError::msg(NOTHING_TO_APPLY));
     }
     folder_allowed(app)?;
+    // One Apply or Undo at a time, whatever window or press asked.
+    let _one = WRITING.lock().unwrap_or_else(|p| p.into_inner());
     let (folder, edits) = folder_and_edits(app, request_id)?;
-    // A file tools run on their own, or a dot file: only after the person's second click.
-    if !confirmed && super::project::edits_need_confirm(&edits) {
+    // A file tools run on their own, or a dot file, by its name as written and as the disk names it: only after the
+    // person's second click.
+    if !confirmed && folder.edits_need_confirm(&edits) {
         return Err(AppError::msg(CONFIRM));
     }
     let applied = folder.apply_shown(&edits, request_id, shown).map_err(AppError::msg)?;
@@ -2173,9 +2275,11 @@ pub fn apply(app: &AppHandle, request_id: &str, shown: &str, confirmed: bool) ->
     Ok(written)
 }
 
-/// Undo of an Apply: the files as they were before, unless they changed since.
+/// Undo of an Apply: the files as they were before, unless they changed since. One that couldn't be put back keeps the
+/// change's Undo (pressed again, it puts back the rest; the files already back stay).
 pub fn undo(app: &AppHandle, request_id: &str) -> AppResult<()> {
     folder_allowed(app)?;
+    let _one = WRITING.lock().unwrap_or_else(|p| p.into_inner());
     let (folder, done) = {
         let h = current(app);
         let folder = h.folder.clone().ok_or_else(|| AppError::msg("Connect your project folder first."))?;
@@ -3104,23 +3208,120 @@ mod tests {
         assert_eq!(project_for(Some(&folder), false, "", "", &pinned).map(|p| (p.connected, p.files.len())), Some((true, 1)));
         assert!(project_for(Some(&folder), true, "", "", &pinned).is_none(), "no Go deeper left: a plain look");
         assert!(project_for(None, false, "", "", &pinned).is_none());
-        // A plain look refused for Go deeper (a chip's) leaves the folder's files on; one that went with them turns them off.
-        for (with_folder, code, off) in [(false, "deeper_used_up", false), (true, "frame_invalid", false), (true, "deeper_used_up", true), (true, "deeper_unavailable_in_grace", true)] {
+        // A plain look refused for Go deeper (a chip's) leaves the folder's files on; one that went with them turns them off,
+        // and the same look goes again at once without them (Route::Plain; the error shows only when it can't).
+        let with_files = project_for(Some(&folder), false, "", "", &pinned);
+        for (with_folder, code, off) in [
+            (false, "deeper_used_up", false),
+            (true, "frame_invalid", false),
+            (true, "deeper_used_up", true),
+            (true, "deeper_unavailable_in_grace", true),
+            (true, "tier_locked", true),
+        ] {
             let mut h = on_helper();
             h.folder = Some(Arc::new(folder.clone()));
             h.begin(Instant::now()).unwrap();
             if with_folder {
-                h.with_folder();
+                h.with_files(vec!["routes/web.php".into()]);
+                h.remember(request("What does this route do?", None, None, with_files.clone()), None, None, Instant::now());
             }
             h.sent_as(15);
-            assert!(matches!(h.route(&error(code, None)), Route::Screen(_)), "{code}");
+            let routed = h.route(&error(code, None));
+            assert!(if off { matches!(routed, Route::Plain(_)) } else { matches!(routed, Route::Screen(_)) }, "{code}: {routed:?}");
             assert_eq!((h.files_off, h.state(true).files_off), (off, off), "{code} with the folder: {with_folder}");
         }
+        // Refused with nothing held to send again: the error, and the files off.
+        let mut h = on_helper();
+        h.folder = Some(Arc::new(folder.clone()));
+        h.begin(Instant::now()).unwrap();
+        h.with_folder();
+        h.sent_as(15);
+        assert!(matches!(h.route(&error("deeper_used_up", None)), Route::Screen(_)));
+        assert!(h.files_off);
         // The next call starts with them on again.
         let mut h = on_helper();
         h.files_off = true;
         h.follow(Some("as-2"));
         assert!(!h.files_off);
+    }
+
+    #[test]
+    fn the_relay_token_s_go_deeper_left_starts_the_call_with_the_files_off() {
+        let claims = |json: &str| format!("eyJhbGciOiJIUzI1NiJ9.{}.c2ln", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(json));
+        assert_eq!(deeper_left(&claims(r#"{"sub":7,"deeper_left":0.5,"features":["project_folder"]}"#)), Some(0.5));
+        assert_eq!(deeper_left(&claims(r#"{"sub":7,"deeper_left":28}"#)), Some(28.0));
+        assert_eq!(deeper_left(&claims(r#"{"sub":1}"#)), None, "the super admin's token: not counted");
+        assert_eq!(deeper_left("not a token"), None);
+        assert_eq!(deeper_left("a.!!!.b"), None);
+        assert!(no_deeper_left(Some(0.0)) && no_deeper_left(Some(0.5)));
+        assert!(!no_deeper_left(Some(1.0)) && !no_deeper_left(Some(28.5)) && !no_deeper_left(None));
+    }
+
+    #[test]
+    fn an_edit_may_change_only_a_file_that_went_with_its_question() {
+        let mut h = on_helper();
+        h.begin(Instant::now()).unwrap();
+        h.with_files(vec!["routes/web.php".into()]);
+        h.route(&start("s20", SuggestionKind::ScreenHelp));
+        let answer = |edits: Vec<Edit>| ScreenAnswer { edits, ..change_answer("s20") };
+        h.route(&ServerMessage::ScreenAnswer(Box::new(answer(vec![
+            Edit { path: "./routes/web.php".into(), find: "Route::get".into(), replace: "Route::post".into() },
+            Edit { path: "app/Chat/ChatController.php".into(), find: String::new(), replace: "<?php\n".into() },
+        ]))));
+        assert_eq!(h.edits_to_apply("s20").map(|e| e.len()), Ok(2), "the file that went, and a new file anywhere");
+        h.begin(Instant::now()).unwrap();
+        h.with_files(vec!["routes/web.php".into()]);
+        h.route(&start("s21", SuggestionKind::ScreenHelp));
+        h.route(&ServerMessage::ScreenAnswer(Box::new(ScreenAnswer {
+            edits: vec![Edit { path: "app/Http/Kernel.php".into(), find: "x".into(), replace: "y".into() }],
+            ..change_answer("s21")
+        })));
+        assert_eq!(h.edits_to_apply("s21"), Err(NOT_SENT), "a file the relay never saw whole");
+        assert_eq!(h.edits_to_apply("s99"), Err(NOTHING_TO_APPLY));
+    }
+
+    #[test]
+    fn a_chip_s_answer_leaves_the_change_with_the_answer_it_rewrote() {
+        let mut h = on_helper();
+        h.begin(Instant::now()).unwrap();
+        h.with_folder();
+        h.route(&start("s30", SuggestionKind::ScreenHelp));
+        h.route(&ServerMessage::ScreenAnswer(Box::new(connected_answer("s30"))));
+        let look = request("Add a phone number", None, None, None);
+        h.remember(look, None, None, Instant::now());
+        h.about_last("s30");
+        h.begin_again(Again::Shorter, "s30", Instant::now()).unwrap();
+        h.route(&start("s31", SuggestionKind::ScreenHelp));
+        h.route(&ServerMessage::ScreenAnswer(Box::new(ScreenAnswer { edits: Vec::new(), ..change_answer("s31") })));
+        assert_eq!(h.edits("s30").map(<[Edit]>::len), Some(2), "kept by the answer it rewrote");
+        assert!(h.edits("s31").is_none(), "never a change of its own");
+    }
+
+    #[test]
+    fn every_change_applied_this_call_is_on_the_state_with_its_files_until_undone() {
+        let mut h = on_helper();
+        let applied = |id: &str, files: &[&str]| Done {
+            id: id.into(),
+            applied: Applied {
+                id: id.into(),
+                snapshot: format!("20261222-101500-0a1b2c3d-{id}"),
+                files: files.iter().map(|p| super::super::project::AppliedFile { path: (*p).into(), before: None, after: "x".into() }).collect(),
+            },
+        };
+        h.done.push(applied("s1", &["routes/web.php"]));
+        h.done.push(applied("s2", &["app/Order.php", "resources/views/orders.blade.php"]));
+        let state = h.state(true);
+        assert_eq!(state.applied, ["s1", "s2"]);
+        assert_eq!(
+            state.applied_changes,
+            [
+                AppliedView { id: "s1".into(), files: vec!["routes/web.php".into()] },
+                AppliedView { id: "s2".into(), files: vec!["app/Order.php".into(), "resources/views/orders.blade.php".into()] },
+            ]
+        );
+        // The call ends: none.
+        h.follow(Some("as-2"));
+        assert!(h.state(true).applied_changes.is_empty());
     }
 
     #[test]
