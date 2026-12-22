@@ -1035,7 +1035,7 @@ class RecordingService : LifecycleService() {
         val phone = sourceApp == SourceApp.PHONE_CALL.wire
         val session = Capture(id, sourceApp, channels = 2, fromCall = fromCall, clientId = settings.clientId)
         session.title = if (phone) "Recording phone call" else "Recording call"
-        session.detail = "Both sides · ${if (fromCall) "auto" else "manual"}"
+        session.detail = "Both sides recorded"
         capture = session
         // A practice hears the microphone alone: it ends before the recording's own microphone opens (V23-24).
         AssistHub.recordingStarting()
@@ -1103,7 +1103,7 @@ class RecordingService : LifecycleService() {
         session.channels = runCatching { helper.captureChannels() }.getOrDefault(2).coerceIn(1, 2)
         if (session.channels == 1) {
             val what = if (phone) "Both voices on one track" else "Your voice only"
-            session.detail = "$what · ${if (fromCall) "auto" else "manual"}"
+            session.detail = what
         }
         CaptureLog.add(
             this,

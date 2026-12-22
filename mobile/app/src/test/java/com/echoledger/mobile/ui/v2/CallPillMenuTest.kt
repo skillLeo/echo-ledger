@@ -9,6 +9,7 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.echoledger.mobile.calls.CallChoice.Pick
@@ -16,6 +17,7 @@ import com.echoledger.mobile.overlay.PillToolbar
 import com.echoledger.mobile.recording.PillEvent
 import com.echoledger.mobile.recording.PillState
 import com.echoledger.mobile.testsupport.ScreenTest
+import com.echoledger.mobile.ui.v2.live.PILL_DELETE_ASK_TAG
 import com.echoledger.mobile.ui.v2.live.V2PillMenu
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import org.junit.Assert.assertEquals
@@ -41,6 +43,10 @@ class CallPillMenuTest : ScreenTest() {
         transcribe.assertIsNotSelected()
         transcribe.performClick()
         compose.onNodeWithText("Save audio only").performClick()
+        // Stop and delete asks first; only its second press deletes.
+        compose.onNodeWithText("Stop and delete").performClick()
+        assertEquals(2, events.size)
+        compose.onNodeWithTag(PILL_DELETE_ASK_TAG).assertExists()
         compose.onNodeWithText("Stop and delete").performClick()
         assertEquals(PillEvent.Choose(Pick.TRANSCRIBE), events[0])
         assertEquals(PillEvent.Choose(Pick.AUDIO), events[1])
@@ -75,6 +81,7 @@ class CallPillMenuTest : ScreenTest() {
         state = PillState(mode = PillState.Mode.MENU, source = "other", more = true)
         compose.waitForIdle()
         listOf("Transcribe", "Save audio only").forEach { compose.onAllNodesWithText(it).assertCountEquals(0) }
+        compose.onNodeWithText("Stop and delete").performClick()
         compose.onNodeWithText("Stop and delete").performClick()
         assertTrue(events.last() is PillEvent.DiscardNow)
     }

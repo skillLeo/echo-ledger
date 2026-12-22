@@ -61,5 +61,5 @@
     <string name="cv2_new_answer_said">New answer: %1$s</string>
     <!-- The recording notification's one action, by the Call Assistant's state. -->
     <string name="cv2_notify_get_help">Get help on this call</string>
-    <string name="cv2_notify_show_card">Show assistant card</string>
+    <string name="cv2_notify_show_card">Show Call Assistant card</string>
 </resources>

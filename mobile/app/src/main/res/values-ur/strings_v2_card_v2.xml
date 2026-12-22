@@ -60,5 +60,5 @@
     <string name="cv2_new_answer_said">نیا جواب: %1$s</string>
     <!-- The recording notification's one action, by the Call Assistant's state. -->
     <string name="cv2_notify_get_help">اس کال میں مدد لیں</string>
-    <string name="cv2_notify_show_card">اسسٹنٹ کارڈ دکھائیں</string>
+    <string name="cv2_notify_show_card">کال اسسٹنٹ کارڈ دکھائیں</string>
 </resources>
