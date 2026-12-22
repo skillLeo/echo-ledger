@@ -1262,11 +1262,12 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                 // the card: over what takes clicks; over a running dictation: anywhere on its box, whose only click is
                 // its small ×, its frame asked of the system only while Esc is held.
                 // While the card's Ask field has the keyboard, Esc is the field's (it gives the keyboard back): seen,
-                // never the card's ×, and still down after that it is no new press.
+                // never the card's ×, and still down after that it is no new press, read before or after the field
+                // gave the keyboard back ([`keyboard::quiet`]).
                 if CLOSE_ON_ESCAPE.contains(&label) {
                     let held = regions.contains_key(label) && pointer::escape_held();
                     let escape = held && (!want_ignore || (label == DICTATION && over_window(&window, (cursor.x, cursor.y), cursor_scale).unwrap_or(false)));
-                    if !keyboard::held(label) && escape_news(escape_over.get(label).copied().unwrap_or(false), escape, held) {
+                    if !keyboard::quiet(label, pointer::escape_held()) && escape_news(escape_over.get(label).copied().unwrap_or(false), escape, held) {
                         let _ = app.emit_to(label, "window:escape", ());
                     }
                     escape_over.insert(label, escape);

@@ -1455,6 +1455,7 @@ impl StartingCard {
         if std::mem::take(&mut self.0) {
             STARTING_CARD.store(false, Ordering::SeqCst);
             emit(app, &card::ended_message("closed", None));
+            crate::overlay::keyboard::give_back(app);
             crate::lifecycle::hide(app, WINDOW, "assist");
         }
     }
@@ -1942,6 +1943,7 @@ async fn finish_end(app: &AppHandle, taken: super::Taken) -> AppResult<()> {
     };
     emit(app, &card::ended_message("closed", None));
     if hides_at_end(screen_answers) {
+        crate::overlay::keyboard::give_back(app);
         crate::lifecycle::hide(app, WINDOW, "assist");
     }
     let running = state.capture.info().map(|i| i.client_ref);
@@ -2033,6 +2035,7 @@ fn end_taken_without_last_turns(app: &AppHandle, taken: super::Taken) {
     super::screen_help::session_ended(app, &taken.id);
     release_stream(app, &taken.id);
     emit(app, &card::ended_message("closed", None));
+    crate::overlay::keyboard::give_back(app);
     crate::lifecycle::hide(app, WINDOW, "assist");
     let (app, id) = (app.clone(), taken.id);
     tauri::async_runtime::spawn(async move {

@@ -4251,8 +4251,12 @@ pub fn assist_card_hide(app: AppHandle) {
 
 /// The card's Ask field is in use (`on`: a press on it) or done with (Esc, sent, left): the card takes the keyboard only
 /// meanwhile, and gives it back to the app that had it (`overlay::keyboard`).
+/// Only the card itself asks: any other window's call changes nothing.
 #[tauri::command]
-pub fn assist_keyboard(app: AppHandle, on: bool) {
+pub fn assist_keyboard(window: WebviewWindow, app: AppHandle, on: bool) {
+    if window.label() != crate::overlay::ASSIST {
+        return;
+    }
     crate::overlay::keyboard::set(&app, on);
 }
 

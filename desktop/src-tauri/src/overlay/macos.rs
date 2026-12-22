@@ -105,6 +105,8 @@ pub fn keyboard<R: Runtime>(window: &WebviewWindow<R>, on: bool) {
         } else if KEYBOARD.compare_exchange(address, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok() && ns_window.isKeyWindow() {
             ns_window.orderOut(None);
             ns_window.orderFrontRegardless();
+            // Back in front of the floating windows it was over: the stack puts them in order again.
+            super::restack_later(tauri::Manager::app_handle(&target));
         }
     });
 }
