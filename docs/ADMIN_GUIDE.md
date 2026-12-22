@@ -231,8 +231,9 @@ reports.
 - What a plan leaves out shows a lock in the apps, and its routes answer "… is not in your plan" with the plan that
   has it. At a limit people see a message in plain words (apps of v1.6 and later get one code for every limit).
 - Retention of a plan applies only to recordings made after it was set; older recordings are never deleted by it.
-- **Live Assist** (since v2.0), in each plan: live minutes and live AI budget (US$) a month, and Practice's own
-  minutes and budget, counted apart, each person their own. An empty box is the server's default for that plan. A
+- **Call Assistant** (since v2.0; Live Assist before the new name), in each plan: **Call Assistant minutes a month**
+  and **Call Assistant AI budget** (US$ a month) for calls, and Practice's own minutes and budget, counted apart, each
+  person their own. An empty box is the server's default for that plan. A
   change applies at once, to this month's allowance too, and goes in the activity log. People see what is left under
   **Settings › Plan & usage** (and on the Live Assist card in the apps): live minutes, then Practice's. The speech a
   practice is heard with (the desktop) comes off Practice's budget too, never the person's transcription minutes, so

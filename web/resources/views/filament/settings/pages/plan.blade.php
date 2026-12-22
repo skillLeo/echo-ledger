@@ -141,7 +141,7 @@
                                     @if (in_array($feature['key'], $column['features'], true))
                                         @svg('heroicon-o-check', ['aria-label' => __('Included'), 'role' => 'img'])
                                     @else
-                                        <span class="sr-only">{{ __('Not included') }}</span>
+                                        <span class="el-matrix-no" aria-hidden="true">—</span><span class="sr-only">{{ __('Not included') }}</span>
                                     @endif
                                 </td>
                             @endforeach
@@ -159,7 +159,7 @@
                                     @if ($value === true)
                                         @svg('heroicon-o-check', ['aria-label' => __('Included'), 'role' => 'img'])
                                     @elseif ($value === false)
-                                        <span class="sr-only">{{ __('Not included') }}</span>
+                                        <span class="el-matrix-no" aria-hidden="true">—</span><span class="sr-only">{{ __('Not included') }}</span>
                                     @else
                                         {{ $value }}
                                     @endif

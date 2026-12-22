@@ -467,10 +467,10 @@ class Plans extends Page implements HasTable
                         ->helperText('0 = off: calls are not recorded while full. 1 to 14: kept on the phone or computer and uploaded once there is space.'),
                 ]),
             // Since v2.0: Call Assistant's monthly allowances; empty is the server's default for the plan (config/assist.php).
-            Section::make('Call Assistant')->description('A month\'s allowance per person. Live: the assist time and AI budget of live calls and meetings. Practice: its own, counted apart. Screen help: the pictures of a window sent to the Assistant. Get ready and Go deeper: how many, and what preparing may cost. Leave a box empty for the default.')
+            Section::make('Call Assistant')->description('A month\'s allowance per person. Call Assistant: its time and AI budget in calls and meetings. Practice: its own, counted apart. Screen help: the pictures of a window sent to the Assistant. Get ready and Go deeper: how many, and what preparing may cost. Leave a box empty for the default.')
                 ->columns(['default' => 2])->schema([
-                    TextInput::make('assist_minutes')->label('Live minutes a month')->integer()->minValue(0)->maxValue(100000),
-                    TextInput::make('assist_usd')->label('Live AI budget (US$ a month)')->numeric()->minValue(0)->maxValue(10000)->step(0.01),
+                    TextInput::make('assist_minutes')->label('Call Assistant minutes a month')->integer()->minValue(0)->maxValue(100000),
+                    TextInput::make('assist_usd')->label('Call Assistant AI budget (US$ a month)')->numeric()->minValue(0)->maxValue(10000)->step(0.01),
                     TextInput::make('practice_minutes')->label('Practice minutes a month')->integer()->minValue(0)->maxValue(100000),
                     TextInput::make('practice_usd')->label('Practice AI budget (US$ a month)')->numeric()->minValue(0)->maxValue(10000)->step(0.01),
                     // Since CA-A10: each look is one picture sent to the model; the super admin has no limit.
