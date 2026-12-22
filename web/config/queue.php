@@ -114,7 +114,7 @@ return [
         // prep is ready in seconds even while the default worker runs a 900 s job. Every job on it takes at most 180 s
         // (a build, or one part of a long PDF: one model call each), so this connection gives a job back only after
         // 240 s, never while it still runs; a model read is tried once (a retry would pay for it twice). Its own worker
-        // (routes/console.php); on a VPS a supervisor worker is the later upgrade.
+        // (routes/console.php); on a VPS its own Supervisor program (docs/DEPLOY_VPS.md).
         'assist-prep' => [
             ...match (env('QUEUE_CONNECTION', 'database')) {
                 'redis' => ['driver' => 'redis', 'connection' => env('REDIS_QUEUE_CONNECTION', 'default'), 'block_for' => null],

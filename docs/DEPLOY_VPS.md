@@ -204,6 +204,22 @@ stopwaitsecs=960
 stdout_logfile=/var/log/echoledger-ai-exports.log
 ```
 
+Since 1.9.0-t (V23-14) the Call Assistant's Get ready (reading prep files and building the preparation) has a queue of
+its own too, so a prep is ready in seconds while the main workers run long jobs. Every job on it takes at most 180 s;
+its connection, `assist-prep`, gives a job back only after 240 s. One worker, as on shared hosting, so the jobs of one
+prep never run side by side. With `QUEUE_VIA_SCHEDULER=false` nothing else runs this queue, so add a fourth program:
+
+```
+[program:echoledger-assist-prep]
+command=/usr/bin/php /var/www/echoledger/web/artisan queue:work assist-prep --queue=assist-prep --sleep=1 --tries=1 --timeout=180 --max-time=3600
+user=www-data
+numprocs=1
+autostart=true
+autorestart=true
+stopwaitsecs=240
+stdout_logfile=/var/log/echoledger-assist-prep.log
+```
+
 Start them with `supervisorctl reread && supervisorctl update`. Every deploy ends with `php artisan queue:restart`,
 so the workers pick up the new code.
 

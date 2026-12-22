@@ -196,6 +196,18 @@ it('needs a scheduler and each queue\'s worker that beat in the last 10 minutes'
     expect(preflightChecks())->toHaveKey('Queue workers')->not->toHaveKey('Queue worker (default)');
 });
 
+it('checks only workers a server set up as docs/DEPLOY_VPS.md runs, and the scheduler runs each on shared hosting', function () {
+    $vps = (string) file_get_contents(dirname(base_path()).'/docs/DEPLOY_VPS.md');
+    $schedule = (string) file_get_contents(base_path('routes/console.php'));
+
+    expect($vps)->toContain('artisan queue:work redis ');
+    foreach (DeployPreflight::OWN_QUEUES as $queue) {
+        expect($vps)->toContain("[program:echoledger-{$queue}]")
+            ->toContain("artisan queue:work {$queue} --queue={$queue} ")
+            ->and($schedule)->toContain("queue:work {$queue} --queue={$queue} ");
+    }
+});
+
 it('marks a worker alive as it waits for jobs, each of its queues, at most every 30 seconds', function () {
     Uptime::forgetWorkerBeats();
     Cache::forget(Uptime::WORKER.'default');
