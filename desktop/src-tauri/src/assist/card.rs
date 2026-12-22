@@ -231,6 +231,12 @@ impl Card {
         Card { messages: VecDeque::new(), hint_level: hint_level.unwrap_or_else(|| "outline".into()), thinking: "less".into(), paused: false, muted_until: None, meeting_type }
     }
 
+    /// The kind of suggestion `id` as its `suggestion_start` said (`answer`, `help_now`, `shorter`…); none for one the
+    /// card never had (a screen look's) or no longer keeps.
+    pub fn kind_of(&self, id: &str) -> Option<String> {
+        self.messages.iter().rev().find(|m| m["type"] == "suggestion_start" && m["suggestion_id"] == id).and_then(|m| m["kind"].as_str()).map(str::to_string)
+    }
+
     /// Keeps a message for later windows. A finished suggestion's tokens become one; past [`MAX_KEPT`] the oldest go
     /// (the first `ready` stays).
     pub fn record(&mut self, message: &Value) {
