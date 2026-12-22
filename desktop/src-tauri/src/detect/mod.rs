@@ -614,8 +614,10 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
     }
     *lock(&detect.users) = users;
     let meeting = meeting_tree(trees, rules, recorded.filter(|_| recording));
-    // Windows 10 records their voice from one device: the call app's (audio::sound_route).
-    crate::audio::sound_route::set_call_app(meeting.as_ref().map(|m| m.root_pid));
+    // Windows 10 records their voice from one device, the call app's (audio::sound_route): while auto mode records a call,
+    // the app it records, until the recording stops (also once that app has let the microphone go).
+    let follows = crate::audio::sound_route::call_app_root(recording, recorded.map(|(pid, _)| pid), meeting.as_ref().map(|m| m.root_pid));
+    crate::audio::sound_route::set_call_app(follows);
     *lock(&detect.meeting) = meeting;
 
     // Caller names (since v1.2): who the recorded call is with, from its app's window titles.

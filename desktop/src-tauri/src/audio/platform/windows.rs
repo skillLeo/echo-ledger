@@ -7,7 +7,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, SyncSender};
+use std::sync::mpsc::{Sender, SyncSender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -16,7 +16,7 @@ use wasapi::{AudioClient, DeviceEnumerator, Direction, Role, SampleType, StreamM
 use super::{CaptureBackend, Streams, supports_process_loopback};
 use crate::audio::devices::{DeviceLog, DeviceNotice, Reopener, fall_back_to_endpoint, packet_limit};
 pub(crate) use crate::audio::sound_route::descends_from;
-use crate::audio::sound_route::{self, Defaults, DeviceKind, Follow, Listen, Look, PlayDevice, Session, SoundRoutes, Step};
+use crate::audio::sound_route::{self, Defaults, DeviceKind, Following, Listen, Looker, PlayDevice, Session, SoundRoutes, Step};
 use crate::audio::types::{AudioChunk, BackendKind, CaptureError, Channel, TARGET_RATE};
 
 /// Windows build number via RtlGetVersion (GetVersionEx lies to unmanifested apps).
@@ -110,11 +110,11 @@ fn capture_loop(channel: Channel, process_loopback: bool, stop: &AtomicBool, tx:
     let mut use_process_loopback = process_loopback;
     let mut reopener = Reopener::new(channel);
     // Windows 10 records their voice from one device: the one the call app plays on (`sound_route`), looked at on a
-    // thread of its own so the stream never waits for a look.
-    let mut following = (channel == Channel::System && !process_loopback).then(Following::start);
+    // thread of its own so the stream never waits for a look. Without that thread, the default device as before.
+    let mut following = (channel == Channel::System && !process_loopback).then(start_following).flatten();
     while !stop.load(Ordering::SeqCst) {
         if let Some(following) = following.as_mut() {
-            following.prepare();
+            following.prepare(sound_route::call_app(), sound_route::allowed(), Instant::now());
         }
         let result = run_stream(channel, use_process_loopback, following.as_mut(), stop, tx, &mut |news: StreamNews| {
             let notice = match news {
@@ -133,7 +133,7 @@ fn capture_loop(channel: Channel, process_loopback: bool, stop: &AtomicBool, tx:
             Err(err) => {
                 eprintln!("[echoledger] {channel:?} capture error: {err}; reopening");
                 if let Some(following) = following.as_mut() {
-                    following.failed();
+                    following.failed(Instant::now());
                 }
                 if err == NO_AUDIO
                     && let Some(notice) = reopener.stalled(Instant::now())
@@ -173,7 +173,7 @@ const FOLLOWING_THE_CALL: &str = "the call plays on another device";
 /// One stream until `stop` (`Ok`) or until its device goes or should change (`Err`). `news` is told once it runs and when
 /// its first packet arrives. `following` (Windows 10's their voice) says which device it opens on, and its looks may
 /// move it.
-fn run_stream(channel: Channel, process_loopback: bool, mut following: Option<&mut Following>, stop: &AtomicBool, tx: &Sender<AudioChunk>, news: &mut dyn FnMut(StreamNews)) -> Result<(), String> {
+fn run_stream(channel: Channel, process_loopback: bool, mut following: Option<&mut Following<WasapiRoutes>>, stop: &AtomicBool, tx: &Sender<AudioChunk>, news: &mut dyn FnMut(StreamNews)) -> Result<(), String> {
     let format = WaveFormat::new(32, 32, &SampleType::Float, TARGET_RATE as usize, 1, None);
     let mode = StreamMode::EventsShared { autoconvert: true, buffer_duration_hns: 0 };
     let enumerator = DeviceEnumerator::new().map_err(|e| e.to_string())?;
@@ -236,7 +236,7 @@ fn run_stream(channel: Channel, process_loopback: bool, mut following: Option<&m
     let result = (|| -> Result<(), String> {
         while !stop.load(Ordering::SeqCst) {
             // Windows 10's their voice: each look as it comes (taken on their own thread, so this never waits for one).
-            match following.as_deref_mut().and_then(Following::poll) {
+            match following.as_deref_mut().and_then(|following| following.poll(Instant::now())) {
                 Some(Step::Move(_)) => return Err(FOLLOWING_THE_CALL.into()),
                 // The same device by another answer: only whether a change of the default moves it changes.
                 Some(Step::Keep(listen)) => follow_default = listen == Listen::Default,
@@ -505,6 +505,23 @@ impl SoundRoutes for WasapiRoutes {
     fn parents(&mut self) -> HashMap<u32, u32> {
         parent_map()
     }
+
+    fn created(&mut self, pid: u32) -> Option<u64> {
+        process_started(pid)
+    }
+}
+
+/// When a process started (`GetProcessTimes`: 100 ns since 1601), none when it can't be opened (it ended, or it is
+/// protected).
+fn process_started(pid: u32) -> Option<u64> {
+    use windows::Win32::Foundation::{CloseHandle, FILETIME};
+    use windows::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+    let (mut created, mut exited, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+    let read = unsafe { GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user) }.is_ok();
+    let _ = unsafe { CloseHandle(handle) };
+    read.then(|| (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
 }
 
 /// The sessions on one render endpoint: each one's process, whether it is active, and an active one's peak (0 to 1).
@@ -526,113 +543,21 @@ fn sessions_on(device: &wasapi::Device, own: u32) -> Vec<Session> {
 /// Notices that come together (a headset: added, its state, three default roles) make one look once they settle.
 const SETTLE: Duration = Duration::from_millis(300);
 
-/// Windows 10's follow for one recording's system channel ([`sound_route::Follow`]): where its next stream opens, and
-/// a thread of its own (`el-audio-follow`) that looks where the call plays every 2 s and soon after a device comes,
-/// goes or becomes the default, handing each look over.
-struct Following {
-    follow: Follow,
-    /// For the look each stream opens with, read on the capture thread (no stream runs then).
-    routes: WasapiRoutes,
-    /// Where the next stream opens (the stream's own while it runs).
-    listen: Listen,
-    /// A look moved the stream here from a running one: its own line when it opens.
-    moving: bool,
-    /// The device the running stream opened on (none until it opens).
-    opened: Option<String>,
-    looks: Receiver<Look>,
-    wake: SyncSender<()>,
-    stop: Arc<AtomicBool>,
-    thread: Option<JoinHandle<()>>,
-}
-
-impl Following {
-    fn start() -> Self {
-        let (wake, woken) = std::sync::mpsc::sync_channel(1);
-        let (give, looks) = std::sync::mpsc::sync_channel(4);
-        let stop = Arc::new(AtomicBool::new(false));
-        let thread = {
-            let (stop, wake) = (stop.clone(), wake.clone());
-            spawn_named("el-audio-follow", move || look_loop(&stop, &wake, &woken, &give))
-        };
-        Self { follow: Follow::default(), routes: WasapiRoutes::new(), listen: Listen::Default, moving: false, opened: None, looks, wake, stop, thread: Some(thread) }
-    }
-
-    /// Before a stream opens: where. A look's move goes where it said; any other open (the first, after a failure, after
-    /// the default changed) takes the rule's answer now, from a look of its own.
-    fn prepare(&mut self) {
-        self.opened = None;
-        while self.looks.try_recv().is_ok() {} // taken for the stream that ended
-        if !self.moving {
-            let look = sound_route::look(&mut self.routes, sound_route::call_app(), sound_route::allowed());
-            self.listen = self.follow.open(&look, Instant::now());
-        }
-    }
-
-    /// The device the call app plays on, when the stream opens there.
-    fn call_device(&self) -> Option<&str> {
-        match &self.listen {
-            Listen::Call(id) => Some(id),
-            Listen::Default => None,
-        }
-    }
-
-    fn moving(&self) -> bool {
-        self.moving
-    }
-
-    /// The stream runs, on the device `id`.
-    fn opened(&mut self, id: String) {
-        self.follow.opened(self.listen.clone(), id.clone());
-        self.opened = Some(id);
-        self.moving = false;
-    }
-
-    /// The looks that came since the last call, in order: what the first that asks something asks.
-    fn poll(&mut self) -> Option<Step> {
-        while let Ok(look) = self.looks.try_recv() {
-            match self.follow.check(&look, Instant::now()) {
-                Some(Step::Move(listen)) => {
-                    self.listen = listen.clone();
-                    self.moving = true;
-                    return Some(Step::Move(listen));
-                }
-                Some(Step::Keep(listen)) => {
-                    self.listen = listen.clone();
-                    return Some(Step::Keep(listen));
-                }
-                None => {}
-            }
-        }
-        None
-    }
-
-    /// The stream failed, or couldn't open: a device of the call app's it never opened on is passed over for a while.
-    fn failed(&mut self) {
-        let refused = match (&self.listen, &self.opened) {
-            (Listen::Call(id), None) => Some(id.clone()),
-            _ => None,
-        };
-        self.follow.ended(refused.as_deref(), Instant::now());
-        self.moving = false;
-    }
-}
-
-impl Drop for Following {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::SeqCst);
-        let _ = self.wake.try_send(());
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
-    }
+/// Windows 10's follow for one recording's system channel ([`sound_route::Following`]): WASAPI for the look each stream
+/// opens with, and a thread of its own (`el-audio-follow`) that looks where the call plays every 2 s and soon after a
+/// device comes, goes or becomes the default. None when the system won't start that thread: their voice is then recorded
+/// from the default device, as before, and the capture thread goes on.
+fn start_following() -> Option<Following<WasapiRoutes>> {
+    Following::start(WasapiRoutes::new(), |looker| std::thread::Builder::new().name("el-audio-follow".into()).spawn(move || look_loop(looker)))
 }
 
 /// The follow's looks: one every [`sound_route::LOOK_EVERY`] and one soon after the system says a device changed, each
 /// handed to the capture thread (`give`), until `stop`.
-fn look_loop(stop: &AtomicBool, wake: &SyncSender<()>, woken: &Receiver<()>, give: &SyncSender<Look>) {
+fn look_loop(looker: Looker) {
+    let Looker { stop, wake, woken, give } = looker;
     let _ = initialize_mta();
     let mut routes = WasapiRoutes::new();
-    let _watching = routes.watch(wake);
+    let _watching = routes.watch(&wake);
     let mut next = Instant::now() + sound_route::LOOK_EVERY;
     while !stop.load(Ordering::SeqCst) {
         if woken.recv_timeout(next.saturating_duration_since(Instant::now())).is_ok() {
@@ -1148,7 +1073,7 @@ mod tests {
         let mut routes = WasapiRoutes::new();
         let devices = routes.devices();
         let look = sound_route::look(&mut routes, Some(std::process::id()), true);
-        assert_eq!(sound_route::choose(&look, &HashMap::new(), &|_| false), Listen::Default);
+        assert_eq!(sound_route::choose(&look, &HashMap::new(), None, &|_| false), Listen::Default);
         eprintln!("{} sound device(s) to play on", devices.len());
 
         sound_route::set_call_app(Some(std::process::id()));
