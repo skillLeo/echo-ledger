@@ -14,7 +14,7 @@ import ur from "../../i18n/ur.json";
 import AssistApp, { reduce } from "./AssistApp";
 import { EDGES } from "../../components/ResizeHandles";
 import { OFF_STATE, consentLine } from "./screenHelp/screenHelp";
-import { keepsFlagsAsSet } from "../../test/caFlags";
+import { keepsFlagsAsSet, oldNameNow } from "../../test/caFlags";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -276,8 +276,8 @@ describe("the card", () => {
 });
 
 describe("the assist window", () => {
-  // Says the card before v2 and the old name (ca_card_v2 and ca_names off): those stay as set in `npm run test:ca-flags-on` (src/test/caFlags.ts).
-  keepsFlagsAsSet(["ca_card_v2", "ca_names"]);
+  // Says the card before v2 (ca_card_v2 off): it stays as set in the flag runs (src/test/caFlags.ts).
+  keepsFlagsAsSet(["ca_card_v2"]);
   beforeEach(() => {
     resetTauriMock();
     respond("assist_state", null);
@@ -357,7 +357,7 @@ describe("the assist window", () => {
     const card = screen.getByTestId("assist-card");
     expect(performance.now() - turnedOn, "on screen within a second").toBeLessThan(1000);
     expect(within(card).getByText("Listening…")).toBeInTheDocument();
-    expect(within(card).getByText("Connecting to Live Assist…")).toBeInTheDocument();
+    expect(within(card).getByText(oldNameNow("Connecting to Live Assist…"))).toBeInTheDocument();
     expect(within(card).queryByRole("list", { name: "Captions" }), "no transcript yet").toBeNull();
     fireEvent.click(within(card).getByRole("button", { name: "Help me now" }));
     await act(flushAsync);
@@ -371,7 +371,7 @@ describe("the assist window", () => {
     // The relay is ready: it listens; once the call says something, the captions say what it heard.
     await act(() => emitEvent("assist:message", READY));
     expect(within(card).getByText("Listening…")).toBeInTheDocument();
-    expect(within(card).queryByText("Connecting to Live Assist…")).toBeNull();
+    expect(within(card).queryByText(oldNameNow("Connecting to Live Assist…"))).toBeNull();
     expect(within(card).queryByText("Will ask once connected")).toBeNull();
     fireEvent.click(within(card).getByRole("button", { name: "Help me now" }));
     await act(flushAsync);
@@ -466,12 +466,12 @@ describe("the assist window", () => {
     fireEvent.pointerDown(more, { button: 0 });
     fireEvent.click(more);
     expect(more).toHaveAttribute("aria-expanded", "true");
-    const menu = screen.getByRole("menu", { name: "Live Assist" });
+    const menu = screen.getByRole("menu", { name: oldNameNow("Live Assist") });
     expect(menu.closest("[data-hit]"), "inside what takes clicks").not.toBeNull();
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Reset position" }));
     await act(flushAsync);
     expect(callsOf("overlay_reset_place")).toHaveLength(1);
-    expect(screen.queryByRole("menu", { name: "Live Assist" }), "the menu closes").toBeNull();
+    expect(screen.queryByRole("menu", { name: oldNameNow("Live Assist") }), "the menu closes").toBeNull();
     expect(callsOf("overlay_drag"), "a press on More is not a drag").toHaveLength(0);
   });
 
@@ -505,8 +505,6 @@ describe("the assist window", () => {
 });
 
 describe("contract 1.9.0-n on the card", () => {
-  // Says the assistant's old name (ca_names off): those stay as set in `npm run test:ca-flags-on` (src/test/caFlags.ts).
-  keepsFlagsAsSet(["ca_names"]);
   const err = (code: string, retry: boolean, suggestion_id: string | null = null): AssistMessage =>
     ({ type: "error", code, message: "relay text", retry, suggestion_id, in_reply_to: null, fatal: false });
 
@@ -545,16 +543,16 @@ describe("contract 1.9.0-n on the card", () => {
       expect(words).not.toContain(code);
       expect(words).not.toBe("relay text");
     }
-    expect(errorWords("provider_not_configured", false, "Groq key missing")).toBe("Live Assist isn't set up on this server yet.");
-    expect(errorWords("something_new", true, "raw relay text")).toBe("Something went wrong with Live Assist.");
+    expect(errorWords("provider_not_configured", false, "Groq key missing")).toBe(oldNameNow("Live Assist isn't set up on this server yet."));
+    expect(errorWords("something_new", true, "raw relay text")).toBe(oldNameNow("Something went wrong with Live Assist."));
     expect(play([READY, err("bad_message", false)]).error).toBeNull();
   });
 
   it("a stream that can't reach Live Assist says why on the card, in the app's words", () => {
-    expect(errorWords("captions_budget", false, "Monthly limit reached")).toBe("This month's live captions time is used up, so Live Assist can't hear the call.");
-    expect(errorWords("captions_off", false, "server words")).toBe("Live captions are off on this server, so Live Assist can't hear the call.");
-    expect(errorWords("captions_unavailable", false, "provider words")).toBe("Live Assist can't hear the call right now. Your recording is safe.");
-    expect(errorText(play([READY, err("captions_off", false)]).error!)).toBe("Live captions are off on this server, so Live Assist can't hear the call.");
+    expect(errorWords("captions_budget", false, "Monthly limit reached")).toBe(oldNameNow("This month's live captions time is used up, so Live Assist can't hear the call."));
+    expect(errorWords("captions_off", false, "server words")).toBe(oldNameNow("Live captions are off on this server, so Live Assist can't hear the call."));
+    expect(errorWords("captions_unavailable", false, "provider words")).toBe(oldNameNow("Live Assist can't hear the call right now. Your recording is safe."));
+    expect(errorText(play([READY, err("captions_off", false)]).error!)).toBe(oldNameNow("Live captions are off on this server, so Live Assist can't hear the call."));
   });
 
   it("the stream live again takes the can't-hear line off the card, and nothing else", () => {
@@ -579,7 +577,7 @@ describe("contract 1.9.0-n on the card", () => {
     // Only after its minute of tries: the calm line, no longer that it starts.
     const gaveUp = play([READY, starting, err("captions_unavailable", false)]);
     expect(gaveUp.starting).toBe(false);
-    expect(errorText(gaveUp.error!)).toBe("Live Assist can't hear the call right now. Your recording is safe.");
+    expect(errorText(gaveUp.error!)).toBe(oldNameNow("Live Assist can't hear the call right now. Your recording is safe."));
     const actions = { onSend: vi.fn(), onMode: vi.fn(), onHint: vi.fn(), onThinking: vi.fn(), onMute: vi.fn(), onHide: vi.fn(), onCopyConsent: vi.fn(), onStartOffer: vi.fn(), onDismissOffer: vi.fn(), onEndAndStart: vi.fn(), onKeepRunning: vi.fn() };
     const { rerender } = render(<AssistCard state={busy} hint="outline" muted={false} actions={actions} />);
     const card = screen.getByTestId("assist-card");
@@ -644,15 +642,15 @@ describe("contract 1.9.0-n on the card", () => {
     const offer: AssistMessage = { type: "offer", prep_id: "pr1", title: "Interview at Mehran Foods", client_ref: "rec-7", caller: "Ayesha Siddiqui" };
     const s = play([offer]);
     expect(s.offer).toEqual({ prepId: "pr1", title: "Interview at Mehran Foods", clientRef: "rec-7", caller: "Ayesha Siddiqui" });
-    expect(offerQuestion(s.offer!)).toBe("Start Live Assist for Interview at Mehran Foods with Ayesha Siddiqui?");
-    expect(offerQuestion({ title: "March order", caller: null })).toBe("Start Live Assist for March order?");
+    expect(offerQuestion(s.offer!)).toBe(oldNameNow("Start Live Assist for Interview at Mehran Foods with Ayesha Siddiqui?"));
+    expect(offerQuestion({ title: "March order", caller: null })).toBe(oldNameNow("Start Live Assist for March order?"));
   });
 
   it("session_active is recognised from an error message or a rejection", () => {
     // Without the core's own words the state keeps none; the app's are found when the card is drawn.
     const plain = play([READY, err("session_active", false)]).sessionActive!;
     expect(plain).toEqual({ session_id: null, practice: false, text: null, action: null });
-    expect(sessionActiveWords(plain)).toEqual({ text: "Another Live Assist session is running.", action: "End it and start this one" });
+    expect(sessionActiveWords(plain)).toEqual({ text: oldNameNow("Another Live Assist session is running."), action: "End it and start this one" });
     const fromCore = play([{ type: "session_active", session_id: "as-0", practice: true, text: "Your practice session is still running.", action: "End practice and start" }]);
     expect(fromCore.sessionActive).toEqual({ session_id: "as-0", practice: true, text: "Your practice session is still running.", action: "End practice and start" });
     expect(sessionActiveWords(fromCore.sessionActive!)).toEqual({ text: "Your practice session is still running.", action: "End practice and start" });
@@ -676,8 +674,6 @@ describe("session_active only after a start from the card", () => {
 });
 
 describe("the offer and session_active in the assist window", () => {
-  // Says the assistant's old name (ca_names off): those stay as set in `npm run test:ca-flags-on` (src/test/caFlags.ts).
-  keepsFlagsAsSet(["ca_names"]);
   beforeEach(() => {
     resetTauriMock();
     respond("assist_state", null);
@@ -691,7 +687,7 @@ describe("the offer and session_active in the assist window", () => {
     render(<AssistApp />);
     await act(flushAsync);
     await act(() => emitEvent("assist:message", offer));
-    expect(await screen.findByText("Start Live Assist for Interview at Mehran Foods with Ayesha Siddiqui?")).toBeInTheDocument();
+    expect(await screen.findByText(oldNameNow("Start Live Assist for Interview at Mehran Foods with Ayesha Siddiqui?"))).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
     await act(flushAsync);
     expect(callsOf("assist_start")).toEqual([{ prepId: "pr1", mode: null, practice: false, clientRef: "rec-7" }]);
@@ -719,8 +715,6 @@ describe("the offer and session_active in the assist window", () => {
 });
 
 describe("session_active for a start made elsewhere (the pill, the Live page)", () => {
-  // Says the assistant's old name (ca_names off): those stay as set in `npm run test:ca-flags-on` (src/test/caFlags.ts).
-  keepsFlagsAsSet(["ca_names"]);
   beforeEach(() => {
     resetTauriMock();
     respond("assist_state", null);
@@ -758,7 +752,7 @@ describe("session_active for a start made elsewhere (the pill, the Live page)", 
     render(<AssistApp />);
     await act(flushAsync);
     await act(() => emitEvent("assist:message", { type: "stream_starting" }));
-    fireEvent.click(screen.getByRole("button", { name: "Stop Live Assist" }));
+    fireEvent.click(screen.getByRole("button", { name: oldNameNow("Stop Live Assist") }));
     await act(flushAsync);
     expect(callsOf("assist_end")).toHaveLength(1);
     // The core says it is over (StartingCard::hide): nothing is left on the card.

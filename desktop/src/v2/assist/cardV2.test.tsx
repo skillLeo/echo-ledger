@@ -14,7 +14,7 @@ import type { AssistMessage } from "./adapter";
 import AssistApp from "./AssistApp";
 import { AssistCardV2, answerLines, chipsShown, groupByTurn, keyParts, modelLine, plainAnswer } from "./AssistCardV2";
 import { EMPTY_CARD, cardReducer, type CardState } from "./card";
-import { keepsFlagsAsSet } from "../../test/caFlags";
+import { keepsFlagsAsSet, oldNameNow } from "../../test/caFlags";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -316,8 +316,8 @@ describe("card v2 in Urdu", () => {
 });
 
 describe("the assist window with ca_card_v2", () => {
-  // Says the card before v2 and the old name (ca_card_v2 and ca_names off): those stay as set in `npm run test:ca-flags-on` (src/test/caFlags.ts).
-  keepsFlagsAsSet(["ca_card_v2", "ca_names"]);
+  // Says the card before v2 (ca_card_v2 off): it stays as set in the flag runs (src/test/caFlags.ts).
+  keepsFlagsAsSet(["ca_card_v2"]);
   it("shows card v2 while the flag is on, and the card before it while off", async () => {
     respond("assist_state", null);
     respond("set_hit_regions", null);
@@ -342,12 +342,12 @@ describe("the assist window with ca_card_v2", () => {
     const unnamed = render(<AssistApp />);
     await act(flushAsync);
     for (const m of SESSION) await act(() => emitEvent("assist:message", m));
-    expect(screen.getByRole("region", { name: "Live Assist" }), "the name is ca_names', not the card's").toBeInTheDocument();
+    expect(screen.getByRole("region", { name: oldNameNow("Live Assist") }), "the name is ca_names', not the card's").toBeInTheDocument();
     unnamed.unmount();
     respond("ui_flags", { ui_flags: { live_assist: true } });
     render(<AssistApp />);
     await act(flushAsync);
     for (const m of SESSION) await act(() => emitEvent("assist:message", m));
-    expect(screen.getByRole("region", { name: "Live Assist" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: oldNameNow("Live Assist") })).toBeInTheDocument();
   });
 });

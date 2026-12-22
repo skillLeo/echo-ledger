@@ -6,7 +6,7 @@ import { callsOf, currentWindow, emitEvent, fail, listen, listenerCount, pushCha
 import { makeSettings } from "../../test/fixtures";
 import { language, resetLanguageForTests } from "../../i18n";
 import { KEPT_LANGUAGE_KEY } from "../../i18n/language";
-import { keepsFlagsAsSet } from "../../test/caFlags";
+import { oldNameNow } from "../../test/caFlags";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -891,8 +891,6 @@ describe("caption style (B4)", () => {
 });
 
 describe("the Live Assist button on the captions", () => {
-  // Says the assistant's old name (ca_names off): those stay as set in `npm run test:ca-flags-on` (src/test/caFlags.ts).
-  keepsFlagsAsSet(["ca_names"]);
   // Owner report: on an auto-recorded call only the captions showed, and nothing in them said how to get Live Assist.
   beforeEach(() => {
     resetTauriMock();
@@ -908,30 +906,30 @@ describe("the Live Assist button on the captions", () => {
     respond("assist_open", undefined);
     await renderOverlay();
     await emitEvent("overlay:visibility", true);
-    expect(screen.queryByRole("button", { name: "Live Assist" }), "nothing records yet").toBeNull();
+    expect(screen.queryByRole("button", { name: oldNameNow("Live Assist") }), "nothing records yet").toBeNull();
     await emitEvent("recording:state", onCall);
-    const button = screen.getByRole("button", { name: "Live Assist" });
-    expect(button).toHaveTextContent("Live Assist");
+    const button = screen.getByRole("button", { name: oldNameNow("Live Assist") });
+    expect(button).toHaveTextContent(oldNameNow("Live Assist"));
     expect(button.querySelector('svg path[d^="M3 11h3a2 2"]'), "its headset, with either name").not.toBeNull();
     expect(button.closest("[data-hit]"), "it takes the pointer").not.toBeNull();
     expect(button).toHaveAttribute("title", "Get help on this call");
     fireEvent.click(button);
     await waitFor(() => expect(callsOf("assist_open")).toHaveLength(1));
     await emitEvent("recording:state", { ...onCall, assistRunning: true });
-    expect(screen.getByRole("button", { name: "Live Assist" }), "the same words while it runs").toHaveAttribute("title", "Show Live Assist card");
+    expect(screen.getByRole("button", { name: oldNameNow("Live Assist") }), "the same words while it runs").toHaveAttribute("title", oldNameNow("Show Live Assist card"));
   });
 
   it("not for a voice note, nor when Live Assist isn't on for the person, nor once the recording ends", async () => {
     await renderOverlay();
     await emitEvent("overlay:visibility", true);
     await emitEvent("recording:state", { ...onCall, mode: "mic_note" });
-    expect(screen.queryByRole("button", { name: "Live Assist" })).toBeNull();
+    expect(screen.queryByRole("button", { name: oldNameNow("Live Assist") })).toBeNull();
     await emitEvent("recording:state", { ...onCall, assistButton: false });
-    expect(screen.queryByRole("button", { name: "Live Assist" })).toBeNull();
+    expect(screen.queryByRole("button", { name: oldNameNow("Live Assist") })).toBeNull();
     await emitEvent("recording:state", onCall);
-    expect(screen.getByRole("button", { name: "Live Assist" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: oldNameNow("Live Assist") })).toBeInTheDocument();
     await emitEvent("recording:state", { active: false });
-    expect(screen.queryByRole("button", { name: "Live Assist" })).toBeNull();
+    expect(screen.queryByRole("button", { name: oldNameNow("Live Assist") })).toBeNull();
   });
 
   it("a plan without Live Assist says the plan's sentence in the captions; another device's session asks on the card, no line here", async () => {
@@ -940,15 +938,15 @@ describe("the Live Assist button on the captions", () => {
     await renderOverlay();
     await emitEvent("overlay:visibility", true);
     await emitEvent("recording:state", onCall);
-    fireEvent.click(screen.getByRole("button", { name: "Live Assist" }));
+    fireEvent.click(screen.getByRole("button", { name: oldNameNow("Live Assist") }));
     expect(await screen.findByText(sentence)).toBeInTheDocument();
     respondWith("assist_open", () => Promise.reject({ code: "session_active", text: "x", message: "x" }));
-    fireEvent.click(screen.getByRole("button", { name: "Live Assist" }));
+    fireEvent.click(screen.getByRole("button", { name: oldNameNow("Live Assist") }));
     await waitFor(() => expect(screen.queryByText(sentence)).toBeNull());
-    expect(screen.queryByText("Live Assist didn't start")).toBeNull();
+    expect(screen.queryByText(oldNameNow("Live Assist didn't start"))).toBeNull();
     fail("assist_open", "relay unavailable");
-    fireEvent.click(screen.getByRole("button", { name: "Live Assist" }));
-    expect(await screen.findByText("Live Assist didn't start")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: oldNameNow("Live Assist") }));
+    expect(await screen.findByText(oldNameNow("Live Assist didn't start"))).toBeInTheDocument();
   });
 
   it("in Urdu the whole header is Urdu: Live, the captions language and its choices, the tools and Jump to live", async () => {
@@ -1013,12 +1011,12 @@ describe("the Live Assist button on the captions", () => {
     await renderOverlay();
     await emitEvent("overlay:visibility", true);
     await emitEvent("recording:state", onCall);
-    const button = screen.getByRole("button", { name: "Live Assist" });
+    const button = screen.getByRole("button", { name: oldNameNow("Live Assist") });
     expect(button).toHaveAttribute("aria-description", "Get help on this call");
     fireEvent.click(button);
     fireEvent.click(button);
     await waitFor(() => expect(button).toHaveAttribute("aria-busy", "true"));
-    expect(button).toHaveTextContent("Live Assist");
+    expect(button).toHaveTextContent(oldNameNow("Live Assist"));
     expect(callsOf("assist_open"), "a double click starts once").toHaveLength(1);
     await act(async () => { answer(); });
     await waitFor(() => expect(button).not.toHaveAttribute("aria-busy"));
@@ -1040,7 +1038,7 @@ describe("the Live Assist button on the captions", () => {
     expect(button).toHaveAttribute("aria-description", "Starting…");
     expect(button).not.toHaveAttribute("aria-busy");
     await emitEvent("recording:state", { ...onCall, assistRunning: true });
-    expect(button).toHaveAttribute("aria-description", "Show Live Assist card");
+    expect(button).toHaveAttribute("aria-description", oldNameNow("Show Live Assist card"));
   });
 
   it("a refusal is said in Urdu in an Urdu window: the core's plan sentence as it comes, and the app's own line", async () => {
@@ -1052,11 +1050,11 @@ describe("the Live Assist button on the captions", () => {
       await waitFor(() => expect(language()).toBe("ur"));
       await emitEvent("overlay:visibility", true);
       await emitEvent("recording:state", onCall);
-      fireEvent.click(screen.getByRole("button", { name: "لائیو اسسٹ" }));
+      fireEvent.click(screen.getByRole("button", { name: oldNameNow("لائیو اسسٹ") }));
       expect(await screen.findByTestId("caption-assist")).toHaveTextContent(plan);
       fail("assist_open", "relay unavailable");
-      fireEvent.click(screen.getByRole("button", { name: "لائیو اسسٹ" }));
-      await waitFor(() => expect(screen.getByTestId("caption-assist")).toHaveTextContent("لائیو اسسٹ شروع نہیں ہوا"));
+      fireEvent.click(screen.getByRole("button", { name: oldNameNow("لائیو اسسٹ") }));
+      await waitFor(() => expect(screen.getByTestId("caption-assist")).toHaveTextContent(oldNameNow("لائیو اسسٹ شروع نہیں ہوا")));
     } finally {
       localStorage.removeItem(KEPT_LANGUAGE_KEY);
       resetLanguageForTests();
@@ -1070,7 +1068,7 @@ describe("the Live Assist button on the captions", () => {
       await waitFor(() => expect(language()).toBe("ur"));
       await emitEvent("overlay:visibility", true);
       await emitEvent("recording:state", onCall);
-      const button = screen.getByRole("button", { name: "لائیو اسسٹ" });
+      const button = screen.getByRole("button", { name: oldNameNow("لائیو اسسٹ") });
       expect(button.textContent).not.toMatch(/[A-Za-z]/);
       expect(button.getAttribute("title")).not.toMatch(/[A-Za-z]/);
       expect(button.querySelector("[lang=ur]")).not.toBeNull();

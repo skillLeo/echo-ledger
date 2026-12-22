@@ -9,7 +9,7 @@ import { fakeAnimations, prefersReducedMotion } from "../../test/motion";
 import { answerConfirm } from "../../test/confirm";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import { speak } from "../../lib/speak";
-import { keepsFlagsAsSet } from "../../test/caFlags";
+import { oldNameNow } from "../../test/caFlags";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -215,8 +215,6 @@ describe("MainApp navigation", () => {
 });
 
 describe("MainApp sidebar and keys", () => {
-  // Says the assistant's old name (ca_names off): those stay as set in `npm run test:ca-flags-on` (src/test/caFlags.ts).
-  keepsFlagsAsSet(["ca_names"]);
   it("lists Home, Library, Projects, Activity, Shared and Upload, and collapses to a rail of icons that keep their names", async () => {
     await renderPaired();
     expect([...document.querySelectorAll(".nav .nav-btn")].map((b) => b.textContent)).toEqual(["Home", "Library", "Projects", "Activity", "Shared", "Upload"]);
@@ -396,7 +394,7 @@ describe("MainApp sidebar and keys", () => {
     expect(help).not.toHaveTextContent(/Account → Preferences|console under Help/);
     expect(help).toHaveTextContent("Change the shortcuts in Settings › Keyboard shortcuts. Answers to common questions are in Settings › Help.");
     expect(help).not.toHaveTextContent(/user guide/i);
-    expect(within(help).getByTestId("capture-help")).toHaveTextContent(/EchoLedger's windows show in your screenshots; only the live words \(Live Assist, captions, translation\) are hidden from them\. For support, send Copy diagnostics/);
+    expect(within(help).getByTestId("capture-help")).toHaveTextContent(oldNameNow("EchoLedger's windows show in your screenshots; only the live words (Live Assist, captions, translation) are hidden from them. For support, send Copy diagnostics"));
     expect(within(help).getByText(/Shift\+← \/ Shift\+→/)).toBeInTheDocument();
     fireEvent.click(within(help).getByRole("button", { name: "Help articles" }));
     expect(await screen.findByRole("heading", { name: "Help", level: 1 })).toBeInTheDocument();

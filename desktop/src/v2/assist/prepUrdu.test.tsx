@@ -23,7 +23,7 @@ import { EMPTY_CARD, cardReducer, errorWords, modeNote, offerQuestion, waitWords
 import { FIXTURE_SESSION } from "./fixture";
 import { MEETING_TYPES, PrepScreen, TEMPLATES, meetingTypes, newDraft, templates, withType } from "./PrepScreen";
 import { LiveAssistClassic } from "../live/LiveAssistSection";
-import { keepsFlagsAsSet } from "../../test/caFlags";
+import { oldNameNow } from "../../test/caFlags";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -447,8 +447,6 @@ describe("the Live Assist card in Urdu", () => {
 });
 
 describe("the card's window follows the main window's language", () => {
-  // Says the assistant's old name (ca_names off): those stay as set in `npm run test:ca-flags-on` (src/test/caFlags.ts).
-  keepsFlagsAsSet(["ca_names"]);
   beforeEach(() => {
     respond("assist_state", null);
     respond("set_hit_regions", null);
@@ -466,8 +464,8 @@ describe("the card's window follows the main window's language", () => {
     await act(flushAsync);
     await session();
     expect(await screen.findByText("Confirm the March date.")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1, name: "لائیو اسسٹ" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "لائیو اسسٹ" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: oldNameNow("لائیو اسسٹ") })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: oldNameNow("لائیو اسسٹ") })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "ابھی مدد کریں" })).toBeInTheDocument();
     expect(document.documentElement).toHaveAttribute("dir", "rtl");
     expect(document.documentElement).toHaveAttribute("lang", "ur");

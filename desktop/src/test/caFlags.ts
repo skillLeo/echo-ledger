@@ -1,8 +1,11 @@
-// `npm run test:ca-flags-on` runs the suite with every Call Assistant flag (ca_*) on in every window (src/v2/caFlagsSwitch.ts).
-// A test about one flag's off state says so here: in that run `flags` stay as its tests set them, and every other
-// Call Assistant flag is still on. The ordinary run is the same either way.
+// The Call Assistant flags in tests (src/v2/caFlagsSwitch.ts): `npm run test:ca-flags-on` runs the suite with every
+// ca_* flag on in every window, `npm run test:launch-flags` with exactly the launch's. The ordinary run is the same either way.
+// - A line a test pins with the old name goes through oldNameNow: it says the name the app says now, as the core's
+//   tests do (src-tauri/src/words.rs old_name_now).
+// - A test really about one flag's off state (the old name itself, the card before v2) says so with keepsFlagsAsSet:
+//   in those runs `flags` stay as its tests set them, and every other Call Assistant flag is still on.
 import { afterAll, beforeAll } from "vitest";
-import { setNewNames } from "../i18n/names";
+import { RENAMED, newNames, setNewNames } from "../i18n/names";
 import { keepCaFlagsForTests } from "../v2/caFlagsSwitch";
 import type { UiFlagName } from "../v2/flags";
 
@@ -14,4 +17,27 @@ export function keepsFlagsAsSet(flags: readonly UiFlagName[]): void {
     if (flags.includes("ca_names")) setNewNames(false);
   });
   afterAll(() => keepCaFlagsForTests([]));
+}
+
+/** The rail's places renamed with it (NavRail placeName), as whole lines only: "Live" is "Tools", Coach "Assistant". */
+const PLACES: Readonly<Record<string, string>> = { "Live": "Tools", "لائیو": "ٹولز", "کوچ": "اسسٹنٹ" };
+
+/** The old name in a drawn line, and the new one (English and Urdu, ur.json's words for each). */
+const OLD_IN_LINE: readonly (readonly [string, string])[] = [
+  ["Live Assist", "Call Assistant"],
+  ["لائیو اسسٹ", "کال اسسٹنٹ"],
+  ["of assist left this month", "of Call Assistant left this month"],
+  ["اس مہینے اسسٹ ک", "اس مہینے کال اسسٹنٹ ک"],
+];
+
+/**
+ * A line pinned with the old name, as an ordinary run draws it, as the app says it now: while the names are on
+ * (ca_names, names.ts newNames) a renamed line is its new line (RENAMED: "Coach" is "Assistant"; the rail's "Live" is "Tools") and the old name in a
+ * longer one is the new name; while off, the line as it is. Read it after the window drew (it set the names).
+ */
+export function oldNameNow(line: string): string {
+  if (!newNames()) return line;
+  if (Object.prototype.hasOwnProperty.call(RENAMED, line)) return RENAMED[line];
+  if (Object.prototype.hasOwnProperty.call(PLACES, line)) return PLACES[line];
+  return OLD_IN_LINE.reduce((said, [old, now]) => said.split(old).join(now), line);
 }

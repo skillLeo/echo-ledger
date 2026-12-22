@@ -1,16 +1,30 @@
-// Tests only (vitest.ca-flags-on.config.ts, `npm run test:ca-flags-on`): every window reads every Call Assistant flag
-// (`ca_*`) on, whatever the core says, as the owner will turn them on together (flags.ts). A module of its own with no
-// imports, so the setup that turns it on loads nothing a test mocks. Nothing in the app calls it.
-let on = false;
+// Tests only: which Call Assistant flags (`ca_*`) every window reads on, whatever the core says.
+// - `npm run test:ca-flags-on` (vitest.ca-flags-on.config.ts): every one, as the owner will turn them on together (flags.ts);
+// - `npm run test:launch-flags` (vitest.launch-flags.config.ts): exactly the launch's (LAUNCH_CA_FLAGS), the mix that ships;
+//   the others stay as each test sets them.
+// A module of its own with no imports, so the setup that turns it on loads nothing a test mocks. Nothing in the app calls it.
+
+/** The flags the launch turns on for everyone: the pictures' mix too (gallery/cases.mjs LAUNCH_FLAGS, flags.test.ts). */
+export const LAUNCH_CA_FLAGS: readonly string[] = ["ca_card_v2", "ca_prep_v2", "ca_names", "ca_tiers"];
+
+export type CaFlagsSwitch = "off" | "all" | "launch";
+
+let mode: CaFlagsSwitch = "off";
 let kept: readonly string[] = [];
 
-export function caFlagsOnForTests(value: boolean): void {
-  on = value;
+/** `true` is every flag (`all`), `false` none (`off`). */
+export function caFlagsOnForTests(value: boolean | CaFlagsSwitch): void {
+  mode = value === true ? "all" : value === false ? "off" : value;
 }
 
-/** Whether the switch is on (this run is `npm run test:ca-flags-on`). */
+/** Whether the switch is on (this run is `npm run test:ca-flags-on` or `npm run test:launch-flags`). */
 export function caFlagsSwitchOn(): boolean {
-  return on;
+  return mode !== "off";
+}
+
+/** Which flags the switch turns on: none, every one, or the launch's. */
+export function caFlagsSwitchMode(): CaFlagsSwitch {
+  return mode;
 }
 
 /** While the switch is on, `flags` stay as the test sets them (src/test/caFlags.ts keepsFlagsAsSet). */
@@ -18,7 +32,9 @@ export function keepCaFlagsForTests(flags: readonly string[]): void {
   kept = flags;
 }
 
-/** The Call Assistant flags the switch turns on now: none outside `npm run test:ca-flags-on`. */
+/** The Call Assistant flags the switch turns on now: none outside its two runs. */
 export function caFlagsOnInTests(all: readonly string[]): readonly string[] {
-  return on ? all.filter((flag) => !kept.includes(flag)) : [];
+  if (mode === "off") return [];
+  const asked = mode === "launch" ? all.filter((flag) => LAUNCH_CA_FLAGS.includes(flag)) : all;
+  return asked.filter((flag) => !kept.includes(flag));
 }

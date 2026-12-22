@@ -8,7 +8,7 @@ import { PrepScreen, TEMPLATES, newDraft, withType } from "../assist/PrepScreen"
 import { CONSENT_LINE } from "../assist/AssistCard";
 import { LiveV2 } from "./LiveV2";
 import { CoachV2 } from "./CoachV2";
-import { keepsFlagsAsSet } from "../../test/caFlags";
+import { oldNameNow } from "../../test/caFlags";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -230,16 +230,16 @@ describe("the Live tab", () => {
     const tools = screen.getByRole("list", { name: "Live tools" });
     fireEvent.click(within(tools).getByRole("button", { name: "Prepare a call" }));
     expect(screen.getByRole("heading", { level: 1, name: "New Live Assist session" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Live" }));
+    fireEvent.click(screen.getByRole("button", { name: oldNameNow("Live") }));
     await act(flushAsync);
     fireEvent.click(within(screen.getByRole("list", { name: "Live tools" })).getByRole("button", { name: "Start translating" }));
     await act(flushAsync);
     expect(screen.getByRole("region", { name: "Live Translate" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Live" }));
+    fireEvent.click(screen.getByRole("button", { name: oldNameNow("Live") }));
     fireEvent.click(screen.getByRole("button", { name: "How to dictate" }));
     fireEvent.click(screen.getByRole("button", { name: "Dictation settings" }));
     expect(p.onSettings).toHaveBeenCalledWith("voice");
-    fireEvent.click(screen.getByRole("button", { name: "Live" }));
+    fireEvent.click(screen.getByRole("button", { name: oldNameNow("Live") }));
     fireEvent.click(screen.getByRole("button", { name: "Captions settings" }));
     fireEvent.click(screen.getByRole("button", { name: "Captions settings" }));
     expect(p.onSettings).toHaveBeenCalledWith("captions");
@@ -368,8 +368,6 @@ describe("the Live tab's and the prep's states", () => {
 });
 
 describe("the app with ui_v2.live", () => {
-  // Says the assistant's old name (ca_names off): those stay as set in `npm run test:ca-flags-on` (src/test/caFlags.ts).
-  keepsFlagsAsSet(["ca_names"]);
   it("the shell's Live opens the Live tab", async () => {
     respond("app_status", makeStatus());
     respond("library_list", [makeItem("a")]);
@@ -380,10 +378,10 @@ describe("the app with ui_v2.live", () => {
     render(<MainApp />);
     await act(flushAsync);
     await act(flushAsync);
-    fireEvent.click(within(await screen.findByRole("navigation", { name: "Main" })).getByRole("button", { name: "Live" }));
+    fireEvent.click(within(await screen.findByRole("navigation", { name: "Main" })).getByRole("button", { name: oldNameNow("Live") }));
     await act(flushAsync);
-    expect(await screen.findByRole("heading", { level: 1, name: "Live" })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Live Assist" })).toBeNull();
+    expect(await screen.findByRole("heading", { level: 1, name: oldNameNow("Live") })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: oldNameNow("Live Assist") })).toBeNull();
   });
 
   it("UX-10: in the app, a viewer's Live says recording is off for viewers, with no Change", async () => {
@@ -396,7 +394,7 @@ describe("the app with ui_v2.live", () => {
     render(<MainApp />);
     await act(flushAsync);
     await act(flushAsync);
-    fireEvent.click(within(await screen.findByRole("navigation", { name: "Main" })).getByRole("button", { name: "Live" }));
+    fireEvent.click(within(await screen.findByRole("navigation", { name: "Main" })).getByRole("button", { name: oldNameNow("Live") }));
     await act(flushAsync);
     const line = await screen.findByTestId("live-auto-record");
     expect(line).toHaveTextContent(/^Recording is off for viewers$/);
@@ -419,7 +417,7 @@ describe("the app with ui_v2.live", () => {
     await act(flushAsync);
     await act(flushAsync);
     const rail = within(await screen.findByRole("navigation", { name: "Main" }));
-    fireEvent.click(rail.getByRole("button", { name: "Live" }));
+    fireEvent.click(rail.getByRole("button", { name: oldNameNow("Live") }));
     await act(flushAsync);
     expect(await screen.findByTestId("live-auto-record")).toHaveTextContent("Auto-record calls & meetings: On · Change");
     // Record's menu (its arrow now; the one button after REC-01).

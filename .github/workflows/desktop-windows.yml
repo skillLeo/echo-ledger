@@ -78,6 +78,11 @@ jobs:
       - name: Front end tests with every Call Assistant flag on
         run: npx vitest run --config vitest.ca-flags-on.config.ts --maxWorkers=2 --testTimeout=30000
 
+      # And with exactly the launch's Call Assistant flags, the mix that ships (npm run test:launch-flags,
+      # src/v2/caFlagsSwitch.ts LAUNCH_CA_FLAGS).
+      - name: Front end tests with the launch's Call Assistant flags
+        run: npx vitest run --config vitest.launch-flags.config.ts --maxWorkers=2 --testTimeout=30000
+
       # The Windows-only code is compiled and checked only here (and on a Windows laptop). As above: a failing test is
       # never hidden by a clean clippy.
       - name: Rust tests and clippy (Windows code)

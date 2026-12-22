@@ -96,13 +96,27 @@ jobs:
           npx vitest run --maxWorkers=2 --testTimeout=30000
           npx tsc --noEmit
 
+      # The same tests with every Call Assistant flag (ca_*) on in every window, as the owner turns them on together
+      # (npm run test:ca-flags-on), then with exactly the launch's, the mix that ships (npm run test:launch-flags;
+      # src/v2/caFlagsSwitch.ts): a screen that breaks only with the others on, or only in that mix, fails here.
+      - name: Front end tests with every Call Assistant flag on
+        run: npx vitest run --config vitest.ca-flags-on.config.ts --maxWorkers=2 --testTimeout=30000
+
+      - name: Front end tests with the launch's Call Assistant flags
+        run: npx vitest run --config vitest.launch-flags.config.ts --maxWorkers=2 --testTimeout=30000
+
       # The macOS-only code (Core Audio tap, Touch ID, bundle-id detection, the ScreenCaptureKit screen moments) is
       # compiled and checked only here. Native on both chips, so the tests run on the chip they are for.
+      # Every command runs and the step fails if any failed: a failing test is never hidden by a clean clippy.
       - name: Rust tests and clippy (macOS code)
         working-directory: desktop/src-tauri
         run: |
-          cargo test --no-fail-fast --target ${{ matrix.target }}
-          cargo clippy --all-targets --target ${{ matrix.target }} -- -D warnings
+          failed=0
+          cargo test --no-fail-fast --target ${{ matrix.target }} || failed=1
+          # The core's tests again with every Call Assistant flag on (src/ui_flags.rs ca_flags_on_in_tests): the same build.
+          ECHOLEDGER_TEST_CA_FLAGS_ON=1 cargo test --lib --no-fail-fast --target ${{ matrix.target }} || failed=1
+          cargo clippy --all-targets --target ${{ matrix.target }} -- -D warnings || failed=1
+          exit $failed
 
       # The updater's package and .sig (docs/SIGNING.md): only with the updater key, never stored in the repo.
       - name: Turn on the signed updater package

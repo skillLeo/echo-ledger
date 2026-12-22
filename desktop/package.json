@@ -10,6 +10,7 @@
     "tauri": "tauri",
     "test": "vitest run",
     "test:ca-flags-on": "vitest run --config vitest.ca-flags-on.config.ts",
+    "test:launch-flags": "vitest run --config vitest.launch-flags.config.ts",
     "screenshots": "node scripts/screenshots.mjs",
     "check:a11y": "node scripts/axeCheck.mjs",
     "check:keyboard": "node scripts/keyboardLibrary.mjs"
