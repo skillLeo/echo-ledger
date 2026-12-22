@@ -25,6 +25,7 @@ use App\Stt\Data\NormalizedTranscript;
 use App\Stt\Data\Segment;
 use Filament\Facades\Filament;
 use GuzzleHttp\Psr7\Response;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Queue;
 use Psr\Http\Message\RequestInterface;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
@@ -112,6 +113,25 @@ it('needs the AI key (saying where to add it, in plain words), then makes the vi
     $this->postJson("/api/transcripts/{$transcript->id}/views")->assertStatus(202);
     Queue::assertPushed(MakeTranscriptViewsJob::class, 1);
     $this->getJson("/api/transcripts/{$transcript->id}")->assertOk()->assertJsonPath('views', ['available' => ['roman', 'urdu', 'english'], 'status' => 'making', 'default' => 'roman', 'progress' => []]);
+});
+
+it('makes the views on a queue of their own that gives a job back only after it can have finished (since launch, 2.3)', function () {
+    // A job may run 30 minutes; the default connection gives one back after 960 s, where a second worker would take it over.
+    $job = new MakeTranscriptViewsJob('x');
+    expect($job->tries)->toBe(1)->and($job->timeout)->toBe(1800)
+        ->and($job->connection)->toBe('transcript-views')->and($job->queue)->toBe('transcript-views')
+        ->and(config('queue.connections.transcript-views.retry_after'))->toBe(1860)
+        ->and(config('queue.connections.transcript-views.queue'))->toBe('transcript-views');
+
+    Queue::fake();
+    app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
+    $transcript = urduTranscript($this);
+    $this->postJson("/api/transcripts/{$transcript->id}/views")->assertStatus(202);
+    Queue::connection('transcript-views')->assertPushedOn('transcript-views', MakeTranscriptViewsJob::class);
+    // One worker for it, with the job's own limit.
+    $events = collect(app(Schedule::class)->events())->map(fn ($e): string => (string) $e->command);
+    expect($events->filter(fn (string $c): bool => str_contains($c, 'queue:work transcript-views --queue=transcript-views')
+        && str_contains($c, '--timeout=1800') && str_contains($c, '--tries=1')))->toHaveCount(1);
 });
 
 it('checks every line: markers kept, a transliteration within 25 % of the words, no Hindi letters', function () {

@@ -1,9 +1,10 @@
 // V23-08: a practice on the card, in its own window (560 x 440): the question to answer now ("Your turn · Question 2 of
 // 8" with Next question at its end, the question, its hint held back until the person has answered), the same once they
-// have ("answered": the hint shows) and Practice done (Practice again, Close); card v2 and the card before it,
+// have ("answered": the hint shows), Practice done (Practice again, Close), stopped with this month's Practice time used
+// up (Close only) and parked after the server ended it (Practice again, Close); card v2 and the card before it,
 // English and Urdu (right to left), light and dark, into the folder given (default
 // docs/design/screens/desktop/assist-practice/<name>.png). The run fails when a state's words or buttons are missing.
-//   node scripts/assistPractice.mjs [out-dir]
+//   node scripts/assistPractice.mjs [out-dir]     (ONLY=budget,parked takes those states)
 import { createServer } from "vite";
 import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
@@ -28,23 +29,30 @@ try {
   for (const card of ["v2", "v1"]) {
     for (const lang of ["en", "ur"]) {
       for (const theme of ["light", "dark"]) {
-        for (const state of ["question", "answered", "done"]) {
+        for (const state of ["question", "answered", "done", "budget", "parked"]) {
+          if (process.env.ONLY && !process.env.ONLY.split(",").includes(state)) continue;
+          const ended = state === "done" || state === "budget" || state === "parked";
           const name = `practice-${card}-${lang}-${theme}-${state}`;
           const page = await browser.newPage({ viewport: { width: 560, height: 440 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
           const urdu = lang === "ur" ? ",v21_urdu&lang=ur&applang=ur" : "";
           const flags = `${FLAGS},ca_names${card === "v2" ? ",ca_card_v2" : ""}`;
-          await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-practice&theme=${theme}&uiflags=${flags}${urdu}${state === "done" ? "&done=1" : state === "answered" ? "&answered=1" : ""}`);
-          const area = page.locator(`[data-testid=practice-${state === "done" ? "done" : "question"}]`).first();
+          await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-practice&theme=${theme}&uiflags=${flags}${urdu}${state === "done" ? "&done=1" : state === "answered" ? "&answered=1" : state === "budget" || state === "parked" ? `&stopped=${state}` : ""}`);
+          const area = page.locator(`[data-testid=practice-${ended ? "done" : "question"}]`).first();
           await area.waitFor({ timeout: 60_000 });
           await page.evaluate(() => document.fonts.ready);
           await page.waitForTimeout(400);
           const text = (await area.innerText()).replace(/[\u2066-\u2069]/g, "");
-          const buttons = state === "done" ? ["Practice again", "Close"] : ["Next question"];
+          const buttons = state === "budget" ? ["Close"] : ended ? ["Practice again", "Close"] : ["Next question"];
           for (const button of buttons) {
             if (!(await area.getByRole("button", { name: say(lang, button) }).count())) problems.push(`${name}: ${button} missing`);
           }
-          const words = state === "done" ? say(lang, "Practice done") : say(lang, "Your turn · Question :index of :total").replace(":index", "2").replace(":total", "8");
-          if (!text.includes(words)) problems.push(`${name}: "${words}" missing in ${JSON.stringify(text)}`);
+          if (state === "budget" && (await area.getByRole("button", { name: say(lang, "Practice again") }).count())) problems.push(`${name}: Practice again shows`);
+          const lines = {
+            done: [say(lang, "Practice done")],
+            budget: [say(lang, "Practice stopped"), say(lang, "This month's Practice time is used up. It starts again next month.")],
+            parked: [say(lang, "Practice stopped"), say(lang, "This practice has ended. You can start a new one.")],
+          }[state] ?? [say(lang, "Your turn · Question :index of :total").replace(":index", "2").replace(":total", "8")];
+          for (const words of lines) if (!text.includes(words)) problems.push(`${name}: "${words}" missing in ${JSON.stringify(text)}`);
           // Before the person's answer the card holds the hint back and says why; after it, the hint shows.
           const hold = say(lang, "Answer out loud first. A suggestion shows after you've answered.");
           const cardText = (await page.locator("[data-testid=assist-card]").first().innerText()).replace(/[\u2066-\u2069]/g, "");

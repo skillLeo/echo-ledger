@@ -114,7 +114,7 @@ return [
         // prep is ready in seconds even while the default worker runs a 900 s job. Every job on it takes at most 180 s
         // (a build, or one part of a long PDF: one model call each), so this connection gives a job back only after
         // 240 s, never while it still runs; a model read is tried once (a retry would pay for it twice). Its own worker
-        // (routes/console.php); on a VPS a supervisor worker is the later upgrade.
+        // (routes/console.php); on a VPS its own Supervisor program (docs/DEPLOY_VPS.md).
         'assist-prep' => [
             ...match (env('QUEUE_CONNECTION', 'database')) {
                 'redis' => ['driver' => 'redis', 'connection' => env('REDIS_QUEUE_CONNECTION', 'default'), 'block_for' => null],
@@ -137,6 +137,21 @@ return [
             },
             'queue' => 'ai-exports',
             'retry_after' => 960,
+            'after_commit' => false,
+        ],
+
+        // Since launch (2.3): a transcript's Roman Urdu and English views (MakeTranscriptViewsJob) on their own queue. A
+        // job may take up to 1800 s: this connection gives it back only after 1860 s, so one is never taken over mid-run
+        // (on the default connection, 960 s, it was). Same driver as the default connection; its own worker
+        // (routes/console.php, web/DEPLOY.md, docs/DEPLOY_VPS.md).
+        'transcript-views' => [
+            ...match (env('QUEUE_CONNECTION', 'database')) {
+                'redis' => ['driver' => 'redis', 'connection' => env('REDIS_QUEUE_CONNECTION', 'default'), 'block_for' => null],
+                'sync' => ['driver' => 'sync'],
+                default => ['driver' => 'database', 'connection' => env('DB_QUEUE_CONNECTION'), 'table' => env('DB_QUEUE_TABLE', 'jobs')],
+            },
+            'queue' => 'transcript-views',
+            'retry_after' => 1860,
             'after_commit' => false,
         ],
 

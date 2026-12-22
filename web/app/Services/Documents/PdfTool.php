@@ -17,8 +17,11 @@ use Throwable;
  */
 class PdfTool
 {
-    /** Seconds one qpdf run may take. */
-    private const TIMEOUT = 20;
+    /**
+     * Seconds one qpdf run may take: counting the pages and cutting a part are quick, and a PDF read (a job on the
+     * assist-prep queue, 180 s at most) has its model calls to fit around them.
+     */
+    public const TIMEOUT = 10;
 
     /** The memory one qpdf run may use, in KiB (1 GiB): with it, what qpdf unpacks stays bounded. */
     private const MEMORY_KIB = 1_048_576;

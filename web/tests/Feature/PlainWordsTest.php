@@ -58,6 +58,7 @@ const VENDOR_NAMES_ALLOWED = [
     // The admin panel, the operator's commands and the admin Settings' search.
     'app/Filament/Admin/' => 'the operator adds the keys and picks the engines',
     'app/Console/Commands/' => 'the operator runs them',
+    'app/Services/Health/DeployPreflight.php' => 'the operator runs the deploy preflight (echoledger:preflight)',
     'app/Services/SettingsSearch.php' => 'the admin Settings\' search',
     'resources/views/filament/pages/accuracy-lab.blade.php' => 'the admin Accuracy Lab',
     'resources/views/filament/pages/server-usage.blade.php' => 'the admin Server usage',
