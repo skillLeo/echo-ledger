@@ -203,6 +203,15 @@ private fun Window.refreshSecure() {
     }
 }
 
+/**
+ * Taps that reach this window through another app's window on top of it (a tapjacking overlay) are dropped: Android
+ * marks them obscured (MotionEvent.FLAG_WINDOW_IS_OBSCURED). The app's own windows (the pill, the bubbles) and the
+ * system's never count. Android 12 and later refuse most such taps themselves; Android 10 and 11 need this.
+ */
+fun Window.refuseObscuredTouches() {
+    decorView.filterTouchesWhenObscured = true
+}
+
 /** Hides the window's content in Recents and blocks screenshots and screen recording while [secure] is true. */
 fun Window.applySecureScreen(secure: Boolean) {
     secureHolds.lock = secure
