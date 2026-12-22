@@ -547,7 +547,12 @@
 [data-platform="macos"][data-titlebar][dir="rtl"] .el-sheet .el-dialog__head {
   padding-inline-end: calc(var(--el-desktop-titlerow-keep-clear) / var(--el-zoom, 1) + var(--el-space-8));
 }
-.el-dialog__body { padding: var(--el-space-8) var(--el-space-24) var(--el-space-16); overflow-y: auto; flex: 1; }
+.el-dialog__body { padding: var(--el-space-8) var(--el-space-24) var(--el-space-16); overflow-y: auto; flex: 1; border-block: var(--el-border-hairline) solid transparent; }
+/* Where the body has more to scroll to, its edge says so: the side bar's soft shade and a hairline drawn over whatever
+   the body holds (a box with its own fill hides a shade), so a line cut there is plainly cut by the edge. */
+.el-dialog__body[data-more-above] { box-shadow: var(--el-edge-above); border-block-start-color: var(--el-role-border-default); }
+.el-dialog__body[data-more-below] { box-shadow: var(--el-edge-below); border-block-end-color: var(--el-role-border-default); }
+.el-dialog__body[data-more-above][data-more-below] { box-shadow: var(--el-edge-above), var(--el-edge-below); }
 .el-dialog__actions {
   display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--el-space-8);
   padding: var(--el-space-16) var(--el-space-24) var(--el-space-24);
@@ -2667,8 +2672,8 @@ body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-
 .el-shell__tools { display: flex; align-items: center; gap: var(--el-space-2); padding-inline: var(--el-space-4); }
 .el-shell__actions, .el-shell__who { display: flex; flex-direction: column; gap: var(--el-space-2); min-inline-size: 0; }
 /* The middle's edges shade where there is more to scroll to (Projects below the fold says so): a soft inner shadow,
-   as a scroll edge does (no gradients in v2). */
-.el-sidebar__middle {
+   as a scroll edge does (no gradients in v2). A dialog's body has the same edges (useScrollEdges). */
+.el-sidebar__middle, .el-dialog__body {
   --el-edge-shade: color-mix(in srgb, var(--el-role-text-secondary) 40%, transparent);
   --el-edge-below: inset 0 calc(-1 * var(--el-space-16)) var(--el-space-16) calc(-1 * var(--el-space-12)) var(--el-edge-shade);
   --el-edge-above: inset 0 var(--el-space-16) var(--el-space-16) calc(-1 * var(--el-space-12)) var(--el-edge-shade);
