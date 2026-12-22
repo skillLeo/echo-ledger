@@ -83,6 +83,21 @@ internal fun ShareAccountSection(settings: AppSettings, update: ((AppSettings) -
         }
     }
     if (!ShareGuard.detectsShares()) ShareNote(stringResource(R.string.share_switch_decides), Modifier.testTag(SHARE_DECIDES_TAG))
+    ShareNotCheckedNote()
+}
+
+/**
+ * Android 15 and later, until a whole-screen share and the phone's own recorder are measured there: what isn't checked
+ * yet, said here once, where each window's "Private · Change" leads.
+ */
+@Composable
+internal fun ShareNotCheckedNote() {
+    if (!ShareGuard.privateClaimChecked()) {
+        ShareNote(
+            stringResource(R.string.share_not_checked_note),
+            Modifier.testTag(SHARE_NOT_CHECKED_TAG)
+        )
+    }
 }
 
 /**
@@ -149,11 +164,21 @@ private fun ShareNote(words: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** A window's name inside a sentence ("Hide captions from screen shares"); Urdu has no capitals, so it is unchanged. */
-internal fun midSentence(title: String): String = title.lowercase()
+/**
+ * A window's name inside a sentence ("Hide captions from screen shares", "Hide recording pill…"); a name of two capitals
+ * ("Call Assistant card") keeps them. Urdu has no capitals, so it is unchanged.
+ */
+internal fun midSentence(title: String): String {
+    val words = title.split(' ')
+    if (words.size > 1 && words[1].firstOrNull()?.isUpperCase() == true) return title
+    return title.replaceFirstChar { it.lowercase() }
+}
 
 /** Between a row's reason and "Not open": the dot stays with the words before it when the line wraps. */
 internal const val SHARE_ROW_GAP = "\u00A0· "
 
 /** The tag of Android 14's line that the switch decides (tests). */
 internal const val SHARE_DECIDES_TAG = "share-switch-decides"
+
+/** The tag of Android 15's line on what isn't checked yet on this phone (tests). */
+internal const val SHARE_NOT_CHECKED_TAG = "share-not-checked"

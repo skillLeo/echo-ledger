@@ -228,6 +228,7 @@ fun PrivacyPage(
                 ShareAccountSection(settings, update, onPrivateCalls)
             } else {
                 Note(stringResource(shareSettingsNote()))
+                ShareNotCheckedNote()
             }
         }
         if (yourData != null) {

@@ -16,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -67,7 +69,7 @@ import org.robolectric.shadows.ShadowWindowManagerImpl
  * on Private windows, CA-A4), and the captions panel with its "Screenshots are blocked" note (Android 14, Private by
  * default), each light and dark in English, and in Urdu. V23-12's (phone/v23-12): with `ca_privacy_v2`, the account's
  * switch with the windows' rows during a call, its one-time notice, and the Assistant card Private by the account's switch
- * ("Private · Set for your account · Change"), light and dark, English and Urdu.
+ * ("Private · set for your account · Change"), light and dark, English and Urdu.
  */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-420dpi")
@@ -148,8 +150,8 @@ class ScreenSharePrivacyShotsTest : ScreenTest() {
     }
 
     /**
-     * V23-12, Android 15 and later: the recording pill's line, for 2 s after its switch changes, at its longest ("Private
-     * · not yet checked on this phone · Set for your account · Change"), over a light and a dark app.
+     * V23-12, Android 15 and later: the recording pill's line, for 2 s after its switch changes: only "Private · Change"
+     * until the phone is checked there (Privacy & data says the rest), over a light and a dark app.
      */
     private fun pillLine(suffix: String, language: EchoLanguage) {
         ShareGuard.setAccountDefault(private = true, kept = true)
@@ -176,7 +178,8 @@ class ScreenSharePrivacyShotsTest : ScreenTest() {
         // The flip reaches composition now; the clock stays still, so the 2 s line stays.
         androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(300)
-        compose.onNodeWithText(app.getString(R.string.share_set_for_account), substring = true).assertExists()
+        compose.onNodeWithText(app.getString(R.string.share_change)).assertExists()
+        compose.onAllNodesWithText(app.getString(R.string.share_set_for_account), substring = true).assertCountEquals(0)
         for ((name, colour) in listOf("light-app" to Color(0xFFF4F4F2), "dark-app" to Color(0xFF141416))) {
             backdrop = colour
             compose.mainClock.advanceTimeBy(100)
@@ -234,7 +237,7 @@ class ScreenSharePrivacyShotsTest : ScreenTest() {
                 }
             }
         }
-        val reason = app.getString(R.string.share_set_for_account)
+        val reason = app.getString(R.string.share_private_for_account)
         compose.onNodeWithText(reason, substring = true).assertExists()
         for ((name, colour) in listOf("light-app" to Color(0xFFF4F4F2), "dark-app" to Color(0xFF141416))) {
             backdrop = colour

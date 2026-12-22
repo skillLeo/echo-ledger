@@ -39,7 +39,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import com.echoledger.mobile.MainActivity
 import com.echoledger.mobile.R
@@ -70,13 +69,17 @@ object ShareCaptureColors {
     /** A window whose flag did not hold ("Couldn't keep this window private"). */
     val failed: Color = EchoTokens.Dark.dangerDefault
 
+    /** A line's action (Change, Try again): plain teal, as every link in the app. */
+    val action: Color = EchoTokens.Dark.accentText
+
     /** How strongly the border shows the colour: a thin, quiet line, so the words stay what the eye reads. */
     const val BORDER_ALPHA = 0.7f
 }
 
 /**
- * The switch in a window's header, top right: 🔒 Private or 👁 Visible, in the state's colour. For screen readers it is
- * a switch named "Hide this window from screen shares", on while Private.
+ * The switch in a window's header, top right: 🔒 Private or 👁 Visible, in the state's colour; [compact] where the header
+ * is tight (large text, a narrow phone), the icon alone in its ring. For screen readers it is a switch named "Hide this
+ * window from screen shares", on while Private, either way.
  */
 @Composable
 fun ShareCaptureButton(
@@ -90,7 +93,9 @@ fun ShareCaptureButton(
     privateColor: Color = ShareCaptureColors.private,
     visibleColor: Color = ShareCaptureColors.visible,
     /** Its name for screen readers where more than one window's switch is on screen (Privacy & data's rows). */
-    name: String = stringResource(R.string.share_switch)
+    name: String = stringResource(R.string.share_switch),
+    /** The icon alone, without the state's word. */
+    compact: Boolean = false
 ) {
     val state = stringResource(if (capture.hidden) R.string.share_private else R.string.share_visible)
     val colour = (if (capture.hidden) privateColor else visibleColor)
@@ -111,7 +116,7 @@ fun ShareCaptureButton(
             Modifier
                 .clearAndSetSemantics {}
                 .border(EchoTokens.Border.hairline, colour.copy(alpha = 0.5f), CircleShape)
-                .padding(horizontal = EchoTokens.Space.s12, vertical = EchoTokens.Space.s4),
+                .padding(horizontal = if (compact) EchoTokens.Space.s8 else EchoTokens.Space.s12, vertical = EchoTokens.Space.s4),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
         ) {
@@ -121,22 +126,26 @@ fun ShareCaptureButton(
                 modifier = Modifier.size(EchoTokens.Icon.sm),
                 tint = colour
             )
-            Text(
-                state,
-                color = colour,
-                style = textStyle,
-                maxLines = 1
-            )
+            if (!compact) {
+                Text(
+                    state,
+                    color = colour,
+                    style = textStyle,
+                    maxLines = 1
+                )
+            }
         }
     }
 }
 
 /**
- * The line at a window's bottom: "Private · hidden from screen shares" in green (from Android 15, until measured there,
- * "Private · not yet checked on this phone" in a muted colour; [ShareGuard.privateClaimChecked]), or "Visible · others
- * can see this…" in the warning colour. With its [window] (V23-12): "Private · Set for your account · Change" while the
- * account's switch made it Private (Change opens Privacy & data), and "Couldn't keep this window private. It may show in
- * screen shares. Try again" in red while its flag did not hold.
+ * The line at a window's bottom: "Private · hidden from screen shares" in green, or "Visible · others can see this…" in
+ * the warning colour. From Android 15, until a whole-screen share and the phone's own recorder are measured there
+ * ([ShareGuard.privateClaimChecked]), only "Private · Change" in a muted colour: what isn't checked yet is said once, on
+ * Privacy & data, which Change opens. With its [window] (V23-12): "Private · set for your account · Change" while the
+ * account's switch made it Private, and "Couldn't keep this window private. It may show in screen shares. Try again" in
+ * red while its flag did not hold. [quiet] (Call Assistant's card, whose header says Private already): only the lines
+ * with something to say or do, Visible, a failed window and the account's.
  */
 @Composable
 fun ShareCaptureLine(
@@ -147,45 +156,74 @@ fun ShareCaptureLine(
     visibleColor: Color = ShareCaptureColors.visible,
     uncheckedColor: Color = ShareCaptureColors.unchecked,
     window: LiveWindow? = null,
-    failedColor: Color = ShareCaptureColors.failed
+    failedColor: Color = ShareCaptureColors.failed,
+    actionColor: Color = ShareCaptureColors.action,
+    quiet: Boolean = false
 ) {
     val fromAccount by ShareGuard.fromAccount.collectAsState()
     val failed by ShareGuard.failed.collectAsState()
     // Only while it should be Private: a Visible window has nothing to keep out.
     if (hidden && window != null && window in failed) {
-        LineWithAction(stringResource(R.string.share_failed_line), failedColor, stringResource(R.string.share_try_again), style, modifier) {
+        LineWithAction(
+            stringResource(R.string.share_failed_line),
+            failedColor,
+            stringResource(R.string.share_try_again),
+            actionColor,
+            style,
+            modifier
+        ) {
             ShareGuard.retry()
         }
         return
     }
-    val checked = ShareGuard.privateClaimChecked()
-    val colour = when {
-        !hidden -> visibleColor
-        checked -> privateColor
-        else -> uncheckedColor
-    }
-    if (hidden && window != null && window in fromAccount) {
-        val context = LocalContext.current
-        val base = stringResource(if (checked) R.string.share_private else R.string.share_not_checked_line)
-        val words = base + SEPARATOR + stringResource(R.string.share_set_for_account)
-        LineWithAction(words, colour, stringResource(R.string.share_change), style, modifier) { openShareSettings(context) }
+    if (!hidden) {
+        Text(stringResource(R.string.share_visible_line), style = style, color = visibleColor, modifier = modifier)
         return
     }
-    val words = when {
-        !hidden -> R.string.share_visible_line
-        checked -> R.string.share_private_line
-        else -> R.string.share_not_checked_line
+    val checked = ShareGuard.privateClaimChecked()
+    val account = window != null && window in fromAccount
+    if (quiet && !account) return
+    val context = LocalContext.current
+    when {
+        !checked -> LineWithAction(
+            stringResource(R.string.share_private),
+            uncheckedColor,
+            stringResource(R.string.share_change),
+            actionColor,
+            style,
+            modifier
+        ) {
+            openShareSettings(context)
+        }
+
+        account -> LineWithAction(
+            stringResource(R.string.share_private_for_account),
+            privateColor,
+            stringResource(R.string.share_change),
+            actionColor,
+            style,
+            modifier
+        ) { openShareSettings(context) }
+
+        else -> Text(stringResource(R.string.share_private_line), style = style, color = privateColor, modifier = modifier)
     }
-    Text(stringResource(words), style = style, color = colour, modifier = modifier)
 }
 
 /**
- * The line's words and, after them, an action in the same colour, underlined: a button for screen readers, with a touch
- * target of [EchoTokens.Layout.controlTouchMin]. After a sentence (a full stop) only a space comes before it; when the
- * words take more than one line the action stands in its own column, so nothing trails them.
+ * The line's words and, after them, an action in plain teal (as every link in the app): a button for screen readers,
+ * with a touch target of [EchoTokens.Layout.controlTouchMin]. After a sentence (a full stop) only a space comes before
+ * it; when the words take more than one line the action stands in its own column, so nothing trails them.
  */
 @Composable
-private fun LineWithAction(words: String, colour: Color, action: String, style: TextStyle, modifier: Modifier, onAction: () -> Unit) {
+private fun LineWithAction(
+    words: String,
+    colour: Color,
+    action: String,
+    actionColour: Color,
+    style: TextStyle,
+    modifier: Modifier,
+    onAction: () -> Unit
+) {
     // Once the words wrap they stay without the gap (no back and forth when the gap alone made them wrap).
     var wraps by remember(words) { mutableStateOf(false) }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
@@ -203,7 +241,7 @@ private fun LineWithAction(words: String, colour: Color, action: String, style: 
                 .clickable(role = Role.Button, onClick = onAction),
             contentAlignment = Alignment.CenterStart
         ) {
-            Text(action, style = style.copy(textDecoration = TextDecoration.Underline), color = colour, maxLines = 1)
+            Text(action, style = style, color = actionColour, maxLines = 1)
         }
     }
 }

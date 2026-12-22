@@ -20,6 +20,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
@@ -31,6 +32,7 @@ import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.components.ShareCaptureLine
 import com.echoledger.mobile.ui.v2.settings.PrivacyPage
+import com.echoledger.mobile.ui.v2.settings.SHARE_NOT_CHECKED_TAG
 import com.echoledger.mobile.ui.v2.settings.shareRowTag
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import java.util.concurrent.atomic.AtomicInteger
@@ -68,6 +70,24 @@ class ShareAccountPageTest : ScreenTest() {
         page()
         compose.onNodeWithText(words(R.string.share_settings_note_old)).assertExists()
         compose.onNodeWithText(words(R.string.share_account_switch)).assertDoesNotExist()
+    }
+
+    /** Android 15 and later: each window says only "Private · Change"; what isn't checked yet is said here, once. */
+    @Test
+    @org.robolectric.annotation.Config(sdk = [35])
+    fun `from Android 15 Privacy and data says what isn't checked on this phone yet`() {
+        vm.updateSettings { it.copy(accountPrivateCalls = true, privateCallsMigrated = true) }
+        pumpUntil("stored") { vm.settings.value.accountPrivateCalls == true }
+        page()
+        compose.onNodeWithTag(SHARE_NOT_CHECKED_TAG).assertExists()
+        compose.onNodeWithText(words(R.string.share_not_checked_note)).assertExists()
+        compose.onNodeWithText(words(R.string.share_switch_decides)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `before Android 15 there is no such line, the switch decides there`() {
+        page()
+        compose.onNodeWithText(words(R.string.share_not_checked_note)).assertDoesNotExist()
     }
 
     @Test
@@ -179,7 +199,7 @@ class ShareAccountPageTest : ScreenTest() {
     fun `a window the account made Private says so, and Change opens Privacy and data`() {
         ShareGuard.setAccountDefault(private = true, kept = true)
         show { EchoV2Theme { ShareCaptureLine(hidden = true, window = LiveWindow.CAPTIONS) } }
-        compose.onNodeWithText(words(R.string.share_set_for_account), substring = true).assertExists()
+        compose.onNodeWithText(words(R.string.share_private_for_account), substring = true).assertExists()
         compose.onNodeWithText(words(R.string.share_change)).performClick()
         val opened = shadowOf(app).nextStartedActivity
         assertEquals(
@@ -195,7 +215,7 @@ class ShareAccountPageTest : ScreenTest() {
         ShareGuard.toggleCapture(LiveWindow.CAPTIONS)
         show { EchoV2Theme { ShareCaptureLine(hidden = true, window = LiveWindow.CAPTIONS) } }
         compose.onNodeWithText(words(R.string.share_private_line)).assertExists()
-        compose.onNodeWithText(words(R.string.share_set_for_account), substring = true).assertDoesNotExist()
+        compose.onNodeWithText(words(R.string.share_private_for_account), substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -291,7 +311,7 @@ class ShareAccountPageTest : ScreenTest() {
                 }
             }
         }
-        val set = words(R.string.share_set_for_account)
+        val set = words(R.string.share_private_for_account)
         fun said() = compose.onNodeWithText(set, substring = true).fetchSemanticsNode()
             .config[SemanticsProperties.Text].joinToString("") { it.text }
         assertTrue("on one line, the dot leads to the action: ${said()}", said().endsWith("$set · "))

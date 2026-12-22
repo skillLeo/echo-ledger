@@ -196,11 +196,12 @@ class TranslateTextView(context: Context, private val subtitles: Boolean) : View
             statusStroke.color = Color.argb(220, 0, 0, 0)
             shareBorder.color = Color.argb((BORDER_ALPHA * 255).toInt(), Color.red(colour), Color.green(colour), Color.blue(colour))
             shareBorder.pathEffect = if (hidden) shareDashes else null
+            // Not yet measured (Android 15+): only "Private", as every window says it there; Privacy & data says the rest.
             val words = resources.getString(
                 when {
                     !hidden -> R.string.share_visible_line
                     com.echoledger.mobile.core.ShareGuard.privateClaimChecked() -> R.string.share_private_line
-                    else -> R.string.share_not_checked_line
+                    else -> R.string.share_private
                 }
             )
             statusLine = TextUtils.ellipsize(words, status, width.toFloat(), TextUtils.TruncateAt.END)
