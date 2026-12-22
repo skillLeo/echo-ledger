@@ -1,7 +1,8 @@
 //! HTTP: `GET /healthz`, and `GET /v1/assist`, the WebSocket (contract 1.9.0-f). The session is the token's `sid`.
 //! With `Authorization: Bearer <token>` the token is checked before the upgrade, so a refused app gets an HTTP answer
 //! and no socket. Apps that cannot set headers send `{"type": "auth", "token": …}` as the first message instead,
-//! within 5 seconds; until then nothing else is read.
+//! within 5 seconds; until then nothing else is read. A companion token (`role: "companion"`, V23-33) connects the
+//! person's phone to their running session, read-only, on the same address.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -103,9 +104,14 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
     Some(value.to_str().ok().and_then(|value| value.strip_prefix("Bearer ")).map_or("", str::trim))
 }
 
-/// Checks a token, and that its session is not someone else's.
+/// Checks a token, and that its session is not someone else's. A companion token's session must be running here, the
+/// same person's in the same workspace; it never counts against the session's own tokens (it has its own `iat`).
 fn admit(state: &AppState, token: &str) -> Result<Claims, AuthError> {
     let claims = state.verifier.verify(token, unix_now())?;
+    if claims.is_companion() {
+        state.registry.companion_target(&claims)?;
+        return Ok(claims);
+    }
     if state.registry.owner(&claims.sid).is_some_and(|owner| owner != claims.sub) {
         return Err(AuthError::WrongSession);
     }
@@ -146,8 +152,29 @@ async fn connect(
 
 fn reject(state: &AppState, error: AuthError) -> Response {
     state.telemetry.event(&SessionEvent::AuthRejected { reason: error.reason() });
-    let status = if error == AuthError::WrongSession { StatusCode::FORBIDDEN } else { StatusCode::UNAUTHORIZED };
+    let status = match error {
+        AuthError::WrongSession => StatusCode::FORBIDDEN,
+        AuthError::NotLive => StatusCode::CONFLICT,
+        _ => StatusCode::UNAUTHORIZED,
+    };
     http_error(status, error.code(), &error.to_string())
+}
+
+/// The close code after a refused sign-in on the socket.
+fn close_code(error: AuthError) -> u16 {
+    match error {
+        AuthError::WrongSession => close::WRONG_SESSION,
+        AuthError::NotLive => close::NOT_LIVE,
+        _ => close::TOKEN_EXPIRED,
+    }
+}
+
+/// A sign-in refused on the socket: a fatal `error` with the code, then the close.
+fn refusal(error: AuthError) -> [Outbound; 2] {
+    [
+        Outbound::Message(ServerMessage::Error(ErrorMessage::new(error.code(), error.to_string()).fatal())),
+        Outbound::Close { code: close_code(error), reason: error.code() },
+    ]
 }
 
 /// The first message of an app that could not send the header: `auth`, within 5 seconds.
@@ -171,12 +198,16 @@ async fn run_socket(socket: WebSocket, state: AppState, claims: Option<Claims>) 
             Ok(claims) => claims,
             Err(error) => {
                 state.telemetry.event(&SessionEvent::AuthRejected { reason: error.reason() });
-                let code = if error == AuthError::WrongSession { close::WRONG_SESSION } else { close::TOKEN_EXPIRED };
-                let refused = ServerMessage::Error(ErrorMessage::new(error.code(), error.to_string()).fatal());
-                if let Ok(text) = serde_json::to_string(&ServerEnvelope { seq: 1, message: &refused }) {
-                    let _ = sink.send(Message::Text(text.into())).await;
+                for outbound in refusal(error) {
+                    let frame = match outbound {
+                        Outbound::Message(refused) => match serde_json::to_string(&ServerEnvelope { seq: 1, message: &refused }) {
+                            Ok(text) => Message::Text(text.into()),
+                            Err(_) => continue,
+                        },
+                        Outbound::Close { code, reason } => Message::Close(Some(CloseFrame { code, reason: reason.into() })),
+                    };
+                    let _ = sink.send(frame).await;
                 }
-                let _ = sink.send(Message::Close(Some(CloseFrame { code, reason: error.code().into() }))).await;
                 return;
             }
         },
@@ -186,8 +217,12 @@ async fn run_socket(socket: WebSocket, state: AppState, claims: Option<Claims>) 
     let config = state.config.get();
     let ping_every = Duration::from_secs(config.session.ping_interval_secs);
     let idle = Duration::from_secs(config.session.idle_timeout_secs);
-    if state.registry.connect(claims, out_tx.clone(), in_rx).is_err() {
-        let _ = out_tx.try_send(Outbound::Close { code: close::WRONG_SESSION, reason: "this session belongs to someone else" });
+    if let Err(error) = state.registry.connect(claims, out_tx.clone(), in_rx) {
+        // Between the check and now the session became someone else's, or (for a phone) ended.
+        state.telemetry.event(&SessionEvent::AuthRejected { reason: error.reason() });
+        for outbound in refusal(error) {
+            let _ = out_tx.try_send(outbound);
+        }
     }
     let writer = tokio::spawn(write_loop(sink, out_rx, ping_every));
     read_loop(stream, in_tx, out_tx, &config.limits, idle).await;

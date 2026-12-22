@@ -211,6 +211,7 @@ pub async fn run_case(
         iat: now,
         exp: now + 900,
         jti: None,
+        role: None,
     };
     let (out_tx, mut out) = mpsc::channel::<Outbound>(1024);
     let (inbound, in_rx) = mpsc::channel::<Inbound>(64);

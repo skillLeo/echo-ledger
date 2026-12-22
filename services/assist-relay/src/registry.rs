@@ -1,7 +1,9 @@
 //! Live sessions by id, and what each session has spent.
 //!
 //! One connection per session: a second connection for the same session takes over (the first is closed with 4409),
-//! and a reconnect within the grace period resumes the session. The ledger (spend, connected time, and both when the
+//! and a reconnect within the grace period resumes the session. Beside it, the person's phone may follow a running
+//! session read-only with a companion token (V23-33): the same user and workspace as the session, never a session that
+//! isn't running. The ledger (spend, connected time, and both when the
 //! current token arrived) outlives the session for a day, so reconnecting with the same token never resets the count.
 
 use std::collections::{BTreeMap, HashMap};
@@ -16,6 +18,7 @@ use crate::session::{Connection, Control, Engine, Inbound, Outbound, SessionDeps
 
 struct Entry {
     user: String,
+    workspace: Option<String>,
     control: mpsc::UnboundedSender<Control>,
     generation: u64,
 }
@@ -149,6 +152,12 @@ impl Registry {
         let session_id = claims.sid.clone();
         let mut connection = Box::new(Connection { id, claims, out, inbound });
         let mut sessions = lock(&self.sessions);
+        if connection.claims.is_companion() {
+            // The phone follows a running session only, and never starts one.
+            let entry = sessions.get(&session_id).ok_or(AuthError::NotLive)?;
+            Self::companion_may_follow(entry, &connection.claims)?;
+            return entry.control.send(Control::Companion(connection)).map(|()| id).map_err(|_| AuthError::NotLive);
+        }
         if let Some(entry) = sessions.get(&session_id) {
             if entry.user != connection.claims.sub {
                 return Err(AuthError::WrongSession);
@@ -164,9 +173,10 @@ impl Registry {
         let (control, control_rx) = mpsc::unbounded_channel();
         let ledger = self.ledger(&session_id);
         let user = connection.claims.sub.clone();
+        let workspace = connection.claims.ws.clone();
         let engine = Engine::new(self.clone(), generation, connection.claims.clone(), ledger);
         let _ = control.send(Control::Attach(connection));
-        sessions.insert(session_id, Entry { user, control, generation });
+        sessions.insert(session_id, Entry { user, workspace, control, generation });
         drop(sessions);
         tokio::spawn(engine.run(control_rx));
         Ok(id)
@@ -175,6 +185,22 @@ impl Registry {
     /// The user a running session belongs to.
     pub fn owner(&self, session_id: &str) -> Option<String> {
         lock(&self.sessions).get(session_id).map(|entry| entry.user.clone())
+    }
+
+    /// Whether a companion token's phone may follow its session: running here, the same user and the same workspace
+    /// (checked again when the phone reaches the session).
+    pub fn companion_target(&self, claims: &Claims) -> Result<(), AuthError> {
+        let sessions = lock(&self.sessions);
+        let entry = sessions.get(&claims.sid).ok_or(AuthError::NotLive)?;
+        Self::companion_may_follow(entry, claims)
+    }
+
+    /// Another person's session, or one in another workspace, is never the phone's to follow.
+    fn companion_may_follow(entry: &Entry, claims: &Claims) -> Result<(), AuthError> {
+        if entry.user != claims.sub || entry.workspace != claims.ws {
+            return Err(AuthError::WrongSession);
+        }
+        Ok(())
     }
 
     pub fn len(&self) -> usize {
