@@ -35,7 +35,7 @@
         header.site { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding-top: 20px; padding-bottom: 20px; }
         .brand { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 18px; letter-spacing: -0.4px; color: var(--text); text-decoration: none; }
         header.site .brand { margin-inline-end: auto; }
-        header.site .header-action { padding: 8px 16px; font-size: 15px; }
+        header.site .header-action { padding: 6px 16px; font-size: 15px; }
         /* On a phone the page's own primary action is enough: the header keeps its links (as the new frame). */
         @media (max-width: 720px) { header.site .header-action { display: none; } }
         nav.site { display: flex; gap: 16px; flex-wrap: wrap; font-size: 15px; }
