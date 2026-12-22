@@ -43,7 +43,7 @@ final class AppRelease extends Model
     /** The desktop updater's names for the desktop platforms (Tauri's static manifest keys). */
     public const UPDATER_KEYS = [self::WINDOWS => 'windows-x86_64', self::MAC_ARM => 'darwin-aarch64', self::MAC_INTEL => 'darwin-x86_64'];
 
-    public const LABELS = [self::ANDROID => 'Android phone', self::WINDOWS => 'Windows', self::MAC_ARM => 'Mac (Apple silicon)', self::MAC_INTEL => 'Mac (Intel)'];
+    public const LABELS = [self::ANDROID => 'Android phone', self::WINDOWS => 'Windows', self::MAC_ARM => 'Mac with Apple chip, M1 or newer', self::MAC_INTEL => 'Mac with Intel chip'];
 
     protected $fillable = [
         'platform', 'version', 'code', 'path', 'file_name', 'bytes', 'sha256', 'updater_path', 'updater_file_name', 'signature', 'notes',
