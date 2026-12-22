@@ -16,16 +16,19 @@ use crate::domain::{Mode, Plan};
 
 type HmacSha256 = Hmac<Sha256>;
 
-/// The `aud` every assist token carries.
+/// The `aud` of the session's own token (the app that runs the call).
 pub const AUDIENCE: &str = "assist-relay";
+/// The `aud` of a phone's token (since 1.10.5), always with `role: "companion"`. A relay before 1.10.4 checks `aud`
+/// against `AUDIENCE` and refuses it, so after a rollback a phone can never be taken for the desktop.
+pub const COMPANION_AUDIENCE: &str = "assist-relay-companion";
 /// The longest a token may live, from `iat` to `exp`.
 pub const MAX_TTL_SECS: i64 = 15 * 60;
 /// Clock difference allowed between the server and the relay.
 pub const LEEWAY_SECS: i64 = 30;
 /// A longer header value is not a token.
 pub const MAX_TOKEN_BYTES: usize = 4096;
-/// The `role` of a token for the phone's read-only view of a running session (V23-33). A token without a role is the
-/// session's own (the app that runs the call); any other role is refused.
+/// The `role` of a token for the phone's read-only view of a running session (V23-33), with `COMPANION_AUDIENCE`. A token
+/// without a role is the session's own (the app that runs the call); any other role is refused.
 pub const ROLE_COMPANION: &str = "companion";
 const MAX_ID_CHARS: usize = 128;
 const MAX_MODELS: usize = 32;
@@ -72,8 +75,9 @@ pub struct Claims {
     pub exp: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jti: Option<String>,
-    /// `companion`: the person's signed-in phone following the running session `sid` read-only (V23-33). It never
-    /// starts or takes over the session, and its budget claims are not used. Absent: the session's own token.
+    /// `companion`: the person's signed-in phone following the running session `sid` read-only (V23-33), only with
+    /// `aud` `COMPANION_AUDIENCE`. It never starts or takes over the session, and its budget claims are not used.
+    /// Absent: the session's own token (`aud` `AUDIENCE`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
 }
@@ -105,9 +109,9 @@ impl Claims {
         (self.iat, self.jti.clone())
     }
 
-    /// A token for the phone's read-only view of the session (`role: "companion"`).
+    /// A token for the phone's read-only view of the session (`aud` `COMPANION_AUDIENCE`, `role: "companion"`).
     pub fn is_companion(&self) -> bool {
-        self.role.as_deref() == Some(ROLE_COMPANION)
+        self.aud == COMPANION_AUDIENCE && self.role.as_deref() == Some(ROLE_COMPANION)
     }
 }
 
@@ -235,7 +239,8 @@ impl TokenVerifier {
             return Err(AuthError::Signature);
         }
         let claims: Claims = decode_json(payload_b64).map_err(|_| AuthError::Claims)?;
-        if claims.iss != self.issuer || claims.aud != AUDIENCE {
+        let phone = claims.aud == COMPANION_AUDIENCE;
+        if claims.iss != self.issuer || !(phone || claims.aud == AUDIENCE) {
             return Err(AuthError::Audience);
         }
         if now >= claims.exp.saturating_add(LEEWAY_SECS) {
@@ -256,6 +261,8 @@ impl TokenVerifier {
             || claims.models.len() > MAX_MODELS
             || claims.models.iter().any(|m| !valid_id(m))
             || claims.role.as_deref().is_some_and(|r| r != ROLE_COMPANION)
+            // A phone's token carries both its audience and its role; the session's own token neither.
+            || phone != claims.role.is_some()
         {
             return Err(AuthError::Claims);
         }
@@ -464,6 +471,23 @@ mod tests {
         );
         let stranger = TokenVerifier::new(vec![Secret::new(SECRET)], "someone-else");
         assert_eq!(stranger.verify(&token, NOW), Err(AuthError::Audience));
+    }
+
+    #[test]
+    fn a_phone_s_token_has_its_own_audience_and_the_companion_role_both_or_neither() {
+        let phone = Claims { aud: COMPANION_AUDIENCE.into(), role: Some(ROLE_COMPANION.into()), ..claims() };
+        let verified = verifier().verify(&sign(&phone), NOW).unwrap();
+        assert!(verified.is_companion());
+        assert!(!verifier().verify(&sign(&claims()), NOW).unwrap().is_companion());
+        // The role without the phone's audience (what a 1.10.4 server minted), or the audience without the role.
+        let role_only = Claims { role: Some(ROLE_COMPANION.into()), ..claims() };
+        assert_eq!(verifier().verify(&sign(&role_only), NOW), Err(AuthError::Claims));
+        let audience_only = Claims { aud: COMPANION_AUDIENCE.into(), ..claims() };
+        assert_eq!(verifier().verify(&sign(&audience_only), NOW), Err(AuthError::Claims));
+        let other_role = Claims { role: Some("viewer".into()), ..phone.clone() };
+        assert_eq!(verifier().verify(&sign(&other_role), NOW), Err(AuthError::Claims));
+        // What a relay before 1.10.4 checks: the audience alone, which a phone's token never passes.
+        assert_ne!(phone.aud, AUDIENCE);
     }
 
     #[test]

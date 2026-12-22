@@ -1,7 +1,7 @@
 # Live Assist relay protocol (protocol 1)
 
 The messages between an app and the relay in `services/assist-relay`, in detail. They follow the Live Assist contract
-**1.9.0-u** (docs/API_ASSIST.md; pack 2.2: V23-05 with V23-19), which wins where the two differ. Field names are snake_case, every error has a
+**1.10.5** (docs/API_ASSIST.md; pack 2.2: V23-05 with V23-19), which wins where the two differ. Field names are snake_case, every error has a
 machine-readable `code` and a plain-words `message`, durations are milliseconds and timestamps ISO-8601 UTC
 (`2026-11-16T09:15:00+00:00`).
 
@@ -54,7 +54,7 @@ Authorization: Bearer <assist token>
 
 A compact JWS, HS256 only (`alg: none`, other algorithms and `crit` headers are refused), signed with the
 `assist_relay` secret (during a rotation the previous secret is accepted too: DEPLOY.md). Claims: `iss`
-`"echoledger"`, `aud` `"assist-relay"`, `sub` (user), `ws` (workspace), `sid` (session), `plan` (`free` | `pro` |
+`"echoledger"`, `aud` `"assist-relay"` (a phone's token, since 1.10.5: `"assist-relay-companion"`), `sub` (user), `ws` (workspace), `sid` (session), `plan` (`free` | `pro` |
 `ultra`; the relay checks it again for live sessions: Free allows `fast` (since 2026-12-16), Pro `fast` and `balanced`,
 Ultra every mode; a Practice session, `practice: true`, gets `fast` on every plan, Free included, within its allowance),
 `modes` (allowed), `models` (allowed ids: primary, fallback and upgrade models alike), `budget.seconds_left` and
@@ -62,7 +62,10 @@ Ultra every mode; a Practice session, `practice: true`, gets `fast` on every pla
 arrival), `practice`, `screen_looks_left` (optional: screen-help pictures left this month), `iat`, `exp`
 (`exp − iat` at most 900 s, 30 s of clock leeway), `jti`. Since 1.10.4 `role` (optional): `"companion"` is the
 person's phone following the session read-only ("The phone's view"); absent is the session's own token; any other
-value is refused (`token_invalid`).
+value is refused (`token_invalid`). Since 1.10.5 the role and the audience go together: `"companion"` only with `aud`
+`"assist-relay-companion"`, that audience only with it, and the session's own token is `"assist-relay"` with no role;
+anything else is refused (`token_invalid`, reason `claims`). A relay before 1.10.4 checks the audience alone, so it
+refuses every phone token at auth (`token_invalid`, reason `audience`) and never takes one for the session's own.
 
 Plan claims (since 1.10.1, all optional; absent, the relay behaves as before):
 
@@ -793,7 +796,8 @@ error answers. `fatal: true` means the relay closes the connection next.
 
 "Show on my phone": a calm second screen with larger text, next to the laptop. The person's signed-in phone follows
 their running session on the same address, `wss://<relay host>/v1/assist`, with a **companion token**: the session's
-`sid`, the same `sub` and `ws` as the session's own token, and `role: "companion"`. The server mints it for a device
+`sid`, the same `sub` and `ws` as the session's own token, `aud` `"assist-relay-companion"` and `role: "companion"`
+(the audience since 1.10.5; "The assist token"). The server mints it for a device
 of the same person in the session's workspace (no QR code, no code on screen); the relay ignores its plan and budget
 claims. The token is checked like any other, then:
 
@@ -1068,4 +1072,5 @@ The relay never sends `1000` itself.
 
 1. **First render:** the plan's telemetry includes "first render", which only the app knows. Report it with the
    batched turns to the server, or add `rendered {"suggestion_id", "first_render_ms"}` (app → relay)?
-2. **Second screen (L6):** done in 1.10.4 ("The phone's view": `role: "companion"`).
+2. **Second screen (L6):** done in 1.10.4 ("The phone's view": `role: "companion"`), with the phone's own
+   audience `"assist-relay-companion"` since 1.10.5.

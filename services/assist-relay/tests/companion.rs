@@ -499,6 +499,15 @@ async fn over_the_socket_a_phone_is_refused_before_the_upgrade_and_its_first_wor
     let (status, body) = refused(open(relay.addr, Some(&sign(&stranger))).await);
     assert_eq!(status, 403);
     assert!(body.contains("wrong_session"), "{body}");
+    // The phone's role without the phone's audience (1.10.4's phone token), or the audience without the role: refused
+    // at auth, never taken for the desktop.
+    let role_only = assist_relay::auth::Claims { aud: assist_relay::auth::AUDIENCE.into(), ..companion_claims("s-sock") };
+    let audience_only = assist_relay::auth::Claims { role: None, ..companion_claims("s-sock") };
+    for token in [role_only, audience_only] {
+        let (status, body) = refused(open(relay.addr, Some(&sign(&token))).await);
+        assert_eq!(status, 401);
+        assert!(body.contains("token_invalid"), "{body}");
+    }
 
     send(&mut desktop, json!({"type": "companion_offer", "seq": 1})).await;
     assert_eq!(receive(&mut desktop).await["connected"], false);
