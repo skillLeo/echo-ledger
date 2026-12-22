@@ -233,6 +233,30 @@ sealed interface AssistMessage {
      * off the card takes it then (PROTOCOL.md `new_question`: "shows the new one when I stop").
      */
     data object MeStopped : AssistMessage
+
+    /**
+     * The core's own (V23-28): a screen help request went to the relay ([ask]: with a picture or not, and the answer it
+     * asks again about). Its answer comes as [ScreenStart], [SayDelta] and [ScreenAnswered].
+     */
+    data class ScreenAsked(val ask: ScreenAsk) : AssistMessage
+
+    /** `suggestion_start` of kind `screen_help`: a screen answer starts; it never takes the card's place. */
+    data class ScreenStart(val suggestionId: String) : AssistMessage
+
+    /** `say_delta`: the Say tab's next sentence; [reset] clears the ones shown before it (another model took over). */
+    data class SayDelta(val suggestionId: String, val text: String, val reset: Boolean) : AssistMessage
+
+    /** `screen_answer`: the whole screen answer, in place of its first sentences. */
+    data class ScreenAnswered(val answer: ScreenAnswer) : AssistMessage
+
+    /**
+     * An `error` about a screen help request (its `in_reply_to`, or its suggestion), or the core's own
+     * (`screen_http_unavailable`): the screen part says it; the card's answer stays.
+     */
+    data class ScreenFailed(val code: String, val message: String, val suggestionId: String? = null) : AssistMessage
+
+    /** The core's own: no answer to the screen request in time ([com.echoledger.mobile.assist.ScreenHelp.ANSWER_WAIT_MS]). */
+    data object ScreenGaveUp : AssistMessage
 }
 
 enum class SuggestionStatus { Streaming, Done, Cancelled, Superseded, Failed, Skipped }
@@ -337,7 +361,9 @@ data class CardState(
     /** The host draws card v2 (its flag): only that card has the "New question" bar with Show. */
     val cardV2: Boolean = false,
     /** An answer has been on the card: a one-click start's question about the kind of call is over for good. */
-    val typeAsked: Boolean = false
+    val typeAsked: Boolean = false,
+    /** Screen help's answers of this call (V23-28), apart from the card's own ([ScreenAnswers]). */
+    val screen: ScreenState = ScreenState()
 ) {
     val shown: Suggestion? get() = suggestions.firstOrNull { it.id == shownId }
 
@@ -470,6 +496,10 @@ object AssistCard {
     fun reduce(state: CardState, m: AssistMessage): CardState = step(state, m).let {
         // The kind of call is asked once: from the first answer on the card, the question never comes back.
         if (it.shownId != null && !it.typeAsked) it.copy(typeAsked = true) else it
+    }.let {
+        // Screen help's answers beside the card's, never in its place (V23-28).
+        val screen = ScreenAnswers.reduce(it.screen, m)
+        if (screen === it.screen) it else it.copy(screen = screen)
     }
 
     private fun step(state: CardState, m: AssistMessage): CardState = when (m) {
@@ -613,6 +643,10 @@ object AssistCard {
         is AssistMessage.MeetingChosen -> state.copy(meetingType = m.type)
 
         AssistMessage.ShowWaiting -> state.showWaiting()
+
+        // Screen help's own ([ScreenAnswers]): the card's answer and its chips are never touched.
+        is AssistMessage.ScreenAsked, is AssistMessage.ScreenStart, is AssistMessage.SayDelta, is AssistMessage.ScreenAnswered,
+        is AssistMessage.ScreenFailed, AssistMessage.ScreenGaveUp -> state
     }
 
     /** A mode change for the budget while saving hours' line says so. */

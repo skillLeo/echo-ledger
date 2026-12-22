@@ -210,6 +210,15 @@ class RecordingService : LifecycleService() {
         const val EXTRA_SHOT_OUTCOME = "shot_outcome"
         const val EXTRA_SHOT_RECORDING = "shot_recording"
 
+        /** The answer is screen help's look (V23-28): the pill says nothing of it, the card does. */
+        const val EXTRA_SHOT_LOOK = "shot_look"
+
+        /**
+         * Screen help's Look at screen on the card (V23-28): one picture through Android's own dialog, with every floating
+         * window off the screen, for the card's screen help in memory ([com.echoledger.mobile.assist.ScreenLooks]).
+         */
+        const val ACTION_SCREEN_LOOK = "com.echoledger.mobile.SCREEN_LOOK"
+
         /** The floating windows come back by then even when no answer came (the dialog left open, the activity lost). */
         internal const val SHOT_TIMEOUT_MS = 60_000L
 
@@ -479,8 +488,15 @@ class RecordingService : LifecycleService() {
 
             ACTION_SCREENSHOT -> screenshotAnswered(
                 com.echoledger.mobile.screenshot.Screenshots.Outcome.of(intent.getStringExtra(EXTRA_SHOT_OUTCOME)),
-                intent.getStringExtra(EXTRA_SHOT_RECORDING)
+                intent.getStringExtra(EXTRA_SHOT_RECORDING),
+                look = intent.getBooleanExtra(EXTRA_SHOT_LOOK, false)
             )
+
+            ACTION_SCREEN_LOOK -> capture?.let { captureScreen(it, look = true) } ?: run {
+                // No recording runs (the session ended meanwhile): nothing is taken, and the card is told.
+                com.echoledger.mobile.assist.ScreenLooks.current()?.shotEnded(taken = false, cancelled = false)
+                settle()
+            }
 
             else -> settle()
         }
@@ -1403,7 +1419,9 @@ class RecordingService : LifecycleService() {
         val recordingId: String,
         val pill: Boolean,
         val panel: Boolean,
-        val assist: com.echoledger.mobile.ui.v2.assist.AssistAdapter?
+        val assist: com.echoledger.mobile.ui.v2.assist.AssistAdapter?,
+        /** Screen help's look (V23-28), not the pill's screenshot. */
+        val look: Boolean = false
     )
 
     /** A Take a screenshot waiting for its answer (one at a time). */
@@ -1413,6 +1431,7 @@ class RecordingService : LifecycleService() {
     private val shotTimeout = Runnable {
         shot?.let {
             CaptureLog.add(this@RecordingService, "screenshot", "no answer in time; the windows are back")
+            if (it.look) com.echoledger.mobile.assist.ScreenLooks.current()?.shotEnded(taken = false, cancelled = true)
             endShot(it)
         }
     }
@@ -1423,30 +1442,44 @@ class RecordingService : LifecycleService() {
      * activity starts while the pill still shows: Android 15 lets an app that draws over other apps start an activity
      * from the background only while one of its windows is on screen. Never touches the recording.
      */
-    private fun captureScreen(session: Capture) {
-        if (shot != null) return
-        val request = com.echoledger.mobile.screenshot.Screenshots.Request(session.id, session.recordedMs(), System.currentTimeMillis())
+    private fun captureScreen(session: Capture, look: Boolean = false) {
+        if (shot != null) {
+            // One picture at a time: a look asked meanwhile is told it wasn't taken.
+            if (look) com.echoledger.mobile.assist.ScreenLooks.current()?.shotEnded(taken = false, cancelled = false)
+            return
+        }
+        val request = com.echoledger.mobile.screenshot.Screenshots.Request(
+            session.id,
+            session.recordedMs(),
+            System.currentTimeMillis(),
+            look
+        )
         val asked = runCatching {
             startActivity(com.echoledger.mobile.screenshot.ScreenshotActivity.intent(this, request))
         }
         if (asked.isFailure) {
             CaptureLog.add(this, "screenshot", "could not ask Android: ${asked.exceptionOrNull()?.javaClass?.simpleName}")
-            main.post { if (capture === session) onPillEvent(PillEvent.Captured(false)) }
+            if (look) {
+                com.echoledger.mobile.assist.ScreenLooks.current()?.shotEnded(taken = false, cancelled = false)
+            } else {
+                main.post { if (capture === session) onPillEvent(PillEvent.Captured(false)) }
+            }
             return
         }
-        CaptureLog.add(this, "screenshot", "asked on the pill at ${session.ageMs()} ms")
-        shot = hideForShot(session.id)
+        CaptureLog.add(this, "screenshot", "asked ${if (look) "by screen help" else "on the pill"} at ${session.ageMs()} ms")
+        shot = hideForShot(session.id, look)
         main.removeCallbacks(shotTimeout)
         main.postDelayed(shotTimeout, SHOT_TIMEOUT_MS)
     }
 
     /** Every EchoLedger floating window off the screen: the pill, captions, the Live Assist card and the start banner. */
-    private fun hideForShot(recordingId: String): HiddenForShot {
+    private fun hideForShot(recordingId: String, look: Boolean = false): HiddenForShot {
         val hidden = HiddenForShot(
             recordingId,
             pill = pill != null,
             panel = panel != null,
-            assist = com.echoledger.mobile.overlay.AssistCardWindow.showing
+            assist = com.echoledger.mobile.overlay.AssistCardWindow.showing,
+            look = look
         )
         // The pill and the panel keep their objects, so they come back where they were.
         pill?.hide()
@@ -1475,16 +1508,25 @@ class RecordingService : LifecycleService() {
      * The answer to Take a screenshot: the pill says "Screenshot saved" (and counts it) or that it was not taken;
      * Cancel in Android's dialog says nothing. The windows come back in every case.
      */
-    private fun screenshotAnswered(outcome: com.echoledger.mobile.screenshot.Screenshots.Outcome?, recordingId: String?) {
+    private fun screenshotAnswered(
+        outcome: com.echoledger.mobile.screenshot.Screenshots.Outcome?,
+        recordingId: String?,
+        look: Boolean = false
+    ) {
         val hidden = shot
         try {
             CaptureLog.add(this, "screenshot", outcome?.wire ?: "answer not understood")
             val session = capture
-            if (session != null && session.id == recordingId) {
+            // Screen help's look: the card says what came of it; the pill says nothing.
+            if (session != null && session.id == recordingId && !look) {
                 when (outcome) {
                     com.echoledger.mobile.screenshot.Screenshots.Outcome.SAVED -> onPillEvent(PillEvent.Captured(true))
+
                     com.echoledger.mobile.screenshot.Screenshots.Outcome.FAILED -> onPillEvent(PillEvent.Captured(false))
-                    com.echoledger.mobile.screenshot.Screenshots.Outcome.CANCELLED, null -> Unit
+
+                    com.echoledger.mobile.screenshot.Screenshots.Outcome.CANCELLED,
+                    com.echoledger.mobile.screenshot.Screenshots.Outcome.LOOKED,
+                    null -> Unit
                 }
             }
         } finally {

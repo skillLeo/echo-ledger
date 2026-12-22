@@ -1,12 +1,15 @@
 package com.echoledger.mobile.assist
 
 import com.echoledger.mobile.ui.v2.assist.AssistMessage
+import com.echoledger.mobile.ui.v2.assist.CodeBlock
 import com.echoledger.mobile.ui.v2.assist.EndStatus
 import com.echoledger.mobile.ui.v2.assist.FirstWords
 import com.echoledger.mobile.ui.v2.assist.HintLevel
 import com.echoledger.mobile.ui.v2.assist.LiveMode
 import com.echoledger.mobile.ui.v2.assist.MeetingType
 import com.echoledger.mobile.ui.v2.assist.ModeReason
+import com.echoledger.mobile.ui.v2.assist.PlanItem
+import com.echoledger.mobile.ui.v2.assist.ScreenAnswer
 import com.echoledger.mobile.ui.v2.assist.SendKind
 import com.echoledger.mobile.ui.v2.assist.SuggestionKind
 import com.echoledger.mobile.ui.v2.assist.ThinkingInfo
@@ -48,6 +51,17 @@ sealed class ClientMessage(val type: String) {
 
     data object PracticeNext : ClientMessage("practice_next")
 
+    /**
+     * Screen help (V23-28, PROTOCOL.md `screen_help`): the question (none: the other side's latest line) and one picture
+     * of the phone's screen, taken on a press ([picture]; none: a question alone). `trigger` is always `tap`: one picture
+     * per press, never in the background. [sentSeq] is the `seq` it went with on the relay, so an `error` about it
+     * (`in_reply_to`) is told apart from the card's.
+     */
+    class ScreenHelp(val question: String, val picture: com.echoledger.mobile.assist.ScreenHelp.Encoded?, val deeper: Boolean = false) :
+        ClientMessage("screen_help") {
+        @Volatile var sentSeq: Int? = null
+    }
+
     /** The JSON text with this connection's [seq]. */
     fun frame(seq: Int): String = json(seq)
 
@@ -75,6 +89,26 @@ sealed class ClientMessage(val type: String) {
             is TokenRefresh -> put("token", token)
 
             PracticeNext -> Unit
+
+            is ScreenHelp -> {
+                if (question.isNotBlank()) put("question", question.take(com.echoledger.mobile.assist.ScreenHelp.MAX_QUESTION))
+                put("intent", "auto")
+                put("trigger", "tap")
+                put("deeper", deeper)
+                picture?.let { f ->
+                    put(
+                        "frame",
+                        buildJsonObject {
+                            put("media_type", "image/jpeg")
+                            put("data", f.data)
+                            put("width", f.width)
+                            put("height", f.height)
+                            put("source", com.echoledger.mobile.assist.ScreenHelp.SOURCE)
+                            put("screen_of", "me")
+                        }
+                    )
+                }
+            }
         }
     }.toString()
 
@@ -173,18 +207,30 @@ object RelayDecoder {
                 inReplyTo = o.int("in_reply_to")
             )
 
-            "suggestion_start" -> RelayEvent.Card(
-                AssistMessage.SuggestionStart(
-                    suggestionId = o.str("suggestion_id").orEmpty(),
-                    turnId = o.str("turn_id"),
-                    kind = kind(o.str("kind")),
-                    speculative = o.bool("speculative") ?: false,
-                    replaces = o.str("replaces"),
-                    mode = LiveMode.from(o.str("mode")),
-                    draft = o.bool("draft") ?: false,
-                    receivedAtMs = receivedAtMs
+            // A screen answer starts (V23-28): it never takes the card's place.
+            "suggestion_start" -> if (o.str("kind") == "screen_help") {
+                RelayEvent.Card(AssistMessage.ScreenStart(o.str("suggestion_id").orEmpty()))
+            } else {
+                RelayEvent.Card(
+                    AssistMessage.SuggestionStart(
+                        suggestionId = o.str("suggestion_id").orEmpty(),
+                        turnId = o.str("turn_id"),
+                        kind = kind(o.str("kind")),
+                        speculative = o.bool("speculative") ?: false,
+                        replaces = o.str("replaces"),
+                        mode = LiveMode.from(o.str("mode")),
+                        draft = o.bool("draft") ?: false,
+                        receivedAtMs = receivedAtMs
+                    )
                 )
+            }
+
+            // Screen help's spoken part as it is written, then the whole answer (V23-28).
+            "say_delta" -> RelayEvent.Card(
+                AssistMessage.SayDelta(o.str("suggestion_id").orEmpty(), o.str("text").orEmpty(), o.bool("reset") ?: false)
             )
+
+            "screen_answer" -> RelayEvent.Card(AssistMessage.ScreenAnswered(screenAnswer(o)))
 
             "token" -> RelayEvent.Card(AssistMessage.Token(o.str("suggestion_id").orEmpty(), o.str("text").orEmpty()))
 
@@ -224,6 +270,36 @@ object RelayDecoder {
             else -> null
         }
     }
+
+    /** A `screen_answer` as the card keeps it: at most six code blocks; an unknown intent reads as `explain`. */
+    private fun screenAnswer(o: JsonObject): ScreenAnswer {
+        val estimate = o.obj("estimate")?.let { e -> e.int("min_minutes")?.let { min -> e.int("max_minutes")?.let { min to it } } }
+        return ScreenAnswer(
+            suggestionId = o.str("suggestion_id").orEmpty(),
+            intent = o.str("intent")?.takeIf { it in setOf("explain", "change", "write") } ?: "explain",
+            say = o.str("say").orEmpty(),
+            where = o.str("where")?.takeIf { it.isNotBlank() },
+            plan = o.objects("plan").mapNotNull { p ->
+                p.str("file")?.takeIf { it.isNotBlank() }?.let { PlanItem(it, p.str("change").orEmpty()) }
+            },
+            code = o.objects("code").mapNotNull { c ->
+                c.str("code")?.takeIf {
+                    it.isNotBlank()
+                }?.let { CodeBlock(c.str("language").orEmpty(), it, c.str("file_hint"), c.str("note")) }
+            }.take(MAX_CODE_BLOCKS),
+            openNext = o.str("open_next")?.takeIf { it.isNotBlank() },
+            scrollDown = o.bool("scroll_down") ?: false,
+            estimate = estimate,
+            truncated = o.bool("truncated") ?: false,
+            looksLeft = o.int("looks_left")
+        )
+    }
+
+    private fun JsonObject.objects(key: String): List<JsonObject> =
+        runCatching { this[key]?.jsonArray?.mapNotNull { it as? JsonObject } }.getOrNull().orEmpty()
+
+    /** A screen answer's code blocks: one per file, at most this many. */
+    const val MAX_CODE_BLOCKS = 6
 
     private fun kind(wire: String?): SuggestionKind = when (wire) {
         "help_now" -> SuggestionKind.HelpNow

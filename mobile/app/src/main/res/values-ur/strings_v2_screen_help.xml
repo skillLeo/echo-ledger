@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Screen help on the phone's card (V23-28), the desktop's words (desktop/src/v2/assist/screenHelp/, hintCodes.ts) where
+     the phone does the same; values/ is English, values-ur/ Urdu (the desktop's ur.json): keep the keys the same. The
+     line to say while it looks is English in both, as the recording notice is: the person says it on the call. -->
+<resources>
+    <string name="sh_title">اسکرین مدد</string>
+    <string name="sh_menu_on">اسکرین مدد: اس کال کے لیے آن</string>
+    <string name="sh_menu_off">اسکرین مدد: بند</string>
+    <string name="sh_sheet_title">اسکرین مدد آن کریں؟</string>
+    <string name="sh_sheet_line1">اسکرین دیکھیں دبائیں تو Android کے پوچھنے کے بعد EchoLedger آپ کی اسکرین کی ایک تصویر لیتا ہے، پھر اسے سمجھانے میں آپ کی مدد کرتا ہے۔</string>
+    <string name="sh_sheet_line2">تصویر صرف اسی جواب کے لیے استعمال ہوتی ہے۔ جب تک آپ رکھیں نہ دبائیں، کچھ بھی محفوظ نہیں ہوتا۔</string>
+    <string name="sh_sheet_line3">جو ایپس اپنی اسکرین نجی رکھتی ہیں، جیسے پاس ورڈ مینیجر، تصویر میں کالی آتی ہیں اور کبھی نہیں بھیجی جاتیں۔</string>
+    <string name="sh_not_now">ابھی نہیں</string>
+    <string name="sh_turn_on">آن کریں</string>
+    <string name="sh_one_line">%1$s صرف تب دیکھتا ہے جب آپ اسکرین دیکھیں دبائیں۔ فون تصویر میں پاس ورڈ یا کلید کی جانچ نہیں کر سکتا، اس لیے ہر کال میں پہلی بار دیکھنے سے پہلے پوچھتا ہے۔ کچھ بھی محفوظ نہیں کیا جاتا۔</string>
+    <string name="sh_look">اسکرین دیکھیں</string>
+    <string name="sh_looking">دیکھ رہا ہے</string>
+    <string name="sh_ask">پوچھیں</string>
+    <string name="sh_ask_label">اسکرین کے بارے میں پوچھیں، یا کوڈ مانگیں</string>
+    <string name="sh_ask_send">تصویر کے بغیر پوچھیں</string>
+    <string name="sh_quick_look">Let me take a quick look at this.</string>
+    <string name="sh_question_secret">لگتا ہے اس سوال میں کوئی پاس ورڈ یا کلید ہے۔ کیا پھر بھی بھیجیں؟</string>
+    <string name="sh_unread">اس اسکرین پر پاس ورڈ یا کلید کی جانچ نہیں ہو سکی۔ کیا پھر بھی بھیجیں؟</string>
+    <string name="sh_send_anyway">پھر بھی بھیجیں</string>
+    <string name="sh_dont_send">نہ بھیجیں</string>
+    <string name="sh_test_page">ٹیسٹ اور امتحان کے صفحات پر اسکرین مدد بند ہے۔</string>
+    <string name="sh_private_app">یہ ایپ اپنی اسکرین نجی رکھتی ہے، اس لیے اسکرین مدد اسے نہیں دیکھ سکتی۔</string>
+    <string name="sh_capture_failed">اسکرین کی تصویر نہیں لی جا سکی۔ دوبارہ کوشش کریں۔</string>
+    <string name="sh_busy">ابھی پچھلی دیکھی جا رہی ہے۔</string>
+    <string name="sh_keep_failed">تصویر محفوظ نہیں ہو سکی۔ دوبارہ کوشش کریں۔</string>
+    <string name="sh_no_answer">اسکرین مدد نے جواب نہیں دیا۔ دوبارہ کوشش کریں۔</string>
+    <string name="sh_code_limit">آپ اس مہینے کی اسکرین دیکھنے کی حد استعمال کر چکے ہیں۔</string>
+    <string name="sh_code_not_in_plan">اسکرین مدد آپ کے پلان میں شامل نہیں۔</string>
+    <string name="sh_code_deeper_locked">اسکرین پر گہرائی میں آپ کے پلان میں شامل نہیں۔</string>
+    <string name="sh_code_deeper_used_up">گہرائی میں فی الحال ختم ہو گیا ہے۔ عام طرح اسکرین دیکھنا اب بھی کام کرتا ہے۔</string>
+    <string name="sh_code_deeper_grace">جب تک آپ اضافی منٹ استعمال کر رہے ہیں، گہرائی میں رکا ہوا ہے۔ عام طرح اسکرین دیکھنا اب بھی کام کرتا ہے۔</string>
+    <string name="sh_code_frame_invalid">وہ تصویر پڑھی نہیں جا سکی۔ نئی تصویر کے لیے اسکرین دیکھیں دبائیں۔</string>
+    <string name="sh_code_frame_skipped">اسکرین بھیجنے کے لیے اسکرین دیکھیں دبائیں۔</string>
+    <string name="sh_code_nothing">پہلے کوئی سوال پوچھیں یا اسکرین دیکھیں دبائیں۔</string>
+    <string name="sh_code_unavailable">اسکرین مدد ابھی دستیاب نہیں۔</string>
+    <string name="sh_code_http">اس کنکشن پر اسکرین مدد آپ کی اسکرین نہیں دیکھ سکتی۔</string>
+    <string name="sh_code_declined">اسکرین مدد اس میں مدد نہیں کر سکی۔</string>
+    <string name="sh_code_other">اسکرین مدد جواب نہیں دے سکی۔ دوبارہ کوشش کریں۔</string>
+    <plurals name="sh_looks_left">
+        <item quantity="one">اسکرین دیکھنے کی %1$d باری باقی ہے</item>
+        <item quantity="other">اسکرین دیکھنے کی %1$d باریاں باقی ہیں</item>
+    </plurals>
+    <string name="sh_looked">اسکرین دیکھی · %1$s</string>
+    <string name="sh_not_kept">محفوظ نہیں</string>
+    <string name="sh_keep">رکھیں</string>
+    <string name="sh_kept">اس کال کے اسکرین شاٹس میں محفوظ</string>
+    <string name="sh_look_closer">قریب سے دیکھیں</string>
+    <string name="sh_answer">جواب</string>
+    <string name="sh_say">کہیں</string>
+    <string name="sh_code">کوڈ</string>
+    <string name="sh_copy_say">جو کہنا ہے وہ کاپی کریں</string>
+    <string name="sh_steps">مراحل (آپ کے لیے، پڑھ کر سنانے کے لیے نہیں)</string>
+    <string name="sh_where">یہ کہاں جائے گا</string>
+    <string name="sh_change">تبدیلی</string>
+    <string name="sh_what_to_say">کیا کہنا ہے</string>
+    <string name="sh_files">بدلنے والی فائلیں</string>
+    <string name="sh_new">(نئی)</string>
+    <string name="sh_edit">(ترمیم)</string>
+    <string name="sh_check">چلانے سے پہلے اسے چیک کر لیں۔</string>
+    <string name="sh_check_data">یہ ڈیٹا بدلتا ہے۔ چلانے سے پہلے اسے چیک کر لیں۔</string>
+    <string name="sh_show_all">سب دکھائیں (%1$d لائنیں)</string>
+    <string name="sh_cut">ہو سکتا ہے کوڈ ادھورا ہو: باقی کے لیے دوبارہ پوچھیں</string>
+    <string name="sh_urdu">اردو میں سمجھائیں</string>
+    <string name="sh_again_group">اس جواب کو بدلیں</string>
+    <string name="sh_working">بہتر جواب تیار ہو رہا ہے…</string>
+    <string name="sh_after_title">اس کال میں اسکرین مدد کے جواب (%1$d)</string>
+    <string name="sh_copy_all">سب کاپی کریں</string>
+    <string name="sh_after_line">صرف اس فون پر، جب تک آپ کارڈ بند نہ کریں۔</string>
+    <string name="sh_close">بند کریں</string>
+</resources>
