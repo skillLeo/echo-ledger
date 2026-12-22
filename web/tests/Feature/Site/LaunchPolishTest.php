@@ -277,6 +277,13 @@ it('reads the plan comparison a feature at a time on a phone in the new frame, n
         ->toContain(".pr-compare-plans thead tr {\n        position: absolute;\n        width: var(--el-border-hairline);\n        height: var(--el-border-hairline);\n        overflow: hidden;\n        clip-path: inset(50%);")
         ->not->toMatch('/\.pr-compare-plans thead(?: tr)?\s*\{\s*display:\s*none/');
 
+    // The table's 23 rows, and Call Assistant's counts once ca_tiers is on for everyone (launch, and the flags-on run):
+    // Get ready, Go deeper and Best model, with Screen help and the project folder while their own flags are on for
+    // everyone too (SitePricing::callAssistantRows).
+    $assistRows = rowsNow(InterfaceFlags::CA_TIERS, ['Get ready', 'Go deeper', ...rowsNow(InterfaceFlags::CA_SCREEN_HELP, ['Screen help (looks a month)']),
+        'Best model', ...rowsNow('ca_project_folder', ['Project folder'])]);
+    $count = 23 + count($assistRows);
+
     // A row shown as a grid loses its table role in some browsers: the roles are written out, in both frames.
     foreach ([true, false] as $v2) {
         app(InterfaceFlags::class)->set('ui_v2.website', $v2, 0, [], []);
@@ -287,7 +294,10 @@ it('reads the plan comparison a feature at a time on a phone in the new frame, n
             ->toContain('style="--pr-plans: 3"');
         // Every value names its plan, in the columns' order.
         preg_match_all('/<tr role="row">\s*<th scope="row" role="rowheader">.*?<\/tr>/s', $html, $rows);
-        expect($rows[0])->toHaveCount(23);
+        expect($rows[0])->toHaveCount($count);
+        foreach ($assistRows as $label) {
+            expect($html)->toMatch('/<th scope="row" role="rowheader">\s*'.preg_quote(e($label), '/').'/');
+        }
         foreach ($rows[0] as $row) {
             preg_match_all('/<td role="cell" data-plan-name="([^"]*)">/', $row, $names);
             expect($names[1])->toBe(['Free', 'Pro', 'Business']);
@@ -298,8 +308,8 @@ it('reads the plan comparison a feature at a time on a phone in the new frame, n
     Plan::query()->where('key', 'business')->update(['on_offer' => false]);
     $html = (string) $this->get('/pricing')->assertOk()->getContent();
     expect($html)->toContain('style="--pr-plans: 2"')
-        ->and(substr_count($html, 'data-plan-name="Free"'))->toBe(23)
-        ->and(substr_count($html, 'data-plan-name="Pro"'))->toBe(23)
+        ->and(substr_count($html, 'data-plan-name="Free"'))->toBe($count)
+        ->and(substr_count($html, 'data-plan-name="Pro"'))->toBe($count)
         ->and($html)->not->toContain('data-plan-name="Business"');
     app(InterfaceFlags::class)->set('ui_v2.website', false, 0, [], []);
 });
