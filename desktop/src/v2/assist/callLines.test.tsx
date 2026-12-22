@@ -2,6 +2,9 @@
 // (then a Mac's Try again and what came of it, or Windows's speakers, kept in the card's state across hide and show),
 // Your notes from the prep held on this computer while the connection is down (nothing asked of the network), and
 // headphones suggested once; never in a practice; English and Urdu.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { callsOf, emitEvent, flushAsync, resetTauriMock, respond } from "../../test/tauri";
@@ -193,6 +196,40 @@ describe.each<Look>(["classic", "v2"])("the %s card's lines (V23-27)", (look) =>
     expect(screen.queryByRole("heading", { name: "Your stories" })).toBeNull();
   });
 
+  it("notes longer than the room the card leaves them scroll inside their box: the edge with more says so, and the box takes the keyboard while it scrolls", () => {
+    // Notes that fit: no edge, and no stop for the keyboard.
+    const offline = play([STARTED, notes, READY, { type: "offline", on: true }]);
+    const { unmount } = draw(look, offline);
+    fireEvent.click(screen.getByRole("button", { name: "Your notes" }));
+    const fits = screen.getByTestId("assist-notes");
+    for (const name of ["data-more-above", "data-more-below", "tabindex"]) expect(fits).not.toHaveAttribute(name);
+    unmount();
+    // Twice the room they have (the reviewed Urdu card: the second question below the card's edge).
+    const sizes = { scrollHeight: 400, clientHeight: 200 };
+    for (const name of ["scrollHeight", "clientHeight"] as const) {
+      Object.defineProperty(HTMLElement.prototype, name, { configurable: true, get(this: HTMLElement) { return this.classList.contains("el-assist__notes") ? sizes[name] : 0; } });
+    }
+    try {
+      draw(look, offline);
+      fireEvent.click(screen.getByRole("button", { name: "Your notes" }));
+      const box = screen.getByTestId("assist-notes");
+      expect(box).toHaveAttribute("data-more-below");
+      expect(box).not.toHaveAttribute("data-more-above");
+      expect(box).toHaveAttribute("tabindex", "0");
+      expect(box).toHaveAccessibleName("Your notes");
+      // Scrolled to its end: the edge above says so now, and the box keeps the keyboard.
+      act(() => {
+        box.scrollTop = 200;
+        fireEvent.scroll(box);
+      });
+      expect(box).toHaveAttribute("data-more-above");
+      expect(box).not.toHaveAttribute("data-more-below");
+      expect(box).toHaveAttribute("tabindex", "0");
+    } finally {
+      for (const name of ["scrollHeight", "clientHeight"] as const) delete (HTMLElement.prototype as Partial<Record<typeof name, number>>)[name];
+    }
+  });
+
   it("suggests headphones once, announced and saved as shown once drawn, until OK; a practice shows none of these lines", () => {
     const a = actions();
     const { unmount } = draw(look, play([STARTED, READY, { type: "headphones" }]), a);
@@ -306,5 +343,28 @@ describe("the card window's Fix it and headphones", () => {
     await act(flushAsync);
     expect(screen.getByTestId("assist-headphones")).toBeInTheDocument();
     expect(callsOf("assist_headphones_shown")).toHaveLength(1);
+  });
+});
+
+describe("Your notes' box in the card's scroll area", () => {
+  const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
+  const rule = (selector: string) => {
+    const at = css.indexOf(`${selector} {`);
+    return at < 0 ? "" : css.slice(at, css.indexOf("}", at));
+  };
+
+  it("gives way to the answer and scrolls inside its box, never less than a heading and a line, in English and Urdu", () => {
+    const box = rule(".el-assist__scroll > .el-assist__notes");
+    expect(box).toMatch(/flex-shrink: 1;/);
+    expect(box).toMatch(/overflow-y: auto;/);
+    expect(box).toMatch(/min-block-size: calc\(.*var\(--el-text-caption-line\) \+ var\(--el-text-body-line\)\);/);
+    expect(rule(":lang(ur) .el-assist__scroll > .el-assist__notes")).toMatch(/var\(--el-text-urdu-caption-line\) \+ var\(--el-text-urdu-body-line\)/);
+  });
+
+  it("shades the edge with more as the side bar's and a dialog's scroll edges do", () => {
+    expect(rule(".el-assist__notes[data-more-below]")).toMatch(/box-shadow: var\(--el-edge-below\);/);
+    expect(rule(".el-assist__notes[data-more-above]")).toMatch(/box-shadow: var\(--el-edge-above\);/);
+    expect(rule(".el-assist__notes[data-more-above][data-more-below]")).toMatch(/box-shadow: var\(--el-edge-above\), var\(--el-edge-below\);/);
+    expect(rule(".el-sidebar__middle, .el-dialog__body, .el-assist__notes")).toMatch(/--el-edge-below:/);
   });
 });

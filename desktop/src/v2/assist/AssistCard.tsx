@@ -12,6 +12,7 @@ import { dragsFromHeader } from "../../lib/floatingDrag";
 import type { ResizeEdge } from "../../lib/ipc";
 import { isRtl, lineDir, t, tc, useLanguage } from "../../i18n";
 import { Button, Icons, Progress, Segmented } from "../components";
+import { edgeAttributes, useScrollEdges } from "../components/scrollEdges";
 import { AnswerFeedback } from "../ask/AnswerFeedback";
 import { CONSENT_LINE, THINKING_LEVELS, type AssistMode, type HintLevel, type SendKind, type Thinking, type YourNotes } from "./adapter";
 import { PracticeArea, PracticeHold } from "./PracticeArea";
@@ -99,11 +100,35 @@ export type AssistCardActions = {
 };
 
 /** Your notes (V23-27), from the prep held on this computer: the opening or introduction, the stories, the questions to
- * ask. Words of the prep are shown as they are; the headings are the window's. */
+ * ask. Words of the prep are shown as they are; the headings are the window's. Longer than the room the card leaves
+ * them, they scroll inside their box, ending at a whole line as the answer does; the edge with more says so (the
+ * shared scroll edges), and a box that scrolls takes the keyboard (Tab, then the arrow keys). */
 function NotesView({ notes }: { notes: YourNotes }) {
   const first = notes.opening ?? notes.intro;
+  const box = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const fit = () => void fitWholeLines(el);
+    fit();
+    // As the answer's: on a resize of the box or of the card's scroll area (a resized card), on the next frame.
+    let frame = 0;
+    const later = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    };
+    const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(later);
+    resized?.observe(el);
+    if (el.parentElement) resized?.observe(el.parentElement);
+    return () => {
+      cancelAnimationFrame(frame);
+      resized?.disconnect();
+    };
+  });
+  const edges = useScrollEdges(box);
   return (
-    <section className="el-assist__notes" aria-label={t("Your notes")} data-testid="assist-notes">
+    <section ref={box} className="el-assist__notes" aria-label={t("Your notes")} data-testid="assist-notes"
+      tabIndex={edges.above || edges.below ? 0 : undefined} {...edgeAttributes(edges)}>
       {first && (
         <div>
           <h3 className="el-caption el-body-strong">{notes.opening ? t("Your opening") : t("Your introduction")}</h3>

@@ -142,6 +142,19 @@ try {
           if (view === "notes") {
             await card.getByRole("button", { name: say("Your notes") }).click();
             await page.locator("[data-testid=assist-notes]").waitFor({ timeout: 5_000 }).catch(() => problems.push(`${label(scene)}: the notes didn't open`));
+            await page.waitForTimeout(300);
+            // The whole box shows in the card's scroll area (its bottom edge too), and notes longer than it scroll
+            // inside it, saying there is more below.
+            const box = await page.evaluate(() => {
+              const notes = document.querySelector("[data-testid=assist-notes]");
+              const area = notes?.closest(".el-assist__scroll");
+              if (!notes || !area) return null;
+              return { inside: notes.getBoundingClientRect().bottom <= area.getBoundingClientRect().bottom + 1, scrolls: notes.scrollHeight > notes.clientHeight + 1,
+                below: notes.hasAttribute("data-more-below") };
+            });
+            if (!box?.inside) problems.push(`${label(scene)}: the notes run past the card's scroll area`);
+            if (box?.scrolls && !box.below) problems.push(`${label(scene)}: the notes scroll without saying there is more below`);
+            console.log(`${label(scene)}: notes ${box?.scrolls ? "scroll, more below shown" : "fit"}`);
           }
           await page.mouse.move(0, 0);
           await page.waitForTimeout(400);
