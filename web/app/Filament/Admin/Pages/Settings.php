@@ -58,6 +58,7 @@ use Filament\Pages\Page;
 use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\EmbeddedSchema;
 use Filament\Schemas\Components\Form;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
@@ -386,13 +387,15 @@ class Settings extends Page
                                 ->helperText('The Claude model that writes the views (key on API Credentials → Anthropic). An hour of Urdu call costs about US$0.50 with Sonnet, about US$1 with Opus.'),
                             Select::make('views_short_model')->label('Views of short notes (3 minutes or less)')->options(self::CLAUDE_MODELS)->placeholder('Same as above')->columnSpan(2)
                                 ->helperText('A cheaper model for the views of voice notes and short calls, for example Claude Haiku 5.5. Pick it only when it is as good on your own notes.'),
-                            // Since launch (2.3): the views' own limits (TranscriptViews).
-                            TextInput::make('views_monthly_usd')->label('Views budget per workspace (US$ a month)')->numeric()->minValue(0.5)->maxValue(1000)->step(0.5)->nullable()
-                                ->helperText('A workspace\'s views stop for the month when they cost this much, and start again next month. Leave empty for no limit. Default $15.'),
-                            TextInput::make('views_max_chars')->label('Longest transcript for views (characters)')->integer()->minValue(1000)->maxValue(1_000_000)->required()
-                                ->helperText('A longer transcript is read in its own words only. 120,000 by default, about two hours of call, which fits in one run.'),
-                            TextInput::make('views_edit_wait_seconds')->label('Wait after an edit (seconds)')->integer()->minValue(0)->maxValue(TranscriptViews::MAX_EDIT_WAIT_SECONDS)->required()
-                                ->helperText('The views are made again once the transcript has not been edited for this long, so many edits in a row make them once. 0 makes them after every edit. Default 120.'),
+                            // Since launch (2.3): the views' own limits (TranscriptViews), side by side on a row of their own.
+                            Grid::make(3)->columnSpanFull()->schema([
+                                TextInput::make('views_monthly_usd')->label('Views budget per workspace (US$ a month)')->numeric()->minValue(0.5)->maxValue(1000)->step(0.5)->nullable()
+                                    ->helperText('A workspace\'s views stop for the month when they cost this much, and start again next month. Leave empty for no limit. Default $15.'),
+                                TextInput::make('views_max_chars')->label('Longest transcript for views (characters)')->integer()->minValue(1000)->maxValue(1_000_000)->required()
+                                    ->helperText('A longer transcript is read in its own words only. 120,000 by default, about two hours of call, which fits in one run.'),
+                                TextInput::make('views_edit_wait_seconds')->label('Wait after an edit (seconds)')->integer()->minValue(0)->maxValue(TranscriptViews::MAX_EDIT_WAIT_SECONDS)->required()
+                                    ->helperText('The views are made again once the transcript has not been edited for this long, so many edits in a row make them once. 0 makes them after every edit. Default 120.'),
+                            ]),
                             Select::make('views_default_ur')->label('Open Urdu calls as')->required()
                                 ->options(['original' => 'Original (as transcribed)', 'roman' => 'Roman Urdu', 'urdu' => 'اردو', 'english' => 'English'])
                                 ->helperText('Roman Urdu is made as soon as the transcript is ready; the original is always one tap away.'),
