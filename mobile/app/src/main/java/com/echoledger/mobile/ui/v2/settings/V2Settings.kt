@@ -514,11 +514,12 @@ fun SignOutDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
 }
 
 /**
- * Privacy & data's Learn more: Help opened at the user guide's section on private windows in calls (its id on the
- * server is the heading's slug; one the server doesn't have says so, with Back).
+ * Privacy & data's Learn more: Help opened at the user guide's section on screen-share privacy on the phone ("5b.
+ * Screen-share privacy on the phone"; its id on the server is the heading's slug without its number; one the server
+ * doesn't have says so, with Back).
  */
 internal const val HELP_PRIVACY = "help.privacy"
-internal const val HELP_PRIVACY_GUIDE = "live-captions"
+internal const val HELP_PRIVACY_GUIDE = "screen-share-privacy-on-the-phone"
 
 /**
  * Where a goal stands, as a row of WhatsApp's or Instagram's settings says it: Auto-record on, the language of new
