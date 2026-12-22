@@ -230,4 +230,40 @@ class AssistTermsTest {
         terms.sessionEnded("s1")
         assertEquals(emptyList<String>(), heard)
     }
+
+    /**
+     * A session's frames belong to the recording beside it: only that recording's streams hear them or owe them at
+     * their Begin. The next recording's captions never say the last session's restore, even while its end is on its way,
+     * and the note of an end never answered goes when its recording ends.
+     */
+    @Test
+    fun `a session's frames and its ending note are its own recording's only`() {
+        val terms = AssistTerms()
+        val one = mutableListOf<String>()
+        val two = mutableListOf<String>()
+        terms.listen("rec-1").begin { one += it }
+        terms.listen("rec-2").begin { two += it }
+        terms.sessionStarted("s1", captions(), recording = "rec-1")
+        val early = terms.listen("rec-2")
+        terms.sessionEnded("s1")
+        assertEquals(2, one.size)
+        assertTrue(one[1], one[1].contains("Acme Holdings"))
+        assertEquals("another recording's streams hear nothing of it", emptyList<String>(), two)
+        assertNull("asked during the session, on another recording", early.atBegin())
+
+        // The server hasn't answered the end: the next recording's captions owe nothing, this recording's the restore.
+        val next = mutableListOf<String>()
+        terms.listen("rec-2").begin { next += it }
+        assertEquals(emptyList<String>(), next)
+        assertEquals(false, terms.listen("rec-1").atBegin()?.onBegin)
+        terms.recordingEnded("rec-1")
+        assertNull("its recording ended: the note went with it", terms.listen("rec-1").atBegin())
+
+        // The next recording's session says its names on its own streams only.
+        terms.sessionStarted("s2", captions("Laravel"), recording = "rec-2")
+        assertTrue(two.joinToString(), two.single().contains("Laravel"))
+        assertEquals(2, one.size)
+        assertEquals(true, terms.listen("rec-2").atBegin()?.onBegin)
+        assertNull(terms.listen("rec-1").atBegin())
+    }
 }

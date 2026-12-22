@@ -223,7 +223,7 @@ class UsageAndCaptionsTest : AppTest() {
     @Test
     fun `a session that ends while the token is made is put back at the stream's Begin`() {
         val terms = AssistTerms()
-        terms.sessionStarted("as-1", names)
+        terms.sessionStarted("as-1", names, recording = ServerFixtures.SESSION_ID)
         server.on("POST", "/api/sessions", FakeServer.json(201, openAnswer))
         server.on("POST", "/api/stt/token") { _ ->
             terms.sessionEnded("as-1")
@@ -242,7 +242,7 @@ class UsageAndCaptionsTest : AppTest() {
         var asked = 0
         server.on("POST", "/api/stt/token") { _ ->
             if (asked++ == 0) {
-                terms.sessionStarted("as-1", names)
+                terms.sessionStarted("as-1", names, recording = ServerFixtures.SESSION_ID)
                 terms.sessionEnded("as-1")
                 // The server answered its end.
                 terms.sessionEndConfirmed("as-1")
@@ -253,6 +253,24 @@ class UsageAndCaptionsTest : AppTest() {
         assertEquals(false, during.names!!.forSocket().atBegin()?.onBegin)
         val after = fetchNamed(terms) as CaptionTokens.Outcome.Token
         assertNull("asked after the session ended: its token has the plain terms", after.names!!.forSocket().atBegin())
+    }
+
+    /** The note is the recording's: a token for this recording owes another recording's ended session nothing. */
+    @Test
+    fun `a session that ended beside another recording owes this recording's token nothing`() {
+        val terms = AssistTerms()
+        terms.sessionStarted("as-0", names, recording = "rec-before")
+        terms.sessionEnded("as-0")
+        terms.sessionStarted("as-1", names, recording = ServerFixtures.SESSION_ID)
+        terms.sessionEnded("as-1")
+        server.on("POST", "/api/sessions", FakeServer.json(201, openAnswer))
+        server.on("POST", "/api/stt/token", FakeServer.json(200, ServerFixtures.assemblyAiGrants()))
+        val token = fetchNamed(terms) as CaptionTokens.Outcome.Token
+        val owed = token.names!!.forSocket().atBegin()
+        assertEquals("this recording's ended session is put back", false, owed?.onBegin)
+        terms.sessionEndConfirmed("as-1")
+        val next = fetchNamed(terms) as CaptionTokens.Outcome.Token
+        assertNull("the other recording's never", next.names!!.forSocket().atBegin())
     }
 
     // ---- the server's queue of new live sessions (429 streaming_busy) ---------------------------------------------

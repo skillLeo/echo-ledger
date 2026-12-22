@@ -54,6 +54,9 @@ object AssistHub {
     /** Both sides of the recording under way are recorded apart (a mono recording pauses automatic suggestions). */
     @Volatile private var stereo = true
 
+    /** The recording whose captions may still hear a session's names: until it ends, also while its captions pause. */
+    @Volatile private var captionsOf: String? = null
+
     /**
      * A prep armed for a call on this phone (V23-24, as the desktop's arming): Start on a prep with nothing recording
      * keeps it here, from 2 minutes before its time ([Armed.fromMs]) until 10 minutes after it ([Armed.untilMs]); a start
@@ -110,14 +113,23 @@ object AssistHub {
     }
 
     /**
-     * The recording's server session is known (captions started), or the recording ended (null; the session ends too). A
-     * practice ends when a recording starts: it hears the microphone alone, never the call's two-sided stream.
+     * The recording's server session is known (captions started), or none is (null; the session ends too): the recording
+     * ended ([recordingOver]), or only its captions stopped. A practice ends when a recording starts: it hears the
+     * microphone alone, never the call's two-sided stream.
      */
-    fun recordingSession(id: String?, bothSides: Boolean = true) {
+    fun recordingSession(id: String?, bothSides: Boolean = true, recordingOver: Boolean = id == null) {
         stereo = bothSides
         recording.value = id
         if (id == null) current.value?.takeIf { !it.practice }?.end()
         if (id != null) current.value?.takeIf { it.practice }?.end()
+        // A recording that ended takes its sessions' names with it: the next one's captions owe it nothing.
+        val last = captionsOf
+        if (id != null) {
+            captionsOf = id
+        } else if (recordingOver) {
+            captionsOf = null
+        }
+        if (last != null && last != captionsOf) com.echoledger.mobile.net.AssistTerms.shared.recordingEnded(last)
     }
 
     /** A recording is starting on this phone: a practice running ends first, before the recording's microphone opens. */
@@ -319,7 +331,7 @@ object AssistHub {
         }
         // The session's names on the recording's AssemblyAI captions (V23-32): at its start, and the terms back at its end.
         val terms = com.echoledger.mobile.net.AssistTerms.shared.takeIf { !practice }
-        terms?.sessionStarted(started.session.id, started.captions)
+        terms?.sessionStarted(started.session.id, started.captions, recordingId)
         val assist = build(server, grant, started.session.id, started.plan?.secondsLeft)
         // A captions stream that begins while this session has no names here yet asks its token for them.
         val wantsNames: (String) -> Unit = { id -> if (id == started.session.id) assist.askNames() }
@@ -327,9 +339,12 @@ object AssistHub {
         assist.whenFinished = {
             current.compareAndSet(assist, null)
             terms?.sessionEnded(started.session.id)
+            // Its recording ended first: no token of it is asked again.
+            if (recordingId != null && captionsOf != recordingId) terms?.recordingEnded(recordingId)
             if (terms != null && terms.wantsNames === wantsNames) terms.wantsNames = null
         }
-        // Until the server has answered the end, a captions token may still carry the names: Begin puts them back.
+        // Until the server has answered the end, a captions token may still carry the names: Begin puts them back. A
+        // session that goes on elsewhere is never answered: its recording's end confirms it.
         assist.whenServerEnded = { terms?.sessionEndConfirmed(started.session.id) }
         current.value = assist
         assist.start()
@@ -348,6 +363,7 @@ object AssistHub {
     internal fun reset() {
         current.value = null
         recording.value = null
+        captionsOf = null
         arms.value = emptyList()
         now = System::currentTimeMillis
     }

@@ -44,8 +44,8 @@ class AssistTermsHubTest {
     fun setUp() {
         AssistHub.reset()
         AssistTerms.shared = terms
-        // An open captions stream, begun before the session.
-        terms.listen().begin { heard += it }
+        // An open captions stream of the recording, begun before the session.
+        terms.listen("rec-1").begin { heard += it }
     }
 
     @After
@@ -60,8 +60,11 @@ class AssistTermsHubTest {
             "update":{"type":"UpdateConfiguration","keyterms_prompt":["$name"],"min_turn_silence":128},
             "restore":{"type":"UpdateConfiguration","keyterms_prompt":["Acme Holdings"],"min_turn_silence":80}}}"""
 
-    /** Sessions on HTTP mode whose live stream ends at once ([ends]) or stays open, with [startNames] and [refreshNames]. */
-    private fun server(startNames: String?, refreshNames: String? = null, ends: Boolean = true): ApiClient {
+    /**
+     * Sessions on HTTP mode whose live stream ends at once ([ends]) or stays open, with [startNames] and [refreshNames];
+     * on the relay at [relayUrl] when given.
+     */
+    private fun server(startNames: String?, refreshNames: String? = null, ends: Boolean = true, relayUrl: String? = null): ApiClient {
         val api = MockWebServer()
         api.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -71,8 +74,8 @@ class AssistTermsHubTest {
                 return when {
                     path == "/api/assist/sessions" -> json(
                         201,
-                        """{"session":{"id":"a1","auto_saved":false,"mode":"balanced","practice":false},"transport":"http","relay":null,
-                            "http":$http,"stt":null,"captions":${startNames?.let(::captions) ?: "null"},
+                        """{"session":{"id":"a1","auto_saved":false,"mode":"balanced","practice":false},${transport(relayUrl, http)},
+                            "stt":null,"captions":${startNames?.let(::captions) ?: "null"},
                             "plan":{"modes":["balanced"],"seconds_left":1200}}"""
                     )
 
@@ -105,6 +108,12 @@ class AssistTermsHubTest {
         return ApiClient(api.url("/").toString(), emptyList(), "7|token")
     }
 
+    private fun transport(relayUrl: String?, http: String) = if (relayUrl == null) {
+        """"transport":"http","relay":null,"http":$http"""
+    } else {
+        """"transport":"relay","relay":{"url":"$relayUrl","token":"t1","expires_at":null},"http":null"""
+    }
+
     private fun json(code: Int, body: String) =
         MockResponse.Builder().code(code).addHeader("Content-Type", "application/json").body(body).build()
 
@@ -131,7 +140,7 @@ class AssistTermsHubTest {
     @Test
     fun `a token refresh while the session runs replaces its names, another session's changes nothing`() = runBlocking {
         val api = server(startNames = null, refreshNames = "Laravel")
-        terms.sessionStarted("a1", kotlinx.serialization.json.Json.parseToJsonElement(captions("Mehran Foods")))
+        terms.sessionStarted("a1", kotlinx.serialization.json.Json.parseToJsonElement(captions("Mehran Foods")), recording = "rec-1")
         val refreshed = ApiAssistServer({ api }, { emptyList() }).token("a1")
         assertNotNull(refreshed)
         assertTrue(heard.last(), heard.last().contains("Laravel"))
@@ -175,7 +184,7 @@ class AssistTermsHubTest {
             val started = AssistHub.start(server(startNames = null, refreshNames = "Laravel", ends = false), emptyList(), scope)
             assertTrue("$started", started is AssistHub.Start.Started)
             assertEquals(emptyList<String>(), heard)
-            terms.listen().begin {}
+            terms.listen("rec-1").begin {}
             awaitHeard(1)
             assertTrue(heard[0], heard[0].contains("Laravel"))
             AssistHub.end()
@@ -193,12 +202,81 @@ class AssistTermsHubTest {
         assertTrue("$started", started is AssistHub.Start.Started)
         AssistHub.end()
         awaitHeard(2)
-        val window = terms.listen()
+        val window = terms.listen("rec-1")
         gate.countDown()
         val deadline = System.nanoTime() + 5_000_000_000L
-        while (terms.listen().atBegin() != null && System.nanoTime() < deadline) Thread.sleep(10)
+        while (terms.listen("rec-1").atBegin() != null && System.nanoTime() < deadline) Thread.sleep(10)
         assertEquals(1, endsAnswered.get())
         assertEquals("asked while the end was on its way", false, window.atBegin()?.onBegin)
-        assertNull("asked after the server's answer", terms.listen().atBegin())
+        assertNull("asked after the server's answer", terms.listen("rec-1").atBegin())
+    }
+
+    /** The recording ends while the server hasn't answered its session's end: the next recording's captions owe nothing. */
+    @Test
+    fun `the next recording's captions never say the last session's restore`() = runBlocking {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        endGate = gate
+        try {
+            AssistHub.recordingSession("rec-1")
+            val started = AssistHub.start(server(startNames = "Mehran Foods", ends = false), emptyList(), scope)
+            assertTrue("$started", started is AssistHub.Start.Started)
+            awaitHeard(1)
+            AssistHub.recordingSession(null)
+            awaitHeard(2)
+            AssistHub.recordingSession("rec-2")
+            val next = CopyOnWriteArrayList<String>()
+            val stream = terms.listen("rec-2")
+            assertNull(stream.atBegin())
+            stream.begin { next += it }
+            Thread.sleep(100)
+            assertEquals(emptyList<String>(), next)
+            assertEquals(0, endsAnswered.get())
+        } finally {
+            gate.countDown()
+        }
+    }
+
+    /**
+     * Taken over by another connection (4409), the session goes on elsewhere: its end isn't asked, so a token of its
+     * recording may carry its names until the recording ends; then the note goes.
+     */
+    @Test
+    fun `a session that goes on elsewhere keeps its note on its recording until the recording ends`() = runBlocking {
+        val relay = MockWebServer()
+        val sockets = CopyOnWriteArrayList<okhttp3.WebSocket>()
+        relay.enqueue(
+            MockResponse.Builder().webSocketUpgrade(
+                object : okhttp3.WebSocketListener() {
+                    override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
+                        sockets += webSocket
+                        webSocket.send("""{"type":"ready","seq":1,"session_id":"a1","mode":"balanced","resumed":false}""")
+                    }
+
+                    override fun onClosing(webSocket: okhttp3.WebSocket, code: Int, reason: String) {
+                        webSocket.close(code, null)
+                    }
+                }
+            ).build()
+        )
+        relay.start()
+        closing += relay
+        val ws = relay.url("/v1/assist").toString().replaceFirst("http://", "ws://")
+        AssistHub.recordingSession("rec-1")
+        val pins = listOf("sha256/" + "A".repeat(43) + "=")
+        val started = AssistHub.start(server(startNames = "Mehran Foods", relayUrl = ws), pins, scope)
+        assertTrue("$started", started is AssistHub.Start.Started)
+        started as AssistHub.Start.Started
+        awaitHeard(1)
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (sockets.isEmpty() && System.nanoTime() < deadline) Thread.sleep(10)
+        sockets[0].close(4409, "replaced")
+        while (!started.assist.ended && System.nanoTime() < deadline) Thread.sleep(10)
+        assertTrue(started.assist.ended)
+        awaitHeard(2)
+        Thread.sleep(300)
+        assertEquals("the session goes on elsewhere: its end isn't asked", 0, endsAnswered.get())
+        assertEquals("a token of its recording may still carry its names", false, terms.listen("rec-1").atBegin()?.onBegin)
+        AssistHub.recordingSession(null)
+        assertNull("the recording ended: the note went with it", terms.listen("rec-1").atBegin())
     }
 }
