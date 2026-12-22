@@ -588,7 +588,8 @@ final class AssistPlans
     }
 
     /**
-     * The Live Assist values of one plan key; a plan the file does not name gets Free's.
+     * The Live Assist values of one plan key; a plan the file does not name gets Free's, but for its model tiers
+     * (PrepLimits::newPlanTiers).
      *
      * @return array{claim: string, live_modes: list<string>, seconds: int, cents: int, practice: array{seconds: int, cents: int}, screen_looks: int, deeper_units: int, prep_builds: int, grace_seconds: int, features: list<string>, tiers: list<string>}
      */
@@ -602,8 +603,9 @@ final class AssistPlans
         $count = fn (?int $value, mixed $fallback): int => max(0, $value ?? (int) $fallback);
         $live = array_values(array_filter((array) ($plan['live_modes'] ?? []), fn (mixed $m): bool => in_array($m, (array) config('assist.modes_order'), true)));
         // The models Go deeper and Get ready may use (Admin › Plans, Light always), each the live modes' until the plan
-        // switches it. The live modes stay the plan's: the relay allows them by the token's `plan`.
-        $tiers = self::planTiers(self::tiersOf($live), $row);
+        // switches it; a plan the file doesn't name has Get ready's default for it (Light and Standard), so Go deeper,
+        // Get ready and the form agree. The live modes stay the plan's: the relay allows them by the token's `plan`.
+        $tiers = self::planTiers(isset($plans[$planKey]) ? self::tiersOf($live) : PrepLimits::newPlanTiers(), $row);
         // Since V23-15 the Call Assistant's features are the plan's (Admin › Plans), each the config's until it sets it.
         $features = array_values(array_filter(self::FEATURES, function (string $feature) use ($plan, $row): bool {
             $default = in_array($feature, (array) ($plan['features'] ?? []), true);

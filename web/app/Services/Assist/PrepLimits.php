@@ -87,6 +87,20 @@ final class PrepLimits
     }
 
     /**
+     * The model tiers of a plan config/assist_prep.php doesn't name (one made in Admin › Plans): its `default`, Light and
+     * Standard. The one default for such a plan's tier switches, for Get ready, Go deeper (AssistPlans::config) and the
+     * form alike.
+     *
+     * @return list<string>
+     */
+    public static function newPlanTiers(): array
+    {
+        $tiers = array_values(array_intersect(self::TIERS, (array) config('assist_prep.plan_tiers.default.tiers', ['light', 'standard'])));
+
+        return in_array('light', $tiers, true) ? $tiers : ['light', ...$tiers];
+    }
+
+    /**
      * The tiers of [$planKey] (config/assist_prep.php), or, since the plans' model tiers are switches in Admin › Plans,
      * as its [$row] switched them (AssistPlans::planTiers), the default Standard when it has it.
      *

@@ -11,6 +11,7 @@ use App\Models\Plan;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Assist\AssistPlans;
+use App\Services\Assist\PrepLimits;
 use App\Services\AuditLog;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\Features;
@@ -306,9 +307,10 @@ class Plans extends Page implements HasTable
                     ->fillForm(fn (): array => ['price_usd' => 0, 'trial_minutes' => 0, 'sort_order' => 50, 'color' => '#64748b', 'engines' => Features::OWN_ENGINES,
                         'addons_allowed' => true, 'full_device_days' => Plan::FULL_DEVICE_DAYS_DEFAULT,
                         ...array_fill_keys(array_map(fn (string $f): string => "feature_{$f}", Plan::FEATURES), false),
-                        // A new plan's Call Assistant features are Free's (screen help with its looks) until switched.
+                        // A new plan's Call Assistant features are Free's (screen help with its looks) until switched;
+                        // its model tiers the one default Get ready and Go deeper use for it (Light and Standard).
                         ...self::assistFeatures(AssistPlans::config(Plan::FREE)['features']),
-                        ...self::assistTiers(AssistPlans::config(Plan::FREE)['tiers'])])
+                        ...self::assistTiers(PrepLimits::newPlanTiers())])
                     ->action(function (array $data): void {
                         $plan = Plan::query()->create(['key' => $data['key'], ...self::fromForm($data)]);
                         self::keepOneDefault($plan);
@@ -485,7 +487,7 @@ class Plans extends Page implements HasTable
                         ->helperText('Reading files and voice notes, building and correcting preps. Defaults: $0.15, $1.50, $2.00.'),
                     // CA-A10: the models above Light Go deeper and Get ready may use (Light always).
                     Toggle::make('assist_tier_standard')->label('Standard model')->inline(false)
-                        ->helperText('Go deeper and Get ready may use Standard. Default: Pro and Business.'),
+                        ->helperText('Go deeper and Get ready may use Standard. Default: Pro, Business and plans made here.'),
                     Toggle::make('assist_tier_best')->label('Best model')->inline(false)
                         ->helperText('Go deeper and Get ready may use Best (counts 2.5). Default: Business.'),
                     // Since V23-15: the Call Assistant's own features (Features::CALL_ASSISTANT), each person's on the plan.

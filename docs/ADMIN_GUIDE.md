@@ -265,14 +265,17 @@ reports.
   every plan with Standard or Best, never to Practice or to you, and each change goes in the activity log. A call
   already running picks it up when its app next renews the call's token.
 
-  Which models Go deeper and Get ready may use: Light on every plan; **Standard model** (on by default for Pro and up)
-  and **Best model** (on by default for Business and Personal), switches in the same section. They don't change the
-  plan's live modes. You (the super admin) get every model and no counts.
+  Which models Go deeper and Get ready may use: Light on every plan; **Standard model** (on by default for Pro and up,
+  and for a plan you make with **New plan**) and **Best model** (on by default for Business and Personal), switches in
+  the same section. Both Go deeper and Get ready follow them, whatever the plan's live modes; they don't change those
+  modes. You (the super admin) get every model and no counts.
   - **Screen help** and **Project folder** (switches in the same section): screen help is on for every plan by
     default (Free tries it with its 5 looks); the project folder is on for Business and Personal. A plan without
     screen help has no looks. People see the change the next time their app asks for a call.
   When the live minutes run out during a call, the Assistant answers on for up to 10 more minutes a month per person;
-  then captions keep working without answers. Minutes lost to a provider outage or a relay restart are not
+  then captions keep working without answers. Those 10 minutes are set in the server's config only (each plan's
+  `grace_seconds` in `config/assist.php`, 10 minutes on every plan), not in Admin › Plans: the plan numbers CA-A10
+  lists don't include them. Minutes lost to a provider outage or a relay restart are not
   counted (at most 30 minutes a call). **Trial** (at the top of the page) sets the free trial's own counts: Get ready 5,
   Go deeper 5 and screen looks 10 by default. A change goes in the activity log.
 - **View as** (since 2.3, you only, in the console under **Settings › Plan › Call Assistant**): try the Assistant as
