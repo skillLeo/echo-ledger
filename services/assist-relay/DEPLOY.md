@@ -91,7 +91,7 @@ installed, which is why step 5 must not be skipped.
 | `RELAY_LOG` | no | The relay's log level: `info` (default), `debug`, `warn`… Libraries stay at `warn` whatever it says. |
 | `RELAY_TOKEN_ISSUER` | no | The tokens' `iss`; leave unset (the default matches the server). |
 | `RELAY_CONFIG` | no | A settings file replacing the built-in `config/relay.toml` (same shape, no secrets). Normally unset: the server's catalog sets models and modes. |
-| `RELAY_PACK_DIR` | no | An instruction-pack folder replacing the built-in pack. Normally unset. Since contract 1.9.0-u it must hold a **2.x pack** (the same files as `web/resources/prompts/assist`, version 2.0.0 or later): a 1.x pack names other blocks and the relay refuses to start with it. Every live prompt carries the session's own random tag id; `s0` is only the default of tests and tools. |
+| `RELAY_PACK_DIR` | no | An instruction-pack folder replacing the built-in pack (2.2.0). Normally unset: leave the line out. Since contract 1.9.0-u it must hold a **2.x pack** (the same files as `web/resources/prompts/assist`, version 2.0.0 or later): a 1.x pack names other blocks and the relay refuses to start with it. A line with nothing after it (`RELAY_PACK_DIR=`), a folder that doesn't exist or one with no `manifest.json` also stop the relay at start (exit code 2, with a line naming the folder and the way back). Every live prompt carries the session's own random tag id; `s0` is only the default of tests and tools. |
 | `RELAY_SECRET`, `RELAY_SECRET_PREVIOUS` | **not here** | Given as the encrypted credentials `relay_secret` and `relay_secret_previous` (step 2). The environment would win over a credential, so leave them out. |
 
 ## 4. Build and install a release
@@ -374,6 +374,81 @@ and exits 0; with `--warm`, the second request reads most of its input from the 
 (it holds the model's text and no key), replace the hand-written fixtures with the recordings, run `cargo test`, and
 commit them. If a run fails, the relay stays on `RELAY_PROVIDERS=mock` (or off) until the client is fixed. Repeat the
 gate when a model id, the `anthropic-version`, or a provider's API changes.
+
+## 12. Launch day: the relay's part of the deploy
+
+The launch ships the relay, the web server and the apps together, in this order. Each step is healthy before the
+next one starts. The relay goes first because it serves the apps and the server already out there unchanged: everything
+it adds waits for someone to ask for it.
+
+| Step | What | Why in this order |
+|---|---|---|
+| 1 | **The relay** (this page): build the release tag, install it into `releases/<commit>`, switch `current`, restart, then the checks below. | It reads the server's new token claims when they come (`budget.light_at_cents`, `tiers`, `deeper_left`, `role`), and it only answers the apps' new messages (`app_features: ["upgrade_hint"]`, `go_deeper`, `companion_offer`). An older server or app sends none of them and sees no change. |
+| 2 | **The web server** (web/DEPLOY.md): migrations, then the code. | It mints the tokens with the plan rules, gives the relay its routes and keys, and runs speech-to-text capacity (the second captions provider when the first is busy). The relay is already there to take the new tokens. |
+| 3 | **The apps and their flags**: the app builds that declare `upgrade_hint`, then the flags in Admin › Interface flags (`live_assist`, `ca_screen_help`, `ca_tiers`, `ca_names`, and the phone view's flag once the server has it), each to everyone only after a check on one account. | An app that declares `upgrade_hint` to a relay that doesn't know it gets that relay's older Free behaviour, not the hint. A flag is the quick way back for its feature, so it goes last. |
+
+### Before the restart
+
+- Pick a quiet hour: a restart closes every live call's connection with `1012`. The apps reconnect with their token and
+  the session starts fresh (`ready.resumed: false`).
+- Note what runs now, for the way back: `readlink /opt/assist-relay/current` (the commit), and a dated copy of
+  `/etc/assist-relay/relay.env` (and of the `RELAY_CONFIG` file, if one is set).
+- `RELAY_PACK_DIR` stays out of `relay.env`: the relay carries the instruction pack (2.2.0, the same files as the web
+  server's `resources/prompts/assist`). A line `RELAY_PACK_DIR=` with nothing after it stops the relay at start
+  (exit 2, "RELAY_PACK_DIR is not valid: it is set but empty…"); delete the line.
+- On the build machine: `cargo test --locked`, `cargo clippy --locked --all-targets -- -D warnings`, both evals
+  (`assist-relay-eval --ci`, `assist-relay-screen-eval --ci`) and the load test (LOADTEST.md) pass on the release
+  commit.
+
+### Health checks after the restart
+
+Run them in this order; stop at the first one that fails and roll back (below).
+
+```
+systemctl is-active assist-relay                                    # active
+curl -fsS http://127.0.0.1:8787/healthz                             # {"status":"ok","version":"…"}
+curl -fsS https://<relay host>/healthz                              # the same, through nginx and TLS
+journalctl -u assist-relay --since "5 min ago" -o cat | jq -c 'select(.event=="listening" or .event=="providers_fetched" or .event=="startup_failed")'
+```
+
+1. **`listening`** once, with `"providers":"live"`, `"server":true` and **`"pack":"2.2.0"`**. Another pack version
+   means a `RELAY_PACK_DIR` is set: take it out.
+2. **`providers_fetched`** within about 10 seconds, and every 10 minutes after. `providers_fetch_failed` or
+   `providers_refused` instead: the server's address or the `assist_relay` secret is wrong (section 2).
+3. No **`startup_failed`**. A relay that exits with code 2 is not restarted by systemd: `systemctl status
+   assist-relay` and the `startup_failed` line name the setting.
+4. **A practice session** from the console or an app: the journal shows `attached`, then a `suggestion` record per
+   answer. In the app, the card shows the first words.
+5. **The first 15 minutes of calls:** `journalctl -u assist-relay --since "15 min ago" -o cat | jq -r .event | sort | uniq -c`.
+   A handful of `auth_rejected` is normal (tokens from before the restart); many mean tokens signed with another
+   secret or clocks apart. Any `report_dropped` or `report_queue_full` means usage isn't reaching the server.
+   `companion` lines (`what`: `joined`, `replaced`, `closed`, `too_slow`, `stopped`, `session_ended`) appear once
+   phones follow calls; many `too_slow` mean phones on networks that can't keep up (they reconnect by themselves).
+
+After step 2 (the web server), repeat checks 2 and 4: the relay fetches the new routes and keys. After step 3, a short
+live session on a Free test account in an app that declares `upgrade_hint`: Go deeper shows the upgrade line and
+starts nothing, and fast answers go on.
+
+### Rolling the relay back
+
+```
+ls -t /opt/assist-relay/releases                                    # newest first
+sudo ln -sfn /opt/assist-relay/releases/<previous commit> /opt/assist-relay/current
+sudo systemctl restart assist-relay
+curl -fsS http://127.0.0.1:8787/healthz && journalctl -u assist-relay -n 5 -o cat
+```
+
+Then the same health checks. Put the noted `relay.env` (and `RELAY_CONFIG` file) back if they changed with the
+release.
+
+**Before the relay goes back past contract 1.10.4** (the phone's view), turn the phone view's flag off and wait 15
+minutes, the longest a token lives. An older relay doesn't know a phone's token (`role: "companion"`): it would take
+the phone for the desktop and close the desktop's connection (`4409`). With the flag off the server mints no phone
+tokens.
+
+Going back past 1.10.1 costs only the upgrade line: an older relay ignores `app_features` and the Light line, so a
+Free Go deeper gets a Light answer instead of the hint, and the month's 90 % line no longer switches Go deeper to
+Light. Never go back past 1.9.0-s while the web server is live (section 10, "Answer controls").
 
 ## Checklist for a release
 
