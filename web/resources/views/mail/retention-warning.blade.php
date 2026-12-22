@@ -17,7 +17,7 @@
 {{ $recordingsLabel }}
 </x-mail::button>
 
-<x-mail::button :url="$settingsUrl" color="success">
+<x-mail::button :url="$settingsUrl" color="secondary">
 {{ $settingsLabel }}
 </x-mail::button>
 

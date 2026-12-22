@@ -14,9 +14,11 @@
         @font-face { font-family: "Noto Naskh Arabic"; src: url("{{ asset('fonts/noto-naskh-arabic-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
         [lang="ur"] .line { font-family: "Noto Nastaliq Urdu", inherit; line-height: 2.1; }
         [lang="ar"] .line { font-family: "Noto Naskh Arabic", inherit; line-height: 1.8; }
-        :root { --text: #1C2024; --muted: #60646C; --line: #D9D9E0; --bg: #F9F9FB; --card: #FFFFFF; --me: #3A5BC7; --client: #00715D; --brand: #3E63DD; --accent: #3A5BC7; --danger: #CE2C31; }
+        /* The brand's tokens (resources/css/tokens.css), light and dark as the system is: the teal accent, and the
+           speakers as in the console (me in the accent, the other side in the text colour). */
+        :root { --text: #1A1A1A; --muted: #5C5C58; --line: #E4E4E0; --bg: #FAFAF9; --card: #FFFFFF; --me: #0F6E6A; --client: #1A1A1A; --brand: #0F6E6A; --accent: #0F6E6A; --on-accent: #FFFFFF; --focus: #138781; --success: #0E7654; --danger: #B42318; }
         @media (prefers-color-scheme: dark) {
-            :root { --text: #EDEEF0; --muted: #B0B4BA; --line: #363A3F; --bg: #111113; --card: #18191B; --me: #9EB1FF; --client: #0BD8B6; --brand: #3E63DD; --accent: #9EB1FF; --danger: #FF9592; }
+            :root { --text: #EDEDED; --muted: #A1A1A6; --line: #2C2C31; --bg: #111113; --card: #18181B; --me: #3FB8AF; --client: #EDEDED; --brand: #3FB8AF; --accent: #3FB8AF; --on-accent: #0B1F1E; --focus: #3FB8AF; --success: #4ADE80; --danger: #F97066; }
         }
         * { box-sizing: border-box; }
         body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Nastaliq Urdu", "Noto Sans Devanagari", sans-serif; }
@@ -32,11 +34,12 @@
         audio { width: 100%; margin: 0 0 20px; color-scheme: light dark; }
         form { display: grid; gap: 12px; max-width: 360px; }
         input[type=password] { font: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
-        button { font: inherit; font-weight: 600; padding: 10px 14px; border-radius: 10px; border: 0; background: var(--brand); color: #fff; cursor: pointer; }
+        button { font: inherit; font-weight: 600; padding: 10px 14px; border-radius: 10px; border: 0; background: var(--brand); color: var(--on-accent); cursor: pointer; }
         .error { color: var(--danger); margin: 0; }
         footer { margin-top: 18px; font-size: 13px; color: var(--muted); text-align: center; }
         a { color: var(--accent); }
-        .button { display: inline-block; font-weight: 600; padding: 10px 14px; border-radius: 10px; background: var(--brand); color: #fff; text-decoration: none; }
+        .button { display: inline-block; font-weight: 600; padding: 10px 14px; border-radius: 10px; background: var(--brand); color: var(--on-accent); text-decoration: none; }
+        a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
         .actions { margin: 0 0 18px; }
         .crumbs { margin: 0 0 12px; font-size: 14px; }
         .list { list-style: none; margin: 0; padding: 0; }

@@ -78,7 +78,7 @@
                         <tr>
                             <th scope="col">{{ __('Plan') }}</th>
                             <th scope="col">{{ __('Practice') }}</th>
-                            <th scope="col">{{ __('Live during calls') }}</th>
+                            <th scope="col">{{ \App\Support\AssistName::site('Call Assistant during calls') }}</th>
                             <th scope="col">{{ __('Price') }}</th>
                         </tr>
                     </thead>

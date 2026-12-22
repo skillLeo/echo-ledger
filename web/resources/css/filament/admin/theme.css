@@ -1020,8 +1020,9 @@ thead .fi-ta-selection-cell {
     font-variant-numeric: tabular-nums;
 }
 
-/* A line that ends with its point (Activity::LINE_WRAPS: why a recording was missed or a transcript failed, how much
-   of a Call Assistant budget is used): on a phone it wraps rather than lose it, to a third line if it must. */
+/* A line that ends with its point (Activity::LINE_WRAPS: why a recording was missed or a transcript failed, what
+   happens to a failed upload or at the month's limit, how much of a Call Assistant budget is used): it wraps rather
+   than lose it, to a second line (a third on a narrow phone if it must). */
 .el-row-sub > .el-row-meta.el-row-meta-wraps {
     white-space: normal;
 }
@@ -1041,8 +1042,15 @@ thead .fi-ta-selection-cell {
     color: var(--danger);
 }
 
-.el-failed-chip {
-    margin-top: var(--space-2);
+/* Failed uploads (and a plan's limit) are a problem to look at, not news: the chip in the warning tone (its ground
+   from settings.css, as a meter near its limit) rather than the accent, beside "1 call waiting" on the same line. */
+.el-waiting-chip.el-failed-chip {
+    background-color: var(--warning-soft);
+    color: var(--warning);
+}
+
+.el-failed-chip .el-waiting-chip-action {
+    color: var(--warning);
 }
 
 /* The app tile: the app's colour at 12 % with its icon, and a small badge for the device it came from. */
@@ -4231,14 +4239,17 @@ body.el-resizing {
     max-width: 640px;
 }
 
-/* The lines that need you ("1 call waiting · Review", "Failed uploads (1) · See why") side by side, not stacked. */
-.fi-sc:has(> .fi-wi-widget > .el-waiting-chip) {
+/* The lines that need you ("1 call waiting · Review", "Failed uploads (1) · See why") side by side, not stacked;
+   Filament 5 puts each widget in a .fi-sc-liberated (display: contents) of its own. */
+.fi-sc:has(> .fi-wi-widget > .el-waiting-chip),
+.fi-sc:has(> .fi-sc-liberated > .fi-wi-widget > .el-waiting-chip) {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
 }
 
-.fi-sc:has(> .fi-wi-widget > .el-waiting-chip) > .fi-wi-widget {
+.fi-sc:has(> .fi-wi-widget > .el-waiting-chip) > .fi-wi-widget,
+.fi-sc:has(> .fi-sc-liberated > .fi-wi-widget > .el-waiting-chip) > .fi-sc-liberated > .fi-wi-widget {
     flex: none;
     width: auto;
 }
@@ -4686,6 +4697,26 @@ html[data-density='compact'] .el-library .fi-ta-cell {
     font-size: 14px;
     line-height: 20px;
     color: var(--text-muted);
+}
+
+/* In Urdu (a visitor reading the page in Urdu, filament.visitor.urdu-face) Nastaliq's letters rise well above the line:
+   room under the logo, the title and its line in the Urdu sizes of tokens/ (title 24/44, caption 14/28), and a taller
+   Continue so its words sit inside the button, the other ways (Passkey, Google) as tall beside it. */
+html[lang='ur'] .fi-simple-main .fi-logo {
+    margin-bottom: var(--space-6);
+}
+
+html[lang='ur'] .fi-simple-main .fi-simple-header-heading {
+    line-height: 44px;
+}
+
+html[lang='ur'] .fi-simple-main .fi-simple-header-subheading {
+    line-height: 28px;
+}
+
+html[lang='ur'] .fi-simple-main .fi-btn,
+html[lang='ur'] .el-auth-btn {
+    min-height: 48px;
 }
 
 .el-other-ways {
