@@ -6,7 +6,7 @@
 // ask again about the same picture. The first time it is turned on, the sheet's three lines; after the call, the list
 // of this call's answers with Copy all. Errors read from hintCodes.ts. Off, nothing of it is on the card. Drawn from
 // props only (useScreenHelp feeds it), so the screenshots and the tests draw it as the card does.
-import { useContext, useId, useRef, useState, type FormEvent } from "react";
+import { useContext, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { lineDir, t, tc } from "../../../i18n";
 import { formatTime } from "../../../lib/format";
 import { LucideFolderInputIcon } from "../../../components/Icons";
@@ -379,7 +379,7 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
   const [question, setQuestion] = useState("");
   const questionId = useId();
   // The card's Earlier answers are open: only the row (and what asks for an answer) stays, so the list has the room.
-  const folded = useContext(EarlierOpen);
+  const { open: folded, close: unfold } = useContext(EarlierOpen);
   const latest = answers.list[answers.list.length - 1] ?? null;
   // What the running request is: a new look (the line to say shows at once, in the last answer's place) or a chip asked
   // about the last one (that answer stays, a better one is coming). A look started by its keys is a look too.
@@ -392,6 +392,14 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
     asked.current = null;
   }
   const running = runningRef.current;
+  // A look started (its button, its keys or a chip) while Earlier answers is open: the list closes, so the look and its
+  // answer show here. Opening the list while a look runs keeps it open.
+  const busy = !!state.busy;
+  const wasBusy = useRef(busy);
+  useEffect(() => {
+    if (busy && !wasBusy.current && folded) unfold();
+    wasBusy.current = busy;
+  }, [busy, folded, unfold]);
 
   if (ended) return <AfterCall answers={answers} actions={actions} />;
   if (sheet) return <section className="el-sh" aria-label={t("Screen help")}><ScreenHelpSheet onDone={actions.onSheetDone} /></section>;

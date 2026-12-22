@@ -852,6 +852,9 @@ describe("the screen help panel", () => {
     const named = Object.keys(catalogue).filter((key) => key.includes("Go deeper"));
     expect(named.length).toBeGreaterThan(5);
     expect(named.filter((key) => catalogue[key].includes("Go deeper") || !catalogue[key].includes(catalogue["Go deeper"]))).toEqual([]);
+    // Where the name sits inside a sentence that reads on without it, it is quoted as the chip's name.
+    expect(catalogue["You've used this call's Go deeper looks. Plain looks still work."]).toContain("اس کال کے 'گہرائی میں' جواب استعمال کر چکے ہیں۔");
+    expect(catalogue["Goes with your next question and uses one Go deeper"]).toBe("آپ کے اگلے سوال کے ساتھ جائے گی اور ایک 'گہرائی میں' جواب استعمال کرے گی");
   });
 
   it("no teal button in the panel (Help me now is the card's own), only the secret question's Don't send; Look at screen, Ask and Apply are plain", () => {
@@ -947,6 +950,43 @@ describe("the card carries screen help", () => {
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "screenHelp.css"), "utf8");
     expect(css).toContain(".el-assist--earlier:has(> .el-sh) > .el-assist__scroll { flex: 1 1 auto; max-block-size: none; }");
     expect(css).toContain(".el-assist--earlier > .el-sh { flex: 0 0 auto; }");
+  });
+
+  it("a look started while Earlier answers is open (its button or its keys) closes the list, so the look shows; opened during a look, the list stays", () => {
+    let state = cardReducer({ ...EMPTY_CARD }, { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced"], resumed: false, practice: false });
+    for (const [id, text] of [["s0", "First answer."], ["s1", "Second answer."]]) {
+      for (const m of [
+        { type: "suggestion_start", suggestion_id: id, turn_id: null, kind: "answer", speculative: false, replaces: null, mode: "balanced", model: "haiku", draft: false },
+        { type: "token", suggestion_id: id, text },
+        { type: "suggestion_end", suggestion_id: id, status: "done" },
+      ]) state = cardReducer(state, m as AssistMessage);
+    }
+    const a = actions();
+    const card = (over: Partial<ScreenHelpState> = {}) => <AssistCardV2 state={state} hint="natural" muted={false}
+      screenHelp={<ScreenHelpPanel state={{ ...ON, ...over }} answers={answered(EXPLAIN)} locked={null} folderShown={false} folderLocked={null} sheet={false}
+        windows={null} hits={null} actions={a} />}
+      actions={new Proxy({}, { get: () => () => undefined }) as never} />;
+    const listOpen = () => screen.getByRole("button", { name: "Earlier answers (1)" }).getAttribute("aria-expanded");
+    const view = render(card());
+    // Look at screen in the folded row: the press, then the core's busy state, closes the list.
+    fireEvent.click(screen.getByRole("button", { name: "Earlier answers (1)" }));
+    expect(listOpen()).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Look at screen" }));
+    expect(a.onLook).toHaveBeenCalled();
+    view.rerender(card({ busy: true }));
+    expect(listOpen()).toBe("false");
+    expect(screen.getByTestId("assist-card")).not.toHaveClass("el-assist--earlier");
+    expect(document.querySelector(".el-sh")).not.toHaveClass("el-sh--folded");
+    // Opened while that look runs: it stays open, through the answer.
+    fireEvent.click(screen.getByRole("button", { name: "Earlier answers (1)" }));
+    expect(listOpen()).toBe("true");
+    view.rerender(card({ busy: true }));
+    expect(listOpen()).toBe("true");
+    view.rerender(card());
+    expect(listOpen()).toBe("true");
+    // A look by its keys (the core's busy state alone) closes it too.
+    view.rerender(card({ busy: true }));
+    expect(listOpen()).toBe("false");
   });
 
   it("draws the panel under the answer's actions and adds Screen help to More", () => {

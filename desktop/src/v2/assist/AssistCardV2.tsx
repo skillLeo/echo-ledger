@@ -8,7 +8,7 @@
 import { ONE_LINE } from "./screenHelp/screenHelp";
 import { EarlierOpen } from "./earlierOpen";
 import { menuWords } from "./screenHelp/useScreenHelp";
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { ResizeHandles } from "../../components/ResizeHandles";
 import { dragsFromHeader } from "../../lib/floatingDrag";
 import { formatTimer, sourceLabel } from "../../lib/controls";
@@ -263,6 +263,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
   useEffect(() => {
     if (earlierOpen) olderList.current?.scrollIntoView?.({ block: "nearest" });
   }, [earlierOpen]);
+  const earlierFold = useMemo(() => ({ open: earlierOpen, close: () => setEarlier(false) }), [earlierOpen]);
   const note = state.modeChange ? modeNote(state.modeChange.mode, state.modeChange.reason) : null;
   const errorLine = state.error ? errorText(state.error, undefined, state.practice) : "";
   const error = state.error && <p className="el-field__error" role="alert" dir={lineDir(errorLine)}>{errorLine}</p>;
@@ -468,7 +469,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
             <Button size="sm" variant="primary" className="el-assist__help" disabled={helpWaiting || held} onClick={() => send("help_now")}>{t("Help me now")}</Button>
           </div>
         )}
-        <EarlierOpen.Provider value={earlierOpen}>{screenHelp}</EarlierOpen.Provider>
+        <EarlierOpen.Provider value={earlierFold}>{screenHelp}</EarlierOpen.Provider>
         {shareLine}
         {actions.onResize && <ResizeHandles onResize={actions.onResize} />}
       </>}
