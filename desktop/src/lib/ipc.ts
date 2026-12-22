@@ -635,6 +635,7 @@ export interface Settings {
   assistPhoneActions: boolean; // V23-33: Let my phone press Help me now, while Show on my phone is on (on by default)
   screenHelpTarget: "auto" | "meeting" | "mine" | "ask"; // what screen help looks at first; this computer only (V23-17)
   assistStyleReset: boolean; // the card's saved choices went back to Natural once, with card v2 (CA-A2)
+  assistHeadphonesTip: boolean; // the card suggested headphones once, when the microphone heard the other side (V23-27)
   captionOffset: PillPosition | null; // the same for the captions
   captionPlaceShareLine: boolean; // the saved captions place already holds their screen-share line (ca_privacy_v2), grown once
   privateCallsMigrated: boolean; // "Private during calls" was turned on once for someone who had the live words shown (V23-11)
@@ -899,7 +900,22 @@ export interface TestResult {
 /** A permission the guided steps and the Mac check name (since v1.5). */
 export type PermissionKind = "microphone" | "system_audio" | "screen";
 /** A pane of the system's settings the app can open. */
-export type SettingsPane = PermissionKind | "automation" | "sound" | "software_update";
+export type SettingsPane = PermissionKind | "automation" | "sound" | "software_update" | "call_audio";
+
+/** How one side came through Check my setup (V23-27): heard; sound too little to count; the microphone's exact silence;
+ * a Mac's other side held back by System Audio Recording. */
+export type SetupSide = "heard" | "quiet" | "nothing" | "not_allowed";
+/** What Check my setup found (V23-27): local levels only, nothing recorded or sent, no minutes used. */
+export interface SetupResult {
+  me: SetupSide;
+  them: SetupSide;
+  /** The microphone heard the other side through the speakers (never with headphones). */
+  echo: boolean;
+  headphones: boolean;
+  platform: "macos" | "windows" | "other";
+  /** Stopped before it was done. */
+  stopped: boolean;
+}
 
 /** Something the system does not let EchoLedger use, and what a recording holds without it. */
 export interface MissingPermission {
@@ -2409,6 +2425,8 @@ export interface EventPayloads {
   "voice_note:level": { level: number; seconds: number };
   /** The voice note reached the plan's longest: the window sends it. */
   "voice_note:full": null;
+  /** Check my setup's meters (V23-27): you and them, RMS 0–1, every 100 ms. */
+  "assist:setup_level": [number, number];
   "pill:visibility": boolean;
   /** Said on the pill for a moment ("Voice note saved": a call that started during a voice note took its pill). */
   "pill:notice": string;
@@ -3030,6 +3048,15 @@ export const api = {
    * nothing was heard. Refused as a voice note is (`voice_not_set_up` …). */
   voiceNoteWords: (prepId: string) => invoke<string>("voice_note_words", { prepId }),
   voiceNoteCancel: () => invoke<void>("voice_note_cancel"),
+  /** Check my setup (V23-27): about 20 s of both sides' levels (`assist:setup_level`), then what was heard; refused
+   * with code `setup_check_busy` during a call, a recording, a dictation or a voice note. `run` names the check (a
+   * number never used before), so its Stop stops only it. */
+  /** A new "Check my setup" run's number, from the core's own counter (V23-27). */
+  assistSetupCheckStart: () => invoke<number>("assist_setup_check_start"),
+  assistSetupCheck: (run: number) => invoke<SetupResult>("assist_setup_check", { run }),
+  assistSetupCheckStop: (run: number) => invoke<void>("assist_setup_check_stop", { run }),
+  /** The card drew "Headphones stop that" (V23-27): never suggested again on this computer. */
+  assistHeadphonesShown: () => invoke<void>("assist_headphones_shown"),
   /** Schedules a prep for `at` (RFC 3339): armed 2 minutes before, it waits up to 10 minutes for the meeting. */
   assistSchedule: (prepId: string, at: string) => invoke<AssistPrep>("assist_schedule", { prepId, at }),
   /** Starts the recording, the session and the relay while `live_assist` is on; the card hears `assist:message`. */

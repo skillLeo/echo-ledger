@@ -75,6 +75,7 @@ pub fn app_state(parts: Parts) -> AppState {
         config: parts.config,
         telemetry: parts.telemetry,
         connections: Arc::default(),
+        awaiting_auth: Arc::default(),
     }
 }
 

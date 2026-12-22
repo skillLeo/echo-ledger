@@ -150,6 +150,7 @@ export function makeSettings(overrides: Partial<Settings> = {}): Settings {
     assistPhoneActions: true,
     screenHelpTarget: "auto",
     assistStyleReset: false,
+    assistHeadphonesTip: false,
     captionOffset: null,
     captionPlace: null,
     captionPlaceShareLine: false,

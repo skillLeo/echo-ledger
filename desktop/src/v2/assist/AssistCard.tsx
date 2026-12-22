@@ -12,8 +12,9 @@ import { dragsFromHeader } from "../../lib/floatingDrag";
 import type { ResizeEdge } from "../../lib/ipc";
 import { isRtl, lineDir, t, tc, useLanguage } from "../../i18n";
 import { Button, Icons, Progress, Segmented } from "../components";
+import { edgeAttributes, useScrollEdges } from "../components/scrollEdges";
 import { AnswerFeedback } from "../ask/AnswerFeedback";
-import { CONSENT_LINE, THINKING_LEVELS, type AssistMode, type HintLevel, type SendKind, type Thinking } from "./adapter";
+import { CONSENT_LINE, THINKING_LEVELS, type AssistMode, type HintLevel, type SendKind, type Thinking, type YourNotes } from "./adapter";
 import { PracticeArea, PracticeHold } from "./PracticeArea";
 import { PhoneLine, PhoneMenuItem, type PhoneMenu } from "./phoneView";
 import { boldParts, errorText, modeLabel, modeNote, offerQuestion, parseSuggestion, practiceHolds, sessionActiveWords, shown, thinkingWords, waitWords, type CardState, type ParsedSuggestion } from "./card";
@@ -86,9 +87,153 @@ export type AssistCardActions = {
   onPracticeAgain?: () => void;
   /** A practice's mute or pause ends (its microphone hears again). */
   onUnmute?: () => void;
+  /** "I can't hear the other person yet" › Fix it (V23-27): a Mac's System Audio Recording, Windows's sound output. */
+  onFixAudio?: () => void;
+  /** A Mac's Try again, once Fix it was pressed: the call's system side opened again. */
+  onRetryAudio?: () => void;
+  /** The card drew "Headphones stop that": never suggested again on this computer. */
+  onHeadphonesShown?: () => void;
+  /** The headphones line's OK. */
+  onHeadphonesOk?: () => void;
   /** Card v2's Show on "New question": the answer waiting off the card takes it. */
   onShowWaiting?: () => void;
 };
+
+/** Your notes (V23-27), from the prep held on this computer: the opening or introduction, the stories, the questions to
+ * ask. Words of the prep are shown as they are; the headings are the window's. Longer than the room the card leaves
+ * them, they scroll inside their box, ending at a whole line as the answer does; the edge with more says so (the
+ * shared scroll edges), and a box that scrolls takes the keyboard (Tab, then the arrow keys). */
+function NotesView({ notes }: { notes: YourNotes }) {
+  const first = notes.opening ?? notes.intro;
+  const box = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const fit = () => void fitWholeLines(el);
+    fit();
+    // As the answer's: on a resize of the box or of the card's scroll area (a resized card), on the next frame.
+    let frame = 0;
+    const later = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    };
+    const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(later);
+    resized?.observe(el);
+    if (el.parentElement) resized?.observe(el.parentElement);
+    return () => {
+      cancelAnimationFrame(frame);
+      resized?.disconnect();
+    };
+  });
+  const edges = useScrollEdges(box);
+  return (
+    <section ref={box} className="el-assist__notes" aria-label={t("Your notes")} data-testid="assist-notes"
+      tabIndex={edges.above || edges.below ? 0 : undefined} {...edgeAttributes(edges)}>
+      {first && (
+        <div>
+          <h3 className="el-caption el-body-strong">{notes.opening ? t("Your opening") : t("Your introduction")}</h3>
+          <p dir="auto">{first}</p>
+        </div>
+      )}
+      {notes.stories.length > 0 && (
+        <div>
+          <h3 className="el-caption el-body-strong">{t("Your stories")}</h3>
+          <ul>{notes.stories.map((story, i) => <li key={i} dir="auto"><strong>{story.title}</strong>{story.line ? <span className="el-secondary"> · {story.line}</span> : null}</li>)}</ul>
+        </div>
+      )}
+      {notes.ask.length > 0 && (
+        <div>
+          <h3 className="el-caption el-body-strong">{t("Questions to ask")}</h3>
+          <ul>{notes.ask.map((q, i) => <li key={i} dir="auto">{q}</li>)}</ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * The card's measured lines under its bar (V23-27), one card or the other:
+ * - "I can't hear the other person yet." with Fix it, while a call has recorded a while with nothing from them (not
+ *   while paused). On a Mac (`canRetry`), once Fix it was pressed the same place says Try again (the call's system side
+ *   opened again, no restart), then what came of it; on Windows, Fix it stays, saying to choose the call's speakers;
+ * - while the connection is down, that it reconnects, with Your notes when the prep has them (they are on this
+ *   computer, so they work offline); notes opened stay until hidden, the line keeping its place meanwhile, so its
+ *   button never moves under the pointer;
+ * - headphones, suggested once, until OK (saved as shown once drawn).
+ * One live region stays mounted for all of them, so each line is announced as it comes.
+ */
+export function CallLines({ state, paused = false, onFix, onRetry, onHeadphonesShown, onHeadphonesOk }: {
+  state: CardState;
+  paused?: boolean;
+  onFix?: () => void;
+  onRetry?: () => void;
+  onHeadphonesShown?: () => void;
+  onHeadphonesOk?: () => void;
+}) {
+  const [notesOpen, setNotesOpen] = useState(false);
+  const off = state.ended || state.practice;
+  const silent = !off && state.otherSilent && !paused;
+  const headphones = !off && state.headphones;
+  const shownHeadphones = useRef(onHeadphonesShown);
+  shownHeadphones.current = onHeadphonesShown;
+  useEffect(() => {
+    if (headphones) shownHeadphones.current?.();
+  }, [headphones]);
+  const notes = off ? null : state.notes;
+  const reconnectLine = !off && (state.offline || (notesOpen && !!notes));
+  const line = state.offline ? (notes ? t("Reconnecting. Your notes work offline.") : t("Reconnecting…")) : t("Connected again.");
+  const silentLine = silentWords(state);
+  // Mac: after Fix it, Try again (in Fix it's place); after a retry that couldn't be, no button. Windows: Fix it stays.
+  const fixButton = state.canRetry && state.audioFix === "failed" ? null
+    : state.canRetry && state.audioFix !== "none" ? onRetry && <Button size="sm" variant="quiet" onClick={onRetry}>{t("Try again")}</Button>
+    : onFix && <Button size="sm" variant="quiet" onClick={onFix}>{t("Fix it")}</Button>;
+  const headphonesLine = t("Your microphone hears the other person through your speakers. Headphones stop that.");
+  return (
+    <>
+      <div className="el-visually-hidden" role="status" data-testid="assist-call-lines-said">
+        {silent && <span>{silentLine}</span>}
+        {reconnectLine && <span>{line}</span>}
+        {headphones && <span>{headphonesLine}</span>}
+      </div>
+      {silent && (
+        <div className="el-assist__note" data-testid="assist-other-silent">
+          <span dir="auto">{silentLine}</span>
+          {fixButton}
+        </div>
+      )}
+      {reconnectLine && (
+        <div className="el-assist__note" data-testid="assist-offline">
+          <span dir="auto">{line}</span>
+          {notes && (
+            <Button size="sm" variant="quiet" aria-expanded={notesOpen} onClick={() => setNotesOpen((open) => !open)}>
+              {notesOpen ? t("Hide your notes") : t("Your notes")}
+            </Button>
+          )}
+        </div>
+      )}
+      {notes && notesOpen && <NotesView notes={notes} />}
+      {headphones && (
+        <div className="el-assist__note" data-testid="assist-headphones">
+          <span dir="auto">{headphonesLine}</span>
+          <Button size="sm" variant="quiet" onClick={onHeadphonesOk}>{t("OK")}</Button>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** "I can't hear the other person yet", as far as Fix it got: a Mac's Try again and what came of it, Windows's speakers. */
+function silentWords(state: CardState): string {
+  if (!state.canRetry) {
+    return state.audioFix === "none" ? t("I can't hear the other person yet.") : t("I can't hear the other person yet. Choose the speakers or headset your call plays through.");
+  }
+  switch (state.audioFix) {
+    case "none": return t("I can't hear the other person yet.");
+    case "opened": return t("I can't hear the other person yet. Once you've allowed it, press Try again.");
+    case "retried": return t("Listening again. If they're still quiet, quit and reopen EchoLedger.");
+    case "failed": return t("That didn't help. Quit and reopen EchoLedger to use the new setting.");
+  }
+}
 
 /**
  * Lets the answer take the room the card gives it, and when it doesn't all fit there, ends the visible part at the
@@ -317,6 +462,7 @@ export function AssistCard({ state, hint, muted, paused = false, badge, offerBad
       )}
       {!state.ended && <PhoneLine phone={state.phone} />}
       {note && <p className="el-assist__mode el-caption" role="status">{note}</p>}
+      <CallLines key={state.sessionId ?? ""} state={state} paused={paused} onFix={actions.onFixAudio} onRetry={actions.onRetryAudio} onHeadphonesShown={actions.onHeadphonesShown} onHeadphonesOk={actions.onHeadphonesOk} />
       {sessionActive}
       <PracticeArea state={state} actions={{ onNext: () => actions.onPracticeNext?.(), onAgain: () => actions.onPracticeAgain?.(), onClose: actions.onHide }} />
 

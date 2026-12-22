@@ -115,11 +115,13 @@ it('shows the steps on the recording page, then the readable transcript with a s
     expect($page->html())->toContain('Roman Urdu is ready')->toContain('aria-valuenow="100"');
 });
 
-// The Improve step's own line goes through the translations as the summary does: in Urdu the share and its percent
-// sign are one isolate ("60%", never "%60"), and before the job has counted the lines it gives no share.
-it('words the Improve step\'s line with its share in one isolate in Urdu, and in English as the summary does', function () {
+// The Improve step's own line says what the summary says, "Converting to Roman Urdu… 60%", through the translations: in
+// Urdu the share and its percent sign are one isolate ("60%", never "%60"), and before the job has counted the lines it
+// gives no share.
+it('words the Improve step\'s line as the summary does, with its share in one isolate in Urdu', function () {
     $improving = improvingRecording($this, 6);
-    expect(RecordingProgress::for($improving)['steps'][2]['detail'])->toBe('Improving Roman Urdu… 60%');
+    $progress = RecordingProgress::for($improving);
+    expect($progress['steps'][2]['detail'])->toBe('Converting to Roman Urdu… 60%')->toBe($progress['summary']);
 
     app()->setLocale('ur');
     $detail = RecordingProgress::for($improving)['steps'][2]['detail'];

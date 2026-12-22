@@ -9,6 +9,22 @@
   padding: var(--el-space-12) var(--el-space-16); margin-block-end: var(--el-space-16);
 }
 .el-hub-now__line { display: inline-flex; align-items: center; gap: var(--el-space-8); color: var(--el-role-text-primary); }
+/* Check my setup's row (V23-27): its name over its line, the button at the end. */
+.el-hub-check { margin-block-end: var(--el-space-12); }
+.el-hub-check__text { display: flex; flex-direction: column; gap: var(--el-space-2); flex: 1 1 var(--el-space-64); min-inline-size: 0; }
+
+/* Check my setup (V23-27): You and Them with their meters, then the result's lines and their fixes. */
+.el-setup-check { display: flex; flex-direction: column; gap: var(--el-space-16); }
+.el-setup-check > p { margin: 0; }
+/* The verdict's live region stays mounted while the check runs; empty, it takes no place in the column. */
+.el-setup-check__verdict:empty { position: absolute; }
+/* A fix under its words, where they start: the words keep the row's width. */
+.el-setup-check__lines .el-health { flex-wrap: wrap; row-gap: var(--el-space-8); }
+.el-setup-check__lines .el-health__action { flex-basis: 100%; padding-inline-start: calc(var(--el-icon-md) + var(--el-space-12)); }
+.el-setup-check__meters { display: flex; flex-direction: column; gap: var(--el-space-12); }
+.el-setup-check__side { display: grid; grid-template-columns: var(--el-space-64) minmax(0, 1fr); align-items: center; gap: var(--el-space-12); }
+.el-setup-check__side > .el-meter { margin-block-start: 0; max-inline-size: none; }
+.el-setup-check__lines { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--el-space-8); }
 
 /* How it works, the first time: a plain card (the page's surface, no tint, no icon tile), its title, three short steps
    and its two quiet buttons. */
