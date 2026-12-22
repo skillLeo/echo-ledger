@@ -246,7 +246,7 @@ pub fn held_back_line(label: &str) -> String {
     if label == crate::overlay::OVERLAY {
         crate::words::tr("The captions couldn't be hidden from screen shares, so they stay off.")
     } else if label == ASSIST {
-        crate::words::tr("The Live Assist card couldn't be hidden from screen shares, so it stays off.")
+        crate::words::tr(&crate::words::named("The Call Assistant card couldn't be hidden from screen shares, so it stays off."))
     } else {
         format!("The {} couldn't be hidden from screen shares, so it stays off.", window_name(label))
     }

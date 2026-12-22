@@ -33,6 +33,7 @@ uses(InteractsWithDeviceApi::class);
 
 beforeEach(function () {
     [$this->device, $this->token] = $this->enroll(platform: 'macos');
+    paidStreamingStarts();
     grantStreaming($this->device);
     $this->asToken($this->token);
     $this->configureAssemblyAi();

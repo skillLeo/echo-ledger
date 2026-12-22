@@ -29,8 +29,8 @@ use super::protocol::{ClientMessage, Ready, RelayError, ServerMessage};
 use crate::error::AppError;
 use crate::net::api::ApiClient;
 
-/// What the person reads when the server needs a newer app (`426 app_update_required`).
-pub const APP_UPDATE: &str = "Live Assist needs the latest version of the app.";
+/// What the person reads when the server needs a newer app (`426 app_update_required`), through `words::named`.
+pub const APP_UPDATE: &str = "Call Assistant needs the latest version of the app.";
 
 /// HTTP mode's block of the start and of each token refresh.
 #[derive(Clone, Debug, PartialEq, Eq)]

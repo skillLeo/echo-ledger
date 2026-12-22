@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-az (2026-12-22; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-ba (2026-12-22; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-ba (proposed 2026-12-22, accepted when merged; plan CA-A9, built on 2.0.0-az): speech-to-text capacity on launch day. AssemblyAI starts 5 new live sessions a minute on its Free plan (Admin › Settings › AssemblyAI › New live sessions per minute, now 5 by default; one session per channel) and refuses the next with close 1008. `POST /api/stt/token` takes two optional fields: `protocols` (the grant protocols the app speaks besides `assemblyai_v3` and `elevenlabs_realtime`; `["soniox_rt"]` says it speaks Soniox's real-time stream) and `fallback: "soniox"` (sent after AssemblyAI refused the app's stream as busy, close 1008, and its quick retries). A start that would pass AssemblyAI's minute (the account's count for the whole site, or this device's or person's share), from an app that speaks Soniox, gets `200` with `provider: "soniox"` in the same shape (each grant `protocol: "soniox_rt"`, its own temporary key in `init_messages`), when Soniox's key is set and the language is one it takes here (English, Urdu, Arabic and the More languages, and Auto). `fallback: "soniox"` gets Soniox at once, within 2 minutes of this device's own AssemblyAI start and once per start; that start counts against the device's and the person's share again and raises the site's minute by its sessions (at most once in 10 minutes per device and per person, never past the limit); a hint without such a start is ignored (admitted as any other start). A Soniox key goes only to a device whose start was held back or refused in the last minute, once, opens its stream within 60 seconds, and Soniox has its own new sessions a minute: 4 per device, 6 per person, 30 per workspace, 120 for the site (config). Otherwise, and for every app that sends neither (older apps), the start waits as since 2.0.0-ae: `429 streaming_busy` with `Retry-After` and now also `retry_after_ms` in the body; when Soniox gives no key, `Retry-After` is at most 5. Dictation and a practice's speech follow the same rule. `POST /api/usage` with `provider: "soniox"` for `live_captions`, `dictation` or `practice` counts as AssemblyAI's live minutes do (the person's minutes, only for the time since the grant) and is priced at Soniox's real-time price (US$0.12 an hour per channel by default, Admin › Settings prices), outside Live Translate's budget. **Clients** (Mac, Windows and Android): send `protocols: ["soniox_rt"]` once Soniox's stream is in, keep "Starting…" on every 429 and 1008 (never "Failed"), retry AssemblyAI's 1008 twice with backoff, then ask with `fallback: "soniox"`. Additions only: older apps are unaffected.
 2.0.0-az (proposed 2026-12-22, accepted when merged; Get ready's voice words, built on 2.0.0-ay; docs/API_ASSIST.md 1.10.2): the microphone that puts spoken words into a field (a box of Get ready's composer, or the answer to one of its quick questions). `GET /api/me/entitlements` gains `limits.prep.voice_words` (`true` while the server can hear them now, with ffmpeg and an engine set up: `POST /api/assist/preps/{id}/voice-words` → `{"text"}`, which adds nothing to the prep and takes one of the month's voice notes) and `call_assistant.server_features` (`["prep_voice_words"]`: what this server's Get ready does beyond API_ASSIST 1.9.0-t, whatever the plan); the apps show that microphone only when `voice_words` is `true`, and read it as `false` from an older server. Voice notes (`…/items/voice`) are unaffected. Additions only: older apps ignore them.
 2.0.0-ay (proposed 2026-12-22, accepted when merged; V23-32, built on 2.0.0-ax): names heard right while the Call Assistant listens. `POST /api/stt/token` for `live_captions` of a recording a running (not Practice) Call Assistant session sits beside: `keyterms` (and every grant's `keyterms_prompt`) are the session's prep's names and terms (the company, the people, how the person introduces themself, then the tool words and the words of a list or alone on a line its preparation and files use most; any other name from the files, of one word or several, only when the person typed it in the prep too), merged with the project's and the server's own, de-duplicated, at most 100, each a name or term (at most 50 characters and 5 words), never a sentence; on AssemblyAI the grant's `min_turn_silence` is at least 128 (ms; plain captions keep theirs). `POST /api/assist/sessions` and `…/{id}/token` gain `captions` for a live session beside a recording (else `null`): `{"keyterms": [...], "assemblyai": {"update": {"type": "UpdateConfiguration", "keyterms_prompt": [...], "min_turn_silence": 128}, "restore": {…}} | null}` — send `update` on an already open AssemblyAI captions stream when the session starts, `restore` when it ends; `assemblyai` is `null` when the recording's captions run elsewhere. The session's own `stt` block gains `keyterms` (the prep's, with its own project's and the server's). Additions only: older apps ignore them.
 2.0.0-ax (proposed 2026-12-22, accepted when merged; V23-08 practice, built on 2.0.0-aw): a practice's speech. `POST /api/stt/token` takes `use_case: "practice"` with `session_id` a Live Assist practice session the calling device started: dictation's engine and one channel (`me`); the server's monthly limit applies (`403 budget_exceeded`), the person's own transcription minutes don't, and Practice's budget must have room for 3 minutes of speech at dictation's price (`402 budget_exhausted`, "This month's Practice time is used up. It starts again next month."), so someone with no minutes left can still practise. Another person's session, a practice another device started, or an unknown id → `404 session_not_found`; a practice deleted, ended, abandoned (its app stopped refreshing its token, the sessions rule) or started 4 hours ago or more → `409 session_ended`; a session of theirs that is not a practice, or none, gets dictation's token and checks. Each practice token is the practice's grant: `POST /api/usage` with `use_case: "practice"` and that `session_id` is the practice's speech (one channel, whatever `channels` says, priced as dictation, stored as `practice` with its time but `billed_ms: 0`; its cost comes off the month's Practice budget with the practice's model calls and counts in the server's monthly spend, never in the person's minutes) only when it counts against this device's grants for the practice: grants still open (the token's lifetime, the provider's time to open the socket and its longest session, at most 4 hours, plus 5 minutes) with that much time left between them, oldest first (one report may take from two), all of the practice's reports within its own time (its end, or now, less its start) and a minute, the practice not deleted nor ended more than 5 minutes before (one still marked on ends where its app's last token ran out, `last_token_at` or its start plus the token's 15 minutes, the rule that ends abandoned sessions), and the report's cost within what Practice's budget has left. Any other such report is stored as `dictation` (the answer says so), never dropped, on the channels it reports or the device's latest speech token had, the more; another person's session or an unknown id → `404 session_not_found`, nothing stored. Apps that send `dictation` for a practice's token keep working (its limits apply, and its reports are dictation).
@@ -183,7 +184,7 @@ Every addition below is marked **(since v1.1)**.
 | 422 | `views_limit` | Since 2.0.0-p: the person already keeps 30 saved views in this workspace (`limit`: 30); nothing was saved | Say "You can keep up to 30 views. Delete one to save another." |
 | 404 | `view_not_found` | Since 2.0.0-p: no saved view of the person's has this id (another person's view answers the same) | Read `GET /api/views` again |
 | 429 | `rate_limited` | Throttled; `Retry-After` is always set | Wait `Retry-After` seconds |
-| 429 | `streaming_busy` | Since 2.0.0-ae (PILL-05): `stt/token` for AssemblyAI would start more new live sessions this minute than this device's or this person's share (half the account's limit, at least 2) or than the account allows (Admin › Settings › AssemblyAI › New live sessions per minute: 200 by default, AssemblyAI's paid starting limit; 5 for a free account); one session is counted per channel, and a grant that fails is not counted. `Retry-After` is the seconds to the next minute; also answered, with `Retry-After: 2`, when the server is too busy to count within 3 s | Nothing was started: show "Connecting…" and ask again after `Retry-After`; never shown as an error, never stops the recording |
+| 429 | `streaming_busy` | Since 2.0.0-ae (PILL-05): `stt/token` for AssemblyAI would start more new live sessions this minute than this device's or this person's share (half the account's limit, at least 2) or than the account allows (Admin › Settings › AssemblyAI › New live sessions per minute: 5 by default since 2.0.0-ba, AssemblyAI's Free plan; 200 for a paid account); one session is counted per channel, and a grant that fails is not counted. Since 2.0.0-ba an app that speaks Soniox (`protocols: ["soniox_rt"]` or `fallback: "soniox"`) gets a Soniox grant instead, unless Soniox has no key, doesn't take the language here or gives no key (then `Retry-After` at most 5). `Retry-After` is the seconds to the next minute, also in the body as `retry_after_ms` (since 2.0.0-ba); also answered, with `Retry-After: 2`, when the server is too busy to count within 3 s | Nothing was started: show "Starting…" ("Connecting…" before) and ask again after `Retry-After`; never shown as an error, never stops the recording |
 | 502 | `provider_error` | `stt/token`: the provider refused or could not be reached | Retry later |
 | 503 | `provider_not_configured` | `stt/token`: provider key or region missing. Since 1.8.1-b the `message` is "Live captions are not set up on the server yet. Ask your admin." (or "Dictation …" for dictation); it never names an engine | Show the message; retry later |
 
@@ -1083,7 +1084,7 @@ the problem).
 ```json
 // request
 {"use_case": "live_captions", "session_id": "01JB…", "client_id": "01JB…", "channels": ["me", "client"],
- "sample_rate": 16000, "language": null}
+ "sample_rate": 16000, "language": null, "protocols": ["soniox_rt"], "fallback": null}
 ```
 - `use_case` ∈ `live_captions` | `dictation` | `practice` (since 2.0.0-ax; dictation and practice are always `["me"]`).
   `client_id` selects that client's keyterms.
@@ -1100,6 +1101,25 @@ the problem).
   server's own (at most 100, each a name or term, never a sentence; docs/API_ASSIST.md "Captions that hear the prep's
   names"), and AssemblyAI's `ws_url` has `min_turn_silence` at least 128 (80 for plain captions on the fastest
   preset; a slower setting stays).
+- **Since 2.0.0-ba (CA-A9, launch day):** `protocols` (optional, at most 8 names of 32 characters; unknown ones are
+  ignored) lists the grant protocols the app speaks besides `assemblyai_v3` and `elevenlabs_realtime`: `soniox_rt`
+  is Soniox's real-time WebSocket. `fallback` (optional, only `"soniox"`; it implies `soniox_rt`) is sent after
+  AssemblyAI refused the app's stream as busy (close 1008, "Too many concurrent sessions") and two quick retries
+  with backoff were refused too. AssemblyAI starts only so many new live sessions a minute (Admin › Settings ›
+  AssemblyAI › New live sessions per minute, 5 by default, its Free plan; one session per channel), counted for
+  the whole site, and no device or person may take more than half of them (at least 2). A start that would pass
+  them, from an app that speaks `soniox_rt`, gets a Soniox grant instead (below). `fallback: "soniox"` gets one at
+  once, but only within 2 minutes of a start this device was given on AssemblyAI, and once per start: that start
+  counts against the device's and the person's share again, and raises the site's count by its sessions (so the
+  next starts don't meet the same refusal) at most once in 10 minutes per device and per person, never past the
+  limit. A hint without such a start is ignored: the start is admitted as any other. A Soniox key goes only to a
+  device whose start was held back here or refused as busy in the last minute, once, and Soniox has its own new
+  sessions a minute: 4 per device, 6 per person, 30 per workspace and 120 for the whole site (server config); past
+  one, the start waits for the next minute. Soniox needs its key (Admin › API Credentials) and a language it takes
+  here (`en`, `ur`, `ar` and the More languages, and Auto); otherwise, and for every app that sends neither field,
+  the start waits: `429 streaming_busy`. Dictation and a practice's speech follow the same rule. Only a stream that
+  would run on AssemblyAI is counted or moved; `fallback` is ignored when the language's engine is another one
+  (ElevenLabs).
 - `session_id` **(since v1.1)**: required for `live_captions`, ignored for `dictation`. It must be a session created
   by the calling device (`POST /api/sessions` without artifacts), still in status `recording`, created less than
   4 hours ago. Missing → `422 session_required`; unknown, deleted or another device's → `404 session_not_found`;
@@ -1121,16 +1141,32 @@ the problem).
    {"channel": "client", "…": "same shape"}
  ]}
 ```
+- `soniox` **(since 2.0.0-ba)** → `protocol: "soniox_rt"`, `ws_url: "wss://stt-rt.soniox.com/transcribe-websocket"`,
+  one temporary key per grant (60 seconds to open the stream, as AssemblyAI's token; an open stream is not cut when
+  it expires; Soniox scopes the key to its real-time stream, nothing narrower), so
+  `redeem_by` = `expires_at`; `max_session_seconds: null`; `frame_ms: 50`; `init_messages` holds one object, the
+  stream's configuration, which the app sends as the **first** text frame right after the socket opens (Soniox sends
+  nothing first), then binary PCM: `{"api_key": "temp:…", "model": "stt-rt-v5", "audio_format": "pcm_s16le",
+  "sample_rate": 16000, "num_channels": 1, "enable_endpoint_detection": true, "language_hints": ["ur", "en"],
+  "context": {"terms": ["Acme Holdings"]}}` (`language_hints` the choice's languages, Auto's list for Auto;
+  `context` only with key terms). Replies are `{"tokens": [{"text", "start_ms", "end_ms", "confidence", "is_final",
+  "language"}], …}`: final tokens are settled text, the rest the changing part, the token `<end>` closes a line;
+  `{"error_code", "error_message"}` is an error (a busy Soniox, 429 or 503, is retried like a busy AssemblyAI);
+  an empty frame ends the stream and the last reply has `"finished": true`. It is the stream Live Translate already
+  speaks (the desktop's `translate/protocol.rs`, the phone's `translate/`), without `translation`. The app reports
+  the stream's time with `POST /api/usage`, `provider: "soniox"`.
 - `elevenlabs` → `protocol: "elevenlabs_realtime"`, one single-use token per grant baked into `ws_url`
   (keyterms included as repeated query params), `frame_ms: 50` (100 before 2026-11-18; the apps take 50 to 250), `init_messages: []`.
 - `azure_mai` → `transport: "azure_speech_sdk"`, grant fields `token`, `region`, `expires_in` (600), `refresh_after` (540), `phrases`.
 - `whispercpp_local` / `parakeet_local` → `{"provider": "…", "mode": "on_device", "grants": []}`.
 - Captions off in the console (`captions.channels = off`) → `200 {"provider": null, "mode": "off", "expires_at": null, "keyterms": [], "grants": []}`.
 - `502 provider_error` when the provider refuses or cannot be reached; `503 provider_not_configured` when keys or
-  region are missing.
+  region are missing. A Soniox fallback that gets no key is never either: `429 streaming_busy`, `Retry-After` at most
+  5 (since 2.0.0-ba).
 - Wire protocols (message names, framing, termination, rollover) are specified in
   `docs/research/stt-assemblyai.md` (R3) and `docs/research/stt-elevenlabs.md` (R8). Clients send each
-  `init_messages` entry as a JSON text frame right after the provider's session-start message, before audio.
+  `init_messages` entry as a JSON text frame right after the provider's session-start message, before audio
+  (`soniox_rt`, which has none: as the first frame).
 - Devices open a provider socket only when the user started captions or dictation, or when the auto-record rules
   approved a call; they close every socket on pause and on stop, and report each socket-open period with
   `POST /api/usage` **(since v1.1)**.
@@ -1168,7 +1204,11 @@ device answers `403 not_allowed`.
   practice, or none, too; another person's or an unknown id → `404 session_not_found`, nothing stored. Live Translate reports (since v1.3) use provider `soniox` only, with `streamed_ms` = the
   time the Soniox stream was open; they count against Live Translate's own budget, not the monthly limit, and the
   answer carries `live_translate` (same shape as the token answer's `budget`).
-- `provider` ∈ the provider enumeration (the `provider` of the token answer).
+- `provider` ∈ the provider enumeration (the `provider` of the token answer). Since 2.0.0-ba `soniox` for
+  `live_captions`, `dictation` or `practice` (the CA-A9 fallback; `streamed_ms` = the time the Soniox stream was
+  open) counts in the person's minutes exactly as AssemblyAI's live minutes do (only for the time since the grant),
+  is priced at Soniox's real-time price (US$0.12 an hour per channel by default) and never counts in Live
+  Translate's budget.
 - `session_id` optional: the open session the captions belonged to. A deleted session is still linked; an unknown
   id is stored as `null` (usage is never refused for that reason).
 - `streamed_ms`: per channel, 0–86 400 000. AssemblyAI: `session_duration_seconds × 1000` from the `Termination`

@@ -1014,6 +1014,8 @@ class RecordingService : LifecycleService() {
         session.title = if (phone) "Recording phone call" else "Recording call"
         session.detail = "Both sides · ${if (fromCall) "auto" else "manual"}"
         capture = session
+        // A practice hears the microphone alone: it ends before the recording's own microphone opens (V23-24).
+        AssistHub.recordingStarting()
         if (!goForeground(mic = false, title = session.title, detail = session.detail)) {
             session.cancel()
             capture = null
@@ -1180,6 +1182,8 @@ class RecordingService : LifecycleService() {
         session.title = if (sourceApp == SourceApp.VOICE_NOTE.wire) "Voice note" else "Recording"
         session.detail = "Microphone"
         capture = session
+        // A practice hears the microphone alone: it ends before the recording's own microphone opens (V23-24).
+        AssistHub.recordingStarting()
         if (!goForeground(mic = true, title = session.title, detail = session.detail)) {
             session.cancel()
             capture = null

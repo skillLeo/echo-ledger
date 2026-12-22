@@ -30,6 +30,7 @@ uses(ApiClient::class);
 
 beforeEach(function () {
     assistRelaySetUp();
+    paidStreamingStarts();
     app(CredentialVault::class)->put('assemblyai', 'api_key', 'aai_test_key');
     Http::fake(['https://streaming.assemblyai.com/*' => Http::response(['token' => 'tmp_tok'], 200), '*' => Http::response(['api_key' => 'soniox_tmp', 'expires_at' => now()->addMinutes(15)->toAtomString()], 200)]);
 });
