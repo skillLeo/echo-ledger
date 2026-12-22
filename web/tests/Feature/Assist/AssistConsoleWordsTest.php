@@ -195,6 +195,9 @@ it('says lengths in the console\'s language, names the column Device, and shows 
     expect((string) $this->get(AssistSessions::getUrl())->getContent())->toContain($urdu)->toContain('ڈیوائس')
         ->and((string) $this->get(AssistReportPage::getUrl(['session' => $session->id]))->getContent())->toContain($urdu)
         ->and(AssistRecords::duration(3 * 3600 + 5 * 60))->toBe("\u{2068}3\u{2069} گھنٹے \u{2068}5\u{2069} منٹ")
+        // One hour is گھنٹہ, more are گھنٹے.
+        ->and(array_map(fn (int $s): string => AssistRecords::duration($s), [3600, 3600 + 5 * 60, 7200]))
+        ->toBe(["\u{2068}1\u{2069} گھنٹہ", "\u{2068}1\u{2069} گھنٹہ \u{2068}5\u{2069} منٹ", "\u{2068}2\u{2069} گھنٹے"])
         ->and(AssistRecords::duration(25 * 60))->toBe("\u{2068}25\u{2069} منٹ")
         ->and(AssistRecords::markdown([...(array) $session->fresh()->report, 'seconds' => 1507], 'UTC'))->toContain('25 min 7 s')->not->toContain('منٹ');
 });
@@ -272,4 +275,42 @@ it('keeps Get ready in view on the preps list, a prep\'s mode when its meeting t
 
     $sessions = (string) $this->get(AssistSessions::getUrl())->assertOk()->getContent();
     expect($sessions)->not->toMatch('/fi-badge[^>]*>\s*(<[^>]+>\s*)*—/')->toMatch('/>\s*—\s*</');
+});
+
+it('keeps a prep\'s mode when its meeting type changes in the prep page\'s Details, as the list\'s Edit does', function () {
+    $device = assistPerson('pro');
+    $prep = AssistPrep::query()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'meeting_type' => 'interview',
+        'title' => 'Laravel role', 'hint_level' => 'outline', 'mode' => 'deep', 'language_help' => 'off', 'status' => 'draft']);
+    wordsConsole($device);
+
+    // The new type's defaults come into the form (its mode 'balanced' among them); the saved prep keeps its Quality.
+    $page = Livewire::test(AssistPrepPage::class, ['prep' => $prep->id])->mountAction('details')
+        ->setActionData(['meeting_type' => 'existing_client'])->assertActionDataSet(['mode' => 'balanced']);
+    $page->callMountedAction()->assertHasNoActionErrors();
+    expect($prep->fresh()->only(['meeting_type', 'mode']))->toBe(['meeting_type' => 'existing_client', 'mode' => 'deep']);
+
+    // A prep made new takes the mode its form gives.
+    Livewire::test(AssistPreps::class)->callAction('create', ['meeting_type' => 'boss', 'title' => 'Ali review', 'hint_level' => 'outline', 'language_help' => 'off', 'mode' => 'fast'])
+        ->assertHasNoActionErrors();
+    expect(AssistPrep::query()->where('user_id', $device->user_id)->latest('id')->first()?->only(['title', 'mode']))->toBe(['title' => 'Ali review', 'mode' => 'fast']);
+});
+
+it('words the preps\' and sessions\' dates in the console\'s language and clock, and the time left without a part that is 0', function () {
+    $device = assistPerson('pro');
+    $session = wordsReport($device);
+    $session->forceFill(['started_at' => '2026-12-07 16:30:00'])->save();
+    $session->prep->forceFill(['scheduled_at' => '2026-12-09 17:00:00'])->save();
+    wordsConsole($device, 'ur');
+
+    // The day before the month in Urdu, as the report's top line; the time left with no "0 منٹ".
+    $sessions = (string) $this->get(AssistSessions::getUrl())->assertOk()->getContent();
+    expect($sessions)->toContain('7 دسمبر 2026')->not->toContain('Dec 7, 2026')->toContain("\u{2068}5\u{2069} گھنٹے")->not->toContain('0\u{2069} منٹ')
+        ->and((string) $this->get(AssistPreps::getUrl())->assertOk()->getContent())->toContain('9 دسمبر 2026')->not->toContain('Dec 9, 2026');
+
+    // English on a 24-hour clock: the person's choice, not Filament's 12-hour default.
+    $device->user->fresh()->forceFill(['console_preferences' => ['shell' => ['app_language' => 'en', 'clock' => '24h']]])->save();
+    test()->actingAs($device->user->fresh(), 'web');
+    $sessions = (string) $this->get(AssistSessions::getUrl())->assertOk()->getContent();
+    expect($sessions)->toContain('Dec 7, 2026 · 16:30')->not->toContain('4:30 PM')->toContain('Practice: 5 h left')->not->toContain('5 h 0 min')
+        ->and((string) $this->get(AssistPreps::getUrl())->getContent())->toContain('Dec 9, 2026 · 17:00')->not->toContain('5:00 PM');
 });

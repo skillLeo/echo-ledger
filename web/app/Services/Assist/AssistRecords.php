@@ -162,7 +162,7 @@ final class AssistRecords
 
     /**
      * A call's length in the console's language, a part that is 0 left out and none padded: 25 min, 25 min 7 s, 45 s,
-     * 1 h 5 min, 2 h (25 منٹ 7 سیکنڈ in Urdu). The Markdown download asks for English.
+     * 1 h 5 min, 2 h (25 منٹ 7 سیکنڈ in Urdu, with 1 گھنٹہ and 2 گھنٹے). The Markdown download asks for English.
      */
     public static function duration(int $seconds, ?string $locale = null): string
     {
@@ -170,7 +170,9 @@ final class AssistRecords
         if ($seconds >= 3600) {
             [$hours, $minutes] = [intdiv($seconds, 3600), intdiv($seconds % 3600, 60)];
 
-            return $minutes === 0 ? __(':hours h', ['hours' => $hours], $locale) : __(':hours h :minutes min', ['hours' => $hours, 'minutes' => $minutes], $locale);
+            // One "h" in English; Urdu says گھنٹہ for 1 and گھنٹے for more (its two forms in ur.json).
+            return $minutes === 0 ? trans_choice(':hours h', $hours, ['hours' => $hours], $locale)
+                : trans_choice(':hours h :minutes min', $hours, ['hours' => $hours, 'minutes' => $minutes], $locale);
         }
         [$minutes, $rest] = [intdiv($seconds, 60), $seconds % 60];
 

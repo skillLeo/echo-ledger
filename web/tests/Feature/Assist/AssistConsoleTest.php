@@ -86,7 +86,7 @@ describe('who sees it', function () {
     it('is in the sidebar and opens for a person the flag is on for, as Live Assist while ca_names is off for them', function () {
         consoleAs(assistPerson('pro'));
 
-        $html = (string) $this->get(AssistSessions::getUrl())->assertOk()->assertSee('Practice: 5 h 0 min left')->assertSee('Live Assist: 5 h 0 min left')->getContent();
+        $html = (string) $this->get(AssistSessions::getUrl())->assertOk()->assertSee('Practice: 5 h left')->assertSee('Live Assist: 5 h left')->getContent();
         expect($html)->toContain('Live Assist sessions')->toContain(AssistPreps::getUrl())->not->toContain('Call Assistant');
         $this->get(AssistPreps::getUrl())->assertOk()->assertSee('No preps yet')->assertSee('Live Assist preps')->assertDontSee('Call Assistant');
     });
@@ -122,7 +122,7 @@ describe('who sees it', function () {
         // Someone else on the same server, not on the list, keeps the old name.
         consoleAs($other);
         $html = html_entity_decode((string) $this->get(AssistSessions::getUrl())->assertOk()->getContent(), ENT_QUOTES);
-        expect($html)->toContain('Live Assist sessions')->toContain('Live Assist: 5 h 0 min left')->not->toContain('Call Assistant');
+        expect($html)->toContain('Live Assist sessions')->toContain('Live Assist: 5 h left')->not->toContain('Call Assistant');
     });
 
     it('says Free\'s 15 live minutes beside Practice\'s 30, and a plan without live modes that calls are not in it', function () {

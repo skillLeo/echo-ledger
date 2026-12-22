@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Filament\Pages\LiveAssist;
 
 use App\Filament\Concerns\LiveAssistOnly;
+use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\Notice as Notification;
+use App\Filament\Support\Shell;
 use App\Models\AssistPrep;
 use App\Models\Client;
 use App\Models\ClientFile;
@@ -128,7 +130,9 @@ class AssistPreps extends Page implements HasTable
                 TextColumn::make('hint_level')->label(__('Hints'))->visibleFrom('2xl')
                     ->formatStateUsing(fn (string $state): string => isset(AssistRecords::HINT_LEVELS[$state]) ? __(AssistRecords::HINT_LEVELS[$state]) : $state),
                 TextColumn::make('documents_count')->label(__('Documents'))->visibleFrom('2xl')->state(fn (AssistPrep $p): int => $p->documents->count())->badge()->color('gray'),
-                TextColumn::make('scheduled_at')->label(__('When'))->dateTime('M j, Y · g:i A', $tz)->placeholder(__('Not scheduled'))->sortable(),
+                // In the console's language and clock (17 دسمبر 2026 · 4:00 شام in Urdu, 16:00 on a 24-hour clock).
+                TextColumn::make('scheduled_at')->label(__('When'))->dateTime('M j, Y · g:i A', $tz)->placeholder(__('Not scheduled'))->sortable()
+                    ->formatStateUsing(fn (mixed $state): ?string => blank($state) ? null : ConsoleDates::dateTime(Carbon::parse($state)->setTimezone($tz), Shell::timeFormat())),
                 TextColumn::make('status')->label(__('Status'))->badge()
                     ->state(fn (AssistPrep $p): string => isset(self::STATUS_LABELS[$p->currentStatus()]) ? __(self::STATUS_LABELS[$p->currentStatus()]) : $p->currentStatus())
                     ->color(fn (AssistPrep $p): string => match ($p->currentStatus()) {
@@ -149,8 +153,7 @@ class AssistPreps extends Page implements HasTable
                     ->schema(fn (): array => self::form())
                     ->modalSubmitActionLabel(__('Save prep'))
                     ->action(function (AssistPrep $p, array $data): void {
-                        // The prep page's Quality keeps an existing prep's mode: a new meeting type here never changes it.
-                        self::save($p, [...$data, 'mode' => $p->mode]);
+                        self::save($p, $data);
                         Notification::make()->title(__('Prep saved'))->success()->send();
                     }),
                 Action::make('cancel')->label(__('Cancel'))->icon(Heroicon::OutlinedXCircle)->color('gray')
@@ -239,6 +242,11 @@ class AssistPreps extends Page implements HasTable
     public static function save(AssistPrep $prep, array $data): void
     {
         foreach (['meeting_type' => AssistRecords::MEETING_CHOICES, 'mode' => AssistRecords::MODES, 'hint_level' => AssistRecords::HINT_LEVELS, 'language_help' => AssistRecords::LANGUAGE_HELP] as $field => $allowed) {
+            // An existing prep's mode is the prep page's Quality alone: a new meeting type in Edit or Details brings
+            // its defaults to the form, never a new mode.
+            if ($field === 'mode' && $prep->exists) {
+                continue;
+            }
             if (array_key_exists((string) ($data[$field] ?? ''), $allowed)) {
                 $prep->setAttribute($field, $data[$field]);
             }

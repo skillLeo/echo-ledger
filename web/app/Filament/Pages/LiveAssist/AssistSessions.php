@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Filament\Pages\LiveAssist;
 
 use App\Filament\Concerns\LiveAssistOnly;
+use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\Notice as Notification;
+use App\Filament\Support\Shell;
 use App\Models\AssistPrep;
 use App\Models\AssistSession;
 use App\Services\Assist\AssistPlans;
@@ -26,6 +28,7 @@ use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use UnitEnum;
 
 /**
@@ -107,7 +110,9 @@ class AssistSessions extends Page implements HasTable
             ->defaultSort('started_at', 'desc')
             ->recordUrl(fn (AssistSession $s): string => AssistReportPage::getUrl(['session' => $s->id]))
             ->columns([
+                // In the console's language and clock, as the report's top line.
                 TextColumn::make('started_at')->label(__('Started'))->dateTime('M j, Y · g:i A', $tz)->sortable()
+                    ->formatStateUsing(fn (mixed $state): ?string => blank($state) ? null : ConsoleDates::dateTime(Carbon::parse($state)->setTimezone($tz), Shell::timeFormat()))
                     ->description(fn (AssistSession $s): string => $s->prep instanceof AssistPrep && $s->prep->title !== null ? $s->prep->title : ''),
                 TextColumn::make('practice')->label(__('Kind'))->badge()
                     ->state(fn (AssistSession $s): string => $s->practice ? __('Practice') : __('Call'))
@@ -144,9 +149,9 @@ class AssistSessions extends Page implements HasTable
             ->emptyStateDescription(AssistName::t('Start Call Assistant in a call, or Practice, from the desktop or phone app. Its report shows here.'));
     }
 
+    /** The time left in whole minutes, a part that is 0 left out as in a session's length: 5 h, 4 h 30 min, 45 min. */
     private static function left(int $seconds): string
     {
-        return $seconds >= 3600 ? __(':hours h :minutes min', ['hours' => intdiv($seconds, 3600), 'minutes' => intdiv($seconds % 3600, 60)])
-            : __(':n min', ['n' => intdiv($seconds, 60)]);
+        return $seconds < 60 ? __(':n min', ['n' => 0]) : AssistRecords::duration($seconds - $seconds % 60);
     }
 }

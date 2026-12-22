@@ -176,8 +176,8 @@ it('keeps the English of the sentences built from names, numbers and roles exact
         ->and(__('One-time password for :email', ['email' => e('a&b@example.test')]))->toBe('One-time password for '.e('a&b@example.test'))
         ->and(__(':type · with :name', ['type' => 'Interview', 'name' => 'Sara']))->toBe('Interview'.' · with '.'Sara')
         ->and(__(':level hints', ['level' => 'Outline']))->toBe('Outline'.' hints')
-        ->and(__('This month · :live · Practice: :time left', ['live' => __('Live Assist: :time left', ['time' => __(':hours h :minutes min', ['hours' => 5, 'minutes' => 0])]),
-            'time' => __(':n min', ['n' => 45])]))->toBe('This month · '.'Live Assist: '.'5 h 0 min'.' left'.' · Practice: '.'45 min'.' left')
+        ->and(__('This month · :live · Practice: :time left', ['live' => __('Live Assist: :time left', ['time' => AssistRecords::duration(5 * 3600)]),
+            'time' => AssistRecords::duration(45 * 60)]))->toBe('This month · '.'Live Assist: '.'5 h'.' left'.' · Practice: '.'45 min'.' left')
         ->and(__('24 h (:checks checks) · 7 days :uptime', ['checks' => number_format(1234), 'uptime' => '99.5%']))->toBe('24 h (1,234 checks) · 7 days 99.5%');
 });
 
