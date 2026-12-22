@@ -532,7 +532,8 @@ impl SharedStream {
                 }
             }
             match open_failure(&e) {
-                OpenFailure::Queued(wait) => plan.queued(now, wait),
+                // Spread a little, so the devices the server queued together don't all ask again at once.
+                OpenFailure::Queued(wait) => plan.queued(now, queue_wait(wait, uuid::Uuid::new_v4().as_u128())),
                 OpenFailure::Throttled(wait) => plan.throttled(now, wait),
                 OpenFailure::Dropped => plan.ended(Ended::Dropped, now),
                 OpenFailure::Note(note) => {
@@ -775,6 +776,15 @@ pub enum OpenFailure {
     Dropped,
     /// Refused for good: the server's own plain sentence when it has one (else "aren't available").
     Note(Option<String>),
+}
+
+/// The most a queued start's wait is spread by (CA-A9, launch day): the server's queue answers many devices alike.
+pub const QUEUE_SPREAD: Duration = Duration::from_secs(3);
+
+/// A start the server queued waits this long (pure): its Retry-After and 0 to [`QUEUE_SPREAD`] more, picked by `seed`
+/// (random in the app). Only the queue's waits are spread; its throttle's and the provider's are as they are.
+pub fn queue_wait(wait: Duration, seed: u128) -> Duration {
+    wait + Duration::from_millis((seed % (QUEUE_SPREAD.as_millis() + 1)) as u64)
 }
 
 /// Reads a failed open (pure): the server's queue (`429 streaming_busy`) waits for `Retry-After`; its throttle (any

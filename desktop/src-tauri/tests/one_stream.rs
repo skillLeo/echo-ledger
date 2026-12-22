@@ -1345,3 +1345,112 @@ fn a_practice_out_of_practice_time_stops_and_an_ended_one_is_parked_never_asking
     stream.open_failed(&app, app.last_open(), server(409, "session_not_recording"));
     assert!(app.stopped.lock().unwrap().is_empty());
 }
+
+// ---- Soniox (CA-A9): a stream that has started only once Soniox took it -------------------------------------------
+
+/// The provider of a Soniox run: its refusals are never reported (the server counts AssemblyAI's).
+const SONIOX: Option<&str> = Some("soniox");
+
+fn soniox_refusal(code: i64) -> Result<(), String> {
+    Err(desktop_lib::stt::protocol::soniox_error(code, "Refused for now."))
+}
+
+/// The seconds after now at which the stream opens its next run, ticking each second as the app does.
+fn next_open(stream: &SharedStream, app: &Recorder) -> u64 {
+    let (from, before) = (Instant::now(), app.opens());
+    for s in 1..=300 {
+        stream.tick(app, from + secs(s), false);
+        if app.opens() > before {
+            return s;
+        }
+    }
+    panic!("never reopened: {:?}", app.log());
+}
+
+#[test]
+fn a_soniox_busy_right_after_its_setup_never_shows_live_and_its_waits_grow_starting_then_reconnecting() {
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Captions);
+    // Refused at once each time (the run never said it started): "Starting…", 2, 4, 8 then every 15 s.
+    let mut waits = Vec::new();
+    for _ in 0..5 {
+        stream.session_ended(&app, app.last_open(), SONIOX, soniox_refusal(429));
+        assert_eq!(stream.shown(Feature::Captions), Shown::Starting);
+        waits.push(next_open(&stream, &app));
+        assert_eq!(stream.shown(Feature::Captions), Shown::Starting, "never Live before Soniox took it");
+    }
+    assert_eq!(waits, [2, 4, 8, 15, 15]);
+    // Soniox took one: live; busy later is a reconnect, 5, 15, 30 then every 60 s.
+    stream.started(&app, app.last_open());
+    assert_eq!(stream.shown(Feature::Captions), Shown::Live);
+    let mut waits = Vec::new();
+    for _ in 0..5 {
+        stream.session_ended(&app, app.last_open(), SONIOX, soniox_refusal(503));
+        assert_eq!(stream.shown(Feature::Captions), Shown::Reconnecting);
+        waits.push(next_open(&stream, &app));
+    }
+    assert_eq!(waits, [5, 15, 30, 60, 60]);
+    assert!(app.refusals.lock().unwrap().is_empty(), "Soniox's refusals are never reported");
+}
+
+#[test]
+fn a_run_of_soniox_server_errors_ends_in_captions_aren_t_available() {
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Captions);
+    stream.started(&app, app.last_open());
+    let mut shown = Vec::new();
+    for code in [500, 502, 500, 504, 500] {
+        stream.session_ended(&app, app.last_open(), SONIOX, soniox_refusal(code));
+        shown.push(stream.shown(Feature::Captions));
+        if shown.len() < 5 {
+            next_open(&stream, &app);
+        }
+    }
+    assert_eq!(shown[..2], [Shown::Reconnecting, Shown::Reconnecting]);
+    assert_eq!(shown[2..], [Shown::Unavailable, Shown::Unavailable, Shown::Unavailable], "after three in a row");
+    assert_eq!(message(Shown::Unavailable), Some(UNAVAILABLE));
+}
+
+#[test]
+fn a_soniox_that_never_takes_its_stream_is_ended_by_the_open_timeout() {
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Captions);
+    let run = app.last_open();
+    let from = Instant::now();
+    stream.tick(&app, from + OPEN_TIMEOUT - secs(1), false);
+    assert_eq!(app.opens(), 1);
+    assert_eq!(stream.shown(Feature::Captions), Shown::Connecting, "still opening: never Live without Soniox's answer");
+    stream.tick(&app, from + OPEN_TIMEOUT + secs(1), false);
+    assert!(app.log().iter().any(|l| l.starts_with("terminate")), "{:?}", app.log());
+    assert_eq!(stream.shown(Feature::Captions), Shown::Reconnecting);
+    // Its socket's end afterwards is an older run's: nothing more.
+    stream.session_ended(&app, run, SONIOX, Ok(()));
+    assert_eq!(stream.shown(Feature::Captions), Shown::Reconnecting);
+}
+
+#[test]
+fn only_a_queued_start_s_wait_is_spread_by_up_to_three_seconds() {
+    use desktop_lib::stt::shared::{QUEUE_SPREAD, queue_wait};
+    assert_eq!(QUEUE_SPREAD, secs(3));
+    assert_eq!(queue_wait(secs(5), 0), secs(5));
+    assert_eq!(queue_wait(secs(5), 3_000), secs(8));
+    assert_eq!(queue_wait(secs(5), 3_001), secs(5), "never more than the spread");
+    assert_eq!(queue_wait(secs(5), u128::MAX), secs(5) + Duration::from_millis((u128::MAX % 3_001) as u64));
+    let shared = include_str!("../src/stt/shared.rs");
+    assert!(shared.contains("OpenFailure::Queued(wait) => plan.queued(now, queue_wait(wait, uuid::Uuid::new_v4().as_u128())),"));
+    assert!(shared.contains("OpenFailure::Throttled(wait) => plan.throttled(now, wait),"), "its throttle's wait as it is");
+    // Through the stream: between the server's wait and three seconds more.
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Captions);
+    let busy = desktop_lib::error::AppError::Server { status: 429, message: "Busy.".into(), code: Some("streaming_busy".into()), retry_after_secs: Some(5) };
+    stream.open_failed(&app, app.last_open(), busy);
+    let from = Instant::now();
+    stream.tick(&app, from + Duration::from_millis(4_900), false);
+    assert_eq!(app.opens(), 1, "never before the server's wait");
+    stream.tick(&app, from + Duration::from_millis(8_100), false);
+    assert_eq!(app.opens(), 2, "and at most three seconds after it");
+}

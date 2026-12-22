@@ -74,10 +74,6 @@ pub struct Reply {
     pub partial_original: String,
     pub partial_translation: String,
     pub language: Option<String>,
-    /// The settled text's first and last token times (ms from the stream's start), when Soniox sends them: the speech
-    /// stream's lines carry them (CA-A9).
-    pub final_start_ms: Option<u64>,
-    pub final_end_ms: Option<u64>,
     pub endpoint: bool,
     pub finished: bool,
     pub error_code: Option<i64>,
@@ -115,8 +111,7 @@ pub fn parse(frame: &str) -> Reply {
         let Some(text) = t.get("text").and_then(Value::as_str) else {
             continue;
         };
-        // `<end>` closes a line; `<fin>` answers a finalize request (never sent here, but never shown either).
-        if text == "<end>" || text == "<fin>" {
+        if text == "<end>" {
             r.endpoint = true;
             continue;
         }
@@ -127,12 +122,7 @@ pub fn parse(frame: &str) -> Reply {
         }
         match (is_final, translated) {
             (true, true) => r.final_translation.push_str(text),
-            (true, false) => {
-                r.final_original.push_str(text);
-                let at = |k: &str| t.get(k).and_then(Value::as_u64);
-                r.final_start_ms = r.final_start_ms.or_else(|| at("start_ms"));
-                r.final_end_ms = at("end_ms").or(r.final_end_ms);
-            }
+            (true, false) => r.final_original.push_str(text),
             (false, true) => r.partial_translation.push_str(text),
             (false, false) => r.partial_original.push_str(text),
         }

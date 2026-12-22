@@ -246,6 +246,19 @@ async fn stt_tokens_say_the_app_speaks_soniox_and_ask_for_it_only_as_the_fallbac
     }
 }
 
+#[test]
+fn a_grant_s_debug_never_holds_its_key_or_its_address() {
+    for file in ["stt_token_soniox.json", "stt_token_assemblyai.json"] {
+        let token: SttTokenResponse = serde_json::from_value(fixture(file)).unwrap();
+        let said = format!("{token:?} {:?} {:#?}", token.grants[0], token.grants);
+        for secret in ["temp:key-one", "temp:key-two", "token=tok-one", "wss://"] {
+            assert!(!said.contains(secret), "{file}: {secret} in {said}");
+        }
+        // What it is stays readable.
+        assert!(said.contains(&format!("{:?}", token.grants[0].protocol)) && said.contains("init_messages: 1"), "{said}");
+    }
+}
+
 #[tokio::test]
 async fn a_busy_start_s_wait_is_read_from_the_body_when_the_header_is_missing() {
     // docs/API.md 2.0.0-ba: `429 streaming_busy` carries `retry_after_ms` in its body as well as Retry-After.

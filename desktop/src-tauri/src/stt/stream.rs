@@ -1,7 +1,8 @@
 //! One provider WebSocket session for one mono channel: connect with the server-minted token URL (WebPKI TLS,
 //! no pin — third-party host), send init messages after the session-start message, stream PCM frames, and on stop
 //! send the provider's terminate message and wait for the last transcript. Soniox (`soniox_rt`, the CA-A9 fallback)
-//! sends nothing first: its configuration is the first frame, and the session has started once it is sent.
+//! sends nothing first: its configuration is the first frame and the audio follows at once, but the session has started
+//! only at its first reply that is no error, or [`SONIOX_GRACE`] on with neither an error nor a close.
 
 use std::time::Duration;
 
@@ -241,15 +242,18 @@ async fn stream_socket(
     let mut provider_error: Option<String> = None;
     // A Call Assistant session's names (V23-32): AssemblyAI's only; another engine never hears of them.
     let mut terms = options.terms.clone().filter(|_| protocol == Protocol::AssemblyAiV3);
-    // Soniox sends nothing first: its configuration (the grant's one init message) goes now, and the session has started.
+    // Soniox sends nothing first: its configuration (the grant's one init message) goes now and the audio after it, but
+    // the session has started (the stream's Started: it is live, its busy count cleared) only at Soniox's first reply
+    // that is no error, or once SONIOX_GRACE passed with neither; until then the stream's open timeout still runs.
     let mut soniox = (protocol == Protocol::SonioxRt).then(SonioxLines::default);
+    let mut soniox_grace: Option<tokio::time::Instant> = None;
     if soniox.is_some() {
         for init in &grant.init_messages {
             tx.send(Message::text(init.to_string())).await.map_err(|e| e.to_string())?;
         }
         started = true;
         last_sent = tokio::time::Instant::now();
-        on_event(SttEvent::Started);
+        soniox_grace = Some(last_sent + SONIOX_GRACE);
     }
 
     loop {
@@ -295,7 +299,13 @@ async fn stream_socket(
                 match msg {
                     Some(Ok(Message::Text(text))) if soniox.is_some() => {
                         let lines = soniox.as_mut().expect("a Soniox stream");
-                        for event in lines.take(text.as_str()) {
+                        let events = lines.take(text.as_str());
+                        // Its first reply that is no error: Soniox took the stream.
+                        if soniox_grace.is_some() && !terminating && !matches!(events.first(), Some(SttEvent::Error(_))) {
+                            soniox_grace = None;
+                            on_event(SttEvent::Started);
+                        }
+                        for event in events {
                             match event {
                                 // An error reply ends the stream with its code (a busy Soniox is retried as a busy
                                 // AssemblyAI is: `one_stream::classify`).
@@ -416,6 +426,11 @@ async fn stream_socket(
                     }
                 }
             }
+            // Soniox said nothing for SONIOX_GRACE after its configuration, and neither refused it nor closed: started.
+            _ = tokio::time::sleep_until(soniox_grace.unwrap_or_else(tokio::time::Instant::now)), if soniox_grace.is_some() && !terminating => {
+                soniox_grace = None;
+                on_event(SttEvent::Started);
+            }
             _ = tokio::time::sleep_until(terminate_deadline.unwrap_or_else(tokio::time::Instant::now)), if terminate_deadline.is_some() => {
                 // The provider never confirmed the end: close and return instead of holding the session open.
                 let _ = tx.send(Message::Close(None)).await;
@@ -479,6 +494,9 @@ pub const KEEPALIVE_AFTER: Duration = Duration::from_secs(10);
 
 /// How long a stopped session waits for the provider's end-of-session message.
 const TERMINATE_WAIT: Duration = Duration::from_secs(3);
+
+/// Soniox's configuration went and it neither replied, refused it nor closed for this long: the stream has started.
+pub const SONIOX_GRACE: Duration = Duration::from_millis(1_500);
 
 /// After an answer that follows Stop's commit, how long one more in flight may take to arrive once two have come.
 const STOP_GRACE: Duration = Duration::from_millis(500);
