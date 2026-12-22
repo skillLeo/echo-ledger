@@ -1,8 +1,8 @@
 package com.echoledger.mobile.ui.v2.live
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,11 +10,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -23,11 +29,11 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
 import com.echoledger.mobile.ui.v2.components.EchoButton
-import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoCard
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoSettingRow
+import com.echoledger.mobile.ui.v2.components.EchoSwitch
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
@@ -89,7 +95,9 @@ fun V2LiveTab(
             } else if (liveAssist) {
                 CoachCard { onOpen(LiveEntry.LiveAssist) }
             }
-            notice?.let { NoticeCard(it) }
+            // The recording notice: one switch, asked until it is turned; it stays while the person is on the tab.
+            var answeredHere by remember { mutableStateOf<RecordingNoticeAsk?>(null) }
+            (notice ?: answeredHere)?.let { ask -> NoticeRow(ask) { answeredHere = ask } }
             // The tools, under Tools (D1): recording, voice notes, translate, dictation and captions.
             EchoSectionHeader(stringResource(R.string.v2_livetab_tools_section))
             // Auto-record calls, with how calls stand (it was in the New sheet).
@@ -157,7 +165,10 @@ fun V2LiveTab(
     }
 }
 
-/** "Interview or important meeting coming up?": Call Assistant as the interview and meeting coach, with its Start button. */
+/**
+ * "Interview or important meeting coming up?": Call Assistant in the desktop's words (get ready, then help while you
+ * talk), with the tab's one main button, Start Call Assistant.
+ */
 @Composable
 private fun CoachCard(onStart: () -> Unit) {
     val c = EchoV2.colors
@@ -168,12 +179,8 @@ private fun CoachCard(onStart: () -> Unit) {
             .testTag(COACH_TAG)
     ) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)) {
-            Box(
-                Modifier.size(EchoTokens.Icon.lg + EchoTokens.Space.s16).background(c.accentSoft, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(EchoIcons.Assist, null, Modifier.size(EchoTokens.Icon.lg), tint = c.accentText)
-            }
+            // A plain icon in the accent, no tinted circle.
+            Icon(EchoIcons.Assist, null, Modifier.padding(top = EchoTokens.Space.s2).size(EchoTokens.Icon.lg), tint = c.accentText)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
                 Text(
                     stringResource(R.string.v2_coach_title),
@@ -190,37 +197,36 @@ private fun CoachCard(onStart: () -> Unit) {
     }
 }
 
-/** The recording notice, asked once: Remind me to tell them (recommended) or I'll handle it myself. */
+/**
+ * The recording notice as one switch row with its one line: Remind me to tell them, on by default (recommended);
+ * turning it answers the question ([RecordingNoticeAsk]), and [onAnswered] keeps the row while the tab is open.
+ */
 @Composable
-private fun NoticeCard(ask: RecordingNoticeAsk) {
+private fun NoticeRow(ask: RecordingNoticeAsk, onAnswered: () -> Unit) {
+    var remind by rememberSaveable { mutableStateOf(true) }
     val c = EchoV2.colors
-    EchoCard(
+    // The coach card's own frame (its corners, edge and margin), with the switch row's own padding inside.
+    Surface(
         Modifier
+            .fillMaxWidth()
             .padding(horizontal = EchoTokens.Layout.pagePaddingMobile)
             .padding(bottom = EchoTokens.Space.s8)
-            .testTag(NOTICE_TAG)
+            .testTag(NOTICE_TAG),
+        shape = RoundedCornerShape(EchoTokens.Component.cardRadius),
+        color = c.bgSurface,
+        contentColor = c.textPrimary,
+        border = BorderStroke(EchoTokens.Border.hairline, c.borderDefault)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
-            Text(
-                stringResource(R.string.v2_rn_title),
-                style = EchoV2.type.bodyStrong,
-                color = c.textPrimary,
-                modifier = Modifier.semantics {
-                    heading()
-                }
-            )
-            Text(stringResource(R.string.v2_rn_body), style = EchoV2.type.meta, color = c.textSecondary)
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
-            EchoButton(stringResource(R.string.v2_rn_remind), { ask.onAnswer(true) }, Modifier.fillMaxWidth())
-            Text(stringResource(R.string.v2_rn_remind_help), style = EchoV2.type.caption, color = c.textSecondary)
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
-            EchoButton(stringResource(R.string.v2_rn_self), {
-                ask.onAnswer(false)
-            }, Modifier.fillMaxWidth(), kind = EchoButtonKind.Secondary)
-            Text(stringResource(R.string.v2_rn_self_help), style = EchoV2.type.caption, color = c.textSecondary)
-        }
+        EchoSwitch(
+            checked = remind,
+            onCheckedChange = { v ->
+                remind = v
+                onAnswered()
+                ask.onAnswer(v)
+            },
+            label = stringResource(R.string.v2_rn_remind),
+            supporting = stringResource(R.string.v2_rn_remind_line)
+        )
     }
 }
 
