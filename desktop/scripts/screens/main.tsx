@@ -938,8 +938,11 @@ if (params.get("assistant") === "1") {
   const read = (id: string) => PREPS[id] ?? PREPS["p-new"];
   // The list carries the bubbles without their words (AssistPrepController@index).
   const strip = (p: Record<string, unknown>) => ({ ...p, items: ((p.items ?? []) as Record<string, unknown>[]).map((i) => ({ ...i, text: null })) });
-  // As the server lists them (AssistPrepController@index): every prep with no status, else only those in it.
-  commands.assist_preps_list = ({ status }) => Object.values(PREPS).filter((p) => status == null || p.status === status).map(strip);
+  // As the server lists them (AssistPrepController@index, 1.10.2): with no status what is coming up (armed, scheduled,
+  // and drafts with something in them; never a done prep or an empty draft), else only that status's.
+  const coming = (p: Record<string, unknown>) => p.status === "armed" || p.status === "scheduled"
+    || (p.status === "draft" && (String(p.title ?? "").trim() !== "" || ((p.items as unknown[] | undefined)?.length ?? 0) > 0));
+  commands.assist_preps_list = ({ status }) => Object.values(PREPS).filter((p) => (status == null ? coming(p) : p.status === status)).map(strip);
   commands.assist_prep_get = ({ prepId }) => read(String(prepId));
   commands.assist_prep_save = () => strip(PREPS["p-new"]);
   commands.assist_prep_set_fields = ({ prepId }) => read(String(prepId));
@@ -964,6 +967,11 @@ if (params.get("assistant") === "1") {
   commands.voice_note_cancel = () => {
     if (ticking !== null) window.clearInterval(ticking);
     return null;
+  };
+  // A quick question's spoken answer: only its words come back (POST …/voice-words).
+  commands.voice_note_words = () => {
+    if (ticking !== null) window.clearInterval(ticking);
+    return urdu ? "قیمت 1,20,000 روپے بتائی تھی۔" : "I said 120,000 rupees for phase two.";
   };
   const tiers = free ? ["light"] : pro ? ["light", "standard"] : ["light", "standard", "best"];
   commands.entitlements_get = () => {

@@ -111,25 +111,30 @@ function Bubble({ item, boxes, actions, editing, onEditing }: {
  * A voice note being recorded: Cancel, its time (and the plan's longest when known) with the microphone's level, Send.
  * Cancel and Send sit where Attach and Send sit when it doesn't record, so nothing moves under the pointer.
  */
-export function RecordingBar({ recording, longest, busy, onCancel, onSend }: {
+export function RecordingBar({ recording, longest, busy, onCancel, onSend, answer = false }: {
   recording: Recording;
   longest: number | null;
   busy: boolean;
   onCancel: () => void;
   onSend: () => void;
+  /** A quick question's spoken answer: only its words come back, so the bar names an answer, never a voice note. */
+  answer?: boolean;
 }) {
+  const time = clock(recording.seconds);
   return (
     <>
-      <Button variant="quiet" icon={Icons.CloseIcon} aria-label={t("Cancel the voice note")} disabled={busy} onClick={onCancel} />
+      <Button variant="quiet" icon={Icons.CloseIcon} aria-label={answer ? t("Cancel") : t("Cancel the voice note")} disabled={busy} onClick={onCancel} />
       <span className="el-box__recording">
         <span className="el-box__dot" aria-hidden="true" />
         {/* A timer: read when asked, not every second; the times in their own order in Urdu too. */}
-        <span className="el-tabular" role="timer" dir="ltr" aria-label={t("Recording a voice note, :time", { time: clock(recording.seconds) })}>
-          {clock(recording.seconds)}{longest ? ` / ${clock(longest)}` : ""}
+        <span className="el-tabular" role="timer" dir="ltr" aria-label={answer ? t("Recording your answer, :time", { time }) : t("Recording a voice note, :time", { time })}>
+          {time}{longest ? ` / ${clock(longest)}` : ""}
         </span>
         <span className="el-box__level" aria-hidden="true"><span style={{ inlineSize: `${Math.round(Math.min(1, Math.max(0, recording.level)) * 100)}%` }} /></span>
       </span>
-      <Button variant="primary" icon={Icons.SendIcon} directional aria-label={t("Send the voice note")} loading={busy} onClick={onSend} />
+      {/* An answer's words take a moment to read: the button says so while it waits. */}
+      <Button variant="primary" icon={Icons.SendIcon} directional loading={busy} onClick={onSend}
+        aria-label={answer ? (busy ? t("Reading your answer…") : t("Done")) : t("Send the voice note")} />
     </>
   );
 }

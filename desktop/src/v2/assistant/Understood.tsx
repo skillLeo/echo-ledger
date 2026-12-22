@@ -11,11 +11,15 @@ import type { AssistPrepV2, PrepResult } from "../../lib/ipc";
 import { Badge, Button, Card, Icon, Icons, Loading, Skeleton } from "../components";
 import { progressLine, readyState, tierName, type CallKind } from "./prep";
 
+/** The last spoken answer to a quick question: its words for the field `key`; `n` counts them, so the same words
+ * said again still come. */
+export type Spoken = { key: string; text: string; n: number } | null;
+
 export type UnderstoodActions = {
   /** "Something wrong? Tell me" and the quick questions' answers: true when the prep took it. */
   correct: (text: string) => Promise<boolean>;
   ownAnswer: (n: number, text: string) => Promise<boolean>;
-  /** A spoken answer to a quick question: its words, once the voice note is read. */
+  /** A quick question answered by speaking: the microphone until Send, then its words into the field ([`Spoken`]). */
   speak: (key: string) => Promise<void>;
   /** The one way to practise ("Practice first", "Practice this"). */
   practise: (question: number | null) => void;
@@ -49,24 +53,26 @@ export function correctionLine(left: number | null): string {
   return typeof left === "number" && left >= 0 ? tc("Uses 1 correction. :count left.|Uses 1 correction. :count left.", left) : t("Uses 1 correction.");
 }
 
-function QuickQuestions({ questions, actions, spoken, recording, waiting, left, voice }: {
+function QuickQuestions({ questions, actions, spoken, recording, left, voice }: {
   questions: { key: string; question: string }[];
   actions: UnderstoodActions;
-  spoken: Record<string, string>;
+  spoken: Spoken;
   /** A question answered by voice now: its recording bar stands in place of its field. */
   recording: { key: string; bar: ReactNode } | null;
-  /** The questions whose spoken answers are being read. */
-  waiting: string[];
   left: number | null;
   /** A spoken answer is taken (the server reads its words without keeping a voice note). */
   voice: boolean;
 }) {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  // A spoken answer's words come into its field.
+  // A spoken answer's words come into its field, after anything typed there: nothing the person wrote is lost.
   useEffect(() => {
-    setAnswers((a) => ({ ...a, ...Object.fromEntries(Object.entries(spoken).filter(([k]) => !a[k])) }));
-  }, [spoken]);
+    if (!spoken) return;
+    setAnswers((a) => {
+      const typed = (a[spoken.key] ?? "").trimEnd();
+      return { ...a, [spoken.key]: typed ? `${typed} ${spoken.text.trim()}` : spoken.text.trim() };
+    });
+  }, [spoken?.n]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each spoken answer
   const given = questions.filter((q) => (answers[q.key] ?? "").trim());
   const send = async () => {
     setBusy(true);
@@ -90,9 +96,9 @@ function QuickQuestions({ questions, actions, spoken, recording, waiting, left, 
               <span className="el-understood__quick-input">
                 <input id={`quick-${q.key}`} className="el-input el-understood__quick-field" dir="auto" value={answers[q.key] ?? ""}
                   onChange={(e) => setAnswers((a) => ({ ...a, [q.key]: e.target.value }))} />
-                {(voice || waiting.includes(q.key)) && (
+                {voice && (
                   <Button variant="quiet" icon={Icons.MicIcon} aria-label={t("Answer by speaking: :question", { question: q.question })}
-                    loading={waiting.includes(q.key)} loadingLabel={t("Reading your answer…")} disabled={!!recording} onClick={() => void actions.speak(q.key)} />
+                    disabled={!!recording} onClick={() => void actions.speak(q.key)} />
                 )}
               </span>
             )}
@@ -221,13 +227,13 @@ function TellMe({ actions, correctionsLeft, used: refused, interview, held }: { 
   );
 }
 
-export function Understood({ prep, kind, actions, error, spoken, startLabel, ready, correctionsUsed = false, quickRecording = null, waiting = [], quickVoice = false }: {
+export function Understood({ prep, kind, actions, error, spoken, startLabel, ready, correctionsUsed = false, quickRecording = null, quickVoice = false }: {
   prep: AssistPrepV2;
   kind: CallKind;
   actions: UnderstoodActions;
   error: string | null;
-  /** Spoken answers to the quick questions, by their key. */
-  spoken: Record<string, string>;
+  /** The last spoken answer to a quick question. */
+  spoken: Spoken;
   /** The start button's words ("Start the call", or "Ready for your call" once armed). */
   startLabel: string;
   /** Armed: the start button is done. */
@@ -236,8 +242,6 @@ export function Understood({ prep, kind, actions, error, spoken, startLabel, rea
   correctionsUsed?: boolean;
   /** A quick question answered by voice now, and its recording bar. */
   quickRecording?: { key: string; bar: ReactNode } | null;
-  /** The quick questions whose spoken answers are being read. */
-  waiting?: string[];
   /** The quick questions take a spoken answer ([`quickVoiceOn`]). */
   quickVoice?: boolean;
 }) {
@@ -324,7 +328,7 @@ export function Understood({ prep, kind, actions, error, spoken, startLabel, rea
         <TellMe actions={actions} correctionsLeft={build?.corrections_left ?? null} used={correctionsUsed} interview={interview} held={held} />
       </Card>
 
-      {quick.length > 0 && <Card className="el-understood__card"><QuickQuestions questions={quick} actions={actions} spoken={spoken} recording={quickRecording} waiting={waiting} left={build?.corrections_left ?? null} voice={quickVoice} /></Card>}
+      {quick.length > 0 && <Card className="el-understood__card"><QuickQuestions questions={quick} actions={actions} spoken={spoken} recording={quickRecording} left={build?.corrections_left ?? null} voice={quickVoice} /></Card>}
 
       {!interview && result.opening?.trim() && <Card className="el-understood__card"><Opening text={result.opening.trim()} actions={actions} left={build?.corrections_left ?? null} /></Card>}
       {interview && result.intro?.trim() && (

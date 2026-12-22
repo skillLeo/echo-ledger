@@ -6,7 +6,7 @@ import type { PrepItem, PrepLimits } from "../../lib/ipc";
 import { makeEntitlements } from "../../test/fixtures";
 import {
   boxesOf, bubbleLines, clock, comingUp, comingUpMeta, filesFull, firstTier, hasContent, KIND_KEY, kindOf, lastKind, limitsLine, limitsOf, localInput,
-  meetingTypeOf, pastedPictureName, planTiers, quickVoiceOn, progressLine, refusalWords, remember, sizesOf, tierOfMode, voiceFull, voiceNotesUsed,
+  meetingTypeOf, pastedPictureName, planTiers, quickVoiceOn, progressLine, spokenRefusal, refusalWords, remember, sizesOf, tierOfMode, voiceFull, voiceNotesUsed,
 } from "./prep";
 
 const item = (over: Partial<PrepItem> = {}): PrepItem => ({
@@ -62,6 +62,13 @@ describe("limits, from the server only", () => {
     expect(quickVoiceOn({ voice_words: true }), "the server reads a spoken answer without a voice note").toBe(true);
     expect(quickVoiceOn({ voice_notes: 3 })).toBe(false);
     expect(quickVoiceOn(null)).toBe(false);
+    // A quick answer's refusals: the microphone goes quietly when the server can't hear now; unreadable audio is an answer unheard.
+    expect(spokenRefusal({ code: "voice_not_set_up", status: 503 })).toBe("off");
+    expect(spokenRefusal({ code: "voice_unreadable" })).toBe("unheard");
+    expect(spokenRefusal({ code: "voice_type_not_supported" })).toBe("unheard");
+    for (const other of [{ code: "limit_reached", limit: "voice_notes_month" }, { code: "budget_exceeded" }, { code: "voice_too_long" }, "offline", null]) {
+      expect(spokenRefusal(other), JSON.stringify(other)).toBeNull();
+    }
     expect(voiceNotesUsed({ items: one }, 2), "the ones removed here still count").toBe(3);
     expect(voiceNotesUsed({ items: one, voice_notes_added: 4 }, 2), "the server's count has them already").toBe(4);
     expect(voiceFull(voiceNotesUsed({ items: [], voice_notes_added: 3 }), { voice_notes: 3 })).toBe("This prep takes 3 voice notes.");
