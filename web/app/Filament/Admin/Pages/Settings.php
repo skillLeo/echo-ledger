@@ -18,6 +18,7 @@ use App\Models\User;
 use App\Rules\CertificatePin;
 use App\Rules\ProviderEndpoint;
 use App\Services\Accounts\WebProof;
+use App\Services\ActivityFeed;
 use App\Services\Assist\AssistTransport;
 use App\Services\Assist\RelayHealth;
 use App\Services\Assist\RelayToken;
@@ -624,8 +625,8 @@ class Settings extends Page
                                 ->regex('/^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/')->validationMessages(['regex' => 'Enter a host name such as smtp.example.com.'])
                                 ->disabled(fn (): bool => ! self::mayChangeMailServer())
                                 ->helperText(fn (): string => self::mayChangeMailServer()
-                                    ? 'Changing the server or its password asks you to confirm it\'s you, and every super admin gets an email about it.'
-                                    : 'Only staff who may change provider keys can change the server and its password.'),
+                                    ? 'Changing the server, its password or the From address asks you to confirm it\'s you, and every super admin hears of it.'
+                                    : 'Only staff who may change provider keys can change the server, its password and the From address.'),
                             TextInput::make('mail_port')->label('Port')->integer()->minValue(1)->maxValue(65535)->required()
                                 ->disabled(fn (): bool => ! self::mayChangeMailServer()),
                             Select::make('mail_encryption')->label('Encryption')->options(MailSettings::ENCRYPTIONS)->selectablePlaceholder(false)->required()
@@ -640,6 +641,7 @@ class Settings extends Page
                                 ->disabled(fn (): bool => ! self::mayChangeMailServer())
                                 ->visible(fn (): bool => app(CredentialVault::class)->has(...MailSettings::VAULT)),
                             TextInput::make('mail_from_address')->label('From address')->email()->maxLength(255)->placeholder('echoledger@example.com')
+                                ->disabled(fn (): bool => ! self::mayChangeMailServer())
                                 ->helperText('Use an address of a domain whose DNS records allow this server (SPF, DKIM, DMARC).'),
                             TextInput::make('mail_from_name')->label('From name')->maxLength(100)->placeholder(Brand::name()),
                             // Since v1.8 P6.4: the apps' and the console's Contact support.
@@ -659,7 +661,7 @@ class Settings extends Page
                                 Action::make('confirmMailServer')->label('Confirm it\'s you')->icon(Heroicon::OutlinedShieldCheck)->color('gray')
                                     ->visible(fn (): bool => self::mayChangeMailServer() && ! ConfirmItsYou::done())
                                     ->modalHeading('Confirm it\'s you')
-                                    ->modalDescription(fn (): string => 'Needed to change the mail server or its password, for 10 minutes. '.ConfirmItsYou::line())
+                                    ->modalDescription(fn (): string => 'Needed to change the mail server, its password or the From address, for 10 minutes. '.ConfirmItsYou::line())
                                     ->modalSubmitActionLabel('Confirm')
                                     ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
                                     ->schema(fn (): array => [ConfirmItsYou::field()])
@@ -743,7 +745,7 @@ class Settings extends Page
             'mail.port' => $may ? $state['mail_port'] ?? null : $saved['mail.port'] ?? null,
             'mail.encryption' => $may ? $state['mail_encryption'] ?? null : $saved['mail.encryption'] ?? null,
             'mail.username' => $may ? $state['mail_username'] ?? null : $saved['mail.username'] ?? null,
-            'mail.from_address' => $state['mail_from_address'] ?? null,
+            'mail.from_address' => $may ? $state['mail_from_address'] ?? null : $saved['mail.from_address'] ?? null,
             'mail.from_name' => $state['mail_from_name'] ?? null,
         ];
         $host = trim((string) $values['mail.host']);
@@ -915,7 +917,7 @@ class Settings extends Page
     private const PLAIN_SMTP_REFUSED = 'Without encryption only for a server on this machine or a private network: localhost, a private IP address such as 10.0.0.5, or a name without dots.';
 
     /** What a save that changes the mail server answers without a recent "Confirm it's you". */
-    private const MAIL_PROOF_NEEDED = 'Press "Confirm it\'s you" under the email settings, then save again: changing the mail server or its password needs it.';
+    private const MAIL_PROOF_NEEDED = 'Press "Confirm it\'s you" under the email settings, then save again: changing the mail server, its password or the From address needs it.';
 
     /**
      * Whether the signed-in staff member may change the mail server and its password (SW-23): the stored password goes
@@ -959,10 +961,12 @@ class Settings extends Page
             'mail.port' => (int) ($state['mail_port'] ?? 587) ?: 587,
             'mail.encryption' => isset(MailSettings::ENCRYPTIONS[$state['mail_encryption'] ?? '']) ? $state['mail_encryption'] : 'tls',
             'mail.username' => filled($state['mail_username'] ?? null) ? trim((string) $state['mail_username']) : null,
+            'mail.from_address' => filled($state['mail_from_address'] ?? null) ? trim((string) $state['mail_from_address']) : null,
         ];
         $password = filled($state['mail_password'] ?? null) ? (string) $state['mail_password'] : null;
         $forget = $password === null && (bool) ($state['mail_password_forget'] ?? false) && app(CredentialVault::class)->has(...MailSettings::VAULT);
-        $changed = MailSettings::server($values) !== MailSettings::server($before) || $password !== null || $forget;
+        $changed = MailSettings::server($values) !== MailSettings::server($before) || $password !== null || $forget
+            || $values['mail.from_address'] !== ($before['mail.from_address'] ?? null);
         if ($changed && ! self::encryptionAllowed($values)) {
             throw ValidationException::withMessages(['data.mail_encryption' => self::PLAIN_SMTP_REFUSED]);
         }
@@ -974,20 +978,15 @@ class Settings extends Page
     }
 
     /**
-     * Saves [$change] (mailServerChange()): on a change first an email to every super admin through the server it was
-     * [$before] (the mailer reads the saved server when it is made, so before anything of the new one is saved), then
-     * the server's values and its password in the credential vault (its change is in the audit log there).
+     * Saves [$change] (mailServerChange()): the server's values and its password in the credential vault (its change is
+     * in the audit log there). The super admins were told before anything was saved (persist()).
      *
      * @param  array{values: array<string, mixed>, password: ?string, forget: bool, changed: bool}|null  $change
-     * @param  array<string, mixed>  $before
      */
-    private function saveMailServer(SettingsRepository $settings, ?array $change, array $before): void
+    private function saveMailServer(SettingsRepository $settings, ?array $change): void
     {
         if ($change === null) {
             return;
-        }
-        if ($change['changed']) {
-            $this->tellSuperAdmins($before, $change);
         }
         $settings->setMany($change['values']);
         $vault = app(CredentialVault::class);
@@ -1000,8 +999,9 @@ class Settings extends Page
     }
 
     /**
-     * The email to every super admin about a mail server change, sent at once through the server it was before (a
-     * server that cannot send does not stop the save), and the change in the audit log.
+     * The email to every super admin about a mail server change, sent at once through the server and sender it was
+     * before, as nothing new is saved yet (a server that cannot send does not stop the save); the same in their bell,
+     * which needs no mail server; and the change in the audit log.
      *
      * @param  array<string, mixed>  $before
      * @param  array{values: array<string, mixed>, password: ?string, forget: bool, changed: bool}  $change
@@ -1020,12 +1020,15 @@ class Settings extends Page
         $line = match (true) {
             MailSettings::server($before) !== MailSettings::server($change['values']) => "{$by} changed the mail server on {$at}. It was {$from}; it is now {$to}.",
             $change['forget'] => "{$by} removed the stored password of the mail server {$to} on {$at}.",
-            default => "{$by} changed the password of the mail server {$to} on {$at}.",
+            $change['password'] !== null => "{$by} changed the password of the mail server {$to} on {$at}.",
+            default => sprintf('%s changed the sender of every email on %s. It was %s; it is now %s.', $by, $at,
+                $before['mail.from_address'] ?? 'the server\'s own (its .env file)', $change['values']['mail.from_address'] ?? 'the server\'s own (its .env file)'),
         };
         app(AuditLog::class)->record('mail_server_changed', (int) auth()->id(), null, Str::limit("Mail server: {$from} → {$to}", 250, '…'), ['from' => $from, 'to' => $to]);
         $mail = new MailServerChangedMail($line, self::getUrl(panel: 'admin'));
         app(MailSettings::class)->apply(); // the server it was, still saved
         foreach (User::query()->where('is_super_admin', true)->get() as $admin) {
+            app(ActivityFeed::class)->post($admin, ActivityFeed::SERVER_PROBLEM, 'The mail server was changed', $line, null, 'heroicon-o-shield-exclamation', url: $mail->url);
             try {
                 Mail::to($admin->email)->sendNow(clone $mail);
             } catch (Throwable $e) {
@@ -1045,8 +1048,12 @@ class Settings extends Page
     {
         $state = $this->form->getState();
         $before = $settings->all();
-        // Checked before anything is saved: a change of the mail server may be refused.
+        // Checked before anything is saved: a change of the mail server may be refused. Told before anything is saved
+        // too, so the email goes with the server and sender as they were.
         $mail = $this->mailServerChange($state, $before);
+        if ($mail !== null && $mail['changed']) {
+            $this->tellSuperAdmins($before, $mail);
+        }
         // Since 2026-11-18 the Universal-Streaming models are no longer offered (gone from AssemblyAI's docs): a server
         // that still stores one has been reading it as Universal-3.6 Pro; this save writes that down, and says so.
         $oldModel = $before['assemblyai.streaming_model'] ?? null;
@@ -1090,7 +1097,6 @@ class Settings extends Page
             'display.timezone' => in_array($state['display_timezone'] ?? null, timezone_identifiers_list(), true) ? $state['display_timezone'] : 'UTC',
             'abuse.hours_per_day' => max(1, min(168, (int) ($state['abuse_hours_per_day'] ?? UnusualUsage::DEFAULT_HOURS))),
             'console.members' => (bool) ($state['console_members'] ?? true),
-            'mail.from_address' => filled($state['mail_from_address'] ?? null) ? trim((string) $state['mail_from_address']) : null,
             'mail.from_name' => filled($state['mail_from_name'] ?? null) ? trim((string) $state['mail_from_name']) : null,
             'support.email' => filled($state['support_email'] ?? null) ? mb_strtolower(trim((string) $state['support_email'])) : null,
             'assemblyai.region' => $state['assemblyai_region'],
@@ -1137,7 +1143,7 @@ class Settings extends Page
                 ? (string) parse_url((string) RelayToken::url((string) $state['relay_url']), PHP_URL_HOST)
                 : null,
         ]);
-        $this->saveMailServer($settings, $mail, $before);
+        $this->saveMailServer($settings, $mail);
         $this->data['mail_password'] = null;
         $this->data['mail_password_forget'] = false;
         app(MailSettings::class)->apply();

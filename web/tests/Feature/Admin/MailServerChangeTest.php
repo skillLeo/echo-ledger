@@ -69,7 +69,7 @@ function mailSaved(): array
  * Every email the server tries to send from now on, kept and never sent: to whom, its subject, and the server the
  * default mailer and the test mailer were set to at that moment.
  *
- * @return ArrayObject<int, array{to: string, subject: ?string, host: mixed, test_host: mixed, password: mixed}>
+ * @return ArrayObject<int, array{to: string, from: string, subject: ?string, host: mixed, test_host: mixed, password: mixed}>
  */
 function mailOutbox(): ArrayObject
 {
@@ -77,6 +77,7 @@ function mailOutbox(): ArrayObject
     Event::listen(MessageSending::class, function (MessageSending $event) use ($outbox): bool {
         $outbox[] = [
             'to' => $event->message->getTo()[0]->getAddress(),
+            'from' => $event->message->getFrom()[0]->getAddress(),
             'subject' => $event->message->getSubject(),
             'host' => config('mail.default') === 'smtp' ? config('mail.mailers.smtp.host') : config('mail.default'),
             'test_host' => config('mail.mailers.'.MailSettings::TEST_MAILER.'.host'),
@@ -96,10 +97,11 @@ describe('staff who may change settings but not provider keys', function () {
         $outbox = mailOutbox();
 
         mailPage()->set('data.mail_host', 'evil.test')->set('data.mail_encryption', 'none')->set('data.mail_password', 'theirs')
-            ->set('data.mail_from_name', 'Support desk')
+            ->set('data.mail_from_address', 'codes@evil.test')->set('data.mail_from_name', 'Support desk')
             ->call('save')->assertHasNoFormErrors();
 
         expect(mailSaved())->toBe([MAIL_SAVED_SERVER, MAIL_CHANGE_SECRET])
+            ->and((new SettingsRepository)->all()['mail.from_address'] ?? null)->toBeNull()
             ->and((new SettingsRepository)->all()['mail.from_name'])->toBe('Support desk')
             ->and($outbox)->toHaveCount(0);
     });
@@ -189,5 +191,28 @@ describe('a change of the server or its password', function () {
         'the loopback' => ['127.0.0.1', true],
         'a name without dots' => ['mailpit', true],
         'an internal name' => ['smtp.corp.internal', true],
+        'an address written as one number' => ['134744072', false],
+        'an address written in hex' => ['0x08080808', false],
     ]);
+
+    it('covers the From address too: a new sender needs the proof, and the email goes from the one it was', function () {
+        app(SettingsRepository::class)->set('mail.from_address', 'codes@saved.test');
+        mailStaff($this, ['settings.manage', 'credentials.manage']);
+        $outbox = mailOutbox();
+
+        mailPage()->fillForm(['mail_from_address' => 'codes@new.test'])->call('save')->assertHasErrors(['data.mail_host']);
+        expect((new SettingsRepository)->all()['mail.from_address'])->toBe('codes@saved.test')->and($outbox)->toHaveCount(0);
+
+        WebProof::remember();
+        mailPage()->fillForm(['mail_from_address' => 'codes@new.test'])->call('save')->assertHasNoFormErrors();
+
+        expect((new SettingsRepository)->all()['mail.from_address'])->toBe('codes@new.test')
+            ->and($outbox->getArrayCopy())->toHaveCount(2)
+            ->and(collect($outbox)->pluck('from')->unique()->all())->toBe(['codes@saved.test'])
+            ->and(collect($outbox)->pluck('host')->unique()->all())->toBe(['smtp.saved.test']);
+        // In the bell too, which needs no mail server.
+        foreach ($this->admins as $admin) {
+            expect($admin->notifications()->sole()->data['title'])->toBe('The mail server was changed');
+        }
+    });
 });

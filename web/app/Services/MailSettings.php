@@ -85,11 +85,15 @@ final class MailSettings
     /**
      * Whether [$host] is on this machine or a private network, the only place an SMTP server without encryption (plain
      * AUTH, the password in clear) is allowed: localhost, a private or loopback IPv4 address, a name with no dot (the
-     * local network's own), or a name under .local, .internal, .lan or .home.arpa.
+     * local network's own), or a name under .local, .internal, .lan or .home.arpa. A number with no dot (134744072,
+     * 0x08080808) is an address to the resolver, not a name, so it is never private here.
      */
     public static function isPrivateHost(string $host): bool
     {
         $host = strtolower(trim($host));
+        if (preg_match('/^(0x[0-9a-f]*|[0-9]+)$/', $host) === 1) {
+            return false;
+        }
         if ($host === '' || $host === 'localhost' || str_ends_with($host, '.localhost') || ! str_contains($host, '.')) {
             return $host !== '';
         }
