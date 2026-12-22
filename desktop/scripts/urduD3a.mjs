@@ -48,7 +48,8 @@ const group = (index, row) => async (page) => {
 const SCENES = {
   home: { go: async () => undefined },
   recording: { go: group(0, '[data-setting="calls.skip_short"]'), title: "ریکارڈنگ" },
-  privacy: { go: group(3, '[data-setting="storage.used"]'), title: "پرائیویسی اور ڈیٹا" },
+  // Privacy & data holds privacy and the app lock (what is kept moved to Storage): its top, from the page's heading.
+  privacy: { go: group(3), title: "پرائیویسی اور ڈیٹا" },
   plan: { go: group(7, '[data-testid="plan-usage"]'), title: "اکاؤنٹ اور پلان" },
 };
 
