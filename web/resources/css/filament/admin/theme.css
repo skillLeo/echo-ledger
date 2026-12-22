@@ -1042,10 +1042,9 @@ thead .fi-ta-selection-cell {
     color: var(--danger);
 }
 
-/* Failed uploads are a problem to look at, not news: the chip in the warning tone (its ground from settings.css, as
-   a meter near its limit) rather than the accent. */
+/* Failed uploads (and a plan's limit) are a problem to look at, not news: the chip in the warning tone (its ground
+   from settings.css, as a meter near its limit) rather than the accent, beside "1 call waiting" on the same line. */
 .el-waiting-chip.el-failed-chip {
-    margin-top: var(--space-2);
     background-color: var(--warning-soft);
     color: var(--warning);
 }
@@ -4240,14 +4239,17 @@ body.el-resizing {
     max-width: 640px;
 }
 
-/* The lines that need you ("1 call waiting · Review", "Failed uploads (1) · See why") side by side, not stacked. */
-.fi-sc:has(> .fi-wi-widget > .el-waiting-chip) {
+/* The lines that need you ("1 call waiting · Review", "Failed uploads (1) · See why") side by side, not stacked;
+   Filament 5 puts each widget in a .fi-sc-liberated (display: contents) of its own. */
+.fi-sc:has(> .fi-wi-widget > .el-waiting-chip),
+.fi-sc:has(> .fi-sc-liberated > .fi-wi-widget > .el-waiting-chip) {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
 }
 
-.fi-sc:has(> .fi-wi-widget > .el-waiting-chip) > .fi-wi-widget {
+.fi-sc:has(> .fi-wi-widget > .el-waiting-chip) > .fi-wi-widget,
+.fi-sc:has(> .fi-sc-liberated > .fi-wi-widget > .el-waiting-chip) > .fi-sc-liberated > .fi-wi-widget {
     flex: none;
     width: auto;
 }
@@ -4699,7 +4701,7 @@ html[data-density='compact'] .el-library .fi-ta-cell {
 
 /* In Urdu (a visitor reading the page in Urdu, filament.visitor.urdu-face) Nastaliq's letters rise well above the line:
    room under the logo, the title and its line in the Urdu sizes of tokens/ (title 24/44, caption 14/28), and a taller
-   Continue so its words sit inside the button. */
+   Continue so its words sit inside the button, the other ways (Passkey, Google) as tall beside it. */
 html[lang='ur'] .fi-simple-main .fi-logo {
     margin-bottom: var(--space-6);
 }
@@ -4712,7 +4714,8 @@ html[lang='ur'] .fi-simple-main .fi-simple-header-subheading {
     line-height: 28px;
 }
 
-html[lang='ur'] .fi-simple-main .fi-btn {
+html[lang='ur'] .fi-simple-main .fi-btn,
+html[lang='ur'] .el-auth-btn {
     min-height: 48px;
 }
 
