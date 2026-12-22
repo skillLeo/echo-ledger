@@ -789,7 +789,7 @@ private fun StatusStep(vm: MainViewModel, plan: PlanState, request: UpgradeReque
     val is24 = android.text.format.DateFormat.is24HourFormat(context)
     var confirmCancel by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val copy = RequestCopy.card(request, planName, is24)
+    val copy = RequestCopy.card(request, planName, is24, plan.approvedNameOf(request, planName))
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = Space.s2, bottom = Space.s5)) {
         SettingsSection(null) {
             Column(Modifier.padding(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s2)) {

@@ -84,7 +84,7 @@ class RetentionSettingTest : ScreenTest() {
         options = listOf(7, 14, 30, 60, 90).map {
             val ok = max == null || it <= max
             RetentionOptionDto(it, available = ok, lowestPlan = if (ok) null else lockedPlan)
-        } + RetentionOptionDto(0, available = neverAllowed, lowestPlan = if (neverAllowed) null else "ultra"),
+        } + RetentionOptionDto(0, available = neverAllowed, lowestPlan = if (neverAllowed) null else "business"),
         custom = RetentionRangeDto(1, max ?: 3650),
         trashDays = 7,
         trashHours = 168
@@ -257,9 +257,9 @@ class RetentionSettingTest : ScreenTest() {
     fun neverDeleteIsLockedWhenThePlanDoesNotAllowIt() {
         page(retention(days = null, effective = 30))
         openChoices()
-        assertTrue(exists(words(R.string.v2_sto_available_on, "Ultra")))
+        assertTrue(exists(words(R.string.v2_sto_available_on, "Business")))
         clickLast(words(R.string.v2_sto_never))
-        assertEquals(listOf("ultra"), locked.map { it.planKey })
+        assertEquals(listOf("business"), locked.map { it.planKey })
         assertTrue(puts().isEmpty())
     }
 

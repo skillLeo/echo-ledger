@@ -98,7 +98,9 @@ fun initialsOf(name: String?): String = com.echoledger.mobile.core.PersonInitial
 fun profileOf(account: AccountDto?, storage: StorageDto?, plan: com.echoledger.mobile.core.PlanState): Profile = Profile(
     name = account?.name,
     email = account?.email,
-    plan = plan.badge ?: plan.name,
+    // The server's name ("Business"), never its badge's capitals ("BUSINESS").
+    plan = plan.name?.takeIf { it.isNotBlank() }
+        ?: plan.badge?.takeIf { it.isNotBlank() }?.let(com.echoledger.mobile.core.PlanState::badgeText),
     usedMinutes = plan.usedMinutes,
     monthlyMinutes = plan.monthlyMinutes,
     storageBytes = storage?.recordingsBytes,

@@ -65,7 +65,7 @@ class V2UpgradeParityTest : ScreenTest() {
             ),
             PlanOfferDto(
                 "business",
-                "Ultra",
+                "Business",
                 features = listOf("views", "live_translate"),
                 limits = mapOf("monthly_minutes" to 900, "seats" to 10),
                 pricePkr = 12499,
@@ -185,17 +185,17 @@ class V2UpgradeParityTest : ScreenTest() {
             if (req.bodyText().contains("\"plan\":\"business\"")) {
                 FakeServer.json(
                     200,
-                    """{"code":"TEAM20","plan":"business","plan_name":"Ultra","percent":20,"final_price":"Rs 9,999 / month","months":3}"""
+                    """{"code":"TEAM20","plan":"business","plan_name":"Business","percent":20,"final_price":"Rs 9,999 / month","months":3}"""
                 )
             } else {
-                FakeServer.json(422, """{"message":"This code is for Ultra.","code":"promo_other_plan","plan":"business"}""")
+                FakeServer.json(422, """{"message":"This code is for Business.","code":"promo_other_plan","plan":"business"}""")
             }
         }
         press("Promo code")
         compose.onAllNodes(hasText("Promo code") and hasSetTextAction()).onFirst().performTextInput("TEAM20")
         press("Apply")
-        await("TEAM20: 20% off Ultra for 3 months")
-        assertTrue(seen("Request Ultra"))
+        await("TEAM20: 20% off Business for 3 months")
+        assertTrue(seen("Request Business"))
     }
 
     @Test
@@ -295,7 +295,7 @@ class V2UpgradeParityTest : ScreenTest() {
     /** Plans without a price or anything to buy, and nothing asked of the server's payments. */
     private fun nothingToBuy() {
         await("Pro")
-        assertTrue(seen("Ultra") && seen("900 transcription minutes a month"))
+        assertTrue(seen("Business") && seen("900 transcription minutes a month"))
         listOf("Rs 2,999", "Rs 12,499", "Request Pro", "Promo code").forEach { assertTrue(it, !seen(it)) }
         assertTrue(server.requestsTo("GET", "/api/upgrade-requests/latest").isEmpty())
     }

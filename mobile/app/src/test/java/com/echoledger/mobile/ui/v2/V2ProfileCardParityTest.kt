@@ -42,7 +42,7 @@ class V2ProfileCardParityTest {
     private val offers = listOf(
         PlanOfferDto("free", "Free", pricePkr = 0),
         PlanOfferDto("pro", "Pro", pricePkr = 2_500),
-        PlanOfferDto("ultra", "Ultra", pricePkr = 6_000)
+        PlanOfferDto("business", "Business", pricePkr = 12_499)
     )
 
     private fun plan(key: String, role: String? = "owner", request: UpgradeRequestDto? = null) =
@@ -52,7 +52,7 @@ class V2ProfileCardParityTest {
     fun upgradeIsFilledOnFreeOutlinedOnAPaidPlanAndAbsentOnTheTopOneOrWhileARequestIsOpen() {
         assertEquals(UpgradeLook.Filled, upgradeLook(plan("free"), signedIn = true, manual = true))
         assertEquals(UpgradeLook.Outlined, upgradeLook(plan("pro"), signedIn = true, manual = true))
-        assertNull(upgradeLook(plan("ultra"), signedIn = true, manual = true))
+        assertNull(upgradeLook(plan("business"), signedIn = true, manual = true))
         assertNull(
             upgradeLook(
                 plan("free", request = UpgradeRequestDto(id = "r1", plan = "pro", status = "pending")),
@@ -73,6 +73,15 @@ class V2ProfileCardParityTest {
         assertNull(upgradeLook(plan("free"), signedIn = false, manual = true))
         // The Google Play build sells nothing here.
         assertNull(upgradeLook(plan("free"), signedIn = true, manual = false))
+    }
+
+    @Test
+    fun theCardNamesThePlanAsTheServerNamesIt() {
+        // The server's badge is in capitals ("BUSINESS"); the card says its name, as the desktop and the web do.
+        val business = PlanState(name = "Business", key = "business", badge = "BUSINESS", offers = offers)
+        assertEquals("Business", com.echoledger.mobile.ui.v2.shell.profileOf(null, null, business).plan)
+        assertEquals("Pro", com.echoledger.mobile.ui.v2.shell.profileOf(null, null, PlanState(badge = "PRO")).plan)
+        assertNull(com.echoledger.mobile.ui.v2.shell.profileOf(null, null, PlanState()).plan)
     }
 
     @Test

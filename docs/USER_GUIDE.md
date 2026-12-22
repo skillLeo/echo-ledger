@@ -254,7 +254,7 @@ otherwise; if your request is declined you can use it again.
 
 **All features (web console, since v1.6.2).** **Account → Plan & usage → All features** (or type "All features" in
 **Find a page**) lists every feature with one line about it: **✓ In your plan**, or the badge of the plan that has it
-(**PRO ✦**, **ULTRA ✦**). Click a badge to see that feature and the plans side by side; the line at the top says how
+(**Pro**, **Business**). Click a badge to see that feature and the plans side by side; the line at the top says how
 many of the 15 your plan has. A feature your plan leaves out is never hidden in the console: its button or tab stays
 where it is with the badge, and a click opens the plans instead (on a project: Ask, Screens, the AI notes switch, Make
 again and Add; on a recording: Roman Urdu, English and Urdu, and Write notes; in a project's Settings: Keep screen
