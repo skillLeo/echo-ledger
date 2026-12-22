@@ -2323,8 +2323,20 @@ pub async fn prep_save(app: &AppHandle, draft: crate::net::models::PrepDraft) ->
     app.state::<crate::AppState>().api()?.assist_prep_save(&draft).await
 }
 
+/// Deletes a prep: once the server has, it waits for no meeting here either, so no call offers it ([`forget_prep`]).
 pub async fn prep_delete(app: &AppHandle, id: &str) -> AppResult<()> {
-    app.state::<crate::AppState>().api()?.assist_prep_delete(checked(id)?).await
+    let state = app.state::<crate::AppState>();
+    state.api()?.assist_prep_delete(checked(id)?).await?;
+    forget_prep(&state.assist, id);
+    super::stop::refresh(app);
+    Ok(())
+}
+
+/// A deleted prep, as Stop Waiting lets one go: out of the armed list, and its arming timer cancelled (a timer whose
+/// arm is on its way checks again before it adds the prep).
+pub fn forget_prep(registry: &super::Registry, prep_id: &str) {
+    arming().lock().unwrap_or_else(|p| p.into_inner()).remove(prep_id);
+    registry.armed().retain(|a| a.prep_id != prep_id);
 }
 
 pub async fn prep_documents_add(app: &AppHandle, id: &str, file_ids: &[String]) -> AppResult<Prep> {
@@ -2384,6 +2396,10 @@ fn arm_later(app: &AppHandle, prep: Prep, at: DateTime<Utc>) {
         // Only a call that starts from now on can be the meeting, never one already running.
         let entry = Armed::from_prep(&prep, at, Utc::now(), until);
         let mut armed = state.assist.armed();
+        // Deleted (or scheduled again) while the server armed it: this timer adds nothing.
+        if arming().lock().unwrap_or_else(|p| p.into_inner()).get(&prep_id) != Some(&generation) {
+            return;
+        }
         armed.retain(|a| a.prep_id != prep_id && a.waits(Utc::now()));
         armed.push(entry);
     });
@@ -3125,6 +3141,31 @@ mod tests {
 
     fn call<'a>(at: &str, source_app: &'a str, caller: Option<&'a str>) -> CallStart<'a> {
         CallStart { mode: crate::audio::RecordingMode::Call, started_at: utc(at), source_app, caller }
+    }
+
+    #[test]
+    fn a_deleted_armed_prep_is_never_offered_and_its_timer_stops() {
+        let registry = crate::assist::Registry::default();
+        registry.armed().push(armed("p-deleted", "Interview on Zoom", "", "2026-12-01T10:00:00Z"));
+        arming().lock().unwrap().insert("p-deleted".into(), 41);
+        arming().lock().unwrap().insert("p-other".into(), 42);
+        let zoom = call("2026-12-01T10:01:00Z", "zoom", None);
+        assert_eq!(decide(&registry.armed(), &zoom, true), Arming::Offer("p-deleted".into()));
+        forget_prep(&registry, "p-deleted");
+        assert_eq!(decide(&registry.armed(), &zoom, true), Arming::Nothing, "no Start for a deleted prep");
+        assert!(registry.armed().is_empty());
+        assert_eq!(arming().lock().unwrap().get("p-deleted"), None, "its timer adds nothing when it fires");
+        assert_eq!(arming().lock().unwrap().get("p-other"), Some(&42), "another prep's timer runs on");
+        // Only after the server's OK; and a timer whose arm was on its way checks again before it adds the prep.
+        let live = include_str!("live.rs");
+        let delete = &live[live.find("pub async fn prep_delete(").unwrap()..];
+        let delete = &delete[..delete.find("\n}\n").unwrap()];
+        assert!(delete.find(".assist_prep_delete(checked(id)?).await?;").unwrap() < delete.find("forget_prep(&state.assist, id);").unwrap());
+        assert!(delete.contains("super::stop::refresh(app);"), "the menus stop saying it waits");
+        let arm = &live[live.find("fn arm_later(app: &AppHandle, prep: Prep, at: DateTime<Utc>) {").unwrap()..];
+        let arm = &arm[..arm.find("\n}\n").unwrap()];
+        let pushed = arm.find("armed.push(entry);").unwrap();
+        assert!(arm[arm.find(".assist_prep_arm(&prep_id).await").unwrap()..pushed].contains(".get(&prep_id) != Some(&generation)"));
     }
 
     #[test]
