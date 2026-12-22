@@ -14,10 +14,13 @@ final readonly class Origin
 
     public const HELP_NOW = 'help_now';
 
-    public const REWRITES = ['regenerate', 'shorter', 'formal', 'detailed', 'humanize', 'translate'];
+    /** Go deeper: the card's answer made fuller on the plan's heavier model (`go_deeper`, or the `deeper` rewrite). */
+    public const DEEPER = 'deeper';
+
+    public const REWRITES = ['regenerate', 'shorter', 'formal', 'detailed', 'deeper', 'simpler', 'humanize', 'translate'];
 
     /**
-     * @param  string  $kind  answer | help_now | regenerate | shorter | formal | detailed | humanize | translate
+     * @param  string  $kind  answer | help_now | regenerate | shorter | formal | detailed | deeper | simpler | humanize | translate
      * @param  string  $question  Them's words (empty for help now before they said anything)
      * @param  string|null  $previous  a rewrite's earlier suggestion text
      * @param  string|null  $language  a translation's language (urdu, roman_urdu, arabic)
@@ -54,5 +57,10 @@ final readonly class Origin
     public function isRewrite(): bool
     {
         return in_array($this->kind, self::REWRITES, true);
+    }
+
+    public function isDeeper(): bool
+    {
+        return $this->kind === self::DEEPER;
     }
 }

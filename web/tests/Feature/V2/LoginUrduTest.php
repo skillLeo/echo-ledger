@@ -58,7 +58,7 @@ function signInGolden(string $name, string $html): void
 }
 
 it('renders the English sign-in page byte for byte as before', function () {
-    expect(config('app.debug'))->toBeFalse('the saved pages need debug off: run the suite with APP_DEBUG unset');
+    expect(config('app.debug'))->toBeFalse('the saved pages need debug off, as phpunit.xml forces it');
     $html = normaliseClassic((string) $this->get('/app/login')->assertOk()->getContent(), (string) session()->token());
     signInGolden('signin-en', $html);
 });

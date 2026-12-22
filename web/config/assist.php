@@ -23,8 +23,8 @@ return [
     // `features`), for a plan with no row. The Go deeper tiers follow `live_modes`: Light always, Standard with balanced,
     // Best with deep. Admin › Plans' own counts and features win over these (AssistPlans::config). The owner's rule
     // (CA-A10): at 90% of the month's budget the deep jobs switch to Light, whatever is left of the counts, live Go
-    // deeper included. Get ready switches here (assist_prep.light_from); the relay gets live Go deeper's switch in
-    // V23-21 and the HTTP answers in V23-07.
+    // deeper included. Get ready switches at assist_prep.light_from; live calls at `light_from` below, which the relay
+    // reads from its token (`budget.light_at_cents`, AssistPlans::lightAtCents) and the HTTP answers read directly.
     'plans' => [
         // Since the owner's decision of 2026-12-16: 15 live minutes a month in Fast (one call or several), $0.25 of model
         // budget, as Admin › Plans has it on the server.
@@ -40,6 +40,10 @@ return [
         'personal' => ['claim' => 'ultra', 'live_modes' => ['fast', 'balanced', 'deep', 'max'], 'seconds' => 40 * 3600, 'cents' => 6000, 'practice' => ['seconds' => 10 * 3600, 'cents' => 1000], 'screen_looks' => 200,
             'deeper_units' => 100, 'prep_builds' => 100, 'grace_seconds' => 600, 'features' => ['screen_help', 'project_folder']],
     ],
+
+    // The share of the month's live budget after which the deep jobs run on Light (CA-A10): the relay token's
+    // `budget.light_at_cents` (AssistPlans::lightAtCents), and HTTP mode's switch. One value for both.
+    'light_from' => 0.9,
 
     // The model budget, in US cents, a super admin's relay token carries: they have no Live Assist or Practice limit
     // (AssistPlans::hasNoLimit), and a finite sum keeps the token's budget a plain number. Their usage is still recorded.
@@ -86,6 +90,68 @@ return [
         'deep' => ['primary' => 'claude-sonnet-5-5', 'fallback' => 'claude-haiku-5-5', 'transcript' => 'full', 'max_output_tokens' => 500],
         'max' => ['primary' => 'claude-opus-5-5', 'fallback' => 'claude-sonnet-5-5', 'transcript' => 'full', 'max_output_tokens' => 600],
     ],
+
+    // Routes, not modes (V23-06/V23-07; relay.toml [routes]): which model each kind of request runs on, per Go deeper
+    // tier (`light`, `standard`, `best`), with its effort and thinking pinned. The plan's tiers come from its modes
+    // (AssistRoutes::tiers): `balanced` gives Standard, `deep` Best. The relay gets `answer` and `deeper` from the
+    // providers endpoint (AssistRoutes::forRelay), which replaces its own: the kill switch without an app update.
+    //
+    // - answer: every answer, help now and the rewrites, on one fast model whatever the tier (the open point "live
+    //   answers always Light" is a change here). Its effort and thinking are the model's own pinned `options` (Haiku:
+    //   effort low, thinking disabled), never per-route ones: they would also go to the Groq fallback. Streamed; a
+    //   refusal after words ends that answer and the fallback replaces it.
+    // - rewrite: the card's rewrites, on the answer route.
+    // - deeper: Go deeper, streamed (`hold_until_complete` false), with the provider's server-side fallback for refusals
+    //   (`fallbacks` "default" and the `beta` header), adaptive thinking at effort medium and its prefix cached an hour.
+    //   `thinking_tokens` is room for the thinking on top of the visible cap. Light runs the answer model and its
+    //   fallback with the Go deeper task.
+    // - screen and screen_deeper: screen help's plain looks (Sonnet on Standard and Best, Haiku on Light; the lead's
+    //   decision of 19 Dec, plan CA-C2) and its Go deeper (Opus only on Best), each with Haiku as its fallback and
+    //   streamed sentence by sentence even from a held model (relay.toml [screen_help] `stream_held_models`, which
+    //   replaces a refusal at the end with a calm line). The relay reads relay.toml's lists, which match these; the
+    //   catalog never changes them, and the token's models allow them.
+    'routes' => [
+        'answer' => [
+            'models' => ['light' => 'claude-haiku-5-5', 'standard' => 'claude-haiku-5-5', 'best' => 'claude-haiku-5-5'],
+            'fallback' => 'openai/gpt-oss-120b',
+            'options' => [],
+            'max_output_tokens' => 300,
+        ],
+        'rewrite' => [
+            'models' => ['light' => 'claude-haiku-5-5', 'standard' => 'claude-haiku-5-5', 'best' => 'claude-haiku-5-5'],
+            'fallback' => 'openai/gpt-oss-120b',
+            'options' => [],
+            'max_output_tokens' => 300,
+        ],
+        'deeper' => [
+            'models' => ['light' => 'claude-haiku-5-5', 'standard' => 'claude-sonnet-5-5', 'best' => 'claude-opus-5-5'],
+            'hold_until_complete' => false,
+            'options' => ['effort' => 'medium', 'thinking' => 'adaptive', 'fallbacks' => 'default', 'cache_ttl' => '1h'],
+            'beta' => 'server-side-fallback-2026-07-01',
+            'max_output_tokens' => 1500,
+            'thinking_tokens' => 2048,
+            'first_token_timeout_ms' => 6000,
+        ],
+        'screen' => [
+            'models' => ['light' => 'claude-haiku-5-5', 'standard' => 'claude-sonnet-5-5', 'best' => 'claude-sonnet-5-5'],
+            'fallback' => 'claude-haiku-5-5',
+        ],
+        'screen_deeper' => [
+            'models' => ['light' => 'claude-haiku-5-5', 'standard' => 'claude-sonnet-5-5', 'best' => 'claude-opus-5-5'],
+            'fallback' => 'claude-haiku-5-5',
+            'hold_until_complete' => false,
+        ],
+    ],
+
+    // The routes' timing (relay.toml [routes]): ask the answer's fallback too when the model has sent nothing after
+    // `hedge_after_ms` (0: never); Go deeper at most every `deeper_gap_ms`; refresh the answer model's cached prefix after
+    // `idle_refresh_secs` of quiet, and Go deeper's (cached an hour) after `deeper_refresh_secs`.
+    'route_timing' => ['hedge_after_ms' => 1200, 'deeper_gap_ms' => 5000, 'idle_refresh_secs' => 270, 'deeper_refresh_secs' => 3000],
+
+    // Go deeper on a heavier model per session, the card's and screen help's together (relay.toml [screen_help]
+    // `deeper_per_session`, by the plan's Live Assist tier); past it, `upgrade_hint` `deeper_used_up`. HTTP mode keeps
+    // the same count.
+    'deeper' => ['per_session' => ['free' => 0, 'pro' => 10, 'ultra' => 20]],
 
     'models' => [
         'claude-haiku-5-5' => [
@@ -169,8 +235,10 @@ return [
     'context' => ['block_tokens' => 1500, 'recent_turns' => 8, 'max_transcript_tokens' => 40000],
 
     // A question is hard when it has at least this many words or contains one of these phrases: in Balanced it also goes
-    // to the upgrade model.
+    // to the upgrade model, when the automatic upgrade is on (relay.toml [upgrade] `automatic`; off: Go deeper is asked
+    // for instead). Its answer comes as `better_ready` for the draft, never in its place.
     'upgrade' => [
+        'automatic' => false,
         'min_words' => 14,
         'phrases' => [
             'why', 'how would', 'how do you', 'explain', 'describe', 'walk me through', 'tell me about a time',

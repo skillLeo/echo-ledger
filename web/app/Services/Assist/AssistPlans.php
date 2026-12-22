@@ -239,7 +239,7 @@ final class AssistPlans
      * US dollars this month's usage of [$userId]'s live sessions, or Practice's, cost. [$withPending] false leaves out
      * the reservations of calls still in flight (HTTP mode's mode choice follows what is spent, so it never moves for a
      * call in flight; the gate that takes a reservation counts them). Practice's include the speech its answers were
-     * heard with (PracticeSpeech, since 2.0.0-aw), from the usage ledger.
+     * heard with (PracticeSpeech, since 2.0.0-ax), from the usage ledger.
      */
     public function spent(int $userId, bool $practice, bool $withPending = true): float
     {
@@ -428,6 +428,22 @@ final class AssistPlans
         }
 
         return max(0, $this->for($workspaceId, $userId)['grace_seconds'] - $this->graceUsed($workspaceId, $userId));
+    }
+
+    /**
+     * The month's Light line for [$userId]'s live calls (CA-A10), in US cents left: once what is left of the live budget
+     * is at or below it (`assist.light_from` of it spent, 90%), the deep jobs run on Light (the relay token's
+     * `budget.light_at_cents`; HTTP mode switches at the same point). Null when there is nothing to switch: Practice,
+     * a plan with no tier above Light (Free), and the super admin.
+     */
+    public function lightAtCents(int $workspaceId, int $userId, bool $practice): ?int
+    {
+        if ($practice || $this->hasNoLimit($userId) || $this->tiers($workspaceId, $userId) === ['light']) {
+            return null;
+        }
+        $share = min(1.0, max(0.0, (float) config('assist.light_from', 0.9)));
+
+        return (int) round($this->allowance($workspaceId, false, $userId)['cents'] * (1 - $share));
     }
 
     /**

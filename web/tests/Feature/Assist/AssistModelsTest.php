@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Services\Assist\AssistRoutes;
 use App\Services\Assist\Http\Ai\AnthropicModels;
 use App\Services\Assist\Http\Ai\Deadline;
 use App\Services\Assist\Http\Ai\DeadlineStream;
@@ -102,14 +103,16 @@ function assistAnthropicError(int $status, string $type, array $headers = []): R
 
 beforeEach(fn () => app(CredentialVault::class)->put('anthropic', 'api_key', ASSIST_ANTHROPIC_KEY));
 
-it('streams Anthropic\'s answer through the SDK: the words in order, then the counts', function () {
+it('streams Anthropic\'s answer through the SDK: the input side at once, the words in order, then the counts', function () {
     $transport = assistTransport([assistSse(assistAnthropicStream(assistAnthropicAnswer(['Yes, ', 'one month.'])))]);
 
     $events = assistDrain((new AnthropicModels(app(CredentialVault::class), $transport))->stream(assistModelRequest('claude-haiku-5-5')));
 
-    expect(array_map(fn (ModelEvent $e): ?string => $e->text, $events))->toBe(['Yes, ', 'one month.', null])
+    expect(array_map(fn (ModelEvent $e): ?string => $e->text, $events))->toBe([null, 'Yes, ', 'one month.', null])
+        // What a cancel is charged: the input side the provider counted when the stream opened (a cache read here).
+        ->and($events[0]->opened)->toBe(['input' => 300, 'cached' => 4000, 'written' => 0, 'output' => 0])
         // The first event's counts, with the final output count from message_delta.
-        ->and($events[2]->usage)->toBe(['input' => 300, 'cached' => 4000, 'written' => 0, 'output' => 31]);
+        ->and($events[3]->usage)->toBe(['input' => 300, 'cached' => 4000, 'written' => 0, 'output' => 31])->and($events[3]->attempts)->toBeNull();
 });
 
 it('sends the prompt as system blocks and one user message with cache breakpoints, the model\'s options, and no sampling parameters', function () {
@@ -128,28 +131,91 @@ it('sends the prompt as system blocks and one user message with cache breakpoint
         ->and($body)->not->toHaveKeys(['temperature', 'top_p', 'top_k']);
     $system = $body['system'];
     expect($system[0]['cache_control'])->toBe(['type' => 'ephemeral'])->and($system[0]['text'])->toContain('<live_assist_rules version="2.0">')
-        ->and($body['messages'])->toHaveCount(1)->and($body['messages'][0]['role'])->toBe('user');
+        // The Now block (settings and task) after the user turn, as a mid-conversation system message, once.
+        ->and($body['messages'])->toHaveCount(2)->and($body['messages'][0]['role'])->toBe('user')->and($body['messages'][1]['role'])->toBe('system')
+        ->and(ltrim($body['messages'][1]['content'][0]['text']))->toStartWith('<now>')->toEndWith("</now>\n")
+        ->and(json_encode($body['messages'][0]))->not->toContain('<now')
+        ->and($body)->not->toHaveKeys(['fallbacks'])->and($sent->getHeaderLine('anthropic-beta'))->toBe('');
     $blocks = array_merge($system, $body['messages'][0]['content']);
-    expect(count(array_filter($blocks, fn (array $b): bool => isset($b['cache_control']))))->toBeBetween(1, 3)
-        ->and(end($blocks)['text'])->toEndWith("</now>\n");
+    expect(count(array_filter($blocks, fn (array $b): bool => isset($b['cache_control']))))->toBeBetween(1, 3);
     // Sonnet turns thinking off with between_tools; Opus has no thinking option at all.
     expect(AnthropicModels::params(assistModelRequest('claude-sonnet-5-5'))['thinking'])->toBe(['type' => 'between_tools'])
         ->and(AnthropicModels::params(assistModelRequest('claude-opus-5-5')))->not->toHaveKey('thinking');
 });
 
-it('fails the attempt at a refusal, found one event before the end', function () {
+it('fails the attempt at a refusal, found one event before the end, with its counts first', function () {
     $transport = assistTransport([assistSse(assistAnthropicStream(assistAnthropicAnswer(['I will ', 'tell you '], 'refusal')))]);
     $stream = (new AnthropicModels(app(CredentialVault::class), $transport))->stream(assistModelRequest('claude-sonnet-5-5'));
 
     $seen = [];
+    $last = null;
     try {
         foreach ($stream as $event) {
-            $seen[] = $event->text;
+            $last = $event;
+            if ($event->isText()) {
+                $seen[] = $event->text;
+            }
         }
         $this->fail('a refusal must fail the attempt');
     } catch (ModelFailure $e) {
         expect($e->reason)->toBe(ModelFailure::DECLINED)->and($e->code())->toBe('model_declined')->and($e->retryable())->toBeFalse()->and($seen)->toBe(['I will ', 'tell you ']);
+        // The refused attempt is billed: its counts come before the failure.
+        expect($last?->usage)->not->toBeNull();
     }
+});
+
+it('asks for Go deeper with the route\'s settings: adaptive thinking, server-side fallback and its beta, an hour-long cache', function () {
+    $transport = assistTransport([assistSse(assistAnthropicStream(assistAnthropicAnswer(['Fuller.'])))]);
+    $plain = assistModelRequest('claude-opus-5-5');
+    $request = ModelRequest::onLane('claude-opus-5-5', $plain->prompt, 900 + 2048, AssistRoutes::lane('deeper', 'claude-opus-5-5'));
+
+    assistDrain((new AnthropicModels(app(CredentialVault::class), $transport))->stream($request));
+
+    $sent = $transport->sent[0];
+    $body = json_decode((string) $sent->getBody(), true);
+    expect($request->firstTokenSeconds)->toBe(6.0)
+        ->and($body)->toMatchArray(['model' => 'claude-opus-5-5', 'max_tokens' => 2948, 'fallbacks' => 'default', 'thinking' => ['type' => 'adaptive'], 'output_config' => ['effort' => 'medium']])
+        ->and($body)->not->toHaveKey('cache_ttl')
+        ->and($sent->getHeaderLine('anthropic-beta'))->toContain('server-side-fallback-2026-07-01')
+        ->and($body['system'][0]['cache_control'])->toBe(['type' => 'ephemeral', 'ttl' => '1h']);
+});
+
+it('reads a server-side fallback in the stream: thinking is never shown, the handoff is a refusal noted, and every attempt is billed', function () {
+    $events = [
+        ['type' => 'message_start', 'message' => ['id' => 'msg_1', 'type' => 'message', 'role' => 'assistant', 'model' => 'claude-opus-5-5', 'content' => [], 'stop_reason' => null, 'stop_sequence' => null,
+            'usage' => ['input_tokens' => 50, 'cache_creation_input_tokens' => 0, 'cache_read_input_tokens' => 5000, 'output_tokens' => 1]]],
+        ['type' => 'content_block_start', 'index' => 0, 'content_block' => ['type' => 'thinking', 'thinking' => '', 'signature' => '']],
+        ['type' => 'content_block_delta', 'index' => 0, 'delta' => ['type' => 'thinking_delta', 'thinking' => 'the private reasoning']],
+        ['type' => 'content_block_delta', 'index' => 0, 'delta' => ['type' => 'signature_delta', 'signature' => 'sig']],
+        ['type' => 'content_block_stop', 'index' => 0],
+        ['type' => 'content_block_start', 'index' => 1, 'content_block' => ['type' => 'text', 'text' => '']],
+        ['type' => 'content_block_delta', 'index' => 1, 'delta' => ['type' => 'text_delta', 'text' => 'The design ']],
+        ['type' => 'content_block_stop', 'index' => 1],
+        ['type' => 'content_block_start', 'index' => 2, 'content_block' => ['type' => 'fallback', 'from' => ['model' => 'claude-opus-5-5'], 'to' => ['model' => 'claude-sonnet-5-5'], 'trigger' => ['type' => 'refusal', 'category' => 'cyber']]],
+        ['type' => 'content_block_stop', 'index' => 2],
+        ['type' => 'content_block_start', 'index' => 3, 'content_block' => ['type' => 'text', 'text' => '']],
+        ['type' => 'content_block_delta', 'index' => 3, 'delta' => ['type' => 'text_delta', 'text' => 'keeps one queue.']],
+        ['type' => 'content_block_stop', 'index' => 3],
+        ['type' => 'message_delta', 'delta' => ['stop_reason' => 'end_turn', 'stop_sequence' => null], 'usage' => ['output_tokens' => 20, 'iterations' => [
+            ['type' => 'message', 'input_tokens' => 50, 'cache_creation_input_tokens' => 0, 'cache_read_input_tokens' => 5000, 'output_tokens' => 400],
+            ['type' => 'fallback_message', 'model' => 'claude-sonnet-5-5', 'input_tokens' => 60, 'cache_creation_input_tokens' => 0, 'cache_read_input_tokens' => 5000, 'output_tokens' => 20],
+        ]]],
+        ['type' => 'message_stop'],
+    ];
+    $transport = assistTransport([assistSse(assistAnthropicStream($events))]);
+
+    $seen = assistDrain((new AnthropicModels(app(CredentialVault::class), $transport))->stream(assistModelRequest('claude-opus-5-5')));
+
+    expect(implode('', array_map(fn (ModelEvent $e): string => (string) $e->text, $seen)))->toBe('The design keeps one queue.')
+        ->and(json_encode(array_map(fn (ModelEvent $e): array => (array) $e, $seen)))->not->toContain('private reasoning')
+        ->and(array_values(array_filter(array_map(fn (ModelEvent $e): ?string => $e->refusal, $seen))))->toBe(['cyber'])
+        // The handoff names the next attempt's model (a cut-short answer bills it at that price), and the thinking
+        // only says the model is working.
+        ->and(array_values(array_filter(array_map(fn (ModelEvent $e): ?string => $e->handoff, $seen), 'is_string')))->toBe(['claude-sonnet-5-5'])
+        ->and(count(array_filter($seen, fn (ModelEvent $e): bool => $e->working)))->toBe(1);
+    $last = end($seen);
+    expect($last->usage)->toBe(['input' => 110, 'cached' => 10000, 'written' => 0, 'output' => 420])
+        ->and(array_column($last->attempts, 'model'))->toBe([null, 'claude-sonnet-5-5']);
 });
 
 it('maps the provider\'s failures to what the app is told, and never puts the key in one', function (int $status, string $type, string $reason, string $code) {
@@ -177,7 +243,7 @@ it('tries a busy provider again twice, quickly, and uses the answer that comes',
 
     $events = assistDrain((new AnthropicModels(app(CredentialVault::class), $transport))->stream(assistModelRequest('claude-haiku-5-5')));
 
-    expect($transport->sent)->toHaveCount(3)->and($events[0]->text)->toBe('Yes.')->and(microtime(true) - $started)->toBeLessThan(1.0);
+    expect($transport->sent)->toHaveCount(3)->and($events[1]->text)->toBe('Yes.')->and(microtime(true) - $started)->toBeLessThan(1.0);
 });
 
 it('does not try again when the provider asks for more than a second, or when it refuses the key', function () {
@@ -201,6 +267,8 @@ it('fails an error event in the middle of the stream, after the words that came'
     array_splice($answer, 4, 0, [['type' => 'error', 'error' => ['type' => 'overloaded_error', 'message' => 'x']]]);
     $stream = (new AnthropicModels(app(CredentialVault::class), assistTransport([assistSse(assistAnthropicStream($answer))])))->stream(assistModelRequest('claude-haiku-5-5'));
 
+    expect($stream->current()->opened)->not->toBeNull();
+    $stream->next();
     expect($stream->current()->text)->toBe('Yes, ');
     expect(fn () => $stream->next())->toThrow(ModelFailure::class);
 });

@@ -259,7 +259,6 @@ pub fn practice_message(kind: &str, question_id: Option<String>) -> Option<Clien
     })
 }
 
-/// A practice of chosen questions has asked them all (pure): its next question is its end, said here.
 /// A question that counts toward a practice of chosen questions (pure): a prepared one asked the first time; never a
 /// follow-up, a question the relay wrote, or a Try again.
 pub fn counts_as_chosen(question: &super::protocol::PracticeQuestion) -> bool {
@@ -275,6 +274,7 @@ pub fn practice_numbers(limit: Option<u32>, count: u32, relay: (u32, u32)) -> (u
     }
 }
 
+/// A practice of chosen questions has asked them all (pure): its next question is its end, said here.
 pub fn practice_finished_here(limit: Option<u32>, count: u32) -> bool {
     limit.is_some_and(|limit| count >= limit)
 }
@@ -2141,13 +2141,30 @@ pub async fn feedback(app: &AppHandle, suggestion_id: &str, action: &str) -> App
     state.api()?.assist_suggestion_action(&id, checked(suggestion_id)?, action).await
 }
 
-/// The card drew a suggestion's first text `render_ms` after its `suggestion_start` (the "shown" report).
+/// The card drew a suggestion's first text `render_ms` after its `suggestion_start` (the "shown" report), with `e2e_ms`
+/// for an automatic answer only ([`e2e_counts`]).
 pub async fn shown(app: &AppHandle, suggestion_id: &str, render_ms: u64, painted_at_ms: Option<u64>) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
     let id = state.assist.session_id().ok_or_else(|| AppError::msg("Live Assist isn't running."))?;
-    // V23-25: from the other side's last voiced moment to the first word painted (numbers only).
-    let e2e = super::turns::e2e_ms(state.assist.other_voiced_wall_ms(), painted_at_ms);
-    state.api()?.assist_suggestion_shown(&id, checked(suggestion_id)?, render_ms.min(600_000), e2e).await
+    let suggestion_id = checked(suggestion_id)?;
+    let voiced = state.assist.other_voiced_wall_ms();
+    let e2e = state.assist.with(&id, |r| shown_e2e(&r.card, r.practice, suggestion_id, voiced, painted_at_ms)).flatten();
+    state.api()?.assist_suggestion_shown(&id, suggestion_id, render_ms.min(600_000), e2e).await
+}
+
+/// Whether a shown suggestion's report carries `e2e_ms` (pure): only an automatic answer, the one the relay started on
+/// the other side's question (`answer`, and its fallback, which keeps the kind). A press starts the others (Help me now,
+/// Regenerate, a chip's Shorter, More detail or Go deeper, a screen look), a draft's upgrade comes after its draft was
+/// shown, and a practice's answers wait for the person: their timing would skew how fast answers come. `render_ms`
+/// goes for every one.
+pub fn e2e_counts(kind: Option<&str>, practice: bool) -> bool {
+    !practice && kind == Some("answer")
+}
+
+/// The shown report's `e2e_ms` for suggestion `id` of a session (pure): V23-25's end to end, from the other side's last
+/// voiced moment to the first word painted ([`super::turns::e2e_ms`], numbers only), for an automatic answer only.
+pub fn shown_e2e(card: &Card, practice: bool, id: &str, other_voiced_wall_ms: Option<u64>, painted_wall_ms: Option<u64>) -> Option<u64> {
+    e2e_counts(card.kind_of(id).as_deref(), practice).then(|| super::turns::e2e_ms(other_voiced_wall_ms, painted_wall_ms)).flatten()
 }
 
 /// The card's state for a window opened mid-session; none when no session runs.
@@ -2306,8 +2323,20 @@ pub async fn prep_save(app: &AppHandle, draft: crate::net::models::PrepDraft) ->
     app.state::<crate::AppState>().api()?.assist_prep_save(&draft).await
 }
 
+/// Deletes a prep: once the server has, it waits for no meeting here either, so no call offers it ([`forget_prep`]).
 pub async fn prep_delete(app: &AppHandle, id: &str) -> AppResult<()> {
-    app.state::<crate::AppState>().api()?.assist_prep_delete(checked(id)?).await
+    let state = app.state::<crate::AppState>();
+    state.api()?.assist_prep_delete(checked(id)?).await?;
+    forget_prep(&state.assist, id);
+    super::stop::refresh(app);
+    Ok(())
+}
+
+/// A deleted prep, as Stop Waiting lets one go: out of the armed list, and its arming timer cancelled (a timer whose
+/// arm is on its way checks again before it adds the prep).
+pub fn forget_prep(registry: &super::Registry, prep_id: &str) {
+    arming().lock().unwrap_or_else(|p| p.into_inner()).remove(prep_id);
+    registry.armed().retain(|a| a.prep_id != prep_id);
 }
 
 pub async fn prep_documents_add(app: &AppHandle, id: &str, file_ids: &[String]) -> AppResult<Prep> {
@@ -2367,6 +2396,10 @@ fn arm_later(app: &AppHandle, prep: Prep, at: DateTime<Utc>) {
         // Only a call that starts from now on can be the meeting, never one already running.
         let entry = Armed::from_prep(&prep, at, Utc::now(), until);
         let mut armed = state.assist.armed();
+        // Deleted (or scheduled again) while the server armed it: this timer adds nothing.
+        if arming().lock().unwrap_or_else(|p| p.into_inner()).get(&prep_id) != Some(&generation) {
+            return;
+        }
         armed.retain(|a| a.prep_id != prep_id && a.waits(Utc::now()));
         armed.push(entry);
     });
@@ -2451,6 +2484,41 @@ pub const VISIBILITY: &str = "assist:visibility";
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_shown_report_carries_e2e_ms_for_an_automatic_answer_and_never_for_a_chip_s() {
+        use super::super::protocol::{SuggestionKind, SuggestionStart};
+        let start = |id: &str, kind: SuggestionKind| {
+            let message = ServerMessage::SuggestionStart(SuggestionStart { suggestion_id: id.into(), turn_id: Some("t-1".into()), kind, mode: "balanced".into(), model: "m".into(), speculative: false, draft: false, replaces: None });
+            card::relay_message(&message, None).unwrap()
+        };
+        let mut card = Card::new(None, None);
+        for (id, kind) in [("auto-1", SuggestionKind::Answer), ("chip-1", SuggestionKind::Shorter), ("detail-1", SuggestionKind::Detailed), ("help-1", SuggestionKind::HelpNow), ("again-1", SuggestionKind::Regenerate), ("up-1", SuggestionKind::Upgrade), ("deeper-1", SuggestionKind::Other)] {
+            card.record(&start(id, kind));
+        }
+        let (voiced, painted) = (Some(10_000), Some(11_150));
+        // The relay's answer to the other side's question: its end to end goes, with render_ms.
+        assert_eq!(card.kind_of("auto-1").as_deref(), Some("answer"));
+        assert_eq!(shown_e2e(&card, false, "auto-1", voiced, painted), Some(1_150));
+        // A chip's Shorter: started by a press, so render_ms only.
+        assert_eq!(card.kind_of("chip-1").as_deref(), Some("shorter"));
+        assert_eq!(shown_e2e(&card, false, "chip-1", voiced, painted), None);
+        // More detail, Help me now, Regenerate, a draft's upgrade, Go deeper (a kind this app reads as other), a screen
+        // look (never on the card) and a practice's answer: none either.
+        for id in ["detail-1", "help-1", "again-1", "up-1", "deeper-1", "screen-1"] {
+            assert_eq!(shown_e2e(&card, false, id, voiced, painted), None, "{id}");
+        }
+        assert_eq!(shown_e2e(&card, true, "auto-1", voiced, painted), None, "practice");
+        // An automatic answer whose moments aren't known (or over a minute apart) has none, as before.
+        assert_eq!(shown_e2e(&card, false, "auto-1", None, painted), None);
+        assert_eq!(shown_e2e(&card, false, "auto-1", voiced, Some(80_000)), None);
+        // The report itself: e2e as decided here, render_ms whatever the kind.
+        let source = include_str!("live.rs");
+        let shown = &source[source.find("pub async fn shown(").unwrap()..];
+        let shown = &shown[..shown.find("\n}\n").unwrap()];
+        assert!(shown.contains("shown_e2e(&r.card, r.practice, suggestion_id, voiced, painted_at_ms)"));
+        assert!(shown.contains("assist_suggestion_shown(&id, suggestion_id, render_ms.min(600_000), e2e)"));
+    }
 
     #[test]
     fn screen_help_s_chip_answers_name_the_answer_they_replace_and_the_card_stays_for_its_list() {
@@ -3073,6 +3141,31 @@ mod tests {
 
     fn call<'a>(at: &str, source_app: &'a str, caller: Option<&'a str>) -> CallStart<'a> {
         CallStart { mode: crate::audio::RecordingMode::Call, started_at: utc(at), source_app, caller }
+    }
+
+    #[test]
+    fn a_deleted_armed_prep_is_never_offered_and_its_timer_stops() {
+        let registry = crate::assist::Registry::default();
+        registry.armed().push(armed("p-deleted", "Interview on Zoom", "", "2026-12-01T10:00:00Z"));
+        arming().lock().unwrap().insert("p-deleted".into(), 41);
+        arming().lock().unwrap().insert("p-other".into(), 42);
+        let zoom = call("2026-12-01T10:01:00Z", "zoom", None);
+        assert_eq!(decide(&registry.armed(), &zoom, true), Arming::Offer("p-deleted".into()));
+        forget_prep(&registry, "p-deleted");
+        assert_eq!(decide(&registry.armed(), &zoom, true), Arming::Nothing, "no Start for a deleted prep");
+        assert!(registry.armed().is_empty());
+        assert_eq!(arming().lock().unwrap().get("p-deleted"), None, "its timer adds nothing when it fires");
+        assert_eq!(arming().lock().unwrap().get("p-other"), Some(&42), "another prep's timer runs on");
+        // Only after the server's OK; and a timer whose arm was on its way checks again before it adds the prep.
+        let live = include_str!("live.rs");
+        let delete = &live[live.find("pub async fn prep_delete(").unwrap()..];
+        let delete = &delete[..delete.find("\n}\n").unwrap()];
+        assert!(delete.find(".assist_prep_delete(checked(id)?).await?;").unwrap() < delete.find("forget_prep(&state.assist, id);").unwrap());
+        assert!(delete.contains("super::stop::refresh(app);"), "the menus stop saying it waits");
+        let arm = &live[live.find("fn arm_later(app: &AppHandle, prep: Prep, at: DateTime<Utc>) {").unwrap()..];
+        let arm = &arm[..arm.find("\n}\n").unwrap()];
+        let pushed = arm.find("armed.push(entry);").unwrap();
+        assert!(arm[arm.find(".assist_prep_arm(&prep_id).await").unwrap()..pushed].contains(".get(&prep_id) != Some(&generation)"));
     }
 
     #[test]

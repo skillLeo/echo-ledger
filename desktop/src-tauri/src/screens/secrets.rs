@@ -105,7 +105,8 @@ fn named_after(value: &str, word: &str) -> bool {
 ///
 /// A connection string's password (`Server=x;Pwd=abc;`, `?user=a&password=b`) and anything on an environment file's
 /// line that isn't a call, an index or a variable are always values, as is every other word, with digits or symbols
-/// or without.
+/// or without; but never one standing for a value kept elsewhere ([`placeholder`]: `Pwd={password};`,
+/// `password={password}`).
 fn unquoted_is_secret(text: &str, word: &regex::Match, separator: &str, value: &regex::Match) -> bool {
     let v = value.as_str();
     let line_start = text[..word.start()].rfind('\n').map_or(0, |n| n + 1);
@@ -120,7 +121,7 @@ fn unquoted_is_secret(text: &str, word: &regex::Match, separator: &str, value: &
     let tight = text[word.end()..value.start()].trim_start_matches(['"', '\'']) == "=";
     let connection = separator == "=" && (matches!(before_key, Some(';' | '&' | '?')) || (tight && matches!(after, Some(';' | '&'))));
     if connection {
-        return v.chars().count() >= 3 && !v.starts_with('$');
+        return v.chars().count() >= 3 && !v.starts_with('$') && !placeholder(v);
     }
     if v.chars().count() < 4 {
         return false;
@@ -145,7 +146,7 @@ fn unquoted_is_secret(text: &str, word: &regex::Match, separator: &str, value: &
         return false;
     }
     let env_line = separator == "=" && ENV_LINE.as_ref().is_some_and(|re| re.is_match(&text[line_start..key_start]));
-    env_line || !FIELD.as_ref().is_some_and(|re| re.is_match(v))
+    !placeholder(v) && (env_line || !FIELD.as_ref().is_some_and(|re| re.is_match(v)))
 }
 
 /// An address that carries its password (`scheme://user:password@host`), never one standing for it elsewhere.
@@ -246,6 +247,9 @@ mod tests {
             "DB_PASSWORD=secretpassword".to_string(),
             "MYSQL_PWD=adminpassword".to_string(),
             "Server=x;Pwd=mypassword;".to_string(),
+            // Braces only around part of it, or a symbol only at its end: a value, not a template.
+            "Server=x;Pwd=pa{ss}word;".to_string(),
+            "password=hunter}".to_string(),
             // An all-caps key holds a value even when it reads like a name.
             "MYSQL_ROOT_PASSWORD: rootPassword".to_string(),
         ]
@@ -303,6 +307,13 @@ mod tests {
             "postgres://%s:%s@%s/%s",
             "amqp://guest:<password>@queue:5672/",
             "url = f\"postgresql://{user}:{password}@{host}/{db}\"",
+            // A connection string or a password line that is a template: the value is filled in elsewhere.
+            "Server={host};Pwd={password};",
+            "conn = f\"Server={host};Database=shop;User Id=sa;Password={db_password};\"",
+            "password={password}",
+            "  3  DB_PASSWORD={password}",
+            "postgres://db?user=app&password={password}&sslmode=require",
+            "password=<password>",
             // Secret and token lines with no value, a placeholder, or code reading it.
             "JWT_SECRET=",
             "GITHUB_TOKEN=${{ secrets.GITHUB_TOKEN }}",
