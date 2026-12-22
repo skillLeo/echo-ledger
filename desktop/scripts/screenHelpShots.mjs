@@ -82,10 +82,11 @@ try {
         const name = `${scene}-${lang}-${theme}`;
         const text = await page.locator("[data-testid=assist-card]").textContent();
         if (lang === "en" && !text?.includes(words)) problems.push(`${name}: "${words}" missing`);
-        // The card's one chip row as a relay that takes every rewrite shows it (the call's card after it ends has none).
-        const chips = await page.locator(".el-assist__chips, [data-testid=assist-chips]").first().textContent().catch(() => "");
-        if (lang === "en" && scene !== "after" && !["Shorter", "More detail", "Go deeper"].every((w) => (chips || text || "").includes(w))) {
-          problems.push(`${name}: the card's three chips aren't all there`);
+        // The card's one chip row, as a relay that takes every rewrite shows it: its own words only, never the card's
+        // (the answer's chips say the same). The call's card after it ends has none: not looked for.
+        if (lang === "en" && scene !== "after") {
+          const chips = await page.locator(".el-assist__chips").first().textContent({ timeout: 2_000 }).catch(() => "");
+          if (!["Shorter", "More detail", "Go deeper"].every((w) => (chips ?? "").includes(w))) problems.push(`${name}: the card's three chips aren't all there`);
         }
         await page.screenshot({ path: join(out, `${name}.png`) });
         console.log(name);

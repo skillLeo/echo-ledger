@@ -167,7 +167,7 @@ function ApplyRow({ answer, state, checks, confirming, actions }: { answer: Scre
         {list}
         <div className="el-assist__note el-sh__apply" role="alert">
           <span>{t(CONFIRM_LINE)}</span>
-          <Button size="sm" variant="primary" onClick={() => actions.onApply(id, view.hash, true)}>{t("Apply anyway")}</Button>
+          <Button size="sm" variant="secondary" onClick={() => actions.onApply(id, view.hash, true)}>{t("Apply anyway")}</Button>
         </div>
       </>
     );
@@ -178,7 +178,7 @@ function ApplyRow({ answer, state, checks, confirming, actions }: { answer: Scre
     <>
       {list}
       <div className="el-sh__apply">
-        <Button size="sm" variant="primary" onClick={() => actions.onApply(id, view.hash)}>{t("Apply to my project")}</Button>
+        <Button size="sm" variant="secondary" onClick={() => actions.onApply(id, view.hash)}>{t("Apply to my project")}</Button>
         <span className="el-caption">{t("Adds only the files above. Undo takes them back.")}</span>
       </div>
     </>
@@ -440,7 +440,8 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
   const rowShown = !hidden && state.permission;
   // The shortcut is shown once: beside the button, else in the line that asks for a look.
   const keysShown = rowShown && !!state.hotkey && !plansInstead;
-  // One teal button at a time in the panel: while it asks about a secret, Don't send is the one.
+  // One teal button at a time in the panel (the card's own is Help me now): Look at screen, or while it asks about a
+  // secret, Don't send; Apply and the rest are plain.
   const lookVariant = plansInstead || (state.secret_pending && !state.busy) ? "secondary" : "primary";
   return (
     <section className="el-sh" aria-label={t("Screen help")}>
@@ -488,7 +489,7 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
           <Button size="sm" variant="quiet" onClick={actions.onAllowCapture}>{t("Open System Settings")}</Button>
         </p>
       )}
-      {state.nudge && !state.busy && (
+      {state.nudge && !state.busy && !plansInstead && (
         <p className="el-caption" role="status">
           {state.hotkey && !keysShown ? t("They asked about the screen. Press Look at screen (:keys).", { keys: state.hotkey }) : t("They asked about the screen. Press Look at screen.")}
         </p>

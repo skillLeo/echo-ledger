@@ -434,6 +434,29 @@ describe("the screen help panel", () => {
     cleanup();
     panel();
     expect(screen.getByRole("button", { name: "Look at screen" })).not.toHaveClass("el-sh__look--nudge");
+    // The month's looks used up: See plans takes the button's place, so no line asks for a press it can't do.
+    cleanup();
+    panel({ state: { ...ON, nudge: true, looks_left: 0 } });
+    expect(screen.getByRole("button", { name: "See plans" })).not.toHaveClass("el-sh__look--nudge");
+    expect(screen.queryByText(/They asked about the screen/)).toBeNull();
+  });
+
+  it("one teal button in the panel at a time: Look at screen, else the secret question's Don't send; Apply is plain", () => {
+    const folder = { name: "acme-api", files: 214, capped: false };
+    const files = { state: { ...ON, folder, appliable: ["1f3a-2"], apply_files: [{ id: "1f3a-2", hash: "h1", files: [{ path: "database/migrations/add_phone.php", text: "<?php" }] }] }, checks: { "1f3a-2": null } };
+    // Each teal button by the words it shows (Look at screen holds all its labels, one shown).
+    const teal = () => [...document.querySelectorAll(".el-sh .el-button--primary")].map((b) => (b.querySelector("[data-shown]") ?? b).textContent);
+    for (const [over, want] of [
+      [{ answers: answered(CHANGE), ...files }, "Look at screen"],
+      [{ answers: answered(CHANGE), ...files, confirming: "1f3a-2" }, "Look at screen"],
+      [{ state: { ...ON, secret_pending: true } }, "Don't send"],
+      [{ state: { ...ON, looks_left: 0 } }, null],
+    ] as const) {
+      cleanup();
+      panel(over as Partial<ScreenHelpPanelProps>);
+      fireEvent.click(screen.queryByRole("radio", { name: "Code" }) ?? document.body);
+      expect(teal()).toEqual(want ? [want] : []);
+    }
   });
 
   it("a press: the line to say at once, then the answer in its place", () => {

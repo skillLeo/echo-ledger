@@ -14,6 +14,8 @@ import ur from "../../i18n/ur.json";
 import AssistApp, { reduce } from "./AssistApp";
 import { EDGES } from "../../components/ResizeHandles";
 import { OFF_STATE, consentLine } from "./screenHelp/screenHelp";
+import { resetEntitlementsForTests } from "../../lib/entitlements";
+import { sampleEntitlements } from "../../test/fixtures";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -969,6 +971,42 @@ describe("screen help on the card's window (V23-18)", () => {
     await act(flushAsync);
     expect(screen.queryByRole("region", { name: /Screen help answers/ })).toBeNull();
     expect(screen.queryByTestId("assist-card")).toBeNull();
+  });
+
+  it("the month's looks used up, then the plan raised from See plans: back on the card, Look at screen is the main button again", async () => {
+    resetEntitlementsForTests(sampleEntitlements("free"));
+    respond("entitlements_get", sampleEntitlements("free"));
+    respond("screen_help_plans", null);
+    respond("screen_help_state", { ...OFF_STATE, session_id: "as-1", on: true, supported: true, permission: true, looks_left: 0, window: { kind: "meeting", title: "Zoom Meeting", app: "Zoom" } });
+    render(<AssistApp />);
+    await act(flushAsync);
+    await act(() => emitEvent("assist:message", READY));
+    await act(() => emitEvent("assist:message", { type: "screen_error", code: "screen_help_limit", message: "", retry: false, suggestion_id: null } as unknown as AssistMessage));
+    await act(flushAsync);
+    const button = screen.getByRole("button", { name: "See plans" });
+    expect(button).toHaveClass("el-button--secondary");
+    expect(screen.getByText("You've used this month's screen looks.")).toBeInTheDocument();
+    fireEvent.click(button);
+    await act(flushAsync);
+    expect(callsOf("screen_help_plans")).toHaveLength(1);
+    // Back on the card before the plan changed: still See plans.
+    const asked = callsOf("entitlements_get").length;
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await act(flushAsync);
+    expect(callsOf("entitlements_get").length).toBe(asked + 1);
+    expect(screen.getByRole("button", { name: "See plans" })).toBe(button);
+    // Raised in the browser: the next time the card is back, the limit and See plans go.
+    respond("entitlements_get", sampleEntitlements("pro"));
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await act(flushAsync);
+    expect(screen.getByRole("button", { name: "Look at screen" })).toBe(button);
+    expect(button).toHaveClass("el-button--primary");
+    expect(screen.queryByText("You've used this month's screen looks.")).toBeNull();
+    // Focus that doesn't follow See plans asks for nothing.
+    const after = callsOf("entitlements_get").length;
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await act(flushAsync);
+    expect(callsOf("entitlements_get").length).toBe(after);
   });
 
   it("a call with no screen help answers ends as before: the card goes", async () => {

@@ -44,6 +44,33 @@ export function useScreenHelp(sessionId: string | null, flags: Record<string, bo
   const [confirming, setConfirming] = useState<string | null>(null);
   const entitlements = useEntitlements();
   const shown = !!flags[FLAG] && !!sessionId && !ended;
+  // See plans was pressed: each time the card is back (its window focused again), the plan is read again, until it
+  // changes. The plan the month's looks ran out on, and whether a different one has lifted that limit since: the
+  // core's count of 0, read on the old plan, no longer stops a look until it says another number.
+  const plansAsked = useRef(false);
+  const planKey = entitlements ? (entitlements.plan?.key ?? "") : null;
+  const [outOn, setOutOn] = useState<string | null>(null);
+  const [lifted, setLifted] = useState(false);
+  const limited = (state.looks_left === 0 && !lifted) || answers.error?.code === "screen_help_limit";
+  useEffect(() => {
+    if (limited && outOn === null && planKey !== null) setOutOn(planKey);
+    else if (outOn !== null && planKey !== null && planKey !== outOn) {
+      setOutOn(null);
+      setLifted(true);
+      plansAsked.current = false;
+      dispatch({ type: "limit_lifted" });
+    }
+  }, [limited, outOn, planKey]);
+  useEffect(() => {
+    if (state.looks_left !== 0) setLifted(false);
+  }, [state.looks_left]);
+  useEffect(() => {
+    const back = () => {
+      if (plansAsked.current) void refreshEntitlements();
+    };
+    window.addEventListener("focus", back);
+    return () => window.removeEventListener("focus", back);
+  }, []);
 
   useEffect(() => {
     if (!shown) return;
@@ -92,8 +119,9 @@ export function useScreenHelp(sessionId: string | null, flags: Record<string, bo
   };
   const searchTimer = useRef<number | undefined>(undefined);
 
+  const seen = lifted && state.looks_left === 0 ? { ...state, looks_left: null } : state;
   const props: ScreenHelpPanelProps = {
-    state: localNotice ? { ...state, notice: localNotice } : state,
+    state: localNotice ? { ...seen, notice: localNotice } : seen,
     answers,
     locked: askedLocked ? lockedPlan(FEATURE) : null,
     folderShown: !!flags[FOLDER_FLAG],
@@ -153,7 +181,10 @@ export function useScreenHelp(sessionId: string | null, flags: Record<string, bo
         });
       },
       onUndo: (id) => run(() => screenHelp.undo(id)),
-      onPlans: () => void screenHelp.plans().catch(() => undefined),
+      onPlans: () => {
+        plansAsked.current = true;
+        void screenHelp.plans().catch(() => undefined);
+      },
     },
   };
   return {
