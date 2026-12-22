@@ -1,12 +1,18 @@
 // Call Assistant's rows on the Change plan sheet (V23-22, CA-A10, behind `ca_tiers`): Get ready, Go deeper, Screen
 // help, Best model and Project folder, from the entitlements (V23-15: `limits.get_ready`, `limits.go_deeper`,
 // `call_assistant`). The plan in use says its counts this month; the plan being looked at adds its own count when its
-// card carries one. A row the server says nothing about is left out: no number is the app's own.
+// card carries one. Each row says whose it is: Screen help, Best model and Project folder of another plan are named as
+// that plan's (the sheet puts them under its name), never read as the plan in use's. A row the server says nothing
+// about is left out: no number is the app's own.
 import { t } from "../../i18n";
 import { planName } from "../../lib/entitlements";
 import type { Entitlements, LimitEntitlement, OfferedPlan } from "../../lib/ipc";
 
-export type AssistantPlanRow = { id: string; title: string; value: string; sub: string | null };
+export type AssistantPlanRow = {
+  id: string; title: string; value: string; sub: string | null;
+  /** The plan the row is about when it is the plan being looked at, not the plan in use ("Pro"); null: the plan in use's. */
+  plan: string | null;
+};
 
 const COUNTED: readonly (readonly [string, string])[] = [
   ["get_ready", "Get ready"],
@@ -42,12 +48,13 @@ export function assistantPlanRows(e: Entitlements, chosen: OfferedPlan | null = 
     if (value === null) continue;
     const other = chosen?.limits?.[id];
     const sub = chosen && count(other) ? t("On :plan: :count a month", { plan: planName(chosen), count: String(other) }) : null;
-    rows.push({ id, title: t(title), value, sub });
+    rows.push({ id, title: t(title), value, sub, plan: null });
   }
   const another = !!chosen && !!e.plan && chosen.key !== e.plan.key;
   const ca = another ? chosen?.call_assistant : e.call_assistant;
+  const whose = another && chosen ? planName(chosen) || null : null;
   if (ca && Array.isArray(ca.features) && Array.isArray(ca.tiers)) {
-    for (const [id, title, has] of INCLUDED) rows.push({ id, title: t(title), value: has(ca) ? t("Included") : t("Not included"), sub: null });
+    for (const [id, title, has] of INCLUDED) rows.push({ id, title: t(title), value: has(ca) ? t("Included") : t("Not included"), sub: null, plan: whose });
   }
   return rows;
 }
