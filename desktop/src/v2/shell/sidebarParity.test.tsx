@@ -221,8 +221,9 @@ describe("the sidebar", () => {
 });
 
 describe("Help & shortcuts in the new design", () => {
-  // Says the assistant's old name (ca_names off): those stay as set in `npm run test:ca-flags-on` (src/test/caFlags.ts).
-  keepsFlagsAsSet(["ca_names"]);
+  // Says the assistant's old name, and Help without screen help's keys (ca_names, ca_screen_help off): those stay as set
+  // in `npm run test:ca-flags-on` (src/test/caFlags.ts).
+  keepsFlagsAsSet(["ca_names", "ca_screen_help"]);
   it("DT-NAV-019 and DT-HLP-001: the ? key opens Help on its Shortcuts tab: every key of this window, and the global ones as set", async () => {
     backend({ "ui_v2.shell": true, "ui_v2.settings": true });
     respond("get_settings", { ...makeSettings(), shortcuts: { ...makeSettings().shortcuts, record_now: "CommandOrControl+Shift+R" } });
