@@ -91,7 +91,7 @@ installed, which is why step 5 must not be skipped.
 | `RELAY_LOG` | no | The relay's log level: `info` (default), `debug`, `warn`… Libraries stay at `warn` whatever it says. |
 | `RELAY_TOKEN_ISSUER` | no | The tokens' `iss`; leave unset (the default matches the server). |
 | `RELAY_CONFIG` | no | A settings file replacing the built-in `config/relay.toml` (same shape, no secrets). Normally unset: the server's catalog sets models and modes. |
-| `RELAY_PACK_DIR` | no | An instruction-pack folder replacing the built-in pack. Normally unset. Since contract 1.9.0-u it must hold a **2.x pack** (the same files as `web/resources/prompts/assist`, version 2.0.0 or later): a 1.x pack names other blocks and the relay refuses to start with it. Every live prompt carries the session's own random tag id; `s0` is only the default of tests and tools. |
+| `RELAY_PACK_DIR` | no | An instruction-pack folder replacing the built-in pack (2.2.0). Normally unset: leave the line out. Since contract 1.9.0-u it must hold a **2.x pack** (the same files as `web/resources/prompts/assist`, version 2.0.0 or later): a 1.x pack names other blocks and the relay refuses to start with it. A line with nothing after it (`RELAY_PACK_DIR=`), a folder that doesn't exist or one with no `manifest.json` also stop the relay at start (exit code 2, with a line naming the folder and the way back). Every live prompt carries the session's own random tag id; `s0` is only the default of tests and tools. |
 | `RELAY_SECRET`, `RELAY_SECRET_PREVIOUS` | **not here** | Given as the encrypted credentials `relay_secret` and `relay_secret_previous` (step 2). The environment would win over a credential, so leave them out. |
 
 ## 4. Build and install a release
@@ -186,8 +186,9 @@ sudo systemd-analyze security assist-relay        # should rate it "OK" or bette
 journalctl -u assist-relay -n 20 -o cat           # "listening", then "providers_fetched"
 ```
 
-Memory: the load test measured about 200 KiB per session. The worst case is **estimated**, not measured, at about
-1 MiB per session (the longest turns, the transcript at its cap and the most documents). `MemoryMax=2G` leaves the
+Memory: the load test measured 0.35 to 0.55 MiB per session (with launch day's everything on: a phone on every other
+session and a Go deeper each; less per session the more there are). The worst case is **estimated**, not measured, at
+about 1 MiB per session (the longest turns, the transcript at its cap and the most documents). `MemoryMax=2G` leaves the
 rest of a 4 GB VPS to nginx and the system. See LOADTEST.md.
 
 ## 6. nginx and TLS
@@ -261,9 +262,9 @@ sudo nginx -t && sudo systemctl reload nginx
   connections and 30 new ones a minute (bursts of 20) per address leave room for an office or a mobile network
   where many people share one public address (carrier NAT is common in Pakistan), while one address can't hold the
   relay's capacity. Beyond them nginx answers `429` before the relay sees anything. The relay has its own ceiling for
-  everyone together, `max_connections` in `[limits]` (1000; `503 relay_busy` beyond it). Each session needs about
-  0.2 MiB measured and, estimated, at most about 1 MiB, so 1000 sessions fit in the unit's `MemoryMax=2G`. Raise both
-  together, with the VPS's memory, if real traffic comes close.
+  everyone together, `max_connections` in `[limits]` (1000, phones included; `503 relay_busy` beyond it). Each
+  session needs 0.35 to 0.55 MiB measured and, estimated, at most about 1 MiB, so 1000 fit in the unit's
+  `MemoryMax=2G`. Raise both together, with the VPS's memory, if real traffic comes close.
 - nginx sets `TCP_NODELAY` on WebSocket proxying by default (`tcp_nodelay on`). Keep it on. Without it, small frames
   wait for acknowledgements and add tens of milliseconds per suggestion (LOADTEST.md).
 - `--reuse-key` keeps the TLS key across renewals, so a public-key pin stays valid. If the apps pin the relay's key as
@@ -280,7 +281,8 @@ the same `assist_relay` secret. Then start a practice session from the console o
 
 ## 8. Health check
 
-- **On the VPS:** `curl -fsS http://127.0.0.1:8787/healthz` → `{"status":"ok","version":"…"}`, or
+- **On the VPS:** `curl -fsS http://127.0.0.1:8787/healthz` →
+  `{"status":"ok","version":"…","contract":"1.10.5","features":["companion"]}`, or
   `/opt/assist-relay/current/assist-relay --check-health` (exit code 0 when healthy; it reads `RELAY_BIND`).
 - **From outside:** an uptime check on `https://<relay host>/healthz` every minute (the same service as the
   console's `/up`), with alerts. The answer holds no session data and needs no token.
@@ -304,7 +306,8 @@ MaxRetentionSec=14day
 150 MB a day, so the 14 days fit unless the load is steady for days at a time. Then the 1 GB cap wins.
 nginx's own logs rotate with the stock `/etc/logrotate.d/nginx` (daily, 14 kept).
 
-Reading the logs: `journalctl -u assist-relay --since "1 hour ago" -o cat | jq -c 'select(.event=="suggestion")'`.
+Reading the logs: `journalctl -u assist-relay --since "1 hour ago" -o cat | jq -cR 'fromjson? | select(.event=="suggestion")'`
+(`-R` with `fromjson?` skips systemd's own lines, which are not JSON).
 
 ## 10. Rollback
 
@@ -323,7 +326,8 @@ curl -fsS http://127.0.0.1:8787/healthz && journalctl -u assist-relay -n 5 -o ca
 - If `/etc/assist-relay/relay.env` or a `RELAY_CONFIG` file changed with the release, put the previous one back too.
   Keep a dated copy next to it before every change.
 - A release that exits with code 2 (a settings error) is not restarted by systemd: `systemctl status assist-relay`
-  and the journal's `startup_failed` line say which setting is wrong.
+  and the journal's `startup_failed` line say which setting is wrong (a release before contract 1.10.5 writes a
+  wrong environment setting as a plain `assist-relay: …` line instead).
 
 ### Answer controls (contract 1.9.0-s): order and the one rollback you must not do
 
@@ -374,6 +378,121 @@ and exits 0; with `--warm`, the second request reads most of its input from the 
 (it holds the model's text and no key), replace the hand-written fixtures with the recordings, run `cargo test`, and
 commit them. If a run fails, the relay stays on `RELAY_PROVIDERS=mock` (or off) until the client is fixed. Repeat the
 gate when a model id, the `anthropic-version`, or a provider's API changes.
+
+## 12. Launch day: the relay's part of the deploy
+
+The launch ships the relay, the web server and the apps together, in this order. Each step is healthy before the
+next one starts. The relay goes first because it serves the apps and the server already out there unchanged: everything
+it adds waits for someone to ask for it.
+
+| Step | What | Why in this order |
+|---|---|---|
+| 1 | **The relay** (this page): build the release tag, install it into `releases/<commit>`, switch `current`, restart, then the checks below. | It reads the server's new token claims when they come (`budget.light_at_cents`, `tiers`, `deeper_left`, a phone's token with its own audience), and it only answers the apps' new messages (`app_features: ["upgrade_hint"]`, `go_deeper`, `companion_offer`). An older server or app sends none of them and sees no change. |
+| 2 | **The web server** (the shared hosting, below): the code, then the migrations and caches, then preflight and one token mint. | It mints the tokens with the plan rules, gives the relay its routes and keys, and runs speech-to-text capacity (the second captions provider when the first is busy). The relay is already there to take the new tokens. |
+| 3 | **The apps and their flags**: the app builds that declare `upgrade_hint`, then the flags in Admin › Interface flags (`live_assist`, `ca_screen_help`, `ca_tiers`, `ca_names`, `ca_phone_view`), each to everyone only after a check on one account. | An app that declares `upgrade_hint` to a relay that doesn't know it gets that relay's older Free behaviour, not the hint. A flag is the quick way back for its feature, so it goes last. |
+
+### Before the restart
+
+- Pick a quiet hour: a restart closes every live call's connection with `1012`. The apps reconnect with their token and
+  the session starts fresh (`ready.resumed: false`).
+- Note what runs now, for the way back: `readlink /opt/assist-relay/current` (the commit), the pack it reports
+  (`journalctl -u assist-relay -o cat | jq -cR 'fromjson? | select(.event=="listening") | .pack' | tail -1`), and a
+  dated copy of `/etc/assist-relay/relay.env` (and of the `RELAY_CONFIG` file, if one is set). No `listening` line
+  left in the journal (it keeps 14 days or 1 GB): read the pack's version from that commit on the build machine,
+  `git show <commit>:services/assist-relay/pack/manifest.json | jq -r .version`.
+- `RELAY_PACK_DIR` stays out of `relay.env`: the relay carries the instruction pack (2.2.0, the same files as the web
+  server's `resources/prompts/assist`). A line `RELAY_PACK_DIR=` with nothing after it stops the relay at start
+  (exit 2, "RELAY_PACK_DIR is not valid: it is set but empty…"); delete the line.
+- On the build machine: `cargo test --locked`, `cargo clippy --locked --all-targets -- -D warnings`, both evals
+  (`assist-relay-eval --ci`, `assist-relay-screen-eval --ci`) and the load test (LOADTEST.md) pass on the release
+  commit.
+
+### Health checks after the restart
+
+Run them in this order; stop at the first one that fails and roll back (below). The journal also holds systemd's
+own lines, which are not JSON: `jq -R 'fromjson?'` skips them instead of stopping at the first one.
+
+```
+systemctl is-active assist-relay                                    # active
+curl -fsS http://127.0.0.1:8787/healthz                             # {"status":"ok",…,"contract":"1.10.5","features":["companion"]}
+curl -fsS https://<relay host>/healthz                              # the same, through nginx and TLS
+journalctl -u assist-relay --since "5 min ago" -o cat | jq -cR 'fromjson? | select(.event=="listening" or .event=="providers_fetched" or .event=="startup_failed")'
+```
+
+1. **`listening`** once, with `"providers":"live"`, `"server":true` and **`"pack":"2.2.0"`**. Another pack version
+   means a `RELAY_PACK_DIR` is set: take it out.
+2. **`providers_fetched`** within about 10 seconds, and every 10 minutes after. `providers_fetch_failed` or
+   `providers_refused` instead: the server's address or the `assist_relay` secret is wrong (section 2).
+3. No **`startup_failed`**. A relay that exits with code 2 is not restarted by systemd: `systemctl status
+   assist-relay` and the `startup_failed` line name the setting (a missing or wrong environment setting, the config
+   file, or the pack folder). A release before this one writes a wrong environment setting as a plain line instead,
+   `assist-relay: <the setting and what is wrong>`: `journalctl -u assist-relay -n 20 -o cat | grep '^assist-relay:'`.
+4. **A practice session** from the console or an app: the journal shows `attached`, then a `suggestion` record per
+   answer. In the app, the card shows the first words.
+5. **The first 15 minutes of calls:**
+   `journalctl -u assist-relay --since "15 min ago" -o cat | jq -rR 'fromjson? | .event // empty' | sort | uniq -c`.
+   A handful of `auth_rejected` is normal (tokens from before the restart); many mean tokens signed with another
+   secret or clocks apart. Any `report_dropped` or `report_queue_full` means usage isn't reaching the server.
+   `companion` lines (`what`: `joined`, `replaced`, `closed`, `too_slow`, `stopped`, `session_ended`) appear once
+   phones follow calls; many `too_slow` mean phones on networks that can't keep up (they reconnect by themselves).
+
+### Step 2: the web server on the shared hosting
+
+In the app folder (the `~/domains/*/public_html` that holds `artisan`), with the hosting's PHP 8.4:
+
+```
+PHP=/opt/alt/php84/usr/bin/php
+# 1. A database backup first: hPanel › Backups › Databases, or (asks for the password; .env has the names)
+mysqldump --single-transaction -u <DB_USERNAME> -p <DB_DATABASE> | gzip > ~/backups/echoledger-$(date +%F-%H%M).sql.gz
+# 2. Maintenance mode while the code and the migrations change
+$PHP artisan down
+# 3. Upload the release's code over the app folder (.env and public/.htaccess stay as they are); then
+#    composer install --no-dev --optimize-autoloader with the same PHP if composer.lock changed
+$PHP artisan migrate --force && $PHP artisan optimize:clear && $PHP artisan optimize
+$PHP artisan up
+$PHP artisan echoledger:preflight                                   # every check OK
+```
+
+The backup goes outside `public_html` (`~/backups`). A failed migration stops the line there: the site stays in
+maintenance mode; fix it (or put the backup and the previous code back) before `up`. While the site is down the
+relay's calls to the server fail (`providers_fetch_failed` in its journal); it keeps the keys it has and fetches
+again after `up` (step 3 below).
+
+1. **Preflight all OK.** Anything else: stop there, fix it and run it again. No flag changes before it passes.
+2. **One token mint, as the web check, before any flag.** On a test account that `live_assist` is already on for,
+   start one session (an app's Live now, or `POST /api/assist/sessions`): `201` with `relay.url` and `relay.token`.
+   The app connects with it and the relay's journal shows `attached` for it (check 4). End the session.
+3. **The relay takes the new routes and keys** at its next `providers_fetched`, at most 10 minutes after the upload.
+   Wait for it, or restart the relay to fetch at once (`sudo systemctl restart assist-relay`, in a quiet minute: it
+   closes live calls with `1012`). Then repeat checks 2 and 4, with a `providers_fetched` from after the upload.
+
+After step 3, a short live session on a Free test account in an app that declares `upgrade_hint`: Go deeper shows the
+upgrade line and starts nothing, and fast answers go on.
+
+### Rolling the relay back
+
+```
+ls -t /opt/assist-relay/releases                                    # newest first
+sudo ln -sfn /opt/assist-relay/releases/<previous commit> /opt/assist-relay/current
+sudo systemctl restart assist-relay
+curl -fsS http://127.0.0.1:8787/healthz && journalctl -u assist-relay -n 5 -o cat
+```
+
+Then the same health checks, with the rolled-back release's own pack in check 1 (the one noted before the restart),
+not 2.2.0, and check 3's plain `assist-relay:` line for a wrong setting. Put the noted `relay.env` (and
+`RELAY_CONFIG` file) back if they changed with the release.
+
+**The phone's view needs no wait.** Since contract 1.10.5 a phone's token has its own audience,
+`assist-relay-companion`, always with `role: "companion"`. Every relay before it checks the audience against
+`assist-relay` alone, so it refuses a phone's token at auth (`401 token_invalid` to the phone, `auth_rejected` with
+reason `audience` in the journal) and can never take a phone for the desktop: the desktop's call goes on. Belt and
+braces, still: turn `ca_phone_view` off first, then roll back, and turn it on again once the relay is forward again.
+An older relay's `/healthz` lists no `companion` feature either, and the server mints no phone token for a relay
+whose `/healthz` doesn't list it.
+
+Going back past 1.10.1 costs only the upgrade line: an older relay ignores `app_features` and the Light line, so a
+Free Go deeper gets a Light answer instead of the hint, and the month's 90 % line no longer switches Go deeper to
+Light. Never go back past 1.9.0-s while the web server is live (section 10, "Answer controls").
 
 ## Checklist for a release
 
