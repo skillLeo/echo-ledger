@@ -47,3 +47,42 @@ it('never sends the stored SMTP password to a server other than the saved one', 
 
     expect(collect($carried)->pluck('password')->filter()->all())->not->toContain(SEC_SMTP_SECRET);
 });
+
+/**
+ * The password a test email with these form values would carry, sent by a super admin with the saved server set up.
+ *
+ * @param  array<string, mixed>  $form
+ */
+function secSmtpCarried(object $test, array $form): mixed
+{
+    Filament::setCurrentPanel('admin');
+    $test->actingAs(Fx::superAdmin(), 'web');
+    app(CredentialVault::class)->put(...[...MailSettings::VAULT, SEC_SMTP_SECRET]);
+    foreach (['mail.host' => 'smtp.saved.test', 'mail.port' => 587, 'mail.encryption' => 'tls', 'mail.username' => 'mailer'] as $key => $value) {
+        app(SettingsRepository::class)->set($key, $value);
+    }
+    $carried = [];
+    Event::listen(MessageSending::class, function () use (&$carried): bool {
+        $carried[] = config('mail.mailers.'.MailSettings::TEST_MAILER.'.password');
+
+        return false;
+    });
+    Livewire::test(Settings::class)->set('activeTab', 'email')
+        ->fillForm(['mail_host' => 'smtp.saved.test', 'mail_port' => 587, 'mail_encryption' => 'tls', 'mail_username' => 'mailer', ...$form])
+        ->callAction(TestAction::make('sendTestEmail')->schemaComponent('email.smtp-actions', schema: 'form'), ['to' => 'ops@example.com']);
+    expect($carried)->toHaveCount(1);
+
+    return $carried[0];
+}
+
+it('sends the stored password with the saved server only, never in plain text, and a typed one where it is typed', function (array $form, ?string $password) {
+    expect(secSmtpCarried($this, $form))->toBe($password);
+})->with([
+    'the saved server' => [[], SEC_SMTP_SECRET],
+    'the saved server, host in capitals' => [['mail_host' => 'SMTP.Saved.test'], SEC_SMTP_SECRET],
+    'another host' => [['mail_host' => 'evil.test'], null],
+    'another port' => [['mail_port' => 2525], null],
+    'another user' => [['mail_username' => 'someone'], null],
+    'no encryption' => [['mail_encryption' => 'none'], null],
+    'a typed password to another host' => [['mail_host' => 'new.example.com', 'mail_password' => 'typed-secret'], 'typed-secret'],
+]);
