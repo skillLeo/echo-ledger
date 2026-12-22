@@ -53,6 +53,9 @@ data class UiFlags(
         /** Call Assistant's card v2 (CA-A2, V23-10): Natural first, three chips and Help me now, everything else in ⋯. */
         const val CARD_V2 = "ca_card_v2"
 
+        /** Screen help on card v2 (CA-C1, V23-28): Look at screen with Android's own consent each time, off by default. */
+        const val SCREEN_HELP = "ca_screen_help"
+
         const val ADMIN = "ui_v2.admin"
         const val WEBSITE = "ui_v2.website"
 

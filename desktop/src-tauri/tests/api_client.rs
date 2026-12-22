@@ -272,6 +272,31 @@ async fn ai_feedback_is_a_signed_in_v1_post_of_what_was_chosen_and_gives_back_it
 }
 
 #[tokio::test]
+async fn a_practice_s_speech_token_names_practice_and_its_session_and_its_refusals_read_as_a_stop() {
+    use desktop_lib::stt::shared::PracticeStop;
+    // API 2.0.0-ax: `use_case: "practice"` with the practice's Live Assist session, the microphone alone.
+    let server = MockServer::start(Router::new().fixed("POST", "/api/stt/token", Reply::json(200, fixture("stt_token_assemblyai.json"))));
+    client(&server).stt_token("practice", &["me"], None, Some("01JASSISTPRACTICE000000001"), Some("ur")).await.unwrap();
+    assert_eq!(
+        server.requests()[0].json(),
+        json!({"use_case": "practice", "session_id": "01JASSISTPRACTICE000000001", "channels": ["me"], "client_id": null, "sample_rate": 16000, "language": "ur"})
+    );
+    // Out of Practice time: a stop. The practice ended on the server: parked. Asked once each.
+    let refusals = [
+        (402, json!({"message": "This month's Practice time is used up. It starts again next month.", "code": "budget_exhausted"}), Some(PracticeStop::Budget)),
+        (409, json!({"message": "This session has ended.", "code": "session_ended"}), Some(PracticeStop::Ended)),
+        (503, json!({"message": "Not set up.", "code": "provider_not_configured"}), None),
+        (403, json!({"message": "Monthly transcription limit reached", "code": "budget_exceeded"}), None),
+    ];
+    for (status, body, stop) in refusals {
+        let server = MockServer::start(Router::new().fixed("POST", "/api/stt/token", Reply::json(status, body)));
+        let e = client(&server).stt_token("practice", &["me"], None, Some("01JASSISTPRACTICE000000001"), None).await.unwrap_err();
+        assert_eq!(PracticeStop::of(&e), stop, "{status}");
+        assert_eq!(server.requests().len(), 1, "{status}: asked once");
+    }
+}
+
+#[tokio::test]
 async fn live_caption_tokens_name_the_open_session_when_there_is_one() {
     let server = MockServer::start(Router::new().fixed(
         "POST",
