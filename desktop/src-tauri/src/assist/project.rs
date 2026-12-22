@@ -456,8 +456,12 @@ fn real_path(path: &Path) -> Option<PathBuf> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
-        // Attributes only; a folder opens with backup semantics; a link at the end is opened itself, never followed.
+        // Attributes only; a folder opens with backup semantics; a link at the end is opened itself, never followed,
+        // and has no real place here (as O_NOFOLLOW on macOS): a symbolic link or a junction is refused.
         let file = fs::OpenOptions::new().access_mode(READ_ATTRIBUTES).custom_flags(BACKUP_SEMANTICS | OPEN_REPARSE_POINT).open(path).ok()?;
+        if names_another_place(&file) {
+            return None;
+        }
         final_path(&file)
     }
     #[cfg(not(any(target_os = "macos", windows)))]
@@ -497,6 +501,21 @@ fn final_path(file: &fs::File) -> Option<PathBuf> {
     // SAFETY: the handle is the open file's; the call writes at most `buf.len()` units.
     let n = unsafe { GetFinalPathNameByHandleW(HANDLE(file.as_raw_handle()), &mut buf, FILE_NAME_NORMALIZED) } as usize;
     (n > 0 && n < buf.len()).then(|| PathBuf::from(String::from_utf16_lossy(&buf[..n])))
+}
+
+/// The open file is a link to another place (Windows): a reparse point whose tag is a name surrogate (a symbolic link,
+/// a junction). A cloud file's or a deduplicated file's reparse point is the file itself. Unreadable: taken as a link.
+#[cfg(windows)]
+fn names_another_place(file: &fs::File) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_TAG_INFO, FileAttributeTagInfo, GetFileInformationByHandleEx};
+    const REPARSE_POINT: u32 = 0x0400;
+    const NAME_SURROGATE: u32 = 0x2000_0000;
+    let mut info = FILE_ATTRIBUTE_TAG_INFO::default();
+    // SAFETY: `info` lives for the call and is the size given; the handle is the open file's.
+    let read = unsafe { GetFileInformationByHandleEx(HANDLE(file.as_raw_handle()), FileAttributeTagInfo, (&raw mut info).cast(), std::mem::size_of::<FILE_ATTRIBUTE_TAG_INFO>() as u32) };
+    read.is_err() || (info.FileAttributes & REPARSE_POINT != 0 && info.ReparseTag & NAME_SURROGATE != 0)
 }
 
 /// Removes the file an open handle (opened with DELETE access) names (Windows), whatever its name has become.

@@ -255,9 +255,13 @@ fn nothing_is_ever_written_outside_the_folder() {
     let dir = tempfile::tempdir().unwrap();
     let root = laravel(dir.path());
     let other = next(dir.path());
-    // A link inside the project to the other folder: never followed.
+    // A link inside the project to the other folder: never followed (a junction on Windows, which needs no rights).
     #[cfg(unix)]
     std::os::unix::fs::symlink(&other, root.join("linked")).unwrap();
+    #[cfg(windows)]
+    assert!(std::process::Command::new("cmd").arg("/C").arg("mklink").arg("/J").arg(root.join("linked")).arg(&other).output().unwrap().status.success());
+    assert!(fs::symlink_metadata(root.join("linked")).unwrap().file_type().is_symlink(), "the link is there");
+    assert!(root.join("linked/lib/api.ts").exists(), "and reaches the other folder");
     let everything = || files_under(dir.path());
     let before = everything();
     let folder = Folder::index(&root).unwrap();
