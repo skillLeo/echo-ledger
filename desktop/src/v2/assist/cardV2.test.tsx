@@ -657,6 +657,8 @@ describe("the plan's line for Go deeper (V23-21)", () => {
 });
 
 describe("a new question while I speak (1.10.0 new_question)", () => {
+  // Its window test ends with the card before v2 (ca_card_v2 off): it stays as set in the flag runs (src/test/caFlags.ts).
+  keepsFlagsAsSet(["ca_card_v2"]);
   const V2 = { ...EMPTY_CARD, offersShow: true };
   const ASKED: AssistMessage[] = [
     { type: "turn", turn_id: "t2", channel: "other", text: "And the price for the second phase?", final: true },

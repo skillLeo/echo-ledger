@@ -1637,9 +1637,10 @@ describe("practice on the card (V23-08)", () => {
       expect(callsOf("assist_send")).toEqual([{ kind: "practice_next" }]);
       await act(() => emitEvent("assist:message", DONE));
       await act(() => emitEvent("assist:message", { type: "ended", reason: "practice_done", message: null }));
-      // The session ended (its report is on the way); the card stays on Practice done.
-      const done = await screen.findByTestId("practice-done");
-      fireEvent.click(within(done).getByRole("button", { name: "Practice again" }));
+      // The session ended (its report is on the way); the card stays on Practice done, Practice again on it (card v2 has it
+      // in the card's row under the summary, the card before it in the summary).
+      await screen.findByTestId("practice-done");
+      fireEvent.click(within(screen.getByTestId("assist-card")).getByRole("button", { name: "Practice again" }));
       await act(flushAsync);
       expect(callsOf("assist_start")).toEqual([{ prepId: "pr1", mode: null, practice: true, clientRef: null }]);
     });
