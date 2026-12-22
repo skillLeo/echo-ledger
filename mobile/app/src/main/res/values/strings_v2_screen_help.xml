@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Screen help on the phone's card (V23-28), the desktop's words (desktop/src/v2/assist/screenHelp/, hintCodes.ts) where
+     the phone does the same; values/ is English, values-ur/ Urdu (the desktop's ur.json): keep the keys the same. The
+     line to say while it looks is English in both, as the recording notice is: the person says it on the call. -->
+<resources>
+    <string name="sh_title">Screen help</string>
+    <string name="sh_menu_on">Screen help: On for this call</string>
+    <string name="sh_menu_off">Screen help: Off</string>
+    <string name="sh_sheet_title">Turn on screen help?</string>
+    <string name="sh_sheet_line1">Press Look at screen and EchoLedger takes one picture of your screen, after Android asks you, then helps you explain it.</string>
+    <string name="sh_sheet_line2">The picture is used for that answer only. Nothing is kept unless you press Keep.</string>
+    <string name="sh_sheet_line3">Apps that keep their screen private, like password managers, come out black and are never sent.</string>
+    <string name="sh_not_now">Not now</string>
+    <string name="sh_turn_on">Turn on</string>
+    <string name="sh_one_line">%1$s looks only when you press Look at screen. The phone can\'t check a picture for passwords or keys, so it asks before the first look of each call, and again after 10 minutes. Nothing is kept unless you press Keep.</string>
+    <string name="sh_look">Look at screen</string>
+    <string name="sh_looking">Looking</string>
+    <string name="sh_ask">Ask</string>
+    <string name="sh_ask_label">Ask about the screen, or for code</string>
+    <string name="sh_ask_send">Ask without a picture</string>
+    <string name="sh_quick_look">Let me take a quick look at this.</string>
+    <string name="sh_question_secret">This question seems to have a password or key in it. Send it anyway?</string>
+    <string name="sh_unread">Couldn\'t check this screen for passwords or keys. Send it anyway?</string>
+    <string name="sh_send_anyway">Send anyway</string>
+    <string name="sh_dont_send">Don\'t send</string>
+    <string name="sh_test_page">Screen help is off on test and exam pages.</string>
+    <string name="sh_private_app">This app keeps its screen private, so screen help can\'t see it.</string>
+    <string name="sh_capture_failed">Couldn\'t take a picture of the screen. Try again.</string>
+    <string name="sh_busy">Still looking at the last one.</string>
+    <string name="sh_keep_failed">Couldn\'t keep the picture. Try again.</string>
+    <string name="sh_no_answer">Screen help didn\'t answer. Try again.</string>
+    <string name="sh_code_limit">You\'ve used this month\'s screen looks.</string>
+    <string name="sh_code_not_in_plan">Screen help isn\'t in your plan.</string>
+    <string name="sh_code_deeper_locked">Go deeper on the screen isn\'t in your plan.</string>
+    <string name="sh_code_deeper_used_up">Go deeper is used up for now. Plain looks still work.</string>
+    <string name="sh_code_deeper_grace">Go deeper is paused while you use your extra minutes. Plain looks still work.</string>
+    <string name="sh_code_frame_invalid">That picture couldn\'t be read. Press Look at screen to take a new one.</string>
+    <string name="sh_code_frame_skipped">Press Look at screen to send the screen.</string>
+    <string name="sh_code_nothing">Ask a question or press Look at screen first.</string>
+    <string name="sh_code_unavailable">Screen help isn\'t available yet.</string>
+    <string name="sh_code_http">Screen help can\'t look at your screen on this connection.</string>
+    <string name="sh_code_declined">Screen help couldn\'t help with this one.</string>
+    <string name="sh_code_other">Screen help couldn\'t answer. Try again.</string>
+    <plurals name="sh_looks_left">
+        <item quantity="one">%1$d screen look left</item>
+        <item quantity="other">%1$d screen looks left</item>
+    </plurals>
+    <string name="sh_looked">Looked at the screen · %1$s</string>
+    <string name="sh_not_kept">Not kept</string>
+    <string name="sh_keep">Keep</string>
+    <string name="sh_kept">Kept with this call\'s screenshots</string>
+    <string name="sh_look_closer">Look closer</string>
+    <string name="sh_answer">Answer</string>
+    <string name="sh_say">Say</string>
+    <string name="sh_code">Code</string>
+    <string name="sh_copy_say">Copy what to say</string>
+    <string name="sh_steps">Steps (for you, not to read out)</string>
+    <string name="sh_where">Where it goes</string>
+    <string name="sh_change">The change</string>
+    <string name="sh_what_to_say">What to say</string>
+    <string name="sh_files">Files to change</string>
+    <string name="sh_new">(new)</string>
+    <string name="sh_edit">(edit)</string>
+    <string name="sh_check">Check before you run it.</string>
+    <string name="sh_check_data">This changes data. Check it before you run it.</string>
+    <string name="sh_show_all">Show all (%1$d lines)</string>
+    <string name="sh_cut">The code may be cut off: ask again for the rest</string>
+    <string name="sh_urdu">Explain in Urdu</string>
+    <string name="sh_again_group">Change this answer</string>
+    <string name="sh_working">Working on a better answer…</string>
+    <string name="sh_after_title">Screen help answers from this call (%1$d)</string>
+    <string name="sh_copy_all">Copy all</string>
+    <string name="sh_after_line">Only on this phone, until you close the card.</string>
+    <string name="sh_close">Close</string>
+</resources>

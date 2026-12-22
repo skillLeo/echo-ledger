@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -147,12 +148,16 @@ class LiveAssistUiTest {
     }
 
     @Test
-    fun theInterviewReminderAndTheConsentLine() {
-        val interview = CardState(sessionId = "a", meetingType = MeetingType.Interview)
-        show { V2AssistCard(interview, true, {}, {}, {}) }
-        compose.onNodeWithText("Some interviews don't allow AI help. Check the rules.").assertExists()
+    fun anInterviewHasNoWarningAndAClientCallTheConsentLine() {
+        var state by mutableStateOf(CardState(sessionId = "a", meetingType = MeetingType.Interview))
+        show { V2AssistCard(state, true, {}, {}, {}) }
+        // No interview warning (D9), and no consent line on an interview either.
+        compose.onAllNodesWithText("Some interviews don't allow AI help", substring = true).assertCountEquals(0)
+        compose.onNodeWithTag(CONSENT_TAG).assertDoesNotExist()
+        state = CardState(sessionId = "b", meetingType = MeetingType.ExistingClient)
+        compose.onNodeWithTag(CONSENT_TAG).assertExists()
         compose.onNodeWithText("OK").performClick()
-        compose.onNodeWithText("Some interviews don't allow AI help. Check the rules.").assertDoesNotExist()
+        compose.onNodeWithTag(CONSENT_TAG).assertDoesNotExist()
     }
 
     /** A finished answer from a relay of 1.9.0-s, which tells [waits]; [extra] after it. */
