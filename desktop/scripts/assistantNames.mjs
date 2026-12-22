@@ -55,6 +55,8 @@ try {
         const shot = async (name) => {
           // Every face loaded first (the Urdu one too: the screens fetch it as they start).
           await page.evaluate(() => document.fonts.ready);
+          // No focus ring left on a picture: the rail's button keeps focus after Escape closed its flyout.
+          await page.evaluate(() => document.activeElement?.blur?.());
           await page.screenshot({ path: join(out, `${label(name)}.png`) });
           const text = await page.evaluate(() => document.body.innerText);
           if (/Live Assist/.test(text) && !/Live Assist is now Call Assistant/.test(text)) problems.push(`${label(name)}: still says Live Assist`);

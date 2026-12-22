@@ -2604,6 +2604,9 @@ span.el-projects__fold { cursor: default; }
 /* Urdu (D-267): a section's heading in Nastaliq rises above its 24 px head, into the row above it (a selected project's
    box over "پروجیکٹس"), so in Urdu a section after another keeps that much more room above its head. */
 :lang(ur) .el-nav-section + .el-nav-section { margin-block-start: var(--el-space-8); }
+/* Urdu's smallest size is the rows' own: the label keeps the caption's weight, so it reads as the small grey label, never
+   a bold heading over its rows. */
+:lang(ur) .el-nav-section__title { font-weight: var(--el-text-caption-weight); }
 .el-nav-list { display: flex; flex-direction: column; gap: var(--el-border-hairline); }
 .el-nav-list--sub .el-nav-item--row { padding-inline-start: calc(var(--el-space-8) + var(--el-space-24)); }
 .el-nav-item--row { inline-size: 100%; min-block-size: var(--el-space-32); gap: var(--el-space-8); font-size: var(--el-text-body-size); }

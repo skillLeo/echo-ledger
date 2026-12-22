@@ -48,7 +48,7 @@ try {
       for (const rec of [false, true]) {
         const w = WORDS[lang];
         const label = (name) => `${lang}-${size.width}-${name}`;
-        const page = await browser.newPage({ viewport: { width: size.width, height: size.height }, colorScheme: "light", reducedMotion: "reduce" });
+        const page = await browser.newPage({ viewport: { width: size.width, height: size.height }, colorScheme: "light", reducedMotion: "reduce", deviceScaleFactor: 2 });
         page.setDefaultTimeout(120_000);
         await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel", configurable: true }));
         const urdu = lang === "ur" ? ",v21_urdu&applang=ur&lang=ur" : "";
@@ -68,6 +68,8 @@ try {
         const shot = async (name) => {
           // Every face loaded first (the Urdu one too: the screens fetch it as they start).
           await page.evaluate(() => document.fonts.ready);
+          // No focus ring left on a picture: the rail's button keeps focus after Escape closed its flyout.
+          await page.evaluate(() => document.activeElement?.blur?.());
           await page.screenshot({ path: join(out, `${label(name)}.png`) });
           const text = await page.evaluate(() => document.body.innerText);
           if (NEVER.test(text)) problems.push(`${label(name)}: says ${text.match(NEVER)[0]}`);

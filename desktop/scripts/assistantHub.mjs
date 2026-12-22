@@ -88,6 +88,24 @@ try {
           if (await back.count()) await back.first().click();
           await page.locator('[data-v2="assistant"]').waitFor();
         };
+        /**
+         * The page's own scroller (scrollIntoView would move the window's title bar too) puts a block's top edge 16 px under
+         * its top; when the page ends before that, the nearest edge above it that fits (a block before it, or one it is
+         * in), so a picture never starts in the middle of a line.
+         */
+        const toEdge = (locator) => locator.evaluate((el) => {
+          let s = el.parentElement;
+          while (s && s.scrollHeight <= s.clientHeight + 1) s = s.parentElement;
+          if (!s) return;
+          const max = s.scrollHeight - s.clientHeight;
+          const top = (node) => node.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop - 16;
+          const edges = [];
+          for (let n = el; n && n !== s; n = n.parentElement) {
+            edges.push(top(n));
+            for (let p = n.previousElementSibling; p; p = p.previousElementSibling) edges.push(top(p));
+          }
+          s.scrollTop = Math.max(0, edges.filter((e) => e <= max + 0.5).sort((a, b) => b - a)[0] ?? 0);
+        });
         const scroll = (where) => page.evaluate((to) => {
           const el = document.querySelector('[data-v2^="assistant"]');
           let s = el;
@@ -106,12 +124,7 @@ try {
         if (wanted("coming-up") || wanted("delete")) {
           const coming = page.locator(`section.el-group[aria-label="${w.coming}"]`);
           await coming.locator(".el-row").first().waitFor();
-          // Only the page's own scroller moves: scrollIntoView would move the window's title bar too.
-          await coming.evaluate((el) => {
-            let s = el.parentElement;
-            while (s && s.scrollHeight <= s.clientHeight + 1) s = s.parentElement;
-            if (s) s.scrollTop += el.getBoundingClientRect().top - s.getBoundingClientRect().top - 16;
-          });
+          await toEdge(coming);
           // Armed first, then the soonest scheduled, then the drafts by their last change; the empty draft isn't listed.
           const titles = await coming.locator(".el-row").evaluateAll((rows) => rows.map((r) => r.textContent ?? ""));
           const order = [w.int, w.meeting, w.draft, w.kind].map((x) => titles.findIndex((t) => t.includes(x)));
@@ -187,7 +200,7 @@ try {
           await page.locator(".el-understood__quick .el-understood__quick-input button").first().click();
           await page.locator(".el-understood__quick .el-box__input--recording").waitFor();
           await page.waitForTimeout(2600);
-          await page.evaluate(() => document.querySelector(".el-understood__quick")?.scrollIntoView({ block: "center" }));
+          await toEdge(page.locator(".el-understood__card", { has: page.locator(".el-understood__quick") }).first());
           await shot("quick-voice", ".el-understood__quick .el-box__input--recording");
           await page.close();
         }

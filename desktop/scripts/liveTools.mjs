@@ -72,6 +72,8 @@ try {
     await page.waitForTimeout(600);
     // Every face loaded first (the Urdu one too: the screens fetch it as they start).
     await page.evaluate(() => document.fonts.ready);
+    // No focus ring left on a picture (the rail's button keeps focus after a click or Escape).
+    await page.evaluate(() => document.activeElement?.blur?.());
     await page.screenshot({ path: join(out, `${label}.png`) });
     const m = await page.evaluate(() => {
       const line = document.querySelector('[data-testid="live-auto-record"]');
