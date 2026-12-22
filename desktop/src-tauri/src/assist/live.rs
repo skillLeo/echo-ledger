@@ -192,6 +192,45 @@ fn release_stream(app: &AppHandle, id: &str) {
     state.live.terms.session_ended(id);
 }
 
+/// The server answered session `id`'s end (`result`; already ended there counts too): a captions token asked for from
+/// now on has the recording's plain terms (V23-32). Until then, and for good when the server couldn't be told, a
+/// captions stream asked for meanwhile still gets the restore when it begins.
+fn end_answered(app: &AppHandle, id: &str, result: &AppResult<()>) {
+    let answered = match result {
+        Ok(()) => true,
+        Err(e) => e.code() == Some("session_ended"),
+    };
+    if answered {
+        app.state::<crate::AppState>().live.terms.end_answered(id);
+    }
+}
+
+/// Asks session `id` for its names for the recording's captions (V23-32): a fresh session token, whose plan goes to
+/// `on_plan` and whose `captions` block to `on_captions`, in the background. A captions stream that begins on
+/// AssemblyAI before the session brought any (it started with no recording beside it) asks, so the restore is known
+/// however soon the session ends.
+fn names_asker(app: &AppHandle, id: &str, on_plan: session::OnPlan, on_captions: session::OnCaptions) -> crate::stt::terms::AskNames {
+    let (app, id) = (app.clone(), id.to_string());
+    Arc::new(move || {
+        let (app, id, on_plan, on_captions) = (app.clone(), id.clone(), on_plan.clone(), on_captions.clone());
+        tauri::async_runtime::spawn(async move {
+            let answer = match app.state::<crate::AppState>().api() {
+                Ok(api) => api.assist_token(&id).await,
+                Err(e) => Err(e),
+            };
+            match answer {
+                Ok(answer) => {
+                    if let Some(plan) = answer.plan.clone() {
+                        on_plan(plan);
+                    }
+                    on_captions(answer.captions.as_ref());
+                }
+                Err(e) => eprintln!("[echoledger] asking a Live Assist session for its names for the captions: {}", e.code().unwrap_or("error")),
+            }
+        });
+    })
+}
+
 /// Practice can't start while a call records (it hears the microphone alone) or without the microphone.
 pub const PRACTICE_DURING_RECORDING: &str = "Practice starts when nothing is recording. Stop the recording first.";
 pub const PRACTICE_NO_MICROPHONE: &str = "The microphone is off for EchoLedger, so practice can't hear you. Allow it in your computer's privacy settings.";
@@ -1032,6 +1071,7 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     let on_captions: session::OnCaptions = Arc::new(move |captions| {
         terms_app.state::<crate::AppState>().live.terms.session_refreshed(&terms_id, captions);
     });
+    let ask_names = names_asker(app, &answer.session.id, on_plan.clone(), on_captions.clone());
     let handle = session::connect(api, &answer, pins, on_plan, on_captions, move |event| {
         let mut early = events.lock().unwrap_or_else(|p| p.into_inner());
         match early.id.clone() {
@@ -1074,9 +1114,9 @@ async fn start_as(app: &AppHandle, prep_id: Option<String>, mode: Option<String>
     handle.send(ClientMessage::ContextUpdate(Box::new(ContextUpdate { settings: Some(for_relay(&settings, false, false)), ..context })));
     // The recording's open AssemblyAI captions hear the prep's names from now on (V23-32: the start's `captions`; a
     // practice has none). Before the session is registered, so however soon it ends, its end puts them back
-    // ([`release_stream`]).
+    // ([`release_stream`]). A captions stream that begins before any names came asks the session for them.
     if !practice {
-        state.live.terms.session_started(&started.session_id, answer.captions.as_ref());
+        state.live.terms.session_started(&started.session_id, answer.captions.as_ref(), Some(ask_names));
     }
     state.assist.begin(Running {
         id: started.session_id.clone(),
@@ -1829,7 +1869,8 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
                 send_last_turns(&app, &taken).await;
                 // A newer connection took the session over elsewhere: it is not ended here.
                 if reason != EndReason::Replaced && let Ok(api) = app.state::<crate::AppState>().api() {
-                    let _ = api.assist_end(&taken.id).await;
+                    let ended = api.assist_end(&taken.id).await;
+                    end_answered(&app, &taken.id, &ended);
                 }
             });
         }
@@ -1883,6 +1924,7 @@ async fn finish_end(app: &AppHandle, taken: super::Taken) -> AppResult<()> {
         Err(e) if e.code() == Some("session_ended") => Ok(()),
         other => other,
     };
+    end_answered(app, &taken.id, &ended);
     emit(app, &card::ended_message("closed", None));
     if hides_at_end(screen_answers) {
         crate::lifecycle::hide(app, WINDOW, "assist");
@@ -1983,7 +2025,9 @@ fn end_taken_without_last_turns(app: &AppHandle, taken: super::Taken) {
             let (app, id) = (app.clone(), id.clone());
             async move { app.state::<crate::AppState>().api()?.assist_end(&id).await }
         };
-        if let Err(e) = end_on_server(end, END_AGAIN_AFTER).await {
+        let ended = end_on_server(end, END_AGAIN_AFTER).await;
+        end_answered(&app, &id, &ended);
+        if let Err(e) = ended {
             eprintln!("[echoledger] ending Live Assist without its last turns (the server ends it by its own time): {e}");
         }
     });
@@ -3198,7 +3242,7 @@ mod tests {
         // every way a session ends gives the captions their own terms back.
         let live = include_str!("live.rs");
         let live = &live[..live.find("#[cfg(test)]").unwrap()];
-        let named = live.find("state.live.terms.session_started(&started.session_id, answer.captions.as_ref());").expect("at the start");
+        let named = live.find("state.live.terms.session_started(&started.session_id, answer.captions.as_ref(), Some(ask_names));").expect("at the start");
         assert!(live[..named].ends_with("if !practice {\n        ") && named < live.find("state.assist.begin(Running {").unwrap(), "before the session can end");
         assert!(live.contains("terms_app.state::<crate::AppState>().live.terms.session_refreshed(&terms_id, captions);"));
         let release = &live[live.find("fn release_stream(app: &AppHandle, id: &str) {").unwrap()..];
@@ -3206,6 +3250,33 @@ mod tests {
         assert_eq!(live.matches("release_stream(app, &taken.id);").count(), 4, "the card's end, an end by itself, a practice's, and one without its last turns");
         assert_eq!(live.matches("release_stream(&app, &taken.id);").count(), 1, "a practice out of Practice time or ended on the server");
         assert_eq!(live.matches("release_stream(").count(), 6);
+    }
+
+    #[test]
+    fn a_session_s_end_counts_for_new_captions_tokens_only_once_the_server_answered_it() {
+        // A captions token asked for between the end here and the server's answer may still carry the names: the
+        // answer, never the release, tells the terms (and an end not told at all, or a session taken over, never does).
+        let live = include_str!("live.rs");
+        let live = &live[..live.find("#[cfg(test)]").unwrap()];
+        let release = &live[live.find("fn release_stream(app: &AppHandle, id: &str) {").unwrap()..];
+        assert!(!release[..release.find("\n}\n").unwrap()].contains("end_answered"));
+        for (end, answered) in [
+            ("let ended = api.assist_end(&taken.id).await;", "end_answered(&app, &taken.id, &ended);"),
+            ("let ended = match state.api()?.assist_end(&taken.id).await {", "end_answered(app, &taken.id, &ended);"),
+            ("let ended = end_on_server(end, END_AGAIN_AFTER).await;", "end_answered(&app, &id, &ended);"),
+        ] {
+            let at = live.find(end).unwrap_or_else(|| panic!("{end}"));
+            let after = live[at..].find(answered).unwrap_or_else(|| panic!("{answered}"));
+            assert!(after < 400, "{answered} right after the server's answer");
+        }
+        assert_eq!(live.matches("end_answered(&app, ").count() + live.matches("end_answered(app, ").count(), 3, "a card's or the relay's end, one by itself, one without its last turns");
+        let ended = &live[live.find("fn end_answered(app: &AppHandle").unwrap()..];
+        assert!(ended[..ended.find("\n}\n").unwrap()].contains("e.code() == Some(\"session_ended\")"), "already ended there counts");
+        // A captions stream that begins before the session brought names asks it for them: a fresh session token.
+        let ask = &live[live.find("fn names_asker(").unwrap()..];
+        let ask = &ask[..ask.find("\n}\n").unwrap()];
+        assert!(ask.contains("api.assist_token(&id).await") && ask.contains("on_captions(answer.captions.as_ref());"));
+        assert!(live.contains("let ask_names = names_asker(app, &answer.session.id, on_plan.clone(), on_captions.clone());"));
     }
 
     fn utc(text: &str) -> DateTime<Utc> {
