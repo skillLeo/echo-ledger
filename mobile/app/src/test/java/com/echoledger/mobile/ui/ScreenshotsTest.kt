@@ -566,7 +566,7 @@ open class ScreenshotsTest : ScreenTest() {
         capture("settings-lock")
     }
 
-    /** Settings → Captions: live captions are a floating window over the call. */
+    /** Settings → Captions: live captions float over the call. */
     @Test
     fun settingsCaptions() {
         runBlocking { app.pairLocally(server) }

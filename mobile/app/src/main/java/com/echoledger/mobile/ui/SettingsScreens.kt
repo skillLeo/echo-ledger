@@ -865,7 +865,7 @@ private fun LiveCaptionsCard(vm: MainViewModel, settings: AppSettings) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Live captions while recording")
-                Text("A floating window over the call; needs Display over other apps", color = Brand.Muted, fontSize = 12.sp)
+                Text("Captions float over the call; needs Display over other apps", color = Brand.Muted, fontSize = 12.sp)
             }
             Switch(
                 checked = settings.captionsEnabled,

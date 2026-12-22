@@ -125,7 +125,8 @@ class BlockScreenshotsSettingTest : ScreenTest() {
         // The plan's words (docs/PLAN_CALL_ASSISTANT.md section 3): Private / Visible.
         assertEquals("نجی", ur.getString(R.string.share_private))
         assertEquals("سب کو نظر آتا ہے", ur.getString(R.string.share_visible))
-        assertEquals("اس ونڈو کو اسکرین شیئرز سے چھپائیں", ur.getString(R.string.share_switch))
+        // The switch's name says what it does, with no "window" (the phone has none to name).
+        assertEquals("اسکرین شیئرز سے چھپائیں", ur.getString(R.string.share_switch))
     }
 
     @Test
