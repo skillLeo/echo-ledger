@@ -1976,14 +1976,16 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   });
   inShellRef.current = inShell;
   inTitleRowRef.current = inTitleRow;
+  // In the table a recording opens in a drawer on the end side, over the table, as classic's; the list opens it as its
+  // own page, in the list's place, and the keyboard goes there with it.
+  const fullPage = !!open && (layout !== "table" || trash);
   const recordingPage = open && (
     <RecordingPage key={open.id} item={open} startAt={openAt?.id === open.id ? openAt : null} onBack={closeOpen} onMessage={say} onOpenProject={onOpenProject}
+      takeFocus={fullPage}
       onItemChanged={(r) => setItems((list) => list?.map((i) => (i.id === r.id ? { ...i, ...r } : i)) ?? list)}
       menu={(own) => menuFor([open.id], new Set(["open", "select", "read", "unread"]), own)} onViews={(v) => rowViews.note(open, v)} />
   );
-  // In the table a recording opens in a drawer on the end side, over the table, as classic's: Close, Esc or a press on
-  // the scrim closes it. The list opens it as its own page.
-  if (open && (layout !== "table" || trash)) {
+  if (fullPage) {
     return (
       <div className="el-root el-embedded" data-v2="library" ref={root}>
         {recordingPage}
@@ -1992,6 +1994,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
       </div>
     );
   }
+  // The drawer: Close, Esc or a press on the scrim closes it.
   const drawerPage = open && (
     <>
       <div className="el-drawer-scrim" aria-hidden="true" onMouseDown={closeOpen} />

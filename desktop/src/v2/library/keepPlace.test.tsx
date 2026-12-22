@@ -102,6 +102,21 @@ describe("the Library keeps your place (UX-25)", () => {
     expect(row("Call 41")).toHaveFocus();
   });
 
+  it("a row opened by its keys: the keyboard lands on the recording's title in its heading, not the window's top; back, on the row", async () => {
+    await show();
+    const call = row("Call 3");
+    call.focus();
+    // Enter on a button is its click with no count.
+    fireEvent.click(call, { detail: 0 });
+    await act(flushAsync);
+    const heading = screen.getByRole("heading", { level: 1, name: "Call 3" });
+    expect(document.activeElement).not.toBe(document.body);
+    expect(heading).toContainElement(document.activeElement as HTMLElement);
+    expect(document.activeElement).toHaveAccessibleName("Call 3");
+    await backToLibrary();
+    expect(row("Call 3")).toHaveFocus();
+  });
+
   it("the tint goes after 60 s, or when the view's filters change; Esc and ⌘[ come back to the same place too", async () => {
     const { scroller } = await show();
     scrollTo(scroller, 1800);
