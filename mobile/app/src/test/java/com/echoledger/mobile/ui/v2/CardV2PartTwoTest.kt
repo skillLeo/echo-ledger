@@ -342,7 +342,7 @@ class CardV2PartTwoTest : ScreenTest() {
         compose.onNodeWithTag(CARD_V2_PLAN_TAG).assert(polite)
         compose.onNodeWithText("See plans").performClick()
         assertEquals(1, plans[0])
-        val note = "This month's Call Assistant hours are used. Call Assistant is paused; captions go on."
+        val note = "This month's Call Assistant hours are used. Call Assistant is paused; captions keep running."
         compose.onAllNodesWithText(note).assertCountEquals(0)
         state = AssistCard.reduce(state, AssistMessage.HintSeen)
         compose.waitForIdle()

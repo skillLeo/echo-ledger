@@ -20,13 +20,15 @@
     </plurals>
     <string name="cv2_more_detail">More detail</string>
     <string name="cv2_go_deeper">Go deeper</string>
+    <!-- A locked Go deeper's state for screen readers: the press brings the plan's line. -->
+    <string name="cv2_not_in_plan">Not in your plan</string>
     <string name="cv2_earlier">Earlier answers (%1$d)</string>
     <string name="cv2_say_next">Say next</string>
     <string name="cv2_listening">Listening…</string>
     <string name="cv2_waiting">Suggestions appear here when they ask you something.</string>
     <!-- Only the person's voice is recorded (a mono recording): the one line the card says until the first answer. -->
     <string name="cv2_paused">Press Help me now when they ask you something.</string>
-    <string name="cv2_writing">Writing a suggestion</string>
+    <string name="cv2_writing">Writing a suggestion…</string>
     <string name="cv2_no_reply">No reply needed</string>
     <string name="cv2_copied">Copied</string>
     <!-- One line inside the card for each chip and Help me now (V23-09's lines, D3's chips): on first use and long-press. -->

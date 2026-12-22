@@ -1,6 +1,7 @@
 package com.echoledger.mobile.ui.v2.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -59,7 +60,9 @@ fun EchoAnswerFeedback(
     startReporting: Boolean = false,
     /** How far the open report sits in from the thumbs' edge, so it lines up with the text above. */
     reportInset: Dp = EchoTokens.Space.s12,
-    closeRequests: Int = 0
+    closeRequests: Int = 0,
+    /** Where room is short (Call Assistant's card): the reasons' rows closer together, each chip still 48 dp to touch. */
+    tightReasons: Boolean = false
 ) {
     val c = EchoV2.colors
     val scope = rememberCoroutineScope()
@@ -156,6 +159,7 @@ fun EchoAnswerFeedback(
         if (reporting && !reported) {
             ReportPanel(
                 inset = reportInset,
+                tightReasons = tightReasons,
                 reason = reason,
                 onReason = { reason = it },
                 note = note,
@@ -206,6 +210,7 @@ private fun Thumb(which: AiFeedback.Rating, chosen: AiFeedback.Rating?, onRate: 
 @Composable
 private fun ReportPanel(
     inset: Dp,
+    tightReasons: Boolean,
     reason: AiFeedback.Reason?,
     onReason: (AiFeedback.Reason) -> Unit,
     note: String,
@@ -222,6 +227,8 @@ private fun ReportPanel(
             .padding(horizontal = inset)
             .fillMaxWidth()
             .background(c.bgSubtle, RoundedCornerShape(EchoTokens.Component.cardRadius))
+            // Its frame shows where its tint barely does (Call Assistant's card is dark).
+            .border(EchoTokens.Border.hairline, c.borderDefault, RoundedCornerShape(EchoTokens.Component.cardRadius))
             .padding(EchoTokens.Space.s12)
             .testTag(REPORT_TAG),
         verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
@@ -235,7 +242,7 @@ private fun ReportPanel(
         Text(stringResource(R.string.v2_fb_why), style = EchoV2.type.meta, color = c.textSecondary)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8),
-            verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
+            verticalArrangement = Arrangement.spacedBy(if (tightReasons) EchoTokens.Space.s0 else EchoTokens.Space.s8)
         ) {
             AiFeedback.Reason.entries.forEach { r ->
                 EchoChip(reasonWords(r), selected = reason == r, onClick = { onReason(r) }, enabled = !sending)

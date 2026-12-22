@@ -12,6 +12,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
@@ -19,6 +21,7 @@ import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.ui.v2.assist.AssistCard
 import com.echoledger.mobile.ui.v2.assist.AssistMessage
 import com.echoledger.mobile.ui.v2.assist.CARD_V2_CHIPS_TAG
+import com.echoledger.mobile.ui.v2.assist.CARD_V2_TAG
 import com.echoledger.mobile.ui.v2.assist.CardState
 import com.echoledger.mobile.ui.v2.assist.EndStatus
 import com.echoledger.mobile.ui.v2.assist.LiveMode
@@ -70,25 +73,31 @@ class CardV2PartTwoShotsTest : ScreenTest() {
         draft = false
     )
 
-    private fun answered(question: String, answer: String, from: CardState = CardState()) = AssistCard.reduce(
-        listOf(
-            ready,
-            AssistMessage.Turn("t1", other = true, text = question, final = true),
-            start("g1", "t1"),
-            AssistMessage.Token("g1", answer),
-            AssistMessage.SuggestionEnd("g1", EndStatus.Done)
-        ),
-        from
-    )
+    /** Free: the relay takes Shorter and More detail; Go deeper stays, locked, for the plan's line. */
+    private val readyOnFree = ready.copy(rewrites = listOf("shorter", "detailed"), upgradeHint = true)
 
-    private fun en() = answered(
+    private fun answered(question: String, answer: String, from: CardState = CardState(), start: AssistMessage.Ready = ready) =
+        AssistCard.reduce(
+            listOf(
+                start,
+                AssistMessage.Turn("t1", other = true, text = question, final = true),
+                start("g1", "t1"),
+                AssistMessage.Token("g1", answer),
+                AssistMessage.SuggestionEnd("g1", EndStatus.Done)
+            ),
+            from
+        )
+
+    private fun en(start: AssistMessage.Ready = ready) = answered(
         "Can you hold the rate at 4,200 per carton if we order sixty?",
-        "Yes, ⟦4,200⟧ holds for ⟦sixty cartons⟧ if payment stays at 45 days."
+        "Yes, ⟦4,200⟧ holds for ⟦sixty cartons⟧ if payment stays at 45 days.",
+        start = start
     )
 
-    private fun ur() = answered(
+    private fun ur(start: AssistMessage.Ready = ready) = answered(
         "کیا آپ ساٹھ کارٹن پر 4,200 کا ریٹ رکھ سکتے ہیں؟",
-        "جی، ⟦4,200⟧ کا ریٹ ⟦ساٹھ کارٹن⟧ پر برقرار ہے اگر ادائیگی 45 دن میں ہو۔"
+        "جی، ⟦4,200⟧ کا ریٹ ⟦ساٹھ کارٹن⟧ پر برقرار ہے اگر ادائیگی 45 دن میں ہو۔",
+        start = start
     )
 
     private fun language(urdu: Boolean) = if (urdu) EchoLanguage.Urdu else EchoLanguage.English
@@ -163,14 +172,23 @@ class CardV2PartTwoShotsTest : ScreenTest() {
     @Config(qualifiers = "ur-ldrtl-w411dp-h891dp-420dpi")
     fun minutesUsedInCaptionsOnlyUrdu() = shots("minutes-used", minutesUsed(ur()), urdu = true)
 
+    /** Free: Go deeper carries its lock (and says "Not in your plan"), and its press brought the plan's line. */
     @Test
-    fun goDeeperOnFree() =
-        shots("go-deeper-free", AssistCard.reduce(en(), AssistMessage.UpgradeHint("tier_locked", "standard", null)), urdu = false)
+    fun goDeeperOnFree() {
+        shots(
+            "go-deeper-free",
+            AssistCard.reduce(en(readyOnFree), AssistMessage.UpgradeHint("tier_locked", "standard", null)),
+            urdu = false
+        )
+        compose.onNode(hasText("Go deeper") and hasStateDescription("Not in your plan")).assertExists()
+    }
 
     @Test
     @Config(qualifiers = "ur-ldrtl-w411dp-h891dp-420dpi")
-    fun goDeeperOnFreeUrdu() =
-        shots("go-deeper-free", AssistCard.reduce(ur(), AssistMessage.UpgradeHint("tier_locked", "standard", null)), urdu = true)
+    fun goDeeperOnFreeUrdu() {
+        shots("go-deeper-free", AssistCard.reduce(ur(readyOnFree), AssistMessage.UpgradeHint("tier_locked", "standard", null)), urdu = true)
+        compose.onNode(hasText("گہرائی میں") and hasStateDescription("آپ کے پلان میں شامل نہیں")).assertExists()
+    }
 
     @Test
     fun betterAnswer() =
@@ -261,6 +279,95 @@ class CardV2PartTwoShotsTest : ScreenTest() {
         assertEquals("equal widths: $chips", 1, chips.map { Math.round(it.width) }.toSet().size)
         assertTrue("Help me now under them: $help", help.top >= chips.first().bottom)
         assertEquals("the whole width", row.width, help.width, 1f)
+    }
+
+    /**
+     * At [scale] text on a small phone the chips are stacked over Help me now, and each chip's words keep [inset] from its
+     * edges (s8, and s4 more for Nastaliq's strokes in Urdu): the words never touch the border.
+     */
+    private fun stackedWordsInside(urdu: Boolean, scale: Float) {
+        RuntimeEnvironment.setFontScale(scale)
+        show {
+            Box(Modifier.widthIn(max = 360.dp).fillMaxWidth().padding(12.dp)) {
+                EchoV2Theme(darkTheme = true, language = language(urdu)) { V2AssistCardV2(if (urdu) ur() else en(), {}, {}, {}, {}, {}) }
+            }
+        }
+        val words = if (urdu) {
+            listOf(
+                "مختصر",
+                "مزید تفصیل",
+                "گہرائی میں",
+                "ابھی مدد کریں"
+            )
+        } else {
+            listOf("Shorter", "More detail", "Go deeper", "Help me now")
+        }
+        val inset = (if (urdu) 12 else 8) * compose.density.density - 1
+        val chips = words.map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot }
+        val labels = words.map { compose.onNodeWithText(it, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot }
+        assertTrue("Help me now under the chips: $chips", chips.last().top >= chips.dropLast(1).maxOf { it.bottom })
+        chips.zip(labels).forEachIndexed { i, (chip, label) ->
+            assertTrue(
+                "${words[i]}'s words inside its chip: $label in $chip",
+                label.left >= chip.left + inset && label.right <= chip.right - inset
+            )
+            assertTrue("${words[i]}'s words inside its chip: $label in $chip", label.top >= chip.top && label.bottom <= chip.bottom)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun atTwiceTheTextSizeTheStackedChipsKeepTheirWordsInside() = stackedWordsInside(urdu = false, scale = 2f)
+
+    @Test
+    @Config(qualifiers = "ur-ldrtl-w360dp-h740dp-xhdpi")
+    fun inUrduAtLargeTextTheChipsAreStackedWithTheirWordsInside() = stackedWordsInside(urdu = true, scale = 1.5f)
+
+    @Test
+    @Config(qualifiers = "ur-ldrtl-w360dp-h740dp-xhdpi")
+    fun inUrduAtTwiceTheTextSizeTheChipsAreStackedWithTheirWordsInside() = stackedWordsInside(urdu = true, scale = 2f)
+
+    /** Urdu at large text: the header's switch is its icon alone, inside the card under its top edge, beside the name. */
+    @Test
+    @Config(qualifiers = "ur-ldrtl-w360dp-h740dp-xhdpi")
+    fun inUrduAtLargeTextTheSwitchIsItsIconAloneInsideTheCard() {
+        RuntimeEnvironment.setFontScale(1.5f)
+        show {
+            Box(Modifier.widthIn(max = 360.dp).fillMaxWidth().padding(12.dp)) {
+                EchoV2Theme(darkTheme = true, language = EchoLanguage.Urdu) {
+                    V2AssistCardV2(ur(), {}, {}, {}, {}, {}, share = ShareCapture(hidden = true) {})
+                }
+            }
+        }
+        compose.onNodeWithText("نجی", useUnmergedTree = true).assertDoesNotExist()
+        val card = compose.onNodeWithTag(CARD_V2_TAG).fetchSemanticsNode().boundsInRoot
+        val switch = compose.onNode(hasStateDescription("نجی")).fetchSemanticsNode().boundsInRoot
+        assertTrue("under the card's top edge: $switch in $card", switch.top >= card.top)
+    }
+
+    /** At 200 % on a small phone, English and Urdu: the chips stacked, the switch its icon alone in Urdu. */
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun smallPhoneLargestText() {
+        RuntimeEnvironment.setFontScale(2f)
+        shots(
+            "small-largest-text",
+            AssistCard.reduce(en(readyOnFree), AssistMessage.UpgradeHint("tier_locked", "standard", null)),
+            urdu = false,
+            width = 360
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "ur-ldrtl-w360dp-h740dp-xhdpi")
+    fun smallPhoneLargestTextUrdu() {
+        RuntimeEnvironment.setFontScale(2f)
+        shots(
+            "small-largest-text",
+            AssistCard.reduce(ur(readyOnFree), AssistMessage.UpgradeHint("tier_locked", "standard", null)),
+            urdu = true,
+            width = 360
+        )
     }
 
     @Test

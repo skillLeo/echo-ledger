@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -21,6 +22,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -40,8 +43,15 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -51,14 +61,20 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -78,6 +94,7 @@ import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.ShareCapture
 import com.echoledger.mobile.ui.v2.components.ShareCaptureButton
 import com.echoledger.mobile.ui.v2.components.ShareCaptureLine
+import com.echoledger.mobile.ui.v2.components.scrollFade
 import com.echoledger.mobile.ui.v2.components.shareCaptureBorder
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.EchoV2Colors
@@ -255,12 +272,18 @@ private fun CardV2Body(
                     TypeChooser(state.meetingType, calls.onMeetingType, onCopyConsent, screenOn = calls.screenHelp?.looks?.on == true)
                 }
                 val large = com.echoledger.mobile.ui.v2.theme.largeText()
-                // An open report gets the room it needs (the card grows while the person writes it), and comes into view.
+                // About one line of the answer (its body type), and the gap above it.
+                val answerLine = with(LocalDensity.current) {
+                    EchoV2.type.body.lineHeight.toPx().toInt() + EchoTokens.Space.s4.roundToPx()
+                }
+                // An open report gets the room it needs (the card grows while the person writes it), and comes into view
+                // with the reported answer's last line still above it, so it is clear which answer it is about.
                 val scroll = rememberScrollState()
+                var lastLine by remember { mutableIntStateOf(0) }
                 LaunchedEffect(reporting) {
                     if (reporting) {
                         withFrameNanos { }
-                        scroll.animateScrollTo(scroll.maxValue)
+                        scroll.animateScrollTo(minOf(scroll.maxValue, lastLine))
                     }
                 }
                 val answerRoom = when {
@@ -268,9 +291,11 @@ private fun CardV2Body(
                     large -> EchoTokens.Space.s64 * 6
                     else -> EchoTokens.Space.s64 * 4
                 }
+                val inset = with(LocalDensity.current) { EchoTokens.Space.s4.roundToPx() }
                 Column(
                     Modifier
                         .heightIn(max = answerRoom)
+                        .scrollFade(scroll)
                         .verticalScroll(scroll)
                         .padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s4)
                         .testTag(CARD_V2_ANSWER_TAG),
@@ -304,7 +329,15 @@ private fun CardV2Body(
                         // by word as it comes and never the notes around it; focus on it reads the answer alone.
                         s != null && s.text.isNotBlank() -> {
                             SaysNewAnswer(s)
-                            Column(Modifier.testTag(CARD_V2_SAID_TAG).semantics(mergeDescendants = true) {}) { Answer(s.text) }
+                            Column(
+                                Modifier
+                                    .testTag(CARD_V2_SAID_TAG)
+                                    .semantics(mergeDescendants = true) {}
+                                    .onPlaced { place ->
+                                        // Where the answer's last line starts, in the scrolled column (its top padding too).
+                                        lastLine = inset + place.positionInParent().y.toInt() + place.size.height - answerLine
+                                    }
+                            ) { Answer(s.text) }
                         }
 
                         state.ended -> Unit
@@ -330,7 +363,8 @@ private fun CardV2Body(
                         EchoAnswerFeedback(
                             s.id,
                             onSend = { onFeedback(assistReport(state, s, it)) },
-                            reportInset = EchoTokens.Space.s8,
+                            reportInset = EchoTokens.Space.s0,
+                            tightReasons = true,
                             closeRequests = closeReport,
                             onReporting = {
                                 reporting = it
@@ -361,8 +395,8 @@ private fun CardV2Body(
                         if (earlier) {
                             older.forEach { o ->
                                 val words = CardV2.answerLines(o.text).joinToString(" ") { it.text }
-                                Text(
-                                    keyed(words, keyBackground()),
+                                KeyedText(
+                                    keyed(words),
                                     style = EchoV2.type.content(words, EchoV2.type.meta),
                                     color = c.textSecondary
                                 )
@@ -385,14 +419,14 @@ private fun CardV2Body(
                     if (chipsShown && chips.shorter) {
                         CardChip(stringResource(R.string.v2_assist_shorter), hasAnswer, {
                             held = R.string.cv2_help_shorter
-                        }, sidePadding = EchoTokens.Space.s0) {
+                        }) {
                             send(SendKind.Shorter)
                         }
                     }
                     if (chipsShown && chips.detailed) {
                         CardChip(stringResource(R.string.cv2_more_detail), hasAnswer, {
                             held = R.string.cv2_help_detail
-                        }, sidePadding = EchoTokens.Space.s0) {
+                        }) {
                             send(SendKind.Detailed)
                         }
                     }
@@ -401,7 +435,6 @@ private fun CardV2Body(
                             stringResource(R.string.cv2_go_deeper),
                             hasAnswer,
                             { held = R.string.cv2_help_deeper },
-                            sidePadding = EchoTokens.Space.s0,
                             locked = deeperLocked
                         ) { send(SendKind.Deeper) }
                     }
@@ -410,7 +443,6 @@ private fun CardV2Body(
                         enabled = true,
                         onLongClick = { held = R.string.cv2_help_now },
                         primary = true,
-                        sidePadding = EchoTokens.Space.s0,
                         modifier = Modifier.testTag(CARD_V2_HELP_TAG)
                     ) { send(SendKind.HelpNow) }
                 }
@@ -493,11 +525,20 @@ private fun Header(
     val c = EchoV2.colors
     var menu by remember { mutableStateOf<String?>(null) }
     val title = stringResource(R.string.v2_assist_title)
-    // The switch shows its icon alone when its word would push the name out (large text, a narrow phone, Urdu's taller
-    // letters): the name is never cut to its first word.
-    val compact = share != null && headerTight(title, stringResource(if (share.hidden) R.string.share_private else R.string.share_visible))
+    // The switch shows its icon alone when its word would push the name out (large text, a narrow phone), when it would
+    // stand taller than the header's row (Urdu's taller letters), and always for Urdu at large text: the name is never
+    // cut to its first word, and the switch never reaches the card's top edge.
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // The header's own width (the card is narrower than the phone where the window is): 0 until it is laid out.
+    var width by remember { mutableIntStateOf(0) }
+    val compact = share != null && (
+        (rtl && com.echoledger.mobile.ui.v2.theme.largeText()) ||
+            headerTight(title, stringResource(if (share.hidden) R.string.share_private else R.string.share_visible), width)
+        )
     Row(
-        Modifier.padding(start = EchoTokens.Space.s16, top = EchoTokens.Space.s4, bottom = EchoTokens.Space.s4),
+        Modifier
+            .onSizeChanged { width = it.width }
+            .padding(start = EchoTokens.Space.s16, top = EchoTokens.Space.s4, bottom = EchoTokens.Space.s4),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -516,7 +557,15 @@ private fun Header(
         if (share != null) ShareCaptureButton(share, textStyle = EchoV2.type.caption, compact = compact)
         Box {
             EchoIconButton(EchoIcons.More, stringResource(R.string.cv2_more), { menu = "main" }, tint = c.textSecondary)
-            DropdownMenu(expanded = menu != null, onDismissRequest = { menu = null }) {
+            // Raised over the card: its own surface and shadow, the card's hairline and corners.
+            DropdownMenu(
+                expanded = menu != null,
+                onDismissRequest = { menu = null },
+                shape = RoundedCornerShape(EchoTokens.Component.cardRadius),
+                containerColor = c.bgOverlay,
+                shadowElevation = EchoTokens.Space.s8,
+                border = BorderStroke(EchoTokens.Border.hairline, c.borderDefault)
+            ) {
                 val pick = { run: () -> Unit ->
                     menu = null
                     run()
@@ -641,7 +690,7 @@ internal fun CardChip(
     onLongClick: (() -> Unit)?,
     primary: Boolean = false,
     modifier: Modifier = Modifier,
-    /** Its sides; [ChipsAndHelp] gives the card's chips their room itself. */
+    /** Its sides, kept wherever it is laid out: its words never touch its edge. */
     sidePadding: Dp = EchoTokens.Space.s8,
     /** Not in the person's plan: a lock before its words (the press brings the plan's line). */
     locked: Boolean = false,
@@ -649,6 +698,9 @@ internal fun CardChip(
 ) {
     val c = EchoV2.colors
     val shape = RoundedCornerShape(EchoTokens.Component.cardRadius / 2)
+    val notInPlan = stringResource(R.string.cv2_not_in_plan)
+    // Nastaliq's strokes reach past a word's measured width: in Urdu each side is s4 wider, so they never touch the edge.
+    val overhang = if (LocalLayoutDirection.current == LayoutDirection.Rtl) EchoTokens.Space.s4 else EchoTokens.Space.s0
     // A chip waiting for an answer still says what it does on a long-press: only its press is off (and it says so).
     Box(
         modifier
@@ -669,8 +721,11 @@ internal fun CardChip(
                 onLongClick = onLongClick,
                 onClick = { if (enabled) onClick() }
             )
-            .semantics { if (!enabled) disabled() }
-            .padding(horizontal = sidePadding),
+            .semantics {
+                if (!enabled) disabled()
+                if (locked) stateDescription = notInPlan
+            }
+            .padding(horizontal = sidePadding + overhang),
         contentAlignment = Alignment.Center
     ) {
         val colour = when {
@@ -678,35 +733,74 @@ internal fun CardChip(
             primary -> c.textOnAccent
             else -> c.textPrimary
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
-            if (locked) Icon(EchoIcons.Lock, null, Modifier.size(EchoTokens.Icon.sm), tint = colour)
+        if (locked) {
+            // The lock is part of the words' first line, so it stays beside them when they wrap at large text.
+            val icon = with(LocalDensity.current) { EchoTokens.Icon.sm.toSp() }
+            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+            Text(
+                buildAnnotatedString {
+                    appendInlineContent(LOCK, LOCK)
+                    append(" ")
+                    append(words)
+                },
+                style = EchoV2.type.label,
+                color = colour,
+                textAlign = TextAlign.Center,
+                inlineContent = mapOf(
+                    // On Nastaliq's tall lines the middle of the line is above its letters: there it sits on the baseline.
+                    LOCK to
+                        InlineTextContent(
+                            Placeholder(
+                                icon,
+                                icon,
+                                if (rtl) PlaceholderVerticalAlign.AboveBaseline else PlaceholderVerticalAlign.TextCenter
+                            )
+                        ) {
+                            Icon(EchoIcons.Lock, null, Modifier.fillMaxSize(), tint = colour)
+                        }
+                ),
+                modifier = Modifier.clearAndSetSemantics { text = AnnotatedString(words) }
+            )
+        } else {
             Text(words, style = EchoV2.type.label, color = colour, textAlign = TextAlign.Center)
         }
     }
 }
 
+/** The lock's place in a locked chip's words. */
+private const val LOCK = "lock"
+
 /**
  * The card's chips and Help me now (the last child): in one row, Help me now at its end, when they fit with roomy sides
  * (s12, else s8); else the chips share one row in equal widths (a long name wraps inside its chip, never cut) and Help me
- * now takes the whole width under them. Each child is measured without sides of its own.
+ * now takes the whole width under them. Each child keeps its own sides (s8), so stacked its words never touch its edge.
+ * At large text they are always stacked: a word's measured width leaves out how far Nastaliq's strokes reach past it.
  */
 @Composable
 private fun ChipsAndHelp(modifier: Modifier, content: @Composable () -> Unit) {
+    val stack = com.echoledger.mobile.ui.v2.theme.largeText()
     val gap = EchoTokens.Space.s4
     val roomy = EchoTokens.Space.s12
     val tight = EchoTokens.Space.s8
+    // Each chip keeps its own sides (s8) in either layout: in one row only what goes beyond them is added.
+    val own = EchoTokens.Space.s8
     Layout(content, modifier.testTag(CARD_V2_CHIPS_TAG)) { measurables, constraints ->
         val max = constraints.maxWidth
         val gapPx = gap.roundToPx()
+        val ownPx = own.roundToPx()
         val natural = measurables.map { it.maxIntrinsicWidth(Constraints.Infinity) }
-        val side = listOf(roomy, tight).map { it.roundToPx() }.firstOrNull { pad ->
-            natural.sumOf { it + 2 * pad } + gapPx * (measurables.size - 1) <= max
+        val extra = if (stack) {
+            null
+        } else {
+            listOf(roomy, tight).map { it.roundToPx() - ownPx }.firstOrNull { more ->
+                natural.sumOf { it + 2 * more } + gapPx * (measurables.size - 1) <= max
+            }
         }
         val chips = measurables.dropLast(1)
         val help = measurables.last()
-        if (side != null) {
+        if (extra != null) {
             // Each as wide as its words and its sides, all of one height.
-            val widths = natural.map { it + 2 * side }
+            val widths = natural.map { it + 2 * extra }
             val height = measurables.mapIndexed { i, m -> m.minIntrinsicHeight(widths[i]) }.max()
             val placed = measurables.mapIndexed { i, m -> m.measure(Constraints.fixed(widths[i], height)) }
             layout(max, height) {
@@ -731,17 +825,26 @@ private fun ChipsAndHelp(modifier: Modifier, content: @Composable () -> Unit) {
     }
 }
 
-/** Whether the card's header is tight for the name and the switch's word together (then the switch shows its icon). */
+/**
+ * Whether the card's header is tight for the name and the switch's word together, or the switch with its word would
+ * stand taller than the header's row (then the switch shows its icon).
+ */
 @Composable
-private fun headerTight(title: String, state: String): Boolean {
+private fun headerTight(title: String, state: String, header: Int): Boolean {
     val measurer = rememberTextMeasurer()
     val label = EchoV2.type.label
     val caption = EchoV2.type.caption
     val density = LocalDensity.current
     val width = LocalWindowInfo.current.containerSize.width
-    val words = remember(title, state, label, caption, density) {
-        measurer.measure(title, label, maxLines = 1).size.width + measurer.measure(state, caption, maxLines = 1).size.width
+    val (words, tall) = remember(title, state, label, caption, density) {
+        val name = measurer.measure(title, label, maxLines = 1).size
+        val word = measurer.measure(state, caption, maxLines = 1).size
+        // The row is as tall as its buttons (or the name, if taller); the switch is its word and its ring's sides.
+        val row = maxOf(name.height, with(density) { EchoTokens.Layout.controlTouchMin.roundToPx() })
+        val pill = word.height + with(density) { (EchoTokens.Space.s4 * 2).roundToPx() }
+        (name.width + word.width) to (pill > row)
     }
+    if (tall) return true
     // Around them: the card's sides, the dot, the switch's icon and ring, ⋯ and make it small.
     val around = with(density) {
         (
@@ -749,7 +852,7 @@ private fun headerTight(title: String, state: String): Boolean {
                 EchoTokens.Space.s4 * 2 + EchoTokens.Space.s12 * 2 + EchoTokens.Layout.controlTouchMin * 2 + EchoTokens.Space.s24
             ).roundToPx()
     }
-    val card = minOf(width, with(density) { (EchoTokens.Space.s64 * 6).roundToPx() })
+    val card = minOf(if (header > 0) header else width, with(density) { (EchoTokens.Space.s64 * 6).roundToPx() })
     return words + around > card
 }
 
@@ -948,26 +1051,27 @@ private fun Answer(text: String) {
     CardV2.answerLines(text).forEach { line ->
         when (line.kind) {
             // In regular weight, as the desktop's; the face follows the words (Latin, or Nastaliq for Urdu in any screen).
-            CardV2.LineKind.Said -> Text(
-                keyed(line.text, keyBackground()),
+            CardV2.LineKind.Said -> KeyedText(
+                keyed(line.text),
                 style = EchoV2.type.content(line.text, EchoV2.type.body),
                 color = c.textPrimary,
                 modifier = Modifier.fillMaxWidth()
             )
 
-            CardV2.LineKind.Bullet -> Text(
-                keyed(line.text, keyBackground()),
+            CardV2.LineKind.Bullet -> KeyedText(
+                keyed(line.text),
                 style = EchoV2.type.content(line.text, EchoV2.type.meta),
                 color = c.textPrimary,
                 modifier = Modifier.fillMaxWidth()
             )
 
-            CardV2.LineKind.Next -> Text(
+            CardV2.LineKind.Next -> KeyedText(
                 buildAnnotatedString {
                     withStyle(SpanStyle(color = c.textSecondary)) { append(stringResource(R.string.cv2_say_next) + " ") }
-                    append(keyed(line.text, keyBackground()))
+                    append(keyed(line.text))
                 },
-                style = EchoV2.type.meta.copy(textDirection = TextDirection.Content)
+                style = EchoV2.type.meta.copy(textDirection = TextDirection.Content),
+                color = c.textPrimary
             )
 
             CardV2.LineKind.Language -> Text(
@@ -987,11 +1091,55 @@ private fun Answer(text: String) {
     }
 }
 
-/** [text] with its key words on a soft accent, as the desktop marks them (the words keep their colour and weight). */
-private fun keyed(text: String, background: androidx.compose.ui.graphics.Color): AnnotatedString = buildAnnotatedString {
+/** [text] with its key words marked ([KEY_MARK]); [KeyedText] draws the marks. */
+private fun keyed(text: String): AnnotatedString = buildAnnotatedString {
     CardV2.keyParts(text).forEach { (part, key) ->
-        if (key) withStyle(SpanStyle(background = background)) { append(part) } else append(part)
+        if (key) {
+            pushStringAnnotation(KEY_MARK, part)
+            append(part)
+            pop()
+        } else {
+            append(part)
+        }
     }
+}
+
+/** A key word's mark in [keyed] words. */
+private const val KEY_MARK = "key"
+
+/**
+ * [text] with its key words on a soft accent with rounded ends, as the desktop marks them (the words keep their colour
+ * and weight). A key word that wraps gets a mark on each of its lines.
+ */
+@Composable
+private fun KeyedText(text: AnnotatedString, style: TextStyle, color: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
+    val mark = keyBackground()
+    val radius = with(LocalDensity.current) { (EchoTokens.Component.cardRadius / 2).toPx() }
+    val side = with(LocalDensity.current) { EchoTokens.Space.s2.toPx() }
+    val keys = remember(text) { text.getStringAnnotations(KEY_MARK, 0, text.length) }
+    // Around the letters (a little above their tops, a little below the baseline), not the whole line: Nastaliq's lines
+    // are much taller than its letters.
+    val em = with(LocalDensity.current) { style.fontSize.toPx() }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    Text(
+        text,
+        style = style,
+        color = color,
+        onTextLayout = { layout = it },
+        modifier = modifier.drawBehind {
+            val drawn = layout ?: return@drawBehind
+            keys.forEach { key ->
+                CardV2.keyBoxes(drawn, text.text, key.start, key.end, em).forEach { box ->
+                    drawRoundRect(
+                        mark,
+                        topLeft = Offset(box.left - side, box.top),
+                        size = Size(box.width + 2 * side, box.height),
+                        cornerRadius = CornerRadius(radius)
+                    )
+                }
+            }
+        }
+    )
 }
 
 /** A key word's background: the accent at 22 % over the card, the desktop's mark. */
@@ -1049,6 +1197,30 @@ object CardV2 {
     }
 
     private val KEY = Regex("""(⟦[^⟦⟧]+⟧|\*\*[^*]+\*\*)""")
+
+    /**
+     * The boxes of [text]'s characters [start] to [end] in [layout], one per line they are on (a key word that wraps
+     * has one on each line), without the spaces at a line's ends: from an [em] above each line's baseline to a third of
+     * one below it, inside the line.
+     */
+    fun keyBoxes(layout: TextLayoutResult, text: String, start: Int, end: Int, em: Float): List<Rect> {
+        if (start >= end || end > text.length) return emptyList()
+        return (layout.getLineForOffset(start)..layout.getLineForOffset(end - 1)).mapNotNull { line ->
+            var from = maxOf(start, layout.getLineStart(line))
+            var to = minOf(end, layout.getLineEnd(line))
+            while (from < to && text[from].isWhitespace()) from++
+            while (to > from && text[to - 1].isWhitespace()) to--
+            if (from >= to) return@mapNotNull null
+            val boxes = (from until to).map { layout.getBoundingBox(it) }
+            val baseline = layout.getLineBaseline(line)
+            Rect(
+                boxes.minOf { it.left },
+                maxOf(layout.getLineTop(line), baseline - em),
+                boxes.maxOf { it.right },
+                minOf(layout.getLineBottom(line), baseline + em / 3)
+            )
+        }
+    }
 
     /** A line's parts: its key words marked (`⟦ ⟧`, or `**` from an older relay), every mark gone (one still streaming too). */
     fun keyParts(line: String): List<Pair<String, Boolean>> {

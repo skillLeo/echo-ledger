@@ -91,7 +91,7 @@ class CardV2HostTest : ScreenTest() {
         live.tryEmit(AssistMessage.ModeChanged(LiveMode.CaptionsOnly, com.echoledger.mobile.ui.v2.assist.ModeReason.AssistTime))
         compose.mainClock.advanceTimeBy(100)
         val line = "Your Call Assistant minutes for this month are used. Your recording keeps going."
-        val note = "This month's Call Assistant hours are used. Call Assistant is paused; captions go on."
+        val note = "This month's Call Assistant hours are used. Call Assistant is paused; captions keep running."
         compose.onAllNodesWithText(line).assertCountEquals(1)
         compose.onAllNodesWithText(note).assertCountEquals(0)
         compose.mainClock.advanceTimeBy(7_000)
