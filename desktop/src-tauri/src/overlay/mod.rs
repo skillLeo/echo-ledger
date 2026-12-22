@@ -8,6 +8,7 @@
 //! The one exception: the Call Assistant card takes the keyboard while its Ask field is in use, and only then
 //! ([`keyboard`]).
 
+pub mod compact;
 pub mod drag;
 pub mod follow;
 pub mod geometry;
