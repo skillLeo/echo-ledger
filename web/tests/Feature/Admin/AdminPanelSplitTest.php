@@ -35,7 +35,7 @@ it('serves the app at /app and the admin panel at /admin, orange with an ADMIN l
         ->and(Filament::getPanel('app')->isDefault())->toBeTrue()
         ->and(Filament::getPanel('admin')->getPath())->toBe('admin')
         ->and(Filament::getPanel('admin')->getColors()['primary'][600])->toBe('#CC4E00')
-        ->and(Filament::getPanel('app')->getColors()['primary'][600])->toBe('#3E63DD');
+        ->and(Filament::getPanel('app')->getColors()['primary'][600])->toBe('#0F6E6A');
 
     $this->actingAs(Fx::superAdmin(), 'web');
     $html = (string) $this->get('/admin')->assertOk()->getContent();

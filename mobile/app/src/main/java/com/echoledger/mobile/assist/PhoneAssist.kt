@@ -703,7 +703,7 @@ class PhoneAssist(
         // The settings first (paused for a mono recording, so nothing is suggested from the mixed channel).
         relay.send(synchronized(lock) { settings.forRelay(controls) })
         // A prep's brief, documents and the project's memory (F2): the relay reads them from its first answer on.
-        prep?.let { relay.send(ClientMessage.ContextUpdate(it.first)) }
+        prep?.first?.takeIf { it.isNotEmpty() }?.let { relay.send(ClientMessage.ContextUpdate(it)) }
         synchronized(lock) { chosenType }?.let { type ->
             relay.send(ClientMessage.ContextUpdate(meetingTypeUpdate(type)))
             emit(AssistMessage.MeetingChosen(type))
