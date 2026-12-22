@@ -17,6 +17,7 @@
 //! This file is the plan only (pure, the clock passed in); `stt::shared` carries its steps out.
 
 use std::collections::{BTreeSet, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 /// What needs the live words of the recording.
@@ -108,6 +109,25 @@ pub const START_WINDOW: Duration = Duration::from_secs(60);
 /// the window never says "Connecting…" for ever.
 pub const OPEN_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// The streams of one set (a run's sockets, one per channel) that have started (their Begin), each counted once: the
+/// plan hears [`StreamPlan::started`] only from the last of them, [`StreamPlan::started_some`] before that.
+#[derive(Debug)]
+pub struct SetStarts {
+    streams: usize,
+    started: AtomicUsize,
+}
+
+impl SetStarts {
+    pub fn new(streams: usize) -> Self {
+        Self { streams, started: AtomicUsize::new(0) }
+    }
+
+    /// One more stream of the set started (each stream says so once): whether every one now has.
+    pub fn one_started(&self) -> bool {
+        self.started.fetch_add(1, Ordering::SeqCst) + 1 >= self.streams
+    }
+}
+
 /// What the stream is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
@@ -139,8 +159,8 @@ pub struct StreamPlan {
     went_live: bool,
     /// The provider's limit (or the server's queue) held the first start back since then (CA-A9): how many times.
     capacity: Option<u32>,
-    /// The provider's busy refusals in a row (1008 "Too many concurrent sessions", a busy Soniox) since the stream last
-    /// started: from [`FALLBACK_AFTER`] on, a start asks for Soniox.
+    /// The provider's busy refusals in a row (1008 "Too many concurrent sessions", a busy Soniox) since every stream of
+    /// a set last started: from [`FALLBACK_AFTER`] on, a start asks for Soniox.
     busy: u32,
     /// When the last session was asked for, and when the one the provider last refused as busy was (the start the
     /// server's Soniox counts its 2 minutes from).
@@ -248,15 +268,29 @@ impl StreamPlan {
         }
     }
 
-    /// The provider started the session (its Begin).
+    /// The provider started the session (its Begin): every stream of its set (one per channel) has.
     pub fn started(&mut self, now: Instant) -> Vec<Step> {
+        self.began(now, true)
+    }
+
+    /// One stream of the session's set started and another has not yet: live, but the provider's busy refusals still
+    /// count toward Soniox. A channel always let in beside one always refused as busy never clears them, so the
+    /// refusals reach [`FALLBACK_AFTER`] instead of both streams being replaced every [`BACKOFF`] for ever.
+    pub fn started_some(&mut self, now: Instant) -> Vec<Step> {
+        self.began(now, false)
+    }
+
+    fn began(&mut self, now: Instant, every: bool) -> Vec<Step> {
+        // The set's last stream to start (the first may have made it live already).
+        if every && self.running() {
+            self.busy = 0;
+        }
         if !matches!(self.phase, Phase::Opening { .. }) {
             return Vec::new();
         }
         self.failures = 0;
         self.went_live = true;
         self.capacity = None;
-        self.busy = 0;
         if self.wanted.is_empty() {
             self.phase = Phase::Lingering { until: now + LINGER };
         } else {
