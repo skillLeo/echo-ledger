@@ -28,15 +28,18 @@ function uiFlagsOf(User $user): array
     return [$answer->json('ui_flags'), $answer->json('ui_classic')];
 }
 
-/** Every flag false but [$on], and the ones the run turns on for everyone (every ca_ flag in the flags-on run). */
+/**
+ * Every flag false but [$on], the ones on by default (since 2.0.0-be, aud_win10_follow) and the ones the run turns on
+ * for everyone (every ca_ flag in the flags-on run).
+ */
 function flagsWith(array $on = []): array
 {
-    $on = [...$on, ...flagsOnInRun()];
+    $on = [...$on, ...InterfaceFlags::ON_BY_DEFAULT, ...flagsOnInRun()];
 
     return array_combine(InterfaceFlags::names(), array_map(fn (string $f): bool => in_array($f, $on, true), InterfaceFlags::names()));
 }
 
-it('answers every flag, off, by default, in the contract\'s order', function () {
+it('answers every flag by default, off but aud_win10_follow, in the contract\'s order', function () {
     [$flags, $classic] = uiFlagsOf(Fx::user());
 
     expect($flags)->toBe(flagsWith())->and(array_keys($flags))->toBe([
@@ -60,6 +63,8 @@ it('answers every flag, off, by default, in the contract\'s order', function () 
         'ca_project_folder', 'ca_mic_prompt_v2', 'ca_privacy_v2', 'ca_card_v2', 'ca_prep_v2',
         // Since 2.0.0-bb.
         'ca_phone_view',
+        // Since 2.0.0-be: on by default.
+        'aud_win10_follow',
     ])->and($classic)->toBeFalse();
 });
 
@@ -84,6 +89,77 @@ it('turns every ca_ flag on for everyone in the flags-on run, in the server and 
         expect(app(InterfaceFlags::class)->forEveryone($flag))->toBeTrue($flag)->and($flags[$flag] ?? null)->toBeTrue($flag);
     }
 })->skip(fn (): bool => ! flagsOnRun(), 'only in the flags-on run (TEST_FLAGS_ON=ca_)');
+
+describe('the Windows 10 Their voice flag (contract 2.0.0-be)', function () {
+    it('starts on for everyone with no row, in GET /api/config and GET /api/account/ui, the only flag that does', function () {
+        $user = Fx::user();
+        $flags = app(InterfaceFlags::class);
+        expect(InterfaceFlag::query()->where('flag', 'aud_win10_follow')->exists())->toBeFalse()
+            ->and(InterfaceFlags::ON_BY_DEFAULT)->toBe(['aud_win10_follow'])
+            ->and(InterfaceFlags::defaultAvailability('aud_win10_follow'))->toBe('everyone')
+            ->and($flags->forEveryone('aud_win10_follow'))->toBeTrue()
+            ->and($flags->active('aud_win10_follow', $user))->toBeTrue()
+            ->and(uiFlagsOf($user)[0]['aud_win10_follow'])->toBeTrue();
+        $this->api(Fx::token(Fx::device($user, ['workspace_id' => $user->current_workspace_id])))->getJson('/api/account/ui')->assertOk()
+            ->assertJsonPath('ui_flags.aud_win10_follow', true);
+        foreach (array_diff(InterfaceFlags::names(), ['aud_win10_follow']) as $flag) {
+            expect(InterfaceFlags::defaultAvailability($flag))->toBe('off', $flag);
+        }
+    });
+
+    it('turns off for everyone but the admin\'s lists, and on again', function () {
+        [$listed, $teammate, $other] = [Fx::user(), Fx::user(), Fx::user()];
+        $flags = app(InterfaceFlags::class);
+
+        $flags->set('aud_win10_follow', false, 0, [$teammate->current_workspace_id], [$listed->id], 'off');
+        expect($flags->forEveryone('aud_win10_follow'))->toBeFalse()
+            ->and(uiFlagsOf($other)[0]['aud_win10_follow'])->toBeFalse()
+            ->and(uiFlagsOf($listed)[0]['aud_win10_follow'])->toBeTrue()
+            ->and(uiFlagsOf($teammate)[0]['aud_win10_follow'])->toBeTrue();
+
+        // Off with nobody listed: off for everyone, every other flag as it was.
+        $flags->set('aud_win10_follow', false, 0, [], [], 'off');
+        expect(uiFlagsOf($listed)[0])->toBe(array_merge(flagsWith(), ['aud_win10_follow' => false]));
+
+        $flags->set('aud_win10_follow', true, 0, [], []);
+        expect(uiFlagsOf($other)[0]['aud_win10_follow'])->toBeTrue()->and($flags->forEveryone('aud_win10_follow'))->toBeTrue();
+    });
+
+    it('keeps off once saved off: a later save of another flag (availability null) does not turn it on again', function () {
+        $flags = app(InterfaceFlags::class);
+        $flags->set('aud_win10_follow', false, 0, [], [], 'off');
+        // 2.0.0-a's callers pass no availability: "everyone" false leaves an off flag off.
+        $flags->set('aud_win10_follow', false, 0, [], []);
+        expect(InterfaceFlag::query()->where('flag', 'aud_win10_follow')->value('availability'))->toBe('off')
+            ->and(uiFlagsOf(Fx::user())[0]['aud_win10_follow'])->toBeFalse();
+    });
+
+    it('is neither the design nor a Call Assistant flag: classic and the flags-on run leave it as it is', function () {
+        $user = Fx::user();
+        $api = $this->api(Fx::token(Fx::device($user, ['workspace_id' => $user->current_workspace_id])));
+        expect(InterfaceFlags::hasOptIn('aud_win10_follow'))->toBeFalse()
+            ->and('aud_win10_follow')->not->toStartWith('ca_')
+            ->and(flagsOnInRun())->not->toContain('aud_win10_follow');
+
+        $api->putJson('/api/account/ui', ['design' => 'classic'])->assertOk()->assertJsonPath('ui_flags.aud_win10_follow', true);
+        app(InterfaceFlags::class)->set('aud_win10_follow', false, 0, [], [], 'off');
+        $api->getJson('/api/config')->assertOk()->assertJsonPath('ui_flags.aud_win10_follow', false);
+        $api->putJson('/api/account/ui', ['design' => null])->assertOk()->assertJsonPath('ui_flags.aud_win10_follow', false);
+    });
+
+    it('says what it does in plain words, in English and Urdu, with no technical words', function () {
+        $english = InterfaceFlags::LABELS['aud_win10_follow'];
+        app()->setLocale('ur');
+        $urdu = __($english);
+        app()->setLocale('en');
+
+        expect($english)->toBe('Desktop on Windows 10: Their voice recorded from the speaker or headphones the call app plays on (on by default)')
+            ->and($urdu)->toBe('ڈیسک ٹاپ، Windows 10: ان کی آواز اسی اسپیکر یا ہیڈفون سے ریکارڈ ہوتی ہے جس پر کال ایپ کی آواز آتی ہے (شروع سے آن)');
+        foreach ([$english, $urdu] as $line) {
+            expect($line)->not->toMatch('/output|input|endpoint|loopback|render|device|aud_|آؤٹ پٹ|ان پٹ|ڈیوائس/i');
+        }
+    });
+});
 
 describe('the v2.1 flags (contract 2.0.0-r)', function () {
     it('starts each off with empty lists, so it is off for everyone until the admin lists someone', function () {
@@ -314,5 +390,25 @@ describe('the admin panel', function () {
         $this->actingAs(Fx::user(), 'web');
         expect(InterfaceFlagsPage::canAccess())->toBeFalse();
         $this->get(InterfaceFlagsPage::getUrl(panel: 'admin'))->assertForbidden();
+    });
+
+    it('lists aud_win10_follow with its line, on Everyone until the admin turns it off, and on again', function () {
+        $admin = User::factory()->create();
+        $admin->forceFill(['is_super_admin' => true])->save();
+        $person = Fx::user();
+        $this->actingAs($admin, 'web');
+        $on = fn (): bool => app(InterfaceFlags::class)->active('aud_win10_follow', $person);
+
+        // Saving the page as it opens keeps it on.
+        Livewire::test(InterfaceFlagsPage::class)->assertOk()->assertSee('aud_win10_follow')->assertSee(InterfaceFlags::LABELS['aud_win10_follow'])
+            ->assertSet('data.aud_win10_follow.availability', 'everyone')->call('save')->assertHasNoErrors();
+        expect(InterfaceFlag::query()->where('flag', 'aud_win10_follow')->value('availability'))->toBe('everyone')->and($on())->toBeTrue();
+
+        Livewire::test(InterfaceFlagsPage::class)->set('data.aud_win10_follow.availability', 'off')->call('save')->assertHasNoErrors()->assertNotified('Saved');
+        expect(InterfaceFlag::query()->where('flag', 'aud_win10_follow')->value('availability'))->toBe('off')->and($on())->toBeFalse();
+
+        Livewire::test(InterfaceFlagsPage::class)->assertSet('data.aud_win10_follow.availability', 'off')
+            ->set('data.aud_win10_follow.availability', 'everyone')->call('save')->assertHasNoErrors();
+        expect($on())->toBeTrue();
     });
 });
