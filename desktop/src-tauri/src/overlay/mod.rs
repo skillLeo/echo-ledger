@@ -7,6 +7,7 @@
 //! renders nothing and reports no hit regions, so the window is fully click-through. docs/research/desktop-tauri.md §2.
 
 pub mod drag;
+pub mod follow;
 pub mod geometry;
 pub mod hud;
 pub mod pill_life;
@@ -406,7 +407,8 @@ pub fn text_scale() -> f64 {
     }
 }
 /// The Live Assist card's window as it first opens: the card fills it (a long suggestion scrolls), and the person
-/// resizes it from its edges (`place`); minimised to its bar, the rest lets clicks through.
+/// resizes it from its edges (`place`); minimised to its bar, the rest lets clicks through. Card v2's window follows its
+/// card ([`follow`]), this tall at most until the person drags it taller or shorter.
 pub const ASSIST_SIZE: (f64, f64) = (560.0, 360.0);
 const MARGIN_LOGICAL: f64 = 18.0;
 const PILL_MARGIN_LOGICAL: f64 = 12.0;
@@ -911,7 +913,7 @@ pub fn move_to_other_display<R: Runtime>(app: &AppHandle<R>) -> Result<(), Strin
         }
         // Captions the person placed keep their new place there (with their size), not the one on the display they left.
         if label == OVERLAY && app.try_state::<crate::AppState>().is_some_and(|s| place::saved(&s.settings(), OVERLAY).is_some()) {
-            place::keep(app, OVERLAY);
+            place::keep(app, OVERLAY, None);
         }
     }
     Ok(())
@@ -1139,7 +1141,7 @@ pub fn resize_captions<R: Runtime>(app: &AppHandle<R>, caption_lines: u8, style:
     if placed {
         if shape_changed && let Some((at, _)) = frame_of(&window) {
             set_frame(&window, at, (w, h), None);
-            place::keep(app, OVERLAY);
+            place::keep(app, OVERLAY, None);
         }
         return;
     }

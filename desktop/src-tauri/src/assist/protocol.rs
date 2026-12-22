@@ -26,6 +26,8 @@ pub enum SuggestionKind {
     Upgrade,
     /// A screen help answer: its words come in `screen_answer`, never on the card's suggestion.
     ScreenHelp,
+    /// Go deeper's answer (1.10.0): it replaces the one on the card from its first words.
+    Deeper,
     #[serde(other)]
     Other,
 }
@@ -555,9 +557,11 @@ pub struct SuggestionEnd {
     pub usage: serde_json::Value,
 }
 
+/// No reply needed: the suggestion it names ends without words; one that names none (the card's sequences) only says so.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Skip {
-    pub suggestion_id: String,
+    #[serde(default)]
+    pub suggestion_id: Option<String>,
     #[serde(default)]
     pub turn_id: Option<String>,
 }
@@ -590,6 +594,15 @@ pub struct ModeChanged {
     pub requested: Option<String>,
 }
 
+/// `new_question` (1.10.0, while the app says `me_speaking`): the answer `suggestion_id` to the question `turn_id` starts
+/// next, with `replaces: null`, and waits beside the answer on the card, which finishes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewQuestion {
+    pub suggestion_id: String,
+    #[serde(default)]
+    pub turn_id: Option<String>,
+}
+
 /// Relay → app. A type this app does not know yet is `Unknown` and is ignored.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -598,6 +611,8 @@ pub enum ServerMessage {
     SuggestionStart(SuggestionStart),
     Token(Token),
     SuggestionEnd(SuggestionEnd),
+    /// A new question while I speak: its answer waits beside the card's.
+    NewQuestion(NewQuestion),
     Skip(Skip),
     Error(RelayError),
     ModeChanged(ModeChanged),
@@ -897,7 +912,8 @@ mod tests {
         assert!(matches!(parse(r#"{"type":"token","seq":3,"suggestion_id":"1f3a-7","text":"Yes, I "}"#).unwrap().1, ServerMessage::Token(ref t) if t.text == "Yes, I "));
         let (_, end) = parse(r#"{"type":"suggestion_end","seq":4,"suggestion_id":"1f3a-7","status":"done","model":"m","latency":{"total_ms":702.5},"usage":{"output_tokens":31}}"#).unwrap();
         assert!(matches!(end, ServerMessage::SuggestionEnd(ref e) if e.status == EndStatus::Done && e.latency["total_ms"] == 702.5));
-        assert!(matches!(parse(r#"{"type":"skip","seq":5,"suggestion_id":"x","turn_id":"o-1","latency":{},"usage":{}}"#).unwrap().1, ServerMessage::Skip(_)));
+        assert!(matches!(parse(r#"{"type":"skip","seq":5,"suggestion_id":"x","turn_id":"o-1","latency":{},"usage":{}}"#).unwrap().1, ServerMessage::Skip(ref s) if s.suggestion_id.as_deref() == Some("x")));
+        assert!(matches!(parse(r#"{"type":"skip","seq":6,"suggestion_id":null,"turn_id":"o-2"}"#).unwrap().1, ServerMessage::Skip(ref s) if s.suggestion_id.is_none()), "a skip that names no suggestion");
         let (_, error) = parse(r#"{"type":"error","seq":6,"code":"token_expired","message":"…","retry":false,"suggestion_id":null,"in_reply_to":null,"fatal":true}"#).unwrap();
         assert!(matches!(error, ServerMessage::Error(ref e) if e.code == "token_expired" && e.fatal));
         assert!(matches!(parse(r#"{"type":"mode_changed","seq":7,"from":"deep","to":"balanced","reason":"budget"}"#).unwrap().1, ServerMessage::ModeChanged(ref m) if m.to == "balanced"));
@@ -967,6 +983,7 @@ mod tests {
             ("formal", SuggestionKind::Formal),
             ("translate", SuggestionKind::Translate),
             ("upgrade", SuggestionKind::Upgrade),
+            ("deeper", SuggestionKind::Deeper),
             ("rewrite", SuggestionKind::Other),
         ] {
             let (_, m) = parse(&format!(r#"{{"type":"suggestion_start","suggestion_id":"s","kind":"{kind}"}}"#)).unwrap();

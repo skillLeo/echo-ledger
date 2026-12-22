@@ -1,8 +1,9 @@
-// V23-33: Show on my phone (ca_phone_view). Card v2 in its own window (560 x 440): ⋯ open with Show on my phone (and
-// with it on: its tick), the line while the phone is still to open, and while it follows the call; Settings › Call Assistant's Let my phone press
-// Help me now. English and Urdu (right to left), light and dark, into docs/design/screens/desktop/phone-view/. The run
-// fails when the item or a line is missing, the row of chips moves for the line, or an Urdu line has Latin letters (the
-// app's name aside).
+// V23-33: Show on my phone (ca_phone_view). Card v2 in its own window (560 wide, following the card up to 440, as
+// overlay/follow.rs does): ⋯ open with Show on my phone (and with it on: its tick), the line while the phone is still
+// to open, and while it follows the call; Settings › Call Assistant's Let my phone press Help me now. English and Urdu
+// (right to left), light and dark, into docs/design/screens/desktop/phone-view/. The run fails when the item or a line
+// is missing, the row of chips leaves the card's foot for the line, or an Urdu line has Latin letters (the app's name
+// aside).
 //   node scripts/phoneView.mjs
 import { createServer } from "vite";
 import { chromium } from "playwright";
@@ -11,6 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { followCard } from "./followCard.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "phone-view");
@@ -58,16 +60,20 @@ try {
           if (words !== want) problems.push(`${name}: the line says ${JSON.stringify(words)}`);
           if (lang === "ur" && latin(words)) problems.push(`${name}: Latin letters in ${JSON.stringify(words)}`);
         }
+        await followCard(page, 560, 440);
         await page.mouse.move(0, 0);
         await page.waitForTimeout(400);
-        rows[view] = await page.locator(".el-assist__chips").boundingBox();
+        // The row's room under it to the card's end (the window follows the card, so the line makes both taller).
+        const row = await page.locator(".el-assist__chips").boundingBox();
+        const whole = await card.boundingBox();
+        rows[view] = row && whole ? whole.y + whole.height - (row.y + row.height) : null;
         await page.screenshot({ path: join(out, `${name}.png`) });
         console.log(name);
         await page.close();
       }
-      // The chips and Help me now stay where they are, line or no line.
-      const at = Object.values(rows).map((r) => `${Math.round(r?.y ?? -1)}`);
-      if (new Set(at).size !== 1) problems.push(`${lang}-${theme}: the row moves (${at.join(", ")})`);
+      // The chips and Help me now stay at the card's foot, line or no line.
+      const at = Object.values(rows).map((r) => `${Math.round(r ?? -1)}`);
+      if (new Set(at).size !== 1) problems.push(`${lang}-${theme}: the row leaves the card's foot (${at.join(", ")})`);
     }
   }
   // Settings › Call Assistant, Show on my phone's group.

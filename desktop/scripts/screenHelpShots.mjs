@@ -2,35 +2,50 @@
 // an explanation with the last look and the chips, its Code view, the look kept in screen moments, the line to say
 // while it looks, a change with its steps and the time line, an SQL write with its amber line, an error with See plans,
 // the secrets question, the limits line, the first-time sheet, the list after the call, the project folder's search,
-// the plan's upgrade line, and a small card (the card's answer whole, the panel scrolling under it); the project folder
-// (V23-29): a change's plan with the folder connected, its diff before Apply, the change applied with Undo, looks without
-// files when no Go deeper is left, looks without files on a plan without the folder (its line with See plans), the
-// folder's upgrade line on Pro, a long change's Show all, and an applied change's
-// Undo kept after the next look; English and Urdu, light and dark, into
-// docs/design/screens/desktop/screen-help/<scene>-<lang>-<theme>.png. The run fails when a scene misses its main words.
+// the plan's upgrade line, a small card (the card's answer whole, the panel scrolling under it), and ⋯ at its longest;
+// the project folder (V23-29): a change's plan with the folder connected, its diff before Apply, the change applied with
+// Undo, looks without files when no Go deeper is left, looks without files on a plan without the folder (its line with
+// See plans), the folder's upgrade line on Pro, a long change's Show all, and an applied change's Undo kept after the
+// next look; English and Urdu, light and dark, into docs/design/screens/desktop/screen-help/<scene>-<lang>-<theme>.png.
+// Each window is as the core makes it (overlay/follow.rs): it follows the card, at most the card's own 360
+// (ASSIST_SIZE), or 620 while screen help shows an answer (SCREEN_ANSWER_MOST), both read from the core; "small", "menu"
+// and the folder's search at the height the person dragged it to (400, 440, 520). The run fails when a scene misses its main words, an
+// answer's chips are below the fold (its Code view aside), the small card's answer is cut, ⋯ scrolls, or a card shows
+// more than one chip row or a row other than Shorter · More detail · Go deeper (D3: Explain in Urdu is in ⋯ only).
 //   node scripts/screenHelpShots.mjs [scene-prefix]   (a prefix takes only those scenes, e.g. project-)
 import { createServer } from "vite";
 import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
+import { followCard } from "./followCard.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "screen-help");
+// The most the window grows to unless the person dragged it: the core's own numbers.
+const core = (file) => readFileSync(join(desktop, "src-tauri", "src", "overlay", file), "utf8");
+const OWN = Number(core("mod.rs").match(/pub const ASSIST_SIZE: \(f64, f64\) = \([\d.]+, ([\d.]+)\);/)[1]);
+const ANSWERING = Number(core("follow.rs").match(/pub const SCREEN_ANSWER_MOST: f64 = ([\d.]+);/)[1]);
+const UR = JSON.parse(readFileSync(join(desktop, "src", "i18n", "ur.json"), "utf8"));
+/** D3: one chip row, these three; Explain in Urdu is ⋯'s Screen answer in Urdu. */
+const ROW = ["Shorter", "More detail", "Go deeper"];
 const server = await createServer({ root: desktop, logLevel: "error", server: { port: 5271, strictPort: false } });
 await server.listen();
 const base = server.resolvedUrls.local[0];
 const browser = await chromium.launch();
 await mkdir(out, { recursive: true });
-/** Each scene, the button pressed before the picture (if any), words it must show in English, its fixed height (else
- * the window is as tall as the card needs), and whether the panel is scrolled to its end (the diff and its Apply). */
+/** Each scene, the button pressed before the picture (if any), words it must show in English, the height the person
+ * dragged the window to (else the core's own most: the window follows the card, overlay/follow.rs), and whether the
+ * panel is scrolled to its end (the diff and its Apply). */
 const CODE = ["radio", "Code", "کوڈ"];
 const SEARCH = ["button", "Search files", "فائلیں تلاش کریں"];
+const MORE = ["button", "More", "مزید"];
 const SCENES = [
   ["explain", null, "Look closer"],
   ["code", CODE, "Check before you run it."],
   ["kept", null, "Kept in screen moments"],
-  ["small", null, "Look at screen", 440],
+  ["small", null, "Look at screen", 400],
   ["looking", null, "Let me take a quick look at this."],
   ["change", CODE, "Steps (for you, not to read out)"],
   ["sql", CODE, "This changes data. Check it before you run it."],
@@ -39,8 +54,9 @@ const SCENES = [
   ["limits", null, "3 screen looks left"],
   ["sheet", null, "Turn on screen help?"],
   ["after", null, "Copy all"],
-  ["folder", SEARCH, "routes/web.php"],
+  ["folder", SEARCH, "routes/web.php", 520, true],
   ["upgrade", null, "See plans"],
+  ["menu", MORE, "Screen answer in Urdu", 440],
   ["project-plan", null, "When a look sends your files, it uses one Go deeper."],
   ["project-diff", CODE, "Writes only these files in shop. Undo puts them back.", null, true],
   ["project-applied", CODE, "Applied to your project", null, true],
@@ -54,41 +70,57 @@ const problems = [];
 try {
   for (const lang of ["en", "ur"]) {
     for (const theme of ["light", "dark"]) {
-      for (const [scene, press, words, height, end] of SCENES) {
-        const page = await browser.newPage({ viewport: { width: 560, height: height ?? 900 }, reducedMotion: "reduce", deviceScaleFactor: 2 });
+      for (const [scene, press, words, dragged, end] of SCENES) {
+        const page = await browser.newPage({ viewport: { width: 560, height: dragged ?? OWN }, reducedMotion: "reduce", deviceScaleFactor: 2 });
         await page.goto(`${base}scripts/screens/screenHelp.html?scene=${scene === "code" || scene === "small" ? "explain" : scene}&theme=${theme}&lang=${lang}`);
         await page.locator('[data-ready="true"]').waitFor({ timeout: 60_000 });
         await page.evaluate(() => document.fonts.ready);
         if (press) await page.getByRole(press[0], { name: lang === "ur" ? press[2] : press[1], exact: true }).click();
-        if (end) await page.evaluate(() => document.querySelector(".el-assist > .el-sh")?.scrollTo({ top: 1e6 }));
-        await page.waitForTimeout(300);
-        // The window as tall as the card needs (the part that takes the room left: the panel, or else the answer), never
-        // a blank band.
-        const slack = height ? 0 : await page.evaluate(() => {
-          const room = document.querySelector(".el-assist > .el-sh") ?? document.querySelector(".el-assist__body");
-          if (!room || room.children.length === 0) return 0;
-          const box = room.getBoundingClientRect();
-          const bottom = Math.max(...[...room.children].map((el) => el.getBoundingClientRect().bottom));
-          return Math.max(0, Math.floor(box.bottom - bottom - 24));
+        // The window as tall as the card needs (it follows the card), never a blank band under it, at most its own
+        // height or the one for a screen answer.
+        const answering = await page.evaluate(() => window.__screenAnswer === true);
+        const most = dragged ?? (answering ? ANSWERING : OWN);
+        await followCard(page, 560, most);
+        if (end) {
+          await page.evaluate(() => document.querySelector(".el-assist > .el-sh")?.scrollTo({ top: 1e6 }));
+          await page.waitForTimeout(300);
+        }
+        const name = `${scene}-${lang}-${theme}`;
+        // An answer's chips above the fold (its Code view scrolls in the panel: the code first).
+        const fold = await page.evaluate(() => {
+          const chips = document.querySelector("[data-testid=screen-help-chips]");
+          return chips ? chips.getBoundingClientRect().bottom <= window.innerHeight : true;
         });
+        if (!dragged && press !== CODE && !fold) problems.push(`${name}: the screen answer's chips are below the fold`);
+        // ⋯ whole: no scroll inside it, the minutes left and Show on my phone shown.
+        if (scene === "menu") {
+          const whole = await page.evaluate(() => {
+            const menu = document.querySelector(".el-assist__menu--v2");
+            return !!menu && menu.scrollHeight <= menu.clientHeight + 1 && !!menu.querySelector("[data-testid=assist-minutes]") && !!menu.querySelector("[data-testid=assist-phone-menu]");
+          });
+          if (!whole) problems.push(`${name}: ⋯ scrolls or has no minutes line or Show on my phone`);
+        }
         // The small card: its own answer whole above the panel, which scrolls.
-        if (height) {
+        if (scene === "small") {
           const whole = await page.evaluate(() => {
             const scroll = document.querySelector(".el-assist__scroll");
             const panel = document.querySelector(".el-assist > .el-sh");
             return !!scroll && !!panel && scroll.scrollHeight <= scroll.clientHeight + 1 && panel.scrollHeight > panel.clientHeight;
           });
-          if (!whole) problems.push(`${scene}-${lang}-${theme}: the card's answer is cut, or the panel doesn't scroll`);
+          if (!whole) problems.push(`${name}: the card's answer is cut, or the panel doesn't scroll`);
         }
-        if (slack > 0) {
-          await page.setViewportSize({ width: 560, height: 900 - slack });
-          await page.waitForTimeout(150);
-        }
-        const name = `${scene}-${lang}-${theme}`;
+        // D3: at most one chip row on the card (under the call's answer, or under screen help's while it is the latest),
+        // and only the three; Explain in Urdu never in a row.
+        const say = (words) => (lang === "ur" ? UR[words] ?? words : words);
+        const rows = await page.locator(`[data-testid=assist-card] [role=group][aria-label="${say("Change this answer")}"]`).evaluateAll((all) =>
+          all.filter((row) => row.getClientRects().length > 0).map((row) => [...row.querySelectorAll("button")].map((b) => b.textContent?.trim())));
+        if (rows.length > 1) problems.push(`${name}: ${rows.length} chip rows`);
+        for (const row of rows) if (JSON.stringify(row) !== JSON.stringify(ROW.map(say))) problems.push(`${name}: chips ${JSON.stringify(row)}`);
+        if (await page.locator("[data-testid=assist-card] .el-button").getByText(say("Explain in Urdu"), { exact: true }).count()) problems.push(`${name}: Explain in Urdu outside ⋯`);
         const text = await page.locator("[data-testid=assist-card]").textContent();
         if (lang === "en" && !text?.includes(words)) problems.push(`${name}: "${words}" missing`);
         await page.screenshot({ path: join(out, `${name}.png`) });
-        console.log(name);
+        console.log(rows.length ? `${name}: ${rows[0].join(" · ")}` : name);
         await page.close();
       }
     }
