@@ -711,6 +711,39 @@ a {
     color: var(--el-role-text-secondary);
 }
 
+/* A phone reads the plan comparison a feature at a time: the feature's name runs across the table, and each plan's
+   value sits under that plan's name, so nothing is cut and nothing scrolls sideways (the three plans on offer). */
+@media (max-width: 720px) {
+    .pr-compare-plans {
+        min-width: 0;
+    }
+
+    .pr-compare-plans tr {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .pr-compare-plans thead tr > :first-child {
+        display: none;
+    }
+
+    .pr-compare-plans th,
+    .pr-compare-plans td {
+        padding-inline: var(--el-space-12);
+    }
+
+    .pr-compare-plans tbody th {
+        grid-column: 1 / -1;
+        padding-block-end: var(--el-space-8);
+        border-bottom: 0;
+        color: var(--el-role-text-primary);
+    }
+
+    .pr-compare-plans tbody td {
+        padding-block-start: var(--el-space-4);
+    }
+}
+
 .pr-faq {
     border-top: var(--el-border-hairline) solid var(--el-role-border-default);
 }

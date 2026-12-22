@@ -89,8 +89,11 @@ windows = { version = "0.62.2", features = [
   "Win32_System_Kernel",
   "Win32_System_Memory",
   "Win32_Storage_FileSystem",
-  # Project folder's Apply: a file renamed into a folder's own handle (`NtSetInformationFile`, `assist::project`).
+  # Project folder's Apply: a file made and renamed inside a folder's own handle (`NtCreateFile`, `NtSetInformationFile`,
+  # `assist::project`).
+  "Wdk_Foundation",
   "Wdk_Storage_FileSystem",
+  "Win32_Security",
   "Win32_System_IO",
   "Win32_Storage_Packaging_Appx",
   "Win32_UI_WindowsAndMessaging",

@@ -69,7 +69,7 @@ export function elapsedAt(anchor: TimerAnchor | null, now: number): number {
  * that is already ahead by less than a second keeps its own value instead of stepping back; anything else
  * (start, pause, resume, a new recording, a large correction) takes the core's value.
  */
-export function nextAnchor(prev: TimerAnchor | null, state: RecordingState, now: number): TimerAnchor {
+export function nextAnchor(prev: TimerAnchor | null, state: Pick<RecordingState, "active" | "paused" | "elapsedMs">, now: number): TimerAnchor {
   const running = state.active && !state.paused;
   if (!state.active) return { elapsedMs: 0, at: now, running: false };
   if (!running || !prev || !prev.running) return { elapsedMs: state.elapsedMs, at: now, running };

@@ -305,27 +305,27 @@ describe("the Live tab", () => {
     const dot = () => line().querySelector(".el-status");
     const { rerender } = render(<LiveV2 status={makeStatus({ autoMode: true, callsReady: true })} assistOn={false} projects={[]} {...p} />);
     await act(flushAsync);
-    expect(line()).toHaveTextContent("Auto-record calls & meetings: On · Change");
+    expect(line()).toHaveTextContent("Auto-record calls and meetings: On · Change");
     expect(dot()).toHaveClass("el-status--ready");
     // One line, no switch: the switch is Record's menu's, and Calls & meetings has it with the call rules.
     expect(screen.queryByRole("switch")).toBeNull();
     // The button says what it changes: the line is its description.
-    expect(within(line()).getByRole("button", { name: "Change" })).toHaveAccessibleDescription("Auto-record calls & meetings: On");
+    expect(within(line()).getByRole("button", { name: "Change" })).toHaveAccessibleDescription("Auto-record calls and meetings: On");
     fireEvent.click(within(line()).getByRole("button", { name: "Change" }));
     expect(p.onSettings).toHaveBeenCalledWith("calls");
     rerender(<LiveV2 status={makeStatus({ autoMode: false, callsReady: true })} assistOn={false} projects={[]} {...p} />);
-    expect(line()).toHaveTextContent("Auto-record calls & meetings: Off · Change");
+    expect(line()).toHaveTextContent("Auto-record calls and meetings: Off · Change");
     expect(dot()).toHaveClass("el-status--idle");
     // The Ready check found a problem while it is on: Needs setup (the panel footer's words and dot), and Fix opens the setup.
     rerender(<LiveV2 status={makeStatus({ autoMode: true, callsReady: false })} assistOn={false} projects={[]} {...p} />);
-    expect(line()).toHaveTextContent("Auto-record calls & meetings: Needs setup · Fix");
+    expect(line()).toHaveTextContent("Auto-record calls and meetings: Needs setup · Fix");
     expect(dot()).toHaveClass("el-status--setup");
-    expect(within(line()).getByRole("button", { name: "Fix" })).toHaveAccessibleDescription("Auto-record calls & meetings: Needs setup");
+    expect(within(line()).getByRole("button", { name: "Fix" })).toHaveAccessibleDescription("Auto-record calls and meetings: Needs setup");
     fireEvent.click(within(line()).getByRole("button", { name: "Fix" }));
     expect(p.onSetup).toHaveBeenCalledTimes(1);
     // Off is Off, whatever the setup: nothing records, so nothing needs fixing here.
     rerender(<LiveV2 status={makeStatus({ autoMode: false, callsReady: false })} assistOn={false} projects={[]} {...p} />);
-    expect(line()).toHaveTextContent("Auto-record calls & meetings: Off · Change");
+    expect(line()).toHaveTextContent("Auto-record calls and meetings: Off · Change");
   });
 
   it("UX-10: a role that can't record sees that recording is off for viewers, with no Change or Fix", async () => {
@@ -444,16 +444,16 @@ describe("the app with ui_v2.live", () => {
     const rail = within(await screen.findByRole("navigation", { name: "Main" }));
     fireEvent.click(rail.getByRole("button", { name: oldNameNow("Live") }));
     await act(flushAsync);
-    expect(await screen.findByTestId("live-auto-record")).toHaveTextContent("Auto-record calls & meetings: On · Change");
+    expect(await screen.findByTestId("live-auto-record")).toHaveTextContent("Auto-record calls and meetings: On · Change");
     // Record's menu (its arrow now; the one button after REC-01).
     fireEvent.click(document.querySelector(".el-rail__record button:last-of-type")!);
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: /^Auto-record calls & meetings/ }));
     await act(flushAsync);
     expect(callsOf("auto_record_set").at(-1)).toEqual({ on: false });
     // Its message has the line's name (one name for the setting).
-    expect(await screen.findByText("Auto-record calls & meetings: Off")).toBeInTheDocument();
+    expect(await screen.findByText("Auto-record calls and meetings: Off")).toBeInTheDocument();
     // The core says its new status, as it does after every change.
     await act(async () => emitEvent("app:status", makeStatus({ autoMode: false })));
-    expect(screen.getByTestId("live-auto-record")).toHaveTextContent("Auto-record calls & meetings: Off · Change");
+    expect(screen.getByTestId("live-auto-record")).toHaveTextContent("Auto-record calls and meetings: Off · Change");
   });
 });

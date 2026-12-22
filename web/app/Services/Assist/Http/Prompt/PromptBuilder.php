@@ -29,25 +29,45 @@ final class PromptBuilder
 {
     /** The task lines (the relay's `asks`, word for word). */
     private const ANSWER = 'Answer the question as Me, following the rules: the direct answer first, plain spoken sentences, and the length the question needs, with 2 to 4 key words in ⟦ ⟧. Or output exactly SKIP.';
+
     private const ANSWER_STYLE = 'Answer the question as Me, in the {style} style of the rules. Or output exactly SKIP.';
+
     private const HELP_NOW = 'Me pressed Help me now. Answer Them\'s last words as Me. If they need no reply, suggest the most useful next thing Me can say: a short answer to the last open question, a check question, or a next step. Do not output SKIP.';
+
     private const OPENING_UPDATE = 'Me pressed Help me now before Them said anything. Write the opening Me can say as the meeting starts. Begin with a short hello, and add Me\'s name if Them may not know Me well or several people are on the call. Then say what is done, most important first, and what it means for Them when the brief says. Then say what is left, with dates only from the brief, and leave this part out completely when nothing is left. Then make one clear ask if the brief has one. End by handing over, for example by asking what they\'d like to look at first. Say a group of items as one sentence, not as a list. Use three to five short sentences, at most 45 words, with 2 to 4 key words in ⟦ ⟧. Do not output SKIP.';
+
     private const OPENING_INTERVIEW = 'Me pressed Help me now before the interview started. Write a short, warm hello Me can say, in one or two sentences, using Them\'s name if the brief has it. Do not output SKIP.';
+
     private const OPENING = 'Me pressed Help me now before Them said anything. Suggest how Me can open the call, from the brief, in one or two short sentences. Do not output SKIP.';
+
     private const REGENERATE = 'Write a different answer to the same words: another angle or another real example, with the same rules, at most 45 words and 2 to 4 key words in ⟦ ⟧. Do not begin with the same words as the previous answer. This is a rewrite: do not output SKIP.';
+
     private const REGENERATE_STYLE = 'Write a different answer to the same words, in the {style} style of the rules: another angle or another real example. Do not begin with the same words as the previous answer. This is a rewrite: do not output SKIP.';
+
     private const SHORTER = 'Rewrite the previous answer shorter, for when Me needs to say less. Keep its main point, its key fact or number, and Me\'s voice. Write one or two full spoken sentences, at most 20 words, with 2 or 3 key words in ⟦ ⟧. If the previous answer is already one sentence, keep only its core, in about 10 words. This is a rewrite: do not output SKIP.';
+
     private const SHORTER_STYLE = 'Rewrite the previous answer shorter: only a first line of at most 12 words, and at most one line that starts with "- ". This is a rewrite: do not output SKIP.';
+
     private const DETAILED = 'Rewrite the previous answer fuller, for when Them wants more. Keep its first sentence or its idea. Add what it is missing from these: the reason or how it worked, one concrete example or number from the brief, the documents or the call, and the result or what it means for Them. Use 4 to 6 spoken sentences in one paragraph, at most 90 words, with 2 to 4 key words in ⟦ ⟧. Add nothing that is not in the brief, the documents, the memory or the call. This is a rewrite: do not output SKIP.';
+
     private const DETAILED_STYLE = 'Rewrite the previous answer fuller, in the {style} style of the rules: a first line Me can say at once, then at most 4 lines that start with "- ", with the reason and one concrete example or number from the brief, the documents or the call. At most 70 words in all. This is a rewrite: do not output SKIP.';
+
     private const DEEPER = 'Go deeper: write a stronger answer to the same question. Use everything you have: the job description and the CV, or what the client expects and Me\'s work status, the brief, the documents and the project memory, the facts and the whole call. Work out what Them really wants to know and which of Me\'s real experience fits best, then write the answer in Me\'s voice, ready to say. Start with a direct first sentence. Then give the reasoning and one or two concrete details from the material, and when it helps, one honest trade-off or limit. For technical questions, be precise and correct, and prefer a simple true statement to an impressive vague one. Use spoken sentences, at most 160 words in all, with 2 to 4 key words in ⟦ ⟧. Make it better than the previous answer, not just longer. Invent nothing: when the material lacks a fact, say so in Me\'s honest words. When code helps, put it after the spoken part: a line "Code:", then the code, at most 15 lines. This is a rewrite: do not output SKIP.';
+
     private const FORMAL = 'Rewrite the previous answer for a formal setting. Keep the same facts, the same meaning and the first person. Use polished, complete sentences. Replace casual words, such as yeah, stuff, kind of or gonna, with plain professional ones, and drop any thinking sounds. Use fewer contractions, but keep it warm and natural, not stiff. Do not add jargon or long words. Keep the same length or shorter, with 2 to 4 key words in ⟦ ⟧. This is a rewrite: do not output SKIP.';
+
     private const FORMAL_STYLE = 'Rewrite the previous answer in a formal, polite tone, in the same {style} style and the same length or shorter. This is a rewrite: do not output SKIP.';
+
     private const SIMPLER = 'Say the previous answer again in {simple}: short, common words (A2 to B1 level), 2 to 4 sentences of at most 12 words each, at most 45 words in all, the same facts, with 2 to 4 key words in ⟦ ⟧. Start with the point. This is a rewrite: do not output SKIP.';
+
     private const HUMANIZE = 'Rewrite the previous answer in Me\'s natural spoken voice, following the voice rules: the direct answer first, 2 to 4 short sentences, first person, contractions, no stock phrases, at most 45 words, with 2 to 4 key words in ⟦ ⟧. Keep the facts. This is a rewrite: do not output SKIP.';
+
     private const TRANSLATE = 'Help Me understand this moment in {language}, then give the English words to say. Write exactly two lines. The first line starts with {prefix} and is written in {script}, in simple everyday {language} as people speak it at work. In one or two short sentences, say what Them is asking or wants, and what the answer says. Explain the meaning rather than translating word for word: when Them used an idiom or a technical term, say what it means. Keep work and technical words in English letters, for example notice period, deadline, bugs, API or database. The second line starts with Say: and gives the English answer to say: the previous answer with the same facts, in simpler words if it had hard ones, at most 60 words. This is a rewrite: do not output SKIP.';
+
     private const EARLIER_DROPPED = '(The earliest parts of the call are left out; the running summary covers them.)';
+
     private const OLDER_LEFT_OUT = '(not included in this mode; the running summary covers it)';
+
     private const DEFAULT_TAG = 's0';
 
     private const NONE = '(none)';

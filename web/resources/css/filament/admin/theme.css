@@ -1707,6 +1707,20 @@ textarea.el-field-input {
     color: var(--text-faint);
 }
 
+/* In Urdu, Nastaliq's letters reach well below and above the line: the title, its line and the hint get the Urdu
+   line heights of tokens/ (caption 14/28), so the title's letters never touch the calls-waiting line under it. */
+html[lang='ur'] .el-waiting-title {
+    line-height: 34px;
+}
+
+html[lang='ur'] .el-waiting-line {
+    line-height: 28px;
+}
+
+html[lang='ur'] .el-waiting-hint {
+    line-height: 24px;
+}
+
 /* Since v1.5 the Library shows the waiting calls as one slim line: "4 calls waiting · Review". */
 .el-waiting-chip {
     display: inline-flex;

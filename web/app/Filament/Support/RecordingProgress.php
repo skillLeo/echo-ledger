@@ -76,9 +76,12 @@ final class RecordingProgress
         if ($improving && $view !== null) {
             $lines = is_array($views['progress']) ? ($views['progress'][$view] ?? null) : null;
             $improve['percent'] = is_array($lines) && $lines['total'] > 0 ? (int) floor($lines['done'] * 100 / $lines['total']) : 0;
-            $improve['detail'] = __(TranscriptViews::VIEWS[$view]).'… '.$improve['percent'].'%';
-            // Before the job has counted the lines (or started) there is no share to give yet.
+            // Before the job has counted the lines (or started) there is no share to give yet. Through the translations, so
+            // in Urdu the share and its percent sign are one isolate ("60%", never "%60").
             $started = is_array($lines) && $lines['total'] > 0;
+            $improve['detail'] = $started
+                ? __('Improving :view… :percent%', ['view' => __(TranscriptViews::VIEWS[$view]), 'percent' => $improve['percent']])
+                : __('Converting to :view…', ['view' => __(TranscriptViews::VIEWS[$view])]);
         }
         $steps = [$upload, $transcribe, $improve];
         $active = $uploading ? self::UPLOAD : ($transcribing ? self::TRANSCRIBE : self::IMPROVE);

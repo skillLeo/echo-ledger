@@ -80,7 +80,7 @@ describe("card v2's ⋯ and its line", () => {
     const onToggle = vi.fn();
     const view = render(<AssistCardV2 state={state} hint="natural" muted={false} actions={actions()} phoneMenu={{ on: false, onToggle }} />);
     fireEvent.click(screen.getByRole("button", { name: "More" }));
-    expect(items()).toEqual(["New answer", "Style ›", "Explain the question in ›", "Copy answer", "Show transcript", "Mute for 60 s", "Copy recording notice",
+    expect(items()).toEqual(["New answer", "Style ›", "Explain the question in ›", "Copy answer", "Show transcript", "Mute 60 s", "Copy “Say this at the start”",
       "Show on my phone", "Reset position"]);
     const item = screen.getByRole("menuitemcheckbox", { name: "Show on my phone" });
     expect(item).toHaveAttribute("aria-checked", "false");

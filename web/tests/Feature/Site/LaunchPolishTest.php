@@ -49,6 +49,15 @@ it('opens with the card on a call, light and dark as the system is, in the visit
         ->toContain('src="'.asset('images/site/call-card-ur-light.webp').'" width="544" height="284"')
         ->toContain(oldNameNow('alt="کلائنٹ کال پر لائیو اسسٹ کا کارڈ:'))->not->toContain('call-card-en-');
 
+    // Every picture the page shows is there, in either language.
+    foreach ([$en, $ur] as $html) {
+        preg_match_all('#'.preg_quote(asset('images/'), '#').'([^"\s]+)#', $html, $pictures);
+        expect($pictures[1])->not->toBe([]);
+        foreach ($pictures[1] as $picture) {
+            expect(public_path('images/'.$picture))->toBeFile();
+        }
+    }
+
     // The card as tall as its answer (the window follows the card), at twice the size it shows; light and dark alike.
     foreach (['en' => 510, 'ur' => 568] as $language => $height) {
         foreach (['light', 'dark'] as $theme) {
@@ -250,4 +259,24 @@ it('gives the Urdu sign-in room under the logo and a taller Continue, for Nastal
 
     $page = (string) $this->get('/app/login?lang=ur')->assertOk()->getContent();
     expect($page)->toContain('lang="ur"')->toContain('fi-logo');
+});
+
+it('reads the plan comparison a feature at a time on a phone in the new frame, nothing cut or scrolled sideways, still a table', function () {
+    // At 390 the table was wider than the screen and cut Pro's numbers mid-digit, with nothing saying it scrolls. On a
+    // narrow screen each feature's name now runs across the table and the plans' values sit under their names.
+    $site = (string) file_get_contents(resource_path('css/v2/site.css'));
+    expect($site)->toContain("@media (max-width: 720px) {\n    .pr-compare-plans {\n        min-width: 0;\n    }")
+        ->toContain(".pr-compare-plans tr {\n        display: grid;\n        grid-template-columns: repeat(3, minmax(0, 1fr));")
+        ->toContain(".pr-compare-plans tbody th {\n        grid-column: 1 / -1;");
+
+    // A row shown as a grid loses its table role in some browsers: the roles are written out, in both frames.
+    foreach ([true, false] as $v2) {
+        app(InterfaceFlags::class)->set('ui_v2.website', $v2, 0, [], []);
+        $html = (string) $this->get('/pricing')->assertOk()->getContent();
+        expect($html)->toContain('<table class="pr-compare pr-compare-plans" role="table">')
+            ->toMatch('/<tr role="row">\s*<th scope="row" role="rowheader">/')
+            ->toMatch('/<th scope="col" role="columnheader">Pro<\/th>/')
+            ->toContain('<td role="cell">');
+    }
+    app(InterfaceFlags::class)->set('ui_v2.website', false, 0, [], []);
 });

@@ -238,9 +238,22 @@ try {
           await page.waitForTimeout(1500);
           await page.locator("#plans-below [data-testid=plan-pro] button").first().click();
           await page.locator('[data-testid="change-plan-assistant"]').waitFor();
-          await page.evaluate(() => document.querySelector('[data-testid="change-plan-assistant"]')?.scrollIntoView({ block: "center" }));
+          // The section's heading whole at the top of the scrolled list, clear of the title's hairline and its fade.
+          await page.evaluate(() => {
+            const section = document.querySelector('[data-testid="change-plan-assistant"]');
+            const body = section?.closest(".el-dialog__body");
+            if (!section || !body) return;
+            body.scrollTop = Math.max(0, section.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 24);
+          });
           await page.mouse.move(0, 0);
           await page.waitForTimeout(700);
+          await page.evaluate(() => document.fonts.ready);
+          const heading = await page.evaluate(() => {
+            const head = document.querySelector('[data-testid="change-plan-assistant"] h3')?.getBoundingClientRect();
+            const body = document.querySelector(".el-dialog__body")?.getBoundingClientRect();
+            return head && body ? head.top >= body.top + 16 && head.bottom <= body.bottom : false;
+          });
+          if (!heading) problems.push(`${label("plan-rows")}: the section's heading isn't whole in view`);
           const rows = await page.locator('[data-testid="change-plan-assistant"] .el-change-row').count();
           if (rows < 2) problems.push(`${label("plan-rows")}: ${rows} rows`);
           if (lang === "ur" && (await page.evaluate(() => document.documentElement.dir)) !== "rtl") problems.push(`${label("plan-rows")}: not right to left`);

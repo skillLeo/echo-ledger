@@ -61,6 +61,7 @@ const MODULE_TAB: Record<Exclude<Module, "live" | "ask">, MainTab> = {
 
 export { shellStatus, type ShellStatus } from "./status";
 import type { ShellStatus } from "./status";
+import { RecordedTime } from "./RecordedTime";
 
 export type ShellProps = {
   /** Today's page; its module is highlighted. */
@@ -586,7 +587,7 @@ function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, acti
                   {/* Only Recording / Paused and what is said aloud when it changes; the time ticks outside the live region. */}
                   <Status kind={status.kind} live>{status.text}</Status>
                   {/* The " · " follows the line's direction; only the time reads left to right (Urdu: it sits on its right). */}
-                  {status.time && <span className="el-shell__time">{" · "}<span className="el-num" dir="ltr">{status.time}</span></span>}
+                  {status.time && <span className="el-shell__time">{" · "}<span className="el-num" dir="ltr"><RecordedTime given={status.time} /></span></span>}
                   <span className="el-visually-hidden" id="el-shell-chip-hint">{t("Opens Home")}</span>
                 </button>
               ) : status.kind === "setup" && onSetup ? (
