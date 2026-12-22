@@ -2,10 +2,13 @@
 // an explanation with the last look and the chips, its Code view, the look kept in screen moments, the line to say
 // while it looks, a change with its steps and the time line, an SQL write with its amber line, an error with See plans,
 // the secrets question, the limits line, the first-time sheet, the list after the call, the project folder's search,
-// the plan's upgrade line, and a small card (the card's answer whole, the panel scrolling under it); English and Urdu,
-// light and dark, into docs/design/screens/desktop/screen-help/<scene>-<lang>-<theme>.png. The run fails when a scene
-// misses its main words.
-//   node scripts/screenHelpShots.mjs [scene …]
+// the plan's upgrade line, and a small card (the card's answer whole, the panel scrolling under it); the project folder
+// (V23-29): a change's plan with the folder connected, its diff before Apply, the change applied with Undo, looks without
+// files when no Go deeper is left, looks without files on a plan without the folder (its line with See plans), the
+// folder's upgrade line on Pro, a long change's Show all, and an applied change's
+// Undo kept after the next look; English and Urdu, light and dark, into
+// docs/design/screens/desktop/screen-help/<scene>-<lang>-<theme>.png. The run fails when a scene misses its main words.
+//   node scripts/screenHelpShots.mjs [scene-or-prefix …]   (only those scenes, e.g. change code, or project-)
 import { createServer } from "vite";
 import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
@@ -20,13 +23,15 @@ const base = server.resolvedUrls.local[0];
 // Scrollbars drawn as the app draws them (headless hides every scrollbar by default), so a long code line shows its own.
 const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
 await mkdir(out, { recursive: true });
-/** Each scene, the button pressed before the picture (if any), words it must show in English, and its fixed height
- * (else the window is as tall as the card needs). */
+/** Each scene, the button pressed before the picture (if any), words it must show in English, its fixed height (else
+ * the window is as tall as the card needs), and whether the panel is scrolled to its end (the diff and its Apply). */
 const CODE = ["radio", "Code", "کوڈ"];
 /** The tallest window a scene gets before it is cut to the card's height: a change shows its steps, both files and the
  * chips under them whole (in Urdu too); the list after the call scrolls. */
 const tallest = (scene) => (scene === "change" ? 1200 : 960);
 const SEARCH = ["button", "Search files", "فائلیں تلاش کریں"];
+// Only the scenes named on the command line, if any: a scene's name or the start of it (change code, or project-).
+const only = process.argv.slice(2);
 const SCENES = [
   ["explain", null, "Look closer"],
   ["code", CODE, "Check before you run it."],
@@ -42,20 +47,26 @@ const SCENES = [
   ["after", null, "Copy all"],
   ["folder", SEARCH, "routes/web.php"],
   ["upgrade", null, "See plans"],
-];
-// Only the scenes named on the command line, if any (node scripts/screenHelpShots.mjs change code).
-const only = process.argv.slice(2);
+  ["project-plan", null, "When a look sends your files, it uses one Go deeper."],
+  ["project-diff", CODE, "Writes only these files in shop. Undo puts them back.", null, true],
+  ["project-applied", CODE, "Applied to your project", null, true],
+  ["project-files-off", null, "No Go deeper left: looks go without your files."],
+  ["project-locked", null, "Connect project folder isn't in your plan."],
+  ["project-upgrade", null, "Connect project folder comes with Business."],
+  ["project-long", CODE, "Show all of the change to apply it.", null, true],
+  ["project-kept", null, "Applied to your project: app/Http/Controllers/OrderController.php"],
+].filter(([scene]) => only.length === 0 || only.some((named) => scene.startsWith(named)));
 const problems = [];
 try {
   for (const lang of ["en", "ur"]) {
     for (const theme of ["light", "dark"]) {
-      for (const [scene, press, words, height] of SCENES) {
-        if (only.length && !only.includes(scene)) continue;
+      for (const [scene, press, words, height, end] of SCENES) {
         const page = await browser.newPage({ viewport: { width: 560, height: height ?? tallest(scene) }, reducedMotion: "reduce", deviceScaleFactor: 2 });
         await page.goto(`${base}scripts/screens/screenHelp.html?scene=${scene === "code" || scene === "small" ? "explain" : scene}&theme=${theme}&lang=${lang}`);
         await page.locator('[data-ready="true"]').waitFor({ timeout: 60_000 });
         await page.evaluate(() => document.fonts.ready);
         if (press) await page.getByRole(press[0], { name: lang === "ur" ? press[2] : press[1], exact: true }).click();
+        if (end) await page.evaluate(() => document.querySelector(".el-assist > .el-sh")?.scrollTo({ top: 1e6 }));
         await page.waitForTimeout(300);
         // The window as tall as the card needs (the part that takes the room left: the panel, or else the answer), never
         // a blank band.

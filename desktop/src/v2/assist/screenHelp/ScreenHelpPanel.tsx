@@ -13,9 +13,10 @@ import { LucideFolderInputIcon } from "../../../components/Icons";
 import { Button, Icon, Icons, Segmented } from "../../components";
 import { SCREEN_CODES, screenCode } from "../hintCodes";
 import { ScreenHelpSheet } from "./ScreenHelpSheet";
+import { AppliedChanges, NO_CHANGES, ProjectChange, type ProjectChanges } from "./ProjectChange";
 import {
-  CONFIRM_LINE, HELP_KEYS_TAKEN, ONE_LINE, QUICK_LOOK, SECRET_QUESTION, UNREAD_QUESTION, blockTitle, changeWords, changesData, codeLines, copyAllText, keyWordParts,
-  stripMarks, windowWords,
+  HELP_KEYS_TAKEN, ONE_LINE, QUICK_LOOK, SECRET_QUESTION, UNREAD_QUESTION, blockTitle, changeWords, changesData, codeLines, copyAllText, keyWordParts,
+  editsId, stripMarks, windowWords,
   type Again, type Answers, type CodeBlock, type Edit, type FileHit, type Pickable, type ScreenAnswer, type ScreenHelpState,
 } from "./screenHelp";
 import "./screenHelp.css";
@@ -68,11 +69,10 @@ export type ScreenHelpPanelProps = {
   name?: string;
   /** The windows of Change's menu (null while read). */
   windows: Pickable[] | null;
-  /** Why each answer's edits can't be applied now (null: they can; absent: not checked yet). */
-  checks: Record<string, string | null>;
+  /** The connected folder's changes: each answer's diff before Apply, why an Apply or Undo didn't happen, and the
+   * answer whose Apply waits for its second click (useProjectChanges). */
+  changes?: ProjectChanges;
   hits: FileHit[] | null;
-  /** The answer whose Apply waits for its second click (a file other tools can run). */
-  confirming?: string | null;
   actions: ScreenHelpActions;
 };
 
@@ -117,8 +117,10 @@ function CodeBox({ block, onCopy }: { block: CodeBlock; onCopy: (text: string) =
   );
 }
 
-/** Apply to my project for an answer's new files: only with a folder connected, Undo after. */
-/** A change to a file that exists: shown with Copy only (never applied). */
+/** A path as the folder names it, for comparing a code block's file with an edit's (`./a\\b.php` is `a/b.php`). */
+const samePath = (path: string) => path.replace(/\\/g, "/").replace(/^(\.\/)+/, "").trim();
+
+/** A change to a file that exists, when it can't be applied here (no folder connected now): Copy only. */
 function CopyOnlyEdit({ edit, onCopy }: { edit: Edit; onCopy: (text: string) => void }) {
   return (
     <figure className="el-sh__file">
@@ -135,53 +137,27 @@ function CopyOnlyEdit({ edit, onCopy }: { edit: Edit; onCopy: (text: string) => 
   );
 }
 
-/** Apply to my project: exactly the new files listed here (the core's own copy, with its hash), Undo after. */
-function ApplyRow({ answer, state, checks, confirming, actions }: { answer: ScreenAnswer; state: ScreenHelpState; checks: Record<string, string | null>; confirming: string | null; actions: ScreenHelpActions }) {
-  const id = answer.suggestion_id;
-  const created = answer.plan.some((p) => p.change.trim().toLowerCase() === "new");
-  if (!state.folder) return created ? <p className="el-caption">{t("Connect your project folder to add the new files.")}</p> : null;
-  if (state.applied.includes(id)) {
-    return (
-      <div className="el-sh__apply" role="status">
-        <span>{t("Applied to your project")}</span>
-        <Button size="sm" variant="quiet" onClick={() => actions.onUndo(id)}>{t("Undo")}</Button>
-      </div>
-    );
-  }
-  const view = state.apply_files.find((v) => v.id === id);
-  if (!view || view.files.length === 0) return null;
-  const list = (
-    <figure className="el-sh__file" aria-label={t("Apply adds these files")}>
-      <figcaption className="el-sh__file-head"><span className="el-sh__file-name">{t("Apply adds these files")}</span></figcaption>
-      {view.files.map((f) => (
-        <div key={f.path}>
-          <p className="el-sh__note el-caption" dir="ltr">{f.path} <bdi>{t("(new)")}</bdi></p>
-          <pre className="el-sh__code el-sh__diff" dir="ltr"><span className="el-sh__line el-sh__line--added">{f.text}</span></pre>
-        </div>
-      ))}
-    </figure>
-  );
-  if (confirming === id) {
+/**
+ * Apply to my project (V23-29): with the folder connected, the answer's change as a diff first (ProjectChange), then
+ * Apply writes exactly that, and Undo puts it back. Without a folder, its edits are Copy only.
+ */
+function ApplyRow({ answer, state, changes, actions }: { answer: ScreenAnswer; state: ScreenHelpState; changes: ProjectChanges; actions: ScreenHelpActions }) {
+  // A chip's answer keeps the change of the answer it rewrote: its diff, Apply and Undo go by that id.
+  const id = editsId(answer);
+  const edits = answer.edits ?? [];
+  if (!state.folder || !state.appliable.includes(id)) {
+    const created = answer.plan.some((p) => p.change.trim().toLowerCase() === "new");
     return (
       <>
-        {list}
-        <div className="el-assist__note el-sh__apply" role="alert">
-          <span>{t(CONFIRM_LINE)}</span>
-          <Button size="sm" variant="secondary" onClick={() => actions.onApply(id, view.hash, true)}>{t("Apply anyway")}</Button>
-        </div>
+        {edits.filter((e) => e.find).map((e, i) => <CopyOnlyEdit key={`${e.path}-${i}`} edit={e} onCopy={actions.onCopy} />)}
+        {!state.folder && created && <p className="el-caption">{t("Connect your project folder to add the new files.")}</p>}
       </>
     );
   }
-  const reason = checks[id];
-  if (reason) return <>{list}<p className="el-caption" role="status" dir={lineDir(reason)}>{t(reason)}</p></>;
   return (
-    <>
-      {list}
-      <div className="el-sh__apply">
-        <Button size="sm" variant="secondary" onClick={() => actions.onApply(id, view.hash)}>{t("Apply to my project")}</Button>
-        <span className="el-caption">{t("Adds only the files above. Undo takes them back.")}</span>
-      </div>
-    </>
+    <ProjectChange id={id} folder={state.folder.name} edits={edits} preview={changes.previews[id]} applied={state.applied.includes(id)}
+      confirming={changes.confirming === id} busy={changes.busy != null} error={changes.errors[id] ?? null} onApply={(hash, confirmed) => actions.onApply(id, hash, confirmed)}
+      onUndo={() => actions.onUndo(id)} onCopy={actions.onCopy} />
   );
 }
 
@@ -193,12 +169,16 @@ const CHIPS: readonly { kind: Again; words: () => string }[] = [
   { kind: "deeper", words: () => t("Go deeper") },
 ];
 
-function AnswerView({ answer, state, checks, confirming, actions, onAgain, working }: { answer: ScreenAnswer; state: ScreenHelpState; checks: Record<string, string | null>; confirming: string | null; actions: ScreenHelpActions; onAgain: (kind: Again) => void; working: boolean }) {
+function AnswerView({ answer, state, changes, actions, onAgain, working }: { answer: ScreenAnswer; state: ScreenHelpState; changes: ProjectChanges; actions: ScreenHelpActions; onAgain: (kind: Again) => void; working: boolean }) {
   const hasCode = answer.code.length > 0 || answer.plan.length > 0;
   const [view, setView] = useState<"say" | "code">("say");
   const stepsId = useId();
   const shown = hasCode ? view : "say";
   const laidOut = !!answer.where || answer.plan.length > 0;
+  // With the folder connected, a file the change writes shows as its diff only, never as a code block as well.
+  const diffed = !!state.folder && state.appliable.includes(editsId(answer));
+  const edited = new Set((answer.edits ?? []).map((e) => samePath(e.path)));
+  const blocks = diffed ? answer.code.filter((b) => !b.file_hint || !edited.has(samePath(b.file_hint))) : answer.code;
   const cut = answer.truncated && <p className="el-caption" role="note">{t("The code may be cut off: ask again for the rest")}</p>;
   return (
     <div className="el-sh__answer">
@@ -230,10 +210,9 @@ function AnswerView({ answer, state, checks, confirming, actions, onAgain, worki
                 {answer.plan.map((f) => <li key={f.file}><span dir="ltr">{f.file}</span> <span className="el-caption"><bdi>{changeWords(f.change, t)}</bdi></span></li>)}
               </ul>
             )}
-            {answer.code.map((block, i) => <CodeBox key={i} block={block} onCopy={actions.onCopy} />)}
+            {blocks.map((block, i) => <CodeBox key={i} block={block} onCopy={actions.onCopy} />)}
             {cut}
-            {(answer.edits ?? []).filter((e) => e.find).map((e, i) => <CopyOnlyEdit key={`${e.path}-${i}`} edit={e} onCopy={actions.onCopy} />)}
-            <ApplyRow answer={answer} state={state} checks={checks} confirming={confirming} actions={actions} />
+            <ApplyRow answer={answer} state={state} changes={changes} actions={actions} />
           </li>
         </ol>
         <div className="el-sh__said">
@@ -320,7 +299,7 @@ function AfterCall({ answers, actions }: { answers: Answers; actions: ScreenHelp
   );
 }
 
-function Folder({ state, locked, hits, actions }: { state: ScreenHelpState; locked: { plan: string } | null; hits: FileHit[] | null; actions: ScreenHelpActions }) {
+function Folder({ state, locked, planSaid = false, hits, changes, shown, actions }: { state: ScreenHelpState; locked: { plan: string } | null; planSaid?: boolean; hits: FileHit[] | null; changes: ProjectChanges; shown: string | null; actions: ScreenHelpActions }) {
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
   const id = useId();
@@ -347,6 +326,21 @@ function Folder({ state, locked, hits, actions }: { state: ScreenHelpState; lock
         <Button size="sm" variant="quiet" icon={Icons.SearchIcon} aria-expanded={searching} onClick={() => setSearching((s) => !s)}>{t("Search files")}</Button>
         <Button size="sm" variant="quiet" onClick={actions.onForgetFolder}>{t("Disconnect")}</Button>
       </div>
+      {/* The plan has no project folder (the relay said so): its line with See plans, never "No Go deeper left"; not
+          while the look's own error line says it. */}
+      {state.folder_locked ? (
+        !planSaid && (
+          <p className="el-sh__upgrade" role="status">
+            <span>{t("Connect project folder isn't in your plan.")}</span>
+            <PlansLink onPlans={actions.onPlans} />
+          </p>
+        )
+      ) : (
+        <p className="el-caption" role={state.files_off ? "status" : undefined}>
+          {state.files_off ? t("No Go deeper left: looks go without your files.") : t("When a look sends your files, it uses one Go deeper.")}
+        </p>
+      )}
+      <AppliedChanges changes={state.applied_changes ?? []} shown={shown} busy={changes.busy ?? null} errors={changes.errors} onUndo={actions.onUndo} />
       {searching && (
         <>
           <div className="el-input el-search" role="search">
@@ -378,7 +372,7 @@ function Folder({ state, locked, hits, actions }: { state: ScreenHelpState; lock
   );
 }
 
-export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLocked, sheet, ended = false, name, windows, checks, hits, confirming = null, actions }: ScreenHelpPanelProps) {
+export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLocked, sheet, ended = false, name, windows, changes = NO_CHANGES, hits, actions }: ScreenHelpPanelProps) {
   const [menu, setMenu] = useState(false);
   const [question, setQuestion] = useState("");
   const questionId = useId();
@@ -529,10 +523,11 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
         <div aria-live="polite"><Say text={QUICK_LOOK} /></div>
       ) : (
         <>
-          {latest && <AnswerView key={latest.suggestion_id} answer={latest} state={state} checks={checks} confirming={confirming} actions={actions} onAgain={again} working={running?.kind === "again"} />}
+          {latest && <AnswerView key={latest.suggestion_id} answer={latest} state={state} changes={changes} actions={actions} onAgain={again} working={running?.kind === "again"} />}
         </>
       )}
-      {folderShown && <Folder state={state} locked={folderLocked} hits={hits} actions={actions} />}
+      {folderShown && <Folder state={state} locked={folderLocked} planSaid={answers.error?.code === "folder_locked"} hits={hits} changes={changes} actions={actions}
+        shown={latest && state.folder && state.appliable.includes(editsId(latest)) ? editsId(latest) : null} />}
     </section>
   );
 }

@@ -1017,6 +1017,53 @@ describe("screen help on the card's window (V23-18)", () => {
   });
 });
 
+describe("the project folder on the card (V23-29)", () => {
+  const FLAGS = { live_assist: true, "ui_v2.live": true, ca_card_v2: true, ca_screen_help: true, ca_project_folder: true, ca_names: true };
+  const FOLDER_STATE = { ...OFF_STATE, session_id: "as-1", on: true, supported: true, window: { kind: "editor", title: "UserController.php — acme-api", app: "Code" },
+    folder: { name: "acme-api", files: 214, capped: false }, appliable: ["sh-7"] };
+  const CHANGE = {
+    type: "screen_answer", suggestion_id: "sh-7", intent: "change", say: "I'd add an optional ⟦phone⟧ rule. To make it exact and tested, I'd need about 30 to 60 minutes after the call.",
+    where: null, plan: [{ file: "app/Http/Controllers/UserController.php", change: "+1 line" }], code: [], open_next: null, scroll_down: false,
+    estimate: { min_minutes: 30, max_minutes: 60 }, looks_left: null, looked_at: { kind: "editor", title: "UserController.php — acme-api", app: "Code" },
+    edits: [{ path: "app/Http/Controllers/UserController.php", find: "'email' => 1,", replace: "'email' => 1,\n'phone' => 2," }],
+  } as unknown as AssistMessage;
+  const PREVIEW = { hash: "h1", reason: null, files: [{ path: "app/Http/Controllers/UserController.php", new: false, added: 1, removed: 0,
+    lines: [{ kind: "same", line: 12, text: "'email' => 1," }, { kind: "added", line: 13, text: "'phone' => 2," }] }] };
+  beforeEach(() => {
+    resetTauriMock();
+    respond("assist_state", null);
+    respond("set_hit_regions", null);
+    respond("assist_card_hide", null);
+    respond("ui_flags", { ui_flags: FLAGS });
+    respond("screen_help_state", FOLDER_STATE);
+    respond("screen_help_preview", PREVIEW);
+    respond("screen_help_apply", ["app/Http/Controllers/UserController.php"]);
+    respond("screen_help_undo", null);
+  });
+
+  it("a change answer: its diff read from the folder, Apply names that diff, then Undo where Apply was", async () => {
+    render(<AssistApp />);
+    await act(flushAsync);
+    await act(() => emitEvent("assist:message", READY));
+    await act(flushAsync);
+    await act(() => emitEvent("assist:message", CHANGE));
+    await act(flushAsync);
+    // The time line reaches the card as the relay wrote it.
+    expect(screen.getByText(/I'd need about 30 to 60 minutes after the call\./)).toBeInTheDocument();
+    expect(callsOf("screen_help_preview")).toEqual([{ requestId: "sh-7" }]);
+    fireEvent.click(screen.getByRole("radio", { name: "Code" }));
+    expect(screen.getByRole("figure", { name: "Change to app/Http/Controllers/UserController.php" })).toHaveTextContent("'phone' => 2,");
+    fireEvent.click(screen.getByRole("button", { name: "Apply to my project" }));
+    await act(flushAsync);
+    expect(callsOf("screen_help_apply")).toEqual([{ requestId: "sh-7", shown: "h1", confirmed: false }]);
+    await act(() => emitEvent("screen_help:state", { ...FOLDER_STATE, applied: ["sh-7"] }));
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await act(flushAsync);
+    expect(callsOf("screen_help_undo")).toEqual([{ requestId: "sh-7" }]);
+  });
+});
+
 describe("practice on the card (V23-08)", () => {
   const PRACTICE_STARTED = { type: "started", session_id: "as-p", practice: true, mode: "fast", allowed_modes: ["fast"], meeting_type: "interview", prep_id: "pr1" } as unknown as AssistMessage;
   const PRACTICE_READY: AssistMessage = { type: "ready", session_id: "as-p", mode: "fast", requested_mode: "fast", allowed_modes: ["fast"], resumed: false, practice: true, meeting_type: "interview" };

@@ -9,6 +9,7 @@ import { resetLanguageForTests, setLanguage, t } from "../../../i18n";
 import { formatTime } from "../../../lib/format";
 import { SCREEN_CODES, screenCode } from "../hintCodes";
 import { ScreenHelpSheet } from "./ScreenHelpSheet";
+import { NO_CHANGES, type ChangePreview, type ProjectChanges } from "./ProjectChange";
 import ur from "../../../i18n/ur.json";
 import { EMPTY_CARD, cardReducer } from "../card";
 import { AssistCard } from "../AssistCard";
@@ -71,7 +72,7 @@ function actions(): ScreenHelpActions {
 
 function panel(over: Partial<ScreenHelpPanelProps> = {}) {
   const props: ScreenHelpPanelProps = {
-    state: ON, answers: NO_ANSWERS, locked: null, folderShown: false, folderLocked: null, sheet: false, windows: null, checks: {}, hits: null, actions: actions(), ...over,
+    state: ON, answers: NO_ANSWERS, locked: null, folderShown: false, folderLocked: null, sheet: false, windows: null, hits: null, actions: actions(), ...over,
   };
   const view = render(<ScreenHelpPanel {...props} />);
   return Object.assign(props.actions, { view, props });
@@ -141,9 +142,13 @@ describe("what the card keeps of screen help", () => {
     expect(s.list.map((a) => a.suggestion_id)).toEqual(["1f3a-1", "r1"]);
     expect(s.list[1]).toMatchObject({ say: "Shorter: a ⟦phone⟧ rule and a migration.", code: CHANGE.code, plan: CHANGE.plan, where: CHANGE.where, rewrite: "shorter" });
     expect(s.list[1].partial).toBeUndefined();
+    // Its change stays the one of the answer it rewrote, by that answer's id, through a second chip too.
+    expect(s.list[1].edits_of).toBe("1f3a-2");
+    s = answersReducer(s, { type: "screen_answer", ...BASE, suggestion_id: "r3", intent: "change", say: "More detail.", rewrite_of: "r1", rewrite: "detailed" } as never);
+    expect(s.list.map((a) => [a.suggestion_id, a.edits_of])).toEqual([["1f3a-1", undefined], ["r3", "1f3a-2"]]);
     // Go deeper is a new answer of its own: nothing is taken away.
     s = answersReducer(s, { type: "screen_answer", ...CHANGE, suggestion_id: "d1" } as never);
-    expect(s.list.map((a) => a.suggestion_id)).toEqual(["1f3a-1", "r1", "d1"]);
+    expect(s.list.map((a) => a.suggestion_id)).toEqual(["1f3a-1", "r3", "d1"]);
   });
 
   it("keeps when each answer came and what it looked at, for the list after the call", () => {
@@ -441,24 +446,6 @@ describe("the screen help panel", () => {
     expect(screen.queryByText(/They asked about the screen/)).toBeNull();
   });
 
-  it("one teal button in the panel at a time: Look at screen, else the secret question's Don't send; Apply is plain", () => {
-    const folder = { name: "acme-api", files: 214, capped: false };
-    const files = { state: { ...ON, folder, appliable: ["1f3a-2"], apply_files: [{ id: "1f3a-2", hash: "h1", files: [{ path: "database/migrations/add_phone.php", text: "<?php" }] }] }, checks: { "1f3a-2": null } };
-    // Each teal button by the words it shows (Look at screen holds all its labels, one shown).
-    const teal = () => [...document.querySelectorAll(".el-sh .el-button--primary")].map((b) => (b.querySelector("[data-shown]") ?? b).textContent);
-    for (const [over, want] of [
-      [{ answers: answered(CHANGE), ...files }, "Look at screen"],
-      [{ answers: answered(CHANGE), ...files, confirming: "1f3a-2" }, "Look at screen"],
-      [{ state: { ...ON, secret_pending: true } }, "Don't send"],
-      [{ state: { ...ON, looks_left: 0 } }, null],
-    ] as const) {
-      cleanup();
-      panel(over as Partial<ScreenHelpPanelProps>);
-      fireEvent.click(screen.queryByRole("radio", { name: "Code" }) ?? document.body);
-      expect(teal()).toEqual(want ? [want] : []);
-    }
-  });
-
   it("a press: the line to say at once, then the answer in its place", () => {
     const a = panel({ state: { ...ON, busy: true }, answers: answered(EXPLAIN) });
     expect(document.querySelector(".el-sh__say")).toHaveTextContent(QUICK_LOOK);
@@ -656,22 +643,44 @@ describe("the screen help panel", () => {
     expect(screen.getByText("3 screen looks left")).toBeInTheDocument();
   });
 
-  it("with a folder connected: Apply to my project adds the new files, then Undo", () => {
-    const folder = { name: "acme-api", files: 214, capped: false };
-    const shown = { id: "1f3a-2", hash: "h1", files: [{ path: "database/migrations/add_phone.php", text: "<?php // add phone" }] };
-    const a = panel({ answers: answered({ ...CHANGE, edits: [{ path: "app/Http/Controllers/UserController.php", find: "'email' => 1,", replace: "'email' => 1,\n'phone' => 2," }] }),
-      state: { ...ON, folder, appliable: ["1f3a-2"], apply_files: [shown] }, checks: { "1f3a-2": null }, folderShown: true });
+  const FOLDER = { name: "acme-api", files: 214, capped: false };
+  const PHONE_EDITS = [
+    { path: "app/Http/Controllers/UserController.php", find: "'email' => 1,", replace: "'email' => 1,\n'phone' => 2," },
+    { path: "database/migrations/add_phone.php", find: "", replace: "<?php // add phone" },
+  ];
+  const PHONE_PREVIEW: ChangePreview = {
+    hash: "h1",
+    reason: null,
+    files: [
+      { path: "app/Http/Controllers/UserController.php", new: false, added: 1, removed: 0, lines: [
+        { kind: "same", line: 12, text: "'email' => 1," }, { kind: "added", line: 13, text: "'phone' => 2," },
+      ] },
+      { path: "database/migrations/add_phone.php", new: true, added: 1, removed: 0, lines: [{ kind: "added", line: 1, text: "<?php // add phone" }] },
+    ],
+  };
+  const EXPLAIN_NEXT: ScreenAnswer = { ...CHANGE, suggestion_id: "1f3a-9", intent: "explain", say: "This is the orders page.", plan: [], code: [], where: null, estimate: null, edits: [] };
+  const changes = (over: Partial<ProjectChanges> = {}): ProjectChanges => ({ ...NO_CHANGES, previews: { "1f3a-2": PHONE_PREVIEW }, ...over });
+
+  it("with a folder connected: the change as a diff first, Apply names that diff, and no Copy-only edit", () => {
+    const a = panel({ answers: answered({ ...CHANGE, edits: PHONE_EDITS }), state: { ...ON, folder: FOLDER, appliable: ["1f3a-2"] }, changes: changes(), folderShown: true });
     fireEvent.click(screen.getByRole("radio", { name: "Code" }));
-    // Exactly what Apply writes is shown first; a change to an existing file is Copy only.
-    expect(screen.getByRole("figure", { name: "Apply adds these files" })).toHaveTextContent("database/migrations/add_phone.php");
-    expect(screen.getByText("A change to a file you have. Copy it into your editor.")).toBeInTheDocument();
+    expect(screen.getByRole("figure", { name: "Change to app/Http/Controllers/UserController.php" })).toHaveTextContent("'phone' => 2,");
+    expect(screen.getByRole("figure", { name: "Change to database/migrations/add_phone.php" })).toHaveTextContent("(new)");
+    expect(screen.queryByText("A change to a file you have. Copy it into your editor.")).toBeNull();
+    expect(screen.getByText("Writes only these files in acme-api. Undo puts them back.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Apply to my project" }));
-    expect(a.onApply).toHaveBeenCalledWith("1f3a-2", "h1");
+    expect(a.onApply).toHaveBeenCalledWith("1f3a-2", "h1", undefined);
+  });
+
+  it("while the change is read, it says so; Apply waits for the diff", () => {
+    panel({ answers: answered({ ...CHANGE, edits: PHONE_EDITS }), state: { ...ON, folder: FOLDER, appliable: ["1f3a-2"] }, changes: changes({ previews: { "1f3a-2": null } }) });
+    fireEvent.click(screen.getByRole("radio", { name: "Code" }));
+    expect(screen.getByText("Reading your files…")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Apply to my project" })).toBeNull();
   });
 
   it("a file other tools can run asks for a second click: the warning, then Apply anyway", () => {
-    const folder = { name: "acme-api", files: 214, capped: false };
-    const a = panel({ answers: answered(CHANGE), state: { ...ON, folder, appliable: ["1f3a-2"], apply_files: [{ id: "1f3a-2", hash: "h1", files: [{ path: "package.json", text: "{}" }] }] }, checks: { "1f3a-2": null }, confirming: "1f3a-2" });
+    const a = panel({ answers: answered({ ...CHANGE, edits: PHONE_EDITS }), state: { ...ON, folder: FOLDER, appliable: ["1f3a-2"] }, changes: changes({ confirming: "1f3a-2" }) });
     fireEvent.click(screen.getByRole("radio", { name: "Code" }));
     expect(screen.getByRole("alert")).toHaveTextContent(CONFIRM_LINE);
     expect(screen.queryByRole("button", { name: "Apply to my project" })).toBeNull();
@@ -679,21 +688,104 @@ describe("the screen help panel", () => {
     expect(a.onApply).toHaveBeenCalledWith("1f3a-2", "h1", true);
   });
 
-  it("an applied change offers Undo", () => {
-    const folder = { name: "acme-api", files: 214, capped: false };
-    const a = panel({ answers: answered(CHANGE), state: { ...ON, folder, appliable: ["1f3a-2"], applied: ["1f3a-2"] }, checks: { "1f3a-2": null } });
+  it("an applied change offers Undo where Apply was", () => {
+    const a = panel({ answers: answered({ ...CHANGE, edits: PHONE_EDITS }), state: { ...ON, folder: FOLDER, appliable: ["1f3a-2"], applied: ["1f3a-2"] } });
     fireEvent.click(screen.getByRole("radio", { name: "Code" }));
     expect(screen.getByText("Applied to your project")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(a.onUndo).toHaveBeenCalledWith("1f3a-2");
   });
 
-  it("new files that can't be added any more say why instead of Apply", () => {
-    const folder = { name: "acme-api", files: 214, capped: false };
-    panel({ answers: answered(CHANGE), state: { ...ON, folder, appliable: ["1f3a-2"], apply_files: [{ id: "1f3a-2", hash: "h1", files: [{ path: "x.php", text: "x" }] }] }, checks: { "1f3a-2": "A new file already exists, so nothing was written." } });
+  it("a change that can't be applied as the files are now says why, with Copy only", () => {
+    const reason = "A new file already exists, so nothing was written.";
+    panel({ answers: answered({ ...CHANGE, edits: PHONE_EDITS }), state: { ...ON, folder: FOLDER, appliable: ["1f3a-2"] }, changes: changes({ previews: { "1f3a-2": { hash: "", files: [], reason } } }) });
     fireEvent.click(screen.getByRole("radio", { name: "Code" }));
-    expect(screen.getByText("A new file already exists, so nothing was written.")).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(reason))).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Apply to my project" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Copy" }).length).toBeGreaterThan(0);
+  });
+
+  it("without a folder now, an answer's edits are Copy only", () => {
+    panel({ answers: answered({ ...CHANGE, edits: PHONE_EDITS }), state: { ...ON, appliable: [] }, folderShown: true });
+    fireEvent.click(screen.getByRole("radio", { name: "Code" }));
+    expect(screen.getByText("A change to a file you have. Copy it into your editor.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Apply to my project" })).toBeNull();
+  });
+
+  it("a chip's answer keeps the change it rewrote: its diff, Apply and Undo go by that answer's id", () => {
+    const rewritten = answersReducer(answered({ ...CHANGE, edits: PHONE_EDITS }), {
+      type: "screen_answer", ...BASE, suggestion_id: "r1", intent: "change", say: "Shorter.", rewrite_of: "1f3a-2", rewrite: "shorter",
+    } as never);
+    const a = panel({ answers: rewritten, state: { ...ON, folder: FOLDER, appliable: ["1f3a-2"] }, changes: changes() });
+    fireEvent.click(screen.getByRole("radio", { name: "Code" }));
+    expect(screen.getByRole("figure", { name: "Change to database/migrations/add_phone.php" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Apply to my project" }));
+    expect(a.onApply).toHaveBeenCalledWith("1f3a-2", "h1", undefined);
+    cleanup();
+    const b = panel({ answers: rewritten, state: { ...ON, folder: FOLDER, appliable: ["1f3a-2"], applied: ["1f3a-2"], applied_changes: [{ id: "1f3a-2", files: ["app/Http/Controllers/UserController.php"] }] } });
+    fireEvent.click(screen.getByRole("radio", { name: "Code" }));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(b.onUndo).toHaveBeenCalledWith("1f3a-2");
+  });
+
+  it("an applied change keeps its Undo under the folder after the next look, until it is undone", () => {
+    const applied = { applied: ["1f3a-2"], applied_changes: [{ id: "1f3a-2", files: ["app/Http/Controllers/UserController.php", "database/migrations/add_phone.php"] }] };
+    // The next look's answer shows now: the change before it is still there, with its Undo.
+    const a = panel({ answers: answered({ ...CHANGE, edits: PHONE_EDITS }, EXPLAIN_NEXT), folderShown: true, state: { ...ON, folder: FOLDER, appliable: ["1f3a-2"], ...applied } });
+    const list = screen.getByRole("list", { name: "Applied changes" });
+    expect(list).toHaveTextContent("Applied to your project: app/Http/Controllers/UserController.php, database/migrations/add_phone.php");
+    fireEvent.click(within(list).getByRole("button", { name: "Undo" }));
+    expect(a.onUndo).toHaveBeenCalledWith("1f3a-2");
+    cleanup();
+    // Undone (or the call ended): the row goes.
+    panel({ answers: answered({ ...CHANGE, edits: PHONE_EDITS }, EXPLAIN_NEXT), folderShown: true, state: { ...ON, folder: FOLDER, appliable: ["1f3a-2"] } });
+    expect(screen.queryByRole("list", { name: "Applied changes" })).toBeNull();
+  });
+
+  it("with the folder connected, a file the change writes shows as its diff only, never as a code block as well", () => {
+    const code = [
+      { language: "php", code: "'phone' => 2,", file_hint: "./app/Http/Controllers/UserController.php", note: null },
+      { language: "bash", code: "php artisan migrate", file_hint: null, note: "Then run the migration." },
+    ];
+    panel({ answers: answered({ ...CHANGE, code, edits: PHONE_EDITS }), state: { ...ON, folder: FOLDER, appliable: ["1f3a-2"] }, changes: changes() });
+    fireEvent.click(screen.getByRole("radio", { name: "Code" }));
+    expect(screen.getByRole("figure", { name: "Change to app/Http/Controllers/UserController.php" })).toBeInTheDocument();
+    expect(screen.queryByText("'phone' => 2,", { selector: "code, code *" })).toBeNull();
+    expect(screen.getByText("php artisan migrate")).toBeInTheDocument();
+    cleanup();
+    // Without the folder: the code blocks as before.
+    panel({ answers: answered({ ...CHANGE, code, edits: PHONE_EDITS }), state: ON });
+    fireEvent.click(screen.getByRole("radio", { name: "Code" }));
+    expect(screen.getAllByText(/'phone' => 2,/).length).toBeGreaterThan(0);
+  });
+
+  it("the folder row says a look with files uses one Go deeper, and when none is left that looks go without files", () => {
+    panel({ folderShown: true, state: { ...ON, folder: FOLDER } });
+    expect(screen.getByText("When a look sends your files, it uses one Go deeper.")).toBeInTheDocument();
+    cleanup();
+    panel({ folderShown: true, state: { ...ON, folder: FOLDER, files_off: true } });
+    expect(screen.getByText("No Go deeper left: looks go without your files.")).toBeInTheDocument();
+    expect(screen.queryByText("When a look sends your files, it uses one Go deeper.")).toBeNull();
+  });
+
+  it("a plan without the project folder: its line with See plans, said once, never \"No Go deeper left\"", () => {
+    const refused = answersReducer(NO_ANSWERS, { type: "screen_error", code: "folder_locked", message: "Connect project folder isn't in your plan.", retry: false, suggestion_id: null } as never);
+    // The look's own error says it, with See plans: the folder row doesn't say it again.
+    let a = panel({ folderShown: true, answers: refused, state: { ...ON, folder: FOLDER, files_off: true, folder_locked: true } });
+    expect(screen.getAllByText("Connect project folder isn't in your plan.")).toHaveLength(1);
+    expect(screen.queryByText("No Go deeper left: looks go without your files.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "See plans" }));
+    expect(a.onPlans).toHaveBeenCalledTimes(1);
+    cleanup();
+    // Later looks: the folder row keeps the plan's line.
+    a = panel({ folderShown: true, state: { ...ON, folder: FOLDER, files_off: true, folder_locked: true } });
+    expect(screen.getAllByText("Connect project folder isn't in your plan.")).toHaveLength(1);
+    expect(screen.queryByText("No Go deeper left: looks go without your files.")).toBeNull();
+    expect(screen.queryByText("When a look sends your files, it uses one Go deeper.")).toBeNull();
+    // See plans in the line reads as a link, as in every other line.
+    expect(screen.getByRole("button", { name: "See plans" })).toHaveClass("el-sh__plans");
+    fireEvent.click(screen.getByRole("button", { name: "See plans" }));
+    expect(a.onPlans).toHaveBeenCalledTimes(1);
   });
 
   it("the project folder: connect, search, pin a file for the next question; Business only", () => {
@@ -733,6 +825,7 @@ describe("the screen help panel", () => {
       "Screen help couldn't answer this time. Try again.", "Screen help couldn't help with this one.", "Screen help isn't in your plan.",
       "That app is kept out of screens, so screen help can't look at it.", "Screen help can't use that window. Pick another one.",
       "A file has changed since, so nothing was written.", "The text to change is in a file more than once, so nothing was written.",
+      "A file is read-only, so nothing was written.", "Some new files couldn't be removed: :files. Remove these if you don't want them.",
       "That picture couldn't be read. Press Look at screen to take a new one.", "Press Look at screen to send the window.",
       "You've used this month's screen looks.", "Ask a question or pick a window first.", ...Object.values(SCREEN_CODES).map((c) => c.line),
       ...SHEET_LINES, ONE_LINE, "Turn on screen help?", "Looks at: :window", "Change", "Change what screen help looks at", "Pick a window", "Looked at: :window",
@@ -745,10 +838,28 @@ describe("the screen help panel", () => {
       "The code may be cut off: ask again for the rest", CONFIRM_LINE, "Apply anyway", "They asked about the screen. Press Look at screen (:keys).",
       "They asked about the screen. Press Look at screen.", "Live Assist is reconnecting. Try again in a moment.", "A file can't be read, so nothing was written.", "You've used this call's Go deeper looks. Plain looks still work.",
       "The pinned files are too large. Unpin some, then try again.", "Goes with your next question and uses one Go deeper", SECRET_QUESTION, "Send anyway", UNREAD_QUESTION, HELP_KEYS_TAKEN, "Don't send",
-      "Screen help is off on test and exam pages.", "Couldn't check the meeting window. Try again.", "The change differs from the one shown. Look at it again, then apply.", "A new file already exists, so nothing was written.",
+      "Screen help is off on test and exam pages.", "Couldn't check the meeting window. Try again.", "A new file already exists, so nothing was written.",
       "A file has changed since, so nothing was undone.", "Allow screen capture for EchoLedger in System Settings.", SWITCH_LINE,
     ];
     expect(core.filter((line) => !catalogue[line])).toEqual([]);
+  });
+  it("one teal button in the panel at a time: Look at screen, else the secret question's Don't send; Apply is plain", () => {
+    const change = { answers: answered({ ...CHANGE, edits: PHONE_EDITS }), state: { ...ON, folder: FOLDER, appliable: ["1f3a-2"] } };
+    // Each teal button by the words it shows (Look at screen holds all its labels, one shown).
+    const teal = () => [...document.querySelectorAll(".el-sh .el-button--primary")].map((b) => (b.querySelector("[data-shown]") ?? b).textContent);
+    for (const [over, want, apply] of [
+      [{ ...change, changes: changes() }, "Look at screen", "Apply to my project"],
+      [{ ...change, changes: changes({ confirming: "1f3a-2" }) }, "Look at screen", "Apply anyway"],
+      [{ state: { ...ON, secret_pending: true } }, "Don't send", null],
+      [{ state: { ...ON, looks_left: 0 } }, null, null],
+    ] as const) {
+      cleanup();
+      panel(over as Partial<ScreenHelpPanelProps>);
+      const code = screen.queryByRole("radio", { name: "Code" });
+      if (code) fireEvent.click(code);
+      expect(teal()).toEqual(want ? [want] : []);
+      if (apply) expect(screen.getByRole("button", { name: apply })).toHaveClass("el-button--secondary");
+    }
   });
 });
 
