@@ -485,11 +485,12 @@ instructions** text is shown instead, as before.
     cost. Opening and Prepared answer make no model call: they are counted from the suggestions shown, cost nothing
     and have only the apps' time. **First word by day** has the relay's times per day and route, and the apps' times
     for every route together. The times come from the newest 50,000 calls; when a period has more, a note under the
-    table names the day from which they may be incomplete.
+    table names the day from which they may be incomplete, and the days before it are left out of the table.
   - **Cost by route and plan**, and what each budget paid: **Live calls**, **Practice** and **Get ready**. A super
     admin's own use (View as too) is only in a **Super admin** column and row: never a plan's, and left out of the
     totals, the models, the modes, the routes, the counters, Get ready and the times.
-  - **Counted this period**: Go deeper, on a card or in screen help (one on Best counts 2.5), screen looks (answered
+  - **Counted this period**: Go deeper, on a card or in screen help (one on Best counts 2.5; from an older relay that
+    sent no units, one answered by Go deeper's Best model counts 2.5), screen looks (answered
     ones) and Get ready (a build on Best counts 2.5), with the part used on a free trial beside them (a trial ends at
     its planned end, or earlier when it was ended).
   - **Get ready**: builds, model calls that failed, the wait on the prep queue (p50 / p90; a wait of minutes means the
@@ -509,10 +510,19 @@ A report can no longer claim more than the time since the server granted that de
 grant can still report up to that time on two channels, so one account can use up a small server-wide budget.
 
 **New live sessions per minute.** Settings → AssemblyAI → **New live sessions per minute**: how many live sessions your
-AssemblyAI account may start in a minute, from 2 to 10,000, 200 by default (a paid account's limit).
+AssemblyAI account may start in a minute, from 2 to 10,000, 5 by default (a free account's limit).
 
-- A free AssemblyAI account needs **5**. Set what your AssemblyAI dashboard shows; past it, AssemblyAI refuses new
-  sessions for the rest of the minute.
+- A free AssemblyAI account needs **5**; a paid one starts at 200. Set what your AssemblyAI dashboard shows; past it,
+  AssemblyAI refuses new sessions for the rest of the minute.
+- Past it, the newer apps stream from **Soniox** instead (with a Soniox key in API Credentials), in English, Urdu,
+  Arabic and the More languages, so a busy minute never holds a call back. Older apps wait their turn and show
+  "Starting…". Soniox's minutes count in each person's minutes just as AssemblyAI's do, and cost its own price
+  (Settings → Monthly limit, Soniox · Live captions).
+- Soniox has its own limit of new sessions a minute: 4 per device, 6 per person, 30 per workspace and 120 for the
+  whole server (`ECHOLEDGER_STT_FALLBACK_DEVICE_PER_MINUTE`, `…_USER_…`, `…_WORKSPACE_…`, `…_SITE_PER_MINUTE` in the
+  server's environment; never below 2, since one start of captions is two sessions). Past it, that start waits for
+  the next minute. Only a device whose start was just held back
+  gets a Soniox key, and the key must open its stream within a minute.
 - Live captions open one session for each side of a call, so one start counts two. One device, or one person, may take
   half of the minute, so nobody can shut the others out.
 - The count is per clock minute and it is a soft queue, not a hard cap: a start past it waits its turn (the app shows

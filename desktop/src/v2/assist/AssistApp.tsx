@@ -15,6 +15,7 @@ import { useEscape } from "../../lib/callChoice";
 import { t, useLanguage } from "../../i18n";
 // This window speaks the main window's language (i18n/language.ts' useKeptLanguage, as the Live Translate overlay).
 import { useKeptLanguage } from "../../i18n/language";
+import { setNewNames } from "../../i18n/names";
 import { useUiFlags } from "../flags";
 import { assist, failureText, type AssistMessage, type AssistMode, type HintLevel, type SendKind, type Thinking } from "./adapter";
 import { AssistCard, CONSENT_LINE } from "./AssistCard";
@@ -129,6 +130,8 @@ export default function AssistApp() {
   // Read once; the core's first config answer (ui:flags) still arrives when this card opened before it: from nothing
   // to the card, never one look to another.
   const [ui, , readFor] = useUiFlags(true, "assist", false);
+  // V23-34: the card's own lines in the Call Assistant's name while `ca_names` is on (t() says RENAMED's new lines).
+  setNewNames(!!ui.flags.ca_names);
   const [state, dispatch, local] = useAssistCard(fixture);
   const cardV2 = !!ui.flags.ca_card_v2;
   useEffect(() => dispatch({ type: "card_v2", on: cardV2 }), [cardV2, dispatch]);

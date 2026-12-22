@@ -27,7 +27,7 @@ final class PrepLimits
     /**
      * The limits of [$workspaceId]'s plan for [$userId].
      *
-     * @return array{files: int, pages: int, voice_notes: int, saved_cvs: int, voice_notes_month: int, corrections: int, file_mb: int, photo_mb: int, voice_seconds: int, item_chars: int, tiers: list<string>, default_tier: string}
+     * @return array{files: int, pages: int, voice_notes: int, saved_cvs: int, voice_notes_month: int, corrections: int, file_mb: int, photo_mb: int, voice_seconds: int, item_chars: int, tiers: list<string>, default_tier: string, voice_words: bool}
      */
     public function for(int $workspaceId, int $userId): array
     {
@@ -48,6 +48,10 @@ final class PrepLimits
             'item_chars' => (int) config('assist_prep.item_chars', 20000),
             'tiers' => $tiers['tiers'],
             'default_tier' => $tiers['default'],
+            // Since 1.10.2: this server can put spoken words into a field now (POST …/voice-words, AssistPrepWork::
+            // SERVER_FEATURES' `prep_voice_words`): ffmpeg and an engine that hears a clip are set up. The apps show
+            // that microphone only when this is true. Each use takes one of `voice_notes_month`, never one of `voice_notes`.
+            'voice_words' => app(PrepVoice::class)->available(),
         ];
     }
 
@@ -239,12 +243,7 @@ final class PrepLimits
         $limits = $this->for($prep->workspace_id, $prep->user_id);
         $month = $this->month();
         DB::transaction(function () use ($prep, $unlimited, $limits, $month): void {
-            DB::table('assist_prep_voice_counts')->insertOrIgnore(['user_id' => $prep->user_id, 'month' => $month, 'count' => 0, 'created_at' => now(), 'updated_at' => now()]);
-            $mine = DB::table('assist_prep_voice_counts')->where('user_id', $prep->user_id)->where('month', $month)
-                ->when(! $unlimited, fn ($q) => $q->where('count', '<', $limits['voice_notes_month']));
-            if ($mine->increment('count', 1, ['updated_at' => now()]) === 0) {
-                throw $this->reached('voice_notes_month', $limits['voice_notes_month']);
-            }
+            $this->takeMonth($prep->user_id, $month, $unlimited ? null : $limits['voice_notes_month']);
             $taken = AssistPrep::query()->withoutGlobalScopes()->whereKey($prep->id)
                 ->when(! $unlimited, fn ($q) => $q->where('voice_notes_added', '<', $limits['voice_notes']))
                 ->toBase()->increment('voice_notes_added');
@@ -252,6 +251,29 @@ final class PrepLimits
                 throw $this->reached('voice_notes', $limits['voice_notes']);
             }
         });
+    }
+
+    /**
+     * Takes one of [$prep]'s person's month voice notes for words spoken into a field (POST …/voice-words): before the engine is asked, by the same conditional update and with the same `403 limit_reached`
+     * (`voice_notes_month`) as a voice note, but none of the prep's own `voice_notes`: nothing is added to the prep.
+     * Always counted, also without limits; nothing is given back.
+     */
+    public function reserveVoiceWords(AssistPrep $prep): void
+    {
+        $limit = $this->assist->hasNoLimit($prep->user_id) ? null : $this->for($prep->workspace_id, $prep->user_id)['voice_notes_month'];
+        $month = $this->month();
+        DB::transaction(fn () => $this->takeMonth($prep->user_id, $month, $limit));
+    }
+
+    /** One of [$userId]'s voice notes in [$month], below [$limit] (none: no limit), or `403 limit_reached`. */
+    private function takeMonth(int $userId, string $month, ?int $limit): void
+    {
+        DB::table('assist_prep_voice_counts')->insertOrIgnore(['user_id' => $userId, 'month' => $month, 'count' => 0, 'created_at' => now(), 'updated_at' => now()]);
+        $mine = DB::table('assist_prep_voice_counts')->where('user_id', $userId)->where('month', $month)
+            ->when($limit !== null, fn ($q) => $q->where('count', '<', $limit));
+        if ($mine->increment('count', 1, ['updated_at' => now()]) === 0) {
+            throw $this->reached('voice_notes_month', (int) $limit);
+        }
     }
 
     /** This month in the display time zone, as `YYYY-MM`. */

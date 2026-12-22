@@ -68,7 +68,8 @@ pub const KEEP_LAST_FOR: Duration = Duration::from_secs(5 * 60);
 const THUMB_WIDTH: u32 = 240;
 
 pub const NOT_AVAILABLE: &str = "Screen help isn't available yet.";
-pub const NOT_RUNNING: &str = "Live Assist isn't running.";
+/// With the assistant's new name, as RECONNECTING: said through `words::named` (the panel's notices all go by `note`).
+pub const NOT_RUNNING: &str = "Call Assistant isn't running.";
 pub const PICK_FIRST: &str = "Pick a window first.";
 pub const BUSY: &str = "Still looking at the last one.";
 /// The card's question when the window seems to show a secret.
@@ -77,7 +78,7 @@ pub const SECRET_QUESTION: &str = "This screen seems to show a password or key. 
 pub const UNREAD_QUESTION: &str = "Couldn't check this screen for passwords or keys. Send it anyway?";
 /// The panel's line when Help me now's keys couldn't be held.
 pub const HELP_KEYS_TAKEN: &str = "Help me now keys are taken. Pick others in Settings.";
-pub const RECONNECTING: &str = "Live Assist is reconnecting. Try again in a moment.";
+pub const RECONNECTING: &str = "Call Assistant is reconnecting. Try again in a moment.";
 pub const WINDOW_GONE: &str = "That window closed. Pick it again.";
 pub const CAPTURE_FAILED: &str = "Couldn't capture that window. Try again.";
 pub const NO_ANSWER: &str = "Screen help didn't answer. Try again.";
@@ -464,6 +465,8 @@ pub struct LastLook {
     pub at: Instant,
     /// When it was sent, in milliseconds since 1970 (the card shows the time).
     pub at_ms: i64,
+    /// The recording that ran then, with its own clock (paused time left out): Keep stamps the picture there.
+    pub moment: Option<crate::audio::Moment>,
     pub thumb: Option<String>,
     pub kept: bool,
     /// Keep was pressed: the recording's next sample stores it (or says it couldn't).
@@ -808,10 +811,10 @@ impl Helper {
     }
 
     /// The request just sent (a look, or a question alone), kept for Go deeper, the chips and Keep (with its small
-    /// picture for the card).
+    /// picture for the card, and `moment`, the running recording's own clock now, for Keep's stamp).
     /// Returns the one before, for [`Self::restore_last`] when this one can't go.
-    pub fn remember(&mut self, message: ScreenHelp, window: Option<WindowView>, thumb: Option<String>, now: Instant) -> Option<LastLook> {
-        self.last.replace(LastLook { message, window, at: now, at_ms: chrono::Utc::now().timestamp_millis(), thumb, kept: false, keeping: false, answers: Vec::new() })
+    pub fn remember(&mut self, message: ScreenHelp, window: Option<WindowView>, thumb: Option<String>, now: Instant, moment: Option<crate::audio::Moment>) -> Option<LastLook> {
+        self.last.replace(LastLook { message, window, at: now, at_ms: chrono::Utc::now().timestamp_millis(), moment, thumb, kept: false, keeping: false, answers: Vec::new() })
     }
 
     /// The request just remembered couldn't go: the one before is the last again.
@@ -836,11 +839,11 @@ impl Helper {
     /// Keep was pressed: the last look's picture for screen moments, the look's time (which [`Self::keep_done`]
     /// names) and when it was taken (its moment in the recording), or why there is none to keep. Kept, or being kept:
     /// nothing more.
-    pub fn begin_keep(&mut self, now: Instant) -> Result<(ScreenFrame, i64, Instant), &'static str> {
+    pub fn begin_keep(&mut self, now: Instant) -> Result<(ScreenFrame, i64, crate::screens::Taken), &'static str> {
         let last = self.last.as_mut().filter(|l| now.duration_since(l.at) < KEEP_LAST_FOR && !l.kept && !l.keeping);
         let Some((last, frame)) = last.and_then(|l| l.message.frame.clone().map(|f| (l, f))) else { return Err(NOTHING_TO_KEEP) };
         last.keeping = true;
-        Ok((frame, last.at_ms, last.at))
+        Ok((frame, last.at_ms, crate::screens::Taken { at: last.at, moment: last.moment.clone() }))
     }
 
     /// What became of the picture of the look at `at_ms` that Keep gave: stored (Kept), or not. False when that look
@@ -1295,7 +1298,8 @@ fn emit_state(app: &AppHandle) {
 }
 
 fn note(app: &AppHandle, notice: &str) -> HelpState {
-    current(app).note(notice);
+    // The assistant's name as `ca_names` says (NOT_RUNNING, RECONNECTING; the other notices don't name it).
+    current(app).note(crate::words::named(notice));
     emit_state(app);
     state(app)
 }
@@ -1330,7 +1334,7 @@ pub fn set_on(app: &AppHandle, on: bool) -> AppResult<HelpState> {
         return Err(AppError::msg(NOT_AVAILABLE));
     }
     if app.state::<crate::AppState>().assist.session_id().is_none() {
-        return Err(AppError::msg(NOT_RUNNING));
+        return Err(AppError::msg(crate::words::named(NOT_RUNNING)));
     }
     current(app).set_on(on);
     if on {
@@ -1665,14 +1669,15 @@ fn send_look(app: &AppHandle, handle: &super::client::AssistHandle, ready: Ready
     if !current(app).connected {
         return fail(RECONNECTING);
     }
-    // The request is kept in memory for Go deeper and the chips, a look's with its small picture for the card and Keep,
-    // and its window for its answer: before it goes, so an answer however quick finds them; undone when it can't go
-    // (the request given up takes its window with it).
+    // The request is kept in memory for Go deeper and the chips, a look's with its small picture for the card and Keep
+    // (with the recording's own clock now, for its stamp), and its window for its answer: before it goes, so an answer
+    // however quick finds them; undone when it can't go (the request given up takes its window with it).
     let (message, thumb) = (ready.message.clone(), ready.message.frame.as_ref().and_then(thumbnail));
+    let moment = app.state::<crate::AppState>().capture.moment();
     let before = {
         let mut h = current(app);
         h.source(ready.window.clone());
-        h.remember(message, ready.window, thumb, Instant::now())
+        h.remember(message, ready.window, thumb, Instant::now(), moment)
     };
     if !handle.send(ClientMessage::ScreenHelp(Box::new(ready.message))) {
         current(app).restore_last(before);
@@ -2685,7 +2690,7 @@ mod tests {
         let now = Instant::now();
         assert_eq!(h.begin_again(Again::Deeper, "", now).err(), Some(LOOK_FIRST), "nothing to ask again about");
         let thumb = thumbnail(look.frame.as_ref().unwrap());
-        h.remember(look.clone(), Some(window.clone()), thumb.clone(), now);
+        h.remember(look.clone(), Some(window.clone()), thumb.clone(), now, None);
         let state = h.state(true).looked.expect("its line on the card");
         assert_eq!((state.window.as_ref(), state.kept, state.keep), (Some(&window), false, false));
         let thumb = thumb.expect("a small picture");
@@ -2706,11 +2711,11 @@ mod tests {
         assert!(h.expire(later));
         assert!(h.last.is_none());
         // Screen help off, or the call's end: forgotten.
-        h.remember(look.clone(), Some(window.clone()), None, now);
+        h.remember(look.clone(), Some(window.clone()), None, now, None);
         h.set_on(false);
         assert!(h.last(now).is_none());
         h.set_on(true);
-        h.remember(look, Some(window), None, now);
+        h.remember(look, Some(window), None, now, None);
         h.follow(None);
         assert!(h.last(now).is_none());
     }
@@ -2720,7 +2725,7 @@ mod tests {
         let (look, window) = sent_look();
         let mut h = on_helper();
         let now = Instant::now();
-        h.remember(look, Some(window), None, now);
+        h.remember(look, Some(window), None, now, None);
         h.about_last("s-1");
         assert!(!h.expire(now + KEEP_LAST_FOR - Duration::from_secs(1)), "still kept");
         assert!(h.state(true).looked.is_some());
@@ -2744,7 +2749,7 @@ mod tests {
         let now = Instant::now();
         h.begin(now).unwrap();
         h.source(None);
-        h.remember(request("Write a SQL query for active users", None, None, &[], None), None, None, now);
+        h.remember(request("Write a SQL query for active users", None, None, &[], None), None, None, now, None);
         assert_eq!(h.route(&start("q-1", SuggestionKind::ScreenHelp)), Route::Swallow);
         assert_eq!(h.route(&ServerMessage::ScreenAnswer(Box::new(change_answer("q-1")))), Route::Answer { looked_at: None }, "it looked at nothing");
         let state = h.state(true);
@@ -2763,12 +2768,12 @@ mod tests {
         let other = WindowView { kind: Kind::Meeting, title: "Zoom Meeting".into(), app: "zoom.us".into() };
         let mut h = on_helper();
         let now = Instant::now();
-        h.remember(look.clone(), Some(window.clone()), None, now);
+        h.remember(look.clone(), Some(window.clone()), None, now, None);
         h.about_last("s-1");
         // The next look: remembered with its window before it goes, so an answer however quick finds both.
         h.begin(now).unwrap();
         h.source(Some(other.clone()));
-        let before = h.remember(look, Some(other.clone()), None, now);
+        let before = h.remember(look, Some(other.clone()), None, now, None);
         assert_eq!(h.last(now).and_then(|l| l.window.clone()), Some(other));
         // It couldn't go: the look before is the last again (its chips still work), and the request is given up.
         h.restore_last(before);
@@ -2796,12 +2801,12 @@ mod tests {
         let now = Instant::now();
         h.begin(now).unwrap();
         h.source(Some(window.clone()));
-        h.remember(look.clone(), Some(window.clone()), None, now);
+        h.remember(look.clone(), Some(window.clone()), None, now, None);
         h.route(&start("s-1", SuggestionKind::ScreenHelp));
         // The next look is of another window before the first answer comes: each answer keeps its own.
         h.begin(now + ANSWER_WAIT).unwrap();
         h.source(Some(other.clone()));
-        h.remember(look, Some(other.clone()), None, now);
+        h.remember(look, Some(other.clone()), None, now, None);
         h.route(&start("s-2", SuggestionKind::ScreenHelp));
         assert_eq!(h.route(&ServerMessage::ScreenAnswer(Box::new(change_answer("s-1")))), Route::Answer { looked_at: Some(window) });
         assert_eq!(h.route(&ServerMessage::ScreenAnswer(Box::new(change_answer("s-2")))), Route::Answer { looked_at: Some(other.clone()) });
@@ -2818,10 +2823,12 @@ mod tests {
         let (look, window) = sent_look();
         let mut h = on_helper();
         let now = Instant::now();
-        h.remember(look.clone(), Some(window.clone()), None, now);
+        // The look notes the recording that runs and its own clock then (paused time left out): Keep stamps it there.
+        let moment = crate::audio::Moment { recording: "rec-1".into(), elapsed_ms: 12_000 };
+        h.remember(look.clone(), Some(window.clone()), None, now, Some(moment.clone()));
         let (frame, at_ms, taken) = h.begin_keep(now).unwrap();
         assert_eq!(Some(&frame), look.frame.as_ref());
-        assert_eq!(taken, now, "taken when the look went: its moment in the recording");
+        assert_eq!(taken, crate::screens::Taken { at: now, moment: Some(moment) }, "taken when the look went: its moment in the recording");
         let looked = h.state(true).looked.unwrap();
         assert!(looked.keeping && !looked.kept, "keeping, not kept yet");
         assert_eq!(h.begin_keep(now).err(), Some(NOTHING_TO_KEEP), "never twice");
@@ -2844,6 +2851,10 @@ mod tests {
         assert!(refused < keep.find("begin_keep").unwrap());
         assert!(source.contains("looked.keep = !looked.kept && !looked.keeping && screens.on() && screens.refusal().is_none();"));
         assert!(source.contains("        note(app, KEEP_MISSED);"));
+        // The moment is read at the look, before it goes.
+        let send = &source[source.find("fn send_look(").unwrap()..];
+        let send = &send[..send.find("\n}\n").unwrap()];
+        assert!(send.contains("let moment = app.state::<crate::AppState>().capture.moment();") && send.contains("Instant::now(), moment)"));
     }
 
     #[test]
@@ -2852,7 +2863,7 @@ mod tests {
         let mut h = on_helper();
         let thumb = thumbnail(look.frame.as_ref().unwrap());
         h.pick(Picked { kind: Kind::Window, id: 7, title: "UserController.php - secret-project".into(), app: "Code".into() });
-        h.remember(look, Some(window), thumb.clone(), Instant::now());
+        h.remember(look, Some(window), thumb.clone(), Instant::now(), None);
         h.note("Couldn't check UserController.php");
         let state = h.state(true);
         let thumb = thumb.unwrap();
@@ -2887,7 +2898,7 @@ mod tests {
         let (look, window) = sent_look();
         let mut h = on_helper();
         let now = Instant::now();
-        h.remember(look, Some(window.clone()), None, now);
+        h.remember(look, Some(window.clone()), None, now, None);
         h.about_last("s-1");
         h.answered(&change_answer("s-1"));
         assert_eq!(h.begin_again(Again::Shorter, "s-0", now).err(), Some(LOOK_FIRST), "an answer about another look");
@@ -2916,7 +2927,7 @@ mod tests {
         };
         let mut h = on_helper();
         let now = Instant::now();
-        h.remember(look, Some(window), None, now);
+        h.remember(look, Some(window), None, now, None);
         h.about_last("s-1");
         // Free has no Go deeper: the relay says screen_help_unavailable for `deeper`, which is about Go deeper only.
         h.begin_again(Again::Deeper, "s-1", now).unwrap();

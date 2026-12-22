@@ -22,33 +22,33 @@ pub const MAX_KEPT: usize = 1_000;
 
 /// The app's sentence for every relay `error` code (the D-135 rule: the app's own words, never the relay's text;
 /// contract 1.9.0-n "What the apps must handle"). `budget_exhausted` says two things: with `retry` the budget gate
-/// held it for now, without it suggestions are off.
-pub fn error_sentence(code: &str, retry: bool) -> &'static str {
-    match code {
-        "budget_exhausted" if retry => "Live Assist is busy. Try again in a moment.",
-        "budget_exhausted" => "Suggestions are off: this month's Live Assist time is used up. Captions go on.",
-        "rate_limited" => "Live Assist is busy. Try again in a moment.",
-        "documents_too_large" => "The prep's documents are too long for Live Assist, so it kept the earlier ones. Remove some, then try again.",
+/// held it for now, without it suggestions are off. With the assistant's name as `ca_names` says (`words::named`).
+pub fn error_sentence(code: &str, retry: bool) -> String {
+    crate::words::named(match code {
+        "budget_exhausted" if retry => "Call Assistant is busy. Try again in a moment.",
+        "budget_exhausted" => "Suggestions are off: this month's Call Assistant time is used up. Captions go on.",
+        "rate_limited" => "Call Assistant is busy. Try again in a moment.",
+        "documents_too_large" => "The prep's documents are too long for Call Assistant, so it kept the earlier ones. Remove some, then try again.",
         "nothing_to_rewrite" => "There's no suggestion to change yet.",
-        "provider_not_configured" => "Live Assist is not set up on the server yet. Ask your admin.",
-        "provider_unavailable" | "provider_timeout" => "Live Assist couldn't make this suggestion. Try again, or press Help now.",
-        "model_declined" => "Live Assist couldn't help with this one.",
-        "bad_message" => "Live Assist couldn't read one request. Try that again.",
-        "token_refresh_rejected" | "token_expired" | "token_missing" | "token_invalid" => "Live Assist is renewing its access.",
-        "wrong_session" => "This Live Assist session belongs to another account.",
-        "app_update_required" => "Live Assist needs the latest version of the app.",
-        "captions_budget" => "This month's live captions time is used up, so Live Assist can't hear the call.",
-        "captions_off" => "Live captions are off on this server, so Live Assist can't hear the call.",
-        "captions_unavailable" => "Live Assist can't hear the call right now. Your recording is safe.",
-        "relay_unavailable" | "unavailable" => "Live Assist can't connect right now. Try again in a few minutes.",
-        _ => "Live Assist couldn't make this suggestion. Try again.",
-    }
+        "provider_not_configured" => "Call Assistant is not set up on the server yet. Ask your admin.",
+        "provider_unavailable" | "provider_timeout" => "Call Assistant couldn't make this suggestion. Try again, or press Help now.",
+        "model_declined" => "Call Assistant couldn't help with this one.",
+        "bad_message" => "Call Assistant couldn't read one request. Try that again.",
+        "token_refresh_rejected" | "token_expired" | "token_missing" | "token_invalid" => "Call Assistant is renewing its access.",
+        "wrong_session" => "This Call Assistant session belongs to another account.",
+        "app_update_required" => "Call Assistant needs the latest version of the app.",
+        "captions_budget" => "This month's live captions time is used up, so Call Assistant can't hear the call.",
+        "captions_off" => "Live captions are off on this server, so Call Assistant can't hear the call.",
+        "captions_unavailable" => "Call Assistant can't hear the call right now. Your recording is safe.",
+        "relay_unavailable" | "unavailable" => "Call Assistant can't connect right now. Try again in a few minutes.",
+        _ => "Call Assistant couldn't make this suggestion. Try again.",
+    })
 }
 
 /// The app's sentence for an `error` about a screen help request (services/assist-relay/PROTOCOL.md `screen_help`),
 /// never the relay's text.
-pub fn screen_error_sentence(code: &str, retry: bool) -> &'static str {
-    match code {
+pub fn screen_error_sentence(code: &str, retry: bool) -> String {
+    crate::words::named(match code {
         "screen_help_unavailable" | "bad_message" => "Screen help isn't available yet.",
         "frame_invalid" => "That picture couldn't be read. Press Look at screen to take a new one.",
         "frame_skipped" => "Press Look at screen to send the window.",
@@ -63,12 +63,12 @@ pub fn screen_error_sentence(code: &str, retry: bool) -> &'static str {
         "screen_http_unavailable" => "Screen help can't look at your screen on this connection.",
         "project_too_large" => "The pinned files are too large. Unpin some, then try again.",
         "rate_limited" => "Still looking at the last one.",
-        "budget_exhausted" if retry => "Live Assist is busy. Try again in a moment.",
-        "budget_exhausted" => "This month's Live Assist time is used up.",
-        "provider_not_configured" => "Live Assist is not set up on the server yet. Ask your admin.",
+        "budget_exhausted" if retry => "Call Assistant is busy. Try again in a moment.",
+        "budget_exhausted" => "This month's Call Assistant time is used up.",
+        "provider_not_configured" => "Call Assistant is not set up on the server yet. Ask your admin.",
         "model_declined" => "Screen help couldn't help with this one.",
         _ => "Screen help couldn't answer this time. Try again.",
-    }
+    })
 }
 
 /// A screen help error as the card's screen help panel reads it: `screen_error` with the app's sentence.
@@ -107,7 +107,7 @@ pub fn relay_message(message: &ServerMessage, meeting_type: Option<&str>) -> Opt
         ServerMessage::NewQuestion(question) => tagged("new_question", question),
         ServerMessage::Skip(skip) => tagged("skip", skip),
         ServerMessage::Error(error) if handled_by_app(&error.code) => return None,
-        ServerMessage::Error(error) => tagged("error", &super::protocol::RelayError { message: error_sentence(&error.code, error.retry).to_string(), ..error.clone() }),
+        ServerMessage::Error(error) => tagged("error", &super::protocol::RelayError { message: error_sentence(&error.code, error.retry), ..error.clone() }),
         ServerMessage::ModeChanged(change) => tagged("mode_changed", change),
         ServerMessage::Thinking(thinking) => tagged("thinking", thinking),
         ServerMessage::ScreenAnswer(answer) => tagged("screen_answer", answer),
@@ -246,6 +246,12 @@ impl Card {
         let message = me_stopped_message();
         self.record(&message);
         Some(message)
+    }
+
+    /// The kind of suggestion `id` as its `suggestion_start` said (`answer`, `help_now`, `shorter`…); none for one the
+    /// card never had (a screen look's) or no longer keeps.
+    pub fn kind_of(&self, id: &str) -> Option<String> {
+        self.messages.iter().rev().find(|m| m["type"] == "suggestion_start" && m["suggestion_id"] == id).and_then(|m| m["kind"].as_str()).map(str::to_string)
     }
 
     /// Keeps a message for later windows. A finished suggestion's tokens become one; past [`MAX_KEPT`] the oldest go
@@ -521,7 +527,7 @@ mod tests {
             let shown = relay_message(&ServerMessage::Error(error(code)), None).unwrap();
             assert_eq!(shown["code"], code);
             assert!(!shown["message"].as_str().unwrap().contains("RELAY TEXT"), "{code}: never the relay's text");
-            assert_eq!(shown["message"].as_str(), Some(error_sentence(code, true)));
+            assert_eq!(shown["message"].as_str(), Some(error_sentence(code, true).as_str()));
         }
         for handled in ["token_refresh_rejected", "token_expired", "token_missing", "token_invalid", "wrong_session"] {
             assert!(!error_sentence(handled, false).is_empty());
@@ -532,6 +538,9 @@ mod tests {
         assert_eq!(relay_message(&ServerMessage::Error(held), None).unwrap()["message"], "Live Assist is busy. Try again in a moment.");
         let off = RelayError { retry: false, ..error("budget_exhausted") };
         assert_eq!(relay_message(&ServerMessage::Error(off), None).unwrap()["message"], "Suggestions are off: this month's Live Assist time is used up. Captions go on.");
+        // With ca_names, the new name (written so: words::named gives the old one without it).
+        assert_eq!(crate::assist::stop::named(&error_sentence("captions_off", false), true), "Live captions are off on this server, so Live Assist can't hear the call.", "the flag is off in tests");
+        assert!(include_str!("card.rs").contains("\"captions_off\" => \"Live captions are off on this server, so Call Assistant can't hear the call.\","));
         assert_eq!(relay_message(&ServerMessage::TokenRefreshed { expires_at: "x".into() }, None), None);
         assert_eq!(relay_message(&ServerMessage::Unknown, None), None);
     }
