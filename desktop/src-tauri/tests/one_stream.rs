@@ -1291,19 +1291,19 @@ fn practice_asks_its_speech_token_as_practice_with_its_session_and_a_call_keeps_
     let shared_start = &stt[stt.find("pub async fn start_shared(").unwrap()..];
     let shared_start = &shared_start[..shared_start.find("\n    }\n").unwrap()];
     assert!(shared_start.contains("let (token_use_case, token_session) = reported_as(use_case, session_id.clone(), hooks.usage.as_ref());"));
-    assert!(shared_start.contains("grants_for(app, &token_use_case, channels, token_session.as_deref(), language)"));
+    assert!(shared_start.contains("grants_for(app, &token_use_case, channels, token_session.as_deref(), language, hooks.fallback)"));
     // A call's run has no such hooks: its token is live captions' with its recording's session, as before; dictation's
     // own start never goes through them.
     assert_eq!(reported_as("live_captions", Some("01JREC".into()), None), ("live_captions".to_string(), Some("01JREC".to_string())));
     let shared = include_str!("../src/stt/shared.rs");
-    assert!(shared.contains("open_run(&app, RunHooks { generation, audio: gate, usage: None })"));
+    assert!(shared.contains("open_run(&app, RunHooks { generation, audio: gate, usage: None, fallback })"));
     assert_eq!(shared.matches("usage: Some(").count(), 1, "only practice's run is asked for and reported as another use case");
     let open = &shared[shared.find("async fn open_run(").unwrap()..];
     let open = &open[..open.find("\n}\n").unwrap()];
     assert!(open.contains("start_shared(app, \"live_captions\", &channels, TARGETS, base_offset_ms, session_id, language, hooks,"));
     let single = &stt[stt.find("pub async fn start(").unwrap()..];
     let single = &single[..single.find("\n    }\n").unwrap()];
-    assert!(single.contains("grants_for(app, use_case, channels, session_id.as_deref(), language)"), "dictation's own token, unchanged");
+    assert!(single.contains("grants_for(app, use_case, channels, session_id.as_deref(), language, false)"), "dictation's own token, never the fallback");
 }
 
 #[test]
