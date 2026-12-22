@@ -81,6 +81,23 @@ pub enum ClientMessage {
     PracticeRetry(PracticeRetry),
     /// Practice: my answer, said in Urdu, as simple first-person English (`practice_english`).
     PracticeInEnglish(PracticeAnswered),
+    /// The desktop shows this session on my phone, or stops (V23-33): the relay lets my signed-in phone follow it
+    /// read-only, and says when the phone joins or leaves (`companion`).
+    CompanionOffer(CompanionOffer),
+}
+
+/// `companion_offer`: `on` (default true) lets my phone follow the session; `false` closes its view. With
+/// `allow_companion_actions` (default true) the phone may press Help me now and the card's chips too; never more.
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct CompanionOffer {
+    #[serde(default = "yes")]
+    pub on: bool,
+    #[serde(default = "yes")]
+    pub allow_companion_actions: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -134,6 +151,7 @@ impl ClientMessage {
             ClientMessage::PracticeAnswered(_) => "practice_answered",
             ClientMessage::PracticeRetry(_) => "practice_retry",
             ClientMessage::PracticeInEnglish(_) => "practice_in_english",
+            ClientMessage::CompanionOffer(_) => "companion_offer",
         }
     }
 
@@ -168,7 +186,7 @@ impl ClientMessage {
             ClientMessage::PracticeNext(_) => Ok(()),
             ClientMessage::ScreenHelp(request) => request.validate(limits),
             ClientMessage::GoDeeper(deeper) => deeper.turn_id.as_deref().map_or(Ok(()), check_id),
-            ClientMessage::MeSpeaking(_) | ClientMessage::PracticeRetry(_) => Ok(()),
+            ClientMessage::MeSpeaking(_) | ClientMessage::PracticeRetry(_) | ClientMessage::CompanionOffer(_) => Ok(()),
             ClientMessage::PracticeAnswered(answered) | ClientMessage::PracticeInEnglish(answered) => {
                 answered.question_id.as_deref().map_or(Ok(()), check_id)
             }
@@ -635,6 +653,49 @@ pub enum ServerMessage {
     PracticeFeedback(PracticeFeedback),
     /// Practice: my answer, said in Urdu, as simple first-person English.
     PracticeEnglish(PracticeEnglish),
+    /// To the desktop (V23-33): whether my phone follows the session now, after `companion_offer` and when it joins
+    /// or leaves.
+    Companion(CompanionStatus),
+    /// To the phone, first on its connection: the session it follows and what it may press (V23-33).
+    CompanionReady(Box<CompanionReady>),
+    /// To the phone: the desktop allowed or stopped its Help me now and chips.
+    CompanionActions(CompanionActions),
+    /// To the phone, before its connection closes (`4410`): the session ended, or the desktop stopped showing it.
+    CompanionEnd(CompanionEnd),
+}
+
+/// `companion`: the desktop offers the session to my phone (`offered`) and the phone follows it (`connected`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct CompanionStatus {
+    pub offered: bool,
+    pub connected: bool,
+}
+
+/// `companion_ready`: the session the phone follows, its mode, whether it is a practice, whether the phone may press
+/// Help me now and the chips (`actions`) and which chips the card has (`rewrites`), whether key words come marked
+/// `⟦like this⟧` (`key_words`), and when the phone's token expires (`token_refresh` before then).
+#[derive(Debug, Clone, Serialize)]
+pub struct CompanionReady {
+    pub protocol: u32,
+    pub session_id: String,
+    pub mode: EffectiveMode,
+    pub practice: bool,
+    pub actions: bool,
+    pub rewrites: Vec<&'static str>,
+    pub key_words: KeyWords,
+    pub expires_at: String,
+}
+
+/// `companion_actions`: whether the phone may press Help me now and the chips now.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct CompanionActions {
+    pub allowed: bool,
+}
+
+/// `companion_end`: `session_ended` or `stopped` (the desktop stopped showing the session on the phone).
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct CompanionEnd {
+    pub reason: &'static str,
 }
 
 /// `practice_feedback`: one true good thing (at most 15 words) and one tip (at most 20), in the app's language; a

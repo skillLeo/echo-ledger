@@ -4,7 +4,6 @@
     <string name="v2_assist_title">Call Assistant</string>
     <string name="v2_assist_consent">Just so you know: I record this call and use an AI assistant that takes notes and suggests points to me. Is that okay with you?</string>
     <string name="v2_assist_consent_label">Say this before you start:</string>
-    <string name="v2_assist_interview_note">Some interviews don\'t allow AI help. Check the rules.</string>
     <string name="v2_assist_copy">Copy</string>
     <string name="v2_assist_ok">OK</string>
     <string name="v2_assist_help_now">Help me now</string>

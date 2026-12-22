@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,7 +33,11 @@ fun V2AssistHost(
     /** Over other apps: the card's Private or Visible switch ([V2AssistCard]'s share). */
     share: com.echoledger.mobile.ui.v2.components.ShareCapture? = null,
     /** Card v2 (`ca_card_v2`, V23-10): the open card is [V2AssistCardV2]; the small dot stays as it is. */
-    cardV2: Boolean = false
+    cardV2: Boolean = false,
+    /** Screen help (`ca_screen_help`, V23-28) on card v2: its switch in ⋯, its panel, its answers after the call. */
+    screenHelp: Boolean = false,
+    /** After the call, Close on screen help's answers: the card goes. */
+    onClose: () -> Unit = {}
 ) {
     var state by remember(adapter) {
         mutableStateOf(CardState(meetingType = adapter.meetingType, oneClick = adapter.oneClick, cardV2 = cardV2))
@@ -56,11 +61,56 @@ fun V2AssistHost(
         }
     }
     val context = LocalContext.current
-    val consent = stringResource(R.string.v2_assist_consent)
     val copied = stringResource(R.string.cv2_copied)
+    val copy = { text: String ->
+        context.getSystemService(Context.CLIPBOARD_SERVICE).let { it as? ClipboardManager }
+            ?.setPrimaryClip(ClipData.newPlainText(copied, text))
+    }
     // Card v2's chip lines show on its first use on this phone, until a chip or Help me now is pressed.
     val prefs = remember(context) { context.getSharedPreferences(CardV2.PREFS, Context.MODE_PRIVATE) }
     val helpSeen = remember(prefs) { prefs.getBoolean(CardV2.HELP_SEEN, false) }
+    // Screen help, this phone's (V23-28): the session the card shows is the one it follows; the call's end turns it off,
+    // and its picture goes with it (its answers stay for the list after the call).
+    val looks = if (screenHelp) remember(context) { com.echoledger.mobile.assist.ScreenLooks.shared(context) } else null
+    val looked = looks?.state?.collectAsState()?.value
+    var sheet by remember(adapter) { mutableStateOf(false) }
+    LaunchedEffect(looks, adapter) { looks?.follow(adapter) }
+    LaunchedEffect(looks, state.ended) { if (state.ended) looks?.setOn(false) }
+    val consent = com.echoledger.mobile.assist.ScreenHelp.consentLine(stringResource(R.string.v2_assist_consent), looked?.on == true)
+    val screenUi = if (looks != null && looked != null) {
+        ScreenHelpUi(
+            looked,
+            state.screen,
+            available = adapter.screenHelp,
+            sheet = sheet,
+            planLineSays = HintCodes.planLineSays(state.screen.error?.code, state.hint),
+            actions = ScreenHelpActions(
+                onSheetDone = { on ->
+                    sheet = false
+                    if (on) {
+                        prefs.edit().putBoolean(CardV2.SCREEN_INTRO, true).apply()
+                        looks.setOn(true)
+                    }
+                },
+                onLook = { looks.look(it) },
+                onAsk = looks::ask,
+                onLookCloser = looks::lookCloser,
+                onAgain = looks::again,
+                onKeep = looks::keep,
+                onSendAnyway = looks::sendAnyway,
+                onDropLook = looks::dropLook,
+                onCopy = { copy(it) },
+                onPlans = { openPlan(context) },
+                onTyping = onReporting,
+                onClose = {
+                    looks.forget()
+                    onClose()
+                }
+            )
+        )
+    } else {
+        null
+    }
     // Per session: card v2 with its flag, and for a session whose answers come with key-word marks (asked under the
     // flag), so the marks never reach the old card.
     if ((cardV2 || state.keyWords) && expanded) {
@@ -72,10 +122,7 @@ fun V2AssistHost(
                 context.getSystemService(Context.CLIPBOARD_SERVICE).let { it as? ClipboardManager }
                     ?.setPrimaryClip(ClipData.newPlainText(consent, consent))
             },
-            onCopyAnswer = { text ->
-                context.getSystemService(Context.CLIPBOARD_SERVICE).let { it as? ClipboardManager }
-                    ?.setPrimaryClip(ClipData.newPlainText(copied, text))
-            },
+            onCopyAnswer = { copy(it) },
             onHint = adapter::setHintLevel,
             modifier = modifier,
             onFeedback = { adapter.answerFeedback(it) },
@@ -91,7 +138,18 @@ fun V2AssistHost(
             },
             onShowWaiting = { own(AssistMessage.ShowWaiting) },
             onHintSeen = { own(AssistMessage.HintSeen) },
-            onSeePlans = { openPlan(context) }
+            onSeePlans = { openPlan(context) },
+            screenHelp = screenUi,
+            // Off: on for this call (the first time on this phone, its sheet first). On: off.
+            onScreenHelpSwitch = {
+                when {
+                    looks == null -> Unit
+                    looked?.on == true -> looks.setOn(false)
+                    sheet -> sheet = false
+                    prefs.getBoolean(CardV2.SCREEN_INTRO, false) -> looks.setOn(true)
+                    else -> sheet = true
+                }
+            }
         )
         return
     }

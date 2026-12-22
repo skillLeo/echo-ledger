@@ -157,6 +157,11 @@ impl Registry {
         self.lock().as_ref().map(|r| r.practice)
     }
 
+    /// The running practice's id (its speech token's session); none for a call's session, or none.
+    pub fn practice_id(&self) -> Option<String> {
+        self.lock().as_ref().filter(|r| r.practice).map(|r| r.id.clone())
+    }
+
     /// The running session's id, also while its connection is down.
     pub fn session_id(&self) -> Option<String> {
         self.lock().as_ref().map(|r| r.id.clone())
