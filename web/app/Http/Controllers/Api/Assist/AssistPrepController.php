@@ -31,9 +31,10 @@ final class AssistPrepController extends Controller
     /**
      * GET /api/assist/preps?status=. Without a status (since 1.10.2): what is coming up, the preps with something in them
      * (armed ones still waiting, scheduled ones, and drafts with a bubble, a project file, a preparation or a field
-     * typed), armed first, then scheduled soonest first, then drafts last changed first. With one, that status's (an
-     * armed prep past its wait is `cancelled`; an empty draft is never listed). Chosen before the 200 are counted, so
-     * empty drafts never push a prep out.
+     * typed), armed first, then scheduled soonest first, then drafts last changed first, and last the scheduled ones
+     * whose meeting is over (past its time and the 10 minutes an armed prep waits), the latest first: last week's
+     * meeting never sits on top. With one, that status's (an armed prep past its wait is `cancelled`; an empty draft is
+     * never listed). Chosen before the 200 are counted, so empty drafts never push a prep out.
      */
     public function index(Request $request): JsonResponse
     {
@@ -79,10 +80,15 @@ final class AssistPrepController extends Controller
             default => $query->where(fn (Builder $q) => $q->where('status', 'scheduled')->orWhere($waiting)->orWhere($draft)),
         };
 
-        // Armed, then scheduled (each soonest first, one with no time after those with one), then drafts last changed first.
-        return $query->orderByRaw("CASE status WHEN 'armed' THEN 0 WHEN 'scheduled' THEN 1 ELSE 2 END")
-            ->orderByRaw("CASE WHEN status IN ('armed', 'scheduled') AND scheduled_at IS NOT NULL THEN 0 ELSE 1 END")
-            ->orderByRaw("CASE WHEN status IN ('armed', 'scheduled') THEN scheduled_at END")
+        // Armed, then scheduled ones still to come (each soonest first, one with no time after those with one), then
+        // drafts last changed first, then scheduled ones whose meeting is over, the latest first.
+        $over = $now->copy()->subMinutes(AssistPrep::ARMED_MINUTES);
+        $coming = "(status = 'armed' OR (status = 'scheduled' AND (scheduled_at IS NULL OR scheduled_at > ?)))";
+
+        return $query->orderByRaw("CASE WHEN status = 'armed' THEN 0 WHEN {$coming} THEN 1 WHEN status = 'draft' THEN 2 ELSE 3 END", [$over])
+            ->orderByRaw("CASE WHEN {$coming} AND scheduled_at IS NOT NULL THEN 0 ELSE 1 END", [$over])
+            ->orderByRaw("CASE WHEN {$coming} THEN scheduled_at END", [$over])
+            ->orderByRaw("CASE WHEN status = 'scheduled' THEN scheduled_at END DESC")
             ->orderByDesc('updated_at')->orderByDesc('id');
     }
 

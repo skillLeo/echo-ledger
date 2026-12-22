@@ -48,10 +48,10 @@ final class PrepLimits
             'item_chars' => (int) config('assist_prep.item_chars', 20000),
             'tiers' => $tiers['tiers'],
             'default_tier' => $tiers['default'],
-            // Since 1.10.2: this server takes words spoken into a box (POST …/voice-words, AssistPrepWork::
-            // SERVER_FEATURES' `prep_voice_words`); the apps show its microphone only when this is true. Each takes one
-            // of `voice_notes_month`, never one of `voice_notes`.
-            'voice_words' => true,
+            // Since 1.10.2: this server can put spoken words into a field now (POST …/voice-words, AssistPrepWork::
+            // SERVER_FEATURES' `prep_voice_words`): ffmpeg and an engine that hears a clip are set up. The apps show
+            // that microphone only when this is true. Each use takes one of `voice_notes_month`, never one of `voice_notes`.
+            'voice_words' => app(PrepVoice::class)->available(),
         ];
     }
 
@@ -254,8 +254,7 @@ final class PrepLimits
     }
 
     /**
-     * Takes one of [$prep]'s person's month voice notes for words spoken into a box of the composer (POST
-     * …/voice-words): before the engine is asked, by the same conditional update and with the same `403 limit_reached`
+     * Takes one of [$prep]'s person's month voice notes for words spoken into a field (POST …/voice-words): before the engine is asked, by the same conditional update and with the same `403 limit_reached`
      * (`voice_notes_month`) as a voice note, but none of the prep's own `voice_notes`: nothing is added to the prep.
      * Always counted, also without limits; nothing is given back.
      */

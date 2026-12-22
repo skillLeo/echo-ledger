@@ -10,8 +10,12 @@ use App\Models\Device;
 use App\Models\UsageLedgerEntry;
 use App\Models\Workspace;
 use App\Services\Assist\PrepLimits;
+use App\Services\Assist\PrepVoice;
+use App\Services\CredentialVault;
+use App\Services\SettingsRepository;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
+use App\Stt\Audio\AudioPrep;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -23,7 +27,7 @@ require_once __DIR__.'/Support/prep_helpers.php';
 uses(ApiClient::class);
 
 /*
- * Words spoken into a box of Get ready's composer (docs/API_ASSIST.md "Get ready", POST …/voice-words): heard as a voice
+ * Words spoken into a field of Get ready (docs/API_ASSIST.md "Get ready", POST …/voice-words): heard as a voice
  * note is, with its refusals and the month's count, but nothing is added to the prep. And the prep list the apps open
  * Get ready from: what has something in it, in the order the person needs it.
  */
@@ -174,6 +178,7 @@ describe('voice words', function () {
     });
 
     it('is advertised in the prep\'s limits and the entitlements, so the apps show the microphone only where it works', function () {
+        $voice = fakePrepVoice();
         [$api, $id] = wordsPrep($this, 'free');
 
         expect($api->getJson("/api/assist/preps/{$id}")->assertOk()->json('limits.voice_words'))->toBeTrue()
@@ -181,6 +186,37 @@ describe('voice words', function () {
         $entitlements = $api->getJson('/api/me/entitlements')->assertOk();
         expect($entitlements->json('limits.prep.voice_words'))->toBeTrue()
             ->and($entitlements->json('call_assistant.server_features'))->toBe(['prep_voice_words']);
+
+        // A server that can't hear a note says so: no microphone (the route is still there).
+        $voice->works = false;
+        expect($api->getJson("/api/assist/preps/{$id}")->json('limits.voice_words'))->toBeFalse()
+            ->and($api->getJson('/api/me/entitlements')->json('limits.prep.voice_words'))->toBeFalse();
+    });
+
+    it('can put spoken words into a field only with ffmpeg and an engine that hears a clip, with its key', function () {
+        $ffmpeg = fn (?string $path) => app()->instance(AudioPrep::class, new class(app(SettingsRepository::class), $path) extends AudioPrep
+        {
+            public function __construct(SettingsRepository $settings, private readonly ?string $path)
+            {
+                parent::__construct($settings);
+            }
+
+            public function ffmpeg(): ?string
+            {
+                return $this->path;
+            }
+        });
+        $device = assistPerson();
+        $limits = fn (): bool => app(PrepLimits::class)->for($device->workspace_id, $device->user_id)['voice_words'];
+
+        // Soniox has its key (assistRelaySetUp).
+        $ffmpeg('/usr/bin/ffmpeg');
+        expect(app(PrepVoice::class)->available())->toBeTrue()->and($limits())->toBeTrue();
+        $ffmpeg(null);
+        expect(app(PrepVoice::class)->available())->toBeFalse('no ffmpeg')->and($limits())->toBeFalse();
+        $ffmpeg('/usr/bin/ffmpeg');
+        app(CredentialVault::class)->forget('soniox', 'api_key');
+        expect(app(PrepVoice::class)->available())->toBeFalse('no engine with a key');
     });
 });
 
@@ -233,6 +269,26 @@ describe('the prep list', function () {
             ->and($ids('done'))->toBe([$done])
             ->and($ids('cancelled'))->toEqualCanonicalizing([$expired, $cancelled]);
         expect($ids('draft'))->not->toContain($empty);
+    });
+
+    it('puts a scheduled meeting that is over after the drafts, the latest first, never on top', function () {
+        $device = assistPerson();
+        $api = $this->api(Fx::token($device));
+        $at = fn (string $when) => $api->postJson('/api/assist/preps', ['meeting_type' => 'interview', 'scheduled_at' => $when])->assertCreated()->json('id');
+        $lastWeek = $at(now()->subWeek()->toAtomString());
+        $yesterday = $at(now()->subDay()->toAtomString());
+        // Started 9 minutes ago: still within the 10 minutes an armed prep waits for its meeting.
+        $justStarted = $at(now()->subMinutes(9)->toAtomString());
+        $tomorrow = $at(now()->addDay()->toAtomString());
+        $draft = $api->postJson('/api/assist/preps', ['meeting_type' => 'interview', 'title' => 'Second round'])->json('id');
+
+        $ids = fn (string $query): array => collect($api->getJson("/api/assist/preps{$query}")->assertOk()->json('data'))->pluck('id')->all();
+        expect($ids(''))->toBe([$justStarted, $tomorrow, $draft, $yesterday, $lastWeek])
+            ->and($ids('?status=scheduled'))->toBe([$justStarted, $tomorrow, $yesterday, $lastWeek]);
+
+        // Two minutes on, the one that just started is over too.
+        $this->travel(2)->minutes();
+        expect($ids(''))->toBe([$tomorrow, $draft, $justStarted, $yesterday, $lastWeek]);
     });
 
     it('fills its 200 with preps that have something in them, however many empty drafts there are', function () {

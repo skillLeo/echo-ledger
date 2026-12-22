@@ -319,7 +319,7 @@ it('exposes exactly the documented public API routes and guards every other one'
     // 2.1 (AIX-01): a For AI export; STO-D: the storage add-ons and asking for one; 2.0.0-am: Keep recordings for (read,
     // preview, change); 2.0.0-ap: a plan change's preview; PR-H08: rating and reporting an AI answer; PR-H09: Send feedback;
     // CA-A6: the web calling sites; 1.9.0-t (Get ready): the 13 bubble, preparing and saved CV routes; 1.10.2: words
-    // spoken into a box.
+    // spoken into a field.
     expect($guarded)->toBe(224);
 });
 

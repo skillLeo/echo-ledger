@@ -202,7 +202,7 @@ final class UsageLedger
     }
 
     /**
-     * Words spoken into a box of Get ready's composer (POST /api/assist/preps/{id}/voice-words): heard as a voice note
+     * Words spoken into a field of Get ready (POST /api/assist/preps/{id}/voice-words): heard as a voice note
      * and counted as one, `prep-voice-words/{ulid}` (nothing else is kept to name it by), use case `voice_note`.
      */
     public function recordVoiceWords(int $userId, int $workspaceId, ?string $deviceId, SttProviderKey $provider, int $billedMs): ?UsageLedgerEntry

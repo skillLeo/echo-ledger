@@ -56,8 +56,8 @@ final class AssistPrepItemController extends Controller
     }
 
     /**
-     * POST /api/assist/preps/{id}/voice-words multipart {audio} → `{"text"}`: words spoken into a box, heard as a voice
-     * note is, for the person to read before sending them; nothing is added to the prep.
+     * POST /api/assist/preps/{id}/voice-words multipart {audio} → `{"text"}`: words spoken into a field (a composer box
+     * or a quick question's answer), heard as a voice note is, for the person to read first; nothing is added to the prep.
      */
     public function voiceWords(Request $request, string $id): JsonResponse
     {

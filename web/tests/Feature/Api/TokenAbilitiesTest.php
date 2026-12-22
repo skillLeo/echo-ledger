@@ -234,7 +234,7 @@ function abilityRoutes(): array
         'assist: add a bubble' => ['POST', "/api/assist/preps/{$id}/items", 'sessions:write'],
         'assist: add a file' => ['POST', "/api/assist/preps/{$id}/items/file", 'sessions:write'],
         'assist: add a voice note' => ['POST', "/api/assist/preps/{$id}/items/voice", 'sessions:write'],
-        'assist: words spoken into a box' => ['POST', "/api/assist/preps/{$id}/voice-words", 'sessions:write'],
+        'assist: words spoken into a field' => ['POST', "/api/assist/preps/{$id}/voice-words", 'sessions:write'],
         'assist: add the saved CV' => ['POST', "/api/assist/preps/{$id}/items/saved", 'sessions:write'],
         'assist: change a bubble' => ['PATCH', "/api/assist/preps/{$id}/items/{$id}", 'sessions:write'],
         'assist: delete a bubble' => ['DELETE', "/api/assist/preps/{$id}/items/{$id}", 'sessions:write'],

@@ -161,8 +161,8 @@ final class AssistPrepWork
     }
 
     /**
-     * Words spoken into a box of the composer (POST …/voice-words), for the person to read and send as a bubble: heard as
-     * a voice note is, with its refusals, its minutes and one of the person's month's voice notes (PrepLimits::
+     * Words spoken into a field (POST …/voice-words): a box of the composer or a quick question's answer, for the person
+     * to read and change first. Heard as a voice note is, with its refusals, its minutes and one of the person's month's voice notes (PrepLimits::
      * reserveVoiceWords, just before the engine is asked), but nothing is added to the prep: no bubble, none of its own
      * voice notes, nothing its preparation was built from. The audio is gone when this returns; the words are not kept.
      */
