@@ -49,6 +49,18 @@ final class PromoCodes
      */
     public function checkThrottled(User $user, string $code, ?string $planKey, ?string $ip): array
     {
+        $this->countTry($user, $ip);
+
+        return $this->check($user, $code, $planKey);
+    }
+
+    /**
+     * One try of a code against the console's limits (10 a minute per person, 30 an hour per network); `429
+     * rate_limited` past them. Apply's check counts one, and since the launch check so does every request sent with a
+     * code (UpgradeRequests::create()), from the console or the apps, so Request is no way around the limit.
+     */
+    public function countTry(User $user, ?string $ip): void
+    {
         $keys = [['promo-check-console:user:'.$user->id, self::PER_MINUTE, 60], ['promo-check-console:ip:'.($ip ?? 'none'), self::PER_HOUR_PER_IP, 3600]];
         foreach ($keys as [$key, $max]) {
             if (RateLimiter::tooManyAttempts($key, $max)) {
@@ -58,8 +70,6 @@ final class PromoCodes
         foreach ($keys as [$key, , $decay]) {
             RateLimiter::hit($key, $decay);
         }
-
-        return $this->check($user, $code, $planKey);
     }
 
     /** The code, if this person may use it now; else `422 invalid_promo_code`. */
