@@ -563,6 +563,12 @@ class PhoneAssist(
     override val oneClick: Boolean = false,
     /** At a one-click start, the kind of call last picked on the card: sent at once, and changed from the card. */
     startType: MeetingType? = null,
+    /**
+     * The card shows the relay's `upgrade_hint` itself (card v2): the session says so in its settings (1.10.1), and Go
+     * deeper goes to a relay that knows it (1.9.0-t) even when its plan has none (Free): the relay answers with the
+     * line and starts nothing.
+     */
+    private val showsUpgradeHint: Boolean = false,
     /** The prep this session reads (V23-24, F2): its brief, documents and memory first, its preparation after `ready`. */
     private val prep: PrepContext? = null,
     /** A practice session (V23-24): no recording; the person's microphone alone, its questions read aloud on the phone. */
@@ -579,7 +585,8 @@ class PhoneAssist(
     private var rewrites: List<String>? = null
 
     /** The settings as the person chose them; the relay hears them as it takes them ([AssistSettings.forRelay]). */
-    private var settings = extra(AssistSettings.first(prepHintLevel, remembered, paused = !autoSuggestions))
+    private var settings =
+        extra(AssistSettings.first(prepHintLevel, remembered, paused = !autoSuggestions)).copy(upgradeHint = showsUpgradeHint)
 
     /** Get ready's preparation waits for a relay that lists `prep`; sent once. */
     private var prepared: kotlinx.serialization.json.JsonObject? = prep?.prepared
@@ -740,10 +747,14 @@ class PhoneAssist(
     /** A card's request; Explain in Urdu is Urdu whatever the phone's language. */
     override fun send(kind: SendKind) {
         if (kind.needsControls && !synchronized(lock) { controls }) return
-        // Go deeper only to a relay that lists it (1.9.0-t); an older one would refuse the frame.
-        if (kind == SendKind.Deeper && synchronized(lock) { rewrites }?.contains("deeper") != true) return
+        // Go deeper only to a relay that lists it (1.9.0-t); an older one would refuse the frame. A card that shows the
+        // upgrade line sends it to one that knows it even unlisted (1.10.1 lists none on Free): the line comes back.
+        if (kind == SendKind.Deeper && !deeperTaken()) return
         relay.send(ClientMessage.Command(kind, language = kind.language))
     }
+
+    /** The relay takes Go deeper: it lists it, or (card v2 showing the upgrade line) it knows the rewrites at all. */
+    private fun deeperTaken(): Boolean = synchronized(lock) { rewrites }?.let { "deeper" in it || showsUpgradeHint } ?: false
 
     override fun setHintLevel(level: HintLevel) = choose { it.copy(hintLevel = level) }
 
@@ -831,7 +842,8 @@ class PhoneAssist(
                         thinking = event.thinking?.let { if (resend != null) it.copy(level = now.thinking) else it },
                         hintLevel = now.hintLevel,
                         rewrites = event.rewrites,
-                        keyWords = now.keyWords
+                        keyWords = now.keyWords,
+                        upgradeHint = showsUpgradeHint
                     )
                 )
             }

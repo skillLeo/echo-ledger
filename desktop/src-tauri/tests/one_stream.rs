@@ -630,6 +630,8 @@ struct Recorder {
     shown: Mutex<Vec<Shown>>,
     refusals: Mutex<Vec<(&'static str, &'static str)>>,
     assist: Mutex<Vec<&'static str>>,
+    /// Practices stopped for good (their speech token refused).
+    stopped: Mutex<Vec<desktop_lib::stt::shared::PracticeStop>>,
     pause_terminate: Mutex<Option<mpsc::Sender<()>>>,
     /// The last run's audio gate.
     gate: Mutex<Option<Arc<AtomicBool>>>,
@@ -702,6 +704,10 @@ impl Carrier for Recorder {
 
     fn assist_starting(&self) {
         self.assist.lock().unwrap().push("starting");
+    }
+
+    fn practice_stopped(&self, stop: desktop_lib::stt::shared::PracticeStop) {
+        self.stopped.lock().unwrap().push(stop);
     }
 
     fn start_ticking(&self) {}
@@ -1272,7 +1278,67 @@ fn practice_speech_is_reported_as_practice_with_its_session_never_as_dictation()
     assert_eq!(reported_as("dictation", None, None), ("dictation".to_string(), None));
     let shared = include_str!("../src/stt/shared.rs");
     let practice = &shared[shared.find("async fn open_practice_run(").unwrap()..];
-    assert!(practice.contains("usage: Some(super::UsageAs { use_case: PRACTICE_USAGE.to_string(), session_id: state.assist.session_id() })"));
+    assert!(practice.contains("usage: Some(super::UsageAs { use_case: PRACTICE_USAGE.to_string(), session_id: state.assist.practice_id() })"));
     let stt = include_str!("../src/stt/mod.rs");
     assert!(stt.contains("reported_as(use_case, session_id, hooks.as_ref().and_then(|h| h.usage.as_ref()))"));
+}
+
+#[test]
+fn practice_asks_its_speech_token_as_practice_with_its_session_and_a_call_keeps_its_own() {
+    use desktop_lib::stt::reported_as;
+    // API 2.0.0-ax: the token is asked for as the run is reported. A practice's: `practice` with its practice session.
+    let stt = include_str!("../src/stt/mod.rs");
+    let shared_start = &stt[stt.find("pub async fn start_shared(").unwrap()..];
+    let shared_start = &shared_start[..shared_start.find("\n    }\n").unwrap()];
+    assert!(shared_start.contains("let (token_use_case, token_session) = reported_as(use_case, session_id.clone(), hooks.usage.as_ref());"));
+    assert!(shared_start.contains("grants_for(app, &token_use_case, channels, token_session.as_deref(), language)"));
+    // A call's run has no such hooks: its token is live captions' with its recording's session, as before; dictation's
+    // own start never goes through them.
+    assert_eq!(reported_as("live_captions", Some("01JREC".into()), None), ("live_captions".to_string(), Some("01JREC".to_string())));
+    let shared = include_str!("../src/stt/shared.rs");
+    assert!(shared.contains("open_run(&app, RunHooks { generation, audio: gate, usage: None })"));
+    assert_eq!(shared.matches("usage: Some(").count(), 1, "only practice's run is asked for and reported as another use case");
+    let open = &shared[shared.find("async fn open_run(").unwrap()..];
+    let open = &open[..open.find("\n}\n").unwrap()];
+    assert!(open.contains("start_shared(app, \"live_captions\", &channels, TARGETS, base_offset_ms, session_id, language, hooks,"));
+    let single = &stt[stt.find("pub async fn start(").unwrap()..];
+    let single = &single[..single.find("\n    }\n").unwrap()];
+    assert!(single.contains("grants_for(app, use_case, channels, session_id.as_deref(), language)"), "dictation's own token, unchanged");
+}
+
+#[test]
+fn a_practice_out_of_practice_time_stops_and_an_ended_one_is_parked_never_asking_for_a_second_token() {
+    use desktop_lib::error::AppError;
+    use desktop_lib::stt::shared::PracticeStop;
+    let server = |status: u16, code: &str| AppError::Server { status, message: "server words".into(), code: Some(code.into()), retry_after_secs: None };
+    for (refused, stop) in [(server(402, "budget_exhausted"), PracticeStop::Budget), (server(409, "session_ended"), PracticeStop::Ended)] {
+        let app = Recorder::default();
+        let stream = SharedStream::default();
+        stream.want(&app, Feature::Practice);
+        assert_eq!(app.opens(), 1);
+        stream.open_failed(&app, app.last_open(), refused);
+        assert_eq!(*app.stopped.lock().unwrap(), vec![stop]);
+        // No retry, no second token: nothing opens again, however long it waits, and the card hears no stream trouble.
+        for s in [5, 30, 120, 600] {
+            stream.tick(&app, Instant::now() + secs(s), false);
+        }
+        assert_eq!(app.opens(), 1, "{stop:?}");
+        assert!(!stream.practicing(), "{stop:?}");
+        assert!(app.assist.lock().unwrap().is_empty(), "{stop:?}: its own line, not \"can't hear you\"");
+    }
+    assert_eq!((PracticeStop::Budget.reason(), PracticeStop::Ended.reason()), ("practice_budget", "practice_parked"));
+    // A lost connection or the server's hiccup still retries, and stops nothing.
+    let app = Recorder::default();
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Practice);
+    stream.open_failed(&app, app.last_open(), server(503, "provider_error"));
+    assert!(app.stopped.lock().unwrap().is_empty());
+    stream.tick(&app, Instant::now() + secs(120), false);
+    assert!(app.opens() > 1, "tried again");
+    // A recording's run never reads a 402 or 409 as a practice's.
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Captions);
+    stream.open_failed(&app, app.last_open(), server(409, "session_not_recording"));
+    assert!(app.stopped.lock().unwrap().is_empty());
 }

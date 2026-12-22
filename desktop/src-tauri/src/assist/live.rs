@@ -1929,6 +1929,34 @@ pub fn end_practice(app: &AppHandle) {
     }
 }
 
+/// The server refused the practice's speech token for good (API 2.0.0-ax; the stream has stopped and asks for no
+/// other). This practice only (a session started meanwhile goes on): its microphone stops, and its card stays on it,
+/// stopped, with why (`ended`'s reason, [`PracticeStop::reason`]) and Close.
+/// - [`PracticeStop::Budget`] (`402`, this month's Practice time used up): it ends as the person's own end does (its
+///   last turns, the server's end), so nothing waits on the server;
+/// - [`PracticeStop::Ended`] (`409`, the server ended it): parked as it was, nothing more sent for it (the server took
+///   no more turns or end).
+pub fn stop_practice(app: &AppHandle, stop: crate::stt::shared::PracticeStop) {
+    let state = app.state::<crate::AppState>();
+    let Some(taken) = state.assist.take_practice() else { return };
+    state.stream.end_practice(app);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        super::screen_help::session_ended(&app, &taken.id);
+        release_stream(&app);
+        if stop == crate::stt::shared::PracticeStop::Budget {
+            send_last_turns(&app, &taken).await;
+            if let Ok(api) = app.state::<crate::AppState>().api()
+                && let Err(e) = api.assist_end(&taken.id).await
+                && e.code() != Some("session_ended")
+            {
+                eprintln!("[echoledger] ending a Live Assist practice out of Practice time: {e}");
+            }
+        }
+        emit(&app, &card::ended_message(stop.reason(), None));
+    });
+}
+
 /// Ends a call's Live Assist at once without sending the turns it hasn't sent yet: a call a contact's Don't record
 /// stopped (contract 2.0.0-w, decision 25), or one stopped and deleted, so nothing more of it goes anywhere. The session
 /// is taken now (its every-second upkeep has nothing left to send), the card closes whatever the server says, and only
