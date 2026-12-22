@@ -24,6 +24,10 @@ reconciler and the 30-day retention cleanup.
   needed outside dev): upload the new `vendor/` once. It writes its font cache to `storage/framework/cache/mpdf`, and
   a large recording's export is made by its own queue worker (`ai-exports`, below), which may use up to 1 GB while it
   writes the PDF.
+- Since launch (2.3), **qpdf** 10 or later: the Call Assistant's Get ready counts a PDF's pages and splits a long one
+  with it. Shared hosting has none and no sudo: put the official Linux build in the account's home and set
+  `ASSIST_QPDF_BINARY` to its full path, as in "qpdf on shared hosting (no sudo)" below. Without it `php artisan
+  echoledger:preflight` fails and every PDF is refused.
 
 ## First deploy
 1. Upload the `web/` folder above `public_html` and point the domain's document root at `web/public`.
@@ -41,6 +45,7 @@ reconciler and the 30-day retention cleanup.
    QUEUE_CONNECTION=database
    DB_QUEUE_RETRY_AFTER=960
    SESSION_SECURE_COOKIE=true
+   ASSIST_QPDF_BINARY=/home/USER/bin/qpdf   # the full path; see "qpdf on shared hosting (no sudo)"
    ```
    **`APP_URL` must be exactly the address people and the apps use.** Every link this server makes starts with it, and
    since v1.5 it answers only that host (no subdomains): with any other address, `www.` included, every request fails
@@ -60,6 +65,47 @@ reconciler and the 30-day retention cleanup.
 9. `php artisan config:cache && php artisan route:cache && php artisan view:cache && php artisan filament:optimize`
 10. In **Admin → API Credentials** paste the AssemblyAI API key and press **Generate** for the webhook secret.
    In **Admin → Settings** pick providers per use-case and add the certificate pins (see below).
+
+## qpdf on shared hosting (no sudo)
+Since launch (2.3) the Call Assistant's Get ready counts a PDF's pages and splits a long one with **qpdf**. Without it
+every PDF is refused ("PDFs can’t be read here yet. Try a Word or text file."; the API says `503 pdf_not_set_up`), and
+`php artisan echoledger:preflight` fails: its `PDF reader (qpdf)` line says `MISSING` and the run ends `Not ready`
+(exit 1). Shared hosting has no qpdf and no sudo, so the official Linux build goes in the account's home, in `~/bin`.
+On a VPS install the system package instead (docs/DEPLOY_VPS.md). Over SSH, as the hosting account:
+
+1. **Check the system.** `ldd --version | head -n 1` must show 2.34 or later. The official build is made on Ubuntu
+   22.04 and uses the host's own C and C++ libraries (glibc 2.34, libstdc++ from GCC 11), zlib and gmp. On an older
+   system (glibc 2.28, say) it does not run: ask the host to move the account to a newer system, or use a VPS.
+2. **Download and check it.** The latest release is on https://github.com/qpdf/qpdf/releases (12.4.4 when this was
+   written); take its `qpdf-<version>-bin-linux-x86_64.zip` and `qpdf-<version>.sha256`:
+   ```
+   cd ~ && V=12.4.4
+   curl -fLO https://github.com/qpdf/qpdf/releases/download/v$V/qpdf-$V-bin-linux-x86_64.zip
+   curl -fLO https://github.com/qpdf/qpdf/releases/download/v$V/qpdf-$V.sha256
+   grep bin-linux-x86_64.zip qpdf-$V.sha256 | sha256sum -c -    # must say OK
+   ```
+3. **Unpack it into the home folder:** `unzip -o qpdf-$V-bin-linux-x86_64.zip 'bin/qpdf' 'lib/*' -d ~`. That gives
+   `~/bin/qpdf`, and its libraries in `~/lib`: qpdf looks for them in `../lib` from its own folder, so keep `~/bin`
+   and `~/lib` side by side. No `unzip` on the host? `python3 -m zipfile -e qpdf-$V-bin-linux-x86_64.zip ~`, then
+   `chmod 755 ~/bin/qpdf && ln -sf libqpdf.so.30.4.4 ~/lib/libqpdf.so.30`: Python unpacks neither the run permission
+   nor the library's link (those are 12.4.4's names; `ls ~/lib` shows another release's).
+4. **Check that it runs:** `~/bin/qpdf --version` prints `qpdf version 12.4.4`. `version 'GLIBC_2.34' not found`
+   means the system is too old (step 1); `error while loading shared libraries: libqpdf.so.30` means `~/lib` is not
+   beside `~/bin`, or the link from step 3 is missing. Then remove the two downloads.
+5. **Set its full path** in `web/.env`. Cron starts the workers with the PATH `/usr/bin:/bin`, so a bare `qpdf` is
+   not found there; and `.env` expands neither `~` nor `$HOME` (`echo ~/bin/qpdf` prints the path to write):
+   ```
+   ASSIST_QPDF_BINARY=/home/USER/bin/qpdf
+   ```
+   Then `php artisan config:cache`, so the cached settings have it.
+6. **Run the preflight:** `php artisan echoledger:preflight` (docs/ADMIN_GUIDE.md "Before turning on flags"). It runs
+   qpdf from that path as the workers do, with their memory limit, and must say
+   `OK       PDF reader (qpdf): qpdf version 12.4.4.` Otherwise it says what is wrong: `not found` (no qpdf and no
+   `ASSIST_QPDF_BINARY`), `ASSIST_QPDF_BINARY is set, but qpdf does not run there` (a wrong path, or step 4 fails), or
+   `runs here, but not from cron's PATH` (a qpdf only your own shell finds). Any `MISSING` line ends the run with
+   `Not ready` (exit 1): fix it before turning the Call Assistant's flags on.
+
+A newer qpdf later: steps 2 to 4 with its version. `ASSIST_QPDF_BINARY` stays as it is.
 
 ## Imported files' names (contract 2.0.0-ah, LIST-07)
 - **Migration `2027_01_08_000001_add_file_name_to_capture_sessions`:** recordings get `file_name` (null for every one). For imports from before it, the
@@ -285,6 +331,12 @@ Check: `curl -s https://<server>/.well-known/assetlinks.json` returns JSON namin
 Upload the new code, then: `php artisan migrate --force && php artisan optimize:clear && php artisan optimize`, then
 `bash deploy/check-php.sh --php <CLI PHP> --url https://<console host>` (both PHPs; see Requirements). The first
 update to v1.5 with the connector also needs its keys, once: see "Claude and ChatGPT connector" above.
+
+**qpdf and the preflight (once, with the launch update 2.3).** Before turning the Call Assistant's flags on, put qpdf in
+the account's home and set `ASSIST_QPDF_BINARY` as in "qpdf on shared hosting (no sudo)", then run
+`php artisan echoledger:preflight`. `optimize:clear` also empties the cache that holds the scheduler's and the
+workers' heartbeats, so wait 2 minutes after it before the preflight, and run it again if a line says "no heartbeat
+yet".
 
 **"Transcription failed" notifications in plain words (after the v1.8.1 update).** The migration rewrites the ones
 already sent. A queue worker the cron started before the upload still runs the old code for up to 55 seconds

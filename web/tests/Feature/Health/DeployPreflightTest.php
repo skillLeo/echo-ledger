@@ -404,3 +404,21 @@ it('needs mPDF and Filament installed as composer.lock names them', function () 
         ->toBe('MISSING  filament/filament: '.InstalledVersions::getPrettyVersion('filament/filament').' installed, composer.lock has v5.10.3: run composer install --no-dev.')
         ->and($checks['mpdf/mpdf']['line'])->toBe('MISSING  mpdf/mpdf: not in composer.lock (is composer.lock deployed?).');
 });
+
+it('tells shared hosting how to put qpdf in the account\'s home, and the template names its full path', function () {
+    $template = (string) file_get_contents(base_path('.env.example'));
+    $deploy = (string) file_get_contents(base_path('DEPLOY.md'));
+
+    // Commented out: an empty ASSIST_QPDF_BINARY= would be the binary's name, and no qpdf would run.
+    expect($template)->toMatch('/^# ASSIST_QPDF_BINARY=\/home\/[A-Za-z]+\/bin\/qpdf$/m')
+        ->not->toMatch('/^ASSIST_QPDF_BINARY=/m')
+        // No sudo: the official Linux build unpacked into the home folder, checked where the workers will run it.
+        ->and($deploy)->toContain('## qpdf on shared hosting (no sudo)')
+        ->toContain('bin-linux-x86_64.zip')
+        ->toContain('~/bin/qpdf --version')
+        ->toContain('ASSIST_QPDF_BINARY=/home/')
+        // The guide names the preflight line that fails without it, as the check names it.
+        ->toContain('php artisan echoledger:preflight')
+        ->toContain('`PDF reader (qpdf)`')
+        ->and(preflightChecks())->toHaveKey('PDF reader (qpdf)');
+});
