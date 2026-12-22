@@ -2114,6 +2114,15 @@ html .fi-body .el-player .el-chip {
     }
 }
 
+/* Help & shortcuts and the transcript's and a project's screen viewers: the dialogs' scrim, over the panels and the
+   player (one layer above the overlays, where the classic sheet put them). */
+.fi-body .el-help-backdrop,
+.fi-body .el-player .el-shot,
+.fi-body .el-screens-tab .el-shot {
+    z-index: calc(var(--el-layer-overlay) + 10);
+    background-color: var(--el-role-scrim-default);
+}
+
 /* the screen opened large: a floating layer over a scrim */
 .v2-viewer {
     position: fixed;

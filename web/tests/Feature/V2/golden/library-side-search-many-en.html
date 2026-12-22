@@ -6290,7 +6290,7 @@ Request link</span>
         <div x-data="{ open: false }" x-on:el-help.window="open = true" x-on:keydown.escape.window="if (open) { open = false; $event.stopPropagation() }">
     <template x-if="open">
         <div class="el-help-backdrop" x-on:click.self="open = false">
-            <div class="el-help" role="dialog" aria-modal="true" aria-labelledby="el-help-title" x-init="$nextTick(() => $el.querySelector('button')?.focus())">
+            <div class="el-help" role="dialog" aria-modal="true" aria-labelledby="el-help-title" x-trap.noscroll="open">
                 <header class="el-help-head">
                     <h2 id="el-help-title">Keyboard shortcuts</h2>
                     <button type="button" class="el-icon-btn" x-on:click="open = false" aria-label="Close"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
