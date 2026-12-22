@@ -545,6 +545,11 @@
 .el-dialog__actions { border-block-start: var(--el-border-hairline) solid transparent; }
 .el-dialog--above > .el-dialog__head { border-block-end-color: var(--el-role-border-default); }
 .el-dialog--below > .el-dialog__body + .el-dialog__actions { border-block-start-color: var(--el-role-border-default); }
+/* And a short fade beside that hairline, so a line cut at the edge fades out instead of looking sliced: the window's own
+   colour as a soft shadow of the title or the buttons over the words (no gradient, DS rule 1). */
+.el-dialog--above > .el-dialog__head, .el-dialog--below > .el-dialog__body + .el-dialog__actions { position: relative; z-index: var(--el-layer-sticky); }
+.el-dialog--above > .el-dialog__head { box-shadow: 0 var(--el-space-12) var(--el-space-12) calc(var(--el-space-4) * -1) var(--el-role-bg-overlay); }
+.el-dialog--below > .el-dialog__body + .el-dialog__actions { box-shadow: 0 calc(var(--el-space-12) * -1) var(--el-space-12) calc(var(--el-space-4) * -1) var(--el-role-bg-overlay); }
 .el-dialog__actions {
   display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--el-space-8);
   padding: var(--el-space-16) var(--el-space-24) var(--el-space-24);

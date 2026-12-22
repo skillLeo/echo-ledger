@@ -5,7 +5,11 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Dialog } from "./Dialog";
 import { scrollEdges } from "./scrollEdges";
 import { Button } from "./Button";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
+const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
 const sizes = { scrollHeight: 0, clientHeight: 0 };
 const own = (name: "scrollHeight" | "clientHeight") => Object.getOwnPropertyDescriptor(HTMLElement.prototype, name);
 const saved = { scrollHeight: own("scrollHeight"), clientHeight: own("clientHeight") };
@@ -53,5 +57,14 @@ describe("a dialog's scroll edges", () => {
     render(<Dialog open title="Delete?" onClose={() => undefined}><p>Short</p></Dialog>);
     const dialog = screen.getByRole("dialog", { name: "Delete?" });
     expect(dialog.className).not.toMatch(/el-dialog--(above|below)/);
+  });
+
+  it("fades a line cut at an edge, without a gradient: the window's colour as the title's or the buttons' soft shadow", () => {
+    const rule = (selector: string) => css.split("\n").find((l) => l.startsWith(selector) && l.includes("box-shadow")) ?? "";
+    expect(rule(".el-dialog--above > .el-dialog__head {")).toContain("var(--el-role-bg-overlay)");
+    expect(rule(".el-dialog--below > .el-dialog__body + .el-dialog__actions {")).toContain("var(--el-role-bg-overlay)");
+    // Over the words, only while that edge has more beyond it.
+    expect(css).toContain(".el-dialog--above > .el-dialog__head, .el-dialog--below > .el-dialog__body + .el-dialog__actions { position: relative; z-index: var(--el-layer-sticky); }");
+    expect(css).not.toMatch(/^\.el-dialog__head \{[^}]*box-shadow/m);
   });
 });
