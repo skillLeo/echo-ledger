@@ -680,8 +680,25 @@ async fn plain_looks_use_the_tier_s_model_and_go_deeper_the_plan_s() {
     answer(&mut s).await;
     tokio::time::sleep(Duration::from_secs(2)).await;
     s.send(deeper("What is this?", Some(frame_json("01-dashboard-controller.png")))).await;
-    assert_eq!(s.next().await["code"], "screen_help_unavailable");
+    assert_eq!(s.next().await, json!({"type": "upgrade_hint", "code": "tier_locked", "tier": "standard"}), "the upgrade line");
+    let refused = s.next().await;
+    assert_eq!((refused["code"].as_str(), refused["retry"].as_bool()), (Some("tier_locked"), Some(false)));
     assert_eq!(models_asked(&h), ["claude-haiku-5-5"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_super_admin_s_looks_have_no_session_cap() {
+    let mut config = RelayConfig::built_in();
+    config.screen_help.looks_per_session.ultra = 1;
+    let h = harness(config);
+    // Every tier and feature, a large month count and no Go deeper count: the super admin's token.
+    let mut token = claims("s-super-looks");
+    token.tiers = Some(vec!["light".into(), "standard".into(), "best".into()]);
+    token.screen_looks_left = Some(100_000);
+    let mut s = h.connect(token);
+    ready(&mut s).await;
+    assert_eq!(look(&mut s, "01-dashboard-controller.png").await, "99999");
+    assert_eq!(look(&mut s, "03-login-controller.png").await, "99998", "past the session's cap of 1");
 }
 
 #[tokio::test(start_paused = true)]
