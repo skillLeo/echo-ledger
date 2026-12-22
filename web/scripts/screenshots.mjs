@@ -512,6 +512,8 @@ const pages = {
     'settings-devices': { path: '/app/settings/devices' },
     'settings-privacy': { path: '/app/settings/privacy' },
     'settings-help': { path: '/app/settings/help' },
+    // Settings › Live & overlays: Call Assistant's settings, its page in the frame.
+    'settings-live': { path: '/app/live-assist/settings' },
     'settings-search': { path: '/app/settings', type: { selector: '[data-settings-search]', text: 'dark' } },
     'settings-search-payment': { path: '/app/settings', type: { selector: '[data-settings-search]', text: 'payment' } },
     'settings-search-empty': { path: '/app/settings', type: { selector: '[data-settings-search]', text: 'xyzzy' } },
