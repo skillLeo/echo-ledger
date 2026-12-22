@@ -4,12 +4,14 @@ import { api, errorMessage, type AppStatus, type LockStatus } from "../../lib/ip
 import { BrandMark } from "../../components/BrandMark";
 
 export const SYSTEM_LABEL = { windows_hello: "Use Windows Hello", touch_id: "Use Touch ID" } as const;
+/** Each system unlock's name in a sentence ("Touch ID or your PIN unlocks it"): its own, never cut from a button's words. */
+export const SYSTEM_NAME = { windows_hello: "Windows Hello", touch_id: "Touch ID" } as const;
 
 /** This computer's own unlock by name, for a line about it: the one the core found, else the one its system offers
  *  (Touch ID on a Mac, Windows Hello on Windows), so a Mac never reads about Windows Hello. Null where there is none. */
 export function systemUnlockName(osMethod: LockStatus["osMethod"] | undefined, platform: AppStatus["platform"]): string | null {
   const method = osMethod ?? (platform === "macos" ? "touch_id" : platform === "windows" ? "windows_hello" : null);
-  return method ? SYSTEM_LABEL[method].replace("Use ", "") : null;
+  return method ? SYSTEM_NAME[method] : null;
 }
 
 /** Called when a user action happened; tells the core at most every 30 seconds. */

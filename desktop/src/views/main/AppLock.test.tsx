@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import MainApp from "./MainApp";
-import { activityReporter, LockScreen } from "./LockScreen";
+import { activityReporter, LockScreen, SYSTEM_LABEL, systemUnlockName } from "./LockScreen";
 import { DevicesPage, LockPage, SignInActivityPage, eventLine } from "./SecuritySettings";
 import type { LockStatus } from "../../lib/ipc";
 import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
@@ -157,6 +157,23 @@ describe("privacy & security settings", () => {
     respond("lock_now", lockStatus());
     fireEvent.click(screen.getByRole("button", { name: "Lock now" }));
     await waitFor(() => expect(callsOf("lock_now")).toHaveLength(1));
+  });
+
+  it("the lines name each system unlock by its own name, so new words on its button can't change a sentence", async () => {
+    const labels = SYSTEM_LABEL as Record<string, string>;
+    const kept = { ...labels };
+    labels.touch_id = "Unlock with Touch ID";
+    labels.windows_hello = "Sign in with Windows Hello";
+    try {
+      expect([systemUnlockName("touch_id", "macos"), systemUnlockName(null, "macos"), systemUnlockName(null, "windows"), systemUnlockName(null, "other")])
+        .toEqual(["Touch ID", "Touch ID", "Windows Hello", null]);
+      respond("lock_status", lockStatus({ locked: false, enabled: true, hasPin: false, osMethod: "touch_id" }));
+      render(<LockPage settings={makeSettings({ appLock: true })} patch={vi.fn(async () => true)} run={run} platform="macos" />);
+      expect(await screen.findByText("Touch ID or your PIN unlocks it. Recording keeps running while it's locked.")).toBeInTheDocument();
+      expect(screen.getByText("Set a PIN first. It unlocks the app whenever Touch ID isn't available.")).toBeInTheDocument();
+    } finally {
+      Object.assign(labels, kept);
+    }
   });
 
   it("the PIN line names this computer's own unlock only: Touch ID on a Mac, Windows Hello on Windows", async () => {

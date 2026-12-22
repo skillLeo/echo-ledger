@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { api, type AppStatus, type LockAfterMinutes, type LockStatus, type Settings } from "../../../lib/ipc";
 import { setting } from "../../../lib/settingsRegistry";
-import { SYSTEM_LABEL, systemUnlockName } from "../../../views/main/LockScreen";
+import { SYSTEM_NAME, systemUnlockName } from "../../../views/main/LockScreen";
 import { Button, Dialog, ListRow, TextField } from "../../components";
 import { Group, ResetDefaults, SelectSetting, SwitchSetting, type Patch, type Run } from "./rows";
 import { t } from "../../../i18n";
@@ -14,7 +14,7 @@ export function LockPageV2({ settings, patch, run, platform }: { settings: Setti
   useEffect(() => {
     api.lockStatus().then(setLock).catch(() => undefined);
   }, []);
-  const method = lock?.osMethod ? SYSTEM_LABEL[lock.osMethod].replace("Use ", "") : null;
+  const method = lock?.osMethod ? SYSTEM_NAME[lock.osMethod] : null;
   // The PIN's line names this computer's own unlock even while it is off (Windows Hello not set up), never the other's.
   const unlock = systemUnlockName(lock?.osMethod, platform);
   const footer = [

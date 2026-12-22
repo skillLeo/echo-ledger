@@ -9,7 +9,7 @@ import { NOTIFICATION_KINDS, setting } from "../../lib/settingsRegistry";
 import { LucideLaptopIcon, LucideSmartphoneIcon } from "../../components/Icons";
 import { Sheet } from "./ProjectDialogs";
 import { ActionRow, EntityRow, InfoRow, ResetRow, Section, SelectRow, SwitchRow, rowAttrs } from "./SettingsControls";
-import { SYSTEM_LABEL, systemUnlockName } from "./LockScreen";
+import { SYSTEM_NAME, systemUnlockName } from "./LockScreen";
 import { confirmAction } from "../../lib/confirm";
 import { hoursWords, useTrashKeepHours } from "../../lib/trash";
 import { t } from "../../i18n";
@@ -63,7 +63,7 @@ export function LockPage({ settings, patch, run, platform }: { settings: Setting
   useEffect(() => {
     api.lockStatus().then(setLock).catch(() => undefined);
   }, []);
-  const method = lock?.osMethod ? SYSTEM_LABEL[lock.osMethod].replace("Use ", "") : null;
+  const method = lock?.osMethod ? SYSTEM_NAME[lock.osMethod] : null;
   const unlock = systemUnlockName(lock?.osMethod, platform);
   const footer = [
     method ? `${method} or your PIN unlocks it. Recording keeps running while it's locked.` : "Your PIN unlocks it. Recording keeps running while it's locked.",
