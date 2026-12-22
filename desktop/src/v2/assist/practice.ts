@@ -174,8 +174,8 @@ export function endFillerWords(rate: number | null, lastRate: number | null): st
   if (rate == null || rate <= 4) return null;
   const count = Math.round(rate);
   return lastRate == null
-    ? t("Filler words: about :count in every 100 words", { count })
-    : t("Filler words: about :count in every 100 words (last time :last)", { count, last: Math.round(lastRate) });
+    ? t("Filler words: about :count in every 100 words.", { count })
+    : t("Filler words: about :count in every 100 words (last time :last).", { count, last: Math.round(lastRate) });
 }
 
 /**

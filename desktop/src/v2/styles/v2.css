@@ -1539,10 +1539,12 @@ div.el-assist__practice-hold > p { margin: 0; }
 .el-practice__box > p { margin: 0; }
 .el-practice__answer { margin: 0; overflow-wrap: anywhere; }
 .el-practice__keys { display: flex; flex-wrap: wrap; gap: var(--el-space-4); margin: 0; }
-/* Each line's marker on the page's side (an English question in an Urdu window too), its words in their own direction. */
+/* Each line's marker on the page's side (an English question in an Urdu window too), its words in their own direction:
+   a block as wide as its words beside the marker; wrapped, the whole width with each line from the words' own start
+   (an English question's second line on the left in Urdu). */
 .el-practice__list { margin: 0; padding: 0; list-style: disc; display: flex; flex-direction: column; gap: var(--el-space-2); }
 .el-practice__list > li { display: list-item; margin-inline-start: var(--el-space-20); }
-.el-practice__list > li > span { display: block; text-align: match-parent; text-align: -webkit-match-parent; }
+.el-practice__list > li > .el-practice__line { display: block; inline-size: fit-content; max-inline-size: 100%; text-align: start; }
 /* English lines in an Urdu window (the questions, the answers) keep English's line, so the end fits the card. */
 .el-practice [lang="en"] { line-height: var(--el-text-body-line); }
 .el-practice__done { gap: var(--el-space-4); }
@@ -1550,9 +1552,8 @@ div.el-assist__practice-hold > p { margin: 0; }
 .el-practice__done > .el-practice__part { display: flex; flex-direction: column; gap: var(--el-space-4); margin-block-start: var(--el-space-8); }
 .el-practice__done > p.el-practice__part { display: block; }
 .el-practice__heading { margin: 0; font-size: var(--el-text-body-size); line-height: var(--el-text-body-line); }
-/* Urdu's taller lines: the headings in the caption's size and the parts closer, so the end fits the card's window. */
-:lang(ur) .el-practice__heading { font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
-:lang(ur) .el-practice__done > .el-practice__part { margin-block-start: var(--el-space-4); }
+/* Urdu: the headings in Urdu's body size, with the same room before each part as English (the window scrolls). */
+:lang(ur) .el-practice__heading { font-size: var(--el-text-urdu-body-size); line-height: var(--el-text-urdu-body-line); }
 /* The English fix: its label, then its own left-to-right block. */
 .el-practice__fix { display: flex; flex-direction: column; gap: var(--el-space-2); }
 .el-practice__fix > p { margin: 0; overflow-wrap: anywhere; }

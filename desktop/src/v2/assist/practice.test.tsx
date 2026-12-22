@@ -1,6 +1,9 @@
 // Practice for nervous beginners (V23-23): the practice card, its pure rules (pace, filler words, the hint ladder, the
 // end screen), the read-aloud voice that holds the microphone, and the one entry every Practice button calls.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { callsOf, emitEvent, flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import type { AssistMessage } from "./adapter";
@@ -15,6 +18,8 @@ import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import { setNewNames } from "../../i18n/names";
 import ur from "../../i18n/ur.json";
 import AssistApp, { reduce } from "./AssistApp";
+
+const v2css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
 
 /** The practice window's foot: its buttons under the end. */
 const foot = () => document.querySelector(".el-practice__foot") as HTMLElement;
@@ -131,8 +136,8 @@ describe("the pure rules", () => {
     // Filler words against last time in every 100 words (a longer practice isn't "worse" for its length).
     expect(fillerRate(9, 90)).toBe(10);
     expect(fillerRate(3, 0)).toBeNull();
-    expect(endFillerWords(10, 15)).toBe("Filler words: about 10 in every 100 words (last time 15)");
-    expect(endFillerWords(10, null)).toBe("Filler words: about 10 in every 100 words");
+    expect(endFillerWords(10, 15)).toBe("Filler words: about 10 in every 100 words (last time 15).");
+    expect(endFillerWords(10, null)).toBe("Filler words: about 10 in every 100 words.");
     expect(endFillerWords(3, 15), "below the line: nothing").toBeNull();
     expect(againQuestions(summary.again)).toEqual([
       { q: "Why this company?", answer: "Because…", type: "prepared" },
@@ -451,7 +456,15 @@ describe("the practice card", () => {
     expect(done).toHaveTextContent("Why this company?");
     expect(done).toHaveTextContent("Your weakness?");
     expect(done).toHaveTextContent("Practice these again");
-    expect(done).toHaveTextContent("Filler words: about 10 in every 100 words (last time 15)");
+    expect(done).toHaveTextContent("Filler words: about 10 in every 100 words (last time 15).");
+    // Each line its own block in its own direction (a wrapped English question starts on the left in Urdu), beside its
+    // marker; the Urdu headings in Urdu's body size, with English's room before each part.
+    const lines = [...done.querySelectorAll(".el-practice__list > li")];
+    expect(lines).toHaveLength(4);
+    for (const li of lines) expect(li.firstElementChild).toHaveClass("el-practice__line");
+    expect(v2css).toContain(".el-practice__list > li > .el-practice__line { display: block; inline-size: fit-content; max-inline-size: 100%; text-align: start; }");
+    expect(v2css).toContain(":lang(ur) .el-practice__heading { font-size: var(--el-text-urdu-body-size); line-height: var(--el-text-urdu-body-line); }");
+    expect(v2css).not.toMatch(/:lang\(ur\) \.el-practice__done > \.el-practice__part/);
     noScore();
     fireEvent.click(screen.getByRole("button", { name: "Practice these 2 again" }));
     expect(a.onPracticeAgain).toHaveBeenCalledWith([{ q: "Why this company?", answer: "", type: "prepared" }, { q: "Your weakness?", answer: "", type: "likely" }]);

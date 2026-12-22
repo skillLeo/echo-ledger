@@ -44,13 +44,13 @@ export function PracticeEnd({ state, minutes, again = true, children }: { state:
       {summary.wentWell.length > 0 && (
         <section className="el-practice__part">
           <h3 className="el-body-strong el-practice__heading">{t("What went well")}</h3>
-          <ul className="el-practice__list">{summary.wentWell.map((w, i) => <li key={i}><span dir="auto">{w}</span></li>)}</ul>
+          <ul className="el-practice__list">{summary.wentWell.map((w, i) => <li key={i}><span className="el-practice__line" dir="auto">{w}</span></li>)}</ul>
         </section>
       )}
       {toPractise.length > 0 && (
         <section className="el-practice__part">
           <h3 className="el-body-strong el-practice__heading">{t("Practice these again")}</h3>
-          <ul className="el-practice__list">{toPractise.map((r) => <li key={r.id}><span dir="auto" lang={scriptLang(r.text)}>{r.text}</span></li>)}</ul>
+          <ul className="el-practice__list">{toPractise.map((r) => <li key={r.id}><span className="el-practice__line" dir="auto" lang={scriptLang(r.text)}>{r.text}</span></li>)}</ul>
         </section>
       )}
       {(pace || fillers) && <p className="el-practice__part" dir="auto">{[pace, fillers].filter(Boolean).join(" ")}</p>}
