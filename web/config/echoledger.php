@@ -154,10 +154,12 @@ return [
 
     // The deploy preflight, `php artisan echoledger:preflight` (docs/ADMIN_GUIDE.md "Before turning on flags").
     'preflight' => [
-        // The relay's prompt pack folder (services/assist-relay/DEPLOY.md): from this environment, else the relay's own
-        // environment file, which holds no secret.
+        // The relay's prompt pack folder (services/assist-relay/DEPLOY.md): its own environment file (no secret in it)
+        // when it is on this host, else RELAY_PACK_DIR here. Unset, the relay uses the pack it carries.
         'relay_pack_dir' => env('RELAY_PACK_DIR'),
         'relay_env_file' => env('RELAY_ENV_FILE', '/etc/assist-relay/relay.env'),
+        // Where cron looks for a bare command name: qpdf must be there unless ASSIST_QPDF_BINARY is its full path.
+        'cron_path' => '/usr/bin:/bin',
         // New AssemblyAI live sessions a minute the server must have stored (Admin › Settings): the account's plan.
         'assemblyai_starts_per_minute' => (int) env('PREFLIGHT_ASSEMBLYAI_STARTS', 5),
         // The packages whose installed version must be composer.lock's.

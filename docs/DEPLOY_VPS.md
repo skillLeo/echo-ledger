@@ -41,6 +41,8 @@ as they are: they unlock the stored recordings.
 
 ```
 QUEUE_CONNECTION=redis
+# A job is given back to another worker only after the longest one (900 s) has had its time: never run twice.
+REDIS_QUEUE_RETRY_AFTER=960
 CACHE_STORE=redis
 # Sessions stay in the database: "Sign out everywhere" and Profile → Devices read and delete them there, with Redis browsers stay signed in.
 SESSION_DRIVER=database

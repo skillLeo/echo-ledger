@@ -10,9 +10,11 @@ use App\Services\SettingsRepository;
 use App\Services\Usage\StreamingStarts;
 use App\Stt\Audio\AudioPrep;
 use Composer\InstalledVersions;
+use Illuminate\Database\QueryException;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Queue\Events\Looping;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 
 /*
  * The deploy's check before it turns flags on (`php artisan echoledger:preflight`): one plain line per check, OK or what
@@ -20,6 +22,9 @@ use Illuminate\Support\Facades\Cache;
  */
 
 const PREFLIGHT_SONIOX_KEY = 'snx-preflight-secret-0123456789';
+
+/** A name the relay's environment file could hold beside the pack: it must never reach the output. */
+const PREFLIGHT_RELAY_SECRET = 'rls-preflight-secret-0123456789';
 
 /** A qpdf that answers [$version], or none. */
 function preflightQpdf(?string $version): void
@@ -78,8 +83,14 @@ beforeEach(function () {
     preflightFfmpeg('/usr/bin/ffmpeg');
     app(CredentialVault::class)->put('soniox', 'api_key', PREFLIGHT_SONIOX_KEY);
     app(SettingsRepository::class)->set(StreamingStarts::SETTING, 5);
+    // The relay's environment file is not on this host until a test writes it; web/.env names a 2.x pack.
     config(['echoledger.preflight.relay_pack_dir' => preflightPack('2.2.0'), 'echoledger.preflight.relay_env_file' => $this->tmp.'/relay.env',
-        'queue.default' => 'database']);
+        'queue.default' => 'database', 'queue.connections.database.retry_after' => 960]);
+    // qpdf on cron's PATH, where a worker the scheduler starts finds a bare name.
+    mkdir($this->tmp.'/bin');
+    file_put_contents($this->tmp.'/bin/qpdf', "#!/bin/sh\n");
+    chmod($this->tmp.'/bin/qpdf', 0755);
+    config(['echoledger.preflight.cron_path' => $this->tmp.'/bin:'.$this->tmp.'/nowhere']);
     Uptime::forgetWorkerBeats();
     Cache::put(Uptime::HEARTBEAT, now()->subSeconds(40)->getTimestamp());
     foreach (['default', ...DeployPreflight::OWN_QUEUES] as $queue) {
@@ -99,6 +110,7 @@ it('says OK on every line and exits 0 on a ready server, naming no key', functio
         ->expectsOutputToContain('OK       Soniox key (the captions fallback): set.')
         ->expectsOutputToContain('OK       AssemblyAI new live sessions per minute: 5, as the AssemblyAI plan allows.')
         ->expectsOutputToContain('OK       Database migrations: none pending.')
+        ->expectsOutputToContain('OK       Queue retry window: a job is given back after 960 s, past the longest (900 s).')
         ->expectsOutputToContain('OK       Scheduler: last heartbeat 40 seconds ago.')
         ->expectsOutputToContain('OK       Queue worker (assist-prep): last heartbeat 0 seconds ago.')
         ->expectsOutputToContain('OK       mpdf/mpdf: '.InstalledVersions::getPrettyVersion('mpdf/mpdf').', as composer.lock.')
@@ -107,7 +119,7 @@ it('says OK on every line and exits 0 on a ready server, naming no key', functio
         ->doesntExpectOutputToContain(PREFLIGHT_SONIOX_KEY)
         ->doesntExpectOutputToContain('MISSING')
         ->assertExitCode(0);
-    expect(preflightChecks())->toHaveCount(13);
+    expect(preflightChecks())->toHaveCount(14);
 });
 
 it('exits 1 and says what is missing, still naming no key', function () {
@@ -125,20 +137,68 @@ it('exits 1 and says what is missing, still naming no key', function () {
 it('finds qpdf, or says to install it or fix ASSIST_QPDF_BINARY', function () {
     preflightQpdf(null);
     expect(preflightChecks()['PDF reader (qpdf)'])->toMatchArray(['ok' => false,
-        'line' => 'MISSING  PDF reader (qpdf): not found. Install qpdf, or set ASSIST_QPDF_BINARY to where it is.']);
+        'line' => 'MISSING  PDF reader (qpdf): not found. Install qpdf, or set ASSIST_QPDF_BINARY to its full path.']);
 
     config(['assist_prep.qpdf' => '/opt/qpdf/bin/qpdf']);
     expect(preflightChecks()['PDF reader (qpdf)']['line'])->toBe('MISSING  PDF reader (qpdf): ASSIST_QPDF_BINARY is set, but qpdf does not run there.');
 });
 
-it('needs RELAY_PACK_DIR on a 2.x pack, from here or the relay\'s environment file', function () {
-    $line = fn (): string => preflightChecks()['Relay prompt pack (RELAY_PACK_DIR)']['line'];
+it('counts a bare qpdf only when cron\'s PATH has it, and a full path wherever it is', function () {
+    // It runs from this shell (a PATH with /usr/local/bin, say), but a worker cron starts looks in /usr/bin:/bin only.
+    unlink($this->tmp.'/bin/qpdf');
+    expect(preflightChecks()['PDF reader (qpdf)'])->toMatchArray(['ok' => false,
+        'line' => 'MISSING  PDF reader (qpdf): qpdf version 12.4.3 runs here, but not from cron\'s PATH ('.$this->tmp.'/bin:'.$this->tmp.'/nowhere), where the workers look: set ASSIST_QPDF_BINARY to its full path.']);
+
+    config(['assist_prep.qpdf' => '/usr/local/bin/qpdf']);
+    expect(preflightChecks()['PDF reader (qpdf)']['line'])->toBe('OK       PDF reader (qpdf): qpdf version 12.4.3.');
+});
+
+it('takes an unset RELAY_PACK_DIR as the relay\'s own pack', function () {
+    $check = fn (): array => preflightChecks()['Relay prompt pack (RELAY_PACK_DIR)'];
 
     config(['echoledger.preflight.relay_pack_dir' => null]);
-    expect($line())->toStartWith('MISSING  Relay prompt pack (RELAY_PACK_DIR): not set');
-    // The relay's own file (no secret in it) is read when this environment has none.
-    file_put_contents($this->tmp.'/relay.env', "RELAY_BIND=127.0.0.1:8787\nRELAY_PACK_DIR=\"".preflightPack('2.3.0')."\"\n");
+    expect($check())->toMatchArray(['ok' => true,
+        'line' => 'OK       Relay prompt pack (RELAY_PACK_DIR): not set: the relay uses its own pack (its environment file is not on this host).']);
+    // On the relay's host its file decides: no line there is the pack it carries, whatever web/.env says.
+    config(['echoledger.preflight.relay_pack_dir' => preflightPack('1.2.0')]);
+    file_put_contents($this->tmp.'/relay.env', "RELAY_BIND=127.0.0.1:8787\n# RELAY_PACK_DIR=/somewhere/old\n");
+    expect($check())->toMatchArray(['ok' => true, 'line' => 'OK       Relay prompt pack (RELAY_PACK_DIR): not set: the relay uses its own pack.']);
+});
+
+it('reads the relay\'s environment file first, the last line that sets it as systemd does, and never prints the file', function () {
+    $line = fn (): string => preflightChecks()['Relay prompt pack (RELAY_PACK_DIR)']['line'];
+    config(['echoledger.preflight.relay_pack_dir' => preflightPack('1.2.0')]);
+    $new = preflightPack('2.3.0');
+    $old = preflightPack('1.9.0');
+
+    file_put_contents($this->tmp.'/relay.env', 'RELAY_SECRET='.PREFLIGHT_RELAY_SECRET."\nRELAY_PACK_DIR=\"{$old}\"\nRELAY_PACK_DIR='{$new}'\n");
     expect($line())->toBe('OK       Relay prompt pack (RELAY_PACK_DIR): pack 2.3.0.');
+    $this->artisan('echoledger:preflight')->doesntExpectOutputToContain(PREFLIGHT_RELAY_SECRET)->doesntExpectOutputToContain($new);
+
+    file_put_contents($this->tmp.'/relay.env', "RELAY_PACK_DIR={$new}\nRELAY_PACK_DIR={$old}\n");
+    expect($line())->toBe('MISSING  Relay prompt pack (RELAY_PACK_DIR): pack 1.9.0; the relay needs a 2.x pack.');
+    // Set to nothing, the relay looks for a folder named "" and stops at start.
+    file_put_contents($this->tmp.'/relay.env', "RELAY_PACK_DIR=\n");
+    expect($line())->toBe('MISSING  Relay prompt pack (RELAY_PACK_DIR): set but empty: the relay won\'t start with it. Remove the line, or name a 2.x pack folder.');
+});
+
+it('says when the relay\'s environment file is there but this user can\'t read it', function () {
+    $cant = 'MISSING  Relay prompt pack (RELAY_PACK_DIR): the relay\'s environment file can\'t be read by this user: give it mode 0644, as the relay\'s guide says (it holds no secret).';
+    mkdir($this->tmp.'/relay.env');
+    expect(preflightChecks()['Relay prompt pack (RELAY_PACK_DIR)']['line'])->toBe($cant);
+
+    rmdir($this->tmp.'/relay.env');
+    file_put_contents($this->tmp.'/relay.env', "RELAY_PACK_DIR=/x\n");
+    chmod($this->tmp.'/relay.env', 0000);
+    if (is_readable($this->tmp.'/relay.env')) {
+        return; // root reads anything
+    }
+    expect(preflightChecks()['Relay prompt pack (RELAY_PACK_DIR)']['line'])->toBe($cant);
+    chmod($this->tmp.'/relay.env', 0644);
+});
+
+it('needs a pack RELAY_PACK_DIR names to be a 2.x pack with nothing wrong in it', function () {
+    $line = fn (): string => preflightChecks()['Relay prompt pack (RELAY_PACK_DIR)']['line'];
 
     config(['echoledger.preflight.relay_pack_dir' => preflightPack('1.2.0')]);
     expect($line())->toBe('MISSING  Relay prompt pack (RELAY_PACK_DIR): pack 1.2.0; the relay needs a 2.x pack.');
@@ -181,6 +241,66 @@ it('names a pending migration', function () {
 
     expect(preflightChecks()['Database migrations']['line'])
         ->toBe('MISSING  Database migrations: 1 pending (the first: 2099_01_01_000000_preflight_probe): run php artisan migrate --force.');
+});
+
+it('needs the default queue to give a job back only after its longest job', function () {
+    config(['queue.connections.database.retry_after' => 90]);
+    expect(preflightChecks()['Queue retry window'])->toMatchArray(['ok' => false,
+        'line' => 'MISSING  Queue retry window: a job is given back after 90 s, but one may run 900 s and would run twice: set DB_QUEUE_RETRY_AFTER=960.']);
+
+    config(['queue.default' => 'redis', 'queue.connections.redis.retry_after' => 90]);
+    expect(preflightChecks()['Queue retry window']['line'])->toEndWith('set REDIS_QUEUE_RETRY_AFTER=960.');
+    config(['queue.connections.redis.retry_after' => 960]);
+    expect(preflightChecks()['Queue retry window']['ok'])->toBeTrue();
+});
+
+it('lets a worker busy with a long job go without a beat for as long as its queue gives a job back, and a minute', function () {
+    // 15 minutes: the default queue and ai-exports run 900 s jobs (given back after 960 s); Get ready's take 180 s.
+    foreach (['default', ...DeployPreflight::OWN_QUEUES] as $queue) {
+        Cache::put(Uptime::WORKER.$queue, now()->subMinutes(15)->getTimestamp());
+    }
+
+    $checks = preflightChecks();
+    expect($checks['Queue worker (default)']['ok'])->toBeTrue()
+        ->and($checks['Queue worker (ai-exports)']['ok'])->toBeTrue()
+        ->and($checks['Queue worker (assist-reports)']['ok'])->toBeFalse()
+        ->and($checks['Queue worker (assist-prep)']['line'])->toStartWith('MISSING  Queue worker (assist-prep): last heartbeat 15 minutes ago.')
+        ->and(DeployPreflight::workerStaleSeconds('default'))->toBe(1020)
+        ->and(DeployPreflight::workerStaleSeconds('ai-exports'))->toBe(1020)
+        ->and(DeployPreflight::workerStaleSeconds('assist-reports'))->toBe(600)
+        ->and(DeployPreflight::workerStaleSeconds('assist-prep'))->toBe(600);
+});
+
+it('says a check could not be run when the database or the cache does not answer, and logs only the error\'s kind', function () {
+    Log::spy();
+    // A database that refuses: its error names the host and the database, which must stay out of the output and the log.
+    config(['database.connections.preflight_down' => ['driver' => 'mysql', 'host' => '127.0.0.1', 'port' => 1, 'database' => 'el_prod_db',
+        'username' => 'el_app', 'password' => 'x', 'options' => [PDO::ATTR_TIMEOUT => 1]], 'database.default' => 'preflight_down']);
+
+    $this->artisan('echoledger:preflight')
+        ->expectsOutputToContain('MISSING  Soniox key (the captions fallback): could not be checked (the database did not answer).')
+        ->expectsOutputToContain('MISSING  Database migrations: could not be checked (the database did not answer).')
+        ->doesntExpectOutputToContain('127.0.0.1')->doesntExpectOutputToContain('el_prod_db')->doesntExpectOutputToContain('SQLSTATE')
+        ->assertExitCode(1);
+    Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context): bool => $message === 'Deploy preflight: a check could not run'
+        && $context['check'] === 'Soniox key (the captions fallback)' && in_array($context['error'], [QueryException::class, PDOException::class], true)
+        && count($context) === 2);
+    config(['database.default' => 'sqlite']);
+
+    Cache::shouldReceive('get')->andThrow(new RuntimeException('Connection refused [tcp://cache-3.internal:6379]'));
+    $checks = preflightChecks();
+    expect($checks['Scheduler']['line'])->toBe('MISSING  Scheduler: could not be checked (the cache did not answer).')
+        ->and($checks['Queue worker (assist-prep)']['line'])->toBe('MISSING  Queue worker (assist-prep): could not be checked (the cache did not answer).')
+        ->and(json_encode($checks))->not->toContain('cache-3.internal');
+});
+
+it('never pauses or stops a worker: its beat answers nothing, also when the cache is down', function () {
+    Uptime::forgetWorkerBeats();
+    expect(app('events')->until(new Looping('redis', 'default')))->toBeNull();
+
+    Uptime::forgetWorkerBeats();
+    Cache::shouldReceive('put')->andThrow(new RuntimeException('Connection refused'));
+    expect(app('events')->until(new Looping('redis', 'default')))->toBeNull();
 });
 
 it('needs a scheduler and each queue\'s worker that beat in the last 10 minutes', function () {

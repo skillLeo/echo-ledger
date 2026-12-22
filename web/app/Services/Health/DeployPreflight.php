@@ -10,15 +10,20 @@ use App\Services\CredentialVault;
 use App\Services\Documents\PdfTool;
 use App\Services\Usage\StreamingStarts;
 use App\Stt\Audio\AudioPrep;
+use Closure;
 use Composer\InstalledVersions;
 use Illuminate\Database\Migrations\Migrator;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+use PDOException;
 use Throwable;
 
 /**
- * What a deploy checks before it turns flags on (`php artisan echoledger:preflight`, docs/ADMIN_GUIDE.md "Before turning
- * on flags"): one line per check, OK or what is missing and how to fix it. A line names whether a key is set, never the
- * key, a password or where a secret is kept.
+ * What a deploy checks before it turns flags on (`php artisan echoledger:preflight`, run as the web user,
+ * docs/ADMIN_GUIDE.md "Before turning on flags"): one line per check, OK or what is missing and how to fix it. A line
+ * names whether a key is set, never the key, a password, a file's contents or where a secret is kept. A check that
+ * fails to run (the database or the cache down) says it could not be checked; the log gets only the error's class.
  */
 final class DeployPreflight
 {
@@ -27,6 +32,12 @@ final class DeployPreflight
 
     /** The queues whose workers must be alive: the default connection's, and those with a connection of their own. */
     public const OWN_QUEUES = ['assist-reports', 'assist-prep', 'ai-exports'];
+
+    /** The longest a default queue's job runs: its worker's --timeout (routes/console.php, docs/DEPLOY_VPS.md). */
+    public const DEFAULT_JOB_SECONDS = 900;
+
+    /** A worker busy with a job writes no beat, so its beat may be as old as the job: this much past retry_after. */
+    public const WORKER_STALE_MARGIN_SECONDS = 60;
 
     public function __construct(
         private readonly PdfTool $pdf,
@@ -43,13 +54,14 @@ final class DeployPreflight
     public function checks(): array
     {
         return [
-            $this->qpdf(),
-            $this->relayPack(),
-            $this->voice(),
-            $this->soniox(),
-            $this->assemblyAiStarts(),
-            $this->migrations(),
-            $this->scheduler(),
+            $this->guard('PDF reader (qpdf)', fn (): array => $this->qpdf()),
+            $this->guard('Relay prompt pack (RELAY_PACK_DIR)', fn (): array => $this->relayPack()),
+            $this->guard('Voice notes and voice words', fn (): array => $this->voice(), 'the database'),
+            $this->guard('Soniox key (the captions fallback)', fn (): array => $this->soniox(), 'the database'),
+            $this->guard('AssemblyAI new live sessions per minute', fn (): array => $this->assemblyAiStarts(), 'the database'),
+            $this->guard('Database migrations', fn (): array => $this->migrations(), 'the database'),
+            $this->guard('Queue retry window', fn (): array => $this->retryWindow()),
+            $this->guard('Scheduler', fn (): array => $this->scheduler(), 'the cache'),
             ...$this->workers(),
             ...$this->packages(),
         ];
@@ -61,24 +73,91 @@ final class DeployPreflight
         return ! in_array(false, array_column($checks, 'ok'), true);
     }
 
-    /** @return array{check: string, ok: bool, line: string} */
-    private function qpdf(): array
+    /**
+     * [$check]'s line; when it throws (the database or the cache down), "could not be checked" with what did not answer,
+     * and only the error's class in the log: its message may name a host or a user.
+     *
+     * @param  Closure(): array{check: string, ok: bool, line: string}  $check
+     * @return array{check: string, ok: bool, line: string}
+     */
+    private function guard(string $name, Closure $check, ?string $reads = null): array
     {
-        $version = $this->pdf->version();
-        $default = (string) config('assist_prep.qpdf', 'qpdf') === 'qpdf';
+        try {
+            return $check();
+        } catch (Throwable $e) {
+            Log::warning('Deploy preflight: a check could not run', ['check' => $name, 'error' => $e::class]);
+            $cause = match (true) {
+                $e instanceof QueryException, $e instanceof PDOException => 'the database did not answer',
+                $reads !== null => $reads.' did not answer',
+                default => 'an error, its kind in the log',
+            };
 
-        return self::result('PDF reader (qpdf)', $version !== null, $version ?? ($default
-            ? 'not found. Install qpdf, or set ASSIST_QPDF_BINARY to where it is.'
-            : 'ASSIST_QPDF_BINARY is set, but qpdf does not run there.'));
+            return self::result($name, false, 'could not be checked ('.$cause.').');
+        }
     }
 
-    /** @return array{check: string, ok: bool, line: string} */
+    /**
+     * qpdf runs, from where the workers find it: a bare name (ASSIST_QPDF_BINARY unset, or `qpdf`) only counts when it
+     * is on cron's PATH, as a worker the scheduler starts has no other.
+     *
+     * @return array{check: string, ok: bool, line: string}
+     */
+    private function qpdf(): array
+    {
+        $name = 'PDF reader (qpdf)';
+        $binary = (string) config('assist_prep.qpdf', 'qpdf');
+        $bare = ! str_contains($binary, '/');
+        $version = $this->pdf->version();
+        if ($version === null) {
+            return self::result($name, false, $bare
+                ? 'not found. Install qpdf, or set ASSIST_QPDF_BINARY to its full path.'
+                : 'ASSIST_QPDF_BINARY is set, but qpdf does not run there.');
+        }
+        if ($bare && ! self::onCronPath($binary)) {
+            return self::result($name, false, $version.' runs here, but not from cron\'s PATH ('.self::cronPath().'), where the workers look: set ASSIST_QPDF_BINARY to its full path.');
+        }
+
+        return self::result($name, true, $version.'.');
+    }
+
+    /** cron's PATH, where a bare command name is looked up (/usr/bin:/bin). */
+    private static function cronPath(): string
+    {
+        return (string) config('echoledger.preflight.cron_path', '/usr/bin:/bin');
+    }
+
+    private static function onCronPath(string $command): bool
+    {
+        foreach (array_filter(explode(':', self::cronPath())) as $dir) {
+            if (is_file($dir.'/'.$command) && is_executable($dir.'/'.$command)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The relay's own setting: its environment file (/etc/assist-relay/relay.env) when it is on this host, else
+     * RELAY_PACK_DIR in web/.env. Unset, the relay uses the pack it carries; set, the folder must hold a 2.x pack.
+     *
+     * @return array{check: string, ok: bool, line: string}
+     */
     private function relayPack(): array
     {
         $name = 'Relay prompt pack (RELAY_PACK_DIR)';
-        $dir = $this->relayPackDir();
-        if ($dir === null) {
-            return self::result($name, false, 'not set, here or in the relay\'s environment file. Set it to a 2.x pack folder.');
+        $file = (string) config('echoledger.preflight.relay_env_file');
+        $here = $file !== '' && file_exists($file);
+        if ($here && (! is_file($file) || ! is_readable($file))) {
+            return self::result($name, false, 'the relay\'s environment file can\'t be read by this user: give it mode 0644, as the relay\'s guide says (it holds no secret).');
+        }
+        $dir = $here ? self::relayEnvValue((string) file_get_contents($file)) : trim((string) config('echoledger.preflight.relay_pack_dir'));
+        if ($dir === null || (! $here && $dir === '')) {
+            return self::result($name, true, $here ? 'not set: the relay uses its own pack.'
+                : 'not set: the relay uses its own pack (its environment file is not on this host).');
+        }
+        if ($dir === '') {
+            return self::result($name, false, 'set but empty: the relay won\'t start with it. Remove the line, or name a 2.x pack folder.');
         }
         if (! is_dir($dir)) {
             return self::result($name, false, 'set, but the folder is not there.');
@@ -134,26 +213,48 @@ final class DeployPreflight
     private function migrations(): array
     {
         $name = 'Database migrations';
-        try {
-            /** @var Migrator $migrator */
-            $migrator = app('migrator');
-            if (! $migrator->repositoryExists()) {
-                return self::result($name, false, 'the migrations table is missing: run php artisan migrate --force.');
-            }
-            $files = array_keys($migrator->getMigrationFiles([database_path('migrations'), ...$migrator->paths()]));
-            $pending = array_values(array_diff($files, $migrator->getRepository()->getRan()));
-        } catch (Throwable) {
-            return self::result($name, false, 'the database did not answer.');
+        /** @var Migrator $migrator */
+        $migrator = app('migrator');
+        if (! $migrator->repositoryExists()) {
+            return self::result($name, false, 'the migrations table is missing: run php artisan migrate --force.');
         }
+        $files = array_keys($migrator->getMigrationFiles([database_path('migrations'), ...$migrator->paths()]));
+        $pending = array_values(array_diff($files, $migrator->getRepository()->getRan()));
 
         return self::result($name, $pending === [], $pending === [] ? 'none pending.'
             : count($pending).' pending (the first: '.$pending[0].'): run php artisan migrate --force.');
     }
 
+    /**
+     * The default connection gives a job back to another worker only after the longest job has had its time: else a
+     * transcription still running would run twice.
+     *
+     * @return array{check: string, ok: bool, line: string}
+     */
+    private function retryWindow(): array
+    {
+        $name = 'Queue retry window';
+        $connection = (string) config('queue.default');
+        $driver = (string) config("queue.connections.{$connection}.driver");
+        if ($driver === 'sync') {
+            return self::result($name, true, 'jobs run in the request (sync): nothing is given back.');
+        }
+        $after = (int) config("queue.connections.{$connection}.retry_after", 90);
+        $setting = match ($driver) {
+            'redis' => 'REDIS_QUEUE_RETRY_AFTER',
+            'database' => 'DB_QUEUE_RETRY_AFTER',
+            default => 'retry_after (config/queue.php)',
+        };
+
+        return self::result($name, $after > self::DEFAULT_JOB_SECONDS, $after > self::DEFAULT_JOB_SECONDS
+            ? 'a job is given back after '.$after.' s, past the longest ('.self::DEFAULT_JOB_SECONDS.' s).'
+            : 'a job is given back after '.$after.' s, but one may run '.self::DEFAULT_JOB_SECONDS.' s and would run twice: set '.$setting.'=960.');
+    }
+
     /** @return array{check: string, ok: bool, line: string} */
     private function scheduler(): array
     {
-        return $this->beat('Scheduler', Cache::get(Uptime::HEARTBEAT), 'the cron entry runs php artisan schedule:run every minute');
+        return $this->beat('Scheduler', Cache::get(Uptime::HEARTBEAT), 'the cron entry runs php artisan schedule:run every minute', Uptime::SCHEDULER_STALE_SECONDS);
     }
 
     /** @return list<array{check: string, ok: bool, line: string}> */
@@ -165,18 +266,30 @@ final class DeployPreflight
         }
         $queues = array_values(array_unique([(string) config("queue.connections.{$connection}.queue", 'default'), ...self::OWN_QUEUES]));
 
-        return array_map(fn (string $queue): array => $this->beat('Queue worker ('.$queue.')', Cache::get(Uptime::WORKER.$queue),
-            'a worker runs queue:work for it (Supervisor, or the scheduler with QUEUE_VIA_SCHEDULER)'), $queues);
+        return array_map(fn (string $queue): array => $this->guard('Queue worker ('.$queue.')', fn (): array => $this->beat('Queue worker ('.$queue.')',
+            Cache::get(Uptime::WORKER.$queue), 'a worker runs queue:work for it (Supervisor, or the scheduler with QUEUE_VIA_SCHEDULER)',
+            self::workerStaleSeconds($queue)), 'the cache'), $queues);
+    }
+
+    /**
+     * How old [$queue]'s worker's beat may be: 10 minutes, or longer where a job may run longer (a busy worker writes
+     * none): its connection's retry_after and a minute. A queue with a connection of its own (OWN_QUEUES) uses that.
+     */
+    public static function workerStaleSeconds(string $queue): int
+    {
+        $connection = is_array(config("queue.connections.{$queue}")) ? $queue : (string) config('queue.default');
+
+        return max(Uptime::SCHEDULER_STALE_SECONDS, (int) config("queue.connections.{$connection}.retry_after", 0) + self::WORKER_STALE_MARGIN_SECONDS);
     }
 
     /** @return array{check: string, ok: bool, line: string} */
-    private function beat(string $name, mixed $at, string $fix): array
+    private function beat(string $name, mixed $at, string $fix, int $stale): array
     {
         if (! is_int($at)) {
             return self::result($name, false, 'no heartbeat yet. Check that '.$fix.', then run this again in a minute.');
         }
         $age = now()->getTimestamp() - $at;
-        if ($age > Uptime::SCHEDULER_STALE_SECONDS) {
+        if ($age > $stale) {
             return self::result($name, false, 'last heartbeat '.intdiv($age, 60).' minutes ago. Check that '.$fix.'.');
         }
 
@@ -197,32 +310,37 @@ final class DeployPreflight
         $out = [];
         foreach ((array) config('echoledger.preflight.locked_packages', []) as $name) {
             $name = (string) $name;
-            $want = $locked[$name] ?? null;
-            $have = InstalledVersions::isInstalled($name) ? InstalledVersions::getPrettyVersion($name) : null;
-            $out[] = self::result($name, $want !== null && $have === $want, match (true) {
-                $want === null => 'not in composer.lock (is composer.lock deployed?).',
-                $have === null => 'not installed, composer.lock has '.$want.': run composer install --no-dev.',
-                $have !== $want => $have.' installed, composer.lock has '.$want.': run composer install --no-dev.',
-                default => $have.', as composer.lock.',
+            $out[] = $this->guard($name, function () use ($name, $locked): array {
+                $want = $locked[$name] ?? null;
+                $have = InstalledVersions::isInstalled($name) ? InstalledVersions::getPrettyVersion($name) : null;
+
+                return self::result($name, $want !== null && $have === $want, match (true) {
+                    $want === null => 'not in composer.lock (is composer.lock deployed?).',
+                    $have === null => 'not installed, composer.lock has '.$want.': run composer install --no-dev.',
+                    $have !== $want => $have.' installed, composer.lock has '.$want.': run composer install --no-dev.',
+                    default => $have.', as composer.lock.',
+                });
             });
         }
 
         return $out;
     }
 
-    /** RELAY_PACK_DIR from this environment, else from the relay's environment file (it holds no secret). */
-    private function relayPackDir(): ?string
+    /**
+     * RELAY_PACK_DIR in an environment file as systemd reads it: the last line that sets it wins, one pair of quotes
+     * around the value is taken off. Null when no line sets it; '' when one sets it to nothing.
+     */
+    private static function relayEnvValue(string $text): ?string
     {
-        $dir = trim((string) config('echoledger.preflight.relay_pack_dir'));
-        if ($dir === '') {
-            $file = (string) config('echoledger.preflight.relay_env_file');
-            $text = $file !== '' && is_file($file) && is_readable($file) ? (string) file_get_contents($file) : '';
-            if (preg_match('/^\s*(?:export\s+)?RELAY_PACK_DIR\s*=\s*(.*)$/m', $text, $m) === 1) {
-                $dir = trim(trim($m[1]), '"\'');
-            }
+        if (preg_match_all('/^[ \t]*RELAY_PACK_DIR[ \t]*=(.*)$/m', $text, $m) < 1) {
+            return null;
+        }
+        $value = trim((string) end($m[1]));
+        if (strlen($value) >= 2 && in_array($value[0], ['"', "'"], true) && str_ends_with($value, $value[0])) {
+            $value = substr($value, 1, -1);
         }
 
-        return $dir !== '' ? $dir : null;
+        return $value;
     }
 
     /** @return array{check: string, ok: bool, line: string} */

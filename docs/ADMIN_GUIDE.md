@@ -767,25 +767,29 @@ file that grows forever.
 
 ## 7e. Before turning on flags
 
-After a deploy, and before you turn on a flag (Admin › Interface flags), run on the server:
+After a deploy, and before you turn on a flag (Admin › Interface flags), run on the server as the web user, so it
+sees what the workers see:
 
 ```bash
-php artisan echoledger:preflight
+cd /var/www/echoledger/web && sudo -u www-data php artisan echoledger:preflight
 ```
 
 It prints one line per check, `OK` or `MISSING` with what to do, and ends with `Ready` (exit 0) or `Not ready`
-(exit 1), so a deploy script can stop there. It says whether a key is set, never the key itself.
+(exit 1), so a deploy script can stop there. It says whether a key is set, never the key itself, and never prints a
+file's contents. A check that can't run (the database or the cache not answering) says "could not be checked"; the log
+gets only the kind of error.
 
 | Check | What it needs |
 |---|---|
-| PDF reader (qpdf) | qpdf installed. If it isn't on the PATH, `ASSIST_QPDF_BINARY` in `web/.env` set to where it is. |
-| Relay prompt pack | `RELAY_PACK_DIR` (in `web/.env`, or in the relay's `/etc/assist-relay/relay.env`) on a 2.x prompt pack with nothing wrong in it. |
+| PDF reader (qpdf) | qpdf installed in `/usr/bin` or `/bin` (cron's PATH, where a worker the scheduler starts looks), or `ASSIST_QPDF_BINARY` in `web/.env` set to its full path. |
+| Relay prompt pack | Read from the relay's `/etc/assist-relay/relay.env` when it is on this server (the last `RELAY_PACK_DIR` line counts, as for systemd), else from `web/.env`. Not set is fine: the relay uses the pack it carries. Set, it must name a 2.x pack with nothing wrong in it. Then check the relay itself: its start line in the journal (`journalctl -u assist-relay -o cat \| grep '"listening"' \| tail -n 1`) names the pack it runs, which must be a 2.x one: `"pack":"2.2.0"`, say. |
 | Voice notes and voice words | ffmpeg installed (or `FFMPEG_PATH`), and a speech engine that hears a short clip (Soniox, Groq, Gemini or ElevenLabs) with its key in Admin › API Credentials. |
 | Soniox key | Admin › API Credentials › Soniox: the captions fallback. |
 | AssemblyAI new live sessions per minute | Admin › Settings set to what the AssemblyAI plan allows: 5 on the Free plan (`PREFLIGHT_ASSEMBLYAI_STARTS` if the plan changes). |
 | Database migrations | None pending (`php artisan migrate --force`). |
+| Queue retry window | The default queue gives a job back to another worker only after 900 s, its longest job: `REDIS_QUEUE_RETRY_AFTER=960` (or `DB_QUEUE_RETRY_AFTER=960`), else a long transcription runs twice. |
 | Scheduler | A heartbeat in the last 10 minutes (the cron entry, section 7). |
-| Queue workers | A heartbeat in the last 10 minutes from a worker of each queue: the default one, `assist-reports`, `assist-prep` and `ai-exports`. Each worker writes one while it waits for jobs. Right after a deploy, wait a minute and run it again. |
+| Queue workers | A heartbeat from a worker of each queue: the default one, `assist-reports`, `assist-prep` and `ai-exports` (docs/DEPLOY_VPS.md runs one of each). Each worker writes one while it waits for jobs; one busy with a job writes none, so a queue may go 10 minutes without one, or its retry window and a minute when that is longer (17 minutes for the default queue and `ai-exports`). Right after a deploy, wait a minute and run it again. |
 | mpdf/mpdf, filament/filament | The versions `composer.lock` names (`composer install --no-dev`). |
 
 ## 8. Claude and ChatGPT

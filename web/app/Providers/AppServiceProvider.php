@@ -104,6 +104,7 @@ use Illuminate\Translation\Translator;
 use Illuminate\Validation\Rules\Password;
 use League\Flysystem\Filesystem;
 use RuntimeException;
+use Throwable;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -237,7 +238,14 @@ class AppServiceProvider extends ServiceProvider
             }
         });
         // Since the deploy preflight: each queue's worker marks itself alive as it waits for jobs (Uptime::workerBeat).
-        Event::listen(Looping::class, fn (Looping $event) => Uptime::workerBeat($event->queue));
+        // Void and never throwing: the worker pauses when a Looping listener answers false, and stops on an error.
+        Event::listen(Looping::class, static function (Looping $event): void {
+            try {
+                Uptime::workerBeat($event->queue);
+            } catch (Throwable) {
+                // A beat that could not be written (the cache down) is simply missing; the preflight says so.
+            }
+        });
         // Since QA-H10: a queued job that failed for good is told off the server too (ErrorAlerts, when set).
         Event::listen(JobFailed::class, fn (JobFailed $event) => ErrorAlerts::failedJob($event->job->resolveName(), $event->exception));
         // Since v1.5: a console sign-in from a browser the account has not used before emails the account.
