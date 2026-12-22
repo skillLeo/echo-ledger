@@ -1,7 +1,7 @@
 # Live Assist relay protocol (protocol 1)
 
 The messages between an app and the relay in `services/assist-relay`, in detail. They follow the Live Assist contract
-**1.9.0-u** (docs/API_ASSIST.md; pack 2.2: V23-05 with V23-19), which wins where the two differ. Field names are snake_case, every error has a
+**1.10.5** (docs/API_ASSIST.md; pack 2.2: V23-05 with V23-19), which wins where the two differ. Field names are snake_case, every error has a
 machine-readable `code` and a plain-words `message`, durations are milliseconds and timestamps ISO-8601 UTC
 (`2026-11-16T09:15:00+00:00`).
 
@@ -48,13 +48,16 @@ Authorization: Bearer <assist token>
   with `1009`. Unknown fields are ignored; an unknown `type` gets `error bad_message` and the connection stays.
 - The relay pings every 20 s. A connection that sends nothing (not even a pong) for 60 s is closed with `4408`.
 - At most 40 messages a second, bursts of 80; the rest are dropped with `error rate_limited` (at most one a second).
-- `GET /healthz` answers `200 {"status": "ok", "version": "…"}` (no token, no session data).
+- `GET /healthz` answers `200 {"status": "ok", "version": "…", "contract": "1.10.5", "features": ["companion"]}` (no
+  token, no session data). Since 1.10.5 it names its contract and features: `companion`, it takes a phone's token
+  ("The phone's view"); the server mints one only for a relay that lists it. `assist-relay --check-health` reads only
+  the status line.
 
 ### The assist token
 
 A compact JWS, HS256 only (`alg: none`, other algorithms and `crit` headers are refused), signed with the
 `assist_relay` secret (during a rotation the previous secret is accepted too: DEPLOY.md). Claims: `iss`
-`"echoledger"`, `aud` `"assist-relay"`, `sub` (user), `ws` (workspace), `sid` (session), `plan` (`free` | `pro` |
+`"echoledger"`, `aud` `"assist-relay"` (a phone's token, since 1.10.5: `"assist-relay-companion"`), `sub` (user), `ws` (workspace), `sid` (session), `plan` (`free` | `pro` |
 `ultra`; the relay checks it again for live sessions: Free allows `fast` (since 2026-12-16), Pro `fast` and `balanced`,
 Ultra every mode; a Practice session, `practice: true`, gets `fast` on every plan, Free included, within its allowance),
 `modes` (allowed), `models` (allowed ids: primary, fallback and upgrade models alike), `budget.seconds_left` and
@@ -62,7 +65,10 @@ Ultra every mode; a Practice session, `practice: true`, gets `fast` on every pla
 arrival), `practice`, `screen_looks_left` (optional: screen-help pictures left this month), `iat`, `exp`
 (`exp − iat` at most 900 s, 30 s of clock leeway), `jti`. Since 1.10.4 `role` (optional): `"companion"` is the
 person's phone following the session read-only ("The phone's view"); absent is the session's own token; any other
-value is refused (`token_invalid`).
+value is refused (`token_invalid`). Since 1.10.5 the role and the audience go together: `"companion"` only with `aud`
+`"assist-relay-companion"`, that audience only with it, and the session's own token is `"assist-relay"` with no role;
+anything else is refused (`token_invalid`, reason `claims`). A relay before 1.10.5 checks the audience alone, so it
+refuses every phone token at auth (`token_invalid`, reason `audience`) and never takes one for the session's own.
 
 Plan claims (since 1.10.1, all optional; absent, the relay behaves as before):
 
@@ -793,7 +799,8 @@ error answers. `fatal: true` means the relay closes the connection next.
 
 "Show on my phone": a calm second screen with larger text, next to the laptop. The person's signed-in phone follows
 their running session on the same address, `wss://<relay host>/v1/assist`, with a **companion token**: the session's
-`sid`, the same `sub` and `ws` as the session's own token, and `role: "companion"`. The server mints it for a device
+`sid`, the same `sub` and `ws` as the session's own token, `aud` `"assist-relay-companion"` and `role: "companion"`
+(the audience since 1.10.5; "The assist token"). The server mints it for a device
 of the same person in the session's workspace (no QR code, no code on screen); the relay ignores its plan and budget
 claims. The token is checked like any other, then:
 
@@ -804,6 +811,10 @@ claims. The token is checked like any other, then:
 - **Only when offered.** Until the desktop sends `companion_offer`: `error companion_not_offered` (`fatal`, `retry:
   true`), close `4404`. The phone tries again later (while "Live now" is open).
 - **One phone at a time.** A newer phone takes over; the earlier one is closed with `4409`.
+- **Refused with a fresh token.** `401` / `token_invalid` for a token the server has just minted (a relay that
+  doesn't take phones' tokens, such as one rolled back before 1.10.5, or a relay and server out of step) is not
+  fixed by asking again: the phone doesn't loop. It shows the phone view as unavailable and tries again only after a
+  back-off (30 s at the earliest, doubling up to 5 minutes), or when the person opens "Live now" again.
 
 The phone's first message is `companion_ready`:
 
@@ -818,8 +829,12 @@ The phone's first message is `companion_ready`:
 tints or strips the marks), else `plain`; `expires_at`: the phone's own token. A phone that joins mid-call gets the
 card as it is right after it: the latest answer's `suggestion_start`, one `token` with its words so far (screen help:
 one `say_delta` with its Say sentences so far, `reset: false`, and its `screen_answer`), its `suggestion_end` once it
-has one, and the `better_ready` offered for it. An answer that ended in a SKIP or an error leaves the card empty; one
-that took another's place (`replaces`) and didn't finish leaves the one it replaced.
+has one, and the `better_ready` offered for it. A SKIP or an error leaves the card empty. An answer that took
+another's place (`replaces`) and was cancelled, or a Go deeper refused with no fallback, leaves the one it replaced;
+that one is the card again for what comes next (a rewrite that `replaces` it, a `better_ready` for it). A
+broken answer (`superseded` after its first words) stays the card until its fallback takes its place (the fallback's
+`suggestion_start` names it in `replaces`) or is offered for it while I speak: the phone then gets the broken answer's
+words, its `suggestion_end` `superseded` and the `better_ready`.
 
 Then the phone gets the card's events in the same moment the desktop does (the relay sends both together, so the
 first words reach the phone with no extra wait): `suggestion_start`, `token`, `suggestion_end`, `skip`,
@@ -1064,4 +1079,5 @@ The relay never sends `1000` itself.
 
 1. **First render:** the plan's telemetry includes "first render", which only the app knows. Report it with the
    batched turns to the server, or add `rendered {"suggestion_id", "first_render_ms"}` (app → relay)?
-2. **Second screen (L6):** done in 1.10.4 ("The phone's view": `role: "companion"`).
+2. **Second screen (L6):** done in 1.10.4 ("The phone's view": `role: "companion"`), with the phone's own
+   audience `"assist-relay-companion"` since 1.10.5.

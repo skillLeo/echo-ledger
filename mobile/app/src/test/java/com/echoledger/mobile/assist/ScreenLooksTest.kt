@@ -58,12 +58,22 @@ class ScreenLooksTest {
     private val scope = TestScope(dispatcher)
     private var now = 1_000_000L
     private val captures = mutableListOf<Boolean>()
+
+    /** Each press's number, as Android's dialog was asked for it. */
+    private val presses = mutableListOf<Int>()
     private var captureWorks = true
     private val kept = mutableListOf<Pair<ScreenLooks.Kept, String>>()
     private var live: String? = "rec-1"
 
     private val looks = ScreenLooks(
-        capture = { closer -> captureWorks.also { if (it) captures += closer } },
+        capture = { closer, number ->
+            captureWorks.also {
+                if (it) {
+                    captures += closer
+                    presses += number
+                }
+            }
+        },
         keeper = { look, id -> kept.add(look to id) },
         liveRecording = { live },
         clock = { now },
@@ -160,7 +170,8 @@ class ScreenLooksTest {
     @Test
     fun `the call ending while Android's dialog is up turns screen help off, and the picture is never used`() {
         val active = MutableStateFlow<AssistAdapter?>(null)
-        val call = ScreenLooks(capture = { captures.add(it) }, clock = { now }, scope = scope, io = dispatcher, active = active)
+        val call =
+            ScreenLooks(capture = { closer, _ -> captures.add(closer) }, clock = { now }, scope = scope, io = dispatcher, active = active)
         val session = Session()
         active.value = session
         call.follow(session)
@@ -213,6 +224,35 @@ class ScreenLooksTest {
         assertTrue(looks.captured(screen(), "rec-1", 2_000))
         assertEquals("The second one?", session.sent.last().question)
         assertEquals(2, session.sent.size)
+        assertFalse(looks.state.value.capturing)
+    }
+
+    /**
+     * A dialog left open past the recording's 60 s timeout, then accepted after a new press: its picture, and its end,
+     * carry its own press's number, so neither is the new press's.
+     */
+    @Test
+    fun `a dialog accepted after its timeout and a new press is never the new press's picture`() {
+        val session = onFor()
+        press()
+        looks.sendAnyway()
+        looks.look("The first one?")
+        val first = presses.last()
+        // The 60 s timeout: the windows come back and the press is over.
+        looks.shotEnded(taken = false, cancelled = true, press = first)
+        looks.look("The second one?")
+        val second = presses.last()
+        assertTrue(second != first)
+
+        // The first dialog is accepted now.
+        assertFalse(looks.captured(screen(), "rec-1", 1_000, press = first))
+        looks.shotEnded(taken = true, cancelled = false, press = first)
+        assertEquals("the first press's picture never went", 1, session.sent.size)
+        assertTrue("the second press still waits for its own picture", looks.state.value.capturing)
+        assertNull(looks.state.value.line)
+
+        assertTrue(looks.captured(screen(), "rec-1", 2_000, press = second))
+        assertEquals("The second one?", session.sent.last().question)
         assertFalse(looks.state.value.capturing)
     }
 
