@@ -260,7 +260,11 @@ describe("the practice card", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show a hint" }));
     const hint = screen.getByTestId("practice-hint");
     expect(hint).toHaveAttribute("aria-live", "polite");
-    expect(within(hint).getAllByText(/more responsibility|bigger team/).map((m) => m.textContent)).toEqual(["more responsibility", "bigger team"]);
+    const chips = within(hint).getAllByText(/more responsibility|bigger team/);
+    expect(chips.map((m) => m.textContent)).toEqual(["more responsibility", "bigger team"]);
+    // The row in the page's direction (its first chip on the page's side), each chip's words in their own.
+    expect(chips[0].parentElement).not.toHaveAttribute("dir");
+    for (const chip of chips) expect(chip).toHaveAttribute("dir", "auto");
     fireEvent.click(screen.getByRole("button", { name: "Show more" }));
     expect(hint).toHaveTextContent("I want more responsibility and a bigger team.");
     expect(hint).not.toHaveTextContent("room to grow");
@@ -439,6 +443,28 @@ describe("the practice card", () => {
     expect(a.onHide).toHaveBeenCalledTimes(1);
     // This practice's rate is kept for the next one's "last time".
     expect(JSON.parse(localStorage.getItem("echoledger-practice-fillers")!)).toEqual({ pr1: 10 });
+  });
+
+  it("an end longer than the card shows where it is cut: a hairline over the buttons while more is below, under the bar once scrolled", () => {
+    const sizes = { scrollHeight: 600, clientHeight: 300 };
+    for (const name of ["scrollHeight", "clientHeight"] as const) {
+      Object.defineProperty(HTMLElement.prototype, name, { configurable: true, get(this: HTMLElement) { return this.classList.contains("el-assist__scroll") ? sizes[name] : 0; } });
+    }
+    try {
+      const state = play([STARTED, READY, question(1, "Tell me about yourself."), { type: "practice_done", asked: 1 }, { type: "ended", reason: "practice_done" } as AssistMessage]);
+      render(<PracticeCard state={state} muted={false} actions={actions()} />);
+      const scroll = screen.getByTestId("practice-done").closest(".el-assist__scroll") as HTMLElement;
+      expect(scroll).toHaveClass("el-practice__scroll--below");
+      expect(scroll).not.toHaveClass("el-practice__scroll--above");
+      act(() => {
+        scroll.scrollTop = 300;
+        fireEvent.scroll(scroll);
+      });
+      expect(scroll).toHaveClass("el-practice__scroll--above");
+      expect(scroll).not.toHaveClass("el-practice__scroll--below");
+    } finally {
+      for (const name of ["scrollHeight", "clientHeight"] as const) delete (HTMLElement.prototype as Partial<Record<typeof name, number>>)[name];
+    }
   });
 
   it("a client meeting rehearses its opening first, then asks the client's questions at the level chosen", () => {

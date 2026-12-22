@@ -48,6 +48,8 @@ try {
         const closeFlyout = async () => {
           const flyout = page.locator('[data-testid="nav-panel"].el-panel--flyout');
           if (await flyout.count()) { await page.keyboard.press("Escape"); await flyout.waitFor({ state: "detached" }); }
+          // Escape is a key: the rail item clicked would show its keyboard focus ring. Nobody is tabbing here.
+          await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
           await page.mouse.move(0, 0);
           await page.waitForTimeout(500);
         };

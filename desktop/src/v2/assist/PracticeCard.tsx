@@ -403,7 +403,8 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
                 {showing.words.length > 0 && (
                   <>
                     <p className="el-caption">{t("Words to use")}</p>
-                    <p className="el-practice__keys" lang={scriptLang(showing.words.join(" "))} dir="auto">{showing.words.map((w) => <mark key={w} className="el-assist__key">{w}</mark>)}</p>
+                    {/* The row in the page's direction (the first chip on its side); each chip's words in their own. */}
+                    <p className="el-practice__keys">{showing.words.map((w) => <mark key={w} className="el-assist__key" lang={scriptLang(w)} dir="auto">{w}</mark>)}</p>
                   </>
                 )}
                 {showing.sentence && !showing.answer && <p className="el-practice__answer" lang={scriptLang(showing.sentence)} dir="auto">{showing.sentence}</p>}
@@ -454,8 +455,8 @@ export function PracticeCard({ state, muted, paused = false, badge, shareLine, f
         <span className="el-assist__privacy">{badge}</span>
         <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("End practice")} title={t("End practice")} onClick={actions.onHide} />
       </div>
-      {/* Scrolled, a hairline under the bar: a line cut there reads as scrolled. */}
-      <div ref={scroll} className={`el-assist__scroll${edges.above ? " el-practice__scroll--above" : ""}`}>{body}</div>
+      {/* Scrolled, a hairline under the bar, and over the buttons while more is below: a line cut there reads as scrolled. */}
+      <div ref={scroll} className={["el-assist__scroll", edges.above && "el-practice__scroll--above", edges.below && "el-practice__scroll--below"].filter(Boolean).join(" ")}>{body}</div>
       {foot}
       {shareLine}
       {actions.onResize && <ResizeHandles onResize={actions.onResize} />}

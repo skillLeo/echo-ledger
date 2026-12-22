@@ -1495,6 +1495,10 @@ button.el-step__head { cursor: pointer; }
   border-radius: var(--el-radius-sm); background: var(--el-role-bg-subtle); border: var(--el-border-hairline) solid var(--el-role-border-default);
 }
 .el-assist__practice > p { margin: 0; }
+/* Practice done on the card: a box as wide as what it says (its title, the questions and minutes, its two buttons), not a
+   wide empty panel; Urdu's title has room above it, so its tall letters never touch the box's edge. */
+.el-assist__practice--done { align-self: flex-start; inline-size: fit-content; max-inline-size: 100%; padding-inline-end: var(--el-space-24); }
+.el-assist__practice--done:lang(ur) { padding-block-start: var(--el-space-12); }
 .el-assist__practice-question { font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-title-s-weight); overflow-wrap: anywhere; }
 .el-assist__practice-question:lang(ur) { font-family: var(--el-text-urdu-body-font); line-height: var(--el-text-urdu-body-line); }
 .el-assist__practice-title { font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-title-s-weight); }
@@ -1536,13 +1540,17 @@ div.el-assist__practice-hold > p { margin: 0; }
 .el-practice__done > .el-practice__part { display: flex; flex-direction: column; gap: var(--el-space-4); margin-block-start: var(--el-space-8); }
 .el-practice__done > p.el-practice__part { display: block; }
 .el-practice__heading { margin: 0; font-size: var(--el-text-body-size); line-height: var(--el-text-body-line); }
-:lang(ur) .el-practice__heading { font-size: var(--el-text-urdu-body-size); line-height: var(--el-text-urdu-body-line); }
+/* Urdu's taller lines: the headings in the caption's size and the parts closer, so the end fits the card's window. */
+:lang(ur) .el-practice__heading { font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
+:lang(ur) .el-practice__done > .el-practice__part { margin-block-start: var(--el-space-4); }
 /* The English fix: its label, then its own left-to-right block. */
 .el-practice__fix { display: flex; flex-direction: column; gap: var(--el-space-2); }
 .el-practice__fix > p { margin: 0; overflow-wrap: anywhere; }
-/* The practice card's scroll area: a hairline at its top while more is above, room for it always (nothing moves). */
-.el-practice > .el-assist__scroll { border-block-start: var(--el-border-hairline) solid transparent; }
+/* The practice card's scroll area: a hairline at its top while more is above and over the buttons while more is below,
+   as a dialog's; room for both always (nothing moves). */
+.el-practice > .el-assist__scroll { border-block: var(--el-border-hairline) solid transparent; }
 .el-practice > .el-assist__scroll.el-practice__scroll--above { border-block-start-color: var(--el-role-border-default); }
+.el-practice > .el-assist__scroll.el-practice__scroll--below { border-block-end-color: var(--el-role-border-default); }
 .el-practice__foot { flex: none; align-items: center; }
 .el-practice__foot > .el-practice__end { margin-inline-start: auto; }
 /* More of the answer below: it ends at its last whole line (AssistCard's fit), a hairline under it, and scrolls. */

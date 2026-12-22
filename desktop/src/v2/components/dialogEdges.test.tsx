@@ -17,9 +17,11 @@ const measure = (scrollHeight: number, clientHeight: number) => {
   }
 };
 
+// The sizes are the element's own (jsdom has them on Element): the override goes, so other tests read them as before.
 afterEach(() => {
   for (const name of ["scrollHeight", "clientHeight"] as const) {
     if (saved[name]) Object.defineProperty(HTMLElement.prototype, name, saved[name]!);
+    else delete (HTMLElement.prototype as Partial<Record<typeof name, number>>)[name];
   }
 });
 

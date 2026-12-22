@@ -46,7 +46,7 @@ export type BoxSpec = { section: PrepSection; label: string; placeholder: string
 
 const CLIENT_ASKED: BoxSpec = {
   section: "client_asked", label: "What did they ask for?",
-  placeholder: "Type it, paste the requirements, attach the brief, or send a voice note in any language.",
+  placeholder: "Type it, paste the requirements, attach the brief, or send a voice note.",
 };
 
 /** Each kind's boxes, top to bottom (CA-B2's labels and placeholders, English keys). */
@@ -64,7 +64,7 @@ export function boxesOf(kind: CallKind): BoxSpec[] {
     case "new_client":
       return [CLIENT_ASKED, { section: "notes", label: "Anything else (optional)", placeholder: "Your price, your past work, what worries you." }];
     case "general":
-      return [{ section: "notes", label: "What is the meeting about?", placeholder: "Type it, paste it, attach a file or send a voice note in any language." }];
+      return [{ section: "notes", label: "What is the meeting about?", placeholder: "Type it, paste it, attach a file or send a voice note." }];
   }
 }
 
