@@ -128,7 +128,7 @@ it('has an Urdu line for every word of the Workspace and Live Assist pages', fun
 it('keeps a short word\'s general meaning in ur.json and its narrower one in a group file, English unchanged', function () {
     // ur.json is global, so a one-word key means what a toggle or a plain list would; a page that means something
     // narrower reads a context key, whose English is the same word.
-    $context = ['assist_context.col_platform' => 'On', 'assist_context.relay_up' => 'Up', 'assist_context.relay_down' => 'Down', 'assist_context.suggestion_used' => 'Used',
+    $context = ['assist_context.relay_up' => 'Up', 'assist_context.relay_down' => 'Down', 'assist_context.suggestion_used' => 'Used',
         'assist_context.with_person' => 'With', 'assist_context.outage_from' => 'From', 'assist_context.outage_to' => 'To', 'assist_context.outage_why' => 'Why',
         'workspace_context.col_sent' => 'Sent'];
     $urdu = json_decode((string) file_get_contents(lang_path('ur.json')), true, 512, JSON_THROW_ON_ERROR);
@@ -176,8 +176,8 @@ it('keeps the English of the sentences built from names, numbers and roles exact
         ->and(__('One-time password for :email', ['email' => e('a&b@example.test')]))->toBe('One-time password for '.e('a&b@example.test'))
         ->and(__(':type · with :name', ['type' => 'Interview', 'name' => 'Sara']))->toBe('Interview'.' · with '.'Sara')
         ->and(__(':level hints', ['level' => 'Outline']))->toBe('Outline'.' hints')
-        ->and(__('This month · :live · Practice: :time left', ['live' => __('Live Assist: :time left', ['time' => __(':hours h :minutes min', ['hours' => 5, 'minutes' => 0])]),
-            'time' => __(':n min', ['n' => 45])]))->toBe('This month · '.'Live Assist: '.'5 h 0 min'.' left'.' · Practice: '.'45 min'.' left')
+        ->and(__('This month · :live · Practice: :time left', ['live' => __('Live Assist: :time left', ['time' => AssistRecords::duration(5 * 3600)]),
+            'time' => AssistRecords::duration(45 * 60)]))->toBe('This month · '.'Live Assist: '.'5 h'.' left'.' · Practice: '.'45 min'.' left')
         ->and(__('24 h (:checks checks) · 7 days :uptime', ['checks' => number_format(1234), 'uptime' => '99.5%']))->toBe('24 h (1,234 checks) · 7 days 99.5%');
 });
 
@@ -231,23 +231,23 @@ it('shows Live Assist preps in Urdu in the new frame, and in English otherwise',
     expect($ur)->toContain('لائیو اسسٹ کی تیاریاں')
         ->toContain('یہاں میٹنگ کی تیاری کریں، پھر اسے کمپیوٹر یا فون ایپ سے شروع کریں۔')
         ->toContain('نئی تیاری')
-        ->toContain('انٹرویو · Sara کے ساتھ')
-        ->toContain('اشارے: خاکہ')
+        ->toContain('نوکری کا انٹرویو · Sara کے ساتھ')
+        ->toContain('اشارے')->toContain('خاکہ')->not->toContain('اشارے: خاکہ')
         ->toContain('مسودہ')
         ->toContain('وقت طے نہیں')
         ->not->toContain('Live Assist preps')
         ->not->toContain('Get ready for a meeting here')
         ->not->toContain('New prep')
-        ->not->toContain('Interview · with Sara')
-        ->not->toContain('Outline hints')
+        ->not->toContain('Job interview · with Sara')
+        ->not->toContain('Outline')
         ->not->toContain('Not scheduled');
 
     $en = workspaceAssistPage($this, $url, 'en');
     expect($en)->toContain('Live Assist preps')
         ->toContain('Get ready for a meeting here, then start it from the desktop or phone app.')
         ->toContain('New prep')
-        ->toContain('Interview · with Sara')
-        ->toContain('Outline hints')
+        ->toContain('Job interview · with Sara')
+        ->toContain('Outline')
         ->toContain('Draft')
         ->toContain('Not scheduled')
         ->not->toContain('نئی تیاری');

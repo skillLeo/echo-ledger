@@ -41,6 +41,8 @@ uses(InteractsWithDeviceApi::class);
  */
 
 beforeEach(function () {
+    // Free as it was before the launch's values: no minutes of the server's engines, so it needs the person's own key.
+    freeOnOwnKey();
     TranscribeLater::$lockWaitSeconds = 0;
     Storage::fake('recordings');
     $this->configureAssemblyAi();

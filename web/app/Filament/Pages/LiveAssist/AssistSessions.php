@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Filament\Pages\LiveAssist;
 
 use App\Filament\Concerns\LiveAssistOnly;
+use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\Notice as Notification;
+use App\Filament\Support\Shell;
 use App\Models\AssistPrep;
 use App\Models\AssistSession;
 use App\Services\Assist\AssistPlans;
@@ -26,6 +28,7 @@ use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use UnitEnum;
 
 /**
@@ -38,9 +41,9 @@ class AssistSessions extends Page implements HasTable
     use LiveAssistOnly;
 
     /**
-     * Since docs/PLAN_NAV_3_LEVELS.md (Live's panel and Call Assistant's tabs), with the three levels only: the Show filter
-     * in the address, as a list page keeps it, so Past reports (calls) and Practice are links of their own and Back keeps
-     * them. Without them the page's address stays as it was.
+     * Since docs/PLAN_NAV_3_LEVELS.md (Live's panel), with the three levels only: the Show filter in the address, as a list
+     * page keeps it, so the panel's Past reports (calls) and Practice are links of their own and Back keeps them. Without
+     * them the page's address stays as it was. (The page's own tabs repeating the panel went in the launch polish.)
      *
      * @return array<string, array{as: string}>
      */
@@ -107,18 +110,24 @@ class AssistSessions extends Page implements HasTable
             ->defaultSort('started_at', 'desc')
             ->recordUrl(fn (AssistSession $s): string => AssistReportPage::getUrl(['session' => $s->id]))
             ->columns([
+                // In the console's language and clock, as the report's top line.
                 TextColumn::make('started_at')->label(__('Started'))->dateTime('M j, Y · g:i A', $tz)->sortable()
+                    ->formatStateUsing(fn (mixed $state): ?string => blank($state) ? null : ConsoleDates::dateTime(Carbon::parse($state)->setTimezone($tz), Shell::timeFormat()))
                     ->description(fn (AssistSession $s): string => $s->prep instanceof AssistPrep && $s->prep->title !== null ? $s->prep->title : ''),
                 TextColumn::make('practice')->label(__('Kind'))->badge()
                     ->state(fn (AssistSession $s): string => $s->practice ? __('Practice') : __('Call'))
                     ->color(fn (AssistSession $s): string => $s->practice ? 'info' : 'gray'),
-                TextColumn::make('mode')->label(__('Mode'))->formatStateUsing(fn (string $state): string => isset(AssistRecords::MODES[$state]) ? __(AssistRecords::MODES[$state]) : $state),
-                TextColumn::make('platform')->label(__('assist_context.col_platform'))->formatStateUsing(fn (string $state): string => ['desktop' => __('Computer'), 'android' => __('Phone'), 'ios' => __('iPhone'), 'web' => __('Web')][$state] ?? $state),
+                TextColumn::make('platform')->label(__('Device'))->formatStateUsing(fn (string $state): string => ['desktop' => __('Computer'), 'android' => __('Phone'), 'ios' => __('iPhone'), 'web' => __('Web')][$state] ?? $state),
                 TextColumn::make('seconds_used')->label(__('Length'))->state(fn (AssistSession $s): string => AssistRecords::duration($s->seconds())),
-                TextColumn::make('report_status')->label(__('Report'))->badge()
+                // A report of none is a plain dash, not a pill.
+                TextColumn::make('report_status')->label(__('Report'))->badge(fn (string $state): bool => $state !== '—')
                     ->state(fn (AssistSession $s): string => $s->ended() ? (isset(self::REPORT_LABELS[$s->report_status]) ? __(self::REPORT_LABELS[$s->report_status]) : '—') : __('On now'))
                     ->color(fn (AssistSession $s): string => ! $s->ended() ? 'warning' : ($s->report_status === 'ready' ? 'success' : 'gray')),
             ])
+            // The filter button's badge shows once a filter is on, not as a 0 (see the theme); its name says the count too.
+            ->filtersTriggerAction(fn (Action $action, Table $table): Action => $action
+                ->extraAttributes(fn (): array => ['data-active-filters' => (string) $table->getActiveFiltersCount()])
+                ->label(fn (): string => __('Filters (:count active)', ['count' => $table->getActiveFiltersCount()])))
             ->filters([
                 SelectFilter::make('kind')->label(__('Show'))->options(['call' => __('Calls'), 'practice' => __('Practice')])->placeholder(__('All'))
                     ->query(fn (Builder $q, array $data): Builder => match ($data['value'] ?? null) {
@@ -140,9 +149,9 @@ class AssistSessions extends Page implements HasTable
             ->emptyStateDescription(AssistName::t('Start Call Assistant in a call, or Practice, from the desktop or phone app. Its report shows here.'));
     }
 
+    /** The time left in whole minutes, a part that is 0 left out as in a session's length: 5 h, 4 h 30 min, 45 min. */
     private static function left(int $seconds): string
     {
-        return $seconds >= 3600 ? __(':hours h :minutes min', ['hours' => intdiv($seconds, 3600), 'minutes' => intdiv($seconds % 3600, 60)])
-            : __(':n min', ['n' => intdiv($seconds, 60)]);
+        return $seconds < 60 ? __(':n min', ['n' => 0]) : AssistRecords::duration($seconds - $seconds % 60);
     }
 }

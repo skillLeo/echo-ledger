@@ -77,7 +77,7 @@ trait ManagesPlanPage
             'trialEnd' => $trialEnd,
             'priceLine' => match (true) {
                 $trialEnd !== null => __('Free for :count days. No payment needed.', ['count' => Trials::days()]),
-                $free => __('Transcripts use your own free Groq key.'),
+                $free => UpgradeFlow::freeLine($plan),
                 default => UpgradeFlow::priceText($plan),
             },
             'untilLine' => match (true) {
@@ -115,7 +115,8 @@ trait ManagesPlanPage
             'cards' => $context->flag('member') ? [] : $cards,
             'matrixPlans' => array_map(fn (Plan $p): array => ['key' => $p->key, 'name' => $p->name, 'yours' => $p->is($plan),
                 'features' => array_values(array_filter(Features::keys(), fn (string $f): bool => $p->allows($f))), 'plan' => $p], $matrixPlans),
-            'features' => array_map(fn (string $key): array => ['key' => $key, 'name' => Features::all()[$key]['name'], 'has' => (bool) ($features[$key] ?? false)], Features::keys()),
+            // Each name translated before the brand goes in, as its key has it ("Transcription on {brand}").
+            'features' => array_map(fn (string $key): array => ['key' => $key, 'name' => Brand::fill(__(Features::ALL[$key]['name'])), 'has' => (bool) ($features[$key] ?? false)], Features::keys()),
             // Since V23-15 (contract 2.0.0-aw): Call Assistant's counts and tiers in the matrix, for the people ca_tiers is
             // on for; none (the matrix as before) for everyone else.
             'assistRows' => app(InterfaceFlags::class)->active(InterfaceFlags::CA_TIERS, $context->user, $context->workspaceId() ?: null)
