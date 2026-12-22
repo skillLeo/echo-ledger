@@ -316,6 +316,65 @@ async fn a_phone_that_joins_mid_call_sees_the_card_as_it_is() {
     assert_eq!(now[3], better);
 }
 
+/// The desktop's session `session`, offered to the phone, with no phone yet (past `ready` and the offer's status).
+async fn offered(h: &Harness, session: &str) -> Driver {
+    let mut desktop = h.connect(claims(session));
+    assert_eq!(desktop.next().await["type"], "ready");
+    desktop.send(json!({"type": "companion_offer"})).await;
+    assert_eq!(desktop.next().await, json!({"type": "companion", "offered": true, "connected": false}));
+    desktop
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_phone_that_joins_after_a_broken_rewrite_sees_its_fallback_in_its_place() {
+    let h = harness(quiet());
+    let mut desktop = offered(&h, "s-broken-rewrite").await;
+    desktop.send(final_turn("o-1", "other", QUESTION)).await;
+    desktop.until("suggestion_end").await;
+
+    // The rewrite breaks after its first words: it ends superseded and the fallback model answers in its place.
+    h.mock(ProviderKind::Anthropic).push(MockBehavior::Break(3));
+    desktop.send(json!({"type": "shorter"})).await;
+    let mut seen = Vec::new();
+    while !seen.last().is_some_and(|m: &Value| m["type"] == "suggestion_end" && m["status"] == "done") {
+        seen.push(desktop.next().await);
+    }
+    let starts = of_type(&seen, "suggestion_start");
+    assert_eq!(starts.len(), 2, "{seen:?}");
+    let (broken, fallback) = (starts[0]["suggestion_id"].as_str().unwrap().to_owned(), starts[1]["suggestion_id"].as_str().unwrap().to_owned());
+    assert_eq!(starts[1]["replaces"], broken.as_str());
+    assert!(seen.iter().any(|m| m["type"] == "suggestion_end" && m["suggestion_id"] == broken.as_str() && m["status"] == "superseded"));
+
+    let (_phone, now) = joins(&h, "s-broken-rewrite").await;
+    assert_eq!(types(&now), ["suggestion_start", "token", "suggestion_end"], "{now:?}");
+    assert_eq!((now[0]["suggestion_id"].as_str(), now[0]["replaces"].as_str()), (Some(fallback.as_str()), Some(broken.as_str())));
+    assert_eq!(text_of(&now, &fallback), text_of(&seen, &fallback));
+    assert_eq!(now[2]["status"], "done");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_phone_that_joins_while_i_speak_sees_the_broken_answer_with_its_fallback_offered() {
+    let h = harness(quiet());
+    let mut desktop = offered(&h, "s-broken-speaking").await;
+    desktop.send(json!({"type": "me_speaking", "on": true})).await;
+    // The answer breaks after its first words while I speak: it ends superseded, its words stay on the card, and the
+    // fallback's answer comes as better_ready for it.
+    h.mock(ProviderKind::Anthropic).push(MockBehavior::Break(3));
+    desktop.send(final_turn("o-1", "other", QUESTION)).await;
+    let seen = desktop.until("better_ready").await;
+    let start = of_type(&seen, "suggestion_start")[0].clone();
+    let broken = start["suggestion_id"].as_str().unwrap().to_owned();
+    let better = seen.last().unwrap().clone();
+    assert_eq!(better["for_suggestion"], broken.as_str());
+
+    let (_phone, now) = joins(&h, "s-broken-speaking").await;
+    assert_eq!(types(&now), ["suggestion_start", "token", "suggestion_end", "better_ready"], "{now:?}");
+    assert_eq!(now[0], start);
+    assert_eq!(text_of(&now, &broken), text_of(&seen, &broken), "the words the card shows");
+    assert_eq!(now[2]["status"], "superseded");
+    assert_eq!(now[3], better);
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_phone_never_gets_screen_help_s_edits_from_the_person_s_own_files() {
     let h = harness(quiet());

@@ -46,7 +46,10 @@ struct Offer {
 }
 
 /// The card as it is: its latest answer's start, its words so far, screen help's Say sentences and answer, its end once
-/// it has one, and a better answer offered for it.
+/// it has one, and a better answer offered for it. An answer that ended `superseded` stays the card until what replaces
+/// it is known: the fallback's start that names it in `replaces` (after words were shown and the model broke), or the
+/// fallback's `better_ready` for it (the same while I speak); nothing at all for a Go deeper refused with no fallback,
+/// whose card went back to the answer it was to replace.
 struct Card {
     start: SuggestionStart,
     text: String,
@@ -72,8 +75,20 @@ impl Card {
         &self.start.suggestion_id
     }
 
+    fn superseded(&self) -> bool {
+        self.end.as_ref().is_some_and(|end| end.status == EndStatus::Superseded)
+    }
+
     /// The messages that draw it on a phone that joins now, in the order the card got them.
     fn replay(&self) -> Vec<ServerMessage> {
+        // Superseded and nothing has taken its place or been offered for it: the card went back to the answer it
+        // replaced (a Go deeper refused with no fallback).
+        if self.superseded()
+            && self.better.is_none()
+            && let Some(under) = &self.under
+        {
+            return under.replay();
+        }
         let id = &self.start.suggestion_id;
         let mut now = vec![ServerMessage::SuggestionStart(self.start.clone())];
         if !self.text.is_empty() {
@@ -109,8 +124,8 @@ impl Companion {
         self.card.as_mut().filter(|card| card.id() == id)
     }
 
-    /// The card's answer did not finish (cancelled, replaced, a SKIP or an error): the answer it took the place of
-    /// comes back, or the card is empty.
+    /// The card's answer did not finish (cancelled, a SKIP or an error): the answer it took the place of comes back, or
+    /// the card is empty.
     fn drop_card(&mut self) {
         self.card = self.card.take().and_then(|card| card.under).map(|under| *under);
     }
@@ -120,7 +135,10 @@ impl Companion {
         match message {
             ServerMessage::SuggestionStart(start) => {
                 let replaced = self.card.take().filter(|card| start.replaces.as_deref() == Some(card.id()));
-                self.card = Some(Card::new(start, replaced));
+                // A fallback taking a broken answer's place goes back, if it doesn't finish, to what the broken one
+                // replaced: the broken words are no answer to return to.
+                let under = replaced.and_then(|card| if card.superseded() { card.under.map(|under| *under) } else { Some(card) });
+                self.card = Some(Card::new(start, under));
             }
             ServerMessage::Token(chunk) => {
                 if let Some(card) = self.card_for(&chunk.suggestion_id) {
@@ -149,12 +167,11 @@ impl Companion {
                 }
             }
             ServerMessage::SuggestionEnd(end) if self.card.as_ref().is_some_and(|card| card.id() == end.suggestion_id) => {
-                if end.status == EndStatus::Done {
-                    if let Some(card) = self.card.as_mut() {
-                        card.end = Some(end.clone());
-                    }
-                } else {
+                if end.status == EndStatus::Cancelled {
                     self.drop_card();
+                } else if let Some(card) = self.card.as_mut() {
+                    // Done, or superseded: kept until what replaces it is known.
+                    card.end = Some(end.clone());
                 }
             }
             ServerMessage::Skip(skip) if self.card.as_ref().is_some_and(|card| card.id() == skip.suggestion_id) => self.drop_card(),
@@ -451,9 +468,61 @@ mod tests {
         let card = companion.card.as_ref().expect("a card");
         assert_eq!((card.text.as_str(), card.end.is_some()), ("Tell them about Lahore.", true));
 
+        // Superseded: it stays until what replaces it is known. Cancelled: gone.
         companion.track(&ServerMessage::SuggestionStart(start("s2")));
         companion.track(&ServerMessage::SuggestionEnd(end("s2", EndStatus::Superseded)));
+        assert_eq!(shown(&companion), Some(("s2".to_owned(), String::new())));
+        companion.track(&ServerMessage::SuggestionStart(start("s3")));
+        companion.track(&ServerMessage::SuggestionEnd(end("s3", EndStatus::Cancelled)));
         assert!(companion.card.is_none());
+    }
+
+    /// The answer a phone joining now is shown: its id and its words.
+    fn shown(companion: &Companion) -> Option<(String, String)> {
+        let replay = companion.card.as_ref()?.replay();
+        let ServerMessage::SuggestionStart(start) = &replay[0] else { panic!("a start first") };
+        let text = replay.iter().filter_map(|m| if let ServerMessage::Token(t) = m { Some(t.text.as_str()) } else { None }).collect();
+        Some((start.suggestion_id.clone(), text))
+    }
+
+    #[test]
+    fn a_broken_answer_stays_the_card_until_its_fallback_takes_its_place_or_is_offered_for_it() {
+        let token = |id: &str, text: &str| ServerMessage::Token(TokenChunk { suggestion_id: id.into(), text: text.into() });
+        let replacing = |id: &str, replaces: &str| ServerMessage::SuggestionStart(SuggestionStart { replaces: Some(replaces.into()), ..start(id) });
+        let mut companion = Companion::default();
+        companion.track(&ServerMessage::SuggestionStart(start("a")));
+        companion.track(&token("a", "Answer."));
+        companion.track(&ServerMessage::SuggestionEnd(end("a", EndStatus::Done)));
+
+        // A rewrite breaks after its first words; its fallback takes its place, and goes back to the answer if it
+        // doesn't finish (not to the broken words).
+        companion.track(&replacing("r", "a"));
+        companion.track(&token("r", "Brok"));
+        companion.track(&ServerMessage::SuggestionEnd(end("r", EndStatus::Superseded)));
+        assert_eq!(shown(&companion), Some(("a".to_owned(), "Answer.".to_owned())), "nothing in its place yet: the answer it replaced");
+        companion.track(&replacing("f", "r"));
+        companion.track(&token("f", "Fallback."));
+        assert_eq!(shown(&companion), Some(("f".to_owned(), "Fallback.".to_owned())));
+        companion.track(&ServerMessage::SuggestionEnd(end("f", EndStatus::Cancelled)));
+        assert_eq!(shown(&companion), Some(("a".to_owned(), "Answer.".to_owned())));
+
+        // While I speak: the broken answer stays, with its fallback offered as better_ready.
+        companion.track(&ServerMessage::SuggestionStart(start("b")));
+        companion.track(&token("b", "Half"));
+        companion.track(&ServerMessage::SuggestionEnd(end("b", EndStatus::Superseded)));
+        assert_eq!(shown(&companion), Some(("b".to_owned(), "Half".to_owned())));
+        companion.track(&ServerMessage::BetterReady(BetterReady { suggestion_id: "g".into(), for_suggestion: "b".into(), text: "Whole.".into() }));
+        let replay = companion.card.as_ref().unwrap().replay();
+        assert_eq!(kinds(&replay), ["suggestion_start", "token", "suggestion_end", "better_ready"]);
+
+        // A broken rewrite while I speak, with its fallback offered: it stays too, not the answer under it.
+        companion.track(&ServerMessage::SuggestionStart(start("c")));
+        companion.track(&ServerMessage::SuggestionEnd(end("c", EndStatus::Done)));
+        companion.track(&replacing("s", "c"));
+        companion.track(&token("s", "Short"));
+        companion.track(&ServerMessage::SuggestionEnd(end("s", EndStatus::Superseded)));
+        companion.track(&ServerMessage::BetterReady(BetterReady { suggestion_id: "h".into(), for_suggestion: "s".into(), text: "Shorter.".into() }));
+        assert_eq!(shown(&companion), Some(("s".to_owned(), "Short".to_owned())));
     }
 
     fn screen(id: &str) -> ScreenAnswer {
@@ -513,14 +582,17 @@ mod tests {
         let ServerMessage::BetterReady(better) = &replay[3] else { panic!() };
         assert_eq!(better.text, "Better.");
 
-        // A rewrite that replaces it and doesn't finish: the card goes back to the answer it replaced.
-        for status in [EndStatus::Superseded, EndStatus::Cancelled] {
-            companion.track(&ServerMessage::SuggestionStart(SuggestionStart { replaces: Some("s2".into()), ..start("d1") }));
-            companion.track(&ServerMessage::Token(TokenChunk { suggestion_id: "d1".into(), text: "Deeper".into() }));
-            assert_eq!(companion.card.as_ref().unwrap().id(), "d1");
-            companion.track(&ServerMessage::SuggestionEnd(end("d1", status)));
-            assert_eq!(companion.card.as_ref().map(|card| (card.id(), card.text.as_str())), Some(("s2", "Draft.")));
+        // A rewrite that replaces it and doesn't finish (cancelled, or a Go deeper refused with no fallback): the card
+        // goes back to the answer it replaced.
+        for (id, status) in [("d1", EndStatus::Cancelled), ("d2", EndStatus::Superseded)] {
+            companion.track(&ServerMessage::SuggestionStart(SuggestionStart { replaces: Some("s2".into()), ..start(id) }));
+            companion.track(&ServerMessage::Token(TokenChunk { suggestion_id: id.into(), text: "Deeper".into() }));
+            assert_eq!(shown(&companion), Some((id.to_owned(), "Deeper".to_owned())));
+            companion.track(&ServerMessage::SuggestionEnd(end(id, status)));
+            assert_eq!(shown(&companion), Some(("s2".to_owned(), "Draft.".to_owned())));
         }
+        let replay = companion.card.as_ref().unwrap().replay();
+        assert_eq!(kinds(&replay).last().map(String::as_str), Some("better_ready"), "with its better answer");
 
         // A SKIP or an error for the card's answer clears it; one for another answer leaves it.
         let skip = |id: &str| ServerMessage::Skip(crate::protocol::Skip { suggestion_id: id.into(), turn_id: None, latency: Latency::default(), usage: UsageReport::default() });

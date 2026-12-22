@@ -818,8 +818,11 @@ The phone's first message is `companion_ready`:
 tints or strips the marks), else `plain`; `expires_at`: the phone's own token. A phone that joins mid-call gets the
 card as it is right after it: the latest answer's `suggestion_start`, one `token` with its words so far (screen help:
 one `say_delta` with its Say sentences so far, `reset: false`, and its `screen_answer`), its `suggestion_end` once it
-has one, and the `better_ready` offered for it. An answer that ended in a SKIP or an error leaves the card empty; one
-that took another's place (`replaces`) and didn't finish leaves the one it replaced.
+has one, and the `better_ready` offered for it. A SKIP or an error leaves the card empty. An answer that took
+another's place (`replaces`) and was cancelled, or a Go deeper refused with no fallback, leaves the one it replaced. A
+broken answer (`superseded` after its first words) stays the card until its fallback takes its place (the fallback's
+`suggestion_start` names it in `replaces`) or is offered for it while I speak: the phone then gets the broken answer's
+words, its `suggestion_end` `superseded` and the `better_ready`.
 
 Then the phone gets the card's events in the same moment the desktop does (the relay sends both together, so the
 first words reach the phone with no extra wait): `suggestion_start`, `token`, `suggestion_end`, `skip`,
