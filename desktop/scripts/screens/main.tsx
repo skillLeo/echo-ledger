@@ -1062,7 +1062,8 @@ async function render() {
   if (screen === "controls-assist-v2") {
     // CA-A2: the Call Assistant's card v2 (with ca_card_v2 in uiflags) mid-call: the session in its header, the question,
     // the answer with its key words tinted, the row. "&older=1" has two earlier answers folded; "&menu=1" opens ⋯;
-    // "&lang=ur": the main window keeps Urdu.
+    // "&lang=ur": the main window keeps Urdu. V23-33 (with ca_phone_view in uiflags): "&phone=takes" a relay that takes
+    // Show on my phone, "&phone=offered" offered and the phone still to open, "&phone=on" the phone following the call.
     if (params.get("lang") === "ur") localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
     const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
     const { emit } = await import("@tauri-apps/api/event");
@@ -1097,9 +1098,12 @@ async function render() {
             title: "Mehran Foods call", source_app: "google_meet", started_at: new Date(Date.now() - 355_000).toISOString() },
           { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced", "fast"], resumed: false, practice: false,
             meeting_type: "existing_client", thinking: { level: "less", model: "claude-haiku-5-5", first_words_ms: { less: 800, medium: 1500, more: 3000, measured: false } },
-            ...(freePlan ? { rewrites: ["regenerate", "shorter", "detailed", "translate"], features: ["go_deeper", "plan_limits", "prep"] } : { rewrites: ["regenerate", "shorter", "detailed", "deeper", "translate"] }) },
+            rewrites: freePlan ? ["regenerate", "shorter", "detailed", "translate"] : ["regenerate", "shorter", "detailed", "deeper", "translate"],
+            ...(freePlan || params.get("phone") ? { features: [...(freePlan ? ["go_deeper", "plan_limits", "prep"] : []), ...(params.get("phone") ? ["me_speaking", "companion"] : [])] } : {}) },
           { type: "budget", seconds_left: 14_400, seconds_total: 18_000 },
         ];
+        const phone = params.get("phone");
+        if (phone === "offered" || phone === "on") messages.push({ type: "companion", offered: true, connected: phone === "on" });
         if (params.get("older") === "1") {
           messages.push({ type: "turn", turn_id: "t0", channel: "other", text: "Can you also add export to Excel?", final: true },
             ...answer("s0", "t0", "Sure, that's doable. It's not in this sprint, so I'd add it after ⟦payments⟧. It's about ⟦two days⟧ of work."),

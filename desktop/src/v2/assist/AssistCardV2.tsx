@@ -18,6 +18,7 @@ import type { HintLevel, SendKind } from "./adapter";
 import type { AssistCardActions } from "./AssistCard";
 import { fitWholeLines } from "./AssistCard";
 import { PracticeArea, PracticeHold } from "./PracticeArea";
+import { PhoneLine, PhoneMenuItem, type PhoneMenu } from "./phoneView";
 import { errorText, modeNote, offerQuestion, planLineWords, practiceHolds, sessionActiveWords, shown, type CardState, type Suggestion, type TierPlans } from "./card";
 
 /** The marks a key word comes in (⟦ ⟧, CA-A3) or, from an older relay, bold (`**`). */
@@ -155,7 +156,7 @@ export type AssistCardV2Actions = AssistCardActions & {
   registerEscape?: (first: (() => boolean) | null) => void;
 };
 
-export function AssistCardV2({ state, hint, muted, paused = false, badge, offerBadge = false, shareLine, shareNote, frame = null, screenHelp, screenHelpMenu = null, actions, reveal = 0, helpWaiting = false, name, names = false, tierPlans = {} }: {
+export function AssistCardV2({ state, hint, muted, paused = false, badge, offerBadge = false, shareLine, shareNote, frame = null, screenHelp, screenHelpMenu = null, phoneMenu = null, actions, reveal = 0, helpWaiting = false, name, names = false, tierPlans = {} }: {
   state: CardState;
   hint: HintLevel;
   muted: boolean;
@@ -182,6 +183,8 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
   screenHelp?: ReactNode;
   /** Screen help on or off for this call, in the menu (shown while screen help may be used). */
   screenHelpMenu?: { on: boolean; onToggle: () => void } | null;
+  /** Show on my phone in the menu (V23-33: `ca_phone_view`, and a relay that takes it). */
+  phoneMenu?: PhoneMenu | null;
   /** The plan each Go deeper tier comes with, for the plan's line ("…, which comes with Pro."). */
   tierPlans?: TierPlans;
 }) {
@@ -388,6 +391,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
                   {menuWords(screenHelpMenu.on)}
                 </button>
               )}
+              {phoneMenu && <PhoneMenuItem menu={phoneMenu} className="el-assist__item" onPick={pick(phoneMenu.onToggle)} />}
               {actions.onResetPlace && <button type="button" role="menuitem" className="el-assist__item" onClick={pick(() => actions.onResetPlace?.())}>{t("Reset position")}</button>}
               {/* Information only: never a button. */}
               {(model || minutesLeft != null) && <span className="el-assist__sep" role="separator" />}
@@ -421,6 +425,8 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
       {minimised ? sessionActive : <>
         <div className="el-assist__scroll">
           {shareNote}
+          {/* Show on my phone: offered, and whether the phone follows the call now. */}
+          {!state.ended && <PhoneLine phone={state.phone} />}
           {note && <p className="el-assist__mode el-caption" role="status">{note}</p>}
           {sessionActive}
           <PracticeArea state={state} actions={{ onNext: () => actions.onPracticeNext?.(), onAgain: () => actions.onPracticeAgain?.(), onClose: actions.onHide }} />

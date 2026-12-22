@@ -313,6 +313,13 @@ pub enum ClientMessage {
     /// Screen help: one frame of the window the person picked (or none: code asked for without a window) and the
     /// question. Sent only to a relay whose `ready.features` has `screen_help` ([`Ready::takes_screen_help`]).
     ScreenHelp(Box<ScreenHelp>),
+    /// Show on my phone (1.10.4, V23-33): the person's phone may follow this session (`on`), and with
+    /// `allow_companion_actions` press Help me now and the card's chips; `on: false` closes the phone's view at once.
+    /// Sent only to a relay whose `ready.features` lists `companion`; the relay answers `companion`.
+    CompanionOffer {
+        on: bool,
+        allow_companion_actions: bool,
+    },
 }
 
 /// `screen_help` (services/assist-relay/PROTOCOL.md `screen_help`): one picture of the window the person picked (none
@@ -394,6 +401,7 @@ impl ClientMessage {
             Self::MeSpeaking { .. } => "me_speaking",
             Self::TokenRefresh { .. } => "token_refresh",
             Self::ScreenHelp(_) => "screen_help",
+            Self::CompanionOffer { .. } => "companion_offer",
         }
     }
 
@@ -610,6 +618,8 @@ pub enum ServerMessage {
     PracticeEnglish(PracticeEnglish),
     /// The plan stopped a Go deeper (1.10.1): a code the card says as one line.
     UpgradeHint(UpgradeHint),
+    /// Show on my phone (1.10.4): whether the session is offered to the phone and whether the phone follows it now.
+    Companion(Companion),
     #[serde(other)]
     Unknown,
 }
@@ -626,6 +636,17 @@ pub struct UpgradeHint {
     pub tier: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feature: Option<String>,
+}
+
+/// `companion` (1.10.4, to the desktop): the session is offered to the person's phone (`companion_offer`) and the phone
+/// follows it now. Sent after each offer, when the phone joins or leaves, and after `ready` on a reconnect while
+/// offered.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Companion {
+    #[serde(default)]
+    pub offered: bool,
+    #[serde(default)]
+    pub connected: bool,
 }
 
 /// `practice_question`: the question the person answers now (1-based `index` of `total`); `turn_id` is its Them turn.
@@ -846,6 +867,12 @@ mod tests {
         assert_eq!(sent(&ClientMessage::Shorter { suggestion_id: None }, 11), json!({"type": "shorter", "seq": 11}));
         assert_eq!(sent(&ClientMessage::Cancel { suggestion_id: None }, 12), json!({"type": "cancel", "seq": 12}));
         assert_eq!(sent(&ClientMessage::TokenRefresh { token: "t2".into() }, 13), json!({"type": "token_refresh", "seq": 13, "token": "t2"}));
+        // Show on my phone (1.10.4): both fields always said, so the relay's defaults never decide.
+        assert_eq!(
+            sent(&ClientMessage::CompanionOffer { on: true, allow_companion_actions: false }, 14),
+            json!({"type": "companion_offer", "seq": 14, "on": true, "allow_companion_actions": false})
+        );
+        assert_eq!(ClientMessage::CompanionOffer { on: false, allow_companion_actions: true }.kind(), "companion_offer");
         let update = ClientMessage::ContextUpdate(Box::new(ContextUpdate {
             brief: Some(Brief { meeting_type: "interview".into(), title: "Backend role".into(), ..Brief::default() }),
             settings: Some(Settings { mode: Some("balanced".into()), ..Settings::default() }),
@@ -876,6 +903,8 @@ mod tests {
         assert!(matches!(parse(r#"{"type":"mode_changed","seq":7,"from":"deep","to":"balanced","reason":"budget"}"#).unwrap().1, ServerMessage::ModeChanged(ref m) if m.to == "balanced"));
         assert!(matches!(parse(r#"{"type":"token_refreshed","seq":8,"expires_at":"x"}"#).unwrap().1, ServerMessage::TokenRefreshed { .. }));
         assert_eq!(parse(r#"{"type":"something_new","seq":9,"x":1}"#).unwrap().1, ServerMessage::Unknown);
+        assert_eq!(parse(r#"{"type":"companion","seq":21,"offered":true,"connected":true}"#).unwrap().1, ServerMessage::Companion(Companion { offered: true, connected: true }));
+        assert_eq!(parse(r#"{"type":"companion","seq":22}"#).unwrap().1, ServerMessage::Companion(Companion::default()), "what is missing is off");
         assert!(parse("not json").is_none());
         assert!(parse(r#"{"no":"type"}"#).is_none());
     }

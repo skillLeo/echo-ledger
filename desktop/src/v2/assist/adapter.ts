@@ -88,7 +88,8 @@ export type AssistMessage =
   | { type: "ready"; session_id: string; mode: LiveMode; requested_mode: AssistMode; allowed_modes: AssistMode[]; resumed: boolean; practice: boolean; meeting_type?: MeetingType; hint_level?: HintLevel; thinking?: ThinkingInfo | null;
       /** The rewrites the relay takes (1.9.0-t); none from an older relay. Card v2 shows only the chips it names. */
       rewrites?: string[] | null;
-      /** What the relay takes beyond the protocol (`prep` and `practice_feedback`: the beginner practice, V23-23). */
+      /** What the relay takes beyond the protocol (`prep` and `practice_feedback`: the beginner practice, V23-23;
+       * `companion`: Show on my phone, V23-33). */
       features?: string[] | null }
   /** The thinking level and each level's wait, after a change of level or mode (1.9.0-s). */
   | ({ type: "thinking" } & ThinkingInfo)
@@ -128,7 +129,11 @@ export type AssistMessage =
   /** The plan stopped a Go deeper (1.10.1, V23-21): `tier_locked` (the plan has no Go deeper, or not `tier`) or
    * `deeper_used_up` (this month's Go deeper is used up). A code; the card holds the words (card.ts, planLineWords).
    * Screen help's own (`feature`, or its own Go deeper) stay with its panel: the core never sends them here. */
-  | { type: "upgrade_hint"; code: string; tier?: string | null; feature?: string | null };
+  | { type: "upgrade_hint"; code: string; tier?: string | null; feature?: string | null }
+  /** Show on my phone (V23-33): the session is offered to the person's phone, and the phone follows it now. */
+  | { type: "companion"; offered: boolean; connected: boolean }
+  /** The core's: Show on my phone was turned off during this call (`ca_phone_view`); the phone's view is closed. */
+  | { type: "companion_off" };
 
 /** How the relay asks in a practice (V23-23). */
 export type PracticeLevel = "gentle" | "real" | "tough";
@@ -201,6 +206,8 @@ export const assist = {
   practiceVoice: (on: boolean) => api.assistPracticeVoice(on),
   /** Say it in Urdu first is on or over: practice listens in Urdu with English meanwhile. */
   practiceLanguage: (urdu: boolean) => api.assistPracticeLanguage(urdu),
+  /** Show on my phone (V23-33): the running session offered to the person's phone, or no longer. */
+  phoneView: (on: boolean) => api.assistPhoneView(on),
   set: (settings: { mode?: AssistMode; hint_level?: HintLevel; thinking?: Thinking; paused?: boolean; muted_seconds?: number }) =>
     api.assistSet(settings) as unknown as Promise<AssistSnapshot>,
   feedback: (suggestionId: string, action: "used" | "dismissed") => api.assistFeedback(suggestionId, action),

@@ -43,11 +43,11 @@ it('starts from Balanced, the meeting type\'s own hint level and no language hel
 it('saves the defaults on the page, and a new prep starts with them, in the console and through the apps', function () {
     $device = assistPerson('pro');
     $this->actingAs($device->user->fresh(), 'web');
-    $this->get(AssistSettings::getUrl())->assertOk()->assertSee('Live Assist settings')->assertSee('set in the desktop app');
+    $this->get(AssistSettings::getUrl())->assertOk()->assertSee(oldNameNow('Live Assist settings'))->assertSee('set in the desktop app');
 
     Livewire::test(AssistSettings::class)->assertSet('data.interview.hint_level', 'natural')
         ->set('data.interview.mode', 'fast')->set('data.interview.language_help', 'roman_urdu')->set('data.boss.hint_level', 'keywords')
-        ->call('save')->assertHasNoErrors()->assertNotified('Live Assist settings saved');
+        ->call('save')->assertHasNoErrors()->assertNotified(oldNameNow('Live Assist settings saved'));
 
     $this->api(Fx::token($device))->postJson('/api/assist/preps', ['meeting_type' => 'interview'])->assertCreated()
         ->assertJsonPath('mode', 'fast')->assertJsonPath('hint_level', 'natural')->assertJsonPath('language_help', 'roman_urdu');

@@ -144,6 +144,13 @@ export type CardState = {
   /** The plan stopped a Go deeper (`upgrade_hint`): its line by the chips until it goes ([`PLAN_LINE_MS`], or Keep fast
    * answers). Null when there is none. */
   planLine: PlanLine | null;
+  /** The relay takes Show on my phone (V23-33: its `ready` lists `companion`). */
+  phoneTakes: boolean;
+  /** Show on my phone: the session is offered to the phone, and whether the phone follows it now (the relay's
+   * `companion`, or the person's choice until it says); null when not offered. */
+  phone: { offered: boolean; connected: boolean } | null;
+  /** Show on my phone was turned off during this call (the core's `companion_off`): not offered again until the next. */
+  phoneOff: boolean;
 };
 
 /** The plan's line about Go deeper: what stopped it, the tier that would have answered, and `n`, which tells one line
@@ -163,6 +170,7 @@ export const EMPTY_CARD: CardState = {
   practiceAsking: false, practiceStuck: false, practiceSpoke: false, practiceEarlier: [], prepId: null,
   practiceKinds: false, practiceAttempt: 1, practicePrepared: false, practiceFeedback: null, practiceEnglish: null, practiceWaiting: null, practiceLog: [],
   practiceBefore: [], practiceOpening: null, practiceEnglishAttempt: 0, practiceLanguage: null, features: null, planLine: null,
+  phoneTakes: false, phone: null, phoneOff: false,
 };
 
 /**
@@ -351,8 +359,18 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
         model: m.thinking?.model || state.model,
         practiceKinds: m.practice === true && !!m.features?.includes("prep") && !!m.features.includes("practice_feedback"),
         features: Array.isArray(m.features) ? m.features : null,
+        // Show on my phone (V23-33): only with a relay that takes it. One that restarted lost the phone (the core offers
+        // again): still offered, the phone to open again.
+        phoneTakes: !!m.features?.includes("companion"),
+        phone: !m.features?.includes("companion") ? null : state.phone && !m.resumed ? { offered: true, connected: false } : state.phone,
       };
     }
+    // Show on my phone: offered or not, and whether the phone follows the session now.
+    case "companion":
+      return { ...state, phone: m.offered && !state.phoneOff ? { offered: true, connected: m.connected === true } : null };
+    // Turned off during the call: its item and its line go together, a relay that restarts afterwards included.
+    case "companion_off":
+      return { ...state, phone: null, phoneOff: true };
     case "thinking":
       return { ...state, thinking: { level: m.level, waits: m.first_words_ms }, model: m.model || state.model };
     case "session_active": {
@@ -435,9 +453,9 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       const stopped = state.practice ? practiceStoppedBy(m.reason) : null;
       if (stopped) {
         return { ...state, ended: true, starting: false, practiceAsking: false, practiceStuck: false, practiceWaiting: null, practiceQuestion: null,
-          practiceDone: { asked: state.practiceDone?.asked ?? state.practiceLog.length, stopped } };
+          practiceDone: { asked: state.practiceDone?.asked ?? state.practiceLog.length, stopped }, phone: null };
       }
-      return { ...state, ended: true, starting: false, practiceAsking: false };
+      return { ...state, ended: true, starting: false, practiceAsking: false, phone: null };
     }
     // Practice (V23-08): the question takes the card's practice area (and is Them's turn, for the answer's question line).
     case "practice_question": {

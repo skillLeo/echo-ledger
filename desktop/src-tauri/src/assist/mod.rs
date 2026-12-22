@@ -103,6 +103,17 @@ pub struct Running {
     /// Get ready's preparation as `context_update.prep`, sent once the relay's `ready` says it takes it; none without a
     /// ready prep, or once sent.
     pub prepared: Option<Box<protocol::ContextUpdate>>,
+    /// Show on my phone (V23-33): whether the relay takes it and whether the person turned it on.
+    pub phone: Phone,
+}
+
+/// Show on my phone on a running session (V23-33): the relay's `ready.features` lists `companion` (`takes`), and the
+/// person offered the session to their phone (`on`), so a relay that lost it (`ready` with `resumed: false`) hears the
+/// offer again.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Phone {
+    pub takes: bool,
+    pub on: bool,
 }
 
 /// What is left of a session that was taken out: its id and the turns that still wait for the server.

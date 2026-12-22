@@ -1483,6 +1483,15 @@ button.el-step__head { cursor: pointer; }
 .el-assist__listening { margin: 0; display: flex; align-items: center; gap: var(--el-space-8); font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-title-s-weight); }
 .el-assist__listening-dot { inline-size: var(--el-component-status-dot-size); block-size: var(--el-component-status-dot-size); border-radius: var(--el-radius-full); background: var(--el-role-accent-default); flex: none; animation: el-pulse var(--el-motion-pulse) ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .el-assist__listening-dot { animation: none; } }
+/* Show on my phone (V23-33): one quiet line at the top of the answer area, a phone before its words (in the accent
+   while the phone follows the call). */
+.el-assist__phone { margin: 0; display: flex; align-items: center; gap: var(--el-space-8); }
+.el-assist__phone > svg { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); flex: none; }
+.el-assist__phone--on > svg { color: var(--el-role-accent-text); }
+/* Show on my phone's tick in ⋯, at the item's end (where a submenu's › is). */
+.el-assist__tick { display: inline-flex; margin-inline-start: auto; }
+.el-assist__item > .el-assist__tick, .el-button > .el-assist__tick { color: var(--el-role-accent-text); }
+.el-assist__tick > svg { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
 .el-assist__bullets { margin: 0; padding-inline-start: var(--el-space-20); list-style: disc; display: flex; flex-direction: column; gap: var(--el-space-2); }
 .el-assist__next, .el-assist__language { margin: 0; }
 .el-assist__language:lang(ur), .el-assist__language:lang(ar) { font-family: var(--el-text-urdu-body-font); line-height: var(--el-text-urdu-body-line); }

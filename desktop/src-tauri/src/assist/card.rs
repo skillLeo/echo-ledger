@@ -118,6 +118,7 @@ pub fn relay_message(message: &ServerMessage, meeting_type: Option<&str>) -> Opt
         // The plan's line under the chips (1.10.1): its code, tier and feature; the card holds the words.
         ServerMessage::UpgradeHint(hint) if hint.code.is_empty() => return None,
         ServerMessage::UpgradeHint(hint) => tagged("upgrade_hint", hint),
+        ServerMessage::Companion(companion) => tagged("companion", companion),
         ServerMessage::TokenRefreshed { .. } | ServerMessage::Unknown => return None,
     })
 }
@@ -202,6 +203,12 @@ pub fn ended_message(reason: &str, message: Option<&str>) -> Value {
     json!({"type": "ended", "reason": reason, "message": message})
 }
 
+/// The core's `companion_off` (V23-33): `ca_phone_view` went off during this call, so the card's Show on my phone and
+/// its line go, whatever the flags the card read as it opened.
+pub fn companion_off_message() -> Value {
+    json!({"type": "companion_off"})
+}
+
 /// What `assist_state` gives a window opened mid-session.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Snapshot {
@@ -238,7 +245,7 @@ impl Card {
     }
 
     /// Keeps a message for later windows. A finished suggestion's tokens become one; past [`MAX_KEPT`] the oldest go
-    /// (the first `ready` stays).
+    /// (the first `ready` stays, and Show on my phone's latest state).
     pub fn record(&mut self, message: &Value) {
         // The plan's line is of its moment (it goes after a few seconds): a window opened later never shows it again.
         if message["type"] == "upgrade_hint" {
@@ -273,12 +280,23 @@ impl Card {
         {
             self.thinking = level.to_string();
         }
+        // Show on my phone (V23-33): only the latest state counts, so only it is kept; turned off for the call, so is that.
+        if matches!(message["type"].as_str(), Some("companion" | "companion_off")) {
+            let kind = message["type"].clone();
+            self.messages.retain(|m| m["type"] != kind);
+        }
         self.messages.push_back(message.clone());
         while self.messages.len() > MAX_KEPT {
-            let first_is_ready = self.messages.front().is_some_and(|m| m["type"] == "ready");
-            let at = usize::from(first_is_ready);
+            let kept = |at: usize, m: &Value| (at == 0 && m["type"] == "ready") || matches!(m["type"].as_str(), Some("companion" | "companion_off"));
+            let Some(at) = self.messages.iter().enumerate().position(|(at, m)| !kept(at, m)) else { break };
             self.messages.remove(at);
         }
+    }
+
+    /// What was kept of one kind goes (`companion_off` once `ca_phone_view` is on again), so a later window never
+    /// hears it.
+    pub fn forget(&mut self, kind: &str) {
+        self.messages.retain(|m| m["type"] != kind);
     }
 
     /// The suggestions that started and never ended (`suggestion_end`, `skip` or an `error` naming them) leave.
@@ -530,6 +548,9 @@ mod tests {
         assert!(include_str!("card.rs").contains("\"captions_off\" => \"Live captions are off on this server, so Call Assistant can't hear the call.\","));
         assert_eq!(relay_message(&ServerMessage::TokenRefreshed { expires_at: "x".into() }, None), None);
         assert_eq!(relay_message(&ServerMessage::Unknown, None), None);
+        // Show on my phone: the card reads the offer's state for its line.
+        let phone = ServerMessage::Companion(crate::assist::protocol::Companion { offered: true, connected: false });
+        assert_eq!(relay_message(&phone, None), Some(json!({"type": "companion", "offered": true, "connected": false})));
     }
 
     #[test]
@@ -713,6 +734,32 @@ mod tests {
         let snap = card.snapshot(now);
         assert_eq!(snap.messages.len(), MAX_KEPT);
         assert_eq!(snap.messages[0]["type"], "ready", "the first ready stays");
+        // Show on my phone: its latest state alone, kept however long the call goes on.
+        card.record(&json!({"type": "companion", "offered": true, "connected": false}));
+        card.record(&json!({"type": "companion", "offered": true, "connected": true}));
+        for i in 0..(MAX_KEPT + 5) {
+            card.record(&json!({"type": "turn", "turn_id": format!("p-{i}"), "channel": "other", "text": "x", "final": true}));
+        }
+        let snap = card.snapshot(now);
+        let phone: Vec<&Value> = snap.messages.iter().filter(|m| m["type"] == "companion").collect();
+        assert_eq!(phone, [&json!({"type": "companion", "offered": true, "connected": true})]);
+        // Turned off for the call: kept as long, once.
+        card.record(&companion_off_message());
+        card.record(&companion_off_message());
+        for i in 0..(MAX_KEPT + 5) {
+            card.record(&json!({"type": "turn", "turn_id": format!("q-{i}"), "channel": "other", "text": "x", "final": true}));
+        }
+        let snap = card.snapshot(now);
+        assert_eq!(snap.messages.iter().filter(|m| m["type"] == "companion_off").count(), 1);
+        assert_eq!(snap.messages.iter().filter(|m| m["type"] == "companion").count(), 1);
+        assert_eq!((snap.messages.len(), snap.messages[0]["type"].as_str()), (MAX_KEPT, Some("ready")));
+        // Turned on again: forgotten, so a card opened after it follows its own flags; the rest stays.
+        card.forget("companion_off");
+        let again = card.snapshot(now);
+        assert_eq!(again.messages.iter().filter(|m| m["type"] == "companion_off").count(), 0);
+        assert_eq!(again.messages.len(), MAX_KEPT - 1);
+        assert_eq!(again.messages[0]["type"], "ready");
+        assert_eq!(again.messages.iter().filter(|m| m["type"] == "companion").count(), 1);
     }
 
     #[test]

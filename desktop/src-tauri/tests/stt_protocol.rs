@@ -4,8 +4,10 @@
 use base64::Engine;
 use serde_json::{Value, json};
 
+use desktop_lib::stt::one_stream::{Ended, classify};
 use desktop_lib::stt::protocol::{
-    ASSEMBLYAI_TERMINATE, SttEvent, elevenlabs_audio_message, parse_assemblyai, parse_elevenlabs,
+    ASSEMBLYAI_TERMINATE, SONIOX_END_OF_AUDIO, SONIOX_KEEPALIVE, SonioxLines, SttEvent, elevenlabs_audio_message, parse_assemblyai,
+    parse_elevenlabs, soniox_code, soniox_error,
 };
 
 fn turn(extra: Value) -> String {
@@ -474,5 +476,126 @@ fn audio_frames_carry_exactly_the_four_required_fields() {
     assert_eq!(
         keys,
         ["audio_base_64", "commit", "message_type", "sample_rate"]
+    );
+}
+
+// ---- Soniox's real-time stream (CA-A9) -------------------------------------------------------------------------
+
+fn partial(text: &str) -> SttEvent {
+    SttEvent::Partial { text: text.into() }
+}
+
+fn final_line(text: &str, start_ms: u64, end_ms: u64) -> SttEvent {
+    SttEvent::Final { text: text.into(), start_ms: Some(start_ms), end_ms: Some(end_ms) }
+}
+
+#[test]
+fn soniox_keeps_settled_words_until_end_and_shows_the_line_so_far() {
+    let mut lines = SonioxLines::default();
+    assert_eq!(lines.take(r#"{"tokens": [{"text": "Good", "start_ms": 100, "end_ms": 300, "is_final": false}]}"#), [partial("Good")]);
+    assert_eq!(lines.take(r#"{"tokens": [{"text": "Good", "is_final": false}]}"#), Vec::<SttEvent>::new(), "the same line again shows nothing new");
+    assert_eq!(
+        lines.take(r#"{"tokens": [{"text": "Good", "start_ms": 100, "end_ms": 300, "is_final": true}, {"text": " mor", "is_final": false}]}"#),
+        [partial("Good mor")]
+    );
+    assert_eq!(
+        lines.take(r#"{"tokens": [{"text": " morning", "start_ms": 320, "end_ms": 700, "is_final": true}, {"text": "<end>", "is_final": true}]}"#),
+        [final_line("Good morning", 100, 700)],
+        "<end> closes the line with the times of its first and last words"
+    );
+    assert_eq!(
+        lines.take(r#"{"tokens": [{"text": "Yes", "start_ms": 900, "end_ms": 1000, "is_final": true}, {"text": "<fin>", "is_final": true}]}"#),
+        [final_line("Yes", 900, 1000)],
+        "a new line starts empty, with its own times"
+    );
+    assert_eq!(lines.take(r#"{"tokens": []}"#), Vec::<SttEvent>::new());
+    assert_eq!(lines.take(r#"{"tokens": [{"text": "<end>", "is_final": true}]}"#), Vec::<SttEvent>::new(), "an empty line is never a caption");
+}
+
+#[test]
+fn soniox_s_finished_reply_closes_the_last_line_then_ends_the_stream() {
+    let mut lines = SonioxLines::default();
+    assert_eq!(lines.take(r#"{"tokens": [{"text": "Last", "start_ms": 0, "end_ms": 200, "is_final": true}]}"#), [partial("Last")]);
+    assert_eq!(
+        lines.take(r#"{"tokens": [{"text": " words", "start_ms": 200, "end_ms": 500, "is_final": true}], "finished": true}"#),
+        [final_line("Last words", 0, 500), SttEvent::Terminated]
+    );
+    assert_eq!(SttEvent::Terminated, SonioxLines::default().take(r#"{"tokens": [], "finished": true}"#)[0]);
+}
+
+#[test]
+fn soniox_errors_end_the_stream_with_their_code_first() {
+    let mut lines = SonioxLines::default();
+    let events = lines.take(r#"{"error_code": 503, "error_message": " Service unavailable. "}"#);
+    let [SttEvent::Error(error)] = events.as_slice() else { panic!("{events:?}") };
+    assert_eq!(error, "soniox refused the stream (503): Service unavailable.");
+    assert_eq!(soniox_code(error), Some(503));
+    assert_eq!(soniox_code(&soniox_error(429, "Too many requests")), Some(429));
+    let events = lines.take("not json");
+    let [SttEvent::Error(odd)] = events.as_slice() else { panic!("{events:?}") };
+    assert_eq!(soniox_code(odd), Some(-1));
+    assert_eq!(classify(odd), Ended::Dropped, "something not JSON: a new stream fixes it");
+    for other in ["websocket: connection reset", "closed 1008: Too many concurrent sessions", "soniox refused the stream (busy): x", ""] {
+        assert_eq!(soniox_code(other), None, "{other}");
+    }
+}
+
+#[test]
+fn soniox_busy_is_retried_as_a_busy_assemblyai_and_its_key_or_plan_never() {
+    for (code, ended) in [
+        (429, Ended::TooManySessions),
+        (503, Ended::TooManySessions),
+        (400, Ended::Refused),
+        (401, Ended::Refused),
+        (402, Ended::Refused),
+        (403, Ended::Refused),
+        (408, Ended::Dropped),
+        (500, Ended::Dropped),
+    ] {
+        assert_eq!(classify(&soniox_error(code, "words")), ended, "{code}");
+    }
+}
+
+#[test]
+fn soniox_is_kept_alive_and_ended_with_its_own_frames() {
+    assert_eq!(serde_json::from_str::<Value>(SONIOX_KEEPALIVE).unwrap(), json!({"type": "keepalive"}));
+    assert_eq!(SONIOX_END_OF_AUDIO, "", "an empty frame ends the audio");
+}
+
+#[test]
+fn soniox_closes_the_line_exactly_at_end_and_the_words_after_it_start_the_next() {
+    let mut lines = SonioxLines::default();
+    assert_eq!(
+        lines.take(
+            r#"{"tokens": [{"text": "Hello", "start_ms": 100, "end_ms": 400, "is_final": true}, {"text": "<end>", "is_final": true},
+                           {"text": "Next", "start_ms": 900, "end_ms": 1100, "is_final": true}, {"text": " one", "is_final": false}]}"#
+        ),
+        [final_line("Hello", 100, 400), partial("Next one")],
+        "the line ends at <end>, never with the words after it"
+    );
+    assert_eq!(
+        lines.take(r#"{"tokens": [{"text": " one", "start_ms": 1150, "end_ms": 1300, "is_final": true}, {"text": "<end>", "is_final": true}]}"#),
+        [final_line("Next one", 900, 1300)],
+        "the next line with its own times"
+    );
+    // Two lines closed in one reply, each on its own.
+    assert_eq!(
+        lines.take(
+            r#"{"tokens": [{"text": "Yes", "start_ms": 2000, "end_ms": 2200, "is_final": true}, {"text": "<end>", "is_final": true},
+                           {"text": "No", "start_ms": 2600, "end_ms": 2800, "is_final": true}, {"text": "<end>", "is_final": true}]}"#
+        ),
+        [final_line("Yes", 2000, 2200), final_line("No", 2600, 2800)]
+    );
+}
+
+#[test]
+fn soniox_translation_tokens_are_never_the_speech_stream_s() {
+    let mut lines = SonioxLines::default();
+    assert_eq!(
+        lines.take(
+            r#"{"tokens": [{"text": "Hola", "start_ms": 0, "end_ms": 300, "is_final": true, "translation_status": "original"},
+                           {"text": "Hello", "is_final": true, "translation_status": "translation"}, {"text": "<end>", "is_final": true}]}"#
+        ),
+        [final_line("Hola", 0, 300)]
     );
 }

@@ -57,15 +57,18 @@ function librarySideAs(object $test, string $language, bool $v2 = true, bool $st
     app()->setLocale($language);
 }
 
-/** Compares [$html] with the saved copy [$name] (UPDATE_GOLDEN=1 saves it). */
+/**
+ * Compares [$html] with the saved copy [$name] (UPDATE_GOLDEN=1 saves it, outside the flags-on run). The copies are
+ * saved with the assistant's old name; with ca_names on for everyone they read in the new one (oldNameNow).
+ */
 function librarySideGolden(string $name, string $html): void
 {
     $file = __DIR__."/golden/{$name}.html";
-    if (getenv('UPDATE_GOLDEN') === '1') {
+    if (getenv('UPDATE_GOLDEN') === '1' && ! flagsOnRun()) {
         file_put_contents($file, $html);
     }
     expect(file_exists($file))->toBeTrue("no saved copy of {$name}: run with UPDATE_GOLDEN=1 once")
-        ->and($html)->toBe(file_get_contents($file), "the English {$name} changed");
+        ->and($html)->toBe(oldNameNow((string) file_get_contents($file)), "the English {$name} changed");
 }
 
 /** HTML as read: its entities decoded and without the invisible direction marks around names and numbers (B8). */
