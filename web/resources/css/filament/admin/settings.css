@@ -314,6 +314,12 @@ label.el-set-row:hover {
     white-space: nowrap;
 }
 
+/* A value of a few words (the day consent was given) takes a second line on a narrow screen, not an ellipsis. */
+.el-set-row.wraps-value .el-set-value {
+    white-space: normal;
+    text-wrap: balance;
+}
+
 .el-set-chevron {
     flex: none;
     width: 16px;
