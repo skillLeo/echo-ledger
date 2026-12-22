@@ -1712,7 +1712,9 @@ async fn soniox_has_started_at_its_first_reply_never_at_its_setup_frame_and_hear
             frames += 1;
             if frames == 2 {
                 tokio::time::sleep(Duration::from_millis(400)).await;
-                ws.send(Message::text(json!({"tokens": [], "final_audio_proc_ms": 0, "total_audio_proc_ms": 100}).to_string())).await.unwrap();
+                let hi = json!({"tokens": [{"text": "Hi", "start_ms": 0, "end_ms": 240, "confidence": 0.9, "is_final": false}],
+                                "final_audio_proc_ms": 0, "total_audio_proc_ms": 300});
+                ws.send(Message::text(hi.to_string())).await.unwrap();
             }
         }
     })
@@ -1722,9 +1724,72 @@ async fn soniox_has_started_at_its_first_reply_never_at_its_setup_frame_and_hear
     wait_for("the audio", Duration::from_secs(5), || !binaries(&log).is_empty()).await;
     assert!(!client.events().contains(&SttEvent::Started), "the audio goes at once, the start waits for Soniox");
     let asked = std::time::Instant::now();
-    wait_for("the start", Duration::from_secs(5), || client.events().contains(&SttEvent::Started)).await;
+    wait_for("the first reply", Duration::from_secs(5), || client.events().len() >= 2).await;
     assert!(asked.elapsed() < desktop_lib::stt::stream::SONIOX_GRACE, "at its first reply, not the grace's end");
+    // The start comes with that reply, right before its words: never the grace's own.
+    assert_eq!(client.events(), [SttEvent::Started, SttEvent::Partial { text: "Hi".into() }]);
     client.finish(Duration::from_secs(8)).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_soniox_that_reads_and_never_replies_starts_at_the_grace_and_still_ends_on_a_stop_with_its_end_frame() {
+    use desktop_lib::stt::stream::{SONIOX_GRACE, TERMINATE_WAIT};
+    let log: Log = Arc::default();
+    let server_log = log.clone();
+    let (port, _server) = serve(move |ws| soniox_server(ws, server_log, vec![], None)).await;
+    let asked = std::time::Instant::now();
+    let client = start_client(grant("soniox_rt", port, 50, vec![soniox_config()]));
+    client.pcm.send(pcm_bytes(3_200, 3)).unwrap();
+    wait_for("the start", Duration::from_secs(5), || client.events().contains(&SttEvent::Started)).await;
+    assert!(asked.elapsed() >= SONIOX_GRACE, "only once the grace passed");
+    assert_eq!(client.events(), [SttEvent::Started]);
+    client.finish(TERMINATE_WAIT + Duration::from_secs(1)).await.unwrap();
+    let frames = log.lock().unwrap().clone();
+    assert_eq!(frames.first(), Some(&Frame::Text(soniox_config().to_string())));
+    assert_eq!(frames.last(), Some(&Frame::Text(String::new())), "the empty frame that ends the audio is the last: {frames:?}");
+}
+
+#[tokio::test]
+async fn a_soniox_started_by_the_grace_that_sends_nothing_back_for_ten_seconds_of_audio_has_dropped() {
+    use desktop_lib::stt::one_stream::{Ended, classify};
+    use desktop_lib::stt::stream::{SONIOX_UNHEARD, audio_bytes};
+    let (port, _server) = serve(move |ws| soniox_server(ws, Arc::default(), vec![], None)).await;
+    let client = start_client(grant("soniox_rt", port, 50, vec![soniox_config()]));
+    wait_for("the start", Duration::from_secs(5), || client.events().contains(&SttEvent::Started)).await;
+    // Just under ten seconds of audio: still on.
+    let most = audio_bytes(SONIOX_UNHEARD);
+    client.pcm.send(pcm_bytes(most - 3_200, 4)).unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!client.task.is_finished(), "under ten seconds of audio");
+    // Ten seconds of audio and not one reply: dropped, so the stream opens again (or on AssemblyAI) instead of showing
+    // live captions with no words.
+    client.pcm.send(pcm_bytes(3_200, 5)).unwrap();
+    let ended = tokio::time::timeout(Duration::from_secs(5), client.task).await.expect("it ends by itself").unwrap();
+    let error = ended.expect_err("dropped");
+    assert_eq!(classify(&error), Ended::Dropped, "{error}");
+    // One reply, even with no words, and it goes on.
+    let (port, _server) = serve(move |mut ws: Ws| async move {
+        let mut replied = false;
+        while let Some(Ok(message)) = ws.next().await {
+            if let (Message::Binary(_), false) = (&message, replied) {
+                tokio::time::sleep(desktop_lib::stt::stream::SONIOX_GRACE + Duration::from_millis(300)).await;
+                ws.send(Message::text(json!({"tokens": [], "final_audio_proc_ms": 0, "total_audio_proc_ms": 100}).to_string())).await.unwrap();
+                replied = true;
+            }
+            if let Message::Close(_) = message {
+                return;
+            }
+        }
+    })
+    .await;
+    let client = start_client(grant("soniox_rt", port, 50, vec![soniox_config()]));
+    client.pcm.send(pcm_bytes(1_600, 6)).unwrap();
+    wait_for("the start", Duration::from_secs(5), || client.events().contains(&SttEvent::Started)).await;
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    client.pcm.send(pcm_bytes(most + 3_200, 7)).unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!client.task.is_finished(), "it heard back once");
+    client.finish(Duration::from_secs(5)).await.unwrap();
 }
 
 #[tokio::test]
@@ -1764,7 +1829,33 @@ async fn a_soniox_that_hangs_before_its_stream_opens_never_starts() {
     tokio::time::sleep(desktop_lib::stt::stream::SONIOX_GRACE + Duration::from_millis(500)).await;
     assert!(client.events().is_empty(), "{:?}", client.events());
     assert!(!client.task.is_finished(), "it waits: the stream's open timeout decides");
-    client.task.abort();
+    // Stopped meanwhile: it ends by itself at once, nothing opened (the stream never waits out its limit for it).
+    let events = client.events.clone();
+    client.finish(Duration::from_secs(1)).await.expect("nothing to close");
+    assert!(events.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_provider_that_never_finishes_opening_is_given_up_after_the_limit_as_a_dropped_connection() {
+    use desktop_lib::stt::one_stream::{Ended, OPEN_TIMEOUT, classify};
+    use desktop_lib::stt::stream::open_within;
+    let (stop, stop_rx) = watch::channel(false);
+    // A handshake that never ends: the limit ends the wait, a dropped connection (opened again later).
+    let limit = Duration::from_millis(200);
+    let started = std::time::Instant::now();
+    let error = open_within(std::future::pending::<Result<(), String>>(), limit, &stop_rx).await.expect_err("given up");
+    assert!(started.elapsed() >= limit && started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+    assert_eq!(classify(&error), Ended::Dropped, "{error}");
+    // Opened: its socket. Stopped meanwhile: nothing, at once, whatever the limit.
+    assert_eq!(open_within(async { Ok::<_, String>(7) }, limit, &stop_rx).await, Ok(Some(7)));
+    let waiting = tokio::spawn(async move { open_within(std::future::pending::<Result<(), String>>(), OPEN_TIMEOUT, &stop_rx).await });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    stop.send(true).unwrap();
+    assert_eq!(tokio::time::timeout(Duration::from_secs(1), waiting).await.expect("at once").unwrap(), Ok(None));
+    // A refused connection is its error, as before.
+    let (_kept, stopped_not) = watch::channel(false);
+    let refused = open_within(async { Err::<(), _>("HTTP error: 401 Unauthorized") }, limit, &stopped_not).await.expect_err("refused");
+    assert_eq!(refused, "connect: HTTP error: 401 Unauthorized");
 }
 
 #[tokio::test]

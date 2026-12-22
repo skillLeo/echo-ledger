@@ -2,7 +2,9 @@
 //! no pin — third-party host), send init messages after the session-start message, stream PCM frames, and on stop
 //! send the provider's terminate message and wait for the last transcript. Soniox (`soniox_rt`, the CA-A9 fallback)
 //! sends nothing first: its configuration is the first frame and the audio follows at once, but the session has started
-//! only at its first reply that is no error, or [`SONIOX_GRACE`] on with neither an error nor a close.
+//! only at its first reply that is no error, or [`SONIOX_GRACE`] on with neither an error nor a close; one started so
+//! that then sends nothing back for [`SONIOX_UNHEARD`] of audio has dropped. A provider that never finishes opening
+//! (its handshake) is given up after the stream's open timeout, at once when the session is stopped meanwhile.
 
 use std::time::Duration;
 
@@ -197,9 +199,9 @@ pub async fn run_session_into(
     let url = grant.ws_url.clone().ok_or("grant has no ws_url")?;
     let uri: Uri = url.parse().map_err(|e| format!("invalid ws url: {e}"))?;
     let request = ClientRequestBuilder::new(uri).with_header("User-Agent", concat!("EchoLedger-Desktop/", env!("CARGO_PKG_VERSION")));
-    let (ws, _) = connect_async_tls_with_config(request, None, true, Some(Connector::Rustls(public_tls_config())))
-        .await
-        .map_err(|e| format!("connect: {e}"))?;
+    let connect = connect_async_tls_with_config(request, None, true, Some(Connector::Rustls(public_tls_config())));
+    // Stopped while it opens: nothing opened, nothing to close.
+    let Some((ws, _)) = open_within(connect, super::one_stream::OPEN_TIMEOUT, &stop).await? else { return Ok(()) };
     let connected = std::time::Instant::now();
     let mut provider_seconds: Option<u64> = None;
     let result = stream_socket(ws, &grant, protocol, pcm, stop, &on_event, options, &mut provider_seconds).await;
@@ -247,6 +249,9 @@ async fn stream_socket(
     // that is no error, or once SONIOX_GRACE passed with neither; until then the stream's open timeout still runs.
     let mut soniox = (protocol == Protocol::SonioxRt).then(SonioxLines::default);
     let mut soniox_grace: Option<tokio::time::Instant> = None;
+    // Started by the grace: the audio sent since while Soniox sent nothing back at all (SONIOX_UNHEARD ends the run).
+    let mut unheard: Option<usize> = None;
+    let unheard_most = audio_bytes(SONIOX_UNHEARD);
     if soniox.is_some() {
         for init in &grant.init_messages {
             tx.send(Message::text(init.to_string())).await.map_err(|e| e.to_string())?;
@@ -300,6 +305,7 @@ async fn stream_socket(
                     Some(Ok(Message::Text(text))) if soniox.is_some() => {
                         let lines = soniox.as_mut().expect("a Soniox stream");
                         let events = lines.take(text.as_str());
+                        unheard = None;
                         // Its first reply that is no error: Soniox took the stream.
                         if soniox_grace.is_some() && !terminating && !matches!(events.first(), Some(SttEvent::Error(_))) {
                             soniox_grace = None;
@@ -410,6 +416,16 @@ async fn stream_socket(
                                 waits.sent(&frame);
                                 probe_sent(&options, &frame);
                                 last_sent = tokio::time::Instant::now();
+                                // A Soniox that started by the grace and has sent nothing back for this much audio
+                                // hears nothing: the run has dropped (a new one, or AssemblyAI, takes over), never
+                                // shown as live with no words.
+                                if let Some(sent) = unheard.as_mut() {
+                                    *sent += frame.len();
+                                    if *sent >= unheard_most {
+                                        let _ = tx.send(Message::Close(None)).await;
+                                        return Err(SONIOX_UNHEARD_ERROR.to_string());
+                                    }
+                                }
                             }
                         } else if pending.len() > max_buffer {
                             let excess = pending.len() - max_buffer;
@@ -429,6 +445,7 @@ async fn stream_socket(
             // Soniox said nothing for SONIOX_GRACE after its configuration, and neither refused it nor closed: started.
             _ = tokio::time::sleep_until(soniox_grace.unwrap_or_else(tokio::time::Instant::now)), if soniox_grace.is_some() && !terminating => {
                 soniox_grace = None;
+                unheard = Some(0);
                 on_event(SttEvent::Started);
             }
             _ = tokio::time::sleep_until(terminate_deadline.unwrap_or_else(tokio::time::Instant::now)), if terminate_deadline.is_some() => {
@@ -493,10 +510,47 @@ fn probe_sent(options: &SessionOptions, frame: &[u8]) {
 pub const KEEPALIVE_AFTER: Duration = Duration::from_secs(10);
 
 /// How long a stopped session waits for the provider's end-of-session message.
-const TERMINATE_WAIT: Duration = Duration::from_secs(3);
+pub const TERMINATE_WAIT: Duration = Duration::from_secs(3);
 
 /// Soniox's configuration went and it neither replied, refused it nor closed for this long: the stream has started.
 pub const SONIOX_GRACE: Duration = Duration::from_millis(1_500);
+
+/// A Soniox stream started by [`SONIOX_GRACE`] that has sent nothing back at all for this much audio has dropped.
+pub const SONIOX_UNHEARD: Duration = Duration::from_secs(10);
+
+/// How a run that [`SONIOX_UNHEARD`] ended ends (a dropped connection to `one_stream::classify`).
+pub const SONIOX_UNHEARD_ERROR: &str = "Soniox sent nothing back for 10 s of audio.";
+
+/// The bytes of `length` of the streams' audio (16 kHz mono PCM, 16-bit) (pure).
+pub fn audio_bytes(length: Duration) -> usize {
+    (16_000 * 2 * length.as_millis() / 1000) as usize
+}
+
+/// `connect` until it opens, at most `limit`: a provider that takes the connection and never finishes its handshake
+/// holds nothing (the run ends, a dropped connection to `one_stream::classify`). None when the session is stopped
+/// meanwhile, at once.
+pub async fn open_within<T, E: std::fmt::Display>(connect: impl std::future::Future<Output = Result<T, E>>, limit: Duration, stop: &watch::Receiver<bool>) -> Result<Option<T>, String> {
+    let mut stopping = stop.clone();
+    tokio::select! {
+        opened = tokio::time::timeout(limit, connect) => match opened {
+            Ok(opened) => opened.map(Some).map_err(|e| format!("connect: {e}")),
+            Err(_) => Err(format!("connect: no answer in {limit:?}")),
+        },
+        _ = stopped(&mut stopping) => Ok(None),
+    }
+}
+
+/// Resolves once the session is asked to stop (or nothing can ask any more).
+async fn stopped(stop: &mut watch::Receiver<bool>) {
+    loop {
+        if *stop.borrow_and_update() {
+            return;
+        }
+        if stop.changed().await.is_err() {
+            return;
+        }
+    }
+}
 
 /// After an answer that follows Stop's commit, how long one more in flight may take to arrive once two have come.
 const STOP_GRACE: Duration = Duration::from_millis(500);
