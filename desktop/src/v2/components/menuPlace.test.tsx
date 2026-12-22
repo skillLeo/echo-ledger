@@ -153,6 +153,62 @@ describe("placeMenu", () => {
     expect(placeMenu({ anchor: button(600, 740, 520), size, region: page, view, align: "end", rtl: false })).toEqual({ left: 440, top: 416, up: true, room: undefined });
     expect(placeMenu({ anchor: button(600, 740, 300), size: { width: 300, height: 900 }, region: page, view, align: "end", rtl: false })).toEqual({ left: 440, top: 8, up: true, room: 288 });
   });
+
+  describe("the Mac window buttons, and a rail's menu with no whole room over or under its button", () => {
+    // A Mac window of 1280 × 712 at 200% (as drawn): the rail 64 wide with its hairline, the window buttons' spot at its
+    // top left, the rail's More (as wide as the rail; its menu 224 × 168) with 132 px under it and 144 over it.
+    const view = { width: 640, height: 356 };
+    const rail = { left: 0, top: 0, right: 64, bottom: 356 };
+    const lights = { left: 3, top: 8, right: 33, bottom: 18 };
+    const more = { left: 0, top: 156, right: 63, bottom: 212 };
+    const size = { width: 224, height: 168 };
+
+    it("as it was: over More, cut to 144 px and scrolling, its corner under the window buttons", () => {
+      expect(placeMenu({ anchor: more, size, region: rail, view, align: "start", rtl: false })).toEqual({ left: 8, top: 8, up: true, room: 144 });
+    });
+    it("never under the window buttons: across their spot, a menu's room over its button ends EDGE under the spot", () => {
+      // 156 − 4 − 26 = 126 over More, less than the 132 under it: under, scrolling in 132.
+      expect(placeMenu({ anchor: more, size, region: rail, view, align: "start", rtl: false, keepClear: [lights] })).toEqual({ left: 8, top: 216, up: false, room: 132 });
+      // Over its button where it fits there; never higher than EDGE under the spot.
+      const lower = { ...more, top: 190, bottom: 246 };
+      expect(placeMenu({ anchor: lower, size: { width: 224, height: 120 }, region: rail, view, align: "start", rtl: false, keepClear: [lights] })).toEqual({ left: 8, top: 66, up: true, room: undefined });
+      expect(placeMenu({ anchor: lower, size: { width: 224, height: 170 }, region: rail, view, align: "start", rtl: false, keepClear: [lights] })).toEqual({ left: 8, top: 26, up: true, room: 160 });
+    });
+    it("a menu clear of the spot's columns keeps the window's top (the spot is at the window's left)", () => {
+      expect(placeMenu({ anchor: button(600, 740, 300), size: { width: 300, height: 900 }, region: page, view: { width: 800, height: 600 }, align: "end", rtl: false, keepClear: [lights] }))
+        .toEqual({ left: 440, top: 8, up: true, room: 288 });
+    });
+    it("a rail's menu (beside) that fits whole neither under nor over its button opens beside it, level with it", () => {
+      expect(placeMenu({ anchor: more, size, region: rail, view, align: "start", rtl: false, keepClear: [lights], beside: true }))
+        .toEqual({ left: 67, top: 156, up: false, beside: true, room: undefined });
+      // Right to left the rail is at the window's right: the menu opens on its left.
+      expect(placeMenu({ anchor: { ...more, left: 577, right: 640 }, size, region: { ...rail, left: 576, right: 640 }, view, align: "start", rtl: true, keepClear: [lights], beside: true }))
+        .toEqual({ left: 349, top: 156, up: false, beside: true, room: undefined });
+      // Low in the rail it moves up just enough to end EDGE above the window's foot.
+      expect(placeMenu({ anchor: { ...more, top: 290, bottom: 346 }, size: { width: 224, height: 300 }, region: rail, view, align: "start", rtl: false, keepClear: [lights], beside: true }))
+        .toEqual({ left: 67, top: 48, up: false, beside: true, room: undefined });
+    });
+    it("the avatar's menu (up): beside the rail its foot is level with the avatar's; across the window buttons' columns it starts under them", () => {
+      // 720 × 560 at 100%: the rail as wide as the spot (66), the avatar at its foot, its menu 290 × 512 (480 over it).
+      const at100 = { width: 720, height: 560 };
+      const wideRail = { left: 0, top: 0, right: 66, bottom: 560 };
+      const spot = { left: 6, top: 16, right: 66, bottom: 36 };
+      const avatar = { left: 0, top: 492, right: 65, bottom: 532 };
+      const account = { width: 290, height: 512 };
+      expect(placeMenu({ anchor: avatar, size: account, region: wideRail, view: at100, align: "start", rtl: false, up: true })).toEqual({ left: 8, top: 8, up: true, room: 480 });
+      expect(placeMenu({ anchor: avatar, size: account, region: wideRail, view: at100, align: "start", rtl: false, up: true, keepClear: [spot], beside: true }))
+        .toEqual({ left: 69, top: 20, up: false, beside: true, room: undefined });
+      // Were the rail narrower than the spot (it never is: it keeps at least its width), under the spot, scrolling in the rest.
+      expect(placeMenu({ anchor: { ...avatar, right: 55 }, size: account, region: { ...wideRail, right: 56 }, view: at100, align: "start", rtl: false, up: true, keepClear: [spot], beside: true }))
+        .toEqual({ left: 59, top: 44, up: false, beside: true, room: 508 });
+    });
+    it("where it fits whole under or over its button, a rail's menu stays there", () => {
+      expect(placeMenu({ anchor: more, size: { width: 224, height: 120 }, region: rail, view, align: "start", rtl: false, keepClear: [lights], beside: true }))
+        .toEqual({ left: 8, top: 216, up: false, room: undefined });
+      expect(placeMenu({ anchor: { left: 0, top: 492, right: 65, bottom: 532 }, size: { width: 290, height: 300 }, region: { left: 0, top: 0, right: 66, bottom: 560 }, view: { width: 720, height: 560 },
+        align: "start", rtl: false, up: true, keepClear: [{ left: 6, top: 16, right: 66, bottom: 36 }], beside: true })).toEqual({ left: 8, top: 188, up: true, room: undefined });
+    });
+  });
 });
 
 describe("long items", () => {
