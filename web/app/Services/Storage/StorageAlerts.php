@@ -185,8 +185,13 @@ final class StorageAlerts
     {
         $language = self::language($user);
         $percent = (float) StorageAccount::percent($used, $total);
-        $fill = fn (string $text): string => strtr($text, [
-            '{used}' => Formats::size($used), '{total}' => Formats::size($total), '{percent}' => (string) (int) floor($percent),
+        // In Urdu each size of the intro sits in its own isolate (First Strong Isolate … Pop Directional Isolate), so
+        // "983 MB" reads as written inside the right-to-left sentence, never "MB 983". The intro is filled here, not by
+        // the translator, so it isolates its sizes itself; the used line's :replacements are isolated by the translator
+        // (IsolatingTranslator). The subject keeps plain words.
+        $size = fn (int $bytes, bool $isolate = false): string => $isolate && $language === 'ur' ? "\u{2068}".Formats::size($bytes)."\u{2069}" : Formats::size($bytes);
+        $fill = fn (string $text, bool $isolate = false): string => strtr($text, [
+            '{used}' => $size($used, $isolate), '{total}' => $size($total, $isolate), '{percent}' => (string) (int) floor($percent),
         ]);
         $template = $this->settings->template($level, $language);
         $plan = $this->account->plan($user->id);
@@ -204,7 +209,7 @@ final class StorageAlerts
             level: $level,
             language: $language,
             subjectText: $fill($template['subject']),
-            intro: $fill($template['intro']),
+            intro: $fill($template['intro'], true),
             next: $next,
             usedLine: __(':used of :total used', ['used' => Formats::size($used), 'total' => Formats::size($total)], $language),
             percent: $percent,
