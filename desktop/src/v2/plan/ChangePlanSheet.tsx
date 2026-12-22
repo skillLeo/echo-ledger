@@ -173,6 +173,14 @@ function Choose({ e, initial, assistantRows }: { e: Entitlements; initial: strin
   return (
     <Dialog open title={t("Change plan")} description={intro} onClose={closeChangePlan}
       actions={<>
+        {/* The box the request needs sits right above its button, never under the fold of a long list: a button that waits
+            for it always shows why. */}
+        {needsConfirm && canAsk && (
+          <div className="el-change-plan__confirm el-change-plan__confirm--foot" data-testid="change-plan-confirm">
+            <Checkbox checked={confirmed} onChange={(ev) => { setConfirmed(ev.currentTarget.checked); if (ev.currentTarget.checked) setProblem(null); }}
+              label={t("I understand that older recordings will move to Trash.")} />
+          </div>
+        )}
         {pay && (
           <span className="el-change-plan__pay">
             <span className="el-caption">{t("To pay")}</span>
@@ -240,12 +248,6 @@ function Choose({ e, initial, assistantRows }: { e: Entitlements; initial: strin
             </section>
           );
         })()}
-        {needsConfirm && canAsk && (
-          <div className="el-change-plan__confirm">
-            <Checkbox checked={confirmed} onChange={(ev) => { setConfirmed(ev.currentTarget.checked); if (ev.currentTarget.checked) setProblem(null); }}
-              label={t("I understand that older recordings will move to Trash.")} />
-          </div>
-        )}
         {loaded?.error && (
           <div className="el-change-plan__problem">
             <p className="el-field__error" role="alert" dir={lineDir(loaded.error)}>{loaded.error}</p>

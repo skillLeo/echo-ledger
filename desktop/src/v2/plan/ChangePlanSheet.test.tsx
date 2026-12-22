@@ -174,6 +174,12 @@ describe("Change plan", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Tick the box to say you have read what happens to older recordings.");
     const box = screen.getByRole("checkbox", { name: "I understand that older recordings will move to Trash." });
     expect(ask).toBeDisabled();
+    // The box sits in the footer, over the button it holds back: it never scrolls away from it.
+    const foot = box.closest(".el-dialog__actions") as HTMLElement;
+    expect(foot).not.toBeNull();
+    expect(foot.contains(ask)).toBe(true);
+    expect(box.compareDocumentPosition(ask) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByTestId("change-plan").contains(box)).toBe(false);
     fireEvent.click(box);
     fireEvent.click(ask);
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Your plan moves to Free on 1 February 2027. To choose another plan, cancel that change on Plan & usage first."));

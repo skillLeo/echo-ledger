@@ -71,7 +71,7 @@ try {
           await page.waitForTimeout(800);
         }
         if (scene === "change-free-done") {
-          await page.locator("[data-testid=change-plan] .el-change-plan__confirm input").click();
+          await page.locator("[data-testid=change-plan-confirm] input").click();
           await page.locator(".el-dialog__actions .el-button--primary").click();
           await page.locator("[data-testid=change-plan-done]").waitFor();
         }

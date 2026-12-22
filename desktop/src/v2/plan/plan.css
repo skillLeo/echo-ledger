@@ -58,6 +58,8 @@
   background: var(--el-role-warning-soft);
 }
 .el-change-plan__confirm > .el-check-row { display: flex; }
+/* In the footer: a row of its own over what is paid and the buttons, so it never scrolls away from them. */
+.el-change-plan__confirm--foot { flex-basis: 100%; }
 .el-change-plan__loading { display: flex; flex-direction: column; gap: var(--el-space-8); }
 .el-change-plan__problem { display: flex; align-items: center; gap: var(--el-space-8); margin: 0; }
 
