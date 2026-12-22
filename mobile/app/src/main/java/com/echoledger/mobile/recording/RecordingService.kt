@@ -1828,7 +1828,7 @@ class RecordingService : LifecycleService() {
         session.captionsStarted = false
         val old = session.streamers.values.toList()
         session.streamers.clear()
-        if (AssistHub.active.value == null) AssistHub.recordingSession(null, bothSides = session.channels == 2)
+        if (AssistHub.active.value == null) AssistHub.recordingSession(null, bothSides = session.channels == 2, recordingOver = false)
         CaptureLog.add(this, "call assistant", "on every call: captions stopped")
         if (old.isEmpty()) return
         thread(name = "el-captions-stop") {

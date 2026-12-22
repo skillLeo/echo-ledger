@@ -54,7 +54,7 @@ it('answers every flag, off, by default, in the contract\'s order', function () 
         'ca_names',
         // Since 2.0.0-aw.
         'ca_tiers',
-        // Since 2.0.0-bb: the Call Assistant's switches the apps read.
+        // Since 2.0.0-bd: the Call Assistant's switches the apps read.
         'ca_project_folder', 'ca_mic_prompt_v2', 'ca_privacy_v2', 'ca_card_v2', 'ca_prep_v2',
     ])->and($classic)->toBeFalse();
 });

@@ -65,7 +65,7 @@ class CaptionTokens(
                 if (sessionId == null && serverIsV1_1) sessionId = openSession()
                 if (!stillWanted()) return Outcome.Abandoned(sessionId)
                 // Noted before the token is asked for: whether a Call Assistant session's names may be in it (V23-32).
-                val names = terms?.listen()
+                val names = terms?.listen(sessionId)
                 return Outcome.Token(api.sttToken("live_captions", channels, clientId, sessionId, language()), sessionId, names)
             } catch (e: ApiException) {
                 when {
