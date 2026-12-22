@@ -1,12 +1,14 @@
 // The desktop v2 accessibility pass: axe-core on every gallery and app-path screen in light and dark, a check that every
 // control has a name, and keyboard-only walks of the top five tasks (record, find a recording, transcribe, delete with
-// Undo, change a setting) in the app's fixture mode with every v2 flag on. Prints a JSON report.
+// Undo, change a setting) in the app's fixture mode as people will see it (cases.mjs appAtLaunch: every v2 flag and the
+// launch's). Prints a JSON report.
 //   node src/v2/gallery/a11y.mjs --out=DIR [--only=axe|keys]
 import { createServer } from "vite";
 import { chromium } from "playwright";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { appAtLaunch } from "./cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1];
@@ -15,8 +17,7 @@ const only = arg("only");
 const axePath = join(desktop, "node_modules", "axe-core", "axe.min.js");
 process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
 
-const FLAGS = "ui_v2.shell,ui_v2.library,ui_v2.settings,ui_v2.setup_health,ui_v2.home,ui_v2.live,ui_v2.ask,live_assist,ui_v2.recording_controls,ui_v2.after_call";
-const app = (screen) => `scripts/screens/index.html?screen=${screen}&uiflags=${FLAGS}`;
+const app = appAtLaunch;
 const nav = (name) => async (page) => {
   await page.locator('nav[data-nav="main"]').getByRole("button", { name, exact: true }).click();
   await page.waitForTimeout(1200);
@@ -45,10 +46,11 @@ const SCREENS = [
   ["a-screen-viewer", app("library"), async (page) => { await page.getByRole("button", { name: "Weekly sync with Northwind", exact: true }).click(); await page.waitForTimeout(1500); await page.getByRole("region", { name: /screens?$/ }).getByRole("button").first().click(); await page.waitForTimeout(800); }],
   ["a-trash", app("library"), async (page) => { await page.getByRole("button", { name: "Trash", exact: true }).click(); await page.waitForTimeout(1200); }],
   ["a-home", app("library"), nav("Home")],
-  ["a-live", app("library"), nav("Live")],
-  ["a-live-translate", app("library"), async (page) => { await page.locator('nav[data-nav="main"]').getByRole("button", { name: "Live", exact: true }).click(); await page.waitForTimeout(1200); await page.getByRole("button", { name: "Live Translate", exact: true }).click(); await page.waitForTimeout(800); }],
-  ["a-live-translate-ended", `${app("library")}&translate=ended`, async (page) => { await page.locator('nav[data-nav="main"]').getByRole("button", { name: "Live", exact: true }).click(); await page.waitForTimeout(1200); await page.getByRole("button", { name: "Live Translate", exact: true }).click(); await page.waitForTimeout(800); }],
-  ["a-prep", app("library"), async (page) => { await nav("Live")(page); await page.getByRole("button", { name: "New session" }).click(); await page.waitForTimeout(800); }],
+  // The launch's names: Live is Tools; a prep starts from the Assistant page's choices (Get ready).
+  ["a-live", app("library"), nav("Tools")],
+  ["a-live-translate", app("library"), async (page) => { await nav("Tools")(page); await page.getByRole("button", { name: "Live Translate", exact: true }).click(); await page.waitForTimeout(800); }],
+  ["a-live-translate-ended", `${app("library")}&translate=ended`, async (page) => { await nav("Tools")(page); await page.getByRole("button", { name: "Live Translate", exact: true }).click(); await page.waitForTimeout(800); }],
+  ["a-prep", app("library"), async (page) => { await page.locator('nav[data-nav="main"] [data-place="coach"]').click(); await page.waitForTimeout(1200); await page.locator('.el-hub-choice[data-kind="client"]').click(); await page.waitForTimeout(800); }],
   ["a-ask", app("library"), nav("Ask")],
   ["a-project", app("project"), project],
   ["a-project-memory", app("project"), async (page) => { await project(page); await page.getByRole("tab", { name: "Memory & instructions" }).click(); await page.waitForTimeout(800); }],

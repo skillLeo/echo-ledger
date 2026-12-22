@@ -2007,31 +2007,33 @@ pub fn end_practice(app: &AppHandle) {
     }
 }
 
-/// The server refused the practice's speech token for good (API 2.0.0-ax; the stream has stopped and asks for no
-/// other). This practice only (a session started meanwhile goes on): its microphone stops, and its card stays on it,
-/// stopped, with why (`ended`'s reason, [`PracticeStop::reason`]) and Close.
+/// The server refused the speech token of practice `id` for good (API 2.0.0-ax; the stream has stopped and asks for
+/// no other). That practice only, taken as `practice_done` takes it (a session started meanwhile goes on): its
+/// microphone stops, and its card says so at once, stopped, with why (`ended`'s reason, [`PracticeStop::reason`]) and
+/// Close, never "Listening…" with the microphone off while the server is told.
 /// - [`PracticeStop::Budget`] (`402`, this month's Practice time used up): it ends as the person's own end does (its
-///   last turns, the server's end), so nothing waits on the server;
+///   last turns, the server's end), after the card's line, so nothing on the card waits on the server;
 /// - [`PracticeStop::Ended`] (`409`, the server ended it): parked as it was, nothing more sent for it (the server took
 ///   no more turns or end).
-pub fn stop_practice(app: &AppHandle, stop: crate::stt::shared::PracticeStop) {
+pub fn stop_practice(app: &AppHandle, stop: crate::stt::shared::PracticeStop, id: &str) {
     let state = app.state::<crate::AppState>();
-    let Some(taken) = state.assist.take_practice() else { return };
+    let Some(taken) = state.assist.take_session(id) else { return };
     state.stream.end_practice(app);
+    super::screen_help::session_ended(app, &taken.id);
+    release_stream(app, &taken.id);
+    emit(app, &card::ended_message(stop.reason(), None));
+    if stop != crate::stt::shared::PracticeStop::Budget {
+        return;
+    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        super::screen_help::session_ended(&app, &taken.id);
-        release_stream(&app, &taken.id);
-        if stop == crate::stt::shared::PracticeStop::Budget {
-            send_last_turns(&app, &taken).await;
-            if let Ok(api) = app.state::<crate::AppState>().api()
-                && let Err(e) = api.assist_end(&taken.id).await
-                && e.code() != Some("session_ended")
-            {
-                eprintln!("[echoledger] ending a Live Assist practice out of Practice time: {e}");
-            }
+        send_last_turns(&app, &taken).await;
+        if let Ok(api) = app.state::<crate::AppState>().api()
+            && let Err(e) = api.assist_end(&taken.id).await
+            && e.code() != Some("session_ended")
+        {
+            eprintln!("[echoledger] ending a Live Assist practice out of Practice time: {e}");
         }
-        emit(&app, &card::ended_message(stop.reason(), None));
     });
 }
 
@@ -3459,8 +3461,11 @@ mod tests {
         assert!(live.contains("terms_app.state::<crate::AppState>().live.terms.session_refreshed(&terms_id, captions);"));
         let release = &live[live.find("fn release_stream(app: &AppHandle, id: &str) {").unwrap()..];
         assert!(release[..release.find("\n}\n").unwrap()].contains("state.live.terms.session_ended(id);"));
-        assert_eq!(live.matches("release_stream(app, &taken.id);").count(), 4, "the card's end, an end by itself, a practice's, and one without its last turns");
-        assert_eq!(live.matches("release_stream(&app, &taken.id);").count(), 1, "a practice out of Practice time or ended on the server");
+        assert_eq!(
+            live.matches("release_stream(app, &taken.id);").count(),
+            5,
+            "the card's end, an end by itself, a practice's, a practice out of Practice time or ended on the server, and one without its last turns"
+        );
         assert_eq!(live.matches("release_stream(").count(), 6);
     }
 
@@ -3574,10 +3579,10 @@ mod tests {
         assert_eq!(named_app(&prep("Zoom or Teams")), None, "two apps: none for sure");
         assert_eq!(named_app(&prep("Zoomed-out review")), None, "a word, not a part of one");
         let offer = offer_message(&armed("p1", "Weekly sync", "", "2026-12-01T10:00:00Z"), Some("Sara"), "rec-7");
-        assert_eq!(offer, json!({"type": "offer", "prep_id": "p1", "title": "Weekly sync", "caller": "Sara", "question": "Start Live Assist for Weekly sync?", "client_ref": "rec-7"}));
-        assert_eq!(offer_message(&armed("p1", " ", "", "2026-12-01T10:00:00Z"), None, "rec-7")["question"], "Start Live Assist for this call?");
+        assert_eq!(offer, json!({"type": "offer", "prep_id": "p1", "title": "Weekly sync", "caller": "Sara", "question": crate::words::old_name_now("Start Live Assist for Weekly sync?"), "client_ref": "rec-7"}));
+        assert_eq!(offer_message(&armed("p1", " ", "", "2026-12-01T10:00:00Z"), None, "rec-7")["question"], crate::words::old_name_now("Start Live Assist for this call?"));
         // The prep's title as written: only the line's own name follows ca_names.
-        assert_eq!(offer_message(&armed("p1", "Call Assistant demo", "", "2026-12-01T10:00:00Z"), None, "rec-7")["question"], "Start Live Assist for Call Assistant demo?");
+        assert_eq!(offer_message(&armed("p1", "Call Assistant demo", "", "2026-12-01T10:00:00Z"), None, "rec-7")["question"], crate::words::old_name_now("Start Live Assist for Call Assistant demo?"));
         assert!(!format!("{:?}", armed("p1", "SECRET title", "SECRET person", "2026-12-01T10:00:00Z")).contains("SECRET"));
     }
 
@@ -3659,11 +3664,11 @@ mod tests {
         let active = crate::net::models::ActiveAssist { session_id: "01JCOLD".into(), practice: false, device_id: Some("dev-1".into()) };
         let again = Again::default();
         let here = active_message(&active, Some("dev-1"), &again);
-        assert_eq!(here, json!({"type": "session_active", "session_id": "01JCOLD", "practice": false, "here": true, "text": "Live Assist is already running for you on this computer.", "action": "End it and start this one",
+        assert_eq!(here, json!({"type": "session_active", "session_id": "01JCOLD", "practice": false, "here": true, "text": crate::words::old_name_now("Live Assist is already running for you on this computer."), "action": "End it and start this one",
             "again": {"prep_id": null, "client_ref": null, "mode": "", "practice": false}}));
-        assert_eq!(active_message(&active, Some("dev-2"), &again)["text"], "Live Assist is already running for you on another device.");
+        assert_eq!(active_message(&active, Some("dev-2"), &again)["text"], crate::words::old_name_now("Live Assist is already running for you on another device."));
         let practice = crate::net::models::ActiveAssist { practice: true, ..active };
-        assert_eq!(active_message(&practice, None, &again)["text"], "A Live Assist practice is already running for you on another device.");
+        assert_eq!(active_message(&practice, None, &again)["text"], crate::words::old_name_now("A Live Assist practice is already running for you on another device."));
     }
 
     #[test]
@@ -3675,10 +3680,10 @@ mod tests {
         let message = active_message(&active, Some("dev-1"), &again);
         assert_eq!(message["again"], json!({"prep_id": "p1", "client_ref": "rec-1", "mode": "fast", "practice": false}));
         let refused = AppError::coded("session_active", message);
-        assert_eq!(refused.to_string(), "A Live Assist practice is already running for you on this computer.", "what a plain caller shows");
+        assert_eq!(refused.to_string(), crate::words::old_name_now("A Live Assist practice is already running for you on this computer."), "what a plain caller shows");
         let sent = serde_json::to_value(&refused).unwrap();
         assert_eq!(sent["code"], "session_active");
-        assert_eq!(sent["message"], "A Live Assist practice is already running for you on this computer.");
+        assert_eq!(sent["message"], crate::words::old_name_now("A Live Assist practice is already running for you on this computer."));
         assert_eq!(sent["session_id"], "01JPRAC");
         assert_eq!(sent["practice"], true);
         assert_eq!(sent["again"]["prep_id"], "p1");
@@ -3686,6 +3691,31 @@ mod tests {
         let start = &live[live.find("async fn start_as(app: &AppHandle").unwrap()..];
         let start = &start[..start.find("\n}\n").unwrap()];
         assert!(start.contains("return Err(AppError::coded(\"session_active\", message));"), "{start}");
+    }
+
+    #[test]
+    fn a_practice_refused_its_speech_token_says_so_first_and_only_that_practice_stops() {
+        // API 2.0.0-ax: the refused token names its practice (stt/shared.rs OpenFailed); that one is taken, as a finished
+        // practice is (`practice_done`), so a session started meanwhile goes on.
+        let live = include_str!("live.rs");
+        let stop = &live[live.find("pub fn stop_practice(").unwrap()..];
+        let stop = &stop[..stop.find("\n}\n").unwrap()];
+        assert!(stop.starts_with("pub fn stop_practice(app: &AppHandle, stop: crate::stt::shared::PracticeStop, id: &str) {"), "{stop}");
+        assert!(stop.contains("let Some(taken) = state.assist.take_session(id) else { return };") && !stop.contains("take_practice()"), "{stop}");
+        let done = &live[live.find("async fn practice_done(").unwrap()..];
+        assert!(done[..done.find("\n}\n").unwrap()].contains("let Some(taken) = state.assist.take_session(id) else { return };"));
+        // Out of Practice time: the card says so at once (the microphone is off), and only then are its last turns and
+        // its end sent; never "Listening…" while the server is told.
+        let said = stop.find("emit(app, &card::ended_message(stop.reason(), None));").expect("the card's line");
+        for after in ["send_last_turns(&app, &taken).await;", "api.assist_end(&taken.id).await"] {
+            assert!(said < stop.find(after).unwrap_or_else(|| panic!("{after}")), "{after} after the card's line");
+        }
+        assert!(stop.find("tauri::async_runtime::spawn(").unwrap() > said, "the line is not on the task that waits for the server");
+        // Parked (the server ended it): nothing more is sent for it.
+        assert!(stop.contains("if stop != crate::stt::shared::PracticeStop::Budget {\n        return;\n    }"), "{stop}");
+        let shared = include_str!("../stt/shared.rs");
+        assert!(shared.contains("crate::assist::live::stop_practice(self, stop, &practice);"));
+        assert!(shared.contains(".map_err(|error| OpenFailed { error, practice: practice.clone() })?;"), "the refusal carries its practice");
     }
 
     #[test]
@@ -3722,10 +3752,10 @@ mod tests {
         // The server's own text ("… Captions keep working.") is never shown: the app's sentence, with its code kept.
         let used_up = || AppError::Server { status: 402, message: "This month's Live Assist time is used up. Captions keep working.".into(), code: Some("budget_exhausted".into()), retry_after_secs: None };
         let off = refusal_without_recording(used_up(), false);
-        assert_eq!(off.to_string(), "This month's Live Assist time is used up.");
+        assert_eq!(off.to_string(), crate::words::old_name_now("This month's Live Assist time is used up."));
         assert_eq!(off.code(), Some("budget_exhausted"), "the Live Assist buttons still know it is the month's time");
         let on_a_call = refusal_without_recording(used_up(), true);
-        assert_eq!(on_a_call.to_string(), "This month's Live Assist time is used up. Captions go on.", "without ca_names, the old name");
+        assert_eq!(on_a_call.to_string(), crate::words::old_name_now("This month's Live Assist time is used up. Captions go on."), "without ca_names, the old name");
         assert!(matches!(on_a_call, AppError::Server { status: 402, .. }), "Help on every call still knows the month is used");
         assert_eq!(crate::error::assist_code_text("budget_exhausted", true).as_deref(), Some(USED_UP_CAPTIONS_GO_ON), "the same sentence as every budget_exhausted");
         assert_eq!(refusal_without_recording(AppError::msg("other"), false).to_string(), "other");

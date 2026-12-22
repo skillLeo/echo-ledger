@@ -297,7 +297,7 @@ export function SharedV2({ tab, onTab, notify, projects, focusId = null, onFocus
       </header>
 
       {error && (
-        <Banner tone="danger" icon={Icons.ErrorIcon} action={<Button size="sm" onClick={load}>{t("Retry")}</Button>}>
+        <Banner tone="danger" icon={Icons.ErrorIcon} action={<Button size="sm" onClick={load}>{t("Try again")}</Button>}>
           {t("Couldn't load everything. :error", { error })}
         </Banner>
       )}

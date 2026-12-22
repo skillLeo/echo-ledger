@@ -8,7 +8,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "bulk-read");
@@ -25,7 +25,7 @@ try {
     for (const platform of ["macos", "windows"]) {
       for (const theme of ["light", "dark"]) {
         const where = `${platform === "windows" ? "&platform=windows" : "&platform=macos&lights=1"}&theme=${theme}`;
-        const flags = lang === "ur" ? `${FLAGS},v21_urdu` : FLAGS;
+        const flags = lang === "ur" ? `${FLAGS},${LAUNCH_FLAGS},v21_urdu` : `${FLAGS},${LAUNCH_FLAGS}`;
         const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
         page.setDefaultTimeout(120_000);
         await page.goto(`${base}scripts/screens/index.html?screen=library&uiflags=${flags}${where}${lang === "ur" ? "&applang=ur" : ""}`);

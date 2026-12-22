@@ -23,7 +23,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS as V2_FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS as V2_FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.env.SETTINGS_OUT ?? join(desktop, "..", "docs", "design", "screens", "desktop", "settings-panel-room");
@@ -45,7 +45,7 @@ const base = server.resolvedUrls.local[0];
 const browser = await chromium.launch();
 await mkdir(out, { recursive: true });
 
-const open = async (width, lang, flags = `${V2_FLAGS},v21_panel_flyout`, extra = "") => {
+const open = async (width, lang, flags = `${V2_FLAGS},${LAUNCH_FLAGS},v21_panel_flyout`, extra = "") => {
   const page = await browser.newPage({ viewport: { width, height: HEIGHT }, colorScheme: "dark", reducedMotion: "reduce" });
   // A busy machine serves the fixture slowly; the waits are for it to load, not a measure of anything.
   page.setDefaultTimeout(120_000);
@@ -122,7 +122,7 @@ const measure = (page, beside, lang) => page.evaluate(([beside, lang]) => {
 
 /** The full-width list (no panel): Storage's name at the row's start, its value at the end; what is wrong. */
 const fullList = async (width, lang) => {
-  const page = await open(width, lang, V2_FLAGS.split(",").filter((f) => f !== "ui_v2.library").join(","));
+  const page = await open(width, lang, `${V2_FLAGS},${LAUNCH_FLAGS}`.split(",").filter((f) => f !== "ui_v2.library").join(","));
   const row = page.locator(".el-shell__main .el-row").filter({ has: page.locator(".el-row__title", { hasText: STORAGE[lang] }) }).first();
   await row.scrollIntoViewIfNeeded();
   await page.waitForTimeout(400);
@@ -195,7 +195,7 @@ const sweep = async (lang, pinned) => {
 
 /** Change plan's rows: each line (a name, the line under it) at the row's start edge; what is wrong. */
 const changePlan = async (width, lang) => {
-  const page = await open(width, lang, `${V2_FLAGS},v21_panel_flyout`, "&plan=ultra&plandown=1");
+  const page = await open(width, lang, `${V2_FLAGS},${LAUNCH_FLAGS},v21_panel_flyout`, "&plan=ultra&plandown=1");
   await page.waitForTimeout(1000);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("echoledger:open-settings-section", { detail: "plan" })));
   await page.locator("#plans-below [data-testid=plan-pro] button").first().click();

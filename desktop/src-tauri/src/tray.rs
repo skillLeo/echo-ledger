@@ -1203,7 +1203,7 @@ pub(crate) mod tests {
         let ids: Vec<&str> = items.iter().filter_map(|e| match e { Entry::Item { id, .. } => Some(*id), _ => None }).collect();
         assert_eq!(ids, ["action:live.hide15", "action:live.hide60", "action:live.hideUntilQuit", "action:live.hideUntilOff", "action:live.stopHiding"]);
         let held = labels(&MenuShape { held_back: Some(crate::privacy::held_back_line(crate::privacy::ASSIST)), ..MenuShape::default() });
-        assert!(held.contains(&"The Live Assist card couldn't be hidden from screen shares, so it stays off.".to_string()), "the tray tells the person");
+        assert!(held.contains(&crate::words::old_name_now("The Live Assist card couldn't be hidden from screen shares, so it stays off.")), "the tray tells the person");
         let none = labels(&MenuShape::default());
         assert!(!none.iter().any(|l| l.contains("screen share")), "nothing before the first status");
         // "Until tomorrow" and "Custom…" are Settings' only.

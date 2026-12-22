@@ -8,12 +8,13 @@ import { PrepScreen, TEMPLATES, newDraft, withType } from "../assist/PrepScreen"
 import { CONSENT_LINE } from "../assist/AssistCard";
 import { LiveV2 } from "./LiveV2";
 import { CoachV2 } from "./CoachV2";
+import { oldNameNow } from "../../test/caFlags";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
 const PREP: Prep = {
-  ...newDraft("existing_client"), id: "pr1", title: "March order with Qureshi Textiles", counterpart: "Bilal Qureshi", company: "Qureshi Textiles",
+  ...newDraft("existing_client"), id: "pr1", title: "March order with Qureshi Textiles", counterpart: "Bilal Usmani", company: "Qureshi Textiles",
   project_id: "c1", status: "scheduled", scheduled_at: "2026-11-18T05:00:00Z", documents: [],
 };
 
@@ -76,10 +77,10 @@ describe("the prep screen", () => {
     respond("assist_start", { session_id: "as-1", auto_saved: true, mode: "balanced", allowed_modes: ["balanced", "fast"], seconds_left: 31200 });
     const onStarted = vi.fn();
     render(<PrepScreen projects={[]} onBack={vi.fn()} onStarted={onStarted} />);
-    fireEvent.change(screen.getByRole("textbox", { name: "Title" }), { target: { value: "Interview at Mehran Foods" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Title" }), { target: { value: "Interview at Kestrel Foods" } });
     fireEvent.click(screen.getByRole("button", { name: "Start now" }));
     await act(flushAsync);
-    expect(callsOf("assist_prep_save")[0]).toMatchObject({ prep: { title: "Interview at Mehran Foods", meeting_type: "interview" } });
+    expect(callsOf("assist_prep_save")[0]).toMatchObject({ prep: { title: "Interview at Kestrel Foods", meeting_type: "interview" } });
     expect(callsOf("assist_start")).toEqual([{ prepId: "pr9", mode: "balanced", practice: false, clientRef: null }]);
     expect(onStarted).toHaveBeenCalled();
   });
@@ -229,19 +230,44 @@ describe("the Live tab", () => {
     const tools = screen.getByRole("list", { name: "Live tools" });
     fireEvent.click(within(tools).getByRole("button", { name: "Prepare a call" }));
     expect(screen.getByRole("heading", { level: 1, name: "New Live Assist session" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Live" }));
+    fireEvent.click(screen.getByRole("button", { name: oldNameNow("Live") }));
     await act(flushAsync);
     fireEvent.click(within(screen.getByRole("list", { name: "Live tools" })).getByRole("button", { name: "Start translating" }));
     await act(flushAsync);
     expect(screen.getByRole("region", { name: "Live Translate" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Live" }));
+    fireEvent.click(screen.getByRole("button", { name: oldNameNow("Live") }));
     fireEvent.click(screen.getByRole("button", { name: "How to dictate" }));
     fireEvent.click(screen.getByRole("button", { name: "Dictation settings" }));
     expect(p.onSettings).toHaveBeenCalledWith("voice");
-    fireEvent.click(screen.getByRole("button", { name: "Live" }));
+    fireEvent.click(screen.getByRole("button", { name: oldNameNow("Live") }));
     fireEvent.click(screen.getByRole("button", { name: "Captions settings" }));
     fireEvent.click(screen.getByRole("button", { name: "Captions settings" }));
     expect(p.onSettings).toHaveBeenCalledWith("captions");
+  });
+
+  it("each tool's card shows its icon bare, as the Assistant page's choices do: the accent's colour, at their size, no tinted circle", async () => {
+    respond("translate_apps", []);
+    respond("translate_status", null);
+    render(<LiveV2 status={makeStatus()} projects={[]} {...props()} />);
+    await act(flushAsync);
+    const icons = [...document.querySelectorAll(".el-live-card__icon")];
+    expect(icons.length).toBeGreaterThanOrEqual(3);
+    // The Assistant's choices draw theirs large (Hub.tsx: <Icon … size="lg" />).
+    for (const icon of icons) expect(icon.querySelector(".el-icon")).toHaveClass("el-icon--lg");
+    const { readFileSync } = await import("node:fs");
+    const { dirname, join } = await import("node:path");
+    const { fileURLToPath } = await import("node:url");
+    const here = dirname(fileURLToPath(import.meta.url));
+    const rule = (css: string, selector: string) => {
+      const at = css.indexOf(`\n${selector} {`);
+      expect(at, selector).toBeGreaterThan(-1);
+      return css.slice(at, css.indexOf("}", at));
+    };
+    const tools = rule(readFileSync(join(here, "..", "styles", "v2.css"), "utf8"), ".el-live-card__icon");
+    const choice = rule(readFileSync(join(here, "..", "assistant", "assistant.css"), "utf8"), ".el-hub-choice__icon");
+    expect(tools).not.toMatch(/background|border-radius|inline-size|block-size/);
+    expect(tools).toMatch(/color: var\(--el-role-accent-text\)/);
+    expect(choice).toMatch(/color: var\(--el-role-accent-text\)/);
   });
 
   it("Coach: the upcoming sessions, each opening its prep", async () => {
@@ -377,10 +403,10 @@ describe("the app with ui_v2.live", () => {
     render(<MainApp />);
     await act(flushAsync);
     await act(flushAsync);
-    fireEvent.click(within(await screen.findByRole("navigation", { name: "Main" })).getByRole("button", { name: "Live" }));
+    fireEvent.click(within(await screen.findByRole("navigation", { name: "Main" })).getByRole("button", { name: oldNameNow("Live") }));
     await act(flushAsync);
-    expect(await screen.findByRole("heading", { level: 1, name: "Live" })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Live Assist" })).toBeNull();
+    expect(await screen.findByRole("heading", { level: 1, name: oldNameNow("Live") })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: oldNameNow("Live Assist") })).toBeNull();
   });
 
   it("UX-10: in the app, a viewer's Live says recording is off for viewers, with no Change", async () => {
@@ -393,7 +419,7 @@ describe("the app with ui_v2.live", () => {
     render(<MainApp />);
     await act(flushAsync);
     await act(flushAsync);
-    fireEvent.click(within(await screen.findByRole("navigation", { name: "Main" })).getByRole("button", { name: "Live" }));
+    fireEvent.click(within(await screen.findByRole("navigation", { name: "Main" })).getByRole("button", { name: oldNameNow("Live") }));
     await act(flushAsync);
     const line = await screen.findByTestId("live-auto-record");
     expect(line).toHaveTextContent(/^Recording is off for viewers$/);
@@ -416,7 +442,7 @@ describe("the app with ui_v2.live", () => {
     await act(flushAsync);
     await act(flushAsync);
     const rail = within(await screen.findByRole("navigation", { name: "Main" }));
-    fireEvent.click(rail.getByRole("button", { name: "Live" }));
+    fireEvent.click(rail.getByRole("button", { name: oldNameNow("Live") }));
     await act(flushAsync);
     expect(await screen.findByTestId("live-auto-record")).toHaveTextContent("Auto-record calls & meetings: On · Change");
     // Record's menu (its arrow now; the one button after REC-01).

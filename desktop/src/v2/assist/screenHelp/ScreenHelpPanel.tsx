@@ -7,7 +7,7 @@
 // of this call's answers with Copy all. Errors read from hintCodes.ts. Off, nothing of it is on the card. Drawn from
 // props only (useScreenHelp feeds it), so the screenshots and the tests draw it as the card does.
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type MutableRefObject } from "react";
-import { lineDir, t, tc } from "../../../i18n";
+import { fieldDir, lineDir, t, tc } from "../../../i18n";
 import { formatTime } from "../../../lib/format";
 import { LucideFolderInputIcon } from "../../../components/Icons";
 import { Button, Icon, Icons, Segmented } from "../../components";
@@ -373,7 +373,7 @@ function Folder({ state, locked, planSaid = false, hits, changes, shown, actions
         <>
           <div className="el-input el-search" role="search">
             <label htmlFor={id} className="el-visually-hidden">{t("Search files")}</label>
-            <input id={id} dir="auto" value={query} placeholder={t("File name or code")}
+            <input id={id} dir={fieldDir(query, t("File name or code"))} value={query} placeholder={t("File name or code")}
               onChange={(e) => { setQuery(e.target.value); actions.onSearch(e.target.value); }} />
           </div>
           {hits && (
@@ -421,6 +421,7 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
   // The card's Earlier answers are open: only the row (and what asks for an answer) stays, so the list has the room.
   const { open: folded, close: unfold } = useContext(EarlierOpen);
   const short = useShortCard();
+  const askHint = state.window ? t("Ask about this window (optional)") : t("Ask for code, SQL or logic");
   const latest = answers.list[answers.list.length - 1] ?? null;
   const ownAsked = useRef<Asked>(null);
   // What the running request is: a new look (the line to say shows at once, in the last answer's place) or a chip asked
@@ -649,7 +650,7 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
         {!folded && !hidden && (
           <form className="el-input el-sh__ask" onSubmit={look}>
             <label htmlFor={questionId} className="el-visually-hidden">{state.window ? t("Ask about this window") : t("Ask for code, SQL or logic")}</label>
-            <input id={questionId} ref={askField} dir="auto" value={question} onChange={(e) => setQuestion(e.target.value)}
+            <input id={questionId} ref={askField} dir={fieldDir(question, askHint)} value={question} onChange={(e) => setQuestion(e.target.value)}
               onPointerDown={() => takeKeyboard(true)} onFocus={() => takeKeyboard(true)} onBlur={() => takeKeyboard(false)}
               onKeyDown={(e) => {
                 // Esc leaves the field and gives the keyboard back; it is the field's, never the card's ×.
@@ -659,7 +660,7 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
                 e.currentTarget.blur();
                 takeKeyboard(false);
               }}
-              placeholder={state.window ? t("Ask about this window (optional)") : t("Ask for code, SQL or logic")} />
+              placeholder={askHint} />
           </form>
         )}
       </div>

@@ -16,6 +16,7 @@ import { EDGES } from "../../components/ResizeHandles";
 import { OFF_STATE, consentLine } from "./screenHelp/screenHelp";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
 import { sampleEntitlements } from "../../test/fixtures";
+import { keepsFlagsAsSet, oldNameNow } from "../../test/caFlags";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -82,9 +83,9 @@ describe("the card's rules (1.9.0-f)", () => {
   });
 
   it("mode_changed says why, in words; requested says nothing; captions only says captions go on", () => {
-    expect(modeNote("fast", "budget")).toBe("Switched to Fast to stay within your assist hours.");
+    expect(modeNote("fast", "budget")).toBe(oldNameNow("Switched to Fast to stay within your assist hours."));
     expect(modeNote("balanced", "requested")).toBeNull();
-    expect(modeNote("captions_only", "budget")).toBe("This month's assist hours are used. Assist is paused; captions go on.");
+    expect(modeNote("captions_only", "budget")).toBe(oldNameNow("This month's assist hours are used. Assist is paused; captions go on."));
     const s = play([READY, { type: "mode_changed", from: "balanced", to: "fast", reason: "budget", requested: "balanced" }]);
     expect(s.mode).toBe("fast");
     expect(s.requestedMode).toBe("balanced");
@@ -285,12 +286,14 @@ describe("the card", () => {
     const s = play([READY, { type: "mode_changed", from: "fast", to: "captions_only", reason: "budget" }, { type: "turn", turn_id: "t1", channel: "other", text: "Hello?", final: true }]);
     render(<AssistCard state={s} hint="full" muted={false} actions={actions()} />);
     expect(screen.queryByRole("button", { name: "Help me now" })).toBeNull();
-    expect(screen.getByText("This month's assist hours are used. Assist is paused; captions go on.")).toBeInTheDocument();
+    expect(screen.getByText(oldNameNow("This month's assist hours are used. Assist is paused; captions go on."))).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Captions" })).toHaveTextContent("Hello?");
   });
 });
 
 describe("the assist window", () => {
+  // Says the card before v2 (ca_card_v2 off): it stays as set in the flag runs (src/test/caFlags.ts).
+  keepsFlagsAsSet(["ca_card_v2"]);
   beforeEach(() => {
     resetTauriMock();
     respond("assist_state", null);
@@ -370,7 +373,7 @@ describe("the assist window", () => {
     const card = screen.getByTestId("assist-card");
     expect(performance.now() - turnedOn, "on screen within a second").toBeLessThan(1000);
     expect(within(card).getByText("Listening…")).toBeInTheDocument();
-    expect(within(card).getByText("Connecting to Live Assist…")).toBeInTheDocument();
+    expect(within(card).getByText(oldNameNow("Connecting to Live Assist…"))).toBeInTheDocument();
     expect(within(card).queryByRole("list", { name: "Captions" }), "no transcript yet").toBeNull();
     fireEvent.click(within(card).getByRole("button", { name: "Help me now" }));
     await act(flushAsync);
@@ -384,7 +387,7 @@ describe("the assist window", () => {
     // The relay is ready: it listens; once the call says something, the captions say what it heard.
     await act(() => emitEvent("assist:message", READY));
     expect(within(card).getByText("Listening…")).toBeInTheDocument();
-    expect(within(card).queryByText("Connecting to Live Assist…")).toBeNull();
+    expect(within(card).queryByText(oldNameNow("Connecting to Live Assist…"))).toBeNull();
     expect(within(card).queryByText("Will ask once connected")).toBeNull();
     fireEvent.click(within(card).getByRole("button", { name: "Help me now" }));
     await act(flushAsync);
@@ -479,12 +482,12 @@ describe("the assist window", () => {
     fireEvent.pointerDown(more, { button: 0 });
     fireEvent.click(more);
     expect(more).toHaveAttribute("aria-expanded", "true");
-    const menu = screen.getByRole("menu", { name: "Live Assist" });
+    const menu = screen.getByRole("menu", { name: oldNameNow("Live Assist") });
     expect(menu.closest("[data-hit]"), "inside what takes clicks").not.toBeNull();
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Reset position" }));
     await act(flushAsync);
     expect(callsOf("overlay_reset_place")).toHaveLength(1);
-    expect(screen.queryByRole("menu", { name: "Live Assist" }), "the menu closes").toBeNull();
+    expect(screen.queryByRole("menu", { name: oldNameNow("Live Assist") }), "the menu closes").toBeNull();
     expect(callsOf("overlay_drag"), "a press on More is not a drag").toHaveLength(0);
   });
 
@@ -525,7 +528,7 @@ describe("contract 1.9.0-n on the card", () => {
     const s = play([READY, { type: "mode_changed", from: "balanced", to: "fast", reason: "budget" }]);
     expect(s.mode).toBe("fast");
     expect(s.modeChange).toEqual({ mode: "fast", reason: "budget" });
-    expect(modeNote(s.modeChange!.mode, s.modeChange!.reason)).toBe("Switched to Fast to stay within your assist hours.");
+    expect(modeNote(s.modeChange!.mode, s.modeChange!.reason)).toBe(oldNameNow("Switched to Fast to stay within your assist hours."));
   });
 
   it("a skip naming a suggestion ends it, without words", () => {
@@ -556,16 +559,16 @@ describe("contract 1.9.0-n on the card", () => {
       expect(words).not.toContain(code);
       expect(words).not.toBe("relay text");
     }
-    expect(errorWords("provider_not_configured", false, "Groq key missing")).toBe("Live Assist isn't set up on this server yet.");
-    expect(errorWords("something_new", true, "raw relay text")).toBe("Something went wrong with Live Assist.");
+    expect(errorWords("provider_not_configured", false, "Groq key missing")).toBe(oldNameNow("Live Assist isn't set up on this server yet."));
+    expect(errorWords("something_new", true, "raw relay text")).toBe(oldNameNow("Something went wrong with Live Assist."));
     expect(play([READY, err("bad_message", false)]).error).toBeNull();
   });
 
   it("a stream that can't reach Live Assist says why on the card, in the app's words", () => {
-    expect(errorWords("captions_budget", false, "Monthly limit reached")).toBe("This month's live captions time is used up, so Live Assist can't hear the call.");
-    expect(errorWords("captions_off", false, "server words")).toBe("Live captions are off on this server, so Live Assist can't hear the call.");
-    expect(errorWords("captions_unavailable", false, "provider words")).toBe("Live Assist can't hear the call right now. Your recording is safe.");
-    expect(errorText(play([READY, err("captions_off", false)]).error!)).toBe("Live captions are off on this server, so Live Assist can't hear the call.");
+    expect(errorWords("captions_budget", false, "Monthly limit reached")).toBe(oldNameNow("This month's live captions time is used up, so Live Assist can't hear the call."));
+    expect(errorWords("captions_off", false, "server words")).toBe(oldNameNow("Live captions are off on this server, so Live Assist can't hear the call."));
+    expect(errorWords("captions_unavailable", false, "provider words")).toBe(oldNameNow("Live Assist can't hear the call right now. Your recording is safe."));
+    expect(errorText(play([READY, err("captions_off", false)]).error!)).toBe(oldNameNow("Live captions are off on this server, so Live Assist can't hear the call."));
   });
 
   it("the stream live again takes the can't-hear line off the card, and nothing else", () => {
@@ -590,7 +593,7 @@ describe("contract 1.9.0-n on the card", () => {
     // Only after its minute of tries: the calm line, no longer that it starts.
     const gaveUp = play([READY, starting, err("captions_unavailable", false)]);
     expect(gaveUp.starting).toBe(false);
-    expect(errorText(gaveUp.error!)).toBe("Live Assist can't hear the call right now. Your recording is safe.");
+    expect(errorText(gaveUp.error!)).toBe(oldNameNow("Live Assist can't hear the call right now. Your recording is safe."));
     const actions = { onSend: vi.fn(), onMode: vi.fn(), onHint: vi.fn(), onThinking: vi.fn(), onMute: vi.fn(), onHide: vi.fn(), onCopyConsent: vi.fn(), onStartOffer: vi.fn(), onDismissOffer: vi.fn(), onEndAndStart: vi.fn(), onKeepRunning: vi.fn() };
     const { rerender } = render(<AssistCard state={busy} hint="outline" muted={false} actions={actions} />);
     const card = screen.getByTestId("assist-card");
@@ -688,18 +691,18 @@ describe("contract 1.9.0-n on the card", () => {
   });
 
   it("the core's offer asks for the prepared meeting, with the caller when known", () => {
-    const offer: AssistMessage = { type: "offer", prep_id: "pr1", title: "Interview at Mehran Foods", client_ref: "rec-7", caller: "Ayesha Siddiqui" };
+    const offer: AssistMessage = { type: "offer", prep_id: "pr1", title: "Interview at Kestrel Foods", client_ref: "rec-7", caller: "Ayesha Siddiqui" };
     const s = play([offer]);
-    expect(s.offer).toEqual({ prepId: "pr1", title: "Interview at Mehran Foods", clientRef: "rec-7", caller: "Ayesha Siddiqui" });
-    expect(offerQuestion(s.offer!)).toBe("Start Live Assist for Interview at Mehran Foods with Ayesha Siddiqui?");
-    expect(offerQuestion({ title: "March order", caller: null })).toBe("Start Live Assist for March order?");
+    expect(s.offer).toEqual({ prepId: "pr1", title: "Interview at Kestrel Foods", clientRef: "rec-7", caller: "Ayesha Siddiqui" });
+    expect(offerQuestion(s.offer!)).toBe(oldNameNow("Start Live Assist for Interview at Kestrel Foods with Ayesha Siddiqui?"));
+    expect(offerQuestion({ title: "March order", caller: null })).toBe(oldNameNow("Start Live Assist for March order?"));
   });
 
   it("session_active is recognised from an error message or a rejection", () => {
     // Without the core's own words the state keeps none; the app's are found when the card is drawn.
     const plain = play([READY, err("session_active", false)]).sessionActive!;
     expect(plain).toEqual({ session_id: null, practice: false, text: null, action: null });
-    expect(sessionActiveWords(plain)).toEqual({ text: "Another Live Assist session is running.", action: "End it and start this one" });
+    expect(sessionActiveWords(plain)).toEqual({ text: oldNameNow("Another Live Assist session is running."), action: "End it and start this one" });
     const fromCore = play([{ type: "session_active", session_id: "as-0", practice: true, text: "Your practice session is still running.", action: "End practice and start" }]);
     expect(fromCore.sessionActive).toEqual({ session_id: "as-0", practice: true, text: "Your practice session is still running.", action: "End practice and start" });
     expect(sessionActiveWords(fromCore.sessionActive!)).toEqual({ text: "Your practice session is still running.", action: "End practice and start" });
@@ -729,14 +732,14 @@ describe("the offer and session_active in the assist window", () => {
     respond("set_hit_regions", null);
     respond("ui_flags", { ui_flags: { live_assist: true, "ui_v2.live": true } });
   });
-  const offer: AssistMessage = { type: "offer", prep_id: "pr1", title: "Interview at Mehran Foods", client_ref: "rec-7", caller: "Ayesha Siddiqui" };
+  const offer: AssistMessage = { type: "offer", prep_id: "pr1", title: "Interview at Kestrel Foods", client_ref: "rec-7", caller: "Ayesha Siddiqui" };
 
   it("Start passes the prep and the call's client_ref to assist_start; Not now closes it", async () => {
     respond("assist_start", { session_id: "as-1", auto_saved: true, mode: "balanced", allowed_modes: ["balanced"], seconds_left: 3600, practice: false });
     render(<AssistApp />);
     await act(flushAsync);
     await act(() => emitEvent("assist:message", offer));
-    expect(await screen.findByText("Start Live Assist for Interview at Mehran Foods with Ayesha Siddiqui?")).toBeInTheDocument();
+    expect(await screen.findByText(oldNameNow("Start Live Assist for Interview at Kestrel Foods with Ayesha Siddiqui?"))).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
     await act(flushAsync);
     expect(callsOf("assist_start")).toEqual([{ prepId: "pr1", mode: null, practice: false, clientRef: "rec-7" }]);
@@ -801,7 +804,7 @@ describe("session_active for a start made elsewhere (the pill, the Live page)", 
     render(<AssistApp />);
     await act(flushAsync);
     await act(() => emitEvent("assist:message", { type: "stream_starting" }));
-    fireEvent.click(screen.getByRole("button", { name: "Stop Live Assist" }));
+    fireEvent.click(screen.getByRole("button", { name: oldNameNow("Stop Live Assist") }));
     await act(flushAsync);
     expect(callsOf("assist_end")).toHaveLength(1);
     // The core says it is over (StartingCard::hide): nothing is left on the card.
@@ -919,7 +922,7 @@ describe("Keep running", () => {
       throw { code: "session_active", session_id: "as-0", practice: false, text: "Another Live Assist session is running.", action: "End it and start this one" };
     });
   });
-  const offer: AssistMessage = { type: "offer", prep_id: "pr1", title: "Interview at Mehran Foods", client_ref: "rec-7", caller: null };
+  const offer: AssistMessage = { type: "offer", prep_id: "pr1", title: "Interview at Kestrel Foods", client_ref: "rec-7", caller: null };
   const ask = async () => {
     render(<AssistApp />);
     await act(flushAsync);
@@ -1207,6 +1210,22 @@ describe("screen help on the card's window (V23-18)", () => {
     await act(flushAsync);
     expect(screen.queryByText("Working on a better answer…")).toBeNull();
     expect(screen.getByText("Let me take a quick look at this.")).toBeInTheDocument();
+  });
+
+  it("a state the card can't read (none, or parts missing) never blanks the card: screen help reads as off, then as sent", async () => {
+    // Every Call Assistant flag on in the screens' fixture once drew no card at all: its core answered nothing here.
+    respond("screen_help_state", null);
+    render(<AssistApp />);
+    await act(flushAsync);
+    await act(() => emitEvent("assist:message", READY));
+    await act(flushAsync);
+    expect(screen.getByTestId("assist-card")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Look at screen" })).toBeNull();
+    // An event with only some of its parts: the rest as off, never undefined.
+    await act(() => emitEvent("screen_help:state", { session_id: "as-1", on: true, supported: true, window: { kind: "meeting", title: "Zoom Meeting", app: "Zoom" } }));
+    await act(flushAsync);
+    expect(screen.getByTestId("assist-card")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Look at screen" })).toBeInTheDocument();
   });
 
   it("a call with no screen help answers ends as before: the card goes", async () => {

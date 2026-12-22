@@ -42,13 +42,13 @@ const latinLines = (kept: readonly string[], root?: HTMLElement) => allWords(roo
 const CALL: RecordingInfo = { clientRef: "r1", mode: "call", sourceApp: "zoom", clientId: null, startedAt: "", backend: "mock" };
 const NOTE: RecordingInfo = { ...CALL, clientRef: "r2", mode: "mic_note", sourceApp: "voice_note" };
 const ITEMS = [
-  makeItem("bilal", { title: "Bilal Qureshi", source_app: "whatsapp", started_at: "2026-11-17T06:42:00Z",
+  makeItem("bilal", { title: "Bilal Usmani", source_app: "whatsapp", started_at: "2026-11-17T06:42:00Z",
     transcript: { final_status: "completed", final_transcript_id: "t1", live_available: false, preview: "Payment terms for the March shipment" } }),
   makeItem("ayesha", { title: "Ayesha Siddiqui", source_app: "zoom", started_at: "2026-11-17T04:18:00Z", status: "uploaded",
     transcript: { final_status: null, final_transcript_id: null, live_available: false, preview: null } }),
 ];
 /** The data on the Record page: the recordings' names and lines, the apps' names and the formats it takes. */
-const HOME_KEPT = ["Bilal Qureshi", "Ayesha Siddiqui", "Payment terms for the March shipment", "WhatsApp", "Zoom", "EchoLedger",
+const HOME_KEPT = ["Bilal Usmani", "Ayesha Siddiqui", "Payment terms for the March shipment", "WhatsApp", "Zoom", "EchoLedger",
   "OPUS", "OGG", "MP3", "M4A", "AAC", "WAV", "MP4", "WEBM"];
 
 const run: Run = async (fn) => {
@@ -69,7 +69,7 @@ async function home(status: Partial<AppStatus> = {}, over: Record<string, unknow
 }
 
 const PREP: Prep = {
-  ...newDraft("existing_client"), id: "pr1", title: "March order", counterpart: "Bilal Qureshi", company: "Qureshi Textiles",
+  ...newDraft("existing_client"), id: "pr1", title: "March order", counterpart: "Bilal Usmani", company: "Qureshi Textiles",
   project_id: "c1", status: "armed", scheduled_at: "2026-11-27T05:00:00Z", documents: [],
 };
 const liveProps = () => ({ onCaptions: vi.fn(), onSettings: vi.fn(), onSetup: vi.fn(), run: <T,>(fn: () => Promise<T>) => fn() });
@@ -126,7 +126,7 @@ describe("the Record page in Urdu", () => {
 
     expect(screen.getByRole("heading", { level: 2, name: "حالیہ ریکارڈنگز" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "لائبریری کھولیں" })).toBeInTheDocument();
-    expect(within(screen.getByRole("list", { name: "حالیہ ریکارڈنگز" })).getByRole("button", { name: "Bilal Qureshi" })).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "حالیہ ریکارڈنگز" })).getByRole("button", { name: "Bilal Usmani" })).toBeInTheDocument();
     const minutes = screen.getByRole("progressbar", { name: "استعمال شدہ منٹ" });
     expect(stripIsolates(minutes.getAttribute("aria-valuetext") ?? "")).toBe("اس مہینے 300 میں سے 212 منٹ استعمال ہوئے");
     expect(screen.getByRole("button", { name: "پلان اور استعمال" })).toBeInTheDocument();
@@ -249,11 +249,11 @@ describe("Live in Urdu", () => {
     const upcoming = screen.getByRole("region", { name: "آنے والے سیشنز" });
     expect(within(within(upcoming).getByRole("list", { name: "آنے والے سیشنز" })).getByRole("button", { name: /^March order/ })).toBeInTheDocument();
     const meta = upcoming.querySelector(".el-row__meta-text") as HTMLElement;
-    expect(stripIsolates(meta.textContent ?? "")).toMatch(/^موجودہ کلائنٹ · Bilal Qureshi · /);
+    expect(stripIsolates(meta.textContent ?? "")).toMatch(/^موجودہ کلائنٹ · Bilal Usmani · /);
     expect(meta).toHaveAttribute("dir", "rtl");
     expect(within(upcoming).getByText("تیار")).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "ہر کال پر خودبخود مدد" })).toHaveAttribute("aria-checked", "false");
-    expect(latinLines(["March order", "Bilal Qureshi"])).toEqual([]);
+    expect(latinLines(["March order", "Bilal Usmani"])).toEqual([]);
   });
 
   it("while recording: Stop and save, and captions turn on or off in place", async () => {
@@ -341,6 +341,6 @@ describe("classic's Record page in an Urdu window", () => {
     expect(within(assist).getByRole("button", { name: "New session" })).toBeInTheDocument();
     expect(within(assist).getByRole("list", { name: "Upcoming sessions" })).toBeInTheDocument();
     expect(within(assist).getByText("Ready")).toBeInTheDocument();
-    expect(stripIsolates(assist.querySelector(".el-row__meta-text")?.textContent ?? "")).toMatch(/^Existing client · Bilal Qureshi · /);
+    expect(stripIsolates(assist.querySelector(".el-row__meta-text")?.textContent ?? "")).toMatch(/^Existing client · Bilal Usmani · /);
   });
 });

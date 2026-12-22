@@ -6,7 +6,7 @@
 // at once, so nothing waits to be saved. Its buttons keep their places while it records: Cancel where Attach was, Send
 // where Send is. The limits come from the server, never from here.
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
-import { lineDir, t } from "../../i18n";
+import { fieldDir, lineDir, t } from "../../i18n";
 import type { LibraryFile, PrepItem, PrepSection } from "../../lib/ipc";
 import { Button, Icon, Icons, Menu, type MenuItem } from "../components";
 import { bubbleLines, clock, lookOf, pastedPictureName, type BoxSpec, type BubbleLook } from "./prep";
@@ -228,11 +228,13 @@ export function Composer({ spec, items, boxes, actions, recording, otherRecordin
           <RecordingBar recording={recording} longest={longest ?? null} busy={busy} onCancel={actions.voiceCancel} onSend={() => void actions.voiceSend()} />
         ) : (
           <>
-            <Button variant="quiet" icon={Icons.AttachIcon} aria-label={t("Attach a file to :box", { box: t(spec.label) })} disabled={busy}
+            {/* The paperclip says Attach and the mic Voice note, as the web's (its box's region names which box); empty, the
+                box reads as the window does (fieldDir), so an Urdu placeholder starts at the right and keeps its parts in order. */}
+            <Button variant="quiet" icon={Icons.AttachIcon} aria-label={t("Attach")} title={t("Attach")} disabled={busy}
               onClick={() => void actions.attach(spec.section)} />
-            <textarea ref={field} className="el-box__field" rows={1} dir="auto" value={text} placeholder={t(spec.placeholder)}
+            <textarea ref={field} className="el-box__field" rows={1} dir={fieldDir(text, t(spec.placeholder))} value={text} placeholder={t(spec.placeholder)}
               aria-label={t(spec.label)} aria-describedby={hintId} onChange={(e) => setText(e.target.value)} onKeyDown={keyDown} onPaste={paste} />
-            <Button variant="quiet" icon={Icons.MicIcon} aria-label={t("Record a voice note for :box", { box: t(spec.label) })} disabled={busy || otherRecording}
+            <Button variant="quiet" icon={Icons.MicIcon} aria-label={t("Voice note")} title={t("Voice note")} disabled={busy || otherRecording}
               onClick={() => void actions.voiceStart(spec.section)} />
             <Button variant="primary" icon={Icons.SendIcon} directional aria-label={t("Send")} disabled={!text.trim()} loading={busy && !!text.trim()} onClick={() => void send()} />
           </>

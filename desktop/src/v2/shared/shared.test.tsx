@@ -412,7 +412,7 @@ describe("the v2 Shared page", () => {
     await show("links");
     expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load everything. The server is unreachable.");
     respond("shares_of", { data: [] });
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await act(flushAsync);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByText("No links yet")).toBeInTheDocument();

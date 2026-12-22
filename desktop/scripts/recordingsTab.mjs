@@ -10,7 +10,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS as V2_FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS as V2_FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.env.RECORDINGS_TAB_OUT ?? join(desktop, "..", "docs", "design", "screens", "desktop", "rec-02-recordings");
@@ -35,7 +35,7 @@ for (const [platform, theme, lang] of [["windows", "light", "en"], ["windows", "
   page.setDefaultTimeout(120_000);
   const urdu = lang === "ur" ? ",v21_urdu&applang=ur&lang=ur" : "";
   const mac = platform === "macos" ? "&computer=macos" : "";
-  await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${V2_FLAGS}${urdu}&platform=${platform}${mac}&inperson=1`);
+  await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}${urdu}&platform=${platform}${mac}&inperson=1`);
   const words = WORDS[lang];
   // The fixture opens a recording: back to the list.
   await page.getByRole("button", { name: words.library, exact: true }).last().click();

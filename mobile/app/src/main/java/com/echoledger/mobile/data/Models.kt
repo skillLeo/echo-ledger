@@ -340,6 +340,10 @@ data class AudioSpec(
     @SerialName("frame_ms") val frameMs: Int
 )
 
+/**
+ * One stream of a speech token. Its address holds the provider's token and its init messages may hold a key (Soniox's
+ * configuration): neither is ever printed ([toString]), as [AssistRelayDto]'s token isn't.
+ */
 @Serializable
 data class Grant(
     val channel: String,
@@ -349,8 +353,11 @@ data class Grant(
     @SerialName("max_session_seconds") val maxSessionSeconds: Long? = null,
     val audio: AudioSpec? = null,
     @SerialName("init_messages") val initMessages: List<JsonElement> = emptyList()
-)
+) {
+    override fun toString(): String = "Grant($channel, $transport, $protocol, ${initMessages.size} init messages)"
+}
 
+/** A speech token (`POST /api/stt/token`): printed without its grants' addresses and keys, or the key terms. */
 @Serializable
 data class SttTokenResponse(
     val provider: String? = null,
@@ -358,7 +365,9 @@ data class SttTokenResponse(
     @SerialName("expires_at") val expiresAt: String? = null,
     val keyterms: List<String> = emptyList(),
     val grants: List<Grant> = emptyList()
-)
+) {
+    override fun toString(): String = "SttTokenResponse($provider, $mode, expires $expiresAt, ${grants.size} grants)"
+}
 
 @Serializable
 data class ArtifactDto(

@@ -14,7 +14,7 @@ import type { NativeMenuBar } from "../../lib/ipc";
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
-const ITEMS = [makeItem("a", { title: "Bilal Qureshi" })];
+const ITEMS = [makeItem("a", { title: "Bilal Usmani" })];
 const settle = async () => {
   for (let i = 0; i < 3; i++) await act(flushAsync);
 };

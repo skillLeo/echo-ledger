@@ -591,7 +591,7 @@ describe("Uploads that need you", () => {
 
   it("retries a failed upload and takes it off the list", async () => {
     await renderLibrary([], [failed("u1", { title: "Board call" })]);
-    fireEvent.click(within(uploadRow("u1")).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(uploadRow("u1")).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(callsOf("upload_retry")).toEqual([{ id: "u1" }]));
     await waitFor(() => expect(screen.queryByRole("heading", { name: "Uploads that need you" })).not.toBeInTheDocument());
   });
@@ -600,7 +600,7 @@ describe("Uploads that need you", () => {
     const { notify } = await renderLibrary([], [failed("u1")]);
     fail("upload_retry", "This upload is no longer in the queue.");
     respond("upload_list", []);
-    fireEvent.click(within(uploadRow("u1")).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(uploadRow("u1")).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(notify).toHaveBeenCalledWith("This upload is no longer in the queue.", true));
     await waitFor(() => expect(screen.queryByTestId("upload-u1")).not.toBeInTheDocument());
     expect(callsOf("upload_list")).toHaveLength(2);
@@ -659,7 +659,7 @@ describe("Waiting for another account (v1.5)", () => {
     expect(screen.queryByRole("heading", { name: "Uploads that need you" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Importing" })).not.toBeInTheDocument();
     expect(screen.queryByText("Checking upload…")).not.toBeInTheDocument();
-    expect(within(uploadRow("h2")).queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    expect(within(uploadRow("h2")).queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 
   it("names one recording in the singular and discards it after asking", async () => {
@@ -718,7 +718,7 @@ describe("Importing", () => {
     expect(within(uploadRow("i1")).getByText("Checking upload…")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Importing" })).not.toBeInTheDocument();
     await emitEvent("uploads:changed", [imported("i1", { state: "failed", lastError: "Storage limit reached — raise it in Settings" })]);
-    expect(within(uploadRow("i1")).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(within(uploadRow("i1")).getByRole("button", { name: "Try again" })).toBeInTheDocument();
     await emitEvent("uploads:changed", []);
     expect(screen.queryByTestId("upload-i1")).not.toBeInTheDocument();
   });

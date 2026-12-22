@@ -858,7 +858,7 @@ describe("LibraryView transcript", () => {
     expect(within(detail()).queryByText("Transcript completed")).not.toBeInTheDocument();
 
     respond("transcript_detail", makeTranscript());
-    fireEvent.click(within(detail()).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(detail()).getByRole("button", { name: "Try again" }));
     expect(await within(detail()).findByText("Hello, this is Sam.")).toBeInTheDocument();
     expect(callsOf("transcript_detail")).toHaveLength(2);
   });
@@ -1490,7 +1490,7 @@ describe("library states (C6)", () => {
     expect(within(list()).getByText(ITEMS[0].title ?? "")).toBeInTheDocument();
 
     respond("library_refresh", ITEMS);
-    fireEvent.click(within(list()).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(list()).getByRole("button", { name: "Try again" }));
     await flushAsync();
     expect(within(list()).queryByText(/Couldn't sync with the server/)).not.toBeInTheDocument();
     expect(callsOf("library_refresh")).toHaveLength(2);

@@ -110,7 +110,7 @@ it('shows "Failed uploads (N) · See why" above the Library while something fail
     failedTranscript($this, $this->admin, TranscriptErrorCode::ProviderTimeout);
 
     expect(FailedUploadsWidget::canView())->toBeTrue()->and(FailedUploadsWidget::count())->toBe(2);
-    expect($this->panelComponent(FailedUploadsWidget::class, ['activeTab' => 'all'])->html())->toContain('Failed uploads (2)')->toContain('See why')->toContain('tab=failed')
+    expect($this->panelComponent(FailedUploadsWidget::class, ['activeTab' => 'all'])->html())->toContain('Failed uploads (2)')->toContain('See why')->toContain('tab=failed')->toContain('el-waiting-chip el-failed-chip')
         ->and($this->panelComponent(FailedUploadsWidget::class, ['activeTab' => 'failed'])->html())->not->toContain('See why');
     expect($this->panelComponent(ListCaptureSessions::class)->html())->toContain('FailedUploadsWidget');
 });

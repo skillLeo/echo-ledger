@@ -11,6 +11,13 @@
   unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC;
 }
 
+/* Code, paths and key chips: after the shared faces, Menlo (every Mac) and Consolas (every Windows) before the generic
+   monospace, which Chromium and Windows 10's WebView2 draw as Courier (tokens/ ends at monospace). */
+:root {
+  --el-font-family-mono: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, monospace;
+  --el-text-mono-font: var(--el-font-family-mono);
+}
+
 .el-root {
   font-family: var(--el-text-body-font);
   font-size: var(--el-text-body-size);
@@ -132,8 +139,11 @@
 .el-button--quiet:hover:not(:disabled) { background: var(--el-role-bg-subtle); }
 .el-button--danger { background: var(--el-role-bg-surface); color: var(--el-role-danger-default); border-color: var(--el-role-danger-default); }
 .el-button--danger:hover:not(:disabled) { background: var(--el-role-danger-soft); }
-.el-button:disabled { cursor: default; color: var(--el-role-text-disabled); background: var(--el-role-bg-subtle); border-color: transparent; }
-.el-button--quiet:disabled { background: transparent; }
+/* Disabled: its border kept and its words a 75% mix of secondary text into disabled text, at least 4:1 on its fill
+   and on the surface in both themes (4.3:1 and 4.8:1 light, 5.4:1 and 5.9:1 dark; Urdu's thin strokes need the 4:1;
+   the disabled colour alone is 1.8:1 in light), still fainter than an enabled button's secondary words. */
+.el-button:disabled { cursor: default; color: color-mix(in srgb, var(--el-role-text-secondary) 75%, var(--el-role-text-disabled)); background: var(--el-role-bg-subtle); border-color: var(--el-role-border-default); }
+.el-button--quiet:disabled { background: transparent; border-color: transparent; }
 .el-button[aria-busy="true"] { cursor: progress; color: var(--el-role-text-secondary); }
 
 /* ---- Fields ------------------------------------------------------------------------------------------------- */
@@ -538,7 +548,12 @@
 [data-platform="macos"][data-titlebar][dir="rtl"] .el-sheet .el-dialog__head {
   padding-inline-end: calc(var(--el-desktop-titlerow-keep-clear) / var(--el-zoom, 1) + var(--el-space-8));
 }
-.el-dialog__body { padding: var(--el-space-8) var(--el-space-24) var(--el-space-16); overflow-y: auto; flex: 1; }
+.el-dialog__body { padding: var(--el-space-8) var(--el-space-24) var(--el-space-16); overflow-y: auto; flex: 1; border-block: var(--el-border-hairline) solid transparent; }
+/* Where the body has more to scroll to, its edge says so: the side bar's soft shade and a hairline drawn over whatever
+   the body holds (a box with its own fill hides a shade), so a line cut there is plainly cut by the edge. */
+.el-dialog__body[data-more-above] { box-shadow: var(--el-edge-above); border-block-start-color: var(--el-role-border-default); }
+.el-dialog__body[data-more-below] { box-shadow: var(--el-edge-below); border-block-end-color: var(--el-role-border-default); }
+.el-dialog__body[data-more-above][data-more-below] { box-shadow: var(--el-edge-above), var(--el-edge-below); }
 .el-dialog__actions {
   display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--el-space-8);
   padding: var(--el-space-16) var(--el-space-24) var(--el-space-24);
@@ -950,7 +965,9 @@ button.el-step__head { cursor: pointer; }
 .el-pill__slot > .el-pill__name { max-inline-size: calc(var(--el-space-64) * 2); }
 /* A failed control's short row under the pill: one line, cut with an ellipsis, Retry beside it, inside the closed window. */
 .el-pill-problem { max-inline-size: 100%; white-space: nowrap; }
-.el-pill-problem .el-pill-warning__text:lang(ur) { font-family: var(--el-component-pill-text-urdu-font); line-height: var(--el-text-body-line); }
+/* Its Try again at the message's size and weight, in Urdu its face (its teal and hairline with the pill's colours). */
+.el-pill-problem > .el-button { font-size: inherit; font-weight: inherit; }
+.el-pill-problem .el-pill-warning__text:lang(ur), .el-pill-problem > .el-button:lang(ur) { font-family: var(--el-component-pill-text-urdu-font); line-height: var(--el-text-body-line); }
 /* Starting: the same chip, its sparkle breathing (still under Reduce motion); a click does nothing meanwhile. */
 .el-pill__assist--busy { cursor: progress; }
 .el-pill__assist--busy > svg { animation: el-pulse var(--el-motion-pulse) ease-in-out infinite; }
@@ -1382,6 +1399,15 @@ button.el-step__head { cursor: pointer; }
 :is(.el-pill-warning, .el-pill-banner) .el-button { color: var(--el-role-hud-text); }
 :is(.el-pill-warning, .el-pill-banner) .el-button:hover:not(:disabled) { background: var(--el-role-hud-hover); }
 :is(.el-pill-warning, .el-pill-banner) .el-button:active:not(:disabled) { background: var(--el-role-hud-pressed); }
+/* A failed control's Try again is the pill's action, not more of its sentence: the pill's teal, its hover fill, and a
+   gap with a hairline before it. In Urdu the message's face, never bold. */
+.el-pill-problem > .el-button { position: relative; margin-inline-start: var(--el-space-8); color: var(--el-role-hud-accent); }
+.el-pill-problem > .el-button::before {
+  content: ""; position: absolute; inset-block: var(--el-space-4); inset-inline-start: calc(var(--el-space-4) * -1 - var(--el-border-hairline));
+  border-inline-start: var(--el-border-hairline) solid var(--el-role-hud-separator);
+}
+.el-pill-problem > .el-button:hover:not(:disabled) { background: var(--el-role-hud-hover); }
+.el-pill-problem > .el-button:lang(ur) { font-weight: var(--el-component-pill-text-urdu-weight); }
 /* Right to left too: the words' side keeps the wider inset, and a key reads left to right. */
 .el-pill-banner, .el-pill-warning:not(.el-pill-warning--stacked) { padding: var(--el-space-2) var(--el-space-4); padding-inline-start: var(--el-space-12); }
 .el-pill-menu__key { direction: ltr; unicode-bidi: isolate; }
@@ -1688,26 +1714,23 @@ div.el-assist__practice-hold > p { margin: 0; }
 .el-live-auto__action { border: 0; padding: 0; background: transparent; color: var(--el-role-accent-default); font: inherit; font-weight: 600; cursor: pointer; }
 .el-live-auto__action:hover { text-decoration: underline; text-underline-offset: var(--el-space-2); }
 /* Live's overview: four equal cards, two by two (one column when the page is too narrow for two), each its icon, name, one line and Start;
-   the Start sits at the card's foot so the four line up whatever their line's length. */
+   the Start sits at the card's foot so the four line up whatever their line's length. The icon is bare, above the
+   name, in the accent, as the Assistant page's choices have theirs (assistant.css .el-hub-choice__icon). */
 .el-live-cards {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--el-space-64) * 4)), 1fr)); gap: var(--el-space-12);
   margin: 0; padding: 0; list-style: none;
 }
 .el-live-card {
-  display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto 1fr auto; column-gap: var(--el-space-12); row-gap: var(--el-space-4);
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr auto; row-gap: var(--el-space-8);
   padding: var(--el-space-16);
   background: var(--el-role-bg-surface);
   border: var(--el-border-hairline) solid var(--el-role-border-default);
   border-radius: var(--el-component-card-radius);
 }
-.el-live-card__icon {
-  grid-row: 1 / span 2; display: inline-flex; align-items: center; justify-content: center;
-  inline-size: var(--el-space-40); block-size: var(--el-space-40); border-radius: var(--el-radius-full);
-  background: var(--el-role-accent-soft); color: var(--el-role-accent-text);
-}
+.el-live-card__icon { display: inline-flex; justify-self: start; color: var(--el-role-accent-text); }
 .el-live-card__title { margin: 0; display: flex; align-items: center; gap: var(--el-space-8); text-align: match-parent; text-align: -webkit-match-parent; }
 .el-live-card__purpose { margin: 0; text-align: match-parent; text-align: -webkit-match-parent; }
-.el-live-card__start { grid-column: 2; justify-self: start; margin-block-start: var(--el-space-8); }
+.el-live-card__start { justify-self: start; margin-block-start: var(--el-space-4); }
 /* A tool's own page (Dictation, Captions): its cards, each a line or a switch with its actions under. */
 .el-live-tool { display: flex; flex-direction: column; gap: var(--el-space-8); padding: var(--el-space-16); margin-block-end: var(--el-space-12); }
 .el-live-tool > p { margin: 0; }
@@ -2635,6 +2658,9 @@ span.el-projects__fold { cursor: default; }
 /* Urdu (D-267): a section's heading in Nastaliq rises above its 24 px head, into the row above it (a selected project's
    box over "پروجیکٹس"), so in Urdu a section after another keeps that much more room above its head. */
 :lang(ur) .el-nav-section + .el-nav-section { margin-block-start: var(--el-space-8); }
+/* Urdu's smallest size is the rows' own: the label keeps the caption's weight, so it reads as the small grey label, never
+   a bold heading over its rows. */
+:lang(ur) .el-nav-section__title { font-weight: var(--el-text-caption-weight); }
 .el-nav-list { display: flex; flex-direction: column; gap: var(--el-border-hairline); }
 .el-nav-list--sub .el-nav-item--row { padding-inline-start: calc(var(--el-space-8) + var(--el-space-24)); }
 .el-nav-item--row { inline-size: 100%; min-block-size: var(--el-space-32); gap: var(--el-space-8); font-size: var(--el-text-body-size); }
@@ -2677,8 +2703,8 @@ body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-
 .el-shell__tools { display: flex; align-items: center; gap: var(--el-space-2); padding-inline: var(--el-space-4); }
 .el-shell__actions, .el-shell__who { display: flex; flex-direction: column; gap: var(--el-space-2); min-inline-size: 0; }
 /* The middle's edges shade where there is more to scroll to (Projects below the fold says so): a soft inner shadow,
-   as a scroll edge does (no gradients in v2). */
-.el-sidebar__middle {
+   as a scroll edge does (no gradients in v2). A dialog's body has the same edges (useScrollEdges). */
+.el-sidebar__middle, .el-dialog__body {
   --el-edge-shade: color-mix(in srgb, var(--el-role-text-secondary) 40%, transparent);
   --el-edge-below: inset 0 calc(-1 * var(--el-space-16)) var(--el-space-16) calc(-1 * var(--el-space-12)) var(--el-edge-shade);
   --el-edge-above: inset 0 var(--el-space-16) var(--el-space-16) calc(-1 * var(--el-space-12)) var(--el-edge-shade);

@@ -199,6 +199,9 @@ describe('Call Assistant\'s counts in the comparison (V23-15, the ca_tiers flag,
 
     it('shows each plan\'s Get ready, Go deeper, looks, Best model and project folder once it is on for everyone', function () use ($labels) {
         app(InterfaceFlags::class)->set(InterfaceFlags::CA_TIERS, true, 0, [], []);
+        // With Screen help and the project folder on for everyone too (without them, the next test).
+        app(InterfaceFlags::class)->set(InterfaceFlags::CA_SCREEN_HELP, true, 0, [], []);
+        app(InterfaceFlags::class)->set('ca_project_folder', true, 0, [], []);
         $html = (string) $this->get('/pricing')->assertOk()->getContent();
 
         // Free, Pro and Business (shared by a team: each person their own), right after Interview practice.
@@ -222,6 +225,33 @@ describe('Call Assistant\'s counts in the comparison (V23-15, the ca_tiers flag,
         expect(comparisonRow($html, 'Go deeper (fuller answers from a stronger model)'))->toBe([false, false, '100 per person'])
             ->and(comparisonRow($html, 'Get ready (prepare from your files and voice notes)'))->toBe(['3', '12', '100 per person'])
             ->and(comparisonRow($html, 'Project folder'))->toBe([false, true, true]);
+    });
+
+    it('leaves out Screen help and the project folder until their own flags are on for everyone', function () {
+        $flags = app(InterfaceFlags::class);
+        $flags->set(InterfaceFlags::CA_TIERS, true, 0, [], []);
+        $flags->set(InterfaceFlags::CA_SCREEN_HELP, false, 0, [], [], 'off');
+        $flags->set('ca_project_folder', false, 0, [], [], 'off');
+        $html = (string) $this->get('/pricing')->assertOk()->getContent();
+        expect(comparisonRow($html, 'Screen help (looks a month)'))->toBeNull()->and(comparisonRow($html, 'Project folder'))->toBeNull()
+            ->and(comparisonRow($html, 'Best model'))->toBe([false, false, true])
+            ->and(substr_count($html, '<th scope="row">'))->toBe(26);
+
+        // On for one person (and their workspace) only: the public page is everyone's, so they stay out.
+        $user = Fx::user();
+        $flags->set(InterfaceFlags::CA_SCREEN_HELP, false, 0, [(int) $user->current_workspace_id], [$user->id]);
+        $flags->set('ca_project_folder', false, 0, [(int) $user->current_workspace_id], [$user->id]);
+        $this->actingAs($user);
+        $html = (string) $this->get('/pricing')->assertOk()->getContent();
+        expect(comparisonRow($html, 'Screen help (looks a month)'))->toBeNull()->and(comparisonRow($html, 'Project folder'))->toBeNull();
+
+        // Each on for everyone: its own row.
+        $flags->set(InterfaceFlags::CA_SCREEN_HELP, true, 0, [], []);
+        $html = (string) $this->get('/pricing')->assertOk()->getContent();
+        expect(comparisonRow($html, 'Screen help (looks a month)'))->toBe(['5', '60', '200 per person'])->and(comparisonRow($html, 'Project folder'))->toBeNull();
+        $flags->set('ca_project_folder', true, 0, [], []);
+        $html = (string) $this->get('/pricing')->assertOk()->getContent();
+        expect(comparisonRow($html, 'Project folder'))->toBe([false, false, true])->and(substr_count($html, '<th scope="row">'))->toBe(28);
     });
 });
 

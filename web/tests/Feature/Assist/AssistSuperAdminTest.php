@@ -156,6 +156,8 @@ it('says No time limit on the Sessions page for a super admin, in Urdu too, and 
 
 describe('View as (V23-15)', function () {
     it('tries Call Assistant as Free, Pro or Business: that plan\'s tiers, counts, minutes and modes, still counted', function () {
+        // The clock stopped, so the running session's token reads Free's whole minutes even when a second ticks over.
+        $this->freezeTime();
         $device = makeSuperAdmin(assistPerson('business'));
         $plans = app(AssistPlans::class);
         $plans->setViewAs($device->user, 'free');

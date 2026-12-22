@@ -2,12 +2,16 @@
 
 declare(strict_types=1);
 
+use App\Mail\StorageAlertMail;
+use App\Mail\VerifyEmailMail;
 use App\Services\InterfaceFlags;
+use App\Support\AssistName;
 
 /*
  * The launch polish (2.3) of the website and the classic console: the Call Assistant page in the new site's frame and
  * teal for every visitor, with the card on a call at the top and its steps as rows; no indigo left on a page anyone can
  * reach, the classic site and console included; the logo left to right in Urdu; each language named in its own face.
+ * The share pages and every email in the same tokens, and the classic frame in the new one's words.
  */
 
 /** The old accent's values (Radix indigo), light and dark: none of them may be left. */
@@ -73,8 +77,8 @@ it('marks the questions open or closed with + and − at the line\'s end, not th
     $site = (string) file_get_contents(resource_path('css/v2/site.css'));
     expect($site)->toMatch('/\.pr-faq-item summary \{[^}]*justify-content: space-between;[^}]*list-style: none;/')
         ->toContain(".pr-faq-item summary::-webkit-details-marker {\n    display: none;")
-        ->toContain(".pr-faq-item summary::after {\n    content: '+';")
-        ->toContain(".pr-faq-item[open] summary::after {\n    content: '\\2212';");
+        ->toContain(".pr-faq-item summary::after {\n    content: '+';\n    content: '+' / '';")
+        ->toContain(".pr-faq-item[open] summary::after {\n    content: '\\2212';\n    content: '\\2212' / '';");
 });
 
 it('links Pricing from the new frame only where the pricing page shows', function () {
@@ -118,6 +122,9 @@ it('leaves no indigo in the classic console: its theme, the settings, the player
         resource_path('views/filament/infolists/transcript-player.blade.php'),
         resource_path('views/filament/clients/card.blade.php'),
         resource_path('views/filament/clients/row.blade.php'),
+        // Home's chart and a meeting's printable pack (its Print button and part links).
+        app_path('Filament/Widgets/SessionsChart.php'),
+        app_path('Services/Screens/MeetingPack.php'),
         ...glob(resource_path('views/site/*.blade.php')) ?: [],
         ...glob(resource_path('views/legal/*.blade.php')) ?: [],
     ];
@@ -137,4 +144,110 @@ it('draws Activity calm: no colour per kind in its tiles, and titles that wrap r
     expect($theme)->toContain(".el-activity .el-tile {\n    color: var(--text-muted);\n    background-color: var(--surface-2);\n}")
         ->toContain(".el-activity .el-row-title {\n    overflow: visible;\n    white-space: normal;")
         ->toContain(".el-activity .el-row-static > .el-text-btn {\n        margin-inline-start:");
+});
+
+it('draws the share pages and every email in the brand\'s teal tokens, with the mark and favicon as they are', function () {
+    $layout = (string) file_get_contents(resource_path('views/share/layout.blade.php'));
+    // tokens.css: light and dark accent, speakers as the console (me in the accent, the other side in the text colour).
+    expect(launchIndigoIn($layout))->toBe([])
+        ->and($layout)->toContain('--brand: #0F6E6A;')->toContain('--brand: #3FB8AF;')
+        ->toContain('--me: #0F6E6A; --client: #1A1A1A;')->toContain('--me: #3FB8AF; --client: #EDEDED;')
+        ->toContain('--on-accent: #FFFFFF;')->toContain('--on-accent: #0B1F1E;')
+        ->toContain("asset('mark.svg')")->toContain("asset('favicon.svg')");
+    expect(str_contains($layout, 'color: #fff'))->toBeFalse('a button\'s words follow --on-accent');
+    $gone = (string) $this->get('/s/no-such-link')->assertNotFound()->getContent();
+    expect(launchIndigoIn($gone))->toBe([])->and($gone)->toContain('mark.svg');
+    expect((string) file_get_contents(resource_path('views/share/request.blade.php')))->not->toContain('#15803d')->toContain('color: var(--success)');
+
+    $theme = (string) file_get_contents(resource_path('views/vendor/mail/html/themes/echoledger.css'));
+    expect(launchIndigoIn($theme))->toBe([])
+        ->and($theme)->toMatch('/\.button-primary \{\s*background-color: #0F6E6A;/')
+        ->toMatch('/\.button-success \{\s*background-color: #0E7654;/')
+        ->toMatch('/\.button-error \{\s*background-color: #B42318;/')
+        ->toMatch('/\.panel \{\s*border-left: #0F6E6A solid 4px;/')
+        ->toMatch('/^a \{\s*color: #0F6E6A;/m')
+        ->not->toContain('#16a34a')->not->toContain('#dc2626');
+
+    $verify = (new VerifyEmailMail('https://ledger.test/verify/1'))->render();
+    expect(launchIndigoIn($verify))->toBe([])->and($verify)->toContain('#0F6E6A')->toContain('mail-mark.png');
+
+    // The storage bar: the accent at the first level, warning, then danger; the track in the border colour.
+    expect(StorageAlertMail::COLORS)->toBe(['notice' => '#0F6E6A', 'warning' => '#B54708', 'urgent' => '#B42318', 'full' => '#B42318']);
+    $storage = (new StorageAlertMail('warning', 'en', 'Storage at 92%', 'You have used 92 MB of 100 MB.', 'Free up space now.', '92 MB of 100 MB used', 92.0, 'https://ledger.test/a', 'https://ledger.test/b', 'Get more storage'))->render();
+    expect(launchIndigoIn($storage))->toBe([])->and($storage)->toContain('background: #E4E4E0')->toContain('background: #B54708')
+        ->not->toContain('#e5e7eb')->not->toContain('#2563eb');
+    // Its second way is the soft secondary, not a second green next to the teal (as the retention warning's).
+    expect($storage)->toMatch('/class="button button-secondary"[^>]*background-color: #E6F2F1;[^>]*color: #0F6E6A;/')
+        ->not->toContain('button-success')
+        ->and((string) file_get_contents(resource_path('views/mail/retention-warning.blade.php')))->toContain('color="secondary"')->not->toContain('color="success"');
+});
+
+it('says the same words in the classic and the new site\'s header and footer: Download, and Get started', function () {
+    $header = fn (string $page): string => (string) preg_replace('/^.*?(<header\b.*?<\/header>).*$/s', '$1', $page);
+    $classic = (string) $this->get('/about')->assertOk()->getContent();
+    app(InterfaceFlags::class)->set('ui_v2.website', true, 0, [], []);
+    $v2 = (string) $this->get('/')->assertOk()->getContent();
+
+    foreach (['classic' => $classic, 'new' => $v2] as $frame => $page) {
+        expect($header($page))->toContain('>Download</a>')->not->toContain('>Downloads<')
+            ->toContain('href="'.route('sign-up').'">Get started</a>');
+        preg_match('/<footer\b.*?<\/footer>/s', $page, $footer);
+        expect($footer[0])->toContain('>Download</a>')->not->toContain('>Downloads<');
+    }
+    // On a phone the page's own action is enough, as in the new frame.
+    expect($classic)->toContain('<a class="button header-action" href="'.route('sign-up').'">Get started</a>')
+        ->toMatch('/@media \(max-width: 720px\) \{[^}]*header\.site \.header-action \{ display: none; \}/');
+
+    app(InterfaceFlags::class)->set('ui_v2.website', false, 0, [], []);
+    expect((string) $this->get('/about?lang=ur')->getContent())->toContain('>ڈاؤن لوڈ کریں</a>')->toContain('>شروع کریں</a>');
+});
+
+it('hides the questions\' + and − from screen readers, on the new site and the classic one', function () {
+    // A plain sign comes first: a browser without alternative text for generated content (Safari before 17.4, Firefox
+    // before 128) drops the second line and keeps the first, so the sign still shows.
+    $site = (string) file_get_contents(resource_path('css/v2/site.css'));
+    expect($site)->toContain(".pr-faq-item summary::after {\n    content: '+';\n    content: '+' / '';")
+        ->toContain(".pr-faq-item[open] summary::after {\n    content: '\\2212';\n    content: '\\2212' / '';");
+    foreach (['home', 'pricing'] as $view) {
+        $page = (string) file_get_contents(resource_path("views/site/{$view}.blade.php"));
+        expect($page)->toContain(".pr-faq-item summary::after { content: '+'; content: '+' / '';")
+            ->toContain(".pr-faq-item[open] summary::after { content: '\\2212'; content: '\\2212' / ''; }");
+    }
+});
+
+it('names the coach table\'s column as pricing does, and says free in Urdu', function () {
+    $en = (string) $this->get('/interview-coach')->getContent();
+    expect($en)->toContain('<th scope="col">'.AssistName::site('Call Assistant during calls').'</th>')
+        ->not->toContain('Live during calls');
+
+    $ur = (string) $this->get('/interview-coach?lang=ur')->getContent();
+    preg_match('/<tr data-coach-plan="free">(.*?)<\/tr>/s', $ur, $free);
+    expect($ur)->toContain('<th scope="col">'.oldNameNow('کالز کے دوران لائیو اسسٹ').'</th>')
+        ->and($free[1])->toContain('<td>مفت</td>');
+});
+
+it('shows the classic Library\'s failed uploads in the warning tone, not the accent', function () {
+    $theme = (string) file_get_contents(resource_path('css/filament/admin/theme.css'));
+
+    expect($theme)->toContain(".el-waiting-chip.el-failed-chip {\n    background-color: var(--warning-soft);\n    color: var(--warning);\n}")
+        ->toContain(".el-failed-chip .el-waiting-chip-action {\n    color: var(--warning);\n}");
+    // The warning's ground, light and dark, is the settings' (a meter near its limit), which the theme loads first.
+    $settings = (string) file_get_contents(resource_path('css/filament/admin/settings.css'));
+    expect($theme)->toContain("@import './settings.css';")->not->toContain('--warning-soft:')
+        ->and($settings)->toMatch('/:root \{[^}]*--warning-soft: #fff7e0;/')->toMatch('/\.dark \{[^}]*--warning-soft: #302008;/');
+    // FailedUploadsTest: the chip carries both classes. Beside "1 call waiting", through the wrapper Filament 5 gives
+    // each widget.
+    expect($theme)->toContain(".fi-sc:has(> .fi-sc-liberated > .fi-wi-widget > .el-waiting-chip) {\n    display: flex;")
+        ->toContain('.fi-sc:has(> .fi-sc-liberated > .fi-wi-widget > .el-waiting-chip) > .fi-sc-liberated > .fi-wi-widget {');
+});
+
+it('gives the Urdu sign-in room under the logo and a taller Continue, for Nastaliq\'s height', function () {
+    $theme = (string) file_get_contents(resource_path('css/filament/admin/theme.css'));
+    expect($theme)->toContain("html[lang='ur'] .fi-simple-main .fi-logo {\n    margin-bottom: var(--space-6);\n}")
+        ->toContain("html[lang='ur'] .fi-simple-main .fi-simple-header-heading {\n    line-height: 44px;\n}")
+        ->toContain("html[lang='ur'] .fi-simple-main .fi-simple-header-subheading {\n    line-height: 28px;\n}")
+        ->toContain("html[lang='ur'] .fi-simple-main .fi-btn,\nhtml[lang='ur'] .el-auth-btn {\n    min-height: 48px;\n}");
+
+    $page = (string) $this->get('/app/login?lang=ur')->assertOk()->getContent();
+    expect($page)->toContain('lang="ur"')->toContain('fi-logo');
 });

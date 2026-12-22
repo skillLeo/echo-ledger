@@ -20,7 +20,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS as V2_FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS as V2_FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.env.SETTINGS_OUT ?? join(desktop, "..", "docs", "design", "screens", "desktop", "ux-11");
@@ -39,7 +39,7 @@ const open = async (width, lang, theme, screen = "settings", platform = "macos")
   const page = await browser.newPage({ viewport: { width, height: HEIGHT }, colorScheme: theme, reducedMotion: "reduce" });
   // A busy machine serves the fixture slowly; the waits are for it to load, not a measure of anything.
   page.setDefaultTimeout(120_000);
-  await page.goto(`${base}scripts/screens/index.html?screen=${screen}&theme=${theme}&uiflags=${V2_FLAGS}&platform=${platform}${platform === "macos" ? "&lights=1" : ""}${lang === "ur" ? "&lang=ur" : ""}`);
+  await page.goto(`${base}scripts/screens/index.html?screen=${screen}&theme=${theme}&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}&platform=${platform}${platform === "macos" ? "&lights=1" : ""}${lang === "ur" ? "&lang=ur" : ""}`);
   await page.locator('nav[data-nav="main"]').waitFor();
   await page.locator("[data-v2=settings]").first().waitFor();
   return page;

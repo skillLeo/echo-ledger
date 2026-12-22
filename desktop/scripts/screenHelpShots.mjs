@@ -22,10 +22,14 @@ import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
+import { caFlagsFolder } from "../src/v2/gallery/cases.mjs";
 import { followCard } from "./followCard.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
-const out = join(desktop, "..", "docs", "design", "screens", "desktop", "screen-help");
+// The harness draws card v2 with screen help and the project folder; the name is the one flag it takes, and the launch
+// has it on ("&names=on": Call Assistant). CA_FLAGS_ON=1 writes the same into docs/design/screens/desktop/ca-flags-on/screen-help.
+const allOn = caFlagsFolder("screen-help");
+const out = join(desktop, "..", "docs", "design", "screens", "desktop", allOn ?? "screen-help");
 // The most the window grows to unless the person dragged it: the core's own numbers.
 const core = (file) => readFileSync(join(desktop, "src-tauri", "src", "overlay", file), "utf8");
 const OWN = Number(core("mod.rs").match(/pub const ASSIST_SIZE: \(f64, f64\) = \([\d.]+, ([\d.]+)\);/)[1]);
@@ -86,7 +90,7 @@ try {
         // The smallest card plays its look: the answer comes after the line to say, and the panel brings it into sight
         // by itself (never scrolled here).
         const plays = scene === "fit-min";
-        await page.goto(`${base}scripts/screens/screenHelp.html?scene=${drawn}&theme=${theme}&lang=${lang}${plays ? "&look=1" : ""}`);
+        await page.goto(`${base}scripts/screens/screenHelp.html?scene=${drawn}&theme=${theme}&lang=${lang}&names=on${plays ? "&look=1" : ""}`);
         await page.locator('[data-ready="true"]').waitFor({ timeout: 60_000 });
         await page.evaluate(() => document.fonts.ready);
 

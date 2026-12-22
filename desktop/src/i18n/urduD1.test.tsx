@@ -27,7 +27,7 @@ vi.mock("@tauri-apps/api/event", async () => (await import("../test/tauri")).eve
 const NOW = new Date(2026, 10, 24, 15, 0);
 const done = (preview: string, id: string) => ({ final_status: "completed", final_transcript_id: id, live_available: false, preview });
 const ITEMS: LibraryItem[] = [
-  makeItem("bilal", { title: "Bilal Qureshi", source_app: "whatsapp", source_app_label: "WhatsApp", source_device: "phone", started_at: new Date(2026, 10, 24, 11).toISOString(), opened: true, transcript: done("Payment terms", "t1") }),
+  makeItem("bilal", { title: "Bilal Usmani", source_app: "whatsapp", source_app_label: "WhatsApp", source_device: "phone", started_at: new Date(2026, 10, 24, 11).toISOString(), opened: true, transcript: done("Payment terms", "t1") }),
   makeItem("call", { title: "", source_app: "phone_call", started_at: new Date(2026, 10, 23, 9).toISOString(), opened: true, transcript: done("Steel", "t2") }),
 ];
 const urdu = () => act(() => setLanguage("ur", { root: false }));
@@ -74,7 +74,7 @@ describe("D1's words, in English as before and in Urdu", () => {
     expect(rowModel(ITEMS[1], NOW).title).toBe("Unknown caller");
     expect(sourceWords(ITEMS[0])).toBe("WhatsApp, on a phone");
     expect([STATE_WORDS.failed, VIEW_NAMES.today, COLUMN_NAMES.length, scopeName({ kind: "trash" }), scopeName({ kind: "saved", id: "v9" })])
-      .toEqual(["Failed · Retry", "Today", "Length", "Trash", "View"]);
+      .toEqual(["Failed · Try again", "Today", "Length", "Trash", "View"]);
     await urdu();
     expect(syncWords({ at, syncing: false, error: null }, at + 5 * 60_000)).toBe(`${iso(5)} منٹ پہلے سنک ہوا`);
     expect(syncWords({ at: null, syncing: false, error: null }, at)).toBe("ابھی سنک نہیں ہوا");

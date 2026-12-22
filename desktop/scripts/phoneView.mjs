@@ -11,7 +11,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 import { followCard } from "./followCard.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -36,7 +36,7 @@ try {
         const page = await browser.newPage({ viewport: { width: 560, height: 440 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
         const urdu = lang === "ur" ? ",v21_urdu&lang=ur&applang=ur" : "";
         const phone = view === "menu" ? "takes" : view === "menu-on" ? "on" : view;
-        await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-v2&theme=${theme}&uiflags=${FLAGS},ca_card_v2,ca_names,ca_phone_view${urdu}&phone=${phone}`);
+        await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-v2&theme=${theme}&uiflags=${FLAGS},${LAUNCH_FLAGS},ca_phone_view${urdu}&phone=${phone}`);
         const card = page.locator("[data-testid=assist-card]").first();
         await card.waitFor({ timeout: 60_000 });
         await page.locator("mark.el-assist__key").first().waitFor({ timeout: 10_000 });
@@ -83,13 +83,13 @@ try {
       const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
       page.setDefaultTimeout(120_000);
       const urdu = lang === "ur" ? ",v21_urdu&applang=ur" : "";
-      await page.goto(`${base}scripts/screens/index.html?screen=settings&plan=pro&platform=macos&theme=${theme}&uiflags=${FLAGS},ca_names,ca_screen_help,ca_phone_view${urdu}`);
+      await page.goto(`${base}scripts/screens/index.html?screen=settings&plan=pro&platform=macos&theme=${theme}&uiflags=${FLAGS},${LAUNCH_FLAGS},ca_screen_help,ca_phone_view${urdu}`);
       await page.locator('[data-v2="settings"], [data-v2="settings-group"]').first().waitFor();
       if (lang === "ur") await page.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 30_000 }).catch(() => undefined);
-      // The rail's Settings, then Live & overlays, which holds Call Assistant.
+      // The rail's Settings, then Tools & overlays (the launch's name), which holds Call Assistant.
       const groups = page.locator(".el-panel .el-nav-list .el-nav-item--row");
       if (!(await groups.count())) await page.locator('.el-rail__item[data-place="settings"]').first().click();
-      await groups.filter({ hasText: say(lang, "Live & overlays") }).first().click();
+      await groups.filter({ hasText: say(lang, "Tools & overlays") }).first().click();
       const row = page.locator('[data-setting="assistant.phone_actions"]').first();
       await row.waitFor();
       await page.evaluate(() => document.querySelector('[data-setting="assistant.phone_actions"]')?.scrollIntoView({ block: "center" }));

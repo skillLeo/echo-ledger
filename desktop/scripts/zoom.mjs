@@ -19,16 +19,20 @@
 //   node scripts/zoom.mjs [67,100,150,200]
 import { createServer } from "vite";
 import { chromium } from "playwright";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS as V2_FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS as V2_FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.env.ZOOM_OUT ?? join(desktop, "..", "docs", "design", "screens", "desktop", "zoom");
 process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
 const ZOOMS = process.argv[2] ? process.argv[2].split(",").map(Number) : [67, 100, 150, 175, 200];
-const FLAGS = `${V2_FLAGS},v21_zoom`;
+const ZOOM_FLAGS = `${V2_FLAGS},${LAUNCH_FLAGS},v21_zoom`;
+/** The rail's places by their id (NavRail's Place) and the launch's names for them (ca_names: Coach is the Assistant,
+ * Live is Tools), read from More's or the avatar's menu. */
+const PLACES = [["library", "Library"], ["projects", "Projects"], ["coach", "Assistant"], ["ask", "Ask"], ["live", "Tools"], ["activity", "Activity"]];
+const ur = JSON.parse(await readFile(join(desktop, "src", "i18n", "ur.json"), "utf8"));
 const WIDTHS = [1024, 1280, 1440];
 const HEIGHT = 740;
 /** Every window measured: 1024, 1280 and 1440 by 740 (Urdu at 150%); the least window, 720×560, at 175% and 200%, where
@@ -65,7 +69,7 @@ async function open(width, zoom, lang, theme, { height = HEIGHT, platform = "mac
   page.setDefaultTimeout(120_000);
   await page.addInitScript((kept) => { try { localStorage.setItem("echoledger-zoom", String(kept)); } catch { /* none */ } }, zoom);
   const where = platform === "windows" ? "&platform=windows&wintitle=1" : "&platform=macos&lights=1";
-  await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${FLAGS}${platform === "windows" ? ",v21_win_titlebar" : ""}${where}&zoom=${zoom}${lang === "ur" ? "&lang=ur" : ""}${long ? "&longtitle=1" : ""}`);
+  await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${ZOOM_FLAGS}${platform === "windows" ? ",v21_win_titlebar" : ""}${where}&zoom=${zoom}${lang === "ur" ? "&lang=ur" : ""}${long ? "&longtitle=1" : ""}`);
   await page.locator('nav[data-nav="main"]').waitFor();
   // The Library from the rail when it is there (in the least window at 200% it may be in the avatar's menu).
   // (The fixture opens a recording: pressing the Library, already the page, starts it over on its list.)
@@ -164,7 +168,7 @@ try {
     });
     await page.screenshot({ path: join(out, `${name}.png`) });
     // The places not in the rail: in More, or (when not even More fits) in the avatar's menu, read from the menu itself.
-    const moved = 5 - m.inRail.length;
+    const moved = PLACES.length - m.inRail.length;
     let reach = moved === 0;
     let where = "every place shown";
     if (moved > 0) {
@@ -172,7 +176,8 @@ try {
       await holder.click();
       const listed = await page.getByRole("menu").locator('[role^="menuitem"] .el-menu__label').allTextContents();
       await page.keyboard.press("Escape");
-      const missing = ["Library", "Projects", "Live", "Ask", "Activity"].filter((p) => !m.inRail.includes(p.toLowerCase()) && !listed.includes(p));
+      // In the window's words: "&lang=ur" alone sets the page's direction, its menus stay English without v21_urdu.
+      const missing = PLACES.filter(([id, en]) => !m.inRail.includes(id) && !listed.includes(en) && !(lang === "ur" && listed.includes(ur[en]))).map(([, en]) => en);
       reach = missing.length === 0;
       where = `${moved} in ${m.more ? "More" : "the avatar's menu"}${missing.length ? ` (MISSING: ${missing.join(", ")})` : ""}`;
     }

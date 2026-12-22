@@ -1,7 +1,8 @@
 {{--
     One Settings row (since v1.7): an optional icon (root rows only), the title, an optional second line (entity rows),
     the value or a neutral tag at the right, and a chevron or an external-link glyph. A link (href), a button (click: a
-    Livewire call) or plain text. `setting` is the registry id: the row is `#setting-{id}`, where search lands.
+    Livewire call) or plain text. `setting` is the registry id: the row is `#setting-{id}`, where search lands. `wrap`
+    lets a value of a few words take a second line on a narrow screen instead of ending in an ellipsis.
 --}}
 @props([
     'setting' => null,
@@ -16,10 +17,11 @@
     'danger' => false,
     'tag' => null,
     'label' => null,
+    'wrap' => false,
 ])
 @php
     $tagName = $href !== null ? 'a' : ($click !== null ? 'button' : 'div');
-    $classes = ['el-set-row', 'has-icon' => $icon !== null, 'is-danger' => $danger];
+    $classes = ['el-set-row', 'has-icon' => $icon !== null, 'is-danger' => $danger, 'wraps-value' => $wrap];
 @endphp
 <{{ $tagName }}
     @if ($setting) id="setting-{{ $setting }}" tabindex="-1" data-setting="{{ $setting }}" @endif

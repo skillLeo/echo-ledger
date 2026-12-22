@@ -1,5 +1,5 @@
 // The free meter and Help's support rows, in the screens fixture with every v2 flag on: the profile card's meter on Free
-// (52 of 120 free minutes left, Live Assist's 12 of 15, Free's live allowance) and on Pro, Help › Contact support with WhatsApp support and
+// (52 of 120 free minutes left, Call Assistant's 12 of 15, Free's live allowance) and on Pro, Help › Contact support with WhatsApp support and
 // Send feedback, and the Send feedback sheet with Problem chosen and a message, in English and Urdu, light and dark, at
 // 1024 × 800. Each picture is docs/design/screens/desktop/meter-support/<scene>-<lang>-<theme>.png; the run fails when a
 // scene's words aren't there or an Urdu window isn't right to left.
@@ -9,7 +9,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "meter-support");
@@ -23,7 +23,7 @@ const problems = [];
 
 /** The words each scene opens with and must show, per language. */
 const WORDS = {
-  en: { help: "Help", contact: "Contact support", feedback: "Send feedback", problem: "Problem", free: "52 of 120 free minutes left", pro: "370 of 600 minutes left", nolimit: "Live Assist: No time limit", whatsapp: "WhatsApp support",
+  en: { help: "Help", contact: "Contact support", feedback: "Send feedback", problem: "Problem", free: "52 of 120 free minutes left", pro: "370 of 600 minutes left", nolimit: "Call Assistant: No time limit", whatsapp: "WhatsApp support",
     message: "The upload stopped at 90% on hotel Wi-Fi and didn't start again until I quit the app." },
   ur: { help: "مدد", contact: "سپورٹ سے رابطہ کریں", feedback: "رائے بھیجیں", problem: "مسئلہ", free: "مفت منٹ باقی ہیں", pro: "منٹ باقی ہیں", nolimit: "وقت کی کوئی حد نہیں", whatsapp: "واٹس ایپ سپورٹ",
     message: "ہوٹل کے وائی فائی پر اپ لوڈ 90% پر رک گیا اور ایپ بند کرنے تک دوبارہ شروع نہیں ہوا۔" },
@@ -76,7 +76,7 @@ try {
         const w = WORDS[lang];
         const page = await browser.newPage({ viewport: { width: 1024, height: 800 }, reducedMotion: "reduce" });
         page.setDefaultTimeout(120_000);
-        const urdu = lang === "ur" ? `&uiflags=${FLAGS},v21_urdu&applang=ur` : `&uiflags=${FLAGS}`;
+        const urdu = lang === "ur" ? `&uiflags=${FLAGS},${LAUNCH_FLAGS},v21_urdu&applang=ur` : `&uiflags=${FLAGS},${LAUNCH_FLAGS}`;
         await page.goto(`${base}scripts/screens/index.html?screen=settings&plan=${plan}&meter=1${query}&platform=macos&lights=1&theme=${theme}${urdu}`);
         await page.locator('[data-v2="settings"], [data-v2="settings-group"]').first().waitFor();
         if (lang === "ur") await page.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 30_000 }).catch(() => undefined);

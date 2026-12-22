@@ -21,6 +21,7 @@ import "../../src/views/controls.css";
 import { setLanguage, t } from "../../src/i18n";
 import { setNewNames } from "../../src/i18n/names";
 import { assistantName } from "../../src/lib/assistantName";
+import { preloadArabicScriptFonts } from "../../src/lib/fonts";
 import { AssistCardV2 } from "../../src/v2/assist/AssistCardV2";
 import { EMPTY_CARD, cardReducer } from "../../src/v2/assist/card";
 import { menuHeight, neededHeight } from "../../src/v2/assist/followCard";
@@ -40,6 +41,8 @@ localStorage.setItem("echoledger-theme", theme);
 document.documentElement.dataset.theme = theme;
 document.documentElement.style.colorScheme = theme;
 document.documentElement.dataset.window = "assist";
+// The card window's Urdu and Arabic faces as it opens (src/lib/fonts.ts), so every picture has them.
+void preloadArabicScriptFonts();
 document.body.style.background = "#3b4250";
 
 const SESSION: AssistMessage[] = [
@@ -165,14 +168,19 @@ const ON: ScreenHelpState = { ...OFF_STATE, session_id: "as-1", on: true, suppor
 const LOOKED = { window: VSCODE, at_ms: AT, thumb: THUMB, kept: false, keep: true };
 const folder = { name: "shop", files: 214, capped: false };
 const answered = (...list: ScreenAnswer[]): Answers => list.reduce((s, a) => answersReducer(s, { type: "screen_answer", ...a } as never), NO_ANSWERS);
-// The assistant's name as the card window says it (AssistApp's featureName), in the picture's language: read once the
-// language is set.
-const featureName = () => (names ? t("Call Assistant") : t("Live Assist"));
-const base: ScreenHelpPanelProps = { state: ON, answers: NO_ANSWERS, locked: null, folderShown: false, folderLocked: null, sheet: false, windows: null, hits: null, actions };
+// The assistant's name as the card window says it (AssistApp's featureName: in the window's language, so read once
+// the language is set).
+const NAME = assistantName("Call Assistant", names);
+const featureName = () => t(NAME);
+const base: ScreenHelpPanelProps = { state: ON, answers: NO_ANSWERS, locked: null, folderShown: false, folderLocked: null, sheet: false, windows: null, hits: null, actions, name: NAME };
 const connected: ScreenHelpState = { ...ON, looked: LOOKED, folder, appliable: [PROJECT.suggestion_id] };
 const changes: ProjectChanges = { ...NO_CHANGES, previews: { [PROJECT.suggestion_id]: DIFF } };
 
 function props(): ScreenHelpPanelProps {
+  return { ...sceneProps(), name: t(NAME) };
+}
+
+function sceneProps(): ScreenHelpPanelProps {
   switch (scene) {
     case "looking":
       return { ...base, state: { ...ON, busy: true, looked: { ...LOOKED, window: ZOOM }, window: ZOOM } };
