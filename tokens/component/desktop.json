@@ -77,6 +77,38 @@
       "menu": { "$type": "dimension", "$value": "40px" },
       "profile": { "$type": "dimension", "$value": "96px" },
       "ring": { "$type": "dimension", "$value": "1px", "$description": "The inner ring every avatar has (role.avatar.ring)" }
+    },
+    "floating": {
+      "$description": "RD-1, the in-call windows small by default (flag ui_compact_floating). Their S, M and L sizes and their places are in desktop/src/v2/floating/compactFloating.ts.",
+      "tab": {
+        "height": { "$type": "dimension", "$value": "26px", "$description": "The toolbar tab above the captions and the card: the window's name, S M L and the privacy lock" },
+        "gap": { "$type": "dimension", "$value": "6px", "$description": "Between the tab and the window's body" },
+        "radius": { "$type": "dimension", "$value": "{radius.md}" }
+      },
+      "size-button": {
+        "width": { "$type": "dimension", "$value": "24px", "$description": "S, M and L" },
+        "height": { "$type": "dimension", "$value": "20px" },
+        "hit": { "$type": "dimension", "$value": "24px", "$description": "Their clickable height: 24 x 24 at least" }
+      },
+      "body": {
+        "radius": { "$type": "dimension", "$value": "{radius.lg}" },
+        "opacity": { "$type": "number", "$value": 0.95, "$description": "The surface's strength: a little of the meeting shows through" },
+        "private-border": { "$type": "dimension", "$value": "1.5px", "$description": "Dashed, in the success colour at 40%, while the window is hidden from screen sharing" },
+        "shadow": { "$type": "shadow", "$value": { "color": "#00000080", "offsetX": "0px", "offsetY": "12px", "blur": "32px", "spread": "0px" }, "$description": "Deeper than shadow-3: the window floats over a meeting's video" }
+      },
+      "pill": {
+        "height": { "$type": "dimension", "$value": "36px", "$description": "At rest and open: opening only makes it wider" },
+        "width-rest": { "$type": "dimension", "$value": "168px" },
+        "width-open": { "$type": "dimension", "$value": "240px", "$description": "With Pause, Stop and More, on hover or keyboard focus" },
+        "button": { "$type": "dimension", "$value": "28px" },
+        "surface-opacity": { "$type": "number", "$value": 0.92 },
+        "blink": { "$type": "duration", "$value": "1600ms", "$description": "The recording dot's blink; still under Reduce motion" },
+        "shadow": { "$type": "shadow", "$value": { "color": "#00000066", "offsetX": "0px", "offsetY": "8px", "blur": "24px", "spread": "0px" }, "$description": "Over a meeting's video" }
+      },
+      "idle": {
+        "opacity": { "$type": "number", "$value": 0.7, "$description": "A window after 4 seconds without the pointer" },
+        "after": { "$type": "duration", "$value": "4000ms" }
+      }
     }
   }
 }
