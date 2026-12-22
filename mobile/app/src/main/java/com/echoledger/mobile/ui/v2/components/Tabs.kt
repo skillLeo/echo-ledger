@@ -389,7 +389,7 @@ private fun TopBarRow(
     // A title can be someone's words (a project's or a recording's name): it takes their face and direction.
     val words: @Composable (Modifier, Int) -> Unit = { m, lines ->
         Text(
-            title,
+            EchoV2.type.latinRuns(title),
             style = EchoV2.type.content(title, if (large) EchoV2.type.titleL else EchoV2.type.titleM),
             color = c.textPrimary,
             textAlign = startAlign(),

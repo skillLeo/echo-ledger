@@ -87,4 +87,20 @@ class V2FontTest {
         assertEquals(UrduNastaliq, family("Ayesha Siddiqui"))
         assertEquals(FontFamily.Default, family("Payment in 45 days"))
     }
+
+    /** On the Urdu screens the Latin words inside a line (a name, Pro, EchoLedger, GB) keep the Latin face, the rest Nastaliq. */
+    @Test
+    fun latinWordsInsideAnUrduLineKeepTheLatinFace() {
+        val line = "Ayesha Siddiqui · Pro · 212 / 300 منٹ استعمال ہوئے"
+        val urdu = com.echoledger.mobile.ui.v2.theme.EchoV2Type(UrduNastaliq, Inter, urdu = true).latinRuns(line)
+        assertEquals(line, urdu.text)
+        assertEquals(listOf("Ayesha Siddiqui", "Pro"), urdu.spanStyles.map { line.substring(it.start, it.end) })
+        assertEquals(listOf<FontFamily?>(Inter, Inter), urdu.spanStyles.map { it.item.fontFamily })
+        // A line with no Latin letters, and any line on the English screens, stays as it is.
+        assertEquals(
+            0,
+            com.echoledger.mobile.ui.v2.theme.EchoV2Type(UrduNastaliq, Inter, urdu = true).latinRuns("کل کی میٹنگ").spanStyles.size
+        )
+        assertEquals(0, com.echoledger.mobile.ui.v2.theme.EchoV2Type(Inter, Inter, urdu = false).latinRuns(line).spanStyles.size)
+    }
 }
