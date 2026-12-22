@@ -1056,6 +1056,10 @@ async function render() {
     if (params.get("lang") === "ur") localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
     const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
     const { emit } = await import("@tauri-apps/api/event");
+    // With ca_screen_help in uiflags: screen help on for the call, looking at the editor, no folder connected yet.
+    const { OFF_STATE } = await import("../../src/v2/assist/screenHelp/screenHelp");
+    commands.screen_help_state = () => ({ ...OFF_STATE, session_id: "as-1", on: true, supported: true, hotkey: "⌃⌥⌘L",
+      window: { kind: "window", title: "OrderController.php — shop", app: "Visual Studio Code" } });
     document.documentElement.dataset.window = "assist";
     document.body.style.background = "#3b4250";
     root.render(<AssistApp />);

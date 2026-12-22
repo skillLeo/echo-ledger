@@ -66,25 +66,29 @@ try {
         await page.locator('[data-ready="true"]').waitFor({ timeout: 60_000 });
         await page.evaluate(() => document.fonts.ready);
         if (press) await page.getByRole(press[0], { name: lang === "ur" ? press[2] : press[1], exact: true }).click();
-        if (end) await page.evaluate(() => document.querySelector(".el-assist > .el-sh")?.scrollTo({ top: 1e6 }));
+        // The part of the panel that scrolls: between its controls and its foot during the call, else the panel itself.
+        if (end) await page.evaluate(() => (document.querySelector(".el-sh__scroll") ?? document.querySelector(".el-assist > .el-sh"))?.scrollTo({ top: 1e6 }));
         await page.waitForTimeout(300);
         // The window as tall as the card needs (the part that takes the room left: the panel, or else the answer), never
         // a blank band.
         const slack = height ? 0 : await page.evaluate(() => {
-          const room = document.querySelector(".el-assist > .el-sh") ?? document.querySelector(".el-assist__body");
+          const room = document.querySelector(".el-assist > .el-sh > .el-sh__scroll") ?? document.querySelector(".el-assist > .el-sh") ?? document.querySelector(".el-assist__body");
           if (!room || room.children.length === 0) return 0;
           const box = room.getBoundingClientRect();
           const bottom = Math.max(...[...room.children].map((el) => el.getBoundingClientRect().bottom));
           return Math.max(0, Math.floor(box.bottom - bottom - 24));
         });
-        // The small card: its own answer whole above the panel, which scrolls.
+        // The small card: its own answer whole above the panel, whose middle scrolls between its controls and its foot,
+        // both whole inside the card.
         if (height) {
           const whole = await page.evaluate(() => {
             const scroll = document.querySelector(".el-assist__scroll");
-            const panel = document.querySelector(".el-assist > .el-sh");
-            return !!scroll && !!panel && scroll.scrollHeight <= scroll.clientHeight + 1 && panel.scrollHeight > panel.clientHeight;
+            const middle = document.querySelector(".el-sh__scroll");
+            const card = document.querySelector(".el-assist")?.getBoundingClientRect();
+            const foot = document.querySelector(".el-sh__foot")?.getBoundingClientRect();
+            return !!scroll && !!middle && !!card && scroll.scrollHeight <= scroll.clientHeight + 1 && middle.scrollHeight > middle.clientHeight && (!foot || foot.bottom <= card.bottom);
           });
-          if (!whole) problems.push(`${scene}-${lang}-${theme}: the card's answer is cut, or the panel doesn't scroll`);
+          if (!whole) problems.push(`${scene}-${lang}-${theme}: the card's answer is cut, the panel doesn't scroll, or its foot is cut`);
         }
         if (slack > 0) {
           await page.setViewportSize({ width: 560, height: tallest(scene) - slack });

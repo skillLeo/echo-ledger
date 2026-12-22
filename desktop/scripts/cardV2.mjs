@@ -25,16 +25,18 @@ const problems = [];
 try {
   for (const lang of ["en", "ur"]) {
     for (const theme of ["light", "dark"]) {
-      for (const view of ["answer", "older", "menu"]) {
+      for (const view of ["answer", "older", "menu", "answer-help", "older-help"].filter((v) => !process.argv[3] || process.argv.slice(3).includes(v))) {
         const name = `card-${lang}-${theme}-${view}`;
         const page = await browser.newPage({ viewport: { width: 560, height: 440 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
         const urdu = lang === "ur" ? ",v21_urdu&lang=ur&applang=ur" : "";
-        await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-v2&theme=${theme}&uiflags=${FLAGS},ca_card_v2,ca_names${urdu}${view === "older" ? "&older=1" : ""}`);
+        const older = view.startsWith("older");
+        const help = view.endsWith("-help") ? ",ca_screen_help,ca_project_folder" : "";
+        await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-v2&theme=${theme}&uiflags=${FLAGS},ca_card_v2,ca_names${help}${urdu}${older ? "&older=1" : ""}`);
         const card = page.locator("[data-testid=assist-card]").first();
         await card.waitFor({ timeout: 60_000 });
         await page.locator("mark.el-assist__key").first().waitFor({ timeout: 10_000 });
         await page.evaluate(() => document.fonts.ready);
-        if (view === "older") await page.locator(".el-assist__disclosure").click();
+        if (older) await page.locator(".el-assist__disclosure").click();
         if (view === "menu") await page.locator(".el-assist__bar button").first().click();
         await page.waitForTimeout(400);
         const want = lang === "ur" ? [UR["Shorter"], UR["More detail"], UR["Go deeper"], UR["Help me now"]] : ["Shorter", "More detail", "Go deeper", "Help me now"];

@@ -14,7 +14,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import "../../src/styles.css";
 import "../../src/views/controls.css";
-import { setLanguage } from "../../src/i18n";
+import { setLanguage, t } from "../../src/i18n";
 import { setNewNames } from "../../src/i18n/names";
 import { assistantName } from "../../src/lib/assistantName";
 import { AssistCardV2 } from "../../src/v2/assist/AssistCardV2";
@@ -151,9 +151,10 @@ const ON: ScreenHelpState = { ...OFF_STATE, session_id: "as-1", on: true, suppor
 const LOOKED = { window: VSCODE, at_ms: AT, thumb: THUMB, kept: false, keep: true };
 const folder = { name: "shop", files: 214, capped: false };
 const answered = (...list: ScreenAnswer[]): Answers => list.reduce((s, a) => answersReducer(s, { type: "screen_answer", ...a } as never), NO_ANSWERS);
-// The assistant's name as the card window says it (AssistApp's featureName).
-const NAME = assistantName("Call Assistant", names);
-const base: ScreenHelpPanelProps = { state: ON, answers: NO_ANSWERS, locked: null, folderShown: false, folderLocked: null, sheet: false, windows: null, hits: null, actions, name: NAME };
+// The assistant's name as the card window says it (AssistApp's featureName), in the picture's language: read once the
+// language is set.
+const featureName = () => (names ? t("Call Assistant") : t("Live Assist"));
+const base: ScreenHelpPanelProps = { state: ON, answers: NO_ANSWERS, locked: null, folderShown: false, folderLocked: null, sheet: false, windows: null, hits: null, actions };
 const connected: ScreenHelpState = { ...ON, looked: LOOKED, folder, appliable: [PROJECT.suggestion_id] };
 const changes: ProjectChanges = { ...NO_CHANGES, previews: { [PROJECT.suggestion_id]: DIFF } };
 
@@ -213,7 +214,7 @@ void (urdu ? setLanguage("ur") : Promise.resolve()).then(() => {
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
       <div className="el-root el-embedded el-assist-root" data-ready="true">
-        <AssistCardV2 state={card} hint="natural" muted={false} name={NAME} names={names} screenHelp={<ScreenHelpPanel {...props()} />}
+        <AssistCardV2 state={card} hint="natural" muted={false} name={featureName()} names={names} screenHelp={<ScreenHelpPanel {...props()} name={featureName()} />}
           screenHelpMenu={{ on: scene !== "sheet" && scene !== "upgrade" && scene !== "after", onToggle: noop }} actions={new Proxy({}, { get: () => noop }) as never} />
       </div>
     </React.StrictMode>,
