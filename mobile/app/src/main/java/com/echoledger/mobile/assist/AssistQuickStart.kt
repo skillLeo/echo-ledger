@@ -70,6 +70,7 @@ object AssistQuickStart {
             is AssistHub.Start.Failed -> said(result.words)
             AssistHub.Start.UpdateApp -> res.getString(com.echoledger.mobile.R.string.v2_assist_error_update_app)
             AssistHub.Start.CantConnect -> res.getString(com.echoledger.mobile.R.string.v2_assist_error_cant_connect)
+            AssistHub.Start.CaptionsOff -> res.getString(com.echoledger.mobile.R.string.v2_assist_captions_off)
         }
     }
 

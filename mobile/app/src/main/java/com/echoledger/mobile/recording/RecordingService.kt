@@ -1841,19 +1841,20 @@ class RecordingService : LifecycleService() {
     /**
      * A start on the call recording now (Get help in the notification or the hub, Start on a prep) once the captions a
      * session started stopped with it: the captions start again first, as On every call's do, and for that session
-     * alone; they stop again when nothing starts or its session ends, unless the person opened them meanwhile. Nothing
-     * starts when they run already, nothing records, or captions are off in Settings.
+     * alone; they stop again when nothing starts or its session ends, unless the person opened them meanwhile. With
+     * captions off in Settings the session would hear nothing, so the start says so and nothing starts. Nothing changes
+     * while they run already or nothing records. Done on the main thread, and never left half done by a start that was
+     * cancelled meanwhile (paid captions would run for nobody).
      */
     private val captionsForStart = AssistHub.Captions {
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
-            val session = capture?.takeIf { it.active && !it.captionsStarted && settings.captionsEnabled }
-                ?: return@withContext null
+        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.Main.immediate) {
+            val session = capture?.takeIf { it.active && !it.captionsStarted } ?: return@withContext AssistHub.ForStart.Running
+            if (!settings.captionsEnabled) return@withContext AssistHub.ForStart.Off
             session.captionsStarted = true
             session.everyCallCaptions = true
             CaptureLog.add(this@RecordingService, "call assistant", "captions started again for a start")
             lifecycleScope.launch { startCaptions(session, session.clientId) }
-            val stop: () -> Unit = { main.post { dropEveryCallCaptions(session) } }
-            stop
+            AssistHub.ForStart.Started { main.post { dropEveryCallCaptions(session) } }
         }
     }
 

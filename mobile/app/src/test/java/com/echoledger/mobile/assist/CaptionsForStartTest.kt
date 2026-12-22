@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -38,6 +39,9 @@ class CaptionsForStartTest {
     /** The server's answer to a start: 201 starts it, 409 says one runs elsewhere. */
     private var startStatus = 201
 
+    /** Runs while the server takes a start, before it answers (a test holds it there). */
+    @Volatile private var holdStart: () -> Unit = {}
+
     @Before
     fun setUp() = AssistHub.reset()
 
@@ -48,20 +52,23 @@ class CaptionsForStartTest {
         closing.forEach { runCatching { it.close() } }
     }
 
-    /** The recording's captions: off ([running] false) until a start turns them on. */
-    private fun captions(running: Boolean = false) {
+    /** The recording's captions: off ([running] false) until a start turns them on; [inSettings] false: off in Settings. */
+    private fun captions(running: Boolean = false, inSettings: Boolean = true) {
         var on = running
         AssistHub.captions = AssistHub.Captions {
-            if (on) {
-                null
-            } else {
-                on = true
-                steps += "captions on"
-                val stop: () -> Unit = {
-                    on = false
-                    steps += "captions off"
+            when {
+                on -> AssistHub.ForStart.Running
+
+                !inSettings -> AssistHub.ForStart.Off
+
+                else -> {
+                    on = true
+                    steps += "captions on"
+                    AssistHub.ForStart.Started {
+                        on = false
+                        steps += "captions off"
+                    }
                 }
-                stop
             }
         }
     }
@@ -76,6 +83,7 @@ class CaptionsForStartTest {
 
                     path == "/api/assist/sessions" && request.method == "POST" -> {
                         steps += "session asked"
+                        holdStart()
                         if (startStatus == 409) {
                             json(409, """{"error":"session_active","message":"A session is running.","session_id":"other"}""")
                         } else {
@@ -145,6 +153,36 @@ class CaptionsForStartTest {
         AssistHub.end()
         waitFor("the session ended") { AssistHub.active.value == null }
         assertEquals(listOf("session asked"), steps)
+    }
+
+    @Test
+    fun `with captions off in Settings a start says so and asks the server for nothing`() {
+        val api = server()
+        AssistHub.recordingSession("rec-1")
+        captions(inSettings = false)
+        assertEquals(AssistHub.Start.CaptionsOff, start(api))
+        assertTrue("no session asked for", steps.isEmpty())
+        assertEquals(null, AssistHub.active.value)
+    }
+
+    @Test
+    fun `a start cancelled while its session is asked for stops the captions it turned on`() = runBlocking {
+        val api = server()
+        AssistHub.recordingSession("rec-1")
+        captions()
+        val asked = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val hold = kotlinx.coroutines.CompletableDeferred<Unit>()
+        holdStart = {
+            asked.complete(Unit)
+            runBlocking { hold.await() }
+        }
+        val start = scope.launch { AssistHub.start(api, emptyList(), scope) }
+        asked.await()
+        start.cancel()
+        hold.complete(Unit)
+        start.join()
+        waitFor("the captions stopped") { steps.lastOrNull() == "captions off" }
+        assertEquals(listOf("captions on", "session asked", "captions off"), steps)
     }
 
     @Test

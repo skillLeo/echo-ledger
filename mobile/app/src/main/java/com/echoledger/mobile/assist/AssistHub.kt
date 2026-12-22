@@ -49,6 +49,9 @@ object AssistHub {
 
         /** `503 relay_unavailable` (contract 1.9.0-q): the relay is down right now. */
         data object CantConnect : Start
+
+        /** Live captions are off in Settings: a session would hear nothing of the call, so none starts. */
+        data object CaptionsOff : Start
     }
 
     /**
@@ -58,10 +61,24 @@ object AssistHub {
     fun interface Captions {
         /**
          * Turns them on for a start when they are off while the call still records (a session that started them by
-         * itself ended), as On every call does. Returns how to stop the ones started now: with that start when nothing
-         * starts, else when its session ends (unless the person opened them meanwhile); null when none started now.
+         * itself ended), as On every call does; it finishes even when the start that asked is cancelled.
          */
-        suspend fun forStart(): (() -> Unit)?
+        suspend fun forStart(): ForStart
+    }
+
+    /** What [Captions.forStart] did. */
+    sealed interface ForStart {
+        /** They run already (or nothing records here): nothing to do. */
+        data object Running : ForStart
+
+        /**
+         * Turned on now, for this start alone: [stop] stops them with it when nothing starts, else when its session
+         * ends (unless the person opened them meanwhile).
+         */
+        class Started(val stop: () -> Unit) : ForStart
+
+        /** Captions are off in Settings: the session would hear nothing, so nothing starts ([Start.CaptionsOff]). */
+        data object Off : ForStart
     }
 
     /** The recording's captions while it runs ([Captions]). */
@@ -200,10 +217,15 @@ object AssistHub {
     ): Start {
         current.value?.let { return Start.Started(it) }
         val recordingId = recording.value ?: return Start.NoRecording
-        // The call still records but its captions stopped with the session that started them: on again first.
-        val stopCaptions = captions?.forStart()
+        var stopCaptions: (() -> Unit)? = null
         var started = false
         try {
+            // The call still records but its captions stopped with the session that started them: on again first.
+            when (val ready = captions?.forStart()) {
+                ForStart.Off -> return Start.CaptionsOff
+                is ForStart.Started -> stopCaptions = ready.stop
+                ForStart.Running, null -> Unit
+            }
             val usePrep = prepId ?: armedNow()
             val context = usePrep?.let { readPrep(api, it) }
             return open(

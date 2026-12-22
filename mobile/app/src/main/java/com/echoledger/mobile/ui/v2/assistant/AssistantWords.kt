@@ -51,6 +51,7 @@ object AssistantWords {
         AssistHub.Start.NotSetUp -> res.getString(R.string.v2_assist_error_not_set_up)
         AssistHub.Start.UpdateApp -> res.getString(R.string.v2_assist_error_update_app)
         AssistHub.Start.CantConnect -> res.getString(R.string.v2_assist_error_cant_connect)
+        AssistHub.Start.CaptionsOff -> res.getString(R.string.v2_assist_captions_off)
         is AssistHub.Start.Refused -> own(res, result.words)
         is AssistHub.Start.Failed -> own(res, result.words)
     }
