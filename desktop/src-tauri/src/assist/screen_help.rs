@@ -453,6 +453,9 @@ pub struct Helper {
     sources: VecDeque<(String, Option<WindowView>)>,
     /// Screen answers this call: the card keeps them after the call until it closes.
     answered: u32,
+    /// The plan has no Go deeper (the relay's `ready`, [`super::protocol::Ready::plan_without_deeper`]): Go deeper on
+    /// a look says so at once and asks nothing.
+    no_deeper: bool,
 }
 
 /// The last look sent: exactly that message (its picture, question and window), when, and its small picture for the
@@ -873,6 +876,11 @@ impl Helper {
     /// Asks again about the last look ([`Again`]) as a new request (one at a time, as [`Self::begin`]): the message to
     /// send, or why none goes. `of`: the answer a chip rewrites, which must be about the last look (never another
     /// look's question with this one's picture).
+    /// Go deeper on a plan without it: nothing is asked (the panel says the plan's line at once).
+    pub fn deeper_refused(&self, again: Again) -> bool {
+        again == Again::Deeper && self.no_deeper
+    }
+
     pub fn begin_again(&mut self, again: Again, of: &str, now: Instant) -> Result<ScreenHelp, &'static str> {
         let message = self.last(now).filter(|l| l.answers.iter().any(|a| a == of)).map(|l| again_message(&l.message, again)).ok_or(LOOK_FIRST)?;
         self.begin(now)?;
@@ -989,9 +997,17 @@ impl Helper {
     /// card; an error about the request or its suggestion goes to the panel with the app's line.
     pub fn route(&mut self, message: &ServerMessage) -> Route {
         match message {
-            ServerMessage::Ready(_) => {
+            ServerMessage::Ready(ready) => {
                 self.ready();
+                self.no_deeper = ready.plan_without_deeper();
                 Route::Card
+            }
+            // The plan's line for screen help's own request (a feature the plan lacks, or its Go deeper or project
+            // files on a plan without Go deeper): the `error tier_locked` after it says it on the panel, so the card
+            // never says it as well. The card's Go deeper keeps its own.
+            ServerMessage::UpgradeHint(hint) => {
+                let deeper = self.busy.as_ref().is_some_and(|w| w.with_folder || w.again.as_ref().is_some_and(|(_, a)| *a == Again::Deeper));
+                if hint.feature.is_some() || (hint.code == "tier_locked" && deeper) { Route::Swallow } else { Route::Card }
             }
             ServerMessage::SuggestionStart(start) if start.kind == SuggestionKind::ScreenHelp => {
                 self.ids.push_back(start.suggestion_id.clone());
@@ -1731,6 +1747,11 @@ pub fn again(app: &AppHandle, kind: &str, of: &str) -> HelpState {
     let Some((_, handle)) = app.state::<crate::AppState>().assist.current() else { return note(app, NOT_RUNNING) };
     if handle.over_http() {
         return note(app, OVER_HTTP);
+    }
+    // Go deeper isn't in the plan (Free): its line on the panel now, with See plans; no request, nothing to wait for.
+    if current(app).deeper_refused(again) {
+        super::live::screen_line(app, "deeper_locked");
+        return state(app);
     }
     let message = match current(app).begin_again(again, of, Instant::now()) {
         Ok(message) => message,
@@ -2946,6 +2967,64 @@ mod tests {
         h.sent_as(15);
         assert_eq!(code_of(h.route(&error("screen_help_unavailable", None))), "screen_help_unavailable");
         assert!(!h.available(), "a plain look's: the row goes");
+    }
+
+    #[test]
+    fn screen_help_keeps_its_own_upgrade_line_so_the_card_never_says_it_twice() {
+        let (look, window) = sent_look();
+        let hint = |code: &str, feature: Option<&str>| {
+            ServerMessage::UpgradeHint(crate::assist::protocol::UpgradeHint { code: code.into(), tier: Some("standard".into()), feature: feature.map(str::to_string) })
+        };
+        let mut h = on_helper();
+        let now = Instant::now();
+        // Nothing of screen help's waiting: the card's Go deeper hears its own line.
+        assert_eq!(h.route(&hint("tier_locked", None)), Route::Card);
+        assert_eq!(h.route(&hint("deeper_used_up", None)), Route::Card);
+        // Screen help's Go deeper on Free: the hint, then `error tier_locked`, which says it on the panel alone.
+        h.remember(look, Some(window), None, now, None);
+        h.about_last("s-1");
+        h.begin_again(Again::Deeper, "s-1", now).unwrap();
+        h.sent_as(15);
+        assert_eq!(h.route(&hint("tier_locked", None)), Route::Swallow);
+        assert!(h.is_busy(), "the error that follows ends it");
+        assert!(matches!(h.route(&error("tier_locked", None)), Route::Screen(ref m) if m["code"] == "deeper_locked"));
+        // With the project folder: its files go deeper too.
+        h.begin(now).unwrap();
+        h.with_folder();
+        h.sent_as(15);
+        assert_eq!(h.route(&hint("tier_locked", None)), Route::Swallow);
+        h.route(&error("tier_locked", None));
+        // A feature the plan lacks (screen help, the project folder) is always screen help's.
+        assert_eq!(h.route(&hint("tier_locked", Some("screen_help"))), Route::Swallow);
+        assert_eq!(h.route(&hint("tier_locked", Some("project_folder"))), Route::Swallow);
+        // A plain look waiting: the card's Go deeper line is still the card's.
+        h.begin(now).unwrap();
+        h.sent_as(15);
+        assert_eq!(h.route(&hint("tier_locked", None)), Route::Card);
+        assert_eq!(h.route(&hint("deeper_used_up", None)), Route::Card, "screen help's own used-up comes as its error");
+    }
+
+    #[test]
+    fn on_a_plan_without_go_deeper_screen_help_s_go_deeper_asks_nothing() {
+        let ready = |rewrites: Option<&[&str]>, features: &[&str], practice: bool| {
+            let ready = serde_json::json!({"session_id": "as-1", "mode": "fast", "rewrites": rewrites, "features": features, "practice": practice});
+            ServerMessage::Ready(serde_json::from_value(ready).unwrap())
+        };
+        let mut h = on_helper();
+        // Free on a 1.10.1 relay: the plan's limits are said and `deeper` isn't among the rewrites.
+        h.route(&ready(Some(&["shorter", "detailed"]), &["go_deeper", "plan_limits"], false));
+        assert!(h.deeper_refused(Again::Deeper));
+        assert!(!h.deeper_refused(Again::Shorter), "the other chips ask as before");
+        // Pro and Business list it; a relay before 1.10.1, or a practice, says nothing about the plan.
+        for (rewrites, features, practice) in [
+            (Some(&["shorter", "deeper"][..]), &["go_deeper", "plan_limits"][..], false),
+            (Some(&["shorter"][..]), &["go_deeper"][..], false),
+            (None, &["go_deeper", "plan_limits"][..], false),
+            (Some(&["shorter"][..]), &["go_deeper", "plan_limits"][..], true),
+        ] {
+            h.route(&ready(rewrites, features, practice));
+            assert!(!h.deeper_refused(Again::Deeper), "{rewrites:?} {features:?} {practice}");
+        }
     }
 
     #[test]

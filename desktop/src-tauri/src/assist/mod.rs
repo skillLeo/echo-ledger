@@ -68,6 +68,8 @@ pub struct Running {
     pub help_queued: bool,
     /// The rewrites the relay takes (its `ready.rewrites`, 1.9.0-t); none from an older relay.
     pub rewrites: Option<Vec<String>>,
+    /// What the relay takes beyond protocol 1 (its `ready.features`): `go_deeper` goes only when listed.
+    pub features: Option<Vec<String>>,
     /// Card v2 is on for this session (`ca_card_v2`): it tints key words, so it may ask the relay to mark them.
     pub card_v2: bool,
     /// The relay was asked to mark key words (card v2, and its `ready.key_words`): every settings send says `marked`.

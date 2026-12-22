@@ -124,6 +124,18 @@ pub struct Settings {
     /// sent with the answer controls only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub answer_language: Option<String>,
+    /// What the app shows itself (1.10.1): [`APP_FEATURES`], in every settings send. A relay before it ignores it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_features: Option<Vec<String>>,
+}
+
+/// `settings.app_features` (1.10.1): this app shows `upgrade_hint` as its own line, so a Go deeper the plan doesn't give
+/// starts nothing (no Light answer in its place).
+pub const APP_FEATURES: [&str; 1] = ["upgrade_hint"];
+
+/// [`APP_FEATURES`] as the settings carry them.
+pub fn app_features() -> Option<Vec<String>> {
+    Some(APP_FEATURES.iter().map(|f| (*f).to_string()).collect())
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize)]
@@ -264,6 +276,12 @@ pub enum ClientMessage {
         #[serde(skip_serializing_if = "Option::is_none")]
         suggestion_id: Option<String>,
     },
+    /// Go deeper on the card's answer (V23-06), only to a relay whose `ready.features` lists `go_deeper`: on a plan
+    /// without Go deeper the card's chip sends it, and the relay answers `upgrade_hint` and starts nothing.
+    GoDeeper {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        turn_id: Option<String>,
+    },
     Translate {
         #[serde(skip_serializing_if = "Option::is_none")]
         suggestion_id: Option<String>,
@@ -372,6 +390,7 @@ impl ClientMessage {
             Self::Detailed { .. } => "detailed",
             Self::Humanize { .. } => "humanize",
             Self::Deeper { .. } => "deeper",
+            Self::GoDeeper { .. } => "go_deeper",
             Self::Translate { .. } => "translate",
             Self::Cancel { .. } => "cancel",
             Self::PracticeNext => "practice_next",
@@ -437,6 +456,19 @@ pub struct Ready {
     /// What this relay takes beyond protocol 1 (`me_speaking`, `go_deeper`…); none from an older relay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub features: Option<Vec<String>>,
+}
+
+impl Ready {
+    /// The relay lists `feature` in its `features`.
+    pub fn lists(&self, feature: &str) -> bool {
+        self.features.as_ref().is_some_and(|f| f.iter().any(|x| x == feature))
+    }
+
+    /// The plan has no Go deeper (Free, CA-A10): a relay that says the plan's limits (`plan_limits`, 1.10.1) leaves
+    /// `deeper` out of its rewrites outside a practice. An older relay, or one without rewrites, says nothing of it.
+    pub fn plan_without_deeper(&self) -> bool {
+        self.lists("plan_limits") && !self.practice && self.rewrites.as_ref().is_some_and(|r| !r.iter().any(|x| x == "deeper"))
+    }
 }
 
 /// `ready.thinking` and the `thinking` message (1.9.0-s): the level in use (`less` | `medium` | `more`), the model
@@ -582,8 +614,24 @@ pub enum ServerMessage {
     PracticeFeedback(PracticeFeedback),
     /// Practice: Me's answer, said in Urdu, as simple first-person English.
     PracticeEnglish(PracticeEnglish),
+    /// The plan stopped a Go deeper (1.10.1): a code the card says as one line.
+    UpgradeHint(UpgradeHint),
     #[serde(other)]
     Unknown,
+}
+
+/// `upgrade_hint` (1.10.1, V23-21): `code` `tier_locked` (the plan has no Go deeper, or not the `tier` asked for) or
+/// `deeper_used_up` (this month's Go deeper is used up; `tier` would have answered). With `feature` (`screen_help`,
+/// `project_folder`) the plan doesn't have that feature, and an `error tier_locked` follows. A code only: the app holds
+/// the words. In an app that declares `upgrade_hint` ([`APP_FEATURES`]) nothing started for it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpgradeHint {
+    #[serde(default)]
+    pub code: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tier: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feature: Option<String>,
 }
 
 /// `practice_question`: the question the person answers now (1-based `index` of `total`); `turn_id` is its Them turn.
@@ -836,6 +884,29 @@ mod tests {
         assert_eq!(parse(r#"{"type":"something_new","seq":9,"x":1}"#).unwrap().1, ServerMessage::Unknown);
         assert!(parse("not json").is_none());
         assert!(parse(r#"{"no":"type"}"#).is_none());
+    }
+
+    #[test]
+    fn the_app_says_it_shows_the_upgrade_line_and_free_s_go_deeper_goes_as_go_deeper() {
+        let settings = Settings { mode: Some("fast".into()), app_features: app_features(), ..Settings::default() };
+        let update = serde_json::to_value(ContextUpdate { settings: Some(settings), ..ContextUpdate::default() }).unwrap();
+        assert_eq!(update["settings"], json!({"mode": "fast", "app_features": ["upgrade_hint"]}));
+        assert!(serde_json::to_value(Settings::default()).unwrap().get("app_features").is_none(), "only when set");
+        assert_eq!(sent(&ClientMessage::GoDeeper { turn_id: None }, 12), json!({"type": "go_deeper", "seq": 12}));
+        assert_eq!(ClientMessage::GoDeeper { turn_id: None }.kind(), "go_deeper");
+        // Free on a 1.10.1 relay: its limits said, no `deeper` among the rewrites, outside a practice.
+        let ready = |value: serde_json::Value| serde_json::from_value::<Ready>(value).unwrap();
+        assert!(ready(json!({"rewrites": ["shorter", "detailed"], "features": ["go_deeper", "plan_limits"]})).plan_without_deeper());
+        assert!(!ready(json!({"rewrites": ["shorter", "deeper"], "features": ["go_deeper", "plan_limits"]})).plan_without_deeper(), "Pro, Business");
+        assert!(!ready(json!({"rewrites": ["shorter"], "features": ["go_deeper"]})).plan_without_deeper(), "a relay before 1.10.1");
+        assert!(!ready(json!({"features": ["go_deeper", "plan_limits"]})).plan_without_deeper(), "no rewrites said");
+        assert!(!ready(json!({"rewrites": ["shorter"], "features": ["go_deeper", "plan_limits"], "practice": true})).plan_without_deeper(), "a practice");
+        // The hint: its code and tier, a feature when the plan lacks one; an unknown field changes nothing.
+        let (seq, hint) = parse(r#"{"type":"upgrade_hint","seq":33,"code":"deeper_used_up","tier":"standard","new":1}"#).unwrap();
+        assert_eq!(seq, Some(33));
+        assert_eq!(hint, ServerMessage::UpgradeHint(UpgradeHint { code: "deeper_used_up".into(), tier: Some("standard".into()), feature: None }));
+        let (_, feature) = parse(r#"{"type":"upgrade_hint","seq":34,"code":"tier_locked","tier":"standard","feature":"project_folder"}"#).unwrap();
+        assert!(matches!(feature, ServerMessage::UpgradeHint(ref h) if h.code == "tier_locked" && h.feature.as_deref() == Some("project_folder")));
     }
 
     #[test]

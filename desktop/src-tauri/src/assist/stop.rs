@@ -390,6 +390,7 @@ mod tests {
             ready: false,
             help_queued: false,
             rewrites: None,
+            features: None,
             card_v2: false,
             marked: false,
             started_recording: None,
