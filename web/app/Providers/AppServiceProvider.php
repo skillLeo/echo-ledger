@@ -26,6 +26,7 @@ use App\Models\WebhookEvent;
 use App\Services\Accounts\AccountSessions;
 use App\Services\Accounts\EmailChange;
 use App\Services\Accounts\KnownBrowsers;
+use App\Services\Accounts\LeakedPasswordCheck;
 use App\Services\ActivityFeed;
 use App\Services\Assist\AssistAskAi;
 use App\Services\Assist\AssistPrepAi;
@@ -103,7 +104,6 @@ use Illuminate\Support\HtmlString;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Illuminate\Translation\Translator;
-use Illuminate\Validation\NotPwnedVerifier;
 use Illuminate\Validation\Rules\Password;
 use League\Flysystem\Filesystem;
 use RuntimeException;
@@ -128,9 +128,9 @@ class AppServiceProvider extends ServiceProvider
         // Since 2.0.0-l: "Block" in the notice of an email change also ends a change asked for in an app (EmailChange).
         $this->app->bind(BlockEmailChangeVerificationRequest::class, BlockEmailChangeRequest::class);
         // The leaked-password check (Password::defaults() below) waits at most PASSWORD_LEAK_TIMEOUT seconds, then lets the
-        // password through: a slow or missing answer never stops someone setting one (the verifier lets it through on an
-        // error). Laravel's own waits 30 seconds.
-        $this->app->extend(UncompromisedVerifier::class, fn (): NotPwnedVerifier => new NotPwnedVerifier($this->app->make(HttpFactory::class), self::PASSWORD_LEAK_TIMEOUT));
+        // password through: a slow or missing answer never stops someone setting one. Laravel's own waits 30 seconds and
+        // reports the failure with a trace; LeakedPasswordCheck logs one line without it.
+        $this->app->extend(UncompromisedVerifier::class, fn (): LeakedPasswordCheck => new LeakedPasswordCheck($this->app->make(HttpFactory::class), self::PASSWORD_LEAK_TIMEOUT));
         // Since the security review of 2.0.0-l: a change confirmed by the console's link tells the old address too.
         $this->app->bind(EmailChangeVerificationRequest::class, ConfirmEmailChangeRequest::class);
         // PIN-01: the console's own pin as an icon by name (`el-pin`), for what takes only a name (an empty table's

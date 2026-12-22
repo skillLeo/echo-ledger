@@ -3,10 +3,14 @@
 declare(strict_types=1);
 
 use App\Providers\AppServiceProvider;
+use App\Services\Accounts\LeakedPasswordCheck;
 use App\Support\Api\AccountRules;
 use Illuminate\Contracts\Validation\UncompromisedVerifier;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
@@ -72,11 +76,20 @@ it('takes a password the service has not seen', function () {
     expect(Hash::check(FRESH_PASSWORD, $this->user->fresh()->password))->toBeTrue();
 });
 
-it('lets the password through when the service is down or answers an error', function (Closure $answer) {
+it('lets the password through when the service is down or answers an error, and logs no password', function (Closure $answer) {
     Http::fake(['api.pwnedpasswords.com/*' => $answer]);
+    Exceptions::fake();
+    $logged = [];
+    Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$logged): void {
+        $logged[] = $event->message.' '.json_encode($event->context);
+    });
 
     changePassword($this, LEAKED_PASSWORD)->assertNoContent();
-    expect(Hash::check(LEAKED_PASSWORD, $this->user->fresh()->password))->toBeTrue();
+    expect(Hash::check(LEAKED_PASSWORD, $this->user->fresh()->password))->toBeTrue()
+        ->and(implode("\n", $logged))->toContain('Leaked-password check unavailable')->not->toContain(LEAKED_PASSWORD)
+        ->not->toContain(substr(strtoupper(sha1(LEAKED_PASSWORD)), 0, 5));
+    // Laravel's own verifier reports the failure with a trace, which may hold the password among its arguments.
+    Exceptions::assertNothingReported();
 })->with([
     'no answer' => fn (): Closure => fn () => throw new ConnectionException('timed out'),
     'an error' => fn (): Closure => fn () => Http::response('', 503),
@@ -99,6 +112,7 @@ it('waits at most 3 seconds for the service', function () {
     $verifier = app(UncompromisedVerifier::class);
 
     expect(AppServiceProvider::PASSWORD_LEAK_TIMEOUT)->toBe(3)
+        ->and($verifier)->toBeInstanceOf(LeakedPasswordCheck::class)
         ->and((fn (): int => $this->timeout)->call($verifier))->toBe(3);
 });
 
