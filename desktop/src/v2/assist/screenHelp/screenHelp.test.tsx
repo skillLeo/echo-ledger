@@ -389,14 +389,17 @@ describe("the screen help panel", () => {
     const say = document.querySelector(".el-sh__say")!;
     expect(say).toHaveTextContent("This is the order page. First it checks that the user is logged in.");
     expect([...say.querySelectorAll("mark")].map((m) => m.textContent)).toEqual(["order page", "orders"]);
-    fireEvent.click(screen.getByRole("button", { name: "Copy what to say" }));
-    expect(a.onCopy).toHaveBeenCalledWith(stripMarks(EXPLAIN.say));
+    // Beside Say and Code nothing else: no unlabelled copy icon (each code block has its own Copy).
+    expect(screen.queryByRole("button", { name: "Copy what to say" })).toBeNull();
+    expect([...document.querySelector(".el-sh__tabs")!.querySelectorAll("button")].filter((b) => b.getAttribute("role") !== "radio")).toEqual([]);
     fireEvent.click(screen.getByRole("radio", { name: "Code" }));
     expect(screen.getByText("app/Http/Controllers/OrderController.php")).toBeInTheDocument();
     expect(screen.getByText("Loads the orders, newest first.")).toBeInTheDocument();
     const code = document.querySelector("pre.el-sh__code")!;
     expect(code.getAttribute("dir")).toBe("ltr");
     expect(code).toHaveTextContent("return view('orders');");
+    // The code's header reads left to right in every language: the path at the left, Copy at the right.
+    expect(document.querySelector(".el-sh__file-head")).toHaveAttribute("dir", "ltr");
     fireEvent.click(within(document.querySelector(".el-sh__file") as HTMLElement).getByRole("button", { name: "Copy" }));
     expect(a.onCopy).toHaveBeenCalledWith(EXPLAIN.code[0].code);
   });
@@ -404,8 +407,8 @@ describe("the screen help panel", () => {
   it("the Say's first words show while the rest is written, with nothing to copy yet", () => {
     panel({ answers: answersReducer(NO_ANSWERS, { type: "say_delta", suggestion_id: "s", text: "This is the ⟦orders⟧ page" } as never) });
     expect(document.querySelector(".el-sh__say")).toHaveTextContent("This is the orders page");
-    expect(screen.getByRole("button", { name: "Copy what to say" })).toBeDisabled();
     expect(screen.queryByRole("radio", { name: "Code" })).toBeNull();
+    expect(document.querySelector(".el-sh__tabs"), "no Say/Code row without code").toBeNull();
   });
 
   it("a change: where it goes, its files and code, what to say with the honest time line", () => {
@@ -613,8 +616,9 @@ describe("the screen help panel", () => {
   it("a screen that seems to show a secret: the question, Send anyway and Don't send", () => {
     const a = panel({ state: { ...ON, secret_pending: true } });
     expect(screen.getByRole("alert")).toHaveTextContent(SECRET_QUESTION);
-    // The safe answer is the main one, and the only teal button in the panel.
+    // The safe answer is the default: the main button, the only teal one in the panel, and it has the keyboard.
     expect(screen.getByRole("button", { name: "Don't send" })).toHaveClass("el-button--primary");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Don't send" }));
     expect(screen.getByRole("button", { name: "Send anyway" })).toHaveClass("el-button--secondary");
     expect(screen.getByRole("button", { name: "Look at screen" })).not.toHaveClass("el-button--primary");
     expect(document.querySelectorAll(".el-sh .el-button--primary")).toHaveLength(1);
@@ -843,15 +847,24 @@ describe("the screen help panel", () => {
     ];
     expect(core.filter((line) => !catalogue[line])).toEqual([]);
   });
-  it("one teal button in the panel at a time: Look at screen, else the secret question's Don't send; Apply is plain", () => {
+  it("in Urdu every line that names Go deeper says the chip's own words, never Go deeper in Latin", () => {
+    const catalogue = ur as Record<string, string>;
+    const named = Object.keys(catalogue).filter((key) => key.includes("Go deeper"));
+    expect(named.length).toBeGreaterThan(5);
+    expect(named.filter((key) => catalogue[key].includes("Go deeper") || !catalogue[key].includes(catalogue["Go deeper"]))).toEqual([]);
+  });
+
+  it("no teal button in the panel (Help me now is the card's own), only the secret question's Don't send; Look at screen, Ask and Apply are plain", () => {
     const change = { answers: answered({ ...CHANGE, edits: PHONE_EDITS }), state: { ...ON, folder: FOLDER, appliable: ["1f3a-2"] } };
     // Each teal button by the words it shows (Look at screen holds all its labels, one shown).
     const teal = () => [...document.querySelectorAll(".el-sh .el-button--primary")].map((b) => (b.querySelector("[data-shown]") ?? b).textContent);
     for (const [over, want, apply] of [
-      [{ ...change, changes: changes() }, "Look at screen", "Apply to my project"],
-      [{ ...change, changes: changes({ confirming: "1f3a-2" }) }, "Look at screen", "Apply anyway"],
+      [{ ...change, changes: changes() }, null, "Apply to my project"],
+      [{ ...change, changes: changes({ confirming: "1f3a-2" }) }, null, "Apply anyway"],
       [{ state: { ...ON, secret_pending: true } }, "Don't send", null],
       [{ state: { ...ON, looks_left: 0 } }, null, null],
+      [{ state: { ...ON, window: null } }, null, null],
+      [{ state: { ...ON, nudge: true } }, null, null],
     ] as const) {
       cleanup();
       panel(over as Partial<ScreenHelpPanelProps>);
@@ -860,15 +873,80 @@ describe("the screen help panel", () => {
       expect(teal()).toEqual(want ? [want] : []);
       if (apply) expect(screen.getByRole("button", { name: apply })).toHaveClass("el-button--secondary");
     }
+    // On the card: Help me now is the one teal button.
+    cleanup();
+    const state = cardReducer({ ...EMPTY_CARD }, { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced"], resumed: false, practice: false });
+    const props: ScreenHelpPanelProps = { state: ON, answers: answered(EXPLAIN), locked: null, folderShown: true, folderLocked: null, sheet: false, windows: null, hits: null, actions: actions() };
+    render(<AssistCardV2 state={state} hint="natural" muted={false} screenHelp={<ScreenHelpPanel {...props} />} actions={new Proxy({}, { get: () => () => undefined }) as never} />);
+    expect([...document.querySelectorAll(".el-assist .el-button--primary")].map((b) => b.textContent)).toEqual(["Help me now"]);
   });
 });
 
 describe("the card carries screen help", () => {
-  it("the card's own answer keeps its height while the panel shows; only the panel gives way and scrolls", () => {
+  it("the card's own answer keeps its height while the panel shows; the panel's controls and its foot stay whole, what is between them scrolls, and the answer gives way only when they wouldn't fit", () => {
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "screenHelp.css"), "utf8");
+    // The answer: its whole height up to half the card; beside the call's panel it shrinks only past the panel's own
+    // minimum (never beside the list after the call, which scrolls).
     expect(css).toContain(".el-assist:has(> .el-sh) > .el-assist__scroll { flex: 0 0 auto; max-block-size: 50%; }");
+    expect(css).toContain(".el-assist:has(> .el-sh--call) > .el-assist__scroll { flex-shrink: 1; }");
     expect(css).toMatch(/\.el-assist > \.el-sh \{ flex: 1 1 auto; min-block-size: 0; overflow-y: auto;/);
+    // During the call the panel's minimum is its controls and foot: the middle counts for nothing (size contained) and scrolls.
+    expect(css).toContain(".el-assist > .el-sh--call { min-block-size: auto; overflow: visible; }");
+    expect(css).toMatch(/\.el-assist > \.el-sh > \.el-sh__scroll \{ flex: 1 1 0; min-block-size: 0; contain: size; overflow-y: auto;/);
     expect(css).not.toMatch(/\.el-assist > \.el-sh \{ flex: 0 8/);
+    expect(css).not.toContain("position: sticky");
+  });
+
+  it("in the panel: the row, what it asks and the question box on top; the look and its answer in the middle; Connect project folder at the foot, outside what scrolls", () => {
+    panel({ state: { ...ON, looked: { window: ON.window!, at_ms: 0, thumb: null, kept: false, keep: false } }, answers: answered(EXPLAIN), folderShown: true });
+    const parts = [...document.querySelector(".el-sh")!.children].map((c) => c.className);
+    expect(parts).toEqual(["el-sh__controls", "el-sh__scroll", "el-sh__row el-sh__foot"]);
+    const controls = document.querySelector(".el-sh__controls")!;
+    expect(within(controls as HTMLElement).getByRole("button", { name: "Look at screen" })).toBeInTheDocument();
+    expect(within(controls as HTMLElement).getByLabelText("Ask about this window")).toBeInTheDocument();
+    expect(document.querySelector(".el-sh__scroll .el-sh__answer")).not.toBeNull();
+    expect(within(document.querySelector(".el-sh__foot") as HTMLElement).getByRole("button", { name: "Connect project folder" })).toBeInTheDocument();
+    cleanup();
+    // Not in the plan: its line is the foot. Connected: the folder scrolls with the answer. Nothing to show: no middle.
+    panel({ folderShown: true, folderLocked: { plan: "Business" } });
+    expect([...document.querySelector(".el-sh")!.children].map((c) => c.className)).toEqual(["el-sh__controls", "el-sh__upgrade el-sh__foot"]);
+    cleanup();
+    panel({ state: { ...ON, folder: { name: "acme-api", files: 214, capped: false } }, folderShown: true });
+    expect([...document.querySelector(".el-sh")!.children].map((c) => c.className)).toEqual(["el-sh__controls", "el-sh__scroll"]);
+    expect(document.querySelector(".el-sh__scroll .el-sh__folder")).not.toBeNull();
+  });
+
+  it("Earlier answers open on the card: the panel folds to its one row, and comes back whole when they close; a password seen still asks", () => {
+    let state = cardReducer({ ...EMPTY_CARD }, { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced"], resumed: false, practice: false });
+    for (const [id, text] of [["s0", "First answer."], ["s1", "Second answer."]]) {
+      for (const m of [
+        { type: "suggestion_start", suggestion_id: id, turn_id: null, kind: "answer", speculative: false, replaces: null, mode: "balanced", model: "haiku", draft: false },
+        { type: "token", suggestion_id: id, text },
+        { type: "suggestion_end", suggestion_id: id, status: "done" },
+      ]) state = cardReducer(state, m as AssistMessage);
+    }
+    const props = (over: Partial<ScreenHelpState> = {}): ScreenHelpPanelProps => ({
+      state: { ...ON, ...over, looked: { window: ON.window!, at_ms: 0, thumb: null, kept: false, keep: false } }, answers: answered(EXPLAIN), locked: null,
+      folderShown: true, folderLocked: null, sheet: false, windows: null, hits: null, actions: actions(),
+    });
+    const card = (over: Partial<ScreenHelpState> = {}) => <AssistCardV2 state={state} hint="natural" muted={false} screenHelp={<ScreenHelpPanel {...props(over)} />}
+      actions={new Proxy({}, { get: () => () => undefined }) as never} />;
+    const view = render(card());
+    const whole = () => [!!screen.queryByLabelText("Ask about this window"), !!document.querySelector(".el-sh__answer"), !!screen.queryByRole("button", { name: "Connect project folder" })];
+    expect(whole()).toEqual([true, true, true]);
+    fireEvent.click(screen.getByRole("button", { name: "Earlier answers (1)" }));
+    expect(screen.getByTestId("assist-card")).toHaveClass("el-assist--earlier");
+    expect(document.querySelector(".el-sh")).toHaveClass("el-sh--folded");
+    expect(screen.getByRole("button", { name: "Look at screen" })).toBeInTheDocument();
+    expect(whole(), "only the row").toEqual([false, false, false]);
+    view.rerender(card({ secret_pending: true }));
+    expect(screen.getByRole("alert")).toHaveTextContent(SECRET_QUESTION);
+    fireEvent.click(screen.getByRole("button", { name: "Earlier answers (1)" }));
+    expect(screen.getByTestId("assist-card")).not.toHaveClass("el-assist--earlier");
+    expect(whole()).toEqual([true, true, true]);
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "screenHelp.css"), "utf8");
+    expect(css).toContain(".el-assist--earlier:has(> .el-sh) > .el-assist__scroll { flex: 1 1 auto; max-block-size: none; }");
+    expect(css).toContain(".el-assist--earlier > .el-sh { flex: 0 0 auto; }");
   });
 
   it("draws the panel under the answer's actions and adds Screen help to More", () => {

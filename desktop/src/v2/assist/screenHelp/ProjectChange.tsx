@@ -118,7 +118,7 @@ function FileDiff({ file, index, whole, onShowAll }: { file: FileChange; index: 
   const rows = more > 0 ? file.lines.slice(0, SHOWN_LINES) : file.lines;
   return (
     <figure className="el-sh__file el-pc__file" aria-label={t("Change to :file", { file: file.path })}>
-      <figcaption className="el-sh__file-head">
+      <figcaption className="el-sh__file-head" dir="ltr">
         <span className="el-sh__file-name" dir="ltr">{visible(file.path, { path: true })}</span>
         <bdi className={`el-pc__counts el-caption${file.new ? " el-pc__counts--words" : ""}`} dir={file.new ? undefined : "ltr"}>{counts}</bdi>
       </figcaption>
@@ -138,7 +138,7 @@ function FileDiff({ file, index, whole, onShowAll }: { file: FileChange; index: 
 function CopyEdit({ edit, onCopy }: { edit: Edit; onCopy: (text: string) => void }) {
   return (
     <figure className="el-sh__file">
-      <figcaption className="el-sh__file-head">
+      <figcaption className="el-sh__file-head" dir="ltr">
         <span className="el-sh__file-name" dir="ltr">{visible(edit.path, { path: true })}</span>
         <Button size="sm" variant="quiet" icon={Icons.CopyIcon} onClick={() => onCopy(edit.replace)}>{t("Copy")}</Button>
       </figcaption>

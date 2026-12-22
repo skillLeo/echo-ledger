@@ -6,11 +6,12 @@
 // ask again about the same picture. The first time it is turned on, the sheet's three lines; after the call, the list
 // of this call's answers with Copy all. Errors read from hintCodes.ts. Off, nothing of it is on the card. Drawn from
 // props only (useScreenHelp feeds it), so the screenshots and the tests draw it as the card does.
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useContext, useId, useRef, useState, type FormEvent } from "react";
 import { lineDir, t, tc } from "../../../i18n";
 import { formatTime } from "../../../lib/format";
 import { LucideFolderInputIcon } from "../../../components/Icons";
 import { Button, Icon, Icons, Segmented } from "../../components";
+import { EarlierOpen } from "../earlierOpen";
 import { SCREEN_CODES, screenCode } from "../hintCodes";
 import { ScreenHelpSheet } from "./ScreenHelpSheet";
 import { AppliedChanges, NO_CHANGES, ProjectChange, type ProjectChanges } from "./ProjectChange";
@@ -100,7 +101,7 @@ function CodeBox({ block, onCopy }: { block: CodeBlock; onCopy: (text: string) =
   const data = changesData(block.code);
   return (
     <figure className="el-sh__file">
-      <figcaption className="el-sh__file-head">
+      <figcaption className="el-sh__file-head" dir="ltr">
         <span className="el-sh__file-name" dir="ltr">{title}</span>
         {block.language && block.language !== title && <span className="el-sh__lang" dir="ltr">{block.language}</span>}
         <Button size="sm" variant="quiet" icon={Icons.CopyIcon} onClick={() => onCopy(block.code)}>{t("Copy")}</Button>
@@ -124,7 +125,7 @@ const samePath = (path: string) => path.replace(/\\/g, "/").replace(/^(\.\/)+/, 
 function CopyOnlyEdit({ edit, onCopy }: { edit: Edit; onCopy: (text: string) => void }) {
   return (
     <figure className="el-sh__file">
-      <figcaption className="el-sh__file-head">
+      <figcaption className="el-sh__file-head" dir="ltr">
         <span className="el-sh__file-name" dir="ltr">{edit.path}</span>
         <Button size="sm" variant="quiet" icon={Icons.CopyIcon} onClick={() => onCopy(edit.replace)}>{t("Copy")}</Button>
       </figcaption>
@@ -182,13 +183,13 @@ function AnswerView({ answer, state, changes, actions, onAgain, working }: { ans
   const cut = answer.truncated && <p className="el-caption" role="note">{t("The code may be cut off: ask again for the rest")}</p>;
   return (
     <div className="el-sh__answer">
-      <div className="el-sh__tabs">
-        {hasCode && (
+      {/* Say or Code; each code block has its own Copy, and what to say is read out, never copied from here. */}
+      {hasCode && (
+        <div className="el-sh__tabs">
           <Segmented label={t("Answer")} value={shown} onChange={setView}
             options={[{ value: "say", label: t("Say") }, { value: "code", label: t("Code") }]} />
-        )}
-        <Button size="sm" variant="quiet" icon={Icons.CopyIcon} aria-label={t("Copy what to say")} title={t("Copy what to say")} disabled={answer.partial} onClick={() => actions.onCopy(stripMarks(answer.say))} />
-      </div>
+        </div>
+      )}
       {shown === "say" ? (
         <div aria-live="polite" aria-busy={answer.partial || undefined}>
           <Say text={answer.say} />
@@ -303,9 +304,10 @@ function Folder({ state, locked, planSaid = false, hits, changes, shown, actions
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
   const id = useId();
+  // Unconnected (or not in the plan), the folder's row is the panel's foot: always whole under what scrolls.
   if (locked) {
     return (
-      <p className="el-sh__upgrade">
+      <p className="el-sh__upgrade el-sh__foot">
         <span>{t("Connect project folder comes with :plan.", { plan: locked.plan })}</span>
         <PlansLink onPlans={actions.onPlans} />
       </p>
@@ -313,7 +315,7 @@ function Folder({ state, locked, planSaid = false, hits, changes, shown, actions
   }
   if (!state.folder) {
     return (
-      <div className="el-sh__row">
+      <div className="el-sh__row el-sh__foot">
         <Button size="sm" variant="quiet" icon={LucideFolderInputIcon} onClick={actions.onConnectFolder}>{t("Connect project folder")}</Button>
         <span className="el-caption">{t("Read-only. Only your Apply changes a file.")}</span>
       </div>
@@ -376,6 +378,8 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
   const [menu, setMenu] = useState(false);
   const [question, setQuestion] = useState("");
   const questionId = useId();
+  // The card's Earlier answers are open: only the row (and what asks for an answer) stays, so the list has the room.
+  const folded = useContext(EarlierOpen);
   const latest = answers.list[answers.list.length - 1] ?? null;
   // What the running request is: a new look (the line to say shows at once, in the last answer's place) or a chip asked
   // about the last one (that answer stays, a better one is coming). A look started by its keys is a look too.
@@ -434,100 +438,115 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
   const rowShown = !hidden && state.permission;
   // The shortcut is shown once: beside the button, else in the line that asks for a look.
   const keysShown = rowShown && !!state.hotkey && !plansInstead;
-  // One teal button at a time in the panel (the card's own is Help me now): Look at screen, or while it asks about a
-  // secret, Don't send; Apply and the rest are plain.
-  const lookVariant = plansInstead || (state.secret_pending && !state.busy) ? "secondary" : "primary";
+  // One teal button on the card: Help me now, the card's own. Look at screen (or Ask) is plain beside it; only while a
+  // look waits on a password seen is Don't send, the safe answer, teal.
+  // Unconnected (or not in the plan) the folder is the foot; connected, it scrolls with the answer above it.
+  const footFolder = !!folderLocked || !state.folder;
+  const folder = (
+    <Folder state={state} locked={folderLocked} planSaid={answers.error?.code === "folder_locked"} hits={hits} changes={changes} actions={actions}
+      shown={latest && state.folder && state.appliable.includes(editsId(latest)) ? editsId(latest) : null} />
+  );
+  const moreShown = !folded && ((state.looks_left != null && !usedUp) || !!state.looked || lookingNow || !!latest || (folderShown && !footFolder));
   return (
-    <section className="el-sh" aria-label={t("Screen help")}>
-      {rowShown && (
-        <div className="el-sh__row">
-          <Button size="sm" variant={lookVariant} className={`el-sh__look${state.nudge && !state.busy && !plansInstead ? " el-sh__look--nudge" : ""}`}
-            loading={state.busy && !plansInstead} disabled={state.busy && !plansInstead} onClick={() => (plansInstead ? actions.onPlans() : look())}
-            title={plansInstead ? undefined : oneLine}>
-            {/* Every label it can show, in one place: it keeps the width of the widest, so it never moves under the pointer. */}
-            <span className="el-sh__look-label">
-              {[t("Look at screen"), t("Ask"), t("Looking"), t("See plans")].map((words) => (
-                <span key={words} aria-hidden={words === shownLabel ? undefined : true} data-shown={words === shownLabel || undefined}>{words}</span>
-              ))}
-            </span>
-          </Button>
-          {keysShown && <kbd className="el-sh__key-hint" dir="ltr">{state.hotkey}</kbd>}
-          <span className="el-caption el-sh__looks">
-            {state.window ? (
-              <>
-                <bdi>{t("Looks at: :window", { window: windowWords(state.window, t) })}</bdi> · <Button size="sm" variant="quiet" className="el-sh__change" aria-haspopup="menu" aria-expanded={menu}
-                  aria-label={t("Change what screen help looks at")} onClick={() => { if (!menu) actions.onOpenWindows(); setMenu(!menu); }}>{t("Change")}</Button>
-              </>
-            ) : (
-              <Button size="sm" variant="quiet" className="el-sh__change" aria-haspopup="menu" aria-expanded={menu}
-                onClick={() => { if (!menu) actions.onOpenWindows(); setMenu(!menu); }}>{t("Pick a window")}</Button>
-            )}
-          </span>
-        </div>
-      )}
-      {menu && (
-        <div className="el-assist__menu el-sh__menu" role="menu" aria-label={t("Screen help")}>
-          {windows === null ? <span className="el-caption">{t("Finding windows")}</span> : windows.map((w) => (
-            <Button key={w.id} size="sm" variant="quiet" role="menuitem" onClick={() => { setMenu(false); actions.onPick(w.id); }}>
-              <span dir="auto">{w.meeting ? t("Meeting window · :app", { app: w.app }) : `${w.app} · ${w.title}`}</span>
+    <section className={`el-sh el-sh--call${folded ? " el-sh--folded" : ""}`} aria-label={t("Screen help")}>
+      {/* What it does and asks stays whole at the top; the look and its answer (and a connected folder) scroll between it
+          and the foot, Connect project folder; the card's own answer gives way first when they wouldn't fit. */}
+      <div className="el-sh__controls">
+        {rowShown && (
+          <div className="el-sh__row">
+            <Button size="sm" variant="secondary" className={`el-sh__look${state.nudge && !state.busy && !plansInstead ? " el-sh__look--nudge" : ""}`}
+              loading={state.busy && !plansInstead} disabled={state.busy && !plansInstead} onClick={() => (plansInstead ? actions.onPlans() : look())}
+              title={plansInstead ? undefined : oneLine}>
+              {/* Every label it can show, in one place: it keeps the width of the widest, so it never moves under the pointer. */}
+              <span className="el-sh__look-label">
+                {[t("Look at screen"), t("Ask"), t("Looking"), t("See plans")].map((words) => (
+                  <span key={words} aria-hidden={words === shownLabel ? undefined : true} data-shown={words === shownLabel || undefined}>{words}</span>
+                ))}
+              </span>
             </Button>
-          ))}
-          {state.system_picker && <Button size="sm" variant="quiet" role="menuitem" onClick={() => { setMenu(false); actions.onPickSystem(); }}>{t("Choose another window")}</Button>}
-          <Button size="sm" variant="quiet" role="menuitem" onClick={() => { setMenu(false); actions.onTurnOff(); }}>{t("Turn off screen help")}</Button>
+            {keysShown && <kbd className="el-sh__key-hint" dir="ltr">{state.hotkey}</kbd>}
+            <span className="el-caption el-sh__looks">
+              {state.window ? (
+                <>
+                  <bdi>{t("Looks at: :window", { window: windowWords(state.window, t) })}</bdi> · <Button size="sm" variant="quiet" className="el-sh__change" aria-haspopup="menu" aria-expanded={menu}
+                    aria-label={t("Change what screen help looks at")} onClick={() => { if (!menu) actions.onOpenWindows(); setMenu(!menu); }}>{t("Change")}</Button>
+                </>
+              ) : (
+                <Button size="sm" variant="quiet" className="el-sh__change" aria-haspopup="menu" aria-expanded={menu}
+                  onClick={() => { if (!menu) actions.onOpenWindows(); setMenu(!menu); }}>{t("Pick a window")}</Button>
+              )}
+            </span>
+          </div>
+        )}
+        {menu && (
+          <div className="el-assist__menu el-sh__menu" role="menu" aria-label={t("Screen help")}>
+            {windows === null ? <span className="el-caption">{t("Finding windows")}</span> : windows.map((w) => (
+              <Button key={w.id} size="sm" variant="quiet" role="menuitem" onClick={() => { setMenu(false); actions.onPick(w.id); }}>
+                <span dir="auto">{w.meeting ? t("Meeting window · :app", { app: w.app }) : `${w.app} · ${w.title}`}</span>
+              </Button>
+            ))}
+            {state.system_picker && <Button size="sm" variant="quiet" role="menuitem" onClick={() => { setMenu(false); actions.onPickSystem(); }}>{t("Choose another window")}</Button>}
+            <Button size="sm" variant="quiet" role="menuitem" onClick={() => { setMenu(false); actions.onTurnOff(); }}>{t("Turn off screen help")}</Button>
+          </div>
+        )}
+        {hiddenLine && <p className="el-caption" role="status" dir={lineDir(hiddenLine)}>{hiddenLine}</p>}
+        {!state.permission && (
+          <p className="el-sh__upgrade" role="status">
+            <span>{t("Allow screen capture for EchoLedger in System Settings.")}</span>
+            <Button size="sm" variant="quiet" onClick={actions.onAllowCapture}>{t("Open System Settings")}</Button>
+          </p>
+        )}
+        {!folded && state.nudge && !state.busy && !plansInstead && (
+          <p className="el-caption" role="status">
+            {state.hotkey && !keysShown ? t("They asked about the screen. Press Look at screen (:keys).", { keys: state.hotkey }) : t("They asked about the screen. Press Look at screen.")}
+          </p>
+        )}
+        {/* The safe answer is the default: Don't send is the teal button, last as in every dialog, and takes the keyboard
+            when the question comes (Enter keeps the picture); Send anyway is plain. */}
+        {state.secret_pending && !state.busy && (
+          <div className="el-assist__note el-sh__apply" role="alert">
+            <span>{t(state.unread ? UNREAD_QUESTION : SECRET_QUESTION)}</span>
+            <Button size="sm" variant="secondary" onClick={actions.onSendAnyway}>{t("Send anyway")}</Button>
+            <Button size="sm" variant="primary" autoFocus onClick={actions.onDropLook}>{t("Don't send")}</Button>
+          </div>
+        )}
+        {!folded && state.help_keys_taken && <p className="el-caption" role="status">{t(HELP_KEYS_TAKEN)}</p>}
+        {!folded && state.notice && <p className="el-caption" role="status" dir={lineDir(state.notice)}>{t(state.notice)}</p>}
+        {!folded && limitLine && (
+          <p className="el-caption el-sh__upgrade" role="status" dir={lineDir(limitLine)}>
+            <span>{limitLine}</span>
+            {!plansInstead && <PlansLink onPlans={actions.onPlans} />}
+          </p>
+        )}
+        {errorLine && (
+          <p className="el-field__error el-sh__upgrade" role="alert" dir={lineDir(errorLine)}>
+            <span>{errorLine}</span>
+            {error?.plans && <PlansLink onPlans={actions.onPlans} />}
+          </p>
+        )}
+        {!folded && !hidden && (
+          <form className="el-input el-sh__ask" onSubmit={look}>
+            <label htmlFor={questionId} className="el-visually-hidden">{state.window ? t("Ask about this window") : t("Ask for code, SQL or logic")}</label>
+            <input id={questionId} dir="auto" value={question} onChange={(e) => setQuestion(e.target.value)}
+              placeholder={state.window ? t("Ask about this window (optional)") : t("Ask for code, SQL or logic")} />
+          </form>
+        )}
+      </div>
+      {moreShown && (
+        <div className="el-sh__scroll">
+          {state.looks_left != null && !usedUp && <p className="el-caption" role="status">{tc(":count screen look left|:count screen looks left", state.looks_left)}</p>}
+          <LookedLine state={state} actions={actions} />
+          {lookingNow ? (
+            <div aria-live="polite"><Say text={QUICK_LOOK} /></div>
+          ) : (
+            <>
+              {latest && <AnswerView key={latest.suggestion_id} answer={latest} state={state} changes={changes} actions={actions} onAgain={again} working={running?.kind === "again"} />}
+            </>
+          )}
+          {folderShown && !footFolder && folder}
         </div>
       )}
-      {hiddenLine && <p className="el-caption" role="status" dir={lineDir(hiddenLine)}>{hiddenLine}</p>}
-      {!state.permission && (
-        <p className="el-sh__upgrade" role="status">
-          <span>{t("Allow screen capture for EchoLedger in System Settings.")}</span>
-          <Button size="sm" variant="quiet" onClick={actions.onAllowCapture}>{t("Open System Settings")}</Button>
-        </p>
-      )}
-      {state.nudge && !state.busy && !plansInstead && (
-        <p className="el-caption" role="status">
-          {state.hotkey && !keysShown ? t("They asked about the screen. Press Look at screen (:keys).", { keys: state.hotkey }) : t("They asked about the screen. Press Look at screen.")}
-        </p>
-      )}
-      {/* The safe answer is the main one: Don't send is the teal button, last as in every dialog; Send anyway is plain. */}
-      {state.secret_pending && !state.busy && (
-        <div className="el-assist__note el-sh__apply" role="alert">
-          <span>{t(state.unread ? UNREAD_QUESTION : SECRET_QUESTION)}</span>
-          <Button size="sm" variant="secondary" onClick={actions.onSendAnyway}>{t("Send anyway")}</Button>
-          <Button size="sm" variant="primary" onClick={actions.onDropLook}>{t("Don't send")}</Button>
-        </div>
-      )}
-      {state.help_keys_taken && <p className="el-caption" role="status">{t(HELP_KEYS_TAKEN)}</p>}
-      {state.notice && <p className="el-caption" role="status" dir={lineDir(state.notice)}>{t(state.notice)}</p>}
-      {limitLine && (
-        <p className="el-caption el-sh__upgrade" role="status" dir={lineDir(limitLine)}>
-          <span>{limitLine}</span>
-          {!plansInstead && <PlansLink onPlans={actions.onPlans} />}
-        </p>
-      )}
-      {errorLine && (
-        <p className="el-field__error el-sh__upgrade" role="alert" dir={lineDir(errorLine)}>
-          <span>{errorLine}</span>
-          {error?.plans && <PlansLink onPlans={actions.onPlans} />}
-        </p>
-      )}
-      {!hidden && (
-        <form className="el-input el-sh__ask" onSubmit={look}>
-          <label htmlFor={questionId} className="el-visually-hidden">{state.window ? t("Ask about this window") : t("Ask for code, SQL or logic")}</label>
-          <input id={questionId} dir="auto" value={question} onChange={(e) => setQuestion(e.target.value)}
-            placeholder={state.window ? t("Ask about this window (optional)") : t("Ask for code, SQL or logic")} />
-        </form>
-      )}
-      {state.looks_left != null && !usedUp && <p className="el-caption" role="status">{tc(":count screen look left|:count screen looks left", state.looks_left)}</p>}
-      <LookedLine state={state} actions={actions} />
-      {lookingNow ? (
-        <div aria-live="polite"><Say text={QUICK_LOOK} /></div>
-      ) : (
-        <>
-          {latest && <AnswerView key={latest.suggestion_id} answer={latest} state={state} changes={changes} actions={actions} onAgain={again} working={running?.kind === "again"} />}
-        </>
-      )}
-      {folderShown && <Folder state={state} locked={folderLocked} planSaid={answers.error?.code === "folder_locked"} hits={hits} changes={changes} actions={actions}
-        shown={latest && state.folder && state.appliable.includes(editsId(latest)) ? editsId(latest) : null} />}
+      {!folded && folderShown && footFolder && folder}
     </section>
   );
 }

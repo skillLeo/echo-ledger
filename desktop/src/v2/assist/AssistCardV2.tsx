@@ -6,6 +6,7 @@
 // Nothing is cut with "…": the card grows to its window, then scrolls. Older answers fold under "Earlier answers (n)";
 // the transcript is hidden until ⋯ › Show transcript. Tab order: header → answer → chips → Help me now.
 import { ONE_LINE } from "./screenHelp/screenHelp";
+import { EarlierOpen } from "./earlierOpen";
 import { menuWords } from "./screenHelp/useScreenHelp";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { ResizeHandles } from "../../components/ResizeHandles";
@@ -185,6 +186,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
   const [menu, setMenu] = useState<"main" | "style" | "explain" | null>(null);
   const [transcript, setTranscript] = useState(false);
   const [earlier, setEarlier] = useState(false);
+  const olderList = useRef<HTMLOListElement>(null);
   const featureName = name ?? t("Live Assist");
   // ⋯: the first item takes the keyboard when it opens; Esc, a press outside it or a pick closes it, and the keyboard
   // goes back to ⋯; the arrow keys move between its items.
@@ -256,6 +258,11 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
   const older: Suggestion[] = state.suggestions
     .filter((x) => x.id !== state.shownId && x.text && x.status === "done" && !(held && x.turnId && x.turnId === state.practiceQuestion?.turnId))
     .reverse();
+  // Earlier answers open: the panel under the chips folds to its one row and the list has the room, brought into view.
+  const earlierOpen = earlier && older.length > 0 && !minimised;
+  useEffect(() => {
+    if (earlierOpen) olderList.current?.scrollIntoView?.({ block: "nearest" });
+  }, [earlierOpen]);
   const note = state.modeChange ? modeNote(state.modeChange.mode, state.modeChange.reason) : null;
   const errorLine = state.error ? errorText(state.error, undefined, state.practice) : "";
   const error = state.error && <p className="el-field__error" role="alert" dir={lineDir(errorLine)}>{errorLine}</p>;
@@ -315,7 +322,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
   const send = (kind: SendKind) => actions.onSend(kind);
 
   return (
-    <section className={`el-assist el-assist--v2${minimised ? " el-assist--minimised" : ""}${framed}`} data-hit aria-label={featureName} data-testid="assist-card">
+    <section className={`el-assist el-assist--v2${minimised ? " el-assist--minimised" : ""}${earlierOpen ? " el-assist--earlier" : ""}${framed}`} data-hit aria-label={featureName} data-testid="assist-card">
       <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
         {/* ● 5:55 · the session's name: what this card is about, never a button. */}
         <span className="el-assist__session" data-testid="assist-session">
@@ -427,7 +434,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
                   <span aria-hidden="true">{earlier ? "▾ " : rtlWindow ? "◂ " : "▸ "}</span>{t("Earlier answers (:count)", { count: older.length })}
                 </button>
                 {earlier && (
-                  <ol className="el-assist__older">
+                  <ol ref={olderList} className="el-assist__older">
                     {groupByTurn(older).map((group) => (
                       <li key={group.key}>
                         {group.turnId && state.turns[group.turnId] && <p className="el-assist__question el-caption" dir="auto" lang={scriptLang(state.turns[group.turnId])}>{state.turns[group.turnId]}</p>}
@@ -461,7 +468,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
             <Button size="sm" variant="primary" className="el-assist__help" disabled={helpWaiting || held} onClick={() => send("help_now")}>{t("Help me now")}</Button>
           </div>
         )}
-        {screenHelp}
+        <EarlierOpen.Provider value={earlierOpen}>{screenHelp}</EarlierOpen.Provider>
         {shareLine}
         {actions.onResize && <ResizeHandles onResize={actions.onResize} />}
       </>}

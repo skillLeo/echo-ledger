@@ -973,7 +973,7 @@ describe("screen help on the card's window (V23-18)", () => {
     expect(screen.queryByTestId("assist-card")).toBeNull();
   });
 
-  it("the month's looks used up, then the plan raised from See plans: back on the card, Look at screen is the main button again", async () => {
+  it("the month's looks used up, then the plan raised from See plans: back on the card, Look at screen is back in its place", async () => {
     resetEntitlementsForTests(sampleEntitlements("free"));
     respond("entitlements_get", sampleEntitlements("free"));
     respond("screen_help_plans", null);
@@ -1000,7 +1000,8 @@ describe("screen help on the card's window (V23-18)", () => {
     await act(async () => void window.dispatchEvent(new Event("focus")));
     await act(flushAsync);
     expect(screen.getByRole("button", { name: "Look at screen" })).toBe(button);
-    expect(button).toHaveClass("el-button--primary");
+    // Plain, as always: Help me now is the card's one teal button.
+    expect(button).toHaveClass("el-button--secondary");
     expect(screen.queryByText("You've used this month's screen looks.")).toBeNull();
     // Focus that doesn't follow See plans asks for nothing.
     const after = callsOf("entitlements_get").length;

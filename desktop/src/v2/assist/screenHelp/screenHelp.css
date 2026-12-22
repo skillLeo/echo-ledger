@@ -4,11 +4,23 @@
    Urdu follow the card. */
 .el-sh { display: flex; flex-direction: column; gap: var(--el-space-8); padding-block-start: var(--el-space-8); border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-sh > * { flex-shrink: 0; }
-/* In the card it takes the height the card's own answer leaves and scrolls when the card is small (never cut off). The
-   card's answer keeps its whole height while the panel shows (only a very long one, past half the card, scrolls in its
-   own place). A little room at its sides keeps the button's ring and the focus rings whole inside the scroll. */
+/* In the card it takes the height the card's own answer leaves. Its controls (the row, what it asks, the question box)
+   and its foot (Connect project folder) stay whole; the look and its answer between them scroll when the card is small.
+   The card's answer keeps its whole height (only a very long one, past half the card, scrolls in its own place) and gives
+   way only when the controls and the foot wouldn't fit. A little room at its sides keeps the button's ring and the focus
+   rings whole inside the scroll. */
 .el-assist:has(> .el-sh) > .el-assist__scroll { flex: 0 0 auto; max-block-size: 50%; }
+.el-assist:has(> .el-sh--call) > .el-assist__scroll { flex-shrink: 1; }
 .el-assist > .el-sh { flex: 1 1 auto; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; padding-inline: var(--el-space-4); margin-inline: calc(var(--el-space-4) * -1); }
+.el-assist > .el-sh--call { min-block-size: auto; overflow: visible; }
+.el-sh__controls, .el-sh__scroll { display: flex; flex-direction: column; gap: var(--el-space-8); }
+.el-sh__controls > *, .el-sh__scroll > * { flex-shrink: 0; }
+/* Its scrollbar sits in the room at its end (over the card's own padding), never over the words. */
+.el-assist > .el-sh > .el-sh__scroll { flex: 1 1 0; min-block-size: 0; contain: size; overflow-y: auto; overscroll-behavior: contain; padding-inline: var(--el-space-4) var(--el-space-8); margin-inline: calc(var(--el-space-4) * -1) calc(var(--el-space-8) * -1); }
+/* Earlier answers open: the panel is its one row (ScreenHelpPanel folds it) and the card's own scroll, with the list in
+   it, takes the rest of the card. */
+.el-assist--earlier:has(> .el-sh) > .el-assist__scroll { flex: 1 1 auto; max-block-size: none; }
+.el-assist--earlier > .el-sh { flex: 0 0 auto; }
 .el-sh__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4) var(--el-space-8); }
 .el-sh__spacer { flex: 1 1 0; }
 /* Look at screen keeps its place (first in the row) and its width: its labels share one cell, the one shown visible, so
@@ -61,7 +73,6 @@
 /* The answer: Say or Code, Copy at the row's end. */
 .el-sh__answer { display: flex; flex-direction: column; gap: var(--el-space-8); }
 .el-sh__tabs { display: flex; align-items: center; gap: var(--el-space-8); }
-.el-sh__tabs > .el-button { margin-inline-start: auto; }
 /* What to say: large, as the card's answer. */
 .el-sh__say { margin: 0; font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); }
 .el-sh__say:lang(ur), :lang(ur) .el-sh__say { line-height: var(--el-text-urdu-body-line); }
