@@ -6,6 +6,7 @@ use App\Enums\SourceApp;
 use App\Models\CaptureSession;
 use App\Models\User;
 use App\Services\InterfaceFlags;
+use App\Services\Titles\GenericTitles;
 use Illuminate\Support\Facades\App;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -32,6 +33,14 @@ it('names untitled recordings in the page\'s language', function () {
     App::setLocale('en');
     expect(CaptureSession::fallbackTitleFor(SourceApp::PhoneCall))->toBe('Phone call')
         ->and(CaptureSession::fallbackTitleFor(SourceApp::WhatsAppBusiness))->toBe('WhatsApp Business call');
+});
+
+it('still knows a stored English app title as generic on a console in Urdu', function () {
+    App::setLocale('ur');
+
+    expect(GenericTitles::is('WhatsApp call'))->toBeTrue()
+        ->and(GenericTitles::is('Phone call'))->toBeTrue()
+        ->and(GenericTitles::exactNames())->toContain('voice note')->not->toContain('وائس نوٹ');
 });
 
 it('shows them in Urdu in the Library of a console set to Urdu, and keeps the stored title empty', function () {

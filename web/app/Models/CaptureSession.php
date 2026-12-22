@@ -341,13 +341,13 @@ class CaptureSession extends Model
      * of the page (the console in Urdu says "WhatsApp کال"; the API, which has no language, stays English). Shown only:
      * never stored, so stored titles and GenericTitles stay English.
      */
-    public static function fallbackTitleFor(SourceApp $app): string
+    public static function fallbackTitleFor(SourceApp $app, ?string $locale = null): string
     {
         return match ($app) {
-            SourceApp::VoiceNote => __('Voice note'),
-            SourceApp::PhoneCall => __('Phone call'),
-            SourceApp::Other => __('Recording'),
-            default => __(':app call', ['app' => $app->getLabel()]),
+            SourceApp::VoiceNote => __('Voice note', [], $locale),
+            SourceApp::PhoneCall => __('Phone call', [], $locale),
+            SourceApp::Other => __('Recording', [], $locale),
+            default => __(':app call', ['app' => $app->getLabel()], $locale),
         };
     }
 
