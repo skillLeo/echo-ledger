@@ -41,7 +41,7 @@ use Throwable;
  * Checks run in the documented order: validation → session → client → captions off → monthly limit → new sessions this
  * minute → provider.
  *
- * Since 2.0.0-aw use case `practice` with the person's practice session hears a practice's answers: dictation's engine
+ * Since 2.0.0-ax use case `practice` with the person's practice session hears a practice's answers: dictation's engine
  * and one channel, checked against the server's monthly limit and the Practice budget instead of the person's own
  * transcription minutes (PracticeSpeech), so someone with no minutes left can still practise; each such token is noted
  * as the practice's grant, which its usage reports count against. A session of theirs that is not a practice gets

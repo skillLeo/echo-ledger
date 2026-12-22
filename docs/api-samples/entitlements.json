@@ -174,7 +174,8 @@
                 "standard",
                 "best"
             ],
-            "default_tier": "standard"
+            "default_tier": "standard",
+            "voice_words": true
         },
         "go_deeper": {
             "limit": 100,
@@ -198,7 +199,10 @@
             "project_folder"
         ],
         "trial": false,
-        "view_as": null
+        "view_as": null,
+        "server_features": [
+            "prep_voice_words"
+        ]
     },
     "engines": [
         "own_groq",

@@ -127,7 +127,7 @@ dataset('library side pages in English', [
 
 // Each page is the first request of its test: Livewire adds its styles to the first page a process serves.
 it('renders the English pages and the shell around them byte for byte as before', function (string $name, string $url, bool $v2, ?string $plan = null, ?string $world = null) {
-    expect(config('app.debug'))->toBeFalse('the saved pages need debug off: run the suite with APP_DEBUG unset');
+    expect(config('app.debug'))->toBeFalse('the saved pages need debug off, as phpunit.xml forces it');
     if ($plan !== null) {
         Workspace::query()->whereKey($this->owner->current_workspace_id)->update(['plan_id' => Plan::query()->where('key', $plan)->value('id'), 'plan_expires_at' => null]);
     }

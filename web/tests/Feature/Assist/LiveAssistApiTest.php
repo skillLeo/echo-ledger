@@ -109,7 +109,8 @@ describe('preps', function () {
         $api->patchJson("/api/assist/preps/{$prep['id']}", ['mode' => 'fast', 'goals' => null, 'language_help' => 'roman_urdu'])->assertOk()
             ->assertJsonPath('mode', 'fast')->assertJsonPath('goals', null)->assertJsonPath('language_help', 'roman_urdu');
         expect($api->getJson('/api/assist/preps?status=scheduled')->assertOk()->json('data'))->toHaveCount(1);
-        expect($api->getJson('/api/assist/preps')->json('data'))->toHaveCount(2);
+        // Since 1.10.2 the list leaves out an empty draft.
+        expect($api->getJson('/api/assist/preps')->json('data'))->toHaveCount(1);
 
         $api->postJson('/api/assist/preps', ['meeting_type' => 'party'])->assertStatus(422);
         $api->postJson('/api/assist/preps', ['meeting_type' => 'general', 'goals' => str_repeat('a', 4001)])->assertStatus(422);
@@ -186,7 +187,7 @@ describe('another workspace', function () {
         $bobRecording = Fx::session($bob->user, $bob, ['status' => SessionStatus::Recording]);
 
         $alice = $this->api(Fx::token(assistPerson()));
-        $myPrep = $alice->postJson('/api/assist/preps', ['meeting_type' => 'general'])->json('id');
+        $myPrep = $alice->postJson('/api/assist/preps', ['meeting_type' => 'general', 'title' => 'Mine'])->json('id');
         foreach ([
             ['GET', "/api/assist/preps/{$bobPrep}", []], ['PATCH', "/api/assist/preps/{$bobPrep}", ['title' => 'x']], ['DELETE', "/api/assist/preps/{$bobPrep}", []],
             ['POST', "/api/assist/preps/{$bobPrep}/arm", []], ['POST', "/api/assist/preps/{$bobPrep}/documents", ['file_ids' => [$bobFile->id]]],
