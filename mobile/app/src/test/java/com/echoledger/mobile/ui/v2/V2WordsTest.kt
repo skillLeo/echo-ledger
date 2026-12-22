@@ -290,6 +290,30 @@ class V2WordsTest {
     }
 
     @Test
+    fun theQualityLinesAreTheWebsitesWordForWord() {
+        // Get ready's Quality choice (Light, Standard, Best): each line as the website says it (AssistPrepPage::TIER_LINES),
+        // curly quotes included, and its Urdu from web/lang.
+        val page = File("../../web/app/Filament/Pages/LiveAssist/AssistPrepPage.php").readText()
+        val lines = page.substringAfter("TIER_LINES = [").substringBefore("]")
+        val web = Regex("""'(light|standard|best)' => '([^']+)'""").findAll(lines).associate { it.groupValues[1] to it.groupValues[2] }
+        assertEquals(setOf("light", "standard", "best"), web.keys)
+        val webUrdu = Json.parseToJsonElement(File("../../web/lang/ur.json").readText()).jsonObject
+        val en = strings("values")
+        val ur = strings("values-ur")
+        for ((tier, line) in web) {
+            assertEquals(tier, line, en.getValue("ca_tier_${tier}_line"))
+            assertEquals(tier, webUrdu.getValue(line).jsonPrimitive.content, ur.getValue("ca_tier_${tier}_line"))
+        }
+        assertEquals("Smarter on “why” and “how” questions.", en.getValue("ca_tier_standard_line"))
+    }
+
+    @Test
+    fun theUnderstoodScreensButtonSaysUpdateMyPrep() {
+        assertEquals("Update my prep", strings("values").getValue("ca_update_prep"))
+        assertEquals("میری تیاری اپڈیٹ کریں", strings("values-ur").getValue("ca_update_prep"))
+    }
+
+    @Test
     fun asksHintIsAnExampleThatNamesNoSampleClient() {
         // P-149: shown to everyone before a question is typed, so it reads as an example ("e.g." / "مثلاً:"), not as a
         // question already typed, and names no client from the sample data.
