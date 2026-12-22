@@ -15,6 +15,7 @@ import {
 import type { ScreenHelpPanelProps } from "./ScreenHelpPanel";
 import { introSeen, rememberIntro } from "./ScreenHelpSheet";
 import { useProjectChanges } from "./ProjectChange";
+import { usePlanReread } from "./planReread";
 
 export { INTRO_KEY } from "./ScreenHelpSheet";
 
@@ -43,10 +44,10 @@ export function useScreenHelp(sessionId: string | null, flags: Record<string, bo
   const [localNotice, setLocalNotice] = useState<string | null>(null);
   const entitlements = useEntitlements();
   const shown = !!flags[FLAG] && !!sessionId && !ended;
-  // See plans was pressed: each time the card is back (its window focused again), the plan is read again, until it
-  // changes. The plan the month's looks ran out on, and whether a different one has lifted that limit since: the
-  // core's count of 0, read on the old plan, no longer stops a look until it says another number.
-  const plansAsked = useRef(false);
+  // See plans was pressed: the plan is read again (every 10 s for 5 minutes, and as the pointer comes onto the card)
+  // until it changes. The plan the month's looks ran out on, and whether a different one has lifted that limit since:
+  // the core's count of 0, read on the old plan, no longer stops a look until it says another number.
+  const { start: rereadPlan, stop: stopRereads } = usePlanReread(refreshEntitlements);
   const planKey = entitlements ? (entitlements.plan?.key ?? "") : null;
   const [outOn, setOutOn] = useState<string | null>(null);
   const [lifted, setLifted] = useState(false);
@@ -56,20 +57,13 @@ export function useScreenHelp(sessionId: string | null, flags: Record<string, bo
     else if (outOn !== null && planKey !== null && planKey !== outOn) {
       setOutOn(null);
       setLifted(true);
-      plansAsked.current = false;
+      stopRereads();
       dispatch({ type: "limit_lifted" });
     }
-  }, [limited, outOn, planKey]);
+  }, [limited, outOn, planKey, stopRereads]);
   useEffect(() => {
     if (state.looks_left !== 0) setLifted(false);
   }, [state.looks_left]);
-  useEffect(() => {
-    const back = () => {
-      if (plansAsked.current) void refreshEntitlements();
-    };
-    window.addEventListener("focus", back);
-    return () => window.removeEventListener("focus", back);
-  }, []);
 
   useEffect(() => {
     if (!shown) return;
@@ -166,7 +160,7 @@ export function useScreenHelp(sessionId: string | null, flags: Record<string, bo
       onApply: (id, shown, confirmed = false) => changes.apply(id, shown, confirmed),
       onUndo: (id) => changes.undo(id),
       onPlans: () => {
-        plansAsked.current = true;
+        rereadPlan();
         void screenHelp.plans().catch(() => undefined);
       },
     },
