@@ -1,4 +1,5 @@
-//! The relay over a real socket: the health answer, the connection limit, and refusals before the upgrade.
+//! The relay over a real socket: the health answer, the connection limit, the rate limit on every data frame, and
+//! refusals before the upgrade.
 
 mod common;
 
@@ -63,6 +64,59 @@ async fn connections_beyond_the_limit_get_503_and_a_freed_slot_is_reused() {
     }
     let mut third = third.expect("a slot came free");
     assert_eq!(receive(&mut third).await["type"], "ready");
+}
+
+/// Sends `count` frames as fast as the socket takes them, binary (64 KiB of zeros) or text that isn't JSON, then waits
+/// until the relay has read them all: a marker message once the bucket has refilled, answered with its own `seq` (an
+/// unknown type: `bad_message`). Returns the codes of the errors the flood got, and how long it all took.
+async fn flood(socket: &mut Socket, count: usize, binary: bool) -> (Vec<String>, std::time::Duration) {
+    use std::time::Duration;
+    let started = std::time::Instant::now();
+    for _ in 0..count {
+        let frame = if binary { tungstenite::Message::Binary(vec![0u8; 64 * 1024].into()) } else { tungstenite::Message::Text("not json".into()) };
+        futures_util::SinkExt::send(socket, frame).await.expect("sent");
+    }
+    let mut codes = Vec::new();
+    for marker in 1_000u64..1_020 {
+        tokio::time::sleep(Duration::from_millis(1_100)).await;
+        send(socket, json!({"type": "no_such_message", "seq": marker})).await;
+        while let Ok(message) = tokio::time::timeout(Duration::from_millis(1_500), receive(socket)).await {
+            assert_ne!(message["type"], "close", "the flood closed the connection: {codes:?}");
+            if message["in_reply_to"] == marker {
+                if message["code"] == "bad_message" {
+                    return (codes, started.elapsed());
+                }
+                // The marker was over the limit too: another one, a second later.
+                break;
+            }
+            if message["type"] == "error" {
+                codes.push(message["code"].as_str().unwrap_or_default().to_owned());
+            }
+        }
+    }
+    panic!("the relay never answered the marker: {codes:?}");
+}
+
+#[tokio::test]
+async fn a_binary_frame_flood_is_held_to_the_rate_limit_as_a_text_flood_is_and_the_connection_stays() {
+    // One message a second with bursts of 5, so what the flood gets doesn't depend on how fast this machine is.
+    let mut config = RelayConfig::built_in();
+    config.limits.messages_per_second = 1;
+    config.limits.burst = 5;
+    let relay = listen(config).await;
+    for (session, binary) in [("s-flood-binary", true), ("s-flood-text", false)] {
+        let mut socket = open(relay.addr, Some(&sign(&claims(session)))).await.expect("socket");
+        assert_eq!(receive(&mut socket).await["type"], "ready");
+        let (codes, took) = flood(&mut socket, 200, binary).await;
+        let answered = codes.iter().filter(|code| *code == "bad_message").count();
+        let limited = codes.iter().filter(|code| *code == "rate_limited").count();
+        // The burst is answered (plus one a second the bucket refills while the flood is read); every other frame is
+        // dropped unanswered, with one rate_limited a second. The marker's answer shows the connection stayed.
+        let refilled = usize::try_from(took.as_secs()).unwrap_or(usize::MAX) + 1;
+        assert!((5..=5 + refilled).contains(&answered), "{session}: {answered} answered in {took:?}: {codes:?}");
+        assert!((1..=refilled).contains(&limited), "{session}: {limited} rate_limited in {took:?}: {codes:?}");
+        assert_eq!(answered + limited, codes.len(), "{session}: no other error: {codes:?}");
+    }
 }
 
 #[tokio::test]
