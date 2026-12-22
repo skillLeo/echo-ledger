@@ -152,6 +152,19 @@ return [
         'cache_store' => env('ERROR_ALERT_CACHE_STORE', 'file'),
     ],
 
+    // The deploy preflight, `php artisan echoledger:preflight` (docs/ADMIN_GUIDE.md "Before turning on flags").
+    'preflight' => [
+        // The relay's prompt pack folder (services/assist-relay/DEPLOY.md): from this environment, else the relay's own
+        // environment file, which holds no secret.
+        'relay_pack_dir' => env('RELAY_PACK_DIR'),
+        'relay_env_file' => env('RELAY_ENV_FILE', '/etc/assist-relay/relay.env'),
+        // New AssemblyAI live sessions a minute the server must have stored (Admin › Settings): the account's plan.
+        'assemblyai_starts_per_minute' => (int) env('PREFLIGHT_ASSEMBLYAI_STARTS', 5),
+        // The packages whose installed version must be composer.lock's.
+        'locked_packages' => ['mpdf/mpdf', 'filament/filament'],
+        'composer_lock' => env('PREFLIGHT_COMPOSER_LOCK'),
+    ],
+
     // Since QA-H01 (docs/ADMIN_GUIDE.md "Backups"): the nightly `echoledger:backup` (App\Services\Backup\Backups).
     'backup' => [
         // 32 random bytes in base64 (`openssl rand -base64 32`): the database copy is encrypted with it, and only an

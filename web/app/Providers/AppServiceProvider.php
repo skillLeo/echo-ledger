@@ -46,6 +46,7 @@ use App\Services\Documents\PdfTool;
 use App\Services\Entitlements\PromoCodes;
 use App\Services\Health\ErrorAlerts;
 use App\Services\Health\ServerHealth;
+use App\Services\Health\Uptime;
 use App\Services\InterfaceFlags;
 use App\Services\Library\LibraryFacets;
 use App\Services\MailSettings;
@@ -89,6 +90,7 @@ use Illuminate\Mail\SendQueuedMailable;
 use Illuminate\Notifications\SendQueuedNotifications;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Queue\Events\Looping;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
@@ -234,6 +236,8 @@ class AppServiceProvider extends ServiceProvider
                 app(MailSettings::class)->apply();
             }
         });
+        // Since the deploy preflight: each queue's worker marks itself alive as it waits for jobs (Uptime::workerBeat).
+        Event::listen(Looping::class, fn (Looping $event) => Uptime::workerBeat($event->queue));
         // Since QA-H10: a queued job that failed for good is told off the server too (ErrorAlerts, when set).
         Event::listen(JobFailed::class, fn (JobFailed $event) => ErrorAlerts::failedJob($event->job->resolveName(), $event->exception));
         // Since v1.5: a console sign-in from a browser the account has not used before emails the account.
