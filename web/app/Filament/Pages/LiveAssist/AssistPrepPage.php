@@ -172,9 +172,9 @@ class AssistPrepPage extends Page
                 // After the call it was for (the next interview round, the next weekly call).
                 ->visible(fn (): bool => self::canChange() && $this->prep()->currentStatus() === 'done' && $this->prep()->items()->where('status', 'ready')->exists())
                 ->action(fn () => $this->useAgain()),
-            Action::make('delete')->label(__('Delete'))->icon(Heroicon::OutlinedTrash)->color('gray')
+            Action::make('delete')->label(__('Delete'))->icon(Heroicon::OutlinedTrash)->color('danger')->outlined()
                 ->visible(fn (): bool => self::canChange())
-                ->requiresConfirmation()->modalIconColor('danger')->modalSubmitAction(fn (Action $a) => $a->color('danger'))->modalHeading(__('Delete this prep?'))
+                ->requiresConfirmation()->modalHeading(__('Delete this prep?'))
                 ->modalDescription(__('Its notes and documents go now. Sessions started from it keep their reports.'))
                 ->action(function (): void {
                     AssistRecords::erasePrep($this->prep());

@@ -9,8 +9,7 @@
 
     $accept = '.pdf,.docx,.txt,.md,.markdown,.png,.jpg,.jpeg,.webp,application/pdf,text/plain,text/markdown,image/png,image/jpeg,image/webp,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
     $full = $files >= $limits['files'];
-    $kindIcon = ['file' => 'heroicon-s-document-text', 'voice' => 'heroicon-s-microphone', 'saved_cv' => 'heroicon-s-identification', 'project' => 'heroicon-s-folder'];
-    $kindTile = ['file' => 'el-tile-indigo', 'voice' => 'el-tile-teal', 'saved_cv' => 'el-tile-violet', 'project' => 'el-tile-amber'];
+    $kindIcon = ['file' => 'heroicon-o-document-text', 'voice' => 'heroicon-o-microphone', 'saved_cv' => 'heroicon-o-identification', 'project' => 'heroicon-o-folder'];
     $clock = fn (int $ms): string => sprintf('%d:%02d', intdiv(intdiv($ms, 1000), 60), intdiv($ms, 1000) % 60);
     $meta = function (\App\Models\AssistPrepItem $item) use ($clock): string {
         $parts = [];
@@ -41,7 +40,7 @@
     $r = $result ?? [];
     $list = fn (string $key): array => array_values(array_filter((array) ($r[$key] ?? []), fn ($v) => is_string($v) && trim($v) !== ''));
 @endphp
-<x-filament-panels::page>
+<x-filament-panels::page class="el-prep-page">
     <div class="el-prep" @if ($state === 'building' || $reading) wire:poll.2s @endif>
         <p class="el-muted el-prep-lead">{{ __('Tell the assistant what you know, in any language. Type, paste or attach, then press Get ready.') }}</p>
 
@@ -57,8 +56,8 @@
                         @foreach ($box['items'] as $item)
                             <li class="el-prep-bubble" wire:key="item-{{ $item->id }}" data-kind="{{ $item->kind }}">
                                 @if ($item->kind !== 'text')
-                                    <span class="el-tile el-prep-tile {{ $kindTile[$item->kind] ?? 'el-tile-slate' }}" aria-hidden="true">
-                                        @svg(str_starts_with((string) $item->mime, 'image/') ? 'heroicon-s-photo' : ($kindIcon[$item->kind] ?? 'heroicon-s-document-text'))
+                                    <span class="el-prep-kind" aria-hidden="true">
+                                        @svg(str_starts_with((string) $item->mime, 'image/') ? 'heroicon-o-photo' : ($kindIcon[$item->kind] ?? 'heroicon-o-document-text'))
                                     </span>
                                 @endif
                                 <div class="el-prep-bubble-main">
@@ -127,7 +126,7 @@
                                 </label>
                                 <span class="el-caption" wire:loading wire:target="uploads.{{ $section }}" role="status">{{ __('Uploading…') }}</span>
                             @endif
-                            <button type="submit" class="el-pill el-pill-primary el-pill-sm el-prep-add" wire:loading.attr="disabled" wire:target="send">{{ __('Add') }}</button>
+                            <button type="submit" class="el-pill el-pill-sm el-prep-add" wire:loading.attr="disabled" wire:target="send">{{ __('Add') }}</button>
                         </div>
                     </form>
                 @elseif ($box['items']->isEmpty())
@@ -313,6 +312,8 @@
 
     <style>
         .el-prep { display: flex; flex-direction: column; gap: var(--space-4); max-width: 760px; }
+        /* The title, its crumbs and Details · Delete end where the column ends, in both directions. */
+        .el-prep-page .fi-header { max-width: 760px; }
         .el-prep-lead { margin: 0; font-size: 15px; }
         .el-prep-box { display: flex; flex-direction: column; gap: var(--space-3); transition: border-color var(--motion-fast, .15s); }
         .el-prep-box[data-over] { border-color: var(--accent); }
@@ -321,7 +322,9 @@
             background-color: var(--accent-soft); }
         .el-prep-bubble-main { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; padding-block: 4px; }
         .el-prep-bubble-tools { display: flex; flex: none; gap: 2px; }
-        .el-prep-tile { width: 40px; height: 40px; }
+        /* A file's or voice note's kind: a plain icon at the line's start, no coloured tile. */
+        .el-prep-kind { display: inline-flex; flex: none; padding-block: 5px; color: var(--text-muted); }
+        .el-prep-kind > svg { width: 20px; height: 20px; }
         .el-prep-text { margin: 0; font-size: 15px; line-height: 22px; white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden; }
         .el-prep-name { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
         .el-prep-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; }
