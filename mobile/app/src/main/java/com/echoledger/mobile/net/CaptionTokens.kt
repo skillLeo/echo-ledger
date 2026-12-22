@@ -11,9 +11,14 @@ import kotlinx.coroutines.delay
  * session of the recording, so that session is opened first; a v1 server gets the old token request. Captions never
  * stop the recording: every refusal comes back as a reason for the caption bubble ([Why]). A server that queues new live
  * sessions (429 `streaming_busy`) is asked again after its Retry-After, while the bubble says "Connecting…"; [wait] is
- * the pause (a test's clock).
+ * the pause (a test's clock). With [terms] (the recording's captions), each token comes with the note its streams need to
+ * say the Call Assistant session's names at their Begin ([Outcome.Token.names]).
  */
-class CaptionTokens(private val api: ApiClient, private val wait: suspend (Long) -> Unit = { delay(it) }) {
+class CaptionTokens(
+    private val api: ApiClient,
+    private val wait: suspend (Long) -> Unit = { delay(it) },
+    private val terms: AssistTerms? = null
+) {
     /** Why captions are missing: the caption bubble says it in the screen's language (strings_v2_captions.xml). */
     enum class Why { BUDGET, SESSION_ENDED, UNAVAILABLE }
 
@@ -21,7 +26,7 @@ class CaptionTokens(private val api: ApiClient, private val wait: suspend (Long)
         /** The server session of the recording (when one was opened), to finish on Keep or delete on Discard. */
         val sessionId: String?
 
-        data class Token(val token: SttTokenResponse, override val sessionId: String?) : Outcome
+        data class Token(val token: SttTokenResponse, override val sessionId: String?, val names: AssistTerms.Listener? = null) : Outcome
 
         data class Refused(val why: Why, override val sessionId: String?) : Outcome
 
@@ -59,7 +64,9 @@ class CaptionTokens(private val api: ApiClient, private val wait: suspend (Long)
             try {
                 if (sessionId == null && serverIsV1_1) sessionId = openSession()
                 if (!stillWanted()) return Outcome.Abandoned(sessionId)
-                return Outcome.Token(api.sttToken("live_captions", channels, clientId, sessionId, language()), sessionId)
+                // Noted before the token is asked for: whether a Call Assistant session's names may be in it (V23-32).
+                val names = terms?.listen()
+                return Outcome.Token(api.sttToken("live_captions", channels, clientId, sessionId, language()), sessionId, names)
             } catch (e: ApiException) {
                 when {
                     e.code == "budget_exceeded" -> return Outcome.Refused(Why.BUDGET, sessionId)

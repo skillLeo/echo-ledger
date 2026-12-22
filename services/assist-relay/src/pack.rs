@@ -15,6 +15,9 @@ use serde::Deserialize;
 use crate::config::ConfigError;
 use crate::domain::{HintLevel, LanguageHelp, MeetingType};
 
+/// The version of the pack built into the relay (`pack/manifest.json`), named when a pack folder is refused.
+pub const BUILT_IN_VERSION: &str = "2.2.0";
+
 /// The blocks the relay fills, in the order every template must name them.
 /// The blocks, in cache order (pack 2.0): what never changes first; the closed transcript blocks before the facts and
 /// the summary, which change during the call; the question and a rewrite's previous answer, then the settings and
@@ -98,21 +101,31 @@ pub struct Pack {
 }
 
 impl Pack {
-    /// The copy built into the relay (pack 1.2.0). Checked by the tests, so it cannot fail in a release.
+    /// The copy built into the relay (pack 2.2.0, `BUILT_IN_VERSION`). Checked by the tests, so it cannot fail in a
+    /// release.
     pub fn built_in() -> Self {
         let files: HashMap<&str, &str> = BUILT_IN.into_iter().collect();
         Self::from_files(|name| files.get(name).map(|text| (*text).to_owned()).ok_or_else(|| missing(name)))
             .unwrap_or_else(|error| panic!("the built-in pack is broken: {error}"))
     }
 
-    /// A pack folder of the same shape (`RELAY_PACK_DIR`).
+    /// A pack folder of the same shape (`RELAY_PACK_DIR`). A refusal names the folder, what is wrong and the way back
+    /// to the built-in pack.
     pub fn load_dir(dir: &Path) -> Result<Self, ConfigError> {
+        let refused = |reason: String| ConfigError::Pack { dir: dir.display().to_string(), reason, built_in: BUILT_IN_VERSION };
+        if !dir.is_dir() {
+            return Err(refused("there is no such folder".to_owned()));
+        }
+        if !dir.join("manifest.json").is_file() {
+            return Err(refused("the folder holds no instruction pack (no manifest.json)".to_owned()));
+        }
         Self::from_files(|name| {
             if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
                 return Err(ConfigError::Invalid(format!("the pack names a file it cannot have: {name}")));
             }
             std::fs::read_to_string(dir.join(name)).map_err(|_| missing(name))
         })
+        .map_err(|error| refused(error.detail()))
     }
 
     pub fn from_files(read: impl Fn(&str) -> Result<String, ConfigError>) -> Result<Self, ConfigError> {
@@ -228,6 +241,7 @@ mod tests {
     fn the_built_in_pack_is_2_2_0_for_contract_1_9_0_u() {
         let pack = Pack::built_in();
         assert_eq!(pack.version, "2.2.0");
+        assert_eq!(pack.version, BUILT_IN_VERSION);
         assert_eq!(pack.contract, "1.9.0-u");
         assert_eq!(
             pack.consent_line,
@@ -286,6 +300,30 @@ mod tests {
         let (pieces, names) = split("a{{ brief }}b{{x y}}c{{}}d{{sid}}e{{question}}");
         assert_eq!(names, vec!["brief", "question"]);
         assert_eq!(pieces, vec!["a", "b{{x y}}c{{}}d{{sid}}e", ""], "the session id stays in the text");
+    }
+
+    #[test]
+    fn a_pack_folder_loads_the_same_pack_and_a_missing_or_empty_one_is_refused_with_the_way_back() {
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("pack");
+        assert_eq!(Pack::load_dir(&shipped).unwrap().version, "2.2.0");
+
+        let empty = std::env::temp_dir().join(format!("assist-relay-empty-pack-{}", std::process::id()));
+        std::fs::create_dir_all(&empty).unwrap();
+        let refused = Pack::load_dir(&empty).unwrap_err().to_string();
+        assert_eq!(
+            refused,
+            format!(
+                "RELAY_PACK_DIR {}: the folder holds no instruction pack (no manifest.json). Leave RELAY_PACK_DIR out to use the pack built into the relay (2.2.0).",
+                empty.display()
+            )
+        );
+        std::fs::write(empty.join("manifest.json"), std::fs::read_to_string(shipped.join("manifest.json")).unwrap()).unwrap();
+        let incomplete = Pack::load_dir(&empty).unwrap_err().to_string();
+        assert!(incomplete.contains(": the pack has no system.md. Leave RELAY_PACK_DIR out"), "{incomplete}");
+        std::fs::remove_dir_all(&empty).unwrap();
+
+        let gone = Pack::load_dir(&empty).unwrap_err().to_string();
+        assert!(gone.contains(": there is no such folder. Leave RELAY_PACK_DIR out to use the pack built into the relay (2.2.0)."), "{gone}");
     }
 
     #[test]

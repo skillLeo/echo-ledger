@@ -146,7 +146,11 @@ object Screenshots {
     fun tell(context: Context, request: Request?, outcome: Outcome) {
         if (request?.look == true) {
             com.echoledger.mobile.assist.ScreenLooks.current()
-                ?.shotEnded(taken = outcome == Outcome.LOOKED || outcome == Outcome.SAVED, cancelled = outcome == Outcome.CANCELLED)
+                ?.shotEnded(
+                    taken = outcome == Outcome.LOOKED || outcome == Outcome.SAVED,
+                    cancelled = outcome == Outcome.CANCELLED,
+                    press = request.pressNumber
+                )
         }
         if (!RecordingService.running) return
         runCatching {
@@ -154,6 +158,7 @@ object Screenshots {
                 RecordingService.intent(context, RecordingService.ACTION_SCREENSHOT)
                     .putExtra(RecordingService.EXTRA_SHOT_OUTCOME, outcome.wire)
                     .putExtra(RecordingService.EXTRA_SHOT_LOOK, request?.look == true)
+                    .putExtra(RecordingService.EXTRA_SHOT_PRESS, request?.press ?: 0)
                     .apply { request?.let { putExtra(RecordingService.EXTRA_SHOT_RECORDING, it.recordingId) } }
             )
         }
@@ -162,9 +167,9 @@ object Screenshots {
     /**
      * One Take a screenshot, from the pill to the saved picture: the recording [recordingId], how far into its audio it
      * was asked ([offsetMs], recorded time) and when ([askedAtMs]). [look]: screen help's Look at screen (V23-28), whose
-     * picture goes to the card's screen help in memory, never to the gallery.
+     * picture goes to the card's screen help in memory, never to the gallery, for its press number [press] alone (0: none).
      */
-    data class Request(val recordingId: String, val offsetMs: Long, val askedAtMs: Long, val look: Boolean = false) {
+    data class Request(val recordingId: String, val offsetMs: Long, val askedAtMs: Long, val look: Boolean = false, val press: Int = 0) {
         /** Where a picture taken at [takenAtMs] sits in the recording's audio. */
         fun offsetAt(takenAtMs: Long): Long = offsetMs + (takenAtMs - askedAtMs).coerceAtLeast(0)
 
@@ -173,12 +178,17 @@ object Screenshots {
             .putExtra(EXTRA_OFFSET, offsetMs)
             .putExtra(EXTRA_ASKED_AT, askedAtMs)
             .putExtra(EXTRA_LOOK, look)
+            .putExtra(EXTRA_PRESS, press)
+
+        /** The press number as screen help takes it (null: none). */
+        val pressNumber: Int? get() = press.takeIf { it > 0 }
 
         companion object {
             private const val EXTRA_RECORDING = "shot_recording"
             private const val EXTRA_OFFSET = "shot_offset_ms"
             private const val EXTRA_ASKED_AT = "shot_asked_at_ms"
             private const val EXTRA_LOOK = "shot_look"
+            private const val EXTRA_PRESS = "shot_look_press"
 
             fun from(intent: Intent?): Request? {
                 val id = intent?.getStringExtra(EXTRA_RECORDING) ?: return null
@@ -186,7 +196,8 @@ object Screenshots {
                     id,
                     intent.getLongExtra(EXTRA_OFFSET, 0L),
                     intent.getLongExtra(EXTRA_ASKED_AT, System.currentTimeMillis()),
-                    intent.getBooleanExtra(EXTRA_LOOK, false)
+                    intent.getBooleanExtra(EXTRA_LOOK, false),
+                    intent.getIntExtra(EXTRA_PRESS, 0)
                 )
             }
         }

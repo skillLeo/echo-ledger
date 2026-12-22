@@ -14,7 +14,7 @@ use screen_fakes::{editor, window};
 fn the_desktop_s_screen_help_message_is_the_committed_fixture() {
     let frame = editor(1600, 1000);
     let encoded = encode(&frame, screen_help::MAX_IMAGE).unwrap();
-    let message = ClientMessage::ScreenHelp(Box::new(request("What does this controller do?", Some(encoded), Some(&window()), &[], None)));
+    let message = ClientMessage::ScreenHelp(Box::new(request("What does this controller do?", Some(encoded), Some(&window()), None)));
     let value: serde_json::Value = serde_json::from_str(&message.frame(15)).unwrap();
     let written = serde_json::to_string_pretty(&value).unwrap() + "\n";
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/v2/fixtures/screen-frame-desktop.json");

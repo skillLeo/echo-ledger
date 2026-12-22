@@ -9,8 +9,9 @@ require_once __DIR__.'/Support/golden.php';
 /*
  * The public website stays exactly as it is while ui_v2.website is off: Home and Download, for a visitor at a fixed
  * time, are compared with the HTML saved in tests/Feature/V2/golden/ before the site was rebuilt (saved again in v2.1
- * for the frame's Pricing link and the footer's company pages, and in 2.2 for the Interview coach's link and home
- * section). UPDATE_GOLDEN=1 saves them again on purpose.
+ * for the frame's Pricing link and the footer's company pages, in 2.2 for the Interview coach's link and home
+ * section, and at launch, 2.3, for the brand's teal, the logo left to right and the language switch's caption sizes).
+ * UPDATE_GOLDEN=1 saves them again on purpose.
  */
 
 dataset('classic site pages', [

@@ -226,4 +226,15 @@ class PracticeMicTest {
         assertEquals(listOf("my answer"), words.map { (it as PracticeMic.Words.Partial).text })
         mic.stop()
     }
+
+    @Test
+    fun `practice's own budget used up and a practice that ended are practice's words, never dictation's`() = runTest {
+        parts.refuse = ApiException(402, "This month's Practice time is used up. It starts again next month.", code = "budget_exhausted")
+        assertFalse(mic.start())
+        assertEquals(listOf(PracticeMic.Trouble.PracticeBudget), troubles.toList())
+        assertTrue(parts.mics.isEmpty())
+        assertEquals(PracticeMic.Trouble.Ended, PracticeMic.troubleOf("session_ended"))
+        assertEquals(PracticeMic.Trouble.Budget, PracticeMic.troubleOf("budget_exceeded"))
+        assertEquals("practice", PracticeMic.USE_CASE)
+    }
 }

@@ -726,7 +726,7 @@ pub async fn answer_ask(app: &AppHandle, id: &str, answer: &str) -> AppResult<()
     };
     let test_page = target.as_ref().is_some_and(|t| t.chip.test_page);
     if refuses_on_test_page(answer, test_page) {
-        return Err(AppError::msg(crate::words::named(TEST_PAGE_NO_ASSISTANT)));
+        return Err(AppError::msg(crate::words::tr(&crate::words::named(TEST_PAGE_NO_ASSISTANT))));
     }
     match answer {
         "record" | "record_assist" | "assist" | "always_record" => {
@@ -1260,7 +1260,7 @@ mod tests {
         let code = include_str!("mod.rs");
         let answer = &code[code.find("pub async fn answer_ask(").unwrap()..];
         let answer = &answer[..answer.find("\n}\n").unwrap()];
-        let refused = answer.find("if refuses_on_test_page(answer, test_page) {\n        return Err(AppError::msg(crate::words::named(TEST_PAGE_NO_ASSISTANT)));").expect("refused");
+        let refused = answer.find("if refuses_on_test_page(answer, test_page) {\n        return Err(AppError::msg(crate::words::tr(&crate::words::named(TEST_PAGE_NO_ASSISTANT))));").expect("refused");
         assert!(refused < answer.find("record_now(app, target.as_ref()).await?;").unwrap());
         assert!(refused < answer.find("keep(always_rule_for(").unwrap(), "and nothing kept either");
     }
