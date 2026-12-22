@@ -202,6 +202,23 @@ it('leaves the text and description empty when Claude fails, and still keeps the
         ->and(unscoped(fn () => UsageLedgerEntry::query()->count()))->toBe(0);
 });
 
+it('describes a workspace\'s screens up to the monthly limit an admin set, then again next month; no limit by default', function () {
+    $fake = fakeScreenDescriber();
+    expect(app(ScreenDescriptions::class)->monthlyLimit())->toBeNull();
+    app(SettingsRepository::class)->set(ScreenDescriptions::MONTHLY_SETTING, 2);
+
+    foreach ([1, 2, 3] as $seed) {
+        postScreen($this, $this->session->id, screenPicture(seed: $seed), $seed * 1000);
+    }
+
+    expect($fake->calls)->toHaveCount(2)
+        ->and(unscoped(fn () => Screen::query()->whereNotNull('described_at')->count()))->toBe(2)
+        ->and(unscoped(fn () => UsageLedgerEntry::query()->where('use_case', ScreenDescriptions::USE_CASE)->count()))->toBe(2);
+    $this->travelTo(now()->addMonthNoOverflow()->startOfMonth()->addDay());
+    postScreen($this, $this->session->id, screenPicture(seed: 4), 4000);
+    expect($fake->calls)->toHaveCount(3);
+});
+
 it('describes nothing when Describe screens is off or no Anthropic key is set', function () {
     $fake = fakeScreenDescriber();
     Queue::fake();

@@ -24,6 +24,7 @@ use App\Services\Entitlements\UnusualUsage;
 use App\Services\Help\SupportMessages;
 use App\Services\MailSettings;
 use App\Services\RetentionPolicy;
+use App\Services\Screens\ScreenDescriptions;
 use App\Services\SessionMarkers;
 use App\Services\SettingsRepository;
 use App\Services\SettingsSearch;
@@ -164,6 +165,8 @@ class Settings extends Page
             'views_edit_wait_seconds' => is_numeric($all['views.edit_wait_seconds'] ?? null)
                 ? max(0, min(TranscriptViews::MAX_EDIT_WAIT_SECONDS, (int) $all['views.edit_wait_seconds'])) : TranscriptViews::DEFAULT_EDIT_WAIT_SECONDS,
             'screens_describe' => (bool) ($all['screens.describe'] ?? true),
+            'screens_describe_monthly' => is_numeric($all[ScreenDescriptions::MONTHLY_SETTING] ?? null) && (int) $all[ScreenDescriptions::MONTHLY_SETTING] > 0
+                ? (int) $all[ScreenDescriptions::MONTHLY_SETTING] : null,
             'live_translate_game_target' => (string) ($all['live_translate.game_target'] ?? 'en'),
             'live_translate_game_spoken' => array_values(array_intersect(array_keys(self::LIVE_TRANSLATE_LANGUAGES), (array) ($all['live_translate.game_spoken'] ?? ['ar', 'en']))),
             'live_translate_game_speed' => (string) ($all['live_translate.game_speed'] ?? 'fastest'),
@@ -426,6 +429,9 @@ class Settings extends Page
                         ->schema([
                             Toggle::make('screens_describe')->label('Describe screens')
                                 ->helperText('Claude Haiku reads the text on each screen and writes one line about it (key on API Credentials → Anthropic), so screens are found by search and placed in Copy for AI and the meeting pack. Billed to AI usage: well under a tenth of a US cent a screen. Off: screens keep only the text the person\'s Mac or Windows computer read on them (no Claude, no cost).'),
+                            // Since launch (2.3): a spend limit (ScreenDescriptions::MONTHLY_SETTING), empty by default.
+                            TextInput::make('screens_describe_monthly')->label('Screens described per workspace (a month)')->integer()->minValue(1)->maxValue(1_000_000)->nullable()
+                                ->helperText('After this many in a month, a workspace\'s new screens keep only the text the computer read on them until next month. Leave empty for no limit (the default).'),
                         ]),
                     $this->section('assemblyai')->collapsible()->columns(2)->schema([
                         Select::make('assemblyai_region')->label('Data region')->options(['us' => 'US (default)', 'eu' => 'EU'])->required(),
@@ -911,6 +917,7 @@ class Settings extends Page
             'views.max_chars' => filled($state['views_max_chars'] ?? null) ? max(1000, min(1_000_000, (int) $state['views_max_chars'])) : TranscriptViews::DEFAULT_MAX_CHARS,
             'views.edit_wait_seconds' => filled($state['views_edit_wait_seconds'] ?? null) ? max(0, min(TranscriptViews::MAX_EDIT_WAIT_SECONDS, (int) $state['views_edit_wait_seconds'])) : TranscriptViews::DEFAULT_EDIT_WAIT_SECONDS,
             'screens.describe' => (bool) ($state['screens_describe'] ?? true),
+            ScreenDescriptions::MONTHLY_SETTING => filled($state['screens_describe_monthly'] ?? null) ? max(1, min(1_000_000, (int) $state['screens_describe_monthly'])) : null,
             'views.default_ur' => in_array($state['views_default_ur'] ?? null, ['original', 'roman', 'urdu', 'english'], true) ? $state['views_default_ur'] : 'roman',
             'views.default_en' => in_array($state['views_default_en'] ?? null, ['original', 'urdu'], true) ? $state['views_default_en'] : 'original',
             'views.default_ar' => in_array($state['views_default_ar'] ?? null, ['original', 'english', 'urdu'], true) ? $state['views_default_ar'] : 'original',

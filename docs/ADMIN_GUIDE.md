@@ -557,6 +557,10 @@ starts, never to one already running.
   (during a call: "Suggestions are paused for now … Captions continue."). Raise the limit or the share to resume at
   once. 100 stops AI with transcription. Live Translate has its own budget and is not paused. Without a limit in US$
   nothing pauses.
+- **Screens described per workspace (a month)** (Settings → Recording → Screen moments, empty by default: no limit):
+  after this many screen descriptions in a month, a workspace's new screens keep only the text the person's computer
+  read on them (still found by search) until the next month. A copy saved with "Save to my library" takes its
+  original's description and does not count.
 - **Live sessions open per person** (same section, 6 by default, 1 to 50): captions, dictation and Live Translate one
   person may have started whose usage report has not come yet. One more is refused until a report comes or one runs
   out (its longest length and 5 minutes); the computer app asks again by itself. Each live session is also given

@@ -45,6 +45,7 @@ final class SettingsTransfer
         'claude.model',
         'views.short_model',
         'screens.describe',
+        'screens.describe_monthly',
         'views.default_ur',
         'views.default_en',
         'views.default_ar',
