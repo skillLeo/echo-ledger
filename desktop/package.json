@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "test": "vitest run",
+    "test:ca-flags-on": "vitest run --config vitest.ca-flags-on.config.ts",
     "screenshots": "node scripts/screenshots.mjs",
     "check:a11y": "node scripts/axeCheck.mjs",
     "check:keyboard": "node scripts/keyboardLibrary.mjs"

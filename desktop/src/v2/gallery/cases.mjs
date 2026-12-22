@@ -2,6 +2,12 @@
 // scripts/screens/main.tsx), with the steps that reach each one. The bug bash (bugbash.mjs) checks every one; the Gate
 // 3 set (shoot.mjs --app) photographs the ones GATE3 names.
 export const FLAGS = "ui_v2.ask,ui_v2.shell,ui_v2.library,ui_v2.settings,ui_v2.setup_health,ui_v2.home,ui_v2.live,live_assist,ui_v2.recording_controls,ui_v2.after_call";
+/** Every Call Assistant flag (src/v2/flags.ts CA_FLAG_NAMES, held to it by flags.test.ts), as the owner turns them on together. */
+export const CA_FLAGS = "ca_screen_help,ca_project_folder,ca_mic_prompt_v2,ca_privacy_v2,ca_card_v2,ca_names,ca_prep_v2,ca_tiers";
+/** The Call Assistant flags a picture script asks for: its own (`own`), or every one with CA_FLAGS_ON=1. */
+export const caFlags = (own) => (process.env.CA_FLAGS_ON === "1" ? CA_FLAGS : own);
+/** Where a picture script writes with CA_FLAGS_ON=1: docs/design/screens/desktop/ca-flags-on/<name>. */
+export const caFlagsFolder = (name) => (process.env.CA_FLAGS_ON === "1" ? `ca-flags-on/${name}` : null);
 export const app = (screen) => `scripts/screens/index.html?screen=${screen}&uiflags=${FLAGS}`;
 export const nav = (name) => async (page) => {
   const rail = page.locator('nav[data-nav="main"]');

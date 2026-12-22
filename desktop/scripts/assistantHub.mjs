@@ -7,15 +7,16 @@
 // a scene doesn't show, the page runs wider than the window, the three choices are not the same size, an Urdu window
 // isn't right to left, or a banned word shows.
 //   node scripts/assistantHub.mjs [out-dir]        (ONLY=hub,understood takes those scenes; LANGS=ur, SIZES=1280)
+// CA_FLAGS_ON=1: with every Call Assistant flag on, into docs/design/screens/desktop/ca-flags-on/assistant.
 import { createServer } from "vite";
 import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, caFlags, caFlagsFolder } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
-const out = process.argv[2] ? resolve(process.argv[2]) : join(desktop, "..", "docs", "design", "screens", "desktop", "assistant-hub");
+const out = process.argv[2] ? resolve(process.argv[2]) : join(desktop, "..", "docs", "design", "screens", "desktop", caFlagsFolder("assistant") ?? "assistant-hub");
 process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
 const ALL_SIZES = [{ width: 1280, height: 800 }, { width: 1024, height: 700 }, { width: 800, height: 600 }];
 const SIZES = process.env.SIZES ? ALL_SIZES.filter((s) => process.env.SIZES.split(",").includes(String(s.width))) : ALL_SIZES;
@@ -40,7 +41,7 @@ async function open(size, theme, lang, query) {
   page.setDefaultTimeout(60_000);
   await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel", configurable: true }));
   const urdu = lang === "ur" ? ",v21_urdu&applang=ur&lang=ur" : "";
-  await page.goto(`${base}scripts/screens/index.html?${query}&assistant=1&theme=${theme}&uiflags=${FLAGS},ca_names,ca_prep_v2,ca_tiers${urdu}&platform=macos&lights=1&computer=macos`);
+  await page.goto(`${base}scripts/screens/index.html?${query}&assistant=1&theme=${theme}&uiflags=${FLAGS},${caFlags("ca_names,ca_prep_v2,ca_tiers")}${urdu}&platform=macos&lights=1&computer=macos`);
   if (lang === "ur") await page.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 30_000 }).catch(() => undefined);
   return page;
 }

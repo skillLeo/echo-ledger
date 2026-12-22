@@ -13,6 +13,7 @@
 //   event ui:flags                → the same shape, whenever the core's cached flags change
 import { api, errorMessage, listenTo } from "../lib/ipc";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { caFlagsOnInTests } from "./caFlagsSwitch";
 
 export const UI_FLAG_NAMES = [
   "ui_v2.shell", "ui_v2.home", "ui_v2.library", "ui_v2.recording_controls", "ui_v2.after_call", "ui_v2.live", "ui_v2.ask",
@@ -54,6 +55,19 @@ export type DesignState = { choice: "v2" | "classic" | null; current: "v2" | "cl
 export type UiState = { flags: UiFlags; classic: boolean; design: DesignState | null };
 
 export const ALL_OFF: UiState = { flags: Object.fromEntries(UI_FLAG_NAMES.map((n) => [n, false])) as UiFlags, classic: false, design: null };
+
+/** The Call Assistant's flags (`ca_*`), which the owner turns on together. */
+export const CA_FLAG_NAMES: readonly UiFlagName[] = UI_FLAG_NAMES.filter((n) => n.startsWith("ca_"));
+
+/**
+ * The flags as this window shows them under the tests' switch (caFlagsSwitch.ts: every Call Assistant flag on, even in a
+ * test that sets flags itself); the state itself otherwise, as always in the app.
+ */
+function withTestFlags(state: UiState): UiState {
+  const forced = caFlagsOnInTests(CA_FLAG_NAMES);
+  if (forced.length === 0) return state;
+  return { ...state, flags: { ...state.flags, ...(Object.fromEntries(forced.map((n) => [n, true])) as Partial<UiFlags>) } };
+}
 
 /** The core's answer, read defensively: unknown flags are ignored, missing or non-true ones are off. */
 export function parseUiState(raw: unknown): UiState {
@@ -154,7 +168,7 @@ function forcedFlags(): UiState | null {
 
 /** The core's answer as this window shows it: a 2.0.0-g server has applied the person's design to its flags already. */
 function shownFrom(server: UiState): UiState {
-  return server.design ? server : applyDesign(server, readDesign());
+  return withTestFlags(server.design ? server : applyDesign(server, readDesign()));
 }
 
 /**
@@ -191,7 +205,7 @@ export async function readUiState(): Promise<UiState> {
 
 /** "Switch back to classic" (or to the new screens): the server's new answer. Errors reach the caller. */
 export async function setClassic(classic: boolean): Promise<UiState> {
-  return parseUiState(await api.uiClassicSet(classic));
+  return withTestFlags(parseUiState(await api.uiClassicSet(classic)));
 }
 
 /**
@@ -210,7 +224,7 @@ export async function setClassic(classic: boolean): Promise<UiState> {
  */
 export function useUiFlags(enabled: boolean, screen: string, recording: boolean, options: { atOnce?: boolean } = {}): [UiState, (next: UiState) => void, string | null] {
   const atOnce = options.atOnce !== false;
-  const [state, setState] = useState<UiState>(ALL_OFF);
+  const [state, setState] = useState<UiState>(() => withTestFlags(ALL_OFF));
   const [readFor, setReadFor] = useState<string | null>(null);
   const recordingRef = useRef(recording);
   recordingRef.current = recording;

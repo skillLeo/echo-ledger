@@ -6,6 +6,7 @@ import { callsOf, currentWindow, emitEvent, fail, listen, listenerCount, pushCha
 import { makeSettings } from "../../test/fixtures";
 import { language, resetLanguageForTests } from "../../i18n";
 import { KEPT_LANGUAGE_KEY } from "../../i18n/language";
+import { keepsFlagsAsSet } from "../../test/caFlags";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -890,6 +891,8 @@ describe("caption style (B4)", () => {
 });
 
 describe("the Live Assist button on the captions", () => {
+  // Says the assistant's old name (ca_names off): those stay as set in `npm run test:ca-flags-on` (src/test/caFlags.ts).
+  keepsFlagsAsSet(["ca_names"]);
   // Owner report: on an auto-recorded call only the captions showed, and nothing in them said how to get Live Assist.
   beforeEach(() => {
     resetTauriMock();

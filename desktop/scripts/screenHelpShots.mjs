@@ -11,9 +11,13 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { caFlagsFolder } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
-const out = join(desktop, "..", "docs", "design", "screens", "desktop", "screen-help");
+// CA_FLAGS_ON=1: every Call Assistant flag on (the harness draws card v2 with screen help and the project folder; the
+// name is the one flag it takes, "&names=on"), into docs/design/screens/desktop/ca-flags-on/screen-help.
+const allOn = caFlagsFolder("screen-help");
+const out = join(desktop, "..", "docs", "design", "screens", "desktop", allOn ?? "screen-help");
 const server = await createServer({ root: desktop, logLevel: "error", server: { port: 5271, strictPort: false } });
 await server.listen();
 const base = server.resolvedUrls.local[0];
@@ -45,7 +49,7 @@ try {
     for (const theme of ["light", "dark"]) {
       for (const [scene, press, words, height] of SCENES) {
         const page = await browser.newPage({ viewport: { width: 560, height: height ?? 900 }, reducedMotion: "reduce", deviceScaleFactor: 2 });
-        await page.goto(`${base}scripts/screens/screenHelp.html?scene=${scene === "code" || scene === "small" ? "explain" : scene}&theme=${theme}&lang=${lang}`);
+        await page.goto(`${base}scripts/screens/screenHelp.html?scene=${scene === "code" || scene === "small" ? "explain" : scene}&theme=${theme}&lang=${lang}${allOn ? "&names=on" : ""}`);
         await page.locator('[data-ready="true"]').waitFor({ timeout: 60_000 });
         await page.evaluate(() => document.fonts.ready);
         if (press) await page.getByRole(press[0], { name: lang === "ur" ? press[2] : press[1], exact: true }).click();

@@ -16,6 +16,7 @@ import { flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { makeEntitlements, makeSettings, makeStatus, makeRecording, sampleEntitlements } from "../../test/fixtures";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
 import { FSI, PDI, resetLanguageForTests, setLanguage, stripIsolates, t } from "../../i18n";
+import { keepsFlagsAsSet } from "../../test/caFlags";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -156,6 +157,8 @@ describe("the pages MainApp gives the palette, in Urdu", () => {
 });
 
 describe("the shell in Urdu", () => {
+  // Says the assistant's old name (ca_names off): those stay as set in `npm run test:ca-flags-on` (src/test/caFlags.ts).
+  keepsFlagsAsSet(["ca_names"]);
   function App({ tone, short = false }: { tone?: "accent" | "danger"; short?: boolean }) {
     const [place, setPlace] = useState<Place | null>("library");
     return (
