@@ -629,6 +629,63 @@ describe("Get ready's details", () => {
     expect(within(quickRow("What salary do you expect?")).queryByRole("alert"), "the next answer clears it").toBeNull();
   });
 
+  it("the bar going leaves a keyboard taken elsewhere meanwhile where it is", async () => {
+    respond("voice_note_start", null);
+    let heard: (text: string) => void = () => undefined;
+    respondWith("voice_note_words", () => new Promise((resolve) => { heard = resolve; }));
+    form({ prep: ready({ limits: { voice_words: true } }) });
+    await act(flushAsync);
+    // Done pressed, and while its words are read the person goes to "Something wrong? Tell me".
+    await speakTo();
+    const tell = screen.getByLabelText("Something wrong? Tell me");
+    act(() => tell.focus());
+    await act(async () => heard("In two weeks"));
+    await act(flushAsync);
+    expect(within(quickRow("When can you start?")).getByRole("textbox")).toHaveValue("In two weeks");
+    expect(document.activeElement, "never pulled out of Tell me").toBe(tell);
+    // Or to another question's field: it stays there too.
+    await speakTo();
+    const salary = within(quickRow("What salary do you expect?")).getByRole("textbox");
+    act(() => salary.focus());
+    await act(async () => heard("next month"));
+    await act(flushAsync);
+    expect(document.activeElement).toBe(salary);
+  });
+
+  it("a new result clears the refusals under the quick questions; the note that speaking is off stays", async () => {
+    respond("voice_note_start", null);
+    respondWith("voice_note_words", () => Promise.reject({ code: "voice_unreadable", status: 422 }));
+    respond("assist_prep_correct", ready({ limits: { voice_words: true } }));
+    form({ prep: ready({ limits: { voice_words: true } }) });
+    await act(flushAsync);
+    // Update my preparation took another answer: the refusal under the first question goes with the old result.
+    await speakTo();
+    expect(within(quickRow("When can you start?")).getByRole("alert")).toHaveTextContent("I couldn't hear your answer. Try again.");
+    fireEvent.change(within(quickRow("What salary do you expect?")).getByRole("textbox"), { target: { value: "Market rate" } });
+    fireEvent.click(screen.getByRole("button", { name: "Update my preparation" }));
+    await act(flushAsync);
+    expect(callsOf("assist_prep_correct")).toHaveLength(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(within(quickRow("When can you start?")).getByRole("textbox")).not.toHaveAttribute("aria-describedby");
+    // A refusal under one question, then speaking off under another; Edit prep and Get ready: only the note stays.
+    await speakTo("What salary do you expect?");
+    expect(within(quickRow("What salary do you expect?")).getByRole("alert")).toBeInTheDocument();
+    respondWith("voice_note_words", () => Promise.reject({ code: "voice_not_set_up", status: 503 }));
+    await speakTo();
+    expect(within(quickRow("When can you start?")).getByRole("status")).toHaveTextContent("Speaking isn't available right now. Type your answer.");
+    respond("assist_prep_prepare", ready({ limits: { voice_words: true } }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit prep" }));
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("button", { name: "Get ready" }));
+    await act(flushAsync);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(within(quickRow("What salary do you expect?")).getByRole("textbox")).not.toHaveAttribute("aria-describedby");
+    const note = within(quickRow("When can you start?")).getByRole("status");
+    expect(note).toHaveTextContent("Speaking isn't available right now. Type your answer.");
+    expect(within(quickRow("When can you start?")).getByRole("textbox")).toHaveAttribute("aria-describedby", note.id);
+    expect(screen.queryByRole("button", { name: /^Answer by speaking/ }), "speaking stays off").toBeNull();
+  });
+
   it("an answer too long says so as an answer; one applied comes back nowhere when the page is drawn again", async () => {
     respond("voice_note_start", null);
     respondWith("voice_note_words", () => Promise.reject({ code: "voice_too_long", status: 422 }));

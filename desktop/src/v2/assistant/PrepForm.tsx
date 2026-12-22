@@ -106,6 +106,9 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
   /** Each quick question's own line under its field: why its spoken answer was refused, or that speaking is off now. */
   const [quickLines, setQuickLines] = useState<Record<string, QuickLine | null>>({});
   const setQuickLine = (key: string, line: QuickLine | null) => setQuickLines((l) => ({ ...l, [key]: line }));
+  /** A new result (Get ready again, or a change it took): the refusals under its questions have said their piece; only
+   * the note that speaking isn't available stays, as speaking stays off. */
+  const quickLinesForNewResult = () => setQuickLines((l) => Object.fromEntries(Object.entries(l).filter(([, line]) => line && !line.error)));
   // Voice notes removed here: the plan still counts them, whether or not the server says so yet.
   const [voiceGone, setVoiceGone] = useState(0);
   /** The server said this prep's corrections are used (429 corrections_used): Tell me asks for Get ready again. */
@@ -422,6 +425,7 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
         if ((e as { code?: string })?.code !== "prep_building") throw e;
         keep(await getReady.get(p.id));
       }
+      quickLinesForNewResult();
       setView("result");
     });
   };
@@ -483,6 +487,7 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
   const corrected = async (fn: () => Promise<AssistPrepV2>): Promise<boolean> => !!(await step("result", async () => {
     try {
       keep(await fn());
+      quickLinesForNewResult();
     } catch (e) {
       if ((e as { code?: string })?.code === "corrections_used") setCorrectionsUsed(true);
       throw e;
