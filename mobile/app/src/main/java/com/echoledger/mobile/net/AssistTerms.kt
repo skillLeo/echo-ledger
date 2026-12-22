@@ -20,20 +20,31 @@ import kotlinx.serialization.json.longOrNull
  *   recording's captions never say the last session's restore. An end the server never answered is noted until its
  *   recording ends ([recordingEnded]).
  * - Only the recording's AssemblyAI captions streams listen: dictation, practice, Soniox and other engines never do.
+ * - Each stream gets its own model's turn silence (1.10.8 `turn_silence`, keyed by the `speech_model` in its grant's
+ *   address), so a Fast English stream and a Universal-3.6 Pro one each get back exactly what their grant had.
  */
 class AssistTerms {
     /**
      * A text frame for the streams of [recording] (the server's session of the recording beside the Call Assistant
-     * session); [onBegin]: a running session's update, which a stream says at its Begin too.
+     * session); [onBegin]: a running session's update, which a stream says at its Begin too. [silences]: its
+     * `min_turn_silence` for each streaming model the server listed (1.10.8 `turn_silence`).
      */
-    data class Frame(val text: String, val onBegin: Boolean, val recording: String? = null)
+    data class Frame(val text: String, val onBegin: Boolean, val recording: String? = null, val silences: Map<String, Long> = emptyMap()) {
+        /** The frame as a stream of [model] says it: that model's own turn silence when listed, else the message's own. */
+        fun textFor(model: String?): String {
+            val silence = model?.let(silences::get) ?: return text
+            val message = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(text) }.getOrNull() as? JsonObject
+                ?: return text
+            return JsonObject(message + ("min_turn_silence" to JsonPrimitive(silence))).toString()
+        }
+    }
 
     private val lock = Any()
 
     /** The session whose names the captions hear, the recording beside it, and its restore while they do. */
     private var session: String? = null
     private var sessionRecording: String? = null
-    private var restore: String? = null
+    private var restore: Frame? = null
 
     /** The last frame sent (tests), each recording's last frame with its number, and a new number for each frame. */
     private var frame: Frame? = null
@@ -68,6 +79,9 @@ class AssistTerms {
         private var seen = listenedAt
         private var send: ((String) -> Unit)? = null
 
+        /** Its stream's AssemblyAI model (the `speech_model` in its grant's address), told at its Begin. */
+        private var model: String? = null
+
         /** Stopped or broken: it never begins after. */
         private var closed = false
 
@@ -78,13 +92,15 @@ class AssistTerms {
         fun atBegin(): Frame? = synchronized(lock) { owed() }
 
         /**
-         * The stream began: it says what it owes at once ([send], before any audio), then each frame as it goes. A
-         * session running with no names here yet is asked for them ([wantsNames]). Nothing once [close]d.
+         * The stream of [model] began: it says what it owes at once ([send], before any audio), then each frame as it
+         * goes, each with [model]'s own turn silence ([Frame.textFor]). A session running with no names here yet is asked
+         * for them ([wantsNames]). Nothing once [close]d.
          */
-        fun begin(send: (String) -> Unit) {
+        fun begin(model: String? = null, send: (String) -> Unit) {
             val unnamed = synchronized(lock) {
                 if (closed) return
-                owed()?.let { send(it.text) }
+                this.model = model
+                owed()?.let { send(it.textFor(model)) }
                 this.send = send
                 begun += this
                 session.takeIf { restore == null && sessionRecording == recording }
@@ -111,8 +127,8 @@ class AssistTerms {
             return now.takeIf { it.onBegin || named || came }
         }
 
-        internal fun heard(text: String) {
-            send?.invoke(text)
+        internal fun heard(frame: Frame) {
+            send?.invoke(frame.textFor(model))
             seen = version
         }
     }
@@ -135,27 +151,27 @@ class AssistTerms {
      * these names replace it on the same recording. True when a frame went.
      */
     fun sessionStarted(id: String, captions: JsonElement?, recording: String? = null): Boolean = synchronized(lock) {
-        val frames = assemblyAiFrames(captions)
+        val frames = framesOf(captions)
         val earlier = restore
         val earlierRecording = sessionRecording
         session = id
         sessionRecording = recording
         restore = frames?.second
         val back = earlier != null && (frames == null || earlierRecording != recording) &&
-            apply(Frame(earlier, onBegin = false, recording = earlierRecording), always = true)
-        val named = frames != null && apply(Frame(frames.first, onBegin = true, recording = recording))
+            apply(earlier.copy(recording = earlierRecording), always = true)
+        val named = frames != null && apply(frames.first.copy(recording = recording))
         back || named
     }
 
     /** Session [id]'s token was refreshed with [captions]: its new names go out while it still runs. True when a frame went. */
     fun sessionRefreshed(id: String, captions: JsonElement?): Boolean {
-        val frames = assemblyAiFrames(captions) ?: return false
+        val frames = framesOf(captions) ?: return false
         return synchronized(lock) {
             // Also a session that started with no names (none beside it then): its end puts these back.
             if (session != id) return@synchronized false
             gap?.invoke()
             restore = frames.second
-            apply(Frame(frames.first, onBegin = true, recording = sessionRecording))
+            apply(frames.first.copy(recording = sessionRecording))
         }
     }
 
@@ -171,7 +187,7 @@ class AssistTerms {
         ending[id] = recording
         val back = restore ?: return@synchronized false
         restore = null
-        apply(Frame(back, onBegin = false, recording = recording), always = true)
+        apply(back.copy(recording = recording), always = true)
     }
 
     /** The server answered session [id]'s end: its recording's tokens have the plain terms now. */
@@ -199,7 +215,7 @@ class AssistTerms {
         version++
         frame = next
         lastOf[next.recording] = next to version
-        begun.filter { it.recording == next.recording }.forEach { it.heard(next.text) }
+        begun.filter { it.recording == next.recording }.forEach { it.heard(next) }
         return true
     }
 
@@ -224,6 +240,27 @@ class AssistTerms {
             val named = JsonObject(update + ("min_turn_silence" to JsonPrimitive(maxOf(asked, TURN_SILENCE_MS))))
             return named.toString() to restore.toString()
         }
+
+        /**
+         * A reply's `captions.assemblyai` as the update and the restore frames ([assemblyAiFrames]), each with its turn
+         * silence for every streaming model in `turn_silence` (1.10.8; the update's at least [TURN_SILENCE_MS], as its
+         * own). A model listed without a value keeps the messages' own.
+         */
+        internal fun framesOf(captions: JsonElement?): Pair<Frame, Frame>? {
+            val (update, restore) = assemblyAiFrames(captions) ?: return null
+            val listed = ((captions as JsonObject)["assemblyai"] as JsonObject)["turn_silence"] as? JsonObject
+            fun silences(kind: String, floor: Long): Map<String, Long> = listed.orEmpty().mapNotNull { (model, pair) ->
+                val ms = ((pair as? JsonObject)?.get(kind) as? JsonPrimitive)?.let { it.longOrNull ?: it.doubleOrNull?.toLong() }
+                ms?.takeIf { it >= 0 }?.let { model to maxOf(it, floor) }
+            }.toMap()
+            return Frame(update, onBegin = true, silences = silences("update", TURN_SILENCE_MS)) to
+                Frame(restore, onBegin = false, silences = silences("restore", 0L))
+        }
+
+        /** The AssemblyAI model a captions stream's address names (its `speech_model`), or null. */
+        fun modelOf(wsUrl: String?): String? = wsUrl?.substringAfter('?', "")?.split('&')
+            ?.firstOrNull { it.substringBefore('=') == "speech_model" }
+            ?.substringAfter('=')?.let { java.net.URLDecoder.decode(it, "UTF-8") }?.takeIf { it.isNotBlank() }
 
         private fun configures(frame: JsonObject): Boolean = (frame["type"] as? JsonPrimitive)?.content == "UpdateConfiguration"
     }

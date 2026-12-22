@@ -384,15 +384,17 @@ object AssistHub {
         val terms = com.echoledger.mobile.net.AssistTerms.shared.takeIf { !practice }
         terms?.sessionStarted(started.session.id, started.captions, recordingId)
         val assist = build(server, grant, started.session.id, started.plan?.secondsLeft)
-        // A captions stream that begins while this session has no names here yet asks its token for them.
-        val wantsNames: (String) -> Unit = { id -> if (id == started.session.id) assist.askNames() }
+        // A captions stream of its recording that begins while this session has no names here yet asks its token for
+        // them: only a session that can bring names, on the relay ([asksForNames]); none other is ever asked.
+        val wantsNames: ((String) -> Unit)? = { id: String -> if (id == started.session.id) assist.askNames() }
+            .takeIf { asksForNames(started.captions, http = grant is HttpGrant, practice = practice) }
         terms?.wantsNames = wantsNames
         assist.whenFinished = {
             current.compareAndSet(assist, null)
             terms?.sessionEnded(started.session.id)
             // Its recording ended first: no token of it is asked again.
             if (recordingId != null && captionsOf != recordingId) terms?.recordingEnded(recordingId)
-            if (terms != null && terms.wantsNames === wantsNames) terms.wantsNames = null
+            if (terms != null && wantsNames != null && terms.wantsNames === wantsNames) terms.wantsNames = null
             // Captions turned on again for this session alone stop with it.
             finished()
         }
@@ -403,6 +405,15 @@ object AssistHub {
         assist.start()
         return Start.Started(assist)
     }
+
+    /**
+     * Whether a captions stream may ask a session for its names (pure, as the desktop's `asks_for_names`): only one beside
+     * a recording (its start's [captions] an object; one that can never bring names never asks, each ask being a whole
+     * new token with a new speech key), on the relay (in HTTP mode a token's `http` block is its connection's own, which
+     * only its own refresh takes), and never a practice.
+     */
+    fun asksForNames(captions: kotlinx.serialization.json.JsonElement?, http: Boolean, practice: Boolean): Boolean =
+        captions is kotlinx.serialization.json.JsonObject && !http && !practice
 
     /** Ends this phone's session, if one runs (the recording goes on). */
     fun end() {

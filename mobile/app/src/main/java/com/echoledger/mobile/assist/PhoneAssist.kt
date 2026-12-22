@@ -650,20 +650,29 @@ class PhoneAssist(
      */
     @Volatile var whenServerEnded: (() -> Unit)? = null
 
-    /** A token refresh asked for the captions' names ([askNames]) is on its way. */
-    private val askingNames = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** A token refresh asked for the captions' names ([askNames]) is on its way, and when the last one was asked. */
+    private val askLock = Any()
+    private var askingNames = false
+    private var namesAskedAt: Long? = null
 
     /**
      * The recording's captions began while this session had no names for them (it started with none beside it): a
-     * token refresh brings them, and their restore for the end (V23-32). One at a time.
+     * token refresh brings them, and their restore for the end (V23-32). One at a time, and at most once every
+     * [ASK_AGAIN_AFTER_MS] (each ask is a whole new token), as the desktop asks.
      */
     fun askNames() {
-        if (ended || practice || !askingNames.compareAndSet(false, true)) return
+        if (ended || practice) return
+        synchronized(askLock) {
+            val now = elapsed()
+            if (askingNames || namesAskedAt?.let { now - it < ASK_AGAIN_AFTER_MS } == true) return
+            askingNames = true
+            namesAskedAt = now
+        }
         scope.launch {
             try {
                 fresh()
             } finally {
-                askingNames.set(false)
+                synchronized(askLock) { askingNames = false }
             }
         }
     }
@@ -1082,6 +1091,9 @@ class PhoneAssist(
     companion object {
         /** The messages a card opened late replays (a session's suggestions and lines, the oldest go first). */
         const val HISTORY = 2_000
+
+        /** The least time between two asks of a session for its captions' names ([askNames]), the desktop's `ASK_AGAIN_AFTER`. */
+        const val ASK_AGAIN_AFTER_MS = 30_000L
 
         /** Screen suggestions remembered to tell their ends and errors from the card's. */
         private const val SCREEN_IDS = 20
