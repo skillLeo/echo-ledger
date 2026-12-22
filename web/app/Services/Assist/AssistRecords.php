@@ -17,8 +17,16 @@ use App\Support\AssistName;
  */
 final class AssistRecords
 {
-    public const MEETING_TYPES = ['interview' => 'Interview', 'boss' => 'Boss', 'existing_client' => 'Existing client', 'new_client' => 'New client', 'general' => 'General'];
+    /**
+     * A meeting type as people read it (the names the apps use, D4): an interview is a job interview, and a client's and
+     * a boss's meeting are one kind.
+     */
+    public const MEETING_TYPES = ['interview' => 'Job interview', 'boss' => 'Client or boss meeting', 'existing_client' => 'Client or boss meeting', 'new_client' => 'Prospective client', 'general' => 'Other meeting'];
 
+    /** Each type on its own, where one is chosen (a prep's Details, Call Assistant settings): the client or boss meeting's two as the apps' "with". */
+    public const MEETING_CHOICES = ['interview' => 'Job interview', 'existing_client' => 'Client meeting', 'boss' => 'Boss or team meeting', 'new_client' => 'Prospective client', 'general' => 'Other meeting'];
+
+    /** The modes a prep may keep (the apps set one from its Quality); never shown since the old speed modes went. */
     public const MODES = ['fast' => 'Fast', 'balanced' => 'Balanced', 'deep' => 'Deep', 'max' => 'Max'];
 
     public const HINT_LEVELS = ['keywords' => 'Keywords', 'outline' => 'Outline', 'full' => 'Full answer', 'natural' => 'Humanize answers'];
@@ -68,7 +76,7 @@ final class AssistRecords
         $kind = ($report['practice'] ?? false) ? 'Practice' : AssistName::key('Call Assistant', $user);
         $title = trim((string) ($report['title'] ?? ''));
         $out = ['# '.($title !== '' ? $one($title) : $kind.' report'), ''];
-        $out[] = self::md(sprintf('%s · %s · %s · %s', $kind, self::MEETING_TYPES[$report['meeting_type'] ?? 'general'] ?? 'General', $when, self::duration((int) ($report['seconds'] ?? 0))));
+        $out[] = self::md(sprintf('%s · %s · %s · %s', $kind, self::MEETING_TYPES[$report['meeting_type'] ?? 'general'] ?? 'Other meeting', $when, self::duration((int) ($report['seconds'] ?? 0))));
         $out[] = '';
         if (is_string($report['summary'] ?? null) && trim($report['summary']) !== '') {
             $out = [...$out, '## Summary', '', self::paragraphs($report['summary']), ''];

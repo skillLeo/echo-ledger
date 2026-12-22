@@ -19,6 +19,7 @@ use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Field;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -122,8 +123,7 @@ class AssistPreps extends Page implements HasTable
                         ? __(':type · with :name', ['type' => __(AssistRecords::MEETING_TYPES[$p->meeting_type]), 'name' => $p->counterpart])
                         : __(AssistRecords::MEETING_TYPES[$p->meeting_type])),
                 TextColumn::make('project.name')->label(__('Project'))->placeholder('—'),
-                TextColumn::make('mode')->label(__('Mode'))->formatStateUsing(fn (string $state): string => isset(AssistRecords::MODES[$state]) ? __(AssistRecords::MODES[$state]) : $state)
-                    ->description(fn (AssistPrep $p): string => __(':level hints', ['level' => __(AssistRecords::HINT_LEVELS[$p->hint_level])])),
+                TextColumn::make('hint_level')->label(__('Hints'))->formatStateUsing(fn (string $state): string => isset(AssistRecords::HINT_LEVELS[$state]) ? __(AssistRecords::HINT_LEVELS[$state]) : $state),
                 TextColumn::make('documents_count')->label(__('Documents'))->state(fn (AssistPrep $p): int => $p->documents->count())->badge()->color('gray'),
                 TextColumn::make('scheduled_at')->label(__('When'))->dateTime('M j, Y · g:i A', $tz)->placeholder(__('Not scheduled'))->sortable(),
                 TextColumn::make('status')->label(__('Status'))->badge()
@@ -180,7 +180,7 @@ class AssistPreps extends Page implements HasTable
 
         return [
             Grid::make(2)->schema([
-                Select::make('meeting_type')->label(__('Meeting type'))->options(self::words(AssistRecords::MEETING_TYPES))->required()->selectablePlaceholder(false)->live()
+                Select::make('meeting_type')->label(__('Meeting type'))->options(self::words(AssistRecords::MEETING_CHOICES))->required()->selectablePlaceholder(false)->live()
                     // A new meeting type brings its defaults (Call Assistant → Settings).
                     ->afterStateUpdated(function (Set $set, ?string $state): void {
                         foreach (AssistDefaults::for(self::person(), (string) $state) as $field => $value) {
@@ -207,9 +207,9 @@ class AssistPreps extends Page implements HasTable
                 Grid::make(2)->schema([$text('done', __('Done so far')), $text('not_done', __('Not done yet'))]),
                 $text('to_discuss', __('To discuss')),
                 $text('instructions', AssistName::t('Instructions for Call Assistant'), __('Keep answers short; mention my Laravel work')),
-                Grid::make(3)->schema([
-                    Select::make('mode')->label(__('Mode'))->options(self::words(AssistRecords::MODES))->required()->selectablePlaceholder(false)
-                        ->helperText(__('Your plan decides which modes start.')),
+                // The mode stays as the prep has it (or its meeting type's default); the prep page's Quality sets it.
+                Hidden::make('mode'),
+                Grid::make(2)->schema([
                     Select::make('hint_level')->label(__('Hints'))->options(self::words(AssistRecords::HINT_LEVELS))->required()->selectablePlaceholder(false),
                     Select::make('language_help')->label(__('Language help'))->options(self::words(AssistRecords::LANGUAGE_HELP))->required()->selectablePlaceholder(false),
                 ]),
@@ -234,7 +234,7 @@ class AssistPreps extends Page implements HasTable
      */
     public static function save(AssistPrep $prep, array $data): void
     {
-        foreach (['meeting_type' => AssistRecords::MEETING_TYPES, 'mode' => AssistRecords::MODES, 'hint_level' => AssistRecords::HINT_LEVELS, 'language_help' => AssistRecords::LANGUAGE_HELP] as $field => $allowed) {
+        foreach (['meeting_type' => AssistRecords::MEETING_CHOICES, 'mode' => AssistRecords::MODES, 'hint_level' => AssistRecords::HINT_LEVELS, 'language_help' => AssistRecords::LANGUAGE_HELP] as $field => $allowed) {
             if (array_key_exists((string) ($data[$field] ?? ''), $allowed)) {
                 $prep->setAttribute($field, $data[$field]);
             }
