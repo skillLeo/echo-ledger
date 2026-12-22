@@ -5,20 +5,16 @@ declare(strict_types=1);
 use App\Exceptions\ApiError;
 use App\Filament\Auth\Login;
 use App\Mail\EmailCodeMail;
-use App\Models\CaptureSession;
 use App\Models\EmailCode;
-use App\Models\SentItem;
 use App\Models\User;
 use App\Services\Accounts\EmailChange;
 use App\Services\Accounts\EmailCodes;
 use App\Services\Accounts\SignInGuard;
 use App\Services\Accounts\SignUp;
 use App\Services\SettingsRepository;
-use App\Services\Sharing\Teammates;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
@@ -103,19 +99,6 @@ it('counts failed sign-ins under the account\'s stored address, whatever the spe
     }
 
     expect($guard->lockedFor('owner@gmail.com'))->toBeGreaterThan(0);
-});
-
-// The database's own comparison is needed to show this one (MariaDB): SQLite's LOWER() IN (…) compares byte by byte.
-it('sends a recording only to the account whose address was typed', function () {
-    $other = Fx::user(['email' => 'bób@gmail.com', 'email_verified_at' => now()]);
-    $session = CaptureSession::acrossPeople()->create([
-        'workspace_id' => $this->owner->current_workspace_id, 'user_id' => $this->owner->id, 'client_ref' => (string) Str::uuid(),
-        'source_device' => 'phone', 'source_app' => 'phone_call', 'title' => 'A call', 'started_at' => now(), 'status' => 'completed',
-    ]);
-
-    app(Teammates::class)->send($this->owner, $session, ['bob@gmail.com'], null);
-
-    expect(SentItem::query()->where('to_user_id', $other->id)->exists())->toBeFalse();
 });
 
 it('keeps an address reserved for a restore window under either spelling of its domain', function () {
