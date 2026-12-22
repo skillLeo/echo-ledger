@@ -10,7 +10,8 @@
 // Each window is as the core makes it (overlay/follow.rs): it follows the card, at most the card's own 360
 // (ASSIST_SIZE), or 620 while screen help shows an answer (SCREEN_ANSWER_MOST), both read from the core; "small", "menu"
 // and the folder's search at the height the person dragged it to (400, 440, 520). The run fails when a scene misses its main words, an
-// answer's chips are below the fold (its Code view aside), the small card's answer is cut, or ⋯ scrolls.
+// answer's chips are below the fold (its Code view aside), the small card's answer is cut, ⋯ scrolls, or a card shows
+// more than one chip row or a row other than Shorter · More detail · Go deeper (D3: Explain in Urdu is in ⋯ only).
 //   node scripts/screenHelpShots.mjs [scene-prefix]   (a prefix takes only those scenes, e.g. project-)
 import { createServer } from "vite";
 import { chromium } from "playwright";
@@ -26,6 +27,9 @@ const out = join(desktop, "..", "docs", "design", "screens", "desktop", "screen-
 const core = (file) => readFileSync(join(desktop, "src-tauri", "src", "overlay", file), "utf8");
 const OWN = Number(core("mod.rs").match(/pub const ASSIST_SIZE: \(f64, f64\) = \([\d.]+, ([\d.]+)\);/)[1]);
 const ANSWERING = Number(core("follow.rs").match(/pub const SCREEN_ANSWER_MOST: f64 = ([\d.]+);/)[1]);
+const UR = JSON.parse(readFileSync(join(desktop, "src", "i18n", "ur.json"), "utf8"));
+/** D3: one chip row, these three; Explain in Urdu is ⋯'s Screen answer in Urdu. */
+const ROW = ["Shorter", "More detail", "Go deeper"];
 const server = await createServer({ root: desktop, logLevel: "error", server: { port: 5271, strictPort: false } });
 await server.listen();
 const base = server.resolvedUrls.local[0];
@@ -105,10 +109,18 @@ try {
           });
           if (!whole) problems.push(`${name}: the card's answer is cut, or the panel doesn't scroll`);
         }
+        // D3: at most one chip row on the card (under the call's answer, or under screen help's while it is the latest),
+        // and only the three; Explain in Urdu never in a row.
+        const say = (words) => (lang === "ur" ? UR[words] ?? words : words);
+        const rows = await page.locator(`[data-testid=assist-card] [role=group][aria-label="${say("Change this answer")}"]`).evaluateAll((all) =>
+          all.filter((row) => row.getClientRects().length > 0).map((row) => [...row.querySelectorAll("button")].map((b) => b.textContent?.trim())));
+        if (rows.length > 1) problems.push(`${name}: ${rows.length} chip rows`);
+        for (const row of rows) if (JSON.stringify(row) !== JSON.stringify(ROW.map(say))) problems.push(`${name}: chips ${JSON.stringify(row)}`);
+        if (await page.locator("[data-testid=assist-card] .el-button").getByText(say("Explain in Urdu"), { exact: true }).count()) problems.push(`${name}: Explain in Urdu outside ⋯`);
         const text = await page.locator("[data-testid=assist-card]").textContent();
         if (lang === "en" && !text?.includes(words)) problems.push(`${name}: "${words}" missing`);
         await page.screenshot({ path: join(out, `${name}.png`) });
-        console.log(name);
+        console.log(rows.length ? `${name}: ${rows[0].join(" · ")}` : name);
         await page.close();
       }
     }
