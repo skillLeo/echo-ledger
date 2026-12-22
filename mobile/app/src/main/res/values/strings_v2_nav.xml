@@ -18,7 +18,7 @@
     <string name="v2_rs_title">New</string>
     <string name="v2_rs_voice_note">Voice note</string>
     <string name="v2_rs_import">Import audio</string>
-    <string name="v2_rs_start_assist">Get help on this call</string>
+    <string name="v2_rs_start_assist">Start Call Assistant</string>
     <string name="v2_rs_translate_any">Translate a game or video</string>
     <string name="v2_rs_hint">Tap to record · Hold for more</string>
     <string name="v2_rs_hint_talkback">Double-tap to record · Double-tap and hold for more</string>

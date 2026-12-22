@@ -16,6 +16,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -167,7 +168,7 @@ fun V2LiveTab(
 
 /**
  * "Interview or important meeting coming up?": Call Assistant in the desktop's words (get ready, then help while you
- * talk), with the tab's one main button, Get help on this call.
+ * talk), with the tab's one main button: Start Call Assistant, or Get help on this call while a call is recorded.
  */
 @Composable
 private fun CoachCard(onStart: () -> Unit) {
@@ -193,8 +194,15 @@ private fun CoachCard(onStart: () -> Unit) {
                 Text(stringResource(R.string.v2_coach_body), style = EchoV2.type.meta, color = c.textSecondary)
             }
         }
-        // One name for the action everywhere (the hub, the notification, What's new): Get help on this call.
-        EchoButton(stringResource(R.string.ca_help_on_call), onStart, Modifier.fillMaxWidth(), icon = EchoIcons.Assist)
+        // While a call is recorded it is help on that call, as the hub and the notification say; else it starts Call
+        // Assistant, as the launcher's shortcut says.
+        val inCall = com.echoledger.mobile.assist.AssistHub.recordingSessionId.collectAsState().value != null
+        EchoButton(
+            stringResource(if (inCall) R.string.ca_help_on_call else R.string.v2_assist_start),
+            onStart,
+            Modifier.fillMaxWidth(),
+            icon = EchoIcons.Assist
+        )
     }
 }
 
