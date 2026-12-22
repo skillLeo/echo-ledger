@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Filament\Admin\Pages\Plans;
 use App\Filament\Pages\LiveAssist\AssistPrepPage;
 use App\Filament\Pages\LiveAssist\AssistPreps;
 use App\Filament\Pages\LiveAssist\AssistReportPage;
@@ -10,12 +11,15 @@ use App\Filament\Pages\LiveAssist\AssistSettings;
 use App\Http\Controllers\Api\Assist\AssistSessionController;
 use App\Jobs\MakeAssistReportJob;
 use App\Models\AssistPrep;
+use App\Models\AssistPrepItem;
 use App\Models\AssistSession;
 use App\Models\AssistTurn;
 use App\Models\Device;
+use App\Models\Plan;
 use App\Services\Assist\AssistDefaults;
 use App\Services\Assist\AssistRecords;
 use App\Services\InterfaceFlags;
+use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Livewire\Livewire;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -26,7 +30,10 @@ require_once __DIR__.'/Support/assist_helpers.php';
  * The console's Call Assistant pages in the apps' words (launch polish): the meeting types as the apps name them (D4),
  * no old speed mode anywhere (the report's top line, the lists, the settings), and a report and a prep that read right
  * to left in Urdu: each list item and table cell in its own direction, numbers that read "1.", no said → better arrow,
- * the intro in a plain grey box and an empty box in the page's direction.
+ * the intro in a plain grey box and an empty box in the page's direction. Then the polish: a quiet Delete, the prep
+ * named beside Use again, no empty Suggested column, no promise said twice, lengths in Urdu, a Device column, no 0 on
+ * the filter button, no tabs repeating Live's panel, the prep page's header on its column, "—" for what a plan leaves
+ * out, and the plan's Call Assistant fields by that name.
  */
 
 beforeEach(function () {
@@ -45,10 +52,13 @@ function wordsConsole(Device $device, string $language = 'en'): void
     test()->actingAs($user->fresh(), 'web');
 }
 
-/** An interview prep of [$device]'s person and an ended call from it with its report: two questions, the second weak. */
-function wordsReport(Device $device): AssistSession
+/**
+ * An interview prep of [$device]'s person and an ended call from it with its report: two questions, the second weak
+ * ([$ai]: the report AI's answer, else the usual one).
+ */
+function wordsReport(Device $device, ?array $ai = null): AssistSession
 {
-    fakeAssistReportAi();
+    fakeAssistReportAi($ai);
     $prep = AssistPrep::query()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'meeting_type' => 'interview',
         'title' => 'Laravel role', 'hint_level' => 'outline', 'mode' => 'balanced', 'language_help' => 'off', 'status' => 'draft']);
     $session = AssistSession::query()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'device_id' => $device->id,
@@ -111,7 +121,7 @@ it('reads the report right to left in Urdu: each item in its own direction, numb
     expect($html)->toContain('<bdi>1.</bdi>')->toContain('<bdi>What salary do you expect?</bdi>')
         ->toContain('<bdi>I have been working here since 2022</bdi>')->toContain('<bdi>Send my portfolio by Friday</bdi>')
         ->not->toContain('</s> →')->not->toContain('padding-left:1.25rem')->not->toContain('list-style:decimal')
-        ->toContain('<thead><tr style="text-align:start">');
+        ->toContain('<th scope="col" style="padding:.5rem .75rem;text-align:start;">');
 });
 
 it('puts the prep\'s intro in a plain grey box, and an empty box in the page\'s direction', function () {
@@ -134,4 +144,87 @@ it('keeps each person\'s own pages: another person\'s report and prep are not fo
     $this->get(AssistReportPage::getUrl(['session' => $session->id]))->assertNotFound();
     $this->get(AssistPrepPage::getUrl(['prep' => $session->assist_prep_id]))->assertNotFound();
     expect(Fx::user())->not->toBeNull();
+});
+
+it('keeps the report quiet: Delete outlined, the prep named beside Use again, no empty column and no promise said twice', function () {
+    $device = assistPerson('pro');
+    $ai = ['summary' => 'They asked when you can start.', 'summary_translation' => null,
+        'qa' => [['index' => 1, 'verdict' => 'good', 'better_answer' => ''], ['index' => 2, 'verdict' => 'weak', 'better_answer' => 'Around 300,000 rupees.']],
+        'mistakes' => [], 'grammar' => [], 'follow_up_email' => null,
+        'promises' => ['Send the portfolio by Friday.', 'Call Ali on Monday'], 'action_items' => ['send the  portfolio by Friday', 'Ask about the start date']];
+    $session = wordsReport($device, $ai);
+    wordsConsole($device);
+
+    Livewire::test(AssistReportPage::class, ['session' => $session->id])
+        ->assertActionExists('delete', fn (Action $a): bool => $a->getColor() === 'danger' && $a->isOutlined())
+        ->assertActionExists('ask', fn (Action $a): bool => ! $a->isOutlined());
+    $html = (string) $this->get(AssistReportPage::getUrl(['session' => $session->id]))->assertOk()->getContent();
+    expect($html)->not->toContain('Suggested</th>')->toContain('text-align:start;white-space:nowrap">How it went</th>')
+        ->toContain('<bdi>Call Ali on Monday</bdi>')->toContain('<bdi>send the  portfolio by Friday</bdi>')->not->toContain('<bdi>Send the portfolio by Friday.</bdi>')
+        ->toContain('href="'.AssistPrepPage::getUrl(['prep' => $session->assist_prep_id]).'"')->toContain('<bdi>Laravel role</bdi>')
+        ->toMatch('/<bdi>Laravel role<\/bdi>.*?Use again for the next round.*?Questions and answers/s')
+        ->and(AssistRecords::markdown((array) $session->report, 'UTC'))->toContain('- Call Ali on Monday')->not->toContain('- Send the portfolio by Friday.')
+        ->and(AssistRecords::newPromises(['Done.', 'Done!', ['said' => 'x']], ['done']))->toBe(['Done!', ['said' => 'x']]);
+
+    // A suggestion on one row brings the column back, with a dash where a row had none.
+    $report = (array) $session->report;
+    $report['qa'][0]['hint'] = ['text' => 'Say **one month** <now>.', 'action' => null];
+    $session->forceFill(['report' => $report])->save();
+    expect((string) $this->get(AssistReportPage::getUrl(['session' => $session->id]))->getContent())->toContain('Suggested</th>')
+        ->toContain('<bdi>Say <strong>one month</strong> &lt;now&gt;.</bdi>');
+});
+
+it('says lengths in the console\'s language, names the column Device, and shows no 0 on the filter button or tabs repeating the panel', function () {
+    $device = assistPerson('pro');
+    $session = wordsReport($device);
+    $session->forceFill(['seconds_used' => 25 * 60 + 7])->save();
+    wordsConsole($device);
+
+    $en = (string) $this->get(AssistSessions::getUrl())->assertOk()->getContent();
+    expect($en)->toContain('25 min 07 s')->toContain('Device')->not->toMatch('/>\s*On\s*</')->toContain('data-active-filters="0"')
+        ->toContain('Filters (0 active)')->not->toContain('v2-page-tabs')
+        ->and((string) $this->get(AssistPreps::getUrl())->getContent())->not->toContain('v2-page-tabs')
+        ->and(AssistRecords::markdown([...(array) $session->fresh()->report, 'seconds' => 1507], 'UTC'))->toContain('25 min 07 s');
+
+    wordsConsole($device, 'ur');
+    // Each number in its own isolate, as every Urdu sentence with a number has it.
+    $urdu = "\u{2068}25\u{2069} منٹ \u{2068}07\u{2069} سیکنڈ";
+    expect((string) $this->get(AssistSessions::getUrl())->getContent())->toContain($urdu)->toContain('ڈیوائس')
+        ->and((string) $this->get(AssistReportPage::getUrl(['session' => $session->id]))->getContent())->toContain($urdu)
+        ->and(AssistRecords::duration(3 * 3600 + 5 * 60))->toBe("\u{2068}3\u{2069} گھنٹے \u{2068}05\u{2069} منٹ")
+        ->and(AssistRecords::markdown([...(array) $session->fresh()->report, 'seconds' => 1507], 'UTC'))->toContain('25 min 07 s')->not->toContain('منٹ');
+});
+
+it('lines the prep page\'s header up with its column, with plain icons, one Add style and a quiet Delete', function () {
+    $device = assistPerson('pro');
+    $prep = AssistPrep::query()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'meeting_type' => 'interview',
+        'title' => 'Laravel role', 'hint_level' => 'outline', 'mode' => 'fast', 'language_help' => 'off', 'status' => 'draft']);
+    AssistPrepItem::query()->create(['assist_prep_id' => $prep->id, 'workspace_id' => $device->workspace_id, 'user_id' => $device->user_id,
+        'section' => 'cv', 'kind' => 'file', 'name' => 'cv.pdf', 'mime' => 'application/pdf', 'text' => 'Six years of Laravel.', 'status' => 'ready', 'position' => 1]);
+    wordsConsole($device);
+
+    $html = (string) $this->get(AssistPrepPage::getUrl(['prep' => $prep->id]))->assertOk()->getContent();
+    expect($html)->toMatch('/class="fi-page[^"]*el-prep-page/')->toContain('.el-prep-page .fi-header { max-width: 760px; }')
+        ->toContain('<span class="el-prep-kind" aria-hidden="true">')->not->toContain('el-tile')
+        ->toContain('class="el-pill el-pill-sm el-prep-add"')->not->toContain('el-pill-primary el-pill-sm');
+    Livewire::test(AssistPrepPage::class, ['prep' => $prep->id])
+        ->assertActionExists('delete', fn (Action $a): bool => $a->getColor() === 'danger' && $a->isOutlined());
+});
+
+it('marks what a plan leaves out with a dash in Settings › Plan, and names the plan\'s Call Assistant fields so', function () {
+    $device = assistPerson('pro');
+    wordsConsole($device);
+    $html = (string) $this->get('/app/settings/plan')->assertOk()->getContent();
+    preg_match_all('/<td>(.*?)<\/td>/s', (string) strstr($html, 'class="el-matrix"'), $cells);
+    $out = array_values(array_filter($cells[1], fn (string $cell): bool => str_contains($cell, 'Not included')));
+    expect($out)->not->toBe([])
+        ->and(array_filter($out, fn (string $cell): bool => ! str_contains($cell, '<span class="el-matrix-no" aria-hidden="true">—</span>')))->toBe([]);
+
+    $this->actingAs(Fx::superAdmin(), 'web');
+    Filament::setCurrentPanel('admin');
+    $page = Livewire::test(Plans::class)->mountTableAction('edit', Plan::query()->where('key', 'pro')->firstOrFail())->instance();
+    $form = $page->getSchema((string) $page->getMountedActionSchemaName());
+    $labels = collect($form?->getFlatFields(withHidden: true) ?? [])->mapWithKeys(fn ($field, $key): array => [(string) str($key)->afterLast('.') => (string) $field->getLabel()]);
+    expect($labels->only(['assist_minutes', 'assist_usd'])->all())->toBe(['assist_minutes' => 'Call Assistant minutes a month', 'assist_usd' => 'Call Assistant AI budget (US$ a month)'])
+        ->and($labels->filter(fn (string $label): bool => preg_match('/^Live (minutes|AI)/', $label) === 1)->all())->toBe([]);
 });
