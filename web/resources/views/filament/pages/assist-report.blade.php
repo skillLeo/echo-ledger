@@ -9,6 +9,8 @@
     $r = $report ?? [];
     $clock = fn (int $ms): string => sprintf('%d:%02d', intdiv(intdiv($ms, 1000), 60), intdiv($ms, 1000) % 60);
     $cell = 'padding:.5rem .75rem;border-top:1px solid var(--gray-200);vertical-align:top;';
+    // Each heading at the start of its column, in both directions (a th centres itself otherwise).
+    $head = 'padding:.5rem .75rem;text-align:start;';
     $muted = 'color:var(--gray-500);';
     $tone = ['good' => 'success', 'weak' => 'warning', 'missed' => 'danger'];
     $c = (array) ($r['coaching'] ?? []);
@@ -113,7 +115,14 @@
             @endif
 
             @if (is_array($r['prep_coverage'] ?? null) || $canUseAgain)
+                {{-- The prep by name (a link to it) with Use again beside the heading; what came up from it under them. --}}
                 <x-filament::section :heading="__('From your prep')" data-assist-from-prep>
+                    @if ($prepLink)
+                        <x-slot name="description"><a href="{{ $prepLink['url'] }}" wire:navigate style="color:inherit;text-decoration:underline;text-underline-offset:2px"><bdi>{{ $prepLink['title'] }}</bdi></a></x-slot>
+                    @endif
+                    @if ($canUseAgain)
+                        <x-slot name="afterHeader">{{ $this->useAgainAction }}</x-slot>
+                    @endif
                     @if (is_array($r['prep_coverage'] ?? null))
                         <p style="margin:0">{{ __(':came of :total questions came up', ['came' => (int) $r['prep_coverage']['came_up'], 'total' => (int) $r['prep_coverage']['total']]) }}</p>
                         @if (($r['prep_coverage']['questions'] ?? []) !== [])
@@ -124,37 +133,40 @@
                             </ul>
                         @endif
                     @endif
-                    @if ($canUseAgain)
-                        <div style="margin-top:.75rem">{{ $this->useAgainAction }}</div>
-                    @endif
                 </x-filament::section>
             @endif
 
             <x-filament::section :heading="__('Questions and answers')" :description="count($r['qa'] ?? []) === 0 ? __('No questions were asked.') : null">
                 @if (($r['qa'] ?? []) !== [])
+                    @php($hasHints = collect($r['qa'])->contains(fn ($row) => filled($row['hint']['text'] ?? null)))
                     <div style="overflow-x:auto">
                         <table style="width:100%;border-collapse:collapse;font-size:.875rem">
-                            <thead><tr style="text-align:start">
-                                <th scope="col" style="padding:.5rem .75rem">{{ __('Question') }}</th>
-                                <th scope="col" style="padding:.5rem .75rem">{{ __('What you said') }}</th>
-                                <th scope="col" style="padding:.5rem .75rem">{{ __('Suggested') }}</th>
-                                <th scope="col" style="padding:.5rem .75rem">{{ __('How it went') }}</th>
+                            <thead><tr>
+                                <th scope="col" style="{{ $head }}">{{ __('Question') }}</th>
+                                <th scope="col" style="{{ $head }}">{{ __('What you said') }}</th>
+                                @if ($hasHints)
+                                    <th scope="col" style="{{ $head }}">{{ __('Suggested') }}</th>
+                                @endif
+                                <th scope="col" style="{{ $head }}white-space:nowrap">{{ __('How it went') }}</th>
                             </tr></thead>
                             <tbody>
                             @foreach ($r['qa'] as $row)
                                 <tr>
                                     <td style="{{ $cell }}"><span style="{{ $muted }}font-variant-numeric:tabular-nums"><bdi>{{ $clock((int) $row['at_ms']) }}</bdi></span> <bdi>{{ $row['question'] }}</bdi></td>
                                     <td style="{{ $cell }}">{!! $row['answer'] === null ? '<span style="'.$muted.'">'.e(__('Not answered')).'</span>' : '<bdi>'.e($row['answer']).'</bdi>' !!}</td>
-                                    <td style="{{ $cell }}">
-                                        @if ($row['hint'])
-                                            <bdi>{{ $row['hint']['text'] }}</bdi>
-                                            @if (($row['hint']['action'] ?? null) === 'used')
-                                                <x-filament::badge color="gray" size="sm">{{ __('assist_context.suggestion_used') }}</x-filament::badge>
+                                    @if ($hasHints)
+                                        <td style="{{ $cell }}">
+                                            @if ($row['hint'])
+                                                {{-- The card's key words in bold (**words**), as the apps show them; the rest as text. --}}
+                                                <bdi>{!! preg_replace('/\*\*(.+?)\*\*/u', '<strong>$1</strong>', e($row['hint']['text'])) !!}</bdi>
+                                                @if (($row['hint']['action'] ?? null) === 'used')
+                                                    <x-filament::badge color="gray" size="sm">{{ __('assist_context.suggestion_used') }}</x-filament::badge>
+                                                @endif
+                                            @else
+                                                <span style="{{ $muted }}">—</span>
                                             @endif
-                                        @else
-                                            <span style="{{ $muted }}">—</span>
-                                        @endif
-                                    </td>
+                                        </td>
+                                    @endif
                                     <td style="{{ $cell }}">
                                         @if ($row['verdict'])
                                             <x-filament::badge :color="$tone[$row['verdict']] ?? 'gray'">{{ __(AssistRecords::VERDICTS[$row['verdict']]) }}</x-filament::badge>
@@ -199,11 +211,13 @@
                 @endif
             </x-filament::section>
 
+            {{-- A promise that Action items already lists is shown there only. --}}
+            @php($lists = ['mistakes' => (array) ($r['mistakes'] ?? []), 'promises' => AssistRecords::newPromises((array) ($r['promises'] ?? []), (array) ($r['action_items'] ?? [])), 'action_items' => (array) ($r['action_items'] ?? [])])
             @foreach ([['mistakes', __('Against the facts')], ['promises', __('Promises you made')], ['action_items', __('Action items')]] as [$key, $heading])
-                @if (($r[$key] ?? []) !== [])
+                @if ($lists[$key] !== [])
                     <x-filament::section :heading="$heading" :description="$key === 'action_items' && ($r['memory_added'] ?? 0) > 0 ? $memoryNote : null">
                         <ul style="margin:0;padding-inline-start:1.25rem;list-style:disc">
-                            @foreach ($r[$key] as $item)
+                            @foreach ($lists[$key] as $item)
                                 @if (is_array($item))
                                     <li><bdi>{{ $item['said'] }}</bdi> <span style="{{ $muted }}">— <bdi>{{ $item['fact'] }}</bdi></span></li>
                                 @else

@@ -76,7 +76,7 @@ final class AssistRecords
         $kind = ($report['practice'] ?? false) ? 'Practice' : AssistName::key('Call Assistant', $user);
         $title = trim((string) ($report['title'] ?? ''));
         $out = ['# '.($title !== '' ? $one($title) : $kind.' report'), ''];
-        $out[] = self::md(sprintf('%s · %s · %s · %s', $kind, self::MEETING_TYPES[$report['meeting_type'] ?? 'general'] ?? 'Other meeting', $when, self::duration((int) ($report['seconds'] ?? 0))));
+        $out[] = self::md(sprintf('%s · %s · %s · %s', $kind, self::MEETING_TYPES[$report['meeting_type'] ?? 'general'] ?? 'Other meeting', $when, self::duration((int) ($report['seconds'] ?? 0), 'en')));
         $out[] = '';
         if (is_string($report['summary'] ?? null) && trim($report['summary']) !== '') {
             $out = [...$out, '## Summary', '', self::paragraphs($report['summary']), ''];
@@ -109,6 +109,8 @@ final class AssistRecords
             ['promises', 'Promises I made', $one],
             ['action_items', 'Action items', $one],
         ];
+        // A promise that Action items already lists is written there only.
+        $report['promises'] = self::newPromises((array) ($report['promises'] ?? []), (array) ($report['action_items'] ?? []));
         foreach ($lists as [$key, $heading, $format]) {
             if (($report[$key] ?? []) !== []) {
                 $out = [...$out, '## '.$heading, '', ...array_map(fn (mixed $item): string => '- '.$format($item), (array) $report[$key]), ''];
@@ -158,8 +160,26 @@ final class AssistRecords
         return implode("\n\n", array_map(fn (string $l): string => self::md((string) preg_replace('/\s+/u', ' ', $l)), $lines));
     }
 
-    public static function duration(int $seconds): string
+    public static function duration(int $seconds, ?string $locale = null): string
     {
-        return $seconds >= 3600 ? sprintf('%d h %02d min', intdiv($seconds, 3600), intdiv($seconds % 3600, 60)) : sprintf('%d min %02d s', intdiv($seconds, 60), $seconds % 60);
+        // In the console's language (25 min 00 s, and 25 منٹ 00 سیکنڈ in Urdu); the Markdown download asks for English.
+        return $seconds >= 3600 ? __(':hours h :minutes min', ['hours' => intdiv($seconds, 3600), 'minutes' => sprintf('%02d', intdiv($seconds % 3600, 60))], $locale)
+            : __(':minutes min :seconds s', ['minutes' => intdiv($seconds, 60), 'seconds' => sprintf('%02d', $seconds % 60)], $locale);
+    }
+
+    /**
+     * The promises Action items doesn't already say: the report's AI writes both lists, and a promise ("Send the code
+     * sample by Friday") is often an action item word for word. Compared without case, spaces or a closing full stop.
+     *
+     * @param  array<int, mixed>  $promises
+     * @param  array<int, mixed>  $actions
+     * @return list<mixed>
+     */
+    public static function newPromises(array $promises, array $actions): array
+    {
+        $key = fn (mixed $line): string => is_string($line) ? mb_strtolower((string) preg_replace(['/\s+/u', '/[\s.。۔]+$/u'], [' ', ''], trim($line))) : '';
+        $said = array_flip(array_filter(array_map($key, $actions)));
+
+        return array_values(array_filter($promises, fn (mixed $p): bool => ! is_string($p) || ! isset($said[$key($p)])));
     }
 }
