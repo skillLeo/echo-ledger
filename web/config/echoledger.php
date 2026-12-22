@@ -45,7 +45,8 @@ return [
         'soniox_model' => env('ECHOLEDGER_SONIOX_REALTIME_MODEL', 'stt-rt-v5'),
         'soniox_languages' => ['en', 'ur', 'ar', 'fr', 'de', 'es', 'it', 'pt', 'nl', 'tr', 'ru'],
         // New Soniox sessions a minute (one per channel; a start of captions is two) per device, person, workspace and
-        // for the whole site (App\Services\Usage\FallbackStarts); past one, the start waits for the next minute.
+        // for the whole site (App\Services\Usage\FallbackStarts), never below 2; past one, the start waits for the next
+        // minute.
         'limits' => [
             'device' => (int) env('ECHOLEDGER_STT_FALLBACK_DEVICE_PER_MINUTE', 4),
             'user' => (int) env('ECHOLEDGER_STT_FALLBACK_USER_PER_MINUTE', 6),

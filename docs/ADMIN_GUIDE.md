@@ -520,7 +520,8 @@ AssemblyAI account may start in a minute, from 2 to 10,000, 5 by default (a free
   (Settings → Monthly limit, Soniox · Live captions).
 - Soniox has its own limit of new sessions a minute: 4 per device, 6 per person, 30 per workspace and 120 for the
   whole server (`ECHOLEDGER_STT_FALLBACK_DEVICE_PER_MINUTE`, `…_USER_…`, `…_WORKSPACE_…`, `…_SITE_PER_MINUTE` in the
-  server's environment). Past it, that start waits for the next minute. Only a device whose start was just held back
+  server's environment; never below 2, since one start of captions is two sessions). Past it, that start waits for
+  the next minute. Only a device whose start was just held back
   gets a Soniox key, and the key must open its stream within a minute.
 - Live captions open one session for each side of a call, so one start counts two. One device, or one person, may take
   half of the minute, so nobody can shut the others out.
