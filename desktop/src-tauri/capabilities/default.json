@@ -14,6 +14,7 @@
     "opener:default",
     "store:default",
     "autostart:default",
-    "notification:default"
+    "notification:default",
+    "window-main"
   ]
 }
