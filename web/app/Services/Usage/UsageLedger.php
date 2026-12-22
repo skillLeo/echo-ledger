@@ -19,6 +19,7 @@ use App\Stt\Data\NormalizedTranscript;
 use App\Stt\Drivers\AssemblyAiDriver;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 
 /**
  * Writes the usage ledger (docs/API.md "Usage and monthly limit"): streaming periods reported by devices and final
@@ -197,18 +198,32 @@ final class UsageLedger
      */
     public function recordVoiceNote(int $userId, int $workspaceId, ?string $deviceId, string $itemId, SttProviderKey $provider, int $durationMs, int $billedMs): ?UsageLedgerEntry
     {
+        return $this->recordPrepVoice($userId, $workspaceId, $deviceId, 'prep-voice/'.$itemId, 'prep-voice', $provider, $billedMs);
+    }
+
+    /**
+     * Words spoken into a field of Get ready (POST /api/assist/preps/{id}/voice-words): heard as a voice note
+     * and counted as one, `prep-voice-words/{ulid}` (nothing else is kept to name it by), use case `voice_note`.
+     */
+    public function recordVoiceWords(int $userId, int $workspaceId, ?string $deviceId, SttProviderKey $provider, int $billedMs): ?UsageLedgerEntry
+    {
+        return $this->recordPrepVoice($userId, $workspaceId, $deviceId, 'prep-voice-words/'.Str::ulid(), 'prep-voice-words', $provider, $billedMs);
+    }
+
+    private function recordPrepVoice(int $userId, int $workspaceId, ?string $deviceId, string $reportId, string $model, SttProviderKey $provider, int $billedMs): ?UsageLedgerEntry
+    {
         if ($billedMs <= 0) {
             return null;
         }
 
         return UsageLedgerEntry::query()->firstOrCreate(
-            ['user_id' => $userId, 'report_id' => 'prep-voice/'.$itemId],
+            ['user_id' => $userId, 'report_id' => $reportId],
             [
                 'workspace_id' => $workspaceId,
                 'device_id' => $deviceId,
                 'source' => UsageLedgerEntry::SOURCE_SERVER,
                 ...$this->pricing($provider, SttUseCase::VoiceNote, $billedMs, 1),
-                'model' => 'prep-voice',
+                'model' => $model,
                 'occurred_at' => now(),
             ],
         );
