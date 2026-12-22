@@ -143,8 +143,8 @@ final class CommandPalette implements GlobalSearchProvider
             ['New request link', RequestLinksPage::getUrl(['action' => 'create'], panel: 'app'), 'A link people use to send you files', 'ask upload files', ! $readOnly && RequestLinksPage::canAccess()],
             // Since v1.7: Upgrade, or the request while one is open (never "Upgrade" then), and Settings.
             ($open = $context?->openRequest()) !== null
-                ? ['Your upgrade request', UpgradeFlow::statusUrl($open), 'See where your request is', 'upgrade plan pro ultra payment receipt status', true]
-                : ['Upgrade plan', UpgradeFlow::chooseUrl(), 'Choose a plan and pay by bank transfer', 'pro ultra premium buy price plan', $context !== null && $context->flag('can_upgrade') && ! $context->flag('member')],
+                ? ['Your upgrade request', UpgradeFlow::statusUrl($open), 'See where your request is', 'upgrade plan pro business payment receipt status', true]
+                : ['Upgrade plan', UpgradeFlow::chooseUrl(), 'Choose a plan and pay by bank transfer', 'pro business premium buy price plan', $context !== null && $context->flag('can_upgrade') && ! $context->flag('member')],
         ];
 
         return array_values(array_map(fn (array $c): array => [$c[0], $c[1], $c[2], $c[3]], array_filter($list, fn (array $c): bool => $c[4])));
