@@ -632,6 +632,7 @@ export interface Settings {
   assistAnswerLanguages: Record<string, string>; // since V23-22: the language the card answers in for each prep, by prep id (english, roman_urdu, urdu, arabic); none: English
   assistThinking: AssistThinking | null; // the card's thinking level last chosen during a call; the next call starts with it
   assistScreenHelp: boolean; // the prep's Screen help switch: on as each call's Call Assistant starts (off by default)
+  assistPhoneActions: boolean; // V23-33: Let my phone press Help me now, while Show on my phone is on (on by default)
   screenHelpTarget: "auto" | "meeting" | "mine" | "ask"; // what screen help looks at first; this computer only (V23-17)
   assistStyleReset: boolean; // the card's saved choices went back to Natural once, with card v2 (CA-A2)
   captionOffset: PillPosition | null; // the same for the captions
@@ -865,6 +866,7 @@ export interface SettingsPatch {
   screenExcludedApps?: string[];
   screensDuring?: ScreensDuring;
   screenHelpTarget?: Settings["screenHelpTarget"];
+  assistPhoneActions?: boolean;
 }
 
 /** A bookmark just made on the current recording (`recording:marked`); `count` is how many it has now. */
@@ -1167,6 +1169,7 @@ export type AssistMessage =
   | { type: "budget"; seconds_left: number | null; seconds_total: number | null }
   | { type: "session_active"; session_id: string; practice: boolean; text: string; action: string; again?: { prep_id: string | null; client_ref: string | null; mode: string; practice: boolean } }
   | { type: "offer"; prep_id: string; title: string; caller: string | null; question: string; client_ref: string }
+  | { type: "companion"; offered: boolean; connected: boolean }
   | { type: "ended"; reason: "closed" | "replaced" | "wrong_session" | "insecure" | "gave_up" | "token_rejected" | "app_update_required"; message: string | null };
 /** `assist_state`: the session so far, for a window opened mid-session. */
 export interface AssistSnapshot {
@@ -2981,7 +2984,7 @@ export const api = {
   supportContact: () => invoke<SupportContact | null>("support_contact"),
   /** WhatsApp support: the config's own WhatsApp link in the browser (the window passes no address). */
   supportWhatsappOpen: () => invoke<void>("support_whatsapp_open"),
-  /** Live Assist (API_ASSIST.md 1.9.0-g): the person's preps, all of them without a status. */
+  /** Live Assist (API_ASSIST.md 1.10.2): the person's preps; with no status, what is coming up. */
   assistPrepsList: (status: AssistPrepStatus | null = null) => invoke<AssistPrep[]>("assist_preps_list", { status }),
   assistPrepSave: (prep: AssistPrepDraft) => invoke<AssistPrep>("assist_prep_save", { prep }),
   assistPrepDelete: (id: string) => invoke<void>("assist_prep_delete", { id }),
@@ -3019,6 +3022,9 @@ export const api = {
   /** A voice note for a box: the microphone until Send or Cancel (`voice_note:level`, `voice_note:full`). */
   voiceNoteStart: (longestSecs: number | null = null) => invoke<void>("voice_note_start", { longestSecs }),
   voiceNoteSend: (prepId: string, section: PrepSection) => invoke<PrepItem>("voice_note_send", { prepId, section }),
+  /** The note's words for a quick question's answer (`voice-words`, 1.10.2): nothing is added to the prep; "" when
+   * nothing was heard. Refused as a voice note is (`voice_not_set_up` …). */
+  voiceNoteWords: (prepId: string) => invoke<string>("voice_note_words", { prepId }),
   voiceNoteCancel: () => invoke<void>("voice_note_cancel"),
   /** Schedules a prep for `at` (RFC 3339): armed 2 minutes before, it waits up to 10 minutes for the meeting. */
   assistSchedule: (prepId: string, at: string) => invoke<AssistPrep>("assist_schedule", { prepId, at }),
@@ -3040,6 +3046,9 @@ export const api = {
   assistPracticeVoice: (on: boolean) => invoke<void>("assist_practice_voice", { on }),
   /** Say it in Urdu first is on or over (V23-23): practice's run listens in Urdu with English meanwhile. */
   assistPracticeLanguage: (urdu: boolean) => invoke<void>("assist_practice_language", { urdu }),
+  /** Show on my phone (V23-33, behind ca_phone_view): the running session offered to the person's phone (`on`), or no
+   *  longer; the relay's `companion` answers. */
+  assistPhoneView: (on: boolean) => invoke<void>("assist_phone_view", { on }),
   assistSet: (settings: AssistCardSettings) => invoke<AssistSnapshot>("assist_set", { settings }),
   assistFeedback: (suggestionId: string, action: "used" | "dismissed") => invoke<void>("assist_feedback", { suggestionId, action }),
   /** The card drew a suggestion's first text `renderMs` after its `suggestion_start` (contract 1.9.0-n "shown"). */

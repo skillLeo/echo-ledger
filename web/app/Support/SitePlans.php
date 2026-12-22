@@ -33,7 +33,7 @@ final class SitePlans
                 'key' => $plan->key,
                 'name' => $plan->name,
                 'price' => mb_strtolower(trim($price)) === mb_strtolower(trim($plan->name)) ? null : $price,
-                'description' => $description,
+                'description' => $description === null ? null : Brand::fill($description),
                 'everything' => $below !== null && $below->key !== Plan::FREE && ! str_starts_with((string) $description, 'Everything in') ? $below->name : null,
                 'lines' => $lines,
                 'limits' => self::limits($plan, ! $minutesSaid),

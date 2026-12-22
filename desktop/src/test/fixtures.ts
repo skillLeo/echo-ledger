@@ -147,6 +147,7 @@ export function makeSettings(overrides: Partial<Settings> = {}): Settings {
     assistAnswerLanguages: {},
     assistThinking: null,
     assistScreenHelp: false,
+    assistPhoneActions: true,
     screenHelpTarget: "auto",
     assistStyleReset: false,
     captionOffset: null,

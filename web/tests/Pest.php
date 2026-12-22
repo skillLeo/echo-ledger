@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\CaptureSession;
 use App\Models\Device;
+use App\Models\Plan;
 use App\Models\User;
 use App\Services\RetentionPolicy;
 use App\Services\SettingsRepository;
@@ -93,4 +94,17 @@ function grantStreaming(Device $device, int $hoursAgo = 47): void
     Carbon::setTestNow(now()->subHours($hoursAgo));
     app(StreamingGrants::class)->note($device);
     Carbon::setTestNow($now);
+}
+
+/**
+ * The Free plan as it was before the launch's values (and as an admin may set it back, docs/ADMIN_GUIDE.md "Launch
+ * values"): no minutes of the server's engines and no Transcription on EchoLedger, so transcripts come from the
+ * person's own Groq key or the computer. For the tests of that path; a fresh install's Free has 120 minutes made on
+ * the server (2027_01_29_000001).
+ */
+function freeOnOwnKey(): void
+{
+    $free = Plan::query()->where('key', Plan::FREE)->firstOrFail();
+    $free->forceFill(['monthly_minutes' => 0, 'engines' => ['own_groq', 'on_device'], 'features' => [...(array) $free->features, 'platform_transcription' => false],
+        'description' => 'Record, organise, search and share. Transcripts with your own free Groq key, or on your computer.'])->save();
 }

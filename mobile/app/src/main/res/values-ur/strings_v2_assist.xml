@@ -42,6 +42,7 @@
     <string name="v2_assist_error_budget_wait">تھوڑی دیر میں دوبارہ کوشش کریں۔</string>
     <string name="v2_assist_error_update_app">کال اسسٹنٹ کے لیے ایپ کا تازہ ترین ورژن چاہیے۔</string>
     <string name="v2_assist_error_cant_connect">کال اسسٹنٹ ابھی رابطہ نہیں کر پا رہا۔ چند منٹ بعد دوبارہ کوشش کریں۔</string>
+    <string name="v2_assist_captions_off">لائیو کیپشنز ترتیبات، کیپشنز میں بند ہیں، اس لیے کال اسسٹنٹ یہ کال نہیں سن سکتا۔</string>
     <string name="v2_assist_error_unreachable">کال اسسٹنٹ سرور تک نہیں پہنچ سکا۔ دوبارہ کوشش کریں۔</string>
     <string name="v2_assist_error_other">کال اسسٹنٹ میں کچھ گڑبڑ ہو گئی۔ ریکارڈنگ جاری ہے۔</string>
     <string name="v2_assist_practice_question">سوال %2$d میں سے %1$d</string>

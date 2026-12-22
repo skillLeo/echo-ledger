@@ -53,7 +53,7 @@
                         </div>
                     @endforeach
                     @if ($card['description'] !== null)
-                        <p class="pr-desc">{{ $card['description'] }}</p>
+                        <p class="pr-desc" dir="auto">{{ $card['description'] }}</p>
                     @endif
                     {{-- Each currency's action: a paid plan in US dollars goes to Contact until card payments exist. --}}
                     @foreach (['pkr', 'usd'] as $c)
@@ -62,7 +62,7 @@
                                 <a class="pr-btn pr-btn-quiet" href="{{ $contact }}">{{ __('Contact us') }}</a>
                             @elseif (! $card['free'] && $c === 'usd' && ! $cardPayments)
                                 <a class="pr-btn {{ $loop->parent->index === 1 ? 'pr-btn-main' : 'pr-btn-quiet' }}" href="{{ $contact }}">{{ __('Get :plan', ['plan' => $card['name']]) }}</a>
-                                <p class="pr-cta-note">{{ __('Card payments coming soon') }}</p>
+                                <p class="pr-cta-note">{{ __('Write to us and we’ll help you pay.') }}</p>
                             @else
                                 <a class="pr-btn {{ $loop->parent->index === 1 ? 'pr-btn-main' : 'pr-btn-quiet' }}" href="{{ $signUp }}">{{ $card['free'] ? __('Start free') : __('Get :plan', ['plan' => $card['name']]) }}</a>
                             @endif
@@ -89,26 +89,25 @@
             @endforeach
         </div>
 
-        <section class="pr-offers" aria-label="{{ __('Offers') }}">
-            <p class="pr-offer" data-offer="student">
-                <strong>{{ __('Students') }}</strong>
-                <span>{{ __(':percent% off Pro with a university email.', ['percent' => (int) ($student['percent'] ?? 30)]) }}</span>
+        {{-- Only the offers that are on: one that is off is left out, never "Coming soon". --}}
+        @if ($studentOn || $trialOn)
+            <section class="pr-offers" aria-label="{{ __('Offers') }}">
                 @if ($studentOn)
-                    <span class="pr-offer-how">{{ __('Sign up, then add it in Settings › :page.', ['page' => $planPage]) }}</span>
-                @else
-                    <span class="pr-soon">{{ __('Coming soon') }}</span>
+                    <p class="pr-offer" data-offer="student">
+                        <strong>{{ __('Students') }}</strong>
+                        <span>{{ __(':percent% off Pro with a university email.', ['percent' => (int) ($student['percent'] ?? 30)]) }}</span>
+                        <span class="pr-offer-how">{{ __('Sign up, then add it in Settings › :page.', ['page' => $planPage]) }}</span>
+                    </p>
                 @endif
-            </p>
-            <p class="pr-offer" data-offer="trial">
-                <strong>{{ __('Free trial') }}</strong>
-                <span>{{ __('Try Pro free for :days days. No payment needed.', ['days' => (int) ($trial['days'] ?? 7)]) }}</span>
                 @if ($trialOn)
-                    <span class="pr-offer-how">{{ __('It starts when you sign up and ends by itself.') }}</span>
-                @else
-                    <span class="pr-soon">{{ __('Coming soon') }}</span>
+                    <p class="pr-offer" data-offer="trial">
+                        <strong>{{ __('Free trial') }}</strong>
+                        <span>{{ __('Try Pro free for :days days. No payment needed.', ['days' => (int) ($trial['days'] ?? 7)]) }}</span>
+                        <span class="pr-offer-how">{{ __('It starts when you sign up and ends by itself.') }}</span>
+                    </p>
                 @endif
-            </p>
-        </section>
+            </section>
+        @endif
 
         <section class="pr-section" aria-labelledby="pr-compare-title">
             <h2 id="pr-compare-title" class="pr-h2">{{ __('Compare the plans') }}</h2>

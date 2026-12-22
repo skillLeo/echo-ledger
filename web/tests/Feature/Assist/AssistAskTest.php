@@ -109,7 +109,7 @@ it('asks from the console\'s report page and shows the answer with its moments, 
 
     Livewire::test(AssistReportPage::class, ['session' => $session->id])
         ->callAction('ask', ['question' => 'What salary did I ask for?'])->assertHasNoActionErrors()
-        ->assertSee('What salary did I ask for?')->assertSee('They expect 300,000 rupees.')->assertSee('1:04 · You');
+        ->assertSee('What salary did I ask for?')->assertSee('They expect 300,000 rupees.')->assertSeeHtml('<bdi>1:04</bdi> · You');
     expect(AssistSession::query()->withoutGlobalScopes()->find($session->id)->report)->toBeNull();
 
     // An error is said in plain words, and nothing is shown.

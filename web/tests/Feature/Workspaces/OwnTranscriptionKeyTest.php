@@ -37,6 +37,8 @@ const OWN_KEY = 'gsk_own_person_key_ABCDEFGH1234567890_3f9a';
 const SERVER_KEY = 'gsk_server_key_00000000000000000000';
 
 beforeEach(function () {
+    // Free as it was before the launch's values: its transcripts come from the person's own key.
+    freeOnOwnKey();
     Http::preventStrayRequests();
     $this->user = User::factory()->create();
     [$this->device, $this->token] = $this->enroll($this->user);

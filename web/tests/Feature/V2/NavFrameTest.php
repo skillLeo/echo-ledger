@@ -10,6 +10,7 @@ use App\Enums\WorkspaceRole;
 use App\Filament\Auth\EditProfile;
 use App\Filament\Pages\Activity;
 use App\Filament\Pages\GetTheApps;
+use App\Filament\Pages\LiveAssist\AssistPreps;
 use App\Filament\Pages\LiveAssist\AssistSessions;
 use App\Filament\Pages\RequestLinksPage;
 use App\Filament\Pages\SharedWithMe;
@@ -179,7 +180,7 @@ describe('the rail', function () {
             ->toMatch('~data-module="activity".*?<span class="v2-rail-badge">~s')
             ->toContain('href="https://echoledger.test/app/upload?record=1"')->toContain('data-record-menu')
             ->not->toContain('data-module="setup"')->not->toContain('Setup')
-            ->toContain('title="Library (Ctrl 1)"')->toContain('title="Projects (Ctrl 2)"')->toContain('title="Live (Ctrl 3)"')
+            ->toContain('title="Library (Ctrl 1)"')->toContain('title="Projects (Ctrl 2)"')->toContain('title="Assistant (Ctrl 3)"')
             ->toContain('title="Ask (Ctrl 4)"')->toContain('title="Activity (Ctrl 5)"')->toContain('title="Settings (Ctrl 6)"');
         expect(NavFrame::rail()['places'])->toHaveCount(6);
     });
@@ -307,23 +308,20 @@ describe('the Library\'s tabs', function () {
 });
 
 describe('Live Assist\'s tabs', function () {
-    it('has Upcoming · Past reports · Practice under the heading, the open one marked', function () {
+    it('has Upcoming · Past reports · Practice in Live\'s panel, the open one marked, and no page tabs repeating them', function () {
         app(InterfaceFlags::class)->set(InterfaceFlags::LIVE_ASSIST, true, 0, [], [], 'everyone');
-        $tabs = fn (string $url): string => (string) preg_replace('~^.*?(<nav class="v2-tabs v2-page-tabs".*?</nav>).*$~s', '$1', ($this->page)($url));
-        $sessions = $tabs(NavFrame::assistSessionsUrl('practice'));
-        expect($sessions)->toContain('data-page-tab="upcoming"')->toContain('data-page-tab="reports"')
-            ->toMatch('~class="v2-tab is-on"\s+aria-current="page"\s+data-page-tab="practice"~');
-        expect($tabs('/app/live-assist/preps'))->toMatch('~class="v2-tab is-on"\s+aria-current="page"\s+data-page-tab="upcoming"~');
-        // No Show filter: calls and Practice together, so neither tab (nor the panel's item) is the open one.
+        $practice = ($this->page)(NavFrame::assistSessionsUrl('practice'));
+        expect($practice)->not->toContain('v2-page-tabs')
+            ->and(navPanelActive($practice, 'live'))->toMatchArray([url(NavFrame::assistSessionsUrl('practice')) => true, url(NavFrame::assistSessionsUrl('call')) => false]);
+        $preps = ($this->page)('/app/live-assist/preps');
+        expect($preps)->not->toContain('v2-page-tabs')->and(navPanelActive($preps, 'live'))->toMatchArray([AssistPreps::getUrl() => true]);
+        // No Show filter: calls and Practice together, so neither of the panel's items is the open one.
         $all = ($this->page)('/app/live-assist/sessions');
-        expect((string) preg_replace('~^.*?(<nav class="v2-tabs v2-page-tabs".*?</nav>).*$~s', '$1', $all))->not->toContain('is-on')
-            ->and(implode(' ', array_keys(array_filter(navPanelActive($all, 'live')))))->not->toContain('kind');
-        expect($tabs(NavFrame::assistSessionsUrl('call')))->toMatch('~class="v2-tab is-on"\s+aria-current="page"\s+data-page-tab="reports"~');
+        expect(implode(' ', array_keys(array_filter(navPanelActive($all, 'live')))))->not->toContain('kind');
+        expect(navPanelActive(($this->page)(NavFrame::assistSessionsUrl('call')), 'live'))->toMatchArray([url(NavFrame::assistSessionsUrl('call')) => true]);
         // A list where a word belongs is nothing chosen, never an error.
         foreach (['/app/live-assist/sessions?filters[kind][value][]=call', '/app/live-assist/sessions?filters[kind]=call', '/app/live-assist/sessions?filters=call'] as $odd) {
-            $page = ($this->page)($odd);
-            expect(str_contains((string) preg_replace('~^.*?(<nav class="v2-tabs v2-page-tabs".*?</nav>).*$~s', '$1', $page), 'is-on'))->toBeFalse($odd)
-                ->and(navPanelActive($page, 'live'))->not->toContain(true);
+            expect(navPanelActive(($this->page)($odd), 'live'))->not->toContain(true);
         }
     })->skip(fn (): bool => ! class_exists(AssistSessions::class));
 
@@ -720,7 +718,7 @@ describe('after the desktop\'s review', function () {
     it('lists the frame\'s keys in Help & shortcuts and Settings › Shortcuts, and [ hides or shows the place\'s panel', function () {
         $library = ($this->page)('/app/sessions');
         $help = (string) preg_replace('~^.*?(<div x-data="\{ open: false \}" x-on:el-help\.window.*?</template>).*$~s', '$1', $library);
-        expect($help)->toContain('Ctrl 1…6')->toContain('Library, Projects, Live, Ask, Activity, Settings')
+        expect($help)->toContain('Ctrl 1…6')->toContain('Library, Projects, Assistant, Ask, Activity, Settings')
             ->toContain('Alt 1…9')->toContain('The panel&#039;s first nine (the Library&#039;s views, then My views)')
             ->toContain('Ctrl \\  [')->toContain('Hide or show the panel')->toContain('Ctrl [  Ctrl ]')->toContain('Back and forward')
             ->toContain('<kbd class="el-kbd">Ctrl ,</kbd></dt><dd>Settings</dd>')
@@ -736,7 +734,7 @@ describe('after the desktop\'s review', function () {
         expect(($this->page)('/app/sessions'))->toContain('if (data && typeof data.togglePanel === \'function\') {');
         // Without the three levels Help keeps the sidebar's [ line.
         app(InterfaceFlags::class)->set('ui_v2.library', false, 0, [], [], 'off');
-        expect(($this->page)('/app/sessions'))->toContain('Fold the sidebar to icons, and back')->not->toContain('Library, Projects, Live, Ask, Activity, Settings')
+        expect(($this->page)('/app/sessions'))->toContain('Fold the sidebar to icons, and back')->not->toContain('Library, Projects, Assistant, Ask, Activity, Settings')
             ->not->toContain("act.do === 'settings'");
     });
 
