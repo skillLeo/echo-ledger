@@ -53,9 +53,6 @@ class ShareIntoPrepActivity : FragmentActivity() {
     /** The app lock for this share, in memory only (never in the saved state, which outlives the process). */
     private val lock: ShareLock by viewModels()
 
-    /** The settings as last read: the lock's input when the sheet goes to the background and comes back. */
-    private var settings: AppSettings? = null
-
     /** The sheet is drawn (the person unlocked, or no lock applies). */
     internal var sheetShown = false
         private set
@@ -67,8 +64,8 @@ class ShareIntoPrepActivity : FragmentActivity() {
         lifecycleScope.launch {
             app.graph.settings.settings.collect {
                 window.applySecureScreen(it.blockScreens)
-                if (settings != null) {
-                    settings = it
+                if (lock.settings != null) {
+                    lock.settings = it
                     lock.machine.onSettingsChanged(lockInput(it))
                 }
             }
@@ -94,7 +91,7 @@ class ShareIntoPrepActivity : FragmentActivity() {
                 return@launch
             }
             // The app lock: unlocked first, before any prep's title is read or anything is added.
-            this@ShareIntoPrepActivity.settings = settings
+            lock.settings = settings
             lock.machine.onSettingsLoaded(lockInput(settings))
             unlockThen { lifecycleScope.launch { work.load() } }
         }
@@ -131,12 +128,13 @@ class ShareIntoPrepActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         // Made again for a configuration change: that is not leaving it.
-        if (!isChangingConfigurations) settings?.let { lock.machine.onStop(lockInput(it)) }
+        if (!isChangingConfigurations) lock.settings?.let { lock.machine.onStop(lockInput(it)) }
     }
 
     override fun onStart() {
         super.onStart()
-        val now = settings ?: return
+        // Made again while away (dark mode changed meanwhile): the settings kept with the lock still say Lock after.
+        val now = lock.settings ?: return
         lock.machine.onStart(lockInput(now))
         if (lock.machine.state == LockState.Locked && sheetShown) {
             // Away longer than Lock after: nothing shows until the person unlocks again.
@@ -225,6 +223,12 @@ class ShareIntoPrepActivity : FragmentActivity() {
  */
 class ShareLock : ViewModel() {
     val machine = AppLockMachine(SystemClock::elapsedRealtime)
+
+    /**
+     * The settings as last read: the lock's input when the sheet goes to the background and comes back, also for an
+     * instance made again meanwhile, which hasn't read them yet when it starts.
+     */
+    var settings: AppSettings? = null
 
     /** An unlock prompt is showing. */
     var prompting = false

@@ -21,7 +21,7 @@ import org.robolectric.shadows.ShadowSystemClock
 
 /**
  * Sharing into Call Assistant with the app lock on: the unlock is kept in memory only, through a configuration change;
- * a new process asks again, and so does coming back after Lock after.
+ * a new process asks again, and so does coming back after Lock after, also when the sheet was made again meanwhile.
  */
 class ShareIntoPrepLockTest : AppTest() {
     /** The sheet's composition runs as in the other lock tests: its popup's endless frames never hold the looper. */
@@ -80,6 +80,19 @@ class ShareIntoPrepLockTest : AppTest() {
         // A new process: the saved state comes back, the unlock in memory does not.
         val again = open(saved)
         shown(again, asked = 2)
+        assertEquals(2, prompts)
+    }
+
+    @Test
+    fun `made again while away longer than Lock after, it asks again when it comes back`() {
+        val sheet = open()
+        shown(sheet, asked = 1)
+        sheet.pause().stop()
+        ShadowSystemClock.advanceBy(Duration.ofMinutes(2))
+        // Dark mode changed meanwhile: the sheet is made again as it comes back, before it has read the settings.
+        sheet.recreate()
+        sheet.restart().start().resume()
+        shown(sheet, asked = 2)
         assertEquals(2, prompts)
     }
 
