@@ -17,6 +17,7 @@ use App\Services\ClientAi\ClientWorkspace;
 use App\Services\RecordingCipher;
 use App\Services\Screens\ScreenStore;
 use App\Services\Views\TranscriptViews;
+use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
@@ -169,6 +170,19 @@ it('starts an export from the profile and offers the download once it is ready',
     $export = AccountExport::query()->where('user_id', $user->id)->sole();
     expect($export->status)->toBe('ready');
     Livewire::test(EditProfile::class, ['subpage' => 'privacy'])->assertSee('Ready until')->assertSeeHtml('/account/export/'.$export->id.'/download?')->assertSee('Delete my account');
+});
+
+it('says in the window and the note, in Urdu too, that the email only says it is ready and the download is here', function () {
+    $user = Fx::user();
+    $user->forceFill(['console_preferences' => ['shell' => ['app_language' => 'ur']]])->save();
+    $this->actingAs($user->fresh(), 'web');
+    app()->setLocale('ur');
+    WebProof::remember();
+
+    Livewire::test(EditProfile::class, ['subpage' => 'privacy'])
+        ->assertActionExists('exportData', fn (Action $a): bool => $a->getModalHeading() === 'میرا ڈیٹا ایکسپورٹ کریں؟'
+            && str_contains((string) $a->getModalDescription(), 'تیار ہونے پر ہم آپ کو ای میل کریں گے، اور آپ اسے 24 گھنٹوں تک یہیں سے ڈاؤن لوڈ'))
+        ->callAction('exportData')->assertNotified('آپ کا ایکسپورٹ بن رہا ہے');
 });
 
 it('includes a recording\'s other engines and live captions, never trial runs', function () {
