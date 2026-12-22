@@ -5,6 +5,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { callsOf, emitEvent, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
+import { keepsFlagsAsSet } from "../../test/caFlags";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import ur from "../../i18n/ur.json";
 import type { AssistMessage } from "./adapter";
@@ -145,6 +146,8 @@ describe("card v2's ⋯ and its line", () => {
 });
 
 describe("the assist window with ca_phone_view", () => {
+  // Its own flag as each test sets it, also in the every-flag-on run (the item without it is one of the tests).
+  keepsFlagsAsSet(["ca_phone_view"]);
   const open = async (flags: Record<string, boolean>, features: string[]) => {
     respond("assist_state", null);
     respond("set_hit_regions", null);
