@@ -971,7 +971,7 @@
     "Recordings older than :days days will move to Trash (we tell you :warn days before).": ":days دن سے پرانی ریکارڈنگز ردی میں چلی جائیں گی (ہم :warn دن پہلے بتا دیں گے)۔",
     "The audio of recordings older than :days days will move to Trash (we tell you :warn days before).": ":days دن سے پرانی ریکارڈنگز کی آڈیو ردی میں چلی جائے گی (ہم :warn دن پہلے بتا دیں گے)۔",
     "None are that old today.": "آج کوئی ریکارڈنگ اتنی پرانی نہیں۔",
-    "Today that is :count recording, :size.|Today that is :count recordings, :size.": "آج یہ :count ریکارڈنگ ہے، :size۔|آج یہ :count ریکارڈنگز ہیں، :size۔",
+    "Today that is :count recording, :size.|Today that is :count recordings, :size.": "آج یہ :count ریکارڈنگ ہے، \u2068:size\u2069۔|آج یہ :count ریکارڈنگز ہیں، \u2068:size\u2069۔",
     "Your plan stays as it is until then. Nothing is deleted.": "تب تک آپ کا پلان ویسا ہی رہے گا۔ کچھ بھی حذف نہیں ہوتا۔",
     "Your request for :plan was declined": ":plan کے لیے آپ کی درخواست منظور نہیں ہوئی",
     "Write to us if you have a question.": "کوئی سوال ہو تو ہمیں لکھیں۔",

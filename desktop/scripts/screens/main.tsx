@@ -315,7 +315,7 @@ function planChangePreview(plan: string) {
     seats: { used: 2, limit: 1, over: true },
     retention_days: { now: 365, new: 30, shorter: true, scope: "all", recordings: 5, bytes: 1017118720, warn_days: 3, trash_days: 7,
       message: accountLanguage === "ur"
-        ? "30 دن سے پرانی ریکارڈنگز ردی میں چلی جائیں گی (ہم 3 دن پہلے بتا دیں گے)۔ آج یہ 5 ریکارڈنگز ہیں، 970 MB۔"
+        ? "30 دن سے پرانی ریکارڈنگز ردی میں چلی جائیں گی (ہم 3 دن پہلے بتا دیں گے)۔ آج یہ 5 ریکارڈنگز ہیں، \u2068970 MB\u2069۔"
         : "Recordings older than 30 days will move to Trash (we tell you 3 days before). Today that is 5 recordings, 970 MB." },
     features_lost: free ? ["platform_transcription", "views", "double_check", "team", "live_translate", "ai_notes"] : ["team", "premium_engines", "live_translate", "ai_notes"],
   };
