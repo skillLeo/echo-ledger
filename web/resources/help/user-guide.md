@@ -1,7 +1,7 @@
 # EchoLedger user guide
 
 EchoLedger records your calls, meetings and voice notes, shows live captions while you talk, and gives you a
-clear written transcript afterwards. Your recordings stay on your own server.
+clear written transcript afterwards. Your recordings stay private to you until you share them.
 
 You use it in three places:
 
@@ -15,25 +15,25 @@ All three show the same library.
 
 ## 1. Install the Windows app
 
-1. Run the installer file you were given (it ends in `-setup.exe`).
-2. If Windows says **"Windows protected your PC"**, click **More info**, then **Run anyway**. Do this only for a
-   file you got from your own team.
+1. Download the Windows app from the **Downloads** page on our website and run the installer (it ends in `-setup.exe`).
+2. If Windows says **"Windows protected your PC"**, click **More info**, then **Run anyway**. Do this only for the
+   file from our Downloads page.
 3. EchoLedger starts in the system tray (the small icons next to the clock). Click its icon to open it.
-4. The first time, a short setup guide walks you through the microphone, pairing and a 10-second test.
+4. The first time, a short setup guide walks you through the microphone, signing in and a 10-second test.
 
-**Updates (computer, since v1.5; checked more often since v1.6).** The app looks for a new version on your server soon
-after it starts and every 6 hours, downloads it and checks its signature, then shows **Update ready — Restart**.
+**Updates (computer, since v1.5; checked more often since v1.6).** The app looks for a new version soon after
+it starts and every 6 hours, downloads it and checks its signature, then shows **Update ready — Restart**.
 **Restart** installs it now; otherwise it installs the next time EchoLedger starts (never during a recording). A computer
-that still runs **1.1.0** has no updater: install the new version once by hand from your server's **Downloads** page
+that still runs **1.1.0** has no updater: install the new version once by hand from our website's **Downloads** page
 (run it over the old one; your settings and sign-in stay). After that it updates itself.
 
-**When the server asks for an update, has news or is in maintenance (computer, since v1.6).** A banner at the top of the
+**When EchoLedger needs an update, has news or is in maintenance (computer, since v1.6).** A banner at the top of the
 window says so:
 - **Please update EchoLedger…** with **Update**: the app looks for the new version itself first (then **Update ready —
-  Restart**); if it has none, your server's Downloads page opens. When the server no longer accepts this version, the
-  banner says so: your recordings stay on this computer and upload after the update.
-- **An announcement** from the server's owner: close it with **×** and it stays closed (a new one shows again).
-- **Maintenance:** a quiet line, with the time it should end when the server says. Recordings and uploads wait on this
+  Restart**); if it has none, our Downloads page opens. When this version is no longer accepted, the banner says
+  so: your recordings stay on this computer and upload after the update.
+- **An announcement** from us: close it with **×** and it stays closed (a new one shows again).
+- **Maintenance:** a quiet line, with the time it should end when we know it. Recordings and uploads wait on this
   computer and go by themselves when it is back; nothing is marked as failed.
 
 ## 1b. Install the Mac app
@@ -85,8 +85,7 @@ already exists and starts working as soon as the certificate is in place.
 
 ## 2. Install the phone app
 
-1. On the phone, open your server's **Downloads** page (`https://<your server>/downloads`) and tap **Download**
-   under Android phone. (Or copy the `.apk` file to the phone and open it.)
+1. On the phone, open the **Downloads** page on our website and tap **Download** under Android phone. (Or copy the `.apk` file to the phone and open it.)
 2. Android asks whether this source may install apps. Allow it once. If Play Protect warns about an unknown
    developer, choose **More details → Install anyway**.
 3. Open EchoLedger. A short setup guide asks for the microphone, notifications and signing in.
@@ -98,7 +97,7 @@ updates**.
 
 **Google Play version.** EchoLedger may also come from Google Play. That version updates through Play and does not
 record calls, because Google Play does not allow the capture helper that hears the other side. To record calls, use
-the version from your server's Downloads page.
+the version from our website's Downloads page.
 
 **WhatsApp calls** need a one-time setup, and Android 14 or newer to hear both sides (see "What works where" below). In **Settings → Devices → This phone**, open the **Setup guide** and follow the steps (Shizuku or a computer with ADB). You do this once. After a phone restart, the guide
 shows how to turn it on again.
@@ -116,13 +115,14 @@ shows how to turn it on again.
 | **Android 12 and 13**, with the capture helper | Yes | App calls: **only your voice**. SIM calls: where the phone maker allows it. |
 | **Android 12 or newer, no helper** | Yes | Not recorded: during a call Android gives other apps no sound. |
 | **Android 10 and 11** | Yes | Not recorded. |
-| **Google Play version** | Yes | Not recorded: use the version from your server's Downloads page. |
+| **Google Play version** | Yes | Not recorded: use the version from our website's Downloads page. |
 
 To see what your phone can do, open **You → General → Help & diagnostics → Device check**. It gives the reason for each
 line and a fix where there is one, plus the steps your phone's maker needs so EchoLedger keeps running in the background.
 
 **Tested so far:** Samsung Galaxy S25 Ultra on Android 17. Other phones should work the same way, and this list grows as
-they are tested. Send your admin the report from Device check if something differs.
+they are tested. If something differs, copy the report from Device check and send it to us (**Help → Contact
+support** in the console).
 
 ## 3. Sign in on your devices
 
@@ -133,24 +133,24 @@ they are tested. Send your admin the report from Device check if something diffe
   the apps**: the phone and computer apps, signed in with the same email.
 - **You have an account?** Type your password, or press **Email me a code** to sign in without it. When your account
   has two-step sign-in, the code from your authenticator app comes next.
-- **Continue with Google** works when the server offers it. A new code can be asked for after a minute; after 5 wrong
-  tries ask for a new one.
+- **Continue with Google** works too. A new code can be asked for after a minute; after 5 wrong tries ask for a new
+  one.
 
 **Sign in or make an account (phone, since v1.6).** The first screen, **Sign in or create an account**, asks only for
 your email: type it and tap **Continue**. A new email gets the 6-digit code, then your name and the Terms, and the
 account starts on **Free**; an account you have asks for the password (or **Forgot it? Email me a code instead**), then
-the authenticator code if two-step sign-in is on. The phone knows its server: **Advanced → Use a different server** is
-only for another EchoLedger server. **Other ways to sign in** holds **Scan QR code**, the **One-time sign-in code** from
+the authenticator code if two-step sign-in is on. The phone already knows where to sign in: **Advanced → Use a different
+server** is only for another EchoLedger server. **Other ways to sign in** holds **Scan QR code**, the **One-time sign-in code** from
 the console, and **Sign in in the browser** (Google or a passkey: the browser opens, and the phone is signed in when you
-come back). On an older server the phone goes straight to the password, as before. Your account's page on the phone
+come back). Your account's page on the phone
 (**You → Account**) exports your data, signs out every device, or deletes the account (you have 7 days to change your
 mind by signing in again).
 
 **Family, friends and teammates (since v1.5).** Everyone has their own account, and nobody sees anyone else's
 recordings unless they are shared with them.
 
-- **Family and friends** make their own free account when the server allows it (**Create account** in the apps, or
-  the sign-up page of the console). Their account has its own private workspace: they do not see your recordings and
+- **Family and friends** make their own free account (**Create account** in the apps, or the sign-up page of the
+  console). Their account has its own private workspace: they do not see your recordings and
   you do not see theirs.
 - **Teammates** are invited: the workspace's owner or an admin invites them by email on the console's **Workspace**
   page (or adds them there). Being in the same workspace still keeps each person's recordings their own.
@@ -165,27 +165,20 @@ recordings unless they are shared with them.
   **Create account**. Your account starts on the **Free** plan, and the **Record** page opens with the **Ready check**.
 - **An account you already have:** type your password, or press **Email me a code instead**. If your account has
   two-step sign-in, the code from your authenticator app is asked for next.
-- Under **or**, **Continue with Google** (with Google's own "G") and **Passkey** sit side by side (since v1.6.2), each when
-  the server offers it. Both open your browser, where Google and passkeys work; the app continues by itself.
+- Under **or**, **Continue with Google** (with Google's own "G") and **Passkey** sit side by side (since v1.6.2). Both
+  open your browser, where Google and passkeys work; the app continues by itself.
 - **Sign in with QR / code** (the small link) uses a one-time code from the web console, as below.
-- The app knows its server. **Advanced → Use a different server** is only for another EchoLedger server, and holds the
-  optional name for this computer. Your sign-in is kept encrypted on this computer.
+- The app already knows where to sign in. **Advanced → Use a different server** is only for another EchoLedger server,
+  and holds the optional name for this computer. Your sign-in is kept encrypted on this computer.
 
-**Sign in (computer, v1.5).** On an older server the first screen asks for the server address, then offers what your server allows:
-email and password (**Forgot password?** opens the server's reset page), **Continue with Google** when the server has
-Google sign-in (the browser opens and the app continues by itself), and **Create account** when the server lets anyone
-sign up (otherwise ask the owner for an invitation). The code from your authenticator app is asked for when your account
-has two-step sign-in. After signing in, the **Record** page opens with the **Ready check**, so you see at once whether
-calls will be recorded.
-
-**Signing in with a code** also works, for older apps too. It connects a device to your server with a one-time code; you
-need the web console.
+**Signing in with a code** also works. It signs a device in to your account with a one-time code from the web
+console.
 
 1. In the console, open **Account → Devices** and click **Sign in a device**. A code and a QR code appear. The code works for
    10 minutes and only once.
 2. **Phone:** tap **Other ways to sign in → Scan QR code** and point the camera at the screen, or type the code under
    **One-time sign-in code**.
-3. **Windows:** type the server address and the code.
+3. **Computer:** choose **Sign in with QR / code** under the email and type the code.
 4. The library appears. Repeat for each device.
 
 **Your devices (since v1.6).** **Profile → Devices** (and **Devices** in the menu) lists each phone and computer
@@ -278,7 +271,7 @@ transcripts, and every look shows in your activity log. **Stop now** ends it at 
   **Calls: Ready** (or **Not ready — Fix**, or the recording that is running, with its time); **+** to record, upload,
   start a project or make a request link; the bell, whose number counts only what needs you (problems, calls waiting for
   Keep or Discard, an answer to an upgrade request; **9+** above nine); help; and the menu under your initials:
-  **Account**, **Plan & usage**, the **Admin panel** (for the server's operator, in the browser), the theme and
+  **Account**, **Plan & usage**, the **Admin panel** (for our staff only, in the browser), the theme and
   **Sign out**.
 - **The Library** has a column on the left when the window is wide enough: **All**, **Waiting**, **Pinned**, **Failed
   uploads**, the smart folders with their counts, then your projects. Drag recordings onto the Inbox or a project to move
@@ -304,10 +297,10 @@ transcripts, and every look shows in your activity log. **Stop now** ends it at 
   you point at it. **Esc** closes it. A banner about something still true (calls not recorded, an update, maintenance,
   a limit, no connection) stays until you close it, and comes back only if it changes or when the app starts again.
 
-**Updates and server notices (phone, since v1.6).** When the server asks for a newer EchoLedger, the phone's Library
-says so with **Update**. If the server no longer takes recordings from your version, they wait on the phone and are sent
-after you update; nothing is lost (the computer does the same, see "When the server asks for an update" above). During maintenance the Library says so and recordings wait the same way. A notice
-from the server's owner shows at the top of the Library until you close it.
+**Updates and notices (phone, since v1.6).** When a newer EchoLedger is needed, the phone's Library says so with
+**Update**. If your version can no longer send recordings, they wait on the phone and are sent after you update;
+nothing is lost (the computer does the same, see "When EchoLedger needs an update" above). During maintenance the Library says so and recordings wait the same way. A notice
+from us shows at the top of the Library until you close it.
 
 ## 3d. Find your way in the web console (since v1.6)
 
@@ -346,8 +339,8 @@ The console in the browser has the computer app's frame.
   (export your data, delete your account, Support access).
 - **Signing in (since v1.6.2):** type your email and press **Continue**, or use **Continue with Google** or
   **Passkey** under "or". A passkey saved in your browser is offered in the email box itself (Safari, Chrome, Edge),
-  with no button to press. Creating an account shows Cloudflare's quick check under the email when the server uses
-  it.
+  with no button to press. Creating an account may show Cloudflare's quick check under the
+  email.
 - **Notices (since v1.6.1)** all behave the same: click one to go where it is about (the recording, the setting, the
   page that fixes it), **×** closes it, and a swipe left or right closes it too (a finger, a trackpad, or a mouse
   drag). A message hides by itself after 6 seconds (an error after 10), with a thin bar showing the time left; it waits
@@ -549,8 +542,8 @@ Review"**, in the Library, in **Calls & meetings** and in Activity. **Review** o
 **Missed recording** (since v1.8): when your phone or computer saw a call but did not record it, Activity lists it
 under **Needs action** and the bell counts it until you open it, with the call's app, its length and why, for example
 **"WhatsApp call · 5:12 · The helper was not connected"**. Open EchoLedger on that phone or computer: it shows how to
-fix it. Only the app, the time, the length and the reason are sent, never names, numbers or audio, and the server
-deletes them, with their Activity item, 90 days after the call.
+fix it. Only the app, the time, the length and the reason are sent, never names, numbers or audio, and we delete
+them, with their Activity item, 90 days after the call.
 
 The recording controls (the small bar at the top of the screen) and the notification on the phone have **Pause** and
 **Stop** buttons. Paused time is not recorded. While an outgoing call rings, the recording controls say **Waiting for an
@@ -704,7 +697,7 @@ forever or stops keeping). An empty view says why it is empty and offers **Show 
 Library says **Failed uploads (2) · See why**, in amber beside any calls waiting for you. In that view each recording
 says what went wrong and what happens next, in plain words: an upload from a phone or computer is sent again by that
 device the next time EchoLedger is open there and online; **Retry** carries on an upload from this browser (choose the same file again) or transcribes a recording again
-(after a busy engine, the monthly limit, or adding your own Groq key); **Delete** puts it in Recently deleted for the time your server keeps them (48 hours unless your admin changed it).
+(after a busy engine, the monthly limit, or adding your own Groq key); **Delete** puts it in Recently deleted, where it waits 7 days before it is erased.
 
 ## 10. Import, rename, export and share
 
@@ -717,7 +710,7 @@ WebM videos.
   all of them if you like, then **Import all**. Sharing to EchoLedger from WhatsApp still works too.
 - Each file becomes its own recording, named after the file. A file that is already in your Library is skipped and
   marked **Already in your Library**.
-- Imports show under **Uploading** at the top of the Library until the server has them. Hold one that has not started
+- Imports show under **Uploading** at the top of the Library until they are uploaded. Hold one that has not started
   to cancel it; tap a failed one to try again.
 - **Computer:** imported files are listed under **Importing** at the top of the Library, each with its own percent and
   **Cancel**.
@@ -748,7 +741,7 @@ recording page. The new name shows on all your devices. A call waiting for Keep 
 the title field to have the automatic one again. Since v1.6 a title nobody chose counts as none: "Voice note",
 "WhatsApp call" or a shared voice note's file name such as "PTT-20261108-WA0012" is replaced by an automatic title too,
 and older recordings got theirs from the first words of their transcript. The player always shows the recording's real length, in every view
-(Original, Roman Urdu, English and Urdu), also for a voice note whose length the server does not know yet.
+(Original, Roman Urdu, English and Urdu), also for a voice note whose length is not known yet.
 
 ### Export and share
 
@@ -790,8 +783,8 @@ and **Link (works for 7 days)**. WhatsApp, or WhatsApp Web, opens in a new tab w
 copied too, because a long transcript only fits in part. **Copy text** is there as well, and on the recording page
 **Copy for AI**.
 
-**Send to a teammate** puts a recording or a project in the **Shared with me** folder of someone with an account on
-your server. Type their email and, if you like, a note. People without an account here will not receive it, and nothing
+**Send to a teammate** puts a recording or a project in the **Shared with me** folder of someone with an EchoLedger
+account. Type their email and, if you like, a note. People without an EchoLedger account will not receive it, and nothing
 tells you so: check with them if it matters. They can play and read it but not change it, and **Save to my library**
 gives them their own copy, which stays even if you delete yours.
 
@@ -806,7 +799,7 @@ people** lists everything you sent in the workspace in one place.
 Choose a project (or the Inbox), when the link stops working, and how many files and megabytes it takes. Audio and
 video become recordings; PDF, Word, text and pictures go to the project's Files. Other file types are refused.
 
-**Links open in the app.** On a phone with EchoLedger, a share, project or request link of your server opens in the
+**Links open in the app.** On a phone with EchoLedger, an EchoLedger share, project or request link opens in the
 app. A page in the browser offers **Open in EchoLedger**.
 
 ## 11. Projects and vocabulary
@@ -869,7 +862,7 @@ folders are listed above the tabs.
 - **Memory.** Decisions, open questions and changes from every call, dated, each with the call it came from. Hold a
   line to pin or remove it, or **Add** your own.
 - **Files.** Add PDF, Word, text or Markdown files, or **Paste instructions**. They feed the brief and Ask, and stay
-  encrypted on your server.
+  encrypted on our server.
 - **Ask.** Ask anything about the project ("When did we agree to launch?"). The answer is short and lists its sources:
   a call and the moment, or a file and the page. Answers can be in English or Roman Urdu.
 - **Rate or report an answer.** Under each answer, tap the thumbs up or thumbs down to say whether it helped (tap it
@@ -920,9 +913,8 @@ The library, the player and exports show the language of the transcript. If an U
 transcript comes back in Hindi letters (or the other way round), the recording page says **Wrong script detected**:
 one tap transcribes it again with the next engine. Search finds Urdu words however the engine spelled them, and
 English words inside Urdu speech are found too. If a transcript is still not good, open the recording in the
-console and choose **Re-transcribe as…** with its language: the server picks the engine. **Compare versions** shows
-the current and the second version side by side, and you keep the better one. (Your server's administrator can also
-compare engines by name.)
+console and choose **Re-transcribe as…** with its language: EchoLedger picks the engine. **Compare versions** shows
+the current and the second version side by side, and you keep the better one.
 
 ### Show as: Roman Urdu, English and Urdu
 
@@ -933,7 +925,7 @@ recording and press **Show as…**; after a minute or two the player shows **Ori
 the link in a view. In the desktop Library and on the phone's recording page the same switch writes the views on the
 first tap and shows them when ready (exports from there follow the view on screen). Urdu shows in Nastaliq letters and
 Arabic in Naskh. The views are
-written by AI (your administrator adds its key) and are labelled as views: the transcript itself never
+written by AI and are labelled as views: the transcript itself never
 changes. If you edit the transcript, make the views again. To open transcripts in a view by default (for example always
 Roman Urdu), choose it in **Settings → Engine per language → Open transcripts as**; the original stays one tap away.
 
@@ -960,8 +952,7 @@ names you use). For each one:
 
 Since v1.5 a reference can also be in **Roman Urdu** (or uploaded as .txt, .srt, .vtt or .docx), and the Lab scores
 the Original transcript and the Roman Urdu view separately, per category (Urdu, English, mixed, Arabic). **Google
-Gemini** is one of the engines you can compare (add its key under **API Credentials → Google Gemini**, from a Google
-project with billing on).
+Gemini** is one of the engines you can compare.
 
 ### Urdu waits for its best engine (since v1.5)
 
@@ -970,15 +961,13 @@ limited or down, the recording waits and is tried again (after 2, 4, 8, 16, then
 (**Settings → Engine per language → Urdu waits for its best engine up to**). The recording page says **"Waiting to
 transcribe — retrying at 2:05 pm"** meanwhile. Only after the wait does the next engine write it, and the recording then
 says **"Backup engine — Re-transcribe?"**; **Re-transcribe** tries the best engine again. English and the other
-languages still move to the next engine at once. The console's **API Credentials → Groq** row shows your plan's
-limits and this hour's use; EchoLedger paces its requests to stay under them.
+languages still move to the next engine at once. EchoLedger paces its requests to stay under each engine's
+limits.
 
 ### Privacy at the speech providers
 
-EchoLedger deletes its copy at each provider as soon as the transcript is stored. Three switches in the providers'
-own accounts make sure none of them trains on your recordings: opt out of model training at AssemblyAI (or choose
-the EU data region in **Settings → AssemblyAI**), turn off **Improve the models for everyone** at ElevenLabs, and turn
-on **Zero Data Retention** at Groq. Your administrator has the details per provider.
+EchoLedger deletes its copy at each provider as soon as the transcript is stored. Which provider receives what, for
+which task and on what terms is in the Privacy Policy.
 
 ## 13. App lock
 
@@ -1069,7 +1058,7 @@ the add-on just ends. Nothing you stored is deleted.
 You also get a notification and an email with **Open recordings** and **Change Keep recordings for**. Mark the ones you
 need as **Keep forever**, or keep a whole project in its settings.
 
-On the day, they move to the **Trash**. Trash keeps them for 7 days (unless your admin changed it), so you can still
+On the day, they move to the **Trash**. Trash keeps them for 7 days, so you can still
 bring them back. After that they are erased for good.
 
 ### Change plan: higher or lower
@@ -1101,8 +1090,8 @@ If you paid for it, write to us and we refund it.
 - The console **Usage** page shows the minutes and the cost for each month: the totals (streaming and final minutes,
   the recordings, what an hour of recording cost, Double-check), and per person, device, project and language.
   **Download CSV** gives the same numbers, one line per use.
-- Your administrator sets a **monthly limit** in the console **Settings → Storage**. At 80% you get a message. At 100% new
-  captions and new transcripts stop, but your recording carries on and is kept on your device.
+- Your plan's monthly limits are under **Plan & usage**. At 80% you get a message. At 100% new captions and new
+  transcripts stop, but your recording carries on and is kept on your device.
 
 ## 15a. Plans, paid features and your own transcription key (computer, since v1.6)
 
@@ -1127,10 +1116,10 @@ If you paid for it, write to us and we refund it.
 - **Promo codes** (since v1.6.2): in the upgrade sheet choose **Have a promo code?**, type the code and press **Apply**.
   The plan's price shows the discount ("Rs 2,999 → Rs 1,500 / month with SAVE50") and **Request upgrade** sends the code
   with your request. A code for another plan says so ("This code is for Pro") and offers **Switch to Pro**. A 100 %
-  code switches the plan on at once ("Your Pro plan is on until …"), with nothing to pay. A server without promo codes
-  does not show the field.
+  code switches the plan on at once ("Your Pro plan is on until …"), with nothing to pay. While no promo code is on
+  offer, the field is not shown.
 - **All features** (since v1.6.2; under Plan & usage, or **Ctrl+K → All features**, **⌘K** on a Mac) lists every
-  feature, in the same order as the server, with a line on what it does: a tick when your plan has it, otherwise its
+  feature, in the same order in every app, with a line on what it does: a tick when your plan has it, otherwise its
   badge. The line at the top says how many your plan has ("Your plan has 6 of 15 features"). Locked features stay in
   view where they would be: the **AI notes** and **Screens** tabs of a project and **Ask** on its Notes, the **Keep
   screen moments** switch, **Double-check**, **Screens**, **Ask an AI assistant** and **Premium engines** on a
@@ -1138,7 +1127,7 @@ If you paid for it, write to us and we refund it.
   the plans for that feature, never the feature itself.
 - **Free plan: your own Groq key.** Free accounts transcribe with their own free Groq key. Open **Account →
   Transcription key** and follow the three steps: open console.groq.com and sign in, choose **API Keys → Create API
-  key** and copy it, paste it and press **Save**. The server checks it once and keeps it encrypted, only for your
+  key** and copy it, paste it and press **Save**. We check it once and keep it encrypted, only for your
   recordings. A recording made before you added a key says so, with **Add my Groq key**; after adding it, use
   **Re-transcribe** on that recording.
 - The computer app has no transcription engine of its own: on the Free plan, transcripts come from your Groq key.
@@ -1171,12 +1160,12 @@ the transcript) know what "this page" or "click here" meant.
   list is on the screen (password managers are on it from the start). EchoLedger's own window is never in a screen. On
   Windows, choosing **Capture → The whole screen** leaves EchoLedger out by hiding its windows (the pill, captions and
   Call Assistant too) from your own screen shares as well, for the whole recording. A project can turn screens off for its
-  meetings. Screens are encrypted on your computer until they are sent, and on your
+  meetings. Screens are encrypted on your computer until they are sent, and on our
   server after that; they are deleted with their recording.
 - **In the transcript:** each screen sits under the line it was shown at ("Screen 7 · 14:32"). Click it to see it
   large, read the text on it, and play from that moment. A project's **Screens** tab collects all of them.
 - **Text and descriptions:** your computer reads the text on each screen as it is sent (on a Mac and on Windows), so
-  search finds words that were only on a screen, also with Describe screens off. With it on, your server also reads
+  search finds words that were only on a screen, also with Describe screens off. With it on, EchoLedger also reads
   each screen (with Claude Haiku, which reads Urdu too) and writes one line about it. Switch it off in the console:
   **Settings → Screen moments → Describe screens**.
 - **For your AI:** **Copy for AI** adds a line like "[Screen 7 at 14:32: the invoice page]" at each screen.
@@ -1271,14 +1260,15 @@ nothing is recorded or kept unless you switch saving on.
 
 **An upload is stuck**
 - Open the Library and look at the upload list. Press **Retry**.
-- Check your internet connection and that your server is reachable.
-- Your recording stays on your device until the server has checked it, so nothing is lost.
-- If it says **Storage limit reached**, ask your administrator to raise the limit in the console.
+- Check your internet connection.
+- Your recording stays on your device until it is uploaded and checked, so nothing is lost.
+- If it says **Storage limit reached**, make room (delete recordings you no longer need, then empty **Recently
+  deleted**), or choose a plan with more storage under **Plan & usage**.
 
 **"Monthly transcription limit reached"**
-- Ask your administrator to raise the limit in the console **Settings** or on **Workspace**. Recordings are still
-  made and kept.
-- When the limit is raised, open the recording in the console and choose **Transcribe again**.
+- Your plan's transcription minutes for this month are used up. Recordings are still made and kept.
+- Choose a bigger plan under **Plan & usage**, or wait for next month's minutes. Then open the recording in the console
+  and choose **Transcribe again**. In a team workspace, its owner chooses the plan.
 
 **"This computer was signed out on the server"** (or "This phone was signed out on the server")
 - The device was signed out: revoked in the console or under **Account → Devices**, or by **Sign out everywhere**.
@@ -1289,4 +1279,4 @@ nothing is recorded or kept unless you switch saving on.
   `%APPDATA%\com.echoledger.desktop`, and start it again. The lock is then off and you can set a new PIN.
   Your recordings are not touched. On the phone, use your phone's own screen lock.
 
-Your administrator can find more detail in the server's `web/DEPLOY.md`.
+Still stuck? Open **Help → Contact support** in the console, or write to us from the **Contact** page on our website.
