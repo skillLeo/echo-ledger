@@ -66,6 +66,7 @@ use App\Services\Views\TranscriptConverter;
 use App\Services\Workspaces\Workspaces;
 use App\Stt\SttManager;
 use App\Support\Brand;
+use App\Support\EmailAddress;
 use App\Support\Translation\IsolatingTranslator;
 use BladeUI\Icons\Factory as IconFactory;
 use Filament\Actions\Action;
@@ -99,7 +100,6 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\ServiceProvider;
-use Illuminate\Support\Str;
 use Illuminate\Translation\Translator;
 use Illuminate\Validation\Rules\Password;
 use League\Flysystem\Filesystem;
@@ -377,7 +377,7 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('auth-token', fn (Request $request) => Limit::perMinute(10)->by('auth-token:'.$request->ip()));
         // Since v1.6: the email-code sign-in. Asking about an address: 10 a minute per IP address and 5 per address, so
         // probing many addresses is slow; the codes have their own limits per address and IP address (EmailCodes).
-        $email = fn (Request $request): string => hash('sha256', Str::lower(trim((string) $request->input('email'))));
+        $email = fn (Request $request): string => hash('sha256', EmailAddress::normalize((string) $request->input('email')));
         RateLimiter::for('auth-start', fn (Request $request) => [
             Limit::perMinute(10)->by('auth-start:'.$request->ip()),
             Limit::perMinute(5)->by('auth-start-email:'.$email($request)),

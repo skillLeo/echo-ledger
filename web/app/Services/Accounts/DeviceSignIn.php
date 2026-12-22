@@ -66,7 +66,7 @@ final class DeviceSignIn
     public function withPassword(array $data, ?string $ip, ?string $country): array
     {
         $keep = (bool) ($data['keep'] ?? false);
-        $email = Str::lower(trim($data['email']));
+        $email = EmailCodes::normalize($data['email']);
         $this->guard->assertNotLocked($email);
 
         $user = User::byEmail($email);

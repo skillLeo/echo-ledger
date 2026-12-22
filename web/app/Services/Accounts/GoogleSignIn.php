@@ -6,6 +6,7 @@ namespace App\Services\Accounts;
 
 use App\Models\User;
 use App\Services\CredentialVault;
+use App\Support\EmailAddress;
 use Illuminate\Contracts\Session\Session;
 use Laravel\Socialite\Contracts\Provider;
 use Laravel\Socialite\Contracts\User as SocialiteUser;
@@ -82,7 +83,7 @@ final class GoogleSignIn
 
         return [
             'id' => (string) $user->getId(),
-            'email' => mb_strtolower(trim((string) $user->getEmail())),
+            'email' => EmailAddress::normalize((string) $user->getEmail()),
             'name' => trim((string) ($user->getName() ?? '')),
             'verified' => $verified === true || $verified === 'true' || $verified === 1,
         ];
