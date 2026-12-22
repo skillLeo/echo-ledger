@@ -169,7 +169,7 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
      */
     public static function byEmail(string $email): ?self
     {
-        $user = self::query()->where('email', trim($email))->first();
+        $user = self::query()->where('email', strtolower(trim($email)))->first();
 
         return $user instanceof self && self::sameAddress($user->email, $email) ? $user : null;
     }
@@ -177,7 +177,7 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
     /** Whether the database matches [$email] to an account whose stored address is spelled otherwise. */
     public static function lookAlikeTaken(string $email): bool
     {
-        $user = self::query()->where('email', trim($email))->first();
+        $user = self::query()->where('email', strtolower(trim($email)))->first();
 
         return $user instanceof self && ! self::sameAddress($user->email, $email);
     }

@@ -2,10 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Filament\Admin\Pages\Staff;
 use App\Filament\Auth\Login;
 use App\Filament\Auth\RequestPasswordReset;
 use App\Mail\EmailCodeMail;
 use App\Mail\ResetPasswordMail;
+use App\Models\StaffRole;
 use App\Models\User;
 use App\Models\WorkspaceInvitation;
 use App\Services\Accounts\Invitations;
@@ -109,4 +111,16 @@ it('lets an invitation count only for its own address', function () {
 
     expect(app(Invitations::class)->pendingFor('guest@gmäil.com'))->toBeNull()
         ->and(app(Invitations::class)->pendingFor('guest@gmail.com')?->id)->toBe($invitation->id);
+});
+
+it('gives staff rights only to the account whose address the admin typed', function () {
+    $this->actingAs(Fx::superAdmin(), 'web');
+    Filament::setCurrentPanel('admin');
+    $support = StaffRole::query()->where('key', 'support')->firstOrFail();
+
+    Livewire::test(Staff::class)->callTableAction('addStaff', null, ['email' => 'owner@gmäil.com', 'staff_role_id' => $support->id]);
+    expect($this->owner->fresh()->staff_role_id)->toBeNull();
+
+    Livewire::test(Staff::class)->callTableAction('addStaff', null, ['email' => 'Owner@gmail.com', 'staff_role_id' => $support->id]);
+    expect($this->owner->fresh()->staff_role_id)->toBe($support->id);
 });
