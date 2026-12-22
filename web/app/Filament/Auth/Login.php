@@ -115,7 +115,19 @@ class Login extends BaseLogin
 
             return null;
         }
-        $response = parent::authenticate();
+        // A wrong two-step code counts as a failed sign-in, as the apps' and the email code's two-step step do: five in
+        // 15 minutes close the address for the rest of them, however slowly they come.
+        $challenged = filled($this->userUndertakingMultiFactorAuthentication);
+        try {
+            $response = parent::authenticate();
+        } catch (ValidationException $e) {
+            if ($challenged) {
+                $id = User::query()->where('email', $email)->value('id');
+                $guard->fail($email, is_numeric($id) ? (int) $id : null);
+            }
+
+            throw $e;
+        }
         if ($response !== null) {
             $guard->clear($email);
         }
