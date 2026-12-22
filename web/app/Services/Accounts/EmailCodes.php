@@ -10,10 +10,12 @@ use App\Models\EmailCode;
 use App\Models\User;
 use App\Services\SettingsRepository;
 use App\Support\IpNetwork;
+use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
+use Throwable;
 
 /**
  * Sign-up and sign-in with an email code (since v1.6, P1, docs/API.md): one flow for the apps and the console. The
@@ -236,7 +238,7 @@ final class EmailCodes
         return is_numeric($value) ? max(1, min(1000, (int) $value)) : self::DEFAULT_SIGN_UPS_PER_IP_DAY;
     }
 
-    /** `429 sign_up_limit` once [$ip] made today's sign-ups. */
+    /** `429 sign_up_limit` once [$ip]'s network made today's sign-ups (asked before a code is sent; nothing is counted). */
     public function assertSignUpQuota(?string $ip): void
     {
         if ($ip === null) {
@@ -244,18 +246,45 @@ final class EmailCodes
         }
         $key = self::quotaKey($ip);
         if (RateLimiter::tooManyAttempts($key, $this->signUpsPerIpDay())) {
-            $wait = max(1, RateLimiter::availableIn($key));
-
-            throw new ApiError(429, 'sign_up_limit', 'Too many new accounts from this network today. Try again tomorrow.', [], ['Retry-After' => (string) $wait]);
+            throw self::signUpLimit($key);
         }
     }
 
-    /** One more account made from [$ip] today. */
-    public function countSignUp(?string $ip): void
+    /**
+     * Makes an account with [$make] holding one of today's new accounts from [$ip]'s network: the place is taken first,
+     * in one atomic count (`429 sign_up_limit`, and nothing made, when none is left), and given back when [$make]
+     * throws, so two sign-ups at the same moment cannot both take the last one. Every sign-up uses it (the email code
+     * in the console and the apps, Google). No [$ip]: nothing is counted.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $make
+     * @return T
+     */
+    public function withSignUpPlace(?string $ip, Closure $make): mixed
     {
-        if ($ip !== null) {
-            RateLimiter::hit(self::quotaKey($ip), 86400);
+        if ($ip === null) {
+            return $make();
         }
+        $key = self::quotaKey($ip);
+        if (RateLimiter::hit($key, 86400) > $this->signUpsPerIpDay()) {
+            RateLimiter::decrement($key, 86400);
+
+            throw self::signUpLimit($key);
+        }
+        try {
+            return $make();
+        } catch (Throwable $e) {
+            RateLimiter::decrement($key, 86400);
+
+            throw $e;
+        }
+    }
+
+    private static function signUpLimit(string $key): ApiError
+    {
+        return new ApiError(429, 'sign_up_limit', 'Too many new accounts from this network today. Try again tomorrow.', [],
+            ['Retry-After' => (string) max(1, RateLimiter::availableIn($key))]);
     }
 
     /** Counted per network (IpNetwork: an IPv6 address by its /64), so new addresses inside one get no more accounts. */

@@ -254,8 +254,8 @@ class Login extends BaseLogin
         $codes = app(EmailCodes::class);
         $ip = request()->ip();
         try {
-            $codes->assertSignUpQuota($ip);
-            $user = DB::transaction(function () use ($codes, $state, $ip): User {
+            // One of the network's new accounts for today, taken first and given back when none is made.
+            $user = $codes->withSignUpPlace($ip, fn (): User => DB::transaction(function () use ($codes, $state, $ip): User {
                 $code = $codes->redeemSignUp((string) $this->signUpToken);
                 $email = $code->email;
                 if (User::query()->where('email', $email)->exists()) {
@@ -268,7 +268,7 @@ class Login extends BaseLogin
                 $user->forceFill(['consent_seen_at' => now()])->save();
 
                 return $user;
-            });
+            }));
         } catch (ApiError $e) {
             $this->signUpToken = null;
             $this->step = self::STEP_EMAIL;
@@ -276,7 +276,6 @@ class Login extends BaseLogin
 
             return null;
         }
-        $codes->countSignUp($ip);
         Filament::auth()->login($user);
         session()->regenerate();
         $this->redirect(GetTheApps::getUrl(panel: 'app'));

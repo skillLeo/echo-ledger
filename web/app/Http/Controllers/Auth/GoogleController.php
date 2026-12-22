@@ -138,29 +138,16 @@ final class GoogleController extends Controller
             return $this->message('No account uses this address', 'Sign-up on this server is closed or by invitation. Ask the person who runs it to add you.');
         }
         // Since the follow-up review, every other gate of the email sign-up, with its words: the allowed domains, no
-        // throwaway or reserved address, and the new accounts a day from one network (this one counts towards them).
+        // throwaway or reserved address, and one of the network's new accounts for today (taken first, given back
+        // when none is made).
         $codes = app(EmailCodes::class);
         try {
             $codes->assertMaySignUp($profile['email']);
-            $codes->assertSignUpQuota($request->ip());
+            $user = $codes->withSignUpPlace($request->ip(), fn (): User => $signUp->create(['name' => $profile['name'], 'email' => $profile['email'],
+                'password' => Str::password(40), 'google_id' => $profile['id']], emailVerified: true, via: 'google', ip: $request->ip()));
         } catch (ApiError $e) {
-            return $this->message(match ($e->apiCode()) {
-                'sign_up_limit' => __('Too many new accounts today'),
-                'sign_up_closed' => 'No account uses this address',
-                default => __('This address cannot sign up here'),
-            }, __($e->getMessage()));
+            return $this->message(...self::refusal($e));
         }
-        try {
-            $user = $signUp->create(['name' => $profile['name'], 'email' => $profile['email'], 'password' => Str::password(40), 'google_id' => $profile['id']], emailVerified: true, via: 'google', ip: $request->ip());
-        } catch (ApiError $e) {
-            // By invitation, a link that closed or a team that filled meanwhile: no account, and why.
-            return $this->message(match ($e->apiCode()) {
-                'link_closed' => 'This invite link is no longer open',
-                'invitation_closed' => 'This invitation is no longer valid',
-                default => 'This team is full',
-            }, $e->getMessage());
-        }
-        $codes->countSignUp($request->ip());
         if ($link !== null) {
             // Then the apps, as after the email code's sign-up (they joined already).
             $request->session()->put('url.intended', GetTheApps::getUrl(panel: 'app'));
@@ -326,6 +313,24 @@ final class GoogleController extends Controller
         $this->audit->record('google_login', $user->id, $user);
 
         return redirect()->intended(Filament::getPanel('app')->getUrl() ?? '/app');
+    }
+
+    /**
+     * Why Google made no account: the email sign-up's words for its gates; by invitation, a link that closed or a team
+     * that filled meanwhile.
+     *
+     * @return array{0: string, 1: string} the title and the message
+     */
+    private static function refusal(ApiError $e): array
+    {
+        return match ($e->apiCode()) {
+            'sign_up_limit' => [__('Too many new accounts today'), __($e->getMessage())],
+            'email_not_allowed' => [__('This address cannot sign up here'), __($e->getMessage())],
+            'sign_up_closed' => ['No account uses this address', 'Sign-up on this server is closed or by invitation. Ask the person who runs it to add you.'],
+            'link_closed' => ['This invite link is no longer open', $e->getMessage()],
+            'invitation_closed' => ['This invitation is no longer valid', $e->getMessage()],
+            default => ['This team is full', $e->getMessage()],
+        };
     }
 
     /** What the password sign-in says to a suspended account (Login::SUSPENDED); nobody is signed in. */
