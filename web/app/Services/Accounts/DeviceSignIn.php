@@ -196,7 +196,7 @@ final class DeviceSignIn
     {
         // Since v1.6: the super admin's suspend switch.
         if ($user->isSuspended()) {
-            throw new ApiError(403, 'account_suspended', EnsureNotSuspended::MESSAGE);
+            throw new ApiError(403, 'account_suspended', EnsureNotSuspended::message());
         }
         if (! $user->hasVerifiedEmail()) {
             throw new ApiError(403, 'email_not_verified', 'Confirm your email first: open the link in the email the console sent you.');
@@ -219,7 +219,7 @@ final class DeviceSignIn
     private function assertNotBlocked(User $user, bool $emailProven = false): void
     {
         if ($user->isSuspended()) {
-            throw new ApiError(403, 'account_suspended', EnsureNotSuspended::MESSAGE);
+            throw new ApiError(403, 'account_suspended', EnsureNotSuspended::message());
         }
         if (! $emailProven && ! $user->hasVerifiedEmail()) {
             throw new ApiError(403, 'email_not_verified', 'Confirm your email first: open the link in the email the console sent you.');

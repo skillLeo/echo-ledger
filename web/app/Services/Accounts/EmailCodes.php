@@ -83,7 +83,7 @@ final class EmailCodes
     public function assertMaySignUp(string $email): void
     {
         if (! $this->signUp->allows($email)) {
-            throw new ApiError(403, 'sign_up_closed', 'Sign-up is closed on this server. Ask the owner for an invitation.');
+            throw new ApiError(403, 'sign_up_closed', 'Sign-up is by invitation only. Ask a workspace owner for an invitation.');
         }
         // Since the security review of 2.0.0-l: an address reserved for an account's restore window (EmailChange).
         if (! $this->gate->allows($email) || EmailChange::isReserved($email)) {

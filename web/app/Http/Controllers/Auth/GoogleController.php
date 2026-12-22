@@ -128,7 +128,7 @@ final class GoogleController extends Controller
         $link = app(InviteLinks::class)->find(JoinSession::token());
         SignUp::withLink($link);
         if (! $signUp->allows($profile['email'])) {
-            return $this->message('No account uses this address', 'Sign-up on this server is closed or by invitation. Ask the person who runs it to add you.');
+            return $this->message('No account uses this address', 'Sign-up is by invitation only. Ask a workspace owner to invite you.');
         }
         try {
             $user = $signUp->create(['name' => $profile['name'], 'email' => $profile['email'], 'password' => Str::password(40), 'google_id' => $profile['id']], emailVerified: true, via: 'google');

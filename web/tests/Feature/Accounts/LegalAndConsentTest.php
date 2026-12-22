@@ -37,7 +37,7 @@ it('names a storage company only when the files are in a bucket', function () {
 
     config(['filesystems.disks.recordings.driver' => 's3-compatible']);
 
-    expect((string) $this->get('/privacy')->getContent())->toContain('The storage company this server uses')->toContain('never a key that opens them');
+    expect((string) $this->get('/privacy')->getContent())->toContain('The storage company we use')->toContain('never a key that opens them');
 });
 
 it('says what the server does since v1.5: content is private to its maker, in a team workspace too', function () {

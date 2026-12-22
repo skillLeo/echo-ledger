@@ -182,8 +182,10 @@ it('tells a suspended account in each language', function (string $language, str
     Livewire::test(Login::class);
     expect(signInNotices())->toContain("{$title} · {$why}");
 })->with([
-    'Urdu' => ['ur', 'یہ اکاؤنٹ معطل ہے', 'یہ اکاؤنٹ معطل ہے۔ وجہ جاننے کے لیے اس سرور کے مالک کو لکھیں۔'],
-    'English as before' => ['en', 'This account is suspended', 'This account is suspended. Write to the owner of this server to ask why.'],
+    // Since launch (2.3, PR-M10): our support address, not "the owner of this server".
+    // The address in its own direction (the Urdu lines isolate a value put into them).
+    'Urdu' => ['ur', 'یہ اکاؤنٹ معطل ہے', "یہ اکاؤنٹ معطل ہے۔ وجہ جاننے کے لیے ہمیں \u{2068}contact@skillleo.com\u{2069} پر لکھیں۔"],
+    'English as before' => ['en', 'This account is suspended', 'This account is suspended. To ask why, write to us at contact@skillleo.com.'],
 ]);
 
 it('words the two-step step, its wrong code and the lock in each language', function (string $language, string $heading, string $sub, string $label, string $help, string $wrong, string $locked) {
@@ -311,7 +313,7 @@ it('says every email-code answer in English word for word as the API does, and i
     expect($urdu[0])->toBe('یہ کوڈ درست نہیں۔ '.signInIsolated('4').' کوششیں باقی ہیں۔')
         ->and($urdu[4])->toBe('یہ کوڈ درست نہیں۔ نیا کوڈ منگوائیں۔')
         ->and(array_slice($urdu, 5))->toBe(['اس کوڈ کی میعاد ختم ہو گئی ہے۔ نیا کوڈ منگوائیں۔', 'نیا کوڈ منگوانے سے پہلے '.signInIsolated((string) $errors[6]->extra()['resend_after']).' سیکنڈ انتظار کریں۔',
-            'بہت زیادہ کوڈ منگوائے گئے۔ بعد میں دوبارہ کوشش کریں۔', 'اس سرور پر نئے اکاؤنٹ بنانا بند ہے۔ مالک سے دعوت مانگیں۔',
+            'بہت زیادہ کوڈ منگوائے گئے۔ بعد میں دوبارہ کوشش کریں۔', 'اکاؤنٹ صرف دعوت سے بنتا ہے۔ کسی ورک اسپیس کے مالک سے دعوت مانگیں۔',
             'اس ای میل ایڈریس سے اکاؤنٹ نہیں بن سکتا۔ اپنا معمول کا ای میل ایڈریس استعمال کریں۔', 'روبوٹ نہ ہونے کی جانچ کامیاب نہیں ہوئی۔ دوبارہ کوشش کریں۔',
             'آج اس نیٹ ورک سے بہت زیادہ نئے اکاؤنٹس بنے۔ کل دوبارہ کوشش کریں۔', 'اکاؤنٹ بنانے کا وقت ختم ہو گیا۔ اپنی ای میل سے دوبارہ شروع کریں۔',
             'اس ای میل کا اکاؤنٹ پہلے سے موجود ہے۔ اس کی جگہ سائن اِن کریں۔']);
