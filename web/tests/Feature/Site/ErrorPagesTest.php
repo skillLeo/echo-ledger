@@ -59,6 +59,17 @@ it('tries the same address again after a crash, and never shows what went wrong 
         ->not->toContain('Stack trace');
 });
 
+it('sends a form back to the page before it only when that page is on this site', function () {
+    Route::post('/__error-page/form', fn () => abort(419));
+
+    $home = $this->post('/__error-page/form', [], ['Referer' => 'https://'.parse_url(url('/'), PHP_URL_HOST).'.evil.example/login'])->assertStatus(419)->getContent();
+    $back = $this->post('/__error-page/form', [], ['Referer' => url('/app/settings/profile')])->assertStatus(419)->getContent();
+
+    expect($home)->toContain('<a class="err-btn err-btn-primary" href="'.url('/').'">Open the page again</a>')
+        ->not->toContain('evil.example')
+        ->and($back)->toContain('<a class="err-btn err-btn-primary" href="'.url('/app/settings/profile').'">Open the page again</a>');
+});
+
 it('reads in Urdu from right to left for a browser that asks for Urdu', function () {
     $body = $this->get('/no-such-page-here', ['Accept-Language' => 'ur'])->assertNotFound()->getContent();
 

@@ -17,8 +17,11 @@
     // page may be showing because the database or the session is down.
     $signedIn = rescue(fn (): bool => auth()->check(), false, false);
     $home = $signedIn ? url('/app/sessions') : url('/');
-    // Try again: the same address for a page that was opened, the page before for a form that was sent.
-    $retry = request()->isMethod('GET') ? request()->fullUrl() : url()->previous($home);
+    // Try again: the same address for a page that was opened, the page before for a form that was sent, but only when
+    // that page is on this site (the page before comes from the Referer, which another site can set).
+    $origin = fn (string $url): array => [parse_url($url, PHP_URL_SCHEME), parse_url($url, PHP_URL_HOST), parse_url($url, PHP_URL_PORT)];
+    $before = url()->previous($home);
+    $retry = request()->isMethod('GET') ? request()->fullUrl() : ($origin($before) === $origin(url('/')) ? $before : $home);
     $label = [
         'home' => $signedIn ? __('Go to your Library') : __('Go to the home page'),
         'retry' => __('Try again'),
