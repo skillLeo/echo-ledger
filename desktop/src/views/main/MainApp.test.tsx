@@ -575,11 +575,11 @@ describe("MainApp top bar (v1.6, P4.3)", () => {
     await renderPaired();
     await waitFor(() => expect(callsOf("entitlements_get")).toHaveLength(1));
     fireEvent.click(await screen.findByRole("button", { name: "Workspace: Acme team" }));
-    const invite = screen.getByRole("menuitem", { name: "Invite people, Team workspace is in Ultra" });
-    expect(invite).toHaveTextContent("Invite peopleUltra");
+    const invite = screen.getByRole("menuitem", { name: "Invite people, Team workspace is in Business" });
+    expect(invite).toHaveTextContent("Invite peopleBusiness");
     fireEvent.click(invite);
     const flow = await screen.findByRole("dialog", { name: "Upgrade" });
-    expect(flow).toHaveTextContent("Team workspace is in Ultra. You're on Free.");
+    expect(flow).toHaveTextContent("Team workspace is in Business. You're on Free.");
     expect(callsOf("server_page_open")).toEqual([]);
   });
 
@@ -1263,7 +1263,7 @@ describe("MainApp and what the plan allows (v1.6)", () => {
     await waitFor(() => expect(document.getElementById("setting-plan.compare")).toHaveClass("is-highlighted"));
   });
 
-  it("offers Upgrade in the avatar menu on Free, and Plan & usage on Ultra with no Upgrade anywhere (v1.7)", async () => {
+  it("offers Upgrade in the avatar menu on Free, and Plan & usage on Business with no Upgrade anywhere (v1.7)", async () => {
     resetEntitlementsForTests();
     respond("entitlements_get", sampleEntitlements("ultra"));
     respond("upgrade_request_latest", null);

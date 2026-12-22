@@ -176,13 +176,13 @@ describe("command palette (B9)", () => {
       };
       show("invite");
       const invite = screen.getByRole("option", { name: /^Invite people to the workspace/ });
-      expect(invite).toHaveTextContent("Invite people to the workspaceUltra");
-      expect(invite).toHaveAccessibleName("Invite people to the workspace, Team workspace is in Ultra");
+      expect(invite).toHaveTextContent("Invite people to the workspaceBusiness");
+      expect(invite).toHaveAccessibleName("Invite people to the workspace, Team workspace is in Business");
       fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
       expect(sheet.result.current?.feature).toBe("team");
       expect(extra.invite).not.toHaveBeenCalled();
       show("live translate");
-      expect(screen.getByRole("option", { name: /^Live Translate/ })).toHaveTextContent("Live TranslateUltra");
+      expect(screen.getByRole("option", { name: /^Live Translate/ })).toHaveTextContent("Live TranslateBusiness");
       fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
       expect(sheet.result.current?.feature).toBe("live_translate");
       expect(onGo).not.toHaveBeenCalled();

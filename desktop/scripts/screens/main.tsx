@@ -250,7 +250,7 @@ function entitlementsHere() {
   if (!free && !ultra && !pro) return null;
   const e = sampleEntitlements(free ? "free" : pro ? "pro" : "ultra");
   if (near && e.limits.monthly_minutes) e.limits.monthly_minutes = { ...e.limits.monthly_minutes, used: 552 };
-  // `&unlimited=1`: minutes without a monthly limit (the Ultra account in the owner's screenshots).
+  // `&unlimited=1`: minutes without a monthly limit (the Business account in the owner's screenshots).
   if (params.get("unlimited") === "1") e.limits.monthly_minutes = { limit: null, used: 651, resets_at: "2026-12-01" };
   // `&meter=1`: the free meter (Free's 120 minutes and 15 of live Live Assist; Pro's 600 and 5 hours), part used.
   if (params.get("meter") === "1") {
@@ -276,10 +276,10 @@ function entitlementsHere() {
     e.upgrade_request = r;
   }
   if (planDown) {
-    // Contract 2.0.0-ap ("&plandown=1"): Ultra paid until PLAN_END, Pro and Free below it, the recordings over Pro's
-    // storage; "&plannext=1": a move to Pro waiting to start when Ultra ends.
+    // Contract 2.0.0-ap ("&plandown=1"): Business paid until PLAN_END, Pro and Free below it, the recordings over Pro's
+    // storage; "&plannext=1": a move to Pro waiting to start when Business ends.
     e.plan = { ...e.plan!, expires_at: PLAN_END, ...(params.get("plannext") === "1" ? { next: { key: "pro", name: "Pro", starts_at: PLAN_END, until: null } } : {}) };
-    // The move waiting, as its request says it (approved this morning, starting when Ultra ends).
+    // The move waiting, as its request says it (approved this morning, starting when Business ends).
     if (params.get("plannext") === "1") {
       e.upgrade_request = makeUpgradeRequest("approved", { plan: "pro", approved_plan: "pro", change: "lower", starts_at: PLAN_END,
         decided_at: new Date(new Date().setHours(9, 0, 0, 0)).toISOString() });
@@ -299,14 +299,14 @@ function entitlementsHere() {
 /** Contract 2.0.0-ap: "&plandown=1" lists the lower plans; "&planmember=1" is someone who may not change the plan. */
 const planDown = params.get("plandown") === "1";
 const PLAN_END = new Date(new Date().getFullYear(), new Date().getMonth() + 2, 1, 12).toISOString();
-/** What moving from Ultra to `plan` would do, as GET /api/v1/plan-change says it. */
+/** What moving from Business to `plan` would do, as GET /api/v1/plan-change says it. */
 function planChangePreview(plan: string) {
   const GiB = 1024 ** 3;
   const free = plan === "free";
   const e = entitlementsHere();
   const card = e?.plans.find((p) => p.key === plan) ?? null;
   return {
-    plan: card, change: "lower", current: { key: "ultra", name: "Ultra", expires_at: PLAN_END },
+    plan: card, change: "lower", current: { key: "ultra", name: "Business", expires_at: PLAN_END },
     allowed: params.get("planmember") !== "1", payment: !free, needs_confirm: true, starts_at: PLAN_END, waiting: null,
     storage: { used_bytes: 30 * GiB, total_bytes: (free ? 1 : 20) * GiB, over: true, over_bytes: (free ? 29 : 10) * GiB, addons_lost: free },
     monthly_minutes: { used: 820, limit: free ? 0 : 600, over: !free },

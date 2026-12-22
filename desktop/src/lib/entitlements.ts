@@ -114,11 +114,14 @@ export function lowestPlan(e: Entitlements | null | undefined, feature: string):
   return e?.plans.find((p) => p.key === key) ?? { key, name: titleCase(key), badge: null, color: null, price: null, description: null, features: [feature], limits: {} };
 }
 
-/** A plan's name as people read it ("Pro", "Ultra"): its display name, never its key or a badge in capitals. */
+/**
+ * A plan's name as people read it ("Pro", "Business"): its display name, never its key or a badge in capitals. With no
+ * name, its key's; the top plan is Business by either key ("ultra" is the claim it brings).
+ */
 export function planName(plan: Pick<OfferedPlan, "name" | "key"> | null | undefined): string {
   if (!plan) return "";
   const name = plan.name?.trim();
-  return name || titleCase(plan.key === "business" ? "ultra" : plan.key);
+  return name || titleCase(plan.key === "ultra" ? "business" : plan.key);
 }
 
 /** The one tag text for a paid plan: its name in sentence case ("Pro"), with no sparkle, lock or capitals. */
@@ -216,7 +219,7 @@ function serverRanks(e: Entitlements): boolean {
 }
 
 /**
- * The plans above the current one, cheapest first (Free sees Pro and Ultra, Pro sees Ultra, Ultra none): the server's
+ * The plans above the current one, cheapest first (Free sees Pro and Business, Pro sees Business, Business none): the server's
  * `change` since 2.0.0-ap, else (an older server) the app's own ranking.
  */
 export function plansAbove(e: Entitlements | null | undefined): OfferedPlan[] {
@@ -235,7 +238,7 @@ export function plansBelow(e: Entitlements | null | undefined): OfferedPlan[] {
   return e.plans.filter((p) => p.change === "lower").reverse();
 }
 
-/** Whether this person is on the top plan (Ultra): every feature the server names is on. */
+/** Whether this person is on the top plan (Business): every feature the server names is on. */
 export function isTopPlan(e: Entitlements | null | undefined): boolean {
   if (!e?.plan || e.plan.key === "free") return false;
   const paid = e.plans.filter((p) => p.key !== "free");

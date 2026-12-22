@@ -202,7 +202,7 @@ function RequestCardV2({ e, request, onOpen, onPay, onReceipt, onCancel, onAgain
   );
 }
 
-/** Every feature: Free | Pro | Ultra, a tick where a plan has one, limits as values. */
+/** Every feature: Free | Pro | Business, a tick where a plan has one, limits as values. */
 function FeatureTable({ e }: { e: Entitlements }) {
   // Plan names are names (LEAD 23): Free as written, in every language.
   const freeName = planName(e.plan?.key === "free" ? e.plan : { key: "free", name: "" });

@@ -101,7 +101,7 @@ describe("words and numbers", () => {
 });
 
 describe("the profile card and the state row", () => {
-  it("writes the plan's line: minutes on Pro, paid until on Ultra, nothing on Free", () => {
+  it("writes the plan's line: minutes on Pro, paid until on Business, nothing on Free", () => {
     expect(planLine(sampleEntitlements("free"))).toBeNull();
     expect(planLine(sampleEntitlements("pro"))).toBe("230 of 600 min this month");
     expect(planLine(sampleEntitlements("ultra"))).toBe("Paid until 9 Dec 2026");
@@ -129,7 +129,7 @@ describe("the profile card and the state row", () => {
 });
 
 describe("Plan & usage", () => {
-  it("Free: the plan, one filled Upgrade, the Groq key instead of 0 of 0 minutes, and Pro and Ultra stacked with Choose", () => {
+  it("Free: the plan, one filled Upgrade, the Groq key instead of 0 of 0 minutes, and Pro and Business stacked with Choose", () => {
     page(sampleEntitlements("free"));
     expect(screen.getByText("Free plan")).toBeInTheDocument();
     expect(screen.getByText("Transcripts use your own free Groq key.")).toBeInTheDocument();
@@ -150,12 +150,12 @@ describe("Plan & usage", () => {
     expect(document.querySelector(".plan-lines svg")).toBeNull();
   });
 
-  it("Pro: its price, the date it's paid until, Upgrade to Ultra, minutes with their reset date, only Ultra above", () => {
+  it("Pro: its price, the date it's paid until, Upgrade to Business, minutes with their reset date, only Business above", () => {
     page(sampleEntitlements("pro"));
     expect(screen.getByText("Pro plan")).toBeInTheDocument();
     expect(screen.getByText("Rs 2,999 a month")).toBeInTheDocument();
     expect(screen.getByText("Paid until 9 Dec 2026")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Upgrade to Ultra" })).toHaveClass("primary");
+    expect(screen.getByRole("button", { name: "Upgrade to Business" })).toHaveClass("primary");
     expect(screen.getByTestId("meter-monthly_minutes")).toHaveTextContent("230 of 600 min");
     expect(screen.getByTestId("meter-monthly_minutes")).toHaveTextContent("Resets 1 Dec");
     expect(screen.getByRole("meter", { name: /Transcription, 230 of 600 minutes used, resets 1 December/ })).toBeInTheDocument();
@@ -190,7 +190,7 @@ describe("Plan & usage", () => {
     expect(minutes).toHaveTextContent("Transcription, 651 minutes used.");
   });
 
-  it("Ultra: no Plans and no button, the top plan's line, and a team's members meter", () => {
+  it("Business: no Plans and no button, the top plan's line, and a team's members meter", () => {
     page(sampleEntitlements("ultra"));
     expect(screen.getByText("You're on our top plan.")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Plans" })).not.toBeInTheDocument();
@@ -202,7 +202,7 @@ describe("Plan & usage", () => {
     page(sampleEntitlements("free"));
     fireEvent.click(screen.getByRole("button", { name: /^See every feature/ }));
     const table = screen.getByRole("table", { name: "Every feature" });
-    expect(within(table).getAllByRole("columnheader").map((c) => c.textContent)).toEqual(["Feature", "Free (yours)", "Pro", "Ultra"]);
+    expect(within(table).getAllByRole("columnheader").map((c) => c.textContent)).toEqual(["Feature", "Free (yours)", "Pro", "Business"]);
     expect(within(screen.getByTestId("feature-live_translate")).getAllByRole("img", { name: "Included" })).toHaveLength(1);
   });
 

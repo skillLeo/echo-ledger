@@ -441,10 +441,10 @@ const PAID_KEYS = FEATURE_REGISTRY.filter(([, , , lowest]) => lowest).map(([key]
 
 /**
  * The real sample's answer for a plan: `free` has the six free features, `pro` adds its five, and `ultra` (the top
- * plan; the sample calls it Business, the badge is whatever the server sends) has all fifteen.
+ * plan, by the key of the claim it brings; it is called Business, as the server names it) has all fifteen.
  */
 export function sampleEntitlements(planKey: "free" | "pro" | "ultra"): Entitlements {
-  const top = { key: "ultra", name: "Ultra", badge: "ULTRA", color: "#0369a1" };
+  const top = { key: "ultra", name: "Business", badge: "BUSINESS", color: "#0369a1" };
   // Since v1.7 the plans carry their price in rupees and as written, and the server's highlights (docs/API.md).
   const plans: OfferedPlan[] = [
     { key: "free", name: "Free", badge: "FREE", color: "#64748b", price: null, price_pkr: null, price_text: null, highlights: [], description: "Record, organise, search, share links and export.",

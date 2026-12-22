@@ -121,7 +121,7 @@ describe("the Overview and who you are", () => {
     expect(heads).toEqual(["Recording", "Transcription", "App", "Account", "Support"]);
   });
 
-  it("gives Free a filled Upgrade, Pro an outlined one, and Ultra none but the date it is paid until", async () => {
+  it("gives Free a filled Upgrade, Pro an outlined one, and Business none but the date it is paid until", async () => {
     const { unmount } = await setup({ e: sampleEntitlements("free") });
     expect(within(await screen.findByTestId("profile-card")).getByRole("button", { name: "Upgrade" })).toHaveClass("primary");
     unmount();
@@ -134,7 +134,7 @@ describe("the Overview and who you are", () => {
     const ultra = await screen.findByTestId("profile-card");
     expect(within(ultra).queryByRole("button", { name: "Upgrade" })).not.toBeInTheDocument();
     expect(within(ultra).getByText("Paid until 9 Dec 2026")).toBeInTheDocument();
-    expect(within(ultra).getByText("Ultra")).toBeInTheDocument();
+    expect(within(ultra).getByText("Business")).toBeInTheDocument();
   });
 
   it("shows no Upgrade while a request is open, and the state row carries it instead", async () => {
@@ -142,7 +142,7 @@ describe("the Overview and who you are", () => {
     await setup({ e });
     const overview = screen.getByTestId("settings-overview");
     expect(within(overview).queryByText("Upgrade")).not.toBeInTheDocument();
-    expect(within(overview).getByTestId("state-row")).toHaveTextContent("Ultra requested. Waiting for your payment");
+    expect(within(overview).getByTestId("state-row")).toHaveTextContent("Business requested. Waiting for your payment");
   });
 
   it("puts the deletion first in the state row, with Cancel deletion", async () => {
@@ -287,7 +287,7 @@ describe("every row comes from the registry, and every entry has its row", () =>
   const pages = SETTINGS.filter((e) => e.kind === "page").map((e) => e.id);
 
   it("renders each page's rows with registry ids and titles, and nothing else", async () => {
-    // Pro with a key of its own: screen moments unlocked, the key page with its saved key, Ultra above to upgrade to.
+    // Pro with a key of its own: screen moments unlocked, the key page with its saved key, Business above to upgrade to.
     const e = { ...sampleEntitlements("pro"), transcription_key: { provider: "groq", set: true, last4: "3f9a" } };
     const { container } = await setup({ e });
     const available = settingsAvailability({ platform: "windows", account: ACCOUNT, entitlements: e, role: "owner" });

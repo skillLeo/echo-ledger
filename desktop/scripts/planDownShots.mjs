@@ -1,4 +1,4 @@
-// Lower plans (contract 2.0.0-ap): Settings › Plan & usage with the plans below Ultra and a move waiting to start
+// Lower plans (contract 2.0.0-ap): Settings › Plan & usage with the plans below Business and a move waiting to start
 // (with Cancel this change and its question),
 // Change plan on Pro (what changes, storage over Pro's first, the box to tick), on Free (Move to Free, nothing to pay),
 // Free asked for (when it starts), Storage's Change plan (both groups) and someone who may not change the plan. In

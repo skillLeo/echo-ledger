@@ -12,7 +12,7 @@
 //      window's start edge; and in Urdu the list speaks Urdu.
 //   5. the full-width Settings list (the new Settings without the new Library: no panel) at 860 and 1280 px: Storage's
 //      value at the row's end, its name at the start; pictures <prefix>-list-<width>-<lang>-dark.png.
-//   6. Account & plan › Change plan (Ultra to Pro) at 860 px: each row's name and the line under it start at the row's
+//   6. Account & plan › Change plan (Business to Pro) at 860 px: each row's name and the line under it start at the row's
 //      start edge, whatever their own direction; pictures <prefix>-plan-860-<lang>-dark.png.
 // The run fails, listing each page, width and state, when a check does not hold. SETTINGS_PICTURES_ONLY=1 takes the
 // pictures of part 2 alone; LANGS=ur (or en) one language.

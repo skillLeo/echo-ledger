@@ -867,7 +867,7 @@ describe("Plan & usage v2", () => {
     expect(screen.getByTestId("plan-ultra")).toHaveTextContent("Everything in Pro, plus:");
     fireEvent.click(screen.getByRole("button", { name: /^See every feature/ }));
     expect(screen.getByRole("table", { name: "Every feature" })).toBeInTheDocument();
-    expect(within(screen.getByRole("table", { name: "Every feature" })).getAllByRole("columnheader").map((c) => c.textContent)).toEqual(["Feature", "Free (yours)", "Pro", "Ultra"]);
+    expect(within(screen.getByRole("table", { name: "Every feature" })).getAllByRole("columnheader").map((c) => c.textContent)).toEqual(["Feature", "Free (yours)", "Pro", "Business"]);
     expect(screen.getByRole("button", { name: /^See every feature/ })).toHaveAttribute("aria-expanded", "true");
     fireEvent.click(screen.getByRole("button", { name: "Promo code" }));
     expect(screen.getByTestId("sheet")).toHaveTextContent("pro|choose");
@@ -879,7 +879,7 @@ describe("Plan & usage v2", () => {
     e.limits.storage_bytes = { limit: 21474836480, used: 21474836480 };
     await showPlan(e);
     expect(screen.getByText("Pro plan")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Upgrade to Ultra" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Upgrade to Business" })).toBeInTheDocument();
     expect(screen.getByRole("meter", { name: /^Transcription, 510 of 600 minutes used/ })).toHaveAttribute("aria-valuenow", "85");
     expect(screen.getByTestId("meter-monthly_minutes")).toHaveTextContent("You've used 85% of your minutes.");
     expect(screen.getByTestId("meter-storage_bytes")).toHaveTextContent("New recordings can't upload until you free up space or upgrade.");
@@ -1152,8 +1152,8 @@ describe("parity with today's Settings pages, in every state", () => {
     const keyed = sampleEntitlements("free");
     keyed.transcription_key = { provider: "groq", set: true, last4: "9xQ2" };
     return [
-      ["Free", sampleEntitlements("free"), null], ["Free, key added", keyed, null], ["Pro", sampleEntitlements("pro"), null], ["Ultra, the top plan", sampleEntitlements("ultra"), null],
-      ["Pro, near and at its limits", busy, null], ["Ultra, minutes without a limit", unlimited, null],
+      ["Free", sampleEntitlements("free"), null], ["Free, key added", keyed, null], ["Pro", sampleEntitlements("pro"), null], ["Business, the top plan", sampleEntitlements("ultra"), null],
+      ["Pro, near and at its limits", busy, null], ["Business, minutes without a limit", unlimited, null],
       ["Pro, a team's member", sampleEntitlements("pro"), "member"], ["Pro, a team's admin", sampleEntitlements("pro"), "admin"],
       ["Free, request waiting for payment", at("free", "awaiting_payment"), null], ["Free, request in review", at("free", "in_review"), null],
       ["Free, another receipt asked for", at("free", "needs_receipt"), null], ["Free, request not approved", at("free", "declined"), null],
@@ -1162,7 +1162,7 @@ describe("parity with today's Settings pages, in every state", () => {
     ];
   })();
   const PLAN_LINES = [
-    "Free plan", "Pro plan", "Ultra plan", "Transcripts use your own free Groq key.", "Qureshi Textiles is on Pro. Its owner manages the plan.", "You're on our top plan.",
+    "Free plan", "Pro plan", "Business plan", "Transcripts use your own free Groq key.", "Qureshi Textiles is on Pro. Its owner manages the plan.", "You're on our top plan.",
     "Paid until", "No end date", "There is nothing to cancel.", "Minutes reset on the 1st of each month. Unused minutes don't carry over.",
     "Every plan can record, organise, search, share links and export.", "Your Groq key", "Key added", "Not added",
     "No monthly limit", "You've used 85% of your minutes.", "New recordings can't upload until you free up space", "Sign out a device to add another.", "You've used 95% of your",
@@ -1284,7 +1284,7 @@ describe("parity with today's Settings pages, in every state", () => {
       ],
       lines: PLAN_LINES, stalesOk: true,
       map: { "button: See every featureShown below": ["button", /^See every feature/], "button: See every feature": ["button", /^See every feature/] },
-      mapLike: [[/^button: Promo code/, ["button", "Promo code"]], [/^button: (Free|Pro|Ultra), 1 month/, ["button", /^(Free|Pro|Ultra), 1 month$/]]],
+      mapLike: [[/^button: Promo code/, ["button", "Promo code"]], [/^button: (Free|Pro|Business), 1 month/, ["button", /^(Free|Pro|Business), 1 month$/]]],
     })),
     { name: "Devices", section: "devices", today: () => <DevicesPage run={run} />, devices: true,
       steps: [{ name: "Rename, the dialog", today: press("Rename Work laptop") }, { name: "Sign out, asked", today: press("Sign out Ayesha's S25") }] },
