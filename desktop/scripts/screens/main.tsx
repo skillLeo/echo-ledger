@@ -22,6 +22,7 @@ import type { AfterCallState, SmartFolder, UploadItem } from "../../src/lib/ipc"
 import conf from "../../src-tauri/tauri.conf.json";
 import { applyTitlebar, applyWinTitlebar, titlebarMode, watchTitlebar } from "../../src/lib/titlebar";
 import { assistantName } from "../../src/lib/assistantName";
+import { preloadArabicScriptFonts } from "../../src/lib/fonts";
 import urCatalogue from "../../src/i18n/ur.json";
 
 const params = new URLSearchParams(location.search);
@@ -896,7 +897,7 @@ if (params.get("assistant") === "1") {
       ...base, id: "p-int", meeting_type: "interview", title: "Frontend developer", company: "Systems Ltd", scheduled_at: iso(26 * 3600_000), status: "armed",
       items: [
         item({ id: "a1", section: "job", text: "Frontend developer (React). 2+ years. Lahore, on site. Testing with Jest. Good English." }),
-        item({ id: "a2", section: "cv", kind: "file", name: "Sara Khan CV.pdf", mime: "application/pdf", pages: 2, library_file_id: "cv1" }),
+        item({ id: "a2", section: "cv", kind: "file", name: "Ayesha Khan CV.pdf", mime: "application/pdf", pages: 2, library_file_id: "cv1" }),
         item({ id: "a3", section: "cv", kind: "voice", duration_ms: 42_000, position: 1, text: "Main ne do online shops banayi hain, ek Next.js mein. Payments JazzCash se." }),
       ],
     },
@@ -931,7 +932,7 @@ if (params.get("assistant") === "1") {
     // Untitled, with only a file in it: its row is named by its kind and the file.
     "p-cv": {
       ...base, id: "p-cv", meeting_type: "interview", status: "draft", updated_at: iso(-86_400_000),
-      items: [item({ id: "c1", section: "cv", kind: "file", name: "Sara Khan CV.pdf", mime: "application/pdf", pages: 2, library_file_id: "cv1" })],
+      items: [item({ id: "c1", section: "cv", kind: "file", name: "Ayesha Khan CV.pdf", mime: "application/pdf", pages: 2, library_file_id: "cv1" })],
     },
     "p-new": { ...base, id: "p-new", meeting_type: "interview", status: "draft", items: [] },
   };
@@ -950,7 +951,7 @@ if (params.get("assistant") === "1") {
     return null;
   };
   commands.assist_answer_language = () => null;
-  commands.assist_library_list = () => [{ id: "cv1", kind: "cv", name: "Sara Khan CV.pdf", mime: "application/pdf", size_bytes: 182_000, pages: 2, language: "en", status: "ready", error: null, created_at: iso(-30 * 86_400_000) }];
+  commands.assist_library_list = () => [{ id: "cv1", kind: "cv", name: "Ayesha Khan CV.pdf", mime: "application/pdf", size_bytes: 182_000, pages: 2, language: "en", status: "ready", error: null, created_at: iso(-30 * 86_400_000) }];
   let ticking: number | null = null;
   commands.voice_note_start = () => {
     let seconds = 0;
@@ -999,6 +1000,8 @@ if (inPersonNow) {
 }
 
 async function render() {
+  // The Urdu and Arabic faces before the first picture, as the card's window does (src/lib/fonts.ts).
+  void preloadArabicScriptFonts();
   const root = ReactDOM.createRoot(document.getElementById("root")!);
   if (!controls) {
     const { default: MainApp } = await import("../../src/views/main/MainApp");
@@ -1222,7 +1225,7 @@ async function render() {
         await emit("assist:visibility", true);
         await emit("assist:message", { type: "stream_starting" });
         if (params.get("then") === "active") {
-          await emit("assist:message", { type: "session_active", session_id: "as-other", practice: false, text: "Another Live Assist session is running.",
+          await emit("assist:message", { type: "session_active", session_id: "as-other", practice: false, text: "Call Assistant is already running for you on another device.",
             action: "End it and start this one", again: { prep_id: null, client_ref: "rec-1", mode: null, practice: false } });
         }
       })();
