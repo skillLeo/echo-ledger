@@ -143,7 +143,7 @@ describe("the Projects page", () => {
     respond("library_list", []);
     render(<ProjectsView {...props} projects={null} error="Network error" onChanged={vi.fn()} projectId={null} onOpenProject={vi.fn()} expanded={new Set()} onToggle={vi.fn()} />);
     expect(await screen.findByText(/Couldn't load the projects\. Network error/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(props.onReload).toHaveBeenCalled();
   });
 
@@ -155,7 +155,7 @@ describe("the Projects page", () => {
     tab("Notes");
     expect(await screen.findByText(/Couldn't load Acme Holdings's workspace/)).toBeInTheDocument();
     respond("client_workspace", { data: workspace() });
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("An online shop")).toBeInTheDocument();
   });
 });
@@ -823,7 +823,7 @@ describe("a project's Screens tab (since v1.5)", () => {
     tab("Screens");
     expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load Acme Holdings's screens. The server is busy.");
     respondWith("client_screens", () => FIRST);
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await flushAsync();
     expect(screen.getByTestId("project-screens")).toBeInTheDocument();
   });

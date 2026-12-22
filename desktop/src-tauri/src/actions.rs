@@ -4274,7 +4274,7 @@ mod help_on_every_call_tests {
     #[test]
     fn the_used_minutes_notice_says_minutes_not_captions() {
         // Without ca_names, the old name (V23-34).
-        assert_eq!(auto_help_notice(&exhausted()), "This month's Live Assist minutes are used up. They start again next month.");
+        assert_eq!(auto_help_notice(&exhausted()), crate::words::old_name_now("This month's Live Assist minutes are used up. They start again next month."));
         assert_eq!(crate::assist::stop::named(ASSIST_MINUTES_USED, true), "This month's Call Assistant minutes are used up. They start again next month.");
         assert!(!auto_help_notice(&exhausted()).contains("Captions"), "captions aren't on for this call");
         // Any other refusal keeps its own words.

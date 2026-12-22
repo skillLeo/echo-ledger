@@ -13,7 +13,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "sto-c");
@@ -67,7 +67,7 @@ try {
         const wholePage = scene.startsWith("settings-list") || scene.startsWith("storage-page");
         const page = await browser.newPage({ viewport, colorScheme: theme, reducedMotion: "reduce" });
         page.setDefaultTimeout(120_000);
-        const flags = `${FLAGS}${lang === "ur" ? ",v21_urdu&applang=ur" : ""}`;
+        const flags = `${FLAGS},${LAUNCH_FLAGS}${lang === "ur" ? ",v21_urdu&applang=ur" : ""}`;
         // The once-a-day Storage full sheet was seen today in every scene but its own (it would cover the page).
         if (scene !== "full-sheet") {
           await page.addInitScript(() => {

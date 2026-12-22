@@ -115,8 +115,8 @@ describe("the v2 Activity page", () => {
     const menuOn = (title: string) => fireEvent.contextMenu(screen.getAllByText(title)[0].closest(".el-row") ?? row(title), { clientX: 20, clientY: 30 });
     // An upload that stopped: Retry, where failed uploads are retried.
     menuOn("Upload failed — retry");
-    expect(words()).toEqual(["Open", "Retry"]);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Retry" }));
+    expect(words()).toEqual(["Open", "Try again"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Try again" }));
     expect(onFailed).toHaveBeenCalledTimes(1);
     // A transcription that failed is tried again on its recording's page (Open), not in failed uploads; minutes used up
     // have nothing to retry.
@@ -149,7 +149,7 @@ describe("the v2 Activity page", () => {
     fireEvent.contextMenu(row("Uploaded"), { clientX: 20, clientY: 30 });
     const words = [...screen.getByRole("menu").querySelectorAll('[role^="menuitem"]')].map((m) => m.querySelector(".el-menu__label")?.textContent);
     expect(words).toEqual(["Open"]);
-    expect(screen.queryByRole("menuitem", { name: "Retry" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Try again" })).toBeNull();
     expect(onFailed).not.toHaveBeenCalled();
   });
 
@@ -334,7 +334,7 @@ describe("the v2 Activity page", () => {
     await act(flushAsync);
     expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load the activity. The server is unreachable.");
     respond("activity_list", { data: [], unread_count: 0 });
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await act(flushAsync);
     expect(screen.getByText("All caught up")).toBeInTheDocument();
     expect(screen.getByText("Nothing needs you. Finished transcripts, problems, devices and shares show up here.")).toBeInTheDocument();

@@ -244,17 +244,17 @@ mod tests {
         let plans = plans();
         // A plan with no live modes (Practice only): the cheapest plan with Live Assist, by its display name.
         let pro = offered_name(&plans, Some("pro"));
-        assert_eq!(assist_refusal_in(&english, Some("live_assist"), pro), "Live Assist is in the Pro plan. Open Settings → Account → Plan & usage to ask for it.");
+        assert_eq!(assist_refusal_in(&english, Some("live_assist"), pro), crate::words::old_name_now("Live Assist is in the Pro plan. Open Settings → Account → Plan & usage to ask for it."));
         // Deep or Max on Pro: the plan's display name, never the key ("business" is sold as Ultra).
         let ultra = offered_name(&plans, Some("business"));
         assert_eq!(ultra, Some("Ultra"));
-        assert_eq!(assist_refusal_in(&english, Some("assist_mode"), ultra), "This Live Assist mode is in the Ultra plan. Open Settings → Account → Plan & usage to ask for it.");
+        assert_eq!(assist_refusal_in(&english, Some("assist_mode"), ultra), crate::words::old_name_now("This Live Assist mode is in the Ultra plan. Open Settings → Account → Plan & usage to ask for it."));
         // Not on offer, or no name: the sentence that names no plan.
         assert_eq!(offered_name(&plans, Some("team")), None);
         assert_eq!(offered_name(&plans, Some("unnamed")), None);
         assert_eq!(offered_name(&plans, None), None);
-        assert_eq!(assist_refusal_in(&english, Some("live_assist"), None), "Live Assist is not in your workspace's plan. The workspace owner can change the plan in the console.");
-        assert_eq!(assist_refusal_in(&english, Some("assist_mode"), None), "This Live Assist mode is not in your workspace's plan. The workspace owner can change the plan in the console.");
+        assert_eq!(assist_refusal_in(&english, Some("live_assist"), None), crate::words::old_name_now("Live Assist is not in your workspace's plan. The workspace owner can change the plan in the console."));
+        assert_eq!(assist_refusal_in(&english, Some("assist_mode"), None), crate::words::old_name_now("This Live Assist mode is not in your workspace's plan. The workspace owner can change the plan in the console."));
     }
 
     #[test]
@@ -268,7 +268,8 @@ mod tests {
         }
         let ur = crate::words::accept("ur", lines.iter().map(|l| (l.clone(), catalogue[l].clone())).collect());
         let said = assist_refusal_in(&ur, Some("live_assist"), Some("Pro"));
-        let old = |line: &str| catalogue[&crate::assist::stop::named(line, false)].clone();
+        // The name the core says now (the new one with every Call Assistant flag on: ECHOLEDGER_TEST_CA_FLAGS_ON=1).
+        let old = |line: &str| catalogue[&crate::words::named(line)].clone();
         assert_eq!(said, old(ASSIST_IN_PLAN).replace(":plan", "\u{2068}Pro\u{2069}"), "the plan's name kept as it is, isolated");
         assert!(!said.replace("Pro", "").chars().any(|c| c.is_ascii_alphabetic()), "no other Latin word: {said}");
         let generic = assist_refusal_in(&ur, Some("assist_mode"), None);

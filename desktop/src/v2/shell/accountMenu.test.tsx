@@ -112,8 +112,8 @@ function app(account: Record<string, unknown> = {}) {
   respond("app_status", makeStatus({ platform: "windows" }));
   respond("get_settings", makeSettings());
   respond("lock_status", unlocked);
-  respond("library_list", [makeItem("a", { title: "Bilal Qureshi" })]);
-  respond("library_refresh", [makeItem("a", { title: "Bilal Qureshi" })]);
+  respond("library_list", [makeItem("a", { title: "Bilal Usmani" })]);
+  respond("library_refresh", [makeItem("a", { title: "Bilal Usmani" })]);
   respond("list_clients", { data: [] });
   respond("mic_users", []);
   respond("bin_list", { data: [] });

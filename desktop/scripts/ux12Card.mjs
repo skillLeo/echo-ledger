@@ -15,7 +15,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 import { cutTexts } from "./textOnScreen.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -101,7 +101,7 @@ try {
           await page.addInitScript((urdu) => {
             if (urdu) localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
           }, urdu);
-          const flags = [...(design === "v2" ? [FLAGS] : []), ...(urdu ? ["v21_urdu"] : [])].join(",");
+          const flags = [...(design === "v2" ? [`${FLAGS},${LAUNCH_FLAGS}`] : []), ...(urdu ? ["v21_urdu"] : [])].join(",");
           await page.goto(`${base}scripts/screens/index.html?screen=${screen}&theme=${theme}${flags ? `&uiflags=${flags}` : ""}${urdu ? "&applang=ur" : ""}`);
           try {
             // The small card speaks the main window's language; the window as before is English whatever it is.

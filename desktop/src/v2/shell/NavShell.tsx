@@ -545,7 +545,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
   // Only Activity shows a number (DES-01, UX-08); the Library has no badge.
   const counts: Partial<Record<Place, number | undefined>> = { activity: activityCount || undefined };
   const icons: Record<Place, Parameters<typeof RailItem>[0]["icon"]> = {
-    library: Icons.LibraryIcon, projects: Icons.FolderIcon, live: newNames() ? Icons.ToolsIcon : Icons.WaveIcon, coach: newNames() ? Icons.HeadsetIcon : Icons.SparkleIcon,
+    library: Icons.LibraryIcon, projects: Icons.FolderIcon, live: newNames() ? Icons.ToolsIcon : Icons.WaveIcon, coach: Icons.HeadsetIcon,
     ask: Icons.AskIcon, activity: Icons.BellIcon, settings: Icons.SettingsIcon,
   };
   // A high zoom (UX-07): the places that don't fit whole above Settings and Account go into "⋯ More" (a menu of them),

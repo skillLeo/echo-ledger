@@ -321,7 +321,7 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
       )}
 
       {error && (
-        <Banner tone="danger" icon={Icons.ErrorIcon} action={<Button size="sm" onClick={() => void load()}>Retry</Button>}>
+        <Banner tone="danger" icon={Icons.ErrorIcon} action={<Button size="sm" onClick={() => void load()}>Try again</Button>}>
           Couldn't load the activity. {error}
         </Banner>
       )}

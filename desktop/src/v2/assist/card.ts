@@ -508,7 +508,7 @@ export function boldParts(text: string): { text: string; bold: boolean }[] {
 }
 
 /**
- * "Start Live Assist for Interview at Mehran Foods with Ayesha Siddiqui?" ("with …" only when the caller is known), in
+ * "Start Live Assist for Interview at Kestrel Foods with Ayesha Siddiqui?" ("with …" only when the caller is known), in
  * the window's language.
  */
 export function offerQuestion(offer: { title: string; caller: string | null }, lang?: Lang): string {

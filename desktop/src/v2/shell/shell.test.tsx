@@ -414,8 +414,8 @@ describe("Switch back to classic (the foot of the new design's Settings)", () =>
 describe("the app with the flags", () => {
   function backend(flags: Record<string, boolean> | null) {
     respond("app_status", makeStatus());
-    respond("library_list", [makeItem("a", { title: "Bilal Qureshi · Qureshi Textiles" })]);
-    respond("library_refresh", [makeItem("a", { title: "Bilal Qureshi · Qureshi Textiles" })]);
+    respond("library_list", [makeItem("a", { title: "Bilal Usmani · Qureshi Textiles" })]);
+    respond("library_refresh", [makeItem("a", { title: "Bilal Usmani · Qureshi Textiles" })]);
     respond("get_settings", makeSettings());
     respond("list_clients", { data: [] });
     respond("mic_users", []);
@@ -651,7 +651,7 @@ describe("the app with the flags", () => {
     await act(flushAsync);
     await act(flushAsync);
     const list = await screen.findByRole("list", { name: "Recordings" });
-    expect(within(list).getByRole("button", { name: "Bilal Qureshi · Qureshi Textiles" })).toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: "Bilal Usmani · Qureshi Textiles" })).toBeInTheDocument();
     expect(document.querySelector("[data-v2=library]")).not.toBeNull();
   });
 });

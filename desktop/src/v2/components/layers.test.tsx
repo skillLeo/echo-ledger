@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
@@ -57,6 +60,43 @@ describe.each([["Dialog", Dialog], ["Sheet", Sheet]] as const)("%s", (_name, Lay
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(opener).toHaveFocus();
+  });
+
+  it("its body's edges say there is more to scroll to (the side bar's hairlines), never cutting a line unannounced", () => {
+    // 900 px of content in a 300 px body.
+    const sizes = (el: Element) => el.classList.contains("el-dialog__body");
+    const height = vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(function (this: Element) { return sizes(this) ? 900 : 0; });
+    const client = vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) { return sizes(this) ? 300 : 0; });
+    try {
+      render(<Layer open title="Change plan" onClose={() => undefined}><p>What Pro has</p></Layer>);
+      const body = document.querySelector<HTMLElement>(".el-dialog__body")!;
+      expect(body).toHaveAttribute("data-more-below");
+      expect(body).not.toHaveAttribute("data-more-above");
+      Object.defineProperty(body, "scrollTop", { configurable: true, value: 300 });
+      fireEvent.scroll(body);
+      expect(body).toHaveAttribute("data-more-above");
+      expect(body).toHaveAttribute("data-more-below");
+      Object.defineProperty(body, "scrollTop", { configurable: true, value: 600 });
+      fireEvent.scroll(body);
+      expect(body).toHaveAttribute("data-more-above");
+      expect(body).not.toHaveAttribute("data-more-below");
+    } finally {
+      height.mockRestore();
+      client.mockRestore();
+    }
+    // The same edges as the side bar's middle (a hairline over whatever the body holds, and its soft shade).
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
+    expect(css).toMatch(/\n\.el-sidebar__middle, \.el-dialog__body \{\n  --el-edge-shade:/);
+    expect(css).toMatch(/\n\.el-dialog__body\[data-more-above\] \{ box-shadow: var\(--el-edge-above\); border-block-start-color: var\(--el-role-border-default\); \}/);
+    expect(css).toMatch(/\n\.el-dialog__body\[data-more-below\] \{ box-shadow: var\(--el-edge-below\); border-block-end-color: var\(--el-role-border-default\); \}/);
+    expect(css).toMatch(/\n\.el-dialog__body\[data-more-above\]\[data-more-below\] \{ box-shadow: var\(--el-edge-above\), var\(--el-edge-below\); \}/);
+  });
+
+  it("a body that fits has no edges", () => {
+    render(<Layer open title="Delete this recording?" onClose={() => undefined}><p>It stays in Trash for 48 hours.</p></Layer>);
+    const body = document.querySelector<HTMLElement>(".el-dialog__body")!;
+    expect(body).not.toHaveAttribute("data-more-above");
+    expect(body).not.toHaveAttribute("data-more-below");
   });
 
   it("closes from the close button and the scrim", () => {
@@ -278,11 +318,11 @@ describe("Player and Transcript", () => {
   });
 
   it("lists who spoke when, and marks the line being played", () => {
-    render(<Transcript label="Transcript" lang="ur" activeIndex={1} segments={[{ speaker: "آپ", start: 0, text: "السلام علیکم" }, { speaker: "بلال قریشی", start: 6, text: "وعلیکم السلام" }]} />);
+    render(<Transcript label="Transcript" lang="ur" activeIndex={1} segments={[{ speaker: "آپ", start: 0, text: "السلام علیکم" }, { speaker: "بلال عثمانی", start: 6, text: "وعلیکم السلام" }]} />);
     const items = screen.getAllByRole("listitem");
     expect(screen.getByRole("list", { name: "Transcript" })).toHaveAttribute("lang", "ur");
     expect(items[1]).toHaveAttribute("aria-current", "true");
-    expect(items[1]).toHaveTextContent("بلال قریشی0:06وعلیکم السلام");
+    expect(items[1]).toHaveTextContent("بلال عثمانی0:06وعلیکم السلام");
     expect(clock(4000)).toBe("1:06:40");
   });
 });

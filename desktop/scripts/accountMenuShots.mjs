@@ -12,7 +12,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "ux-18");
@@ -61,7 +61,7 @@ try {
     page.on("pageerror", (e) => problems.push(`${photo}-${lang}-${theme}: ${e.message}`));
     const urdu = lang === "ur" ? ",v21_urdu&applang=ur" : "";
     const photoParam = photo === "photo" ? "&photo=1" : photo === "broken" ? "&photo=broken" : "";
-    await page.goto(`${base}scripts/screens/index.html?screen=library&plan=free&theme=${theme}&uiflags=${FLAGS}${urdu}${photoParam}`);
+    await page.goto(`${base}scripts/screens/index.html?screen=library&plan=free&theme=${theme}&uiflags=${FLAGS},${LAUNCH_FLAGS}${urdu}${photoParam}`);
     const avatar = page.locator(".el-rail__avatar");
     await avatar.waitFor({ timeout: 60_000 });
     if (lang === "ur") await page.waitForFunction(() => document.documentElement.dir === "rtl");

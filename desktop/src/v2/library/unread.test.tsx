@@ -16,7 +16,7 @@ vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).
 const NOW = new Date(2026, 10, 24, 15, 0);
 const done = (preview: string, id: string) => ({ final_status: "completed", final_transcript_id: id, live_available: false, preview });
 const ITEMS: LibraryItem[] = [
-  makeItem("bilal", { title: "Bilal Qureshi", source_app: "whatsapp", started_at: new Date(2026, 10, 24, 11).toISOString(), opened: true, transcript: done("Payment terms", "t1") }),
+  makeItem("bilal", { title: "Bilal Usmani", source_app: "whatsapp", started_at: new Date(2026, 10, 24, 11).toISOString(), opened: true, transcript: done("Payment terms", "t1") }),
   makeItem("usman", { title: "Usman Chaudhry", source_app: "phone_call", started_at: new Date(2026, 10, 24, 9).toISOString(), opened: false, transcript: done("Steel", "t2") }),
 ];
 const list = () => screen.getByRole("list", { name: "Recordings" });
@@ -57,17 +57,17 @@ describe("Mark as unread (UX-22, contract 2.0.0-t)", () => {
     const onItems = vi.fn();
     render(<LibraryV2 onItems={onItems} />);
     await act(flushAsync);
-    expect(dotOf("Bilal Qureshi")).toBeNull();
+    expect(dotOf("Bilal Usmani")).toBeNull();
     expect(dotOf("Usman Chaudhry")).not.toBeNull();
     expect(dotOf("Usman Chaudhry")).toHaveAccessibleName("Not opened yet");
     expect(unreadCount(onItems)).toBe(1);
 
-    fireEvent.contextMenu(row("Bilal Qureshi"), { clientX: 40, clientY: 60 });
+    fireEvent.contextMenu(row("Bilal Usmani"), { clientX: 40, clientY: 60 });
     expect(menuWords()).toContain("Mark as unread");
     // The key it answers is shown, as every key the Library answers.
     expect(screen.getByRole("menuitem", { name: /Mark as unread/ })).toHaveTextContent("Ctrl+Shift+U");
     fireEvent.click(screen.getByRole("menuitem", { name: /Mark as unread/ }));
-    expect(dotOf("Bilal Qureshi")).not.toBeNull();
+    expect(dotOf("Bilal Usmani")).not.toBeNull();
     expect(unreadCount(onItems)).toBe(2);
     await act(flushAsync);
     expect(callsOf("session_unopen")).toEqual([{ id: "bilal" }]);
@@ -91,11 +91,11 @@ describe("Mark as unread (UX-22, contract 2.0.0-t)", () => {
     respond("session_detail", {});
     render(<LibraryV2 />);
     await act(flushAsync);
-    row("Bilal Qureshi").focus();
-    fireEvent.keyDown(row("Bilal Qureshi"), { key: "U", ctrlKey: true, shiftKey: true });
+    row("Bilal Usmani").focus();
+    fireEvent.keyDown(row("Bilal Usmani"), { key: "U", ctrlKey: true, shiftKey: true });
     await act(flushAsync);
     expect(callsOf("session_unopen")).toEqual([{ id: "bilal" }]);
-    expect(dotOf("Bilal Qureshi")).not.toBeNull();
+    expect(dotOf("Bilal Usmani")).not.toBeNull();
 
     // Open Usman's (it reads it), then mark the open one unread.
     fireEvent.click(row("Usman Chaudhry"));
@@ -110,10 +110,10 @@ describe("Mark as unread (UX-22, contract 2.0.0-t)", () => {
     fail("session_unopen", "Mark as unread needs a newer EchoLedger server. Ask the person who runs it to update.");
     render(<LibraryV2 />);
     await act(flushAsync);
-    fireEvent.contextMenu(row("Bilal Qureshi"), { clientX: 40, clientY: 60 });
+    fireEvent.contextMenu(row("Bilal Usmani"), { clientX: 40, clientY: 60 });
     fireEvent.click(screen.getByRole("menuitem", { name: /Mark as unread/ }));
     await act(flushAsync);
-    expect(dotOf("Bilal Qureshi")).toBeNull();
+    expect(dotOf("Bilal Usmani")).toBeNull();
     expect(screen.getByText(/Mark as unread needs a newer EchoLedger server/)).toBeInTheDocument();
   });
 
@@ -122,15 +122,15 @@ describe("Mark as unread (UX-22, contract 2.0.0-t)", () => {
     respondWith("session_unopen", () => new Promise<null>((resolve) => { answer = () => resolve(null); }));
     render(<LibraryV2 />);
     await act(flushAsync);
-    fireEvent.contextMenu(row("Bilal Qureshi"), { clientX: 40, clientY: 60 });
+    fireEvent.contextMenu(row("Bilal Usmani"), { clientX: 40, clientY: 60 });
     fireEvent.click(screen.getByRole("menuitem", { name: /Mark as unread/ }));
-    expect(dotOf("Bilal Qureshi")).not.toBeNull();
+    expect(dotOf("Bilal Usmani")).not.toBeNull();
     // The saved Library read again before the mark is written: Bilal still opened in it.
     await emitEvent("library:updated", 0);
     await act(flushAsync);
-    expect(dotOf("Bilal Qureshi")).toBeNull();
+    expect(dotOf("Bilal Usmani")).toBeNull();
     await act(async () => { answer(); await flushAsync(); });
-    expect(dotOf("Bilal Qureshi")).not.toBeNull();
+    expect(dotOf("Bilal Usmani")).not.toBeNull();
     expect(screen.getByText("Marked 1 recording as unread")).toBeInTheDocument();
   });
 
@@ -140,13 +140,13 @@ describe("Mark as unread (UX-22, contract 2.0.0-t)", () => {
     respondWith("session_unopen", (args) => ((args as { id: string }).id === "usman" ? Promise.reject("The server did not answer.") : Promise.resolve(null)));
     render(<LibraryV2 />);
     await act(flushAsync);
-    fireEvent.click(row("Bilal Qureshi"), { ctrlKey: true });
+    fireEvent.click(row("Bilal Usmani"), { ctrlKey: true });
     fireEvent.click(row("Usman Chaudhry"), { ctrlKey: true });
     fireEvent.contextMenu(row("Usman Chaudhry"), { clientX: 40, clientY: 60 });
     fireEvent.click(screen.getByRole("menuitem", { name: /Mark as unread/ }));
     await act(flushAsync);
     expect(callsOf("session_unopen").map((c) => c.id)).toEqual(["bilal", "usman"]);
-    expect(dotOf("Bilal Qureshi")).not.toBeNull();
+    expect(dotOf("Bilal Usmani")).not.toBeNull();
     expect(dotOf("Usman Chaudhry")).toBeNull();
     expect(screen.getByText(/1 of 2 marked as unread/)).toBeInTheDocument();
   });
@@ -204,7 +204,7 @@ describe("Mark as unread (UX-22, contract 2.0.0-t)", () => {
     const onItems = vi.fn();
     render(<LibraryV2 onItems={onItems} />);
     await act(flushAsync);
-    fireEvent.click(row("Bilal Qureshi"), { ctrlKey: true });
+    fireEvent.click(row("Bilal Usmani"), { ctrlKey: true });
     fireEvent.click(row("Usman Chaudhry"), { ctrlKey: true });
     fireEvent.click(within(bar()).getByRole("button", { name: "More actions" }));
     const synced = callsOf("library_refresh").length;
@@ -214,9 +214,9 @@ describe("Mark as unread (UX-22, contract 2.0.0-t)", () => {
     // The Library is synced again for the one not found.
     expect(callsOf("library_refresh").length).toBeGreaterThan(synced);
     expect(within(bar()).getByRole("heading")).toHaveTextContent("1 selected");
-    expect(row("Bilal Qureshi")).toHaveAttribute("aria-pressed", "true");
+    expect(row("Bilal Usmani")).toHaveAttribute("aria-pressed", "true");
     expect(row("Usman Chaudhry")).toHaveAttribute("aria-pressed", "false");
-    expect(dotOf("Bilal Qureshi")).not.toBeNull();
+    expect(dotOf("Bilal Usmani")).not.toBeNull();
     expect(unreadCount(onItems)).toBe(1);
     // Usman's goes back as it was (read), and no problem is said.
     expect(dotOf("Usman Chaudhry")).toBeNull();
@@ -229,7 +229,7 @@ describe("Mark as unread (UX-22, contract 2.0.0-t)", () => {
     respond("library_refresh", ITEMS.map((i) => ({ ...i, opened: true })));
     render(<LibraryV2 />);
     await act(flushAsync);
-    fireEvent.click(row("Bilal Qureshi"), { ctrlKey: true });
+    fireEvent.click(row("Bilal Usmani"), { ctrlKey: true });
     fireEvent.click(row("Usman Chaudhry"), { ctrlKey: true });
     fireEvent.keyDown(document.body, { key: "U", ctrlKey: true, shiftKey: true });
     await act(flushAsync);
@@ -244,13 +244,13 @@ describe("Mark as unread (UX-22, contract 2.0.0-t)", () => {
     fail("sessions_unopened", "The server is busy. Try again in a minute.");
     render(<LibraryV2 />);
     await act(flushAsync);
-    fireEvent.click(row("Bilal Qureshi"), { ctrlKey: true });
+    fireEvent.click(row("Bilal Usmani"), { ctrlKey: true });
     fireEvent.click(row("Usman Chaudhry"), { ctrlKey: true });
     fireEvent.keyDown(document.body, { key: "U", ctrlKey: true, shiftKey: true });
     await act(flushAsync);
     expect(callsOf("sessions_unopened")).toEqual([{ ids: ["bilal", "usman"] }]);
     expect(callsOf("session_unopen")).toEqual([]);
-    expect(dotOf("Bilal Qureshi")).toBeNull();
+    expect(dotOf("Bilal Usmani")).toBeNull();
     expect(dotOf("Usman Chaudhry")).toBeNull();
     expect(screen.getByText("The server is busy. Try again in a minute.")).toBeInTheDocument();
   });
@@ -347,13 +347,13 @@ describe("Mark as unread (UX-22, contract 2.0.0-t)", () => {
     });
     render(<LibraryV2 />);
     await act(flushAsync);
-    fireEvent.click(row("Bilal Qureshi"), { ctrlKey: true });
+    fireEvent.click(row("Bilal Usmani"), { ctrlKey: true });
     fireEvent.click(row("Usman Chaudhry"), { ctrlKey: true });
     const synced = callsOf("library_refresh").length;
     fireEvent.keyDown(document.body, { key: "U", ctrlKey: true, shiftKey: true });
     await act(flushAsync);
     expect(callsOf("library_refresh").length).toBeGreaterThan(synced);
-    expect(screen.queryByRole("button", { name: "Bilal Qureshi" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Bilal Usmani" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Usman Chaudhry" })).toBeNull();
     expect(screen.queryByRole("toolbar", { name: "Selected recordings" })).toBeNull();
     expect(screen.getByText("2 recordings are no longer in your Library")).toBeInTheDocument();

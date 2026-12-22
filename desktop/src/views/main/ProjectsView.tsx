@@ -329,7 +329,7 @@ export function ProjectsView({ notify, projects, error = null, onReload, onChang
       {error && (
         <div className="notice error sync-error" role="alert">
           <span>Couldn't load the projects. {error}</span>
-          <button type="button" className="btn compact" onClick={() => void onReload()}>Retry</button>
+          <button type="button" className="btn compact" onClick={() => void onReload()}>Try again</button>
         </div>
       )}
       {projects === null && !error && (

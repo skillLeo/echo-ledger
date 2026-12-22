@@ -1,18 +1,19 @@
 // CA-A2: the Call Assistant's card v2 (wireframe 7.3) in its own window (560 x 440): mid-call, with earlier answers
 // folded, and with ⋯ open; English and Urdu (right to left), light and dark, into the folder given (default
-// docs/design/screens/desktop/ca-card-v2/<name>.png). The run fails when the row is not Shorter · More detail · Go deeper
-// · Help me now, a bracket or "…" shows, or a key word is bold.
+// docs/design/screens/desktop/assist/<name>.png: the Call Assistant's card, card v2 with the launch's flags). The run
+// fails when the row is not Shorter · More detail · Go deeper · Help me now, a bracket or "…" shows, or a key word is bold.
 //   node scripts/cardV2.mjs [out-dir]
+// CA_FLAGS_ON=1: with every Call Assistant flag on, into docs/design/screens/desktop/ca-flags-on/card.
 import { createServer } from "vite";
 import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS, caFlags, caFlagsFolder } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
-const out = process.argv[2] ? resolve(process.argv[2]) : join(desktop, "..", "docs", "design", "screens", "desktop", "ca-card-v2");
+const out = process.argv[2] ? resolve(process.argv[2]) : join(desktop, "..", "docs", "design", "screens", "desktop", caFlagsFolder("card") ?? "assist");
 const UR = JSON.parse(readFileSync(join(desktop, "src", "i18n", "ur.json"), "utf8"));
 process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
 
@@ -29,7 +30,7 @@ try {
         const name = `card-${lang}-${theme}-${view}`;
         const page = await browser.newPage({ viewport: { width: 560, height: 440 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
         const urdu = lang === "ur" ? ",v21_urdu&lang=ur&applang=ur" : "";
-        await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-v2&theme=${theme}&uiflags=${FLAGS},ca_card_v2,ca_names${urdu}${view === "older" ? "&older=1" : ""}`);
+        await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-v2&theme=${theme}&uiflags=${FLAGS},${caFlags(LAUNCH_FLAGS)}${urdu}${view === "older" ? "&older=1" : ""}`);
         const card = page.locator("[data-testid=assist-card]").first();
         await card.waitFor({ timeout: 60_000 });
         await page.locator("mark.el-assist__key").first().waitFor({ timeout: 10_000 });

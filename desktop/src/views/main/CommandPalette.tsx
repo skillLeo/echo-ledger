@@ -19,7 +19,7 @@ import { BadgeMark } from "./Upgrade";
 import { LucideSearchIcon, LucideXIcon } from "../../components/Icons";
 import { ACTIONS, actionLabel, available, canRun, runAction, type ActionContext } from "../../v2/actions/registry";
 import { syncLibrary, syncSaid } from "../../v2/library/syncClock";
-import { t, withParts } from "../../i18n";
+import { fieldDir, t, withParts } from "../../i18n";
 
 export interface PaletteCommand {
   id: string;
@@ -453,7 +453,7 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
           <LucideSearchIcon size={16} />
           <input ref={inputRef} className="input palette-input" autoFocus value={query} placeholder={t("Search recordings, settings, pages… or type a command")}
             role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={options[selected] ? `${listId}-${options[selected].id}` : undefined}
-            dir="auto" onChange={(e) => { setQuery(e.target.value); setChosen(null); }} />
+            dir={fieldDir(query, t("Search recordings, settings, pages… or type a command"))} onChange={(e) => { setQuery(e.target.value); setChosen(null); }} />
           {query && <button type="button" className="btn ghost icon-only palette-clear" aria-label={t("Clear")} onMouseDown={(e) => e.preventDefault()} onClick={() => { setQuery(""); setChosen(null); inputRef.current?.focus(); }}><LucideXIcon size={14} /></button>}
         </div>
         <div id={listId} className="palette-list" role="listbox" aria-label={t("Results")}>

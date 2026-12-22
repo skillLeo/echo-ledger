@@ -2,7 +2,7 @@
 // fixture, saved under docs/design/screens/desktop/panel-status/:
 //   ok-<lang>-<theme>.png        "✓ Synced · Auto-record on" under Trash
 //   details-<lang>-<theme>.png   a press opened its details: when it synced, Sync now, Auto-record calls & meetings
-//   failed-<lang>-<theme>.png    "3 recordings didn't upload · Retry"
+//   failed-<lang>-<theme>.png    "3 recordings didn't upload · Try again"
 //   waiting-<lang>-<theme>.png   "Server maintenance: 2 waiting", nothing to press (details-waiting-en-light: why)
 //   update-<lang>-<theme>.png    "1 waiting to upload · Update" (the server wants a newer EchoLedger)
 //   details-failed-ur-light.png  a problem's details start with its words in full (the Urdu line is cut short)
@@ -21,7 +21,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS as V2_FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS as V2_FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.env.PANEL_STATUS_OUT ?? join(desktop, "..", "docs", "design", "screens", "desktop", "panel-status");
@@ -39,7 +39,7 @@ const open = async ({ lang = "en", theme = "light", screen = "library", extra = 
   const page = await browser.newPage({ viewport: { width: 1280, height: 740 }, colorScheme: theme, reducedMotion: "reduce" });
   page.setDefaultTimeout(120_000);
   const urdu = lang === "ur" ? ",v21_urdu&applang=ur&lang=ur" : "";
-  await page.goto(`${base}scripts/screens/index.html?screen=${screen}&theme=${theme}&uiflags=${V2_FLAGS}${urdu}&platform=windows${extra}`);
+  await page.goto(`${base}scripts/screens/index.html?screen=${screen}&theme=${theme}&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}${urdu}&platform=windows${extra}`);
   await page.locator(".el-panel-status").waitFor();
   await page.mouse.move(900, 600);
   await page.evaluate(() => document.fonts.ready);
@@ -94,7 +94,7 @@ for (const [lang, theme] of [["en", "light"], ["en", "dark"], ["ur", "light"]]) 
   await page.close();
 }
 const STATES = [
-  ["failed", "library", "&failed=3", "3 recordings didn't upload · Retry"],
+  ["failed", "library", "&failed=3", "3 recordings didn't upload · Try again"],
   ["waiting", "library-maintenance", "", "Server maintenance: 2 waiting"],
   ["setup", "library", "&older=1", "Calls won't record · Fix"],
   ["viewer", "library-viewer", "&older=1", "Recording is off for viewers"],

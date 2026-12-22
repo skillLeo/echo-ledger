@@ -14,7 +14,7 @@ import { chromium } from "playwright";
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.env.SCR01_OUT ?? join(desktop, "..", "docs", "design", "screens", "desktop", "scr-01");
@@ -34,7 +34,7 @@ const open = async ({ theme, lang, screens, v2 = true }) => {
   // they are in the app.
   const page = await browser.newPage({ viewport: { width: 352, height: 372 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
   if (lang === "ur") await page.addInitScript(() => localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" })));
-  const flags = v2 ? `&uiflags=${FLAGS}` : "";
+  const flags = v2 ? `&uiflags=${FLAGS},${LAUNCH_FLAGS}` : "";
   await page.goto(`${base}scripts/screens/index.html?screen=controls&theme=${theme}&screens=${screens}${lang === "ur" ? "&lang=ur" : ""}${flags}`);
   await page.waitForSelector(v2 ? "[data-testid=recording-pill-v2]" : "[data-testid=recording-pill]", { timeout: 60_000 });
   await page.addStyleTag({ content: ".screens-canvas { padding: 0 !important; place-content: start !important; gap: 0 !important; } .screens-window:not(:first-child) { display: none !important; }" });

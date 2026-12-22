@@ -5,6 +5,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { callsOf, emitEvent, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
+import { keepsFlagsAsSet } from "../../test/caFlags";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import ur from "../../i18n/ur.json";
 import type { AssistMessage } from "./adapter";
@@ -19,7 +20,7 @@ vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).
 
 const catalogue = ur as Record<string, string>;
 const play = (messages: readonly AssistMessage[], from: CardState = EMPTY_CARD) => messages.reduce(cardReducer, from);
-const STARTED = { type: "started", session_id: "as-1", practice: false, mode: "balanced", allowed_modes: ["balanced"], title: "Mehran Foods call",
+const STARTED = { type: "started", session_id: "as-1", practice: false, mode: "balanced", allowed_modes: ["balanced"], title: "Kestrel Foods call",
   started_at: new Date(Date.now() - 65_000).toISOString() } as unknown as AssistMessage;
 const ready = (features: string[] | null, resumed = false) => ({ type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced",
   allowed_modes: ["balanced"], resumed, practice: false, rewrites: ["shorter", "detailed"], features }) as AssistMessage;
@@ -145,6 +146,8 @@ describe("card v2's ⋯ and its line", () => {
 });
 
 describe("the assist window with ca_phone_view", () => {
+  // Its own flag as each test sets it, also in the every-flag-on run (the item without it is one of the tests).
+  keepsFlagsAsSet(["ca_phone_view"]);
   const open = async (flags: Record<string, boolean>, features: string[]) => {
     respond("assist_state", null);
     respond("set_hit_regions", null);

@@ -14,6 +14,7 @@ import type { AssistMessage } from "./adapter";
 import AssistApp from "./AssistApp";
 import { AssistCardV2, answerLines, chipsShown, groupByTurn, keyParts, modelLine, plainAnswer } from "./AssistCardV2";
 import { EMPTY_CARD, cardReducer, type CardState } from "./card";
+import { keepsFlagsAsSet, oldNameNow } from "../../test/caFlags";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -21,7 +22,7 @@ vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).
 const catalogue = ur as Record<string, string>;
 const play = (messages: readonly AssistMessage[], from: CardState = EMPTY_CARD) => messages.reduce(cardReducer, from);
 const STARTED = { type: "started", session_id: "as-1", practice: false, mode: "balanced", allowed_modes: ["balanced", "fast"], meeting_type: "existing_client",
-  title: "Mehran Foods call", source_app: "google_meet", started_at: new Date(Date.now() - 355_000).toISOString() } as unknown as AssistMessage;
+  title: "Kestrel Foods call", source_app: "google_meet", started_at: new Date(Date.now() - 355_000).toISOString() } as unknown as AssistMessage;
 const READY = { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced", "fast"], resumed: false, practice: false,
   meeting_type: "existing_client", thinking: { level: "less", model: "claude-haiku-5-5", first_words_ms: { less: 800, medium: 1500, more: 3000, measured: false } },
   rewrites: ["regenerate", "shorter", "detailed", "deeper", "translate"] } as AssistMessage;
@@ -68,7 +69,7 @@ describe("card v2's row and header", () => {
   it("the header says the session: a live dot, its time and its name; the call's app when it has no name", () => {
     card();
     const session = screen.getByTestId("assist-session");
-    expect(session.textContent).toMatch(/^5:5\d · Mehran Foods call$/);
+    expect(session.textContent).toMatch(/^5:5\d · Kestrel Foods call$/);
     cleanup();
     const unnamed = play([{ ...STARTED, title: null } as unknown as AssistMessage, READY]);
     render(<AssistCardV2 state={unnamed} hint="natural" muted={false} actions={actions()} />);
@@ -306,7 +307,7 @@ describe("card v2 in Urdu", () => {
       fireEvent.click(screen.getByRole("button", { name: catalogue["More"] }));
       for (const item of items()) expect(stripIsolates(item ?? "").replace("›", ""), item).not.toMatch(/[A-Za-z]/);
       expect(stripIsolates(screen.getByTestId("assist-model").textContent ?? "")).toBe("ماڈل: ہلکا");
-      expect(screen.getByTestId("assist-session")).toHaveTextContent("Mehran Foods call");
+      expect(screen.getByTestId("assist-session")).toHaveTextContent("Kestrel Foods call");
       expect([...screen.getByTestId("assist-answer").querySelectorAll("mark")].map((m) => m.textContent)).toEqual(["checkout", "Thursday", "API keys"]);
     } finally {
       resetLanguageForTests();
@@ -315,6 +316,8 @@ describe("card v2 in Urdu", () => {
 });
 
 describe("the assist window with ca_card_v2", () => {
+  // Says the card before v2 (ca_card_v2 off): it stays as set in the flag runs (src/test/caFlags.ts).
+  keepsFlagsAsSet(["ca_card_v2"]);
   it("shows card v2 while the flag is on, and the card before it while off", async () => {
     respond("assist_state", null);
     respond("set_hit_regions", null);
@@ -339,12 +342,12 @@ describe("the assist window with ca_card_v2", () => {
     const unnamed = render(<AssistApp />);
     await act(flushAsync);
     for (const m of SESSION) await act(() => emitEvent("assist:message", m));
-    expect(screen.getByRole("region", { name: "Live Assist" }), "the name is ca_names', not the card's").toBeInTheDocument();
+    expect(screen.getByRole("region", { name: oldNameNow("Live Assist") }), "the name is ca_names', not the card's").toBeInTheDocument();
     unnamed.unmount();
     respond("ui_flags", { ui_flags: { live_assist: true } });
     render(<AssistApp />);
     await act(flushAsync);
     for (const m of SESSION) await act(() => emitEvent("assist:message", m));
-    expect(screen.getByRole("region", { name: "Live Assist" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: oldNameNow("Live Assist") })).toBeInTheDocument();
   });
 });
