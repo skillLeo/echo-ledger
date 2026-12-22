@@ -261,7 +261,6 @@ pub fn practice_message(kind: &str, question_id: Option<String>) -> Option<Clien
     })
 }
 
-/// A practice of chosen questions has asked them all (pure): its next question is its end, said here.
 /// A question that counts toward a practice of chosen questions (pure): a prepared one asked the first time; never a
 /// follow-up, a question the relay wrote, or a Try again.
 pub fn counts_as_chosen(question: &super::protocol::PracticeQuestion) -> bool {
@@ -277,6 +276,7 @@ pub fn practice_numbers(limit: Option<u32>, count: u32, relay: (u32, u32)) -> (u
     }
 }
 
+/// A practice of chosen questions has asked them all (pure): its next question is its end, said here.
 pub fn practice_finished_here(limit: Option<u32>, count: u32) -> bool {
     limit.is_some_and(|limit| count >= limit)
 }
@@ -1619,6 +1619,21 @@ pub fn at_end(started: Option<&str>, running: Option<&str>, captions_were_on: bo
     AtEnd { stop_recording: false, captions_off: !captions_were_on }
 }
 
+/// A chip's screen answer (or its next sentence) for the card (pure): its number, and the answer it takes the place of.
+pub fn mark_rewrite(value: &mut serde_json::Value, n: Option<u64>, of: &str, again: &str) {
+    if let Some(n) = n {
+        value["n"] = n.into();
+    }
+    value["rewrite_of"] = of.into();
+    value["rewrite"] = again.into();
+}
+
+/// Whether the card hides when the person ends the session (pure): not while it lists this call's screen answers, which
+/// it keeps in its own memory until the person closes it.
+pub fn hides_at_end(screen_answers: bool) -> bool {
+    !screen_answers
+}
+
 /// [`at_end`] for a session taken out (pure): a practice started nothing, so a recording running now (one whose start
 /// ended it) is the person's, its captions too.
 pub fn at_end_of(taken: &super::Taken, running: Option<&str>) -> AtEnd {
@@ -1651,9 +1666,29 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
                     return;
                 }
                 super::screen_help::Route::Swallow => return,
+                // A chip's answer about the last look: shown in place of the answer it rewrites.
+                super::screen_help::Route::Rewrite { n, of, again } => {
+                    if let Some(mut value) = card::relay_message(&message, meeting_type) {
+                        mark_rewrite(&mut value, n, &of, again);
+                        if state.assist.with(id, |r| r.card.record(&value)).is_some() {
+                            emit(app, &value);
+                        }
+                    }
+                    return;
+                }
                 super::screen_help::Route::Screen(value) => {
                     if state.assist.with(id, |r| r.card.record(&value)).is_some() {
                         emit(app, &value);
+                    }
+                    return;
+                }
+                // A screen answer, with the window its own request looked at (the list after the call says it).
+                super::screen_help::Route::Answer { looked_at } => {
+                    if let Some(mut value) = card::relay_message(&message, meeting_type) {
+                        value["looked_at"] = serde_json::to_value(looked_at).unwrap_or_default();
+                        if state.assist.with(id, |r| r.card.record(&value)).is_some() {
+                            emit(app, &value);
+                        }
                     }
                     return;
                 }
@@ -1769,6 +1804,7 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
         AssistEvent::Ended(reason) => {
             // Only this session's end: checked and taken under one lock.
             let Some(taken) = state.assist.take_session(id) else { return };
+            // The card stays (it says how the session ended), with this call's screen answers if any.
             super::screen_help::session_ended(app, &taken.id);
             release_stream(app);
             emit(app, &card::ended_message(session::end_word(&reason), session::end_sentence(&reason).as_deref()));
@@ -1823,7 +1859,7 @@ pub async fn end(app: &AppHandle) -> AppResult<()> {
 /// [`end`] for a session already taken (so it ends once, whoever asks).
 async fn finish_end(app: &AppHandle, taken: super::Taken) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
-    super::screen_help::session_ended(app, &taken.id);
+    let screen_answers = super::screen_help::session_ended(app, &taken.id);
     release_stream(app);
     send_last_turns(app, &taken).await;
     let ended = match state.api()?.assist_end(&taken.id).await {
@@ -1832,7 +1868,9 @@ async fn finish_end(app: &AppHandle, taken: super::Taken) -> AppResult<()> {
         other => other,
     };
     emit(app, &card::ended_message("closed", None));
-    crate::lifecycle::hide(app, WINDOW, "assist");
+    if hides_at_end(screen_answers) {
+        crate::lifecycle::hide(app, WINDOW, "assist");
+    }
     let running = state.capture.info().map(|i| i.client_ref);
     let plan = at_end_of(&taken, running.as_deref());
     if plan.stop_recording {
@@ -1890,6 +1928,7 @@ pub fn end_without_last_turns(app: &AppHandle) {
 
 /// [`end_without_last_turns`] for a session already taken.
 fn end_taken_without_last_turns(app: &AppHandle, taken: super::Taken) {
+    // Nothing of this call stays on the card, screen answers included.
     super::screen_help::session_ended(app, &taken.id);
     release_stream(app);
     emit(app, &card::ended_message("closed", None));
@@ -2431,6 +2470,25 @@ pub const VISIBILITY: &str = "assist:visibility";
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn screen_help_s_chip_answers_name_the_answer_they_replace_and_the_card_stays_for_its_list() {
+        let mut value = serde_json::json!({"type": "say_delta", "suggestion_id": "s-2", "text": "Short."});
+        mark_rewrite(&mut value, Some(7), "s-1", "shorter");
+        assert_eq!(value, serde_json::json!({"type": "say_delta", "suggestion_id": "s-2", "text": "Short.", "n": 7, "rewrite_of": "s-1", "rewrite": "shorter"}));
+        let mut answer = serde_json::json!({"type": "screen_answer", "suggestion_id": "s-2"});
+        mark_rewrite(&mut answer, None, "s-1", "urdu");
+        assert!(answer.get("n").is_none());
+        assert_eq!((answer["rewrite_of"].as_str(), answer["rewrite"].as_str()), (Some("s-1"), Some("urdu")));
+        // Ended by the person: the card hides, unless it lists this call's screen answers; a call stopped by Don't record
+        // or deleted always closes it.
+        assert!(hides_at_end(false));
+        assert!(!hides_at_end(true));
+        let live = include_str!("live.rs");
+        let gone = &live[live.find("fn end_taken_without_last_turns(").unwrap()..];
+        let gone = &gone[..gone.find("\n}\n").unwrap()];
+        assert!(gone.contains("crate::lifecycle::hide(app, WINDOW, \"assist\")") && !gone.contains("hides_at_end"));
+    }
 
     #[test]
     fn one_start_at_a_time_and_the_hold_goes_however_the_start_ends() {

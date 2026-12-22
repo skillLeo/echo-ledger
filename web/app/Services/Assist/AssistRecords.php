@@ -30,6 +30,8 @@ final class AssistRecords
     /** Deletes [$prep]: its texts and documents now; the soft-deleted row keeps only what a session started from it points at. */
     public static function erasePrep(AssistPrep $prep): void
     {
+        // Since V23-32: the names and terms kept from it, while its key (its fields and items) still stands.
+        PrepKeyTerms::forget($prep);
         // Since 1.9.0-t (Get ready): its bubbles and their originals, the preparation and the pack too.
         app(AssistPrepWork::class)->eraseItems($prep);
         $prep->forceFill([...array_fill_keys(AssistPrep::TEXT_FIELDS, null), 'my_name' => null, 'prep_result' => null, 'prep_pack' => null,

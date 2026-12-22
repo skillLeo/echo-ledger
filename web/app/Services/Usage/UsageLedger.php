@@ -7,10 +7,12 @@ namespace App\Services\Usage;
 use App\Enums\RecordingRole;
 use App\Enums\SttProviderKey;
 use App\Enums\SttUseCase;
+use App\Models\AssistSession;
 use App\Models\CaptureSession;
 use App\Models\Device;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
+use App\Services\Assist\PracticeSpeech;
 use App\Services\FinalTranscriptCoordinator;
 use App\Services\SettingsRepository;
 use App\Stt\Data\NormalizedTranscript;
@@ -60,30 +62,41 @@ final class UsageLedger
      * Stores one streaming report, idempotent on (owner, report_id): a repeat returns the stored row unchanged. Since v1.5
      * it counts only for streaming the device was granted (StreamingGrants): past that, with what was left, down to 0.
      *
+     * A [$practice]'s speech (PracticeSpeech::report, since 2.0.0-aw) is priced as dictation on one channel and kept as
+     * use case `practice` in the practice's workspace, with its time but no billed minutes: its cost comes off the
+     * Practice budget (and counts in the server's monthly spend), never the person's transcription minutes.
+     *
      * @param  array{report_id: string, use_case: string, provider: string, session_id?: string|null, streamed_ms: int|string, channels: int|string, ended_at?: string|null}  $data  validated body
      * @return array{entry: UsageLedgerEntry, duplicate: bool}
      */
-    public function recordStreaming(Device $device, array $data): array
+    public function recordStreaming(Device $device, array $data, ?AssistSession $practice = null): array
     {
         $provider = SttProviderKey::from($data['provider']);
-        $useCase = SttUseCase::from($data['use_case']);
+        $useCase = $practice !== null || $data['use_case'] === PracticeSpeech::USE_CASE ? SttUseCase::Dictation : SttUseCase::from($data['use_case']);
         $streamed = (int) $data['streamed_ms'];
-        $channels = (int) $data['channels'];
-        $sessionId = empty($data['session_id']) ? null
+        $channels = $practice !== null ? 1 : (int) $data['channels'];
+        $sessionId = empty($data['session_id']) || $practice !== null ? null
             : CaptureSession::withTrashed()->where('workspace_id', $device->workspace_id)->where('user_id', $device->user_id)->find($data['session_id'])?->id;
 
         $entry = UsageLedgerEntry::query()->firstOrCreate(
             ['user_id' => $device->user_id, 'report_id' => $data['report_id']],
             // A function: a repeat of a report is stored already and takes nothing from what the device has left.
-            fn (): array => [
-                'workspace_id' => $device->workspace_id,
-                'device_id' => $device->id,
-                'capture_session_id' => $sessionId,
-                'source' => UsageLedgerEntry::SOURCE_DEVICE,
-                ...$this->pricing($provider, $useCase, $this->grants->take($device, $streamed), $channels),
-                'model' => self::grantedStreamingModel($provider, $sessionId) ?? $this->streamingModel($provider),
-                'occurred_at' => $this->clampedEnd($data['ended_at'] ?? null),
-            ],
+            function () use ($device, $practice, $sessionId, $provider, $useCase, $streamed, $channels, $data): array {
+                $priced = $this->pricing($provider, $useCase, $this->grants->take($device, $streamed), $channels);
+                if ($practice !== null) {
+                    $priced = [...$priced, 'use_case' => PracticeSpeech::USE_CASE, 'billed_ms' => 0];
+                }
+
+                return [
+                    'workspace_id' => $practice !== null ? $practice->workspace_id : $device->workspace_id,
+                    'device_id' => $device->id,
+                    'capture_session_id' => $sessionId,
+                    'source' => UsageLedgerEntry::SOURCE_DEVICE,
+                    ...$priced,
+                    'model' => self::grantedStreamingModel($provider, $sessionId) ?? $this->streamingModel($provider),
+                    'occurred_at' => $this->clampedEnd($data['ended_at'] ?? null),
+                ];
+            },
         );
 
         return ['entry' => $entry, 'duplicate' => ! $entry->wasRecentlyCreated];

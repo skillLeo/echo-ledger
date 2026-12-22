@@ -244,6 +244,18 @@ export const SETTINGS: readonly SettingEntry[] = [
 
   // ---- App ----------------------------------------------------------------------------------------------------------
   // Screen-share privacy (since v1.8.1; it replaces Captions › "Show during screen share").
+  // V23-18: the Call Assistant's screen help, with ca_screen_help. The switch and Looks at stay on this computer
+  // (call_prefs::DEVICE_ONLY); Apps never captured is screen moments' own list.
+  { id: "assistant", title: "Call Assistant", page: null, root: "App", kind: "page", requires: { screenHelp: true },
+    keywords: ["live assist", "assistant", "screen help", "look at screen"], ru: ["assistant", "screen help"], ur: ["اسسٹنٹ", "اسکرین مدد"] },
+  { id: "assistant.screen_help", title: "Screen help", page: "assistant", kind: "switch", requires: { screenHelp: true },
+    description: "Call Assistant looks at a screen only when you press Look at screen. Nothing is kept.",
+    keywords: ["look at screen", "explain code", "screen help"], ru: ["screen dekho"], ur: ["اسکرین دیکھیں"] },
+  { id: "assistant.screen_target", title: "Looks at", page: "assistant", kind: "choice", requires: { screenHelp: true },
+    options: opts(["auto", "Automatic", true], ["meeting", "The meeting window"], ["mine", "My screen"], ["ask", "Ask me each call"]),
+    keywords: ["meeting window", "my screen", "which window"] },
+  { id: "assistant.excluded", title: "Apps never captured", page: "assistant", kind: "link", requires: { screenHelp: true },
+    keywords: ["excluded apps", "password managers", "private apps"] },
   { id: "share_privacy", title: "Screen-share privacy", page: null, root: "App", kind: "page",
     keywords: ["privacy", "screen sharing", "screen share", "hide from screen sharing", "presentation", "private notes", "zoom", "teams", "meet"], ru: ["screen share", "chupao"], ur: ["اسکرین شیئر"] },
   // V23-11 (ca_privacy_v2): the account's switch, which decides the four windows' default during calls only (a call keeps

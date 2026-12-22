@@ -1671,7 +1671,7 @@ pub async fn run(
                     Ok(Some(Ok(StreamEvent::Usage(counts)))) => usage = Some(counts),
                     Ok(Some(Ok(StreamEvent::Thinking))) => wait = timeout,
                     // Screen help never asks for the server-side fallback: one model per attempt, priced as such.
-                    Ok(Some(Ok(StreamEvent::Attempts(_) | StreamEvent::Refusal(_)))) => {}
+                    Ok(Some(Ok(StreamEvent::Attempts(_) | StreamEvent::Refusal(_) | StreamEvent::Handoff(_)))) => {}
                 }
             }
         })

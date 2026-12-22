@@ -5,6 +5,7 @@ import com.echoledger.mobile.ui.v2.assist.EndStatus
 import com.echoledger.mobile.ui.v2.assist.FirstWords
 import com.echoledger.mobile.ui.v2.assist.HintLevel
 import com.echoledger.mobile.ui.v2.assist.LiveMode
+import com.echoledger.mobile.ui.v2.assist.MeetingType
 import com.echoledger.mobile.ui.v2.assist.SendKind
 import com.echoledger.mobile.ui.v2.assist.SuggestionKind
 import com.echoledger.mobile.ui.v2.assist.ThinkingInfo
@@ -251,6 +252,39 @@ class AssistProtocolTest {
         assertEquals("arabic", SendKind.TranslateArabic.language)
         assertEquals("urdu", SendKind.Translate.language)
         listOf(SendKind.Translate, SendKind.TranslateRomanUrdu, SendKind.TranslateArabic).forEach { assertEquals("translate", it.wire) }
+    }
+
+    @Test
+    fun `the plan's hints, the better answer and a new question are read as the relay sends them`() {
+        fun card(text: String) = (RelayDecoder.decode(text, 0, null) as RelayEvent.Card).message
+        assertEquals(
+            AssistMessage.UpgradeHint("tier_locked", "standard", null),
+            card("""{"type":"upgrade_hint","seq":33,"code":"tier_locked","tier":"standard"}""")
+        )
+        assertEquals(
+            AssistMessage.UpgradeHint("tier_locked", "standard", "screen_help"),
+            card("""{"type":"upgrade_hint","seq":34,"code":"tier_locked","tier":"standard","feature":"screen_help"}""")
+        )
+        assertEquals(AssistMessage.Notice("budget_light"), card("""{"type":"notice","seq":36,"code":"budget_light"}"""))
+        assertEquals(
+            AssistMessage.BetterReady("s-2", "s-1", "About forty shops, every week."),
+            card("""{"type":"better_ready","seq":5,"suggestion_id":"s-2","for_suggestion":"s-1","text":"About forty shops, every week."}""")
+        )
+        assertEquals(
+            AssistMessage.NewQuestion("1f3a-8", "o-13"),
+            card("""{"type":"new_question","seq":35,"suggestion_id":"1f3a-8","turn_id":"o-13"}""")
+        )
+        // Without its code there is nothing to say.
+        assertNull(RelayDecoder.decode("""{"type":"notice","seq":37}""", 0, null))
+        assertNull(RelayDecoder.decode("""{"type":"upgrade_hint","seq":38}""", 0, null))
+    }
+
+    @Test
+    fun `a one-click start's meeting type goes as the brief's meeting type`() {
+        val update = json(ClientMessage.ContextUpdate(meetingTypeUpdate(MeetingType.ExistingClient)).frame(4))
+        assertEquals("context_update", update.s("type"))
+        assertEquals("existing_client", update["brief"]!!.jsonObject.s("meeting_type"))
+        assertEquals("interview", meetingTypeUpdate(MeetingType.Interview)["brief"]!!.jsonObject.s("meeting_type"))
     }
 
     @Test

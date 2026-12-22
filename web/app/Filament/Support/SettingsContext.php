@@ -97,6 +97,8 @@ final class SettingsContext
             'ca_screen_help' => $workspace > 0 && app(InterfaceFlags::class)->active(InterfaceFlags::CA_SCREEN_HELP, $user, $workspace),
             'v2' => ConsoleV2::any(),
             'v2_shell' => ConsoleV2::shell(),
+            // Since V23-15: Settings › Plan › View as, the super admin's way to try Call Assistant as a plan.
+            'super_admin' => (bool) $user->is_super_admin,
         ];
     }
 

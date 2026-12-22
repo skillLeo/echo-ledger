@@ -203,6 +203,8 @@ final class AssistPrepWork
     public function prepare(AssistPrep $prep, ?string $tier): void
     {
         $tier = $this->limits->tierFor($prep->workspace_id, $prep->user_id, $tier);
+        // Since V23-15: within the month's Get ready builds (a Best one counts 2.5; Standard when only that fits).
+        $tier = $this->limits->tierWithinBuilds($prep->workspace_id, $prep->user_id, $tier);
         $this->limits->assertBudget($prep->workspace_id, $prep->user_id);
         $notice = null;
         if ($tier !== 'light' && $this->limits->saving($prep->workspace_id, $prep->user_id)) {

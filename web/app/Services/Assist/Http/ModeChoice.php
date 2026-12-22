@@ -6,6 +6,7 @@ namespace App\Services\Assist\Http;
 
 use App\Models\AssistSession;
 use App\Services\Assist\AssistPlans;
+use App\Services\Assist\AssistRoutes;
 
 /**
  * The mode a session in HTTP mode runs now, as the relay chooses it (services/assist-relay/src/budget.rs choose_mode):
@@ -13,6 +14,10 @@ use App\Services\Assist\AssistPlans;
  * its usual reserve of suggestions (one in Fast) and for one suggestion at its worst case; `captions_only` when none
  * does (captions never stop). It follows what is spent, not what calls in flight have reserved, so the mode never moves
  * for a call in flight. `evaluate()` tells the app when it changes, as the relay's `mode_changed`.
+ *
+ * Past the month's Light line (CA-A10, AssistPlans::lightAtCents: 90% of the live budget spent) the deep jobs run on
+ * Light: the mode asked for steps down to Fast for the budget, and Go deeper runs on Light (SuggestionEngine). The app
+ * hears `notice` `budget_light` once while the deep jobs run on Light, whatever stepped them down, as from the relay.
  */
 class ModeChoice
 {
@@ -57,7 +62,7 @@ class ModeChoice
             return ['mode' => 'captions_only', 'cause' => self::CAUSE_TIME];
         }
         $order = array_values((array) config('assist.modes_order', ['max', 'deep', 'balanced', 'fast']));
-        $allowed = array_values(array_filter($order, fn (string $m): bool => in_array($m, $this->plans->modes($session->workspace_id, $session->practice), true)));
+        $allowed = array_values(array_filter($order, fn (string $m): bool => in_array($m, $this->plans->modes($session->workspace_id, $session->practice, $session->user_id), true)));
         $rank = fn (string $mode): int => (int) array_search($mode, $order, true);
         // Capped by the request; when the plan allows only modes above it, the cheapest of those.
         $candidates = array_values(array_filter($allowed, fn (string $m): bool => $rank($m) >= $rank($requested)));
@@ -68,11 +73,16 @@ class ModeChoice
             return ['mode' => 'captions_only', 'cause' => self::CAUSE_PLAN];
         }
         $capped = $candidates[0];
+        // Past the month's Light line: Fast, for the budget, when the plan gave more.
+        if (in_array('fast', $candidates, true) && $candidates !== ['fast'] && $this->pastLine($session, $left['cents_left'])) {
+            $candidates = ['fast'];
+        }
         $micros = $left['cents_left'] * 10_000;
         $reserve = (int) config('assist.http.reserve_suggestions', 3);
+        $settings = (array) ($this->context->get($session)['settings'] ?? []);
         foreach ($candidates as $mode) {
             // A mode needs room for its usual reserve of suggestions (one in Fast) and for one at its worst case.
-            $need = max($this->pricing->modeEstimate($mode, $contextTokens) * ($mode === 'fast' ? 1 : $reserve), $this->pricing->modeWorst($mode, $contextTokens));
+            $need = max($this->pricing->modeEstimate($mode, $contextTokens) * ($mode === 'fast' ? 1 : $reserve), $this->pricing->modeWorst($mode, $contextTokens, $settings));
             if ($need <= $micros) {
                 return ['mode' => $mode, 'cause' => match (true) {
                     $mode !== $capped => self::CAUSE_BUDGET,
@@ -83,6 +93,22 @@ class ModeChoice
         }
 
         return ['mode' => 'captions_only', 'cause' => self::CAUSE_BUDGET];
+    }
+
+    /**
+     * Whether [$session]'s month is past its Light line: what is left of the live budget (spent only) is at or below
+     * AssistPlans::lightAtCents. Never in Practice, on a plan with nothing above Light (Free), or for the super admin.
+     */
+    public function lightZone(AssistSession $session): bool
+    {
+        return $this->pastLine($session, $this->plans->left($session->workspace_id, $session->user_id, $session->practice, withPending: false)['cents_left']);
+    }
+
+    private function pastLine(AssistSession $session, int $centsLeft): bool
+    {
+        $line = $this->plans->lightAtCents($session->workspace_id, $session->user_id, $session->practice);
+
+        return $line !== null && $centsLeft <= $line;
     }
 
     /** Remembers [$mode] as the one the app was last told (the start and refresh answers carry it in `ready`). */
@@ -105,10 +131,13 @@ class ModeChoice
         if ($previous === null) {
             // Nothing announced yet (a session from before the first `ready` was kept): this is the starting point.
             $this->state->setMode($session, $next['mode']);
+            $this->noticeLight($session, $stream, $next['mode'], false);
 
             return $next['mode'];
         }
         if ($previous === $next['mode']) {
+            $this->noticeLight($session, $stream, $next['mode'], $known['limited']);
+
             return $next['mode'];
         }
         $rising = self::RANK[$next['mode']] > self::RANK[$previous];
@@ -122,7 +151,38 @@ class ModeChoice
         };
         $this->state->setMode($session, $next['mode'], $reason === 'budget');
         $stream->send('mode_changed', ['from' => $previous, 'to' => $next['mode'], 'reason' => $reason]);
+        // The budget stepped the deep jobs down (Best, then Standard, then Light): one line on the card; the step to
+        // Light says it once.
+        $tier = fn (string $mode): int => $mode === 'captions_only' ? 0 : (int) array_search(AssistRoutes::modeTier($mode), AssistRoutes::TIERS, true);
+        if ($reason === 'budget' && $next['mode'] !== 'captions_only' && $tier($next['mode']) < $tier($previous)) {
+            if ($tier($next['mode']) === 0) {
+                $this->state->setLightNoticed($session, false);
+                $this->noticeLight($session, $stream, $next['mode'], true);
+            } else {
+                $stream->send('notice', ['code' => 'budget_light']);
+            }
+        } else {
+            $this->noticeLight($session, $stream, $next['mode'], $reason === 'budget');
+        }
 
         return $next['mode'];
+    }
+
+    /**
+     * `notice` `budget_light` once while the deep jobs run on Light (the relay's notice_light): past the month's Light
+     * line on a plan with Go deeper in a live session, or the budget stepped the mode down to Fast. It may come again
+     * once the money is back.
+     */
+    private function noticeLight(AssistSession $session, EventStream $stream, string $mode, bool $limited): void
+    {
+        $tiers = $this->plans->tiers($session->workspace_id, $session->user_id);
+        $pastLine = ! $session->practice && (in_array('standard', $tiers, true) || in_array('best', $tiers, true)) && $this->lightZone($session);
+        $light = $pastLine || ($limited && $mode === 'fast');
+        if (! $light) {
+            $this->state->setLightNoticed($session, false);
+        } elseif ($mode !== 'captions_only' && ! $this->state->lightNoticed($session)) {
+            $this->state->setLightNoticed($session, true);
+            $stream->send('notice', ['code' => 'budget_light']);
+        }
     }
 }

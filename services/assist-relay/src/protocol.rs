@@ -420,6 +420,28 @@ pub struct SettingsUpdate {
     /// The app's language (`en` | `ur`), for practice feedback's own words (since 1.9.0-t; English when never sent).
     #[serde(default, deserialize_with = "lenient")]
     pub ui_language: Option<UiLanguage>,
+    /// What the app can show itself (since 1.10.1), e.g. `upgrade_hint`: replaces what was declared before; names
+    /// this relay doesn't know are ignored.
+    #[serde(default, deserialize_with = "lenient")]
+    pub app_features: Option<AppFeatures>,
+}
+
+/// What the app can show itself, from `settings.app_features`: a list of names, those this relay doesn't know ignored.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AppFeatures {
+    /// `upgrade_hint`: the app shows the upgrade line itself, so a Go deeper the plan doesn't give can start nothing.
+    pub upgrade_hint: bool,
+}
+
+impl AppFeatures {
+    pub const UPGRADE_HINT: &'static str = "upgrade_hint";
+}
+
+impl<'de> Deserialize<'de> for AppFeatures {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let names = Vec::<String>::deserialize(deserializer)?;
+        Ok(Self { upgrade_hint: names.iter().any(|name| name == Self::UPGRADE_HINT) })
+    }
 }
 
 /// A setting's value, or none when it is missing, null or one this relay does not know.

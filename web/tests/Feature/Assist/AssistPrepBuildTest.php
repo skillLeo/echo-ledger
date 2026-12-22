@@ -113,7 +113,8 @@ it('runs Light to save the month\'s prep budget at 90 percent, and refuses past 
     $spend = fn (float $usd) => AssistUsage::query()->create(['assist_session_id' => null, 'assist_prep_id' => null, 'workspace_id' => $device->workspace_id,
         'user_id' => $device->user_id, 'suggestion_id' => 'spent-'.uniqid(), 'provider' => 'anthropic', 'model' => 'claude-haiku-5-5', 'mode' => 'light',
         'kind' => 'prep_read', 'cost_usd' => $usd, 'occurred_at' => now()]);
-    $spend(1.85);
+    // Pro's 1.50 a month: 1.40 is past 90 percent.
+    $spend(1.40);
 
     $api->postJson("/api/assist/preps/{$id}/prepare", ['tier' => 'standard'])->assertStatus(202);
     $prep = $api->getJson("/api/assist/preps/{$id}")->json('prep');

@@ -21,6 +21,7 @@ use App\Services\Storage\StorageMeter;
 use App\Services\Workspaces\WorkspaceEraser;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Tests\Feature\Security\Support\ApiClient;
@@ -271,8 +272,8 @@ it('checks the budget for each part\'s own pages before reading it, and keeps th
     config(['assist_prep.pdf_part_pages' => 10]);
     [$api, $id, $device] = safePrep($this, 'free');
     $item = $api->post("/api/assist/preps/{$id}/items/file", ['section' => 'cv', 'file' => prepPdf(10)], ['Accept' => 'application/json'])->json('id');
-    // Free's 10 cents less 9: one 10-page read (under 1 cent at most) fits.
-    spendPrep($device, 0.09);
+    // Free's 15 cents less 14: one 10-page read (under 1 cent at most) fits.
+    spendPrep($device, 0.14);
     drainJobs(ReadAssistPrepItemJob::class);
     expect(AssistPrepItem::query()->withoutGlobalScopes()->findOrFail($item)->status)->toBe('ready');
 
@@ -281,7 +282,7 @@ it('checks the budget for each part\'s own pages before reading it, and keeps th
     $item = $api->post("/api/assist/preps/{$id}/items/file", ['section' => 'cv', 'file' => prepPdf(20)], ['Accept' => 'application/json'])->json('id');
     $first = array_values(Queue::pushed(ReadAssistPrepItemJob::class)->filter(fn ($job) => $job->id === $item)->all())[0];
     $first->handle(app(AssistPrepWork::class));
-    spendPrep($device, 1.995);
+    spendPrep($device, 1.495);
     $calls = count($ai->calls);
     (new ReadAssistPrepItemJob($item, part: 1))->handle(app(AssistPrepWork::class));
     $row = AssistPrepItem::query()->withoutGlobalScopes()->findOrFail($item);
@@ -297,8 +298,8 @@ it('refuses PDFs with a code when the server has no qpdf, and says so in the hea
 
     $api->post("/api/assist/preps/{$id}/items/file", ['section' => 'cv', 'file' => UploadedFile::fake()->createWithContent('cv.pdf', pdfFixture(2))], ['Accept' => 'application/json'])
         ->assertStatus(503)->assertJsonPath('code', 'pdf_not_set_up');
-    Illuminate\Support\Facades\Artisan::call('echoledger:health');
-    expect(Illuminate\Support\Facades\Artisan::output())->toContain('PDF reader (qpdf): not found');
+    Artisan::call('echoledger:health');
+    expect(Artisan::output())->toContain('PDF reader (qpdf): not found');
 });
 
 it('refuses a photo over 24 MP from its header', function () {
