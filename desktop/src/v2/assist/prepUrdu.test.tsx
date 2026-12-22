@@ -374,10 +374,10 @@ describe("the Live Assist card in Urdu", () => {
     const view = render(<AssistCard state={state} hint="outline" muted={false} actions={actions()} />);
     const said = () => [view.container.querySelector(".el-assist__mode")?.textContent, screen.getByRole("alert").textContent,
       screen.getByRole("progressbar").getAttribute("aria-valuetext")].map((w) => stripIsolates(w ?? ""));
-    expect(said()).toEqual(["Switched to Fast to stay within your assist hours.", "Too many requests at once. Try again in a moment.", "1 minute of assist left this month"]);
+    expect(said()).toEqual([oldNameNow("Switched to Fast to stay within your assist hours."), "Too many requests at once. Try again in a moment.", "1 minute of assist left this month"]);
     await urdu();
     view.rerender(<AssistCard state={state} hint="outline" muted={false} actions={actions()} />);
-    expect(said()).toEqual(["اسسٹ کے گھنٹوں میں رہنے کے لیے تیز پر منتقل کر دیا۔", "ایک ساتھ بہت زیادہ درخواستیں۔ ذرا دیر بعد دوبارہ کوشش کریں۔", "اس مہینے اسسٹ کا 1 منٹ باقی ہے"]);
+    expect(said()).toEqual([oldNameNow("اسسٹ کے گھنٹوں میں رہنے کے لیے تیز پر منتقل کر دیا۔"), "ایک ساتھ بہت زیادہ درخواستیں۔ ذرا دیر بعد دوبارہ کوشش کریں۔", "اس مہینے اسسٹ کا 1 منٹ باقی ہے"]);
   });
 
   it("a client meeting's consent line stays English with Copy; muted, writing, no reply and the wait in Urdu; why the mode changed", async () => {
@@ -441,7 +441,7 @@ describe("the Live Assist card in Urdu", () => {
     expect(offerQuestion({ title: " ", caller: null })).toBe("اس کال کے لیے لائیو اسسٹ شروع کریں؟");
     expect(stripIsolates(offerQuestion({ title: "", caller: "Bilal Usmani" }))).toBe("اس کال کے لیے Bilal Usmani کے ساتھ لائیو اسسٹ شروع کریں؟");
     expect(errorWords("documents_too_large", false, "", "en")).toBe("The documents are too large for this session. The earlier ones are still used.");
-    expect(modeNote("fast", "budget", "en")).toBe("Switched to Fast to stay within your assist hours.");
+    expect(modeNote("fast", "budget", "en")).toBe(oldNameNow("Switched to Fast to stay within your assist hours."));
     expect(offerQuestion({ title: "March order", caller: null }, "en")).toBe("Start Live Assist for March order?");
   });
 });

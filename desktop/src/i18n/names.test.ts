@@ -14,6 +14,7 @@ import { keyedPlaces, placeKey, placeName, placeSpokenName, railPlaces } from ".
 import { renameNoticeShows } from "../v2/live/CoachV2";
 import { setting, titleOf } from "../lib/settingsRegistry";
 import { GOAL_GROUPS } from "../v2/settings/groups";
+import { modeNote } from "../v2/assist/card";
 
 const src = join(dirname(fileURLToPath(import.meta.url)), "..");
 const catalogue = ur as Record<string, string>;
@@ -111,6 +112,25 @@ describe("the Call Assistant's names (ca_names)", () => {
     expect(stripIsolates(t(group)).startsWith(stripIsolates(placeName("live")))).toBe(true);
     setNewNames(false);
     expect(stripIsolates(t(group))).toBe("لائیو اور اوورلے");
+  });
+
+  it("the card's notes on its time say Call Assistant, never assist hours or Assist is paused, in English and Urdu", async () => {
+    const used = "This month's assist hours are used. Assist is paused; captions go on.";
+    const within = "Switched to :mode to stay within your assist hours.";
+    expect(modeNote("captions_only", "budget")).toBe(used);
+    expect(modeNote("fast", "budget")).toBe("Switched to Fast to stay within your assist hours.");
+    setNewNames(true);
+    expect(modeNote("captions_only", "budget")).toBe("This month's Call Assistant time is used up. Captions go on.");
+    expect(modeNote("fast", "budget")).toBe("Switched to Fast to stay within your Call Assistant time.");
+    for (const line of [modeNote("captions_only", "budget"), modeNote("fast", "budget")]) expect(line).not.toMatch(/assist hours|Assist is/);
+    resetLanguageForTests(catalogue);
+    await act(() => setLanguage("ur", { root: false }));
+    setNewNames(true);
+    expect(stripIsolates(modeNote("captions_only", "budget")!)).toBe("اس مہینے کا کال اسسٹنٹ کا وقت ختم ہو گیا ہے۔ کیپشنز چلتے رہیں گے۔");
+    expect(stripIsolates(modeNote("fast", "budget")!)).toBe("اپنے کال اسسٹنٹ کے وقت میں رہنے کے لیے تیز پر منتقل کر دیا۔");
+    setNewNames(false);
+    expect(stripIsolates(modeNote("captions_only", "budget")!)).toBe(stripIsolates(catalogue[used]));
+    expect(catalogue[within]).toBeDefined();
   });
 
   it("Tools is Live Translate, Dictation and Captions: the assistant's card is in its own place", () => {

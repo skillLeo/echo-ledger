@@ -67,9 +67,9 @@ describe("the card's rules (1.9.0-f)", () => {
   });
 
   it("mode_changed says why, in words; requested says nothing; captions only says captions go on", () => {
-    expect(modeNote("fast", "budget")).toBe("Switched to Fast to stay within your assist hours.");
+    expect(modeNote("fast", "budget")).toBe(oldNameNow("Switched to Fast to stay within your assist hours."));
     expect(modeNote("balanced", "requested")).toBeNull();
-    expect(modeNote("captions_only", "budget")).toBe("This month's assist hours are used. Assist is paused; captions go on.");
+    expect(modeNote("captions_only", "budget")).toBe(oldNameNow("This month's assist hours are used. Assist is paused; captions go on."));
     const s = play([READY, { type: "mode_changed", from: "balanced", to: "fast", reason: "budget", requested: "balanced" }]);
     expect(s.mode).toBe("fast");
     expect(s.requestedMode).toBe("balanced");
@@ -270,7 +270,7 @@ describe("the card", () => {
     const s = play([READY, { type: "mode_changed", from: "fast", to: "captions_only", reason: "budget" }, { type: "turn", turn_id: "t1", channel: "other", text: "Hello?", final: true }]);
     render(<AssistCard state={s} hint="full" muted={false} actions={actions()} />);
     expect(screen.queryByRole("button", { name: "Help me now" })).toBeNull();
-    expect(screen.getByText("This month's assist hours are used. Assist is paused; captions go on.")).toBeInTheDocument();
+    expect(screen.getByText(oldNameNow("This month's assist hours are used. Assist is paused; captions go on."))).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Captions" })).toHaveTextContent("Hello?");
   });
 });
@@ -512,7 +512,7 @@ describe("contract 1.9.0-n on the card", () => {
     const s = play([READY, { type: "mode_changed", from: "balanced", to: "fast", reason: "budget" }]);
     expect(s.mode).toBe("fast");
     expect(s.modeChange).toEqual({ mode: "fast", reason: "budget" });
-    expect(modeNote(s.modeChange!.mode, s.modeChange!.reason)).toBe("Switched to Fast to stay within your assist hours.");
+    expect(modeNote(s.modeChange!.mode, s.modeChange!.reason)).toBe(oldNameNow("Switched to Fast to stay within your assist hours."));
   });
 
   it("a skip naming a suggestion ends it, without words", () => {

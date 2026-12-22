@@ -28,6 +28,8 @@ const OLD_IN_LINE: readonly (readonly [string, string])[] = [
   ["لائیو اسسٹ", "کال اسسٹنٹ"],
   ["of assist left this month", "of Call Assistant left this month"],
   ["اس مہینے اسسٹ ک", "اس مہینے کال اسسٹنٹ ک"],
+  ["to stay within your assist hours.", "to stay within your Call Assistant time."],
+  ["اسسٹ کے گھنٹوں میں رہنے", "اپنے کال اسسٹنٹ کے وقت میں رہنے"],
 ];
 
 /**
