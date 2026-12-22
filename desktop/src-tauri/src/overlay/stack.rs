@@ -1,8 +1,8 @@
 //! The floating windows stay in order (PILL-06): the recording pill is the hub. While it is on the screen, the dictation
 //! box, the captions and the Live Assist card attach to it in one stack, in that order (the one open the shortest time
 //! nearest), towards the middle of the display, the way the pill opens: under it when it is high, over it when it is low.
-//! None ever covers the pill, another one of them, or the after-call card (placed beside the pill by its own rule,
-//! `after_call_card::card_spot`). A window the person dragged keeps its place relative to the pill (`offset`) as long
+//! None ever covers the pill, another one of them, the after-call card (placed beside the pill by its own rule,
+//! `after_call_card::card_spot`) or the Record? prompt (at the top right of the main display, `overlay::prompt_spot`). A window the person dragged keeps its place relative to the pill (`offset`) as long
 //! as that place is free; otherwise it goes where the stack has room. With no room under or over the pill (a small
 //! display, a tall window), a window goes beside the pill: on the side reading ends first (right, or left in a
 //! right-to-left language), then the other. Pure and tested here; overlay/mod.rs (`restack`) reads the windows and puts
@@ -447,6 +447,53 @@ mod tests {
         assert!(!placed[0].free);
         let at = Frame::new(placed[0].at, ASSIST);
         assert!(at.x >= 0 && at.y >= 0, "still on the display where it can be: {at:?}");
+    }
+
+    #[test]
+    fn the_card_keeps_clear_of_the_record_prompt_on_a_1920_by_1080_and_a_1440_by_900_display() {
+        // The Record? prompt's window where its own rule puts it (top right, overlay::prompt_spot), and the dictation
+        // capsule, the captions (three lines) and the card as overlay/mod.rs builds them at 100 %.
+        let size = |s: (f64, f64)| (s.0 as u32, s.1 as u32);
+        let (prompt_size, card) = (size(super::super::MIC_PROMPT_SIZE), size(super::super::ASSIST_SIZE));
+        let items = [item(DICTATION), item(size(super::super::geometry::caption_overlay_size(3))), item(card)];
+        let prompt = |area: WorkArea| Frame::new(super::super::prompt_spot(area, prompt_size, 1.0), prompt_size);
+
+        // 1920×1080 less a 31 pt menu bar (smoke run 50908488755, macOS 26 Intel): the pill top-centre and the after-call
+        // window at its tallest under it, so the card has no room under or over the pill and goes beside it, on the
+        // right, where the prompt is.
+        let wide = WorkArea { x: 0, y: 31, w: 1920, h: 1049 };
+        let top = hub(((1920 - 352) / 2, 43), PillSide::Centre, false);
+        let after = Frame::new((top.pill.x - 4, top.pill.bottom() + GAP), (360, super::super::REVIEW_MAX_HEIGHT as u32));
+        // Not counted, the prompt was covered: the smoke run's very frames.
+        let blind = stack(wide, top, &[after], &items, GAP, false);
+        assert_eq!(frames(&blind, &items)[2], Frame::new((1198, 43), card));
+        assert_eq!(prompt(wide), Frame::new((1554, 37), prompt_size));
+        assert!(frames(&blind, &items)[2].overlaps(&prompt(wide)));
+        // Counted, the card stays beside the pill, under the prompt, and nothing covers anything.
+        let placed = stack(wide, top, &[after, prompt(wide)], &items, GAP, false);
+        assert_eq!(placed[2].at, (1198, 37 + 320 + GAP), "{placed:?}");
+        in_order(wide, top, &[after, prompt(wide)], &placed, &items);
+        // With the after-call window small, everything goes under the pill, as before, and the prompt isn't in the way.
+        let small = Frame::new((top.pill.x - 4, top.pill.bottom() + GAP), CARD);
+        let placed = stack(wide, top, &[small, prompt(wide)], &items, GAP, false);
+        assert!(placed.iter().all(|p| p.at.1 > top.pill.y), "{placed:?}");
+        in_order(wide, top, &[small, prompt(wide)], &placed, &items);
+
+        // 1440×900 less a 25 pt menu bar: the person moved the pill to the right edge, below the prompt. The card has no
+        // room under it (the dictation capsule and the captions are there) and went over it, into the prompt; now it
+        // goes beside the stack, on the left.
+        let right = hub((1440 - 352 - 12, 400), PillSide::Right, false);
+        assert!(!right.pill.overlaps(&prompt(AREA)), "the pill is clear of the prompt");
+        let blind = stack(AREA, right, &[], &items, GAP, false);
+        assert!(frames(&blind, &items)[2].overlaps(&prompt(AREA)), "{blind:?}");
+        let placed = stack(AREA, right, &[prompt(AREA)], &items, GAP, false);
+        assert_eq!(placed[2].at, (400, 400), "{placed:?}");
+        in_order(AREA, right, &[prompt(AREA)], &placed, &items);
+        // The pill top-centre on the same display: the whole stack under it, clear of the prompt.
+        let top = hub(((1440 - 352) / 2, 37), PillSide::Centre, false);
+        let placed = stack(AREA, top, &[prompt(AREA)], &items, GAP, false);
+        assert!(placed.iter().all(|p| p.at.1 > top.pill.y), "{placed:?}");
+        in_order(AREA, top, &[prompt(AREA)], &placed, &items);
     }
 
     #[test]
