@@ -420,7 +420,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
   // comes; the answer and the chips stay as they were.
   const planWords = state.planLine ? planLineWords(state.planLine, tierPlans) : null;
   const planLine = planWords && (
-    <p className="el-assist__plan el-caption" role="status" data-testid="assist-plan-line">
+    <p className="el-assist__plan el-caption" role="status" data-testid="assist-plan-line" data-passing>
       <span dir={lineDir(planWords.text)}>{planWords.text}</span>
       <span className="el-assist__plan-actions">
         {actions.onPlans && <Button size="sm" variant="quiet" onClick={actions.onPlans}>{t("See plans")}</Button>}

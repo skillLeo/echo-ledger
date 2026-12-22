@@ -9,6 +9,10 @@ import { assist } from "./adapter";
 /** The boxes whose height the window gives: they stretch with it or scroll what it can't show. */
 const GIVES = ".el-assist__scroll, .el-assist__body, .el-assist > .el-sh";
 
+/** A line of its moment by the chips (the plan's line, V23-21): it takes the room of the boxes that give (they scroll
+ * meanwhile), and the window grows for it only as far as they can't give it, so the chips never move as it comes. */
+const PASSING = ":scope > [data-passing]";
+
 const px = (value: string) => Number.parseFloat(value) || 0;
 
 function inFlow(el: Element): el is HTMLElement {
@@ -43,7 +47,11 @@ export function neededHeight(root: HTMLElement): number | null {
   const top = root.getBoundingClientRect().top;
   const below = px(getComputedStyle(root).paddingBottom);
   let natural = card.offsetHeight + over(card);
-  for (const box of Array.from(card.querySelectorAll<HTMLElement>(GIVES))) natural += over(box);
+  let hidden = 0;
+  for (const box of Array.from(card.querySelectorAll<HTMLElement>(GIVES))) hidden += over(box);
+  const passing = card.querySelector<HTMLElement>(PASSING);
+  const room = passing && inFlow(passing) ? passing.offsetHeight + px(getComputedStyle(card).rowGap) : 0;
+  natural += hidden - Math.min(room, Math.max(0, hidden));
   return Math.ceil(card.getBoundingClientRect().top - top + natural + below);
 }
 
