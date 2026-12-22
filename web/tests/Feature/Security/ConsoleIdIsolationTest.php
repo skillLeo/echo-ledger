@@ -13,6 +13,8 @@ use App\Filament\Pages\WorkspaceSettings;
 use App\Filament\Resources\CaptureSessions\Pages\ListCaptureSessions;
 use App\Filament\Resources\CaptureSessions\Pages\ViewCaptureSession;
 use App\Filament\Resources\Clients\Pages\ViewClient;
+use App\Filament\Resources\Devices\Pages\ListDevices;
+use App\Livewire\ActivityBell;
 use App\Livewire\Shell\Sidebar;
 use App\Models\AssistPrep;
 use App\Models\AssistPrepItem;
@@ -21,6 +23,7 @@ use App\Models\Client;
 use App\Models\ClientFile;
 use App\Models\ClientMemoryItem;
 use App\Models\Device;
+use App\Models\DevicePairingCode;
 use App\Models\FilingRule;
 use App\Models\Passkey;
 use App\Models\SentItem;
@@ -32,6 +35,10 @@ use App\Services\ActivityFeed;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Services\Library\SavedViews;
 use Filament\Facades\Filament;
+use Illuminate\Contracts\Routing\UrlRoutable;
+use Illuminate\Contracts\Support\Arrayable;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Livewire\Component;
@@ -92,14 +99,33 @@ const SEC_CONSOLE_ID_METHODS = [
     Sidebar::class.'::moveView' => 'sidebar',
     Sidebar::class.'::orderViews' => 'sidebar',
     Sidebar::class.'::objectAction' => 'sidebar',
+    ActivityBell::class.'::getNotification' => 'bell',
+    ListDevices::class.'::signInAgainForm' => 'devices',
 ];
 
 /** A parameter named like one of these takes a record's id (or a list of them). */
-const SEC_ID_PARAMETER = '/^(id|ids|[a-z]+Id|token)$/';
+const SEC_ID_PARAMETER = '/^(id|ids|[a-z]+Ids?|token)$/';
+
+/** A parameter takes a record when it is named like an id, or typed as a model Livewire looks up from the browser's value. */
+function secTakesRecord(ReflectionParameter $parameter): bool
+{
+    if (preg_match(SEC_ID_PARAMETER, $parameter->getName()) === 1) {
+        return true;
+    }
+    $type = $parameter->getType();
+    $types = $type instanceof ReflectionUnionType || $type instanceof ReflectionIntersectionType ? $type->getTypes() : [$type];
+    foreach ($types as $one) {
+        if ($one instanceof ReflectionNamedType && ! $one->isBuiltin() && (is_a($one->getName(), Model::class, true) || is_a($one->getName(), UrlRoutable::class, true))) {
+            return true;
+        }
+    }
+
+    return false;
+}
 
 /**
  * isoWorld() and what the console pages need on top: A's own project, prep and upgrade request to open the pages on,
- * and B's project memory, filing rule, file, notice, browser session and a sent item of B's.
+ * and B's project memory, filing rule, file, notice, browser session, signed-out device and a sent item of B's.
  *
  * @return array<string, mixed>
  */
@@ -125,6 +151,7 @@ function secConsoleWorld(bool $sameWorkspace): array
     $b['bobSent'] = unscoped(fn () => SentItem::query()->create(['workspace_id' => $bobWs, 'from_user_id' => $b['bob']->id, 'to_user_id' => $alice->id, 'kind' => 'session',
         'capture_session_id' => $b['session']->id, 'title' => 'BOB-SECRET-TITLE sent to A', 'sent_at' => now()]));
     $b['bobViewId'] = (string) $b['bobView']['id'];
+    $b['bobOldDevice'] = Fx::device($b['bob'], ['name' => 'BOB-SECRET-DEVICE old', 'signed_out_at' => now()->subDay(), 'signed_out_by' => 'self']);
 
     app(ActivityFeed::class)->post($b['bob'], 'transcript_ready', 'BOB-SECRET-TITLE is ready', 'BOBSECRETNOTE', $b['session'], 'heroicon-o-check-circle');
     $b['bobNotice'] = (string) $b['bob']->notifications()->latest()->value('id');
@@ -155,14 +182,17 @@ function secConsoleWorld(bool $sameWorkspace): array
  *
  * @param  array<string, mixed>  $params
  * @param  list<mixed>  $arguments
- * @return string the page's HTML after the call ('' when it refused)
+ * @return string the page's HTML after the call and what the method returned to the browser ('' when it refused)
  */
 function secCall(string $component, array $params, string $method, array $arguments): string
 {
     try {
         // After a refusal the page keeps its last render (A's own); its HTML is checked for B's words all the same.
-        return (string) Livewire::test($component, $params)->call($method, ...$arguments)->html();
-    } catch (HttpException|Illuminate\Database\Eloquent\ModelNotFoundException) {
+        $page = Livewire::test($component, $params)->call($method, ...$arguments);
+        $returns = array_map(fn (mixed $r): mixed => $r instanceof Arrayable ? $r->toArray() : $r, $page->effects['returns'] ?? []);
+
+        return $page->html().json_encode($returns, JSON_PARTIAL_OUTPUT_ON_ERROR);
+    } catch (HttpException|ModelNotFoundException) {
         return '';
     }
 }
@@ -183,7 +213,7 @@ function secRunAction(string $component, array $params, string $action, array $a
         }
 
         return (string) $page->callMountedAction()->html();
-    } catch (HttpException|Illuminate\Database\Eloquent\ModelNotFoundException) {
+    } catch (HttpException|ModelNotFoundException) {
         return '';
     }
 }
@@ -194,6 +224,7 @@ function secBobUntouched(array $b): array
     return unscoped(function () use ($b): array {
         $checks = [
             'device signed out' => Device::query()->find($b['device']->id)?->signed_out_at === null,
+            'pairing code for a device' => DevicePairingCode::query()->whereIn('bound_device_id', [$b['device']->id, $b['bobOldDevice']->id])->doesntExist(),
             'passkey' => Passkey::query()->find($b['bobPasskey']->id) !== null,
             'browser session' => DB::table('sessions')->where('id', $b['bobBrowser'])->exists(),
             'notice read' => $b['bob']->notifications()->whereKey($b['bobNotice'])->value('read_at') === null,
@@ -235,7 +266,7 @@ it('has a case for every public console method that takes an id', function () {
                 continue; // Filament's and Livewire's own methods resolve records through the page's scoped query
             }
             foreach ($method->getParameters() as $parameter) {
-                if (preg_match(SEC_ID_PARAMETER, $parameter->getName()) === 1) {
+                if (secTakesRecord($parameter)) {
                     $found[] = $class.'::'.$method->getName();
 
                     break;
@@ -262,7 +293,13 @@ it('never lets a person change or see another person\'s items through a console 
     $html['account removePasskey action'] = secRunAction(EditProfile::class, ['subpage' => 'security'], 'removePasskey', ['passkey' => $b['bobPasskey']->id]);
     $html['account signOutBrowser action'] = secRunAction(EditProfile::class, ['subpage' => 'security'], 'signOutBrowser', ['browser' => $b['bobBrowser']]);
 
-    // Activity: B's notice.
+    // Devices: a sign-in code for B's signed-out device (and B's signed-in one).
+    foreach ([$b['bobOldDevice']->id, $b['device']->id] as $id) {
+        $html["devices signInAgainForm {$id}"] = secCall(ListDevices::class, [], 'signInAgainForm', [$id]);
+    }
+
+    // The bell and Activity: B's notice.
+    $html['bell getNotification'] = secCall(ActivityBell::class, [], 'getNotification', [$b['bobNotice']]);
     $html['activity markRead'] = secCall(Activity::class, [], 'markRead', [$b['bobNotice']]);
     $html['activity open'] = secCall(Activity::class, [], 'open', [$b['bobNotice']]);
     $html['activity objectAction'] = secCall(Activity::class, [], 'objectAction', ['activity', 'activity.markRead', $b['bobNotice'], null]);
