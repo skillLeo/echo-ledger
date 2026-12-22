@@ -7,6 +7,7 @@ namespace App\Services\Assist\Http;
 use App\Jobs\MakeAssistReportJob;
 use App\Models\AssistSession;
 use App\Models\AssistSuggestion;
+use App\Models\AssistUsage;
 use App\Services\Assist\AssistBudget;
 use App\Services\Assist\AssistPlans;
 use App\Services\Assist\AssistRoutes;
@@ -59,10 +60,14 @@ class SuggestionEngine
     private const NO_TOKENS = ['input' => 0, 'cached' => 0, 'written' => 0, 'output' => 0];
 
     /**
-     * Go deeper's one-at-a-time lock lasts this long, and is renewed every DEEPER_RENEW_SECONDS while its answer streams
-     * (or its model thinks): a request that dies lets the next Go deeper in soon.
+     * Go deeper's one-at-a-time lock lasts at least this long, and longer than its model may stay silent
+     * (deeperLockSeconds()); it is renewed every DEEPER_RENEW_SECONDS while its answer streams (or its model thinks),
+     * so a request that dies lets the next Go deeper in soon.
      */
     private const DEEPER_LOCK_SECONDS = 15;
+
+    /** What the lock keeps beyond the longest silence: the renewal's own step, and the work around the model call. */
+    private const DEEPER_LOCK_MARGIN_SECONDS = 5;
 
     private const DEEPER_RENEW_SECONDS = 3;
 
@@ -236,7 +241,7 @@ class SuggestionEngine
     public function goDeeper(AssistSession $session, ?string $turnId, ?string $suggestionId, EventStream $stream): void
     {
         $key = 'assist:deeper:'.$session->id;
-        $writing = Cache::lock($key.':writing', self::DEEPER_LOCK_SECONDS);
+        $writing = Cache::lock($key.':writing', $this->deeperLockSeconds());
         if (! $writing->get()) {
             $stream->error('rate_limited', 'One Go deeper at a time: try again in a moment.', retry: true);
 
@@ -291,6 +296,26 @@ class SuggestionEngine
             || ($this->card->busy($session) && ($this->card->current($session)['kind'] ?? null) === Origin::DEEPER);
     }
 
+    /**
+     * How long Go deeper's lock lasts between renewals: longer than any silence of its model, which renews it with each
+     * event. Until the first word that is a tier's first-token timeout (the route's, else the model's; Light's answer
+     * fallback's too), after it the stall timeout; never below DEEPER_LOCK_SECONDS.
+     */
+    private function deeperLockSeconds(): int
+    {
+        $silence = (int) config('assist.http.stall_timeout_ms', 10000);
+        $models = array_map(fn (string $tier): string => AssistRoutes::model('deeper', $tier), AssistRoutes::TIERS);
+        foreach ($models as $model) {
+            $silence = max($silence, AssistRoutes::lane('deeper', $model)['first_token_ms'] ?? ModelRequest::firstTokenMs($model));
+        }
+        $fallback = AssistRoutes::fallback('answer');
+        if ($fallback !== null) {
+            $silence = max($silence, ModelRequest::firstTokenMs($fallback));
+        }
+
+        return max(self::DEEPER_LOCK_SECONDS, (int) ceil($silence / 1000) + self::DEEPER_LOCK_MARGIN_SECONDS);
+    }
+
     /** Keeps this request's Go deeper lock while its answer streams (a store that can't renew keeps it to its end). */
     private function renewDeeper(): void
     {
@@ -302,19 +327,18 @@ class SuggestionEngine
         try {
             $this->deeperLock->refresh();
         } catch (\RuntimeException) {
-            // Not renewable on this store: it lasts DEEPER_LOCK_SECONDS from its start.
+            // Not renewable on this store: it lasts deeperLockSeconds() from its start.
         }
     }
 
     /**
      * The tier the next Go deeper runs on, as the relay's on_go_deeper chooses it, telling the app when it is lighter
      * than asked (`upgrade_hint` `tier_locked`); null when nothing starts: a plan with no Go deeper (Free: `tier_locked`
-     * Standard), or the month's units or the session's heavier Go deepers used up (`deeper_used_up`).
+     * Standard), or the session's heavier Go deepers used up (`deeper_used_up`).
      *
      * Me's choice within the plan's tiers and the models the session's modes allow; a mode the budget stepped down
      * lowers it quietly, and past the month's Light line (CA-A10, ModeChoice::lightZone) it is Light, quietly, and
-     * counts nothing. The month's units (AssistPlans::deeperLeft: Standard 1, Best 2.5): Best steps to Standard when
-     * only Standard's are left; fewer than the tier's, refused. The super admin counts nothing.
+     * counts nothing. The month's units are taken with the reservation (reserve(), under the person's lock).
      */
     private function deeperTier(AssistSession $session, EventStream $stream): ?string
     {
@@ -324,6 +348,13 @@ class SuggestionEngine
             $stream->send('upgrade_hint', ['code' => 'tier_locked', 'tier' => 'standard']);
 
             return null;
+        }
+        // The mode as the budget leaves it, and the cents left it was chosen from (read once).
+        $mode = $this->modes->choose($session, $this->modes->requested($session));
+        if ($this->modes->lightZone($session, $mode['cents_left'])) {
+            // Past the month's Light line Go deeper runs on Light, quietly, before anything else: no upgrade line about
+            // the tier asked for, no unit.
+            return 'light';
         }
         $asked = $this->context->get($session)['settings']['deeper'] ?? null;
         $choice = in_array($asked, AssistRoutes::TIERS, true) ? $asked : 'standard';
@@ -344,25 +375,9 @@ class SuggestionEngine
             $tier = 'light';
         }
         // A mode the budget stepped down lowers the tier quietly (deep and max Best, balanced Standard, fast Light).
-        $mode = $this->modes->choose($session, $this->modes->requested($session));
         if ($mode['cause'] === ModeChoice::CAUSE_BUDGET && $mode['mode'] !== 'captions_only') {
             $cap = (int) array_search(AssistRoutes::modeTier($mode['mode']), AssistRoutes::TIERS, true);
             $tier = AssistRoutes::TIERS[min($cap, (int) array_search($tier, AssistRoutes::TIERS, true))];
-        }
-        if ($this->modes->lightZone($session)) {
-            // Past the month's Light line Go deeper runs on Light, quietly: no upgrade line, no unit.
-            $tier = 'light';
-        }
-        $left = $this->plans->deeperLeft($session->workspace_id, $session->user_id);
-        if ($left !== null) {
-            if ($tier === 'best' && $left < self::deeperUnits('best') && $has('standard')) {
-                $tier = 'standard';
-            }
-            if ($left < self::deeperUnits($tier)) {
-                $stream->send('upgrade_hint', ['code' => 'deeper_used_up', 'tier' => $tier]);
-
-                return null;
-            }
         }
         if ($tier !== 'light' && ! $this->plans->hasNoLimit($session->user_id)) {
             $claim = AssistPlans::config((string) ($session->plan ?? $this->plans->for($session->workspace_id)['key']))['claim'];
@@ -470,6 +485,12 @@ class SuggestionEngine
         $thinking = $this->level($session);
         $plans = $this->candidates($session, $origin, $this->context->get($session), $this->transcripts->of($session), $mode, $thinking, $tier);
         $run = $this->reserve($session, $origin, $plans, $t0, $replaces);
+        if (is_string($run)) {
+            // The month's Go deeper units are gone (another session of the person may just have taken the last ones).
+            $stream->send('upgrade_hint', ['code' => 'deeper_used_up', 'tier' => $run]);
+
+            return;
+        }
         if ($run !== null && $tailor !== null) {
             // Written unseen beside the prepared answer: no upgrade, and the card stays the prepared one's for now.
             $this->releaseUpgrade($run);
@@ -586,15 +607,30 @@ class SuggestionEngine
 
     /**
      * Reserves the first candidate that fits what is free (AssistBudget), with its upgrade when that fits beside it.
+     * A Go deeper on Standard or Best takes its units of the person's month with it, in the same lock: Best steps to
+     * Standard when fewer than its units are left, and with fewer than Standard's nothing starts (never Light instead).
+     * Null when nothing fits; the tier, when Go deeper's units ran out.
      *
      * @param  list<array{mode: string, primary: string, fallback: string|null, upgrade: string|null, max: int, thinking: string, prompt: Prompt, cents: int, upgrade_cents: int, lane: array<string, mixed>, tier: string|null}>  $candidates
      */
-    private function reserve(AssistSession $session, Origin $origin, array $candidates, float $t0, ?string $replaces): ?Run
+    private function reserve(AssistSession $session, Origin $origin, array $candidates, float $t0, ?string $replaces): Run|string|null
     {
+        $usedUp = null;
         foreach ($candidates as $plan) {
             $id = self::id();
-            $reservation = $this->budget->reserve($session, $origin->kind, $plan['primary'], $plan['cents'], $id, $plan['mode']);
-            if ($reservation === null) {
+            $units = $origin->isDeeper() ? self::deeperUnits((string) ($plan['tier'] ?? 'light')) : 0.0;
+            if ($usedUp !== null && $units <= 0) {
+                break;
+            }
+            $reservation = $units > 0
+                ? $this->budget->reserveDeeper($session, $origin->kind, $plan['primary'], $plan['cents'], $id, $plan['mode'], $units)
+                : $this->budget->reserve($session, $origin->kind, $plan['primary'], $plan['cents'], $id, $plan['mode']);
+            if ($reservation === AssistBudget::UNITS_USED_UP) {
+                $usedUp = (string) $plan['tier'];
+
+                continue;
+            }
+            if (! $reservation instanceof AssistUsage) {
                 continue;
             }
             $upgrade = null;
@@ -614,7 +650,7 @@ class SuggestionEngine
             return $run;
         }
 
-        return null;
+        return $usedUp;
     }
 
     /**
@@ -641,7 +677,7 @@ class SuggestionEngine
                 $lastKeepAlive = $now;
             }
             $run = $this->reserve($session, $origin, $candidates, $t0, $replaces);
-            if ($run !== null) {
+            if ($run instanceof Run) {
                 return $run;
             }
         }
@@ -1286,8 +1322,8 @@ class SuggestionEngine
 
     /**
      * What a usage record says beside its counts (docs/v2 "Speed and cost per route"): Go deeper's route and units (a
-     * Standard answer 1, a Best one 2.5, one on the fast model none, once its first words reached the card), a refusal on
-     * the way, and the error code the app got.
+     * Standard answer 1, a Best one 2.5, one on the fast model 0, once its first words reached the card; 0 otherwise,
+     * which gives back the units its reservation held), a refusal on the way, and the error code the app got.
      *
      * @return array{route?: string, deeper_units?: float, refusal?: string, error?: string}
      */
@@ -1296,9 +1332,7 @@ class SuggestionEngine
         $marks = [];
         if ($run->origin->isDeeper()) {
             $marks['route'] = 'go_deeper';
-            if ($run->firstSentAt !== null && ! $run->better) {
-                $marks['deeper_units'] = self::deeperUnits((string) ($run->tier ?? 'light'));
-            }
+            $marks['deeper_units'] = $run->firstSentAt !== null && ! $run->better ? self::deeperUnits((string) ($run->tier ?? 'light')) : 0.0;
         }
         if ($run->refusal !== null) {
             $marks['refusal'] = $run->refusal;
