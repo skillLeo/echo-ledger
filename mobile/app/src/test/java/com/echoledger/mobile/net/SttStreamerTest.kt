@@ -445,7 +445,9 @@ class SttStreamerTest {
         reporting {
             upgrade("""{"type":"Error","error_code":1008,"error":"Unauthorized Connection: Too many concurrent sessions"}""")
             streamer(grant()).start()
-            awaitEvent { it is SttEvent.Error }
+            // Busy is no error for the stream's users (CA-A9): only the report says it.
+            val deadline = System.nanoTime() + 5_000_000_000L
+            while (kinds.isEmpty() && System.nanoTime() < deadline) Thread.sleep(10)
             assertEquals(listOf("too_many"), kinds)
         }
         events.clear()
@@ -503,5 +505,126 @@ class SttStreamerTest {
         while (events.count { it is SttEvent.Error } < 2 && System.nanoTime() < deadline) Thread.sleep(10)
         assertEquals(2, events.count { it is SttEvent.Error })
         assertEquals(listOf(SttRefusals.BAD_KEY), kinds)
+    }
+
+    // ---- CA-A9: Soniox's real-time stream, and a busy provider -----------------------------------------------------
+
+    private val ends = CopyOnWriteArrayList<SttCapacity.End>()
+
+    private fun ending(grant: Grant, terms: AssistTerms.Listener? = null) =
+        SttStreamer(grant, { events += it }, terms = terms, onEnd = { ends += it })
+
+    private val sonioxConfig =
+        """{"api_key":"temp:""" + "k".repeat(12) + """","model":"stt-rt-v5","audio_format":"pcm_s16le","sample_rate":16000,""" +
+            """"num_channels":1,"enable_endpoint_detection":true,"language_hints":["ur","en"],"context":{"terms":["Acme Holdings"]}}"""
+
+    private fun soniox() = grant(protocol = SttCapacity.SONIOX, initMessages = listOf(sonioxConfig))
+
+    private fun awaitEnd(): SttCapacity.End {
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (ends.isEmpty() && System.nanoTime() < deadline) Thread.sleep(10)
+        assertTrue("the stream never ended", ends.isNotEmpty())
+        return ends.first()
+    }
+
+    @Test
+    fun `a Soniox stream sends its configuration first, then the audio as binary frames, never the session's names`() {
+        upgrade(null)
+        val terms = AssistTerms()
+        terms.sessionStarted("as-1", captions("Mehran Foods"))
+        val sut = ending(soniox(), terms.listen().forSocket())
+        sut.sendPcm(ByteArray(1_600) { 1 })
+        sut.start()
+        awaitFrames(2)
+        sut.sendPcm(ByteArray(1_600) { 2 })
+        awaitFrames(3)
+        assertEquals(Json.parseToJsonElement(sonioxConfig), Json.parseToJsonElement(received[0] as String))
+        assertTrue(received.drop(1).all { it is ByteArray && it.size == 1_600 })
+        assertEquals("no names to Soniox", 1, texts().size)
+        sut.stop()
+    }
+
+    @Test
+    fun `Soniox's replies become caption lines, and its last reply ends the stream`() {
+        upgrade(null)
+        val sut = ending(soniox())
+        sut.start()
+        awaitFrames(1)
+        serverSocket!!.send(
+            """{"tokens":[{"text":"Hello","is_final":true,"start_ms":100,"end_ms":400},{"text":" the","is_final":false}]}"""
+        )
+        awaitEvent { it == SttEvent.Partial("Hello the") }
+        assertEquals("its first reply: the stream has started", SttEvent.Started, events.first())
+        serverSocket!!.send(
+            """{"tokens":[{"text":" there.","is_final":true,"start_ms":420,"end_ms":900},{"text":"<end>","is_final":true}]}"""
+        )
+        awaitEvent { it is SttEvent.Final }
+        assertEquals(SttEvent.Final("Hello there.", 100, 900), events.filterIsInstance<SttEvent.Final>().single())
+        sut.stop()
+        awaitFrames(2)
+        assertEquals("stopping sends Soniox's empty end-of-audio frame", "", texts().last())
+        serverSocket!!.send("""{"tokens":[],"finished":true}""")
+        awaitEvent { it == SttEvent.Terminated }
+        assertTrue(ends.isEmpty())
+    }
+
+    @Test
+    fun `a Soniox stream that hears nothing back has started after a moment`() {
+        upgrade(null)
+        val sut = ending(soniox())
+        sut.start()
+        awaitEvent { it == SttEvent.Started }
+        sut.stop()
+    }
+
+    @Test
+    fun `a busy Soniox ends the stream as busy and never as an error, a refused key as refused`() {
+        upgrade(null)
+        ending(soniox()).start()
+        awaitFrames(1)
+        serverSocket!!.send("""{"error_code":503,"error_message":"Service unavailable."}""")
+        assertEquals(SttCapacity.End.Busy, awaitEnd())
+        Thread.sleep(200)
+        assertTrue("$events", events.none { it is SttEvent.Error })
+
+        ends.clear()
+        received.clear()
+        upgrade(null)
+        ending(soniox()).start()
+        awaitFrames(1)
+        serverSocket!!.send("""{"error_code":401,"error_message":"Invalid API key."}""")
+        assertEquals(SttCapacity.End.Refused, awaitEnd())
+        awaitEvent { it is SttEvent.Error }
+    }
+
+    @Test
+    fun `AssemblyAI's too many sessions ends the stream as busy, never as an error`() {
+        upgrade(
+            """{"type":"Error","error_code":1008,"error":"Unauthorized Connection: Too many concurrent sessions"}""",
+            thenClose = 1008 to "Unauthorized Connection: Too many concurrent sessions"
+        )
+        ending(grant()).start()
+        assertEquals(SttCapacity.End.Busy, awaitEnd())
+        Thread.sleep(200)
+        assertTrue("$events", events.none { it is SttEvent.Error })
+        assertEquals("ended once", 1, ends.size)
+    }
+
+    @Test
+    fun `a refused stream's waiting audio goes to the next one, before its own and in order`() {
+        upgrade(begin)
+        val refused = ending(grant())
+        refused.sendPcm(ByteArray(1_600) { 1 })
+        val next = ending(grant())
+        next.sendPcm(ByteArray(1_600) { 2 })
+        next.carry(refused.handOver())
+        refused.sendPcm(ByteArray(1_600) { 9 })
+        next.start()
+        awaitFrames(2)
+        Thread.sleep(200)
+        val audio = received.filterIsInstance<ByteArray>()
+        assertEquals(listOf<Byte>(1, 2), audio.map { it.first() })
+        assertTrue("handed over: it takes no more", refused.handOver().isEmpty())
+        next.stop()
     }
 }
