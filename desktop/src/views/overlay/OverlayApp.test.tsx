@@ -205,6 +205,30 @@ describe("caption overlay", () => {
     }
   });
 
+  it("says who speaks in the main window's language (Urdu: میں, کلائنٹ), for the words still coming too", async () => {
+    localStorage.setItem(KEPT_LANGUAGE_KEY, JSON.stringify({ on: true, account: "ur" }));
+    try {
+      const { container } = await renderOverlay();
+      await waitFor(() => expect(language()).toBe("ur"));
+      // The core names the channels in English (audio/types.rs): the captions say them in the window's words.
+      await pushChannelMessage(final(2, "Client", "Can you send the estimate?"));
+      await pushChannelMessage(final(1, "Me", "Yes, on Monday."));
+      await pushChannelMessage({ kind: "partial", channel: 2, speaker: "Client", text: "One change" });
+      const who = [...container.querySelectorAll(".caption-line .who")].map((w) => w.textContent);
+      expect(who).toEqual(["کلائنٹ", "میں", "کلائنٹ"]);
+    } finally {
+      localStorage.removeItem(KEPT_LANGUAGE_KEY);
+      resetLanguageForTests();
+    }
+  });
+
+  it("the words still coming read in the glass's muted colour, never faded with opacity (about 5:1 in both themes)", () => {
+    const css = readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../../styles.css`, "utf8");
+    const rule = /\n\.caption-line\.partial \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(rule).toMatch(/color: var\(--glass-muted\)/);
+    expect(rule).not.toMatch(/opacity: 0\.[0-7]/);
+  });
+
   it("swallows a failing retry_captions call", async () => {
     fail("retry_captions", "window is gone");
     await renderOverlay();
