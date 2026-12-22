@@ -48,6 +48,23 @@ private const val EXPORT_POLL_MS = 5_000L
 private const val EXPORT_CHECKS_FAILING = 3
 private const val SECRET_MAX = 200
 
+/**
+ * Download on a ready export: the server is asked for a new link each time (one works for minutes and once), and that
+ * link is [open]ed. Answers the export to show next: the fresh one, null when it is gone (Export my data again), or
+ * [current] when the check failed (Download can be pressed again).
+ */
+internal suspend fun downloadFreshExport(
+    current: AccountExportDto,
+    exportStatus: suspend (String) -> AccountExportDto?,
+    open: (String) -> Unit
+): AccountExportDto? {
+    val fresh = exportStatus(current.id) ?: return current
+    val url = fresh.url
+    if (fresh.status != "ready" || url == null) return null
+    open(url)
+    return fresh
+}
+
 /** The account calls Your data makes (the view model's, or a test's). */
 class DataActions(
     val account: suspend () -> AccountDto?,
@@ -139,8 +156,12 @@ fun YourDataPage(
                 )
 
                 e.status == "ready" && e.url != null -> EchoButton(stringResource(R.string.v2_data_download), {
-                    runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(e.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    scope.launch {
+                        export = downloadFreshExport(e, actions.exportStatus) { url ->
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }
+                        }
                     }
                 }, pad, kind = EchoButtonKind.Secondary)
 
