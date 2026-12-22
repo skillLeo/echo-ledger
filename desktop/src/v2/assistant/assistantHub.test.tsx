@@ -287,12 +287,21 @@ describe("the boxes (CA-B2)", () => {
     expect(screen.queryByText(/voice notes/)).toBeNull();
   });
 
+  it("each box's paperclip says Attach, as its name and its tooltip (as the web's), in its box's region", async () => {
+    form({ prep: prep() });
+    await act(flushAsync);
+    for (const box of ["The job (optional)", "About you"]) {
+      const clip = within(screen.getByRole("region", { name: box })).getByRole("button", { name: "Attach" });
+      expect(clip, box).toHaveAttribute("title", "Attach");
+    }
+  });
+
   it("a refused file says the server's number; files_per_box is learned from the refusal", async () => {
     respond("assist_prep_pick_files", ["/Users/s/a.pdf", "/Users/s/b.pdf"]);
     respondWith("assist_prep_add_file", () => Promise.reject({ code: "limit_reached", limit: "files_per_box", value: 5 }));
     form({ prep: prep() });
     await act(flushAsync);
-    fireEvent.click(screen.getByRole("button", { name: "Attach a file to The job (optional)" }));
+    fireEvent.click(within(screen.getByRole("region", { name: "The job (optional)" })).getByRole("button", { name: "Attach" }));
     await act(flushAsync);
     expect(screen.getByRole("alert")).toHaveTextContent("One box takes 5 files.");
     expect(callsOf("assist_prep_add_file")).toHaveLength(1);
@@ -751,6 +760,15 @@ describe("in Urdu", () => {
     ...[...document.querySelectorAll("[aria-label], [title], [placeholder]")].flatMap((el) => ["aria-label", "title", "placeholder"].map((a) => el.getAttribute(a) ?? "")),
   ].filter((w) => /[A-Za-z]/.test([...kept].sort((a, b) => b.length - a.length).reduce((rest, name) => rest.split(name).join(""), stripIsolates(w))));
   afterEach(() => resetLanguageForTests());
+
+  it("the paperclip says Attach in Urdu in the web's words (web/lang/ur.json: فائل لگائیں)", async () => {
+    await urdu();
+    form({ prep: prep() });
+    await act(flushAsync);
+    const clips = screen.getAllByRole("button", { name: "فائل لگائیں" });
+    expect(clips.length).toBeGreaterThanOrEqual(2);
+    for (const clip of clips) expect(clip).toHaveAttribute("title", "فائل لگائیں");
+  });
 
   it("the page, every box and the result speak Urdu; only names, CV and the data stay as they are", async () => {
     await urdu();
