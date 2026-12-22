@@ -181,18 +181,22 @@ it('says lengths in the console\'s language, names the column Device, and shows 
     wordsConsole($device);
 
     $en = (string) $this->get(AssistSessions::getUrl())->assertOk()->getContent();
-    expect($en)->toContain('25 min 07 s')->toContain('Device')->not->toMatch('/>\s*On\s*</')->toContain('data-active-filters="0"')
+    expect($en)->toContain('25 min 7 s')->not->toContain('25 min 07 s')->toContain('Device')->not->toMatch('/>\s*On\s*</')->toContain('data-active-filters="0"')
         ->toContain('Filters (0 active)')->not->toContain('v2-page-tabs')
         ->and((string) $this->get(AssistPreps::getUrl())->getContent())->not->toContain('v2-page-tabs')
-        ->and(AssistRecords::markdown([...(array) $session->fresh()->report, 'seconds' => 1507], 'UTC'))->toContain('25 min 07 s');
+        ->and(AssistRecords::markdown([...(array) $session->fresh()->report, 'seconds' => 1507], 'UTC'))->toContain('25 min 7 s')
+        // A part that is 0 is left out, and none is padded.
+        ->and(array_map(fn (int $s): string => AssistRecords::duration($s), [1500, 45, 0, 3600, 3900, 7200 + 59]))
+        ->toBe(['25 min', '45 s', '0 s', '1 h', '1 h 5 min', '2 h']);
 
     wordsConsole($device, 'ur');
     // Each number in its own isolate, as every Urdu sentence with a number has it.
-    $urdu = "\u{2068}25\u{2069} منٹ \u{2068}07\u{2069} سیکنڈ";
+    $urdu = "\u{2068}25\u{2069} منٹ \u{2068}7\u{2069} سیکنڈ";
     expect((string) $this->get(AssistSessions::getUrl())->getContent())->toContain($urdu)->toContain('ڈیوائس')
         ->and((string) $this->get(AssistReportPage::getUrl(['session' => $session->id]))->getContent())->toContain($urdu)
-        ->and(AssistRecords::duration(3 * 3600 + 5 * 60))->toBe("\u{2068}3\u{2069} گھنٹے \u{2068}05\u{2069} منٹ")
-        ->and(AssistRecords::markdown([...(array) $session->fresh()->report, 'seconds' => 1507], 'UTC'))->toContain('25 min 07 s')->not->toContain('منٹ');
+        ->and(AssistRecords::duration(3 * 3600 + 5 * 60))->toBe("\u{2068}3\u{2069} گھنٹے \u{2068}5\u{2069} منٹ")
+        ->and(AssistRecords::duration(25 * 60))->toBe("\u{2068}25\u{2069} منٹ")
+        ->and(AssistRecords::markdown([...(array) $session->fresh()->report, 'seconds' => 1507], 'UTC'))->toContain('25 min 7 s')->not->toContain('منٹ');
 });
 
 it('lines the prep page\'s header up with its column, with plain icons, one Add style and a quiet Delete', function () {
@@ -227,4 +231,43 @@ it('marks what a plan leaves out with a dash in Settings › Plan, and names the
     $labels = collect($form?->getFlatFields(withHidden: true) ?? [])->mapWithKeys(fn ($field, $key): array => [(string) str($key)->afterLast('.') => (string) $field->getLabel()]);
     expect($labels->only(['assist_minutes', 'assist_usd'])->all())->toBe(['assist_minutes' => 'Call Assistant minutes a month', 'assist_usd' => 'Call Assistant AI budget (US$ a month)'])
         ->and($labels->filter(fn (string $label): bool => preg_match('/^Live (minutes|AI)/', $label) === 1)->all())->toBe([]);
+});
+
+it('words the report\'s and prep\'s dates in Urdu, draws the report\'s lines in the theme\'s colour, and says one question once', function () {
+    $device = assistPerson('pro');
+    $session = wordsReport($device);
+    $session->forceFill(['started_at' => '2026-12-07 10:30:00', 'report' => [...(array) $session->report, 'prep_coverage' => ['came_up' => 1, 'total' => 1, 'prep_id' => $session->assist_prep_id]]])->save();
+    $session->prep->forceFill(['scheduled_at' => '2026-12-09 11:00:00'])->save();
+    wordsConsole($device, 'ur');
+
+    $report = (string) $this->get(AssistReportPage::getUrl(['session' => $session->id]))->assertOk()->getContent();
+    // The month in Urdu, as every console date (ConsoleDates); the rows' lines the theme's, never a text colour.
+    expect($report)->toContain('دسمبر 2026')->not->toContain('Dec 7, 2026')
+        ->toContain('border-top:1px solid var(--border)')->not->toContain('var(--gray-200)');
+    expect((string) $this->get(AssistPrepPage::getUrl(['prep' => $session->assist_prep_id]))->assertOk()->getContent())->toContain('دسمبر 2026')->not->toContain('Dec 9, 2026');
+
+    wordsConsole($device);
+    expect((string) $this->get(AssistReportPage::getUrl(['session' => $session->id]))->getContent())->toContain('1 of 1 question came up')->not->toContain('1 of 1 questions')
+        ->toContain('Dec 7, 2026')
+        ->and(AssistRecords::markdown((array) $session->fresh()->report, 'UTC'))->toContain('1 of 1 question came up.');
+});
+
+it('keeps Get ready in view on the preps list, a prep\'s mode when its meeting type is edited, and no pill for a report of none', function () {
+    $device = assistPerson('pro');
+    $prep = AssistPrep::query()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'meeting_type' => 'interview',
+        'title' => 'Laravel role', 'hint_level' => 'outline', 'mode' => 'deep', 'language_help' => 'off', 'status' => 'draft']);
+    AssistSession::query()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'device_id' => $device->id, 'mode' => 'balanced',
+        'practice' => false, 'platform' => 'desktop', 'status' => 'ended', 'started_at' => now()->subHour(), 'ended_at' => now()->subMinutes(50), 'report_status' => 'none']);
+    wordsConsole($device);
+
+    $list = Livewire::test(AssistPreps::class);
+    $table = $list->instance()->getTable();
+    expect($table->getColumn('hint_level')?->getVisibleFrom())->toBe('xl')
+        ->and($table->getColumn('documents_count')?->getVisibleFrom())->toBe('xl');
+    // A new meeting type brings its hints and language help; the mode stays the prep's (its Quality).
+    $list->mountTableAction('edit', $prep)->setTableActionData(['meeting_type' => 'existing_client'])->callMountedTableAction()->assertHasNoTableActionErrors();
+    expect($prep->fresh()->only(['meeting_type', 'mode']))->toBe(['meeting_type' => 'existing_client', 'mode' => 'deep']);
+
+    $sessions = (string) $this->get(AssistSessions::getUrl())->assertOk()->getContent();
+    expect($sessions)->not->toMatch('/fi-badge[^>]*>\s*(<[^>]+>\s*)*—/')->toMatch('/>\s*—\s*</');
 });

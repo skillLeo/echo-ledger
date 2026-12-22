@@ -5,10 +5,13 @@
     interview's questions to practice again, and what came up from the prep with "Use again for the next round".
 --}}
 @php
+    use App\Filament\Support\ConsoleDates;
+    use App\Filament\Support\Shell;
     use App\Services\Assist\AssistRecords;
     $r = $report ?? [];
     $clock = fn (int $ms): string => sprintf('%d:%02d', intdiv(intdiv($ms, 1000), 60), intdiv($ms, 1000) % 60);
-    $cell = 'padding:.5rem .75rem;border-top:1px solid var(--gray-200);vertical-align:top;';
+    // The theme's line colour (--border), light and dark alike; --gray-200 is a text colour in the dark.
+    $cell = 'padding:.5rem .75rem;border-top:1px solid var(--border);vertical-align:top;';
     // Each heading at the start of its column, in both directions (a th centres itself otherwise).
     $head = 'padding:.5rem .75rem;text-align:start;';
     $muted = 'color:var(--gray-500);';
@@ -27,7 +30,7 @@
     <div @if ($making || ! $session->ended()) wire:poll.5s @endif style="display:flex;flex-direction:column;gap:1.5rem" class="el-assist-report">
         <p style="{{ $muted }} margin:0">
             {{ $session->practice ? __('Practice') : __('Call') }} · {{ $meetingType }} ·
-            {{ $session->started_at->copy()->setTimezone($tz)->format('M j, Y · g:i A') }} · {{ AssistRecords::duration($session->seconds()) }}
+            {{ ConsoleDates::dateTime($session->started_at->copy()->setTimezone($tz), Shell::timeFormat()) }} · {{ AssistRecords::duration($session->seconds()) }}
         </p>
 
         @if ($answers !== [])
@@ -124,7 +127,7 @@
                         <x-slot name="afterHeader">{{ $this->useAgainAction }}</x-slot>
                     @endif
                     @if (is_array($r['prep_coverage'] ?? null))
-                        <p style="margin:0">{{ __(':came of :total questions came up', ['came' => (int) $r['prep_coverage']['came_up'], 'total' => (int) $r['prep_coverage']['total']]) }}</p>
+                        <p style="margin:0">{{ trans_choice(':came of :total question came up|:came of :total questions came up', (int) $r['prep_coverage']['total'], ['came' => (int) $r['prep_coverage']['came_up'], 'total' => (int) $r['prep_coverage']['total']]) }}</p>
                         @if (($r['prep_coverage']['questions'] ?? []) !== [])
                             <ul style="margin:.5rem 0 0;padding-inline-start:1.25rem;list-style:disc;{{ $muted }}">
                                 @foreach ($r['prep_coverage']['questions'] as $q)

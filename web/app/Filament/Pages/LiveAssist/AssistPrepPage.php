@@ -6,7 +6,9 @@ namespace App\Filament\Pages\LiveAssist;
 
 use App\Exceptions\ApiError;
 use App\Filament\Concerns\LiveAssistOnly;
+use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\Notice as Notification;
+use App\Filament\Support\Shell;
 use App\Models\AssistLibraryFile;
 use App\Models\AssistPrep;
 use App\Models\AssistPrepItem;
@@ -108,11 +110,12 @@ class AssistPrepPage extends Page
         $person = auth()->user();
         $this->myName = (string) ($own->my_name ?? ($person instanceof User ? $person->name : ''));
         $limits = $this->limits();
-        // The tier Get ready last ran on, else the one the prep's mode stands for (the desktop's Quality), else the plan's.
+        // Quality as the desktop opens it (prep.ts firstTier): the tier the prep's mode stands for, which Quality saves,
+        // when the plan has it; else the tier Get ready last ran on; else the plan's.
         $fromMode = array_search($own->mode, self::TIER_MODES, true);
         $this->tier = match (true) {
-            in_array($own->prep_tier, $limits['tiers'], true) => (string) $own->prep_tier,
             is_string($fromMode) && in_array($fromMode, $limits['tiers'], true) => $fromMode,
+            in_array($own->prep_tier, $limits['tiers'], true) => (string) $own->prep_tier,
             default => $limits['default_tier'],
         };
     }
@@ -144,7 +147,7 @@ class AssistPrepPage extends Page
             $parts[] = __('with :name', ['name' => $prep->counterpart]);
         }
         if ($prep->scheduled_at !== null) {
-            $parts[] = $prep->scheduled_at->copy()->setTimezone(app(SettingsRepository::class)->displayTimezone())->format('M j, Y · g:i A');
+            $parts[] = ConsoleDates::dateTime($prep->scheduled_at->copy()->setTimezone(app(SettingsRepository::class)->displayTimezone()), Shell::timeFormat());
         }
 
         return implode(' · ', $parts);

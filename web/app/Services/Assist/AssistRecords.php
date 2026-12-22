@@ -93,7 +93,7 @@ final class AssistRecords
             $out = [...$out, '## Practice again', '', ...array_map(fn (mixed $q): string => '- '.$one(is_array($q) ? ($q['question'] ?? '') : ''), (array) $report['practice_again']), ''];
         }
         if (is_array($report['prep_coverage'] ?? null)) {
-            $out = [...$out, '## From my prep', '', sprintf('%d of %d questions came up.', (int) ($report['prep_coverage']['came_up'] ?? 0), (int) ($report['prep_coverage']['total'] ?? 0)),
+            $out = [...$out, '## From my prep', '', sprintf((int) ($report['prep_coverage']['total'] ?? 0) === 1 ? '%d of %d question came up.' : '%d of %d questions came up.', (int) ($report['prep_coverage']['came_up'] ?? 0), (int) ($report['prep_coverage']['total'] ?? 0)),
                 ...array_map(fn (mixed $q): string => '- '.$one($q), (array) ($report['prep_coverage']['questions'] ?? [])), ''];
         }
         if (($report['qa'] ?? []) !== []) {
@@ -160,11 +160,25 @@ final class AssistRecords
         return implode("\n\n", array_map(fn (string $l): string => self::md((string) preg_replace('/\s+/u', ' ', $l)), $lines));
     }
 
+    /**
+     * A call's length in the console's language, a part that is 0 left out and none padded: 25 min, 25 min 7 s, 45 s,
+     * 1 h 5 min, 2 h (25 منٹ 7 سیکنڈ in Urdu). The Markdown download asks for English.
+     */
     public static function duration(int $seconds, ?string $locale = null): string
     {
-        // In the console's language (25 min 00 s, and 25 منٹ 00 سیکنڈ in Urdu); the Markdown download asks for English.
-        return $seconds >= 3600 ? __(':hours h :minutes min', ['hours' => intdiv($seconds, 3600), 'minutes' => sprintf('%02d', intdiv($seconds % 3600, 60))], $locale)
-            : __(':minutes min :seconds s', ['minutes' => intdiv($seconds, 60), 'seconds' => sprintf('%02d', $seconds % 60)], $locale);
+        $seconds = max(0, $seconds);
+        if ($seconds >= 3600) {
+            [$hours, $minutes] = [intdiv($seconds, 3600), intdiv($seconds % 3600, 60)];
+
+            return $minutes === 0 ? __(':hours h', ['hours' => $hours], $locale) : __(':hours h :minutes min', ['hours' => $hours, 'minutes' => $minutes], $locale);
+        }
+        [$minutes, $rest] = [intdiv($seconds, 60), $seconds % 60];
+
+        return match (true) {
+            $minutes === 0 => __(':seconds s', ['seconds' => $rest], $locale),
+            $rest === 0 => __(':minutes min', ['minutes' => $minutes], $locale),
+            default => __(':minutes min :seconds s', ['minutes' => $minutes, 'seconds' => $rest], $locale),
+        };
     }
 
     /**

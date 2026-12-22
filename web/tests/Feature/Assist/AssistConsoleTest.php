@@ -328,6 +328,11 @@ describe('Get ready in the console (V23-30)', function () {
             ->assertSee('Get ready again');
         expect($prep->fresh())->toMatchArray(['prep_status' => 'ready', 'prep_tier' => 'standard', 'my_name' => 'Ayesha', 'mode' => 'balanced'])
             ->and(collect($ai->calls)->where('call', 'build')->first()['model'])->toBe('claude-sonnet-5-5');
+        // Quality set after Get ready ran on Standard is kept: the page opens again on it, as the desktop does.
+        $page->set('tier', 'light');
+        Livewire::test(AssistPrepPage::class, ['prep' => $prep->id])->assertSet('tier', 'light');
+        $page->set('tier', 'standard');
+        Livewire::test(AssistPrepPage::class, ['prep' => $prep->id])->assertSet('tier', 'standard');
 
         // The apps read the same prep: its bubbles and its preparation.
         $api = $this->api(Fx::token($device));

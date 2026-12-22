@@ -114,7 +114,8 @@ class AssistSessions extends Page implements HasTable
                     ->color(fn (AssistSession $s): string => $s->practice ? 'info' : 'gray'),
                 TextColumn::make('platform')->label(__('Device'))->formatStateUsing(fn (string $state): string => ['desktop' => __('Computer'), 'android' => __('Phone'), 'ios' => __('iPhone'), 'web' => __('Web')][$state] ?? $state),
                 TextColumn::make('seconds_used')->label(__('Length'))->state(fn (AssistSession $s): string => AssistRecords::duration($s->seconds())),
-                TextColumn::make('report_status')->label(__('Report'))->badge()
+                // A report of none is a plain dash, not a pill.
+                TextColumn::make('report_status')->label(__('Report'))->badge(fn (string $state): bool => $state !== '—')
                     ->state(fn (AssistSession $s): string => $s->ended() ? (isset(self::REPORT_LABELS[$s->report_status]) ? __(self::REPORT_LABELS[$s->report_status]) : '—') : __('On now'))
                     ->color(fn (AssistSession $s): string => ! $s->ended() ? 'warning' : ($s->report_status === 'ready' ? 'success' : 'gray')),
             ])

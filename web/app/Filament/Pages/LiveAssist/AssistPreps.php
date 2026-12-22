@@ -123,8 +123,10 @@ class AssistPreps extends Page implements HasTable
                         ? __(':type · with :name', ['type' => __(AssistRecords::MEETING_TYPES[$p->meeting_type]), 'name' => $p->counterpart])
                         : __(AssistRecords::MEETING_TYPES[$p->meeting_type])),
                 TextColumn::make('project.name')->label(__('Project'))->placeholder('—'),
-                TextColumn::make('hint_level')->label(__('Hints'))->formatStateUsing(fn (string $state): string => isset(AssistRecords::HINT_LEVELS[$state]) ? __(AssistRecords::HINT_LEVELS[$state]) : $state),
-                TextColumn::make('documents_count')->label(__('Documents'))->state(fn (AssistPrep $p): int => $p->documents->count())->badge()->color('gray'),
+                // Hints and Documents from xl up only, so the meeting and Get ready always have their room.
+                TextColumn::make('hint_level')->label(__('Hints'))->visibleFrom('xl')
+                    ->formatStateUsing(fn (string $state): string => isset(AssistRecords::HINT_LEVELS[$state]) ? __(AssistRecords::HINT_LEVELS[$state]) : $state),
+                TextColumn::make('documents_count')->label(__('Documents'))->visibleFrom('xl')->state(fn (AssistPrep $p): int => $p->documents->count())->badge()->color('gray'),
                 TextColumn::make('scheduled_at')->label(__('When'))->dateTime('M j, Y · g:i A', $tz)->placeholder(__('Not scheduled'))->sortable(),
                 TextColumn::make('status')->label(__('Status'))->badge()
                     ->state(fn (AssistPrep $p): string => isset(self::STATUS_LABELS[$p->currentStatus()]) ? __(self::STATUS_LABELS[$p->currentStatus()]) : $p->currentStatus())
@@ -146,7 +148,8 @@ class AssistPreps extends Page implements HasTable
                     ->schema(fn (): array => self::form())
                     ->modalSubmitActionLabel(__('Save prep'))
                     ->action(function (AssistPrep $p, array $data): void {
-                        self::save($p, $data);
+                        // The prep page's Quality keeps an existing prep's mode: a new meeting type here never changes it.
+                        self::save($p, [...$data, 'mode' => $p->mode]);
                         Notification::make()->title(__('Prep saved'))->success()->send();
                     }),
                 Action::make('cancel')->label(__('Cancel'))->icon(Heroicon::OutlinedXCircle)->color('gray')

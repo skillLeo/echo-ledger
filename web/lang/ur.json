@@ -2856,7 +2856,6 @@
     "Say your answers out loud in Practice on the desktop or phone app.": "ڈیسک ٹاپ یا فون ایپ کی مشق میں اپنے جواب بول کر دہرائیں۔",
     "Try: :answer": "یوں کہیں: :answer",
     "From your prep": "آپ کی تیاری سے",
-    ":came of :total questions came up": ":total میں سے :came سوال پوچھے گئے",
     "Now tell the assistant what you know, then press Get ready.": "اب اسسٹنٹ کو وہ بتائیں جو آپ جانتے ہیں، پھر تیاری کریں دبائیں۔",
     "More options": "مزید اختیارات",
     "The job (optional)": "نوکری (اختیاری)",
@@ -2938,5 +2937,9 @@
     ":minutes transcription minutes a month, free.": ":minutes ٹرانسکرپشن منٹ ہر مہینے، مفت۔",
     "Assistant": "اسسٹنٹ",
     "Library, Projects, Assistant, Ask, Activity, Settings": "لائبریری، پروجیکٹس، اسسٹنٹ، پوچھیں، سرگرمی، ترتیبات",
-    "Record, organise, search and share. Transcription on EchoLedger: 120 minutes a month.": "ریکارڈ کریں، منظم کریں، تلاش کریں اور شیئر کریں۔ EchoLedger پر ٹرانسکرپشن: ہر مہینے 120 منٹ۔"
+    "Record, organise, search and share. Transcription on EchoLedger: 120 minutes a month.": "ریکارڈ کریں، منظم کریں، تلاش کریں اور شیئر کریں۔ EchoLedger پر ٹرانسکرپشن: ہر مہینے 120 منٹ۔",
+    ":hours h": ":hours گھنٹے",
+    ":minutes min": ":minutes منٹ",
+    ":seconds s": ":seconds سیکنڈ",
+    ":came of :total question came up|:came of :total questions came up": ":total میں سے :came سوال پوچھا گیا|:total میں سے :came سوال پوچھے گئے"
 }
