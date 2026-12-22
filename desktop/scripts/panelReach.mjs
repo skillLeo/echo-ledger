@@ -1,4 +1,5 @@
-// UX-02 (PLAN_V2_1_POLISH): at 1024 px every panel item is reached in two clicks or fewer, with v21_panel_flyout on.
+// UX-02 (PLAN_V2_1_POLISH): in a window where the panel is a flyout over the page (v21_panel_flyout, under 900 px: from
+// there it opens beside the page, NavShell PUSH_FROM; 860 px by default) every panel item is reached in two clicks or fewer.
 // For each place that has a panel: open it from the rail (one click) and press each of its items (the second click; folds
 // and ⋯ menus open in place and are not items);
 // when an item closes the flyout, the next one opens it again from the rail. The page header's toggle opens it too.
@@ -12,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
-const width = Number(process.argv[2] ?? 1024);
+const width = Number(process.argv[2] ?? 860);
 process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
 const server = await createServer({ root: desktop, logLevel: "error", server: { port: 5236, strictPort: false } });
 await server.listen();
@@ -41,10 +42,11 @@ try {
   await page.locator("button[data-row-id]").first().waitFor();
   const rail = page.locator('nav[data-nav="main"]');
   const panel = page.getByTestId("nav-panel");
-  const places = ["Library", "Projects", "Live", "Ask", "Activity", "Settings"];
-  for (const place of places) {
+  // Each place by its id (NavRail's Place) and the name the launch gives it (ca_names: Live is Tools).
+  const places = [["library", "Library"], ["projects", "Projects"], ["live", "Tools"], ["ask", "Ask"], ["activity", "Activity"], ["settings", "Settings"]];
+  for (const [id, place] of places) {
     await settle(page);
-    const item = rail.getByRole("button", { name: new RegExp(`^${place}`) }).first();
+    const item = rail.locator(`[data-place="${id}"]`).first();
     // The page header's toggle opens the panel in one click (before anything else on this place).
     await item.click();
     if (!(await panel.waitFor({ timeout: 3000 }).then(() => true, () => false))) { problems.push(`${place}: the rail did not open its panel`); continue; }
@@ -87,8 +89,11 @@ try {
   // with focus back where it was: an open recording stays open, and the toggle that opened it gets focus again.
   await settle(page);
   const rows = page.locator("button[data-row-id]");
-  await rail.getByRole("button", { name: /^Library/ }).first().click();
+  await rail.locator('[data-place="library"]').first().click();
   await panel.waitFor({ timeout: 3000 }).catch(() => undefined);
+  // Every recording: the items above left the Library on its last view (a label's, which may have none).
+  const all = panel.getByRole("button", { name: /^All recordings/ }).first();
+  if (await all.count()) await all.click();
   await page.keyboard.press("Escape");
   await panel.waitFor({ state: "detached", timeout: 3000 }).catch(() => undefined);
   // The filters an item opened close with the page's own Esc, now that the flyout is gone.
