@@ -6,9 +6,11 @@
 
 /*
  * EchoLedger console theme: the phone's design system (docs/DESIGN_SYSTEM.md, mobile/.../ui/Tokens.kt) on every
- * page. The colour tokens below use the phone's names and values (Radix slate + indigo, both themes designed);
- * Filament's own palettes are the same colours (App\Filament\Support\Palette). Filament's component rules live in CSS
- * layers; the rules here are unlayered, so they win without !important.
+ * page. The colour tokens below use the phone's names and values (Radix slate, both themes designed); since launch
+ * (2.3) the accent is the brand's teal from tokens/ (resources/css/tokens.css, the accent roles), and the speakers are
+ * as in the new console (me in the accent, the other side in the text colour), so the classic console has no indigo
+ * left. Filament's own palettes are the same colours (App\Filament\Support\Palette). Filament's component rules live
+ * in CSS layers; the rules here are unlayered, so they win without !important.
  */
 :root {
     --bg: #f9f9fb;
@@ -20,11 +22,11 @@
     --text: #1c2024;
     --text-muted: #60646c;
     --text-faint: #686b73;
-    --accent: #3e63dd;
-    --accent-text: #3a5bc7;
-    --accent-strong: #3e63dd;
-    --accent-pressed: #3358d4;
-    --accent-soft: #edf2fe;
+    --accent: #0f6e6a;
+    --accent-text: #0f6e6a;
+    --accent-strong: #0f6e6a;
+    --accent-pressed: #0b5754;
+    --accent-soft: #e6f2f1;
     --on-accent: #ffffff;
     --danger: #ce2c31;
     --danger-strong: #ce2c31;
@@ -32,8 +34,8 @@
     --success: #1e7b53;
     --warning: #9a5a00;
     --warning-fill: #ffc53d;
-    --me: #3a5bc7;
-    --client: #00715d;
+    --me: #0f6e6a;
+    --client: #1c2024;
 
     /* 4-pt scale (Space.s0 … s7) */
     --space-0: 2px;
@@ -76,20 +78,20 @@
     --text: #edeef0;
     --text-muted: #b0b4ba;
     --text-faint: #8b8f99;
-    --accent: #3e63dd;
-    --accent-text: #9eb1ff;
-    --accent-strong: #3e63dd;
-    --accent-pressed: #5472e4;
-    --accent-soft: #182449;
-    --on-accent: #ffffff;
+    --accent: #3fb8af;
+    --accent-text: #3fb8af;
+    --accent-strong: #3fb8af;
+    --accent-pressed: #cce5e3;
+    --accent-soft: #0b1f1e;
+    --on-accent: #0b1f1e;
     --danger: #ff9592;
     --danger-strong: #ce2c31;
     --danger-soft: #3b1219;
     --success: #3dd68c;
     --warning: #ffca16;
     --warning-fill: #ffc53d;
-    --me: #9eb1ff;
-    --client: #0bd8b6;
+    --me: #3fb8af;
+    --client: #edeef0;
     --shadow-float: none;
 }
 
@@ -296,7 +298,7 @@ time,
     font-weight: 600;
 }
 
-/* A link keeps its colour: indigo by default, red when it destroys, quiet when it is gray. */
+/* A link keeps its colour: the accent by default, red when it destroys, quiet when it is gray. */
 .fi-link.fi-color-primary {
     color: var(--accent-text);
 }
@@ -1085,7 +1087,7 @@ thead .fi-ta-selection-cell {
 
 .el-tile-green { --tile: #30a46c; }
 .el-tile-teal { --tile: #12a594; }
-.el-tile-indigo { --tile: #3e63dd; }
+.el-tile-indigo { --tile: #0f6e6a; }
 .el-tile-violet { --tile: #6e56cf; }
 .el-tile-amber { --tile: #e2a336; }
 .el-tile-red { --tile: #e5484d; }
@@ -1093,11 +1095,39 @@ thead .fi-ta-selection-cell {
 
 .dark .el-tile-green { --tile: #3dd68c; }
 .dark .el-tile-teal { --tile: #0bd8b6; }
-.dark .el-tile-indigo { --tile: #9eb1ff; }
+.dark .el-tile-indigo { --tile: #3fb8af; }
 .dark .el-tile-violet { --tile: #baa7ff; }
 .dark .el-tile-amber { --tile: #ffca16; }
 .dark .el-tile-red { --tile: #ff9592; }
 .dark .el-tile-slate { --tile: #b0b4ba; }
+
+/* Activity (since launch, 2.3): calm by default. Its tiles take no colour per kind, the title says what happened; and
+   a title is never cut: it wraps, and on a phone a quiet row's "Mark as read" goes under its words. */
+.el-activity .el-tile {
+    color: var(--text-muted);
+    background-color: var(--surface-2);
+}
+
+.el-activity .el-row-title {
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+    .el-activity .el-row-static {
+        flex-wrap: wrap;
+        row-gap: var(--space-1);
+    }
+
+    .el-activity .el-row-static > .el-row-main {
+        flex-basis: calc(100% - 52px - var(--space-4));
+    }
+
+    .el-activity .el-row-static > .el-text-btn {
+        margin-inline-start: calc(52px + var(--space-4) - var(--space-2));
+    }
+}
 
 /* Initials avatar of a client or a speaker. */
 .el-avatar {
@@ -3264,8 +3294,8 @@ textarea.el-field-input {
     --sb-muted: #b0b4ba;
     --sb-faint: #8b8f99;
     --sb-hover: #272a2d;
-    --sb-active-bg: #182449;
-    --sb-active-text: #c2d0ff;
+    --sb-active-bg: #0b1f1e;
+    --sb-active-text: #3fb8af;
     --sb-border: #272a2d;
     --sb-field: #212225;
 }

@@ -66,6 +66,13 @@ class AssistHubPrepTest {
                             "stt":null,"plan":{"modes":["balanced"],"seconds_left":1200}}"""
                     )
 
+                    path == "/api/assist/preps" -> json(
+                        200,
+                        """{"data":[{"id":"p1","meeting_type":"existing_client","status":"armed",
+                            "armed_until":"${java.time.Instant.ofEpochMilli(System.currentTimeMillis() + 600_000)}"},
+                            {"id":"p9","meeting_type":"interview","status":"draft","title":"Later"}]}"""
+                    )
+
                     path == "/api/assist/preps/p1" -> json(
                         200,
                         """{"id":"p1","meeting_type":"existing_client","title":"Acme weekly","my_name":"Ayesha","goals":"Ship the dashboard",
@@ -160,6 +167,27 @@ class AssistHubPrepTest {
         val brief = sent.first { it.containsKey("brief") }
         assertEquals("Ayesha", brief["brief"]!!.jsonObject["me_name"]!!.jsonPrimitive.content)
         assertEquals("Ship the dashboard", brief["brief"]!!.jsonObject["goals"]!!.jsonPrimitive.content)
+        AssistHub.end()
+    }
+
+    @Test
+    fun `after a restart the arms are read from the server before a start without a prep, and the armed one is used`() = runBlocking {
+        val api = server()
+        // Nothing records: nothing is read.
+        AssistHub.rearmFromServer(api)
+        assertNull(requests.poll(200, TimeUnit.MILLISECONDS))
+        AssistHub.recordingSession("rec-1")
+        assertNull("the arms went with the app", AssistHub.armedNow())
+        AssistHub.rearmFromServer(api)
+        assertEquals("/api/assist/preps", next().url.encodedPath)
+        assertEquals("p1", AssistHub.armedNow())
+        // An arm that covers now: nothing is read again.
+        AssistHub.rearmFromServer(api)
+        assertNull(requests.poll(200, TimeUnit.MILLISECONDS))
+        val started = AssistHub.start(api, emptyList(), scope)
+        assertTrue(started is AssistHub.Start.Started)
+        assertEquals("/api/assist/preps/p1", next().url.encodedPath)
+        assertEquals("p1", next().json()["prep_id"]!!.jsonPrimitive.content)
         AssistHub.end()
     }
 

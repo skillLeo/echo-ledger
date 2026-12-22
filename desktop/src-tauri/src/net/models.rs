@@ -1867,6 +1867,9 @@ pub struct AssistStartAnswer {
     pub http: Option<AssistHttpDto>,
     #[serde(default)]
     pub stt: Option<serde_json::Value>,
+    /// The session's names for the recording's captions beside it (1.9.0-w, `stt::terms`); none without a recording.
+    #[serde(default)]
+    pub captions: Option<serde_json::Value>,
     #[serde(default, deserialize_with = "lenient")]
     pub plan: Option<AssistPlanDto>,
 }
@@ -1880,6 +1883,9 @@ pub struct AssistTokenAnswer {
     pub http: Option<AssistHttpDto>,
     #[serde(default)]
     pub stt: Option<serde_json::Value>,
+    /// The session's names for the recording's captions, as now (1.9.0-w).
+    #[serde(default)]
+    pub captions: Option<serde_json::Value>,
     /// The assist time left now, when the server says.
     #[serde(default, deserialize_with = "lenient")]
     pub plan: Option<AssistPlanDto>,

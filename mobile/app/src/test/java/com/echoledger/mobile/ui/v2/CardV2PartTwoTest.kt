@@ -246,17 +246,31 @@ class CardV2PartTwoTest : ScreenTest() {
         var state by androidx.compose.runtime.mutableStateOf(answered(first = free))
         show { V2AssistCardV2(state, {}, { sent += it }, {}, {}, {}) }
         val before = state.suggestions
+        val open = SemanticsMatcher.keyNotDefined(SemanticsProperties.Disabled)
+        // The clock stands still from the tap to the line, so only the relay's answer can open the chips again (the
+        // card's own wait for it lets them go after CardV2.REWRITE_WAIT_MS).
+        compose.mainClock.autoAdvance = false
+        val tapped = compose.mainClock.currentTime
         compose.onNodeWithText("Go deeper").performClick()
         assertEquals(listOf(SendKind.Deeper), sent)
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText("Go deeper").assertIsNotEnabled()
         state = AssistCard.reduce(state, AssistMessage.UpgradeHint("tier_locked", "standard", null))
-        compose.waitForIdle()
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeByFrame()
         compose.onNodeWithText("Go deeper uses the Standard model, which comes with Pro.").assertExists()
         compose.onNodeWithText("See plans").assertExists()
         compose.onNodeWithText("Keep fast answers").assertExists()
         assertEquals("nothing started", before, state.suggestions)
         assertNull(state.problem)
         // Open again at once: the line was the relay's answer.
-        compose.onNodeWithText("Go deeper").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Disabled))
+        compose.onNodeWithText("Go deeper").assert(open)
+        compose.onNodeWithText("Shorter").assert(open)
+        assertTrue(
+            "still inside the card's wait",
+            compose.mainClock.currentTime - tapped < com.echoledger.mobile.ui.v2.assist.CardV2.REWRITE_WAIT_MS
+        )
+        compose.mainClock.autoAdvance = true
 
         // A card that doesn't show the line itself has no Go deeper the relay doesn't list.
         state = answered(first = free.copy(upgradeHint = false))
@@ -291,6 +305,21 @@ class CardV2PartTwoTest : ScreenTest() {
         listOf(AssistMessage.UpgradeHint("deeper_used_up", "standard", null), AssistMessage.Notice("budget_light")).forEach {
             assertTrue(!com.echoledger.mobile.ui.v2.assist.HintCodes.keepFast(AssistCard.reduce(answered(), it).hint!!))
         }
+    }
+
+    /** Go deeper used up, for the month or for this call (the relay says the same for both): "for now", in the owner's words. */
+    @Test
+    fun `go deeper used up says it is for now and fast answers continue`() {
+        card(AssistCard.reduce(answered(), AssistMessage.UpgradeHint("deeper_used_up", "standard", null)))
+        compose.onNodeWithText("Go deeper is used up for now. Fast answers continue.").assertExists()
+        compose.onNodeWithText("See plans").assertExists()
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "ur-ldrtl-w411dp-h2400dp-mdpi")
+    fun `go deeper used up in urdu is for now too`() {
+        card(AssistCard.reduce(answered(), AssistMessage.UpgradeHint("deeper_used_up", "standard", null)))
+        compose.onNodeWithText("گہرائی میں فی الحال ختم ہو گیا ہے۔ تیز جوابات جاری رہیں گے۔").assertExists()
     }
 
     /**

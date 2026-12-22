@@ -38,6 +38,7 @@ class PrepContext(
         const val MAX_PREPARED = 20
         const val MAX_PREPARED_Q_CHARS = 300
         const val MAX_PREPARED_ANSWER_CHARS = 1_500
+        const val MAX_TYPE_CHARS = 40
         const val PACK_DOCUMENT_ID = "prep"
         const val PACK_DOCUMENT_TITLE = "Your preparation"
         const val MAX_DOCUMENTS = 20
@@ -49,8 +50,12 @@ class PrepContext(
 
         private val HINT_LEVELS = setOf("keywords", "outline", "full", "natural")
 
-        /** The prep as the relay reads it; [memory]: the project's brief and memory ([memory] of its workspace). */
-        fun of(prep: Prep, memory: String? = null): PrepContext {
+        /**
+         * The prep as the relay reads it; [memory]: the project's brief and memory ([memory] of its workspace). [from]: a
+         * practice's start (its first question said in the brief's instructions and put first, or its chosen questions in
+         * place of the prepared ones).
+         */
+        fun of(prep: Prep, memory: String? = null, from: PracticeFrom? = null): PrepContext {
             val understood = prep.build?.takeIf { it.status == "ready" || it.status == "stale" }?.result?.raw
             fun orUnderstood(own: String, key: String) = if (own.isBlank()) understood?.let { lines(it, key) }.orEmpty() else own
             val first = buildJsonObject {
@@ -63,7 +68,7 @@ class PrepContext(
                     put("done", orUnderstood(prep.done, "done"))
                     put("not_done", orUnderstood(prep.notDone, "not_done"))
                     put("to_discuss", prep.toDiscuss)
-                    put("instructions", prep.instructions)
+                    put("instructions", listOfNotNull(prep.instructions.ifBlank { null }, firstLine(prep, from)).joinToString("\n"))
                     put("me_name", prep.myName.trim())
                     put("client_expects", understood?.let { lines(it, "asked") }.orEmpty())
                 }
@@ -73,12 +78,89 @@ class PrepContext(
             }
             return PrepContext(
                 first = first,
-                prepared = prepared(prep),
+                prepared = practicePrepared(prepared(prep), from, firstQuestion(prep, from)),
                 meetingType = meetingType(prep.meetingType),
                 hintLevel = prep.hintLevel.takeIf { it in HINT_LEVELS },
                 mode = prep.mode.ifBlank { null },
                 languageHelp = prep.languageHelp.ifBlank { null }
             )
+        }
+
+        /** A practice of chosen questions with no prep (Practice these again): the questions alone. */
+        fun chosen(questions: List<PracticeQuestion>): PrepContext = PrepContext(
+            first = JsonObject(emptyMap()),
+            prepared = practicePrepared(null, PracticeFrom(questions = questions), null),
+            meetingType = null,
+            hintLevel = null,
+            mode = null,
+            languageHelp = null
+        )
+
+        /** Practice this's question: the [n]th of Get ready's questions that have words, cut as the prepared ones are. */
+        fun preparedQuestionAt(prep: Prep, n: Int): String? = prep.build?.result?.questions.orEmpty()
+            .map { it.q.trim() }
+            .filter { it.isNotEmpty() }
+            .getOrNull(n)
+            ?.let { cut(it, MAX_PREPARED_Q_CHARS) }
+
+        private fun firstQuestion(prep: Prep, from: PracticeFrom?): String? =
+            from?.takeIf { it.questions.isNullOrEmpty() }?.question?.let { preparedQuestionAt(prep, it) }
+
+        /** The brief's line saying where a practice starts (as the desktop's); none from the beginning. */
+        fun firstLine(prep: Prep, from: PracticeFrom?): String? =
+            firstQuestion(prep, from)?.let { "Start the practice with this question: $it" }
+
+        /**
+         * The questions a practice of chosen questions asks (the relay's limits on `prep.questions`): at most
+         * [MAX_PREPARED], each question at most [MAX_PREPARED_Q_CHARS] characters and its answer
+         * [MAX_PREPARED_ANSWER_CHARS], the empty ones left out.
+         */
+        fun practiceQuestions(questions: List<PracticeQuestion>): List<PracticeQuestion> = questions
+            .map { q ->
+                PracticeQuestion(
+                    cut(q.q.trim(), MAX_PREPARED_Q_CHARS),
+                    cut(q.answer.trim(), MAX_PREPARED_ANSWER_CHARS),
+                    q.type.trim().ifEmpty { "likely" }.let { cut(it, MAX_TYPE_CHARS) }
+                )
+            }
+            .filter { it.q.isNotEmpty() }
+            .take(MAX_PREPARED)
+
+        /**
+         * What a practice sends as `context_update.prep` (as the desktop's): with chosen questions, those only in place of
+         * the prepared list (the preparation kept; without one, the questions alone); with Practice this, the prepared
+         * list from that question on, the ones before it after the rest.
+         */
+        fun practicePrepared(prepared: JsonObject?, from: PracticeFrom?, first: String?): JsonObject? {
+            val chosen = from?.questions?.takeIf { it.isNotEmpty() }?.let(::practiceQuestions)
+            if (chosen != null) {
+                val prep = prepared?.get("prep") as? JsonObject
+                return JsonObject(
+                    (prepared ?: JsonObject(emptyMap())) + (
+                        "prep" to buildJsonObject {
+                            put("pack", (prep?.get("pack") as? JsonPrimitive)?.contentOrNull.orEmpty())
+                            putJsonArray("questions") {
+                                chosen.forEach { q ->
+                                    addJsonObject {
+                                        put("q", q.q)
+                                        put("answer", q.answer)
+                                        put("type", q.type)
+                                    }
+                                }
+                            }
+                            put("opening", (prep?.get("opening") as? JsonPrimitive)?.contentOrNull.orEmpty())
+                            put("intro", (prep?.get("intro") as? JsonPrimitive)?.contentOrNull.orEmpty())
+                        }
+                        )
+                )
+            }
+            if (prepared == null || first == null) return prepared
+            val prep = prepared["prep"] as? JsonObject ?: return prepared
+            val questions = prep["questions"] as? JsonArray ?: return prepared
+            val at = questions.indexOfFirst { ((it as? JsonObject)?.get("q") as? JsonPrimitive)?.contentOrNull?.trim() == first.trim() }
+            if (at <= 0) return prepared
+            val turned = JsonArray(questions.drop(at) + questions.take(at))
+            return JsonObject(prepared + ("prep" to JsonObject(prep + ("questions" to turned))))
         }
 
         /** The prep's meeting type for the card. */

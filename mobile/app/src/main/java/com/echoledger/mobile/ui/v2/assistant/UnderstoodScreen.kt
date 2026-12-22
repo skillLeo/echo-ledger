@@ -57,8 +57,8 @@ import kotlinx.coroutines.launch
  * "Here's what I understood" (V23-24, the desktop's Understood, CA-B3): Get ready's result, to read and fix. While it
  * runs, its progress line; then a summary in the screen's language (the other one a tap away), up to 3 quick questions
  * answered by typing or speaking, what they asked for, what is done and left and the opening (a meeting), or the gaps,
- * the 60-second intro and the likely questions with their answers (an interview: Edit keeps them as "Your words"),
- * the stories and the questions to ask. "Something wrong? Tell me" fixes it on the spot; once the
+ * the 60-second intro and the likely questions with their answers (an interview: Edit keeps them as "Your words",
+ * Practice this), the stories and the questions to ask. "Something wrong? Tell me" fixes it on the spot; once the
  * prep's corrections are used the server says so and the page asks for Get ready again. Then Practice first or Start.
  */
 @Composable
@@ -215,7 +215,7 @@ internal fun ColumnScope.Understood(
                 }
             )
             val shownQuestions = if (all) questions else questions.take(5)
-            shownQuestions.forEach { q -> LikelyQuestion(result.questions.indexOf(q), q, page, session, host) }
+            shownQuestions.forEach { q -> LikelyQuestion(result.questions.indexOf(q), questions.indexOf(q), q, page, session, host) }
             if (questions.size > shownQuestions.size) {
                 EchoButton(stringResource(R.string.ca_show_all, questions.size), { all = true }, kind = EchoButtonKind.Quiet)
             }
@@ -243,7 +243,7 @@ internal fun ColumnScope.Understood(
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
         EchoButton(
             stringResource(R.string.ca_practice_first),
-            host::practise,
+            { host.practise() },
             Modifier.weight(1f).testTag(PRACTICE_FIRST_TAG),
             kind = EchoButtonKind.Secondary,
             icon = AssistantIcons.Practice
@@ -404,10 +404,13 @@ private fun Opening(text: String, page: PrepPage, session: PrepSession) {
     }
 }
 
-/** A likely question: tap to open its answer (the first is open); Edit keeps it as "Your words". */
+/**
+ * A likely question: tap to open its answer (the first is open); Edit keeps it as "Your words"; Practice this starts
+ * the practice with it ([asked]: its place among the questions with words).
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LikelyQuestion(n: Int, q: PrepResult.PreparedQuestion, page: PrepPage, session: PrepSession, host: PrepHost) {
+private fun LikelyQuestion(n: Int, asked: Int, q: PrepResult.PreparedQuestion, page: PrepPage, session: PrepSession, host: PrepHost) {
     val c = EchoV2.colors
     val scope = rememberCoroutineScope()
     var open by rememberSaveable("q-$n") { mutableStateOf(n == 0) }
@@ -460,6 +463,13 @@ private fun LikelyQuestion(n: Int, q: PrepResult.PreparedQuestion, page: PrepPag
                     draft = q.answer
                     editing = true
                 }, kind = EchoButtonKind.Quiet, icon = EchoIcons.Rename)
+                EchoButton(
+                    stringResource(R.string.ca_practice_this),
+                    { host.practise(asked) },
+                    Modifier.testTag("$PRACTICE_THIS_TAG-$asked"),
+                    kind = EchoButtonKind.Quiet,
+                    icon = AssistantIcons.Practice
+                )
             }
         }
     }
@@ -477,3 +487,4 @@ const val TELL_TAG = "assistant-tell"
 const val QUICK_TAG = "assistant-quick"
 const val OPENING_TAG = "assistant-opening"
 const val PRACTICE_FIRST_TAG = "assistant-practice-first"
+const val PRACTICE_THIS_TAG = "assistant-practice-this"

@@ -36,7 +36,7 @@ async fn ready_lists_the_new_features_and_the_built_in_routes_apply_without_a_ca
     let h = harness(RelayConfig::built_in());
     let mut s = h.connect(claims("s-features"));
     let ready = ready(&mut s).await;
-    assert_eq!(ready["features"], json!(["go_deeper", "me_speaking", "task_lines_v2", "plan_limits", "prep", "prepared", "opening", "practice_feedback"]));
+    assert_eq!(ready["features"], json!(["go_deeper", "me_speaking", "task_lines_v2", "plan_limits", "prep", "prepared", "opening", "practice_feedback", "companion"]));
     let config = RelayConfig::built_in();
     assert_eq!(config.routes, RoutesConfig::default(), "relay.toml says what the defaults say");
     assert_eq!((config.routes.answer.model.as_str(), config.routes.deeper_standard.model.as_str(), config.routes.deeper_best.model.as_str()),

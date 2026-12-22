@@ -32,7 +32,9 @@ import kotlin.concurrent.thread
 /**
  * Takes the one picture Android's dialog allowed ([ScreenshotActivity]): a short foreground service of type
  * mediaProjection, as Android requires, that saves it in Pictures/Screenshots, keeps a note of it for the recording
- * ([RecordingShots]), tells the recording service, and stops. Nothing it does can stop or change the recording.
+ * ([RecordingShots]), tells the recording service, and stops. Nothing it does can stop or change the recording. For
+ * screen help's Look at screen (V23-28) the picture goes to [com.echoledger.mobile.assist.ScreenLooks] in memory instead,
+ * and nothing is saved.
  */
 class ScreenshotService : Service() {
     private val main = Handler(Looper.getMainLooper())
@@ -45,7 +47,7 @@ class ScreenshotService : Service() {
         val data = intent?.let { projectionData(it) }
         val code = intent?.getIntExtra(EXTRA_CODE, 0) ?: 0
         // Every start came through startForegroundService: it goes foreground first, whatever follows.
-        if (!goForeground() || data == null || busy) {
+        if (!goForeground(request?.look == true) || data == null || busy) {
             if (!busy) {
                 CaptureLog.add(this, "screenshot", if (data == null) "no answer from Android to use" else "could not go foreground")
                 Screenshots.tell(this, request, Screenshots.Outcome.FAILED)
@@ -76,6 +78,13 @@ class ScreenshotService : Service() {
         }
         try {
             val takenAtMs = System.currentTimeMillis()
+            // Screen help's look: the picture goes to the card in memory only, never to the gallery or the recording.
+            if (request?.look == true) {
+                val looks = com.echoledger.mobile.assist.ScreenLooks.current() ?: return Screenshots.Outcome.FAILED
+                looks.captured(bitmap, request.recordingId, request.offsetAt(takenAtMs), request.pressNumber)
+                CaptureLog.add(context, "screen help", "looked (${bitmap.width}×${bitmap.height})")
+                return Screenshots.Outcome.LOOKED
+            }
             val uri = Screenshots.save(context, bitmap, takenAtMs) ?: run {
                 CaptureLog.add(context, "screenshot", "the picture could not be saved")
                 return Screenshots.Outcome.FAILED
@@ -97,10 +106,13 @@ class ScreenshotService : Service() {
         if (!kept) CaptureLog.add(context, "screenshot", "not kept with its recording: it is being deleted")
     }
 
-    private fun goForeground(): Boolean = runCatching {
+    /** Foreground with a notification that says what happens: screen help looking ([look]) or a screenshot. */
+    private fun goForeground(look: Boolean): Boolean = runCatching {
         val notification = NotificationCompat.Builder(this, Notifications.CHANNEL_RECORDING)
             .setSmallIcon(R.drawable.ic_stat_rec)
-            .setContentTitle(com.echoledger.mobile.notify.NoticeWords.say(this, "Taking a screenshot"))
+            .setContentTitle(
+                com.echoledger.mobile.notify.NoticeWords.say(this, if (look) "Looking at your screen" else "Taking a screenshot")
+            )
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setSilent(true)
             .setOngoing(true)
