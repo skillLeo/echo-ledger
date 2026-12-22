@@ -141,9 +141,10 @@ async function shoot([name, path, step], lang, [width, zoom, theme]) {
 }
 // Settings is two levels: each group's page holds all its pages as sections, so the sweep opens every group (the panel's
 // list) and checks it at the top, the middle and the end of its scroll.
-// The launch's names (appAtLaunch): Live & overlays is Tools & overlays, as the side bar's Tools.
-const GROUPS = ["Recording", "Transcription & language", "Tools & overlays", "Privacy & data", "Notifications", "Appearance", "Account & plan",
-  "Setup & health", "Shortcuts & start-up", "About & help"];
+// The launch's names (appAtLaunch): Live & overlays is Tools & overlays, as the side bar's Tools. Storage is a group of
+// its own, after Privacy & data.
+const GROUPS = ["Recording", "Transcription & language", "Tools & overlays", "Privacy & data", "Storage", "Notifications", "Appearance",
+  "Account & plan", "Setup & health", "Shortcuts & start-up", "About & help"];
 const settingsCases = GROUPS.flatMap((group) => ["top", "middle", "end"].map((at) => [`s-${group.toLowerCase().replace(/[^a-z]+/g, "-")}-${at}`,
   `${appAtLaunch("settings")}&plan=pro`, async (page, lang) => {
     await page.locator(".el-rail").getByRole("button", { name: lang === "ur" ? ur.Settings : "Settings", exact: true }).first().click();

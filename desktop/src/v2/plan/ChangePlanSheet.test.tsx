@@ -262,6 +262,36 @@ describe("Change plan", () => {
   });
 });
 
+describe("Call Assistant on the sheet (ca_tiers)", () => {
+  it("a Business account looking at Pro: its own counts under Call Assistant on your plan, Pro's Screen help, Best model and Project folder under Call Assistant on Pro", async () => {
+    const base = onBusiness();
+    const e = onBusiness({
+      limits: { ...base.limits, get_ready: { limit: 100, used: 4 }, go_deeper: { limit: null, used: 2 } },
+      call_assistant: { tiers: ["light", "standard", "best"], features: ["screen_help", "project_folder"], trial: null },
+      plans: base.plans.map((p) => (p.key === "pro" ? { ...p, limits: { get_ready: 30 }, call_assistant: { tiers: ["light", "standard"], features: ["screen_help"] } } : p)),
+    });
+    respond("entitlements_get", e);
+    act(() => resetEntitlementsForTests(e));
+    render(<ChangePlanSheet assistantRows />);
+    act(() => openChangePlan("pro"));
+    const section = await screen.findByTestId("change-plan-assistant");
+    const yours = within(section).getByRole("list", { name: "Call Assistant on your plan" });
+    expect(within(yours).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Get readyOn Pro: 30 a month4 of 100 used", "Go deeperNo limit"]);
+    const pros = within(section).getByRole("list", { name: "Call Assistant on Pro" });
+    expect(within(pros).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Screen helpIncluded", "Best modelNot included", "Project folderNot included"]);
+    // Nothing of Pro's is said under the plan in use's heading.
+    expect(yours).not.toHaveTextContent(/Best model|Screen help|Project folder/);
+    cleanup();
+    // In Urdu: the plan's name kept as it is, in its own isolate.
+    await setLanguage("ur", { root: false });
+    render(<ChangePlanSheet assistantRows />);
+    act(() => openChangePlan("pro"));
+    const urdu = await screen.findByTestId("change-plan-assistant");
+    expect(within(urdu).getByRole("list", { name: "آپ کے پلان میں کال اسسٹنٹ" })).toBeInTheDocument();
+    expect(within(urdu).getByRole("list", { name: /^\u2068?Pro\u2069? پلان میں کال اسسٹنٹ$/ })).toBeInTheDocument();
+  });
+});
+
 describe("where Change plan opens from", () => {
   it("Settings › Storage › Change plan opens the list with both groups", () => {
     act(() => resetEntitlementsForTests(onBusiness()));

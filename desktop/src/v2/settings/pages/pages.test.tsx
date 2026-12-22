@@ -375,6 +375,22 @@ describe("Privacy & data v2", () => {
 });
 
 describe("App lock v2", () => {
+  it("the PIN line names this computer's own unlock only: Touch ID on a Mac, Windows Hello on Windows", async () => {
+    for (const [platform, mine, other] of [["macos", "Touch ID", "Windows Hello"], ["windows", "Windows Hello", "Touch ID"]] as const) {
+      for (const osMethod of [null, platform === "macos" ? "touch_id" : "windows_hello"] as const) {
+        respond("lock_status", { enabled: false, locked: false, hasPin: false, osMethod, retryAfterSeconds: 0 });
+        await show("lock", platform);
+        expect(screen.getByText(`Set a PIN first. It unlocks the app whenever ${mine} isn't available.`)).toBeInTheDocument();
+        expect(document.body).not.toHaveTextContent(other);
+        cleanup();
+      }
+    }
+    respond("lock_status", { enabled: false, locked: false, hasPin: false, osMethod: null, retryAfterSeconds: 0 });
+    await show("lock", "other");
+    expect(screen.getByText("Set a PIN first. It unlocks the app.")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/Touch ID|Windows Hello/);
+  });
+
   it("off: when it locks and Lock now wait; a PIN is set by typing it twice", async () => {
     respond("lock_set_pin", { enabled: false, locked: false, hasPin: true, osMethod: "windows_hello", retryAfterSeconds: 0 });
     await show("lock");
@@ -1223,7 +1239,7 @@ describe("parity with today's Settings pages, in every state", () => {
     { name: "Recording consent", section: "privacy.consent", today: (st) => <ConsentPage status={makeStatus()} settings={st} patch={patch} /> },
     ...[false, true].flatMap((appLock) => [false, true].map((hasPin): Page => ({
       name: `App lock ${appLock ? "on" : "off"}, PIN ${hasPin ? "set" : "not set"}`, section: "lock", settings: { appLock }, lock: { hasPin },
-      today: (st) => <LockPage settings={st} patch={patch} run={run} />,
+      today: (st) => <LockPage settings={st} patch={patch} run={run} platform="windows" />,
       steps: [{ name: hasPin ? "Change PIN" : "Set PIN", today: press(/^PIN/), v2: press("PIN") }, reset],
       map: { "combobox: Lock after": ["combobox", /^Lock after/], [`button: PIN${hasPin ? "Set" : "Not set"}`]: ["button", "PIN"] },
     }))),

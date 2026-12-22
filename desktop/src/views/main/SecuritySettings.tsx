@@ -2,14 +2,14 @@
 // lock with Windows Hello / Touch ID and a PIN, which notifications show and when, what the account stores, and the
 // devices signed in to it.
 import { useEffect, useId, useState } from "react";
-import { api, errorMessage, type LockAfterMinutes, type LockStatus, type NotificationCategory, type SecurityDevice, type SecurityEvent, type Settings, type SettingsPatch, type StorageInfo } from "../../lib/ipc";
+import { api, errorMessage, type AppStatus, type LockAfterMinutes, type LockStatus, type NotificationCategory, type SecurityDevice, type SecurityEvent, type Settings, type SettingsPatch, type StorageInfo } from "../../lib/ipc";
 import { fileSize, formatWhen, timeRange } from "../../lib/format";
 import { fillWidth } from "../../lib/motion";
 import { NOTIFICATION_KINDS, setting } from "../../lib/settingsRegistry";
 import { LucideLaptopIcon, LucideSmartphoneIcon } from "../../components/Icons";
 import { Sheet } from "./ProjectDialogs";
 import { ActionRow, EntityRow, InfoRow, ResetRow, Section, SelectRow, SwitchRow, rowAttrs } from "./SettingsControls";
-import { SYSTEM_LABEL } from "./LockScreen";
+import { SYSTEM_LABEL, systemUnlockName } from "./LockScreen";
 import { confirmAction } from "../../lib/confirm";
 import { hoursWords, useTrashKeepHours } from "../../lib/trash";
 import { t } from "../../i18n";
@@ -57,16 +57,17 @@ function PinDialog({ hasPin, run, onSaved, onClose }: { hasPin: boolean; run: Ru
 }
 
 /** App › App lock. */
-export function LockPage({ settings, patch, run }: { settings: Settings; patch: Patch; run: Run }) {
+export function LockPage({ settings, patch, run, platform }: { settings: Settings; patch: Patch; run: Run; platform: AppStatus["platform"] }) {
   const [lock, setLock] = useState<LockStatus | null>(null);
   const [pinOpen, setPinOpen] = useState(false);
   useEffect(() => {
     api.lockStatus().then(setLock).catch(() => undefined);
   }, []);
   const method = lock?.osMethod ? SYSTEM_LABEL[lock.osMethod].replace("Use ", "") : null;
+  const unlock = systemUnlockName(lock?.osMethod, platform);
   const footer = [
     method ? `${method} or your PIN unlocks it. Recording keeps running while it's locked.` : "Your PIN unlocks it. Recording keeps running while it's locked.",
-    lock && !lock.hasPin ? "Set a PIN first. It unlocks the app whenever Windows Hello or Touch ID isn't available." : null,
+    lock && !lock.hasPin ? (unlock ? `Set a PIN first. It unlocks the app whenever ${unlock} isn't available.` : "Set a PIN first. It unlocks the app.") : null,
   ].filter(Boolean) as string[];
   return (
     <>

@@ -121,6 +121,13 @@ describe("Settings in Urdu", () => {
     expect(screen.getByText(/یا آپ کا PIN اسے کھولتا ہے/)).toHaveAttribute("dir", "rtl");
   });
 
+  it("the PIN line on a Mac names Touch ID alone, in its own isolate", async () => {
+    await urdu();
+    await page("lock", false);
+    expect(screen.getByText(`پہلے PIN سیٹ کریں۔ جب بھی ${iso("Touch ID")} دستیاب نہ ہو، یہ ایپ کھولتا ہے۔`)).toHaveAttribute("dir", "rtl");
+    expect(document.body).not.toHaveTextContent("Windows Hello");
+  });
+
   it("search still finds settings by their English words, in the panel and on the home", async () => {
     await urdu();
     render(<div className="el-root"><SettingsPanel current={null} onOpen={vi.fn()} available={() => true} /></div>);

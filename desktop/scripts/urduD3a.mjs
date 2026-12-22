@@ -59,7 +59,9 @@ try {
       for (const width of [1024, 1280]) {
         for (const scene of only) {
           const { go, title } = SCENES[scene];
-          const where = `${platform === "windows" ? "&platform=windows" : "&platform=macos&lights=1"}&theme=${theme}`;
+          // A Mac's pictures are a Mac's throughout: its window ("&platform") and what the app is told ("&computer"), so its
+          // lines name what a Mac has (Touch ID for the app lock, ⌘ in its keys), never a Windows computer's.
+          const where = `${platform === "windows" ? "&platform=windows" : "&platform=macos&computer=macos&lights=1"}&theme=${theme}`;
           const page = await browser.newPage({ viewport: { width, height: 800 }, reducedMotion: "reduce" });
           page.setDefaultTimeout(120_000);
           await page.goto(`${base}scripts/screens/index.html?screen=settings&plan=pro&uiflags=${FLAGS},${LAUNCH_FLAGS},v21_urdu${where}&applang=ur`);

@@ -117,6 +117,32 @@ describe("the Library keeps your place (UX-25)", () => {
     expect(row("Call 3")).toHaveFocus();
   });
 
+  it("the window reopening on its last recording leaves the keyboard alone; an open asked for (the palette, a notification) takes it to the title", async () => {
+    const view = render(<LibraryV2 initialOpen="r3" />);
+    await act(flushAsync);
+    const heading = screen.getByRole("heading", { level: 1, name: "Call 3" });
+    // Nobody pressed anything: nothing of the page is focused, so no ring shows by itself.
+    expect(heading).not.toContainElement(document.activeElement as HTMLElement);
+    expect(document.activeElement).toBe(document.body);
+    view.unmount();
+
+    const asked = render(<LibraryV2 openRequest={{ id: "r5", seq: 1 }} />);
+    await act(flushAsync);
+    expect(screen.getByRole("heading", { level: 1, name: "Call 5" })).toContainElement(document.activeElement as HTMLElement);
+    asked.unmount();
+
+    // Reopened on it, then back to the list and opened again by its row: that open is the person's, so it takes focus.
+    render(<div data-testid="scroller" style={{ overflowY: "auto" }}><LibraryV2 initialOpen="r3" /></div>);
+    await act(flushAsync);
+    expect(document.activeElement).toBe(document.body);
+    await backToLibrary();
+    const call = row("Call 3");
+    call.focus();
+    fireEvent.click(call, { detail: 0 });
+    await act(flushAsync);
+    expect(screen.getByRole("heading", { level: 1, name: "Call 3" })).toContainElement(document.activeElement as HTMLElement);
+  });
+
   it("the tint goes after 60 s, or when the view's filters change; Esc and ⌘[ come back to the same place too", async () => {
     const { scroller } = await show();
     scrollTo(scroller, 1800);

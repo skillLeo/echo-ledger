@@ -108,8 +108,9 @@ export type RecordingPageProps = {
    */
   inPane?: { onOpenFull: (atMs: number) => void; handle?: MutableRefObject<PaneHandle | null>; onUse?: () => void };
   /**
-   * The full page, opened in the Library's place (its row went with the list): as it opens, the keyboard lands on its
-   * title, in the page's heading, never at the window's top. The page doesn't scroll for it.
+   * The full page, opened by the person in the Library's place (its row went with the list): as it opens, the keyboard
+   * lands on its title, in the page's heading, never at the window's top. The page doesn't scroll for it. Not for the
+   * recording the window reopens on: nothing was pressed, so nothing takes focus (or shows a ring) by itself.
    */
   takeFocus?: boolean;
 };
@@ -205,8 +206,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const viewPress = useRef(0);
   const viewPicked = useRef(false);
   const page = useRef<HTMLDivElement>(null);
-  // Once, as the full page opens in the Library's place: the row that opened it went with the list, so the keyboard
-  // comes to the title in the heading (unless it is in the page already), without a scroll.
+  // Once, as the full page the person opened comes in the Library's place: the row that opened it went with the list,
+  // so the keyboard comes to the title in the heading (unless it is in the page already), without a scroll.
   useEffect(() => {
     if (!takeFocus || inPane) return;
     const active = document.activeElement;

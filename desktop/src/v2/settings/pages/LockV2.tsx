@@ -1,23 +1,27 @@
 // Settings › App lock in the new look, with today's data and rules (SecuritySettings.tsx): the lock, when it locks,
 // the PIN (set or change, typed twice) and Lock now. Recording keeps running while the app is locked.
 import { useEffect, useState } from "react";
-import { api, type LockAfterMinutes, type LockStatus, type Settings } from "../../../lib/ipc";
+import { api, type AppStatus, type LockAfterMinutes, type LockStatus, type Settings } from "../../../lib/ipc";
 import { setting } from "../../../lib/settingsRegistry";
-import { SYSTEM_LABEL } from "../../../views/main/LockScreen";
+import { SYSTEM_LABEL, systemUnlockName } from "../../../views/main/LockScreen";
 import { Button, Dialog, ListRow, TextField } from "../../components";
 import { Group, ResetDefaults, SelectSetting, SwitchSetting, type Patch, type Run } from "./rows";
 import { t } from "../../../i18n";
 
-export function LockPageV2({ settings, patch, run }: { settings: Settings; patch: Patch; run: Run }) {
+export function LockPageV2({ settings, patch, run, platform }: { settings: Settings; patch: Patch; run: Run; platform: AppStatus["platform"] }) {
   const [lock, setLock] = useState<LockStatus | null>(null);
   const [pinOpen, setPinOpen] = useState(false);
   useEffect(() => {
     api.lockStatus().then(setLock).catch(() => undefined);
   }, []);
   const method = lock?.osMethod ? SYSTEM_LABEL[lock.osMethod].replace("Use ", "") : null;
+  // The PIN's line names this computer's own unlock even while it is off (Windows Hello not set up), never the other's.
+  const unlock = systemUnlockName(lock?.osMethod, platform);
   const footer = [
     method ? t(":method or your PIN unlocks it. Recording keeps running while it's locked.", { method }) : t("Your PIN unlocks it. Recording keeps running while it's locked."),
-    lock && !lock.hasPin ? t("Set a PIN first. It unlocks the app whenever Windows Hello or Touch ID isn't available.") : null,
+    lock && !lock.hasPin
+      ? unlock ? t("Set a PIN first. It unlocks the app whenever :method isn't available.", { method: unlock }) : t("Set a PIN first. It unlocks the app.")
+      : null,
   ].filter(Boolean) as string[];
   return (
     <>

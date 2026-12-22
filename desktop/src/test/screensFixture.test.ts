@@ -52,4 +52,13 @@ describe("the pictures' test data", () => {
     // Nothing the app says calls it Ultra, in English or in Urdu.
     expect(Object.entries(ur).filter(([en, said]) => /\bUltra\b/i.test(en) || /\bUltra\b/i.test(said))).toEqual([]);
   });
+
+  it("the server's Urdu keeping line holds its size in an isolate (970 MB, never MB 970), and the screens' copy of it says the same", () => {
+    const web = JSON.parse(readFileSync(join(scripts, "..", "..", "web", "lang", "ur.json"), "utf8")) as Record<string, string>;
+    const line = web["Today that is :count recording, :size.|Today that is :count recordings, :size."];
+    expect(line.split("|")).toHaveLength(2);
+    for (const form of line.split("|")) expect(form).toContain("\u2068:size\u2069");
+    const main = readFileSync(join(scripts, "screens", "main.tsx"), "utf8");
+    expect(main).toContain("آج یہ 5 ریکارڈنگز ہیں، \\u2068970 MB\\u2069۔");
+  });
 });

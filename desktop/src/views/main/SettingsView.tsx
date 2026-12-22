@@ -484,7 +484,7 @@ export function SettingsView({ status, run, onUnpaired, theme, onTheme, section 
     "share_privacy.check": () => <ShareCheckPage />,
     appearance: () => <AppearancePage theme={themeChoice} onTheme={chooseTheme} prefs={prefs} setPref={setPref} />,
     notifications: () => needSettings((s) => <NotificationsPage settings={s} patch={patch} run={run} />),
-    lock: () => needSettings((s) => <LockPage settings={s} patch={patch} run={run} />),
+    lock: () => needSettings((s) => <LockPage settings={s} patch={patch} run={run} platform={status.platform} />),
     storage: () => <StoragePage limitBytes={e?.limits.storage_bytes?.limit ?? status.plan.storageBytes} />,
     shortcuts: () => needSettings((s) => <ShortcutsPage settings={s} status={status} run={run} onSettings={setSettings} />),
     profile: () => (account ? <ProfilePage account={account} status={status} run={run} /> : null),
