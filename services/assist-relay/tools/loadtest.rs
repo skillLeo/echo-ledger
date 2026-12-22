@@ -13,10 +13,12 @@
 //! - nothing anyone said in the relay's log, and no suggestion that no question asked for.
 //!
 //! `--launch` runs the sessions as launch day has them, everything on: the plans' tokens as the server mints them
-//! (Free, Pro, Business, and Pro past the month's Light line), every app declaring `upgrade_hint`, a Go deeper after the
-//! last question (Standard on Pro, Best on Business, Light past the line, `upgrade_hint` and nothing started on Free),
-//! and the person's phone following every other session (Show on my phone). It adds Go deeper's first word, the
-//! phone's first word against the desktop's, the upgrade lines and the Light notices to the targets.
+//! (web RelayToken: Free, Pro, Business, and Pro past the month's Light line; the last session a Pro on its last Go
+//! deeper unit), every app declaring `upgrade_hint`, each answer checked to run in the mode the plan gives, a Go deeper
+//! after the last question (Standard on Pro, Best on Business, Light past the line, `upgrade_hint` `tier_locked` and
+//! nothing started on Free; on the last unit a second Go deeper gets `deeper_used_up` and starts nothing), and the
+//! person's phone following every other session (Show on my phone). It adds Go deeper's first word, the phone's first
+//! word against the desktop's, the upgrade lines and the Light notices to the targets.
 //!
 //!   cargo build --release
 //!   target/release/assist-relay-loadtest                      # 50 sessions, 8 questions each
@@ -40,7 +42,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use assist_relay::auth::{AUDIENCE, BudgetClaim, Claims, ROLE_COMPANION, TokenSigner};
+use assist_relay::auth::{AUDIENCE, BudgetClaim, COMPANION_AUDIENCE, Claims, ROLE_COMPANION, TokenSigner};
 use assist_relay::config::Secret;
 use assist_relay::domain::{Mode, Plan};
 use assist_relay::time::unix_now;
@@ -84,6 +86,8 @@ const DEEPER_P50_TARGET_MS: f64 = 3000.0;
 /// The phone's first word after the desktop's, p95: the same budget as the relay's own overhead (the relay sends both
 /// together, so anything more is a delay of the phone's own).
 const PHONE_LAG_P95_TARGET_MS: f64 = 30.0;
+/// The relay's gap between two Go deepers in a session (config/relay.toml `deeper_gap_ms`), with a margin.
+const DEEPER_GAP: Duration = Duration::from_millis(5_200);
 /// The relay waits up to 5 s for sessions to close after SIGTERM.
 const SHUTDOWN_TARGET: Duration = Duration::from_secs(6);
 
@@ -145,9 +149,10 @@ fn run_secret() -> String {
 }
 
 /// A session's plan, as its token and settings carry it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Profile {
     /// The plan's original run: an Ultra token without the plan rules, the mode from `--modes`.
+    #[default]
     Classic,
     /// Free: Fast only and no Go deeper (`upgrade_hint` `tier_locked`, nothing started).
     Free,
@@ -158,10 +163,21 @@ enum Profile {
     /// Pro past the month's Light line (90 % of the budget spent): Fast with `notice budget_light` after `ready`, and
     /// Go deeper on Light, quietly.
     ProPastLight,
+    /// Pro with one Go deeper unit left this month (the last session of a launch run): its Go deeper runs on Standard
+    /// and uses it up; the next one gets `upgrade_hint` `deeper_used_up` and starts nothing.
+    ProLastUnit,
 }
 
 impl Profile {
+    /// The plans the launch run's sessions take turns with.
     const LAUNCH: [Profile; 4] = [Profile::Free, Profile::Pro, Profile::Business, Profile::ProPastLight];
+    /// Every launch profile, in the tables' order.
+    const REPORTED: [Profile; 5] = [Profile::Free, Profile::Pro, Profile::Business, Profile::ProPastLight, Profile::ProLastUnit];
+
+    /// Session `i` of `sessions` in a launch run: the plans in turn, and the last one on its last Go deeper unit.
+    fn launch(i: usize, sessions: usize) -> Profile {
+        if sessions > 1 && i == sessions - 1 { Profile::ProLastUnit } else { Profile::LAUNCH[i % Profile::LAUNCH.len()] }
+    }
 
     fn name(self) -> &'static str {
         match self {
@@ -170,6 +186,7 @@ impl Profile {
             Profile::Pro => "pro",
             Profile::Business => "business",
             Profile::ProPastLight => "pro past the Light line",
+            Profile::ProLastUnit => "pro on its last unit",
         }
     }
 
@@ -177,7 +194,7 @@ impl Profile {
     fn modes(self) -> (&'static str, &'static str) {
         match self {
             Profile::Classic | Profile::Free => ("fast", "fast"),
-            Profile::Pro => ("balanced", "balanced"),
+            Profile::Pro | Profile::ProLastUnit => ("balanced", "balanced"),
             Profile::Business => ("deep", "deep"),
             Profile::ProPastLight => ("balanced", "fast"),
         }
@@ -187,13 +204,17 @@ impl Profile {
     fn deeper(self) -> (&'static str, Option<&'static str>) {
         match self {
             Profile::Classic | Profile::Free => ("standard", None),
-            Profile::Pro => ("standard", Some("claude-sonnet-5-5")),
+            Profile::Pro | Profile::ProLastUnit => ("standard", Some("claude-sonnet-5-5")),
             Profile::Business => ("best", Some("claude-opus-5-5")),
             Profile::ProPastLight => ("best", Some("claude-haiku-5-5")),
         }
     }
 }
 
+/// The session's token. Classic: an Ultra token without the plan claims and a large budget. A launch profile: as the
+/// server mints it (web RelayToken::claims) for the plan in web/config/assist.php at the start of a month: the plan's
+/// modes and their models, the month's minutes and money (the Light line at 10 % of the money), screen looks, tiers,
+/// features, Go deeper units and grace.
 fn claims(session: &str, profile: Profile) -> Claims {
     let now = unix_now();
     let mut claims = Claims {
@@ -217,38 +238,60 @@ fn claims(session: &str, profile: Profile) -> Claims {
         jti: Some(format!("load-{session}-{now}")),
         role: None,
     };
-    let tiers = |names: &[&str]| Some(names.iter().map(|t| (*t).to_owned()).collect());
+    if profile == Profile::Classic {
+        return claims;
+    }
+    let names = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+    // Every plan: its features and grace (600 s), and the month's Go deeper units as a number.
+    claims.grace_left_secs = Some(600);
+    claims.features = Some(names(&["screen_help"]));
     match profile {
         Profile::Classic => {}
         Profile::Free => {
+            // 15 minutes and 25 cents a month, Fast only; Light is its only tier, so no Light line and no units.
             claims.plan = Plan::Free;
             claims.modes = vec![Mode::Fast];
-            claims.models = vec!["claude-haiku-5-5".into(), "openai/gpt-oss-120b".into()];
-            claims.budget = BudgetClaim { seconds_left: 1_800, cents_left: 2_000, light_at_cents: None };
+            claims.models = names(&["claude-haiku-5-5", "openai/gpt-oss-120b"]);
+            claims.budget = BudgetClaim { seconds_left: 900, cents_left: 25, light_at_cents: None };
+            claims.screen_looks_left = Some(5);
+            claims.tiers = Some(names(&["light"]));
+            claims.deeper_left = Some(0.0);
         }
-        Profile::Pro | Profile::ProPastLight => {
+        Profile::Pro | Profile::ProPastLight | Profile::ProLastUnit => {
+            // 5 hours and 300 cents a month, Fast and Balanced (Sonnet the upgrade), Go deeper up to Standard.
             claims.plan = Plan::Pro;
             claims.modes = vec![Mode::Fast, Mode::Balanced];
-            claims.tiers = tiers(&["light", "standard"]);
-            claims.deeper_left = Some(30.0);
-            claims.budget = if profile == Profile::Pro {
-                BudgetClaim { seconds_left: 36_000, cents_left: 100_000, light_at_cents: Some(10_000) }
-            } else {
-                BudgetClaim { seconds_left: 36_000, cents_left: 1_000, light_at_cents: Some(1_000) }
-            };
+            claims.models = names(&["claude-haiku-5-5", "openai/gpt-oss-120b", "claude-sonnet-5-5"]);
+            // Past the Light line: 90 % of the money spent, 30 cents left.
+            let cents_left = if profile == Profile::ProPastLight { 30 } else { 300 };
+            claims.budget = BudgetClaim { seconds_left: 18_000, cents_left, light_at_cents: Some(30) };
+            claims.screen_looks_left = Some(60);
+            claims.tiers = Some(names(&["light", "standard"]));
+            claims.deeper_left = Some(if profile == Profile::ProLastUnit { 1.0 } else { 30.0 });
         }
         Profile::Business => {
-            claims.tiers = tiers(&["light", "standard", "best"]);
+            // 3 hours and 300 cents a month (the `ultra` claim), every mode, Go deeper up to Best, the project folder.
+            claims.modes = vec![Mode::Fast, Mode::Balanced, Mode::Deep, Mode::Max];
+            claims.models = names(&["claude-haiku-5-5", "openai/gpt-oss-120b", "claude-sonnet-5-5", "claude-opus-5-5"]);
+            claims.budget = BudgetClaim { seconds_left: 10_800, cents_left: 300, light_at_cents: Some(30) };
+            claims.screen_looks_left = Some(200);
+            claims.tiers = Some(names(&["light", "standard", "best"]));
+            claims.features = Some(names(&["screen_help", "project_folder"]));
             claims.deeper_left = Some(100.0);
-            claims.budget = BudgetClaim { seconds_left: 36_000, cents_left: 100_000, light_at_cents: Some(10_000) };
         }
     }
     claims
 }
 
-/// The same person's phone following the session (V23-33): the session's claims with the companion role.
+/// The same person's phone following the session (V23-33): the session's claims with the phone's audience and the
+/// companion role (1.10.5).
 fn phone_claims(desktop: &Claims) -> Claims {
-    Claims { role: Some(ROLE_COMPANION.to_owned()), jti: Some(format!("phone-{}-{}", desktop.sid, desktop.iat)), ..desktop.clone() }
+    Claims {
+        aud: COMPANION_AUDIENCE.to_owned(),
+        role: Some(ROLE_COMPANION.to_owned()),
+        jti: Some(format!("phone-{}-{}", desktop.sid, desktop.iat)),
+        ..desktop.clone()
+    }
 }
 
 /// The relay's resident memory in KiB.
@@ -299,6 +342,7 @@ struct PhoneResult {
 
 #[derive(Default)]
 struct SessionResult {
+    profile: Profile,
     ready: bool,
     samples: Vec<Sample>,
     deeper: Vec<DeeperSample>,
@@ -361,7 +405,7 @@ struct Run {
 
 /// One app: connects, sends the context, asks the questions, then stays connected until the relay closes it.
 async fn run_session(run: Run, all_done: Arc<Barrier>, mut stopping: watch::Receiver<bool>) -> SessionResult {
-    let mut result = SessionResult::default();
+    let mut result = SessionResult { profile: run.profile, ..SessionResult::default() };
     tokio::time::sleep(run.start_after).await;
     let mut socket = match connect(run.addr, &run.token).await {
         Ok(socket) => socket,
@@ -467,18 +511,18 @@ async fn converse(run: &Run, socket: &mut Socket, result: &mut SessionResult) ->
         Frame::Closed(code) => return Err(format!("closed {code} before ready")),
     };
     let cv = format!("Built and ran the {CV_MARKER} service: refunds, payouts, fraud checks and reports. ").repeat(60);
-    send(
-        socket,
-        json!({"type": "context_update", "seq": 1,
-            "brief": {"meeting_type": "interview", "title": "Backend developer", "counterpart": "Sara", "company": "Acme",
-                      "goals": "Show the payments work", "to_discuss": "Notice period, start date"},
-            "settings": {"mode": run.mode, "hint_level": "outline", "language_help": "off", "deeper": run.profile.deeper().0,
-                         "app_features": ["upgrade_hint"]},
-            "documents": [{"id": "cv", "title": "CV", "text": cv}],
-            "memory": "Second round; the role is remote.",
-            "facts": [{"id": "f1", "text": "Me: four years of backend work"}]}),
-    )
-    .await?;
+    let mut context = json!({"type": "context_update", "seq": 1,
+        "brief": {"meeting_type": "interview", "title": "Backend developer", "counterpart": "Sara", "company": "Acme",
+                  "goals": "Show the payments work", "to_discuss": "Notice period, start date"},
+        "settings": {"mode": run.mode, "hint_level": "outline", "language_help": "off", "deeper": run.profile.deeper().0,
+                     "app_features": ["upgrade_hint"]},
+        "documents": [{"id": "cv", "title": "CV", "text": cv}],
+        "facts": [{"id": "f1", "text": "Me: four years of backend work"}]});
+    // The project memory comes with the project folder: only a plan that has it sends one (as the apps do).
+    if matches!(run.profile, Profile::Classic | Profile::Business) {
+        context["memory"] = json!("Second round; the role is remote.");
+    }
+    send(socket, context).await?;
     let mut seq = 1u64;
     if let Some(phone_token) = &run.phone_token {
         // Show on my phone: the desktop offers the session, the phone joins, the desktop hears it.
@@ -535,28 +579,52 @@ async fn converse(run: &Run, socket: &mut Socket, result: &mut SessionResult) ->
     }
     if run.profile != Profile::Classic {
         seq += 1;
-        go_deeper(socket, run.profile, seq, result).await?;
+        let pressed = go_deeper(socket, run.profile, seq, result).await?;
+        if run.profile == Profile::ProLastUnit {
+            // That was the month's last unit: past the relay's gap between two, the next Go deeper gets the upgrade line.
+            nothing_starts(socket, pressed + DEEPER_GAP, result).await?;
+            seq += 1;
+            send(socket, json!({"type": "go_deeper", "seq": seq})).await?;
+            upgrade_line(socket, "deeper_used_up", "standard", result).await?;
+        }
     }
     Ok(())
 }
 
+/// Reads until `until`: nothing may start, and no error; the plan lines are counted.
+async fn nothing_starts(socket: &mut Socket, until: Instant, result: &mut SessionResult) -> Result<(), String> {
+    while let Some(left) = until.checked_duration_since(Instant::now()) {
+        match receive(socket, left).await {
+            Err(_) => break,
+            Ok(Frame::Closed(code)) => return Err(format!("closed {code}")),
+            Ok(Frame::Json(message)) if message["type"] == "suggestion_start" => {
+                return Err(format!("{} started where nothing should", message["kind"]));
+            }
+            Ok(Frame::Json(message)) if message["type"] == "error" => return Err(format!("error {}", message["code"])),
+            Ok(Frame::Json(message)) => observe(&message, result),
+        }
+    }
+    Ok(())
+}
+
+/// A Go deeper the plan refuses: `upgrade_hint` with this code and tier, then nothing starts for a second.
+async fn upgrade_line(socket: &mut Socket, code: &str, tier: &str, result: &mut SessionResult) -> Result<(), String> {
+    let hint = until(socket, |m| m["type"] == "upgrade_hint", result).await?;
+    observe(&hint, result);
+    if hint["code"] != code || hint["tier"] != tier {
+        return Err(format!("upgrade_hint {} {}, not {code} {tier}", hint["code"], hint["tier"]));
+    }
+    nothing_starts(socket, Instant::now() + Duration::from_secs(1), result).await
+}
+
 /// Go deeper on the card's last answer: its first word on the plan's tier, or (Free) the upgrade line and nothing.
-async fn go_deeper(socket: &mut Socket, profile: Profile, seq: u64, result: &mut SessionResult) -> Result<(), String> {
+/// Returns when it was pressed.
+async fn go_deeper(socket: &mut Socket, profile: Profile, seq: u64, result: &mut SessionResult) -> Result<Instant, String> {
     send(socket, json!({"type": "go_deeper", "seq": seq})).await?;
     let sent_at = Instant::now();
     let Some(model) = profile.deeper().1 else {
-        until(socket, |m| m["type"] == "upgrade_hint", result).await.map(|hint| observe(&hint, result))?;
-        // Nothing starts.
-        let quiet_until = Instant::now() + Duration::from_secs(1);
-        while let Some(left) = quiet_until.checked_duration_since(Instant::now()) {
-            match receive(socket, left).await {
-                Err(_) => break,
-                Ok(Frame::Closed(code)) => return Err(format!("closed {code} after Go deeper")),
-                Ok(Frame::Json(message)) if message["type"] == "suggestion_start" => return Err("Go deeper started on Free".into()),
-                Ok(Frame::Json(message)) => observe(&message, result),
-            }
-        }
-        return Ok(());
+        upgrade_line(socket, "tier_locked", "standard", result).await?;
+        return Ok(sent_at);
     };
     let start = until(socket, |m| m["type"] == "suggestion_start", result).await?;
     if start["kind"] != "deeper" || start["model"] != model {
@@ -575,7 +643,7 @@ async fn go_deeper(socket: &mut Socket, profile: Profile, seq: u64, result: &mut
         ttft_ms: first_at.saturating_duration_since(sent_at).as_secs_f64() * 1000.0,
         first_at,
     });
-    Ok(())
+    Ok(sent_at)
 }
 
 /// Reads until the suggestion for `turn` ends; the first `token` is the app's first-token time.
@@ -590,6 +658,11 @@ async fn answer(socket: &mut Socket, turn: &str, run: &Run, sent_at: Instant, re
         let mine = id.as_deref().is_some_and(|id| message["suggestion_id"] == id);
         match message["type"].as_str() {
             Some("suggestion_start") if message["turn_id"] == turn && id.is_none() => {
+                // The mode it runs in is the one the plan gives (Pro past the Light line: Fast for Balanced).
+                let runs = if run.profile == Profile::Classic { run.mode.as_str() } else { run.profile.modes().1 };
+                if message["mode"] != runs {
+                    return Err(format!("an answer in {}, not {runs}", message["mode"]));
+                }
                 id = message["suggestion_id"].as_str().map(str::to_owned);
             }
             Some("suggestion_start") => result.unexpected += 1,
@@ -667,7 +740,6 @@ fn start_relay(path: &PathBuf, addr: SocketAddr, secret: &str, threads: Option<u
 /// The launch profile's own targets: Go deeper on each plan's tier, the upgrade lines, the Light notices, and the
 /// phones (their first words with the desktop's, every answer, and a clean close).
 fn launch_targets(
-    o: &Options,
     results: &[SessionResult],
     deepers: &[&DeeperSample],
     phones: &[&PhoneResult],
@@ -677,8 +749,12 @@ fn launch_targets(
     println!();
     println!("| Go deeper | Presses | Model | First token p50 ms | First token p95 ms |");
     println!("|---|---|---|---|---|");
-    for profile in Profile::LAUNCH {
-        let sessions = results.iter().enumerate().filter(|(i, _)| Profile::LAUNCH[i % Profile::LAUNCH.len()] == profile).count();
+    let of_profile = |profile: Profile| results.iter().filter(move |r| r.profile == profile);
+    for profile in Profile::REPORTED {
+        let sessions = of_profile(profile).count();
+        if sessions == 0 {
+            continue;
+        }
         let of: Vec<&&DeeperSample> = deepers.iter().filter(|d| d.profile == profile).collect();
         let mut ttft: Vec<f64> = of.iter().map(|d| d.ttft_ms).collect();
         match profile.deeper().1 {
@@ -695,9 +771,10 @@ fn launch_targets(
     println!();
     println!("| Target | Plan | Result | Pass |");
     println!("|---|---|---|---|");
-    let free_sessions = (0..o.sessions).filter(|i| Profile::LAUNCH[i % Profile::LAUNCH.len()] == Profile::Free).count();
+    let free_sessions = of_profile(Profile::Free).count();
+    let last_unit_sessions = of_profile(Profile::ProLastUnit).count();
     let ran = deepers.len();
-    let expected_runs = o.sessions - free_sessions;
+    let expected_runs = results.iter().filter(|r| r.profile.deeper().1.is_some()).count();
     let mut deeper_ttft: Vec<f64> = deepers.iter().map(|d| d.ttft_ms).collect();
     let p50 = percentile(&mut deeper_ttft, 50.0);
     pass &= line(
@@ -706,32 +783,19 @@ fn launch_targets(
         &format!("{ran} runs, p50 {p50:.1} ms, p95 {:.1} ms", percentile(&mut deeper_ttft, 95.0)),
         ran == expected_runs && p50 <= DEEPER_P50_TARGET_MS,
     );
-    let free_hints: usize = results
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| Profile::LAUNCH[i % Profile::LAUNCH.len()] == Profile::Free)
-        .map(|(_, r)| r.hints.iter().filter(|h| *h == "tier_locked").count())
-        .sum();
-    let other_hints: usize = results
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| Profile::LAUNCH[i % Profile::LAUNCH.len()] != Profile::Free)
-        .map(|(_, r)| r.hints.len())
-        .sum();
+    let hints = |profile: Profile, code: &str| -> usize { of_profile(profile).map(|r| r.hints.iter().filter(|h| *h == code).count()).sum() };
+    let (free_hints, used_up) = (hints(Profile::Free, "tier_locked"), hints(Profile::ProLastUnit, "deeper_used_up"));
+    let all_hints: usize = results.iter().map(|r| r.hints.len()).sum();
+    let other_hints = all_hints - free_hints - used_up;
     pass &= line(
-        "Free's Go deeper: the upgrade line, nothing started",
-        &format!("{free_sessions} tier_locked, none on the other plans"),
-        &format!("{free_hints} tier_locked; {other_hints} on the other plans"),
-        free_hints == free_sessions && other_hints == 0,
+        "Go deeper's upgrade line, nothing started (Free; Pro on its last unit, the second time)",
+        &format!("{free_sessions} tier_locked, {last_unit_sessions} deeper_used_up, none other"),
+        &format!("{free_hints} tier_locked, {used_up} deeper_used_up, {other_hints} other"),
+        free_hints == free_sessions && used_up == last_unit_sessions && other_hints == 0,
     );
-    let light: Vec<(bool, u64)> = results
-        .iter()
-        .enumerate()
-        .map(|(i, r)| (Profile::LAUNCH[i % Profile::LAUNCH.len()] == Profile::ProPastLight, r.light_notices))
-        .collect();
-    let past = light.iter().filter(|(past, _)| *past).count();
-    let once = light.iter().filter(|(past, n)| *past && *n == 1).count();
-    let elsewhere: u64 = light.iter().filter(|(past, _)| !*past).map(|(_, n)| n).sum();
+    let past = of_profile(Profile::ProPastLight).count();
+    let once = of_profile(Profile::ProPastLight).filter(|r| r.light_notices == 1).count();
+    let elsewhere: u64 = results.iter().filter(|r| r.profile != Profile::ProPastLight).map(|r| r.light_notices).sum();
     pass &= line(
         "The month's Light line: notice budget_light once",
         &format!("{past} sessions past the line, once each; none elsewhere"),
@@ -838,7 +902,7 @@ async fn load(o: Options) -> Result<bool, String> {
         o.sessions,
         o.questions,
         if o.launch {
-            "launch profile (Free, Pro, Business, Pro past the Light line; upgrade_hint; Go deeper; a phone on every other session)".to_owned()
+            "launch profile (Free, Pro, Business, Pro past the Light line, the last on its last Go deeper unit; upgrade_hint; Go deeper; a phone on every other session)".to_owned()
         } else {
             format!("modes {}", o.modes.join(","))
         },
@@ -852,7 +916,7 @@ async fn load(o: Options) -> Result<bool, String> {
     let mut tasks = Vec::with_capacity(o.sessions);
     for i in 0..o.sessions {
         let session = format!("load-{i:04}");
-        let profile = if o.launch { Profile::LAUNCH[i % Profile::LAUNCH.len()] } else { Profile::Classic };
+        let profile = if o.launch { Profile::launch(i, o.sessions) } else { Profile::Classic };
         let desktop = claims(&session, profile);
         // A phone on every other session; the plans take turns, so every plan has sessions with and without one.
         let phone_token = (o.launch && (i / Profile::LAUNCH.len()).is_multiple_of(2)).then(|| signer.sign(&phone_claims(&desktop)));
@@ -985,7 +1049,7 @@ async fn load(o: Options) -> Result<bool, String> {
         app_p95 <= OVERHEAD_P95_TARGET_MS,
     );
     if o.launch {
-        pass &= launch_targets(&o, &results, &deepers, &phones, &phone_errors);
+        pass &= launch_targets(&results, &deepers, &phones, &phone_errors);
     }
     let per_session = peak_kib.saturating_sub(idle_kib) as f64 / o.sessions as f64;
     println!(
