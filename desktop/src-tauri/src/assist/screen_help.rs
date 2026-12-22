@@ -28,7 +28,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::project::{Applied, Folder, Hit, NotApplied};
-use super::protocol::{ClientMessage, Edit, EndStatus, ScreenAnswer, ScreenFrame, ScreenHelp, ScreenProject, ServerMessage, SuggestionKind};
+use super::protocol::{ClientMessage, Edit, EndStatus, ScreenAnswer, ScreenFrame, ScreenHelp, ScreenProject, ServerMessage, Skip, SuggestionKind};
 use crate::error::{AppError, AppResult};
 use crate::screens::detect::Luma;
 use crate::screens::ocr::Pixels;
@@ -1063,8 +1063,8 @@ impl Helper {
                     None => Route::Numbered(self.deltas),
                 }
             }
-            ServerMessage::Skip(skip) if self.ids.contains(&skip.suggestion_id) => {
-                self.finish(&skip.suggestion_id);
+            ServerMessage::Skip(Skip { suggestion_id: Some(id), .. }) if self.ids.contains(id) => {
+                self.finish(id);
                 Route::Swallow
             }
             ServerMessage::Error(error) => {

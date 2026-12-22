@@ -135,7 +135,7 @@ export function AnswerFeedback({ surface, answer, compact = false, lang }: {
         {!reported && (
           // On the card the short word, its whole name for assistive tools and the tooltip.
           <Button size="sm" variant="quiet" aria-expanded={reporting} onClick={() => (reporting ? cancel() : startReport())}
-            {...(compact ? { "aria-label": t("Report this answer"), title: t("Report this answer") } : {})}>
+            {...(compact ? { "aria-label": t("Report this answer"), title: t("Report this answer"), className: "el-feedback__report-word" } : {})}>
             {compact ? t("Report") : t("Report this answer")}
           </Button>
         )}

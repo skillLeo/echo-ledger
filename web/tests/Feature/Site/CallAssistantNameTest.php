@@ -57,6 +57,8 @@ function caNamedStrings(): array
 }
 
 it('gives each person the name the flag says, and the website the new one only once it is on for everyone', function () {
+    // From off, as the owner finds it (the flags-on run turns it on for everyone first).
+    caNames(false);
     $listed = Fx::user();
     $other = Fx::user();
     expect(InterfaceFlags::names())->toContain('ca_names')->and(InterfaceFlags::hasOptIn('ca_names'))->toBeFalse()
@@ -120,6 +122,8 @@ it('writes every name the new way in the views, the help and the language files:
 });
 
 describe('the website while ca_names is off (or on only for the admin\'s lists)', function () {
+    beforeEach(fn () => caNames(false));
+
     it('keeps the old name and the Interview coach link, with D9\'s changes all the same', function () {
         // A person on the list, signed in, still sees the website as everyone does.
         $listed = Fx::user();

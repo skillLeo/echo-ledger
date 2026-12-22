@@ -1404,6 +1404,10 @@ button.el-step__head { cursor: pointer; }
 }
 .el-assist__offer { display: flex; flex-direction: column; gap: var(--el-space-8); }
 .el-assist:not(.el-assist--offer, .el-assist--minimised) { block-size: 100%; }
+/* Card v2's window follows the card (overlay/follow.rs), so a short answer has no empty band under it; during a call the
+   window only grows, and the room left over stays above the chips (they never move up). While an edge is pulled every
+   card fills the window, so the resize shows. */
+.el-assist-root[data-pulled] > .el-assist { block-size: 100%; }
 .el-assist__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4); cursor: grab; }
 .el-assist__bar > .el-button--icon:last-child { margin-inline-start: auto; }
 .el-assist--minimised { gap: var(--el-space-4); }
@@ -1412,6 +1416,9 @@ button.el-step__head { cursor: pointer; }
 .el-assist__budget { flex: 1 1 var(--el-space-64); min-inline-size: var(--el-space-48); padding-inline: var(--el-space-8); }
 .el-assist__note { display: flex; align-items: center; gap: var(--el-space-8); padding: var(--el-space-8); border-radius: var(--el-radius-sm); background: var(--el-role-bg-subtle); border: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-assist__note > span { flex: 1; }
+/* The first row of a card with nothing in its bar (an offer, an error): × at its end, no empty band above it. */
+.el-assist__lead { display: flex; align-items: flex-start; gap: var(--el-space-8); }
+.el-assist__lead > :first-child { flex: 1; min-inline-size: 0; }
 /* Everything under the bar: it scrolls when the card is small. The answer gives way first, down to its question and
    one line, then the rest scrolls; overlay/place.rs's CARD_MIN is what the bar, one answer line, the actions and Thinking need. */
 .el-assist__scroll { display: flex; flex-direction: column; gap: var(--el-space-8); flex: 1 1 auto; min-block-size: 0; overflow-y: auto; }
@@ -1448,20 +1455,33 @@ button.el-step__head { cursor: pointer; }
 /* A key word: the brand's teal tint behind it, the same weight as the rest (never bold), no brackets. */
 .el-assist__key { background: color-mix(in srgb, var(--el-role-accent-default) 22%, var(--el-role-bg-overlay)); color: inherit; border-radius: var(--el-radius-sm); padding-inline: var(--el-space-2); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .el-assist__chips { align-items: center; }
+/* Urdu's Nastaliq is taller than its size: the chips take its caption line, so the words clear the border. */
+.el-assist__chips:lang(ur) .el-button { min-block-size: calc(var(--el-text-urdu-caption-line) + var(--el-space-8)); padding-block: 0; line-height: var(--el-text-urdu-caption-line); }
 .el-assist__chips > .el-assist__help { margin-inline-start: auto; }
 /* The plan's line (V23-21, 7.8): one quiet line by the chips, its two buttons together after the words (on the next
    row when they don't fit); it never shrinks away. */
 .el-assist__plan { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-2) var(--el-space-8); flex-shrink: 0; margin: 0; }
 .el-assist__plan > span:first-child { flex: 1 1 auto; min-inline-size: 0; }
 .el-assist__plan-actions { display: inline-flex; flex: none; align-items: center; gap: var(--el-space-4); }
-/* ⋯ opens over the card under its header (never pushing the row out of the window), and scrolls when the window is short. */
+/* The three chips that change the answer above them: one group, Help me now at the row's end. */
+.el-assist__rewrites { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4); }
+/* ⋯ opens over the card under its header (never pushing the row out of the window). Its longest (screen help on, the
+   model and the minutes left) fits a 440-tall window whole; a shorter window lifts it over the header
+   (--el-assist-menu-lift, followCard's liftMenu), and only one shorter than all of it makes it scroll. */
+/* Placed in the window, not the card (a short card is shorter than ⋯): the card's root holds it (its container), the
+   card's inset and padding added; past the card it is its own hit region. */
 .el-assist__menu--v2 {
-  position: absolute; z-index: var(--el-layer-menu); inset-inline-end: var(--el-space-48); inset-block-start: calc(var(--el-space-8) + var(--el-component-button-height) + var(--el-space-2));
-  inline-size: max-content; min-inline-size: calc(var(--el-space-64) * 3); max-inline-size: calc(100% - var(--el-space-16));
-  max-block-size: calc(100% - var(--el-space-8) * 2 - var(--el-component-button-height) - var(--el-space-4)); overflow-y: auto;
+  position: fixed; z-index: var(--el-layer-menu); inset-inline-end: calc(var(--el-space-8) + var(--el-space-48));
+  inset-block-start: calc(var(--el-space-8) * 2 + var(--el-component-button-height) + var(--el-space-2) - var(--el-assist-menu-lift, var(--el-space-0)));
+  inline-size: max-content; min-inline-size: calc(var(--el-space-64) * 3); max-inline-size: calc(100% - var(--el-space-32));
+  max-block-size: calc(100% - var(--el-space-8) * 3 - var(--el-component-button-height) - var(--el-space-4) + var(--el-assist-menu-lift, var(--el-space-0))); overflow-y: auto;
   flex-direction: column; flex-wrap: nowrap; gap: 0; padding: var(--el-space-4);
   background: var(--el-role-bg-overlay); border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-lg); box-shadow: var(--el-shadow-2);
 }
+/* Its rows at the floating windows' menu height (the pill's), Urdu's on its own line (Nastaliq's height); none squeezed. */
+.el-assist__menu--v2 > * { flex: none; }
+.el-assist__menu--v2 > .el-assist__item { min-block-size: var(--el-component-pill-menu-item-height); }
+.el-assist__menu--v2:lang(ur) > .el-assist__item { line-height: var(--el-text-urdu-body-line); }
 .el-assist__item { display: flex; align-items: center; gap: var(--el-space-8); min-block-size: var(--el-component-button-height); padding: 0 var(--el-space-8); border: 0; border-radius: var(--el-radius-sm); background: transparent; color: var(--el-role-text-primary); font: inherit; text-align: start; cursor: pointer; }
 .el-assist__item:hover:not(:disabled) { background: var(--el-role-bg-subtle); }
 .el-assist__item:disabled { color: var(--el-role-text-disabled); cursor: default; }
@@ -1471,7 +1491,12 @@ button.el-step__head { cursor: pointer; }
 .el-assist__sep { display: block; block-size: var(--el-border-hairline); margin: var(--el-space-4) 0; background: var(--el-role-border-default); }
 .el-assist__info { padding: var(--el-space-2) var(--el-space-8); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); }
 .el-assist__earlier { display: flex; flex-direction: column; gap: var(--el-space-4); }
-.el-assist__disclosure { align-self: flex-start; padding: var(--el-space-2) 0; border: 0; background: transparent; color: var(--el-role-text-secondary); font: inherit; font-size: var(--el-text-caption-size); cursor: pointer; }
+/* "New question: …" with Show: the answer being read stays; one quiet line in the accent's soft colour. */
+.el-assist__waiting { display: flex; align-items: center; gap: var(--el-space-8); min-block-size: calc(var(--el-space-32) + var(--el-space-4)); padding-block: var(--el-space-4); padding-inline: var(--el-space-12) var(--el-space-4); border-radius: var(--el-radius-sm); background: var(--el-role-accent-soft); }
+.el-assist__waiting-text { flex: 1; min-inline-size: 0; margin: 0; color: var(--el-role-text-primary); overflow-wrap: anywhere; }
+.el-assist__disclosure { align-self: flex-start; display: inline-flex; align-items: center; gap: var(--el-space-4); padding: var(--el-space-2) 0; border: 0; background: transparent; color: var(--el-role-text-secondary); font: inherit; font-size: var(--el-text-caption-size); cursor: pointer; }
+/* In Urdu at the Urdu caption size, as Report beside it: Nastaliq at the Latin caption size is too small to read. */
+:lang(ur) .el-assist__disclosure { font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
 .el-assist__older { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--el-space-8); }
 .el-assist__older > li { display: flex; flex-direction: column; gap: var(--el-space-2); }
 .el-assist__older-text { margin: 0; font-size: var(--el-text-body-size); line-height: var(--el-text-body-line); color: var(--el-role-text-secondary); }
@@ -1483,6 +1508,15 @@ button.el-step__head { cursor: pointer; }
 .el-assist__listening { margin: 0; display: flex; align-items: center; gap: var(--el-space-8); font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-title-s-weight); }
 .el-assist__listening-dot { inline-size: var(--el-component-status-dot-size); block-size: var(--el-component-status-dot-size); border-radius: var(--el-radius-full); background: var(--el-role-accent-default); flex: none; animation: el-pulse var(--el-motion-pulse) ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .el-assist__listening-dot { animation: none; } }
+/* Show on my phone (V23-33): one quiet line at the top of the answer area, a phone before its words (in the accent
+   while the phone follows the call). */
+.el-assist__phone { margin: 0; display: flex; align-items: center; gap: var(--el-space-8); }
+.el-assist__phone > svg { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); flex: none; }
+.el-assist__phone--on > svg { color: var(--el-role-accent-text); }
+/* Show on my phone's tick in ⋯, at the item's end (where a submenu's › is). */
+.el-assist__tick { display: inline-flex; margin-inline-start: auto; }
+.el-assist__item > .el-assist__tick, .el-button > .el-assist__tick { color: var(--el-role-accent-text); }
+.el-assist__tick > svg { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
 .el-assist__bullets { margin: 0; padding-inline-start: var(--el-space-20); list-style: disc; display: flex; flex-direction: column; gap: var(--el-space-2); }
 .el-assist__next, .el-assist__language { margin: 0; }
 .el-assist__language:lang(ur), .el-assist__language:lang(ar) { font-family: var(--el-text-urdu-body-font); line-height: var(--el-text-urdu-body-line); }
@@ -1580,6 +1614,9 @@ div.el-assist__practice-hold > p { margin: 0; }
 .el-feedback__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4); }
 .el-feedback__report { display: flex; flex-direction: column; gap: var(--el-space-12); }
 .el-feedback--compact { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--el-space-4); }
+/* On the card Report is a caption beside the two icons, never louder than them. */
+.el-feedback--compact .el-feedback__report-word { font-weight: var(--el-text-caption-weight); }
+.el-feedback--compact .el-feedback__report-word:lang(ur) { line-height: var(--el-text-urdu-caption-line); font-weight: var(--el-text-urdu-caption-weight); }
 .el-feedback [aria-pressed="true"] { color: var(--el-role-accent-text); }
 
 /* ---- Page layout (Library, a recording, Settings in the new look) ------------------------------------------ */
