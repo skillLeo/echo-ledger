@@ -360,14 +360,10 @@ fn write_safely(root: &Path, full: &Path, text: &str, expected: Option<&str>, mo
         };
         target_ok(None)?;
         // The folder the file is in, opened itself (never through a link) and its real place checked: the temporary
-        // file is renamed into this handle, never by a path.
+        // file is made inside this handle and renamed into it, never by a path, so none of it appears anywhere else.
         let name = full.file_name().ok_or_else(cant)?;
-        let dir = fs::OpenOptions::new().read(true).custom_flags(BACKUP_SEMANTICS | OPEN_REPARSE_POINT).open(parent).map_err(|_| cant())?;
-        if !dir.metadata().is_ok_and(|m| m.is_dir()) || names_another_place(&dir) || !final_path(&dir).is_some_and(|real| real.starts_with(root)) {
-            return Err(outside());
-        }
-        let temp = parent.join(&temp_name);
-        let mut file = fs::OpenOptions::new().create_new(true).write(true).access_mode(GENERIC_WRITE | DELETE_ACCESS).custom_flags(OPEN_REPARSE_POINT).open(&temp).map_err(|_| cant())?;
+        let dir = checked_dir(root, parent)?;
+        let mut file = create_in_dir(&dir, std::ffi::OsStr::new(&temp_name)).map_err(|_| cant())?;
         if !final_path(&file).is_some_and(|real| real.starts_with(root)) {
             delete_by_handle(&file);
             return Err(outside());
@@ -512,6 +508,72 @@ fn checked_dir(root: &Path, parent: &Path) -> Result<fs::File, String> {
     Ok(dir)
 }
 
+/// The folder `parent` (inside `root`) opened, never through a link, and its real place read from the open handle and
+/// checked to be inside `root` (Windows `GetFinalPathNameByHandleW`).
+#[cfg(windows)]
+fn checked_dir(root: &Path, parent: &Path) -> Result<fs::File, String> {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = fs::OpenOptions::new().read(true).custom_flags(BACKUP_SEMANTICS | OPEN_REPARSE_POINT).open(parent).map_err(|_| "The project folder can't be written.".to_string())?;
+    if !dir.metadata().is_ok_and(|m| m.is_dir()) || names_another_place(&dir) || !final_path(&dir).is_some_and(|real| real.starts_with(root)) {
+        return Err("A file is outside the project folder, so nothing was written.".to_string());
+    }
+    Ok(dir)
+}
+
+/// Makes the new file `name` inside the folder `dir` is open on and opens it for writing and DELETE (Windows
+/// `NtCreateFile` with `RootDirectory`, `FILE_CREATE` and `FILE_OPEN_REPARSE_POINT`): never by a path, so it can't
+/// appear anywhere else, even for a moment, when the folder's path is swapped for a link meanwhile. A name that exists
+/// (a link included) is `Err(true)`; any other failure `Err(false)`.
+#[cfg(windows)]
+fn create_in_dir(dir: &fs::File, name: &std::ffi::OsStr) -> Result<fs::File, bool> {
+    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle};
+    use windows::Wdk::Foundation::OBJECT_ATTRIBUTES;
+    use windows::Wdk::Storage::FileSystem::{FILE_CREATE, FILE_NON_DIRECTORY_FILE, FILE_OPEN_REPARSE_POINT, FILE_SYNCHRONOUS_IO_NONALERT, NtCreateFile};
+    use windows::Win32::Foundation::{HANDLE, OBJ_CASE_INSENSITIVE, UNICODE_STRING};
+    use windows::Win32::Storage::FileSystem::{DELETE, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_WRITE, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, SYNCHRONIZE};
+    use windows::Win32::System::IO::IO_STATUS_BLOCK;
+    // STATUS_OBJECT_NAME_COLLISION.
+    const EXISTS: i32 = 0xC000_0035_u32 as i32;
+    let mut wide: Vec<u16> = name.encode_wide().collect();
+    if wide.is_empty() || wide.iter().any(|c| *c == u16::from(b'\\') || *c == u16::from(b'/')) {
+        return Err(false);
+    }
+    let bytes = u16::try_from(wide.len() * std::mem::size_of::<u16>()).map_err(|_| false)?;
+    let object = UNICODE_STRING { Length: bytes, MaximumLength: bytes, Buffer: windows::core::PWSTR(wide.as_mut_ptr()) };
+    let attributes = OBJECT_ATTRIBUTES {
+        Length: std::mem::size_of::<OBJECT_ATTRIBUTES>() as u32,
+        RootDirectory: HANDLE(dir.as_raw_handle()),
+        ObjectName: &raw const object,
+        Attributes: OBJ_CASE_INSENSITIVE,
+        ..Default::default()
+    };
+    let mut handle = HANDLE::default();
+    let mut status = IO_STATUS_BLOCK::default();
+    // SAFETY: every pointer is to a local that lives for the call (`object` points into `wide`); `dir` is the open
+    // folder's handle.
+    let made = unsafe {
+        NtCreateFile(
+            &mut handle,
+            FILE_GENERIC_WRITE | DELETE | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+            &attributes,
+            &mut status,
+            None,
+            FILE_ATTRIBUTE_NORMAL,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            FILE_CREATE,
+            FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_REPARSE_POINT,
+            None,
+            0,
+        )
+    };
+    if made.0 < 0 {
+        return Err(made.0 == EXISTS);
+    }
+    // SAFETY: the handle NtCreateFile just opened; the File owns it from here.
+    Ok(unsafe { fs::File::from_raw_handle(handle.0) })
+}
+
 /// The real place of an open file (Windows: `GetFinalPathNameByHandleW`, the `\\?\` form `canonicalize` gives too).
 #[cfg(windows)]
 fn final_path(file: &fs::File) -> Option<PathBuf> {
@@ -585,8 +647,6 @@ fn delete_by_handle(file: &fs::File) -> bool {
 }
 
 #[cfg(windows)]
-const GENERIC_WRITE: u32 = 0x4000_0000;
-#[cfg(windows)]
 const DELETE_ACCESS: u32 = 0x0001_0000;
 #[cfg(windows)]
 const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
@@ -596,8 +656,8 @@ const BACKUP_SEMANTICS: u32 = 0x0200_0000;
 const READ_ATTRIBUTES: u32 = 0x0080;
 
 /// Opens the new file `full` (inside `root`) for writing: created on its own name (an existing name, a link included,
-/// refuses), relative to a checked folder handle on macOS (`openat` with `O_EXCL | O_NOFOLLOW`), and on Windows checked
-/// through its own handle after creating it (removed again by that handle when it isn't inside `root`).
+/// refuses), relative to a checked folder handle (macOS `openat` with `O_EXCL | O_NOFOLLOW`, Windows `NtCreateFile` with
+/// `FILE_CREATE` inside the handle), and checked again through its own handle (removed by it when not inside `root`).
 fn open_new_checked(root: &Path, full: &Path) -> Result<fs::File, String> {
     let exists = || "A new file already exists, so nothing was written.".to_string();
     let cant = || "The project folder can't be written.".to_string();
@@ -616,11 +676,12 @@ fn open_new_checked(root: &Path, full: &Path) -> Result<fs::File, String> {
     }
     #[cfg(windows)]
     {
-        use std::os::windows::fs::OpenOptionsExt;
-        let file = match fs::OpenOptions::new().create_new(true).write(true).access_mode(GENERIC_WRITE | DELETE_ACCESS).custom_flags(OPEN_REPARSE_POINT).open(full) {
+        // Made inside the checked folder's handle (never by a path), so nothing of it appears outside even for a moment.
+        let dir = checked_dir(root, full.parent().ok_or_else(cant)?)?;
+        let file = match create_in_dir(&dir, full.file_name().ok_or_else(cant)?) {
             Ok(file) => file,
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err(exists()),
-            Err(_) => return Err(cant()),
+            Err(true) => return Err(exists()),
+            Err(false) => return Err(cant()),
         };
         if !final_path(&file).is_some_and(|real| real.starts_with(root)) {
             delete_by_handle(&file);
@@ -1858,6 +1919,41 @@ mod tests {
         }
         assert_eq!(fs::read_to_string(root.join(".vscode/settings.json")).unwrap(), "{}\n");
         assert!(!root.join(".vscode/tasks.json").exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_is_made_inside_the_folder_s_handle_never_where_its_path_points_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(dir.path()).unwrap();
+        let folder = root.join("routes");
+        fs::create_dir(&folder).unwrap();
+        let handle = checked_dir(&root, &folder).unwrap();
+        // The folder's path names another folder now: the file goes into the one the handle opened.
+        fs::rename(&folder, root.join("moved")).unwrap();
+        fs::create_dir(&folder).unwrap();
+        drop(create_in_dir(&handle, std::ffi::OsStr::new("web.php")).unwrap());
+        assert!(root.join("moved/web.php").is_file());
+        assert!(!folder.join("web.php").exists(), "never by the path");
+        // A name that exists is refused as one, never opened; a name with a folder in it is refused.
+        assert_eq!(create_in_dir(&handle, std::ffi::OsStr::new("web.php")).err(), Some(true));
+        assert_eq!(create_in_dir(&handle, std::ffi::OsStr::new("WEB.PHP")).err(), Some(true), "names match whatever their case");
+        assert_eq!(create_in_dir(&handle, std::ffi::OsStr::new("..\\web.php")).err(), Some(false));
+        assert_eq!(create_in_dir(&handle, std::ffi::OsStr::new("")).err(), Some(false));
+    }
+
+    #[test]
+    fn on_windows_temporary_and_new_files_are_made_inside_the_checked_folder_s_handle() {
+        let code = include_str!("project.rs");
+        let write = &code[code.find("fn write_safely(").unwrap()..code.find("fn create_safely(").unwrap()];
+        let windows = &write[write.find("#[cfg(windows)]").unwrap()..write.find("#[cfg(not(any(").unwrap()];
+        assert!(windows.contains("let dir = checked_dir(root, parent)?;"));
+        assert!(windows.contains("create_in_dir(&dir, std::ffi::OsStr::new(&temp_name))"));
+        assert!(!windows.contains("parent.join(&temp_name)") && !windows.contains("create_new(true)"), "never by a path");
+        let new = &code[code.find("fn open_new_checked(").unwrap()..];
+        let new = &new[new.find("#[cfg(windows)]").unwrap()..];
+        let new = &new[..new.find("\n    }\n").unwrap()];
+        assert!(new.contains("create_in_dir(&dir, full.file_name()") && !new.contains("create_new(true)"), "{new}");
     }
 
     #[cfg(windows)]
