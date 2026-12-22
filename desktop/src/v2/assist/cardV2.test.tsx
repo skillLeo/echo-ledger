@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { callsOf, emitEvent, flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
+import { setNewNames } from "../../i18n/names";
 import ur from "../../i18n/ur.json";
 import type { AssistMessage } from "./adapter";
 import AssistApp from "./AssistApp";
@@ -111,23 +112,47 @@ describe("card v2's row and header", () => {
     expect(body.textContent).not.toMatch(/fail/i);
   });
 
-  it("a start the server holds back before any session: Starting…, Stop and Hide; no Help me now or modes yet (CA-A9)", () => {
+  it("a start the server holds back before any session: Starting… and one way out, Stop; no Help me now or modes yet (CA-A9)", () => {
     const a = { ...actions(), onStopStart: vi.fn() };
     const view = render(<AssistCardV2 state={play([{ type: "stream_starting" }])} hint="natural" muted={false} actions={a} names />);
     const shown = screen.getByTestId("assist-card");
     expect(within(shown).getByText("Starting…").closest("[role=status]")).not.toBeNull();
-    expect(within(shown).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Stop Call Assistant", "Hide the card"]);
+    // One close control: Stop ends the start; no × beside it.
+    expect(within(shown).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Stop Call Assistant"]);
     expect(shown.querySelector(".el-assist__chips")).toBeNull();
     expect(shown.textContent).not.toMatch(/fail|didn't start|Help me now/i);
-    // Stop ends the start; × only hides the card.
     fireEvent.click(within(shown).getByRole("button", { name: "Stop Call Assistant" }));
     expect(a.onStopStart).toHaveBeenCalledOnce();
     expect(a.onHide).not.toHaveBeenCalled();
-    fireEvent.click(within(shown).getByRole("button", { name: "Hide the card" }));
-    expect(a.onHide).toHaveBeenCalledOnce();
     // Without ca_names, the menus' old word.
     view.rerender(<AssistCardV2 state={play([{ type: "stream_starting" }])} hint="natural" muted={false} actions={a} />);
     expect(within(screen.getByTestId("assist-card")).getByRole("button", { name: "Stop Live Assist" })).toBeInTheDocument();
+    // A window that can't stop a start still has ×.
+    view.rerender(<AssistCardV2 state={play([{ type: "stream_starting" }])} hint="natural" muted={false} actions={actions()} names />);
+    expect(within(screen.getByTestId("assist-card")).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Hide the card"]);
+  });
+
+  it("before a session × sits in the first row when the bar has nothing else to say: no empty band above a banner", () => {
+    const a = actions();
+    const active = play([
+      { type: "session_active", session_id: "as-0", practice: true, text: "A practice is already running for you on this computer.", action: "End it and start this one" },
+    ]);
+    const view = render(<AssistCardV2 state={{ ...active, pendingStart: { prepId: null, clientRef: null } }} hint="natural" muted={false} actions={a} names />);
+    const shown = screen.getByTestId("assist-card");
+    expect(shown.querySelector(".el-assist__bar")).toBeNull();
+    const banner = within(shown).getByRole("alert");
+    expect(within(banner).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["End it and start this one", "Keep running", "Hide the card"]);
+    fireEvent.click(within(banner).getByRole("button", { name: "Hide the card" }));
+    expect(a.onHide).toHaveBeenCalledOnce();
+    // An offer with the privacy badge keeps its bar: × stays there.
+    view.rerender(<AssistCardV2 state={play([{ type: "offer", prep_id: "p1", title: "Mehran Foods call", client_ref: "rec-1" } as AssistMessage])} hint="natural" muted={false} actions={a} badge={<span>badge</span>} offerBadge names />);
+    const offer = screen.getByTestId("assist-card");
+    expect(within(offer.querySelector<HTMLElement>(".el-assist__bar")!).getByRole("button", { name: "Hide the card" })).toBeInTheDocument();
+    // Without it, × is at the end of the offer's question.
+    view.rerender(<AssistCardV2 state={play([{ type: "offer", prep_id: "p1", title: "Mehran Foods call", client_ref: "rec-1" } as AssistMessage])} hint="natural" muted={false} actions={a} names />);
+    const plain = screen.getByTestId("assist-card");
+    expect(plain.querySelector(".el-assist__bar")).toBeNull();
+    expect(within(plain.querySelector<HTMLElement>(".el-assist__lead")!).getByRole("button", { name: "Hide the card" })).toBeInTheDocument();
   });
 
   it("Tab goes from the header to the answer, then the chips and Help me now", () => {
@@ -154,6 +179,24 @@ describe("card v2's answer", () => {
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
     expect(css).toMatch(/\.el-assist__key \{ background: color-mix\(in srgb, var\(--el-role-accent-default\) 22%, var\(--el-role-bg-overlay\)\); color: inherit;/);
     expect(css, "never cut with an ellipsis").toMatch(/\.el-assist--v2 \.el-assist__question \{ margin: 0; white-space: normal; overflow: visible; \}/);
+  });
+
+  it("fills its window, which follows it (no empty band under a short answer); filled while pulled; ⋯ placed in the window and its own hit region; Urdu chips on their caption line; Earlier answers with the chevron; Report at caption weight", () => {
+    card({ ...play(SESSION), suggestions: [...play(SESSION).suggestions, { id: "s0", turnId: "t0", kind: "answer", replaces: null, draft: false, speculative: false, text: "Earlier.", status: "done" }] });
+    const shown = screen.getByTestId("assist-card");
+    expect(shown).not.toHaveClass("el-assist--fit");
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
+    expect(css).toContain(".el-assist:not(.el-assist--offer, .el-assist--minimised) { block-size: 100%; }");
+    expect(css).toContain(".el-assist-root[data-pulled] > .el-assist { block-size: 100%; }");
+    expect(css).toMatch(/\.el-assist__menu--v2 \{\n  position: fixed;/);
+    expect(css).toContain(".el-assist__chips:lang(ur) .el-button { min-block-size: calc(var(--el-text-urdu-caption-line) + var(--el-space-8)); padding-block: 0; line-height: var(--el-text-urdu-caption-line); }");
+    expect(css).toContain(".el-feedback--compact .el-feedback__report-word { font-weight: var(--el-text-caption-weight); }");
+    openMenu();
+    expect(screen.getByRole("menu")).toHaveAttribute("data-hit");
+    const earlier = screen.getByRole("button", { name: /Earlier answers/ });
+    expect(earlier.textContent).not.toMatch(/[▾▸◂]/);
+    expect(earlier.querySelector(".el-icon--directional svg")).not.toBeNull();
+    expect(within(shown).getByRole("button", { name: "Report this answer" })).toHaveClass("el-feedback__report-word");
   });
 
   it("keyParts and plainAnswer: marks tinted while they stream in, and Copy answer has none", () => {
@@ -196,7 +239,8 @@ describe("card v2's ⋯", () => {
     const a = actions();
     card(play(SESSION), a);
     openMenu();
-    expect(items()).toEqual(["New answer", "Style ›", "Explain the question in ›", "Copy answer", "Show transcript", "Mute for 60 s", "Copy recording notice", "Reset position"]);
+    // The recording notice has one name everywhere: "Say this at the start" (the prep page's).
+    expect(items()).toEqual(["New answer", "Style ›", "Explain the question in ›", "Copy answer", "Show transcript", "Mute 60 s", "Copy “Say this at the start”", "Reset position"]);
     expect(screen.getByTestId("assist-model")).toHaveTextContent("Model: Light");
     expect(screen.getByTestId("assist-model").closest("button"), "information only").toBeNull();
     fireEvent.click(screen.getByRole("menuitem", { name: "New answer" }));
@@ -205,11 +249,42 @@ describe("card v2's ⋯", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Copy answer" }));
     expect(a.onCopy).toHaveBeenCalledWith(ANSWER.replace(/[⟦⟧]/g, ""));
     openMenu();
-    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Mute for 60 s" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Mute 60 s" }));
     expect(a.onMute).toHaveBeenCalled();
     openMenu();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Copy recording notice" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy “Say this at the start”" }));
     expect(a.onCopyConsent).toHaveBeenCalled();
+  });
+
+  it("puts the model and the minutes left first, as information, so a short window never cuts them; its rows at the floating menus' height, Urdu's on its own line", () => {
+    render(<AssistCardV2 state={{ ...play(SESSION), budget: { left: 240 * 60, total: 300 * 60 } }} hint="natural" muted={false} actions={actions()} />);
+    openMenu();
+    const kids = [...screen.getByRole("menu").children];
+    expect(kids.slice(0, 3).map((k) => k.getAttribute("data-testid") ?? k.getAttribute("role"))).toEqual(["assist-model", "assist-minutes", "separator"]);
+    expect(kids[3]).toHaveAccessibleName("New answer");
+    expect(screen.getByTestId("assist-minutes")).toHaveTextContent("240 Live Assist minutes left this month");
+    expect(screen.getByRole("menuitem", { name: "New answer" }), "the keyboard goes to the first item, past the information").toHaveFocus();
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
+    expect(css).toContain(".el-assist__menu--v2 > .el-assist__item { min-block-size: var(--el-component-pill-menu-item-height); }");
+    expect(css).toContain(".el-assist__menu--v2:lang(ur) > .el-assist__item { line-height: var(--el-text-urdu-body-line); }");
+    expect(css).toContain(".el-assist__menu--v2 > * { flex: none; }");
+    expect(css, "lifted over the header in a short window").toContain("- var(--el-assist-menu-lift, var(--el-space-0)));");
+  });
+
+  it("says the minutes left by the assistant's name: 240 Call Assistant minutes left this month", () => {
+    const left = { ...play(SESSION), budget: { left: 240 * 60, total: 300 * 60 } };
+    setNewNames(true);
+    try {
+      render(<AssistCardV2 state={left} hint="natural" muted={false} actions={actions()} names />);
+      openMenu();
+      expect(screen.getByRole("menu")).toHaveTextContent("240 Call Assistant minutes left this month");
+    } finally {
+      setNewNames(false);
+    }
+    cleanup();
+    render(<AssistCardV2 state={{ ...left, budget: { left: 60, total: 300 * 60 } }} hint="natural" muted={false} actions={actions()} />);
+    openMenu();
+    expect(screen.getByRole("menu")).toHaveTextContent("1 Live Assist minute left this month");
   });
 
   it("Style: Natural ✓, Key words only, Professional (the full answer); Explain the question in Urdu, Roman Urdu or Arabic", () => {
@@ -545,6 +620,160 @@ describe("the plan's line for Go deeper (V23-21)", () => {
     } finally {
       resetLanguageForTests();
     }
+  });
+});
+
+describe("a new question while I speak (1.10.0 new_question)", () => {
+  const V2 = { ...EMPTY_CARD, offersShow: true };
+  const ASKED: AssistMessage[] = [
+    { type: "turn", turn_id: "t2", channel: "other", text: "And the price for the second phase?", final: true },
+    { type: "new_question", suggestion_id: "s2", turn_id: "t2" },
+    { type: "suggestion_start", suggestion_id: "s2", turn_id: "t2", kind: "answer", speculative: false, replaces: null, mode: "balanced", model: "m", draft: false },
+    { type: "token", suggestion_id: "s2", text: "The second phase is 40,000 rupees." },
+  ];
+  const reading = play(SESSION, V2);
+  const asked = play(ASKED, reading);
+  const textOf = (state: CardState) => state.suggestions.find((x) => x.id === state.shownId)?.text;
+
+  it("waits off the card while I read, and takes it when I stop speaking", () => {
+    expect(asked.shownId, "what I'm reading stays").toBe("s1");
+    expect(asked.waitingId).toBe("s2");
+    const stopped = play([{ type: "me_stopped" }], asked);
+    expect(stopped.shownId).toBe("s2");
+    expect(textOf(stopped)).toBe("The second phase is 40,000 rupees.");
+    expect(stopped.waitingId).toBeNull();
+    // A stop with nothing waiting changes nothing.
+    expect(cardReducer(reading, { type: "me_stopped" })).toBe(reading);
+  });
+
+  it("one waits at a time: a newer question's answer takes the card and its place; it goes with its answer", () => {
+    const newer = play([{ type: "suggestion_start", suggestion_id: "s3", turn_id: "t3", kind: "answer", speculative: false, replaces: null, mode: "balanced", model: "m", draft: false }], asked);
+    expect([newer.shownId, newer.waitingId]).toEqual(["s3", null]);
+    const swapped = play([{ type: "new_question", suggestion_id: "s4", turn_id: "t4" }], asked);
+    expect(swapped.waitingId, "the newest question waits").toBe("s4");
+    for (const [name, end] of [
+      ["skip", { type: "skip", suggestion_id: "s2", turn_id: "t2" }],
+      ["failure", { type: "error", code: "provider_timeout", message: "", retry: true, suggestion_id: "s2", in_reply_to: null, fatal: false }],
+      ["cancelled", { type: "suggestion_end", suggestion_id: "s2", status: "cancelled" }],
+      ["superseded", { type: "suggestion_end", suggestion_id: "s2", status: "superseded" }],
+      ["lost stream", { ...READY, resumed: true }],
+    ] as [string, AssistMessage][]) {
+      const gone = play([end], asked);
+      expect([gone.waitingId, gone.shownId], name).toEqual([null, "s1"]);
+    }
+    // Done, it still waits for me.
+    expect(play([{ type: "suggestion_end", suggestion_id: "s2", status: "done" }], asked).waitingId).toBe("s2");
+    // With nothing on the card to read, it takes the card as it starts.
+    expect(play(ASKED, play([STARTED, READY], V2)).shownId).toBe("s2");
+  });
+
+  it("a later session in the same window still waits: a new start after an ended one keeps Show", () => {
+    const ended = play([{ type: "ended", reason: "closed", message: null }], asked);
+    for (const [name, start] of [
+      ["its busy start first", [{ type: "stream_starting" }, { ...STARTED, session_id: "as-2" }]],
+      ["started at once", [{ ...STARTED, session_id: "as-2" }]],
+    ] as [string, AssistMessage[]][]) {
+      const next = play([...start, { ...READY, session_id: "as-2" }, QUESTION, ...answered("s1", ANSWER)], ended);
+      expect(next.offersShow, name).toBe(true);
+      const waits = play(ASKED, next);
+      expect([waits.shownId, waits.waitingId], name).toEqual(["s1", "s2"]);
+    }
+    expect(play([{ type: "stream_starting" }], ended).offersShow).toBe(true);
+  });
+
+  it("the bar says the question once, Show brings the answer, and it is no earlier answer", () => {
+    const a = { ...actions(), onShowWaiting: vi.fn() };
+    // An earlier answer (s0), the one I'm reading (s1), and the new question's (s2), finished, waiting beside.
+    const before = play([STARTED, READY, ...answered("s0", "An older answer.", "t0"), QUESTION, ...answered("s1", ANSWER)], V2);
+    const waiting = play([...ASKED, { type: "suggestion_end", suggestion_id: "s2", status: "done" }], before);
+    expect([waiting.shownId, waiting.waitingId]).toEqual(["s1", "s2"]);
+    const view = card(waiting, a);
+    const bar = screen.getByTestId("assist-new-question");
+    expect(within(bar).getByRole("status")).toHaveTextContent("New question: And the price for the second phase?");
+    // Said once: the question's caption changing afterwards doesn't make the bar say it again.
+    view.rerender(<AssistCardV2 state={{ ...waiting, turns: { ...waiting.turns, t2: "And the price for the second phase, roughly?" } }} hint="natural" muted={false} actions={a} />);
+    expect(within(screen.getByTestId("assist-new-question")).getByRole("status")).toHaveTextContent(/^New question: And the price for the second phase\?$/);
+    fireEvent.click(within(bar).getByRole("button", { name: "Show" }));
+    expect(a.onShowWaiting).toHaveBeenCalledTimes(1);
+    expect(document.activeElement, "the focus goes to the answer, not lost with the bar").toBe(screen.getByTestId("assist-answer"));
+    expect(screen.getByRole("button", { name: /Earlier answers \(1\)/ }), "the waiting answer is not counted").toBeInTheDocument();
+    expect(play([{ type: "show_waiting" }], waiting).shownId).toBe("s2");
+  });
+
+  it("the bar going by itself while the keyboard is on Show puts the focus on the answer; on anything else it stays there", () => {
+    const a = { ...actions(), onShowWaiting: vi.fn() };
+    const before = play([STARTED, READY, QUESTION, ...answered("s1", ANSWER)], V2);
+    const waiting = play([...ASKED, { type: "suggestion_end", suggestion_id: "s2", status: "done" }], before);
+    const shownByItself = play([{ type: "show_waiting" }], waiting);
+    const view = card(waiting, a);
+    within(screen.getByTestId("assist-new-question")).getByRole("button", { name: "Show" }).focus();
+    // I stopped speaking: the answer shows without Show, and the bar with its button goes.
+    view.rerender(<AssistCardV2 state={shownByItself} hint="natural" muted={false} actions={a} />);
+    expect(screen.queryByTestId("assist-new-question")).toBeNull();
+    expect(document.activeElement, "never lost to the page").toBe(screen.getByTestId("assist-answer"));
+    // The keyboard elsewhere (⋯): it stays there.
+    view.rerender(<AssistCardV2 state={waiting} hint="natural" muted={false} actions={a} />);
+    const more = screen.getByRole("button", { name: "More" });
+    within(screen.getByTestId("assist-new-question")).getByRole("button", { name: "Show" }).focus();
+    more.focus();
+    view.rerender(<AssistCardV2 state={shownByItself} hint="natural" muted={false} actions={a} />);
+    expect(document.activeElement).toBe(more);
+  });
+
+  it("the bar comes under the answer and its feedback row, in the scroll area: nothing being read moves for it", () => {
+    const before = play([STARTED, READY, ...answered("s0", "An older answer.", "t0"), QUESTION, ...answered("s1", ANSWER)], V2);
+    card(play([...ASKED, { type: "suggestion_end", suggestion_id: "s2", status: "done" }], before));
+    const bar = screen.getByTestId("assist-new-question");
+    const answer = screen.getByTestId("assist-answer");
+    const feedback = within(answer).getByRole("group", { name: "How was this answer?" });
+    for (const above of [answer, feedback]) expect(above.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING, "after the answer").toBeTruthy();
+    expect(answer.contains(bar), "never inside the answer's own scroll, where a long answer hides it").toBe(false);
+    expect(bar.parentElement).toHaveClass("el-assist__scroll");
+    expect(bar.parentElement?.lastElementChild).toBe(bar);
+  });
+
+  it("the bar in Urdu", async () => {
+    const before = play([STARTED, READY, ...answered("s0", "An older answer.", "t0"), QUESTION, ...answered("s1", ANSWER)], V2);
+    resetLanguageForTests(catalogue);
+    try {
+      await act(() => setLanguage("ur", { root: false }));
+      card(play(ASKED, before));
+      const bar = screen.getByTestId("assist-new-question");
+      expect(stripIsolates(within(bar).getByRole("status").textContent ?? "")).toBe(catalogue["New question: :question"].replace(":question", "And the price for the second phase?"));
+      expect(within(bar).getByRole("button", { name: catalogue["Show"] })).toBeInTheDocument();
+    } finally {
+      resetLanguageForTests();
+    }
+  });
+
+  it("in the window: Show and stopping speaking bring the answer in; with the flag off it shows at once", async () => {
+    respond("assist_state", null);
+    respond("set_hit_regions", null);
+    respond("ui_flags", { ui_flags: { live_assist: true, ca_card_v2: true } });
+    const view = render(<AssistApp />);
+    await act(flushAsync);
+    for (const m of [...SESSION, ...ASKED]) await act(() => emitEvent("assist:message", m));
+    expect(screen.getByTestId("assist-answer")).toHaveTextContent("70% done");
+    fireEvent.click(within(screen.getByTestId("assist-new-question")).getByRole("button", { name: "Show" }));
+    expect(screen.getByTestId("assist-answer")).toHaveTextContent("The second phase is 40,000 rupees.");
+    expect(screen.queryByTestId("assist-new-question")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByTestId("assist-answer"));
+    view.unmount();
+    const again = render(<AssistApp />);
+    await act(flushAsync);
+    for (const m of [...SESSION, ...ASKED]) await act(() => emitEvent("assist:message", m));
+    expect(screen.getByTestId("assist-new-question")).toBeInTheDocument();
+    await act(() => emitEvent("assist:message", { type: "me_stopped" }));
+    expect(screen.getByTestId("assist-answer")).toHaveTextContent("The second phase is 40,000 rupees.");
+    again.unmount();
+    respond("ui_flags", { ui_flags: { live_assist: true } });
+    render(<AssistApp />);
+    await act(flushAsync);
+    for (const m of [...SESSION, ...ASKED]) await act(() => emitEvent("assist:message", m));
+    const old = screen.getByTestId("assist-card");
+    expect(old, "the old card shows it as it starts").toHaveTextContent("The second phase is 40,000 rupees.");
+    expect(old).not.toHaveTextContent("70% done");
+    expect(screen.queryByTestId("assist-new-question")).toBeNull();
   });
 });
 

@@ -1,10 +1,12 @@
 // CA-A2: the Call Assistant's card v2 (wireframe 7.3) in its own window (560 x 440): mid-call, with earlier answers
 // folded, and with ⋯ open; English and Urdu (right to left), light and dark, into the folder given (default
-// docs/design/screens/desktop/ca-card-v2/<name>.png). The run fails when the row is not Shorter · More detail · Go deeper
-// · Help me now, a bracket or "…" shows, or a key word is bold.
+// docs/design/screens/desktop/ca-card-v2/<name>.png); "waiting": a new question asked while I speak under its bar with
+// Show. The window follows the card (overlay/follow.rs), at most 440 tall. The run fails when the row is not Shorter ·
+// More detail · Go deeper · Help me now, a bracket or "…" shows, a key word is bold, the waiting view has no bar, or its
+// bar moves the answer being read (it comes under it).
 // V23-21: "plan" is Free's card after Go deeper (the plan's line just above the chips), "plan-panel" the same with
 // screen help's panel open (the line under the chips); the run fails when the chips move as the line comes.
-//   node scripts/cardV2.mjs [out-dir] [view…]
+//   VIEWS=answer,older,menu,waiting,plan,plan-panel node scripts/cardV2.mjs [out-dir] [view…]
 import { createServer } from "vite";
 import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
@@ -12,6 +14,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { followCard } from "./followCard.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.argv[2] ? resolve(process.argv[2]) : join(desktop, "..", "docs", "design", "screens", "desktop", "ca-card-v2");
@@ -24,23 +27,35 @@ const base = server.resolvedUrls.local[0];
 const browser = await chromium.launch();
 await mkdir(out, { recursive: true });
 const problems = [];
+// Where the answer being read starts, per language and theme (the waiting view's bar must not move it).
+const saidTop = {};
 try {
   for (const lang of ["en", "ur"]) {
     for (const theme of ["light", "dark"]) {
       const only = process.argv.slice(3);
-      for (const view of ["answer", "older", "menu", "plan", "plan-panel"].filter((v) => !only.length || only.includes(v))) {
+      for (const view of (process.env.VIEWS ?? "answer,older,menu,waiting,plan,plan-panel").split(",").filter((v) => !only.length || only.includes(v))) {
         const name = `card-${lang}-${theme}-${view}`;
         const page = await browser.newPage({ viewport: { width: 560, height: 440 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
         const urdu = lang === "ur" ? ",v21_urdu&lang=ur&applang=ur" : "";
         const panel = view === "plan-panel" ? ",ca_screen_help" : "";
         const plan = view.startsWith("plan") ? `&free=1&plan=free${panel ? "&panel=1" : ""}` : "";
-        await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-v2&theme=${theme}&uiflags=${FLAGS},ca_card_v2,ca_names${panel}${urdu}${view === "older" ? "&older=1" : ""}${plan}`);
+        await page.goto(`${base}scripts/screens/index.html?screen=controls-assist-v2&theme=${theme}&uiflags=${FLAGS},ca_card_v2,ca_names${panel}${urdu}${view === "older" ? "&older=1" : ""}${view === "waiting" ? "&waiting=1" : ""}${plan}`);
         const card = page.locator("[data-testid=assist-card]").first();
         await card.waitFor({ timeout: 60_000 });
         await page.locator("mark.el-assist__key").first().waitFor({ timeout: 10_000 });
         await page.evaluate(() => document.fonts.ready);
         if (view === "older") await page.locator(".el-assist__disclosure").click();
         if (view === "menu") await page.locator(".el-assist__bar button").first().click();
+        await followCard(page, 560, 440);
+        const said = (await page.locator(".el-assist__said").first().boundingBox())?.y;
+        if (view === "answer") saidTop[`${lang}-${theme}`] = said;
+        if (view === "waiting" && said !== saidTop[`${lang}-${theme}`]) problems.push(`${name}: the answer moved from ${saidTop[`${lang}-${theme}`]} to ${said}`);
+        if (view === "waiting") {
+          const words = lang === "ur" ? UR["New question: :question"].split(":question")[0] : "New question: ";
+          const bar = page.locator("[data-testid=assist-new-question]");
+          await bar.waitFor({ timeout: 10_000 });
+          if (!(await bar.innerText()).includes(words.trim())) problems.push(`${name}: the bar says ${JSON.stringify(await bar.innerText())}`);
+        }
         await page.waitForTimeout(400);
         if (view.startsWith("plan")) {
           // Go deeper on Free: the relay's line comes; the chips (and the panel's first row) stay where they were.
@@ -58,6 +73,8 @@ try {
             return line.top < row.top ? "above" : "under";
           });
           if (order !== (view === "plan" ? "above" : "under")) problems.push(`${name}: the line is ${order} the chips`);
+          // The window follows the card as the line comes (overlay/follow.rs).
+          await followCard(page, 560, 440);
           const card = await page.locator("[data-testid=assist-card]").boundingBox();
           const line = await page.locator("[data-testid=assist-plan-line]").boundingBox();
           if (!card || !line || line.y + line.height > card.y + card.height) problems.push(`${name}: the line is outside the card`);

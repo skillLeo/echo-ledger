@@ -144,11 +144,11 @@ it('compares the plans in a table and answers the common questions', function ()
     $html = (string) $this->get('/pricing')->getContent();
 
     expect($html)->toContain('<table class="pr-compare"')->toContain('<th scope="col"')
-        ->toContain('Transcription minutes a month')->toContain('Live Assist during calls')->toContain('Interview practice')
+        ->toContain('Transcription minutes a month')->toContain(oldNameNow('Live Assist during calls'))->toContain('Interview practice')
         ->toContain('Storage')->toContain('Recordings kept')
         ->and(substr_count($html, '<details class="pr-faq-item"'))->toBeGreaterThanOrEqual(6)
         ->and($html)->toContain('href="'.route('site.refund').'"')
-        ->and($html)->toContain('What is Live Assist?')->not->toContain('Call Assistant');
+        ->and($html)->toContain(oldNameNow('What is Live Assist?'))->not->toContain(otherNameNow());
 
     // The assistant's new name once ca_names is on for everyone (V23-04): the row, the plans' lines and the FAQ.
     app(InterfaceFlags::class)->set(InterfaceFlags::CA_NAMES, true, 0, [], []);
@@ -182,6 +182,7 @@ describe('Call Assistant\'s counts in the comparison (V23-15, the ca_tiers flag,
         'Screen help (looks a month)', 'Best model', 'Project folder'];
 
     it('keeps the table as it was while ca_tiers is off, or on only for the admin\'s lists', function () use ($labels) {
+        app(InterfaceFlags::class)->set(InterfaceFlags::CA_TIERS, false, 0, [], [], 'off');
         $before = (string) $this->get('/pricing')->assertOk()->getContent();
         foreach ($labels as $label) {
             expect(comparisonRow($before, $label))->toBeNull();

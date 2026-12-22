@@ -5,8 +5,11 @@
 // Undo, the looks going without files when no Go deeper is left or the plan has no folder, and the upgrade line on Pro.
 // A long change shows its first rows, then how many more with Show all (Apply waits for it); an applied change keeps
 // its Undo under the folder after the next look.
-//   screenHelp.html?scene=explain|kept|looking|change|sql|error|secrets|limits|sheet|after|folder|upgrade|reconnecting|project-plan|
-//     project-diff|project-applied|project-files-off|project-locked|project-upgrade|project-long|project-kept&theme=light|dark&lang=en|ur[&names=on]
+//   screenHelp.html?scene=explain|kept|looking|change|sql|error|secrets|limits|sheet|after|folder|upgrade|reconnecting|menu|
+//     project-plan|project-diff|project-applied|project-files-off|project-locked|project-upgrade|project-long|project-kept
+//     &theme=light|dark&lang=en|ur[&names=on]
+// "menu": the explanation with this month's minutes known, for ⋯ at its longest (screen help's own items, the model and
+// the minutes left, and Show on my phone with ca_phone_view on, V23-33).
 // The assistant's name follows "&names=on" (ca_names: Call Assistant, else Live Assist), as the card window says it.
 // "reconnecting": the core's notice while the relay reconnects (screen_help::RECONNECTING, through words::named), as
 // the panel says it (t()); scripts/coreNameNotices.mjs takes its pictures.
@@ -19,8 +22,10 @@ import { setNewNames } from "../../src/i18n/names";
 import { assistantName } from "../../src/lib/assistantName";
 import { AssistCardV2 } from "../../src/v2/assist/AssistCardV2";
 import { EMPTY_CARD, cardReducer } from "../../src/v2/assist/card";
+import { menuHeight, neededHeight } from "../../src/v2/assist/followCard";
 import type { AssistMessage } from "../../src/v2/assist/adapter";
-import { ScreenHelpPanel, type ScreenHelpActions, type ScreenHelpPanelProps } from "../../src/v2/assist/screenHelp/ScreenHelpPanel";
+import { ScreenHelpPanel, panelChips, type ScreenHelpActions, type ScreenHelpPanelProps } from "../../src/v2/assist/screenHelp/ScreenHelpPanel";
+import { screenChipsFor } from "../../src/v2/assist/screenHelp/useScreenHelp";
 import { NO_ANSWERS, OFF_STATE, answersReducer, type Answers, type ScreenAnswer, type ScreenHelpState } from "../../src/v2/assist/screenHelp/screenHelp";
 import { NO_CHANGES, type ChangePreview, type ProjectChanges } from "../../src/v2/assist/screenHelp/ProjectChange";
 
@@ -37,15 +42,17 @@ document.documentElement.dataset.window = "assist";
 document.body.style.background = "#3b4250";
 
 const SESSION: AssistMessage[] = [
-  { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced", "fast"], resumed: false, practice: false, meeting_type: "existing_client" },
+  // The relay takes all three rewrites (its ready.rewrites), as the live one does.
+  { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced", "fast"], resumed: false, practice: false, meeting_type: "existing_client",
+    rewrites: ["regenerate", "shorter", "detailed", "deeper", "translate"] } as AssistMessage,
   { type: "turn", turn_id: "t1", channel: "other", text: "Can you walk me through what this orders page does?", final: true },
-  { type: "suggestion_start", suggestion_id: "s1", turn_id: "t1", kind: "answer", speculative: false, replaces: null, mode: "balanced", model: "m", draft: false },
+  { type: "suggestion_start", suggestion_id: "s1", turn_id: "t1", kind: "answer", speculative: false, replaces: null, mode: "balanced", model: "claude-haiku-5-5", draft: false },
   { type: "token", suggestion_id: "s1", text: "Sure, I'll walk you through the orders page from the top." },
   { type: "suggestion_end", suggestion_id: "s1", status: "done" },
   { type: "turn", turn_id: "t2", channel: "me", text: "Sure, let me open it.", final: true },
 ];
+if (scene === "menu") SESSION.push({ type: "budget", seconds_left: 14_400, seconds_total: 18_000 } as AssistMessage);
 const live = SESSION.reduce(cardReducer, EMPTY_CARD);
-const card = scene === "after" ? cardReducer(live, { type: "ended" } as AssistMessage) : live;
 
 const BASE = { where: null, plan: [], code: [], open_next: null, scroll_down: false, estimate: null, looks_left: null };
 const EXPLAIN: ScreenAnswer = {
@@ -207,12 +214,33 @@ function props(): ScreenHelpPanelProps {
   }
 }
 
+// The app's own rules (AssistApp, useScreenHelp): the card hears the screen answers after the call's answer, in order,
+// so it knows screen help's is the latest (screenLast); its three chips go under it, ready from the look's hold, the
+// panel being busy and the answer still being written.
+const shown = props();
+const latest = shown.answers.list[shown.answers.list.length - 1];
+const heard = shown.answers.list.reduce((state, answer) => cardReducer(state, { type: "screen_answer", ...answer } as AssistMessage), live);
+const card = scene === "after" ? cardReducer(heard, { type: "ended" } as AssistMessage) : heard;
+const screenChips = card.screenLast ? screenChipsFor(!shown.ended, shown.state, latest, noop) : null;
+
+// Whether screen help shows an answer (the window may grow taller then, overlay/follow.rs): scripts/screenHelpShots.mjs.
+(window as unknown as { __screenAnswer: boolean }).__screenAnswer = shown.answers.list.length > 0;
+
+// How tall the card needs its window to be (card v2's window follows it, ⋯ open too): scripts/followCard.mjs sizes the
+// window so.
+(window as unknown as { __neededHeight: () => number | null }).__neededHeight = () => {
+  const root = document.querySelector<HTMLElement>(".el-assist-root");
+  const needed = root ? neededHeight(root) : null;
+  return needed === null ? null : Math.max(needed, (root && menuHeight(root)) ?? 0);
+};
+
 void (urdu ? setLanguage("ur") : Promise.resolve()).then(() => {
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
       <div className="el-root el-embedded el-assist-root" data-ready="true">
-        <AssistCardV2 state={card} hint="natural" muted={false} name={NAME} names={names} screenHelp={<ScreenHelpPanel {...props()} />}
-          screenHelpMenu={{ on: scene !== "sheet" && scene !== "upgrade" && scene !== "after", onToggle: noop }} actions={new Proxy({}, { get: () => noop }) as never} />
+        <AssistCardV2 state={card} hint="natural" muted={false} name={NAME} names={names} screenHelp={<ScreenHelpPanel {...shown} chips={panelChips(true, card.screenLast)} />} screenChips={screenChips}
+          screenHelpMenu={{ on: scene !== "sheet" && scene !== "upgrade" && scene !== "after", onToggle: noop }} phoneMenu={scene === "menu" ? { on: true, onToggle: noop } : null}
+          actions={new Proxy({}, { get: () => noop }) as never} />
       </div>
     </React.StrictMode>,
   );

@@ -65,7 +65,9 @@ export type Prep = PrepDraft & { id: string; status: PrepStatus; documents: Prep
 
 export type AssistStarted = { session_id: string; auto_saved: boolean; mode: AssistMode | "captions_only"; allowed_modes: AssistMode[]; seconds_left: number | null };
 
-export type SuggestionKind = "answer" | "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "upgrade";
+export type SuggestionKind = "answer" | "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "upgrade"
+  /** Go deeper's answer (1.10.0): it replaces the one on the card from its first words, as any replacement does. */
+  | "deeper";
 export type SendKind = "help_now" | "regenerate" | "shorter" | "formal" | "detailed" | "humanize" | "translate" | "cancel"
   /** Practice's Next question (V23-08). */
   | "practice_next"
@@ -88,13 +90,21 @@ export type AssistMessage =
   | { type: "ready"; session_id: string; mode: LiveMode; requested_mode: AssistMode; allowed_modes: AssistMode[]; resumed: boolean; practice: boolean; meeting_type?: MeetingType; hint_level?: HintLevel; thinking?: ThinkingInfo | null;
       /** The rewrites the relay takes (1.9.0-t); none from an older relay. Card v2 shows only the chips it names. */
       rewrites?: string[] | null;
-      /** What the relay takes beyond the protocol (`prep` and `practice_feedback`: the beginner practice, V23-23). */
+      /** What the relay takes beyond the protocol (`prep` and `practice_feedback`: the beginner practice, V23-23;
+       * `companion`: Show on my phone, V23-33). */
       features?: string[] | null }
   /** The thinking level and each level's wait, after a change of level or mode (1.9.0-s). */
   | ({ type: "thinking" } & ThinkingInfo)
   | { type: "suggestion_start"; suggestion_id: string; turn_id: string | null; kind: SuggestionKind; speculative: boolean; replaces: string | null; mode: LiveMode; model: string; draft: boolean }
   | { type: "token"; suggestion_id: string; text: string }
   | { type: "suggestion_end"; suggestion_id: string; status: "done" | "cancelled" | "superseded" }
+  /** A new question while I speak (1.10.0, `me_speaking`): its answer, `suggestion_id`, starts with `replaces: null` and
+   * waits beside the answer I'm reading, which finishes. */
+  | { type: "new_question"; suggestion_id: string; turn_id: string | null }
+  /** The core's: I stopped speaking (`me_speaking` off went to the relay): a new question's waiting answer takes the card. */
+  | { type: "me_stopped" }
+  /** The card's own: Show on "New question". */
+  | { type: "show_waiting" }
   | { type: "skip"; suggestion_id?: string | null; turn_id?: string | null }
   | { type: "mode_changed"; from?: LiveMode; to: LiveMode; reason: "budget" | "budget_restored" | "plan" | "assist_time" | "requested"; requested?: AssistMode | null }
   /** `answers`: the core's `practice_next` when the error answers a practice's Next question (V23-08). */
@@ -128,7 +138,11 @@ export type AssistMessage =
   /** The plan stopped a Go deeper (1.10.1, V23-21): `tier_locked` (the plan has no Go deeper, or not `tier`) or
    * `deeper_used_up` (this month's Go deeper is used up). A code; the card holds the words (card.ts, planLineWords).
    * Screen help's own (`feature`, or its own Go deeper) stay with its panel: the core never sends them here. */
-  | { type: "upgrade_hint"; code: string; tier?: string | null; feature?: string | null };
+  | { type: "upgrade_hint"; code: string; tier?: string | null; feature?: string | null }
+  /** Show on my phone (V23-33): the session is offered to the person's phone, and the phone follows it now. */
+  | { type: "companion"; offered: boolean; connected: boolean }
+  /** The core's: Show on my phone was turned off during this call (`ca_phone_view`); the phone's view is closed. */
+  | { type: "companion_off" };
 
 /** How the relay asks in a practice (V23-23). */
 export type PracticeLevel = "gentle" | "real" | "tough";
@@ -201,6 +215,8 @@ export const assist = {
   practiceVoice: (on: boolean) => api.assistPracticeVoice(on),
   /** Say it in Urdu first is on or over: practice listens in Urdu with English meanwhile. */
   practiceLanguage: (urdu: boolean) => api.assistPracticeLanguage(urdu),
+  /** Show on my phone (V23-33): the running session offered to the person's phone, or no longer. */
+  phoneView: (on: boolean) => api.assistPhoneView(on),
   set: (settings: { mode?: AssistMode; hint_level?: HintLevel; thinking?: Thinking; paused?: boolean; muted_seconds?: number }) =>
     api.assistSet(settings) as unknown as Promise<AssistSnapshot>,
   feedback: (suggestionId: string, action: "used" | "dismissed") => api.assistFeedback(suggestionId, action),
@@ -213,6 +229,8 @@ export const assist = {
   dragCard: () => api.overlayDrag(),
   /** A press on an edge or a corner of the card: the core resizes its window while it is held. */
   resizeCard: (edge: ResizeEdge) => api.overlayResize(edge),
+  /** Card v2: the window follows the card, growing only during a call (`session`), at most as tall as it was dragged. */
+  fitCard: (needed: number, menu: number | null, view: number, session: string | null, screenAnswer: boolean) => api.assistCardFit(needed, menu, view, session, screenAnswer),
   /** More › Reset position: the card back in its own place and size. */
   resetPlace: () => api.resetOverlayPlace(),
   state: () => api.assistState() as unknown as Promise<AssistSnapshot | null>,

@@ -17,6 +17,7 @@ export const RENAMED: Readonly<Record<string, string>> = {
   "Live Assist, interview and meeting coach": "Call Assistant: help in interviews and client meetings",
   "Live Assist · your interview and meeting coach": "Call Assistant",
   "Live Assist card": "Call Assistant card",
+  ":count Live Assist minute left this month|:count Live Assist minutes left this month": ":count Call Assistant minute left this month|:count Call Assistant minutes left this month",
   "Live words (Live Assist, captions, translation) are hidden from screen shares. To show one, use its own window's menu.":
     "Live words (Call Assistant, captions, translation) are hidden from screen shares. To show one, use its own window's menu.",
   "On Windows, EchoLedger's windows (the pill, captions and Live Assist too) are also hidden from your own screen shares for the whole recording.":

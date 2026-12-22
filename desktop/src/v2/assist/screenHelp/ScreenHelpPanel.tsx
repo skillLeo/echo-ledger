@@ -6,7 +6,7 @@
 // ask again about the same picture. The first time it is turned on, the sheet's three lines; after the call, the list
 // of this call's answers with Copy all. Errors read from hintCodes.ts. Off, nothing of it is on the card. Drawn from
 // props only (useScreenHelp feeds it), so the screenshots and the tests draw it as the card does.
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent, type MutableRefObject } from "react";
 import { lineDir, t, tc } from "../../../i18n";
 import { formatTime } from "../../../lib/format";
 import { LucideFolderInputIcon } from "../../../components/Icons";
@@ -73,8 +73,22 @@ export type ScreenHelpPanelProps = {
    * answer whose Apply waits for its second click (useProjectChanges). */
   changes?: ProjectChanges;
   hits: FileHit[] | null;
+  /** Where the answer's chips are ([`panelChips`]): the panel's own four (the card before v2), the three of card v2's one
+   * row under this answer while it is the latest ("here"), or none while the card's answer is ("card"). */
+  chips?: PanelChips;
+  /** What the running request is, when the card asks too (its chips): a look or a chip about the last answer. */
+  asked?: MutableRefObject<Asked>;
   actions: ScreenHelpActions;
 };
+
+/** What a running request asked: a new look, or a chip about the last answer. */
+export type Asked = "look" | "again" | null;
+
+/** Where screen help's answer has its chips (pure): see [`ScreenHelpPanelProps.chips`]. */
+export type PanelChips = "own" | "here" | "card";
+export function panelChips(cardV2: boolean, screenLast: boolean): PanelChips {
+  return !cardV2 ? "own" : screenLast ? "here" : "card";
+}
 
 function Say({ text, small = false }: { text: string; small?: boolean }) {
   return (
@@ -156,18 +170,22 @@ function ApplyRow({ answer, state, changes, actions }: { answer: ScreenAnswer; s
   );
 }
 
-/** The answer's chips: they change what is said, or Go deeper; the same picture each time, never a new one. */
+/** The answer's chips: they change what is said, or Go deeper; the same picture each time, never a new one. Card v2's
+ * row has the three (Explain in Urdu is its ⋯'s Screen answer in Urdu). */
 const CHIPS: readonly { kind: Again; words: () => string }[] = [
   { kind: "shorter", words: () => t("Shorter") },
   { kind: "detailed", words: () => t("More detail") },
   { kind: "urdu", words: () => t("Explain in Urdu") },
   { kind: "deeper", words: () => t("Go deeper") },
 ];
+const ROW_CHIPS = CHIPS.filter((chip) => chip.kind !== "urdu");
 
-function AnswerView({ answer, state, changes, actions, onAgain, working }: { answer: ScreenAnswer; state: ScreenHelpState; changes: ProjectChanges; actions: ScreenHelpActions; onAgain: (kind: Again) => void; working: boolean }) {
+function AnswerView({ answer, state, changes, actions, onAgain, working, chips }: { answer: ScreenAnswer; state: ScreenHelpState; changes: ProjectChanges; actions: ScreenHelpActions; onAgain: (kind: Again) => void; working: boolean; chips: PanelChips }) {
+  const held = (state.asks_again ?? []).includes(answer.suggestion_id);
   const hasCode = answer.code.length > 0 || answer.plan.length > 0;
   const [view, setView] = useState<"say" | "code">("say");
   const stepsId = useId();
+  const greyedId = useId();
   const shown = hasCode ? view : "say";
   const laidOut = !!answer.where || answer.plan.length > 0;
   // With the folder connected, a file the change writes shows as its diff only, never as a code block as well.
@@ -221,14 +239,17 @@ function AnswerView({ answer, state, changes, actions, onAgain, working }: { ans
           {cut}
         </>
       )}
-      {/* Only while the look it answered is still held (five minutes): the chips ask about exactly that one. */}
-      {(state.asks_again ?? []).includes(answer.suggestion_id) && (
-        <div className="el-sh__chips" role="group" aria-label={t("Change this answer")}>
-          {CHIPS.map((chip) => (
-            <Button key={chip.kind} size="sm" disabled={!!answer.partial || state.busy} onClick={() => onAgain(chip.kind)}>{chip.words()}</Button>
+      {/* Only while the look it answered is still held (five minutes): the chips ask about exactly that one. Card v2's
+          three are here while this answer is the latest (D3: one row), greyed once its look is no longer held. */}
+      {((chips === "own" && held) || chips === "here") && (
+        <div className="el-sh__chips" role="group" aria-label={t("Change this answer")} aria-describedby={held ? undefined : greyedId} data-testid="screen-help-chips">
+          {(chips === "here" ? ROW_CHIPS : CHIPS).map((chip) => (
+            <Button key={chip.kind} size="sm" disabled={!held || !!answer.partial || state.busy} aria-describedby={held ? undefined : greyedId} onClick={() => onAgain(chip.kind)}>{chip.words()}</Button>
           ))}
         </div>
       )}
+      {/* Greyed: its look is no longer held, so only a new look can change it. */}
+      {chips === "here" && !held && <p id={greyedId} className="el-caption el-sh__chips-note" data-testid="screen-help-chips-note">{t("Look again to change this answer")}</p>}
       {/* Under the chips, so nothing above them moves while a chip's answer is coming. */}
       {working && <p className="el-caption el-sh__working" role="status">{t("Working on a better answer…")}</p>}
     </div>
@@ -367,15 +388,16 @@ function Folder({ state, locked, planSaid = false, hits, changes, shown, actions
   );
 }
 
-export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLocked, sheet, ended = false, name, windows, changes = NO_CHANGES, hits, actions }: ScreenHelpPanelProps) {
+export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLocked, sheet, ended = false, name, windows, changes = NO_CHANGES, hits, chips = "own", asked: askedBy, actions }: ScreenHelpPanelProps) {
   const [menu, setMenu] = useState(false);
   const [question, setQuestion] = useState("");
   const questionId = useId();
   const latest = answers.list[answers.list.length - 1] ?? null;
+  const ownAsked = useRef<Asked>(null);
   // What the running request is: a new look (the line to say shows at once, in the last answer's place) or a chip asked
   // about the last one (that answer stays, a better one is coming). A look started by its keys is a look too.
   // Read as it is drawn, so the line to say is there in the same frame as the press.
-  const asked = useRef<"look" | "again" | null>(null);
+  const asked = askedBy ?? ownAsked;
   const runningRef = useRef<{ kind: "look" | "again"; before: string | null } | null>(null);
   if (state.busy && !runningRef.current) runningRef.current = { kind: asked.current ?? "look", before: latest?.suggestion_id ?? null };
   if (!state.busy && runningRef.current) {
@@ -500,7 +522,7 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
         <div aria-live="polite"><Say text={QUICK_LOOK} /></div>
       ) : (
         <>
-          {latest && <AnswerView key={latest.suggestion_id} answer={latest} state={state} changes={changes} actions={actions} onAgain={again} working={running?.kind === "again"} />}
+          {latest && <AnswerView key={latest.suggestion_id} answer={latest} state={state} changes={changes} actions={actions} onAgain={again} working={running?.kind === "again"} chips={chips} />}
         </>
       )}
       {folderShown && <Folder state={state} locked={folderLocked} planSaid={answers.error?.code === "folder_locked"} hits={hits} changes={changes} actions={actions}

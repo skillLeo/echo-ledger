@@ -632,6 +632,7 @@ export interface Settings {
   assistAnswerLanguages: Record<string, string>; // since V23-22: the language the card answers in for each prep, by prep id (english, roman_urdu, urdu, arabic); none: English
   assistThinking: AssistThinking | null; // the card's thinking level last chosen during a call; the next call starts with it
   assistScreenHelp: boolean; // the prep's Screen help switch: on as each call's Call Assistant starts (off by default)
+  assistPhoneActions: boolean; // V23-33: Let my phone press Help me now, while Show on my phone is on (on by default)
   screenHelpTarget: "auto" | "meeting" | "mine" | "ask"; // what screen help looks at first; this computer only (V23-17)
   assistStyleReset: boolean; // the card's saved choices went back to Natural once, with card v2 (CA-A2)
   captionOffset: PillPosition | null; // the same for the captions
@@ -865,6 +866,7 @@ export interface SettingsPatch {
   screenExcludedApps?: string[];
   screensDuring?: ScreensDuring;
   screenHelpTarget?: Settings["screenHelpTarget"];
+  assistPhoneActions?: boolean;
 }
 
 /** A bookmark just made on the current recording (`recording:marked`); `count` is how many it has now. */
@@ -1167,6 +1169,7 @@ export type AssistMessage =
   | { type: "budget"; seconds_left: number | null; seconds_total: number | null }
   | { type: "session_active"; session_id: string; practice: boolean; text: string; action: string; again?: { prep_id: string | null; client_ref: string | null; mode: string; practice: boolean } }
   | { type: "offer"; prep_id: string; title: string; caller: string | null; question: string; client_ref: string }
+  | { type: "companion"; offered: boolean; connected: boolean }
   | { type: "ended"; reason: "closed" | "replaced" | "wrong_session" | "insecure" | "gave_up" | "token_rejected" | "app_update_required"; message: string | null };
 /** `assist_state`: the session so far, for a window opened mid-session. */
 export interface AssistSnapshot {
@@ -2842,6 +2845,10 @@ export const api = {
   overlayDrag: () => invoke<void>("overlay_drag"),
   /** A press on an edge or a corner of the captions or the card: the core resizes the window while the press is held. */
   overlayResize: (edge: ResizeEdge) => invoke<void>("overlay_resize", { edge }),
+  /** Card v2's window follows its card: how tall the card needs to be (CSS px, of a view `view` tall), in `session`'s
+   *  call or none (overlay/follow.rs). */
+  assistCardFit: (needed: number, menu: number | null, view: number, session: string | null, screenAnswer: boolean) =>
+    invoke<void>("assist_card_fit", { needed, menu, view, session, screenAnswer }),
   /** "Reset position": the captions or the card go back to their own place and size, the dictation capsule beside the pill. */
   resetOverlayPlace: () => invoke<void>("overlay_reset_place"),
   pauseRecording: () => invoke<AppStatus>("pause_recording"),
@@ -3043,6 +3050,9 @@ export const api = {
   assistPracticeVoice: (on: boolean) => invoke<void>("assist_practice_voice", { on }),
   /** Say it in Urdu first is on or over (V23-23): practice's run listens in Urdu with English meanwhile. */
   assistPracticeLanguage: (urdu: boolean) => invoke<void>("assist_practice_language", { urdu }),
+  /** Show on my phone (V23-33, behind ca_phone_view): the running session offered to the person's phone (`on`), or no
+   *  longer; the relay's `companion` answers. */
+  assistPhoneView: (on: boolean) => invoke<void>("assist_phone_view", { on }),
   assistSet: (settings: AssistCardSettings) => invoke<AssistSnapshot>("assist_set", { settings }),
   assistFeedback: (suggestionId: string, action: "used" | "dismissed") => invoke<void>("assist_feedback", { suggestionId, action }),
   /** The card drew a suggestion's first text `renderMs` after its `suggestion_start` (contract 1.9.0-n "shown"). */

@@ -19,7 +19,8 @@ import { setNewNames } from "../../i18n/names";
 import { useUiFlags } from "../flags";
 import { assist, failureText, type AssistMessage, type AssistMode, type HintLevel, type SendKind, type Thinking } from "./adapter";
 import { AssistCard, CONSENT_LINE } from "./AssistCard";
-import { ScreenHelpPanel } from "./screenHelp/ScreenHelpPanel";
+import { ScreenHelpPanel, panelChips } from "./screenHelp/ScreenHelpPanel";
+import { useCardFollows, usePulled } from "./followCard";
 import { useScreenHelp } from "./screenHelp/useScreenHelp";
 import { consentLine } from "./screenHelp/screenHelp";
 import { AssistCardV2 } from "./AssistCardV2";
@@ -46,14 +47,22 @@ type Action =
   /** I'm done or Make it English was pressed (V23-23): it waits for the relay's answer. */
   | { type: "practice_waiting"; what: "feedback" | "english" }
   /** The plan's line `n` goes (its time is over, or Keep fast answers). */
-  | { type: "plan_line_gone"; n: number };
+  | { type: "plan_line_gone"; n: number }
+  /** Which card draws (`ca_card_v2`): only card v2 has Show, so only there does a new question's answer wait. */
+  | { type: "card_v2"; on: boolean }
+  /** Show on my phone pressed (V23-33): the card says so at once; the relay's `companion` follows. */
+  | { type: "phone_chosen"; on: boolean };
 
 /** How long Next question waits for a question before it may be pressed again (the relay's answer usually comes in seconds). */
 export const PRACTICE_WAIT_MS = 30_000;
 
 export function reduce(state: CardState, a: Action): CardState {
   switch (a.type) {
-    case "reset": return a.messages.reduce(cardReducer, EMPTY_CARD);
+    case "reset": return a.messages.reduce(cardReducer, { ...EMPTY_CARD, offersShow: state.offersShow });
+    // The old card has no Show: an answer waiting off the card comes onto it at once.
+    case "card_v2":
+      if (a.on === state.offersShow) return state;
+      return a.on ? { ...state, offersShow: true } : cardReducer({ ...state, offersShow: false }, { type: "show_waiting" });
     // A failure the app met itself (a command refused): its words as said then (failureText), the core's text or the app's.
     // A start that failed is not one to start again.
     // A practice's Next question or I'm done the app couldn't send: it may be pressed again.
@@ -71,6 +80,7 @@ export function reduce(state: CardState, a: Action): CardState {
     case "practice_waiting": return { ...state, practiceWaiting: a.what, error: null };
     // Only the line it was for: a newer one keeps its own time.
     case "plan_line_gone": return state.planLine?.n === a.n ? { ...state, planLine: null } : state;
+    case "phone_chosen": return { ...state, phone: a.on ? { offered: true, connected: state.phone?.connected ?? false } : null };
     default: return cardReducer(state, a);
   }
 }
@@ -132,6 +142,8 @@ export default function AssistApp() {
   // V23-34: the card's own lines in the Call Assistant's name while `ca_names` is on (t() says RENAMED's new lines).
   setNewNames(!!ui.flags.ca_names);
   const [state, dispatch, local] = useAssistCard(fixture);
+  const cardV2 = !!ui.flags.ca_card_v2;
+  useEffect(() => dispatch({ type: "card_v2", on: cardV2 }), [cardV2, dispatch]);
   // After the call its answers stay for the list (memory only) until the card closes.
   const screenHelp = useScreenHelp(state.sessionId, ui.flags, state.ended);
   const [now, setNow] = useState(() => Date.now());
@@ -253,6 +265,11 @@ export default function AssistApp() {
   // A practice that asked every question ended its session but stays on Practice done until closed (V23-08); after a
   // call the card stays for screen help's answers (the core keeps its window up for them).
   const showing = !(hidden || concealed || (!fixture && readFor === null) || !on || (state.ended && !state.offer && !state.practiceDone && !screenHelp.afterCall));
+  // Card v2's window follows its card (overlay/follow.rs): only growing during a call, filled while an edge is pulled.
+  const pulled = usePulled();
+  // While screen help shows an answer it may grow taller (the answer and its chips above the fold).
+  const screenAnswer = (screenHelp.shown || screenHelp.afterCall) && screenHelp.props.answers.list.length > 0;
+  useCardFollows(cardV2 && showing, state.ended ? null : state.sessionId, pulled, screenAnswer);
   // The card's own screen-share toggle (in its header), its line (at its foot) and its frame: dashed while hidden.
   const share = useShareToggle(null);
   // CA-A5 on a Mac that failed the Share Check or never ran it: a tip once per session before a whole-screen share, and
@@ -305,13 +322,27 @@ export default function AssistApp() {
 
   if (!showing) return <div className="el-root el-embedded el-assist-root" />;
   // CA-A2: the card v2 (Natural first, fewer buttons) while `ca_card_v2` is on; the card before it otherwise.
-  const Card = ui.flags.ca_card_v2 ? AssistCardV2 : AssistCard;
+  const Card = cardV2 ? AssistCardV2 : AssistCard;
+  // Show on my phone (V23-33): in ⋯ while `ca_phone_view` is on and the session's relay takes it, until the call ends;
+  // with the flag turned off, only while the phone still shows the call (the core stops it; the item can too). A
+  // refusal takes it back and says why.
+  const phoneMenu = state.phoneTakes && !state.phoneOff && !state.ended && (ui.flags.ca_phone_view || !!state.phone) ? {
+    on: !!state.phone,
+    onToggle: () => {
+      const on = !state.phone;
+      dispatch({ type: "phone_chosen", on });
+      void assist.phoneView(on).catch((e) => {
+        dispatch({ type: "phone_chosen", on: !on });
+        dispatch({ type: "local_error", text: failureText(e) });
+      });
+    },
+  } : null;
   // The feature's name: Call Assistant with `ca_names` (D1), Live Assist before it.
   const featureName = ui.flags.ca_names ? t("Call Assistant") : t("Live Assist");
   if (beginner) {
     const question = state.practiceQuestion;
     return (
-      <div className="el-root el-embedded el-assist-root">
+      <div className="el-root el-embedded el-assist-root" data-pulled={pulled || undefined}>
         <h1 className="el-visually-hidden">{t("Practice")}</h1>
         {/* One card per practice: Practice again starts afresh. */}
         <PracticeCard key={state.sessionId ?? "none"} state={state} muted={local.mutedUntil > now} paused={local.paused}
@@ -372,15 +403,17 @@ export default function AssistApp() {
     );
   }
   return (
-    <div className="el-root el-embedded el-assist-root">
+    <div className="el-root el-embedded el-assist-root" data-pulled={pulled || undefined}>
       <h1 className="el-visually-hidden">{featureName}</h1>
       <Card state={state} hint={local.hint} muted={local.mutedUntil > now} paused={local.paused}
         badge={share.view?.v2 ? <ShareToggle view={share.view} onToggle={share.toggle} testId="window-share-badge" /> : <WindowShareBadge />}
         offerBadge={!!share.view?.v2}
         shareLine={share.view?.v2 && <ShareLine view={share.view} className="el-assist__share" />} frame={share.view?.v2 ? frameOf(share.view) : null} shareNote={shareNote}
         reveal={reveal} helpWaiting={helpWaiting} name={featureName} names={!!ui.flags.ca_names} tierPlans={tierPlans(entitlements?.plans)}
-        screenHelp={screenHelp.shown || screenHelp.afterCall ? <ScreenHelpPanel {...screenHelp.props} /> : null}
+        screenHelp={screenHelp.shown || screenHelp.afterCall ? <ScreenHelpPanel {...screenHelp.props} chips={panelChips(cardV2, state.screenLast)} /> : null}
         screenHelpMenu={screenHelp.shown ? { on: screenHelp.on, onToggle: screenHelp.toggle } : null}
+        screenChips={cardV2 && state.screenLast ? screenHelp.chips : null}
+        phoneMenu={phoneMenu}
         actions={{
           onCopy: (text: string) => run(() => navigator.clipboard.writeText(text)),
           registerEscape,
@@ -419,6 +452,7 @@ export default function AssistApp() {
           onCopyConsent: () => run(() => navigator.clipboard.writeText(consentLine(CONSENT_LINE, screenHelp.on))),
           onStartOffer: () => state.offer && start(state.offer.prepId, state.offer.clientRef),
           onDismissOffer: () => dispatch({ type: "offer_dismissed" }),
+          onShowWaiting: () => dispatch({ type: "show_waiting" }),
           onEndAndStart: () => {
             const again = state.pendingStart;
             const running = state.sessionActive;

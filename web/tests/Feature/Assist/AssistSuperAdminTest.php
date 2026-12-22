@@ -136,21 +136,22 @@ it('says No time limit on the Sessions page for a super admin, in Urdu too, and 
     superAdminUsedUp($device);
     $this->actingAs($device->user->fresh(), 'web');
 
-    $this->get(AssistSessions::getUrl())->assertOk()->assertSee('Live Assist: No time limit')->assertSee('Practice: No time limit')->assertDontSee('0 min left');
+    $this->get(AssistSessions::getUrl())->assertOk()->assertSee(oldNameNow('Live Assist: No time limit'))->assertSee('Practice: No time limit')->assertDontSee('0 min left')
+        ->assertDontSee(otherNameNow());
     app()->setLocale('ur');
-    expect((new AssistSessions)->getSubheading())->toBe("اس مہینے · \u{2068}لائیو اسسٹ: وقت کی کوئی حد نہیں\u{2069} · مشق: وقت کی کوئی حد نہیں");
+    expect((new AssistSessions)->getSubheading())->toBe(oldNameNow("اس مہینے · \u{2068}لائیو اسسٹ: وقت کی کوئی حد نہیں\u{2069} · مشق: وقت کی کوئی حد نہیں"));
     app()->setLocale('en');
 
     // A plan without live modes has no live calls, for the super admin too: only Practice has no time limit.
     config(['assist.plans.business.live_modes' => []]);
-    $this->get(AssistSessions::getUrl())->assertOk()->assertSee('Live Assist in calls is not in your plan')->assertSee('Practice: No time limit')
-        ->assertDontSee('Live Assist: No time limit');
+    $this->get(AssistSessions::getUrl())->assertOk()->assertSee(oldNameNow('Live Assist in calls is not in your plan'))->assertSee('Practice: No time limit')
+        ->assertDontSee(oldNameNow('Live Assist: No time limit'));
     config(['assist.plans.business.live_modes' => ['fast', 'balanced', 'deep', 'max']]);
 
     $customer = assistPerson('business');
     superAdminUsedUp($customer);
     $this->actingAs($customer->user->fresh(), 'web');
-    $this->get(AssistSessions::getUrl())->assertOk()->assertSee('Live Assist: 0 min left')->assertDontSee('No time limit');
+    $this->get(AssistSessions::getUrl())->assertOk()->assertSee(oldNameNow('Live Assist: 0 min left'))->assertDontSee('No time limit');
 });
 
 describe('View as (V23-15)', function () {

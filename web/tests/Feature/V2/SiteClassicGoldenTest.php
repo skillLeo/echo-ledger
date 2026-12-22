@@ -26,11 +26,12 @@ it('renders the classic site page exactly as before the rebuild while ui_v2.webs
     $page = (string) preg_replace('/<!-- Livewire Styles -->.*?<\/style>\n?|<script src="[^"]*livewire[^"]*"[^>]*><\/script>\n?|<!-- Livewire Scripts -->.*?<\/script>\n?/s', '', (string) $this->get($path)->assertOk()->getContent());
     $html = normaliseClassic($page);
     $file = __DIR__."/golden/site-{$name}.html";
-    if (getenv('UPDATE_GOLDEN') === '1') {
+    if (getenv('UPDATE_GOLDEN') === '1' && ! flagsOnRun()) {
         file_put_contents($file, $html);
     }
+    // Saved with the assistant's old name (and its Interview coach link); with ca_names on for everyone, the new one.
     expect(file_exists($file))->toBeTrue("no saved copy of {$name}: run with UPDATE_GOLDEN=1 once")
-        ->and($html)->toBe(file_get_contents($file), "the classic site {$name} page changed");
+        ->and($html)->toBe(oldNameNow((string) file_get_contents($file), site: true), "the classic site {$name} page changed");
 })->with('classic site pages');
 
 it('has the classic Pricing while ui_v2.website is off (since v2.1), and none when the site switch is off', function () {
