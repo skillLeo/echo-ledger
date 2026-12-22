@@ -973,7 +973,7 @@ describe("screen help on the card's window (V23-18)", () => {
     expect(screen.queryByTestId("assist-card")).toBeNull();
   });
 
-  it("the month's looks used up, then the plan raised from See plans: back on the card, Look at screen is back in its place", async () => {
+  it("the month's looks used up, then the plan raised from See plans: read again as the pointer comes onto the card and every 10 s (never on a focus the card doesn't get), Look at screen is back in its place", async () => {
     resetEntitlementsForTests(sampleEntitlements("free"));
     respond("entitlements_get", sampleEntitlements("free"));
     respond("screen_help_plans", null);
@@ -986,28 +986,41 @@ describe("screen help on the card's window (V23-18)", () => {
     const button = screen.getByRole("button", { name: "See plans" });
     expect(button).toHaveClass("el-button--secondary");
     expect(screen.getByText("You've used this month's screen looks.")).toBeInTheDocument();
-    fireEvent.click(button);
-    await act(flushAsync);
-    expect(callsOf("screen_help_plans")).toHaveLength(1);
-    // Back on the card before the plan changed: still See plans.
-    const asked = callsOf("entitlements_get").length;
-    await act(async () => void window.dispatchEvent(new Event("focus")));
-    await act(flushAsync);
-    expect(callsOf("entitlements_get").length).toBe(asked + 1);
-    expect(screen.getByRole("button", { name: "See plans" })).toBe(button);
-    // Raised in the browser: the next time the card is back, the limit and See plans go.
-    respond("entitlements_get", sampleEntitlements("pro"));
-    await act(async () => void window.dispatchEvent(new Event("focus")));
-    await act(flushAsync);
-    expect(screen.getByRole("button", { name: "Look at screen" })).toBe(button);
-    // Plain, as always: Help me now is the card's one teal button.
-    expect(button).toHaveClass("el-button--secondary");
-    expect(screen.queryByText("You've used this month's screen looks.")).toBeNull();
-    // Focus that doesn't follow See plans asks for nothing.
-    const after = callsOf("entitlements_get").length;
-    await act(async () => void window.dispatchEvent(new Event("focus")));
-    await act(flushAsync);
-    expect(callsOf("entitlements_get").length).toBe(after);
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "Date"] });
+    try {
+      // The card's window never takes focus: a focus before or after See plans asks for nothing.
+      let asked = callsOf("entitlements_get").length;
+      await act(async () => void window.dispatchEvent(new Event("focus")));
+      await act(flushAsync);
+      expect(callsOf("entitlements_get").length).toBe(asked);
+      fireEvent.click(button);
+      await act(flushAsync);
+      expect(callsOf("screen_help_plans")).toHaveLength(1);
+      await act(async () => void window.dispatchEvent(new Event("focus")));
+      await act(flushAsync);
+      expect(callsOf("entitlements_get").length).toBe(asked);
+      // The pointer back on the card before the plan changed: read again, still See plans.
+      fireEvent.pointerEnter(document.documentElement);
+      await act(flushAsync);
+      expect(callsOf("entitlements_get").length).toBe(asked + 1);
+      expect(screen.getByRole("button", { name: "See plans" })).toBe(button);
+      // Raised in the browser, the pointer elsewhere: within 10 s the limit and See plans go.
+      respond("entitlements_get", sampleEntitlements("pro"));
+      await act(async () => void vi.advanceTimersByTime(10_000));
+      await act(flushAsync);
+      expect(screen.getByRole("button", { name: "Look at screen" })).toBe(button);
+      // Plain, as always: Help me now is the card's one teal button.
+      expect(button).toHaveClass("el-button--secondary");
+      expect(screen.queryByText("You've used this month's screen looks.")).toBeNull();
+      // The plan changed: no more reads, on the timer or the pointer.
+      asked = callsOf("entitlements_get").length;
+      await act(async () => void vi.advanceTimersByTime(30_000));
+      fireEvent.pointerEnter(document.documentElement);
+      await act(flushAsync);
+      expect(callsOf("entitlements_get").length).toBe(asked);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("a call with no screen help answers ends as before: the card goes", async () => {
