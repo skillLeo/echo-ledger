@@ -70,6 +70,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
@@ -326,7 +327,11 @@ class RecordingService : LifecycleService() {
         }
         // ... and says Show assistant card while a session runs, Get help on this call while none does.
         lifecycleScope.launch {
-            AssistHub.active.collect { capture?.let { session -> refresh(session) } }
+            AssistHub.active.collect { running ->
+                capture?.let { session -> refresh(session) }
+                // A session started on a call: minutes are left, so Help on every call tries again.
+                if (running != null && !running.practice) com.echoledger.mobile.assist.EveryCall.Budget.of(this@RecordingService).started()
+            }
         }
         // Game translate starts with a picked game's voice chat and stops a minute after the game has gone (plan B3).
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -1560,6 +1565,8 @@ class RecordingService : LifecycleService() {
             captionFeed.value = captionFeed.value.copy(notice = captionWords(R.string.v2_cap_notice_off), calm = false)
             return
         }
+        // The person opened them: captions Help on every call started are theirs now, and stay.
+        session.everyCallCaptions = false
         if (session.captionsStarted) return
         session.captionsStarted = true
         lifecycleScope.launch { startCaptions(session, session.clientId) }
@@ -1597,6 +1604,8 @@ class RecordingService : LifecycleService() {
 
     private suspend fun startCaptions(session: Capture, clientId: String?) {
         val api = graph.api() ?: return
+        // Captions stopped while this start waited (Help on every call let go of them) start no stream.
+        val run = session.captionsRun
         val channels = if (session.channels == 2) listOf("me", "client") else listOf("me")
         val open = OpenSessionRequest(session.id, session.sourceApp, clientId, session.startedAt.toString(), session.language)
         // Only while this recording runs: a stop, Discard or the call's end during the server's queue asks for nothing
@@ -1643,6 +1652,7 @@ class RecordingService : LifecycleService() {
             is CaptionTokens.Outcome.Abandoned -> return
         }
         if (token.mode != "cloud") return
+        if (run != session.captionsRun || !session.captionsStarted) return
         session.provider = token.provider
         for (grant in token.grants) {
             if (grant.protocol !in setOf("assemblyai_v3", "elevenlabs_realtime")) continue
@@ -1650,6 +1660,131 @@ class RecordingService : LifecycleService() {
             val streamer = SttStreamer(grant, { event -> onCaption(session, channel, event) }, wsClient)
             streamer.start()
             session.streamers[channel] = streamer
+        }
+    }
+
+    /**
+     * "Help on every call automatically" (as the desktop's): a call recorded by itself, with the setting and Live Assist
+     * on, starts Call Assistant on its recording with no prep once its start banner is over. Its captions' stream starts
+     * for it (no caption panel opens) and stops again when nothing starts, or when its session ends before the call,
+     * unless the person opened captions meanwhile ([EveryCall.help]). A call stopped or chosen to be deleted meanwhile
+     * gets nothing. Nothing starts, captions included, while the card can't show over the call or captions are off in
+     * Settings, nor in a month whose minutes the server said are used or whose plan has no Call Assistant on calls; each
+     * is said once. The call records all the same.
+     */
+    private fun helpOnEveryCall(session: Capture) {
+        val liveAssist = com.echoledger.mobile.ui.v2.shell.UiFlags(settings.uiFlags, settings.uiClassic)
+            .isOn(com.echoledger.mobile.ui.v2.shell.UiFlags.LIVE_ASSIST)
+        if (!com.echoledger.mobile.assist.EveryCall.assists(session.fromCall, settings.assistEveryCall, liveAssist)) return
+        val budget = com.echoledger.mobile.assist.EveryCall.Budget.of(this)
+        val month = com.echoledger.mobile.assist.EveryCall.month(System.currentTimeMillis())
+        if (!budget.mayStart(month)) return
+        val wanted = {
+            com.echoledger.mobile.assist.EveryCall.wanted(
+                sameCall = capture === session,
+                running = session.active,
+                discarded = session.discarded || session.pick == com.echoledger.mobile.calls.CallChoice.Pick.DELETE
+            )
+        }
+        if (!wanted()) return
+        val blocked = { why: com.echoledger.mobile.assist.EveryCall.Blocked ->
+            CaptureLog.add(this, "call assistant", "on every call: not started (${why.name})")
+            if (budget.tellOnce(why)) {
+                val line = when (why) {
+                    com.echoledger.mobile.assist.EveryCall.Blocked.Overlay -> R.string.ca_every_call_no_overlay
+                    com.echoledger.mobile.assist.EveryCall.Blocked.CaptionsOff -> R.string.ca_every_call_captions_off
+                }
+                com.echoledger.mobile.notify.Notifications.everyCallOff(this, AppWords.resources(this).getString(line))
+            }
+        }
+        com.echoledger.mobile.assist.EveryCall.blocked(Settings.canDrawOverlays(this), settings.captionsEnabled)?.let {
+            blocked(it)
+            return
+        }
+        CaptureLog.add(this, "call assistant", "on every call: starting")
+        lifecycleScope.launch {
+            com.echoledger.mobile.assist.EveryCall.help(
+                com.echoledger.mobile.assist.EveryCall.Steps(
+                    captions = {
+                        if (!session.captionsStarted) {
+                            session.captionsStarted = true
+                            session.everyCallCaptions = true
+                            startCaptions(session, session.clientId)
+                        }
+                    },
+                    recordingSession = {
+                        kotlinx.coroutines.withTimeoutOrNull(com.echoledger.mobile.assist.EveryCall.SESSION_WAIT_MS) {
+                            AssistHub.recordingSessionId.first { it != null }
+                        }
+                    },
+                    wanted = wanted,
+                    // The person may have started one during the banner: their session is left alone.
+                    sessionRuns = { AssistHub.active.value != null },
+                    cardShows = { Settings.canDrawOverlays(this@RecordingService) },
+                    start = {
+                        val api = graph.api()
+                        if (api == null) {
+                            AssistHub.Start.Failed(com.echoledger.mobile.core.Problems.SIGN_IN)
+                        } else {
+                            // Card v2's session, as the person's own start makes it (on Free its Go deeper stays).
+                            com.echoledger.mobile.assist.EveryCall.start(api, settings, graph.scope) { choice ->
+                                graph.scope.launch {
+                                    graph.settings.update {
+                                        it.copy(assistHintLevel = choice.hintLevel?.wire, assistThinking = choice.thinking?.wire)
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    sessionEnds = { AssistHub.active.first { it == null } },
+                    dropCaptions = { dropEveryCallCaptions(session) },
+                    started = { result ->
+                        if (Settings.canDrawOverlays(this@RecordingService)) {
+                            com.echoledger.mobile.overlay.AssistCardWindow.show(this@RecordingService, result.assist)
+                        }
+                    },
+                    notStarted = { result -> everyCallRefused(budget, month, result) },
+                    blocked = blocked
+                )
+            )
+        }
+    }
+
+    /** Help on every call didn't start: why, in the log, and said once where it matters (the month's minutes, the plan). */
+    private fun everyCallRefused(budget: com.echoledger.mobile.assist.EveryCall.Budget, month: String, result: AssistHub.Start) {
+        val code = (result as? AssistHub.Start.Refused)?.code
+        CaptureLog.add(this, "call assistant", "on every call: not started (${code ?: result.javaClass.simpleName})")
+        // A session elsewhere, or the recording gone: nothing to say.
+        if (result is AssistHub.Start.Busy || result is AssistHub.Start.NoRecording) return
+        if (!budget.refused(code, month)) return
+        val words = AppWords.resources(this)
+        val line = if (code == "budget_exhausted") {
+            words.getString(R.string.ca_every_call_minutes_used)
+        } else {
+            com.echoledger.mobile.ui.v2.assistant.AssistantWords.startProblem(words, result)
+                ?: words.getString(R.string.v2_assist_not_started)
+        }
+        com.echoledger.mobile.notify.Notifications.everyCallOff(this, line)
+    }
+
+    /**
+     * The captions Help on every call started stop (their usage reported), and the recording's session is let go so no
+     * start uses captions that no longer run; unless the person opened captions meanwhile, or the recording is over.
+     */
+    private fun dropEveryCallCaptions(session: Capture) {
+        if (!session.everyCallCaptions) return
+        session.everyCallCaptions = false
+        if (capture !== session || !session.active) return
+        session.captionsRun++
+        session.captionsStarted = false
+        val old = session.streamers.values.toList()
+        session.streamers.clear()
+        if (AssistHub.active.value == null) AssistHub.recordingSession(null, bothSides = session.channels == 2)
+        CaptureLog.add(this, "call assistant", "on every call: captions stopped")
+        if (old.isEmpty()) return
+        thread(name = "el-captions-stop") {
+            old.forEach { it.stop() }
+            session.reportUsage(old)
         }
     }
 
@@ -1752,6 +1887,7 @@ class RecordingService : LifecycleService() {
                 )
             ) {
                 session.bannerTried = true
+                session.bannerAtMs = android.os.SystemClock.elapsedRealtime()
                 // Only a banner that was really shown counts as asked; otherwise the card asks after the call.
                 // With the recording notice on, the banner also says "Tell them you're recording".
                 session.reminded = true
@@ -1776,6 +1912,20 @@ class RecordingService : LifecycleService() {
             ) {
                 session.reminded = true
                 com.echoledger.mobile.overlay.StartBanner.showReminder(this@RecordingService, settings.themeMode)
+            }
+            // Help on every call automatically: once the call has connected and the start banner's 5 s are over.
+            if (!session.everyCallTried &&
+                session.fromCall &&
+                com.echoledger.mobile.assist.EveryCall.due(
+                    answered = session.gate?.answered == true,
+                    bannerAsks = com.echoledger.mobile.calls.CallChoice.asksAtStart(settings),
+                    bannerAtMs = session.bannerAtMs,
+                    nowMs = android.os.SystemClock.elapsedRealtime(),
+                    bannerMs = com.echoledger.mobile.overlay.StartBanner.SHOW_MS
+                )
+            ) {
+                session.everyCallTried = true
+                helpOnEveryCall(session)
             }
             if (!session.soundLogged && !session.silenceLogged && session.ageMs() >= 5_000) {
                 session.silenceLogged = true
@@ -2187,9 +2337,13 @@ class RecordingService : LifecycleService() {
         /** Who the pill says the recording is with (the last name it was told). */
         var who: String? = null
 
-        /** "Recording this call" was tried once for this call, and was shown (At the start of the call). */
+        /** "Recording this call" was tried once for this call, and was shown (At the start of the call); when it was tried. */
         var bannerTried = false
         var bannerShown = false
+        var bannerAtMs: Long? = null
+
+        /** "Help on every call automatically" was looked at for this call (once). */
+        var everyCallTried = false
 
         /** "Tell them you're recording" was tried once for this call (the recording notice). */
         var reminded = false
@@ -2209,7 +2363,13 @@ class RecordingService : LifecycleService() {
         @Volatile var bluetoothMic = false
 
         /** Since v1.3 the live caption streams start when captions are first shown (they cost money). */
-        var captionsStarted = false
+        @Volatile var captionsStarted = false
+
+        /** The captions were started by Help on every call, and the person hasn't opened them since. */
+        @Volatile var everyCallCaptions = false
+
+        /** Counts the times the captions were stopped while running, so a start still waiting starts nothing. */
+        @Volatile var captionsRun = 0
         val streamers = ConcurrentHashMap<Int, SttStreamer>()
         val segments = mutableListOf<SegmentDto>()
 

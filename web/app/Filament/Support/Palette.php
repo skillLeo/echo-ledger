@@ -5,9 +5,10 @@ declare(strict_types=1);
 namespace App\Filament\Support;
 
 /**
- * The phone's colours (docs/DESIGN_SYSTEM.md: Radix slate and indigo) as Filament palettes. Filament reads the low
- * shades in the light theme and the high ones in the dark theme, so each scale runs from the light background (50)
- * to the dark background (950), with the design's text, border and brand steps where Filament looks for them.
+ * The phone's colours (docs/DESIGN_SYSTEM.md: Radix slate) as Filament palettes, with the brand's teal as the accent
+ * since launch (2.3; tokens/, the accent roles of resources/css/tokens.css). Filament reads the low shades in the light
+ * theme and the high ones in the dark theme, so each scale runs from the light background (50) to the dark background
+ * (950), with the design's text, border and brand steps where Filament looks for them.
  */
 final class Palette
 {
@@ -26,19 +27,23 @@ final class Palette
         950 => '#111113',
     ];
 
-    /** Indigo: 50 brand subtle, 400 brand text on dark, 500/600 the brand fill, 700 pressed, 950 brand subtle on dark. */
-    public const INDIGO = [
-        50 => '#EDF2FE',
-        100 => '#E1E9FF',
-        200 => '#D2DEFF',
-        300 => '#ABBDF9',
-        400 => '#9EB1FF',
-        500 => '#3E63DD',
-        600 => '#3E63DD',
-        700 => '#3358D4',
-        800 => '#3A5BC7',
-        900 => '#1F2D5C',
-        950 => '#182449',
+    /**
+     * The accent, the brand's teal from tokens/: 50 its soft fill, 400 the accent on dark (fills and text), 500/600 the
+     * fill on light (white text sits on it at 6:1), 700 pressed, 800 the accent's text on light, 950 its soft fill on
+     * dark. The steps between are tints of the same teal.
+     */
+    public const ACCENT = [
+        50 => '#E6F2F1',
+        100 => '#CCE5E3',
+        200 => '#A6D6D1',
+        300 => '#72C2BB',
+        400 => '#3FB8AF',
+        500 => '#0F6E6A',
+        600 => '#0F6E6A',
+        700 => '#0B5754',
+        800 => '#0F6E6A',
+        900 => '#0E3B39',
+        950 => '#0B1F1E',
     ];
 
     /** Red: danger text #CE2C31 on light, #FF9592 on dark; white text sits on #CE2C31. */

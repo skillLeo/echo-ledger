@@ -49,9 +49,15 @@ data class PracticeUi(
     val english: String? = null,
     /** 0 none; 1 key words; 2 the first sentence; 3 the whole answer (only once the person answered). */
     val hintStep: Int = 0,
-    /** The suggestion written for a question the model wrote (its hint), streamed. */
+    /** The suggestion written for the question (its hint, with the line that explains it), streamed. */
     val suggestionId: String? = null,
     val suggestion: String = "",
+    /** The suggestion came whole (or failed): nothing more of it will come. */
+    val suggestionDone: Boolean = false,
+    /** A hint was asked for (`help_now`): none came with the question. */
+    val hintAsked: Boolean = false,
+    /** Explain in Urdu was pressed for this question. */
+    val explain: Boolean = false,
     /** The prepared answer of a prepared question, from Get ready (shown only after the answer, or as the hint asked). */
     val prepared: String? = null,
     /** Practice can't hear the person (the hold is released then). */
@@ -70,8 +76,8 @@ data class PracticeUi(
     /** The words a minute of the answers so far (the pace follows the person's own after three). */
     val wpms: List<Int> = emptyList(),
     val wentWell: List<String> = emptyList(),
-    /** Questions to practise again: the ones that got a tip, the latest first. */
-    val again: List<String> = emptyList(),
+    /** Every question asked, in order, with its feedback (the end's "Practice these again" is chosen from them). */
+    val log: List<PracticeRecord> = emptyList(),
     /** Over 3 s of quiet before answering: "It's fine to pause." */
     val pauseTip: Boolean = false,
     val listeningSinceMs: Long? = null,
@@ -83,11 +89,26 @@ data class PracticeUi(
     /** The answer's help stays hidden until the person answered out loud; trouble hearing them lets it go. */
     val holds: Boolean get() = question != null && !spoke && trouble == null && feedback == null
 
-    /** What the hint is made from: the prepared answer, else the suggestion written for the question. */
-    val hintSource: String get() = prepared?.takeIf { it.isNotBlank() } ?: Practice.plain(suggestion)
+    /** What the hint is made from: the prepared answer, else the suggestion written for the question (its own lines). */
+    val hintSource: String get() = prepared?.takeIf { it.isNotBlank() } ?: Practice.hintText(suggestion)
 
-    /** The next hint step can be shown now. */
-    val canHintMore: Boolean get() = hintSource.isNotBlank() && hintStep < (if (holds) 2 else 3)
+    /** The next hint step can be shown now (a hint is asked for when none came; one that came empty has no more). */
+    val canHintMore: Boolean get() = question != null && hintStep < (if (holds) 2 else 3) &&
+        (hintSource.isNotBlank() || !(hintAsked && suggestionDone))
+
+    /** A hint step is shown but its words are still on their way. */
+    val findingHint: Boolean get() = hintStep > 0 && hintSource.isBlank() && !suggestionDone
+
+    /** Explain in Urdu's line, from the hint (null until it came). */
+    val explanation: Practice.Explanation? get() = Practice.explanation(suggestion)
+
+    /** Questions to practise again (as the desktop's end): the two with the most to work on, all of them when two or fewer. */
+    val again: List<PracticeRecord> get() = Practice.again(log)
+}
+
+/** One question asked in a practice, and its feedback once it came. */
+data class PracticeRecord(val questionId: String, val text: String, val prepared: Boolean, val feedback: PracticeEvent.Feedback? = null) {
+    override fun toString(): String = "PracticeRecord($questionId, feedback ${feedback != null})"
 }
 
 /** The practice's rules (pure). */
@@ -113,7 +134,11 @@ object Practice {
         hintStep = 0,
         suggestionId = null,
         suggestion = "",
+        suggestionDone = false,
+        hintAsked = false,
+        explain = false,
         prepared = if (q.prepared) prepared else null,
+        log = if (ui.log.any { it.questionId == q.questionId }) ui.log else ui.log + PracticeRecord(q.questionId, q.text, q.prepared),
         problem = null,
         nextAsked = false,
         asked = maxOf(ui.asked, q.index),
@@ -122,6 +147,22 @@ object Practice {
         listeningSinceMs = null,
         lastSpeechMs = null
     )
+
+    /**
+     * A question that counts toward a practice of chosen questions (as the desktop's): a prepared one asked the first
+     * time; never a follow-up, a question the relay wrote, or a Try again.
+     */
+    fun countsAsChosen(q: PracticeEvent.Question): Boolean = q.prepared && !q.followUp && q.attempt <= 1
+
+    /**
+     * "Question n of m" in a practice of [limit] chosen questions, [count] of them asked (a follow-up keeps its
+     * question's number); without a limit, the relay's own numbers.
+     */
+    fun numbers(limit: Int?, count: Int, q: PracticeEvent.Question): PracticeEvent.Question =
+        if (limit == null) q else q.copy(index = count.coerceIn(1, maxOf(limit, 1)), total = limit)
+
+    /** A practice of chosen questions asked them all: its next question is its end, said here. */
+    fun finishedHere(limit: Int?, count: Int): Boolean = limit != null && count >= limit
 
     /** The phone started or stopped reading the question; listening starts when it stops. */
     fun reading(ui: PracticeUi, on: Boolean, nowMs: Long): PracticeUi =
@@ -167,7 +208,6 @@ object Practice {
 
     fun feedback(ui: PracticeUi, f: PracticeEvent.Feedback): PracticeUi {
         if (ui.question?.questionId != f.questionId && ui.question != null && f.questionId.isNotEmpty()) return ui
-        val asked = ui.question?.text
         return ui.copy(
             phase = PracticePhase.Feedback,
             feedback = f,
@@ -175,7 +215,7 @@ object Practice {
             prepared = f.preparedAnswer ?: ui.prepared,
             wpms = f.wpm?.takeIf { it > 0 }?.let { ui.wpms + it } ?: ui.wpms,
             wentWell = f.good?.let { (ui.wentWell + it).distinct() } ?: ui.wentWell,
-            again = if (f.tip != null && asked != null) (listOf(asked) + ui.again).distinct() else ui.again,
+            log = ui.log.map { if (it.questionId == (ui.question?.questionId ?: f.questionId)) it.copy(feedback = f) else it },
             problem = null
         )
     }
@@ -200,23 +240,40 @@ object Practice {
         )
     }
 
-    /** A suggestion began: the question's own (by its turn) is the hint of a question the model wrote. */
+    /** A suggestion began: the question's own (by its turn), or the one asked for (Show a hint, Explain in Urdu). */
     fun suggestionStart(ui: PracticeUi, suggestionId: String, turnId: String?): PracticeUi {
         val q = ui.question ?: return ui
-        if (turnId == null || turnId != q.turnId) return ui
-        return ui.copy(suggestionId = suggestionId, suggestion = "")
+        if (turnId != q.turnId && !ui.hintAsked) return ui
+        return ui.copy(suggestionId = suggestionId, suggestion = "", suggestionDone = false)
     }
 
     fun token(ui: PracticeUi, suggestionId: String, text: String): PracticeUi =
         if (suggestionId == ui.suggestionId) ui.copy(suggestion = ui.suggestion + text) else ui
 
+    /** The suggestion ended (whole, or failed). */
+    fun suggestionEnd(ui: PracticeUi, suggestionId: String): PracticeUi =
+        if (suggestionId == ui.suggestionId) ui.copy(suggestionDone = true) else ui
+
+    /** A hint must be asked for (`help_now`): the question came with none and none was asked yet. */
+    fun needsHint(ui: PracticeUi): Boolean = ui.question != null && ui.suggestionId == null && !ui.hintAsked
+
+    fun hintAsked(ui: PracticeUi): PracticeUi = ui.copy(hintAsked = true)
+
     fun hintMore(ui: PracticeUi): PracticeUi = if (ui.canHintMore) ui.copy(hintStep = ui.hintStep + 1) else ui
+
+    /** Explain in Urdu: the hint's line that explains the question shows (asked for first when none came). */
+    fun explain(ui: PracticeUi): PracticeUi = if (ui.question != null) ui.copy(explain = true) else ui
 
     /** `practice_next` sent. */
     fun asking(ui: PracticeUi): PracticeUi = ui.copy(nextAsked = true, problem = null, pauseTip = false)
 
-    /** The relay refused the last step: Next question works again; [code] is said. */
-    fun refused(ui: PracticeUi, code: String): PracticeUi = ui.copy(nextAsked = false, waitingFeedback = false, problem = code)
+    /** The relay refused the last step: Next question works again; [code] is said. A hint asked for won't come then. */
+    fun refused(ui: PracticeUi, code: String): PracticeUi = ui.copy(
+        nextAsked = false,
+        waitingFeedback = false,
+        problem = code,
+        suggestionDone = ui.suggestionDone || (ui.hintAsked && ui.suggestionId == null)
+    )
 
     fun trouble(ui: PracticeUi, trouble: PracticeMic.Trouble): PracticeUi =
         ui.copy(trouble = trouble, waitingFeedback = false, starting = false)
@@ -253,28 +310,97 @@ object Practice {
         return fillers * 100 > words * 4
     }
 
-    /** The hint's first step: the marked key words, else up to four of the answer's longest words. */
-    fun keyWords(answer: String): List<String> {
-        val marked = Regex("⟦([^⟧]+)⟧").findAll(answer).map { it.groupValues[1].trim() }.filter { it.isNotEmpty() }.distinct().toList()
-        if (marked.isNotEmpty()) return marked.take(4)
-        return Regex("[\\p{L}\\p{N}'-]+").findAll(answer).map { it.value }
-            .filter { it.length >= 5 && it.lowercase() !in COMMON }
-            .distinctBy { it.lowercase() }
-            .sortedByDescending { it.length }
-            .take(4)
+    /** The hint's first step (as the desktop's): the words it marked ⟦like this⟧ or **like this**, else its longest plain words, at most five, in the order they come. */
+    fun keyWords(text: String): List<String> {
+        val marked = Regex("⟦([^⟧]+)⟧|\\*\\*([^*]+)\\*\\*").findAll(text)
+            .map { (it.groups[1] ?: it.groups[2])?.value?.trim().orEmpty() }
+            .filter { it.isNotEmpty() }
             .toList()
+        if (marked.isNotEmpty()) return marked.distinctBy { it.lowercase() }.take(KEY_WORDS)
+        val words = plainHint(text).split(" ").map { it.replace(EDGES, "") }
+        val content = words.filter { it.length >= 5 && it.lowercase() !in STOP }.distinctBy { it.lowercase() }
+        val chosen = content.sortedByDescending { it.length }.take(KEY_WORDS).map { it.lowercase() }.toSet()
+        return content.filter { it.lowercase() in chosen }
     }
 
-    /** The hint's second step: the answer's first sentence. */
-    fun firstSentence(answer: String): String {
-        val text = plain(answer).trim()
-        val end = Regex("[.!?۔](\\s|$)").find(text)?.range?.first ?: return text
-        return text.substring(0, end + 1)
+    /**
+     * The hint's second step (as the desktop's): its first line's first sentence (an outline's first point), at most
+     * [FIRST_WORDS] words, and never the whole hint (a hint of one sentence gives its first half); "…" where it was cut.
+     */
+    fun firstSentence(text: String): String {
+        val all = plainHint(text).split(" ").filter { it.isNotEmpty() }
+        val line = plainHint(text.lines().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty())
+        val end = Regex("[.!?۔؟](\\s|$)").find(line)?.range?.first
+        val words = (if (end == null) line else line.substring(0, end + 1)).split(" ").filter { it.isNotEmpty() }
+        val most = if (words.size >= all.size) maxOf(1, all.size / 2) else FIRST_WORDS
+        return if (words.size > most) words.take(most).joinToString(" ") + "…" else words.joinToString(" ")
     }
 
-    /** A suggestion's text without its key-word marks. */
-    fun plain(text: String): String = text.replace("⟦", "").replace("⟧", "")
+    /** A hint's plain words: its key-word marks and Markdown taken off, its lines joined. */
+    fun plainHint(text: String): String =
+        text.replace(Regex("[⟦⟧*_#>`]"), "").replace(Regex("(?m)^\\s*[-•]\\s*"), "").replace(Regex("\\s+"), " ").trim()
 
-    private val COMMON =
-        setOf("about", "which", "their", "there", "these", "those", "would", "could", "should", "where", "while", "because")
+    /** A suggestion's text without its key-word marks (⟦these⟧ and **these**). */
+    fun plain(text: String): String = text.replace("⟦", "").replace("⟧", "").replace("**", "")
+
+    /** A hint's own lines: without the line that explains the question (Explain in Urdu shows it) or "Say next". */
+    fun hintText(text: String): String = text.lines().map { it.trim() }
+        .filter { it.isNotEmpty() && !LANGUAGE_LINE.containsMatchIn(it) && !it.startsWith("say next:", ignoreCase = true) }
+        .joinToString("\n")
+
+    /** The line of a hint that explains the question, in Urdu, Roman Urdu or Arabic. */
+    data class Explanation(val language: String, val text: String)
+
+    /** The hint's line that explains the question (its marks taken off); null when it has none. */
+    fun explanation(text: String): Explanation? = text.lines().map { it.trim() }
+        .mapNotNull { LANGUAGE_LINE.find(it) }
+        .lastOrNull()
+        ?.let { Explanation(it.groupValues[1], it.groupValues[2].replace(Regex("[⟦⟧*]"), "").trim()) }
+        ?.takeIf { it.text.isNotEmpty() }
+
+    /**
+     * The end's questions to practise again (as the desktop's): with more than two asked, the two whose answers had the
+     * most to work on (no answer at all, an English fix, filler words above the line, a pace off its band, a short
+     * answer), the later first on a tie, in the order asked; with two or fewer, all of them.
+     */
+    fun again(log: List<PracticeRecord>): List<PracticeRecord> {
+        if (log.size <= 2) return log
+        val earlier = mutableListOf<Int>()
+        val work = log.mapIndexed { i, r ->
+            val f = r.feedback
+            var score = 0
+            if (f == null) {
+                score += 3
+            } else {
+                if (!f.englishFix.isNullOrBlank()) score++
+                if (manyFillers(f.fillers, f.words)) score++
+                pace(f.wpm, earlier)?.let { if (it != Pace.Calm) score++ }
+                if ((f.words ?: 0) < SHORT_WORDS) score++
+                f.wpm?.takeIf { it > 0 }?.let { earlier += it }
+            }
+            Triple(r, i, score)
+        }
+        return work.sortedWith(compareByDescending<Triple<PracticeRecord, Int, Int>> { it.third }.thenByDescending { it.second })
+            .take(2)
+            .sortedBy { it.second }
+            .map { it.first }
+    }
+
+    /** At most this many key words. */
+    private const val KEY_WORDS = 5
+
+    /** The hint ladder's second step is at most this many words. */
+    const val FIRST_WORDS = 12
+
+    /** An answer under this many words has more to say. */
+    private const val SHORT_WORDS = 25
+
+    private val EDGES = Regex("^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$")
+    private val LANGUAGE_LINE = Regex("^(Urdu|Roman Urdu|Arabic):\\s*(.*)$")
+
+    private val STOP = (
+        "about after again also because been before being between both could does doing during each from have having " +
+            "here into just like more most much only other over same should some such than that their them then there these they this " +
+            "those through under until very want were what when where which while with would your yours myself really thing things"
+        ).split(" ").toSet()
 }

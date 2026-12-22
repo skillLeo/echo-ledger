@@ -2,79 +2,78 @@
     Call Assistant (since PR-H01; the page keeps its /interview-coach address): help in interviews and client calls, in
     three steps (prepare, practise, get help live), what each plan gives (Admin › Plans) and the questions people ask
     first, with whether it may be used in a job interview. English and Urdu.
+    Since launch (2.3) in the new site's frame and values (site.v2.layout, resources/css/v2/site.css) for every visitor:
+    the card on a call at the top, in the visitor's language and light or dark as their system is, and the three steps
+    as rows rather than numbered cards.
 --}}
-@extends('site.layout')
+@extends('site.v2.layout')
 
 @section('title', \App\Support\AssistName::site('Call Assistant: help in interviews and client calls').' · '.\App\Support\Brand::name())
 @section('languages', 'en ur')
 
 @php
     $signUp = route('sign-up');
+    $keep = \App\Support\WebsiteV2::keep(request());
+    // The card as it looks on a client call (docs/design/screens/desktop/ca-card-v2, its answer), the visitor's language,
+    // as tall as its answer (the window follows the card); its height at the width it shows, so nothing moves as it loads.
+    $cardLanguage = app()->isLocale('ur') ? 'ur' : 'en';
+    $card = fn (string $theme): string => asset('images/site/call-card-'.$cardLanguage.'-'.$theme.'.webp');
+    $cardHeight = $cardLanguage === 'ur' ? 284 : 255;
 @endphp
 
 @section('content')
-    @include('site.partials.page-style')
-    @push('head')
-        <style>
-            .coach h1 { margin-top: 6px; }
-            .coach .lead { max-width: 640px; }
-            .coach .actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 28px; }
-            .coach .three { display: grid; gap: 12px; grid-template-columns: 1fr; margin: 0; padding: 0; list-style: none; counter-reset: step; }
-            @media (min-width: 760px) { .coach .three { grid-template-columns: repeat(3, 1fr); } }
-            .coach .three li { position: relative; margin: 0; padding: 18px 18px 18px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
-            .coach .three li::before { counter-increment: step; content: counter(step); display: inline-block; width: 26px; height: 26px; margin-bottom: 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 14px; font-weight: 600; line-height: 26px; text-align: center; }
-            .coach .three h3 { margin: 0 0 6px; font-size: 17px; }
-            .coach .three p { margin: 0; color: var(--muted); font-size: 15px; }
-            .coach .plans { width: 100%; border-collapse: collapse; border: 1px solid var(--line); border-radius: 14px; background: var(--card); overflow: hidden; font-size: 15px; }
-            .coach .plans th, .coach .plans td { padding: 11px 14px; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; }
-            .coach .plans tbody tr:last-child th, .coach .plans tbody tr:last-child td { border-bottom: 0; }
-            .coach .plans thead th { color: var(--muted); font-weight: 500; font-size: 14px; }
-            .coach .plans td { font-variant-numeric: tabular-nums; }
-            .coach .table-wrap { overflow-x: auto; border-radius: 14px; }
-            .coach details { border-bottom: 1px solid var(--line); }
-            .coach details:first-of-type { border-top: 1px solid var(--line); }
-            .coach summary { padding: 14px 0; cursor: pointer; font-weight: 600; }
-            .coach details p { margin: 0 0 14px; color: var(--muted); }
-            @media (max-width: 560px) { .coach .plans th, .coach .plans td { padding: 10px 8px; } }
-        </style>
-    @endpush
-    <div class="page coach">
-        <h1>{{ \App\Support\AssistName::site('Call Assistant: help in interviews and client calls') }}</h1>
-        <p class="lead">{{ __('Prepare for an interview or a client call, practise out loud, and get short suggestions on your screen while you talk.') }}</p>
-        <p class="actions">
-            <a class="button" href="{{ $signUp }}">{{ __('Practise an interview free') }}</a>
-            @if ($pricing)<a class="button secondary" href="{{ route('site.pricing') }}">{{ __('See prices') }}</a>@endif
-        </p>
+    <section class="s-coach-hero" aria-labelledby="s-coach-title">
+        <div>
+            <h1 id="s-coach-title" class="s-display">{{ \App\Support\AssistName::site('Call Assistant: help in interviews and client calls') }}</h1>
+            <p class="s-lead">{{ __('Prepare for an interview or a client call, practise out loud, and get short suggestions on your screen while you talk.') }}</p>
+            <p class="s-actions">
+                <a class="s-btn s-btn-primary" href="{{ $signUp }}">{{ __('Practise an interview free') }}</a>
+                @if ($pricing)<a class="s-btn s-btn-secondary" href="{{ route('site.pricing', $keep) }}">{{ __('See prices') }}</a>@endif
+            </p>
+        </div>
+        <picture class="s-coach-shot" data-coach-card>
+            <source media="(prefers-color-scheme: dark)" srcset="{{ $card('dark') }}">
+            <img src="{{ $card('light') }}" width="544" height="{{ $cardHeight }}" fetchpriority="high"
+                alt="{{ \App\Support\AssistName::site('The Call Assistant card on a client call: the question just asked, and a short answer to put in your own words.') }}">
+        </picture>
+    </section>
 
+    <section class="pr-section" aria-labelledby="s-coach-how">
+        <h2 id="s-coach-how" class="pr-h2">{{ __('How it works') }}</h2>
+        <div class="s-points">
+            @foreach ([
+                ['file', __('Prepare'), \App\Support\AssistName::site('Add the job description, your CV or your notes for the call. Call Assistant reads them first, so its suggestions fit you.')],
+                ['mic', __('Practise'), __('It asks you interview questions and listens to your answers out loud. Afterwards you get a short report on what to say better.')],
+                ['headset', __('Get help live'), __('During the call it follows what the other side asks and shows a short answer you can put in your own words.')],
+            ] as [$icon, $title, $text])
+                <div class="s-point">
+                    <x-el.v2.icon :name="$icon" class="s-point-icon" />
+                    <h3 class="s-point-title">{{ $title }}</h3>
+                    <p class="s-point-text">{{ $text }}</p>
+                </div>
+            @endforeach
+        </div>
+    </section>
 
-        <h2>{{ __('How it works') }}</h2>
-        <ol class="three">
-            <li>
-                <h3>{{ __('Prepare') }}</h3>
-                <p>{{ \App\Support\AssistName::site('Add the job description, your CV or your notes for the call. Call Assistant reads them first, so its suggestions fit you.') }}</p>
-            </li>
-            <li>
-                <h3>{{ __('Practise') }}</h3>
-                <p>{{ __('It asks you interview questions and listens to your answers out loud. Afterwards you get a short report on what to say better.') }}</p>
-            </li>
-            <li>
-                <h3>{{ __('Get help live') }}</h3>
-                <p>{{ __('During the call it follows what the other side asks and shows a short answer you can put in your own words.') }}</p>
-            </li>
-        </ol>
-
-        <h2>{{ __('Where it helps') }}</h2>
-        <ul>
-            <li>{{ __('Job interviews, where the company allows it, and practice for every other one.') }}</li>
-            <li>{{ __('Customer and sales calls: the facts from your notes when you need them.') }}</li>
-            <li>{{ __('Your first weeks in a new job: meetings where you want to sound sure.') }}</li>
+    <section class="pr-section" aria-labelledby="s-coach-where">
+        <h2 id="s-coach-where" class="pr-h2">{{ __('Where it helps') }}</h2>
+        <ul class="s-list s-coach-where">
+            @foreach ([
+                'Job interviews, where the company allows it, and practice for every other one.',
+                'Customer and sales calls: the facts from your notes when you need them.',
+                'Your first weeks in a new job: meetings where you want to sound sure.',
+            ] as $line)
+                <li><x-el.v2.icon name="check" />{{ __($line) }}</li>
+            @endforeach
         </ul>
-        <p class="note">{{ __('In the Mac and Windows apps and on Android. Answers in English, with a line in Urdu or Roman Urdu when you want one.') }}</p>
+        <p class="s-note">{{ __('In the Mac and Windows apps and on Android. Answers in English, with a line in Urdu or Roman Urdu when you want one.') }}</p>
+    </section>
 
-        @if ($plans !== [])
-            <h2 id="coach-plans">{{ __('In every plan') }}</h2>
-            <div class="table-wrap" role="region" aria-labelledby="coach-plans" tabindex="0">
-                <table class="plans">
+    @if ($plans !== [])
+        <section class="pr-section" aria-labelledby="coach-plans">
+            <h2 id="coach-plans" class="pr-h2">{{ __('In every plan') }}</h2>
+            <div class="pr-table" role="region" aria-labelledby="coach-plans" tabindex="0">
+                <table class="pr-compare s-coach-plans">
                     <thead>
                         <tr>
                             <th scope="col">{{ __('Plan') }}</th>
@@ -95,28 +94,32 @@
                     </tbody>
                 </table>
             </div>
-            <p class="note" style="margin-top: 12px;">{{ \App\Support\AssistName::site('Interview copilots on their own often cost US$50 or more a month. Here Call Assistant is part of the plan, with your calls recorded and written down too.') }}</p>
-        @endif
+            <p class="s-note">{{ \App\Support\AssistName::site('Interview copilots on their own often cost US$50 or more a month. Here Call Assistant is part of the plan, with your calls recorded and written down too.') }}</p>
+        </section>
+    @endif
 
-        <h2>{{ __('Questions') }}</h2>
-        <details>
-            <summary>{{ __('Can I use it in a job interview?') }}</summary>
-            <p>{{ __("You decide where you use it. Follow each company's rules. Many people use Practice first, then use the Assistant in their client calls and meetings.") }}</p>
-        </details>
-        <details>
-            <summary>{{ __('Can I try it for free?') }}</summary>
-            <p>
-                {{ __('Yes. Every account can practise each month at no cost.') }}
-                @if ($trial){{ __('New accounts also get Pro free for :days days, with no payment details.', ['days' => \App\Services\Entitlements\Trials::days()]) }}@endif
-            </p>
-        </details>
-        <details>
-            <summary>{{ __('Do you use my calls to train AI?') }}</summary>
-            <p>{{ __('No. We use your recordings only to give you the service. We never sell them and never use them to train AI.') }} <a href="{{ route('legal.privacy') }}">{{ __('Read the Privacy Policy') }}</a></p>
-        </details>
+    <section class="pr-section" aria-labelledby="s-coach-questions">
+        <h2 id="s-coach-questions" class="pr-h2">{{ __('Questions') }}</h2>
+        <div class="pr-faq">
+            <details class="pr-faq-item">
+                <summary>{{ __('Can I use it in a job interview?') }}</summary>
+                <p>{{ __("You decide where you use it. Follow each company's rules. Many people use Practice first, then use the Assistant in their client calls and meetings.") }}</p>
+            </details>
+            <details class="pr-faq-item">
+                <summary>{{ __('Can I try it for free?') }}</summary>
+                <p>
+                    {{ __('Yes. Every account can practise each month at no cost.') }}
+                    @if ($trial){{ __('New accounts also get Pro free for :days days, with no payment details.', ['days' => \App\Services\Entitlements\Trials::days()]) }}@endif
+                </p>
+            </details>
+            <details class="pr-faq-item">
+                <summary>{{ __('Do you use my calls to train AI?') }}</summary>
+                <p>{{ __('No. We use your recordings only to give you the service. We never sell them and never use them to train AI.') }} <a class="s-link" href="{{ route('legal.privacy') }}">{{ __('Read the Privacy Policy') }}</a></p>
+            </details>
+        </div>
+    </section>
 
-        <p class="actions" style="margin-top: 28px;">
-            <a class="button" href="{{ $signUp }}">{{ __('Practise an interview free') }}</a>
-        </p>
-    </div>
+    <p class="s-actions s-coach-end">
+        <a class="s-btn s-btn-primary" href="{{ $signUp }}">{{ __('Practise an interview free') }}</a>
+    </p>
 @endsection

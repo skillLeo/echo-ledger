@@ -147,14 +147,25 @@ a {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
+    align-items: baseline;
     gap: var(--el-space-8) var(--el-space-20);
     padding-block: var(--el-space-16) var(--el-space-40);
 }
 
 .s-footer-languages {
     display: flex;
+    align-items: baseline;
     gap: var(--el-space-12);
-    font-size: var(--el-text-body-size);
+    font-size: var(--el-text-caption-size);
+    line-height: var(--el-text-caption-line);
+}
+
+/* Each language is named in its own, in the caption pair: English in the caption size, Urdu in the Urdu caption's face
+   and size, so "اردو" reads as large as "English" (in the body size it read smaller). */
+.s-footer-languages a[lang='ur'] {
+    font-family: var(--el-font-family-urdu);
+    font-size: var(--el-text-urdu-caption-size);
+    line-height: var(--el-text-urdu-caption-line);
 }
 
 /* type */
@@ -709,9 +720,28 @@ a {
 }
 
 .pr-faq-item summary {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--el-space-16);
     padding-block: var(--el-space-16);
     cursor: pointer;
     font-weight: var(--el-text-body-strong-weight);
+    list-style: none;
+}
+
+.pr-faq-item summary::-webkit-details-marker {
+    display: none;
+}
+
+/* Open or closed at the line's end, as the classic pricing page shows it: + and −, in the secondary text colour. */
+.pr-faq-item summary::after {
+    content: '+';
+    color: var(--el-role-text-secondary);
+    font-weight: var(--el-text-body-weight);
+}
+
+.pr-faq-item[open] summary::after {
+    content: '\2212';
 }
 
 .pr-faq-item p {
@@ -801,6 +831,58 @@ a {
 
 .s-details .s-bullets {
     margin-top: var(--el-space-12);
+}
+
+/* Call Assistant (/interview-coach; in this frame since launch, 2.3): the words and the card on a call side by side on
+   a computer, one under the other on a phone; then the steps as rows, the places it helps, the plans, the questions. */
+.s-coach-hero {
+    display: grid;
+    align-items: center;
+    gap: var(--el-space-32);
+    padding-block: var(--el-space-8) var(--el-space-16);
+}
+
+@media (min-width: 1024px) {
+    .s-coach-hero {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: var(--el-space-48);
+    }
+}
+
+.s-coach-hero .s-lead {
+    margin-bottom: var(--el-space-24);
+}
+
+/* The card floats over a call, so its picture keeps the floating layer's shadow; its corners are the card's own. */
+.s-coach-shot {
+    display: block;
+}
+
+.s-coach-shot img {
+    display: block;
+    width: 100%;
+    max-width: calc(var(--el-space-64) * 8);
+    height: auto;
+    margin-inline: auto;
+    border-radius: var(--el-radius-md);
+    box-shadow: var(--el-shadow-2);
+}
+
+.s-coach-where {
+    font-size: var(--el-text-body-mobile-size);
+    line-height: var(--el-text-body-mobile-line);
+}
+
+.s-coach-where .v2-icon {
+    margin-top: var(--el-space-2);
+}
+
+.s-coach-plans td {
+    font-variant-numeric: tabular-nums;
+}
+
+.s-coach-end {
+    margin-top: var(--el-space-40);
 }
 
 /* the glyphs the site shares with the console (components/el/v2/icon) */
