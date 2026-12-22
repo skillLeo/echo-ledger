@@ -1,4 +1,5 @@
-{{-- Activity rows: tile, title (a dot while unread), time, and the line under it (a missed recording's may wrap: it ends with why).
+{{-- Activity rows: tile, title (a dot while unread), time, and the line under it (one that ends with its point may wrap:
+     Activity::LINE_WRAPS).
      UX-18: in the new console an item about a person (a share's sender, a customer for staff) shows their avatar in
      the tile's place; plain PHP picks it, so Livewire adds no block markers and classic's rows stay byte for byte.
      P-043: only an item that opens something is a button. One with nowhere to go is a plain row with no hover, which
@@ -15,7 +16,7 @@
                         </span>
                         <time class="el-row-time" datetime="{{ $item['at'] }}" title="{{ $item['full_time'] }}">{{ $item['time'] }}</time>
                     </span>
-                    <span class="el-row-sub"><span @class(['el-row-meta', 'el-row-meta-wraps' => $item['kind'] === 'missed_recording'])>{{ $item['body'] }}</span></span>
+                    <span class="el-row-sub"><span @class(['el-row-meta', 'el-row-meta-wraps' => $item['wraps'] ?? false])>{{ $item['body'] }}</span></span>
                 </span>
 <?php if (! ($item['opens'] ?? true) && ! $item['read']): ?>                <button type="button" class="el-text-btn" wire:click="markRead('{{ $item['id'] }}')">{{ __('Mark as read') }}</button>
 <?php endif; ?>            </{{ ($item['opens'] ?? true) ? 'button' : 'div' }}>

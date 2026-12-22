@@ -109,7 +109,7 @@ export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnp
       case "voice.history": return <HistoryPageV2 />;
       case "captions": return <CaptionsPageV2 settings={settings} patch={patch} onStyle={() => open("captions.style")} />;
       case "captions.style": return <CaptionStylePageV2 settings={settings} patch={patch} />;
-      case "assistant": return <AssistantPageV2 settings={settings} patch={patch} run={run} onExcluded={() => open("screen.excluded")} />;
+      case "assistant": return <AssistantPageV2 settings={settings} patch={patch} run={run} onExcluded={() => open("screen.excluded")} available={available} />;
       case "calls": return <CallsPageV2 settings={settings} patch={patch} platform={platform} onSites={() => open("calls.sites")} onConsent={() => open("privacy.consent")} onRules={() => open("calls.rules")} />;
       case "transcription.language": return <LanguagePageV2 settings={settings} patch={patch} />;
       case "words": return <WordsPageV2 settings={settings} patch={patch} />;

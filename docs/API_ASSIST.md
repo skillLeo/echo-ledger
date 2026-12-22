@@ -1,4 +1,12 @@
-# Live Assist contract — revision 1.10.7 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22; 1.10.6 2026-12-22; 1.10.7 2026-12-22)
+# Live Assist contract — revision 1.10.8 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22; 1.10.6 2026-12-22; 1.10.7 2026-12-22; 1.10.8 2026-12-22)
+
+1.10.8 (each AssemblyAI model's own turn silence; built on 1.10.7): `captions.assemblyai` gains `turn_silence`, each
+streaming model's own `min_turn_silence` while the Call Assistant listens (`update`) and after (`restore`), keyed by
+the `speech_model` in an AssemblyAI grant's `ws_url`: `{"universal-3-6-pro": {"update": 128, "restore": 80},
+"assemblyai-stt-3-7-realtime": {"update": 320, "restore": 320}}` with the server's default settings. An app sends
+`update` and `restore` with `min_turn_silence` from its stream's model there, so a Fast English stream and a
+Universal-3.6 Pro stream each get back exactly what their grant had; a model not listed keeps the messages' own.
+Additions only: an app that ignores `turn_silence` sends the messages as before.
 
 1.10.7 (CA-A10 in Admin › Plans; built on 1.10.6): each plan's **Standard model** and **Best model** are switches in
 Admin › Plans (default: the plan's live modes, as before), and the token's `tiers` and its Go deeper `models` follow
@@ -589,7 +597,9 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   ```json
   "captions": {"keyterms": ["Mehran Foods", "Sara Khan", "Acme Holdings", "Laravel"],
                "assemblyai": {"update": {"type": "UpdateConfiguration", "keyterms_prompt": ["Mehran Foods", "…"], "min_turn_silence": 128},
-                              "restore": {"type": "UpdateConfiguration", "keyterms_prompt": ["Acme Holdings"], "min_turn_silence": 80}}}
+                              "restore": {"type": "UpdateConfiguration", "keyterms_prompt": ["Acme Holdings"], "min_turn_silence": 80},
+                              "turn_silence": {"universal-3-6-pro": {"update": 128, "restore": 80},
+                                               "assemblyai-stt-3-7-realtime": {"update": 320, "restore": 320}}}}
   ```
   Send `update` as a text frame on the recording's open AssemblyAI captions streams when the session starts, and
   `restore` when it ends (the project's and the server's terms and the server's own turn silence again); send them
@@ -597,7 +607,9 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   `assemblyai` is there whatever engine the recording's stored language picks (it was `null` for another engine): the
   device's own stream follows the language it streams in now, so one moved to an AssemblyAI language mid-call takes
   `update`, and `restore` at the end. Its `min_turn_silence` is for the model of the recording's language (else the
-  server's default); a Fast English stream never ends a line before 320 ms whatever it is sent. A captions token
+  server's default); since 1.10.8 `turn_silence` has each streaming model's own (`update`, `restore`), keyed by the
+  `speech_model` in the stream's `ws_url`: send the messages with that model's value, so each stream gets back exactly
+  what its grant had (a model not listed keeps the messages' own). A captions token
   refreshed while the session runs (`POST /api/stt/token` with the recording's `session_id`) takes the device's
   language as before; on AssemblyAI it already carries the terms and the 128 ms. Since 1.10.6 only an AssemblyAI token
   carries the prep's terms: an ElevenLabs token, or a Soniox one in a busy AssemblyAI's place, carries the project's

@@ -314,3 +314,51 @@ it('words the preps\' and sessions\' dates in the console\'s language and clock,
     expect($sessions)->toContain('Dec 7, 2026 · 16:30')->not->toContain('4:30 PM')->toContain('Practice: 5 h left')->not->toContain('5 h 0 min')
         ->and((string) $this->get(AssistPreps::getUrl())->getContent())->toContain('Dec 9, 2026 · 17:00')->not->toContain('5:00 PM');
 });
+
+/**
+ * The desktop's Quality line of each tier (desktop/src/v2/assistant/prep.ts TIER_WORDS) and its Urdu (desktop's
+ * src/i18n/ur.json), read from the desktop's own files.
+ *
+ * @return array<string, array{line: string, ur: ?string}>
+ */
+function desktopTierWords(): array
+{
+    $ts = (string) file_get_contents(base_path('../desktop/src/v2/assistant/prep.ts'));
+    preg_match('/export const TIER_WORDS[^=]*=\s*\{(.*?)\n\};/s', $ts, $block);
+    preg_match_all('/^\s*(\w+):\s*\{\s*line:\s*"((?:[^"\\\\]|\\\\.)*)"/m', $block[1] ?? '', $tiers, PREG_SET_ORDER);
+    $ur = (array) json_decode((string) file_get_contents(base_path('../desktop/src/i18n/ur.json')), true);
+
+    return collect($tiers)->mapWithKeys(fn (array $t): array => [$t[1] => ['line' => stripcslashes($t[2]), 'ur' => $ur[stripcslashes($t[2])] ?? null]])->all();
+}
+
+it('says each Quality line on the prep page word for word as the desktop does, in English and Urdu', function () {
+    $web = AssistPrepPage::TIER_LINES;
+    $webUr = (array) json_decode((string) file_get_contents(lang_path('ur.json')), true);
+    $desktop = desktopTierWords();
+    expect(array_keys($desktop))->toBe(array_keys($web));
+
+    // The agreed Standard line has curly quotes; the desktop's change to it is on its way (its straight-quoted line
+    // and that line's Urdu are let through until then, and only those).
+    $landing = ["Smarter on 'why' and 'how' questions." => 'Smarter on “why” and “how” questions.'];
+    foreach ($web as $tier => $line) {
+        expect($webUr[$line] ?? null)->not->toBeNull($line);
+        if (($landing[$desktop[$tier]['line']] ?? null) === $line) {
+            continue;
+        }
+        expect($desktop[$tier]['line'])->toBe($line)->and($desktop[$tier]['ur'])->toBe($webUr[$line]);
+    }
+
+    // And the page says them, in both languages.
+    $device = assistPerson('business');
+    $prep = AssistPrep::query()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'meeting_type' => 'interview',
+        'title' => 'Laravel role', 'hint_level' => 'outline', 'mode' => 'balanced', 'language_help' => 'off', 'status' => 'draft']);
+    foreach (['en' => array_values($web), 'ur' => array_map(fn (string $line): string => $webUr[$line], array_values($web))] as $language => $said) {
+        wordsConsole($device, $language);
+        $html = html_entity_decode((string) $this->get(AssistPrepPage::getUrl(['prep' => $prep->id]))->assertOk()->getContent(), ENT_QUOTES);
+        foreach ($said as $words) {
+            expect($html)->toContain($words);
+        }
+        // The lines before the desktop's words, in neither language.
+        expect($html)->not->toContain('more careful')->not->toContain('احتیاط سے کام کرتا');
+    }
+});

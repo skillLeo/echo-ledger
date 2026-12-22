@@ -132,6 +132,22 @@ class FakeGetReady(
         preps[id] = p.copy(items = p.items.filter { it.id != item })
     }
 
+    override suspend fun delete(id: String) {
+        check("delete $id")
+        preps.remove(id)
+        upcoming.removeAll { it.id == id }
+    }
+
+    /** What the server hears in a spoken answer. */
+    var heard = "Two weeks"
+
+    override suspend fun voiceWords(id: String, audio: File): String {
+        sentFiles += audio.name to audio.exists()
+        hold?.await()
+        check("words $id")
+        return heard
+    }
+
     /** What Get ready leaves: building first, then [built] on the next read. */
     var built: PrepBuild = PrepBuild(status = "ready", result = PrepResult(summary = "You are ready."), correctionsLeft = 5)
 

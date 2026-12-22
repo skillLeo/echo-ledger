@@ -28,9 +28,11 @@ function uiFlagsOf(User $user): array
     return [$answer->json('ui_flags'), $answer->json('ui_classic')];
 }
 
-/** Every flag false but [$on]. */
+/** Every flag false but [$on], and the ones the run turns on for everyone (every ca_ flag in the flags-on run). */
 function flagsWith(array $on = []): array
 {
+    $on = [...$on, ...flagsOnInRun()];
+
     return array_combine(InterfaceFlags::names(), array_map(fn (string $f): bool => in_array($f, $on, true), InterfaceFlags::names()));
 }
 
@@ -71,7 +73,17 @@ it('lists every ca_ flag on the admin page with a plain description, off or ever
             ->and(InterfaceFlags::hasOptIn($flag))->toBeFalse()
             ->and($flags[$flag])->toBeFalse();
     }
-});
+})->skip(fn (): bool => flagsOnRun(), FLAGS_ON_RUN);
+
+it('turns every ca_ flag on for everyone in the flags-on run, in the server and in GET /api/config', function () {
+    $ca = array_values(array_filter(InterfaceFlags::names(), fn (string $f): bool => str_starts_with($f, 'ca_')));
+    [$flags] = uiFlagsOf(Fx::user());
+
+    expect($ca)->not->toBe([])->and(flagsOnInRun())->toBe($ca);
+    foreach ($ca as $flag) {
+        expect(app(InterfaceFlags::class)->forEveryone($flag))->toBeTrue($flag)->and($flags[$flag] ?? null)->toBeTrue($flag);
+    }
+})->skip(fn (): bool => ! flagsOnRun(), 'only in the flags-on run (TEST_FLAGS_ON=ca_)');
 
 describe('the v2.1 flags (contract 2.0.0-r)', function () {
     it('starts each off with empty lists, so it is off for everyone until the admin lists someone', function () {

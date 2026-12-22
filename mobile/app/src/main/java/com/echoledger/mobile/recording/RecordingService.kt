@@ -316,6 +316,7 @@ class RecordingService : LifecycleService() {
     override fun onCreate() {
         super.onCreate()
         running = true
+        AssistHub.captions = captionsForStart
         headphones.start()
         lifecycleScope.launch {
             graph.settings.settings.collect {
@@ -1870,8 +1871,9 @@ class RecordingService : LifecycleService() {
     }
 
     /**
-     * The captions Help on every call started stop (their usage reported), and the recording's session is let go so no
-     * start uses captions that no longer run; unless the person opened captions meanwhile, or the recording is over.
+     * The captions started for a session (Help on every call's, or a start's after those stopped) stop, their usage
+     * reported; unless the person opened captions meanwhile, or the recording is over. The recording's server session
+     * stays: the hub's On a call card stays, and a start on this call turns them on again first ([captionsForStart]).
      */
     private fun dropEveryCallCaptions(session: Capture) {
         if (!session.everyCallCaptions) return
@@ -1881,12 +1883,31 @@ class RecordingService : LifecycleService() {
         session.captionsStarted = false
         val old = session.streamers.values.toList()
         session.streamers.clear()
-        if (AssistHub.active.value == null) AssistHub.recordingSession(null, bothSides = session.channels == 2, recordingOver = false)
         CaptureLog.add(this, "call assistant", "on every call: captions stopped")
         if (old.isEmpty()) return
         thread(name = "el-captions-stop") {
             old.forEach { it.stop() }
             session.reportUsage(old)
+        }
+    }
+
+    /**
+     * A start on the call recording now (Get help in the notification or the hub, Start on a prep) once the captions a
+     * session started stopped with it: the captions start again first, as On every call's do, and for that session
+     * alone; they stop again when nothing starts or its session ends, unless the person opened them meanwhile. With
+     * captions off in Settings the session would hear nothing, so the start says so and nothing starts. Nothing changes
+     * while they run already or nothing records. Done on the main thread, and never left half done by a start that was
+     * cancelled meanwhile (paid captions would run for nobody).
+     */
+    private val captionsForStart = AssistHub.Captions {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.Main.immediate) {
+            val session = capture?.takeIf { it.active && !it.captionsStarted } ?: return@withContext AssistHub.ForStart.Running
+            if (!settings.captionsEnabled) return@withContext AssistHub.ForStart.Off
+            session.captionsStarted = true
+            session.everyCallCaptions = true
+            CaptureLog.add(this@RecordingService, "call assistant", "captions started again for a start")
+            lifecycleScope.launch { startCaptions(session, session.clientId) }
+            AssistHub.ForStart.Started { main.post { dropEveryCallCaptions(session) } }
         }
     }
 
@@ -2405,6 +2426,7 @@ class RecordingService : LifecycleService() {
         // A screenshot still being answered: the Live Assist card it took away comes back.
         shot?.let { endShot(it) }
         headphones.stop()
+        if (AssistHub.captions === captionsForStart) AssistHub.captions = null
         super.onDestroy()
     }
 
@@ -2479,7 +2501,7 @@ class RecordingService : LifecycleService() {
         /** Since v1.3 the live caption streams start when captions are first shown (they cost money). */
         @Volatile var captionsStarted = false
 
-        /** The captions were started by Help on every call, and the person hasn't opened them since. */
+        /** The captions were started for a session (Help on every call, a start after), and the person hasn't opened them since. */
         @Volatile var everyCallCaptions = false
 
         /** Counts the times the captions were stopped while running, so a start still waiting starts nothing. */

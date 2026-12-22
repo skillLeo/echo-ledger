@@ -169,6 +169,7 @@ fun V2AssistStart(
     fun said(words: String): String = own[words] ?: words
     val updateApp = stringResource(R.string.v2_assist_error_update_app)
     val cantConnect = stringResource(R.string.v2_assist_error_cant_connect)
+    val captionsOff = stringResource(R.string.v2_assist_captions_off)
 
     val ui = when {
         active != null -> AssistStartUi.On(cardAllowed())
@@ -193,6 +194,7 @@ fun V2AssistStart(
                         is AssistHub.Start.Failed -> said(result.words)
                         AssistHub.Start.UpdateApp -> updateApp
                         AssistHub.Start.CantConnect -> cantConnect
+                        AssistHub.Start.CaptionsOff -> captionsOff
                         AssistHub.Start.Busy, AssistHub.Start.NoRecording -> null
                     }
                 }

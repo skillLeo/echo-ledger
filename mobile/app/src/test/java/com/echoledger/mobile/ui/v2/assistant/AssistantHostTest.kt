@@ -9,6 +9,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -51,6 +54,47 @@ class AssistantHostTest {
         host.start(prep)
         assertEquals(listOf(AssistHub.Armed("p1", at - PrepSession.ARM_EARLY_MS, until)), AssistHub.armed.value)
         assertTrue("no PATCH and no new arm", data.calls.none { it.startsWith("patch") || it.startsWith("arm") })
+    }
+
+    @Test
+    fun `Delete takes the prep off the server and off this phone's arms, and Coming up is read again`() {
+        val now = System.currentTimeMillis()
+        val gone = Prep("p1", meetingType = "interview", status = "armed", armedUntil = Instant.ofEpochMilli(now + 600_000L).toString())
+        val next =
+            Prep(
+                "p2",
+                meetingType = "existing_client",
+                status = "scheduled",
+                scheduledAt = Instant.ofEpochMilli(now + 7_200_000L).toString()
+            )
+        val data = FakeGetReady()
+        data.preps[gone.id] = gone
+        data.upcoming += listOf(gone, next)
+        val host = AssistantHost(ApplicationProvider.getApplicationContext(), scope, {}, data)
+        host.refresh()
+        assertEquals(listOf("p1", "p2"), host.hub.comingUp?.map { it.id })
+        assertTrue(AssistHub.isArmed("p1"))
+
+        host.delete(gone)
+        assertTrue(data.calls.contains("delete p1"))
+        assertFalse("it never waits for its call", AssistHub.isArmed("p1"))
+        assertEquals(listOf("p2"), host.hub.comingUp?.map { it.id })
+        assertNull(host.hub.deleting)
+        assertNull(host.hub.problem)
+    }
+
+    @Test
+    fun `a Delete the server refuses keeps the row and says why`() {
+        val prep = Prep("p1", status = "draft", goals = "Ship it")
+        val data = FakeGetReady()
+        data.upcoming += prep
+        data.refuse["delete p1"] = com.echoledger.mobile.net.ApiException(500, "Server error")
+        val host = AssistantHost(ApplicationProvider.getApplicationContext(), scope, {}, data)
+        host.refresh()
+        host.delete(prep)
+        assertEquals(listOf("p1"), host.hub.comingUp?.map { it.id })
+        assertNotNull(host.hub.problem)
+        assertNull(host.hub.deleting)
     }
 
     @Test
