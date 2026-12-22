@@ -22,10 +22,11 @@ use App\Stt\Data\WebhookEnvelope;
 use App\Stt\Data\Word;
 use App\Stt\DialectHint;
 use App\Stt\Exceptions\InvalidWebhookSignature;
+use App\Stt\Exceptions\NoTemporaryKey;
 use App\Stt\Exceptions\ProviderJobFailed;
-use App\Stt\Exceptions\UnsupportedFeature;
 use App\Stt\KeytermPolicy;
 use App\Stt\LanguageChoice;
+use App\Stt\SonioxFallback;
 use App\Stt\TranscriptNormalizer;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Request;
@@ -44,7 +45,12 @@ use RuntimeException;
  * Soniox has no per-channel mode. With the per-channel files a device uploaded, each channel is its own job (Me and
  * Client stay exact); otherwise the stereo file is sent once with speaker diarization and the speakers are labelled
  * "Speaker 1" / "Speaker 2". Job ids and file ids are kept comma-separated (channel order) in provider_job_id and
- * provider_transcript_id. Live captions are not offered: the apps do not speak Soniox's WebSocket protocol yet.
+ * provider_transcript_id.
+ *
+ * Live streams (CA-A9): only as the fallback when AssemblyAI's new sessions this minute are used, to apps that speak
+ * Soniox's real-time WebSocket (App\Stt\SonioxFallback); never an engine the console picks for live captions. Each
+ * channel gets its own temporary key (`POST /v1/auth/temporary-api-key`, `usage_type: transcribe_websocket`, as Live
+ * Translate's), carried in the grant's one init message, the stream's first frame.
  */
 final class SonioxDriver implements ClipTranscriber, SttProvider
 {
@@ -73,9 +79,54 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
         return Http::withToken($this->vault->require('soniox', 'api_key'))->acceptJson()->baseUrl(self::BASE)->connectTimeout(15)->timeout(60);
     }
 
+    /**
+     * A fallback live stream per channel (CA-A9): `wss://stt-rt.soniox.com/transcribe-websocket`, opened with the
+     * grant's init message (temporary key, model, audio format, the language's hints and the key terms as context).
+     * The key starts a stream only until `redeem_by` (SonioxFallback::KEY_SECONDS); a stream it opened is not cut then.
+     */
     public function streamingGrant(StreamingRequest $request): StreamingGrant
     {
-        throw new UnsupportedFeature('Soniox is used for final transcripts only; the apps cannot stream to it yet.');
+        // Soniox reads the key terms as context, the same limits as its final transcripts.
+        $keyterms = KeytermPolicy::forProvider($request->keyterms, $this->capabilities(), false);
+        $languages = $request->language === null ? LanguageChoice::autoLanguages($this->settings) : LanguageChoice::codes($request->language);
+        // The shortest expiry that works: the key only opens the stream (SonioxFallback::KEY_SECONDS).
+        $expires = now()->addSeconds(SonioxFallback::KEY_SECONDS);
+        $grants = [];
+        foreach ($request->channels as $channel) {
+            $answer = $this->http()->timeout(10)
+                ->post('/v1/auth/temporary-api-key', ['usage_type' => 'transcribe_websocket', 'expires_in_seconds' => SonioxFallback::KEY_SECONDS])
+                ->throw()->json();
+            $key = is_array($answer) ? ($answer['api_key'] ?? null) : null;
+            if (! is_string($key) || $key === '') {
+                throw new NoTemporaryKey('Soniox returned no temporary key.');
+            }
+            $config = [
+                'api_key' => $key,
+                'model' => SonioxFallback::model(),
+                'audio_format' => 'pcm_s16le',
+                'sample_rate' => $request->sampleRate,
+                'num_channels' => 1,
+                'enable_endpoint_detection' => true,
+            ];
+            if ($languages !== []) {
+                $config['language_hints'] = $languages;
+            }
+            if ($keyterms !== []) {
+                $config['context'] = ['terms' => $keyterms];
+            }
+            $grants[] = [
+                'channel' => $channel,
+                'transport' => 'websocket',
+                'protocol' => SonioxFallback::PROTOCOL,
+                'ws_url' => SonioxFallback::WS_URL,
+                'redeem_by' => $expires->toAtomString(),
+                'max_session_seconds' => null,
+                'audio' => ['encoding' => 'pcm_s16le', 'sample_rate' => $request->sampleRate, 'channels' => 1, 'frame_ms' => 50],
+                'init_messages' => [$config],
+            ];
+        }
+
+        return new StreamingGrant(SttProviderKey::Soniox->value, 'cloud', $expires, $keyterms, $grants);
     }
 
     /**
