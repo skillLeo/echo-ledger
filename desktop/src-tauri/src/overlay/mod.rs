@@ -314,6 +314,8 @@ pub fn fit_to_text_size<R: Runtime>(app: &AppHandle<R>, label: &str) {
     } else if label == MIC_PROMPT {
         if window.set_size(LogicalSize::new(wanted.0, wanted.1)).is_ok() {
             place_prompt(&window);
+            // Moved and grown (a text size changed): the windows attached to the pill keep clear of it.
+            restack_later(app);
         }
     } else if let Some(((x, y), (_, height))) = before {
         // The pill keeps its centre, and its bottom when it grew upwards: size and position in one step, so it is never
@@ -1734,6 +1736,8 @@ mod tests {
         // The windows placed by their own rule are among those it reads (the after-call card and the Record? prompt).
         assert!(restack.contains("let others: Vec<stack::Frame> = [REVIEW, MIC_PROMPT, OVERLAY, ASSIST, DICTATION]"), "{restack}");
         assert_eq!(OWN_PLACE, [REVIEW, MIC_PROMPT]);
+        // The prompt moved and grown for the system's text size: the stack keeps clear of it where it went.
+        assert!(body("pub fn fit_to_text_size<").contains("place_prompt(&window);\n            // Moved and grown (a text size changed): the windows attached to the pill keep clear of it.\n            restack_later(app);"));
         // A window being dragged or resized is the person's until they let go: a restack meanwhile (a rescale on the way
         // to another display, a show or hide elsewhere) never puts it back, and it is not an obstacle at its old place.
         assert!(restack.contains(".filter(|l| !drag::holds(l))"), "{restack}");
@@ -1828,7 +1832,7 @@ mod tests {
         assert!(place_now.contains("if settings.dictation_place.is_none() && lifecycle::on_screen(app, PILL) {\n        return;"), "{place_now}");
         // Once dropped, the stack goes around it as around the captions and the card; nothing moves it while dragged.
         let restack = body("fn restack<");
-        assert!(restack.contains("[REVIEW, OVERLAY, ASSIST, DICTATION]"), "{restack}");
+        assert!(restack.contains("[REVIEW, MIC_PROMPT, OVERLAY, ASSIST, DICTATION]"), "{restack}");
         assert!(restack.contains(".filter(|l| !drag::holds(l))"));
         assert!(body("fn keep_on_screen<").contains("if drag::holds(label) {\n            continue;"));
         // It follows the system's text size, like the pill.

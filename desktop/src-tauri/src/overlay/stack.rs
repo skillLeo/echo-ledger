@@ -2,11 +2,11 @@
 //! box, the captions and the Live Assist card attach to it in one stack, in that order (the one open the shortest time
 //! nearest), towards the middle of the display, the way the pill opens: under it when it is high, over it when it is low.
 //! None ever covers the pill, another one of them, the after-call card (placed beside the pill by its own rule,
-//! `after_call_card::card_spot`) or the Record? prompt (at the top right of the main display, `overlay::prompt_spot`). A window the person dragged keeps its place relative to the pill (`offset`) as long
-//! as that place is free; otherwise it goes where the stack has room. With no room under or over the pill (a small
-//! display, a tall window), a window goes beside the pill: on the side reading ends first (right, or left in a
-//! right-to-left language), then the other. Pure and tested here; overlay/mod.rs (`restack`) reads the windows and puts
-//! them.
+//! `after_call_card::card_spot`) or the Record? prompt (at the top right of the main display, `overlay::prompt_spot`).
+//! A window the person dragged keeps its place relative to the pill (`offset`) as long as that place is free;
+//! otherwise it goes where the stack has room. With no room under or over the pill (a small display, a tall window), a
+//! window goes beside the pill: on the side reading ends first (right, or left in a right-to-left language), then the
+//! other. Pure and tested here; overlay/mod.rs (`restack`) reads the windows and puts them.
 //!
 //! Units are the display's own, as everywhere in `geometry`: points on a Mac, physical pixels on Windows.
 
@@ -469,9 +469,10 @@ mod tests {
         assert_eq!(frames(&blind, &items)[2], Frame::new((1198, 43), card));
         assert_eq!(prompt(wide), Frame::new((1554, 37), prompt_size));
         assert!(frames(&blind, &items)[2].overlaps(&prompt(wide)));
-        // Counted, the card stays beside the pill, under the prompt, and nothing covers anything.
+        // Counted, the card goes beside the stack on its other side, level with the pill (from the stack to the display's
+        // right edge the prompt is in the way), and nothing covers anything.
         let placed = stack(wide, top, &[after, prompt(wide)], &items, GAP, false);
-        assert_eq!(placed[2].at, (1198, 37 + 320 + GAP), "{placed:?}");
+        assert_eq!(placed[2].at, (730 - GAP - 560, 43), "{placed:?}");
         in_order(wide, top, &[after, prompt(wide)], &placed, &items);
         // With the after-call window small, everything goes under the pill, as before, and the prompt isn't in the way.
         let small = Frame::new((top.pill.x - 4, top.pill.bottom() + GAP), CARD);
@@ -494,6 +495,46 @@ mod tests {
         let placed = stack(AREA, top, &[prompt(AREA)], &items, GAP, false);
         assert!(placed.iter().all(|p| p.at.1 > top.pill.y), "{placed:?}");
         in_order(AREA, top, &[prompt(AREA)], &placed, &items);
+    }
+
+    #[test]
+    fn with_the_record_prompt_on_nothing_covers_it_wherever_the_stack_fits_at_1920_and_1440() {
+        // A 1920×1080 and a 1440×900 display, each with and without the Dock at the bottom; the pill high or low in the
+        // middle; the after-call window by the pill (small or at its tallest) or not; the card alone, or the dictation
+        // capsule, the captions and the card; in English and in Urdu. Wherever every window found a free place (the smoke
+        // test checks the order only then), none covers the prompt, the pill, the after-call window or another.
+        let size = |s: (f64, f64)| (s.0 as u32, s.1 as u32);
+        let (prompt_size, card) = (size(super::super::MIC_PROMPT_SIZE), size(super::super::ASSIST_SIZE));
+        let captions = size(super::super::geometry::caption_overlay_size(3));
+        let displays = [
+            ("1920×1080", WorkArea { x: 0, y: 31, w: 1920, h: 1049 }),
+            ("1920×1080 with the Dock", WorkArea { x: 0, y: 31, w: 1920, h: 960 }),
+            ("1440×900", WorkArea { x: 0, y: 25, w: 1440, h: 875 }),
+            ("1440×900 with the Dock", WorkArea { x: 0, y: 25, w: 1440, h: 805 }),
+        ];
+        let mut checked = Vec::new();
+        for (name, area) in displays {
+            let prompt = Frame::new(super::super::prompt_spot(area, prompt_size, 1.0), prompt_size);
+            let middle = area.x + (area.w as i32 - PILL.0 as i32) / 2;
+            for up in [false, true] {
+                let top = hub((middle, if up { area.y + area.h as i32 - 12 - PILL.1 as i32 } else { area.y + 12 }), PillSide::Centre, up);
+                let after = |h: u32| Frame::new((top.pill.x - 4, if up { top.pill.y - GAP - h as i32 } else { top.pill.bottom() + GAP }), (360, h));
+                for others in [vec![prompt], vec![after(CARD.1), prompt], vec![after(super::super::REVIEW_MAX_HEIGHT as u32), prompt]] {
+                    for items in [vec![item(card)], vec![item(DICTATION), item(captions), item(card)]] {
+                        for rtl in [false, true] {
+                            let placed = stack(area, top, &others, &items, GAP, rtl);
+                            if placed.iter().all(|p| p.free) {
+                                in_order(area, top, &others, &placed, &items);
+                                checked.push(name);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for (name, _) in displays {
+            assert!(checked.contains(&name), "{name}: the stack fitted in some cases, so they were checked");
+        }
     }
 
     #[test]
