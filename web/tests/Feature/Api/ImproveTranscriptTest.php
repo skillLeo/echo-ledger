@@ -314,7 +314,9 @@ it('tells the apps what an Improve would use, as the ledger bills it, and whethe
     $this->getJson("/api/sessions/{$groqNote->id}/improve")->assertOk()
         ->assertExactJson(['job' => null, 'estimate_minutes' => 3, 'speakers_supported' => false]);
 
-    // The Free plan, where the person's own key transcribes, bills nothing: no estimate, and the apps hide the line.
+    // The Free plan, where the person's own key transcribes (as before the launch's values), bills nothing: no
+    // estimate, and the apps hide the line.
+    freeOnOwnKey();
     Workspace::query()->whereKey($this->device->workspace_id)->update(['plan_id' => Plan::free()->id]);
     $this->device->user->forceFill(['entitlement_overrides' => ['limits' => ['trial_minutes' => 0]]])->save();
     expect($this->getJson("/api/sessions/{$call->id}/improve")->assertOk()->json('estimate_minutes'))->toBeNull();
