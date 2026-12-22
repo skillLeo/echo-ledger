@@ -281,7 +281,8 @@ the same `assist_relay` secret. Then start a practice session from the console o
 
 ## 8. Health check
 
-- **On the VPS:** `curl -fsS http://127.0.0.1:8787/healthz` → `{"status":"ok","version":"…"}`, or
+- **On the VPS:** `curl -fsS http://127.0.0.1:8787/healthz` →
+  `{"status":"ok","version":"…","contract":"1.10.5","features":["companion"]}`, or
   `/opt/assist-relay/current/assist-relay --check-health` (exit code 0 when healthy; it reads `RELAY_BIND`).
 - **From outside:** an uptime check on `https://<relay host>/healthz` every minute (the same service as the
   console's `/up`), with alerts. The answer holds no session data and needs no token.
@@ -396,7 +397,9 @@ it adds waits for someone to ask for it.
   the session starts fresh (`ready.resumed: false`).
 - Note what runs now, for the way back: `readlink /opt/assist-relay/current` (the commit), the pack it reports
   (`journalctl -u assist-relay -o cat | jq -cR 'fromjson? | select(.event=="listening") | .pack' | tail -1`), and a
-  dated copy of `/etc/assist-relay/relay.env` (and of the `RELAY_CONFIG` file, if one is set).
+  dated copy of `/etc/assist-relay/relay.env` (and of the `RELAY_CONFIG` file, if one is set). No `listening` line
+  left in the journal (it keeps 14 days or 1 GB): read the pack's version from that commit on the build machine,
+  `git show <commit>:services/assist-relay/pack/manifest.json | jq -r .version`.
 - `RELAY_PACK_DIR` stays out of `relay.env`: the relay carries the instruction pack (2.2.0, the same files as the web
   server's `resources/prompts/assist`). A line `RELAY_PACK_DIR=` with nothing after it stops the relay at start
   (exit 2, "RELAY_PACK_DIR is not valid: it is set but empty…"); delete the line.
@@ -411,7 +414,7 @@ own lines, which are not JSON: `jq -R 'fromjson?'` skips them instead of stoppin
 
 ```
 systemctl is-active assist-relay                                    # active
-curl -fsS http://127.0.0.1:8787/healthz                             # {"status":"ok","version":"…"}
+curl -fsS http://127.0.0.1:8787/healthz                             # {"status":"ok",…,"contract":"1.10.5","features":["companion"]}
 curl -fsS https://<relay host>/healthz                              # the same, through nginx and TLS
 journalctl -u assist-relay --since "5 min ago" -o cat | jq -cR 'fromjson? | select(.event=="listening" or .event=="providers_fetched" or .event=="startup_failed")'
 ```
@@ -435,15 +438,25 @@ journalctl -u assist-relay --since "5 min ago" -o cat | jq -cR 'fromjson? | sele
 
 ### Step 2: the web server on the shared hosting
 
-Upload the release's code over the app folder first (the `~/domains/*/public_html` that holds `artisan`; its `.env`
-and `public/.htaccess` stay as they are; `composer install --no-dev --optimize-autoloader` with the same PHP if
-`composer.lock` changed). Then, in that folder, with the hosting's PHP 8.4:
+In the app folder (the `~/domains/*/public_html` that holds `artisan`), with the hosting's PHP 8.4:
 
 ```
 PHP=/opt/alt/php84/usr/bin/php
+# 1. A database backup first: hPanel › Backups › Databases, or (asks for the password; .env has the names)
+mysqldump --single-transaction -u <DB_USERNAME> -p <DB_DATABASE> | gzip > ~/backups/echoledger-$(date +%F-%H%M).sql.gz
+# 2. Maintenance mode while the code and the migrations change
+$PHP artisan down
+# 3. Upload the release's code over the app folder (.env and public/.htaccess stay as they are); then
+#    composer install --no-dev --optimize-autoloader with the same PHP if composer.lock changed
 $PHP artisan migrate --force && $PHP artisan optimize:clear && $PHP artisan optimize
+$PHP artisan up
 $PHP artisan echoledger:preflight                                   # every check OK
 ```
+
+The backup goes outside `public_html` (`~/backups`). A failed migration stops the line there: the site stays in
+maintenance mode; fix it (or put the backup and the previous code back) before `up`. While the site is down the
+relay's calls to the server fail (`providers_fetch_failed` in its journal); it keeps the keys it has and fetches
+again after `up` (step 3 below).
 
 1. **Preflight all OK.** Anything else: stop there, fix it and run it again. No flag changes before it passes.
 2. **One token mint, as the web check, before any flag.** On a test account that `live_assist` is already on for,
@@ -474,6 +487,8 @@ not 2.2.0, and check 3's plain `assist-relay:` line for a wrong setting. Put the
 `assist-relay` alone, so it refuses a phone's token at auth (`401 token_invalid` to the phone, `auth_rejected` with
 reason `audience` in the journal) and can never take a phone for the desktop: the desktop's call goes on. Belt and
 braces, still: turn `ca_phone_view` off first, then roll back, and turn it on again once the relay is forward again.
+An older relay's `/healthz` lists no `companion` feature either, and the server mints no phone token for a relay
+whose `/healthz` doesn't list it.
 
 Going back past 1.10.1 costs only the upgrade line: an older relay ignores `app_features` and the Light line, so a
 Free Go deeper gets a Light answer instead of the hint, and the month's 90 % line no longer switches Go deeper to

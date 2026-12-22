@@ -6,7 +6,10 @@ The relay accepts the companion audience only with that role, and the role only 
 `token_invalid`), so 1.10.4's phone token (`aud` "assist-relay" with the role) never joins. A relay before 1.10.5
 (1.10.4 included) checks `aud` "assist-relay" alone and refuses every phone token at auth, so after a relay rollback
 no phone token can run a session as the desktop's, with no wait for tokens to run out. The server mints the phone's
-tokens with the new `aud`; the desktop's token, the phone's messages and everything else are unchanged.
+tokens with the new `aud`; the desktop's token, the phone's messages and everything else are unchanged. `/healthz`
+names its contract and features: `{"status": "ok", "version": "…", "contract": "1.10.5", "features": ["companion"]}`;
+the server mints a phone's token only when the relay's `/healthz` lists `companion` (an older relay lists none). A
+phone refused `401 token_invalid` on a fresh token backs off instead of looping and shows its view as unavailable.
 
 1.10.4 (V23-33, Show on my phone, the relay part; built on 1.10.3): the person's signed-in phone follows their running
 session read-only, as a calm second screen with larger text. The desktop offers it with `companion_offer` (relay
@@ -718,6 +721,9 @@ downgrade: `max → deep → balanced → fast → captions_only`, with `reason`
   or missing list means Live Assist can't connect yet), read before the first connection. A pin mismatch refuses the connection with a clear message; recording is
   unaffected.
 - Clients set `TCP_NODELAY` on the socket.
+- `GET https://<relay>/healthz` (no token, no session data): `200 {"status": "ok", "version": "…"}`; since 1.10.5 it
+  names its contract and features too, `"contract": "1.10.5"` and `"features": ["companion"]`. The server mints a
+  phone's token only for a relay whose `features` lists `companion`.
 
 ### Suggestions, fallbacks and upgrades (since 1.9.0-e, revised in 1.9.0-f)
 
@@ -809,7 +815,10 @@ The relay's own draft of these messages is `services/assist-relay/PROTOCOL.md`; 
   `Authorization: Bearer`, or the first-message `auth`).
   Refused: `409 session_not_live` (close `4404`) when the session isn't running, `403 wrong_session` (close `4403`)
   for another person's or another workspace's session, `error companion_not_offered` (`fatal`, `retry: true`, close
-  `4404`) before the desktop offers it. Then `companion_ready` (`session_id`, `mode`, `practice`, `actions`,
+  `4404`) before the desktop offers it. `401 token_invalid` on a token just minted (a relay that doesn't take phone
+  tokens, such as one rolled back before 1.10.5): no loop; the phone shows the view as unavailable and tries again
+  only after a back-off (30 s at the earliest, doubling up to 5 minutes) or when Live now is opened again. Then
+  `companion_ready` (`session_id`, `mode`, `practice`, `actions`,
   `rewrites`, `key_words`, `expires_at`), the card as it is when it joins mid-call (the latest answer's start, its
   words or screen help's Say sentences and answer so far, its end, and a `better_ready` offered for it; nothing after
   a SKIP or an error), and from then on `suggestion_start`, `token`, `suggestion_end`, `skip`, `better_ready`,

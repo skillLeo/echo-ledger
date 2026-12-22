@@ -48,7 +48,10 @@ Authorization: Bearer <assist token>
   with `1009`. Unknown fields are ignored; an unknown `type` gets `error bad_message` and the connection stays.
 - The relay pings every 20 s. A connection that sends nothing (not even a pong) for 60 s is closed with `4408`.
 - At most 40 messages a second, bursts of 80; the rest are dropped with `error rate_limited` (at most one a second).
-- `GET /healthz` answers `200 {"status": "ok", "version": "…"}` (no token, no session data).
+- `GET /healthz` answers `200 {"status": "ok", "version": "…", "contract": "1.10.5", "features": ["companion"]}` (no
+  token, no session data). Since 1.10.5 it names its contract and features: `companion`, it takes a phone's token
+  ("The phone's view"); the server mints one only for a relay that lists it. `assist-relay --check-health` reads only
+  the status line.
 
 ### The assist token
 
@@ -808,6 +811,10 @@ claims. The token is checked like any other, then:
 - **Only when offered.** Until the desktop sends `companion_offer`: `error companion_not_offered` (`fatal`, `retry:
   true`), close `4404`. The phone tries again later (while "Live now" is open).
 - **One phone at a time.** A newer phone takes over; the earlier one is closed with `4409`.
+- **Refused with a fresh token.** `401` / `token_invalid` for a token the server has just minted (a relay that
+  doesn't take phones' tokens, such as one rolled back before 1.10.5, or a relay and server out of step) is not
+  fixed by asking again: the phone doesn't loop. It shows the phone view as unavailable and tries again only after a
+  back-off (30 s at the earliest, doubling up to 5 minutes), or when the person opens "Live now" again.
 
 The phone's first message is `companion_ready`:
 
