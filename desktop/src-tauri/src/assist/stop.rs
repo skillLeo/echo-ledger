@@ -407,6 +407,7 @@ mod tests {
             started: std::time::Instant::now(),
             settings: Default::default(),
             prepared: None,
+            phone: crate::assist::Phone::default(),
         });
         registry.armed().push(armed("prep-stop-kept"));
         assert_eq!(stop_in(&registry, false), Stopping::Session);

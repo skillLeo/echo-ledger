@@ -19,6 +19,7 @@ import type { AssistCardActions } from "./AssistCard";
 import { fitWholeLines } from "./AssistCard";
 import { PracticeArea, PracticeHold } from "./PracticeArea";
 import { liftMenu } from "./followCard";
+import { PhoneLine, PhoneMenuItem, type PhoneMenu } from "./phoneView";
 import { errorText, modeNote, newQuestion, offerQuestion, practiceHolds, sessionActiveWords, shown, type CardState, type Suggestion } from "./card";
 
 /** The marks a key word comes in (⟦ ⟧, CA-A3) or, from an older relay, bold (`**`). */
@@ -186,7 +187,7 @@ export type AssistCardV2Actions = AssistCardActions & {
   registerEscape?: (first: (() => boolean) | null) => void;
 };
 
-export function AssistCardV2({ state, hint, muted, paused = false, badge, offerBadge = false, shareLine, shareNote, frame = null, screenHelp, screenHelpMenu = null, screenChips = null, actions, reveal = 0, helpWaiting = false, name, names = false }: {
+export function AssistCardV2({ state, hint, muted, paused = false, badge, offerBadge = false, shareLine, shareNote, frame = null, screenHelp, screenHelpMenu = null, screenChips = null, phoneMenu = null, actions, reveal = 0, helpWaiting = false, name, names = false }: {
   state: CardState;
   hint: HintLevel;
   muted: boolean;
@@ -216,6 +217,8 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
   /** Screen help's answer is the latest and its panel shows it: the three chips are under it, in the panel (D3: still
    * one row; Help me now stays here), and ⋯ has Screen answer in Urdu. `ready`: its look is still held and nothing runs. */
   screenChips?: { ready: boolean; again: (kind: Again) => void } | null;
+  /** Show on my phone in the menu (V23-33: `ca_phone_view`, and a relay that takes it). */
+  phoneMenu?: PhoneMenu | null;
 }) {
   const framed = frame ? ` el-share-frame el-share-frame--${frame}` : "";
   const lang = useLanguage();
@@ -449,6 +452,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
                   {menuWords(screenHelpMenu.on)}
                 </button>
               )}
+              {phoneMenu && <PhoneMenuItem menu={phoneMenu} className="el-assist__item" onPick={pick(phoneMenu.onToggle)} />}
               {actions.onResetPlace && <button type="button" role="menuitem" className="el-assist__item" onClick={pick(() => actions.onResetPlace?.())}>{t("Reset position")}</button>}
             </>
           ) : menu === "style" ? (
@@ -478,6 +482,8 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
       {minimised ? sessionActive : <>
         <div className="el-assist__scroll">
           {shareNote}
+          {/* Show on my phone: offered, and whether the phone follows the call now. */}
+          {!state.ended && <PhoneLine phone={state.phone} />}
           {note && <p className="el-assist__mode el-caption" role="status">{note}</p>}
           {sessionActive}
           <PracticeArea state={state} actions={{ onNext: () => actions.onPracticeNext?.(), onAgain: () => actions.onPracticeAgain?.(), onClose: actions.onHide }} />

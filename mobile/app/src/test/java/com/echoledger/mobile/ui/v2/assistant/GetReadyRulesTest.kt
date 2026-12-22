@@ -24,6 +24,62 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class GetReadyRulesTest {
+    @Test
+    fun `a prep says when it last changed and whether the server reads spoken words`() {
+        val p = Prep.of(
+            kotlinx.serialization.json.Json.parseToJsonElement(
+                """{"id":"p1","updated_at":"2026-12-20T09:30:00Z","limits":{"voice_words":true,"voice_notes":10}}"""
+            )
+        )!!
+        assertEquals("2026-12-20T09:30:00Z", p.updatedAt)
+        assertEquals(true, p.limits?.voiceWords)
+        assertTrue(PrepRules.quickVoiceOn(p.limits))
+        val older = Prep.of(kotlinx.serialization.json.Json.parseToJsonElement("""{"id":"p2","limits":{"voice_notes":10}}"""))!!
+        assertNull("an older server: no", older.limits?.voiceWords)
+        assertFalse(PrepRules.quickVoiceOn(older.limits))
+        assertFalse(PrepRules.quickVoiceOn(null))
+    }
+
+    @Test
+    fun `Coming up keeps the server's order, and an untitled draft says its first file, else when it was saved`() {
+        val list = listOf(
+            Prep("a", status = "armed", title = "Acme"),
+            Prep("s", status = "scheduled", scheduledAt = "2026-12-23T10:00:00Z"),
+            Prep("d", status = "draft", goals = "Ship it"),
+            Prep("e", status = "draft"),
+            Prep("o", status = "scheduled", scheduledAt = "2026-12-01T10:00:00Z")
+        )
+        assertEquals("the server's order, an empty draft left out", listOf("a", "s", "d", "o"), PrepRules.comingUp(list).map { it.id })
+
+        val whenOf = { iso: String -> "at $iso" }
+        val saved = { iso: String -> "Saved $iso" }
+        val titled = Prep("t", title = "Acme weekly", counterpart = "Sara", scheduledAt = "T1")
+        assertEquals(listOf("at T1", "Client", "Sara"), PrepRules.comingUpMeta(titled, "Client", whenOf, saved))
+        // Untitled: its kind is its title already.
+        assertEquals(listOf("at T1", "Sara"), PrepRules.comingUpMeta(titled.copy(title = ""), "Client", whenOf, saved))
+        val file = PrepItem("i1", "job", "file", name = " Job ad.pdf ")
+        val draft = Prep("u", items = listOf(PrepItem("i0", "job", "text"), file), updatedAt = "D1")
+        assertEquals(listOf("Job ad.pdf"), PrepRules.comingUpMeta(draft, "Job interview", whenOf, saved))
+        assertEquals(listOf("Saved D1"), PrepRules.comingUpMeta(draft.copy(items = emptyList()), "Job interview", whenOf, saved))
+        assertEquals(emptyList<String>(), PrepRules.comingUpMeta(Prep("x"), "Job interview", whenOf, saved))
+        assertEquals(
+            "the person's words as the row shows them",
+            listOf("<Job ad.pdf>"),
+            PrepRules.comingUpMeta(draft, "Job interview", whenOf, saved) {
+                "<$it>"
+            }
+        )
+    }
+
+    @Test
+    fun `a saved day reads in the screen's language with Latin digits`() {
+        val utc = java.time.ZoneOffset.UTC
+        assertEquals("20 Dec", AssistantWords.dayOf("2026-12-20T09:30:00Z", java.util.Locale.ENGLISH, utc))
+        val ur = AssistantWords.dayOf("2026-12-20T09:30:00Z", java.util.Locale("ur"), utc)!!
+        assertTrue(ur, ur.startsWith("20 "))
+        assertNull(AssistantWords.dayOf("not a time", java.util.Locale.ENGLISH, utc))
+    }
+
     private val res = ApplicationProvider.getApplicationContext<Context>().resources
 
     private fun json(text: String) = Json.parseToJsonElement(text)
