@@ -19,6 +19,7 @@ use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
@@ -69,6 +70,8 @@ class ShareLinksRelationManager extends RelationManager
         ];
 
         return $table
+            // Each row's Status and Revoke ask whether the link is open, which reads its recording: loaded with the links.
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('captureSession'))
             ->recordTitle(fn (ShareLink $link): string => 'share link '.$link->created_at->copy()->setTimezone($tz)->format('M j, g:i A'))
             ->defaultSort('created_at', 'desc')
             ->emptyStateIcon(Heroicon::OutlinedLink)
