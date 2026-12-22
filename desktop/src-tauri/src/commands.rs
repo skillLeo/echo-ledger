@@ -1104,6 +1104,8 @@ pub struct SettingsPatch {
     screens_during: Option<crate::settings::ScreensDuring>,
     /// Screen help's "Looks at": `auto`, `meeting`, `mine` or `ask`; anything else is refused.
     screen_help_target: Option<String>,
+    /// Let my phone press Help me now (V23-33): a running session's phone hears the change at once.
+    assist_phone_actions: Option<bool>,
 }
 
 /// A present key becomes `Some(value)`, so an explicit `null` reads as `Some(None)` and a missing key (via
@@ -1166,6 +1168,7 @@ impl SettingsPatch {
         if let Some(v) = &self.screen_excluded_apps && let Ok(clean) = crate::screens::privacy::clean_excluded(v) { s.screen_excluded_apps = clean; }
         if let Some(v) = self.screens_during { s.screens_during = v; }
         if let Some(v) = &self.screen_help_target && crate::settings::SCREEN_HELP_TARGETS.contains(&v.as_str()) { s.screen_help_target = v.clone(); }
+        if let Some(v) = self.assist_phone_actions { s.assist_phone_actions = v; }
     }
 
     /// Why the patch is refused, before anything changes (pure): for now screen help's "Looks at".
@@ -1273,6 +1276,10 @@ pub fn update_settings(app: AppHandle, patch: SettingsPatch) -> AppResult<Settin
         // With the pill on the screen the captions stay in its stack (PILL-06); the corner is theirs without it. Placed
         // by the person before, they take their own size again there.
         crate::overlay::resize_captions(&app, updated.caption_lines, &updated.caption_style, corner, false);
+    }
+    // V23-33: a phone that follows the running session hears whether it may still press Help me now.
+    if before.assist_phone_actions != updated.assist_phone_actions {
+        crate::assist::live::phone_actions_changed(&app, updated.assist_phone_actions);
     }
     crate::actions::emit_status(&app);
     Ok(updated)
@@ -3986,9 +3993,9 @@ fn took_ui_answer(app: &AppHandle, answer: crate::net::models::UiAnswer) -> crat
     crate::ui_flags::UiFlags::read(answer.ui_flags.as_ref(), answer.ui_classic).with_design(answer.ui_design.as_ref())
 }
 
-// ---- Live Assist (docs/API_ASSIST.md 1.9.0-g; the card's commands, desktop/src/v2/assist/adapter.ts) ----------------
+// ---- Live Assist (docs/API_ASSIST.md 1.10.2; the card's commands, desktop/src/v2/assist/adapter.ts) -----------------
 
-/// The person's preps (`GET /api/assist/preps?status=`), all of them without a status.
+/// The person's preps (`GET /api/assist/preps?status=`): with no status, what is coming up (since 1.10.2).
 #[tauri::command]
 pub async fn assist_preps_list(app: AppHandle, status: Option<String>) -> AppResult<Vec<crate::net::models::Prep>> {
     crate::assist::live::preps(&app, status).await
@@ -4138,6 +4145,13 @@ pub async fn voice_note_send(app: AppHandle, prep_id: String, section: String) -
     crate::assist::voice_note::send_to(&app, &prep_id, &section).await
 }
 
+/// The voice note's words for a quick question's answer (`voice-words`): nothing is added to the prep, and its file is
+/// deleted whether or not it was sent. Empty when nothing was heard.
+#[tauri::command]
+pub async fn voice_note_words(app: AppHandle, prep_id: String) -> AppResult<String> {
+    crate::assist::voice_note::words_for(&app, &prep_id).await
+}
+
 /// The voice note is dropped and deleted.
 #[tauri::command]
 pub fn voice_note_cancel() {
@@ -4191,6 +4205,12 @@ pub fn assist_send(app: AppHandle, kind: String) -> AppResult<()> {
 #[tauri::command]
 pub fn assist_practice(app: AppHandle, kind: String, question_id: Option<String>, level: Option<String>) -> AppResult<()> {
     crate::assist::live::practice(&app, &kind, question_id, level)
+}
+
+/// Show on my phone (V23-33, the card's ⋯ menu): the running session offered to the person's phone, or no longer.
+#[tauri::command]
+pub fn assist_phone_view(app: AppHandle, on: bool) -> AppResult<()> {
+    crate::assist::live::phone_view(&app, on)
 }
 
 /// The practice card reads its question aloud (`on`) or stopped: the practice's microphone is held back meanwhile.

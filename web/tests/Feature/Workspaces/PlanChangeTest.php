@@ -79,13 +79,14 @@ describe('the preview', function () {
         $free = fn (array $plans): array => collect($plans)->firstWhere('key', 'free');
         $english = $this->api($this->token)->getJson('/api/me/entitlements')->assertOk()->json();
         expect($english['features']['team']['name'])->toBe('Team workspace')
-            ->and($free($english['plans'])['description'])->toBe('Record, organise, search and share. Transcripts with your own free Groq key, or on your computer.');
+            // Since the launch's values Free's says its minutes, the product named where it holds Brand::TOKEN.
+            ->and($free($english['plans'])['description'])->toBe('Record, organise, search and share. Transcription on EchoLedger: 120 minutes a month.');
 
         $this->person->forceFill(['console_preferences' => ['shell' => ['app_language' => 'ur']]])->save();
         $urdu = $this->api($this->token)->getJson('/api/me/entitlements')->assertOk()->json();
         expect($urdu['features']['team'])->toMatchArray(['name' => 'ٹیم ورک اسپیس', 'description' => 'لوگوں کو مشترکہ ورک اسپیس میں مدعو کریں، رولز اور سیٹس کے ساتھ۔'])
             ->and($urdu['features']['platform_transcription']['name'])->toBe(Brand::fill('{brand} پر ٹرانسکرپشن'))
-            ->and($free($urdu['plans'])['description'])->toStartWith('ریکارڈ کریں، منظم کریں، تلاش کریں اور شیئر کریں۔')
+            ->and($free($urdu['plans'])['description'])->toStartWith('ریکارڈ کریں، منظم کریں، تلاش کریں اور شیئر کریں۔')->toContain('EchoLedger پر ٹرانسکرپشن')->not->toContain('{brand}')
             ->and($free($urdu['plans'])['name'])->toBe('Free');
         // The preview's card too; features_lost stays keys, named by `features` above.
         $preview = $this->api($this->token)->getJson('/api/v1/plan-change?plan=free')->assertOk()->json('data');

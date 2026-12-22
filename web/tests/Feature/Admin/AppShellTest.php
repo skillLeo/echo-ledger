@@ -401,6 +401,8 @@ describe('Settings (v1.7, the account page before)', function () {
     });
 
     it('shows the Transcription key page on the Free plan only (or while a key is saved)', function () {
+        // Free as it was before the launch's values: the plan that needs the person's own key.
+        freeOnOwnKey();
         $user = Fx::user();
         $this->actingAs($user, 'web');
         expect((string) $this->get('/app/settings')->getContent())->not->toContain('data-nav="transcription-key"');
