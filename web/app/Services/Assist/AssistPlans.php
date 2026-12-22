@@ -239,7 +239,7 @@ final class AssistPlans
      * US dollars this month's usage of [$userId]'s live sessions, or Practice's, cost. [$withPending] false leaves out
      * the reservations of calls still in flight (HTTP mode's mode choice follows what is spent, so it never moves for a
      * call in flight; the gate that takes a reservation counts them). Practice's include the speech its answers were
-     * heard with (PracticeSpeech, since 2.0.0-aw), from the usage ledger.
+     * heard with (PracticeSpeech, since 2.0.0-ax), from the usage ledger.
      */
     public function spent(int $userId, bool $practice, bool $withPending = true): float
     {
