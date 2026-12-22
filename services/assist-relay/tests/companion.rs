@@ -326,6 +326,36 @@ async fn offered(h: &Harness, session: &str) -> Driver {
 }
 
 #[tokio::test(start_paused = true)]
+async fn after_a_refused_go_deeper_and_a_cancelled_shorter_a_phone_that_joins_sees_the_answer() {
+    let h = harness(quiet());
+    let mut desktop = offered(&h, "s-refused-deeper").await;
+    desktop.send(final_turn("o-1", "other", QUESTION)).await;
+    let answered = desktop.until("suggestion_end").await;
+    let answer = answered[0]["suggestion_id"].as_str().unwrap().to_owned();
+
+    // Go deeper refused with no fallback left: it ends superseded, and the card goes back to the answer.
+    h.mock(ProviderKind::Anthropic).push(MockBehavior::Fail(assist_relay::provider::ProviderError::Declined));
+    desktop.send(json!({"type": "go_deeper"})).await;
+    let deeper = desktop.until("suggestion_end").await;
+    assert_eq!(deeper[0]["replaces"], answer.as_str());
+    assert_eq!(deeper.last().unwrap()["status"], "superseded", "{deeper:?}");
+    let (_first, now) = joins(&h, "s-refused-deeper").await;
+    assert_eq!((types(&now), now[0]["suggestion_id"].as_str()), (vec!["suggestion_start", "token", "suggestion_end"], Some(answer.as_str())));
+
+    // Shorter of that answer, cancelled before its first word: the card is the answer again, not empty.
+    h.mock(ProviderKind::Anthropic).push(MockBehavior::Stall);
+    desktop.send(json!({"type": "shorter"})).await;
+    let started = desktop.until("suggestion_start").await.pop().unwrap();
+    assert_eq!(started["replaces"], answer.as_str());
+    desktop.send(json!({"type": "cancel", "suggestion_id": started["suggestion_id"]})).await;
+    assert_eq!(desktop.until("suggestion_end").await.pop().unwrap()["status"], "cancelled");
+    let (_second, now) = joins(&h, "s-refused-deeper").await;
+    assert_eq!(types(&now), ["suggestion_start", "token", "suggestion_end"], "{now:?}");
+    assert_eq!((now[0]["suggestion_id"].as_str(), now[2]["status"].as_str()), (Some(answer.as_str()), Some("done")));
+    assert_eq!(text_of(&now, &answer), text_of(&answered, &answer));
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_phone_that_joins_after_a_broken_rewrite_sees_its_fallback_in_its_place() {
     let h = harness(quiet());
     let mut desktop = offered(&h, "s-broken-rewrite").await;

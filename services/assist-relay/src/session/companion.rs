@@ -79,14 +79,15 @@ impl Card {
         self.end.as_ref().is_some_and(|end| end.status == EndStatus::Superseded)
     }
 
+    /// The answer the card went back to: this one is superseded and nothing has taken its place or been offered for it
+    /// (a Go deeper refused with no fallback), so the desktop shows the answer it was to replace.
+    fn back_to(&self) -> Option<&Card> {
+        self.under.as_deref().filter(|_| self.superseded() && self.better.is_none())
+    }
+
     /// The messages that draw it on a phone that joins now, in the order the card got them.
     fn replay(&self) -> Vec<ServerMessage> {
-        // Superseded and nothing has taken its place or been offered for it: the card went back to the answer it
-        // replaced (a Go deeper refused with no fallback).
-        if self.superseded()
-            && self.better.is_none()
-            && let Some(under) = &self.under
-        {
+        if let Some(under) = self.back_to() {
             return under.replay();
         }
         let id = &self.start.suggestion_id;
@@ -130,10 +131,21 @@ impl Companion {
         self.card = self.card.take().and_then(|card| card.under).map(|under| *under);
     }
 
+    /// What names answer `id` (a start's `replaces`, a `better_ready`'s `for_suggestion`) when the card went back to
+    /// that answer (`Card::back_to`): the card is that answer again, so it is resolved against it, as on the desktop.
+    fn fold_back_to(&mut self, id: &str) {
+        if self.card.as_ref().and_then(Card::back_to).is_some_and(|under| under.id() == id) {
+            self.drop_card();
+        }
+    }
+
     /// Keeps the card as it is, from what the desktop is sent.
     fn track(&mut self, message: &ServerMessage) {
         match message {
             ServerMessage::SuggestionStart(start) => {
+                if let Some(replaces) = start.replaces.as_deref() {
+                    self.fold_back_to(replaces);
+                }
                 let replaced = self.card.take().filter(|card| start.replaces.as_deref() == Some(card.id()));
                 // A fallback taking a broken answer's place goes back, if it doesn't finish, to what the broken one
                 // replaced: the broken words are no answer to return to.
@@ -162,6 +174,7 @@ impl Companion {
                 }
             }
             ServerMessage::BetterReady(better) => {
+                self.fold_back_to(&better.for_suggestion);
                 if let Some(card) = self.card_for(&better.for_suggestion) {
                     card.better = Some(better.clone());
                 }
@@ -523,6 +536,41 @@ mod tests {
         companion.track(&ServerMessage::SuggestionEnd(end("s", EndStatus::Superseded)));
         companion.track(&ServerMessage::BetterReady(BetterReady { suggestion_id: "h".into(), for_suggestion: "s".into(), text: "Shorter.".into() }));
         assert_eq!(shown(&companion), Some(("s".to_owned(), "Short".to_owned())));
+    }
+
+    #[test]
+    fn after_a_refused_go_deeper_the_card_is_the_answer_again_for_what_comes_next() {
+        let token = |id: &str, text: &str| ServerMessage::Token(TokenChunk { suggestion_id: id.into(), text: text.into() });
+        let replacing = |id: &str, replaces: &str| ServerMessage::SuggestionStart(SuggestionStart { replaces: Some(replaces.into()), ..start(id) });
+        let refused_go_deeper = |companion: &mut Companion, id: &str, of: &str| {
+            companion.track(&replacing(id, of));
+            companion.track(&ServerMessage::SuggestionEnd(end(id, EndStatus::Superseded)));
+            assert_eq!(shown(companion), Some((of.to_owned(), "Answer.".to_owned())), "the card went back to the answer");
+        };
+        let mut companion = Companion::default();
+        companion.track(&ServerMessage::SuggestionStart(start("a")));
+        companion.track(&token("a", "Answer."));
+        companion.track(&ServerMessage::SuggestionEnd(end("a", EndStatus::Done)));
+
+        // Go deeper refused with no fallback, then Shorter of the answer (the desktop's card), cancelled: the answer.
+        refused_go_deeper(&mut companion, "g", "a");
+        companion.track(&replacing("r", "a"));
+        companion.track(&token("r", "Sho"));
+        assert_eq!(shown(&companion), Some(("r".to_owned(), "Sho".to_owned())));
+        companion.track(&ServerMessage::SuggestionEnd(end("r", EndStatus::Cancelled)));
+        assert_eq!(shown(&companion), Some(("a".to_owned(), "Answer.".to_owned())), "not an empty card");
+
+        // Refused again, then a better answer offered for the answer: the answer, with it.
+        refused_go_deeper(&mut companion, "g2", "a");
+        companion.track(&ServerMessage::BetterReady(BetterReady { suggestion_id: "p".into(), for_suggestion: "a".into(), text: "Better.".into() }));
+        let card = companion.card.as_ref().expect("a card");
+        assert_eq!((card.id(), card.better.as_ref().map(|b| b.suggestion_id.as_str())), ("a", Some("p")));
+        assert_eq!(kinds(&card.replay()), ["suggestion_start", "token", "suggestion_end", "better_ready"]);
+
+        // Something naming the refused one itself still resolves against it (its fallback while I speak).
+        refused_go_deeper(&mut companion, "g3", "a");
+        companion.track(&ServerMessage::BetterReady(BetterReady { suggestion_id: "f".into(), for_suggestion: "g3".into(), text: "Deeper.".into() }));
+        assert_eq!(companion.card.as_ref().map(Card::id), Some("g3"));
     }
 
     fn screen(id: &str) -> ScreenAnswer {

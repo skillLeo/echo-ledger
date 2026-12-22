@@ -819,7 +819,8 @@ tints or strips the marks), else `plain`; `expires_at`: the phone's own token. A
 card as it is right after it: the latest answer's `suggestion_start`, one `token` with its words so far (screen help:
 one `say_delta` with its Say sentences so far, `reset: false`, and its `screen_answer`), its `suggestion_end` once it
 has one, and the `better_ready` offered for it. A SKIP or an error leaves the card empty. An answer that took
-another's place (`replaces`) and was cancelled, or a Go deeper refused with no fallback, leaves the one it replaced. A
+another's place (`replaces`) and was cancelled, or a Go deeper refused with no fallback, leaves the one it replaced;
+that one is the card again for what comes next (a rewrite that `replaces` it, a `better_ready` for it). A
 broken answer (`superseded` after its first words) stays the card until its fallback takes its place (the fallback's
 `suggestion_start` names it in `replaces`) or is offered for it while I speak: the phone then gets the broken answer's
 words, its `suggestion_end` `superseded` and the `better_ready`.
