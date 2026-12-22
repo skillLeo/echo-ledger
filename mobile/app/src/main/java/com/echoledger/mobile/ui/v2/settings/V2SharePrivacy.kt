@@ -38,6 +38,9 @@ internal val SHARE_ROWS: List<Pair<LiveWindow, Int>> = listOf(
 /** The tag of a window's row on Privacy & data (tests). */
 internal fun shareRowTag(window: LiveWindow): String = "share-row-" + window.name
 
+/** The tag of a closed window's state on its row (tests). */
+internal fun shareValueTag(window: LiveWindow): String = "share-value-" + window.name
+
 /**
  * Screen shares and recordings on Privacy & data with `ca_privacy_v2` (V23-12, the desktop's V23-11): the account's
  * "During calls, keep EchoLedger windows private" with its line (and, while it is off, what that means), "Applies from
@@ -102,8 +105,8 @@ internal fun ShareNotCheckedNote() {
 
 /**
  * One window's row: its name, and under it only why it is Private (the account's switch) and whether it is open; its
- * state now is said once, by its switch, in the state's colour (as on the window), and the switch works while the window
- * is open. Screen readers hear the switch with the window's name.
+ * state now is said once: by its switch, in the state's colour (as on the window), while the window is open, else in
+ * plain words. Screen readers hear the switch with the window's name.
  */
 @Composable
 private fun ShareWindowRow(title: String, window: LiveWindow, hidden: Boolean, open: Boolean, fromAccount: Boolean) {
@@ -121,13 +124,23 @@ private fun ShareWindowRow(title: String, window: LiveWindow, hidden: Boolean, o
             if (parts.isNotEmpty()) Text(parts.joinToString(SHARE_ROW_GAP), style = EchoV2.type.meta, color = c.textSecondary)
         }
     ) {
-        ShareCaptureButton(
-            ShareCapture(hidden, window) { ShareGuard.toggleCapture(window) },
-            enabled = open,
-            privateColor = c.success,
-            visibleColor = c.warning,
-            name = stringResource(R.string.share_switch_named, midSentence(title))
-        )
+        if (open) {
+            ShareCaptureButton(
+                ShareCapture(hidden, window) { ShareGuard.toggleCapture(window) },
+                privateColor = c.success,
+                visibleColor = c.warning,
+                name = stringResource(R.string.share_switch_named, midSentence(title))
+            )
+        } else {
+            // A window that isn't open has nothing to switch: the state it starts with, as plain words.
+            Text(
+                stringResource(if (hidden) R.string.share_private else R.string.share_visible),
+                style = EchoV2.type.meta,
+                color = c.textSecondary,
+                // In line with the switches' outlines above and below it.
+                modifier = Modifier.padding(horizontal = EchoTokens.Space.s4).testTag(shareValueTag(window))
+            )
+        }
     }
 }
 

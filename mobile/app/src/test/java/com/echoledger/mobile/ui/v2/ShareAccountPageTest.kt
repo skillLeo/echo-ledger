@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -34,6 +35,7 @@ import com.echoledger.mobile.ui.v2.components.ShareCaptureLine
 import com.echoledger.mobile.ui.v2.settings.PrivacyPage
 import com.echoledger.mobile.ui.v2.settings.SHARE_NOT_CHECKED_TAG
 import com.echoledger.mobile.ui.v2.settings.shareRowTag
+import com.echoledger.mobile.ui.v2.settings.shareValueTag
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
@@ -119,12 +121,14 @@ class ShareAccountPageTest : ScreenTest() {
         ShareGuard.opened(LiveWindow.CAPTIONS)
         page()
         compose.onNodeWithText(words(R.string.share_next_call)).assertExists()
-        // The state once, on the switch; under the name only why and whether it is open.
+        // The state once: on the switch of the open window, in plain words on the closed ones (no faded switch); under
+        // the name only why and whether it is open.
         val set = words(R.string.share_set_for_account)
         compose.onNodeWithText(set).assertExists()
         compose.onAllNodesWithText(set + "\u00A0· " + words(R.string.share_row_closed)).assertCountEquals(2)
-        compose.onAllNodesWithText(words(R.string.share_private), substring = true).assertCountEquals(0)
-        compose.onNode(row(LiveWindow.ASSIST)).assertIsNotEnabled()
+        compose.onAllNodesWithText(words(R.string.share_private), substring = true).assertCountEquals(2)
+        compose.onAllNodes(row(LiveWindow.ASSIST)).assertCountEquals(0)
+        compose.onNodeWithTag(shareValueTag(LiveWindow.ASSIST)).assertTextEquals(words(R.string.share_private))
         val captions = "Hide captions from screen shares"
         compose.onNode(row(LiveWindow.CAPTIONS)).assertContentDescriptionEquals(captions).assertIsOn().performClick()
         compose.waitForIdle()
@@ -147,8 +151,9 @@ class ShareAccountPageTest : ScreenTest() {
         for ((window, title) in listOf(LiveWindow.PILL to R.string.share_row_pill, LiveWindow.ASSIST to R.string.share_row_card)) {
             val words = compose.onNode(hasText(words(title)) and hasAnyAncestor(hasTestTag(shareRowTag(window))), useUnmergedTree = true)
                 .fetchSemanticsNode().boundsInRoot
-            val chip = compose.onNode(row(window), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-            assertTrue("$window: its switch under its words", chip.top >= words.bottom)
+            // Not open: its state in plain words, under its name as a switch would be.
+            val chip = compose.onNodeWithTag(shareValueTag(window), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            assertTrue("$window: its state under its words", chip.top >= words.bottom)
         }
     }
 

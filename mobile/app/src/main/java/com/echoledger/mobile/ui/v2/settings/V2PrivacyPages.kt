@@ -44,6 +44,7 @@ import com.echoledger.mobile.ui.v2.components.EchoBanner
 import com.echoledger.mobile.ui.v2.components.EchoBannerKind
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
+import com.echoledger.mobile.ui.v2.components.EchoCheckbox
 import com.echoledger.mobile.ui.v2.components.EchoGroupCard
 import com.echoledger.mobile.ui.v2.components.EchoRadio
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
@@ -195,7 +196,8 @@ fun PrivacyPage(
             EchoSectionHeader(stringResource(R.string.v2_set_item_privacy_consent))
             Note(stringResource(R.string.v2_priv_consent_line))
             EchoGroupCard {
-                EchoSwitch(
+                // An acknowledgement, not a setting that turns something on: a checkbox.
+                EchoCheckbox(
                     checked = settings.consentAcknowledged,
                     onCheckedChange = { v -> update { it.copy(consentAcknowledged = v) } },
                     label = stringResource(R.string.v2_priv_consent_ok)
