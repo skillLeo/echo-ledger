@@ -44,10 +44,12 @@ try {
           await page.waitForTimeout(400);
           const text = (await area.innerText()).replace(/[\u2066-\u2069]/g, "");
           const buttons = state === "budget" ? ["Close"] : ended ? ["Practice again", "Close"] : ["Next question"];
+          // Card v2's end has its buttons at the card's foot, as the practice card's.
+          const foot = card === "v2" && ended ? page.locator("[data-testid=practice-done-actions]").first() : area;
           for (const button of buttons) {
-            if (!(await area.getByRole("button", { name: say(lang, button) }).count())) problems.push(`${name}: ${button} missing`);
+            if (!(await foot.getByRole("button", { name: say(lang, button) }).count())) problems.push(`${name}: ${button} missing`);
           }
-          if (state === "budget" && (await area.getByRole("button", { name: say(lang, "Practice again") }).count())) problems.push(`${name}: Practice again shows`);
+          if (state === "budget" && (await foot.getByRole("button", { name: say(lang, "Practice again") }).count())) problems.push(`${name}: Practice again shows`);
           const lines = {
             done: [say(lang, "Practice done")],
             budget: [say(lang, "Practice stopped"), say(lang, "This month's Practice time is used up. It starts again next month.")],

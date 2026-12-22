@@ -17,7 +17,7 @@ import { AnswerFeedback } from "../ask/AnswerFeedback";
 import type { HintLevel, SendKind } from "./adapter";
 import type { AssistCardActions } from "./AssistCard";
 import { fitWholeLines } from "./AssistCard";
-import { PracticeArea, PracticeHold } from "./PracticeArea";
+import { PracticeArea, PracticeDone, PracticeDoneActions, PracticeHold } from "./PracticeArea";
 import { errorText, modeNote, offerQuestion, practiceHolds, sessionActiveWords, shown, type CardState, type Suggestion } from "./card";
 
 /** The marks a key word comes in (⟦ ⟧, CA-A3) or, from an older relay, bold (`**`). */
@@ -313,6 +313,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
   const asked = Object.keys(state.turns).length > 0;
   const styles = OLDER_STYLE[hint] ? [...STYLES, { level: hint, words: OLDER_STYLE[hint]! }] : STYLES;
   const send = (kind: SendKind) => actions.onSend(kind);
+  const practiceActions = { onNext: () => actions.onPracticeNext?.(), onAgain: () => actions.onPracticeAgain?.(), onClose: actions.onHide };
 
   return (
     <section className={`el-assist el-assist--v2${minimised ? " el-assist--minimised" : ""}${framed}`} data-hit aria-label={featureName} data-testid="assist-card">
@@ -393,7 +394,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
           {shareNote}
           {note && <p className="el-assist__mode el-caption" role="status">{note}</p>}
           {sessionActive}
-          <PracticeArea state={state} actions={{ onNext: () => actions.onPracticeNext?.(), onAgain: () => actions.onPracticeAgain?.(), onClose: actions.onHide }} />
+          {done ? <PracticeDone state={state} /> : <PracticeArea state={state} actions={practiceActions} />}
           {!done && <div className="el-assist__body" ref={body} data-below={below || undefined} tabIndex={0} aria-label={t("Answer")} data-testid="assist-answer">
             <div className="el-assist__said" aria-live="polite" aria-busy={writing}>
               {question && <p className="el-assist__question el-caption" dir="auto" lang={scriptLang(question)}>{question}</p>}
@@ -462,6 +463,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
             <Button size="sm" variant="primary" className="el-assist__help" disabled={helpWaiting || held} onClick={() => send("help_now")}>{t("Help me now")}</Button>
           </div>
         )}
+        {done && <PracticeDoneActions state={state} actions={practiceActions} />}
         {screenHelp}
         {shareLine}
         {actions.onResize && <ResizeHandles onResize={actions.onResize} />}

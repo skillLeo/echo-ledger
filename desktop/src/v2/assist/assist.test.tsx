@@ -1087,9 +1087,17 @@ describe("practice on the card (V23-08)", () => {
       expect(done).not.toHaveTextContent("Practice these again");
       expect(screen.queryByRole("button", { name: "Help me now" })).toBeNull();
       expect(screen.queryByText("Say what you like about the team.")).toBeNull();
-      fireEvent.click(within(done).getByRole("button", { name: "Practice again" }));
+      // Card v2: the practice card's end across the card, its buttons at the card's foot (never a small box).
+      const buttons = v2 ? screen.getByTestId("practice-done-actions") : done;
+      if (v2) {
+        expect(done.closest(".el-assist__practice")).toBeNull();
+        expect(done.closest(".el-assist__practice-end")).not.toBeNull();
+        expect(buttons.closest(".el-assist__scroll")).toBeNull();
+        expect(within(buttons).getAllByRole("button").map((b) => b.textContent)).toEqual(["Practice again", "Close"]);
+      }
+      fireEvent.click(within(buttons).getByRole("button", { name: "Practice again" }));
       expect(a.onPracticeAgain).toHaveBeenCalledTimes(1);
-      fireEvent.click(within(done).getByRole("button", { name: "Close" }));
+      fireEvent.click(within(buttons).getByRole("button", { name: "Close" }));
       expect(a.onHide).toHaveBeenCalledTimes(1);
       if (v2) {
         // The header names the practice alone: its minutes are in the summary, never a stopped clock and a grey dot.
@@ -1263,8 +1271,9 @@ describe("practice on the card (V23-08)", () => {
       const done = screen.getByTestId("practice-done");
       expect(done).toHaveTextContent("مشق مکمل");
       expect(stripIsolates(done.textContent ?? "")).toContain("8 سوال");
-      expect(within(done).getByRole("button", { name: "دوبارہ مشق کریں" })).toBeInTheDocument();
-      expect(within(done).getByRole("button", { name: "بند کریں" })).toBeInTheDocument();
+      const foot = screen.getByTestId("practice-done-actions");
+      expect(within(foot).getByRole("button", { name: "دوبارہ مشق کریں" })).toBeInTheDocument();
+      expect(within(foot).getByRole("button", { name: "بند کریں" })).toBeInTheDocument();
     } finally {
       resetLanguageForTests();
     }
@@ -1298,13 +1307,14 @@ describe("practice on the card (V23-08)", () => {
       expect(stopped).toHaveTextContent("Practice stopped");
       expect(screen.getByTestId("practice-stopped")).toHaveTextContent(PLAN_LINE);
       expect(screen.queryByTestId("practice-question")).toBeNull();
-      expect(within(stopped).queryByRole("button", { name: "Practice again" }), "nothing to practise again this month").toBeNull();
-      fireEvent.click(within(stopped).getByRole("button", { name: "Close" }));
+      const buttonsOf = (end: HTMLElement) => (v2 ? screen.getByTestId("practice-done-actions") : end);
+      expect(within(buttonsOf(stopped)).queryByRole("button", { name: "Practice again" }), "nothing to practise again this month").toBeNull();
+      fireEvent.click(within(buttonsOf(stopped)).getByRole("button", { name: "Close" }));
       expect(a.onHide).toHaveBeenCalledTimes(1);
       rerender(<Card state={play([PARKED], asked)} hint="full" muted={false} actions={a} />);
       const parked = screen.getByTestId("practice-done");
       expect(screen.getByTestId("practice-stopped")).toHaveTextContent(PARKED_LINE);
-      fireEvent.click(within(parked).getByRole("button", { name: "Practice again" }));
+      fireEvent.click(within(buttonsOf(parked)).getByRole("button", { name: "Practice again" }));
       expect(a.onPracticeAgain).toHaveBeenCalledTimes(1);
     });
   }

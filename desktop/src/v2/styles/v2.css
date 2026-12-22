@@ -1495,8 +1495,13 @@ button.el-step__head { cursor: pointer; }
   border-radius: var(--el-radius-sm); background: var(--el-role-bg-subtle); border: var(--el-border-hairline) solid var(--el-role-border-default);
 }
 .el-assist__practice > p { margin: 0; }
-/* Practice done on the card: a box as wide as what it says (its title, the questions and minutes, its two buttons), not a
-   wide empty panel; Urdu's title has room above it, so its tall letters never touch the box's edge. */
+/* Practice done on card v2: the practice card's end across the card, its buttons at the card's foot. Urdu's title and
+   lines have room above and between them, so their tall letters never touch the header or each other. */
+.el-assist__practice-end { padding-block-start: var(--el-space-4); }
+.el-assist__practice-end:lang(ur) { padding-block-start: var(--el-space-12); }
+.el-assist__practice-end > .el-practice__done:lang(ur) { gap: var(--el-space-8); }
+/* Practice done on the old card: a box as wide as what it says (its title, the questions and minutes, its two buttons), not
+   a wide empty panel; Urdu's title has room above it, so its tall letters never touch the box's edge. */
 .el-assist__practice--done { align-self: flex-start; inline-size: fit-content; max-inline-size: 100%; padding-inline-end: var(--el-space-24); }
 .el-assist__practice--done:lang(ur) { padding-block-start: var(--el-space-12); }
 .el-assist__practice-question { font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-title-s-weight); overflow-wrap: anywhere; }
