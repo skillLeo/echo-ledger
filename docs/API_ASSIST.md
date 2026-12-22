@@ -619,7 +619,8 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   minting and refreshing alike; `403 wrong_session` for a session that isn't the person's own in the device's
   workspace (an unknown id answers the same); `409 session_not_live` when there's no running session, it ended, or its
   app stopped refreshing; `409 companion_not_offered` for a session in HTTP mode or while the relay's `GET /healthz`
-  doesn't say it takes a phone's token (`companion` in `features` and, when it names a `contract`, 1.10.5 or later); `503
+  doesn't say it takes a phone's token (`companion` in `features` and, when it names a `contract`, 1.10.5 or later)
+  or failed its last check (the server asks it at most once a minute, one request at a time); `503
   provider_not_configured` while the relay isn't set up; `429 rate_limited` with `Retry-After`; `422` for a malformed
   `session_id`.
 - `POST /api/assist/sessions/{id}/turns` — final turns in batches (every 5 s or 10 turns):

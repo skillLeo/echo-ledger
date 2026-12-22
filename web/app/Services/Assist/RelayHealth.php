@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Assist;
 
 use App\Services\SettingsRepository;
+use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Throwable;
@@ -33,6 +34,9 @@ class RelayHealth
 
     public const TIMEOUT_SECONDS = 3;
 
+    /** The check's lock lasts at most this long: the probe's name lookup and its request, with room to spare. */
+    private const LOCK_SECONDS = 10;
+
     public function __construct(private readonly SettingsRepository $settings) {}
 
     /**
@@ -43,13 +47,27 @@ class RelayHealth
     public function recent(): ?array
     {
         $host = $this->host();
-        if ($host === null) {
+        $last = $host !== null ? self::last($host) : null;
+
+        return $last !== null && (now()->getTimestamp() - $last['at']) < self::FRESH_SECONDS ? $last : null;
+    }
+
+    /**
+     * The last check of [$host], however old (kept an hour), if any.
+     *
+     * @return array{ok: bool, host: string, version: ?string, contract: ?string, features: list<string>, ms: int, error: ?string, at: int}|null
+     */
+    private static function last(string $host): ?array
+    {
+        $last = Cache::get(self::key($host));
+        if (! is_array($last)) {
             return null;
         }
-        $last = Cache::get(self::key($host));
 
         // A report kept before 1.10.5 names no contract and no features: read as none.
-        return is_array($last) && (now()->getTimestamp() - (int) ($last['at'] ?? 0)) < self::FRESH_SECONDS ? $last + ['contract' => null, 'features' => []] : null;
+        return ['ok' => (bool) ($last['ok'] ?? false), 'host' => (string) ($last['host'] ?? $host), 'version' => is_string($last['version'] ?? null) ? $last['version'] : null,
+            'contract' => self::contract($last['contract'] ?? null), 'features' => self::features($last['features'] ?? null), 'ms' => (int) ($last['ms'] ?? 0),
+            'error' => is_string($last['error'] ?? null) ? $last['error'] : null, 'at' => (int) ($last['at'] ?? 0)];
     }
 
     /** True when the relay is set and answered its health check within the last minute (asking it now if needed). */
@@ -64,9 +82,9 @@ class RelayHealth
 
     /**
      * True when the relay set now takes a phone's token (V23-33, docs/API_ASSIST.md 1.10.5): its last report, under a
-     * minute old (asking it now if needed), lists the `companion` feature and, when it names a contract, names 1.10.5 or
-     * newer (a 1.10.4 relay knows the phone's view yet refuses the phone's audience). Anything else would refuse the
-     * phone's token anyway: the phone hears so from the server instead.
+     * minute old (asking it now if needed), is a passed check that lists the `companion` feature and, when it names a
+     * contract, names 1.10.5 or newer (a 1.10.4 relay knows the phone's view yet refuses the phone's audience). Anything
+     * else would refuse the phone's token, or not answer it: the phone hears so from the server instead.
      */
     public function offersCompanion(): bool
     {
@@ -75,12 +93,15 @@ class RelayHealth
         }
         $report = $this->recent() ?? $this->check();
 
-        return in_array(self::COMPANION_FEATURE, $report['features'], true)
+        return $report['ok'] && in_array(self::COMPANION_FEATURE, $report['features'], true)
             && ($report['contract'] === null || version_compare($report['contract'], self::COMPANION_CONTRACT, '>='));
     }
 
     /**
-     * Asks the relay now and remembers the answer. With no relay set: not ok, nothing asked.
+     * Asks the relay now and remembers the answer. With no relay set: not ok, nothing asked. One request at a time asks
+     * (a lock per relay host): on shared hosting every worker would otherwise ask once the minute runs out. A request
+     * that finds another one asking reads the last report, however old, or with none, answers not ok (so a phone's token
+     * is refused and a start says the relay is unavailable) without asking.
      *
      * @return array{ok: bool, host: string, version: ?string, contract: ?string, features: list<string>, ms: int, error: ?string, at: int}
      */
@@ -90,8 +111,25 @@ class RelayHealth
         if ($host === null) {
             return ['ok' => false, 'host' => '', 'version' => null, 'contract' => null, 'features' => [], 'ms' => 0, 'error' => 'No relay address is set.', 'at' => now()->getTimestamp()];
         }
+        if (! Cache::getStore() instanceof LockProvider) {
+            return $this->record(['host' => $host, ...self::probe($host)]);
+        }
+        $lock = Cache::lock(self::lockKey($host), self::LOCK_SECONDS);
+        if (! $lock->get()) {
+            return self::last($host) ?? ['ok' => false, 'host' => $host, 'version' => null, 'contract' => null, 'features' => [], 'ms' => 0,
+                'error' => 'The relay is being checked.', 'at' => now()->getTimestamp()];
+        }
+        try {
+            return $this->record(['host' => $host, ...self::probe($host)]);
+        } finally {
+            $lock->release();
+        }
+    }
 
-        return $this->record(['host' => $host, ...self::probe($host)]);
+    /** The lock one request holds while it asks [$host] (check()). */
+    public static function lockKey(string $host): string
+    {
+        return 'assist.relay_health.checking.'.sha1($host);
     }
 
     /**

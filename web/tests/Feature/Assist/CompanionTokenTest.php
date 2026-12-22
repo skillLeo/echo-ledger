@@ -12,6 +12,8 @@ use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Http\Client\Factory as HttpFactory;
+use Illuminate\Http\Client\Request as ClientRequest;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -250,6 +252,40 @@ it('reads the contract and features from the relay\'s own health check when the 
     expect(app(RelayHealth::class)->recent())->toMatchArray(['ok' => true, 'contract' => '1.10.5', 'features' => ['companion']]);
 });
 
+it('answers 409 companion_not_offered from a relay whose last health check failed, whatever it said it takes', function () {
+    [$desktop, $phone] = companionWorld($this->api(...));
+
+    app(RelayHealth::class)->record(['ok' => false, 'version' => '1.0.3', 'contract' => '1.10.5', 'features' => ['companion'], 'error' => 'The relay answered HTTP 500.']);
+    $this->api(Fx::token($phone))->postJson('/api/assist/companion')->assertStatus(409)->assertJsonPath('code', 'companion_not_offered');
+    companionRelay();
+    $this->api(Fx::token($phone))->postJson('/api/assist/companion')->assertOk();
+});
+
+it('asks the relay once at a time: while another request checks it, the last report decides, or none refuses', function () {
+    [$desktop, $phone] = companionWorld($this->api(...));
+    $api = $this->api(Fx::token($phone));
+    Http::swap(new HttpFactory);
+    Http::fake(['relay.example.com/healthz' => Http::response(['status' => 'ok', 'version' => '1.0.3', 'contract' => '1.10.5', 'features' => ['companion']])]);
+    $probes = fn (): int => Http::recorded(fn (ClientRequest $request): bool => str_contains($request->url(), '/healthz'))->count();
+    $checking = Cache::lock(RelayHealth::lockKey('relay.example.com'), 10);
+
+    // The last report is two minutes old and another worker is asking the relay now: this one reads that report.
+    $this->travel(2)->minutes();
+    expect($checking->get())->toBeTrue();
+    $api->postJson('/api/assist/companion')->assertOk();
+    expect($probes())->toBe(0);
+    // No report at all: refused, still without asking.
+    cache()->forget('assist.relay_health.'.sha1('relay.example.com'));
+    $api->postJson('/api/assist/companion')->assertStatus(409)->assertJsonPath('code', 'companion_not_offered');
+    expect($probes())->toBe(0);
+
+    // The other worker is done: this one asks, once, and the next reads its fresh report.
+    $checking->release();
+    $api->postJson('/api/assist/companion')->assertOk();
+    $api->postJson('/api/assist/companion')->assertOk();
+    expect($probes())->toBe(1);
+});
+
 it('answers 409 companion_not_offered for a session on HTTP mode, which has no relay to follow', function () {
     app(SettingsRepository::class)->set('assist.connection', AssistTransport::SHARED);
     $desktop = assistPerson();
@@ -258,6 +294,9 @@ it('answers 409 companion_not_offered for a session on HTTP mode, which has no r
     expect(AssistSession::query()->withoutGlobalScopes()->findOrFail($id)->transport)->toBe('http');
     $phone = Fx::device($desktop->user, ['workspace_id' => $desktop->workspace_id]);
 
+    $this->api(Fx::token($phone))->postJson('/api/assist/companion')->assertStatus(409)->assertJsonPath('code', 'companion_not_offered');
+    // No relay set up at all: still the session's mode that answers, not the relay's setup.
+    app(SettingsRepository::class)->set('relay.url', '');
     $this->api(Fx::token($phone))->postJson('/api/assist/companion')->assertStatus(409)->assertJsonPath('code', 'companion_not_offered');
 });
 

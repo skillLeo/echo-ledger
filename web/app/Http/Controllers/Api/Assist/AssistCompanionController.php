@@ -13,6 +13,7 @@ use App\Services\Assist\AssistTransport;
 use App\Services\Assist\RelayHealth;
 use App\Services\Assist\RelayToken;
 use App\Services\InterfaceFlags;
+use Carbon\CarbonInterface;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -47,11 +48,14 @@ final class AssistCompanionController extends Controller
         if ($session === null || ! self::running($session)) {
             throw new ApiError(409, 'session_not_live', 'Your session is not running on your computer yet.');
         }
+        // HTTP mode has no relay to follow, however the relay is set up; and a relay that doesn't say it takes the phone's
+        // token (its own audience) would refuse it: said here, before the phone tries.
+        if ($session->transport !== AssistTransport::TRANSPORT_RELAY) {
+            throw self::notOffered();
+        }
         $this->relay->assertReady();
-        // HTTP mode has no relay to follow; and a relay that doesn't say it knows the phone's view would refuse the
-        // phone's token (its own audience): said here, before the phone tries.
-        if ($session->transport !== AssistTransport::TRANSPORT_RELAY || ! $this->health->offersCompanion()) {
-            throw new ApiError(409, 'companion_not_offered', 'Show on my phone is not available for this session.');
+        if (! $this->health->offersCompanion()) {
+            throw self::notOffered();
         }
 
         return response()->json(['session_id' => $session->id, 'relay' => $this->relay->companion($session)])
@@ -73,13 +77,26 @@ final class AssistCompanionController extends Controller
         return $session;
     }
 
-    /** The person's newest running session in the device's workspace, if any. */
+    /** The person's newest running session in the device's workspace, if any (running(), in the query). */
     private function newestRunning(Device $device): ?AssistSession
     {
+        $session = new AssistSession;
+
         return AssistSession::query()->withoutGlobalScope(WorkspaceScope::class)
             ->where('workspace_id', $device->workspace_id)->where('user_id', $device->user_id)->where('status', 'active')
-            ->orderByDesc('started_at')->orderByDesc('id')->get()
-            ->first(fn (AssistSession $session): bool => self::running($session));
+            ->whereRaw('COALESCE(last_token_at, started_at) >= ?', [$session->fromDateTime(self::cutoff())])
+            ->orderByDesc('started_at')->orderByDesc('id')->first();
+    }
+
+    private static function notOffered(): ApiError
+    {
+        return new ApiError(409, 'companion_not_offered', 'Show on my phone is not available for this session.');
+    }
+
+    /** Before this, a session nobody refreshed a token for is over (`assist.abandoned_after_seconds`). */
+    private static function cutoff(): CarbonInterface
+    {
+        return now()->subSeconds((int) config('assist.abandoned_after_seconds', 1200));
     }
 
     /**
@@ -88,8 +105,6 @@ final class AssistCompanionController extends Controller
      */
     private static function running(AssistSession $session): bool
     {
-        $cutoff = now()->subSeconds((int) config('assist.abandoned_after_seconds', 1200));
-
-        return ! $session->ended() && ($session->last_token_at ?? $session->started_at)->greaterThanOrEqualTo($cutoff);
+        return ! $session->ended() && ($session->last_token_at ?? $session->started_at)->greaterThanOrEqualTo(self::cutoff());
     }
 }
