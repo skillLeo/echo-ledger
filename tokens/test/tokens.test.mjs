@@ -16,8 +16,8 @@ const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m);
 for (const theme of ['light', 'dark']) {
   const r = json(`semantic/${theme}.json`).role;
   const v = (g, k) => hex(r[g][k].$value);
-  test(`${theme}: every text role reaches 4.5:1 on canvas, surface and subtle`, () => {
-    for (const bg of ['canvas', 'surface', 'subtle']) {
+  test(`${theme}: every text role reaches 4.5:1 on canvas, surface, subtle and the side panels`, () => {
+    for (const bg of ['canvas', 'surface', 'subtle', 'panel']) {
       for (const [g, k] of [['text', 'primary'], ['text', 'secondary'], ['accent', 'text'], ['danger', 'default'], ['success', 'default'], ['warning', 'default']]) {
         assert.ok(ratio(v(g, k), v('bg', bg)) >= 4.5, `${g}.${k} on bg.${bg}: ${ratio(v(g, k), v('bg', bg)).toFixed(2)}`);
       }
@@ -57,6 +57,29 @@ for (const theme of ['light', 'dark']) {
     for (const k of ['record', 'warning', 'accent']) assert.ok(ratio(c(k), surface) >= 3, `hud.${k} as a dot or mark`);
     assert.deepEqual(hud, json('semantic/light.json').role.hud, 'the pill looks the same in light and dark');
   });
+  test(`${theme}: speaker names, the phone's Stop and text over the row, nav and accent washes stay readable`, () => {
+    const col = (val) => (val.startsWith('{') ? hex(val) : val);
+    // A colour with alpha over a solid one: blend first, then measure.
+    const over = (top, base) => {
+      if (top.length === 7) return top;
+      const a = parseInt(top.slice(7, 9), 16) / 255;
+      const ch = (i) => Math.round(parseInt(top.slice(i, i + 2), 16) * a + parseInt(base.slice(i, i + 2), 16) * (1 - a)).toString(16).padStart(2, '0');
+      return `#${ch(1)}${ch(3)}${ch(5)}`;
+    };
+    const bgs = ['canvas', 'surface', 'subtle', 'panel'].map((k) => v('bg', k));
+    for (const k of ['me', 'them']) {
+      for (const bg of bgs) assert.ok(ratio(col(r.speaker[k].$value), bg) >= 4.5, `speaker.${k} on ${bg}: ${ratio(col(r.speaker[k].$value), bg).toFixed(2)}`);
+    }
+    assert.ok(ratio(v('danger', 'default'), col(r.record.stop.$value)) >= 4.5, 'danger.default on record.stop');
+    for (const wash of [r.state.hover, r.state.selected, r.accent['tint-selected'], r.accent['tint-playing']]) {
+      for (const bg of bgs) {
+        const under = over(col(wash.$value), bg);
+        for (const [g, k] of [['text', 'primary'], ['text', 'secondary']]) {
+          assert.ok(ratio(v(g, k), under) >= 4.5, `${g}.${k} on ${wash.$value} over ${bg}: ${ratio(v(g, k), under).toFixed(2)}`);
+        }
+      }
+    }
+  });
   test(`${theme}: text on the accent and on the record button reaches 4.5:1`, () => {
     assert.ok(ratio(v('text', 'on-accent'), v('accent', 'default')) >= 4.5);
   });
@@ -87,6 +110,15 @@ for (const theme of ['light', 'dark']) {
     assert.ok(hue < 230 || hue > 300, `accent hue ${hue}`);
   });
 }
+
+test('the four text styles of the premium layouts have their sizes, line heights and weights', () => {
+  const t = json('global/type.json').text;
+  const want = { 'page-title': ['28px', '36px', 600], small: ['13px', '18px', 400], label: ['11px', '14px', 500], transcript: ['15px', '24px', 400] };
+  for (const [name, [size, line, weight]] of Object.entries(want)) {
+    const v = t[name].$value;
+    assert.deepEqual([v.fontSize, v.lineHeight, v.fontWeight, v.fontFamily], [size, line, weight, '{font.family.sans}'], name);
+  }
+});
 
 test('the generated files match the token source (run npm run build in tokens/)', async () => {
   for (const [rel, text] of Object.entries(await render())) {
