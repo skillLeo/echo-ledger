@@ -10,9 +10,9 @@ import { Button } from "../../components";
 import { assist } from "../adapter";
 import {
   CONFIRM_LINE, FEATURE, FLAG, FOLDER_FEATURE, FOLDER_FLAG, NO_ANSWERS, OFF_STATE, ONE_LINE, answersReducer, screenHelp, stamped,
-  type FileHit, type Pickable, type ScreenHelpState,
+  type Again, type FileHit, type Pickable, type ScreenHelpState,
 } from "./screenHelp";
-import type { ScreenHelpPanelProps } from "./ScreenHelpPanel";
+import type { Asked, ScreenHelpPanelProps } from "./ScreenHelpPanel";
 import { introSeen, rememberIntro } from "./ScreenHelpSheet";
 
 export { INTRO_KEY } from "./ScreenHelpSheet";
@@ -29,6 +29,8 @@ export type ScreenHelpWiring = {
   toggle: () => void;
   /** The card closed: this call's answers are forgotten. */
   forget: () => void;
+  /** The card's chips about the latest answer (D3: card v2 has one row), while its look is still held; null otherwise. */
+  chips: { ready: boolean; again: (kind: Again) => void } | null;
 };
 
 export function useScreenHelp(sessionId: string | null, flags: Record<string, boolean | undefined>, ended = false): ScreenHelpWiring {
@@ -91,6 +93,13 @@ export function useScreenHelp(sessionId: string | null, flags: Record<string, bo
     else setSheet(true);
   };
   const searchTimer = useRef<number | undefined>(undefined);
+  // Shared with the panel: a chip pressed on the card is a chip about the last answer, as one pressed in the panel was.
+  const asked = useRef<Asked>(null);
+  const again = (kind: Again) => {
+    if (!latest) return;
+    asked.current = "again";
+    run(() => screenHelp.again(kind, latest.suggestion_id));
+  };
 
   const props: ScreenHelpPanelProps = {
     state: localNotice ? { ...state, notice: localNotice } : state,
@@ -105,6 +114,7 @@ export function useScreenHelp(sessionId: string | null, flags: Record<string, bo
     checks,
     hits,
     confirming,
+    asked,
     actions: {
       onTurnOff: () => run(() => screenHelp.set(false)),
       onSheetDone: (on) => {
@@ -163,6 +173,7 @@ export function useScreenHelp(sessionId: string | null, flags: Record<string, bo
     on: shown && state.on,
     toggle: () => (state.on ? run(() => screenHelp.set(false)) : turnOn()),
     forget: () => dispatch({ type: "forget" }),
+    chips: shown && state.on && latest && (state.asks_again ?? []).includes(latest.suggestion_id) ? { ready: !latest.partial && !state.busy, again } : null,
   };
 }
 

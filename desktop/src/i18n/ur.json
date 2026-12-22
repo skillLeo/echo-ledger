@@ -2638,6 +2638,8 @@
   "Mute 60 s": "60 سیکنڈ خاموش کریں",
   "Assist time left": "اسسٹ کا باقی وقت",
   ":count minute of assist left this month|:count minutes of assist left this month": "اس مہینے اسسٹ کا :count منٹ باقی ہے|اس مہینے اسسٹ کے :count منٹ باقی ہیں",
+  ":count Call Assistant minute left this month|:count Call Assistant minutes left this month": "اس مہینے کال اسسٹنٹ کا :count منٹ باقی ہے|اس مہینے کال اسسٹنٹ کے :count منٹ باقی ہیں",
+  ":count Live Assist minute left this month|:count Live Assist minutes left this month": "اس مہینے لائیو اسسٹ کا :count منٹ باقی ہے|اس مہینے لائیو اسسٹ کے :count منٹ باقی ہیں",
   "Say next": "اگلا کہیں",
   "Writing a suggestion": "تجویز لکھی جا رہی ہے",
   "No reply needed": "جواب کی ضرورت نہیں",

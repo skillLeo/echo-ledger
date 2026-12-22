@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { callsOf, emitEvent, flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
+import { setNewNames } from "../../i18n/names";
 import ur from "../../i18n/ur.json";
 import type { AssistMessage } from "./adapter";
 import AssistApp from "./AssistApp";
@@ -108,23 +109,47 @@ describe("card v2's row and header", () => {
     expect(body.textContent).not.toMatch(/fail/i);
   });
 
-  it("a start the server holds back before any session: Starting…, Stop and Hide; no Help me now or modes yet (CA-A9)", () => {
+  it("a start the server holds back before any session: Starting… and one way out, Stop; no Help me now or modes yet (CA-A9)", () => {
     const a = { ...actions(), onStopStart: vi.fn() };
     const view = render(<AssistCardV2 state={play([{ type: "stream_starting" }])} hint="natural" muted={false} actions={a} names />);
     const shown = screen.getByTestId("assist-card");
     expect(within(shown).getByText("Starting…").closest("[role=status]")).not.toBeNull();
-    expect(within(shown).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Stop Call Assistant", "Hide the card"]);
+    // One close control: Stop ends the start; no × beside it.
+    expect(within(shown).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Stop Call Assistant"]);
     expect(shown.querySelector(".el-assist__chips")).toBeNull();
     expect(shown.textContent).not.toMatch(/fail|didn't start|Help me now/i);
-    // Stop ends the start; × only hides the card.
     fireEvent.click(within(shown).getByRole("button", { name: "Stop Call Assistant" }));
     expect(a.onStopStart).toHaveBeenCalledOnce();
     expect(a.onHide).not.toHaveBeenCalled();
-    fireEvent.click(within(shown).getByRole("button", { name: "Hide the card" }));
-    expect(a.onHide).toHaveBeenCalledOnce();
     // Without ca_names, the menus' old word.
     view.rerender(<AssistCardV2 state={play([{ type: "stream_starting" }])} hint="natural" muted={false} actions={a} />);
     expect(within(screen.getByTestId("assist-card")).getByRole("button", { name: "Stop Live Assist" })).toBeInTheDocument();
+    // A window that can't stop a start still has ×.
+    view.rerender(<AssistCardV2 state={play([{ type: "stream_starting" }])} hint="natural" muted={false} actions={actions()} names />);
+    expect(within(screen.getByTestId("assist-card")).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Hide the card"]);
+  });
+
+  it("before a session × sits in the first row when the bar has nothing else to say: no empty band above a banner", () => {
+    const a = actions();
+    const active = play([
+      { type: "session_active", session_id: "as-0", practice: true, text: "A practice is already running for you on this computer.", action: "End it and start this one" },
+    ]);
+    const view = render(<AssistCardV2 state={{ ...active, pendingStart: { prepId: null, clientRef: null } }} hint="natural" muted={false} actions={a} names />);
+    const shown = screen.getByTestId("assist-card");
+    expect(shown.querySelector(".el-assist__bar")).toBeNull();
+    const banner = within(shown).getByRole("alert");
+    expect(within(banner).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["End it and start this one", "Keep running", "Hide the card"]);
+    fireEvent.click(within(banner).getByRole("button", { name: "Hide the card" }));
+    expect(a.onHide).toHaveBeenCalledOnce();
+    // An offer with the privacy badge keeps its bar: × stays there.
+    view.rerender(<AssistCardV2 state={play([{ type: "offer", prep_id: "p1", title: "Mehran Foods call", client_ref: "rec-1" } as AssistMessage])} hint="natural" muted={false} actions={a} badge={<span>badge</span>} offerBadge names />);
+    const offer = screen.getByTestId("assist-card");
+    expect(within(offer.querySelector<HTMLElement>(".el-assist__bar")!).getByRole("button", { name: "Hide the card" })).toBeInTheDocument();
+    // Without it, × is at the end of the offer's question.
+    view.rerender(<AssistCardV2 state={play([{ type: "offer", prep_id: "p1", title: "Mehran Foods call", client_ref: "rec-1" } as AssistMessage])} hint="natural" muted={false} actions={a} names />);
+    const plain = screen.getByTestId("assist-card");
+    expect(plain.querySelector(".el-assist__bar")).toBeNull();
+    expect(within(plain.querySelector<HTMLElement>(".el-assist__lead")!).getByRole("button", { name: "Hide the card" })).toBeInTheDocument();
   });
 
   it("Tab goes from the header to the answer, then the chips and Help me now", () => {
@@ -151,6 +176,23 @@ describe("card v2's answer", () => {
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
     expect(css).toMatch(/\.el-assist__key \{ background: color-mix\(in srgb, var\(--el-role-accent-default\) 22%, var\(--el-role-bg-overlay\)\); color: inherit;/);
     expect(css, "never cut with an ellipsis").toMatch(/\.el-assist--v2 \.el-assist__question \{ margin: 0; white-space: normal; overflow: visible; \}/);
+  });
+
+  it("as tall as what it shows (no empty band under a short answer); ⋯ placed in the window and its own hit region; Urdu chips on their caption line; Earlier answers with the chevron; Report at caption weight", () => {
+    card({ ...play(SESSION), suggestions: [...play(SESSION).suggestions, { id: "s0", turnId: "t0", kind: "answer", replaces: null, draft: false, speculative: false, text: "Earlier.", status: "done" }] });
+    const shown = screen.getByTestId("assist-card");
+    expect(shown).toHaveClass("el-assist--fit");
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
+    expect(css).toContain(".el-assist:not(.el-assist--offer, .el-assist--minimised, .el-assist--fit) { block-size: 100%; }");
+    expect(css).toMatch(/\.el-assist__menu--v2 \{\n  position: fixed;/);
+    expect(css).toContain(".el-assist__chips:lang(ur) > .el-button { min-block-size: calc(var(--el-text-urdu-caption-line) + var(--el-space-8)); padding-block: 0; line-height: var(--el-text-urdu-caption-line); }");
+    expect(css).toContain(".el-feedback--compact .el-feedback__report-word { font-weight: var(--el-text-caption-weight); }");
+    openMenu();
+    expect(screen.getByRole("menu")).toHaveAttribute("data-hit");
+    const earlier = screen.getByRole("button", { name: /Earlier answers/ });
+    expect(earlier.textContent).not.toMatch(/[▾▸◂]/);
+    expect(earlier.querySelector(".el-icon--directional svg")).not.toBeNull();
+    expect(within(shown).getByRole("button", { name: "Report this answer" })).toHaveClass("el-feedback__report-word");
   });
 
   it("keyParts and plainAnswer: marks tinted while they stream in, and Copy answer has none", () => {
@@ -193,7 +235,8 @@ describe("card v2's ⋯", () => {
     const a = actions();
     card(play(SESSION), a);
     openMenu();
-    expect(items()).toEqual(["New answer", "Style ›", "Explain the question in ›", "Copy answer", "Show transcript", "Mute for 60 s", "Copy recording notice", "Reset position"]);
+    // The recording notice has one name everywhere: "Say this at the start" (the prep page's).
+    expect(items()).toEqual(["New answer", "Style ›", "Explain the question in ›", "Copy answer", "Show transcript", "Mute 60 s", "Copy “Say this at the start”", "Reset position"]);
     expect(screen.getByTestId("assist-model")).toHaveTextContent("Model: Light");
     expect(screen.getByTestId("assist-model").closest("button"), "information only").toBeNull();
     fireEvent.click(screen.getByRole("menuitem", { name: "New answer" }));
@@ -202,11 +245,27 @@ describe("card v2's ⋯", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Copy answer" }));
     expect(a.onCopy).toHaveBeenCalledWith(ANSWER.replace(/[⟦⟧]/g, ""));
     openMenu();
-    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Mute for 60 s" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Mute 60 s" }));
     expect(a.onMute).toHaveBeenCalled();
     openMenu();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Copy recording notice" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy “Say this at the start”" }));
     expect(a.onCopyConsent).toHaveBeenCalled();
+  });
+
+  it("says the minutes left by the assistant's name: 240 Call Assistant minutes left this month", () => {
+    const left = { ...play(SESSION), budget: { left: 240 * 60, total: 300 * 60 } };
+    setNewNames(true);
+    try {
+      render(<AssistCardV2 state={left} hint="natural" muted={false} actions={actions()} names />);
+      openMenu();
+      expect(screen.getByRole("menu")).toHaveTextContent("240 Call Assistant minutes left this month");
+    } finally {
+      setNewNames(false);
+    }
+    cleanup();
+    render(<AssistCardV2 state={{ ...left, budget: { left: 60, total: 300 * 60 } }} hint="natural" muted={false} actions={actions()} />);
+    openMenu();
+    expect(screen.getByRole("menu")).toHaveTextContent("1 Live Assist minute left this month");
   });
 
   it("Style: Natural ✓, Key words only, Professional (the full answer); Explain the question in Urdu, Roman Urdu or Arabic", () => {

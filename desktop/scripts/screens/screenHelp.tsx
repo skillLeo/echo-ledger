@@ -133,11 +133,16 @@ function props(): ScreenHelpPanelProps {
   }
 }
 
+// Card v2 has one chip row (D3): while screen help's answer is the latest, the card's chips ask about it.
+const shown = props();
+const latest = shown.answers.list[shown.answers.list.length - 1];
+const screenChips = !shown.ended && latest && (shown.state.asks_again ?? []).includes(latest.suggestion_id) ? { ready: true, again: noop } : null;
+
 void (urdu ? setLanguage("ur") : Promise.resolve()).then(() => {
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
       <div className="el-root el-embedded el-assist-root" data-ready="true">
-        <AssistCardV2 state={card} hint="natural" muted={false} name={NAME} names={names} screenHelp={<ScreenHelpPanel {...props()} />}
+        <AssistCardV2 state={card} hint="natural" muted={false} name={NAME} names={names} screenHelp={<ScreenHelpPanel {...shown} chipsOnCard />} screenChips={screenChips}
           screenHelpMenu={{ on: scene !== "sheet" && scene !== "upgrade" && scene !== "after", onToggle: noop }} actions={new Proxy({}, { get: () => noop }) as never} />
       </div>
     </React.StrictMode>,

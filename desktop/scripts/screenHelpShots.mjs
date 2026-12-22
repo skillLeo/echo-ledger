@@ -27,7 +27,7 @@ const SCENES = [
   ["explain", null, "Look closer"],
   ["code", CODE, "Check before you run it."],
   ["kept", null, "Kept in screen moments"],
-  ["small", null, "Look at screen", 440],
+  ["small", null, "Look at screen", 400],
   ["looking", null, "Let me take a quick look at this."],
   ["change", CODE, "Steps (for you, not to read out)"],
   ["sql", CODE, "This changes data. Check it before you run it."],
@@ -50,14 +50,11 @@ try {
         await page.evaluate(() => document.fonts.ready);
         if (press) await page.getByRole(press[0], { name: lang === "ur" ? press[2] : press[1], exact: true }).click();
         await page.waitForTimeout(300);
-        // The window as tall as the card needs (the part that takes the room left: the panel, or else the answer), never
-        // a blank band.
+        // The window as tall as the card (card v2 is as tall as what it shows), never a blank band under it.
         const slack = height ? 0 : await page.evaluate(() => {
-          const room = document.querySelector(".el-assist > .el-sh") ?? document.querySelector(".el-assist__body");
-          if (!room || room.children.length === 0) return 0;
-          const box = room.getBoundingClientRect();
-          const bottom = Math.max(...[...room.children].map((el) => el.getBoundingClientRect().bottom));
-          return Math.max(0, Math.floor(box.bottom - bottom - 24));
+          const card = document.querySelector("[data-testid=assist-card]");
+          if (!card) return 0;
+          return Math.max(0, Math.floor(window.innerHeight - card.getBoundingClientRect().bottom - 8));
         });
         // The small card: its own answer whole above the panel, which scrolls.
         if (height) {

@@ -6,7 +6,7 @@
 // ask again about the same picture. The first time it is turned on, the sheet's three lines; after the call, the list
 // of this call's answers with Copy all. Errors read from hintCodes.ts. Off, nothing of it is on the card. Drawn from
 // props only (useScreenHelp feeds it), so the screenshots and the tests draw it as the card does.
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent, type MutableRefObject } from "react";
 import { lineDir, t, tc } from "../../../i18n";
 import { formatTime } from "../../../lib/format";
 import { LucideFolderInputIcon } from "../../../components/Icons";
@@ -73,8 +73,15 @@ export type ScreenHelpPanelProps = {
   hits: FileHit[] | null;
   /** The answer whose Apply waits for its second click (a file other tools can run). */
   confirming?: string | null;
+  /** Card v2: its one chip row asks about the latest answer (D3), so the panel has none. */
+  chipsOnCard?: boolean;
+  /** What the running request is, when the card asks too (its chips): a look or a chip about the last answer. */
+  asked?: MutableRefObject<Asked>;
   actions: ScreenHelpActions;
 };
+
+/** What a running request asked: a new look, or a chip about the last answer. */
+export type Asked = "look" | "again" | null;
 
 function Say({ text, small = false }: { text: string; small?: boolean }) {
   return (
@@ -188,7 +195,7 @@ const CHIPS: readonly { kind: Again; words: () => string }[] = [
   { kind: "deeper", words: () => t("Go deeper") },
 ];
 
-function AnswerView({ answer, state, checks, confirming, actions, onAgain, working }: { answer: ScreenAnswer; state: ScreenHelpState; checks: Record<string, string | null>; confirming: string | null; actions: ScreenHelpActions; onAgain: (kind: Again) => void; working: boolean }) {
+function AnswerView({ answer, state, checks, confirming, actions, onAgain, working, chipsOnCard }: { answer: ScreenAnswer; state: ScreenHelpState; checks: Record<string, string | null>; confirming: string | null; actions: ScreenHelpActions; onAgain: (kind: Again) => void; working: boolean; chipsOnCard: boolean }) {
   const hasCode = answer.code.length > 0 || answer.plan.length > 0;
   const [view, setView] = useState<"say" | "code">("say");
   const stepsId = useId();
@@ -242,8 +249,9 @@ function AnswerView({ answer, state, checks, confirming, actions, onAgain, worki
           {cut}
         </>
       )}
-      {/* Only while the look it answered is still held (five minutes): the chips ask about exactly that one. */}
-      {(state.asks_again ?? []).includes(answer.suggestion_id) && (
+      {/* Only while the look it answered is still held (five minutes): the chips ask about exactly that one. On card v2
+          the card's own row does (D3). */}
+      {!chipsOnCard && (state.asks_again ?? []).includes(answer.suggestion_id) && (
         <div className="el-sh__chips" role="group" aria-label={t("Change this answer")}>
           {CHIPS.map((chip) => (
             <Button key={chip.kind} size="sm" disabled={!!answer.partial || state.busy} onClick={() => onAgain(chip.kind)}>{chip.words()}</Button>
@@ -373,15 +381,16 @@ function Folder({ state, locked, hits, actions }: { state: ScreenHelpState; lock
   );
 }
 
-export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLocked, sheet, ended = false, name, windows, checks, hits, confirming = null, actions }: ScreenHelpPanelProps) {
+export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLocked, sheet, ended = false, name, windows, checks, hits, confirming = null, chipsOnCard = false, asked: askedBy, actions }: ScreenHelpPanelProps) {
   const [menu, setMenu] = useState(false);
   const [question, setQuestion] = useState("");
   const questionId = useId();
   const latest = answers.list[answers.list.length - 1] ?? null;
+  const ownAsked = useRef<Asked>(null);
   // What the running request is: a new look (the line to say shows at once, in the last answer's place) or a chip asked
   // about the last one (that answer stays, a better one is coming). A look started by its keys is a look too.
   // Read as it is drawn, so the line to say is there in the same frame as the press.
-  const asked = useRef<"look" | "again" | null>(null);
+  const asked = askedBy ?? ownAsked;
   const runningRef = useRef<{ kind: "look" | "again"; before: string | null } | null>(null);
   if (state.busy && !runningRef.current) runningRef.current = { kind: asked.current ?? "look", before: latest?.suggestion_id ?? null };
   if (!state.busy && runningRef.current) {
@@ -506,7 +515,7 @@ export function ScreenHelpPanel({ state, answers, locked, folderShown, folderLoc
         <div aria-live="polite"><Say text={QUICK_LOOK} /></div>
       ) : (
         <>
-          {latest && <AnswerView key={latest.suggestion_id} answer={latest} state={state} checks={checks} confirming={confirming} actions={actions} onAgain={again} working={running?.kind === "again"} />}
+          {latest && <AnswerView key={latest.suggestion_id} answer={latest} state={state} checks={checks} confirming={confirming} actions={actions} onAgain={again} working={running?.kind === "again"} chipsOnCard={chipsOnCard} />}
         </>
       )}
       {folderShown && <Folder state={state} locked={folderLocked} hits={hits} actions={actions} />}

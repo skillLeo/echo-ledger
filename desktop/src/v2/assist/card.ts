@@ -79,6 +79,8 @@ export type CardState = {
   /** The card can offer a waiting answer with Show (card v2, `ca_card_v2`): the old card shows a new question's answer as
    * it starts. */
   offersShow: boolean;
+  /** Screen help's answer came after the card's last suggestion started: the card's chips ask about it (D3). */
+  screenLast: boolean;
   /** The other side's turns by id, for the question line. */
   turns: Record<string, string>;
   /** The captions strip: the last two lines. */
@@ -149,7 +151,7 @@ export type CardState = {
 };
 
 export const EMPTY_CARD: CardState = {
-  sessionId: null, rewrites: null, title: null, sourceApp: null, startedAt: null, model: null, connected: false, practice: false, meetingType: null, mode: "balanced", requestedMode: null, allowedModes: [], suggestions: [], shownId: null, waitingId: null, waitingTurn: null, offersShow: false, turns: {},
+  sessionId: null, rewrites: null, title: null, sourceApp: null, startedAt: null, model: null, connected: false, practice: false, meetingType: null, mode: "balanced", requestedMode: null, allowedModes: [], suggestions: [], shownId: null, waitingId: null, waitingTurn: null, offersShow: false, screenLast: false, turns: {},
   captions: [], modeChange: null, error: null, skipped: false, budget: { left: null, total: null }, ended: false, starting: false,
   offer: null, sessionActive: null, pendingStart: null, thinking: { level: "less", waits: null }, practiceQuestion: null, practiceDone: null,
   practiceAsking: false, practiceStuck: false, practiceSpoke: false, practiceEarlier: [], prepId: null,
@@ -329,7 +331,7 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       const waitingId = held && reading ? m.suggestion_id : held || m.replaces === null ? null : state.waitingId;
       return {
         ...state, suggestions: [...state.suggestions.slice(-19), s], shownId: waits || (held && reading) ? state.shownId : m.suggestion_id,
-        waitingId, waitingTurn: waitingId ? state.waitingTurn : null, skipped: false, error: null, model: m.model || state.model,
+        waitingId, waitingTurn: waitingId ? state.waitingTurn : null, skipped: false, error: null, model: m.model || state.model, screenLast: false,
       };
     }
     // A new question while I speak (1.10.0): its answer waits off the card where Show can bring it (card v2); the old
@@ -442,9 +444,10 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       return { ...state, practiceEnglish: m.text, practiceEnglishAttempt: state.practiceAttempt, practiceWaiting: null };
     case "practice_done":
       return { ...state, practiceQuestion: null, practiceDone: { asked: m.asked }, practiceAsking: false, practiceStuck: false, practiceWaiting: null };
-    // Screen help's (screenHelp/): its own panel reads them.
+    // Screen help's (screenHelp/): its own panel reads them; the card only knows its answer is the latest.
     case "screen_answer":
     case "say_delta":
+      return state.screenLast ? state : { ...state, screenLast: true };
     case "screen_error":
       return state;
     // Anything else changes nothing: a newer core's message, or `better_ready` (1.10.0: a better answer offered for the

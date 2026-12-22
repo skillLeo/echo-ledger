@@ -110,11 +110,16 @@ describe("what the card keeps of screen help", () => {
     expect(failed.list).toEqual([]);
   });
 
-  it("the card's own reducer leaves screen help's messages to its panel", () => {
+  it("the card's own reducer leaves screen help's messages to its panel: it only knows its answer came last (D3)", () => {
     const before = { ...EMPTY_CARD, sessionId: "as-1" };
-    expect(cardReducer(before, { type: "screen_answer", ...EXPLAIN } as AssistMessage)).toBe(before);
+    expect(cardReducer(before, { type: "screen_answer", ...EXPLAIN } as AssistMessage)).toEqual({ ...before, screenLast: true });
     expect(cardReducer(before, { type: "screen_error", code: "x", message: "y", retry: false, suggestion_id: null } as AssistMessage)).toBe(before);
-    expect(cardReducer(before, { type: "say_delta", suggestion_id: "s", text: "x" } as AssistMessage)).toBe(before);
+    expect(cardReducer(before, { type: "say_delta", suggestion_id: "s", text: "x" } as AssistMessage)).toEqual({ ...before, screenLast: true });
+    const last = { ...before, screenLast: true };
+    expect(cardReducer(last, { type: "say_delta", suggestion_id: "s", text: "x" } as AssistMessage)).toBe(last);
+    // A suggestion that starts after it is the latest again.
+    const started = cardReducer(last, { type: "suggestion_start", suggestion_id: "s1", turn_id: "t1", kind: "answer", replaces: null, draft: false, speculative: false, model: "" } as AssistMessage);
+    expect(started.screenLast).toBe(false);
   });
 
   it("tints the ⟦key words⟧ and Copy strips their marks", () => {

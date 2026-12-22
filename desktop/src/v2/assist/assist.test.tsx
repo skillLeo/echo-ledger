@@ -947,7 +947,7 @@ describe("screen help on the card's window (V23-18)", () => {
     await open(true);
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     expect(screen.getByRole("menuitemcheckbox", { name: "Screen help: On for this call" })).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(screen.getByRole("menuitem", { name: "Copy recording notice" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy “Say this at the start”" }));
     await act(flushAsync);
     expect(writeText).toHaveBeenLastCalledWith(consentLine(CONSENT_LINE, true));
     expect(writeText.mock.lastCall![0]).toContain("and can read what's shared on screen when I ask");
@@ -958,7 +958,7 @@ describe("screen help on the card's window (V23-18)", () => {
     expect(screen.queryByRole("button", { name: "Look at screen" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     expect(screen.getByRole("menuitemcheckbox", { name: "Screen help: Off" })).toHaveAttribute("aria-checked", "false");
-    fireEvent.click(screen.getByRole("menuitem", { name: "Copy recording notice" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy “Say this at the start”" }));
     await act(flushAsync);
     expect(writeText).toHaveBeenLastCalledWith(CONSENT_LINE);
   });
@@ -983,6 +983,46 @@ describe("screen help on the card's window (V23-18)", () => {
     await act(flushAsync);
     expect(screen.queryByRole("region", { name: /Screen help answers/ })).toBeNull();
     expect(screen.queryByTestId("assist-card")).toBeNull();
+  });
+
+  it("one chip row on the card (D3): it asks about screen help's answer while that came last, Explain in Urdu in ⋯", async () => {
+    await open(true);
+    respond("screen_help_state", { ...OFF_STATE, session_id: "as-1", on: true, supported: true, asks_again: ["sh-1"] });
+    respond("screen_help_again", { ...OFF_STATE, session_id: "as-1", on: true, supported: true, busy: true, asks_again: ["sh-1"] });
+    respond("assist_send", null);
+    await act(() => emitEvent("screen_help:state", { ...OFF_STATE, session_id: "as-1", on: true, supported: true, asks_again: ["sh-1"] }));
+    await act(() => emitEvent("assist:message", ANSWER));
+    await act(flushAsync);
+    const card = screen.getByTestId("assist-card");
+    // One row: no second one in screen help's panel, and Shorter once.
+    expect(card.querySelectorAll(".el-sh__chips")).toHaveLength(0);
+    expect(within(card).getAllByRole("button", { name: "Shorter" })).toHaveLength(1);
+    expect(within(card).queryByRole("button", { name: "Explain in Urdu" })).toBeNull();
+    expect([...within(screen.getByTestId("assist-chips")).getAllByRole("button")].map((b) => b.textContent)).toEqual(["Shorter", "More detail", "Go deeper", "Help me now"]);
+    fireEvent.click(within(screen.getByTestId("assist-chips")).getByRole("button", { name: "Shorter" }));
+    await act(flushAsync);
+    expect(callsOf("screen_help_again").at(-1)).toEqual({ kind: "shorter", of: "sh-1" });
+    // The answer it asks about stays while the better one comes.
+    expect(screen.getByText("Working on a better answer…")).toBeInTheDocument();
+    expect(screen.getByTestId("assist-card")).toHaveTextContent("This is the order page.");
+    await act(() => emitEvent("screen_help:state", { ...OFF_STATE, session_id: "as-1", on: true, supported: true, asks_again: ["sh-1"] }));
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Explain in Urdu" }));
+    await act(flushAsync);
+    expect(callsOf("screen_help_again").at(-1)).toEqual({ kind: "urdu", of: "sh-1" });
+    // A suggestion that starts after it: the row is the call's answer's again, and ⋯ has no Explain in Urdu.
+    await act(() => emitEvent("screen_help:state", { ...OFF_STATE, session_id: "as-1", on: true, supported: true, asks_again: ["sh-1"] }));
+    await act(() => emitEvent("assist:message", { type: "suggestion_start", suggestion_id: "s1", turn_id: "t1", kind: "answer", replaces: null, draft: false, speculative: false, model: "" } as AssistMessage));
+    await act(() => emitEvent("assist:message", { type: "token", suggestion_id: "s1", text: "Thursday works." } as AssistMessage));
+    await act(() => emitEvent("assist:message", { type: "suggestion_end", suggestion_id: "s1", status: "done" } as AssistMessage));
+    await act(flushAsync);
+    const again = callsOf("screen_help_again").length;
+    fireEvent.click(within(screen.getByTestId("assist-chips")).getByRole("button", { name: "Shorter" }));
+    await act(flushAsync);
+    expect(callsOf("screen_help_again")).toHaveLength(again);
+    expect(callsOf("assist_send").at(-1)).toMatchObject({ kind: "shorter" });
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.queryByRole("menuitem", { name: "Explain in Urdu" })).toBeNull();
   });
 
   it("a call with no screen help answers ends as before: the card goes", async () => {

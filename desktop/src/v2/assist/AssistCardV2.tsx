@@ -5,14 +5,14 @@
 // Everything else is in ⋯, which the keyboard reaches and Esc closes before the card.
 // Nothing is cut with "…": the card grows to its window, then scrolls. Older answers fold under "Earlier answers (n)";
 // the transcript is hidden until ⋯ › Show transcript. Tab order: header → answer → chips → Help me now.
-import { ONE_LINE } from "./screenHelp/screenHelp";
+import { ONE_LINE, type Again } from "./screenHelp/screenHelp";
 import { menuWords } from "./screenHelp/useScreenHelp";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { ResizeHandles } from "../../components/ResizeHandles";
 import { dragsFromHeader } from "../../lib/floatingDrag";
 import { formatTimer, sourceLabel } from "../../lib/controls";
 import { isRtl, lineDir, t, tc, useLanguage } from "../../i18n";
-import { Button, Icons } from "../components";
+import { Button, Icon, Icons } from "../components";
 import { AnswerFeedback } from "../ask/AnswerFeedback";
 import type { HintLevel, SendKind } from "./adapter";
 import type { AssistCardActions } from "./AssistCard";
@@ -174,7 +174,7 @@ export type AssistCardV2Actions = AssistCardActions & {
   registerEscape?: (first: (() => boolean) | null) => void;
 };
 
-export function AssistCardV2({ state, hint, muted, paused = false, badge, offerBadge = false, shareLine, shareNote, frame = null, screenHelp, screenHelpMenu = null, actions, reveal = 0, helpWaiting = false, name, names = false }: {
+export function AssistCardV2({ state, hint, muted, paused = false, badge, offerBadge = false, shareLine, shareNote, frame = null, screenHelp, screenHelpMenu = null, screenChips = null, actions, reveal = 0, helpWaiting = false, name, names = false }: {
   state: CardState;
   hint: HintLevel;
   muted: boolean;
@@ -201,6 +201,9 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
   screenHelp?: ReactNode;
   /** Screen help on or off for this call, in the menu (shown while screen help may be used). */
   screenHelpMenu?: { on: boolean; onToggle: () => void } | null;
+  /** Screen help's answer is the latest (and its look still held): the chips ask about it, and ⋯ has Explain in Urdu
+   * (D3: one chip row on the card). */
+  screenChips?: { ready: boolean; again: (kind: Again) => void } | null;
 }) {
   const framed = frame ? ` el-share-frame el-share-frame--${frame}` : "";
   const lang = useLanguage();
@@ -288,42 +291,57 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
   const errorLine = state.error ? errorText(state.error, undefined, state.practice) : "";
   const error = state.error && <p className="el-field__error" role="alert" dir={lineDir(errorLine)}>{errorLine}</p>;
   const activeWords = state.sessionActive ? sessionActiveWords(state.sessionActive) : null;
-  const sessionActive = state.sessionActive && state.pendingStart && (
-    <div className="el-assist__note" role="alert">
+  // "Another session is running": its words and buttons in one banner, and × at its end when nothing is above it.
+  const activeBanner = (close?: ReactNode) => state.sessionActive && state.pendingStart && (
+    <div className="el-assist__note" role="alert" onPointerDown={close ? (e) => dragStart(e, actions) : undefined}>
       <span dir={lineDir(activeWords?.text ?? "")}>{activeWords?.text}</span>
       <Button size="sm" variant="primary" onClick={actions.onEndAndStart}>{activeWords?.action}</Button>
       <Button size="sm" variant="quiet" onClick={actions.onKeepRunning}>{t("Keep running")}</Button>
+      {close}
     </div>
   );
+  const sessionActive = activeBanner();
 
   // Before a session: the core's offer for a prepared meeting's call, as on the card before; or, while the server holds
-  // a start back (CA-A9), that it is starting. Nothing to help with or to change yet: no Help me now, no modes; Stop
-  // ends the start (the menus' word for it), × only hides the card.
+  // a start back (CA-A9), that it is starting. Nothing to help with or to change yet: no Help me now, no modes. One way
+  // out each: while it starts, Stop (it ends the start, the menus' word for it); else × only hides the card, in the bar
+  // when the bar says something (the offer's privacy badge), else at the end of the first row: no empty band above it.
   if (!state.sessionId) {
     const offer = state.offer ? offerQuestion(state.offer) : null;
     const startingOnly = state.starting && !offer && !sessionActive;
     if (!offer && !sessionActive && !state.error && !startingOnly) return null;
+    const stop = startingOnly && actions.onStopStart
+      ? <Button size="sm" variant="quiet" onClick={actions.onStopStart}>{names ? t("Stop Call Assistant") : t("Stop Live Assist")}</Button>
+      : null;
+    const hide = stop ? null : <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Hide the card")} onClick={actions.onHide} />;
+    const withBar = startingOnly || (offerBadge && !!badge);
+    const inRow = withBar ? null : hide;
+    const lead = (content: ReactNode, close: ReactNode) => (
+      <div className="el-assist__lead" onPointerDown={(e) => dragStart(e, actions)}>{content}{close}</div>
+    );
     return (
       <section className={`el-assist el-assist--offer el-assist--v2${framed}`} data-hit aria-label={featureName} data-testid="assist-card">
-        <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
-          <span className="el-assist__session">
-            {startingOnly && <span className="el-assist__listening" role="status"><span className="el-assist__listening-dot" aria-hidden="true" />{t("Starting…")}</span>}
-          </span>
-          {offerBadge && badge}
-          {startingOnly && actions.onStopStart && <Button size="sm" variant="quiet" onClick={actions.onStopStart}>{names ? t("Stop Call Assistant") : t("Stop Live Assist")}</Button>}
-          <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Hide the card")} onClick={actions.onHide} />
-        </div>
+        {withBar && (
+          <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
+            <span className="el-assist__session">
+              {startingOnly && <span className="el-assist__listening" role="status"><span className="el-assist__listening-dot" aria-hidden="true" />{t("Starting…")}</span>}
+            </span>
+            {offerBadge && badge}
+            {stop}
+            {hide}
+          </div>
+        )}
         {offer && (
           <div className="el-assist__offer">
-            <p className="el-assist__answer" dir={lineDir(offer)}>{offer}</p>
+            {lead(<p className="el-assist__answer" dir={lineDir(offer)}>{offer}</p>, inRow)}
             <div className="el-assist__actions">
               <Button size="sm" variant="primary" onClick={actions.onStartOffer}>{t("Start")}</Button>
               <Button size="sm" variant="quiet" onClick={actions.onDismissOffer}>{t("Not now")}</Button>
             </div>
           </div>
         )}
-        {sessionActive}
-        {error}
+        {offer ? sessionActive : activeBanner(inRow ?? undefined)}
+        {!offer && !sessionActive && inRow ? lead(error, inRow) : error}
         {shareLine}
       </section>
     );
@@ -343,7 +361,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
   const send = (kind: SendKind) => actions.onSend(kind);
 
   return (
-    <section className={`el-assist el-assist--v2${minimised ? " el-assist--minimised" : ""}${framed}`} data-hit aria-label={featureName} data-testid="assist-card">
+    <section className={`el-assist el-assist--v2 el-assist--fit${minimised ? " el-assist--minimised" : ""}${framed}`} data-hit aria-label={featureName} data-testid="assist-card">
       <div className="el-assist__bar" onPointerDown={(e) => dragStart(e, actions)}>
         {/* ● 5:55 · the session's name: what this card is about, never a button. */}
         <span className="el-assist__session" data-testid="assist-session">
@@ -362,7 +380,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
           title={state.practice ? t("End practice") : undefined} onClick={actions.onHide} />
       </div>
       {menu && (
-        <div ref={menuEl} className="el-assist__menu el-assist__menu--v2" role="menu" aria-label={t("More")} onKeyDown={arrows}>
+        <div ref={menuEl} className="el-assist__menu el-assist__menu--v2" role="menu" aria-label={t("More")} onKeyDown={arrows} data-hit>
           {menu === "main" ? (
             <>
               <button type="button" role="menuitem" className="el-assist__item" disabled={!hasAnswer || captionsOnly} onClick={pick(() => send("regenerate"))}>{t("New answer")}</button>
@@ -372,14 +390,18 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
               <button type="button" role="menuitem" className="el-assist__item" aria-haspopup="menu" disabled={!asked || captionsOnly || held} onClick={() => setMenu("explain")}>
                 {t("Explain the question in")}<span className="el-assist__more" aria-hidden="true"> ›</span>
               </button>
+              {/* Screen help's answer in Urdu: in ⋯, never a fourth chip (D3). */}
+              {screenChips && (
+                <button type="button" role="menuitem" className="el-assist__item" disabled={!screenChips.ready} onClick={pick(() => screenChips.again("urdu"))}>{t("Explain in Urdu")}</button>
+              )}
               <button type="button" role="menuitem" className="el-assist__item" disabled={!hasAnswer} onClick={pick(() => s && actions.onCopy(plainAnswer(s.text)))}>{t("Copy answer")}</button>
               <button type="button" role="menuitemcheckbox" aria-checked={transcript} className="el-assist__item" onClick={pick(() => setTranscript((on) => !on))}>
                 {transcript ? t("Hide transcript") : t("Show transcript")}
               </button>
               <button type="button" role="menuitemcheckbox" aria-checked={muted} className="el-assist__item" disabled={captionsOnly} onClick={pick(actions.onMute)}>
-                {muted ? t("Muted for 60 s") : t("Mute for 60 s")}
+                {muted ? t("Muted for 60 s") : t("Mute 60 s")}
               </button>
-              <button type="button" role="menuitem" className="el-assist__item" onClick={pick(actions.onCopyConsent)}>{t("Copy recording notice")}</button>
+              <button type="button" role="menuitem" className="el-assist__item" onClick={pick(actions.onCopyConsent)}>{t("Copy “:text”", { text: t("Say this at the start") })}</button>
               {screenHelpMenu && (
                 <button type="button" role="menuitemcheckbox" aria-checked={screenHelpMenu.on} className="el-assist__item" title={t(ONE_LINE, { name: featureName })} onClick={pick(screenHelpMenu.onToggle)}>
                   {menuWords(screenHelpMenu.on)}
@@ -389,7 +411,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
               {/* Information only: never a button. */}
               {(model || minutesLeft != null) && <span className="el-assist__sep" role="separator" />}
               {model && <span className="el-assist__info" role="none" data-testid="assist-model">{model}</span>}
-              {minutesLeft != null && <span className="el-assist__info" role="none">{tc(":count minute of assist left this month|:count minutes of assist left this month", minutesLeft)}</span>}
+              {minutesLeft != null && <span className="el-assist__info" role="none">{tc(":count Live Assist minute left this month|:count Live Assist minutes left this month", minutesLeft)}</span>}
             </>
           ) : menu === "style" ? (
             <>
@@ -453,7 +475,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
             {older.length > 0 && (
               <div className="el-assist__earlier">
                 <button type="button" className="el-assist__disclosure" aria-expanded={earlier} onClick={() => setEarlier((open) => !open)}>
-                  <span aria-hidden="true">{earlier ? "▾ " : rtlWindow ? "◂ " : "▸ "}</span>{t("Earlier answers (:count)", { count: older.length })}
+                  <Icon icon={earlier ? Icons.ChevronDownIcon : Icons.ChevronEndIcon} directional />{t("Earlier answers (:count)", { count: older.length })}
                 </button>
                 {earlier && (
                   <ol className="el-assist__older">
@@ -481,13 +503,24 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
           </div>}
         </div>
         {/* After the call nothing here asks the relay: only what stays (screen help's list) is under the answer. */}
-        {!captionsOnly && !state.ended && !done && (
-          <div className="el-assist__actions el-assist__chips">
-            {/* Only the rewrites this relay takes (its ready.rewrites); each waits for an answer. */}
-            {chips.shorter && <Button size="sm" disabled={!hasAnswer} onClick={() => send("shorter")}>{t("Shorter")}</Button>}
-            {chips.detailed && <Button size="sm" disabled={!hasAnswer} onClick={() => send("detailed")}>{t("More detail")}</Button>}
-            {chips.deeper && <Button size="sm" disabled={!hasAnswer} onClick={() => send("deeper")}>{t("Go deeper")}</Button>}
-            <Button size="sm" variant="primary" className="el-assist__help" disabled={helpWaiting || held} onClick={() => send("help_now")}>{t("Help me now")}</Button>
+        {(!captionsOnly || screenChips) && !state.ended && !done && (
+          <div className="el-assist__actions el-assist__chips" data-testid="assist-chips">
+            {screenChips ? (
+              <>
+                {/* Screen help's answer is the latest: the same three chips ask about it (D3: one row on the card). */}
+                <Button size="sm" disabled={!screenChips.ready} onClick={() => screenChips.again("shorter")}>{t("Shorter")}</Button>
+                <Button size="sm" disabled={!screenChips.ready} onClick={() => screenChips.again("detailed")}>{t("More detail")}</Button>
+                <Button size="sm" disabled={!screenChips.ready} onClick={() => screenChips.again("deeper")}>{t("Go deeper")}</Button>
+              </>
+            ) : (
+              <>
+                {/* Only the rewrites this relay takes (its ready.rewrites); each waits for an answer. */}
+                {chips.shorter && <Button size="sm" disabled={!hasAnswer} onClick={() => send("shorter")}>{t("Shorter")}</Button>}
+                {chips.detailed && <Button size="sm" disabled={!hasAnswer} onClick={() => send("detailed")}>{t("More detail")}</Button>}
+                {chips.deeper && <Button size="sm" disabled={!hasAnswer} onClick={() => send("deeper")}>{t("Go deeper")}</Button>}
+              </>
+            )}
+            {!captionsOnly && <Button size="sm" variant="primary" className="el-assist__help" disabled={helpWaiting || held} onClick={() => send("help_now")}>{t("Help me now")}</Button>}
           </div>
         )}
         {screenHelp}
