@@ -9,7 +9,9 @@
         default => null,
     };
     $type = fn (\App\Models\ClientFile $f): string => $f->path === null ? __('Instructions') : strtoupper(\App\Services\ClientAi\ClientWorkspace::FILE_TYPES[$f->mime] ?? (str_starts_with($f->mime, 'image/') ? 'image' : 'file'));
-    $size = fn (int $bytes): string => \App\Support\Formats::size($bytes);
+    // A document's size is one isolate in Urdu, so the right-to-left line reads "1.2 MB" as written, never "MB 1.2".
+    $size = fn (int $bytes): string => \App\Support\Translation\IsolatingTranslator::isRtl(app()->getLocale())
+        ? \App\Support\Translation\IsolatingTranslator::isolate(\App\Support\Formats::size($bytes)) : \App\Support\Formats::size($bytes);
 @endphp
 <div style="display: flex; flex-direction: column; gap: var(--space-5); max-width: 880px">
     <div class="el-uploader" x-data="{ dragging: false }">
