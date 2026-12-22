@@ -871,14 +871,14 @@ impl Helper {
         }
     }
 
-    /// Asks again about the last look ([`Again`]) as a new request (one at a time, as [`Self::begin`]): the message to
-    /// send, or why none goes. `of`: the answer a chip rewrites, which must be about the last look (never another
-    /// look's question with this one's picture).
     /// Go deeper on a plan without it: nothing is asked (the panel says the plan's line at once).
     pub fn deeper_refused(&self, again: Again) -> bool {
         again == Again::Deeper && self.no_deeper
     }
 
+    /// Asks again about the last look ([`Again`]) as a new request (one at a time, as [`Self::begin`]): the message to
+    /// send, or why none goes. `of`: the answer a chip rewrites, which must be about the last look (never another
+    /// look's question with this one's picture).
     pub fn begin_again(&mut self, again: Again, of: &str, now: Instant) -> Result<ScreenHelp, &'static str> {
         let message = self.last(now).filter(|l| l.answers.iter().any(|a| a == of)).map(|l| again_message(&l.message, again)).ok_or(LOOK_FIRST)?;
         self.begin(now)?;
