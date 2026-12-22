@@ -53,7 +53,7 @@
                         </div>
                     @endforeach
                     @if ($card['description'] !== null)
-                        <p class="pr-desc">{{ $card['description'] }}</p>
+                        <p class="pr-desc" dir="auto">{{ $card['description'] }}</p>
                     @endif
                     {{-- Each currency's action: a paid plan in US dollars goes to Contact until card payments exist. --}}
                     @foreach (['pkr', 'usd'] as $c)

@@ -296,9 +296,14 @@ reports.
   | Pro | Rs 2,999 / US$ 12 a month; Rs 29,990 / US$ 108 a year | 600 | 1 | 5 hours, $3 | $1 |
   | Business | Rs 12,499 a month per team ("Contact us" outside Pakistan) | 3,000, shared by the team | up to 5 | 3 hours per person, $3 | $1 |
 
-  Live Assist's minutes stop at whichever runs out first, the time or the AI budget; captions keep working. If the
-  costs need to go back, the earlier values were: Free 0 minutes (own Groq key or on the computer) and no live minutes;
-  Pro 300 minutes, $15 live and $5 Practice; Business 10 people, 900 minutes, 600 live minutes and $60, $10 Practice.
+  A new server starts with these values (Free's 120 minutes are made on the server's Groq engine, with **Transcription
+  on EchoLedger** on), and Free's description says so: "Record, organise, search and share. Transcription on
+  EchoLedger: 120 minutes a month." A plan you set by hand keeps its values when the server is updated. Live Assist's
+  minutes stop at whichever runs out first, the time or the AI budget; captions keep working. If the costs need to go
+  back, the earlier values were: Free 0 minutes (own Groq key or on the computer, engines own Groq key and on the
+  computer, Transcription on EchoLedger off, description "Record, organise, search and share. Transcripts with your
+  own free Groq key, or on your computer.") and no live minutes; Pro 300 minutes, $15 live and $5 Practice; Business 10
+  people, 900 minutes, 600 live minutes and $60, $10 Practice.
 - **Payment instructions** (since v1.6): the text people read after **Request upgrade** (bank or JazzCash details and
   what to write as the reference), followed by "We'll activate it once confirmed".
 
