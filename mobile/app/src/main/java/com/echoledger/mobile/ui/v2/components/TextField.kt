@@ -53,18 +53,21 @@ fun EchoTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     /** A secret (a key, a password): shown as dots, with the password keyboard. */
-    secret: Boolean = false
+    secret: Boolean = false,
+    /** Drawn as refused (the danger border) while the caller draws its line, e.g. under a row with a button beside it. */
+    invalid: Boolean = false
 ) {
     val c = EchoV2.colors
     val type = EchoV2.type
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val refused = error != null || invalid
     val borderColor = when {
-        error != null -> c.danger
+        refused -> c.danger
         focused -> c.accentFocus
         else -> c.borderStrong
     }
-    val borderWidth = if (focused || error != null) EchoTokens.Focus.width else EchoTokens.Border.hairline
+    val borderWidth = if (focused || refused) EchoTokens.Focus.width else EchoTokens.Border.hairline
     BasicTextField(
         value = value,
         onValueChange = onValueChange,

@@ -347,6 +347,10 @@
     <string name="ca_session_deleted">Session deleted</string>
     <!-- A quick question answered by speaking: its words only, nothing kept. -->
     <string name="ca_quick_reading">Reading your answer…</string>
-    <string name="ca_quick_nothing_heard">Nothing was heard</string>
+    <!-- Each quick question's own line under its field, the desktop's words. -->
+    <string name="ca_quick_unheard">I couldn\'t hear your answer. Try again.</string>
+    <string name="ca_quick_too_long">Answers can be up to %1$s.</string>
+    <string name="ca_quick_too_long_plain">This answer is too long.</string>
+    <string name="ca_quick_speaking_off">Speaking isn\'t available right now. Type your answer.</string>
     <string name="ca_quick_no_mic">Allow the microphone to answer by speaking.</string>
 </resources>
