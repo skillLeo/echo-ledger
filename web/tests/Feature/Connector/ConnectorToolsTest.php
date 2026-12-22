@@ -359,7 +359,7 @@ describe('list_recent', function () {
         $token = connectorConnect($this, $world['person'])['access'];
 
         $text = connectorTool($this, $token, 'list_recent')['text'];
-        $lines = explode("\n", $text);
+        $lines = array_values(preg_grep('/^- /', explode("\n", $text)));
 
         expect($lines)->toHaveCount(2)
             ->and($lines[0])->toContain("Voice note (id {$world['inbox']->id})")->toContain('1:05')->toContain('in no project')->toContain('WhatsApp')
@@ -370,7 +370,7 @@ describe('list_recent', function () {
         $world = connectorWorld();
         $token = connectorConnect($this, $world['person'])['access'];
 
-        expect(explode("\n", connectorTool($this, $token, 'list_recent', ['n' => 1])['text']))->toHaveCount(1);
+        expect(preg_grep('/^- /', explode("\n", connectorTool($this, $token, 'list_recent', ['n' => 1])['text'])))->toHaveCount(1);
         expect(connectorTool($this, $token, 'list_recent', ['project_id' => $world['acme']->id])['text'])->toContain($world['call']->id)->not->toContain($world['inbox']->id);
         foreach ([['n' => 0], ['n' => 51]] as $arguments) {
             expect(connectorTool($this, $token, 'list_recent', $arguments)['error'])->toBeTrue();

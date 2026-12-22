@@ -93,15 +93,22 @@ it('alerts staff who see usage at 80% and 100% of the monthly budget, once each,
     expect(app(CostAlerts::class)->budget())->toBe(10.0);
     auth()->logout();
 
+    // Since launch the check runs hourly (usage:spend-alerts); its daily alerts (a customer's unusual day, the
+    // server's day past its share of the budget) are kept quiet here.
+    config(['usage_alerts.min_usd' => 1000, 'usage_alerts.daily_usd' => 1000]);
     costRow($customer, 10, 5.0);
+    $this->artisan('usage:spend-alerts')->assertSuccessful();
     Mail::assertNothingQueued();
     costRow($customer, 10, 3.5);
+    $this->artisan('usage:spend-alerts')->assertSuccessful();
     Mail::assertQueued(CostAlertMail::class, 2);
     Mail::assertQueued(CostAlertMail::class, fn (CostAlertMail $m): bool => $m->hasTo('boss@example.test') && $m->level === 80);
     Mail::assertQueued(CostAlertMail::class, fn (CostAlertMail $m): bool => $m->hasTo('billing@example.test'));
     costRow($customer, 1, 0.5);
+    $this->artisan('usage:spend-alerts')->assertSuccessful();
     Mail::assertQueued(CostAlertMail::class, 2);
     costRow($customer, 5, 2.0);
+    $this->artisan('usage:spend-alerts')->assertSuccessful();
     Mail::assertQueued(CostAlertMail::class, fn (CostAlertMail $m): bool => $m->level === 100);
     Mail::assertQueued(CostAlertMail::class, 4);
     Mail::assertNotQueued(CostAlertMail::class, fn (CostAlertMail $m): bool => $m->hasTo('blind@example.test') || $m->hasTo('customer@example.test'));

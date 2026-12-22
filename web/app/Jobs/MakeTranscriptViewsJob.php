@@ -7,6 +7,7 @@ namespace App\Jobs;
 use App\Enums\TranscriptKind;
 use App\Models\CaptureSession;
 use App\Models\Transcript;
+use App\Services\Usage\PaidCall;
 use App\Services\Views\TranscriptViews;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -39,7 +40,8 @@ final class MakeTranscriptViewsJob implements ShouldQueue
         if ($transcript === null) {
             return;
         }
-        $views->make($transcript);
+        // A try that may have cost without an answer is billed to the recording's owner (PaidCall).
+        PaidCall::forSession(CaptureSession::withTrashed()->withoutGlobalScopes()->find($transcript->capture_session_id), fn () => $views->make($transcript));
         // Accuracy Lab (since v1.5): a comparison run's Roman Urdu view is scored against the Roman Urdu reference.
         if ($transcript->kind === TranscriptKind::Trial
             && CaptureSession::query()->withoutGlobalScopes()->whereKey($transcript->capture_session_id)->whereNotNull('reference_roman')->exists()) {

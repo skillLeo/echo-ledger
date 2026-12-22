@@ -159,6 +159,18 @@ final class UpgradeRequests
             }
         }
         $promoCode = filled($promoCode) ? (string) $promoCode : null;
+        if ($promoCode !== null) {
+            // A code sent with a request is a try like Apply's (PromoCodes::countTry()), and a wrong one is in the audit log.
+            $codes = app(PromoCodes::class);
+            $codes->countTry($user, request()->ip());
+            try {
+                $codes->usable($user, $promoCode);
+            } catch (ApiError $e) {
+                $this->audit->record('promo_code_refused', $user->id, null, 'A plan request came with a promo code that is not valid: '.mb_substr(PromoCode::normalize($promoCode), 0, 40));
+
+                throw $e;
+            }
+        }
 
         $request = DB::transaction(function () use ($user, $workspaceId, $plan, $message, $promoCode, $lower, $current): UpgradeRequest {
             // The workspace first, then the person: two admins asking at once take turns (one change waits at a time).

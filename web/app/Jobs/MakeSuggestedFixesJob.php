@@ -8,6 +8,7 @@ use App\Enums\TranscriptStatus;
 use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Services\ClientAi\ClientWorkspace;
+use App\Services\Usage\PaidCall;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
@@ -31,7 +32,7 @@ final class MakeSuggestedFixesJob implements ShouldQueue
         $client = $session !== null ? $workspace->projectOf($session) : null;
         $transcript = $session?->finalTranscript()->first();
         if ($client !== null && $transcript instanceof Transcript && $transcript->status === TranscriptStatus::Completed) {
-            $workspace->suggestFixes($transcript, $client);
+            PaidCall::forProject($client, $session->id, fn () => $workspace->suggestFixes($transcript, $client));
         }
     }
 }

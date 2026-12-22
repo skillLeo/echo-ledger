@@ -1,0 +1,16 @@
+# Every action the workflows run is pinned to a full commit, its version in a comment beside it: Dependabot moves the
+# pins, once a week, in one grouped pull request against v1.1, where the work is merged. Its commits are its own, so
+# they are never merged as they are: the move is made again in a commit of the project's identity
+# (tools/repo-policy.test.mjs) and the pull request is closed. dtolnay/rust-toolchain has no versions, only its
+# stable branch, so its pin is moved by hand.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: v1.1
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns:
+          - '*'

@@ -6,6 +6,7 @@ namespace App\Jobs;
 
 use App\Models\CaptureSession;
 use App\Services\Titles\AutoTitles;
+use App\Services\Usage\PaidCall;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
@@ -24,7 +25,7 @@ final class MakeAutoTitleJob implements ShouldQueue
     {
         $session = CaptureSession::withTrashed()->withoutGlobalScopes()->find($this->sessionId);
         if ($session !== null) {
-            $titles->make($session);
+            PaidCall::forSession($session, fn () => $titles->make($session));
         }
     }
 }

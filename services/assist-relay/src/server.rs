@@ -47,6 +47,8 @@ pub struct AppState {
     pub telemetry: Arc<dyn TelemetrySink>,
     /// Open WebSockets, for `limits.max_connections`.
     pub connections: Arc<AtomicUsize>,
+    /// Open WebSockets still waiting for their `auth` message, for `limits.max_awaiting_auth`.
+    pub awaiting_auth: Arc<AtomicUsize>,
 }
 
 /// One open WebSocket, counted until it is dropped.
@@ -150,15 +152,31 @@ async fn connect(
     let limits = state.config.get().limits.clone();
     let Some(slot) = Slot::take(&state.connections, limits.max_connections) else {
         state.telemetry.event(&SessionEvent::Refused { reason: "relay_busy" });
-        return http_error(StatusCode::SERVICE_UNAVAILABLE, "relay_busy", "The relay is full. Try again in a moment.");
+        return busy();
+    };
+    // Without the header the socket waits up to AUTH_WAIT for its `auth` message. Those sockets have their own, smaller
+    // cap as well, so sockets that never sign in can't take the places signed-in apps need.
+    let awaiting = match claims {
+        Some(_) => None,
+        None => match Slot::take(&state.awaiting_auth, limits.max_awaiting_auth) {
+            Some(awaiting) => Some(awaiting),
+            None => {
+                state.telemetry.event(&SessionEvent::Refused { reason: "awaiting_auth_full" });
+                return busy();
+            }
+        },
     };
     upgrade
         .max_message_size(limits.max_message_bytes)
         .max_frame_size(limits.max_message_bytes)
         .on_upgrade(move |socket| async move {
-            run_socket(socket, state, claims).await;
+            run_socket(socket, state, claims, awaiting).await;
             drop(slot);
         })
+}
+
+fn busy() -> Response {
+    http_error(StatusCode::SERVICE_UNAVAILABLE, "relay_busy", "The relay is full. Try again in a moment.")
 }
 
 fn reject(state: &AppState, error: AuthError) -> Response {
@@ -201,27 +219,31 @@ async fn first_message_auth(stream: &mut SplitStream<WebSocket>, state: &AppStat
     }
 }
 
-async fn run_socket(socket: WebSocket, state: AppState, claims: Option<Claims>) {
+/// `awaiting` is the socket's place among those waiting for `auth` (none with the header): given back once it has
+/// signed in or been refused.
+async fn run_socket(socket: WebSocket, state: AppState, claims: Option<Claims>, awaiting: Option<Slot>) {
     let (mut sink, mut stream) = socket.split();
-    let claims = match claims {
-        Some(claims) => claims,
-        None => match first_message_auth(&mut stream, &state).await {
-            Ok(claims) => claims,
-            Err(error) => {
-                state.telemetry.event(&SessionEvent::AuthRejected { reason: error.reason() });
-                for outbound in refusal(error) {
-                    let frame = match outbound {
-                        Outbound::Message(refused) => match serde_json::to_string(&ServerEnvelope { seq: 1, message: &refused }) {
-                            Ok(text) => Message::Text(text.into()),
-                            Err(_) => continue,
-                        },
-                        Outbound::Close { code, reason } => Message::Close(Some(CloseFrame { code, reason: reason.into() })),
-                    };
-                    let _ = sink.send(frame).await;
-                }
-                return;
+    let signed_in = match claims {
+        Some(claims) => Ok(claims),
+        None => first_message_auth(&mut stream, &state).await,
+    };
+    drop(awaiting);
+    let claims = match signed_in {
+        Ok(claims) => claims,
+        Err(error) => {
+            state.telemetry.event(&SessionEvent::AuthRejected { reason: error.reason() });
+            for outbound in refusal(error) {
+                let frame = match outbound {
+                    Outbound::Message(refused) => match serde_json::to_string(&ServerEnvelope { seq: 1, message: &refused }) {
+                        Ok(text) => Message::Text(text.into()),
+                        Err(_) => continue,
+                    },
+                    Outbound::Close { code, reason } => Message::Close(Some(CloseFrame { code, reason: reason.into() })),
+                };
+                let _ = sink.send(frame).await;
             }
-        },
+            return;
+        }
     };
     let (out_tx, out_rx) = mpsc::channel::<Outbound>(OUT_CAPACITY);
     let (in_tx, in_rx) = mpsc::channel::<Inbound>(IN_CAPACITY);
@@ -338,22 +360,26 @@ async fn read_loop(
             Ok(Some(Ok(frame))) => frame,
         };
         let received_at = Instant::now();
+        // Every data frame counts against the rate limit, binary ones too (they are never used, but a client could
+        // send them to be answered without limit); control frames don't.
         let text = match frame {
-            Message::Text(text) => text,
-            Message::Binary(_) => {
-                reply(ErrorMessage::new("bad_message", "Send JSON text frames; binary frames are not used."));
-                continue;
-            }
+            Message::Text(text) => Some(text),
+            Message::Binary(_) => None,
             Message::Ping(_) | Message::Pong(_) => continue,
             Message::Close(_) => break,
         };
         if !bucket.take(received_at) {
             if last_limit_notice.is_none_or(|at| received_at.saturating_duration_since(at) >= Duration::from_secs(1)) {
                 last_limit_notice = Some(received_at);
-                reply(ErrorMessage::new("rate_limited", "Too many messages; some were dropped.").retry().in_reply_to(seq_of(text.as_str())));
+                let seq = text.as_ref().and_then(|text| seq_of(text.as_str()));
+                reply(ErrorMessage::new("rate_limited", "Too many messages; some were dropped.").retry().in_reply_to(seq));
             }
             continue;
         }
+        let Some(text) = text else {
+            reply(ErrorMessage::new("bad_message", "Send JSON text frames; binary frames are not used."));
+            continue;
+        };
         // Parse errors are answered with a fixed sentence: the parser's own message can quote the text.
         let Ok(ClientEnvelope { seq, message }) = serde_json::from_str::<ClientEnvelope>(text.as_str()) else {
             reply(ErrorMessage::new("bad_message", "The message is not JSON of a known type.").in_reply_to(seq_of(text.as_str())));

@@ -96,7 +96,8 @@ pub enum SessionEvent {
     ModeChanged { session: String, from: EffectiveMode, to: EffectiveMode, reason: &'static str },
     TokenRefreshed { session: String },
     AuthRejected { reason: &'static str },
-    /// A connection turned away before the upgrade (`relay_busy`).
+    /// A connection turned away before the upgrade (`relay_busy`): the relay is full, or (`awaiting_auth_full`) too many
+    /// sockets without the header are still waiting to sign in.
     Refused { reason: &'static str },
     Warmed { session: String, model: String, cost_micros: u64, error: Option<&'static str> },
     /// A shown answer's language line in the wrong letters (`line`: `urdu_not_in_urdu_script`, …). A metric: no words.

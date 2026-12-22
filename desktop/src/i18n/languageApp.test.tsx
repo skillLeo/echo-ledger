@@ -43,10 +43,13 @@ async function app(flags: Record<string, boolean>, account: object | null | "loa
   else respond("account_get", account);
   respond("projects_list", { data: [] });
   respond("ui_flags", { ui_flags: { "ui_v2.shell": shell, "ui_v2.library": true, ...flags }, ui_classic: classic });
+  const told = callsOf("core_words_set").length;
   render(<MainApp />);
   await settle();
   // The app's navigation, by its attribute: its name is in the window's language ("Main", مرکزی).
   await waitFor(() => expect(document.querySelector('nav[data-nav="main"]')).not.toBeNull(), { timeout: 15_000 });
+  // The window's language decided (Urdu's catalogue loaded first): only then does it tell the core its words (D-252).
+  await waitFor(() => expect(callsOf("core_words_set").length).toBeGreaterThan(told), { timeout: 15_000 });
   await settle();
 }
 
