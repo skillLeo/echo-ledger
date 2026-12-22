@@ -417,6 +417,20 @@ describe("a new question while I speak (1.10.0 new_question)", () => {
     expect(play(ASKED, play([STARTED, READY], V2)).shownId).toBe("s2");
   });
 
+  it("a later session in the same window still waits: a new start after an ended one keeps Show", () => {
+    const ended = play([{ type: "ended", reason: "closed", message: null }], asked);
+    for (const [name, start] of [
+      ["its busy start first", [{ type: "stream_starting" }, { ...STARTED, session_id: "as-2" }]],
+      ["started at once", [{ ...STARTED, session_id: "as-2" }]],
+    ] as [string, AssistMessage[]][]) {
+      const next = play([...start, { ...READY, session_id: "as-2" }, QUESTION, ...answered("s1", ANSWER)], ended);
+      expect(next.offersShow, name).toBe(true);
+      const waits = play(ASKED, next);
+      expect([waits.shownId, waits.waitingId], name).toEqual(["s1", "s2"]);
+    }
+    expect(play([{ type: "stream_starting" }], ended).offersShow).toBe(true);
+  });
+
   it("the bar says the question once, Show brings the answer, and it is no earlier answer", () => {
     const a = { ...actions(), onShowWaiting: vi.fn() };
     // An earlier answer (s0), the one I'm reading (s1), and the new question's (s2), finished, waiting beside.
@@ -431,8 +445,21 @@ describe("a new question while I speak (1.10.0 new_question)", () => {
     expect(within(screen.getByTestId("assist-new-question")).getByRole("status")).toHaveTextContent(/^New question: And the price for the second phase\?$/);
     fireEvent.click(within(bar).getByRole("button", { name: "Show" }));
     expect(a.onShowWaiting).toHaveBeenCalledTimes(1);
+    expect(document.activeElement, "the focus goes to the answer, not lost with the bar").toBe(screen.getByTestId("assist-answer"));
     expect(screen.getByRole("button", { name: /Earlier answers \(1\)/ }), "the waiting answer is not counted").toBeInTheDocument();
     expect(play([{ type: "show_waiting" }], waiting).shownId).toBe("s2");
+  });
+
+  it("the bar comes under the answer and its feedback row, in the scroll area: nothing being read moves for it", () => {
+    const before = play([STARTED, READY, ...answered("s0", "An older answer.", "t0"), QUESTION, ...answered("s1", ANSWER)], V2);
+    card(play([...ASKED, { type: "suggestion_end", suggestion_id: "s2", status: "done" }], before));
+    const bar = screen.getByTestId("assist-new-question");
+    const answer = screen.getByTestId("assist-answer");
+    const feedback = within(answer).getByRole("group", { name: "How was this answer?" });
+    for (const above of [answer, feedback]) expect(above.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING, "after the answer").toBeTruthy();
+    expect(answer.contains(bar), "never inside the answer's own scroll, where a long answer hides it").toBe(false);
+    expect(bar.parentElement).toHaveClass("el-assist__scroll");
+    expect(bar.parentElement?.lastElementChild).toBe(bar);
   });
 
   it("the bar in Urdu", async () => {
@@ -460,6 +487,7 @@ describe("a new question while I speak (1.10.0 new_question)", () => {
     fireEvent.click(within(screen.getByTestId("assist-new-question")).getByRole("button", { name: "Show" }));
     expect(screen.getByTestId("assist-answer")).toHaveTextContent("The second phase is 40,000 rupees.");
     expect(screen.queryByTestId("assist-new-question")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByTestId("assist-answer"));
     view.unmount();
     const again = render(<AssistApp />);
     await act(flushAsync);

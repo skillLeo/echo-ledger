@@ -248,6 +248,16 @@ impl Card {
         Some(message)
     }
 
+    /// A `new_question` the card was just sent: when the core hears the person quiet (`speaking` false: their
+    /// `me_speaking` off may have gone before the relay asked), its answer need not wait, so the card's `me_stopped`
+    /// follows it at once; None while they speak.
+    pub fn after_new_question(&mut self, speaking: bool) -> Option<Value> {
+        if speaking {
+            return None;
+        }
+        self.me_stopped()
+    }
+
     /// The kind of suggestion `id` as its `suggestion_start` said (`answer`, `help_now`, `shorter`…); none for one the
     /// card never had (a screen look's) or no longer keeps.
     pub fn kind_of(&self, id: &str) -> Option<String> {
@@ -561,6 +571,23 @@ mod tests {
         let tick = &registry[registry.find("pub fn tick_speech(").unwrap()..];
         let tick = &tick[..tick.find("\n    }\n").unwrap()];
         assert!(tick.contains("protocol::ClientMessage::MeSpeaking { on: false }") && tick.contains("running.card.me_stopped()"), "{tick}");
+    }
+
+    #[test]
+    fn a_new_question_while_the_person_is_quiet_is_followed_by_their_stop_at_once() {
+        let mut card = Card::new(None, None);
+        card.record(&json!({"type": "suggestion_start", "suggestion_id": "s1"}));
+        card.record(&json!({"type": "new_question", "suggestion_id": "s2", "turn_id": "t2"}));
+        assert_eq!(card.after_new_question(true), None, "while they speak the answer waits");
+        assert_eq!(card.after_new_question(false), Some(json!({"type": "me_stopped"})), "quiet: it need not wait");
+        assert_eq!(card.me_stopped(), None, "said once: the next pause is nothing to the card");
+        card.record(&json!({"type": "new_question", "suggestion_id": "s3", "turn_id": "t3"}));
+        assert_eq!(card.after_new_question(false), Some(json!({"type": "me_stopped"})), "each new question");
+        // The core sends it straight after the relay's `new_question`, with its speech state.
+        let live = include_str!("live.rs");
+        let emitted = &live[live.find("let Some(mut value) = card::relay_message(&message, meeting_type) else { return };").unwrap()..];
+        let emitted = &emitted[..emitted.find("\n        }\n").unwrap()];
+        assert!(emitted.contains("ServerMessage::NewQuestion(_)") && emitted.contains("r.card.after_new_question(r.turns.speech.me_on())"), "{emitted}");
     }
 
     #[test]

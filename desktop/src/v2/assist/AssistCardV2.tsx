@@ -103,7 +103,8 @@ export function scriptLang(text: string): "en" | undefined {
 /**
  * "New question: …" with Show (1.10.0 `new_question`): the answer being read stays until I stop speaking or press Show.
  * Its words are said once (role="status", kept as they were when it came, so a question still being captioned doesn't
- * say it again); the answer itself is read by the answer's own live region when it takes the card.
+ * say it again); the answer itself is read by the answer's own live region when it takes the card. It comes under the
+ * answer, so nothing being read moves when it comes or goes (as on the phone).
  */
 function WaitingBar({ state, onShow }: { state: CardState; onShow?: () => void }) {
   const lang = useLanguage();
@@ -270,6 +271,12 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
     const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
     resized?.observe(el);
     return () => resized?.disconnect();
+  });
+
+  // Show on "New question": the answer takes the card, and the focus goes to it (the bar and its button go).
+  const showWaiting = actions.onShowWaiting && (() => {
+    actions.onShowWaiting?.();
+    body.current?.focus();
   });
 
   // A practice's answer to its question waits until the person has said theirs (V23-08): nothing of it shows before.
@@ -443,7 +450,6 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
           {note && <p className="el-assist__mode el-caption" role="status">{note}</p>}
           {sessionActive}
           <PracticeArea state={state} actions={{ onNext: () => actions.onPracticeNext?.(), onAgain: () => actions.onPracticeAgain?.(), onClose: actions.onHide }} />
-          <WaitingBar state={state} onShow={actions.onShowWaiting} />
           {!done && <div className="el-assist__body" ref={body} data-below={below || undefined} tabIndex={0} aria-label={t("Answer")} data-testid="assist-answer">
             <div className="el-assist__said" aria-live="polite" aria-busy={writing}>
               {question && <p className="el-assist__question el-caption" dir="auto" lang={scriptLang(question)}>{question}</p>}
@@ -501,6 +507,7 @@ export function AssistCardV2({ state, hint, muted, paused = false, badge, offerB
               </ol>
             )}
           </div>}
+          <WaitingBar state={state} onShow={showWaiting} />
         </div>
         {/* After the call nothing here asks the relay: only what stays (screen help's list) is under the answer. */}
         {(!captionsOnly || screenChips) && !state.ended && !done && (
