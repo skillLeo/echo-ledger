@@ -880,7 +880,7 @@ if (params.get("assistant") === "1") {
   const iso = (ms: number) => new Date(now + ms).toISOString();
   const base = {
     title: "", counterpart: "", company: "", project_id: null, goals: "", done: "", not_done: "", to_discuss: "", instructions: "", hint_level: "natural",
-    mode: "balanced", language_help: "off", scheduled_at: null, status: "scheduled", documents: [], my_name: "Sara", use_project: true, keep: null,
+    mode: "balanced", language_help: "off", scheduled_at: null, status: "scheduled", documents: [], my_name: "Ayesha", use_project: true, keep: null,
     // As the server sends a prep that hasn't been through Get ready.
     prep: { status: "none", tier: null, model: null, built_at: null, error: null, notice: null, corrections_used: 0, corrections_left: 3 },
     limits: null, created_at: iso(-5 * 86_400_000), updated_at: iso(-5 * 86_400_000),
@@ -896,7 +896,7 @@ if (params.get("assistant") === "1") {
       ...base, id: "p-int", meeting_type: "interview", title: "Frontend developer", company: "Systems Ltd", scheduled_at: iso(26 * 3600_000), status: "armed",
       items: [
         item({ id: "a1", section: "job", text: "Frontend developer (React). 2+ years. Lahore, on site. Testing with Jest. Good English." }),
-        item({ id: "a2", section: "cv", kind: "file", name: "Sara Khan CV.pdf", mime: "application/pdf", pages: 2, library_file_id: "cv1" }),
+        item({ id: "a2", section: "cv", kind: "file", name: "Ayesha Khan CV.pdf", mime: "application/pdf", pages: 2, library_file_id: "cv1" }),
         item({ id: "a3", section: "cv", kind: "voice", duration_ms: 42_000, position: 1, text: "Main ne do online shops banayi hain, ek Next.js mein. Payments JazzCash se." }),
       ],
     },
@@ -931,7 +931,7 @@ if (params.get("assistant") === "1") {
     // Untitled, with only a file in it: its row is named by its kind and the file.
     "p-cv": {
       ...base, id: "p-cv", meeting_type: "interview", status: "draft", updated_at: iso(-86_400_000),
-      items: [item({ id: "c1", section: "cv", kind: "file", name: "Sara Khan CV.pdf", mime: "application/pdf", pages: 2, library_file_id: "cv1" })],
+      items: [item({ id: "c1", section: "cv", kind: "file", name: "Ayesha Khan CV.pdf", mime: "application/pdf", pages: 2, library_file_id: "cv1" })],
     },
     "p-new": { ...base, id: "p-new", meeting_type: "interview", status: "draft", items: [] },
   };
@@ -950,7 +950,7 @@ if (params.get("assistant") === "1") {
     return null;
   };
   commands.assist_answer_language = () => null;
-  commands.assist_library_list = () => [{ id: "cv1", kind: "cv", name: "Sara Khan CV.pdf", mime: "application/pdf", size_bytes: 182_000, pages: 2, language: "en", status: "ready", error: null, created_at: iso(-30 * 86_400_000) }];
+  commands.assist_library_list = () => [{ id: "cv1", kind: "cv", name: "Ayesha Khan CV.pdf", mime: "application/pdf", size_bytes: 182_000, pages: 2, language: "en", status: "ready", error: null, created_at: iso(-30 * 86_400_000) }];
   let ticking: number | null = null;
   commands.voice_note_start = () => {
     let seconds = 0;
