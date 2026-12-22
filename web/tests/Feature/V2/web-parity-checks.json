@@ -926,7 +926,7 @@
   "page": "settings-security",
   "scope": "main",
   "keys": [
-   "button|password",
+   "button|password change",
    "button|two-step sign-in off",
    "a|sign-in activity",
    "button|sign out everywhere"
