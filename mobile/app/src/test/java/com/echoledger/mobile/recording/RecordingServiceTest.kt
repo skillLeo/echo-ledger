@@ -212,6 +212,46 @@ class RecordingServiceTest : AppTest() {
         )
     }
 
+    /**
+     * The call still records after the session Help on every call started ended: its captions stopped, but the
+     * recording's server session stays (the hub's On a call card, Start on a prep for this call), and a start turns
+     * the captions on again first, for that session alone.
+     */
+    @Test
+    @org.robolectric.annotation.Config(sdk = [34])
+    fun `a start on the call turns its stopped captions on again, and they stop with it while the call's session stays`() {
+        com.echoledger.mobile.assist.AssistHub.reset()
+        app.graph.helper.attach(OneTrackHelper(seconds = 60), source = "adb")
+        app.getSystemService(android.media.AudioManager::class.java).mode = android.media.AudioManager.MODE_IN_COMMUNICATION
+        val controller = buildService(
+            RecordingService::class.java,
+            Intent(app, RecordingService::class.java).setAction(RecordingService.ACTION_TOGGLE)
+        ).create()
+        val captions = com.echoledger.mobile.assist.AssistHub.captions
+        assertNotNull("the service keeps the call's captions for a start", captions)
+        assertNull("nothing records: nothing to turn on", runBlocking { captions!!.forStart() })
+        controller.startCommand(0, 1)
+        pumpUntil("the recording to start") { RecordingService.isRecording }
+        // The captions' first start gave the recording its server session.
+        com.echoledger.mobile.assist.AssistHub.recordingSession("rec-1")
+        val log = java.io.File(app.filesDir, "capture-log.txt")
+
+        val stop = runBlocking { captions!!.forStart() }
+        assertNotNull("off: turned on for the start", stop)
+        assertTrue(log.readText().contains("captions started again for a start"))
+        assertNull("running: left alone", runBlocking { captions!!.forStart() })
+        // The session ends: they stop, and the call's session stays.
+        stop!!()
+        pumpUntil("the captions to stop") { log.readText().contains("on every call: captions stopped") }
+        assertEquals("rec-1", com.echoledger.mobile.assist.AssistHub.recordingSessionId.value)
+        assertNotNull("the next start turns them on again", runBlocking { captions!!.forStart() })
+
+        controller.get().onStartCommand(Intent(app, RecordingService::class.java).setAction(RecordingService.ACTION_TOGGLE), 0, 2)
+        pumpUntil("the recording to be saved") { !RecordingService.isRecording }
+        assertNull("nothing records any more", runBlocking { captions!!.forStart() })
+        com.echoledger.mobile.assist.AssistHub.reset()
+    }
+
     /** The capture journal (v1.8 0.2b) from the service: the stages a call reached, and why it stopped. */
     @Test
     fun `a call the helper reports goes into the capture journal stage by stage, with why it stopped`() {

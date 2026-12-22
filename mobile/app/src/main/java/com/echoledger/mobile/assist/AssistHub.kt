@@ -51,6 +51,22 @@ object AssistHub {
         data object CantConnect : Start
     }
 
+    /**
+     * The call's live captions, as the recording keeps them: a session hears the call through them. Set by the recording
+     * service while it runs; null otherwise.
+     */
+    fun interface Captions {
+        /**
+         * Turns them on for a start when they are off while the call still records (a session that started them by
+         * itself ended), as On every call does. Returns how to stop the ones started now: with that start when nothing
+         * starts, else when its session ends (unless the person opened them meanwhile); null when none started now.
+         */
+        suspend fun forStart(): (() -> Unit)?
+    }
+
+    /** The recording's captions while it runs ([Captions]). */
+    @Volatile var captions: Captions? = null
+
     /** Both sides of the recording under way are recorded apart (a mono recording pauses automatic suggestions). */
     @Volatile private var stereo = true
 
@@ -138,7 +154,8 @@ object AssistHub {
      * ends the running session (the person said so), then starts again.
      *
      * A prep ([prepId], else the one [armed] for this call) is read first (V23-24, F2): its brief, documents, project
-     * memory and preparation go to the relay, and its own style and mode are the session's.
+     * memory and preparation go to the relay, and its own style and mode are the session's. Captions that stopped while
+     * the call records ([captions]) start again first.
      */
     suspend fun start(
         api: ApiClient,
@@ -171,38 +188,49 @@ object AssistHub {
     ): Start {
         current.value?.let { return Start.Started(it) }
         val recordingId = recording.value ?: return Start.NoRecording
-        val usePrep = prepId ?: armedNow()
-        val context = usePrep?.let { readPrep(api, it) }
-        return open(
-            api,
-            relayPins,
-            scope,
-            usePrep,
-            mode ?: context?.mode,
-            recordingId,
-            practice = false,
-            endOther = endOther
-        ) { server, grant, id, seconds ->
-            PhoneAssist(
-                id,
-                grant,
-                meetingType ?: context?.meetingType,
-                server,
+        // The call still records but its captions stopped with the session that started them: on again first.
+        val stopCaptions = captions?.forStart()
+        var started = false
+        try {
+            val usePrep = prepId ?: armedNow()
+            val context = usePrep?.let { readPrep(api, it) }
+            return open(
+                api,
+                relayPins,
                 scope,
-                seconds,
-                autoSuggestions = stereo,
-                prepHintLevel = prepHintLevel ?: context?.hintLevel,
-                remembered = remembered,
-                onChosen = onChosen,
-                markKeyWords = cardV2,
-                showsUpgradeHint = cardV2,
-                prep = context,
-                // Card v2: a start with no prep and no kind asks on the card what kind of call it is.
-                oneClick = askType && usePrep == null && meetingType == null,
-                startType = startType,
-                extra = { it.copy(mode = mode ?: context?.mode, languageHelp = context?.languageHelp, answerLanguage = answerLanguage) }
-            )
-        }.also { if (it is Start.Started && usePrep != null) disarm(usePrep) }
+                usePrep,
+                mode ?: context?.mode,
+                recordingId,
+                practice = false,
+                endOther = endOther,
+                finished = { stopCaptions?.invoke() }
+            ) { server, grant, id, seconds ->
+                PhoneAssist(
+                    id,
+                    grant,
+                    meetingType ?: context?.meetingType,
+                    server,
+                    scope,
+                    seconds,
+                    autoSuggestions = stereo,
+                    prepHintLevel = prepHintLevel ?: context?.hintLevel,
+                    remembered = remembered,
+                    onChosen = onChosen,
+                    markKeyWords = cardV2,
+                    showsUpgradeHint = cardV2,
+                    prep = context,
+                    // Card v2: a start with no prep and no kind asks on the card what kind of call it is.
+                    oneClick = askType && usePrep == null && meetingType == null,
+                    startType = startType,
+                    extra = { it.copy(mode = mode ?: context?.mode, languageHelp = context?.languageHelp, answerLanguage = answerLanguage) }
+                )
+            }.also {
+                started = it is Start.Started
+                if (started && usePrep != null) disarm(usePrep)
+            }
+        } finally {
+            if (!started) stopCaptions?.invoke()
+        }
     }
 
     /**
@@ -273,6 +301,7 @@ object AssistHub {
         recordingId: String?,
         practice: Boolean,
         endOther: Boolean,
+        finished: () -> Unit = {},
         build: (AssistServer, LiveGrant, String, Long?) -> PhoneAssist
     ): Start {
         val transports = listOf("relay", "http")
@@ -283,7 +312,7 @@ object AssistHub {
                 e.status == 409 && endOther && e.sessionId != null -> {
                     // The person chose to end the running session (its id comes with the 409), then start again.
                     runCatching { api.endAssist(e.sessionId) }
-                    return open(api, relayPins, scope, prepId, mode, recordingId, practice, endOther = false, build = build)
+                    return open(api, relayPins, scope, prepId, mode, recordingId, practice, endOther = false, finished, build)
                 }
 
                 e.status == 409 -> return Start.Busy
@@ -318,7 +347,10 @@ object AssistHub {
             }
         }
         val assist = build(server, grant, started.session.id, started.plan?.secondsLeft)
-        assist.whenFinished = { current.compareAndSet(assist, null) }
+        assist.whenFinished = {
+            current.compareAndSet(assist, null)
+            finished()
+        }
         current.value = assist
         assist.start()
         return Start.Started(assist)
@@ -332,10 +364,11 @@ object AssistHub {
     /** How long a start waits for the server's preps when it reads the arms again ([rearmFromServer]). */
     const val ARMS_READ_WAIT_MS = 3_000L
 
-    /** Tests: forgets the session, the recording and the armed prep. */
+    /** Tests: forgets the session, the recording, its captions and the armed prep. */
     internal fun reset() {
         current.value = null
         recording.value = null
+        captions = null
         arms.value = emptyList()
         now = System::currentTimeMillis
     }
