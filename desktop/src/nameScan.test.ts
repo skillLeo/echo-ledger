@@ -81,9 +81,17 @@ const NOT_THROUGH_NAMED: Readonly<Record<string, string>> = {
   "privacy/share.rs PRIVATE_CALLS_NOTICE": "no name to change",
 };
 
-/** The menus' words (the tray, the Dock, the menu bar's Call menu), written in the new name and said through
- * assist::stop::named(…, names) when the menu is built. */
-const MENU_WORDS = new Set(["assist/stop.rs", "tray.rs"]);
+/** The functions that give the menus' words (the tray's, the Dock's) in the new name, each with the places that put
+ * those words through assist::stop::named(…, names) when the menu is built: only these places use them (checked below). */
+const MENU_WORDS: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>> = {
+  // The assistant's items for what it is doing (Start Call Assistant…, Hide Assistant Card).
+  "assist/stop.rs items": [
+    ["tray.rs", "crate::assist::stop::named(line.words, shape.names)"],
+    ["dock.rs", "crate::assist::stop::named(line.words, names)"],
+  ],
+  // "Show in Screen Shares ›"'s windows: the card is the "Assistant Card".
+  "tray.rs share_window_words": [["tray.rs", "crate::assist::stop::named(share_window_words(w.which, macos), shape.names)"]],
+};
 
 function walk(dir: string): string[] {
   return (readdirSync(dir, { recursive: true }) as string[]).map((file) => file.split("\\").join("/"));
@@ -133,28 +141,99 @@ function rustStrings(code: string): { text: string; at: number; line: string }[]
   });
 }
 
+/** Where the bracket opened just before `from` closes in Rust code, its strings skipped: the index after it. */
+function closing(code: string, from: number, open: string, close: string): number {
+  let depth = 1;
+  let i = from;
+  for (; i < code.length && depth > 0; i++) {
+    if (code[i] === '"') {
+      for (i++; i < code.length && code[i] !== '"'; i++) if (code[i] === "\\") i++;
+    } else if (code[i] === open) depth++;
+    else if (code[i] === close) depth--;
+  }
+  return i;
+}
+
 /** Where a Rust file's code is inside a named(…) call (words::named, assist::stop::named), its strings skipped. */
 function namedSpans(code: string): [number, number][] {
-  return [...code.matchAll(/\bnamed\(/g)].map((m) => {
-    let depth = 1;
-    let i = m.index + m[0].length;
-    for (; i < code.length && depth > 0; i++) {
-      if (code[i] === '"') {
-        for (i++; i < code.length && code[i] !== '"'; i++) if (code[i] === "\\") i++;
-      } else if (code[i] === "(") depth++;
-      else if (code[i] === ")") depth--;
-    }
-    return [m.index, i] as [number, number];
-  });
+  return [...code.matchAll(/\bnamed\(/g)].map((m) => [m.index, closing(code, m.index + m[0].length, "(", ")")] as [number, number]);
 }
+
+/** Where function `name` is in a Rust file's code, its body's braces matched; none when the file has no such function. */
+function fnSpan(code: string, name: string): [number, number] | null {
+  const start = new RegExp(`\\bfn\\s+${name}\\b[^{;]*\\{`).exec(code);
+  return start ? [start.index, closing(code, start.index + start[0].length, "{", "}")] : null;
+}
+
+/** The module a core file is, as a path (`assist/live.rs` crate::assist::live, `detect/mod.rs` crate::detect). */
+function modulePath(file: string): string[] {
+  const parts = file.replace(/\.rs$/, "").split("/");
+  if (parts.at(-1) === "mod" || (parts.length === 1 && /^(?:lib|main)$/.test(parts[0]))) parts.pop();
+  return ["crate", ...parts];
+}
+
+/** The module's own name, as other files put it before its items (`live::STARTING`, `detect::…`). */
+const moduleName = (file: string) => modulePath(file).at(-1)!;
+
+/** What a `use` tree brings in (`a::{b, c::d as e, f::*, self as g}`): each path, and the name it is known by in the
+ * file (none for a glob, whose path ends in `*`). */
+function useTree(tree: string, prefix: string[] = []): { path: string[]; as: string | null }[] {
+  const text = tree.replace(/\s*::\s*/g, "::").trim();
+  const brace = text.indexOf("{");
+  if (brace < 0) {
+    const [path, alias] = text.split(/\s+as\s+/);
+    const segments = [...prefix, ...path.split("::").filter(Boolean)];
+    if (segments.at(-1) === "self") segments.pop();
+    return [{ path: segments, as: segments.at(-1) === "*" ? null : (alias ?? segments.at(-1)!) }];
+  }
+  const head = [...prefix, ...text.slice(0, brace).split("::").filter(Boolean)];
+  const inner = text.slice(brace + 1, text.lastIndexOf("}"));
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < inner.length; i++) {
+    if (inner[i] === "{") depth++;
+    else if (inner[i] === "}") depth--;
+    else if (inner[i] === "," && depth === 0) {
+      parts.push(inner.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(inner.slice(start));
+  return parts.filter((part) => part.trim()).flatMap((part) => useTree(part, head));
+}
+
+/** A `use` path from a file, in full: `crate::` as it is, `self::` and `super::` from the file's module, and any other
+ * from the file's module too (a child's; an outside crate's never matches the core's). */
+function resolved(file: string, path: string[]): string[] {
+  let base = modulePath(file);
+  let rest = path;
+  if (rest[0] === "crate") return rest;
+  if (rest[0] === "self") rest = rest.slice(1);
+  while (rest[0] === "super") [base, rest] = [base.slice(0, -1), rest.slice(1)];
+  return [...base, ...rest];
+}
+
+/** A Rust file's `use` declarations (`pub use` too): where each is, whether it re-exports, and what it brings in. */
+function imports(file: string, code: string) {
+  return [...code.matchAll(/^[ \t]*(pub(?:\([^)]*\))?\s+)?use\s+([^;]+);/gm)].map((m) => ({
+    span: [m.index, m.index + m[0].length] as [number, number],
+    pub: Boolean(m[1]),
+    brings: useTree(m[2]).map(({ path, as }) => ({ path: resolved(file, path), as })),
+  }));
+}
+
+/** A core file as these checks read it: its code, where its named(…) calls are, and its `use` declarations. */
+function rustFile(file: string, source: string) {
+  const code = rustCode(source);
+  return { file, code, spans: namedSpans(code), uses: imports(file, code) };
+}
+type RustFile = ReturnType<typeof rustFile>;
 
 /** The core's non-test files with their code (tests.rs and tests/ hold tests only). */
 const rustFiles = walk(core)
   .filter((file) => file.endsWith(".rs") && !file.endsWith("tests.rs") && !file.split("/").includes("tests"))
-  .map((file) => {
-    const code = rustCode(readFileSync(join(core, file), "utf8"));
-    return { file, code, spans: namedSpans(code) };
-  });
+  .map((file) => rustFile(file, readFileSync(join(core, file), "utf8")));
 
 /** A line in the new name and the old one it stands for: the one words::named and assistantName give without the flag. */
 const newName = (line: string) => !line.includes(OLD) && assistantName(line, false) !== line;
@@ -162,28 +241,96 @@ const newName = (line: string) => !line.includes(OLD) && assistantName(line, fal
 /** The helpers' own words (the names they turn into each other). */
 const replacing = (file: string, line: string) => (file === "words.rs" || file === "assist/stop.rs") && /\.replace\("[^"]*", "[^"]*"\)/.test(line);
 
-/** The module a file is (`assist/live.rs` live, `detect/mod.rs` detect), as other files name its items. */
-const moduleOf = (file: string) => (file.endsWith("/mod.rs") ? file.split("/").slice(-2)[0] : file.split("/").pop()!.replace(/\.rs$/, ""));
+/** MENU_WORDS' functions, each with where it is in its file (none when it has gone). */
+const menuFunctions = Object.keys(MENU_WORDS).map((key) => {
+  const [file, name] = key.split(" ");
+  const own = rustFiles.find((f) => f.file === file);
+  return { key, file, span: own ? fnSpan(own.code, name) : null };
+});
 
-/** The lines the core writes with the assistant's new name, each with where it is. */
+/** The lines the core writes with the assistant's new name, each with where it is, and the MENU_WORDS function it is
+ * in (if any). */
 const namedLines = rustFiles.flatMap(({ file, code, spans }) =>
   rustStrings(code)
     .filter(({ text, line }) => newName(text) && !replacing(file, line))
-    .map(({ text, at, line }) => ({ file, line: text, at, source: line, inNamed: spans.some(([a, b]) => at > a && at < b) })),
+    .map(({ text, at, line }) => ({
+      file,
+      line: text,
+      at,
+      source: line,
+      inNamed: spans.some(([a, b]) => at > a && at < b),
+      menu: menuFunctions.find((f) => f.file === file && f.span && at > f.span[0] && at < f.span[1])?.key ?? null,
+    })),
 );
 
+/** The files whose code calls function `name` of `file`: bare in its own file (never a method's or another path's),
+ * by its module's name elsewhere. */
+const callers = (file: string, name: string, files: readonly RustFile[] = rustFiles) =>
+  files
+    .filter((other) =>
+      [...other.code.matchAll(new RegExp(`(?:(\\w+)::)?(?<![\\w.])${name}\\(`, "g"))].some((m) =>
+        other.file === file ? m[1] === undefined && !/\bfn\s+$/.test(other.code.slice(Math.max(0, m.index - 10), m.index)) : m[1] === moduleName(file),
+      ),
+    )
+    .map((other) => other.file)
+    .sort();
+
+/** A place a constant is known by: its module's path or name, or a name a `use` gave it. */
+type Home = { module: string[]; name: string };
+
+/** The name `brought` (one of a `use`'s, its path in full) gives `home`'s constant in the file, or none: the constant
+ * itself (renamed or not) or a glob of its module. A path is its module when it is the same in full, or ends in the
+ * module's name. */
+function bringsIn(brought: { path: string[]; as: string | null }, home: Home): string | null {
+  const at = (path: string[]) => path.join("::") === home.module.join("::") || path.at(-1) === home.module.at(-1);
+  if (brought.as === null) return at(brought.path.slice(0, -1)) ? home.name : null;
+  return brought.path.at(-1) === home.name && at(brought.path.slice(0, -1)) ? brought.as : null;
+}
+
 /** How a line that is not put through named() where it is written gets there: a constant whose every use is (its name),
- * or why not (none). */
-function constantUses(file: string, source: string): { name: string; unwrapped: string[] } | null {
+ * or why not (none). Its uses outside named() are found however the code reaches it: by its module's name
+ * (`live::STARTING`), imported (`use super::live::STARTING`, renamed or in a group) and said bare, through a glob of its
+ * module, through a module imported under another name, or re-exported (`pub use`) and reached there. */
+function constantUses(file: string, source: string, files: readonly RustFile[] = rustFiles): { name: string; unwrapped: string[] } | null {
   const name = /\bconst\s+(\w+)\s*:\s*&(?:'static\s+)?str\s*=/.exec(source)?.[1];
   if (!name) return null;
-  const unwrapped = rustFiles.flatMap((other) =>
-    [...other.code.matchAll(new RegExp(`(?:(\\w+)::)?\\b${name}\\b`, "g"))]
-      .filter((m) => (other.file === file ? !/\bconst\s+$/.test(other.code.slice(Math.max(0, m.index - 20), m.index)) : m[1] === moduleOf(file)))
-      .filter((m) => !/^\s*use\b/.test(other.code.slice(other.code.lastIndexOf("\n", m.index) + 1, m.index)))
+  const same = (a: string[], b: string[]) => a.join("::") === b.join("::");
+  // Where it is written, and each module that re-exports it (by the name it gives it there).
+  const homes: Home[] = [{ module: modulePath(file), name }];
+  for (let i = 0; i < homes.length; i++) {
+    for (const other of files) {
+      for (const brought of other.uses.filter((u) => u.pub).flatMap((u) => u.brings)) {
+        const as = bringsIn(brought, homes[i]);
+        const module = modulePath(other.file);
+        if (as && !homes.some((h) => same(h.module, module) && h.name === as)) homes.push({ module, name: as });
+      }
+    }
+  }
+  const unwrapped = files.flatMap((other) => {
+    // How this file can say it: [the path's last part before it, or none for a bare name, the name].
+    const known: [string | undefined, string][] = homes.flatMap((home) => [
+      [home.module.at(-1), home.name] as [string | undefined, string],
+      ...(same(home.module, modulePath(other.file)) ? [[undefined, home.name] as [undefined, string]] : []),
+      ...other.uses.flatMap((u) =>
+        u.brings.flatMap((brought) => {
+          const as = bringsIn(brought, home);
+          if (as) return [[undefined, as] as [undefined, string]];
+          // Its module imported under a name (`use crate::assist::live as l;`, `{self as l}`): l::NAME.
+          return brought.as !== null && same(brought.path, home.module) ? [[brought.as, home.name] as [string, string]] : [];
+        }),
+      ),
+    ]);
+    const names = [...new Set(known.map(([, n]) => n))].join("|");
+    return [...other.code.matchAll(new RegExp(`(?:(\\w+)::)?\\b(${names})\\b`, "g"))]
+      .filter((m) =>
+        other.file === file && m[2] === name
+          ? !/\bconst\s+$/.test(other.code.slice(Math.max(0, m.index - 20), m.index))
+          : known.some(([module, n]) => n === m[2] && module === m[1]),
+      )
+      .filter((m) => !other.uses.some(({ span: [a, b] }) => m.index >= a && m.index < b))
       .filter((m) => !other.spans.some(([a, b]) => m.index > a && m.index < b))
-      .map((m) => `${other.file}: ${other.code.slice(other.code.lastIndexOf("\n", m.index) + 1, other.code.indexOf("\n", m.index)).trim()}`),
-  );
+      .map((m) => `${other.file}: ${other.code.slice(other.code.lastIndexOf("\n", m.index) + 1, other.code.indexOf("\n", m.index)).trim()}`);
+  });
   return { name, unwrapped };
 }
 
@@ -271,7 +418,7 @@ describe("the old name, behind ca_names (V23-34)", () => {
     expect(namedLines.filter((n) => n.inNamed).length).toBeGreaterThan(30);
     const kept = new Set<string>();
     const wrong = namedLines
-      .filter((n) => !n.inNamed && !MENU_WORDS.has(n.file))
+      .filter((n) => !n.inNamed && !n.menu)
       .flatMap(({ file, line, source }) => {
         const constant = constantUses(file, source);
         if (!constant) return [`${file}: ${line} is not put through named()`];
@@ -283,8 +430,48 @@ describe("the old name, behind ca_names (V23-34)", () => {
       });
     expect(wrong).toEqual([]);
     expect([...kept].sort(), "every constant on the list is still one").toEqual(Object.keys(NOT_THROUGH_NAMED).sort());
-    // The menus' words: each through assist::stop::named where the menu is built.
-    for (const file of ["tray.rs", "dock.rs"]) expect(readFileSync(join(core, file), "utf8"), file).toContain("crate::assist::stop::named(line.words, ");
+    // The menus' words: each function on the list still gives some, and only the places listed use it, each putting
+    // its words through assist::stop::named where the menu is built.
+    for (const [key, places] of Object.entries(MENU_WORDS)) {
+      const [file, name] = key.split(" ");
+      expect(namedLines.some((n) => n.menu === key), `${key} still gives menu words`).toBe(true);
+      expect(callers(file, name), `what uses ${key}`).toEqual([...new Set(places.map(([place]) => place))].sort());
+      for (const [place, words] of places) expect(rustFiles.find((f) => f.file === place)?.code, `${key} in ${place}`).toContain(words);
+    }
+  });
+
+  it("the checks read the core as it is: a constant's uses however the code reaches it, a function's body, who calls it", () => {
+    const line = 'pub const READY: &str = "Call Assistant is ready.";';
+    const files = [
+      rustFile("assist/notes.rs", `${line}\npub fn say() -> String {\n    crate::words::named(READY)\n}\npub fn menu() -> &'static str {\n    "Hide Assistant Card"\n}\n`),
+      rustFile("assist/mod.rs", "pub mod notes;\npub use notes::READY as NOTES_READY;\n"),
+      rustFile("tray.rs", "fn a() {\n    show(crate::assist::notes::READY);\n    show(crate::words::named(notes::READY));\n    show(crate::assist::notes::menu());\n}\n"),
+      rustFile("dock.rs", "use crate::assist::notes::{\n    self as n,\n    READY,\n};\nfn a() {\n    show(READY);\n    show(n::READY);\n}\n"),
+      rustFile("pill.rs", "use crate::assist::notes::{say, READY as SAID};\nfn a() {\n    show(SAID);\n    show(named(SAID));\n}\n"),
+      rustFile("assist/live.rs", "use super::notes::*;\nfn a() {\n    show(READY);\n}\n"),
+      rustFile("menu.rs", "fn a() {\n    show(crate::assist::NOTES_READY);\n}\n"),
+      // A READY of its own, the dock's menu() and a method menu(): none of them is the notes' one.
+      rustFile("other.rs", 'const READY: &str = "Ready";\nfn a() {\n    show(READY);\n    show(dock::menu());\n    self.menu();\n}\n'),
+    ];
+    // Each use outside named(), not only those by the module's name (tray.rs'): imported, in a group, renamed, through a
+    // module imported under another name, a glob or a re-export.
+    expect(constantUses("assist/notes.rs", line, files)).toEqual({
+      name: "READY",
+      unwrapped: [
+        "tray.rs: show(crate::assist::notes::READY);",
+        "dock.rs: show(READY);",
+        "dock.rs: show(n::READY);",
+        "pill.rs: show(SAID);",
+        "assist/live.rs: show(READY);",
+        "menu.rs: show(crate::assist::NOTES_READY);",
+      ],
+    });
+    // A menu function's callers (another menu() of its own, a method, aren't), and where its words are.
+    expect(callers("assist/notes.rs", "menu", files)).toEqual(["tray.rs"]);
+    const notes = files[0].code;
+    const span = fnSpan(notes, "menu")!;
+    expect(notes.slice(...span)).toBe("fn menu() -> &'static str {\n    \"Hide Assistant Card\"\n}");
+    expect(fnSpan(notes, "gone")).toBeNull();
   });
 
   it("each of the core's new lines has its Urdu and its place in the core's lines where its old one has", () => {

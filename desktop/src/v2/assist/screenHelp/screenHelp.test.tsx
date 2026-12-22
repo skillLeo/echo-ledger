@@ -1,8 +1,14 @@
 // Screen help on the Call Assistant card (CA-C1, CA-C2, CA-C4; PROTOCOL.md "Screen help"): the answers the card
 // keeps, the ⟦key word⟧ marks, each edit as a diff, and the panel in each of its states, in English and in Urdu.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { resetLanguageForTests, setLanguage } from "../../../i18n";
+import { formatTime } from "../../../lib/format";
+import { SCREEN_CODES, screenCode } from "../hintCodes";
+import { ScreenHelpSheet } from "./ScreenHelpSheet";
 import ur from "../../../i18n/ur.json";
 import { EMPTY_CARD, cardReducer } from "../card";
 import { AssistCard } from "../AssistCard";
@@ -10,14 +16,20 @@ import { AssistCardV2 } from "../AssistCardV2";
 import type { AssistMessage } from "../adapter";
 import { ScreenHelpPanel, type ScreenHelpActions, type ScreenHelpPanelProps } from "./ScreenHelpPanel";
 import {
-  CONFIRM_LINE, HELP_KEYS_TAKEN, NO_ANSWERS, OFF_STATE, SECRET_QUESTION, SWITCH_LINE, UNREAD_QUESTION, answersReducer, blockTitle, changeWords, keyWordParts, stripMarks,
+  CODE_LINES, CONFIRM_LINE, CONSENT_SCREEN, HELP_KEYS_TAKEN, NO_ANSWERS, OFF_STATE, ONE_LINE, QUICK_LOOK, SECRET_QUESTION, SHEET_LINES, SWITCH_LINE, UNREAD_QUESTION,
+  answersReducer, stamped, blockTitle, changeWords, changesData, codeLines, consentLine, copyAllText, keyWordParts, stripMarks, windowWords,
   type ScreenAnswer, type ScreenHelpState,
 } from "./screenHelp";
+import { CONSENT_LINE } from "../adapter";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../../test/tauri")).eventModule);
 
-const ON: ScreenHelpState = { ...OFF_STATE, session_id: "as-1", on: true, supported: true, window: { kind: "window", title: "UserController.php — acme-api", app: "Visual Studio Code" }, hotkey: "⌃⌥⌘L" };
+const ON: ScreenHelpState = {
+  ...OFF_STATE, session_id: "as-1", on: true, supported: true, window: { kind: "window", title: "UserController.php — acme-api", app: "Visual Studio Code" }, hotkey: "⌃⌥⌘L",
+  // The answers about the look still held (the fixtures' own): their chips can ask again.
+  asks_again: ["1f3a-1", "1f3a-2", "1f3a-4", "s"],
+};
 const BASE = { where: null, plan: [], code: [], open_next: null, scroll_down: false, estimate: null, looks_left: null };
 const EXPLAIN: ScreenAnswer = {
   ...BASE,
@@ -40,20 +52,29 @@ const CHANGE: ScreenAnswer = {
   estimate: { min_minutes: 30, max_minutes: 60 },
 };
 
+const SQL: ScreenAnswer = {
+  ...BASE,
+  suggestion_id: "1f3a-4",
+  intent: "write",
+  say: "This ⟦deletes⟧ carts nobody touched for 30 days.",
+  code: [{ language: "sql", code: "-- old carts\nDELETE FROM carts WHERE updated_at < NOW() - INTERVAL 30 DAY;", file_hint: null, note: null }],
+};
+const ZOOM = { kind: "meeting" as const, title: "Zoom Meeting", app: "Zoom" };
+
 function actions(): ScreenHelpActions {
   return {
-    onTurnOn: vi.fn(), onTurnOff: vi.fn(), onIntroDone: vi.fn(), onOpenWindows: vi.fn(), onPick: vi.fn(), onPickSystem: vi.fn(), onLook: vi.fn(),
-    onAllowCapture: vi.fn(), onConnectFolder: vi.fn(), onForgetFolder: vi.fn(), onSearch: vi.fn(), onPin: vi.fn(), onCopy: vi.fn(), onApply: vi.fn(),
-    onUndo: vi.fn(), onPlans: vi.fn(), onSendAnyway: vi.fn(), onDropLook: vi.fn(),
+    onTurnOff: vi.fn(), onSheetDone: vi.fn(), onOpenWindows: vi.fn(), onPick: vi.fn(), onPickSystem: vi.fn(), onLook: vi.fn(), onLookCloser: vi.fn(),
+    onAgain: vi.fn(), onKeep: vi.fn(), onAllowCapture: vi.fn(), onConnectFolder: vi.fn(), onForgetFolder: vi.fn(), onSearch: vi.fn(), onPin: vi.fn(),
+    onCopy: vi.fn(), onApply: vi.fn(), onUndo: vi.fn(), onPlans: vi.fn(), onSendAnyway: vi.fn(), onDropLook: vi.fn(),
   };
 }
 
 function panel(over: Partial<ScreenHelpPanelProps> = {}) {
   const props: ScreenHelpPanelProps = {
-    state: ON, answers: NO_ANSWERS, locked: null, folderShown: false, folderLocked: null, intro: false, windows: null, checks: {}, hits: null, actions: actions(), ...over,
+    state: ON, answers: NO_ANSWERS, locked: null, folderShown: false, folderLocked: null, sheet: false, windows: null, checks: {}, hits: null, actions: actions(), ...over,
   };
-  render(<ScreenHelpPanel {...props} />);
-  return props.actions;
+  const view = render(<ScreenHelpPanel {...props} />);
+  return Object.assign(props.actions, { view, props });
 }
 
 const answered = (...list: ScreenAnswer[]) => list.reduce((s, a) => answersReducer(s, { type: "screen_answer", ...a } as never), NO_ANSWERS);
@@ -104,6 +125,105 @@ describe("what the card keeps of screen help", () => {
     expect(keyWordParts("")).toEqual([{ text: "", key: false }]);
   });
 
+  it("a mark without its pair is never shown: its words read as plain text", () => {
+    expect(keyWordParts("Use ⟦queues for slow calls.")).toEqual([{ text: "Use queues for slow calls.", key: false }]);
+    expect(keyWordParts("a ⟧b⟦ c ⟦d⟧")).toEqual([{ text: "a b c ", key: false }, { text: "d", key: true }]);
+    expect(keyWordParts("⟦⟧")).toEqual([{ text: "", key: false }]);
+    expect(stripMarks("Use ⟦queues for slow calls.")).toBe("Use queues for slow calls.");
+  });
+
+  it("a chip's answer takes the place of the one it rewrites, keeping its code and plan; its first words show with that code", () => {
+    let s = answered(EXPLAIN, CHANGE);
+    s = answersReducer(s, { type: "say_delta", suggestion_id: "r1", text: "Shorter: a ⟦phone⟧ rule.", n: 1, rewrite_of: "1f3a-2", rewrite: "shorter" } as never);
+    expect(s.list.map((a) => a.suggestion_id)).toEqual(["1f3a-1", "1f3a-2", "r1"]);
+    expect(s.list[2]).toMatchObject({ partial: true, say: "Shorter: a ⟦phone⟧ rule.", code: CHANGE.code, plan: CHANGE.plan, rewrite: "shorter" });
+    s = answersReducer(s, { type: "screen_answer", ...BASE, suggestion_id: "r1", intent: "change", say: "Shorter: a ⟦phone⟧ rule and a migration.", rewrite_of: "1f3a-2", rewrite: "shorter" } as never);
+    expect(s.list.map((a) => a.suggestion_id)).toEqual(["1f3a-1", "r1"]);
+    expect(s.list[1]).toMatchObject({ say: "Shorter: a ⟦phone⟧ rule and a migration.", code: CHANGE.code, plan: CHANGE.plan, where: CHANGE.where, rewrite: "shorter" });
+    expect(s.list[1].partial).toBeUndefined();
+    // Go deeper is a new answer of its own: nothing is taken away.
+    s = answersReducer(s, { type: "screen_answer", ...CHANGE, suggestion_id: "d1" } as never);
+    expect(s.list.map((a) => a.suggestion_id)).toEqual(["1f3a-1", "r1", "d1"]);
+  });
+
+  it("keeps when each answer came and what it looked at, for the list after the call", () => {
+    const s = answersReducer(NO_ANSWERS, { type: "screen_answer", ...EXPLAIN, at: 1_700_000_000_000, source: "Zoom meeting window" } as never);
+    expect(s.list[0]).toMatchObject({ at: 1_700_000_000_000, source: "Zoom meeting window" });
+    const r = answersReducer(s, { type: "screen_answer", ...BASE, suggestion_id: "r2", intent: "explain", say: "In Urdu.", rewrite_of: EXPLAIN.suggestion_id, at: 1_700_000_060_000 } as never);
+    expect(r.list[0]).toMatchObject({ at: 1_700_000_060_000, source: "Zoom meeting window" });
+    expect(answersReducer(r, { type: "forget" })).toEqual(NO_ANSWERS);
+  });
+
+  it("the recording notice adds what screen help reads only while it is on", () => {
+    expect(consentLine(CONSENT_LINE, false)).toBe(CONSENT_LINE);
+    expect(consentLine(CONSENT_LINE, true)).toBe(
+      "Just so you know: I record this call and use an AI assistant that takes notes and suggests points to me, and can read what's shared on screen when I ask. Is that okay with you?");
+    expect(consentLine("I record this call.", true)).toBe(`I record this call. (${CONSENT_SCREEN})`);
+  });
+
+  it("code that changes stored data is told apart from code that only reads", () => {
+    expect(changesData(SQL.code[0].code)).toBe(true);
+    for (const write of ["update users set name = 'x'", "DROP TABLE carts;", "alter table t add c int", "TRUNCATE logs"]) expect(changesData(write), write).toBe(true);
+    for (const read of ["SELECT * FROM orders -- then delete nothing", "select updated_at from carts", "// drop it later\nconst x = 1;", "SELECT deleted_at FROM t"]) expect(changesData(read), read).toBe(false);
+  });
+
+  it("long code shows its first lines, then all of them", () => {
+    const code = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`).join("\n") + "\n";
+    expect(codeLines(code, false)).toEqual({ shown: Array.from({ length: CODE_LINES }, (_, i) => `line ${i + 1}`).join("\n"), total: 20, hidden: 6 });
+    expect(codeLines(code, true).hidden).toBe(0);
+    expect(codeLines("one line", false)).toEqual({ shown: "one line", total: 1, hidden: 0 });
+  });
+
+  it("names what a look was of, and Copy all is every answer's words and code without marks", () => {
+    const t = (k: string, a?: Record<string, string | number>) => k.replace(":app", String(a?.app ?? ""));
+    expect(windowWords(ZOOM, t)).toBe("Zoom meeting window");
+    expect(windowWords(ON.window, t)).toBe("Visual Studio Code");
+    expect(windowWords(null, t)).toBe("the screen");
+    const partial = answersReducer(NO_ANSWERS, { type: "say_delta", suggestion_id: "p", text: "half" } as never).list[0];
+    expect(copyAllText([EXPLAIN, SQL, partial])).toBe([stripMarks(EXPLAIN.say), EXPLAIN.code[0].code, "---", stripMarks(SQL.say), SQL.code[0].code].join("\n\n"));
+    expect(copyAllText([EXPLAIN])).not.toMatch(/[⟦⟧]/);
+  });
+
+  it("each answer says what its own request looked at, as the core says it; a question alone names no window", () => {
+    const t = (k: string, a?: Record<string, string | number>) => k.replace(":app", String(a?.app ?? ""));
+    const of = (looked_at: unknown) => stamped({ type: "screen_answer", ...EXPLAIN, looked_at } as never, 1000, t) as unknown as ScreenAnswer;
+    expect(of(ZOOM)).toMatchObject({ at: 1000, source: "Zoom meeting window" });
+    expect(of(ON.window)).toMatchObject({ source: "Visual Studio Code" });
+    expect(of(null).source).toBeUndefined();
+    // A card opened mid-call reads the answers back without a time of its own.
+    expect((stamped({ type: "screen_answer", ...SQL, looked_at: ZOOM } as never, null, t) as unknown as ScreenAnswer).at).toBeUndefined();
+    const turn = { type: "turn", text: "hi" };
+    expect(stamped(turn, 1000, t)).toBe(turn);
+    // Through the reducer: two answers, two windows, each its own (never the window picked when it arrived).
+    let s = answersReducer(NO_ANSWERS, of(ZOOM) as never);
+    s = answersReducer(s, stamped({ type: "screen_answer", ...SQL, looked_at: ON.window } as never, 2000, t) as never);
+    expect(s.list.map((a) => a.source)).toEqual(["Zoom meeting window", "Visual Studio Code"]);
+    const hook = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "useScreenHelp.tsx"), "utf8");
+    expect(hook).toContain("dispatch(stamped(m, Date.now(), t))");
+    expect(hook).not.toMatch(/looking\.current|now\.looked/);
+  });
+
+  it("each screen code has one sentence, the core's own, in English and Urdu, and what it offers", () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const rust = readFileSync(join(here, "../../../../src-tauri/src/assist/card.rs"), "utf8");
+    const body = rust.slice(rust.indexOf("pub fn screen_error_sentence"), rust.indexOf("pub fn screen_error_message"));
+    const core = new Map<string, string>();
+    for (const arm of body.matchAll(/^\s*((?:"[a-z_]+"\s*\|?\s*)+)(?:if retry )?=> "([^"]+)",/gm)) {
+      for (const code of arm[1].match(/"([a-z_]+)"/g) ?? []) if (!core.has(code.slice(1, -1))) core.set(code.slice(1, -1), arm[2]);
+    }
+    const catalogue = ur as Record<string, string>;
+    for (const [code, entry] of Object.entries(SCREEN_CODES)) {
+      expect(core.get(code), code).toBe(entry.line);
+      expect(catalogue[entry.line], entry.line).toBeTruthy();
+    }
+    for (const code of ["screen_help_limit", "screen_help_not_in_plan", "tier_locked", "deeper_locked", "frame_invalid", "screen_help_unavailable", "screen_http_unavailable"]) {
+      expect(SCREEN_CODES[code], code).toBeDefined();
+    }
+    expect(SCREEN_CODES.screen_help_limit).toEqual({ line: "You've used this month's screen looks.", plans: true });
+    expect(SCREEN_CODES.screen_help_unavailable.hide && SCREEN_CODES.screen_http_unavailable.hide).toBe(true);
+    expect(screenCode("model_overloaded", "Screen help couldn't answer this time. Try again.")).toEqual({ line: "Screen help couldn't answer this time. Try again." });
+  });
+
   it("names each file of a plan and each code block plainly", () => {
     const t = (k: string) => k;
     expect([changeWords("new", t), changeWords("edit", t), changeWords("+2 lines", t), changeWords("+1 line", t)]).toEqual(["(new)", "(edit)", "+2", "+1"]);
@@ -113,38 +233,59 @@ describe("what the card keeps of screen help", () => {
 });
 
 describe("the screen help panel", () => {
-  it("off: one quiet chip; the first time it says what screen help does before turning on", () => {
-    const off = panel({ state: { ...OFF_STATE, session_id: "as-1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Screen help: Off" }));
-    expect(off.onTurnOn).toHaveBeenCalled();
+  it("off for this call: nothing of screen help is on the card", () => {
+    for (const state of [{ ...OFF_STATE, session_id: "as-1" }, { ...OFF_STATE, session_id: "as-1", supported: false }, { ...OFF_STATE, session_id: "as-1", looked: { window: ZOOM, at_ms: 1, thumb: null, kept: false, keep: false } }]) {
+      const { view } = panel({ state, answers: answered(EXPLAIN) });
+      expect(view.container).toBeEmptyDOMElement();
+      cleanup();
+    }
   });
 
-  it("the first-time line is the plan's exact words, with Turn on and Not now", () => {
-    const a = panel({ state: { ...OFF_STATE, session_id: "as-1" }, intro: true });
-    expect(screen.getByRole("note")).toHaveTextContent(SWITCH_LINE);
-    fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
-    expect(a.onIntroDone).toHaveBeenCalledWith(true);
-    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
-    expect(a.onIntroDone).toHaveBeenCalledWith(false);
+  it("the first-time sheet: three lines and Turn on or Not now, with no warning line", () => {
+    const a = panel({ state: { ...OFF_STATE, session_id: "as-1" }, sheet: true });
+    const sheet = screen.getByRole("group", { name: "Turn on screen help?" });
+    expect(within(sheet).getAllByRole("listitem").map((l) => l.textContent)).toEqual([...SHEET_LINES]);
+    expect(sheet.textContent).not.toMatch(/interview|rules|allow AI/i);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Turn on" }));
+    expect(a.onSheetDone).toHaveBeenCalledWith(true);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Not now" }));
+    expect(a.onSheetDone).toHaveBeenCalledWith(false);
   });
 
-  it("on: the Screen help on badge, the window's chip and Look at screen with its shortcut", () => {
+  it("the sheet in Settings is a dialog with the same lines and buttons", () => {
+    const done = vi.fn();
+    render(<ScreenHelpSheet dialog open onDone={done} />);
+    const dialog = screen.getByRole("dialog", { name: "Turn on screen help?" });
+    expect(within(dialog).getAllByRole("listitem").map((l) => l.textContent)).toEqual([...SHEET_LINES]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Turn on" }));
+    expect(done).toHaveBeenCalledWith(true);
+  });
+
+  it("on: Look at screen with its shortcut, and under it what it looks at with Change", () => {
     const a = panel();
-    expect(screen.getByText("Screen help on")).toBeInTheDocument();
-    const chip = screen.getByRole("button", { name: "Screen help: Visual Studio Code. Change the window or turn it off" });
+    expect(screen.queryByText("Screen help on")).toBeNull();
+    const look = screen.getByRole("button", { name: "Look at screen" });
+    expect(look).toHaveAttribute("title", `${ONE_LINE.replace(":name", "Call Assistant")} (⌃⌥⌘L)`);
     expect(screen.getByText("⌃⌥⌘L")).toBeInTheDocument();
+    expect(document.querySelector(".el-sh__looks")).toHaveTextContent("Looks at: Visual Studio Code · Change");
+    expect(screen.getByText(ONE_LINE.replace(":name", "Call Assistant"))).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Ask about this window"), { target: { value: "What does index return?" } });
-    fireEvent.click(screen.getByRole("button", { name: "Look at screen" }));
+    fireEvent.click(look);
     expect(a.onLook).toHaveBeenCalledWith("What does index return?");
-    fireEvent.click(chip);
+    fireEvent.click(screen.getByRole("button", { name: "Change what screen help looks at" }));
     expect(a.onOpenWindows).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("menuitem", { name: "Turn off screen help" }));
     expect(a.onTurnOff).toHaveBeenCalled();
   });
 
-  it("the chip's menu lists the windows, the meeting first, and the system's picker", () => {
+  it("the meeting window reads as the meeting app's", () => {
+    panel({ state: { ...ON, window: ZOOM } });
+    expect(document.querySelector(".el-sh__looks")).toHaveTextContent("Looks at: Zoom meeting window · Change");
+  });
+
+  it("Change lists the windows, the meeting first, the system's picker and Turn off", () => {
     const a = panel({ state: { ...ON, system_picker: true }, windows: [{ id: 3, app: "Zoom", title: "Zoom Meeting", meeting: true }, { id: 1, app: "Code", title: "routes/web.php", meeting: false }] });
-    fireEvent.click(screen.getByRole("button", { name: /Screen help: Visual Studio Code/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Change what screen help looks at" }));
     const items = screen.getAllByRole("menuitem").map((b) => b.textContent);
     expect(items).toEqual(["Meeting window · Zoom", "Code · routes/web.php", "Choose another window", "Turn off screen help"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Meeting window · Zoom" }));
@@ -153,7 +294,7 @@ describe("the screen help panel", () => {
 
   it("with no window picked, Ask sends the question alone (code, SQL or logic)", () => {
     const a = panel({ state: { ...ON, window: null } });
-    expect(screen.getByRole("button", { name: "Pick a window. Change the window or turn it off".replace("Pick a window", "Screen help: Pick a window") })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pick a window" })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Ask for code, SQL or logic"), { target: { value: "Top 5 customers by revenue in SQL" } });
     fireEvent.submit(screen.getByLabelText("Ask for code, SQL or logic").closest("form")!);
     expect(a.onLook).toHaveBeenCalledWith("Top 5 customers by revenue in SQL");
@@ -165,10 +306,37 @@ describe("the screen help panel", () => {
     expect(screen.queryByRole("button", { name: "Look at screen" })).toBeNull();
   });
 
+  it("each error says its code's line; a limit or a plan's refusal offers See plans; can't-look codes take the row away", () => {
+    const error = (code: string) => ({ list: [EXPLAIN], error: { code, message: "the core's sentence" } });
+    let a = panel({ answers: error("screen_help_limit") });
+    expect(screen.getByRole("alert")).toHaveTextContent("You've used this month's screen looks.");
+    fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "See plans" }));
+    expect(a.onPlans).toHaveBeenCalled();
+    cleanup();
+    panel({ answers: error("deeper_locked") });
+    expect(screen.getByRole("alert")).toHaveTextContent("Go deeper on the screen isn't in your plan.");
+    expect(within(screen.getByRole("alert")).getByRole("button", { name: "See plans" })).toBeInTheDocument();
+    cleanup();
+    panel({ answers: error("deeper_used_up") });
+    expect(screen.getByRole("alert")).toHaveTextContent("Go deeper is used up for now. Plain looks still work.");
+    expect(screen.queryByRole("button", { name: "See plans" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Look at screen" })).toBeInTheDocument();
+    cleanup();
+    panel({ answers: error("frame_invalid") });
+    expect(screen.getByRole("alert")).toHaveTextContent("That picture couldn't be read. Press Look at screen to take a new one.");
+    cleanup();
+    a = panel({ answers: error("screen_http_unavailable") });
+    expect(screen.getByRole("status")).toHaveTextContent("Screen help can't look at your screen on this connection.");
+    expect(screen.queryByRole("button", { name: "Look at screen" })).toBeNull();
+    cleanup();
+    panel({ answers: error("model_overloaded") });
+    expect(screen.getByRole("alert")).toHaveTextContent("the core's sentence");
+  });
+
   it("a plan without screen help shows its upgrade line, never a dead switch", () => {
     const a = panel({ locked: { plan: "Pro" }, state: { ...OFF_STATE, session_id: "as-1" } });
     expect(screen.getByText("Screen help comes with Pro.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Screen help: Off" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Look at screen" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "See plans" }));
     expect(a.onPlans).toHaveBeenCalled();
   });
@@ -214,8 +382,10 @@ describe("the screen help panel", () => {
     panel({ answers: answered(CHANGE) });
     expect(document.querySelector(".el-sh__say")).toHaveTextContent("I'd need about 30 to 60 minutes after the call.");
     fireEvent.click(screen.getByRole("radio", { name: "Code" }));
-    const steps = document.querySelector(".el-sh__steps")!;
-    expect([...steps.querySelectorAll("h3")].map((h) => h.textContent)).toEqual(["Where it goes", "The change", "What to say"]);
+    const steps = screen.getByRole("list", { name: "Steps (for you, not to read out)" });
+    expect(screen.getByText("Steps (for you, not to read out)")).toBeInTheDocument();
+    expect([...steps.querySelectorAll("h3")].map((h) => h.textContent)).toEqual(["Where it goes", "The change"]);
+    expect(screen.getByRole("heading", { name: "What to say" }).closest("ol")).toBeNull();
     expect(steps).toHaveTextContent("In app/Http/Controllers/UserController.php, in the store method.");
     expect(within(screen.getByRole("list", { name: "Files to change" })).getAllByRole("listitem").map((l) => l.textContent)).toEqual(["app/Http/Controllers/UserController.php +2", "database/migrations/add_phone.php (new)"]);
     expect(document.querySelectorAll("pre.el-sh__code")).toHaveLength(2);
@@ -229,10 +399,164 @@ describe("the screen help panel", () => {
     expect(screen.getByText("The code may be cut off: ask again for the rest")).toBeInTheDocument();
   });
 
-  it("they asked about the screen: a line asks for a press of Look at screen; nothing is sent by itself", () => {
+  it("they asked about the screen: a soft highlight on Look at screen and a line; nothing is sent by itself", () => {
     const a = panel({ state: { ...ON, nudge: true } });
     expect(screen.getByText("They asked about the screen. Press Look at screen (⌃⌥⌘L).")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Look at screen" })).toHaveClass("el-sh__look--nudge");
     expect(a.onLook).not.toHaveBeenCalled();
+    cleanup();
+    panel();
+    expect(screen.getByRole("button", { name: "Look at screen" })).not.toHaveClass("el-sh__look--nudge");
+  });
+
+  it("a press: the line to say at once, then the answer in its place", () => {
+    const a = panel({ state: { ...ON, busy: true }, answers: answered(EXPLAIN) });
+    expect(document.querySelector(".el-sh__say")).toHaveTextContent(QUICK_LOOK);
+    expect(screen.queryByText(/order page/)).toBeNull();
+    a.view.rerender(<ScreenHelpPanel {...a.props} state={{ ...ON, busy: true }} answers={answered(EXPLAIN, SQL)} />);
+    expect(document.querySelector(".el-sh__say")).toHaveTextContent("This deletes carts nobody touched for 30 days.");
+    a.view.rerender(<ScreenHelpPanel {...a.props} state={ON} answers={answered(EXPLAIN, SQL)} />);
+    expect(screen.queryByText(QUICK_LOOK)).toBeNull();
+  });
+
+  it("the last look: its small picture, what and when, Not kept, Keep (only when it can) and Look closer", () => {
+    const at = Date.UTC(2026, 11, 22, 10, 42);
+    const looked = { window: ZOOM, at_ms: at, thumb: "data:image/jpeg;base64,/9j/AA==", kept: false, keep: true };
+    const a = panel({ state: { ...ON, window: ZOOM, looked }, answers: answered(EXPLAIN) });
+    const line = document.querySelector(".el-sh__looked")!;
+    expect(line).toHaveTextContent(`Looked at: Zoom meeting window · ${formatTime(new Date(at))} · Not kept`);
+    fireEvent.click(within(line as HTMLElement).getByRole("button", { name: "Keep" }));
+    expect(a.onKeep).toHaveBeenCalled();
+    fireEvent.click(within(line as HTMLElement).getByRole("button", { name: "Look closer" }));
+    expect(a.onLookCloser).toHaveBeenCalled();
+    const thumb = within(line as HTMLElement).getByRole("button", { name: "Show the picture larger" });
+    expect(thumb).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(thumb);
+    expect(thumb).toHaveAttribute("aria-expanded", "true");
+    expect(document.querySelector("img.el-sh__picture")).toHaveAttribute("src", looked.thumb);
+    cleanup();
+    panel({ state: { ...ON, looked: { ...looked, keep: false } } });
+    expect(screen.queryByRole("button", { name: "Keep" })).toBeNull();
+    cleanup();
+    panel({ state: { ...ON, looked: { ...looked, kept: true, keep: false } } });
+    expect(document.querySelector(".el-sh__looked")).toHaveTextContent(`Looked at: Zoom meeting window · ${formatTime(new Date(at))}Kept in screen moments`);
+    expect(document.querySelector(".el-sh__looked")).not.toHaveTextContent("Not kept");
+  });
+
+  it("nothing moves under the pointer: Keep stays in place until Kept takes it, Look closer stays last and greys while a look runs", () => {
+    const at = Date.UTC(2026, 11, 22, 10, 42);
+    const looked = { window: ZOOM, at_ms: at, thumb: null, kept: false, keep: true };
+    const order = () => [...document.querySelector(".el-sh__looked")!.children].map((c) => c.textContent);
+    const a = panel({ state: { ...ON, window: ZOOM, looked } });
+    expect(order().slice(1)).toEqual(["Keep", "Look closer"]);
+    // Pressed: the recording stores it at its next look. Keep stays, busy; nothing is said kept yet.
+    a.view.rerender(<ScreenHelpPanel {...a.props} state={{ ...ON, window: ZOOM, busy: true, looked: { ...looked, keep: false, keeping: true } }} />);
+    expect(order().slice(1)).toEqual(["Keep", "Look closer"]);
+    const keep = screen.getByRole("button", { name: "Keep" });
+    expect(keep).toHaveAttribute("aria-busy", "true");
+    fireEvent.click(keep);
+    expect(a.onKeep).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Look closer" })).toBeDisabled();
+    expect(document.querySelector(".el-sh__looked")).toHaveTextContent("Not kept");
+    // Stored: Kept in Keep's place.
+    a.view.rerender(<ScreenHelpPanel {...a.props} state={{ ...ON, window: ZOOM, looked: { ...looked, keep: false, kept: true } }} />);
+    expect(order().slice(1)).toEqual(["Kept in screen moments", "Look closer"]);
+    expect(document.querySelector(".el-sh__kept")).toHaveAttribute("role", "status");
+    expect(screen.getByRole("button", { name: "Look closer" })).toBeEnabled();
+  });
+
+  it("Look at screen keeps its width: every label in one place, only the one it says shown and read", () => {
+    const a = panel();
+    const button = screen.getByRole("button", { name: "Look at screen" });
+    const labels = () => [...button.querySelectorAll(".el-sh__look-label > span")].map((s) => [s.textContent, s.getAttribute("aria-hidden"), s.hasAttribute("data-shown")]);
+    expect(labels()).toEqual([["Look at screen", null, true], ["Ask", "true", false], ["Looking", "true", false]]);
+    a.view.rerender(<ScreenHelpPanel {...a.props} state={{ ...ON, busy: true }} />);
+    const busy = screen.getByRole("button", { name: "Looking" });
+    expect(busy).toBe(button);
+    expect(labels()).toEqual([["Look at screen", "true", false], ["Ask", "true", false], ["Looking", null, true]]);
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "screenHelp.css"), "utf8");
+    expect(css).toContain(".el-sh__look-label > * { grid-area: 1 / 1;");
+    expect(css).toContain(".el-sh__look-label > :not([data-shown]) { visibility: hidden; }");
+  });
+
+  it("code: monospace, left to right, its language and Copy, never wrapped, 14 lines then Show all", () => {
+    const long = Array.from({ length: 20 }, (_, i) => `SELECT ${i + 1};`).join("\n");
+    const a = panel({ answers: answered({ ...SQL, code: [{ language: "sql", code: long, file_hint: null, note: null }] }) });
+    fireEvent.click(screen.getByRole("radio", { name: "Code" }));
+    const pre = document.querySelector("pre.el-sh__code")!;
+    expect(pre.getAttribute("dir")).toBe("ltr");
+    expect(pre).toHaveClass("el-sh__code--nowrap");
+    expect(pre.textContent!.split("\n")).toHaveLength(14);
+    expect(screen.getByText("sql")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show all (20 lines)" }));
+    expect(document.querySelector("pre.el-sh__code")!.textContent!.split("\n")).toHaveLength(20);
+    // Every line shows, none cut off in a box of its own (the panel scrolls).
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "screenHelp.css"), "utf8");
+    expect(css).toMatch(/\.el-sh__code--nowrap \{[^}]*max-block-size: none;/);
+    fireEvent.click(within(document.querySelector(".el-sh__file") as HTMLElement).getByRole("button", { name: "Copy" }));
+    expect(a.onCopy).toHaveBeenCalledWith(long);
+  });
+
+  it("code that changes data says so in amber; any other code says to check it, in grey", () => {
+    panel({ answers: answered(SQL) });
+    fireEvent.click(screen.getByRole("radio", { name: "Code" }));
+    expect(screen.getByText("This changes data. Check it before you run it.")).toHaveClass("el-sh__check--data");
+    expect(screen.queryByText("Check before you run it.")).toBeNull();
+    cleanup();
+    panel({ answers: answered(EXPLAIN) });
+    fireEvent.click(screen.getByRole("radio", { name: "Code" }));
+    expect(screen.getByText("Check before you run it.")).not.toHaveClass("el-sh__check--data");
+  });
+
+  it("chips on an answer: Shorter, More detail, Explain in Urdu and Go deeper ask again about the same picture", () => {
+    const a = panel({ answers: answered(EXPLAIN, CHANGE) });
+    const chips = screen.getByRole("group", { name: "Change this answer" });
+    expect(within(chips).getAllByRole("button").map((b) => b.textContent)).toEqual(["Shorter", "More detail", "Explain in Urdu", "Go deeper"]);
+    fireEvent.click(within(chips).getByRole("button", { name: "Shorter" }));
+    fireEvent.click(within(chips).getByRole("button", { name: "More detail" }));
+    fireEvent.click(within(chips).getByRole("button", { name: "Explain in Urdu" }));
+    fireEvent.click(within(chips).getByRole("button", { name: "Go deeper" }));
+    expect((a.onAgain as ReturnType<typeof vi.fn>).mock.calls).toEqual([["shorter", "1f3a-2"], ["detailed", "1f3a-2"], ["urdu", "1f3a-2"], ["deeper", "1f3a-2"]]);
+    cleanup();
+    // While a Say is still coming, or another look runs, they wait.
+    panel({ answers: answersReducer(NO_ANSWERS, { type: "say_delta", suggestion_id: "s", text: "This is" } as never) });
+    for (const chip of within(screen.getByRole("group", { name: "Change this answer" })).getAllByRole("button")) expect(chip).toBeDisabled();
+    cleanup();
+    // The look it answered is gone (five minutes on, or a newer one): no chips that would do nothing. A question alone
+    // is held too, so its chips show.
+    panel({ state: { ...ON, asks_again: [] }, answers: answered(CHANGE) });
+    expect(screen.queryByRole("group", { name: "Change this answer" })).toBeNull();
+    expect(document.querySelector(".el-sh__say")).toHaveTextContent("I'd add an optional phone rule");
+  });
+
+  it("asking again keeps the answer on the card and says a better one is coming", () => {
+    const a = panel({ answers: answered(CHANGE) });
+    fireEvent.click(screen.getByRole("button", { name: "Go deeper" }));
+    a.view.rerender(<ScreenHelpPanel {...a.props} state={{ ...ON, busy: true }} answers={answered(CHANGE)} />);
+    const working = screen.getByText("Working on a better answer…");
+    // Under the chips: nothing above them moves while it comes.
+    const chips = screen.getByRole("group", { name: "Change this answer" });
+    expect(chips.compareDocumentPosition(working) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(working.closest(".el-sh__answer")).toBe(chips.closest(".el-sh__answer"));
+    expect(document.querySelector(".el-sh__say")).toHaveTextContent("I'd add an optional phone rule");
+    expect(screen.queryByText(QUICK_LOOK)).toBeNull();
+  });
+
+  it("after the call: the answers from this call with Copy all, kept on this computer until the card closes", () => {
+    const at = Date.UTC(2026, 11, 22, 10, 42);
+    const a = panel({ ended: true, state: { ...OFF_STATE, session_id: "as-1" }, answers: answered({ ...EXPLAIN, at, source: "Zoom meeting window" }, SQL) });
+    const list = screen.getByRole("region", { name: "Screen help answers from this call (2)" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent(`${formatTime(new Date(at))} · Zoom meeting window`);
+    expect(list).toHaveTextContent("This is the order page.");
+    expect(list).not.toHaveTextContent("⟦");
+    fireEvent.click(within(list).getByRole("button", { name: "Copy all" }));
+    expect(a.onCopy).toHaveBeenCalledWith(copyAllText(answered(EXPLAIN, SQL).list));
+    expect(screen.getByText("Only on this computer, until you close the card.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Look at screen" })).toBeNull();
+    cleanup();
+    const none = panel({ ended: true, state: { ...OFF_STATE, session_id: "as-1" } });
+    expect(none.view.container).toBeEmptyDOMElement();
   });
 
   it("a screen that seems to show a secret: the question, Send anyway and Don't send", () => {
@@ -261,12 +585,6 @@ describe("the screen help panel", () => {
   it("few screen looks left: said quietly", () => {
     panel({ state: { ...ON, looks_left: 3 } });
     expect(screen.getByText("3 screen looks left")).toBeInTheDocument();
-  });
-
-  it("a relay with no screen help yet: the switch stays off and says so", () => {
-    panel({ state: { ...OFF_STATE, session_id: "as-1", supported: false } });
-    expect(screen.getByRole("button", { name: "Screen help: Off" })).toBeDisabled();
-    expect(screen.getByRole("status")).toHaveTextContent("Screen help isn't available yet.");
   });
 
   it("with a folder connected: Apply to my project adds the new files, then Undo", () => {
@@ -332,8 +650,8 @@ describe("the screen help panel", () => {
   it("speaks Urdu in an Urdu window; code, paths and the shortcut stay left to right", async () => {
     await act(() => setLanguage("ur", { root: false }));
     panel({ answers: answered(EXPLAIN) });
-    expect(screen.getByText((ur as Record<string, string>)["Screen help on"])).toBeInTheDocument();
     expect(screen.getByRole("button", { name: (ur as Record<string, string>)["Look at screen"] })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: (ur as Record<string, string>)["Go deeper"] })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("radio", { name: (ur as Record<string, string>)["Code"] }));
     expect(document.querySelector("pre.el-sh__code")!.getAttribute("dir")).toBe("ltr");
   });
@@ -347,11 +665,18 @@ describe("the screen help panel", () => {
       "That app is kept out of screens, so screen help can't look at it.", "Screen help can't use that window. Pick another one.",
       "A file has changed since, so nothing was written.", "The text to change is in a file more than once, so nothing was written.",
       "That picture couldn't be read. Press Look at screen to take a new one.", "Press Look at screen to send the window.",
-      "No screen looks are left on your plan. Questions without the screen still work.", "Ask a question or pick a window first.",
+      "You've used this month's screen looks.", "Ask a question or pick a window first.", ...Object.values(SCREEN_CODES).map((c) => c.line),
+      ...SHEET_LINES, ONE_LINE, "Turn on screen help?", "Looks at: :window", "Change", "Change what screen help looks at", "Pick a window", "Looked at: :window",
+      "Not kept", "Kept in screen moments", "Keep", "Look closer", "Show the picture larger", "Show all (:count lines)", "This changes data. Check it before you run it.", "Check before you run it.",
+      "Steps (for you, not to read out)", "Change this answer", "Shorter", "More detail", "Explain in Urdu", "Go deeper", "Working on a better answer…",
+      "Screen help answers from this call (:count)", "Copy all", "Only on this computer, until you close the card.", ":app meeting window", "the screen",
+      "Screen help: On for this call", "Screen help: Off", "Keep works while a recording keeps screen moments.", "The picture wasn't kept in screen moments.", "Screens are paused. Turn them on to capture this screen.", "Resume the recording to capture the screen.", "An app you keep out of screens is showing, so nothing was captured.", "Screens are still starting. Try again in a moment.", "There's no picture to keep.", "Press Look at screen first.",
+      "Screen help can't look at your screen on this connection.", "Call Assistant looks at a screen only when you press Look at screen. Nothing is kept.", "Looks at",
+      "The meeting window", "My screen", "Ask me each call", "Apps never captured", "Only on this computer. Another computer starts with screen help off.",
       "The code may be cut off: ask again for the rest", CONFIRM_LINE, "Apply anyway", "They asked about the screen. Press Look at screen (:keys).",
       "They asked about the screen. Press Look at screen.", "Live Assist is reconnecting. Try again in a moment.", "A file can't be read, so nothing was written.", "You've used this call's Go deeper looks. Plain looks still work.",
       "The pinned files are too large. Unpin some, then try again.", "Goes with your next question and uses one Go deeper", SECRET_QUESTION, "Send anyway", UNREAD_QUESTION, HELP_KEYS_TAKEN, "Don't send",
-      "Screen help is off on test and exam pages.", "The change differs from the one shown. Look at it again, then apply.", "A new file already exists, so nothing was written.",
+      "Screen help is off on test and exam pages.", "Couldn't check the meeting window. Try again.", "The change differs from the one shown. Look at it again, then apply.", "A new file already exists, so nothing was written.",
       "A file has changed since, so nothing was undone.", "Allow screen capture for EchoLedger in System Settings.", SWITCH_LINE,
     ];
     expect(core.filter((line) => !catalogue[line])).toEqual([]);
@@ -359,6 +684,13 @@ describe("the screen help panel", () => {
 });
 
 describe("the card carries screen help", () => {
+  it("the card's own answer keeps its height while the panel shows; only the panel gives way and scrolls", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "screenHelp.css"), "utf8");
+    expect(css).toContain(".el-assist:has(> .el-sh) > .el-assist__scroll { flex: 0 0 auto; max-block-size: 50%; }");
+    expect(css).toMatch(/\.el-assist > \.el-sh \{ flex: 1 1 auto; min-block-size: 0; overflow-y: auto;/);
+    expect(css).not.toMatch(/\.el-assist > \.el-sh \{ flex: 0 8/);
+  });
+
   it("draws the panel under the answer's actions and adds Screen help to More", () => {
     const state = cardReducer({ ...EMPTY_CARD }, { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced"], resumed: false, practice: false });
     const noop = () => undefined;
@@ -367,7 +699,9 @@ describe("the card carries screen help", () => {
       actions={{ onSend: noop, onMode: noop, onHint: noop, onThinking: noop, onMute: noop, onHide: noop, onCopyConsent: noop, onStartOffer: noop, onDismissOffer: noop, onEndAndStart: noop, onKeepRunning: noop }} />);
     expect(screen.getByText("PANEL")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "More" }));
-    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Turn on screen help" }));
+    const item = screen.getByRole("menuitemcheckbox", { name: "Screen help: Off" });
+    expect(item).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(item);
     expect(toggle).toHaveBeenCalled();
   });
 
@@ -379,7 +713,19 @@ describe("the card carries screen help", () => {
     render(<AssistCardV2 state={state} hint="natural" muted={false} screenHelp={<p>PANEL V2</p>} screenHelpMenu={{ on: true, onToggle: toggle }} actions={v2Actions} />);
     expect(screen.getByText("PANEL V2")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "More" }));
-    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Turn off screen help" }));
+    const item = screen.getByRole("menuitemcheckbox", { name: "Screen help: On for this call" });
+    expect(item).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(item);
     expect(toggle).toHaveBeenCalled();
+  });
+
+  it("card v2 after the call: no chips or Help me now, only what stays (the screen help list)", () => {
+    let state = cardReducer({ ...EMPTY_CARD }, { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced"], resumed: false, practice: false });
+    state = cardReducer(state, { type: "ended" } as AssistMessage);
+    const noop = () => undefined;
+    render(<AssistCardV2 state={state} hint="natural" muted={false} screenHelp={<p>LIST</p>} actions={new Proxy({}, { get: () => noop }) as never} />);
+    expect(screen.getByText("LIST")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Help me now" })).toBeNull();
+    expect(screen.queryByText("Suggestions appear here when they ask you something.")).toBeNull();
   });
 });

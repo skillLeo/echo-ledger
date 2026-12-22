@@ -67,7 +67,7 @@ async fn collect(providers: &Providers, kind: ProviderKind, model: &str) -> (Str
         match item {
             Ok(StreamEvent::Text(piece)) => text.push_str(&piece),
             Ok(StreamEvent::Usage(counts)) => usage = Some(counts),
-            Ok(StreamEvent::Thinking | StreamEvent::Attempts(_) | StreamEvent::Refusal(_)) => {}
+            Ok(StreamEvent::Thinking | StreamEvent::Attempts(_) | StreamEvent::Refusal(_) | StreamEvent::Handoff(_)) => {}
             Err(e) => error = Some(e),
         }
     }
@@ -429,4 +429,30 @@ async fn a_streamed_models_refusal_after_shown_words_ends_that_suggestion_at_onc
     assert_eq!(start["model"], "openai/gpt-oss-120b");
     assert!(rest.iter().all(|m| !m.to_string().contains("REFUSED")), "{rest:?}");
     assert_eq!(text_of(&rest, start["suggestion_id"].as_str().unwrap()), "One month, from Groq.");
+}
+
+/// The server's catalog as its providers endpoint serves it (written by the server's AssistCatalogRoundTripTest): the
+/// relay takes it, routes included, and Go deeper still streams on Sonnet and Opus with the provider's server-side
+/// fallback, while screen help's models stay the relay's own (the catalog has none for them).
+#[test]
+fn the_server_s_catalog_keeps_go_deeper_streaming_with_its_fallback_settings() {
+    let served: assist_relay::internal::ProvidersResponse =
+        serde_json::from_str(include_str!("fixtures/catalog_from_server.json")).expect("the server's catalog reads");
+    let catalog = served.catalog.clone();
+    assert!(catalog.routes.is_some(), "the server serves routes");
+    let built_in = RelayConfig::built_in();
+    let config = built_in.with_catalog(catalog).expect("and the relay takes it");
+    assert_eq!(config.routes, assist_relay::config::RoutesConfig::default(), "the server's routes are the relay's own");
+    for (route, model) in [(&config.routes.deeper_standard, "claude-sonnet-5-5"), (&config.routes.deeper_best, "claude-opus-5-5")] {
+        assert_eq!(route.model, model);
+        assert!(route.stream, "{model}: never held until complete on Go deeper");
+        assert_eq!(route.options.get("fallbacks").and_then(|v| v.as_str()), Some("default"), "{model}");
+        assert_eq!(route.options.get("thinking").and_then(|v| v.as_str()), Some("adaptive"), "{model}");
+        assert!(config.model(model).is_some_and(|spec| spec.hold_until_complete), "{model} is still held where no route streams it");
+    }
+    assert_eq!((config.routes.answer.model.as_str(), config.routes.answer.fallback.as_deref()), ("claude-haiku-5-5", Some("openai/gpt-oss-120b")));
+    assert!(config.routes.answer.options.is_empty(), "the answer route adds nothing to its models' own options");
+    assert_eq!(config.screen_help.models, built_in.screen_help.models, "plain looks: Sonnet on Standard and Best");
+    assert_eq!(config.screen_help.light_models, ["claude-haiku-5-5"], "and Haiku on Light");
+    assert_eq!(config.usage_kinds.as_ref().map(|kinds| kinds.iter().any(|k| k == "deeper")), Some(true), "Go deeper is billed as itself");
 }

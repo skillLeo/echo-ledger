@@ -7,16 +7,20 @@ namespace App\Services\Usage;
 use App\Enums\RecordingRole;
 use App\Enums\SttProviderKey;
 use App\Enums\SttUseCase;
+use App\Models\AssistSession;
 use App\Models\CaptureSession;
 use App\Models\Device;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
+use App\Services\Assist\PracticeSpeech;
 use App\Services\FinalTranscriptCoordinator;
 use App\Services\SettingsRepository;
 use App\Stt\Data\NormalizedTranscript;
 use App\Stt\Drivers\AssemblyAiDriver;
+use App\Stt\SonioxFallback;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 
 /**
  * Writes the usage ledger (docs/API.md "Usage and monthly limit"): streaming periods reported by devices and final
@@ -60,30 +64,41 @@ final class UsageLedger
      * Stores one streaming report, idempotent on (owner, report_id): a repeat returns the stored row unchanged. Since v1.5
      * it counts only for streaming the device was granted (StreamingGrants): past that, with what was left, down to 0.
      *
+     * A [$practice]'s speech (PracticeSpeech::report, since 2.0.0-ax) is priced as dictation on one channel and kept as
+     * use case `practice` in the practice's workspace, with its time but no billed minutes: its cost comes off the
+     * Practice budget (and counts in the server's monthly spend), never the person's transcription minutes.
+     *
      * @param  array{report_id: string, use_case: string, provider: string, session_id?: string|null, streamed_ms: int|string, channels: int|string, ended_at?: string|null}  $data  validated body
      * @return array{entry: UsageLedgerEntry, duplicate: bool}
      */
-    public function recordStreaming(Device $device, array $data): array
+    public function recordStreaming(Device $device, array $data, ?AssistSession $practice = null): array
     {
         $provider = SttProviderKey::from($data['provider']);
-        $useCase = SttUseCase::from($data['use_case']);
+        $useCase = $practice !== null || $data['use_case'] === PracticeSpeech::USE_CASE ? SttUseCase::Dictation : SttUseCase::from($data['use_case']);
         $streamed = (int) $data['streamed_ms'];
-        $channels = (int) $data['channels'];
-        $sessionId = empty($data['session_id']) ? null
+        $channels = $practice !== null ? 1 : (int) $data['channels'];
+        $sessionId = empty($data['session_id']) || $practice !== null ? null
             : CaptureSession::withTrashed()->where('workspace_id', $device->workspace_id)->where('user_id', $device->user_id)->find($data['session_id'])?->id;
 
         $entry = UsageLedgerEntry::query()->firstOrCreate(
             ['user_id' => $device->user_id, 'report_id' => $data['report_id']],
             // A function: a repeat of a report is stored already and takes nothing from what the device has left.
-            fn (): array => [
-                'workspace_id' => $device->workspace_id,
-                'device_id' => $device->id,
-                'capture_session_id' => $sessionId,
-                'source' => UsageLedgerEntry::SOURCE_DEVICE,
-                ...$this->pricing($provider, $useCase, $this->grants->take($device, $streamed), $channels),
-                'model' => self::grantedStreamingModel($provider, $sessionId) ?? $this->streamingModel($provider),
-                'occurred_at' => $this->clampedEnd($data['ended_at'] ?? null),
-            ],
+            function () use ($device, $practice, $sessionId, $provider, $useCase, $streamed, $channels, $data): array {
+                $priced = $this->pricing($provider, $useCase, $this->grants->take($device, $streamed), $channels);
+                if ($practice !== null) {
+                    $priced = [...$priced, 'use_case' => PracticeSpeech::USE_CASE, 'billed_ms' => 0];
+                }
+
+                return [
+                    'workspace_id' => $practice !== null ? $practice->workspace_id : $device->workspace_id,
+                    'device_id' => $device->id,
+                    'capture_session_id' => $sessionId,
+                    'source' => UsageLedgerEntry::SOURCE_DEVICE,
+                    ...$priced,
+                    'model' => self::grantedStreamingModel($provider, $sessionId) ?? $this->streamingModel($provider, $useCase),
+                    'occurred_at' => $this->clampedEnd($data['ended_at'] ?? null),
+                ];
+            },
         );
 
         return ['entry' => $entry, 'duplicate' => ! $entry->wasRecentlyCreated];
@@ -184,18 +199,32 @@ final class UsageLedger
      */
     public function recordVoiceNote(int $userId, int $workspaceId, ?string $deviceId, string $itemId, SttProviderKey $provider, int $durationMs, int $billedMs): ?UsageLedgerEntry
     {
+        return $this->recordPrepVoice($userId, $workspaceId, $deviceId, 'prep-voice/'.$itemId, 'prep-voice', $provider, $billedMs);
+    }
+
+    /**
+     * Words spoken into a field of Get ready (POST /api/assist/preps/{id}/voice-words): heard as a voice note
+     * and counted as one, `prep-voice-words/{ulid}` (nothing else is kept to name it by), use case `voice_note`.
+     */
+    public function recordVoiceWords(int $userId, int $workspaceId, ?string $deviceId, SttProviderKey $provider, int $billedMs): ?UsageLedgerEntry
+    {
+        return $this->recordPrepVoice($userId, $workspaceId, $deviceId, 'prep-voice-words/'.Str::ulid(), 'prep-voice-words', $provider, $billedMs);
+    }
+
+    private function recordPrepVoice(int $userId, int $workspaceId, ?string $deviceId, string $reportId, string $model, SttProviderKey $provider, int $billedMs): ?UsageLedgerEntry
+    {
         if ($billedMs <= 0) {
             return null;
         }
 
         return UsageLedgerEntry::query()->firstOrCreate(
-            ['user_id' => $userId, 'report_id' => 'prep-voice/'.$itemId],
+            ['user_id' => $userId, 'report_id' => $reportId],
             [
                 'workspace_id' => $workspaceId,
                 'device_id' => $deviceId,
                 'source' => UsageLedgerEntry::SOURCE_SERVER,
                 ...$this->pricing($provider, SttUseCase::VoiceNote, $billedMs, 1),
-                'model' => 'prep-voice',
+                'model' => $model,
                 'occurred_at' => now(),
             ],
         );
@@ -267,11 +296,14 @@ final class UsageLedger
     }
 
     /** The streaming model configured when the report arrived (informational), when no grant of the recording says. */
-    private function streamingModel(SttProviderKey $provider): ?string
+    private function streamingModel(SttProviderKey $provider, SttUseCase $useCase): ?string
     {
         $model = match ($provider) {
             SttProviderKey::AssemblyAi => AssemblyAiDriver::storedStreamingModel($this->settings->get('assemblyai.streaming_model')),
             SttProviderKey::ElevenLabs => $this->settings->get('elevenlabs.realtime_model_id'),
+            // Live Translate's own model; live captions and dictation stream from Soniox only as CA-A9's fallback.
+            SttProviderKey::Soniox => in_array($useCase, [SttUseCase::GameTranslate, SttUseCase::WatchTranslate], true)
+                ? $this->settings->get('live_translate.model') : SonioxFallback::model(),
             default => null,
         };
 

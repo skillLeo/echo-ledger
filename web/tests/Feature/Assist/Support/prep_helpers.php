@@ -116,6 +116,14 @@ final class FakePrepVoice extends PrepVoice
     /** Called before each note is heard (a test's way to add another note "at the same time"). */
     public ?Closure $whileHearing = null;
 
+    /** Whether the server could hear a note (ffmpeg and an engine set up). */
+    public bool $works = true;
+
+    public function available(): bool
+    {
+        return $this->works;
+    }
+
     protected function hear(string $wav, float $seconds, ?string $language): array
     {
         $this->paths[] = $wav;

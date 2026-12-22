@@ -404,6 +404,8 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::post('preps/{id}/items', [AssistPrepItemController::class, 'store'])->name('api.assist.preps.items.store');
             Route::post('preps/{id}/items/file', [AssistPrepItemController::class, 'file'])->middleware('throttle:assist-prep-upload')->name('api.assist.preps.items.file');
             Route::post('preps/{id}/items/voice', [AssistPrepItemController::class, 'voice'])->middleware('throttle:assist-prep-upload')->name('api.assist.preps.items.voice');
+            // Since 1.10.2: words spoken into a field, given back and never added (docs/API_ASSIST.md "Get ready").
+            Route::post('preps/{id}/voice-words', [AssistPrepItemController::class, 'voiceWords'])->middleware('throttle:assist-prep-upload')->name('api.assist.preps.voice_words');
             Route::post('preps/{id}/items/saved', [AssistPrepItemController::class, 'saved'])->name('api.assist.preps.items.saved');
             Route::patch('preps/{id}/items/{item}', [AssistPrepItemController::class, 'update'])->name('api.assist.preps.items.update');
             Route::delete('preps/{id}/items/{item}', [AssistPrepItemController::class, 'destroy'])->name('api.assist.preps.items.destroy');
@@ -448,4 +450,6 @@ Route::middleware(['throttle:assist-relay', VerifyAssistRelay::class])->prefix('
     Route::post('suggestions', [InternalAssistController::class, 'suggestions'])->name('api.internal.assist.suggestions');
     Route::post('facts', [InternalAssistController::class, 'facts'])->name('api.internal.assist.facts');
     Route::post('summary', [InternalAssistController::class, 'summary'])->name('api.internal.assist.summary');
+    // Since V23-15: seconds lost to our own failures, which the month's time leaves out.
+    Route::post('uncharged', [InternalAssistController::class, 'uncharged'])->name('api.internal.assist.uncharged');
 });

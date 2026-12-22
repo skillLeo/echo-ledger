@@ -86,6 +86,12 @@ object AssistHub {
         onChosen: (AssistChoice) -> Unit = {},
         /** Card v2 (`ca_card_v2`) tints key words: the session asks a relay that marks them for the marks. */
         markKeyWords: Boolean = false,
+        /**
+         * Card v2 (V23-10): a start without a prep asks on the card what kind of call it is, beginning with the one last
+         * picked there ([startType], sent at once).
+         */
+        askType: Boolean = false,
+        startType: MeetingType? = null,
         build: (AssistServer, LiveGrant, String, Long?) -> PhoneAssist = { server, grant, id, seconds ->
             PhoneAssist(
                 id,
@@ -98,7 +104,9 @@ object AssistHub {
                 prepHintLevel = prepHintLevel,
                 remembered = remembered,
                 onChosen = onChosen,
-                markKeyWords = markKeyWords
+                markKeyWords = markKeyWords,
+                oneClick = askType && prepId == null && meetingType == null,
+                startType = startType
             )
         }
     ): Start {
@@ -164,11 +172,11 @@ object AssistHub {
         recording.value = null
     }
 
-    const val NOT_STARTED = "Live Assist could not start. The recording goes on."
+    const val NOT_STARTED = "Call Assistant could not start. The recording goes on."
 
     /** `426 app_update_required` (contract 1.9.0-q). */
-    const val UPDATE_APP = "Live Assist needs the latest version of the app."
+    const val UPDATE_APP = "Call Assistant needs the latest version of the app."
 
     /** `503 relay_unavailable` (contract 1.9.0-q). */
-    const val RELAY_DOWN = "Live Assist can't connect right now. Try again in a few minutes."
+    const val RELAY_DOWN = "Call Assistant can't connect right now. Try again in a few minutes."
 }

@@ -35,4 +35,28 @@
     <string name="cv2_show_help">یہ کیا کرتا ہے دکھائیں</string>
     <string name="cv2_open">کھلا</string>
     <string name="cv2_closed">بند</string>
+    <!-- V23-10 part 2. The plan's one line under the chips (HintCodes: the relay sends codes, the card holds the words). -->
+    <string name="cv2_hint_standard_locked">\'گہرائی میں\' اسٹینڈرڈ ماڈل استعمال کرتا ہے، جو پرو پلان کے ساتھ آتا ہے۔</string>
+    <string name="cv2_hint_best_locked">\'گہرائی میں\' بہترین ماڈل استعمال کرتا ہے، جو بزنس پلان کے ساتھ آتا ہے۔</string>
+    <string name="cv2_hint_screen_help_locked">اسکرین مدد آپ کے پلان میں شامل نہیں۔</string>
+    <string name="cv2_hint_project_locked">پروجیکٹ فولڈر آپ کے پلان میں شامل نہیں۔</string>
+    <string name="cv2_hint_deeper_used_up">اس مہینے کا \'گہرائی میں\' ختم ہو گیا ہے۔ تیز جوابات جاری رہیں گے۔</string>
+    <string name="cv2_hint_deeper_grace">اس کال کے باقی حصے میں \'گہرائی میں\' بند ہے۔ تیز جوابات جاری رہیں گے۔</string>
+    <string name="cv2_hint_budget_light">اس مہینے آپ کے گھنٹے بچانے کے لیے تیز جوابات استعمال ہو رہے ہیں۔</string>
+    <string name="cv2_hint_live_minutes_used">اس مہینے کے آپ کے لائیو منٹ ختم ہو گئے ہیں۔ آپ کے نوٹس یہیں رہیں گے۔</string>
+    <string name="cv2_see_plans">پلان دیکھیں</string>
+    <string name="cv2_keep_fast">تیز جوابات رکھیں</string>
+    <!-- Never swap the text being read: a better answer or a new question waits behind its bar until Show. -->
+    <string name="cv2_better_ready">بہتر جواب تیار ہے</string>
+    <string name="cv2_new_question">نیا سوال: %1$s</string>
+    <string name="cv2_new_question_plain">نیا سوال</string>
+    <string name="cv2_show">دکھائیں</string>
+    <!-- A one-click start (no prep): what kind of call it is, the last one used chosen. -->
+    <string name="cv2_type_label">کال کی قسم</string>
+    <string name="cv2_type_interview">نوکری کا انٹرویو</string>
+    <string name="cv2_type_client">کلائنٹ یا باس سے میٹنگ</string>
+    <string name="cv2_new_answer_said">نیا جواب: %1$s</string>
+    <!-- The recording notification's one action, by the Call Assistant's state. -->
+    <string name="cv2_notify_get_help">اس کال میں مدد لیں</string>
+    <string name="cv2_notify_show_card">اسسٹنٹ کارڈ دکھائیں</string>
 </resources>

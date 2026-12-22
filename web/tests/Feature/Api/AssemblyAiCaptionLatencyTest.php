@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\SttUseCase;
 use App\Filament\Admin\Pages\Settings;
 use App\Models\AuditEvent;
 use App\Models\CaptureSession;
@@ -11,6 +12,7 @@ use App\Models\User;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
 use App\Services\SettingsTransfer;
+use App\Stt\Data\StreamingRequest;
 use App\Stt\Drivers\AssemblyAiDriver;
 use Filament\Facades\Filament;
 use Illuminate\Http\UploadedFile;
@@ -23,6 +25,8 @@ use Livewire\Livewire;
  * slower preset decided when a line ended. The grant now asks for the fastest preset (mode=min_latency) and its turn
  * silences, and keeps the chosen languages (Urdu included) in UpdateConfiguration.
  */
+
+beforeEach(fn () => paidStreamingStarts());
 
 function captionLatencyGrant(array $body = []): array
 {
@@ -103,6 +107,43 @@ it('steers languages and sets presets on Universal-3.6 Pro and 3.7 Realtime (Fas
         ->and($driver->turnSettings('universal-3-6-pro'))->toHaveKey('mode')
         ->and($driver->turnSettings('assemblyai-stt-3-7-realtime'))->toMatchArray(['mode' => 'min_latency', 'min_turn_silence' => 320])
         ->and($driver->turnSettings('assemblyai-stt-3-7-realtime-agent'))->not->toHaveKey('mode');
+});
+
+it('waits at least 128 ms of silence while the Call Assistant listens, and keeps a slower setting (V23-32)', function (string $mode, ?int $fastest, int $plain, int $assist) {
+    $settings = app(SettingsRepository::class);
+    $settings->set('assemblyai.streaming_mode', $mode);
+    if ($fastest !== null) {
+        $settings->set('assemblyai.fastest_min_silence_ms', $fastest);
+    }
+    $driver = app(AssemblyAiDriver::class);
+
+    expect($driver->turnSettings('universal-3-6-pro')['min_turn_silence'])->toBe($plain)
+        ->and($driver->turnSettings('universal-3-6-pro', true)['min_turn_silence'])->toBe($assist)
+        // Only the end of a line changes: the preset and its longest silence stay.
+        ->and(array_diff_key($driver->turnSettings('universal-3-6-pro', true), ['min_turn_silence' => 0]))->toBe(array_diff_key($driver->turnSettings('universal-3-6-pro'), ['min_turn_silence' => 0]))
+        // Fast English never ends a line before 320 ms either way.
+        ->and($driver->turnSettings(AssemblyAiDriver::FAST_ENGLISH_MODEL, true)['min_turn_silence'])->toBe(max(320, $assist));
+})->with([
+    'fastest' => ['min_latency', null, 80, 128],
+    'fastest at 50 ms' => ['min_latency', 50, 50, 128],
+    'fastest set slower' => ['min_latency', 200, 200, 200],
+    'balanced' => ['balanced', null, 128, 128],
+    'max_accuracy' => ['max_accuracy', null, 512, 512],
+]);
+
+it('puts the assistant\'s turn silence in the grant it mints for the assistant\'s captions only', function () {
+    app(CredentialVault::class)->put('assemblyai', 'api_key', 'aai_test_key');
+    Http::fake(['*' => Http::response(['token' => 'tmp_tok'], 200)]);
+    $driver = app(AssemblyAiDriver::class);
+    $grant = fn (bool $assist) => $driver->streamingGrant(new StreamingRequest(SttUseCase::LiveCaptions, ['me', 'client'], 16000, null, ['Mehran Foods'], $assist));
+
+    foreach ([false => '80', true => '128'] as $assist => $silence) {
+        $minted = $grant((bool) $assist);
+        foreach ($minted->grants as $channel) {
+            expect(captionWsQuery($channel['ws_url'])['min_turn_silence'])->toBe($silence)
+                ->and($channel['init_messages'][0])->toBe(['type' => 'UpdateConfiguration', 'keyterms_prompt' => ['Mehran Foods']]);
+        }
+    }
 });
 
 it('imports only a known caption speed from a settings file', function () {

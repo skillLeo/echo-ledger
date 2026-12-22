@@ -880,8 +880,10 @@ if (params.get("assistant") === "1") {
   const iso = (ms: number) => new Date(now + ms).toISOString();
   const base = {
     title: "", counterpart: "", company: "", project_id: null, goals: "", done: "", not_done: "", to_discuss: "", instructions: "", hint_level: "natural",
-    mode: "balanced", language_help: "off", scheduled_at: null, status: "scheduled", documents: [], my_name: "Sara", use_project: true, keep: null, prep: null,
-    limits: null,
+    mode: "balanced", language_help: "off", scheduled_at: null, status: "scheduled", documents: [], my_name: "Sara", use_project: true, keep: null,
+    // As the server sends a prep that hasn't been through Get ready.
+    prep: { status: "none", tier: null, model: null, built_at: null, error: null, notice: null, corrections_used: 0, corrections_left: 3 },
+    limits: null, created_at: iso(-5 * 86_400_000), updated_at: iso(-5 * 86_400_000),
   };
   const item = (over: Record<string, unknown>) => ({
     id: "i", section: "job", kind: "text", name: null, mime: null, size_bytes: null, pages: null, duration_ms: null, library_file_id: null, language: null,
@@ -900,6 +902,8 @@ if (params.get("assistant") === "1") {
     },
     "p-client": {
       ...base, id: "p-client", meeting_type: "existing_client", title: "Mehran Foods weekly", counterpart: "Bilal Qureshi", scheduled_at: iso(3 * 3600_000),
+      // "&voicewords=1": a server that reads a spoken answer's words without keeping a voice note (the quick questions' mic).
+      limits: params.get("voicewords") === "1" ? { voice_words: true } : null,
       items: [
         item({ id: "b1", section: "client_asked", text: "Guest checkout by Friday, and the estimate for phase two." }),
         item({ id: "b2", section: "my_work", text: "Login done. Payments 70%. Waiting for the API keys." }),
@@ -923,11 +927,17 @@ if (params.get("assistant") === "1") {
       },
     },
     "p-done": { ...base, id: "p-done", meeting_type: "interview", title: "Mock interview", status: "done", scheduled_at: iso(-2 * 86_400_000), items: [] },
-    "p-draft": { ...base, id: "p-draft", meeting_type: "general", title: "Landlord about the deposit", status: "draft", items: [] },
+    "p-draft": { ...base, id: "p-draft", meeting_type: "general", title: "Landlord about the deposit", status: "draft", items: [], updated_at: iso(-3_600_000) },
+    // Untitled, with only a file in it: its row is named by its kind and the file.
+    "p-cv": {
+      ...base, id: "p-cv", meeting_type: "interview", status: "draft", updated_at: iso(-86_400_000),
+      items: [item({ id: "c1", section: "cv", kind: "file", name: "Sara Khan CV.pdf", mime: "application/pdf", pages: 2, library_file_id: "cv1" })],
+    },
     "p-new": { ...base, id: "p-new", meeting_type: "interview", status: "draft", items: [] },
   };
   const read = (id: string) => PREPS[id] ?? PREPS["p-new"];
-  const strip = (p: Record<string, unknown>) => ({ ...p, items: undefined, prep: undefined, limits: undefined });
+  // The list carries the bubbles without their words (AssistPrepController@index).
+  const strip = (p: Record<string, unknown>) => ({ ...p, items: ((p.items ?? []) as Record<string, unknown>[]).map((i) => ({ ...i, text: null })) });
   // As the server lists them (AssistPrepController@index): every prep with no status, else only those in it.
   commands.assist_preps_list = ({ status }) => Object.values(PREPS).filter((p) => status == null || p.status === status).map(strip);
   commands.assist_prep_get = ({ prepId }) => read(String(prepId));
@@ -935,6 +945,10 @@ if (params.get("assistant") === "1") {
   commands.assist_prep_set_fields = ({ prepId }) => read(String(prepId));
   commands.assist_prep_prepare = ({ prepId }) => ({ ...read(String(prepId)), prep: { ...(PREPS["p-client"].prep as object), status: "building", result: null } });
   commands.assist_schedule = ({ prepId }) => ({ ...strip(read(String(prepId))), status: "armed" });
+  commands.assist_prep_delete = ({ id }) => {
+    delete PREPS[String(id)];
+    return null;
+  };
   commands.assist_answer_language = () => null;
   commands.assist_library_list = () => [{ id: "cv1", kind: "cv", name: "Sara Khan CV.pdf", mime: "application/pdf", size_bytes: 182_000, pages: 2, language: "en", status: "ready", error: null, created_at: iso(-30 * 86_400_000) }];
   let ticking: number | null = null;

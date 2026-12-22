@@ -21,6 +21,7 @@ import { assist, failureText, type AssistMessage, type AssistMode, type HintLeve
 import { AssistCard, CONSENT_LINE } from "./AssistCard";
 import { ScreenHelpPanel } from "./screenHelp/ScreenHelpPanel";
 import { useScreenHelp } from "./screenHelp/useScreenHelp";
+import { consentLine } from "./screenHelp/screenHelp";
 import { AssistCardV2 } from "./AssistCardV2";
 import { PracticeCard } from "./PracticeCard";
 import { replacePractice, startPractice } from "../assistant/practiceEntry";
@@ -126,7 +127,8 @@ export default function AssistApp() {
   // V23-34: the card's own lines in the Call Assistant's name while `ca_names` is on (t() says RENAMED's new lines).
   setNewNames(!!ui.flags.ca_names);
   const [state, dispatch, local] = useAssistCard(fixture);
-  const screenHelp = useScreenHelp(state.ended ? null : state.sessionId, ui.flags);
+  // After the call its answers stay for the list (memory only) until the card closes.
+  const screenHelp = useScreenHelp(state.sessionId, ui.flags, state.ended);
   const [now, setNow] = useState(() => Date.now());
   const concealed = useConcealed();
   // Hidden with its × (or by the core): off the screen at once, its clicks going through; the core showing the card
@@ -195,6 +197,8 @@ export default function AssistApp() {
   };
 
   const onHide = () => {
+    // After the call, closing the card forgets screen help's answers (they were never saved anywhere).
+    if (state.ended) screenHelp.forget();
     // Closing the card while it asks about a running session keeps that session.
     if (state.sessionActive && state.pendingStart) {
       dispatch({ type: "session_active_dismissed" });
@@ -210,8 +214,13 @@ export default function AssistApp() {
   useEffect(() => {
     if (state.connected) setHelpWaiting(false);
   }, [state.connected]);
-  // A practice that asked every question ended its session but stays on Practice done until closed (V23-08).
-  const showing = !(hidden || concealed || (!fixture && readFor === null) || !on || (state.ended && !state.offer && !state.practiceDone));
+  // Hidden by the core after the call (or a new card): this call's screen help answers go too.
+  useEffect(() => {
+    if (hidden && state.ended) screenHelp.forget();
+  }, [hidden, state.ended]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A practice that asked every question ended its session but stays on Practice done until closed (V23-08); after a
+  // call the card stays for screen help's answers (the core keeps its window up for them).
+  const showing = !(hidden || concealed || (!fixture && readFor === null) || !on || (state.ended && !state.offer && !state.practiceDone && !screenHelp.afterCall));
   // The card's own screen-share toggle (in its header), its line (at its foot) and its frame: dashed while hidden.
   const share = useShareToggle(null);
   // CA-A5 on a Mac that failed the Share Check or never ran it: a tip once per session before a whole-screen share, and
@@ -338,8 +347,8 @@ export default function AssistApp() {
         offerBadge={!!share.view?.v2}
         shareLine={share.view?.v2 && <ShareLine view={share.view} className="el-assist__share" />} frame={share.view?.v2 ? frameOf(share.view) : null} shareNote={shareNote}
         reveal={reveal} helpWaiting={helpWaiting} name={featureName} names={!!ui.flags.ca_names}
-        screenHelp={screenHelp.shown ? <ScreenHelpPanel {...screenHelp.props} /> : null}
-        screenHelpMenu={screenHelp.shown && !screenHelp.props.locked ? { on: screenHelp.props.state.on, onToggle: screenHelp.toggle } : null}
+        screenHelp={screenHelp.shown || screenHelp.afterCall ? <ScreenHelpPanel {...screenHelp.props} /> : null}
+        screenHelpMenu={screenHelp.shown ? { on: screenHelp.on, onToggle: screenHelp.toggle } : null}
         actions={{
           onCopy: (text: string) => run(() => navigator.clipboard.writeText(text)),
           registerEscape,
@@ -370,7 +379,8 @@ export default function AssistApp() {
           onDragStart: () => void assist.dragCard().catch(() => undefined),
           onResize: (edge) => void assist.resizeCard(edge).catch(() => undefined),
           onResetPlace: () => void assist.resetPlace().catch(() => undefined),
-          onCopyConsent: () => run(() => navigator.clipboard.writeText(CONSENT_LINE)),
+          // While screen help is on for the call, the notice says it can read what's shared on screen.
+          onCopyConsent: () => run(() => navigator.clipboard.writeText(consentLine(CONSENT_LINE, screenHelp.on))),
           onStartOffer: () => state.offer && start(state.offer.prepId, state.offer.clientRef),
           onDismissOffer: () => dispatch({ type: "offer_dismissed" }),
           onEndAndStart: () => {

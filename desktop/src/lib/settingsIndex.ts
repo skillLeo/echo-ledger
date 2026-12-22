@@ -255,8 +255,14 @@ function closestTo(word: string, items: Indexed[]): SettingEntry[] {
     const d = Math.min(...words.map((t) => distance(word, t)));
     if (closeEnough(word, d)) scored.push({ entry: item.entry, d });
   }
-  const page = (e: SettingEntry) => (e.kind === "page" ? 0 : 1);
-  return scored.sort((a, b) => a.d - b.d || page(a.entry) - page(b.entry) || a.entry.title.length - b.entry.title.length).slice(0, 3).map((s) => s.entry);
+  return scored.sort(closerFirst).slice(0, 3).map((s) => s.entry);
+}
+
+/** The order of the closest matches (pure): the nearer word first; at the same distance a page of the Settings root
+ * (Calls & meetings before its Call sites), then any other page, then a setting; then the shortest title. */
+export function closerFirst(a: { entry: SettingEntry; d: number }, b: { entry: SettingEntry; d: number }): number {
+  const page = (e: SettingEntry) => (e.kind !== "page" ? 2 : e.page === null ? 0 : 1);
+  return a.d - b.d || page(a.entry) - page(b.entry) || a.entry.title.length - b.entry.title.length;
 }
 
 /** The first sentence of a help answer: the result's second line. */

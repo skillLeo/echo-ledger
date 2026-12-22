@@ -11,12 +11,15 @@ use App\Models\AssistTurn;
 use App\Models\AssistUsage;
 use App\Models\Plan;
 use App\Models\StaffRole;
+use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Assist\AssistPrepWork;
 use App\Services\Assist\AssistStats;
 use App\Services\SettingsRepository;
 use Filament\Facades\Filament;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
@@ -83,6 +86,43 @@ it('counts cost per model and per sold plan, Business apart from Personal, each 
         ->and($modes['fast'])->toMatchArray(['hours' => 2.0, 'cost_usd' => 0.04, 'cost_per_hour_usd' => 0.02])
         ->and($modes['practice'])->toMatchArray(['hours' => 0.25, 'cost_usd' => 0.01, 'cost_per_hour_usd' => 0.04]);
     expect($stats['outcomes'])->toBe(['done' => 4, 'error' => 1])->and($stats['error_share'])->toBe(20.0);
+});
+
+it('keeps the super admins\' own use, View as too, out of every figure but a row and a column of its own (V23-15)', function () {
+    $lat = ['end_of_turn_to_first_token_ms' => 400, 'total_ms' => 900];
+    statsSession('pro', 'fast', false, 3600, [['route' => 'answer', 'cost_usd' => 0.10, 'latency' => $lat],
+        ['route' => 'go_deeper', 'kind' => 'deeper', 'model' => 'claude-sonnet-5-5', 'deeper_units' => 1, 'cost_usd' => 0.02]]);
+    // A super admin viewing it as Pro: their session and calls say pro, as they ran.
+    $admin = statsSession('pro', 'deep', false, 1800, [
+        ['route' => 'answer', 'cost_usd' => 0.70, 'model' => 'claude-opus-5-5', 'latency' => ['end_of_turn_to_first_token_ms' => 9000, 'total_ms' => 20000]],
+        ['route' => 'go_deeper', 'kind' => 'deeper', 'model' => 'claude-opus-5-5', 'deeper_units' => 2.5, 'cost_usd' => 0.05, 'outcome' => 'error', 'error' => 'provider_error'],
+        ['route' => 'screen', 'kind' => 'screen_help', 'trigger' => 'screen_look', 'cost_usd' => 0.01],
+    ]);
+    User::query()->whereKey($admin->user_id)->update(['is_super_admin' => true]);
+    AssistSuggestion::query()->create(['assist_session_id' => $admin->id, 'suggestion_id' => 'admin-opening', 'kind' => 'opening', 'model' => 'prepared',
+        'shown_at' => now()->subHour(), 'e2e_ms' => 5000]);
+
+    $stats = app(AssistStats::class)->between(now()->startOfMonth(), now()->addDay());
+
+    // Their own row per plan, and their own column per route and plan.
+    $plans = collect($stats['plans'])->keyBy('plan');
+    expect($plans->keys()->sort()->values()->all())->toBe(['pro', AssistStats::SUPER_ADMIN])
+        ->and($plans['pro'])->toMatchArray(['calls' => 2, 'cost_usd' => 0.12, 'sessions' => 1, 'hours' => 1.0])
+        ->and($plans[AssistStats::SUPER_ADMIN])->toMatchArray(['name' => 'Super admin (no limits, View as)', 'tier' => null, 'calls' => 3, 'cost_usd' => 0.76, 'sessions' => 1, 'hours' => 0.5])
+        ->and($stats['route_plans']['answer'])->toBe(['pro' => 0.1, AssistStats::SUPER_ADMIN => 0.7]);
+    // Nowhere else: the totals, per model, per mode, per route, the outcomes and errors, the counters and the latency.
+    $routes = collect($stats['routes'])->keyBy('route');
+    expect($stats['totals'])->toMatchArray(['calls' => 2, 'cost_usd' => 0.12, 'sessions' => 1, 'hours' => 1.0])
+        ->and(collect($stats['models'])->pluck('model')->sort()->values()->all())->toBe(['claude-haiku-5-5', 'claude-sonnet-5-5'])
+        ->and(collect($stats['modes'])->pluck('mode')->all())->toBe(['fast'])
+        ->and($routes->keys()->sort()->values()->all())->toBe(['answer', 'go_deeper'])
+        ->and($routes['answer'])->toMatchArray(['calls' => 1, 'cost_usd' => 0.1])
+        ->and($routes['answer']['first_word'])->toBe(['p50' => 400.0, 'p90' => 400.0, 'n' => 1])
+        ->and($stats['outcomes'])->toBe(['done' => 2])->and($stats['errors'])->toBe([])
+        ->and($stats['counts']['go_deeper']['all'])->toBe(1.0)->and($stats['counts']['screen_looks']['all'])->toBe(0.0)
+        ->and($stats['budgets']['live'])->toBe(0.12)
+        ->and($stats['latency']['all']['total_ms'])->toBe(['p50' => 900.0, 'p95' => 900.0, 'n' => 1])
+        ->and($stats['latency']['models'])->not->toHaveKey('claude-opus-5-5');
 });
 
 it('gives p50 and p95 of each latency stage, overall and per model, for the suggestions a person waits for', function () {
@@ -261,7 +301,35 @@ describe('speed and cost per route (V23-31)', function () {
         }
         $cut = (new AssistStats(timedRows: 3))->between(now()->startOfMonth()->subMonth(), now()->addDay());
         expect($cut['timed_cut'])->toBe(now($zone)->toDateString())
-            ->and(collect($cut['routes'])->firstWhere('route', 'prepared'))->toMatchArray(['calls' => 4, 'on_screen' => ['p50' => 100.0, 'p90' => 150.0, 'n' => 3]]);
+            ->and(collect($cut['routes'])->firstWhere('route', 'prepared'))->toMatchArray(['calls' => 4, 'on_screen' => ['p50' => 100.0, 'p90' => 150.0, 'n' => 3]])
+            // The days before the cut leave both day lists, the relay's yesterday too.
+            ->and(array_keys($cut['daily']))->toBe([now($zone)->toDateString()])
+            ->and(array_keys($cut['daily_on_screen']))->toBe([now($zone)->toDateString()]);
+    });
+
+    it('reads the shown prepared answers by shown_at alone, on their (model, kind, shown_at) index', function () {
+        $session = statsSession('pro', 'fast', false, 600, []);
+        // Shown in the period though made before it, and made in it though shown before: shown_at decides.
+        AssistSuggestion::query()->create(['assist_session_id' => $session->id, 'suggestion_id' => 'p-in', 'kind' => 'prepared', 'model' => 'prepared',
+            'text' => 'Prepared words.', 'shown_at' => now()->subHour(), 'e2e_ms' => 80]);
+        AssistSuggestion::query()->create(['assist_session_id' => $session->id, 'suggestion_id' => 'p-out', 'kind' => 'opening', 'model' => 'prepared',
+            'text' => 'Opening words.', 'shown_at' => now()->subMonths(2), 'e2e_ms' => 90]);
+        AssistSuggestion::query()->whereKey(AssistSuggestion::query()->where('suggestion_id', 'p-in')->value('id'))->update(['created_at' => now()->subMonths(2)]);
+        $plans = [];
+        DB::listen(function (QueryExecuted $query) use (&$plans) {
+            if (str_contains($query->sql, 'from "assist_suggestions"') && str_contains($query->sql, '"shown_at" >=') && ! str_starts_with($query->sql, 'EXPLAIN')) {
+                $plans[] = collect(DB::select('EXPLAIN QUERY PLAN '.$query->sql, $query->bindings))->pluck('detail')->implode(' | ');
+            }
+        });
+
+        $stats = app(AssistStats::class)->between(now()->startOfMonth(), now()->addDay());
+
+        expect(collect($stats['routes'])->firstWhere('route', 'prepared'))->toMatchArray(['calls' => 1, 'on_screen' => ['p50' => 80.0, 'p90' => 80.0, 'n' => 1]])
+            ->and(collect($stats['routes'])->firstWhere('route', 'opening'))->toBeNull()
+            ->and($plans)->toHaveCount(2);
+        foreach ($plans as $plan) {
+            expect($plan)->toContain('assist_suggestions_model_kind_shown_at_index');
+        }
     });
 
     it('gives cost per route per plan, and per budget: live, practice and prep', function () {
@@ -291,9 +359,12 @@ describe('speed and cost per route (V23-31)', function () {
             // Never shown: no units, not counted.
             ['route' => 'go_deeper', 'kind' => 'deeper', 'outcome' => 'cancelled', 'cost_usd' => 0.01],
             ['route' => 'screen_go_deeper', 'kind' => 'screen_help', 'outcome' => 'cancelled', 'cost_usd' => 0.01],
-            // An older relay: a Go deeper shown on the Best tier counts 2.5, on another tier 1, whatever its model.
-            ['kind' => 'deeper', 'mode' => 'best', 'model' => 'claude-sonnet-5-5', 'cost_usd' => 0.05],
-            ['kind' => 'deeper', 'mode' => 'standard', 'model' => 'claude-opus-5-5', 'cost_usd' => 0.05],
+            // An older relay, no route and the session's mode: a Go deeper shown on Go deeper's Best model as the config
+            // names it counts 2.5, on any other 1, whatever the mode (a model that only starts like it is another).
+            ['kind' => 'deeper', 'mode' => 'deep', 'model' => 'claude-opus-5-5', 'cost_usd' => 0.05],
+            ['kind' => 'deeper', 'mode' => 'max', 'model' => 'claude-sonnet-5-5', 'cost_usd' => 0.05],
+            ['kind' => 'deeper', 'mode' => 'balanced', 'model' => 'claude-sonnet-5-5', 'cost_usd' => 0.05],
+            ['kind' => 'deeper', 'mode' => 'fast', 'model' => 'claude-opus-5-5-20261201', 'cost_usd' => 0.05],
             ['kind' => 'screen_help', 'trigger' => 'screen_look', 'outcome' => 'done', 'cost_usd' => 0.01],
             ['kind' => 'screen_help', 'trigger' => 'screen_look', 'outcome' => 'error', 'cost_usd' => 0.01],
         ]);
@@ -316,7 +387,7 @@ describe('speed and cost per route (V23-31)', function () {
         $counts = app(AssistStats::class)->between(now()->startOfMonth(), now()->addDay())['counts'];
 
         expect($counts)->toBe([
-            'go_deeper' => ['all' => 14.5, 'trial' => 2.0],
+            'go_deeper' => ['all' => 16.5, 'trial' => 2.0],
             'screen_looks' => ['all' => 2.0, 'trial' => 1.0],
             'get_ready' => ['all' => 3.5, 'trial' => 3.5],
         ]);

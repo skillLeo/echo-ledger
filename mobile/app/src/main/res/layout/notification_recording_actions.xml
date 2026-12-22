@@ -78,4 +78,17 @@
             android:text="Discard"
             android:textStyle="bold" />
     </LinearLayout>
+
+    <!-- V23-10: the Call Assistant's one action by its state (Get help on this call, or Show assistant card), on its own
+         row so the four buttons never move; gone when there is none. -->
+    <TextView
+        android:id="@+id/rec_assist"
+        style="@style/TextAppearance.Compat.Notification.Info"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
+        android:gravity="center"
+        android:text="Get help on this call"
+        android:textStyle="bold"
+        android:visibility="gone" />
 </LinearLayout>

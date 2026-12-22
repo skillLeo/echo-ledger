@@ -35,6 +35,15 @@ final class Deadline
         $this->last = microtime(true);
     }
 
+    /**
+     * The model is working (thinking, which is never shown): as after a first word, from now on the stall timeout
+     * counts, so a model that thinks past its first-token timeout is not given up on while its stream goes on.
+     */
+    public function working(): void
+    {
+        $this->wordSeen();
+    }
+
     public function exceeded(): bool
     {
         $now = microtime(true);

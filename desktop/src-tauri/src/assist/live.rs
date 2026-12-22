@@ -261,7 +261,6 @@ pub fn practice_message(kind: &str, question_id: Option<String>) -> Option<Clien
     })
 }
 
-/// A practice of chosen questions has asked them all (pure): its next question is its end, said here.
 /// A question that counts toward a practice of chosen questions (pure): a prepared one asked the first time; never a
 /// follow-up, a question the relay wrote, or a Try again.
 pub fn counts_as_chosen(question: &super::protocol::PracticeQuestion) -> bool {
@@ -277,6 +276,7 @@ pub fn practice_numbers(limit: Option<u32>, count: u32, relay: (u32, u32)) -> (u
     }
 }
 
+/// A practice of chosen questions has asked them all (pure): its next question is its end, said here.
 pub fn practice_finished_here(limit: Option<u32>, count: u32) -> bool {
     limit.is_some_and(|limit| count >= limit)
 }
@@ -1619,6 +1619,21 @@ pub fn at_end(started: Option<&str>, running: Option<&str>, captions_were_on: bo
     AtEnd { stop_recording: false, captions_off: !captions_were_on }
 }
 
+/// A chip's screen answer (or its next sentence) for the card (pure): its number, and the answer it takes the place of.
+pub fn mark_rewrite(value: &mut serde_json::Value, n: Option<u64>, of: &str, again: &str) {
+    if let Some(n) = n {
+        value["n"] = n.into();
+    }
+    value["rewrite_of"] = of.into();
+    value["rewrite"] = again.into();
+}
+
+/// Whether the card hides when the person ends the session (pure): not while it lists this call's screen answers, which
+/// it keeps in its own memory until the person closes it.
+pub fn hides_at_end(screen_answers: bool) -> bool {
+    !screen_answers
+}
+
 /// [`at_end`] for a session taken out (pure): a practice started nothing, so a recording running now (one whose start
 /// ended it) is the person's, its captions too.
 pub fn at_end_of(taken: &super::Taken, running: Option<&str>) -> AtEnd {
@@ -1651,9 +1666,29 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
                     return;
                 }
                 super::screen_help::Route::Swallow => return,
+                // A chip's answer about the last look: shown in place of the answer it rewrites.
+                super::screen_help::Route::Rewrite { n, of, again } => {
+                    if let Some(mut value) = card::relay_message(&message, meeting_type) {
+                        mark_rewrite(&mut value, n, &of, again);
+                        if state.assist.with(id, |r| r.card.record(&value)).is_some() {
+                            emit(app, &value);
+                        }
+                    }
+                    return;
+                }
                 super::screen_help::Route::Screen(value) => {
                     if state.assist.with(id, |r| r.card.record(&value)).is_some() {
                         emit(app, &value);
+                    }
+                    return;
+                }
+                // A screen answer, with the window its own request looked at (the list after the call says it).
+                super::screen_help::Route::Answer { looked_at } => {
+                    if let Some(mut value) = card::relay_message(&message, meeting_type) {
+                        value["looked_at"] = serde_json::to_value(looked_at).unwrap_or_default();
+                        if state.assist.with(id, |r| r.card.record(&value)).is_some() {
+                            emit(app, &value);
+                        }
                     }
                     return;
                 }
@@ -1769,6 +1804,7 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
         AssistEvent::Ended(reason) => {
             // Only this session's end: checked and taken under one lock.
             let Some(taken) = state.assist.take_session(id) else { return };
+            // The card stays (it says how the session ended), with this call's screen answers if any.
             super::screen_help::session_ended(app, &taken.id);
             release_stream(app);
             emit(app, &card::ended_message(session::end_word(&reason), session::end_sentence(&reason).as_deref()));
@@ -1823,7 +1859,7 @@ pub async fn end(app: &AppHandle) -> AppResult<()> {
 /// [`end`] for a session already taken (so it ends once, whoever asks).
 async fn finish_end(app: &AppHandle, taken: super::Taken) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
-    super::screen_help::session_ended(app, &taken.id);
+    let screen_answers = super::screen_help::session_ended(app, &taken.id);
     release_stream(app);
     send_last_turns(app, &taken).await;
     let ended = match state.api()?.assist_end(&taken.id).await {
@@ -1832,7 +1868,9 @@ async fn finish_end(app: &AppHandle, taken: super::Taken) -> AppResult<()> {
         other => other,
     };
     emit(app, &card::ended_message("closed", None));
-    crate::lifecycle::hide(app, WINDOW, "assist");
+    if hides_at_end(screen_answers) {
+        crate::lifecycle::hide(app, WINDOW, "assist");
+    }
     let running = state.capture.info().map(|i| i.client_ref);
     let plan = at_end_of(&taken, running.as_deref());
     if plan.stop_recording {
@@ -1890,6 +1928,7 @@ pub fn end_without_last_turns(app: &AppHandle) {
 
 /// [`end_without_last_turns`] for a session already taken.
 fn end_taken_without_last_turns(app: &AppHandle, taken: super::Taken) {
+    // Nothing of this call stays on the card, screen answers included.
     super::screen_help::session_ended(app, &taken.id);
     release_stream(app);
     emit(app, &card::ended_message("closed", None));
@@ -2121,13 +2160,30 @@ pub async fn feedback(app: &AppHandle, suggestion_id: &str, action: &str) -> App
     state.api()?.assist_suggestion_action(&id, checked(suggestion_id)?, action).await
 }
 
-/// The card drew a suggestion's first text `render_ms` after its `suggestion_start` (the "shown" report).
+/// The card drew a suggestion's first text `render_ms` after its `suggestion_start` (the "shown" report), with `e2e_ms`
+/// for an automatic answer only ([`e2e_counts`]).
 pub async fn shown(app: &AppHandle, suggestion_id: &str, render_ms: u64, painted_at_ms: Option<u64>) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
     let id = state.assist.session_id().ok_or_else(|| AppError::msg(crate::words::named(NOT_RUNNING)))?;
-    // V23-25: from the other side's last voiced moment to the first word painted (numbers only).
-    let e2e = super::turns::e2e_ms(state.assist.other_voiced_wall_ms(), painted_at_ms);
-    state.api()?.assist_suggestion_shown(&id, checked(suggestion_id)?, render_ms.min(600_000), e2e).await
+    let suggestion_id = checked(suggestion_id)?;
+    let voiced = state.assist.other_voiced_wall_ms();
+    let e2e = state.assist.with(&id, |r| shown_e2e(&r.card, r.practice, suggestion_id, voiced, painted_at_ms)).flatten();
+    state.api()?.assist_suggestion_shown(&id, suggestion_id, render_ms.min(600_000), e2e).await
+}
+
+/// Whether a shown suggestion's report carries `e2e_ms` (pure): only an automatic answer, the one the relay started on
+/// the other side's question (`answer`, and its fallback, which keeps the kind). A press starts the others (Help me now,
+/// Regenerate, a chip's Shorter, More detail or Go deeper, a screen look), a draft's upgrade comes after its draft was
+/// shown, and a practice's answers wait for the person: their timing would skew how fast answers come. `render_ms`
+/// goes for every one.
+pub fn e2e_counts(kind: Option<&str>, practice: bool) -> bool {
+    !practice && kind == Some("answer")
+}
+
+/// The shown report's `e2e_ms` for suggestion `id` of a session (pure): V23-25's end to end, from the other side's last
+/// voiced moment to the first word painted ([`super::turns::e2e_ms`], numbers only), for an automatic answer only.
+pub fn shown_e2e(card: &Card, practice: bool, id: &str, other_voiced_wall_ms: Option<u64>, painted_wall_ms: Option<u64>) -> Option<u64> {
+    e2e_counts(card.kind_of(id).as_deref(), practice).then(|| super::turns::e2e_ms(other_voiced_wall_ms, painted_wall_ms)).flatten()
 }
 
 /// The card's state for a window opened mid-session; none when no session runs.
@@ -2286,8 +2342,20 @@ pub async fn prep_save(app: &AppHandle, draft: crate::net::models::PrepDraft) ->
     app.state::<crate::AppState>().api()?.assist_prep_save(&draft).await
 }
 
+/// Deletes a prep: once the server has, it waits for no meeting here either, so no call offers it ([`forget_prep`]).
 pub async fn prep_delete(app: &AppHandle, id: &str) -> AppResult<()> {
-    app.state::<crate::AppState>().api()?.assist_prep_delete(checked(id)?).await
+    let state = app.state::<crate::AppState>();
+    state.api()?.assist_prep_delete(checked(id)?).await?;
+    forget_prep(&state.assist, id);
+    super::stop::refresh(app);
+    Ok(())
+}
+
+/// A deleted prep, as Stop Waiting lets one go: out of the armed list, and its arming timer cancelled (a timer whose
+/// arm is on its way checks again before it adds the prep).
+pub fn forget_prep(registry: &super::Registry, prep_id: &str) {
+    arming().lock().unwrap_or_else(|p| p.into_inner()).remove(prep_id);
+    registry.armed().retain(|a| a.prep_id != prep_id);
 }
 
 pub async fn prep_documents_add(app: &AppHandle, id: &str, file_ids: &[String]) -> AppResult<Prep> {
@@ -2347,6 +2415,10 @@ fn arm_later(app: &AppHandle, prep: Prep, at: DateTime<Utc>) {
         // Only a call that starts from now on can be the meeting, never one already running.
         let entry = Armed::from_prep(&prep, at, Utc::now(), until);
         let mut armed = state.assist.armed();
+        // Deleted (or scheduled again) while the server armed it: this timer adds nothing.
+        if arming().lock().unwrap_or_else(|p| p.into_inner()).get(&prep_id) != Some(&generation) {
+            return;
+        }
         armed.retain(|a| a.prep_id != prep_id && a.waits(Utc::now()));
         armed.push(entry);
     });
@@ -2431,6 +2503,60 @@ pub const VISIBILITY: &str = "assist:visibility";
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_shown_report_carries_e2e_ms_for_an_automatic_answer_and_never_for_a_chip_s() {
+        use super::super::protocol::{SuggestionKind, SuggestionStart};
+        let start = |id: &str, kind: SuggestionKind| {
+            let message = ServerMessage::SuggestionStart(SuggestionStart { suggestion_id: id.into(), turn_id: Some("t-1".into()), kind, mode: "balanced".into(), model: "m".into(), speculative: false, draft: false, replaces: None });
+            card::relay_message(&message, None).unwrap()
+        };
+        let mut card = Card::new(None, None);
+        for (id, kind) in [("auto-1", SuggestionKind::Answer), ("chip-1", SuggestionKind::Shorter), ("detail-1", SuggestionKind::Detailed), ("help-1", SuggestionKind::HelpNow), ("again-1", SuggestionKind::Regenerate), ("up-1", SuggestionKind::Upgrade), ("deeper-1", SuggestionKind::Other)] {
+            card.record(&start(id, kind));
+        }
+        let (voiced, painted) = (Some(10_000), Some(11_150));
+        // The relay's answer to the other side's question: its end to end goes, with render_ms.
+        assert_eq!(card.kind_of("auto-1").as_deref(), Some("answer"));
+        assert_eq!(shown_e2e(&card, false, "auto-1", voiced, painted), Some(1_150));
+        // A chip's Shorter: started by a press, so render_ms only.
+        assert_eq!(card.kind_of("chip-1").as_deref(), Some("shorter"));
+        assert_eq!(shown_e2e(&card, false, "chip-1", voiced, painted), None);
+        // More detail, Help me now, Regenerate, a draft's upgrade, Go deeper (a kind this app reads as other), a screen
+        // look (never on the card) and a practice's answer: none either.
+        for id in ["detail-1", "help-1", "again-1", "up-1", "deeper-1", "screen-1"] {
+            assert_eq!(shown_e2e(&card, false, id, voiced, painted), None, "{id}");
+        }
+        assert_eq!(shown_e2e(&card, true, "auto-1", voiced, painted), None, "practice");
+        // An automatic answer whose moments aren't known (or over a minute apart) has none, as before.
+        assert_eq!(shown_e2e(&card, false, "auto-1", None, painted), None);
+        assert_eq!(shown_e2e(&card, false, "auto-1", voiced, Some(80_000)), None);
+        // The report itself: e2e as decided here, render_ms whatever the kind.
+        let source = include_str!("live.rs");
+        let shown = &source[source.find("pub async fn shown(").unwrap()..];
+        let shown = &shown[..shown.find("\n}\n").unwrap()];
+        assert!(shown.contains("shown_e2e(&r.card, r.practice, suggestion_id, voiced, painted_at_ms)"));
+        assert!(shown.contains("assist_suggestion_shown(&id, suggestion_id, render_ms.min(600_000), e2e)"));
+    }
+
+    #[test]
+    fn screen_help_s_chip_answers_name_the_answer_they_replace_and_the_card_stays_for_its_list() {
+        let mut value = serde_json::json!({"type": "say_delta", "suggestion_id": "s-2", "text": "Short."});
+        mark_rewrite(&mut value, Some(7), "s-1", "shorter");
+        assert_eq!(value, serde_json::json!({"type": "say_delta", "suggestion_id": "s-2", "text": "Short.", "n": 7, "rewrite_of": "s-1", "rewrite": "shorter"}));
+        let mut answer = serde_json::json!({"type": "screen_answer", "suggestion_id": "s-2"});
+        mark_rewrite(&mut answer, None, "s-1", "urdu");
+        assert!(answer.get("n").is_none());
+        assert_eq!((answer["rewrite_of"].as_str(), answer["rewrite"].as_str()), (Some("s-1"), Some("urdu")));
+        // Ended by the person: the card hides, unless it lists this call's screen answers; a call stopped by Don't record
+        // or deleted always closes it.
+        assert!(hides_at_end(false));
+        assert!(!hides_at_end(true));
+        let live = include_str!("live.rs");
+        let gone = &live[live.find("fn end_taken_without_last_turns(").unwrap()..];
+        let gone = &gone[..gone.find("\n}\n").unwrap()];
+        assert!(gone.contains("crate::lifecycle::hide(app, WINDOW, \"assist\")") && !gone.contains("hides_at_end"));
+    }
 
     #[test]
     fn one_start_at_a_time_and_the_hold_goes_however_the_start_ends() {
@@ -3034,6 +3160,31 @@ mod tests {
 
     fn call<'a>(at: &str, source_app: &'a str, caller: Option<&'a str>) -> CallStart<'a> {
         CallStart { mode: crate::audio::RecordingMode::Call, started_at: utc(at), source_app, caller }
+    }
+
+    #[test]
+    fn a_deleted_armed_prep_is_never_offered_and_its_timer_stops() {
+        let registry = crate::assist::Registry::default();
+        registry.armed().push(armed("p-deleted", "Interview on Zoom", "", "2026-12-01T10:00:00Z"));
+        arming().lock().unwrap().insert("p-deleted".into(), 41);
+        arming().lock().unwrap().insert("p-other".into(), 42);
+        let zoom = call("2026-12-01T10:01:00Z", "zoom", None);
+        assert_eq!(decide(&registry.armed(), &zoom, true), Arming::Offer("p-deleted".into()));
+        forget_prep(&registry, "p-deleted");
+        assert_eq!(decide(&registry.armed(), &zoom, true), Arming::Nothing, "no Start for a deleted prep");
+        assert!(registry.armed().is_empty());
+        assert_eq!(arming().lock().unwrap().get("p-deleted"), None, "its timer adds nothing when it fires");
+        assert_eq!(arming().lock().unwrap().get("p-other"), Some(&42), "another prep's timer runs on");
+        // Only after the server's OK; and a timer whose arm was on its way checks again before it adds the prep.
+        let live = include_str!("live.rs");
+        let delete = &live[live.find("pub async fn prep_delete(").unwrap()..];
+        let delete = &delete[..delete.find("\n}\n").unwrap()];
+        assert!(delete.find(".assist_prep_delete(checked(id)?).await?;").unwrap() < delete.find("forget_prep(&state.assist, id);").unwrap());
+        assert!(delete.contains("super::stop::refresh(app);"), "the menus stop saying it waits");
+        let arm = &live[live.find("fn arm_later(app: &AppHandle, prep: Prep, at: DateTime<Utc>) {").unwrap()..];
+        let arm = &arm[..arm.find("\n}\n").unwrap()];
+        let pushed = arm.find("armed.push(entry);").unwrap();
+        assert!(arm[arm.find(".assist_prep_arm(&prep_id).await").unwrap()..pushed].contains(".get(&prep_id) != Some(&generation)"));
     }
 
     #[test]
