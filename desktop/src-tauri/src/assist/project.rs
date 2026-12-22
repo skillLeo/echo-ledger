@@ -226,6 +226,30 @@ fn ensure_dir(root: &Path, dir: &Path) -> Result<(), String> {
     walk_dir(root, dir, true)
 }
 
+/// The walk itself: from the folder's own handle, each folder opened (made first when `create` and it is missing)
+/// inside the one before it, never by a path and never through a link, so a folder swapped for a link (a junction on
+/// Windows) meanwhile can't make anything, an empty folder included, outside the project folder. Then the last one's
+/// real place, read from its handle, is checked to be inside `root`.
+#[cfg(any(target_os = "macos", windows))]
+fn walk_dir(root: &Path, dir: &Path, create: bool) -> Result<(), String> {
+    let cant = || "The project folder can't be written.".to_string();
+    let rel = dir.strip_prefix(root).map_err(|_| cant())?;
+    let mut at = checked_dir(root, root)?;
+    for part in rel.components() {
+        let Component::Normal(name) = part else { return Err(cant()) };
+        at = match dir_in(&at, name, create) {
+            Ok(next) => next,
+            Err(DirStep::Link) => return Err("A file is a link out of the project folder, so nothing was written.".to_string()),
+            Err(DirStep::Refused) => return Err(cant()),
+        };
+    }
+    if !real_place(&at).is_some_and(|real| real.starts_with(root)) {
+        return Err("A file is outside the project folder, so nothing was written.".to_string());
+    }
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 fn walk_dir(root: &Path, dir: &Path, create: bool) -> Result<(), String> {
     let cant = || "The project folder can't be written.".to_string();
     let rel = dir.strip_prefix(root).map_err(|_| cant())?;
@@ -246,6 +270,95 @@ fn walk_dir(root: &Path, dir: &Path, create: bool) -> Result<(), String> {
         return Err("A file is outside the project folder, so nothing was written.".to_string());
     }
     Ok(())
+}
+
+/// Why a folder of the walk was not opened: it is a link (or a junction), or anything else (a file in its place, a
+/// name Windows can't take, missing and not to be made, no access).
+#[cfg(any(target_os = "macos", windows))]
+#[derive(Debug, PartialEq, Eq)]
+enum DirStep {
+    Link,
+    Refused,
+}
+
+/// Opens the folder `name` inside the folder `dir` is open on, making it first when `create` and it is missing: macOS
+/// `fstatat` (never following a link), `mkdirat` and `openat` with `O_DIRECTORY | O_NOFOLLOW`, all relative to `dir`.
+#[cfg(target_os = "macos")]
+fn dir_in(dir: &fs::File, name: &std::ffi::OsStr, create: bool) -> Result<fs::File, DirStep> {
+    use std::os::fd::{AsRawFd, FromRawFd};
+    use std::os::unix::ffi::OsStrExt;
+    let name = std::ffi::CString::new(name.as_bytes()).map_err(|_| DirStep::Refused)?;
+    // SAFETY: a zeroed stat is a valid value for fstatat to fill.
+    let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+    // SAFETY: a stat of `name` inside the open folder, never following a link.
+    if unsafe { libc::fstatat(dir.as_raw_fd(), name.as_ptr(), &mut stat, libc::AT_SYMLINK_NOFOLLOW) } == 0 {
+        match stat.st_mode & libc::S_IFMT {
+            libc::S_IFLNK => return Err(DirStep::Link),
+            libc::S_IFDIR => {}
+            _ => return Err(DirStep::Refused),
+        }
+    } else {
+        let missing = std::io::Error::last_os_error().raw_os_error() == Some(libc::ENOENT);
+        // SAFETY: a new folder named `name` inside the open folder (a name that came meanwhile is opened as below).
+        if !missing || !create || (unsafe { libc::mkdirat(dir.as_raw_fd(), name.as_ptr(), 0o777) } != 0 && std::io::Error::last_os_error().raw_os_error() != Some(libc::EEXIST)) {
+            return Err(DirStep::Refused);
+        }
+    }
+    // SAFETY: the folder named `name` inside the open folder, never through a link; the fd is owned by the File.
+    let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC) };
+    if fd < 0 {
+        return Err(if std::io::Error::last_os_error().raw_os_error() == Some(libc::ELOOP) { DirStep::Link } else { DirStep::Refused });
+    }
+    // SAFETY: the fd openat just opened.
+    Ok(unsafe { fs::File::from_raw_fd(fd) })
+}
+
+/// Opens the folder `name` inside the folder `dir` is open on, making it first when `create` and it is missing
+/// (Windows `NtCreateFile` with `RootDirectory`, `FILE_OPEN_IF` or `FILE_OPEN`, `FILE_DIRECTORY_FILE` and
+/// `FILE_OPEN_REPARSE_POINT`): a link or a junction is opened itself, never followed, and refused.
+#[cfg(windows)]
+fn dir_in(dir: &fs::File, name: &std::ffi::OsStr, create: bool) -> Result<fs::File, DirStep> {
+    use windows::Wdk::Storage::FileSystem::{FILE_DIRECTORY_FILE, FILE_OPEN, FILE_OPEN_IF};
+    use windows::Win32::Storage::FileSystem::{FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_TRAVERSE, SYNCHRONIZE};
+    let access = FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_READ_ATTRIBUTES | SYNCHRONIZE;
+    let opened = nt_create_in(dir, name, access.0, if create { FILE_OPEN_IF } else { FILE_OPEN }, FILE_DIRECTORY_FILE.0).map_err(|_| DirStep::Refused)?;
+    if names_another_place(&opened) {
+        return Err(DirStep::Link);
+    }
+    Ok(opened)
+}
+
+/// The real place of an open folder (macOS `F_GETPATH`, Windows `GetFinalPathNameByHandleW`).
+#[cfg(target_os = "macos")]
+fn real_place(dir: &fs::File) -> Option<PathBuf> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::ffi::OsStrExt;
+    let mut buf = vec![0u8; libc::PATH_MAX as usize];
+    // SAFETY: F_GETPATH writes at most PATH_MAX bytes, NUL-terminated, into `buf`.
+    if unsafe { libc::fcntl(dir.as_raw_fd(), libc::F_GETPATH, buf.as_mut_ptr()) } == -1 {
+        return None;
+    }
+    let end = buf.iter().position(|b| *b == 0).unwrap_or(buf.len());
+    Some(PathBuf::from(std::ffi::OsStr::from_bytes(&buf[..end])))
+}
+
+#[cfg(windows)]
+fn real_place(dir: &fs::File) -> Option<PathBuf> {
+    final_path(dir)
+}
+
+/// Whether `name` is a plain name for a file or a folder on Windows (pure): never empty, a stream (`:`), `.` or `..`, a
+/// name ending in a dot or a space (Windows drops them, so it would name another file), a device name
+/// ([`is_device_name`]: with any ending too, whatever the case), or a character Windows doesn't take in a name
+/// (`< > " / \ | ? *`, a control character).
+pub fn windows_plain_name(name: &str) -> bool {
+    if name.is_empty() || name == "." || name == ".." || name.ends_with('.') || name.ends_with(' ') {
+        return false;
+    }
+    if name.chars().any(|c| (c as u32) < 32 || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')) {
+        return false;
+    }
+    !is_device_name(name)
 }
 
 /// The file's permission bits (Unix), to keep on a file written in its place and on its undo copy (`artisan`,
@@ -491,18 +604,10 @@ fn real_path(path: &Path) -> Option<PathBuf> {
 /// checked to be inside `root` (macOS `F_GETPATH`).
 #[cfg(target_os = "macos")]
 fn checked_dir(root: &Path, parent: &Path) -> Result<fs::File, String> {
-    use std::os::fd::AsRawFd;
-    use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::OpenOptionsExt;
     let outside = || "A file is outside the project folder, so nothing was written.".to_string();
     let dir = fs::OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(parent).map_err(|_| outside())?;
-    let mut buf = vec![0u8; libc::PATH_MAX as usize];
-    // SAFETY: F_GETPATH writes at most PATH_MAX bytes, NUL-terminated, into `buf`.
-    if unsafe { libc::fcntl(dir.as_raw_fd(), libc::F_GETPATH, buf.as_mut_ptr()) } == -1 {
-        return Err(outside());
-    }
-    let end = buf.iter().position(|b| *b == 0).unwrap_or(buf.len());
-    if !PathBuf::from(std::ffi::OsStr::from_bytes(&buf[..end])).starts_with(root) {
+    if !real_place(&dir).is_some_and(|real| real.starts_with(root)) {
         return Err(outside());
     }
     Ok(dir)
@@ -523,23 +628,34 @@ fn checked_dir(root: &Path, parent: &Path) -> Result<fs::File, String> {
 /// Makes the new file `name` inside the folder `dir` is open on and opens it for writing and DELETE (Windows
 /// `NtCreateFile` with `RootDirectory`, `FILE_CREATE` and `FILE_OPEN_REPARSE_POINT`): never by a path, so it can't
 /// appear anywhere else, even for a moment, when the folder's path is swapped for a link meanwhile. A name that exists
-/// (a link included) is `Err(true)`; any other failure `Err(false)`.
+/// (a link included) is `Err(true)`; a name that isn't plain ([`windows_plain_name`]) and any other failure `Err(false)`.
 #[cfg(windows)]
 fn create_in_dir(dir: &fs::File, name: &std::ffi::OsStr) -> Result<fs::File, bool> {
+    use windows::Wdk::Storage::FileSystem::{FILE_CREATE, FILE_NON_DIRECTORY_FILE};
+    use windows::Win32::Storage::FileSystem::{DELETE, FILE_GENERIC_WRITE, FILE_READ_ATTRIBUTES, SYNCHRONIZE};
+    // STATUS_OBJECT_NAME_COLLISION.
+    const EXISTS: i32 = 0xC000_0035_u32 as i32;
+    let access = FILE_GENERIC_WRITE | DELETE | FILE_READ_ATTRIBUTES | SYNCHRONIZE;
+    nt_create_in(dir, name, access.0, FILE_CREATE, FILE_NON_DIRECTORY_FILE.0).map_err(|status| status == Some(EXISTS))
+}
+
+/// `NtCreateFile` of `name` inside the folder `dir` is open on (`RootDirectory`), with `access`, `disposition` and
+/// `options` (always synchronous, and a link at the end opened itself, never followed). `Err(Some(status))` when the
+/// system refused, `Err(None)` for a name that isn't plain ([`windows_plain_name`]): never asked of the system.
+#[cfg(windows)]
+fn nt_create_in(dir: &fs::File, name: &std::ffi::OsStr, access: u32, disposition: windows::Wdk::Storage::FileSystem::NTCREATEFILE_CREATE_DISPOSITION, options: u32) -> Result<fs::File, Option<i32>> {
     use std::os::windows::ffi::OsStrExt;
     use std::os::windows::io::{AsRawHandle, FromRawHandle};
     use windows::Wdk::Foundation::OBJECT_ATTRIBUTES;
-    use windows::Wdk::Storage::FileSystem::{FILE_CREATE, FILE_NON_DIRECTORY_FILE, FILE_OPEN_REPARSE_POINT, FILE_SYNCHRONOUS_IO_NONALERT, NtCreateFile};
+    use windows::Wdk::Storage::FileSystem::{FILE_OPEN_REPARSE_POINT, FILE_SYNCHRONOUS_IO_NONALERT, NTCREATEFILE_CREATE_OPTIONS, NtCreateFile};
     use windows::Win32::Foundation::{HANDLE, OBJ_CASE_INSENSITIVE, UNICODE_STRING};
-    use windows::Win32::Storage::FileSystem::{DELETE, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_WRITE, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, SYNCHRONIZE};
+    use windows::Win32::Storage::FileSystem::{FILE_ACCESS_RIGHTS, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE};
     use windows::Win32::System::IO::IO_STATUS_BLOCK;
-    // STATUS_OBJECT_NAME_COLLISION.
-    const EXISTS: i32 = 0xC000_0035_u32 as i32;
-    let mut wide: Vec<u16> = name.encode_wide().collect();
-    if wide.is_empty() || wide.iter().any(|c| *c == u16::from(b'\\') || *c == u16::from(b'/')) {
-        return Err(false);
+    if !name.to_str().is_some_and(windows_plain_name) {
+        return Err(None);
     }
-    let bytes = u16::try_from(wide.len() * std::mem::size_of::<u16>()).map_err(|_| false)?;
+    let mut wide: Vec<u16> = name.encode_wide().collect();
+    let bytes = u16::try_from(wide.len() * std::mem::size_of::<u16>()).map_err(|_| None)?;
     let object = UNICODE_STRING { Length: bytes, MaximumLength: bytes, Buffer: windows::core::PWSTR(wide.as_mut_ptr()) };
     let attributes = OBJECT_ATTRIBUTES {
         Length: std::mem::size_of::<OBJECT_ATTRIBUTES>() as u32,
@@ -555,20 +671,20 @@ fn create_in_dir(dir: &fs::File, name: &std::ffi::OsStr) -> Result<fs::File, boo
     let made = unsafe {
         NtCreateFile(
             &mut handle,
-            FILE_GENERIC_WRITE | DELETE | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+            FILE_ACCESS_RIGHTS(access),
             &attributes,
             &mut status,
             None,
             FILE_ATTRIBUTE_NORMAL,
             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-            FILE_CREATE,
-            FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_REPARSE_POINT,
+            disposition,
+            NTCREATEFILE_CREATE_OPTIONS(options) | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_REPARSE_POINT,
             None,
             0,
         )
     };
     if made.0 < 0 {
-        return Err(made.0 == EXISTS);
+        return Err(Some(made.0));
     }
     // SAFETY: the handle NtCreateFile just opened; the File owns it from here.
     Ok(unsafe { fs::File::from_raw_handle(handle.0) })
@@ -603,7 +719,8 @@ fn names_another_place(file: &fs::File) -> bool {
 
 /// Renames the file an open handle (opened with DELETE access) names to `name` inside the folder `dir` is open on,
 /// replacing a file of that name (`NtSetInformationFile` with `FILE_RENAME_INFORMATION`, `ReplaceIfExists` and
-/// `RootDirectory`): neither side by a path, so a folder swapped for a link meanwhile is never followed. Never through
+/// `RootDirectory`): neither side by a path, so a folder swapped for a link meanwhile is never followed. A name that
+/// isn't plain ([`windows_plain_name`]) is refused before the system is asked. Never through
 /// `SetFileInformationByHandle`, whose `FileRenameInfo` turns the name into a full path (of the current folder, for a
 /// bare name), so a name inside `RootDirectory` can't be given that way.
 #[cfg(windows)]
@@ -613,10 +730,11 @@ fn rename_by_handle(file: &fs::File, dir: &fs::File, name: &std::ffi::OsStr) -> 
     use windows::Wdk::Storage::FileSystem::{FILE_RENAME_INFORMATION, FileRenameInformation, NtSetInformationFile};
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::System::IO::IO_STATUS_BLOCK;
-    let name: Vec<u16> = name.encode_wide().collect();
-    if name.is_empty() || name.iter().any(|c| *c == u16::from(b'\\') || *c == u16::from(b'/')) {
+    // Only a plain name ([`windows_plain_name`]): never a stream, a device, `.` or `..`, or a name Windows trims.
+    if !name.to_str().is_some_and(windows_plain_name) {
         return false;
     }
+    let name: Vec<u16> = name.encode_wide().collect();
     let head = std::mem::offset_of!(FILE_RENAME_INFORMATION, FileName);
     let size = head + (name.len() + 1) * std::mem::size_of::<u16>();
     // Whole u64 words: aligned for the struct (it holds a handle), zeroed (the name ends with a NUL).
@@ -1940,6 +2058,83 @@ mod tests {
         assert_eq!(create_in_dir(&handle, std::ffi::OsStr::new("WEB.PHP")).err(), Some(true), "names match whatever their case");
         assert_eq!(create_in_dir(&handle, std::ffi::OsStr::new("..\\web.php")).err(), Some(false));
         assert_eq!(create_in_dir(&handle, std::ffi::OsStr::new("")).err(), Some(false));
+        // A stream, `.` or `..`, a name Windows trims or a device: refused, never asked of the system; nothing is made.
+        let before: Vec<_> = fs::read_dir(root.join("moved")).unwrap().flatten().map(|e| e.file_name()).collect();
+        for bad in ["web.php:hidden", "web.php::$DATA", ".", "..", "web.php.", "web.php ", "NUL", "nul.txt", "CON", "aux .log", "COM1", "lpt9.txt", "COM\u{b9}", "CONIN$"] {
+            assert_eq!(create_in_dir(&handle, std::ffi::OsStr::new(bad)).err(), Some(false), "{bad}");
+        }
+        assert_eq!(fs::read_dir(root.join("moved")).unwrap().flatten().map(|e| e.file_name()).collect::<Vec<_>>(), before);
+        // Renaming into the handle: the same names refused, the file left where and as it was.
+        let temp = create_in_dir(&handle, std::ffi::OsStr::new(".echoledger-t.tmp")).unwrap();
+        for bad in ["web.php:hidden", ".", "..", "web.php.", "web.php ", "NUL", "con.php", "LPT1"] {
+            assert!(!rename_by_handle(&temp, &handle, std::ffi::OsStr::new(bad)), "{bad}");
+        }
+        assert!(root.join("moved/.echoledger-t.tmp").is_file());
+        assert!(rename_by_handle(&temp, &handle, std::ffi::OsStr::new("api.php")));
+        assert!(root.join("moved/api.php").is_file() && !root.join("moved/.echoledger-t.tmp").exists());
+    }
+
+    #[test]
+    fn a_plain_windows_name_is_never_a_stream_a_device_a_trimmed_name_or_dots() {
+        for good in ["web.php", ".echoledger-1f3a.tmp", ".vscode", "Console.php", "nullable.ts", "COM10", "lpt.txt", "con-fig.json", "a b.txt", "اردو.md"] {
+            assert!(windows_plain_name(good), "{good}");
+        }
+        for bad in [
+            "", ".", "..", "web.php.", "web.php ", "web.php:x", "web.php::$DATA", "a<b", "a>b", "a\"b", "a|b", "a?b", "a*b", "a/b", "a\\b", "a\u{1}b",
+            "CON", "con", "PRN", "AUX", "NUL", "nul.txt", "NUL.tar.gz", "nul .txt", "COM1", "com9.log", "LPT1", "lpt9", "COM\u{b9}", "LPT\u{b3}.x", "CONIN$", "conout$.txt",
+        ] {
+            assert!(!windows_plain_name(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn folders_are_made_and_opened_inside_the_one_before_never_by_a_path() {
+        let code = include_str!("project.rs");
+        let walk = &code[code.find("#[cfg(any(target_os = \"macos\", windows))]\nfn walk_dir(").unwrap()..];
+        let walk = &walk[..walk.find("\n}\n").unwrap()];
+        assert!(walk.contains("let mut at = checked_dir(root, root)?;") && walk.contains("dir_in(&at, name, create)"), "{walk}");
+        assert!(!walk.contains("create_dir(") && !walk.contains("symlink_metadata(") && !walk.contains("canonicalize("), "never by a path: {walk}");
+        let mac = &code[code.find("#[cfg(target_os = \"macos\")]\nfn dir_in(").unwrap()..];
+        let mac = &mac[..mac.find("\n}\n").unwrap()];
+        assert!(mac.contains("libc::mkdirat(dir.as_raw_fd()") && mac.contains("libc::O_DIRECTORY | libc::O_NOFOLLOW"), "{mac}");
+        let win = &code[code.find("#[cfg(windows)]\nfn dir_in(").unwrap()..];
+        let win = &win[..win.find("\n}\n").unwrap()];
+        assert!(win.contains("nt_create_in(dir, name") && win.contains("FILE_OPEN_IF") && win.contains("FILE_DIRECTORY_FILE") && win.contains("names_another_place(&opened)"), "{win}");
+        let nt = &code[code.find("fn nt_create_in(").unwrap()..];
+        assert!(nt[..nt.find("\n}\n").unwrap()].contains("FILE_OPEN_REPARSE_POINT"), "a link at the end is opened itself");
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn a_folder_is_made_inside_the_handle_of_the_one_before_and_a_link_on_the_way_makes_nothing_outside() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(dir.path()).unwrap().join("acme-api");
+        let outside = fs::canonicalize(dir.path()).unwrap().join("outside");
+        fs::create_dir_all(root.join("app")).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(root.join("app/web.php"), "Route::get").unwrap();
+        // Made one folder at a time, each inside the one before.
+        ensure_dir(&root, &root.join("app/Http/Controllers/Admin")).unwrap();
+        assert!(root.join("app/Http/Controllers/Admin").is_dir());
+        existing_dir(&root, &root.join("app/Http/Controllers")).unwrap();
+        assert!(existing_dir(&root, &root.join("app/Missing")).is_err() && !root.join("app/Missing").exists(), "never made when only checked");
+        // A file in a folder's place: refused, nothing made under it.
+        assert_eq!(ensure_dir(&root, &root.join("app/web.php/deeper")), Err("The project folder can't be written.".to_string()));
+        // A link (a junction on Windows) on the way: refused, and nothing, an empty folder included, made outside.
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, root.join("app/Linked")).unwrap();
+        #[cfg(windows)]
+        junction(&root.join("app").join("Linked"), &outside);
+        assert_eq!(ensure_dir(&root, &root.join("app/Linked/New/Deeper")), Err("A file is a link out of the project folder, so nothing was written.".to_string()));
+        assert_eq!(existing_dir(&root, &root.join("app/Linked")), Err("A file is a link out of the project folder, so nothing was written.".to_string()));
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0, "nothing made outside");
+        // A folder opened inside one opened before stays the one it was when its path is swapped meanwhile.
+        let app = checked_dir(&root, &root.join("app")).unwrap();
+        fs::rename(root.join("app"), root.join("moved")).unwrap();
+        fs::create_dir(root.join("app")).unwrap();
+        let made = dir_in(&app, std::ffi::OsStr::new("Kept"), true).unwrap();
+        assert!(real_place(&made).unwrap().ends_with("moved/Kept") || real_place(&made).unwrap().ends_with("moved\\Kept"));
+        assert!(root.join("moved/Kept").is_dir() && !root.join("app/Kept").exists(), "never by the path");
     }
 
     #[test]
