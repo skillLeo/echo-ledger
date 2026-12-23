@@ -586,6 +586,9 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
             // CA-A9 (2.0.0-ba): the phone speaks Soniox's stream, and asks for it after a busy AssemblyAI.
             put("protocols", buildJsonArray { SttCapacity.PROTOCOLS.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
             if (fallback) put("fallback", SttCapacity.FALLBACK)
+            // API 2.0.0-bx: the phone reports every grant it is given (0 ms for one it never used, a run a crash cut short
+            // once the app starts again), so the server may count a grant with no report.
+            put("reports_all", true)
         }.toString().toRequestBody(jsonType)
         return call(request("stt/token").post(body).build(), SttTokenResponse.serializer())!!
     }
@@ -602,6 +605,8 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
             if (continueOverBudget) put("continue_over_budget", true)
             put("target_language", targetLanguage)
             put("language_hints", buildJsonArray { languageHints.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
+            // API 2.0.0-bx: every key is reported, as every speech token's grant is (sttToken).
+            put("reports_all", true)
         }.toString().toRequestBody(jsonType)
         return call(request("live-translate/token").post(body).build(), LiveTranslateToken.serializer())!!
     }
@@ -641,7 +646,7 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         return call(request("sessions/$id/finish").post(body).build(), CreateSessionResponse.serializer())!!
     }
 
-    /** Reports one streaming period (idempotent on `report_id`; since v1.1). */
+    /** Reports one streaming period (idempotent on `report_id`; since v1.1), under its token's grant since API 2.0.0-bx. */
     suspend fun reportUsage(report: UsageReport) {
         val body = ApiJson.encodeToString(UsageReport.serializer(), report).toRequestBody(jsonType)
         call(request("usage").post(body).build(), null as KSerializer<Unit>?)

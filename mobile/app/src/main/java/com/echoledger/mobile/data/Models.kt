@@ -365,7 +365,12 @@ data class SttTokenResponse(
     val mode: String,
     @SerialName("expires_at") val expiresAt: String? = null,
     val keyterms: List<String> = emptyList(),
-    val grants: List<Grant> = emptyList()
+    val grants: List<Grant> = emptyList(),
+    /**
+     * The grant the server keeps for this token (API 2.0.0-bx), which every usage report of its streams names; null from
+     * an older server, or for an engine the server does not pay for.
+     */
+    @SerialName("grant_id") val grantId: String? = null
 ) {
     override fun toString(): String = "SttTokenResponse($provider, $mode, expires $expiresAt, ${grants.size} grants)"
 }
@@ -496,7 +501,12 @@ data class UsageReport(
     @SerialName("session_id") val sessionId: String? = null,
     @SerialName("streamed_ms") val streamedMs: Long,
     val channels: Int,
-    @SerialName("ended_at") val endedAt: String? = null
+    @SerialName("ended_at") val endedAt: String? = null,
+    /**
+     * The `grant_id` of the token the period streamed under (API 2.0.0-bx): the report counts against that grant, and a
+     * 0 ms one settles a token never used. Left out when null (an older server's token), so it is matched by time.
+     */
+    @SerialName("grant_id") val grantId: String? = null
 )
 
 /** `POST /api/recordings/{id}/complete`: `ready` or `assembling`. */
@@ -1535,7 +1545,9 @@ data class LiveTranslateToken(
     @SerialName("websocket_url") val websocketUrl: String,
     val model: String,
     val translation: LiveTranslation,
-    @SerialName("language_hints") val languageHints: List<String> = emptyList()
+    @SerialName("language_hints") val languageHints: List<String> = emptyList(),
+    /** The key's grant (API 2.0.0-bx), which the usage report of a stream opened with it names; null from an older server. */
+    @SerialName("grant_id") val grantId: String? = null
 )
 
 @Serializable

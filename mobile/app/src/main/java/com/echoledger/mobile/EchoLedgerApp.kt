@@ -41,6 +41,9 @@ class EchoLedgerApp : Application() {
             com.echoledger.mobile.recording.RecordingShots.forReference(ref, ::recordingWithReference)
                 .map { com.echoledger.mobile.calls.CallShot(it.uri, it.timeMs, it.offsetMs) }
         }
+        // API 2.0.0-bx: a live stream the last process left running (a crash, a kill) is reported as it was last
+        // checkpointed, and the usage worker sends it.
+        graph.scope.launch(Dispatchers.IO) { runCatching { graph.liveUsage.recover() } }
         // ADM-01: a live session the provider refused is reported to the server; signed out, nothing is (and nothing waits).
         com.echoledger.mobile.net.SttRefusals.install(
             graph.scope,
@@ -168,6 +171,13 @@ class AppGraph(val context: Context) {
     private val latestSettings = kotlinx.coroutines.flow.MutableStateFlow<com.echoledger.mobile.data.AppSettings?>(null)
 
     val recordings: RecordingStore by lazy { RecordingStore(context, recordingCipher) }
+
+    /** The live streams' usage, checkpointed while they run (API 2.0.0-bx); its reports start the usage worker. */
+    val liveUsage: com.echoledger.mobile.net.LiveUsage by lazy {
+        com.echoledger.mobile.net.LiveUsage(com.echoledger.mobile.net.StreamingCheckpoints.of(context), queued = {
+            com.echoledger.mobile.net.UsageWorker.schedule(context)
+        })
+    }
     val library: LibraryRepository by lazy { LibraryRepository(context, secretCipher) { api() } }
 
     /**

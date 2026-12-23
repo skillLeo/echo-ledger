@@ -265,7 +265,11 @@ class ApiSamplesTest {
         "auth_password.config.call_rules",
         // Call Assistant's part of the entitlements (V23-15, behind ca_tiers) is not in the samples yet; the plan rows
         // leave out what is missing.
-        "entitlements.call_assistant"
+        "entitlements.call_assistant",
+        // A token's grant (API 2.0.0-bx), until the server's samples carry it; stt/token has it only for an engine the
+        // server pays for, and an older server never.
+        "stt_token.grant_id",
+        "live_translate_token.grant_id"
     )
 
     /** A limit's count in units comes only when it is not whole (V23-15: "2.5 of 30 used"). */

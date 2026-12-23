@@ -94,6 +94,38 @@ class UsageAndCaptionsTest : AppTest() {
         assertEquals(listOf("rep-waiting1"), queue.all().map { it.reportId })
     }
 
+    // ---- live streams' checkpoints (API 2.0.0-bx) -------------------------------------------------------------------
+
+    @Test
+    fun `a stream a crash ended is queued from its checkpoint at the app's next start, and sent under its grant`() {
+        val grant = "01kxsamplegrant0000000000a"
+        // The last process: a stream ran 41 s, last checkpointed at 30 s, and the process was killed.
+        var streamed = 0L
+        val last = LiveUsage(StreamingCheckpoints.of(app), ticks = null)
+        val run = last.start { id ->
+            UsageReport(id, "live_captions", "assemblyai", ServerFixtures.SESSION_ID, streamed, 2, "2026-12-23T10:00:30Z", grant)
+        }
+        streamed = 30_000
+        run.checkpoint()
+        assertTrue(File(app.noBackupFilesDir, "streaming.json").exists())
+        assertTrue("nothing queued while it ran", UsageQueue.of(app).all().isEmpty())
+        server.on("POST", "/api/usage", FakeServer.json(201, """{"report":{},"usage":{}}"""))
+
+        // This process: the app's start finds it.
+        val next = LiveUsage(StreamingCheckpoints.of(app), queued = { UsageWorker.schedule(app) }, ticks = null)
+        assertEquals(listOf(run.reportId), next.recover().map { it.reportId })
+        assertEquals(ListenableWorker.Result.success(), runWorker<UsageWorker>())
+
+        val sent = server.requestsTo("POST", "/api/usage").single().bodyText()
+        assertTrue(sent, sent.contains("\"report_id\":\"${run.reportId}\"") && sent.contains("\"streamed_ms\":30000"))
+        assertTrue(sent, sent.contains("\"grant_id\":\"$grant\"") && sent.contains("\"ended_at\":\"2026-12-23T10:00:30Z\""))
+        assertTrue(UsageQueue.of(app).all().isEmpty())
+        assertTrue(StreamingCheckpoints.of(app).all().isEmpty())
+        // The app's start does it, off the main thread, before anything else waits on it.
+        val start = File("src/main/java/com/echoledger/mobile/EchoLedgerApp.kt").readText()
+        assertTrue(start.contains("graph.scope.launch(Dispatchers.IO) { runCatching { graph.liveUsage.recover() } }"))
+    }
+
     // ---- discard ----------------------------------------------------------------------------------------------------
 
     @Test
@@ -126,6 +158,8 @@ class UsageAndCaptionsTest : AppTest() {
         assertTrue(
             server.requestsTo("POST", "/api/stt/token").single().bodyText().contains("\"session_id\":\"${ServerFixtures.SESSION_ID}\"")
         )
+        // API 2.0.0-bx: the phone reports every grant it gets.
+        assertTrue(server.requestsTo("POST", "/api/stt/token").single().bodyText().contains("\"reports_all\":true"))
         assertTrue("no artifacts in an open session", !server.requestsTo("POST", "/api/sessions").single().bodyText().contains("artifacts"))
     }
 

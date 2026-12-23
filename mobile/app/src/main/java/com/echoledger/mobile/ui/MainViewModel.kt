@@ -2853,7 +2853,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         )
                     }
                 },
-                onOpenMs = { usage.add(mode, it) }
+                // Its streams and keys are reported as the service's are (API 2.0.0-bx: every key the server gives is).
+                usage = com.echoledger.mobile.translate.TranslateUsageReports(getApplication()) { mode }
             )
             val watcher = launch {
                 session.feed.collect {
