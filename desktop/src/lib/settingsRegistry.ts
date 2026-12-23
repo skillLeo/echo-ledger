@@ -61,7 +61,7 @@ export interface SettingEntry {
   kind: SettingKind;
   description?: string;
   options?: readonly SettingOption[];
-  /** The title in the new look when it differs ("Trash" for the Bin); searched like the title. */
+  /** The title in the new look when it differs from the classic one; searched like the title. */
   titleV2?: string;
   /** Extra titles searched like the title, never shown ("Transcription language"). */
   aliases?: readonly string[];
@@ -376,7 +376,7 @@ export const SETTINGS: readonly SettingEntry[] = [
   { id: "storage", title: "Storage", page: null, root: "App", kind: "page", keywords: ["space", "storage", "disk", "full", "gb"], ru: ["jagah", "memory"], ur: ["جگہ", "اسٹوریج"] },
   { id: "storage.used", title: "Your storage", page: "storage", kind: "info", keywords: ["used space", "quota"] },
   { id: "storage.count", title: "Recordings", page: "storage", kind: "info", keywords: ["number of recordings"] },
-  { id: "storage.bin", title: "Bin", titleV2: "Trash", page: "storage", kind: "info", keywords: ["trash", "deleted", "restore"], ru: ["kachra", "mitaya hua"] },
+  { id: "storage.bin", title: "Trash", page: "storage", kind: "info", keywords: ["trash", "bin", "recently deleted", "deleted", "restore"], ru: ["kachra", "mitaya hua"] },
   // STO-A: kept on the server for the person, the same on the phone, the computer and the web.
   // On an older server (no retention) the row says the days only, as "Recordings kept" did.
   { id: "storage.retention", title: "Keep recordings for", page: "storage", kind: "choice", aliases: ["Recordings kept"],
@@ -398,6 +398,12 @@ export const SETTINGS: readonly SettingEntry[] = [
     keywords: ["menu bar", "status bar", "icon", "tray"], ru: ["menu bar icon"], ur: ["مینو بار"] },
   { id: "app.menu_bar_timer", title: "Show timer in the menu bar", page: null, root: "App", kind: "switch", requires: { os: "macos" }, resettable: true,
     keywords: ["menu bar", "timer", "recording time", "clock"], ru: ["timer"], ur: ["ٹائمر"] },
+  // PARITY 38-39: the same two settings on Windows, for its notification area icon (the time is in the icon's tooltip:
+  // Windows draws no words beside it).
+  { id: "app.tray_icon", title: "Show in the notification area", description: "Shown while recording", page: null, root: "App", kind: "switch", requires: { os: "windows" }, resettable: true,
+    keywords: ["notification area", "system tray", "tray", "taskbar", "icon"], ru: ["tray icon"], ur: ["نوٹیفکیشن ایریا"] },
+  { id: "app.tray_timer", title: "Show timer on the icon", description: "When you point at it in the notification area", page: null, root: "App", kind: "switch", requires: { os: "windows" }, resettable: true,
+    keywords: ["notification area", "tray", "timer", "recording time", "clock", "tooltip"], ru: ["timer"], ur: ["ٹائمر"] },
   // FIX-12: Windows' ✕.
   { id: "app.on_close", title: "When I close the window", page: null, root: "App", kind: "choice", requires: { os: "windows" }, resettable: true,
     keywords: ["close", "quit", "exit", "background", "tray", "notification area"], ru: ["band karo"], ur: ["بند کریں"] },

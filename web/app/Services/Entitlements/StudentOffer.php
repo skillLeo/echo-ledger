@@ -13,6 +13,7 @@ use App\Services\AuditLog;
 use App\Services\SettingsRepository;
 use App\Services\Storage\StorageAlerts;
 use App\Support\Api\AccountRules;
+use App\Support\ServerNames;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -210,9 +211,9 @@ final class StudentOffer
     /** The signed link for [$user]'s waiting address: it names the address by a keyed hash, so a later address voids it. */
     public static function link(User $user): string
     {
-        return URL::temporarySignedRoute('student.confirm', now()->addHours(self::LINK_HOURS), [
+        return ServerNames::onMain(fn (): string => URL::temporarySignedRoute('student.confirm', now()->addHours(self::LINK_HOURS), [
             'user' => $user->id, 'address' => self::digest((string) $user->student_pending_email), 'lang' => StorageAlerts::language($user),
-        ]);
+        ]));
     }
 
     public static function digest(string $email): string

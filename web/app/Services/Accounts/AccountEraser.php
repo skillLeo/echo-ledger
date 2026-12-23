@@ -205,8 +205,11 @@ final class AccountEraser
         foreach ($named->chunk(500) as $ids) {
             AuditEvent::query()->whereIn('id', $ids)->where('subject_type', 'user')->where('subject_id', (string) $user->id)->update(['subject_id' => null]);
         }
+        // Their own entries keep the event and one random id, the same on each, so they still read as one account's;
+        // model:prune deletes them AuditEvent::ERASED_KEEP_DAYS after this.
+        $erased = (string) json_encode(['erased' => bin2hex(random_bytes(8)), 'erased_at' => now()->utc()->format('Y-m-d H:i:s')]);
         foreach ($own->chunk(500) as $ids) {
-            AuditEvent::query()->whereIn('id', $ids)->update(['user_id' => null, 'device_id' => null, 'subject_id' => null, 'ip' => null, 'user_agent' => null]);
+            AuditEvent::query()->whereIn('id', $ids)->update(['user_id' => null, 'device_id' => null, 'subject_id' => null, 'ip' => null, 'user_agent' => null, 'meta' => $erased]);
         }
     }
 

@@ -32,6 +32,7 @@ use App\Models\User;
 use App\Services\FinalTranscriptCoordinator;
 use App\Services\Library\LibraryFacets;
 use App\Services\LibraryOrganiser;
+use App\Services\RetentionPolicy;
 use App\Services\SessionMarkers;
 use App\Services\SettingsRepository;
 use App\Services\Titles\TitleSql;
@@ -101,8 +102,8 @@ final class CaptureSessionsTable
             // The new Library's rows also show the unread dot: whether this person opened each one (U9).
             // Since v2.1 also whether an upload of each failed: the row's state is its one Status (LibraryFilters::state).
             ->modifyQueryUsing(fn (Builder $query): Builder => ConsoleV2::library()
-                ? LibraryItemResource::withUploadFailed($query->with(['labels', 'finalTranscript' => fn ($final) => self::rowTranscriptColumns($final), 'client', 'device',
-                    'opens' => fn ($opens) => $opens->where('user_id', (int) auth()->id())]))
+                ? RetentionPolicy::withTranscribing(LibraryItemResource::withUploadFailed($query->with(['labels', 'finalTranscript' => fn ($final) => self::rowTranscriptColumns($final), 'client', 'device',
+                    'opens' => fn ($opens) => $opens->where('user_id', (int) auth()->id())])))
                 : $query->with('labels'))
             // The phone's list: one row per recording (tile, title, time, a second line, a status only when needed).
             // Since v1.6 (P4.4) the Library's List/Table switch shows a table instead, its columns chosen in Columns.

@@ -531,6 +531,8 @@ fn build_main(app: &AppHandle) -> tauri::Result<()> {
     crate::material::apply(&window);
     // FIX-10: no browser keys, autofill or password saving (WebView2), before the window first shows.
     crate::native_feel::quiet_browser(&window);
+    // The Windows title row's flag again, for an answer that came while the window was being built.
+    crate::wintitle::built(app);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(MAIN_SHOW_FALLBACK).await;

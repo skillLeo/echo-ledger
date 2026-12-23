@@ -12,6 +12,7 @@ use App\Models\WorkspaceInviteLink;
 use App\Services\AuditLog;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
+use App\Support\ServerNames;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
@@ -73,7 +74,7 @@ final class InviteLinks
 
     public static function url(string $token): string
     {
-        return route('join.show', ['token' => $token]);
+        return ServerNames::onMain(fn (): string => route('join.show', ['token' => $token]));
     }
 
     /** The open link for [$token], or null. */

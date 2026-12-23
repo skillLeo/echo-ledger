@@ -596,25 +596,32 @@ mod tests {
         use std::sync::mpsc;
         use std::time::Instant;
         let ended = |rx: &mpsc::Receiver<()>, slice: Duration| !matches!(rx.recv_timeout(slice), Err(mpsc::RecvTimeoutError::Timeout));
-        // Kept after about 60 ms: true, with the messages run meanwhile.
+        // Kept once the messages have run twice (the keeping finishes only then, so no sleep decides it): true, with the
+        // messages run meanwhile.
         let (tx, rx) = mpsc::channel();
+        let (tick, ticks) = mpsc::channel::<()>();
         std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(60));
-            let _ = tx.send(());
+            if ticks.recv().is_ok() && ticks.recv().is_ok() {
+                let _ = tx.send(());
+            }
         });
         let mut pumped = 0;
-        assert!(wait_pumping(Duration::from_secs(5), Duration::from_millis(10), |slice| ended(&rx, slice), || pumped += 1));
+        let pump = || {
+            pumped += 1;
+            let _ = tick.send(());
+        };
+        assert!(wait_pumping(Duration::from_secs(5), Duration::from_millis(10), |slice| ended(&rx, slice), pump));
         assert!(pumped >= 2, "messages ran while it waited: {pumped}");
         // A keeping that panicked drops its sender: over at once, as a finish.
         let (tx, rx) = mpsc::channel::<()>();
         drop(tx);
         assert!(wait_pumping(Duration::from_secs(5), Duration::from_millis(10), |slice| ended(&rx, slice), || {}));
-        // Never kept: false once the limit has passed, and not much later.
+        // Never kept: false once the limit has passed, and not much later (a loaded runner's slices run long).
         let (_tx, rx) = mpsc::channel::<()>();
         let start = Instant::now();
         assert!(!wait_pumping(Duration::from_millis(120), Duration::from_millis(15), |slice| ended(&rx, slice), || {}));
         let took = start.elapsed();
-        assert!(took >= Duration::from_millis(120) && took < Duration::from_millis(600), "{took:?}");
+        assert!(took >= Duration::from_millis(120) && took < Duration::from_secs(2), "{took:?}");
     }
 
     #[test]

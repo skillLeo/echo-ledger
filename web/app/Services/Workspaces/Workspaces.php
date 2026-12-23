@@ -81,6 +81,14 @@ final class Workspaces
         $user->forceFill(['current_workspace_id' => $workspace->id])->save();
     }
 
+    /** Reads every member's role in [$workspaceId] at once, for a page that lists them all (roleOf() for each after). */
+    public function primeRoles(int $workspaceId): void
+    {
+        foreach (DB::table('workspace_user')->where('workspace_id', $workspaceId)->pluck('role', 'user_id') as $userId => $role) {
+            $this->roles[$workspaceId.':'.$userId] ??= is_string($role) ? WorkspaceRole::tryFrom($role) : null;
+        }
+    }
+
     public function roleOf(User $user, ?int $workspaceId = null): ?WorkspaceRole
     {
         $workspaceId ??= $user->current_workspace_id;

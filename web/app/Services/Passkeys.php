@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Models\Passkey;
 use App\Models\User;
 use App\Support\Brand;
+use App\Support\ServerNames;
 use Cose\Algorithms;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
@@ -56,19 +57,40 @@ final class Passkeys
 
     public function __construct(private readonly AuditLog $audit) {}
 
-    /** The relying party id: the host of APP_URL. */
+    /**
+     * The relying party id: ECHOLEDGER_PASSKEY_RP_ID, else the host of APP_URL. It stays put when the main name
+     * changes, as every passkey made so far works only under the id it was made for.
+     */
     public static function rpId(): string
     {
-        return (string) (parse_url((string) config('app.url'), PHP_URL_HOST) ?: 'localhost');
+        $configured = mb_strtolower(trim((string) config('echoledger.passkey_rp_id')));
+
+        return $configured !== '' ? $configured : (string) (parse_url((string) config('app.url'), PHP_URL_HOST) ?: 'localhost');
     }
 
-    /** scheme://host[:port] of APP_URL, the only origin a passkey answer may come from. */
+    /** scheme://host[:port] of APP_URL. */
     public static function origin(): string
     {
-        $url = parse_url((string) config('app.url'));
-        $origin = ($url['scheme'] ?? 'https').'://'.($url['host'] ?? 'localhost');
+        return self::originOf((string) config('app.url'));
+    }
 
-        return isset($url['port']) ? "{$origin}:{$url['port']}" : $origin;
+    /**
+     * The origins a passkey answer may come from: each name the server answers to (ServerNames). A page on a name
+     * other than the relying party's uses its passkeys once the browser finds that name in /.well-known/webauthn.
+     *
+     * @return list<string>
+     */
+    public static function origins(): array
+    {
+        return array_values(array_unique(array_map(self::originOf(...), ServerNames::all())));
+    }
+
+    private static function originOf(string $url): string
+    {
+        $parts = parse_url($url);
+        $origin = ($parts['scheme'] ?? 'https').'://'.($parts['host'] ?? 'localhost');
+
+        return isset($parts['port']) ? "{$origin}:{$parts['port']}" : $origin;
     }
 
     /** The user handle a passkey stores: derived from the app key, so it reveals neither the id nor the e-mail. */
@@ -307,7 +329,7 @@ final class Passkeys
     private function ceremonies(bool $phone = false): CeremonyStepManagerFactory
     {
         $factory = new CeremonyStepManagerFactory;
-        $factory->setAllowedOrigins($phone ? [self::origin(), ...self::androidOrigins()] : [self::origin()]);
+        $factory->setAllowedOrigins($phone ? [...self::origins(), ...self::androidOrigins()] : self::origins());
         $factory->setSecuredRelyingPartyId(['localhost']); // plain http only for local development
 
         return $factory;
