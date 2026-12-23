@@ -86,6 +86,10 @@ final class SettingsRegistry
                 'keywords' => ['sidebar colour', 'menu']]),
             $e('appearance.density', 'Density', 'appearance', 'segmented', ['options' => ['Comfortable', 'Compact'], 'resettable' => true, 'default' => 'comfortable',
                 'keywords' => ['spacing', 'compact', 'dense']]),
+            // The apps' setting (settingsRegistry.ts), for the new frame's rail.
+            $e('appearance.compact_rail', 'Compact rail (icons only)', 'appearance', 'switch', ['requires' => ['v2_frame' => true], 'resettable' => true, 'default' => false,
+                'description' => 'The rail shows its icons without their names. Point at an icon to see its name.',
+                'keywords' => ['rail', 'icons only', 'hide names', 'hide labels', 'labels', 'compact', 'smaller'], 'ru' => ['sirf icons', 'naam chhupao'], 'ur' => ['صرف آئیکن']]),
             $e('appearance.clock', 'Times', 'appearance', 'segmented', ['options' => ['12-hour', '24-hour'], 'resettable' => true, 'default' => '12h',
                 'keywords' => ['clock', 'time format', 'am pm'], 'ru' => ['waqt', 'ghanta'], 'ur' => ['وقت']]),
             $e('appearance.library_view', 'Library view', 'appearance', 'segmented', ['options' => ['List', 'Table'], 'resettable' => true, 'default' => 'list',

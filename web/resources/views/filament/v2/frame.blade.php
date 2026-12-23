@@ -4,7 +4,9 @@
     health is one of Settings' groups, DES-07), then the PANEL of the place you are in (its views and collections; ⊟ or
     ⌘\ hides it, its edge sets its width, and both are remembered for each place), then the page with its own tabs.
     Under the flyout width (--el-breakpoint-flyout) the panel folds away and a rail icon opens it over the page, closing
-    once something is chosen; on a phone the whole frame is the menu's drawer. Right to left the rail and the panel are
+    once something is chosen; on a phone the whole frame is the menu's drawer. Settings › Appearance › Compact rail
+    (data-compact-rail) shows the rail's icons without their names, as in the apps; each keeps its name in its tooltip
+    and for assistive tools. Right to left the rail and the panel are
     on the right. It keeps Filament's sidebar contract (filamentSidebar, $store.sidebar: open = the panel shown beside
     the page). The keys and the memory are elV2Frame's (filament.v2.frame-script, resources/js/frame-core.cjs).
 --}}
@@ -45,7 +47,7 @@
         id="fi-main-sidebar"
         class="fi-sidebar fi-main-sidebar v2-frame"
         data-style="{{ ConsoleV2Nav::style() }}"
-        data-place="{{ $here ?? 'home' }}"
+        data-place="{{ $here ?? 'home' }}"{!! \App\Filament\Support\Shell::preferences()['compact_rail'] ? ' data-compact-rail' : '' !!}
     >
         <div class="v2-frame-inner" x-data="elV2Frame(@js($config))" x-bind:class="{ 'is-flyout': flyout !== null, 'is-narrow': narrow }"
             data-settings-url="{{ \App\Filament\Support\NavFrame::settingsUrl() }}"
