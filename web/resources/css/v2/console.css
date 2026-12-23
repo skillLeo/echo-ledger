@@ -2176,6 +2176,24 @@ html .fi-body .el-player .el-btn:not(.el-btn-text)[aria-pressed='true'] {
     gap: var(--el-space-16);
 }
 
+/* A moment's Delete screen (it asks first): at the end of its footer, in the danger colour. */
+.v2-moment-delete {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--el-space-4);
+    margin-inline-start: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--el-role-danger-default);
+    font: inherit;
+    cursor: pointer;
+}
+
+.v2-moment-delete:hover {
+    text-decoration: underline;
+}
+
 .v2-moment-foot .v2-link {
     display: inline-flex;
     align-items: center;
