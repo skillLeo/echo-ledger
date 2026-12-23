@@ -4,7 +4,7 @@ Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mob
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
 **Contract revision: 2.0.0-by (2026-12-23; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
-2.0.0-by (proposed 2026-12-23, accepted when merged; built on 2.0.0-bx): shorter grants for apps that report every grant. A `POST /api/stt/token` sent with `reports_all: true` gets `max_session_seconds` of at most 900 (15 minutes; what is left plus 5 minutes when that is less), where before it was up to 10 800; the app moves to a new token at that length without losing words (its next token is checked like any start). Older apps keep up to 10 800. The provider now ends a stream at its grant's length itself on every engine: a Soniox grant's key carries `max_session_duration_seconds` and opens one stream (`single_use`), an ElevenLabs grant's token carries `max_session_duration_seconds` (AssemblyAI already did), and a `live-translate/token` key's streams end at what Live Translate's budget leaves (at most Soniox's 300 minutes; the key still opens more than one). Additions only, besides the shorter grants.
+2.0.0-by (proposed 2026-12-23, accepted when merged; built on 2.0.0-bx): shorter grants. Every `POST /api/stt/token` grant's `max_session_seconds` is at most 900 (15 minutes; what is left plus 5 minutes when that is less), where before it was up to 10 800, with or without `reports_all`; the app moves to a new token at that length without losing words (its next token is checked like any start). An app built before this reconnects there as after any dropped stream (its captions pause a moment every 15 minutes). The provider now ends a stream at its grant's length itself on every engine: a Soniox grant's key carries `max_session_duration_seconds` and opens one stream (`single_use`), an ElevenLabs grant's token carries `max_session_duration_seconds` (AssemblyAI already did), and a `live-translate/token` key's streams end at what Live Translate's budget leaves (at most Soniox's 300 minutes; the key still opens more than one). A `stt/token` grant's `redeem_by` (and `expires_at`) is now 15 seconds after the answer, not 60: an AssemblyAI token opens any number of sessions until then. The app opens its socket at once and, when the token ran out first (a slow network), asks for a new one once before saying anything. Live Assist sessions no longer carry a Soniox key: `stt` in `POST /api/assist/sessions` and its token refresh is always `null` (no app read it; docs/API_ASSIST.md 1.10.11). Additions only, besides the shorter grants, the shorter time to open and the key no longer given.
 2.0.0-bx (proposed 2026-12-23, accepted when merged; built on 2.0.0-bw): live sessions are counted one by one. `POST /api/stt/token` and `POST /api/live-translate/token` take an optional `reports_all: true` (the app reports every grant it is given: a 0 ms report for one it never used, and a run a crash cut short once it starts again) and answer a `grant_id` (the grant kept for it; `stt/token` only for an engine the server pays for). `POST /api/usage` takes an optional `grant_id`: the report counts against that grant of the device (a 0 ms report naming it settles a grant never used); without it, it is matched by time as before. A report no longer closes the device's other grants. A device's first two grants of one kind with no report count as one live session, and each one more as another (before: all of them as one), so a device's open grants count too; one person may start at most 20 grants in any hour across devices on a free plan and 60 on a paid one (Admin › Settings › Storage › Monthly limit, 10 to 500 each), past which both token routes answer `429 live_sessions_open` with `Retry-After` until the oldest of them is an hour old (at most 3 600); the owner gets an alert when someone reaches 80% of it. A grant with no report 30 minutes after it ran out is counted only when its app sent `reports_all`, at most 10 minutes on each channel (its length if shorter), and that charge is now on by default; older apps' grants close at nothing. Until it is reported or runs out, each open grant counts in the server's monthly US$ limit at its full cost (Live Translate keys excepted), which lowers later grants' `max_session_seconds` and can answer `403 budget_exceeded`; it charges no one. Additions only, besides the stricter counting.
 2.0.0-bs (proposed 2026-12-23, accepted when merged; built on 2.0.0-br): connector tokens are for `/mcp` only (RFC 8707). `GET /oauth/authorize` and `POST /oauth/token` (both grants) take an optional `resource`: the MCP address (`https://<server>/mcp`) or the site, compared without case in scheme and host and without a slash at the end; any other value answers `400` `invalid_target`, before the person is asked and without using the code or refresh token. Leaving it out still gives a token for `/mcp`. Access tokens name `https://<server>/mcp` in `aud` after the app's id, and `/mcp` answers `401` to a token without it, so a token from before this change is refreshed once. Device apps: nothing changes.
 2.0.0-br (proposed 2026-12-23, accepted when merged; built on 2.0.0-bq): shorter media links. `playback_url` (`GET /api/sessions/{id}`) and the screens' `image_url` and `thumb_url` are signed for 10 minutes instead of 30 when a phone asks; a link past its time answers `403`, and the phone asks for a fresh one then (since its fresh-link fix, again after 30 seconds). A desktop app's links stay 30 minutes until a desktop release asks for a fresh one on every `403` (today it asks once each time a recording is opened); the server's setting then comes down to 10. The connector's `get_recording` picture links are 10 minutes too. No new fields or codes.
@@ -1171,8 +1171,8 @@ Soniox itself ends each stream the key opens at what that budget leaves, plus 5 
   report for one it never used, a run a crash cut short once it starts again), and the answer has `grant_id`, the grant
   kept for it, which its usage report names. An AssemblyAI grant's `max_session_seconds` is what is left of the person's monthly minutes (a
   practice: of Practice's budget) and of the server's monthly limit (minutes and US$), on each channel, plus 5 minutes,
-  at most 10 800 (since 2.0.0-by at most 900 with `reports_all`: the app moves to a new token there without losing
-  words); AssemblyAI ends the session there, and the token asked for next is checked like any start. A Soniox
+  at most 900 since 2.0.0-by (before, 10 800; the app moves to a new token there without losing words); AssemblyAI
+  ends the session there, and the token asked for next is checked like any start. A Soniox
   or ElevenLabs grant names the same `max_session_seconds`, and the app is to end the stream there (before 2.0.0-bf:
   `null`); since 2.0.0-by the engine ends it there too (its key or token carries the length). Each such
   grant is kept; `POST /api/usage` says what happened to it (below, "Streaming grants").
@@ -1183,19 +1183,19 @@ Soniox itself ends each stream the key opens at what that budget leaves, plus 5 
   monthly limit → live sessions open (since 2.0.0-bf) → provider.
 ```json
 // 200 — AssemblyAI (protocol assemblyai_v3)
-{"provider": "assemblyai", "mode": "cloud", "expires_at": "2026-10-24T09:01:00+00:00",
+{"provider": "assemblyai", "mode": "cloud", "expires_at": "2026-10-24T09:00:15+00:00",
  "keyterms": ["Acme Holdings", "Farah Khan"],
  "grants": [
    {"channel": "me", "transport": "websocket", "protocol": "assemblyai_v3",
     "ws_url": "wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=30&token=…",
-    "redeem_by": "2026-10-24T09:01:00+00:00", "max_session_seconds": 10800,
+    "redeem_by": "2026-10-24T09:00:15+00:00", "max_session_seconds": 900,
     "audio": {"encoding": "pcm_s16le", "sample_rate": 16000, "channels": 1, "frame_ms": 50},
     "init_messages": [{"type": "UpdateConfiguration", "keyterms_prompt": ["Acme Holdings", "Farah Khan"]}]},
    {"channel": "client", "…": "same shape"}
  ]}
 ```
 - `soniox` **(since 2.0.0-ba)** → `protocol: "soniox_rt"`, `ws_url: "wss://stt-rt.soniox.com/transcribe-websocket"`,
-  one temporary key per grant (60 seconds to open the stream, as AssemblyAI's token; an open stream is not cut when
+  one temporary key per grant (15 seconds to open the stream since 2.0.0-by, before 60, as AssemblyAI's token; an open stream is not cut when
   it expires; Soniox scopes the key to its real-time stream and, since 2.0.0-by, to one stream of at most
   `max_session_seconds`), so
   `redeem_by` = `expires_at`; `max_session_seconds` as above (the app is to end the stream there); `frame_ms: 50`;
@@ -1316,8 +1316,9 @@ knows before people complain. The path carries `v1/` (the only one that does); t
   their devices); `403 not_allowed` for a role that cannot record (a viewer), as on `stt/token`. Send one report per
   refused session, not per retry; drop it on `403`, `404` (a server before 2.0.0-ad), `422` and `429`.
 - A report counts only from a device the server gave an AssemblyAI streaming token (`stt/token`) in the last 4 hours and
-  a minute: as long as a recording may still get a token, longer than the 3 hours one token's live session lasts (redeemed
-  within a minute), so a refusal at the end of the longest session still counts. A Live Translate token or another
+  a minute: as long as a recording may still get a token, longer than the longest live session one token opens (3 hours
+  at AssemblyAI, 15 minutes since 2.0.0-by; redeemed within 15 seconds), so a refusal at the end of the longest session
+  still counts. A Live Translate token or another
   engine's does not count. Any other report gets the same `204` and is dropped.
 - One report can raise the alert and its email: the server cannot see no credit itself (AssemblyAI gives it a token and
   says "Insufficient funds" only to the app, closing the live session with 1008), and in a real outage there may be one

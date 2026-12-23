@@ -27,9 +27,9 @@ use Throwable;
  * held to what the person has left:
  *
  * - its streaming lasts at most what the person's minutes (or Practice's budget) and the server's monthly limit leave,
- *   per channel, plus SLACK_SECONDS, and never more than MAX_SESSION_SECONDS (an app that reports every grant: since
- *   2.0.0-by SHORT_SESSION_SECONDS; sessionSeconds()); the provider ends a session at that length itself (AssemblyAI;
- *   since 2.0.0-by Soniox and ElevenLabs too, from their keys). A Live Translate key is redeemable at most what its budget leaves, plus
+ *   per channel, plus SLACK_SECONDS, and never more than MAX_SESSION_SECONDS (since 2.0.0-by 15 minutes;
+ *   sessionSeconds()); the provider ends a session at that length itself (AssemblyAI; since 2.0.0-by Soniox and
+ *   ElevenLabs too, from their keys). A Live Translate key is redeemable at most what its budget leaves, plus
  *   SLACK_SECONDS (translateSeconds());
  * - a person with open_max live sessions or more that no report came under yet gets no new one (`429
  *   live_sessions_open`, assertRoom()) until one is reported or runs out. A device's grants of one kind are one session
@@ -90,15 +90,11 @@ final class SttGrants
 
     public const MAX_OPEN = 50;
 
-    /** The longest live session a grant gives (AssemblyAI's own longest, 3 hours). */
-    public const MAX_SESSION_SECONDS = 10800;
-
     /**
-     * Since 2.0.0-by: the longest session of a grant for an app that reports every grant (`reports_all`). Such an app
-     * moves to a new grant at this length without losing words, so a client that reports falsely holds a session this
-     * long at most, not MAX_SESSION_SECONDS.
+     * The longest session of a grant: since 2.0.0-by 15 minutes (before, AssemblyAI's 3 hours). The apps move to a new
+     * grant at this length, so a client that reports falsely holds a session this long at most.
      */
-    public const SHORT_SESSION_SECONDS = 900;
+    public const MAX_SESSION_SECONDS = 900;
 
     /** Soniox's longest stream (300 minutes): how long a stream opened with a Live Translate key may run. */
     public const TRANSLATE_STREAM_SECONDS = 18000;
@@ -230,10 +226,9 @@ final class SttGrants
     /**
      * How long, on each channel, a speech grant's streaming may last: what is left of the person's minutes ([$practice]:
      * Practice's budget instead) and of the server's monthly limit (minutes and US$), per channel, plus SLACK_SECONDS;
-     * at most MAX_SESSION_SECONDS ([$reportsAll], an app that reports every grant: SHORT_SESSION_SECONDS). Both count the
-     * final transcripts on their way.
+     * at most MAX_SESSION_SECONDS. Both count the final transcripts on their way.
      */
-    public function sessionSeconds(Device $device, string $kind, SttProviderKey $provider, int $channels, ?AssistSession $practice = null, bool $reportsAll = false): int
+    public function sessionSeconds(Device $device, string $kind, SttProviderKey $provider, int $channels, ?AssistSession $practice = null): int
     {
         $channels = max(1, $channels);
         $useCase = $kind === self::KIND_CAPTIONS ? SttUseCase::LiveCaptions : SttUseCase::Dictation;
@@ -265,7 +260,7 @@ final class SttGrants
             }
         }
 
-        return self::capped($left, $reportsAll ? self::SHORT_SESSION_SECONDS : self::MAX_SESSION_SECONDS);
+        return self::capped($left, self::MAX_SESSION_SECONDS);
     }
 
     /**

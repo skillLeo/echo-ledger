@@ -226,7 +226,7 @@ it('grants a fallback live stream per channel, each with its own temporary key i
     $keys = 0;
     Http::fake(['api.soniox.com/v1/auth/temporary-api-key' => function (HttpRequest $request) use (&$keys) {
         // A key only for one real-time stream, opened within a minute (since 2.0.0-by: one stream; with no length, none).
-        expect($request->data())->toBe(['usage_type' => 'transcribe_websocket', 'expires_in_seconds' => 60, 'single_use' => true])
+        expect($request->data())->toBe(['usage_type' => 'transcribe_websocket', 'expires_in_seconds' => 15, 'single_use' => true])
             ->and($request->header('Authorization')[0])->toBe('Bearer soniox_test_key_1234567890');
 
         return Http::response(['api_key' => 'temp:key-'.(++$keys), 'expires_at' => now()->addMinutes(10)->toIso8601String()], 201);
@@ -235,8 +235,8 @@ it('grants a fallback live stream per channel, each with its own temporary key i
     $grant = app(SonioxDriver::class)->streamingGrant(new StreamingRequest(SttUseCase::LiveCaptions, ['me', 'client'], 16000, 'ur', ['Farah Khan', 'Acme']))->toArray();
 
     expect($grant['provider'])->toBe('soniox')->and($grant['mode'])->toBe('cloud')->and($grant['keyterms'])->toBe(['Farah Khan', 'Acme'])
-        ->and($grant['expires_at'])->toBe(now()->addSeconds(60)->toAtomString())
-        ->and($grant['grants'][0]['redeem_by'])->toBe(now()->addSeconds(60)->toAtomString())
+        ->and($grant['expires_at'])->toBe(now()->addSeconds(15)->toAtomString())
+        ->and($grant['grants'][0]['redeem_by'])->toBe(now()->addSeconds(15)->toAtomString())
         ->and($grant['grants'])->toHaveCount(2);
     expect($grant['grants'][0])->toMatchArray([
         'channel' => 'me', 'transport' => 'websocket', 'protocol' => 'soniox_rt',

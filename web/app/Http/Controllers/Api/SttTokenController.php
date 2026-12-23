@@ -148,8 +148,7 @@ final class SttTokenController extends Controller
         $longest = null;
         if (UsageLedger::isBillable($provider)) {
             $sttGrants->assertRoom($device, $kind);
-            // Since 2.0.0-by an app that reports every grant gets at most 15 minutes a grant (SHORT_SESSION_SECONDS).
-            $longest = $sttGrants->sessionSeconds($device, $kind, $provider, count($channels), $practice, $request->boolean('reports_all'));
+            $longest = $sttGrants->sessionSeconds($device, $kind, $provider, count($channels), $practice);
         }
 
         // Since V23-32: captions a running Call Assistant listens to (its session beside this recording) end a line
