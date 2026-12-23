@@ -85,4 +85,28 @@ fn call_capture_and_account_notices_never_wait_and_a_held_one_follows_the_accoun
     assert_eq!(released(Some(&one), Some(&other), false), Release::Drop, "another account signed in meanwhile");
     assert_eq!(released(None, None, false), Release::AsItWas, "not signed in either time (the Test button)");
     assert_eq!(crate::activity::LOCKED_TEXT.1, "New activity. Unlock EchoLedger to see it.");
+    // Signed in means a token: a sign-out keeps account.json for the uploads it left.
+    let notifications = code("src/notifications.rs");
+    assert!(body(&notifications, "pub fn signed_in(").contains("state.is_paired().then(|| state.owner()).flatten()"));
+    assert!(!notifications.contains("state.owner().as_ref()") && !notifications.contains("|state| state.owner()"), "only signed_in reads the account");
+}
+
+#[test]
+fn a_sign_in_notice_read_with_others_in_a_call_still_shows_at_once_and_only_to_its_account() {
+    use crate::notifications::{Category, waits_for_call};
+    let item = |id: &str, kind: &str| -> crate::activity::ActivityItem { serde_json::from_value(serde_json::json!({ "id": id, "kind": kind })).unwrap() };
+    let groups = crate::activity::account_apart(vec![item("a1", "transcript_ready"), item("a2", "sign_in"), item("a3", "views_ready"), item("a4", "security")]);
+    let ids: Vec<Vec<&str>> = groups.iter().map(|g| g.iter().map(|i| i.id.as_str()).collect()).collect();
+    assert_eq!(ids, [vec!["a2", "a4"], vec!["a1", "a3"]], "the account items apart, first");
+    let categories: Vec<Category> = groups.iter().map(|g| crate::activity::category_of(g)).collect();
+    assert_eq!(categories, [Category::Account, Category::Other]);
+    assert!(!waits_for_call(categories[0]) && waits_for_call(categories[1]));
+    assert_eq!(crate::activity::account_apart(vec![item("a1", "transcript_ready")]).len(), 1, "no empty group");
+    assert!(crate::activity::account_apart(Vec::new()).is_empty());
+    // The poll shows nothing once the account it read for is not the one signed in, and each group on its own.
+    let actions = code("src/actions.rs");
+    let poll = &actions[actions.find("let asked_for = state.owner();").unwrap()..];
+    let check = poll.find("if crate::notifications::signed_in(&state) != asked_for {").expect("the account check");
+    let groups = poll.find("for group in crate::activity::account_apart(shown) {").expect("the groups");
+    assert!(check < groups && groups < poll.find("crate::notifications::show(app, &settings, category, &title, &body);").unwrap());
 }

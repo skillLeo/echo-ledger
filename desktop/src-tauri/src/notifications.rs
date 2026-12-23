@@ -203,7 +203,7 @@ struct Held {
 impl Held {
     fn now(app: &AppHandle, settings: &crate::settings::Settings, category: Category, title: &str, body: &str) -> Held {
         use tauri::Manager;
-        let owner = app.try_state::<crate::AppState>().and_then(|state| state.owner());
+        let owner = app.try_state::<crate::AppState>().and_then(|state| signed_in(&state));
         Held { app: app.clone(), settings: settings.clone(), category, title: title.to_string(), body: body.to_string(), owner }
     }
 
@@ -212,13 +212,19 @@ impl Held {
     fn release(self) {
         use tauri::Manager;
         let Some(state) = self.app.try_state::<crate::AppState>() else { return };
-        let (title, body) = match released(self.owner.as_ref(), state.owner().as_ref(), state.lock.is_locked()) {
+        let (title, body) = match released(self.owner.as_ref(), signed_in(&state).as_ref(), state.lock.is_locked()) {
             Release::Drop => return,
             Release::Locked => (crate::activity::LOCKED_TEXT.0.to_string(), crate::activity::LOCKED_TEXT.1.to_string()),
             Release::AsItWas => (self.title, self.body),
         };
         show_now(&self.app, &self.settings, self.category, &title, &body);
     }
+}
+
+/// The account signed in now: none once signed out (its `account.json` stays for the uploads it left, so the token
+/// says whether anyone is signed in).
+pub fn signed_in(state: &crate::AppState) -> Option<crate::owner::Owner> {
+    state.is_paired().then(|| state.owner()).flatten()
 }
 
 /// What a held notification shows once let go.
