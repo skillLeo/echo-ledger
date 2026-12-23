@@ -128,6 +128,8 @@ final class DeployPreflight
             $this->guard('Database migrations', fn (): array => $this->migrations(), 'the database'),
             $this->guard('Anti-bot check (Turnstile)', fn (): array => $this->antiBot(), 'the database'),
             $this->guard('Session cookie (Secure)', fn (): array => $this->secureCookie()),
+            $this->guard('Debug mode (APP_DEBUG)', fn (): array => $this->debugMode()),
+            $this->guard('Environment (APP_ENV)', fn (): array => $this->environment()),
             ...$this->retryWindows(),
             $this->guard('Scheduler', fn (): array => $this->scheduler(), 'the cache'),
             ...$this->workers(),
@@ -330,6 +332,45 @@ final class DeployPreflight
         return app()->isProduction()
             ? self::result($name, false, 'off: set SESSION_SECURE_COOKIE=true in .env, then php artisan config:cache.')
             : self::result($name, true, 'off (production needs it on).');
+    }
+
+    /**
+     * SW-10: debug mode off in production, where its error pages would show code, settings and keys to anyone.
+     *
+     * @return array{check: string, ok: bool, line: string}
+     */
+    private function debugMode(): array
+    {
+        $name = 'Debug mode (APP_DEBUG)';
+        if (! (bool) config('app.debug')) {
+            return self::result($name, true, 'off.');
+        }
+
+        return app()->isProduction()
+            ? self::result($name, false, 'on: error pages show code and settings. Set APP_DEBUG=false in .env, then php artisan config:cache.')
+            : self::result($name, true, 'on (production needs it off).');
+    }
+
+    /**
+     * SW-10: a development environment (local, dev, testing) never on a public address: there the production checks
+     * above are relaxed. A server that is not production on a name of its own (staging) goes, like the checks above.
+     *
+     * @return array{check: string, ok: bool, line: string}
+     */
+    private function environment(): array
+    {
+        $name = 'Environment (APP_ENV)';
+        $env = (string) app()->environment();
+        if (! in_array($env, ['local', 'dev', 'development', 'testing'], true)) {
+            return self::result($name, true, $env.'.');
+        }
+        $host = mb_strtolower((string) parse_url((string) config('app.url'), PHP_URL_HOST));
+        $private = $host === '' || in_array($host, ['localhost', '127.0.0.1', '::1', '[::1]'], true)
+            || preg_match('/\.(test|local|localhost|internal|example)$/', $host) === 1;
+
+        return $private
+            ? self::result($name, true, $env.' (on '.($host === '' ? 'no address' : $host).').')
+            : self::result($name, false, $env.' on '.$host.': set APP_ENV=production in .env, then php artisan config:cache.');
     }
 
     /**
