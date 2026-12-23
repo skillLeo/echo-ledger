@@ -13,9 +13,11 @@ use App\Models\Transcript;
 use App\Services\Screens\ScreenStore;
 use App\Services\TranscriptEditor;
 use App\Services\Views\TranscriptViews;
+use App\Services\Workspaces\ConsoleAccess;
 use App\Stt\LanguageChoice;
 use App\Support\UnsureMarkers;
 use Filament\Infolists\Components\Entry;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 
 /**
@@ -27,6 +29,30 @@ use Illuminate\Support\Str;
 class TranscriptPlayerEntry extends Entry
 {
     protected string $view = 'filament.infolists.transcript-player';
+
+    /**
+     * Audio in the Trash, for the line that stands in for the player (as the apps' AudioTrash line): `trash` while the
+     * Trash still has it (Restore audio), `gone` once it was erased; null when the audio is not in the Trash.
+     *
+     * @return 'trash'|'gone'|null
+     */
+    public function audioTrash(): ?string
+    {
+        $record = $this->getRecord();
+        if (! $record instanceof CaptureSession || $record->audio_deleted_at === null) {
+            return null;
+        }
+
+        return $record->primaryRecording?->stored_path !== null && $record->audio_deleted_at->gt(now()->subHours(CaptureSession::binHours())) ? 'trash' : 'gone';
+    }
+
+    /** Restore audio shows for someone who may bring the recording back (its owner), never in read-only access. */
+    public function canRestoreAudio(): bool
+    {
+        $record = $this->getRecord();
+
+        return $record instanceof CaptureSession && ! ConsoleAccess::readOnly() && Gate::allows('restore', $record);
+    }
 
     /** @return array<string, mixed> */
     public function getPlayerData(): array
@@ -89,7 +115,8 @@ class TranscriptPlayerEntry extends Entry
         }
 
         return [
-            'audio_url' => $primary?->isReady() ? route('admin.recordings.stream', ['recording' => $primary->id]) : null,
+            // Audio in the Trash (Free up space or retention, STO-B) plays nowhere: audioTrash() says so instead.
+            'audio_url' => $primary?->isReady() && $record->audio_deleted_at === null ? route('admin.recordings.stream', ['recording' => $primary->id]) : null,
             'segments' => $segments,
             'speaker_names' => app(TranscriptEditor::class)->speakerNames($record),
             'kind' => $shown?->kind->value,

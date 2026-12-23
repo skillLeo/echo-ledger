@@ -45,6 +45,7 @@ use App\Services\EngineWait;
 use App\Services\FinalTranscriptCoordinator;
 use App\Services\Library\ReadyNotices;
 use App\Services\LibraryOrganiser;
+use App\Services\RetentionPolicy;
 use App\Services\Retranscriber;
 use App\Services\SettingsRepository;
 use App\Services\Sharing\WhatsAppMessage;
@@ -79,9 +80,12 @@ use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Js;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Locked;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use RuntimeException;
@@ -501,6 +505,60 @@ class ViewCaptureSession extends ViewRecord
             });
     }
 
+    /** Mark as unread, or Mark as read once it is, as the apps' ⇧⌘U on an open recording: only the person's own open changes. */
+    private function unreadAction(): Action
+    {
+        $opened = fn (): bool => SessionOpen::query()->where('capture_session_id', (string) $this->session()->getKey())->where('user_id', (int) auth()->id())->exists();
+
+        return Action::make('unread')
+            ->label(fn (): string => $opened() ? __('Mark as unread') : __('Mark as read'))
+            ->icon(fn (): Heroicon => $opened() ? Heroicon::OutlinedEnvelope : Heroicon::OutlinedEnvelopeOpen)
+            ->action(function () use ($opened): void {
+                $id = (string) $this->session()->getKey();
+                $unread = $opened();
+                $unread ? SessionOpen::unmark($id, (int) auth()->id()) : SessionOpen::mark($id, (int) auth()->id());
+                Notification::make()->title($unread ? __('Marked as unread') : __('Marked as read'))->success()->send();
+            });
+    }
+
+    /**
+     * Delete, as the apps: the recording goes to Recently deleted, where it can be restored, and the new Library (where
+     * Delete lands) offers Undo in its notice, as its own Delete does.
+     */
+    private function deleteAction(): DeleteAction
+    {
+        return DeleteAction::make()
+            ->modalDescription(fn (): string => __('Deletes the recording and transcript on every device. You can restore it from Recently deleted for :time.', ['time' => CaptureSession::binWords()]))
+            ->successNotification(function (CaptureSession $record): Notification {
+                $notice = Notification::make()->title(__('1 recording moved to Recently deleted'))->success();
+                // A recording still being made or uploaded gets no Undo: it would race its upload (the Library's rule).
+                if (ConsoleV2::library() && ! in_array($record->status, [SessionStatus::Recording, SessionStatus::Uploading], true)) {
+                    $token = Str::random(32);
+                    Cache::put(CaptureSessionsTable::undoKey($token), [(string) $record->getKey()], now()->addMinutes(30));
+                    $notice->actions([Action::make('undo')->label(__('Undo'))->button()->dispatch('el-library-undo-delete', ['token' => $token])->close()]);
+                }
+
+                return $notice;
+            });
+    }
+
+    /** Restore audio on the line that stands in for the player while the audio is in the Trash; the page opens again with it. */
+    public function restoreAudio(): void
+    {
+        $this->assertCanChange();
+        $session = $this->session();
+        abort_unless(Gate::allows('restore', $session), 403);
+        try {
+            app(RetentionPolicy::class)->restore($session);
+        } catch (ApiError $e) {
+            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->warning()->send();
+
+            return;
+        }
+        Notification::make()->title(__('Audio restored'))->success()->send();
+        $this->redirect(static::getResource()::getUrl('view', ['record' => $session]));
+    }
+
     public function toggleKeep(): void
     {
         $this->assertCanChange();
@@ -586,8 +644,7 @@ class ViewCaptureSession extends ViewRecord
                 // Since the parity plan (4): Copy ▾ beside Share.
                 $this->copyMenu(),
                 $this->fileUnderAction()->label(__('Move'))->color('gray')->outlined(),
-                DeleteAction::make()->label(__('Delete'))->icon(null)->color('danger')->outlined()
-                    ->modalDescription(__('Deletes the recording and transcript everywhere (all devices). This cannot be undone.')),
+                $this->deleteAction()->label(__('Delete'))->icon(null)->color('danger')->outlined(),
                 ActionGroup::make([
                     ActionGroup::make([
                         $this->editTextAction(),
@@ -605,6 +662,7 @@ class ViewCaptureSession extends ViewRecord
                     ActionGroup::make([
                         CaptureSessionsTable::renameAction(),
                         $this->importantAction(),
+                        $this->unreadAction(),
                         SharingActions::send(fn (): CaptureSession => $this->session()),
                         SharingActions::sentTo(fn (): CaptureSession => $this->session()),
                         $this->retryAction(),
@@ -646,7 +704,7 @@ class ViewCaptureSession extends ViewRecord
                 $this->engineResultsAction(),
                 $this->referenceAction(),
                 $this->clearReferenceAction(),
-                DeleteAction::make()->modalDescription(__('Deletes the recording and transcript everywhere (all devices). This cannot be undone.')),
+                $this->deleteAction(),
             ])->icon(Heroicon::OutlinedEllipsisVertical)->color('gray'),
         ];
     }

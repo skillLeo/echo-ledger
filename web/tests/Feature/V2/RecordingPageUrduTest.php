@@ -88,7 +88,7 @@ it('words the actions, their windows and their notices in Urdu', function () {
         ->assertActionExists('fileUnder', fn (Action $a): bool => $a->getModalHeading() === 'کسی پروجیکٹ میں رکھیں')
         ->assertActionExists('history', fn (Action $a): bool => $a->getModalHeading() === 'ٹرانسکرپٹ کا تاریخچہ'
             && $a->getModalSubmitActionLabel() === 'اصل واپس لائیں')
-        ->assertActionExists('delete', fn (Action $a): bool => $a->getModalDescription() === 'ریکارڈنگ اور ٹرانسکرپٹ ہر جگہ (تمام ڈیوائسز) سے حذف ہو جاتے ہیں۔ اسے واپس نہیں لایا جا سکتا۔');
+        ->assertActionExists('delete', fn (Action $a): bool => recordingUrduBare((string) $a->getModalDescription()) === recordingUrduBare('ریکارڈنگ اور ٹرانسکرپٹ ہر ڈیوائس سے حذف ہو جاتے ہیں۔ آپ اسے '.CaptureSession::binWords().' تک حال ہی میں حذف شدہ سے واپس لا سکتے ہیں۔'));
 
     $page->call('togglePin')->assertNotified('لائبریری میں سب سے اوپر پن ہو گئی');
     $page->callAction('replace', data: ['find' => 'proforma', 'replace' => 'pro forma'])->assertNotified('1 بار بدلا گیا');
@@ -129,7 +129,7 @@ it('keeps the English words exactly as they were', function () {
     $page = Livewire::test(ViewCaptureSession::class, ['record' => $this->call->id])
         ->assertActionExists('fileUnder', fn (Action $a): bool => $a->getModalHeading() === 'File under a project')
         ->assertActionExists('history', fn (Action $a): bool => $a->getModalHeading() === 'Transcript history' && $a->getModalSubmitActionLabel() === 'Restore original')
-        ->assertActionExists('delete', fn (Action $a): bool => $a->getModalDescription() === 'Deletes the recording and transcript everywhere (all devices). This cannot be undone.');
+        ->assertActionExists('delete', fn (Action $a): bool => $a->getModalDescription() === 'Deletes the recording and transcript on every device. You can restore it from Recently deleted for '.CaptureSession::binWords().'.');
     $page->call('togglePin')->assertNotified('Pinned to the top of the Library');
     $page->callAction('replace', data: ['find' => 'proforma', 'replace' => 'pro forma'])->assertNotified('Replaced 1 time');
     $page->callAction('fileUnder', data: ['client_id' => $this->call->client_id])->assertNotified('Filed under Qureshi Textiles');
