@@ -118,7 +118,7 @@ function FileDiff({ file, index, whole, onShowAll }: { file: FileChange; index: 
   const rows = more > 0 ? file.lines.slice(0, SHOWN_LINES) : file.lines;
   return (
     <figure className="el-sh__file el-pc__file" aria-label={t("Change to :file", { file: file.path })}>
-      <figcaption className="el-sh__file-head">
+      <figcaption className="el-sh__file-head" dir="ltr">
         <span className="el-sh__file-name" dir="ltr">{visible(file.path, { path: true })}</span>
         <bdi className={`el-pc__counts el-caption${file.new ? " el-pc__counts--words" : ""}`} dir={file.new ? undefined : "ltr"}>{counts}</bdi>
       </figcaption>
@@ -138,7 +138,7 @@ function FileDiff({ file, index, whole, onShowAll }: { file: FileChange; index: 
 function CopyEdit({ edit, onCopy }: { edit: Edit; onCopy: (text: string) => void }) {
   return (
     <figure className="el-sh__file">
-      <figcaption className="el-sh__file-head">
+      <figcaption className="el-sh__file-head" dir="ltr">
         <span className="el-sh__file-name" dir="ltr">{visible(edit.path, { path: true })}</span>
         <Button size="sm" variant="quiet" icon={Icons.CopyIcon} onClick={() => onCopy(edit.replace)}>{t("Copy")}</Button>
       </figcaption>
@@ -153,14 +153,16 @@ function CopyEdit({ edit, onCopy }: { edit: Edit; onCopy: (text: string) => void
 export function ProjectChange({ id, folder, edits, preview, applied, confirming, busy = false, error, onApply, onUndo, onCopy }: ProjectChangeProps) {
   const lineId = useId();
   const undoLineId = useId();
-  // The files whose whole change was asked for (Show all); Apply waits until every file is shown whole.
+  // The files whose whole change was asked for (Show all), each for the diff it was pressed on (`hash:path`): a diff
+  // read again (a file saved since) is shown whole again before Apply. Apply waits until every file is shown whole.
   const [whole, setWhole] = useState<ReadonlySet<string>>(new Set());
+  const shownWhole = (path: string) => whole.has(`${preview?.hash ?? ""}:${path}`);
   // After Show all, its button is gone: focus goes to that file's diff, or to Apply once nothing is left to show.
   const shownAll = useRef<number | null>(null);
   const changeRef = useRef<HTMLDivElement>(null);
   const applyRef = useRef<HTMLButtonElement>(null);
   const files = preview?.files ?? [];
-  const unseen = files.some((f) => !whole.has(f.path) && hiddenLines(f) > 0);
+  const unseen = files.some((f) => !shownWhole(f.path) && hiddenLines(f) > 0);
   useEffect(() => {
     const at = shownAll.current;
     if (at === null) return;
@@ -183,9 +185,9 @@ export function ProjectChange({ id, folder, edits, preview, applied, confirming,
   return (
     <div className="el-pc" data-change={id} ref={changeRef}>
       {files.map((file, i) => (
-        <FileDiff key={file.path} file={file} index={i} whole={whole.has(file.path)} onShowAll={() => {
+        <FileDiff key={file.path} file={file} index={i} whole={shownWhole(file.path)} onShowAll={() => {
           shownAll.current = i;
-          setWhole((w) => new Set(w).add(file.path));
+          setWhole((w) => new Set(w).add(`${preview?.hash ?? ""}:${file.path}`));
         }} />
       ))}
       {error && <p className="el-field__error" role="alert" dir={lineDir(t(error))}>{t(error)}</p>}
@@ -197,12 +199,12 @@ export function ProjectChange({ id, folder, edits, preview, applied, confirming,
         </div>
       ) : confirming ? (
         <div className="el-assist__note el-sh__apply" role="alert">
-          <Button size="sm" variant="primary" loading={busy} onClick={() => onApply(preview?.hash ?? "", true)}>{t("Apply anyway")}</Button>
+          <Button size="sm" variant="secondary" loading={busy} onClick={() => onApply(preview?.hash ?? "", true)}>{t("Apply anyway")}</Button>
           <span>{t(CONFIRM_LINE)}</span>
         </div>
       ) : (
         <div className="el-sh__apply">
-          <Button ref={applyRef} size="sm" variant="primary" aria-describedby={lineId} disabled={unseen} loading={busy} onClick={() => onApply(preview?.hash ?? "")}>{t("Apply to my project")}</Button>
+          <Button ref={applyRef} size="sm" variant="secondary" aria-describedby={lineId} disabled={unseen} loading={busy} onClick={() => onApply(preview?.hash ?? "")}>{t("Apply to my project")}</Button>
           <span className="el-caption" id={lineId}>{unseen ? t(SHOW_ALL_FIRST) : t(APPLY_LINE, { folder })}</span>
         </div>
       )}

@@ -300,7 +300,7 @@ export function ActivityView({ status, notify, onOpenRecording, onReview, onItem
       {error && (
         <div className="notice error sync-error" role="alert">
           <span>Couldn't load the activity. {error}</span>
-          <button type="button" className="btn compact" onClick={() => void load()}>Retry</button>
+          <button type="button" className="btn compact" onClick={() => void load()}>Try again</button>
         </div>
       )}
       {items === null && !error && (

@@ -205,6 +205,7 @@ it('words the Upgrade page in Urdu, with the plan names and prices kept whole, a
 
 it('words the Upgrade page\'s promo code and its answers in Urdu, and keeps their English', function () {
     PromoCode::query()->create(['code' => 'SAVE50', 'plan' => 'pro', 'percent' => 50, 'months' => 3, 'one_per_person' => true, 'active' => true]);
+    PromoCode::query()->create(['code' => 'ULTRA20', 'plan' => 'business', 'percent' => 20, 'months' => 1, 'one_per_person' => true, 'active' => true]);
     $answers = function (string $language): array {
         upgradeUrduAs($this, $language);
         $page = Livewire::test(ChoosePlan::class)->set('promoOpen', true)->set('promo', 'AB')->call('applyPromo');
@@ -213,8 +214,9 @@ it('words the Upgrade page\'s promo code and its answers in Urdu, and keeps thei
         $html = html_entity_decode($page->html(), ENT_QUOTES | ENT_HTML5, 'UTF-8');
         preg_match('~role="status">(.*?)</p>~su', $html, $line);
         preg_match('~<span class="el-copy-label">([^<]*months?[^<]*|[^<]*مہین[^<]*)</span>~u', $html, $first);
-        // A code kept from another plan (the person chose another card since): it says which plan it is for.
-        $page->set('promoApplied', ['code' => 'ULTRA20', 'plan' => 'business', 'plan_name' => 'Business', 'percent' => 20, 'free' => false, 'months' => 1]);
+        // A code kept from another plan (the person chose another card since): it says which plan it is for. The applied
+        // code is locked (only Apply sets it), so it is applied on its own plan first.
+        $page->set('plan', 'business')->set('promo', 'ULTRA20')->call('applyPromo')->set('plan', 'pro');
         preg_match('~role="status">(.*?)</p>~su', html_entity_decode($page->html(), ENT_QUOTES | ENT_HTML5, 'UTF-8'), $other);
 
         return [$wrong, $line[1] ?? null, $first[1] ?? null, $other[1] ?? null];
@@ -222,7 +224,7 @@ it('words the Upgrade page\'s promo code and its answers in Urdu, and keeps thei
 
     expect($answers('ur'))->toBe([
         'ہم یہ کوڈ نہیں پہچانتے۔ ہجے چیک کریں۔',
-        upgradeUrduIsolated('SAVE50').': '.upgradeUrduIsolated('Pro').' پر '.upgradeUrduIsolated('50').'% رعایت، '.upgradeUrduIsolated('3').' مہینوں کے لیے',
+        upgradeUrduIsolated('SAVE50').': '.upgradeUrduIsolated('Pro').' پر '.upgradeUrduIsolated('50%').' رعایت، '.upgradeUrduIsolated('3').' مہینوں کے لیے',
         'پہلے '.upgradeUrduIsolated('3').' مہینوں کے لیے',
         'یہ کوڈ '.upgradeUrduIsolated('Business').' کے لیے ہے۔',
     ])->and($answers('en'))->toBe([

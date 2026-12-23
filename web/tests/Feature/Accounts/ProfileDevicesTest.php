@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Accounts\AccountSessions;
 use App\Services\Accounts\DeviceSignIn;
+use App\Services\Accounts\WebProof;
 use App\Services\PairingService;
 use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
@@ -53,6 +54,7 @@ it('makes a pairing code for the person\'s own account, not only for admins', fu
     $member = Fx::user();
     expect($member->fresh()->is_super_admin)->toBeFalse();
     $this->actingAs($member, 'web');
+    WebProof::remember();
 
     Livewire::test(EditProfile::class, ['subpage' => 'devices'])->mountAction('signInDevice')
         ->assertHasNoErrors();

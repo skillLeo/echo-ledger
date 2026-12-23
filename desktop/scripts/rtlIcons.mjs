@@ -9,7 +9,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const set = process.argv.find((a) => a.startsWith("--set="))?.split("=")[1];
 if (set !== "before" && set !== "after") throw new Error("--set=before or --set=after");
@@ -38,7 +38,7 @@ try {
         const where = `${platform === "windows" ? "&platform=windows" : "&platform=macos&lights=1"}&theme=${theme}`;
         const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
         page.setDefaultTimeout(120_000);
-        await page.goto(`${base}scripts/screens/index.html?screen=${screen}&uiflags=${FLAGS},v21_urdu${where}&applang=ur`);
+        await page.goto(`${base}scripts/screens/index.html?screen=${screen}&uiflags=${FLAGS},${LAUNCH_FLAGS},v21_urdu${where}&applang=ur`);
         await page.locator(ready).first().waitFor();
         await page.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 30_000 }).catch(() => undefined);
         await page.waitForTimeout(1200);

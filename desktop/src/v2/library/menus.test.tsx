@@ -19,7 +19,7 @@ const NOW = new Date(2026, 10, 24, 15, 0);
 const done = (preview: string, id: string) => ({ final_status: "completed", final_transcript_id: id, live_available: false, preview });
 const none = { final_status: null, final_transcript_id: null, live_available: false, preview: null };
 const ITEMS: LibraryItem[] = [
-  makeItem("bilal", { title: "Bilal Qureshi", source_app: "whatsapp", started_at: new Date(2026, 10, 24, 11).toISOString(), transcript: done("Payment terms", "t1") }),
+  makeItem("bilal", { title: "Bilal Usmani", source_app: "whatsapp", started_at: new Date(2026, 10, 24, 11).toISOString(), transcript: done("Payment terms", "t1") }),
   makeItem("voice", { title: "Voice note", source_app: "voice_note", started_at: new Date(2026, 10, 24, 10).toISOString(), status: "uploaded", transcript: none }),
   makeItem("usman", { title: "Usman Chaudhry", source_app: "phone_call", started_at: new Date(2026, 10, 24, 9).toISOString(), pinned: true, transcript: done("Steel", "t2") }),
 ];
@@ -61,7 +61,7 @@ describe("the Library's right-click menus (UX-22)", () => {
 
   it("one recording: only what fits, in 3b's groups and words; every item is actions.json's", async () => {
     await show();
-    fireEvent.contextMenu(row("Bilal Qureshi"), { clientX: 40, clientY: 60 });
+    fireEvent.contextMenu(row("Bilal Usmani"), { clientX: 40, clientY: 60 });
     const menu = screen.getByRole("menu", { name: "Recording actions" });
     // Transcribed: no Transcribe; Ask about this and Share wait for what runs them (left out, not greyed). Read: Mark as
     // unread (contract 2.0.0-t).
@@ -81,7 +81,7 @@ describe("the Library's right-click menus (UX-22)", () => {
 
   it("several: the title \"2 recordings\" and the plain words; picks go through the registry to the core", async () => {
     await show();
-    fireEvent.click(row("Bilal Qureshi"), { metaKey: true });
+    fireEvent.click(row("Bilal Usmani"), { metaKey: true });
     fireEvent.click(row("Voice note"), { metaKey: true });
     fireEvent.contextMenu(row("Voice note"), { clientX: 40, clientY: 60 });
     const menu = screen.getByRole("menu", { name: "Actions for 2 recordings" });
@@ -96,8 +96,8 @@ describe("the Library's right-click menus (UX-22)", () => {
     respond("sessions_export", "/tmp/a.zip");
     respond("session_organise", { data: ITEMS[0] });
     await show();
-    fireEvent.click(screen.getByRole("button", { name: "More for Bilal Qureshi" }));
-    const more = screen.getByRole("menu", { name: "More for Bilal Qureshi" });
+    fireEvent.click(screen.getByRole("button", { name: "More for Bilal Usmani" }));
+    const more = screen.getByRole("menu", { name: "More for Bilal Usmani" });
     expect(words(more)).toEqual(["Open", "Pin", "Mark as important", "Mark as unread", "Labels", "Move to project", "Rename…", "Export", "For AI, with screens", "Move to Trash"]);
     fireEvent.click(within(more).getByRole("menuitem", { name: "Move to project" }));
     const projects = screen.getByRole("menu", { name: "Move to project" });
@@ -107,8 +107,8 @@ describe("the Library's right-click menus (UX-22)", () => {
     await act(flushAsync);
     expect(callsOf("session_organise")).toEqual([{ id: "bilal", patch: { client_id: "c1" } }]);
 
-    act(() => row("Bilal Qureshi").focus());
-    fireEvent.keyDown(row("Bilal Qureshi"), { key: "F10", shiftKey: true });
+    act(() => row("Bilal Usmani").focus());
+    fireEvent.keyDown(row("Bilal Usmani"), { key: "F10", shiftKey: true });
     const menu = screen.getByRole("menu", { name: "Recording actions" });
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Export" }));
     fireEvent.click(within(screen.getByRole("menu", { name: "Export" })).getByRole("menuitem", { name: "Text (.txt)" }));
@@ -155,7 +155,7 @@ describe("the Library's right-click menus (UX-22)", () => {
 
   it("only the file's words and keys: checkMenu finds nothing in any of them", async () => {
     await show();
-    fireEvent.contextMenu(row("Bilal Qureshi"), { clientX: 40, clientY: 60 });
+    fireEvent.contextMenu(row("Bilal Usmani"), { clientX: 40, clientY: 60 });
     const menu = screen.getByRole("menu", { name: "Recording actions" });
     // The items as drawn are the registry's: each names its action.
     expect([...menu.querySelectorAll('[role^="menuitem"]')].every((m) => m.getAttribute("data-action"))).toBe(true);
@@ -199,8 +199,8 @@ describe("the Library's right-click menus (UX-22)", () => {
       "Rename…": "F2", Export: null, "Move to Trash": "Delete",
     });
     fireEvent.keyDown(menu, { key: "Escape" });
-    act(() => row("Bilal Qureshi").focus());
-    fireEvent.keyDown(row("Bilal Qureshi"), { key: "F2" });
+    act(() => row("Bilal Usmani").focus());
+    fireEvent.keyDown(row("Bilal Usmani"), { key: "F2" });
     expect(screen.getByRole("dialog", { name: /^Rename/ })).toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("dialog", { name: /^Rename/ }), { key: "Escape" });
     act(() => row("Voice note").focus());
@@ -208,8 +208,8 @@ describe("the Library's right-click menus (UX-22)", () => {
     await act(flushAsync);
     expect(screen.getByRole("dialog", { name: /^Transcribe/ })).toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("dialog", { name: /^Transcribe/ }), { key: "Escape" });
-    act(() => row("Bilal Qureshi").focus());
-    fireEvent.keyDown(row("Bilal Qureshi"), { key: "L", ctrlKey: true, shiftKey: true });
+    act(() => row("Bilal Usmani").focus());
+    fireEvent.keyDown(row("Bilal Usmani"), { key: "L", ctrlKey: true, shiftKey: true });
     await act(flushAsync);
     expect(callsOf("sessions_bulk").at(-1)).toEqual({ ids: ["bilal"], action: "important", clientId: null, label: null });
     // The list's space: only Select all's ⌘A / Ctrl+A is the Library's.
@@ -224,8 +224,8 @@ describe("the Library's right-click menus (UX-22)", () => {
     setPlatform("MacIntel");
     respond("sessions_transcribe_estimate", { minutes: 3, minutes_left: 310, items: [] });
     await show();
-    act(() => row("Bilal Qureshi").focus());
-    fireEvent.keyDown(row("Bilal Qureshi"), { key: "l", metaKey: true, shiftKey: true });
+    act(() => row("Bilal Usmani").focus());
+    fireEvent.keyDown(row("Bilal Usmani"), { key: "l", metaKey: true, shiftKey: true });
     await act(flushAsync);
     expect(callsOf("sessions_bulk").at(-1)).toEqual({ ids: ["bilal"], action: "important", clientId: null, label: null });
     act(() => row("Voice note").focus());
@@ -257,30 +257,30 @@ describe("the Library's right-click menus (UX-22)", () => {
 
   it("2.0.0-w: a call with a known caller offers Always for <name> while the account's call rules are on; Don't record asks first", async () => {
     const rules = { after_call: "ask", ask_when: "after_call", short_calls: "dont_keep", short_call_seconds: 30, version: 3, updated_at: null, declined: [],
-      rules: [{ id: "c1", kind: "contact", name: "Bilal  Qureshi", number: null, action: "always_audio" }] };
+      rules: [{ id: "c1", kind: "contact", name: "Bilal  Usmani", number: null, action: "always_audio" }] };
     // The window title's spaces as they come: the name is sent clean (the server checks 120 characters before cleaning).
-    const withCaller = ITEMS.map((i) => (i.id === "bilal" ? { ...i, caller: { name: "  Bilal   Qureshi ", number: null, source: "window_title" } } : i));
+    const withCaller = ITEMS.map((i) => (i.id === "bilal" ? { ...i, caller: { name: "  Bilal   Usmani ", number: null, source: "window_title" } } : i));
     respond("library_list", withCaller);
     respond("library_refresh", withCaller);
     respond("call_rules_get", rules);
     respondWith("call_rule_save", (args) => ({ ...rules, rules: [{ id: "c1", kind: "contact", number: null, ...(args as { rule: object }).rule }] }));
     await show();
-    fireEvent.click(within(row("Bilal Qureshi").closest("li")!).getByRole("button", { name: /^More for / }));
+    fireEvent.click(within(row("Bilal Usmani").closest("li")!).getByRole("button", { name: /^More for / }));
     const menu = screen.getByRole("menu");
-    fireEvent.click(within(menu).getByRole("menuitem", { name: /Always for Bilal Qureshi/ }));
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /Always for Bilal Usmani/ }));
     const sub = screen.getAllByRole("menu").at(-1)!;
     // Its rule now (matched as the server keys names): Save audio only.
     expect(within(sub).getByRole("menuitemradio", { name: "Save audio only" })).toHaveAttribute("aria-checked", "true");
     fireEvent.click(within(sub).getByRole("menuitemradio", { name: "Transcribe every call" }));
     await act(flushAsync);
-    expect(callsOf("call_rule_save")).toEqual([{ rule: { kind: "contact", name: "Bilal Qureshi", action: "always_transcribe" } }]);
+    expect(callsOf("call_rule_save")).toEqual([{ rule: { kind: "contact", name: "Bilal Usmani", action: "always_transcribe" } }]);
     // Don't record: asked first, in the honest words (decision 25); No sends nothing.
     answerConfirmForTests((q) => {
-      expect(q.body).toBe("On this computer the recording stops and is deleted as soon as Bilal Qureshi is known, on every call from now on.");
+      expect(q.body).toBe("On this computer the recording stops and is deleted as soon as Bilal Usmani is known, on every call from now on.");
       return false;
     });
-    fireEvent.click(within(row("Bilal Qureshi").closest("li")!).getByRole("button", { name: /^More for / }));
-    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: /Always for Bilal Qureshi/ }));
+    fireEvent.click(within(row("Bilal Usmani").closest("li")!).getByRole("button", { name: /^More for / }));
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: /Always for Bilal Usmani/ }));
     fireEvent.click(within(screen.getAllByRole("menu").at(-1)!).getByRole("menuitemradio", { name: "Don't record" }));
     await act(flushAsync);
     expect(callsOf("call_rule_save")).toHaveLength(1);
@@ -292,12 +292,12 @@ describe("the Library's right-click menus (UX-22)", () => {
   });
 
   it("2.0.0-w: with the account's call rules off, no Always for <name>", async () => {
-    const withCaller = ITEMS.map((i) => (i.id === "bilal" ? { ...i, caller: { name: "Bilal Qureshi" } } : i));
+    const withCaller = ITEMS.map((i) => (i.id === "bilal" ? { ...i, caller: { name: "Bilal Usmani" } } : i));
     respond("library_list", withCaller);
     respond("library_refresh", withCaller);
     respond("call_rules_get", null);
     await show();
-    fireEvent.click(within(row("Bilal Qureshi").closest("li")!).getByRole("button", { name: /^More for / }));
+    fireEvent.click(within(row("Bilal Usmani").closest("li")!).getByRole("button", { name: /^More for / }));
     expect(within(screen.getByRole("menu")).queryByRole("menuitem", { name: /Always for/ })).toBeNull();
   });
 
@@ -305,7 +305,7 @@ describe("the Library's right-click menus (UX-22)", () => {
     respond("session_detail", { playback_url: null });
     respond("transcript_detail", { id: "t1", kind: "final", provider: "x", status: "completed", language: "en", text: null, segments: [] });
     await show();
-    fireEvent.click(row("Bilal Qureshi"), { metaKey: true });
+    fireEvent.click(row("Bilal Usmani"), { metaKey: true });
     fireEvent.click(within(screen.getByRole("toolbar", { name: "Selected recordings" })).getByRole("button", { name: "More actions" }));
     fireEvent.click(within(screen.getByRole("menu", { name: "More actions" })).getByRole("menuitem", { name: /^Mark as important/ }));
     await act(flushAsync);
@@ -325,7 +325,7 @@ describe("the Library's right-click menus (UX-22)", () => {
     respond("library_refresh", mixed);
     respondWith("sessions_opened", (args) => ({ done: (args as { ids: string[] }).ids, not_found: [] }));
     await show();
-    fireEvent.click(row("Bilal Qureshi"), { metaKey: true });
+    fireEvent.click(row("Bilal Usmani"), { metaKey: true });
     fireEvent.click(row("Usman Chaudhry"));
     const more = () => {
       fireEvent.click(within(screen.getByRole("toolbar", { name: "Selected recordings" })).getByRole("button", { name: "More actions" }));
@@ -381,7 +381,7 @@ describe("the Library's right-click menus (UX-22)", () => {
     respond("native_menu_popup", null);
     respond("session_organise", { data: ITEMS[0] });
     await show();
-    fireEvent.contextMenu(row("Bilal Qureshi"), { clientX: 40, clientY: 60 });
+    fireEvent.contextMenu(row("Bilal Usmani"), { clientX: 40, clientY: 60 });
     await act(flushAsync);
     expect(screen.queryByRole("menu", { name: "Recording actions" })).toBeNull();
     type Line = { action: string | null; label?: string; accelerator?: string | null; checked?: boolean | null; value?: string; items?: Line[] };
@@ -402,7 +402,7 @@ describe("the Library's right-click menus (UX-22)", () => {
     await act(flushAsync);
     expect(callsOf("session_organise")).toEqual([{ id: "bilal", patch: { client_id: "c1" } }]);
     // Several: a greyed title line first.
-    fireEvent.click(row("Bilal Qureshi"), { metaKey: true });
+    fireEvent.click(row("Bilal Usmani"), { metaKey: true });
     fireEvent.click(row("Voice note"), { metaKey: true });
     fireEvent.contextMenu(row("Voice note"), { clientX: 40, clientY: 60 });
     await act(flushAsync);

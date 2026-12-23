@@ -29,7 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -96,6 +95,7 @@ import androidx.compose.ui.unit.constrainWidth
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.AiFeedback
 import com.echoledger.mobile.recording.PillMachine
+import com.echoledger.mobile.ui.design.DropdownMenu
 import com.echoledger.mobile.ui.v2.components.EchoAnswerFeedback
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind

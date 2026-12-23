@@ -19,6 +19,7 @@ use App\Services\Assist\AssistPrepWork;
 use App\Services\Assist\AssistRecords;
 use App\Services\Assist\PrepLimits;
 use App\Services\SettingsRepository;
+use App\Services\Usage\AiPause;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Support\AssistName;
 use Closure;
@@ -433,13 +434,13 @@ class AssistPrepPage extends Page
                 'saved_cvs' => __('Your plan keeps :n saved CVs.', ['n' => $value]),
                 default => __('You have reached a limit of your plan.'),
             },
-            'file_too_large' => $value > 0 ? __('This file is too large. The most is :mb MB.', ['mb' => $value]) : __('This file is too large.'),
+            'file_too_large' => $value > 0 ? __('This file is too large. The most is :size.', ['size' => $value.' MB']) : __('This file is too large.'),
             'file_type_not_supported' => __('Add a PDF, Word, text file or a photo.'),
             'file_unreadable' => __('This file could not be read.'),
             'pdf_pages_unknown' => __('This PDF could not be read. It may be locked.'),
             'pdf_not_set_up' => __('PDFs can’t be read here yet. Try a Word or text file.'),
             'photo_too_large' => __('This picture is too large.'),
-            'budget_exhausted' => __('This month’s preparing is used up. It starts again next month.'),
+            'budget_exhausted' => ($extra['reason'] ?? null) === AiPause::REASON ? __(AiPause::GET_READY) : __('This month’s preparing is used up. It starts again next month.'),
             'prep_busy' => __('Wait a moment: your other prep or files are still being read.'),
             'prep_building' => __('Get ready is still working on this prep.'),
             'prep_not_ready' => __('Press Get ready first.'),

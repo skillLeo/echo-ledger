@@ -251,12 +251,17 @@ pub fn restore<R: Runtime>(window: &WebviewWindow<R>, place: Option<WindowPlace>
 }
 
 /// Keeps where `label` is now and its size, for the next time it opens; the windows around the pill keep clear of it.
-pub fn keep<R: Runtime>(app: &AppHandle<R>, label: &str) {
+/// `edge`: what the person pulled to resize it (none: it was moved, or sized by its settings). The card's height on the
+/// screen follows its card (`follow`), so only a pull on its top or bottom keeps a new one
+/// ([`super::follow::kept_height`]).
+pub fn keep<R: Runtime>(app: &AppHandle<R>, label: &str, edge: Option<Edge>) {
     let Some(window) = app.get_webview_window(label) else { return };
     let Some(((x, y), (w, h))) = super::frame_of(&window) else { return };
     let unit = super::frame_scale(&window);
-    let place = WindowPlace { x, y, w: (f64::from(w) / unit).round(), h: (f64::from(h) / unit).round() };
     let Some(state) = app.try_state::<crate::AppState>() else { return };
+    let h = (f64::from(h) / unit).round();
+    let h = if label == ASSIST { super::follow::kept_height(edge, h, saved(&state.settings(), ASSIST)) } else { h };
+    let place = WindowPlace { x, y, w: (f64::from(w) / unit).round(), h };
     let saved = state.update_settings(|s| match label {
         OVERLAY => s.caption_place = Some(place),
         ASSIST => s.assist_card_place = Some(place),
@@ -283,7 +288,7 @@ pub fn dropped<R: Runtime>(app: &AppHandle<R>, label: &str, from: Option<(i32, i
             super::put(&window, kept);
         }
     }
-    keep(app, label);
+    keep(app, label, None);
 }
 
 /// A press on an edge or a corner of `window`: while the button is held the pulled sides follow the pointer; let go,
@@ -331,7 +336,10 @@ pub fn start_resize<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, e
         eprintln!("[echoledger] resize let go: {label} {edge:?} at {last:?}");
         let _ = app.emit_to(label, "overlay:resize", None::<Edge>);
         if last != start {
-            keep(&app, label);
+            if label == ASSIST {
+                super::follow::dragged(edge, f64::from(last.h) / unit);
+            }
+            keep(&app, label, Some(edge));
         }
     });
 }
@@ -379,8 +387,8 @@ pub fn reset<R: Runtime>(app: &AppHandle<R>, label: &str) {
     } else {
         super::ASSIST_SIZE
     };
-    // `set_size` and the frame read back for placing go through the same event-loop queue, in order.
-    let _ = window.set_size(tauri::LogicalSize::new(size.0, size.1));
+    // The size, then the frame read back for placing: in order (`overlay::resize`).
+    super::resize(&window, size);
     if crate::lifecycle::on_screen(app, super::PILL) {
         super::restack_later(app);
     } else if label == OVERLAY {
@@ -674,7 +682,7 @@ mod tests {
         // The capsule is never resized: back beside the pill (its stack), or top-centre with no pill.
         let capsule = &reset[reset.find("if label == DICTATION {").expect("the capsule's own way")..];
         let capsule = &capsule[..capsule.find("return;").unwrap()];
-        assert!(!capsule.contains("set_size") && capsule.contains("super::restack_later(app);") && capsule.contains("super::place_dictation_at(&window, None, settings.overlay_corner);"), "{capsule}");
-        assert!(reset.find("if label == DICTATION {").unwrap() < reset.find("set_size").unwrap(), "{reset}");
+        assert!(!capsule.contains("resize(") && capsule.contains("super::restack_later(app);") && capsule.contains("super::place_dictation_at(&window, None, settings.overlay_corner);"), "{capsule}");
+        assert!(reset.find("if label == DICTATION {").unwrap() < reset.find("super::resize(&window, size);").unwrap(), "{reset}");
     }
 }

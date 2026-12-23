@@ -16,7 +16,7 @@ vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).c
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
 const ITEM: LibraryItem = makeItem("bilal", {
-  title: "Bilal Qureshi", source_app: "whatsapp", started_at: "2026-11-17T06:42:00Z", duration_ms: 60_000,
+  title: "Bilal Usmani", source_app: "whatsapp", started_at: "2026-11-17T06:42:00Z", duration_ms: 60_000,
   transcript: { final_status: "completed", final_transcript_id: "tr-1", live_available: false, preview: "Hello" },
 });
 const SEGMENTS: TranscriptDetail["segments"] = [
@@ -38,7 +38,7 @@ async function open(transcript: TranscriptDetail) {
   respond("transcript_detail", transcript);
   render(<LibraryV2 />);
   await act(flushAsync);
-  fireEvent.click(screen.getByRole("button", { name: /^Bilal Qureshi/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Bilal Usmani/ }));
   await act(flushAsync);
   Object.defineProperty(document.querySelector("audio")!, "play", { configurable: true, value: play });
 }
@@ -141,7 +141,7 @@ describe("the words as heard", () => {
     expect(screen.queryByText(/suggested fix/)).toBeNull();
     expect(line(1)).toHaveTextContent("We will pay forty percent");
     // None left: Review has gone, so the keyboard goes to the title.
-    expect(screen.getByRole("button", { name: "Bilal Qureshi" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Bilal Usmani" })).toHaveFocus();
   });
 
   it("a long transcript plays without drawing every line again: only the line being played follows the audio", async () => {
@@ -166,7 +166,7 @@ describe("the words as heard", () => {
     render(<LibraryV2 />);
     await act(flushAsync);
     linesDrawn.count = 0;
-    fireEvent.click(screen.getByRole("button", { name: /^Bilal Qureshi/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Bilal Usmani/ }));
     await act(flushAsync);
     expect(screen.getByRole("list", { name: "Transcript" }).children).toHaveLength(2000);
     // The count sees the lines: opening the page drew each of the 2,000 at least once.

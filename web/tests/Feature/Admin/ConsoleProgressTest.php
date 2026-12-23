@@ -114,3 +114,20 @@ it('shows the steps on the recording page, then the readable transcript with a s
     $page->call('refreshWork')->assertDispatched('el-transcript-updated');
     expect($page->html())->toContain('Roman Urdu is ready')->toContain('aria-valuenow="100"');
 });
+
+// The Improve step's own line says what the summary says, "Converting to Roman Urdu… 60%", through the translations: in
+// Urdu the share and its percent sign are one isolate ("60%", never "%60"), and before the job has counted the lines it
+// gives no share.
+it('words the Improve step\'s line as the summary does, with its share in one isolate in Urdu', function () {
+    $improving = improvingRecording($this, 6);
+    $progress = RecordingProgress::for($improving);
+    expect($progress['steps'][2]['detail'])->toBe('Converting to Roman Urdu… 60%')->toBe($progress['summary']);
+
+    app()->setLocale('ur');
+    $detail = RecordingProgress::for($improving)['steps'][2]['detail'];
+    app()->setLocale('en');
+    expect($detail)->toContain("\u{2068}60%\u{2069}")->not->toContain("\u{2069}%");
+
+    $improving->finalTranscript->forceFill(['meta' => ['views' => ['status' => 'making', 'fingerprint' => TranscriptViews::fingerprint($improving->finalTranscript), 'started_at' => now()->toAtomString()]]])->save();
+    expect(RecordingProgress::for($improving->fresh())['steps'][2]['detail'])->toBe('Converting to Roman Urdu…');
+});

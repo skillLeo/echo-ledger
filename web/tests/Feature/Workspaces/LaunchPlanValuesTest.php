@@ -88,3 +88,30 @@ it('leaves a plan set by hand as it is, and goes back only from exactly the laun
         ->and(launchRow('business')['seats'])->toBe(10)
         ->and($others())->toBe($kept);
 });
+
+it('keeps the launch values set by hand on a rollback, as production holds them', function () {
+    $values = require database_path(LAUNCH_VALUES);
+    // Back to the default plans migration's values, then production on 16 Dec: the launch's values set by hand in
+    // Admin › Plans, before this migration ever ran there.
+    $values->down();
+    $features = (array) json_decode((string) DB::table('plans')->where('key', 'free')->value('features'), true);
+    DB::table('plans')->where('key', 'free')->update(['monthly_minutes' => 120, 'engines' => json_encode(['own_groq', 'on_device', 'groq']),
+        'features' => json_encode(['platform_transcription' => true] + $features)]);
+    DB::table('plans')->where('key', 'business')->update(['seats' => 5]);
+    $stamp = DB::table('plans')->where('key', 'free')->value('updated_at');
+
+    // up() finds nothing to move, so a rollback moves nothing back: Free keeps its minutes and Business its 5 people.
+    $values->up();
+    $values->down();
+    expect(launchRow('free'))->toMatchArray(['monthly_minutes' => 120, 'engines' => ['own_groq', 'on_device', 'groq'], 'platform_transcription' => true])
+        ->and(launchRow('business')['seats'])->toBe(5)
+        ->and(DB::table('plans')->where('key', 'free')->value('updated_at'))->toBe($stamp);
+
+    // Only the plan up() moved goes back: Business from the default 10, Free already set by hand.
+    DB::table('plans')->where('key', 'business')->update(['seats' => 10]);
+    $values->up();
+    expect(launchRow('business')['seats'])->toBe(5);
+    $values->down();
+    expect(launchRow('business')['seats'])->toBe(10)
+        ->and(launchRow('free'))->toMatchArray(['monthly_minutes' => 120, 'platform_transcription' => true]);
+});

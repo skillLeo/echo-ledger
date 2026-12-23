@@ -1,0 +1,222 @@
+package com.echoledger.mobile.net
+
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Speech starts on launch day (CA-A9, API 2.0.0-ba), as the desktop's `one_stream`: a busy provider is waited out, never
+ * a failure; after a refusal and its two retries the token asks for Soniox, within 2 minutes of the refused start.
+ */
+class SttCapacityTest {
+    private var now = 0L
+    private fun plan() = SttCapacity.Plan(clock = { now })
+
+    @Test
+    fun `before the first start a busy refusal waits 2, 4, 8 and then 15 s, as long as it takes`() {
+        val plan = plan()
+        plan.granted("assemblyai")
+        assertEquals(listOf(2_000L, 4_000L, 8_000L, 15_000L, 15_000L), List(5) { plan.ended(SttCapacity.End.Busy).waitMs })
+        assertFalse(plan.quiet())
+    }
+
+    @Test
+    fun `after a refusal and its two retries the next token asks for Soniox, only within 2 minutes of the refused start`() {
+        val plan = plan()
+        plan.granted("assemblyai")
+        plan.ended(SttCapacity.End.Busy)
+        assertFalse("one refusal", plan.fallback())
+        now += 2_000
+        plan.granted("assemblyai")
+        plan.ended(SttCapacity.End.Busy)
+        assertFalse("its first retry", plan.fallback())
+        now += 4_000
+        plan.granted("assemblyai")
+        plan.ended(SttCapacity.End.Busy)
+        assertTrue("its second retry refused too", plan.fallback())
+
+        now += SttCapacity.FALLBACK_WITHIN_MS + 1
+        assertFalse("the server takes the ask only within 2 minutes of that start", plan.fallback())
+    }
+
+    @Test
+    fun `a Soniox start counts no new window, and a busy Soniox keeps the ask while its AssemblyAI start is recent`() {
+        val plan = plan()
+        repeat(3) {
+            plan.granted("assemblyai")
+            plan.ended(SttCapacity.End.Busy)
+        }
+        plan.granted("soniox")
+        now += 10_000
+        plan.ended(SttCapacity.End.Busy)
+        assertTrue(plan.fallback())
+    }
+
+    @Test
+    fun `a stream that started clears the refusals, and a busy one then reconnects after 5, 15, 30 and 60 s, then no more`() {
+        val plan = plan()
+        repeat(3) {
+            plan.granted("assemblyai")
+            plan.ended(SttCapacity.End.Busy)
+        }
+        plan.opened(1, 1)
+        assertTrue(plan.started(1, 0))
+        assertTrue(plan.quiet())
+        assertFalse(plan.fallback())
+        assertEquals(listOf(5_000L, 15_000L, 30_000L, 60_000L, null), List(5) { plan.ended(SttCapacity.End.Busy).waitMs })
+    }
+
+    private fun next(waitMs: Long?, shown: SttCapacity.Shown) = SttCapacity.Next(waitMs, shown)
+
+    @Test
+    fun `a dropped stream reconnects after 5, 15, 30 and 60 s, says unavailable from the third in a row, then stops trying`() {
+        val plan = plan()
+        plan.opened(1, 1)
+        plan.started(1, 0)
+        assertEquals(
+            listOf(
+                next(5_000, SttCapacity.Shown.Reconnecting),
+                next(15_000, SttCapacity.Shown.Reconnecting),
+                next(30_000, SttCapacity.Shown.Unavailable),
+                next(60_000, SttCapacity.Shown.Unavailable),
+                next(null, SttCapacity.Shown.Unavailable)
+            ),
+            List(5) { plan.ended(SttCapacity.End.Dropped) }
+        )
+        // A stream that starts again clears them.
+        plan.opened(2, 1)
+        assertTrue(plan.started(2, 0))
+        assertEquals(next(5_000, SttCapacity.Shown.Reconnecting), plan.ended(SttCapacity.End.Dropped))
+    }
+
+    @Test
+    fun `before captions first go live a busy refusal says Starting, a drop Connecting, and a refused stream gives up at once`() {
+        val plan = plan()
+        plan.granted("assemblyai")
+        assertEquals(SttCapacity.Shown.Starting, plan.queued())
+        assertEquals(next(2_000, SttCapacity.Shown.Starting), plan.ended(SttCapacity.End.Busy))
+        assertEquals(next(5_000, SttCapacity.Shown.Connecting), plan.ended(SttCapacity.End.Dropped))
+        assertEquals(next(4_000, SttCapacity.Shown.Starting), plan.ended(SttCapacity.End.Busy))
+        assertEquals(next(15_000, SttCapacity.Shown.Connecting), plan.ended(SttCapacity.End.Dropped))
+        assertEquals("the third failure in a row", next(30_000, SttCapacity.Shown.Unavailable), plan.ended(SttCapacity.End.Dropped))
+        assertEquals(
+            "a refused key, balance or account: no more tries",
+            next(null, SttCapacity.Shown.Unavailable),
+            plan.ended(SttCapacity.End.Refused)
+        )
+        assertFalse(plan.quiet())
+    }
+
+    /**
+     * Once captions went live, AssemblyAI and Soniox both busy for the rest of the call never leave the bubble saying
+     * reconnecting for ever: a busy end is a failure as a drop is (the desktop's), unavailable from the third in a row and
+     * no more tries after the last wait.
+     */
+    @Test
+    fun `once captions went live a busy refusal is a failure, unavailable from the third and no more after the fourth wait`() {
+        val plan = plan()
+        plan.granted("assemblyai")
+        plan.opened(1, 1)
+        plan.started(1, 0)
+        assertEquals(SttCapacity.Shown.Connecting, plan.queued())
+        assertEquals(
+            listOf(
+                next(5_000, SttCapacity.Shown.Reconnecting),
+                next(15_000, SttCapacity.Shown.Reconnecting),
+                next(30_000, SttCapacity.Shown.Unavailable),
+                next(60_000, SttCapacity.Shown.Unavailable),
+                next(null, SttCapacity.Shown.Unavailable)
+            ),
+            List(5) { plan.ended(SttCapacity.End.Busy) }
+        )
+        assertTrue("the busy ends still ask for Soniox", plan.fallback())
+
+        // Busy and dropped ends count together; a set that starts again clears them.
+        plan.opened(2, 1)
+        assertTrue(plan.started(2, 0))
+        plan.ended(SttCapacity.End.Dropped)
+        plan.ended(SttCapacity.End.Busy)
+        assertEquals(next(30_000, SttCapacity.Shown.Unavailable), plan.ended(SttCapacity.End.Busy))
+    }
+
+    /**
+     * Before captions first went live, a provider busy for the whole call never leaves the bubble on "Starting…": a
+     * minute after its first busy refusal it says captions aren't available, while the tries (and the server's queue) go
+     * on, and a set that starts takes the line away.
+     */
+    @Test
+    fun `before going live a busy provider says Starting for a minute from its first refusal, then unavailable as it tries on`() {
+        val plan = plan()
+        now = 500_000
+        plan.granted("assemblyai")
+        plan.ended(SttCapacity.End.Dropped)
+        now += 90_000
+        assertEquals("a drop starts no busy minute", SttCapacity.Shown.Starting, plan.queued())
+        assertEquals(next(2_000, SttCapacity.Shown.Starting), plan.ended(SttCapacity.End.Busy))
+        now += SttCapacity.BUSY_UNAVAILABLE_AFTER_MS - 1
+        assertEquals(next(4_000, SttCapacity.Shown.Starting), plan.ended(SttCapacity.End.Busy))
+        assertEquals(SttCapacity.Shown.Starting, plan.queued())
+        now += 1
+        assertEquals("a minute since the first busy refusal", next(8_000, SttCapacity.Shown.Unavailable), plan.ended(SttCapacity.End.Busy))
+        assertEquals("the server's queue says so too", SttCapacity.Shown.Unavailable, plan.queued())
+        assertEquals("the tries go on", next(15_000, SttCapacity.Shown.Unavailable), plan.ended(SttCapacity.End.Busy))
+
+        plan.opened(7, 2)
+        assertFalse(plan.started(7, 0))
+        assertTrue("captions came live", plan.started(7, 1))
+        assertTrue(plan.quiet())
+        assertEquals(SttCapacity.Shown.Connecting, plan.queued())
+    }
+
+    @Test
+    fun `the refusals clear only once every stream of the set has started, never on one channel's start or an older set's`() {
+        val plan = plan()
+        repeat(3) {
+            plan.granted("assemblyai")
+            plan.ended(SttCapacity.End.Busy)
+        }
+        plan.opened(4, 2)
+        assertFalse("an older set's stream", plan.started(3, 0))
+        assertFalse("one channel of two", plan.started(4, 1))
+        assertFalse("the same channel again", plan.started(4, 1))
+        assertFalse(plan.quiet())
+        assertTrue(plan.fallback())
+        assertTrue("both channels", plan.started(4, 2))
+        assertTrue(plan.quiet())
+        assertFalse(plan.fallback())
+        assertFalse("said once", plan.started(4, 2))
+        assertEquals("live now", SttCapacity.Shown.Reconnecting, plan.ended(SttCapacity.End.Busy).shown)
+    }
+
+    @Test
+    fun `how a stream ended, as the desktop reads it`() {
+        assertEquals(SttCapacity.End.Busy, SttCapacity.endOf(1008, "Unauthorized Connection: Too many concurrent sessions"))
+        assertEquals(SttCapacity.End.Busy, SttCapacity.endOf(null, SttCapacity.sonioxError(429, "Too many requests.")))
+        assertEquals(SttCapacity.End.Busy, SttCapacity.endOf(null, SttCapacity.sonioxError(503, "Unavailable.")))
+        assertEquals(SttCapacity.End.Refused, SttCapacity.endOf(null, SttCapacity.sonioxError(401, "Invalid API key.")))
+        assertEquals(SttCapacity.End.Refused, SttCapacity.endOf(1008, "Insufficient funds"))
+        assertEquals(SttCapacity.End.Dropped, SttCapacity.endOf(null, SttCapacity.sonioxError(408, "Request timeout.")))
+        assertEquals(SttCapacity.End.Dropped, SttCapacity.endOf(3005, "Unauthorized Connection: Signature has expired"))
+        assertEquals(SttCapacity.End.Dropped, SttCapacity.endOf(1000, ""))
+        assertEquals(408, SttCapacity.sonioxCode(SttCapacity.sonioxError(408, "x")))
+    }
+
+    @Test
+    fun `the server's queue is waited out as it says, retry_after_ms before Retry-After, between a second and a minute`() {
+        fun busy(seconds: Long?, ms: Long?) = ApiException(
+            429,
+            "Live captions are starting. Please wait a moment.",
+            "streaming_busy",
+            retryAfterSeconds = seconds,
+            body = buildJsonObject { ms?.let { put("retry_after_ms", JsonPrimitive(it)) } }
+        )
+        assertEquals(4_500L, SttCapacity.queueWaitMs(busy(5, 4_500)))
+        assertEquals(5_000L, SttCapacity.queueWaitMs(busy(5, null)))
+        assertEquals(2_000L, SttCapacity.queueWaitMs(busy(null, null)))
+        assertEquals(1_000L, SttCapacity.queueWaitMs(busy(null, 120)))
+        assertEquals(60_000L, SttCapacity.queueWaitMs(busy(600, null)))
+    }
+}

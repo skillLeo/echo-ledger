@@ -113,7 +113,7 @@ export function ProjectsListV2({ projects, error, onRetry, items, expanded, onTo
         </header>
       )}
       {error && (
-        <Banner tone="danger" icon={Icons.ErrorIcon} testId="projects-error" action={<Button size="sm" onClick={onRetry}>{t("Retry")}</Button>}>
+        <Banner tone="danger" icon={Icons.ErrorIcon} testId="projects-error" action={<Button size="sm" onClick={onRetry}>{t("Try again")}</Button>}>
           {`${t("Couldn't load the projects.")} ${error}`}
         </Banner>
       )}

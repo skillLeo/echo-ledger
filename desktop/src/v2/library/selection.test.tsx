@@ -21,7 +21,7 @@ const at = (day: number, hour: number, minute = 0) => new Date(2026, 10, day, ho
 const done = (preview: string, id: string) => ({ final_status: "completed", final_transcript_id: id, live_available: false, preview });
 
 const ITEMS: LibraryItem[] = [
-  makeItem("bilal", { title: "Bilal Qureshi", source_app: "whatsapp", source_app_label: "WhatsApp", started_at: at(17, 11, 42), duration_ms: 1_104_000, transcript: done("Payment terms", "tr-bilal") }),
+  makeItem("bilal", { title: "Bilal Usmani", source_app: "whatsapp", source_app_label: "WhatsApp", started_at: at(17, 11, 42), duration_ms: 1_104_000, transcript: done("Payment terms", "tr-bilal") }),
   makeItem("voice", { title: "Voice note", source_app: "voice_note", started_at: at(17, 9, 18), duration_ms: 134_000, status: "uploaded", transcript: { final_status: null, final_transcript_id: null, live_available: false, preview: null } }),
   makeItem("usman", { title: "Usman Chaudhry", source_app: "phone_call", started_at: at(17, 8, 47), duration_ms: 452_000, transcript: done("Steel prices", "tr-usman") }),
   makeItem("habib", { title: "Habib & Co.", source_app: "zoom", started_at: at(16, 16, 30), duration_ms: 2_282_000, labels: ["Audit"], transcript: done("Sales tax", "tr-habib") }),
@@ -50,11 +50,11 @@ describe("selection mode", () => {
   it("a row's checkbox starts it (no Select button): a click then ticks a row, the bar counts, Select all and Unselect all, × ends it", async () => {
     await show();
     expect(screen.queryByRole("button", { name: "Select" })).toBeNull();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select Bilal Qureshi" }));
-    expect(row("Bilal Qureshi")).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Bilal Usmani" }));
+    expect(row("Bilal Usmani")).toHaveAttribute("aria-pressed", "true");
     expect(row("Voice note")).toHaveAttribute("aria-pressed", "false");
     expect(within(bar()).getByRole("heading")).toHaveTextContent("1 selected");
-    expect(screen.getByRole("checkbox", { name: "Select Bilal Qureshi" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Select Bilal Usmani" })).toBeChecked();
     // While picking, a press on a row ticks it.
     fireEvent.click(row("Voice note"));
     expect(within(bar()).getByRole("heading")).toHaveTextContent("2 selected");
@@ -63,23 +63,23 @@ describe("selection mode", () => {
     fireEvent.click(within(bar()).getByRole("checkbox", { name: "Unselect all" }));
     expect(within(bar()).getByRole("heading")).toHaveTextContent("Select recordings");
     expect(screen.getByRole("button", { name: "Move to project" })).toBeDisabled();
-    fireEvent.click(row("Bilal Qureshi"));
-    fireEvent.click(row("Bilal Qureshi"));
-    expect(row("Bilal Qureshi")).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(row("Bilal Usmani"));
+    fireEvent.click(row("Bilal Usmani"));
+    expect(row("Bilal Usmani")).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(screen.getByRole("button", { name: "Cancel selection" }));
     expect(screen.queryByRole("toolbar", { name: "Selected recordings" })).toBeNull();
-    expect(row("Bilal Qureshi")).not.toHaveAttribute("aria-pressed");
+    expect(row("Bilal Usmani")).not.toHaveAttribute("aria-pressed");
     // Out of selection mode a click opens the recording again.
     respond("session_detail", { playback_url: null });
     respond("transcript_detail", makeTranscript({ id: "tr-bilal" }));
-    fireEvent.click(row("Bilal Qureshi"));
+    fireEvent.click(row("Bilal Usmani"));
     await act(flushAsync);
-    expect(screen.getByRole("heading", { level: 1, name: "Bilal Qureshi" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Bilal Usmani" })).toBeInTheDocument();
   });
 
   it("the selection bar is a toolbar: ← → move between its controls, Home and End go to its ends", async () => {
     await show();
-    fireEvent.click(row("Bilal Qureshi"), { metaKey: true });
+    fireEvent.click(row("Bilal Usmani"), { metaKey: true });
     const all = within(bar()).getByRole("checkbox", { name: /^(Select|Unselect) all$/ });
     act(() => all.focus());
     fireEvent.keyDown(all, { key: "ArrowRight" });
@@ -94,7 +94,7 @@ describe("selection mode", () => {
 
   it("Cmd/Ctrl-click starts it on that row; Shift-click adds the range; Cmd/Ctrl+A picks every row shown; Esc ends it", async () => {
     await show();
-    fireEvent.click(row("Bilal Qureshi"), { metaKey: true });
+    fireEvent.click(row("Bilal Usmani"), { metaKey: true });
     expect(within(bar()).getByRole("heading")).toHaveTextContent("1 selected");
     fireEvent.click(row("Usman Chaudhry"), { shiftKey: true });
     expect(rows().map((r) => r.getAttribute("aria-pressed"))).toEqual(["true", "true", "true", "false"]);
@@ -136,11 +136,11 @@ describe("selection mode", () => {
     expect(row("Habib & Co.")).toHaveFocus();
     act(() => rows()[0].focus());
     fireEvent.keyDown(rows()[0], { key: "ArrowUp" });
-    expect(row("Bilal Qureshi")).toHaveFocus();
+    expect(row("Bilal Usmani")).toHaveFocus();
     // Shift+↓ isn't a step; in the search field ↓ stays the field's.
     const shifted = new KeyboardEvent("keydown", { key: "ArrowDown", shiftKey: true, bubbles: true, cancelable: true });
     rows()[0].dispatchEvent(shifted);
-    expect(row("Bilal Qureshi")).toHaveFocus();
+    expect(row("Bilal Usmani")).toHaveFocus();
     expect(shifted.defaultPrevented).toBe(false);
     const search = screen.getByRole("searchbox", { name: "Search recordings" });
     act(() => search.focus());
@@ -210,7 +210,7 @@ describe("selection mode", () => {
     respond("library_list", pinned);
     respond("library_refresh", pinned);
     await show();
-    fireEvent.click(row("Bilal Qureshi"), { metaKey: true });
+    fireEvent.click(row("Bilal Usmani"), { metaKey: true });
     fireEvent.click(row("Usman Chaudhry"));
     expect(within(bar()).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent))
       .toEqual(["Transcribe", "Move to project", "Label", "Share or export", "Delete", "More actions", "Cancel selection"]);
@@ -244,7 +244,7 @@ describe("selection mode", () => {
     respond("library_list", roman);
     respond("library_refresh", roman);
     await show();
-    fireEvent.click(row("Bilal Qureshi"), { metaKey: true });
+    fireEvent.click(row("Bilal Usmani"), { metaKey: true });
     fireEvent.click(row("Usman Chaudhry"), { metaKey: true });
     fireEvent.click(within(bar()).getByRole("button", { name: "Share or export" }));
     fireEvent.click(within(screen.getByRole("menu", { name: "Share or export" })).getByRole("menuitem", { name: "Text (.txt)" }));
@@ -275,7 +275,7 @@ describe("selection mode", () => {
     respond("sessions_transcribe_estimate", { minutes: 40, minutes_left: 310, items: [] });
     respond("sessions_transcribe", { started: ["voice"], skipped: [{ id: "bilal", code: "already_transcribed" }], minutes: 3 });
     await show();
-    fireEvent.click(row("Bilal Qureshi"), { metaKey: true });
+    fireEvent.click(row("Bilal Usmani"), { metaKey: true });
     fireEvent.click(row("Voice note"));
     fireEvent.click(within(bar()).getByRole("button", { name: "Transcribe" }));
     await act(flushAsync);
@@ -298,7 +298,7 @@ describe("selection mode", () => {
   it("Move to project and Label from the bar", async () => {
     respond("list_clients", { data: [{ id: "c1", name: "Qureshi Textiles" }] });
     await show();
-    fireEvent.click(row("Bilal Qureshi"), { metaKey: true });
+    fireEvent.click(row("Bilal Usmani"), { metaKey: true });
     fireEvent.click(row("Habib & Co."));
     fireEvent.click(within(bar()).getByRole("button", { name: "Move to project" }));
     await act(flushAsync);
@@ -326,7 +326,7 @@ describe("selection mode", () => {
     respondWith("session_detail", () => ({ playback_url: null, speaker_names: { S1: "Bilal" } }));
     respondWith("transcript_detail", (args) => makeTranscript({ id: (args as { id: string }).id }));
     await show();
-    fireEvent.click(row("Bilal Qureshi"), { metaKey: true });
+    fireEvent.click(row("Bilal Usmani"), { metaKey: true });
     fireEvent.click(row("Voice note"));
     fireEvent.click(within(bar()).getByRole("button", { name: "Share or export" }));
     const menu = screen.getByRole("menu", { name: "Share or export" });
@@ -335,7 +335,7 @@ describe("selection mode", () => {
     await act(flushAsync);
     const text = (writeText.mock.calls[0] as unknown as [string])[0];
     expect(text).toMatch(/^Note: \[\?word\]/);
-    expect(text).toContain("# Bilal Qureshi\n17 November 2026, 11:42 am · WhatsApp · 18:24");
+    expect(text).toContain("# Bilal Usmani\n17 November 2026, 11:42 am · WhatsApp · 18:24");
     expect(screen.getByRole("status", { name: "Notifications" })).toHaveTextContent("Copied 1 for AI · 1 without a transcript left out");
   });
 });
@@ -389,9 +389,9 @@ describe("the row ⋮ and the right-click menu", () => {
     expect(within(actions("Voice note")).getAllByRole("button").map((b) => b.getAttribute("aria-label")))
       .toEqual(["Transcribe Voice note", "Pin Voice note", "Label Voice note", "More for Voice note"]);
     // A transcribed recording has nothing to transcribe.
-    expect(within(actions("Bilal Qureshi")).getAllByRole("button").map((b) => b.getAttribute("aria-label")))
-      .toEqual(["Pin Bilal Qureshi", "Label Bilal Qureshi", "More for Bilal Qureshi"]);
-    fireEvent.click(within(actions("Bilal Qureshi")).getByRole("button", { name: "Pin Bilal Qureshi" }));
+    expect(within(actions("Bilal Usmani")).getAllByRole("button").map((b) => b.getAttribute("aria-label")))
+      .toEqual(["Pin Bilal Usmani", "Label Bilal Usmani", "More for Bilal Usmani"]);
+    fireEvent.click(within(actions("Bilal Usmani")).getByRole("button", { name: "Pin Bilal Usmani" }));
     await act(flushAsync);
     expect(callsOf("sessions_bulk")).toEqual([{ ids: ["bilal"], action: "pin", clientId: null, label: null }]);
     fireEvent.click(within(actions("Voice note")).getByRole("button", { name: "Transcribe Voice note" }));
@@ -427,7 +427,7 @@ describe("the row ⋮ and the right-click menu", () => {
   it("Rename: a new title, or empty for the automatic one", async () => {
     respondWith("session_organise", (args) => ({ data: { ...ITEMS[0], title: (args as { patch: { title: string | null } }).patch.title ?? "Payment terms call" } }));
     await show();
-    fireEvent.click(screen.getByRole("button", { name: "More for Bilal Qureshi" }));
+    fireEvent.click(screen.getByRole("button", { name: "More for Bilal Usmani" }));
     fireEvent.click(menuItem("Rename…"));
     const dialog = screen.getByRole("dialog", { name: "Rename" });
     const field = within(dialog).getByRole("textbox", { name: "Title" });
@@ -441,25 +441,25 @@ describe("the row ⋮ and the right-click menu", () => {
 
   for (const source of ["person", "auto", "app"] as const) {
     it(`Rename on a title the person didn't choose (${source}) starts empty, the title as its placeholder; empty saves nothing`, async () => {
-      // The row reads "Bilal Qureshi" (UX-06: no "Call with"); the box shows the whole title as its placeholder.
-      const shown = ITEMS.map((i) => (i.id === "bilal" ? { ...i, title: "Call with Bilal Qureshi", title_source: source } : i));
+      // The row reads "Bilal Usmani" (UX-06: no "Call with"); the box shows the whole title as its placeholder.
+      const shown = ITEMS.map((i) => (i.id === "bilal" ? { ...i, title: "Call with Bilal Usmani", title_source: source } : i));
       respond("library_list", shown);
       respond("library_refresh", shown);
       respondWith("session_organise", (args) => ({ data: { ...shown[0], title: (args as { patch: { title: string | null } }).patch.title, title_source: "own" } }));
       await show();
-      fireEvent.click(screen.getByRole("button", { name: "More for Bilal Qureshi" }));
+      fireEvent.click(screen.getByRole("button", { name: "More for Bilal Usmani" }));
       fireEvent.click(menuItem("Rename…"));
       let dialog = screen.getByRole("dialog", { name: "Rename" });
       let field = within(dialog).getByRole("textbox", { name: "Title" });
       expect(field).toHaveValue("");
-      expect(field).toHaveAttribute("placeholder", "Call with Bilal Qureshi");
+      expect(field).toHaveAttribute("placeholder", "Call with Bilal Usmani");
       expect(field).toHaveAccessibleDescription("Type a title of your own, or leave it empty to keep this one.");
       fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
       await act(flushAsync);
       expect(callsOf("session_organise")).toHaveLength(0);
       expect(screen.queryByRole("dialog", { name: "Rename" })).toBeNull();
 
-      fireEvent.click(screen.getByRole("button", { name: "More for Bilal Qureshi" }));
+      fireEvent.click(screen.getByRole("button", { name: "More for Bilal Usmani" }));
       fireEvent.click(menuItem("Rename…"));
       dialog = screen.getByRole("dialog", { name: "Rename" });
       field = within(dialog).getByRole("textbox", { name: "Title" });
@@ -486,7 +486,7 @@ describe("the row ⋮ and the right-click menu", () => {
     const own = ITEMS.map((i) => (i.id === "bilal" ? { ...i, title: "Bilal · March shipment", title_source: "own" as const } : i));
     respond("library_list", own);
     respond("library_refresh", own);
-    respondWith("session_organise", () => ({ data: { ...own[0], title: "Call with Bilal Qureshi", title_source: "person" } }));
+    respondWith("session_organise", () => ({ data: { ...own[0], title: "Call with Bilal Usmani", title_source: "person" } }));
     await show();
     fireEvent.click(screen.getByRole("button", { name: "More for Bilal · March shipment" }));
     fireEvent.click(menuItem("Rename…"));
@@ -510,7 +510,7 @@ describe("the row ⋮ and the right-click menu", () => {
     respond("whatsapp_open", true);
     await show();
     // Send to WhatsApp… lives in the selection bar's ⋮ and on the recording page (UX-22: not in the row menu).
-    fireEvent.click(row("Bilal Qureshi"), { metaKey: true });
+    fireEvent.click(row("Bilal Usmani"), { metaKey: true });
     fireEvent.click(within(bar()).getByRole("button", { name: "More actions" }));
     fireEvent.click(menuItem("Send to WhatsApp…"));
     await act(flushAsync);
@@ -537,7 +537,7 @@ describe("the row ⋮ and the right-click menu", () => {
     });
     const open = async () => {
       await show();
-      fireEvent.click(row("Bilal Qureshi"), { metaKey: true });
+      fireEvent.click(row("Bilal Usmani"), { metaKey: true });
       fireEvent.click(within(bar()).getByRole("button", { name: "More actions" }));
       fireEvent.click(menuItem("Send to WhatsApp…"));
       await act(flushAsync);
@@ -549,7 +549,7 @@ describe("the row ⋮ and the right-click menu", () => {
       fireEvent.click(within(sheet).getByRole("button", { name: "Text and voice" }));
       await act(flushAsync);
     };
-    const fallback = { kind: "fallback", path: "/Users/a/Downloads/Bilal Qureshi.ogg", fileOnClipboard: true, textCut: false, pasteKeys: "⌘V" };
+    const fallback = { kind: "fallback", path: "/Users/a/Downloads/Bilal Usmani.ogg", fileOnClipboard: true, textCut: false, pasteKeys: "⌘V" };
 
     it("shared: the dialog closes with the usual notice, and nothing is saved to Downloads by the app any more", async () => {
       await voice({ kind: "shared", toWhatsApp: true });
@@ -628,8 +628,8 @@ describe("the row ⋮ and the right-click menu", () => {
     it("fallback with the voice on the clipboard: the paste keys are the ones the core sent (⌘V or Ctrl+V)", async () => {
       await voice(fallback);
       let sheet = screen.getByRole("dialog", { name: "Send to WhatsApp" });
-      expect(sheet).toHaveTextContent("The voice is saved in Downloads too: Bilal Qureshi.ogg");
-      expect(sheet.querySelector("p bdi")).toHaveTextContent(/^Bilal Qureshi\.ogg$/);
+      expect(sheet).toHaveTextContent("The voice is saved in Downloads too: Bilal Usmani.ogg");
+      expect(sheet.querySelector("p bdi")).toHaveTextContent(/^Bilal Usmani\.ogg$/);
       expect(sheet).toHaveAccessibleDescription("The voice file is copied: in the chat, press ⌘V to attach it.");
       expect(within(sheet).queryByRole("button", { name: "Copy the whole text" })).toBeNull();
       expect(writeText).not.toHaveBeenCalled();
@@ -666,8 +666,8 @@ describe("the row ⋮ and the right-click menu", () => {
     it("fallback without the voice on the clipboard: the text is copied and the saved file is to attach", async () => {
       await voice({ ...fallback, fileOnClipboard: false });
       const sheet = screen.getByRole("dialog", { name: "Send to WhatsApp" });
-      expect(sheet).toHaveAccessibleDescription("Saved in Downloads: Bilal Qureshi.ogg");
-      expect(sheet.querySelector("bdi")).toHaveTextContent(/^Bilal Qureshi\.ogg$/);
+      expect(sheet).toHaveAccessibleDescription("Saved in Downloads: Bilal Usmani.ogg");
+      expect(sheet.querySelector("bdi")).toHaveTextContent(/^Bilal Usmani\.ogg$/);
       expect(sheet).toHaveTextContent("Attach the saved voice file in WhatsApp");
       expect(writeText).toHaveBeenCalledWith((callsOf("whatsapp_share_voice")[0] as { text: string }).text);
     });
@@ -753,7 +753,7 @@ describe("the row ⋮ and the right-click menu", () => {
     fireEvent.keyDown(menu, { key: "Escape" });
     expect(screen.queryByRole("menu")).toBeNull();
 
-    fireEvent.click(row("Bilal Qureshi"), { metaKey: true });
+    fireEvent.click(row("Bilal Usmani"), { metaKey: true });
     fireEvent.click(row("Voice note"));
     fireEvent.contextMenu(row("Voice note"), { clientX: 10, clientY: 10 });
     const many = screen.getByRole("menu", { name: "Actions for 2 recordings" });
@@ -933,7 +933,7 @@ describe("Trash, Undo and the limits", () => {
       return { data: ITEMS[0] };
     });
     await show();
-    fireEvent.click(row("Bilal Qureshi"), { metaKey: true });
+    fireEvent.click(row("Bilal Usmani"), { metaKey: true });
     fireEvent.click(row("Usman Chaudhry"));
     fireEvent.click(within(bar()).getByRole("button", { name: "Delete" }));
     await act(flushAsync);
@@ -951,7 +951,7 @@ describe("Trash, Undo and the limits", () => {
     respond("sessions_bulk", 1);
     respondWith("session_restore", () => ({ data: ITEMS[0] }));
     await show();
-    fireEvent.click(row("Bilal Qureshi"), { metaKey: true });
+    fireEvent.click(row("Bilal Usmani"), { metaKey: true });
     fireEvent.click(row("Usman Chaudhry"));
     respond("library_list", ITEMS.filter((i) => i.id !== "bilal"));
     fireEvent.click(within(bar()).getByRole("button", { name: "Delete" }));
@@ -971,7 +971,7 @@ describe("Trash, Undo and the limits", () => {
   it("only some moved is a problem: the N of M message is never pushed off by a newer one from elsewhere (FIX-03)", async () => {
     respond("sessions_bulk", 1);
     await show();
-    fireEvent.click(row("Bilal Qureshi"), { metaKey: true });
+    fireEvent.click(row("Bilal Usmani"), { metaKey: true });
     fireEvent.click(row("Usman Chaudhry"));
     respond("library_list", ITEMS.filter((i) => i.id !== "bilal"));
     fireEvent.click(within(bar()).getByRole("button", { name: "Delete" }));
@@ -987,7 +987,7 @@ describe("Trash, Undo and the limits", () => {
     respond("sessions_bulk", 1);
     respondWith("session_restore", () => ({ data: ITEMS[0] }));
     await show();
-    fireEvent.click(row("Bilal Qureshi"), { metaKey: true });
+    fireEvent.click(row("Bilal Usmani"), { metaKey: true });
     fireEvent.click(row("Usman Chaudhry"));
     respondWith("library_list", () => { throw new Error("The server is out of reach"); });
     fireEvent.click(within(bar()).getByRole("button", { name: "Delete" }));
@@ -1017,7 +1017,7 @@ describe("Trash, Undo and the limits", () => {
   it("says so plainly when the server moved none", async () => {
     respond("sessions_bulk", 0);
     await show();
-    fireEvent.click(row("Bilal Qureshi"), { metaKey: true });
+    fireEvent.click(row("Bilal Usmani"), { metaKey: true });
     fireEvent.click(row("Usman Chaudhry"));
     fireEvent.click(within(bar()).getByRole("button", { name: "Delete" }));
     await act(flushAsync);

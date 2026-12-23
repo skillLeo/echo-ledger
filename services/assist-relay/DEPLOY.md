@@ -120,63 +120,15 @@ Keep the last three releases and delete older folders.
 
 ## 5. The systemd unit
 
-`/etc/systemd/system/assist-relay.service`:
+The unit is one file in the repository, `deploy/relay/assist-relay.service`: the settings the relay needs (the user,
+the secret as an encrypted credential, restarts, a 15 s stop, `MemoryMax=2G`, the sandbox) and the limits
+deploy/relay/HARDENING.md explains. Its comments say why each line is there. Copy it to the VPS as it is, and again
+whenever it changes; the only edit made on the VPS is the rotation line of section 2, for the length of a rotation:
 
 ```
-[Unit]
-Description=EchoLedger Live Assist relay
-Wants=network-online.target
-After=network-online.target
-
-[Service]
-Type=exec
-User=assist-relay
-Group=assist-relay
-EnvironmentFile=/etc/assist-relay/relay.env
-LoadCredentialEncrypted=relay_secret:/etc/credstore.encrypted/relay_secret
-# Only during a secret rotation (section 2, steps 2 to 5):
-# LoadCredentialEncrypted=relay_secret_previous:/etc/credstore.encrypted/relay_secret_previous
-ExecStart=/opt/assist-relay/current/assist-relay
-Restart=on-failure
-RestartSec=2
-# Exit code 2 is a settings error: restarting will not fix it.
-RestartPreventExitStatus=2
-# SIGTERM: every app gets close 1012 and reconnects; the relay waits up to 5 s for them, then exits 0.
-KillSignal=SIGTERM
-TimeoutStopSec=15
-LimitNOFILE=65536
-MemoryMax=2G
-StandardOutput=journal
-StandardError=journal
-SyslogIdentifier=assist-relay
-
-# Hardening: the relay only needs to listen, connect out over TCP and read the system's CA certificates.
-NoNewPrivileges=yes
-CapabilityBoundingSet=
-AmbientCapabilities=
-ProtectSystem=strict
-ProtectHome=yes
-PrivateTmp=yes
-PrivateDevices=yes
-ProtectClock=yes
-ProtectHostname=yes
-ProtectKernelTunables=yes
-ProtectKernelModules=yes
-ProtectKernelLogs=yes
-ProtectControlGroups=yes
-ProtectProc=invisible
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
-RestrictNamespaces=yes
-RestrictRealtime=yes
-RestrictSUIDSGID=yes
-LockPersonality=yes
-MemoryDenyWriteExecute=yes
-SystemCallArchitectures=native
-SystemCallFilter=@system-service
-UMask=0077
-
-[Install]
-WantedBy=multi-user.target
+scp deploy/relay/assist-relay.service <vps>:/tmp/assist-relay.service
+# on the VPS
+sudo install -o root -g root -m 0644 /tmp/assist-relay.service /etc/systemd/system/assist-relay.service
 ```
 
 ```
@@ -201,6 +153,8 @@ map $http_upgrade $connection_upgrade {
     default upgrade;
     ''      close;
 }
+
+server_tokens off;    # nginx's version stays out of every header and error page
 
 # Per address: open relay connections, and new connections a minute (a WebSocket is one request when it opens).
 limit_conn_zone $binary_remote_addr zone=relay_conn:10m;
@@ -262,9 +216,10 @@ sudo nginx -t && sudo systemctl reload nginx
   connections and 30 new ones a minute (bursts of 20) per address leave room for an office or a mobile network
   where many people share one public address (carrier NAT is common in Pakistan), while one address can't hold the
   relay's capacity. Beyond them nginx answers `429` before the relay sees anything. The relay has its own ceiling for
-  everyone together, `max_connections` in `[limits]` (1000, phones included; `503 relay_busy` beyond it). Each
-  session needs 0.35 to 0.55 MiB measured and, estimated, at most about 1 MiB, so 1000 fit in the unit's
-  `MemoryMax=2G`. Raise both together, with the VPS's memory, if real traffic comes close.
+  everyone together, `max_connections` in `[limits]` (1000, phones included; `503 relay_busy` beyond it), and of
+  those, `max_awaiting_auth` (100) for sockets opened without the header that haven't sent their `auth` yet, so
+  sockets that never sign in can't fill it. Each session needs 0.35 to 0.55 MiB measured and, estimated, at most
+  about 1 MiB, so 1000 fit in the unit's `MemoryMax=2G`. Raise both together, with the VPS's memory, if real traffic comes close.
 - nginx sets `TCP_NODELAY` on WebSocket proxying by default (`tcp_nodelay on`). Keep it on. Without it, small frames
   wait for acknowledgements and add tens of milliseconds per suggestion (LOADTEST.md).
 - `--reuse-key` keeps the TLS key across renewals, so a public-key pin stays valid. If the apps pin the relay's key as
@@ -389,7 +344,7 @@ it adds waits for someone to ask for it.
 |---|---|---|
 | 1 | **The relay** (this page): build the release tag, install it into `releases/<commit>`, switch `current`, restart, then the checks below. | It reads the server's new token claims when they come (`budget.light_at_cents`, `tiers`, `deeper_left`, a phone's token with its own audience), and it only answers the apps' new messages (`app_features: ["upgrade_hint"]`, `go_deeper`, `companion_offer`). An older server or app sends none of them and sees no change. |
 | 2 | **The web server** (the shared hosting, below): the code, then the migrations and caches, then preflight and one token mint. | It mints the tokens with the plan rules, gives the relay its routes and keys, and runs speech-to-text capacity (the second captions provider when the first is busy). The relay is already there to take the new tokens. |
-| 3 | **The apps and their flags**: the app builds that declare `upgrade_hint`, then the flags in Admin › Interface flags (`live_assist`, `ca_screen_help`, `ca_tiers`, `ca_names`, `ca_phone_view`), each to everyone only after a check on one account. | An app that declares `upgrade_hint` to a relay that doesn't know it gets that relay's older Free behaviour, not the hint. A flag is the quick way back for its feature, so it goes last. |
+| 3 | **The apps and their flags**: the app builds that declare `upgrade_hint`, then four flags in Admin › Interface flags to everyone (`ca_card_v2`, `ca_prep_v2`, `ca_names`, `ca_tiers`), each after a check on one account; the other five stay off (Step 3 below). | An app that declares `upgrade_hint` to a relay that doesn't know it gets that relay's older Free behaviour, not the hint. A flag is the quick way back for its feature, so it goes last. |
 
 ### Before the restart
 
@@ -471,6 +426,31 @@ again after `up` (step 3 below).
 3. **The relay takes the new routes and keys** at its next `providers_fetched`, at most 10 minutes after the upload.
    Wait for it, or restart the relay to fetch at once (`sudo systemctl restart assist-relay`, in a quiet minute: it
    closes live calls with `1012`). Then repeat checks 2 and 4, with a `providers_fetched` from after the upload.
+
+### Step 3: the apps and the launch flags
+
+Once the app builds that declare `upgrade_hint` are out, set the flags in Admin › Interface flags exactly so:
+
+| Flag | What it turns on | At launch |
+|---|---|---|
+| `ca_card_v2` | The card v2 on the desktop and the phone | **Everyone** |
+| `ca_prep_v2` | The desktop Assistant page's three choices and Get ready's new result | **Everyone** |
+| `ca_names` | The name "Call Assistant" in the apps, the console and the website | **Everyone** |
+| `ca_tiers` | The Call Assistant rows in the plan comparisons (Pricing once it is on for everyone) | **Everyone** |
+| `ca_screen_help` | Screen help, and its looks on the meter | Off until the owner decides |
+| `ca_phone_view` | Show on my phone | Off until the owner decides |
+| `ca_project_folder` | Screen help reading the call's project folder | Off until the owner decides |
+| `ca_mic_prompt_v2` | The "Record?" prompt's second look | Off until the owner decides |
+| `ca_privacy_v2` | Every window private in calls, each with its own Show in screen shares switch | Off until the owner decides |
+
+Turn each of the four on for one test account first (its list), check the feature in an app there, then set it to
+Everyone. The pricing rows for screen help (the screen looks) and the project folder follow their flags: they show only
+while `ca_screen_help` or `ca_project_folder` is on for everyone, so at launch Pricing has neither.
+
+**Turning one on later**, once the owner decides: the same way, one test account's list first, then Everyone. The
+apps pick a change up the next time they read their settings, and turning the flag back off is the quick way back.
+`ca_phone_view` also needs this relay's `/healthz` to list `companion` (1.10.5 on); the server mints no phone token
+otherwise.
 
 After step 3, a short live session on a Free test account in an app that declares `upgrade_hint`: Go deeper shows the
 upgrade line and starts nothing, and fast answers go on.

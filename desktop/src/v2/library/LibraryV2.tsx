@@ -286,7 +286,10 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   const [opened, setOpened] = useState<Record<string, number>>(() => loadOpened());
   // Opened here since the Library loaded: read at once (Unread and its count), before the server's word comes back.
   const [readHere, setReadHere] = useState<ReadonlySet<string>>(new Set());
+  /** The recording the person opened (a row, its keys, the palette, an open asked for); not the one the window reopens on. */
+  const madeOpen = useRef<string | null>(null);
   const setOpenId = useCallback((id: string | null) => {
+    madeOpen.current = id;
     if (id) {
       // Opened from the list: keep its place for the way back (UX-25), and the recording starts at its own top.
       const list = !openIdRef.current ? root.current?.querySelector(".el-lib-list") : null;
@@ -1976,14 +1979,17 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   });
   inShellRef.current = inShell;
   inTitleRowRef.current = inTitleRow;
+  // In the table a recording opens in a drawer on the end side, over the table, as classic's; the list opens it as its
+  // own page, in the list's place, and the keyboard goes there with it when the person opened it (the window reopening
+  // on its last recording moves no focus by itself).
+  const fullPage = !!open && (layout !== "table" || trash);
   const recordingPage = open && (
     <RecordingPage key={open.id} item={open} startAt={openAt?.id === open.id ? openAt : null} onBack={closeOpen} onMessage={say} onOpenProject={onOpenProject}
+      takeFocus={fullPage && madeOpen.current === open.id}
       onItemChanged={(r) => setItems((list) => list?.map((i) => (i.id === r.id ? { ...i, ...r } : i)) ?? list)}
       menu={(own) => menuFor([open.id], new Set(["open", "select", "read", "unread"]), own)} onViews={(v) => rowViews.note(open, v)} />
   );
-  // In the table a recording opens in a drawer on the end side, over the table, as classic's: Close, Esc or a press on
-  // the scrim closes it. The list opens it as its own page.
-  if (open && (layout !== "table" || trash)) {
+  if (fullPage) {
     return (
       <div className="el-root el-embedded" data-v2="library" ref={root}>
         {recordingPage}
@@ -1992,6 +1998,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
       </div>
     );
   }
+  // The drawer: Close, Esc or a press on the scrim closes it.
   const drawerPage = open && (
     <>
       <div className="el-drawer-scrim" aria-hidden="true" onMouseDown={closeOpen} />
@@ -2119,7 +2126,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
           {top && scope.kind === "view" && scope.view === "all" && !filtersOn && !query && !choosing && <LibraryTop {...top} items={items} synced={synced} />}
           {!trash && syncError && items && (
             <Banner tone="danger" icon={Icons.ErrorIcon} testId="library-sync"
-              action={<Button size="sm" loading={syncing} loadingLabel={t("Syncing…")} onClick={() => void sync()}>{t("Retry")}</Button>}>
+              action={<Button size="sm" loading={syncing} loadingLabel={t("Syncing…")} onClick={() => void sync()}>{t("Try again")}</Button>}>
               {t("Couldn't sync with the server. Showing what is saved on this computer.")}
             </Banner>
           )}

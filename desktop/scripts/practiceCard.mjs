@@ -12,7 +12,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.argv[2] ? resolve(process.argv[2]) : join(desktop, "..", "docs", "design", "screens", "desktop", "practice");
@@ -23,11 +23,11 @@ const say = (lang, english) => (lang === "ur" ? UR[english] : english);
 // What each state must show (its words) and offer (its buttons), and what it presses first.
 const STATES = {
   levels: { words: ["How should they ask?", "Gentle", "Real", "Tough"], buttons: ["Start practice"] },
-  question: { words: ["The interviewer asks:"], buttons: ["Repeat", "Explain in Urdu", "Show more", "Say it in Urdu first", "I'm done"], press: ["Explain in Urdu", "Show a hint"] },
-  listening: { words: ["Listening. Answer when you're ready.", "It's fine to pause. You can say \"Let me think for a second.\""], buttons: ["Show a hint", "I'm done"], wait: 3_400 },
+  question: { words: ["The interviewer asks:", "Words to use"], buttons: ["Repeat", "Explain in Urdu", "Show more", "Say it in Urdu first", "I'm done"], press: ["Explain in Urdu", "Show a hint"] },
+  listening: { words: ["Listening. Answer when you're ready.", "It's fine to pause. You can say “Let me think for a second.”"], buttons: ["Show a hint", "I'm done"], wait: 3_400 },
   feedback: { words: ["Good:", "Try:", "Pace: calm", "English:", "A better answer"], buttons: ["Try again", "Next question", "Hide the better answer"], press: ["Show a better answer"] },
-  end: { words: ["Practice done", "What went well", "Practice these again"], buttons: ["Practice these :count again", "Start the call", "Done"] },
-  stopped: { words: ["Practice stopped", "This month's Practice time is used up. It starts again next month.", "What went well"], buttons: ["Start the call", "Done"], absent: ["Practice again", "Practice these :count again"] },
+  end: { words: ["Practice done", "What went well", "Practice these again"], buttons: ["Practice these :count again", "Start the call", "Close"] },
+  stopped: { words: ["Practice stopped", "This month's Practice time is used up. It starts again next month.", "What went well"], buttons: ["Start the call", "Close"], absent: ["Practice again", "Practice these :count again"] },
 };
 const ONLY = process.env.ONLY ? process.env.ONLY.split(",") : null;
 
@@ -45,11 +45,13 @@ try {
         const name = `practice-${lang}-${theme}-${state}`;
         const page = await browser.newPage({ viewport: { width: 560, height: 440 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
         const urdu = lang === "ur" ? ",v21_urdu&lang=ur&applang=ur" : "";
-        await page.goto(`${base}scripts/screens/index.html?screen=controls-practice-card&state=${state}&theme=${theme}&uiflags=${FLAGS},ca_names,ca_card_v2${urdu}`);
+        await page.goto(`${base}scripts/screens/index.html?screen=controls-practice-card&state=${state}&theme=${theme}&uiflags=${FLAGS},${LAUNCH_FLAGS}${urdu}`);
         const card = page.locator("[data-testid=practice-card]").first();
         await card.waitFor({ timeout: 60_000 });
         await page.waitForSelector(state === "levels" ? "[data-testid=practice-levels]" : state === "end" || state === "stopped" ? "[data-testid=practice-done]" : state === "feedback" ? "[data-testid=practice-feedback]" : "[data-testid=practice-question]", { timeout: 30_000 });
         for (const button of want.press ?? []) await card.getByRole("button", { name: say(lang, button) }).click();
+        // The pointer off the card: a button pressed in place (Show a hint becomes Show more) is not drawn hovered.
+        await page.mouse.move(0, 0);
         await page.evaluate(() => document.fonts.ready);
         await page.waitForTimeout(want.wait ?? 400);
         const text = (await card.innerText()).replace(/[\u2066-\u2069]/g, "");

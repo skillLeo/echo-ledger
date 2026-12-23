@@ -10,6 +10,7 @@ use App\Models\AssistUsage;
 use App\Models\Plan;
 use App\Services\Entitlements\Entitlements;
 use App\Services\SettingsRepository;
+use App\Services\Usage\AiPause;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -225,9 +226,15 @@ final class PrepLimits
             ->where('occurred_at', '>=', $this->monthStart())->sum('cost_usd') * 100;
     }
 
-    /** `402 budget_exhausted` past the month's prep budget, or when [$cents] more would cross it. */
+    /**
+     * `402 budget_exhausted` past the month's prep budget, or when [$cents] more would cross it; since launch (2.3) also
+     * while the month's AI spend is at its stop (AiPause, with `reason: "ai_paused"`).
+     */
     public function assertBudget(int $workspaceId, int $userId, float $cents = 0.0): void
     {
+        if (AiPause::on()) {
+            throw new ApiError(402, 'budget_exhausted', __(AiPause::GET_READY), ['reason' => AiPause::REASON]);
+        }
         $budget = $this->budgetCents($workspaceId, $userId);
         $spent = $this->spentCents($userId);
         if ($budget !== PHP_INT_MAX && ($spent >= $budget || $spent + $cents > $budget)) {

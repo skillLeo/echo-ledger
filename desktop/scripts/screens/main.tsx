@@ -22,6 +22,7 @@ import type { AfterCallState, SmartFolder, UploadItem } from "../../src/lib/ipc"
 import conf from "../../src-tauri/tauri.conf.json";
 import { applyTitlebar, applyWinTitlebar, titlebarMode, watchTitlebar } from "../../src/lib/titlebar";
 import { assistantName } from "../../src/lib/assistantName";
+import { preloadArabicScriptFonts } from "../../src/lib/fonts";
 import urCatalogue from "../../src/i18n/ur.json";
 
 const params = new URLSearchParams(location.search);
@@ -125,7 +126,7 @@ const opened = screen === "library-backup" ? "r2" : "r5";
 // `&untitled=1`: the opened recording has no title (D-031: it is called Recording everywhere).
 const UNTITLED = params.get("untitled") === "1" ? ITEMS.map((i) => (i.id === opened ? { ...i, title: null, title_auto: false } : i)) : ITEMS;
 // `&callrules=1`: the first call's caller is known (its window named him), for "Always for <name>" (contract 2.0.0-w).
-const CALLED = params.get("callrules") === "1" ? UNTITLED.map((i) => (i.id === "r1" ? { ...i, caller: { name: "Bilal Qureshi", number: null, source: "window_title" } } : i)) : UNTITLED;
+const CALLED = params.get("callrules") === "1" ? UNTITLED.map((i) => (i.id === "r1" ? { ...i, caller: { name: "Bilal Usmani", number: null, source: "window_title" } } : i)) : UNTITLED;
 // `&inperson=1` (REC-02): Record now's recording in the room is in the list (Source other: the Recordings tab), and one
 // records once `window.startInPerson()` is called ("Recording · in person · 1:40"): after the window has its design, which
 // a recording at the start would hold back (useUiFlags).
@@ -134,8 +135,9 @@ let inPersonRecording = false;
 const LISTED = inPersonNow ? [{ ...CALLED[0], id: "r12", title: "Standup in the office", source_app: "other", source_app_label: "Other", client: null,
   source_device: "desktop", source_device_label: "Desktop", duration_ms: 1_260_000, pinned: false, screen_count: 0 }, ...CALLED] : CALLED;
 // v1.6: "-free" is an account on the Free plan (badges, Plan & usage, the own Groq key); "sign-in…" a computer signed out.
-// v1.7: or `&plan=free|pro|ultra`, with `&request=<stage>` (an upgrade request at that stage), `&near=1` (Pro near its
-// minutes), `&round=1` (two receipts added and not sent yet) and `&deleting=1` (the account is being deleted).
+// v1.7: or `&plan=free|pro|business` (`ultra`, the older word for the top plan, still works), with `&request=<stage>`
+// (an upgrade request at that stage), `&near=1` (Pro near its minutes), `&round=1` (two receipts added and not sent yet)
+// and `&deleting=1` (the account is being deleted).
 const planParam = params.get("plan");
 
 // v1.8.1 Screen-share privacy: "settings-share" (Windows 11), "settings-share-mac" (Zoom installed, the per-app lines),
@@ -224,7 +226,7 @@ function privacyStatus() {
   };
 }
 const free = planParam === "free" || screen.endsWith("-free");
-const ultra = planParam === "ultra" || screen.endsWith("-ultra");
+const business = planParam === "business" || planParam === "ultra" || screen.endsWith("-ultra");
 const pro = planParam === "pro";
 const requestStage = params.get("request") as Parameters<typeof makeUpgradeRequest>[0] | null;
 const near = params.get("near") === "1";
@@ -246,10 +248,10 @@ function receiptPicture(): string {
 
 /** The entitlements of the plan asked for, with its request. */
 function entitlementsHere() {
-  if (!free && !ultra && !pro) return null;
-  const e = sampleEntitlements(free ? "free" : pro ? "pro" : "ultra");
+  if (!free && !business && !pro) return null;
+  const e = sampleEntitlements(free ? "free" : pro ? "pro" : "business");
   if (near && e.limits.monthly_minutes) e.limits.monthly_minutes = { ...e.limits.monthly_minutes, used: 552 };
-  // `&unlimited=1`: minutes without a monthly limit (the Ultra account in the owner's screenshots).
+  // `&unlimited=1`: minutes without a monthly limit (the Business account in the owner's screenshots).
   if (params.get("unlimited") === "1") e.limits.monthly_minutes = { limit: null, used: 651, resets_at: "2026-12-01" };
   // `&meter=1`: the free meter (Free's 120 minutes and 15 of live Live Assist; Pro's 600 and 5 hours), part used.
   if (params.get("meter") === "1") {
@@ -264,7 +266,7 @@ function entitlementsHere() {
   if (requestStage) {
     // A decided request shows for a few days after its decision (requestShown): decided this morning, so it always does.
     const decided = requestStage === "approved" || requestStage === "declined" ? { decided_at: new Date(new Date().setHours(9, 0, 0, 0)).toISOString() } : {};
-    const r = makeUpgradeRequest(requestStage, { plan: pro ? "ultra" : "pro", amount_due: pro ? "Rs 12,499" : "Rs 2,999", amount_due_pkr: pro ? 12499 : 2999, ...decided });
+    const r = makeUpgradeRequest(requestStage, { plan: pro ? "business" : "pro", amount_due: pro ? "Rs 12,499" : "Rs 2,999", amount_due_pkr: pro ? 12499 : 2999, ...decided });
     if (params.get("round") === "1" && r.payment) {
       r.payment.proofs = [
         ...r.payment.proofs,
@@ -275,10 +277,10 @@ function entitlementsHere() {
     e.upgrade_request = r;
   }
   if (planDown) {
-    // Contract 2.0.0-ap ("&plandown=1"): Ultra paid until PLAN_END, Pro and Free below it, the recordings over Pro's
-    // storage; "&plannext=1": a move to Pro waiting to start when Ultra ends.
+    // Contract 2.0.0-ap ("&plandown=1"): Business paid until PLAN_END, Pro and Free below it, the recordings over Pro's
+    // storage; "&plannext=1": a move to Pro waiting to start when Business ends.
     e.plan = { ...e.plan!, expires_at: PLAN_END, ...(params.get("plannext") === "1" ? { next: { key: "pro", name: "Pro", starts_at: PLAN_END, until: null } } : {}) };
-    // The move waiting, as its request says it (approved this morning, starting when Ultra ends).
+    // The move waiting, as its request says it (approved this morning, starting when Business ends).
     if (params.get("plannext") === "1") {
       e.upgrade_request = makeUpgradeRequest("approved", { plan: "pro", approved_plan: "pro", change: "lower", starts_at: PLAN_END,
         decided_at: new Date(new Date().setHours(9, 0, 0, 0)).toISOString() });
@@ -287,7 +289,7 @@ function entitlementsHere() {
     const DESCRIPTION_UR: Record<string, string> = {
       pro: "آپ کے لیے ٹرانسکرپٹس، رومن اردو اور انگریزی انداز، دوہری جانچ، اسکرین کے لمحات اور اے آئی اسسٹنٹ سے پوچھنا۔",
     };
-    e.plans = e.plans.map((p) => ({ ...p, change: p.key === "ultra" ? "current" : "lower",
+    e.plans = e.plans.map((p) => ({ ...p, change: p.key === "business" ? "current" : "lower",
       description: accountLanguage === "ur" && DESCRIPTION_UR[p.key] ? DESCRIPTION_UR[p.key] : p.description }));
     e.limits.storage_bytes = { limit: 107374182400, used: 32212254720 };
     e.limits.monthly_minutes = { limit: 3000, used: 820, resets_at: "2026-12-01" };
@@ -298,14 +300,14 @@ function entitlementsHere() {
 /** Contract 2.0.0-ap: "&plandown=1" lists the lower plans; "&planmember=1" is someone who may not change the plan. */
 const planDown = params.get("plandown") === "1";
 const PLAN_END = new Date(new Date().getFullYear(), new Date().getMonth() + 2, 1, 12).toISOString();
-/** What moving from Ultra to `plan` would do, as GET /api/v1/plan-change says it. */
+/** What moving from Business to `plan` would do, as GET /api/v1/plan-change says it. */
 function planChangePreview(plan: string) {
   const GiB = 1024 ** 3;
   const free = plan === "free";
   const e = entitlementsHere();
   const card = e?.plans.find((p) => p.key === plan) ?? null;
   return {
-    plan: card, change: "lower", current: { key: "ultra", name: "Ultra", expires_at: PLAN_END },
+    plan: card, change: "lower", current: { key: "business", name: "Business", expires_at: PLAN_END },
     allowed: params.get("planmember") !== "1", payment: !free, needs_confirm: true, starts_at: PLAN_END, waiting: null,
     storage: { used_bytes: 30 * GiB, total_bytes: (free ? 1 : 20) * GiB, over: true, over_bytes: (free ? 29 : 10) * GiB, addons_lost: free },
     monthly_minutes: { used: 820, limit: free ? 0 : 600, over: !free },
@@ -313,7 +315,7 @@ function planChangePreview(plan: string) {
     seats: { used: 2, limit: 1, over: true },
     retention_days: { now: 365, new: 30, shorter: true, scope: "all", recordings: 5, bytes: 1017118720, warn_days: 3, trash_days: 7,
       message: accountLanguage === "ur"
-        ? "30 دن سے پرانی ریکارڈنگز ردی میں چلی جائیں گی (ہم 3 دن پہلے بتا دیں گے)۔ آج یہ 5 ریکارڈنگز ہیں، 970 MB۔"
+        ? "30 دن سے پرانی ریکارڈنگز ردی میں چلی جائیں گی (ہم 3 دن پہلے بتا دیں گے)۔ آج یہ 5 ریکارڈنگز ہیں، \u2068970 MB\u2069۔"
         : "Recordings older than 30 days will move to Trash (we tell you 3 days before). Today that is 5 recordings, 970 MB." },
     features_lost: free ? ["platform_transcription", "views", "double_check", "team", "live_translate", "ai_notes"] : ["team", "premium_engines", "live_translate", "ai_notes"],
   };
@@ -631,6 +633,11 @@ const commands: Record<string, (args: Args) => unknown> = {
   // What the core chose: the Zoom call earlier today, not recorded because its switch is off, not the filter (D-014).
   mic_last_not_recorded: () => ({ user: makeMicUser({ name: "zoom.us", app: "zoom", site: null, decision: "ignored", reason: "app_off" }), at: new Date(new Date().setHours(9, 40, 0, 0)).toISOString() }),
   translate_apps: () => [{ pid: 4242, name: "Valorant" }, { pid: 77, name: "Chrome" }],
+  // As the core answers: a Mac new enough for Live Translate (14.2 and later), so Tools' overview says what it does as
+  // its own page does; "&translate=unsupported" an older one (its requirement as the state); the Free plan without it
+  // (the plan that has it on its tag).
+  live_translate_status: () => (params.get("translate") === "unsupported" ? { available: false, reason: "platform" }
+    : free ? { available: false, reason: "plan" } : { available: true, reason: null }),
   // "&translate=ended": a Live Translate session that ended on its own (core batch 5), its reason in the notice.
   translate_status: () => params.get("translate") === "ended"
     ? { mode: "game", app: "Valorant", locked: true, hidden: false, status: "ended", notice: null, partial: "", original: "", text: "" }
@@ -747,6 +754,12 @@ const commands: Record<string, (args: Args) => unknown> = {
     if (review) review.style.height = `${Math.min(Math.max(Number(needed), review.offsetHeight), 480)}px`;
     return null;
   },
+  // Card v2 says how tall its card needs to be (overlay/follow.rs), ⋯ open a need of its own: kept for
+  // scripts/followCard.mjs, which sizes the window to the taller as the core does.
+  assist_card_fit: ({ needed, menu }) => {
+    (window as unknown as { __assistNeeded?: number }).__assistNeeded = Math.max(Number(needed), Number(menu ?? 0));
+    return null;
+  },
   // "&anchor=left|right" (UX-12): the pill near that side of its screen, drawn against that side of its window, as the
   // core tells it (overlay::pill_anchor_now); otherwise none, and the pill is drawn in the middle of its window.
   pill_anchor: () => (params.get("anchor") === "left" || params.get("anchor") === "right" ? { up: false, side: params.get("anchor") } : null),
@@ -817,21 +830,25 @@ const storageScene = params.get("storage");
 if (storageScene) {
   const GiB = 1024 ** 3;
   const MiB = 1024 ** 2;
-  const used = { normal: 0.8, near: 1.8, urgent: 1.9, full: 2, unlimited: 41.3 }[storageScene] ?? 0.8;
-  const level = { normal: "ok", near: "warning", urgent: "urgent", full: "full", unlimited: "ok" }[storageScene] ?? "ok";
   const unlimitedHere = storageScene === "unlimited";
+  // With the plans below Business (`&plandown=1`), the storage is the Business plan's as its entitlements say it: 30 GB
+  // of its 100 GB, more than Pro's 20 (the move's "what changes" over Pro's storage first).
+  const onBusiness = planDown && !unlimitedHere;
+  const used = onBusiness ? 30 : { normal: 0.8, near: 1.8, urgent: 1.9, full: 2, unlimited: 41.3 }[storageScene] ?? 0.8;
+  const level = { normal: "ok", near: "warning", urgent: "urgent", full: "full", unlimited: "ok" }[storageScene] ?? "ok";
   const addonsHere = params.get("addons") === "1";
   const day = (months: number) => { const d = new Date(); d.setMonth(d.getMonth() + months, 1); return d.toISOString(); };
   const running = { id: 1, name: "+1 GB", bytes: GiB, period: "month", starts_at: day(0), ends_at: day(1) };
   const upcoming = { id: 2, name: "+5 GB", bytes: 5 * GiB, period: "month", starts_at: day(1), ends_at: day(2) };
-  // The plan's 2 GB, and the running add-on's 1 GB on top.
-  const total = 2 + (addonsHere ? 1 : 0);
+  // The plan's 2 GB (Business's 100), and the running add-on's 1 GB on top.
+  const total = (onBusiness ? 100 : 2) + (addonsHere ? 1 : 0);
   const space = {
     used_bytes: Math.round(used * GiB), total_bytes: unlimitedHere ? null : total * GiB, free_bytes: unlimitedHere ? null : Math.max(0, Math.round((total - used) * GiB)),
     percent: unlimitedHere ? null : Math.round((used / total) * 100), level, hours_left: unlimitedHere ? null : Math.max(0, ((total - used) * 1024) / 14),
     bytes_per_hour: 14 * MiB,
     breakdown: { audio: Math.round(used * 0.78 * GiB), screens: Math.round(used * 0.12 * GiB), files: Math.round(used * 0.06 * GiB), trash: Math.round(used * 0.04 * GiB) },
-    plan: unlimitedHere ? { key: "business", name: "Business", storage_bytes: null } : { key: "free", name: "Free", storage_bytes: 2 * GiB },
+    plan: unlimitedHere ? { key: "business", name: "Business", storage_bytes: null }
+      : onBusiness ? { key: "business", name: "Business", storage_bytes: 100 * GiB } : { key: "free", name: "Free", storage_bytes: 2 * GiB },
     bonus_bytes: 0, addon_bytes: addonsHere ? GiB : 0, addons_allowed: addonsHere, addons: addonsHere ? [running] : [], full_device_days: Number(params.get("storagedays") ?? 7), levels: { notice: 80, warning: 90, urgent: 95, full: 100 }, text: "",
   };
   const held = storageScene === "full" ? { count: 2, bytes: 140 * MiB } : { count: 0, bytes: 0 };
@@ -880,7 +897,7 @@ if (params.get("assistant") === "1") {
   const iso = (ms: number) => new Date(now + ms).toISOString();
   const base = {
     title: "", counterpart: "", company: "", project_id: null, goals: "", done: "", not_done: "", to_discuss: "", instructions: "", hint_level: "natural",
-    mode: "balanced", language_help: "off", scheduled_at: null, status: "scheduled", documents: [], my_name: "Sara", use_project: true, keep: null,
+    mode: "balanced", language_help: "off", scheduled_at: null, status: "scheduled", documents: [], my_name: "Ayesha", use_project: true, keep: null,
     // As the server sends a prep that hasn't been through Get ready.
     prep: { status: "none", tier: null, model: null, built_at: null, error: null, notice: null, corrections_used: 0, corrections_left: 3 },
     limits: null, created_at: iso(-5 * 86_400_000), updated_at: iso(-5 * 86_400_000),
@@ -889,19 +906,19 @@ if (params.get("assistant") === "1") {
     id: "i", section: "job", kind: "text", name: null, mime: null, size_bytes: null, pages: null, duration_ms: null, library_file_id: null, language: null,
     status: "ready", error: null, edited: null, position: 0, text: null, ...over,
   });
-  const english = "Weekly call with Bilal at Mehran Foods. Guest checkout is due Friday; payments wait for the API keys.";
-  const result = { summary: urdu ? "مہران فوڈز کے بلال کے ساتھ ہفتہ وار کال۔ گیسٹ چیک آؤٹ جمعہ تک دینا ہے؛ پیمنٹس API کیز کے انتظار میں ہیں۔" : english, summary_en: english };
+  const english = "Weekly call with Bilal at Kestrel Foods. Guest checkout is due Friday; payments wait for the API keys.";
+  const result = { summary: urdu ? "کیسٹرل فوڈز کے بلال کے ساتھ ہفتہ وار کال۔ گیسٹ چیک آؤٹ جمعہ تک دینا ہے؛ پیمنٹس API کیز کے انتظار میں ہیں۔" : english, summary_en: english };
   const PREPS: Record<string, Record<string, unknown>> = {
     "p-int": {
-      ...base, id: "p-int", meeting_type: "interview", title: "Frontend developer", company: "Systems Ltd", scheduled_at: iso(26 * 3600_000), status: "armed",
+      ...base, id: "p-int", meeting_type: "interview", title: "Frontend developer", company: "Kestrel Labs", scheduled_at: iso(26 * 3600_000), status: "armed",
       items: [
         item({ id: "a1", section: "job", text: "Frontend developer (React). 2+ years. Lahore, on site. Testing with Jest. Good English." }),
-        item({ id: "a2", section: "cv", kind: "file", name: "Sara Khan CV.pdf", mime: "application/pdf", pages: 2, library_file_id: "cv1" }),
+        item({ id: "a2", section: "cv", kind: "file", name: "Ayesha Khan CV.pdf", mime: "application/pdf", pages: 2, library_file_id: "cv1" }),
         item({ id: "a3", section: "cv", kind: "voice", duration_ms: 42_000, position: 1, text: "Main ne do online shops banayi hain, ek Next.js mein. Payments JazzCash se." }),
       ],
     },
     "p-client": {
-      ...base, id: "p-client", meeting_type: "existing_client", title: "Mehran Foods weekly", counterpart: "Bilal Qureshi", scheduled_at: iso(3 * 3600_000),
+      ...base, id: "p-client", meeting_type: "existing_client", title: "Kestrel Foods weekly", counterpart: "Bilal Usmani", scheduled_at: iso(3 * 3600_000),
       // "&voicewords=1": a server that reads a spoken answer's words without keeping a voice note (the quick questions' mic).
       limits: params.get("voicewords") === "1" || params.get("voicewords") === "off" ? { voice_words: true } : null,
       items: [
@@ -913,9 +930,10 @@ if (params.get("assistant") === "1") {
         corrections_used: 1, corrections_left: 2,
         result: {
           ...result,
-          asked: ["Guest checkout by Friday", "Estimate for phase two"],
-          done: ["Login", "Product pages"],
-          not_done: [{ item: "Payments", status: "70%", reason: "Waiting for the API keys", date: "Friday" }],
+          // In the summary's language: an Urdu window's prep has its bullets in Urdu too.
+          asked: urdu ? ["جمعہ تک گیسٹ چیک آؤٹ", "فیز ٹو کا تخمینہ"] : ["Guest checkout by Friday", "Estimate for phase two"],
+          done: urdu ? ["لاگ اِن", "پروڈکٹ کے صفحات"] : ["Login", "Product pages"],
+          not_done: [urdu ? { item: "پیمنٹس", status: "70%", reason: "API کیز کا انتظار ہے", date: "جمعہ" } : { item: "Payments", status: "70%", reason: "Waiting for the API keys", date: "Friday" }],
           opening: "Hi Bilal. Quick update: login is done and payments are at 70%. Guest checkout is on track for Friday once the API keys come.",
           questions: [
             { q: "When will payments be live?", answer: "Two days after the API keys arrive. I will test on staging the same day." },
@@ -931,7 +949,7 @@ if (params.get("assistant") === "1") {
     // Untitled, with only a file in it: its row is named by its kind and the file.
     "p-cv": {
       ...base, id: "p-cv", meeting_type: "interview", status: "draft", updated_at: iso(-86_400_000),
-      items: [item({ id: "c1", section: "cv", kind: "file", name: "Sara Khan CV.pdf", mime: "application/pdf", pages: 2, library_file_id: "cv1" })],
+      items: [item({ id: "c1", section: "cv", kind: "file", name: "Ayesha Khan CV.pdf", mime: "application/pdf", pages: 2, library_file_id: "cv1" })],
     },
     "p-new": { ...base, id: "p-new", meeting_type: "interview", status: "draft", items: [] },
   };
@@ -953,14 +971,14 @@ if (params.get("assistant") === "1") {
     return null;
   };
   commands.assist_answer_language = () => null;
-  commands.assist_library_list = () => [{ id: "cv1", kind: "cv", name: "Sara Khan CV.pdf", mime: "application/pdf", size_bytes: 182_000, pages: 2, language: "en", status: "ready", error: null, created_at: iso(-30 * 86_400_000) }];
+  commands.assist_library_list = () => [{ id: "cv1", kind: "cv", name: "Ayesha Khan CV.pdf", mime: "application/pdf", size_bytes: 182_000, pages: 2, language: "en", status: "ready", error: null, created_at: iso(-30 * 86_400_000) }];
   let ticking: number | null = null;
   commands.voice_note_start = () => {
     let seconds = 0;
     ticking = window.setInterval(async () => {
       seconds += 0.5;
       const { emit } = await import("@tauri-apps/api/event");
-      void emit("voice_note:level", { level: 0.35 + 0.3 * Math.abs(Math.sin(seconds)), seconds: Math.floor(seconds) });
+      void emit("voice_note:level", { level: 0.08 + 0.07 * Math.abs(Math.sin(seconds)), seconds: Math.floor(seconds) });
     }, 500);
     return null;
   };
@@ -968,6 +986,32 @@ if (params.get("assistant") === "1") {
     if (ticking !== null) window.clearInterval(ticking);
     return null;
   };
+  // Check my setup (V23-27): both meters move with the core's local levels; "&setup=pass", "&setup=fail" (the microphone
+  // too quiet, a Mac that may not hear its sound) or "&setup=echo" (both heard, the speakers heard in the microphone)
+  // answers after 1.5 s; otherwise it runs on.
+  commands.assist_setup_check = () => new Promise((done) => {
+    let at = 0;
+    const meters = window.setInterval(async () => {
+      at += 1;
+      const { emit } = await import("@tauri-apps/api/event");
+      void emit("assist:setup_level", [0.12 + 0.08 * Math.abs(Math.sin(at / 2)), 0.16 + 0.06 * Math.abs(Math.cos(at / 3))]);
+    }, 100);
+    const results: Record<string, object> = {
+      pass: { me: "heard", them: "heard", echo: false, headphones: true, platform: "macos", stopped: false },
+      fail: { me: "quiet", them: "not_allowed", echo: false, headphones: false, platform: "macos", stopped: false },
+      echo: { me: "heard", them: "heard", echo: true, headphones: false, platform: "macos", stopped: false },
+    };
+    const answer = results[params.get("setup") ?? ""];
+    if (!answer) return;
+    window.setTimeout(() => {
+      window.clearInterval(meters);
+      done(answer);
+    }, 1500);
+  });
+  commands.assist_setup_check_stop = () => null;
+  // The core's own run numbers (assist_setup_check_start): 1, 2, …
+  let setupRuns = 0;
+  commands.assist_setup_check_start = () => ++setupRuns;
   // A quick question's spoken answer: only its words come back (POST …/voice-words). "&voicewords=off": the server
   // can't hear spoken words now (503 voice_not_set_up), so the question says to type.
   commands.voice_note_words = () => {
@@ -976,16 +1020,23 @@ if (params.get("assistant") === "1") {
     return urdu ? "قیمت 1,20,000 روپے بتائی تھی۔" : "I said 120,000 rupees for phase two.";
   };
   const tiers = free ? ["light"] : pro ? ["light", "standard"] : ["light", "standard", "best"];
+  // The Call Assistant's counts a month as Admin › Plans has them by default (CA-A10, docs/API_ASSIST.md "Tiers and
+  // counts per person"): Get ready 3 / 30 / 100, Go deeper 0 (Free's upgrade line) / 30 / 100 and screen help's looks
+  // 5 / 60 / 200 on Free / Pro / Business; never more used than the limit.
+  const counts = (key: string) => key === "free" ? { get_ready: 3, go_deeper: 0, screen_looks: 5 } : key === "pro" ? { get_ready: 30, go_deeper: 30, screen_looks: 60 }
+    : { get_ready: 100, go_deeper: 100, screen_looks: 200 };
   commands.entitlements_get = () => {
     const e = entitlementsHere();
     if (!e) return e;
-    e.limits.get_ready = { limit: free ? 3 : pro ? 30 : 100, used: free ? 1 : 4 };
-    e.limits.go_deeper = { limit: free ? 10 : null, used: 12 };
+    const own = counts(free ? "free" : pro ? "pro" : "business");
+    e.limits.get_ready = { limit: own.get_ready, used: free ? 1 : 4 };
+    e.limits.go_deeper = { limit: own.go_deeper, used: free ? 0 : 12 };
+    e.limits.screen_looks = { limit: own.screen_looks, used: free ? 1 : 4 };
     e.call_assistant = { tiers, features: free ? [] : pro ? ["screen_help"] : ["screen_help", "project_folder"], trial: null };
     e.prep_limits = { files: free ? 3 : 10, files_per_box: 5, voice_notes: free ? 3 : 10, voice_seconds: 180, file_mb: 20, photo_mb: 10, tiers, default_tier: "light" };
-    // Each plan's card carries its own Call Assistant tiers and features, for the plan being looked at.
+    // Each plan's card carries its own Call Assistant counts, tiers and features, for the plan being looked at.
     e.plans = e.plans.map((p) => ({
-      ...p, limits: { ...p.limits, get_ready: p.key === "free" ? 3 : p.key === "pro" ? 30 : 100 },
+      ...p, limits: { ...p.limits, ...counts(p.key) },
       call_assistant: p.key === "free" ? { tiers: ["light"], features: [] } : p.key === "pro" ? { tiers: ["light", "standard"], features: ["screen_help"] } : { tiers: ["light", "standard", "best"], features: ["screen_help", "project_folder"] },
     }));
     return e;
@@ -1009,6 +1060,8 @@ if (inPersonNow) {
 }
 
 async function render() {
+  // The Urdu and Arabic faces before the first picture, as the card's window does (src/lib/fonts.ts).
+  void preloadArabicScriptFonts();
   const root = ReactDOM.createRoot(document.getElementById("root")!);
   if (!controls) {
     const { default: MainApp } = await import("../../src/views/main/MainApp");
@@ -1062,10 +1115,36 @@ async function render() {
   if (screen === "controls-assist-v2") {
     // CA-A2: the Call Assistant's card v2 (with ca_card_v2 in uiflags) mid-call: the session in its header, the question,
     // the answer with its key words tinted, the row. "&older=1" has two earlier answers folded; "&menu=1" opens ⋯;
-    // "&lang=ur": the main window keeps Urdu.
+    // "&waiting=1": a new question asked while I speak waits under its bar with Show (1.10.0 `new_question`);
+    // "&lang=ur": the main window keeps Urdu. V23-33 (with ca_phone_view in uiflags): "&phone=takes" a relay that takes
+    // Show on my phone, "&phone=offered" offered and the phone still to open, "&phone=on" the phone following the call.
     if (params.get("lang") === "ur") localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
+    // With ca_screen_help in uiflags (every Call Assistant flag on: CA_FLAGS_ON=1 node scripts/cardV2.mjs), screen help is
+    // on for the call with the meeting's window picked, as such a call shows the card; "&window=editor" (cardV2.mjs's
+    // answer-help and older-help): looking at the editor instead, with its key, no folder connected yet.
+    if ((params.get("uiflags") ?? "").split(",").includes("ca_screen_help")) {
+      const { OFF_STATE } = await import("../../src/v2/assist/screenHelp/screenHelp");
+      commands.screen_help_state = () => (params.get("window") === "editor"
+        ? { ...OFF_STATE, session_id: "as-1", on: true, supported: true, hotkey: "⌃⌥⌘L", window: { kind: "window", title: "OrderController.php — shop", app: "Visual Studio Code" } }
+        : { ...OFF_STATE, session_id: "as-1", on: true, supported: true, window: { kind: "meeting", title: "Kestrel Foods call", app: "Google Meet" } });
+    }
     const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
     const { emit } = await import("@tauri-apps/api/event");
+    // V23-21 "&free=1": Free on a 1.10.1 relay (Go deeper shows, its press answers with the plan's line), the plans on
+    // offer with their tiers; window.__planHint() sends the relay's upgrade_hint. "&panel=1": screen help's panel open.
+    const freePlan = params.get("free") === "1";
+    if (freePlan) {
+      commands.entitlements_get = () => {
+        const e = sampleEntitlements("free");
+        e.plans = e.plans.map((p) => ({ ...p, call_assistant: p.key === "free" ? { tiers: ["light"], features: [] } : p.key === "pro" ? { tiers: ["light", "standard"], features: ["screen_help"] } : { tiers: ["light", "standard", "best"], features: ["screen_help", "project_folder"] } }));
+        return e;
+      };
+      (window as unknown as { __planHint: () => Promise<void> }).__planHint = () => emit("assist:message", { type: "upgrade_hint", code: "tier_locked", tier: "standard" });
+    }
+    if (params.get("panel") === "1") {
+      const { OFF_STATE } = await import("../../src/v2/assist/screenHelp/screenHelp");
+      commands.screen_help_state = () => ({ ...OFF_STATE, session_id: "as-1", on: true, permission: true, supported: true });
+    }
     document.documentElement.dataset.window = "assist";
     document.body.style.background = "#3b4250";
     root.render(<AssistApp />);
@@ -1079,12 +1158,15 @@ async function render() {
         await emit("assist:visibility", true);
         const messages: unknown[] = [
           { type: "started", session_id: "as-1", practice: false, mode: "balanced", allowed_modes: ["balanced", "fast"], meeting_type: "existing_client",
-            title: "Mehran Foods call", source_app: "google_meet", started_at: new Date(Date.now() - 355_000).toISOString() },
+            title: "Kestrel Foods call", source_app: "google_meet", started_at: new Date(Date.now() - 355_000).toISOString() },
           { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced", "fast"], resumed: false, practice: false,
             meeting_type: "existing_client", thinking: { level: "less", model: "claude-haiku-5-5", first_words_ms: { less: 800, medium: 1500, more: 3000, measured: false } },
-            rewrites: ["regenerate", "shorter", "detailed", "deeper", "translate"] },
+            rewrites: freePlan ? ["regenerate", "shorter", "detailed", "translate"] : ["regenerate", "shorter", "detailed", "deeper", "translate"],
+            ...(freePlan || params.get("phone") ? { features: [...(freePlan ? ["go_deeper", "plan_limits", "prep"] : []), ...(params.get("phone") ? ["me_speaking", "companion"] : [])] } : {}) },
           { type: "budget", seconds_left: 14_400, seconds_total: 18_000 },
         ];
+        const phone = params.get("phone");
+        if (phone === "offered" || phone === "on") messages.push({ type: "companion", offered: true, connected: phone === "on" });
         if (params.get("older") === "1") {
           messages.push({ type: "turn", turn_id: "t0", channel: "other", text: "Can you also add export to Excel?", final: true },
             ...answer("s0", "t0", "Sure, that's doable. It's not in this sprint, so I'd add it after ⟦payments⟧. It's about ⟦two days⟧ of work."),
@@ -1093,6 +1175,11 @@ async function render() {
         }
         messages.push({ type: "turn", turn_id: "t1", channel: "other", text: "Why is the payment page still not done? You said last week.", final: true },
           ...answer("s1", "t1", "You're right, I said last week. The payment company changed their API, so I rebuilt the ⟦checkout⟧ part. It's about 70% done. It'll be ready by ⟦Thursday⟧ once I get the ⟦API keys⟧ from you."));
+        if (params.get("waiting") === "1") {
+          messages.push({ type: "turn", turn_id: "t2", channel: "other", text: "And what will the second phase cost?", final: true },
+            { type: "new_question", suggestion_id: "s2", turn_id: "t2" },
+            ...answer("s2", "t2", "The second phase is ⟦40,000 rupees⟧, the same rate as the first."));
+        }
         for (const m of messages) await emit("assist:message", m);
       })();
     }, 600);
@@ -1103,10 +1190,13 @@ async function render() {
     // Question 2 of 8" with Next question at its end, the question, and its hint held back while the person is still
     // answering; "&answered=1": they have said their answer, so the hint shows; "&done=1": Practice done with Practice
     // again and Close; "&stopped=budget": stopped, this month's Practice time used up (Close only); "&stopped=parked":
-    // the server ended it, parked (Practice again and Close).
+    // the server ended it, parked (Practice again and Close). An ended practice has a short log: two answers with their
+    // feedback, so its end shows what went well and the pace, against last time's filler words.
     // "&lang=ur": the main window keeps Urdu (the question is the relay's, in the prep's language).
     const urdu = params.get("lang") === "ur";
     if (urdu) localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
+    const ending = params.get("done") === "1" || !!params.get("stopped");
+    localStorage.setItem("echoledger-practice-fillers", JSON.stringify({ pr1: 9 }));
     const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
     const { emit } = await import("@tauri-apps/api/event");
     document.documentElement.dataset.window = "assist";
@@ -1128,8 +1218,20 @@ async function render() {
             ? "ایک ⟦ادائیگی⟧ کا مسئلہ بتائیں: کیا ہوا، آپ نے وجہ کیسے ڈھونڈی، اور ⟦نتیجہ⟧ کیا نکلا۔"
             : "Pick one real bug: what broke, how you found the ⟦cause⟧, and the ⟦result⟧. Keep it to a minute." },
           { type: "suggestion_end", suggestion_id: "h2", status: "done" },
-          { type: "turn", turn_id: "m-4", channel: "me", text: urdu ? "میری پچھلی کمپنی میں ادائیگیاں دو بار کٹ رہی تھیں…" : "At my last company, payments were charged twice…", final: params.get("answered") === "1" },
+          { type: "turn", turn_id: "m-4", channel: "me", text: urdu ? "میری پچھلی کمپنی میں ادائیگیاں دو بار کٹ رہی تھیں…" : "At my last company, payments were charged twice…", final: params.get("answered") === "1" || ending },
         ];
+        if (ending) {
+          const feedback = (n: number, good: string, fillers: number, words: number) => ({
+            type: "practice_feedback", question_id: `pq-${n}`, attempt: 1, words, wpm: 128, fillers, english_fix: null, prepared_answer: null, good,
+            tip: urdu ? "آخر میں ایک جملے میں نتیجہ بتائیں۔" : "End with the result in one sentence.", better_answer: "",
+          });
+          // Question 1 answered before question 2, and question 2's feedback after its answer.
+          messages.splice(3, 0,
+            { type: "practice_question", question_id: "pq-1", turn_id: "q-1", index: 1, total: 8, text: urdu ? "اپنے بارے میں بتائیں۔" : "Tell me about yourself." },
+            { type: "turn", turn_id: "m-1", channel: "me", text: urdu ? "میں عائشہ ہوں…" : "I'm Ayesha…", final: true },
+            feedback(1, urdu ? "پُرسکون اور گرمجوش شروعات۔" : "A calm, warm start.", 3, 90));
+          messages.push(feedback(2, urdu ? "آپ نے نتیجہ صاف بتایا۔" : "You said the result clearly.", 6, 70));
+        }
         if (params.get("done") === "1") messages.push({ type: "practice_done", asked: 8 }, { type: "ended", reason: "practice_done", message: null });
         const stopped = params.get("stopped");
         if (stopped) messages.push({ type: "ended", reason: stopped === "budget" ? "practice_budget" : "practice_parked", message: null });
@@ -1235,9 +1337,43 @@ async function render() {
         await emit("assist:visibility", true);
         await emit("assist:message", { type: "stream_starting" });
         if (params.get("then") === "active") {
-          await emit("assist:message", { type: "session_active", session_id: "as-other", practice: false, text: "Another Live Assist session is running.",
+          // The core's own words (assist::live::active_message: its name as ca_names says, in the window's language).
+          const names = (params.get("uiflags") ?? "").split(",").includes("ca_names");
+          const line = `${names ? "Call Assistant" : "Live Assist"} is already running for you on another device.`;
+          const text = params.get("lang") === "ur" ? (urCatalogue as Record<string, string>)[line] ?? line : line;
+          await emit("assist:message", { type: "session_active", session_id: "as-other", practice: false, text,
             action: "End it and start this one", again: { prep_id: null, client_ref: "rec-1", mode: null, practice: false } });
         }
+      })();
+    }, 600);
+    return;
+  }
+  if (screen === "controls-assist-lines") {
+    // The card during a call (V23-27): "&view=silent", nothing from the other side yet; "&view=fix-mac" and
+    // "&view=fix-windows", the same on a Mac (Fix it, then Try again) or on Windows (Fix it, choose the speakers);
+    // "&view=notes", the connection down with Your notes; "&view=headphones", the speakers heard in the microphone.
+    // "&lang=ur": the card speaks Urdu.
+    if (params.get("lang") === "ur") localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
+    const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
+    const { emit } = await import("@tauri-apps/api/event");
+    document.documentElement.dataset.window = "assist";
+    document.body.style.background = "#3b4250";
+    root.render(<AssistApp />);
+    const view = params.get("view");
+    window.setTimeout(() => {
+      void (async () => {
+        await emit("assist:visibility", true);
+        await emit("assist:message", { type: "started", session_id: "as-1", practice: false, mode: "balanced", allowed_modes: ["balanced"], meeting_type: "existing_client",
+          title: "Mehran Foods weekly", source_app: "zoom", started_at: new Date(Date.now() - 95_000).toISOString(), prep_id: "p-client" });
+        await emit("assist:message", { type: "notes", opening: "Hi Bilal. Quick update: login is done and payments are at 70%. Guest checkout is on track for Friday once the API keys come.",
+          intro: null, stories: [{ title: "Checkout rebuild", line: "Pages load in half the time" }, { title: "The payment change", line: "Rebuilt in a week after their API changed" }],
+          ask: ["Can you send the API keys today?", "Who signs off phase two?"] });
+        await emit("assist:message", { type: "ready", session_id: "as-1", mode: "balanced", requested_mode: "balanced", allowed_modes: ["balanced"], resumed: false, practice: false,
+          meeting_type: "existing_client", rewrites: ["regenerate", "shorter", "detailed", "deeper"], thinking: { level: "less", model: "claude-haiku-5-5", first_words_ms: { less: 800, medium: 1500, more: 3000, measured: true } } });
+        if (view === "silent" || view === "fix-mac") await emit("assist:message", { type: "other_silent", on: true, can_retry: true });
+        if (view === "fix-windows") await emit("assist:message", { type: "other_silent", on: true, can_retry: false });
+        if (view === "notes") await emit("assist:message", { type: "offline", on: true });
+        if (view === "headphones") await emit("assist:message", { type: "headphones" });
       })();
     }, 600);
     return;
@@ -1320,7 +1456,7 @@ async function render() {
       canRule: true, ai: false, assessment: false, v2: true, assist: true, prep: null as { id: string; title: string } | null, seconds: 600 };
     const payload = mic === "app" ? { ...base, name: "com.tinyspeck.slackmacgap", app: "Slack", browser: false, mark: "slack" }
       : mic === "meet" ? { ...base, site: "meet.google.com", product: "Google Meet", mark: "google_meet" }
-        : mic === "prep" ? { ...base, site: "meet.google.com", product: "Google Meet", mark: "google_meet", prep: { id: "p1", title: "Mehran Foods call" } }
+        : mic === "prep" ? { ...base, site: "meet.google.com", product: "Google Meet", mark: "google_meet", prep: { id: "p1", title: "Kestrel Foods call" } }
           : mic === "site" || mic === "never" || mic === "never_failed" ? { ...base, site: "claude.ai", ai: true }
             : mic === "exam" ? { ...base, site: "hackerrank.com", assessment: true }
             : { ...base, canRule: false };

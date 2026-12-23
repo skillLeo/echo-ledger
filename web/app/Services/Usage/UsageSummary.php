@@ -60,6 +60,20 @@ final class UsageSummary
     }
 
     /**
+     * Since launch (2.3): whether this month's cost for the whole server reached the share of the US$ limit the AI
+     * features stop at (Settings › Monthly limit, 90 % by default), so what is left is kept for transcription. Never
+     * without a US$ limit. [$server]: this summary for the whole server, when it was just read.
+     *
+     * @param  array{cost_usd: float, limit_usd: float|null}|null  $server
+     */
+    public function aiShareReached(?array $server = null): bool
+    {
+        $server ??= $this->toArray();
+
+        return $server['limit_usd'] !== null && $server['cost_usd'] >= $server['limit_usd'] * $this->settings->aiStopPercent() / 100;
+    }
+
+    /**
      * Billed minutes and cost of the billable rows in the period, for one workspace or the whole server.
      *
      * @param  array{start: Carbon, end: Carbon}  $period

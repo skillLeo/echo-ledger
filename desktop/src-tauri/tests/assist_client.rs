@@ -703,6 +703,7 @@ fn running(handle: client::AssistHandle) -> desktop_lib::assist::Running {
         ready: true,
         help_queued: false,
         rewrites: None,
+        plan_without_deeper: false,
         card_v2: false,
         marked: false,
         started_recording: None,
@@ -716,6 +717,8 @@ fn running(handle: client::AssistHandle) -> desktop_lib::assist::Running {
         started: std::time::Instant::now(),
         settings: Default::default(),
         prepared: None,
+        watch: Default::default(),
+        phone: desktop_lib::assist::Phone::default(),
     }
 }
 

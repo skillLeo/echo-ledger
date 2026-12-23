@@ -11,7 +11,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 import { cutTexts } from "./textOnScreen.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -21,7 +21,7 @@ process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
 
 const REVIEW = 1;
 const CASES = [["app"], ["meet"], ["site"], ["tab"], ["prep"], ["menu", "meet"], ["exam"], ["never"], ["never_failed"]];
-const DATA = ["Slack", "Google Meet", "claude.ai", "Google Chrome", "Mehran Foods call", "meet.google.com", "hackerrank.com"];
+const DATA = ["Slack", "Google Meet", "claude.ai", "Google Chrome", "Kestrel Foods call", "meet.google.com", "hackerrank.com"];
 
 const server = await createServer({ root: desktop, logLevel: "error", server: { port: 5214, strictPort: false } });
 await server.listen();

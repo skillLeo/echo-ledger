@@ -97,14 +97,16 @@ it('tells the staff who see usage once a month when a person passes 80% of their
     app()->setLocale('ur');
     $isolated = fn (string $words): string => "\u{2068}{$words}\u{2069}";
     expect(ActivityFeed::localized(budgetAlerts($boss)->sole()))->toBe([
-        'title' => 'کال اسسٹنٹ ماہانہ بجٹ کے '.$isolated('80').'% پر',
+        'title' => 'کال اسسٹنٹ ماہانہ بجٹ کے '.$isolated('80%').' پر',
         'body' => 'اس مہینے '.$isolated('Sara Khan').' ('.$isolated('sara@example.test').') نے لائیو کالز پر '.$isolated('$15.00').' میں سے '.$isolated('$12.00').' استعمال کیے۔',
     ]);
     app()->setLocale('en');
     // On Activity it reads as the other 80% warnings: an amber tile, not the person's face.
     $this->actingAs($boss, 'web');
     $html = (string) $this->get('/app/activity')->assertOk()->assertSee('Call Assistant at 80% of a monthly budget')->getContent();
-    expect($html)->toMatch('#<span class="el-tile el-tile-amber">(?:(?!</span>).)*</span>\s*(?:(?!el-tile).)*?Call Assistant at 80% of a monthly budget#s');
+    expect($html)->toMatch('#<span class="el-tile el-tile-amber">(?:(?!</span>).)*</span>\s*(?:(?!el-tile).)*?Call Assistant at 80% of a monthly budget#s')
+        // On a phone its line wraps rather than cut off the sums at its end.
+        ->and($html)->toContain('<span class="el-row-meta el-row-meta-wraps">Sara Khan (sara@example.test) used $12.00 of $15.00 on live calls this month.</span>');
     auth()->logout();
 
     // More spending, and Practice past 80% of its own $5 the same month: still the one alert.

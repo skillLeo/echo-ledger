@@ -23,7 +23,8 @@ return [
     'photo_mb' => 10,
     // Files in one box (a section), within the plan's files per prep.
     'files_per_box' => 5,
-    // A PDF's pages are counted and split by qpdf (docs/DEPLOY_VPS.md); without it PDFs are refused (pdf_pages_unknown).
+    // A PDF's pages are counted and split by qpdf (docs/DEPLOY_VPS.md; shared hosting: web/DEPLOY.md "qpdf on shared
+    // hosting"); without it PDFs are refused (pdf_not_set_up).
     'qpdf' => env('ASSIST_QPDF_BINARY', 'qpdf'),
     // A longer PDF is read this many pages at a time, one queued job per part; `max_output_tokens.read` holds a part's
     // words even in Urdu script (about a token a letter).

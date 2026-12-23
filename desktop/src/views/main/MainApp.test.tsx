@@ -9,6 +9,7 @@ import { fakeAnimations, prefersReducedMotion } from "../../test/motion";
 import { answerConfirm } from "../../test/confirm";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import { speak } from "../../lib/speak";
+import { oldNameNow } from "../../test/caFlags";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -393,7 +394,7 @@ describe("MainApp sidebar and keys", () => {
     expect(help).not.toHaveTextContent(/Account → Preferences|console under Help/);
     expect(help).toHaveTextContent("Change the shortcuts in Settings › Keyboard shortcuts. Answers to common questions are in Settings › Help.");
     expect(help).not.toHaveTextContent(/user guide/i);
-    expect(within(help).getByTestId("capture-help")).toHaveTextContent(/EchoLedger's windows show in your screenshots; only the live words \(Live Assist, captions, translation\) are hidden from them\. For support, send Copy diagnostics/);
+    expect(within(help).getByTestId("capture-help")).toHaveTextContent(oldNameNow("EchoLedger's windows show in your screenshots; only the live words (Live Assist, captions, translation) are hidden from them. For support, send Copy diagnostics"));
     expect(within(help).getByText(/Shift\+← \/ Shift\+→/)).toBeInTheDocument();
     fireEvent.click(within(help).getByRole("button", { name: "Help articles" }));
     expect(await screen.findByRole("heading", { name: "Help", level: 1 })).toBeInTheDocument();
@@ -574,17 +575,17 @@ describe("MainApp top bar (v1.6, P4.3)", () => {
     await renderPaired();
     await waitFor(() => expect(callsOf("entitlements_get")).toHaveLength(1));
     fireEvent.click(await screen.findByRole("button", { name: "Workspace: Acme team" }));
-    const invite = screen.getByRole("menuitem", { name: "Invite people, Team workspace is in Ultra" });
-    expect(invite).toHaveTextContent("Invite peopleUltra");
+    const invite = screen.getByRole("menuitem", { name: "Invite people, Team workspace is in Business" });
+    expect(invite).toHaveTextContent("Invite peopleBusiness");
     fireEvent.click(invite);
     const flow = await screen.findByRole("dialog", { name: "Upgrade" });
-    expect(flow).toHaveTextContent("Team workspace is in Ultra. You're on Free.");
+    expect(flow).toHaveTextContent("Team workspace is in Business. You're on Free.");
     expect(callsOf("server_page_open")).toEqual([]);
   });
 
   it("opens the workspace in the browser from Invite people when the plan has teams", async () => {
     resetEntitlementsForTests();
-    respond("entitlements_get", sampleEntitlements("ultra"));
+    respond("entitlements_get", sampleEntitlements("business"));
     respond("account_get", account());
     await renderPaired();
     await waitFor(() => expect(callsOf("entitlements_get")).toHaveLength(1));
@@ -847,7 +848,7 @@ describe("MainApp action runner", () => {
     fireEvent.click(nav("Settings"));
     fireEvent.click(await within(await screen.findByRole("navigation", { name: "Settings" })).findByRole("button", { name: "Sign out" }));
     // Settings' own Sign out dialog (not asked through confirmAction): one press, checked right after it.
-    const question = screen.getByRole("alertdialog", { name: "Sign out of this computer?" });
+    const question = await screen.findByRole("alertdialog", { name: "Sign out of this computer?" });
     fireEvent.keyDown(document.activeElement!, { key: "k", ctrlKey: true });
     expect(screen.queryByRole("dialog", { name: "Command palette" })).not.toBeInTheDocument();
     fireEvent.click(within(question).getByRole("button", { name: "Cancel" }));
@@ -865,7 +866,7 @@ describe("MainApp action runner", () => {
     });
     fireEvent.click(nav("Settings"));
     fireEvent.click(await within(await screen.findByRole("navigation", { name: "Settings" })).findByRole("button", { name: "Sign out" }));
-    fireEvent.click(within(screen.getByRole("alertdialog", { name: "Sign out of this computer?" })).getByRole("button", { name: "Sign out" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Sign out of this computer?" })).getByRole("button", { name: "Sign out" }));
     expect(await screen.findByRole("heading", { name: "Sign in to EchoLedger" })).toBeInTheDocument();
   });
 
@@ -875,18 +876,25 @@ describe("MainApp action runner", () => {
     // comes after the sign-out's: a slow computer (CI's Intel Mac) does that.
     let stale: (v: unknown) => void = () => undefined;
     const signedOut = makeStatus({ paired: false, serverUrl: null, deviceName: null });
+    // As the core: the first read is held; every later one says what is true when it is read, signed in until the
+    // sign-out, signed out after it. (Saying "signed out" before it made a slow runner's next 1.5 s read sign the app
+    // out by itself before Sign out was pressed.)
     let held = false;
+    let out = false;
     respondWith("app_status", () => {
-      if (held) return signedOut;
+      if (held) return out ? signedOut : makeStatus();
       held = true;
       return new Promise((resolve) => (stale = resolve));
     });
     const asked = callsOf("app_status").length;
     await waitFor(() => expect(callsOf("app_status").length).toBe(asked + 1));
-    respond("unpair", signedOut);
+    respondWith("unpair", () => {
+      out = true;
+      return signedOut;
+    });
     fireEvent.click(nav("Settings"));
     fireEvent.click(await within(await screen.findByRole("navigation", { name: "Settings" })).findByRole("button", { name: "Sign out" }));
-    fireEvent.click(within(screen.getByRole("alertdialog", { name: "Sign out of this computer?" })).getByRole("button", { name: "Sign out" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Sign out of this computer?" })).getByRole("button", { name: "Sign out" }));
     expect(await screen.findByRole("heading", { name: "Sign in to EchoLedger" })).toBeInTheDocument();
     await act(async () => stale(makeStatus()));
     await flushAsync();
@@ -1255,9 +1263,9 @@ describe("MainApp and what the plan allows (v1.6)", () => {
     await waitFor(() => expect(document.getElementById("setting-plan.compare")).toHaveClass("is-highlighted"));
   });
 
-  it("offers Upgrade in the avatar menu on Free, and Plan & usage on Ultra with no Upgrade anywhere (v1.7)", async () => {
+  it("offers Upgrade in the avatar menu on Free, and Plan & usage on Business with no Upgrade anywhere (v1.7)", async () => {
     resetEntitlementsForTests();
-    respond("entitlements_get", sampleEntitlements("ultra"));
+    respond("entitlements_get", sampleEntitlements("business"));
     respond("upgrade_request_latest", null);
     respond("account_get", SAM);
     await renderPaired();

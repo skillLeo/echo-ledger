@@ -3,7 +3,7 @@
 // new plan first; a plan that keeps recordings for fewer days needs the box ticked. A higher plan goes on to today's
 // upgrade (promo code, note, bank details); a lower one with something to pay goes on to the same payment screens, and
 // Free needs none. Who may not change the plan is told who can. Opened from Settings › Storage and Plan & usage.
-import { useEffect, useId, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { api, errorMessage, type Entitlements, type OfferedPlan, type PlanChangePreview, type UpgradeRequest } from "../../lib/ipc";
 import {
   monthlyPrice, noteUpgradeRequest, openUpgradeSheet, planName, plansAbove, plansBelow, refreshEntitlements, requestStage, useEntitlements,
@@ -80,11 +80,17 @@ function Choose({ e, initial, assistantRows }: { e: Entitlements; initial: strin
   const [mustConfirm, setMustConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // The server asked for the box: what to do, under the box (it is said as the keyboard goes to it).
+  const [tickLine, setTickLine] = useState<string | null>(null);
+  const confirmBox = useRef<HTMLInputElement>(null);
+  const tickLineId = useId();
   const [refused, setRefused] = useState<Refused>(null);
   const [done, setDone] = useState<UpgradeRequest | null>(null);
+  const [account] = useAccount();
   const headId = useId();
   const changesId = useId();
   const assistantId = useId();
+  const assistantOtherId = useId();
 
   useEffect(() => {
     if (!chosen) return;
@@ -99,10 +105,16 @@ function Choose({ e, initial, assistantRows }: { e: Entitlements; initial: strin
     };
   }, [chosen, attempt]);
 
+  // The server wants the box ticked: the keyboard goes to it, and its line under it is read with it.
+  useEffect(() => {
+    if (tickLine) confirmBox.current?.focus();
+  }, [tickLine]);
+
   const choose = (key: string) => {
     setChosen(key);
     setConfirmed(false);
     setMustConfirm(false);
+    setTickLine(null);
     setProblem(null);
     if (refused === "waiting") setRefused(null);
   };
@@ -115,7 +127,9 @@ function Choose({ e, initial, assistantRows }: { e: Entitlements; initial: strin
   const data = loaded?.data ?? null;
   const waiting = e.plan?.next ?? data?.waiting ?? null;
   const waitingText = waiting ? waitingLine(waiting.name || waiting.key, waiting.starts_at) : null;
-  const allowed = data?.allowed !== false && refused !== "not_allowed";
+  // Someone who may not change the plan (their role says so, or the server does): the plans to read, nothing to pick.
+  const member = account !== undefined && !canUpgrade(account?.workspace?.role ?? null);
+  const allowed = !member && data?.allowed !== false && refused !== "not_allowed";
   const needsConfirm = allowed && (data?.needs_confirm === true || mustConfirm);
   const rows = data && allowed ? changeRows(data, e) : [];
   // A higher plan with nothing to confirm goes on to today's upgrade (promo code, note, bank details).
@@ -139,11 +153,12 @@ function Choose({ e, initial, assistantRows }: { e: Entitlements; initial: strin
         }
         return;
       }
-      setProblem(refusalLine(answer, e));
       if (answer.result === "needs_confirm") {
         setMustConfirm(true);
         setConfirmed(false);
+        setTickLine(refusalLine(answer, e));
       } else {
+        setProblem(refusalLine(answer, e));
         setRefused(answer.result);
       }
     } catch (err) {
@@ -173,6 +188,22 @@ function Choose({ e, initial, assistantRows }: { e: Entitlements; initial: strin
   return (
     <Dialog open title={t("Change plan")} description={intro} onClose={closeChangePlan}
       actions={<>
+        {/* The box the request needs sits right above its button, never under the fold of a long list: a button that waits
+            for it always shows why. */}
+        {needsConfirm && canAsk && (
+          <div className="el-change-plan__confirm el-change-plan__confirm--foot" data-testid="change-plan-confirm">
+            <Checkbox ref={confirmBox} checked={confirmed} aria-describedby={tickLine ? tickLineId : undefined}
+              onChange={(ev) => {
+                setConfirmed(ev.currentTarget.checked);
+                if (ev.currentTarget.checked) {
+                  setProblem(null);
+                  setTickLine(null);
+                }
+              }}
+              label={t("I understand that older recordings will move to Trash.")} />
+            {tickLine && <p id={tickLineId} className="el-field__error el-change-plan__tick" dir={lineDir(tickLine)}>{tickLine}</p>}
+          </div>
+        )}
         {pay && (
           <span className="el-change-plan__pay">
             <span className="el-caption">{t("To pay")}</span>
@@ -190,14 +221,31 @@ function Choose({ e, initial, assistantRows }: { e: Entitlements; initial: strin
         {groups.filter(([, , plans]) => plans.length > 0).map(([id, title, plans]) => (
           <div key={id} className="el-change-plan__group">
             {both && <h3 className="el-caption el-body-strong el-change-plan__head" id={`${headId}-${id}`}>{title}</h3>}
-            <div role="radiogroup" className="el-change-plan__plans" {...(both ? { "aria-labelledby": `${headId}-${id}` } : { "aria-label": title })}>
-              {plans.map((p) => (
-                <div key={p.key} className={`el-plan-pick${p.key === chosen ? " el-plan-pick--chosen" : ""}`} data-testid={`pick-${p.key}`}>
-                  <Radio name={`${headId}-plan`} value={p.key} checked={p.key === chosen} onChange={() => choose(p.key)}
-                    label={<span className="el-body-strong">{planName(p)}</span>} hint={priceOf(p) ?? undefined} />
-                </div>
-              ))}
-            </div>
+            {allowed ? (
+              <div role="radiogroup" className="el-change-plan__plans" {...(both ? { "aria-labelledby": `${headId}-${id}` } : { "aria-label": title })}>
+                {plans.map((p) => (
+                  <div key={p.key} className={`el-plan-pick${p.key === chosen ? " el-plan-pick--chosen" : ""}`} data-testid={`pick-${p.key}`}>
+                    <Radio name={`${headId}-plan`} value={p.key} checked={p.key === chosen} onChange={() => choose(p.key)}
+                      label={<span className="el-body-strong">{planName(p)}</span>} hint={priceOf(p) ?? undefined} />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              // Not theirs to change: the plans as rows to read, with no choice and none marked chosen.
+              <ul className="el-change-plan__rows" data-testid="change-plan-read" {...(both ? { "aria-labelledby": `${headId}-${id}` } : { "aria-label": title })}>
+                {plans.map((p) => {
+                  const hint = priceOf(p);
+                  return (
+                    <li key={p.key} className="el-change-row" data-testid={`plan-row-${p.key}`}>
+                      <span className="el-change-row__main">
+                        <span className="el-change-row__title el-body-strong" dir="auto">{planName(p)}</span>
+                        {hint && <span className="el-caption el-change-row__sub" dir={lineDir(hint)}>{hint}</span>}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </div>
         ))}
         {allowed && !loaded && isLower && (
@@ -223,29 +271,34 @@ function Choose({ e, initial, assistantRows }: { e: Entitlements; initial: strin
         )}
         {assistantRows && (() => {
           const assistant = assistantPlanRows(e, plan);
-          return assistant.length > 0 && (
+          // The plan in use's rows under its heading; the plan being looked at's own (Screen help, Best model, Project
+          // folder) under that plan's name, so a Business account looking at Pro never reads Pro's as its own.
+          const other = assistant.find((row) => row.plan)?.plan ?? null;
+          const groups = [
+            { id: assistantId, title: t("Call Assistant on your plan"), rows: assistant.filter((row) => !row.plan) },
+            { id: assistantOtherId, title: other ? t("Call Assistant on :plan", { plan: other }) : "", rows: assistant.filter((row) => !!row.plan) },
+          ].filter((group) => group.rows.length > 0);
+          return groups.length > 0 && (
             <section className="el-change-plan__changes" data-testid="change-plan-assistant">
-              <h3 className="el-caption el-body-strong el-change-plan__head" id={assistantId}>{t("Call Assistant on your plan")}</h3>
-              <ul className="el-change-plan__rows" aria-labelledby={assistantId}>
-                {assistant.map((row) => (
-                  <li key={row.id} className="el-change-row" data-row={`assistant-${row.id}`}>
-                    <span className="el-change-row__main">
-                      <span className="el-change-row__title" dir={lineDir(row.title)}>{row.title}</span>
-                      {row.sub && <span className="el-caption el-change-row__sub" dir={lineDir(row.sub)}>{row.sub}</span>}
-                    </span>
-                    <span className="el-change-row__value el-tabular" dir={lineDir(row.value)}>{row.value}</span>
-                  </li>
-                ))}
-              </ul>
+              {groups.map((group) => (
+                <Fragment key={group.id}>
+                  <h3 className="el-caption el-body-strong el-change-plan__head" id={group.id} dir={lineDir(group.title)}>{group.title}</h3>
+                  <ul className="el-change-plan__rows" aria-labelledby={group.id}>
+                    {group.rows.map((row) => (
+                      <li key={row.id} className="el-change-row" data-row={`assistant-${row.id}`}>
+                        <span className="el-change-row__main">
+                          <span className="el-change-row__title" dir={lineDir(row.title)}>{row.title}</span>
+                          {row.sub && <span className="el-caption el-change-row__sub" dir={lineDir(row.sub)}>{row.sub}</span>}
+                        </span>
+                        <span className="el-change-row__value el-tabular" dir={lineDir(row.value)}>{row.value}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </Fragment>
+              ))}
             </section>
           );
         })()}
-        {needsConfirm && canAsk && (
-          <div className="el-change-plan__confirm">
-            <Checkbox checked={confirmed} onChange={(ev) => { setConfirmed(ev.currentTarget.checked); if (ev.currentTarget.checked) setProblem(null); }}
-              label={t("I understand that older recordings will move to Trash.")} />
-          </div>
-        )}
         {loaded?.error && (
           <div className="el-change-plan__problem">
             <p className="el-field__error" role="alert" dir={lineDir(loaded.error)}>{loaded.error}</p>

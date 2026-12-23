@@ -113,6 +113,26 @@ describe("a change to the project folder", () => {
     expect(a.onApply).toHaveBeenCalledWith("h9");
   });
 
+  it("a diff read again (a file saved since) must be shown whole again before Apply: Show all counts for the diff it was pressed on", () => {
+    const rows = (n: number, tag: string) => Array.from({ length: SHOWN_LINES + n }, (_, i) => ({ kind: "added" as const, line: i + 1, text: `${tag} ${i + 1}` }));
+    const first: ChangePreview = { hash: "h9", reason: null, files: [{ path: "database/seed.sql", new: true, added: SHOWN_LINES + 5, removed: 0, lines: rows(5, "first") }] };
+    const actions = { onApply: vi.fn(), onUndo: vi.fn(), onCopy: vi.fn() };
+    const at = (preview: ChangePreview) => <ProjectChange id="1f3a-2" folder="shop-admin" edits={EDITS} preview={preview} applied={false} confirming={false} error={null} {...actions} />;
+    const view = render(at(first));
+    fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+    expect(screen.getByRole("button", { name: "Apply to my project" })).toBeEnabled();
+    // Refused as changed since: the core reads the diff again, the same file with other rows.
+    view.rerender(at({ ...first, hash: "h10", files: [{ ...first.files[0], lines: rows(9, "second") }] }));
+    expect(screen.getByRole("button", { name: "Apply to my project" })).toBeDisabled();
+    expect(screen.getByText(SHOW_ALL_FIRST)).toBeInTheDocument();
+    expect(screen.getByRole("figure", { name: "Change to database/seed.sql" })).toHaveTextContent("9 more lines not shown");
+    fireEvent.click(screen.getByRole("button", { name: "Apply to my project" }));
+    expect(actions.onApply).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply to my project" }));
+    expect(actions.onApply).toHaveBeenCalledWith("h10");
+  });
+
   it("after Show all, focus goes to that file's diff while another file still has rows to show", () => {
     const rows = (n: number, name: string) => Array.from({ length: SHOWN_LINES + n }, (_, i) => ({ kind: "added" as const, line: i + 1, text: `${name} ${i + 1}` }));
     const two: ChangePreview = { hash: "h8", reason: null, files: [

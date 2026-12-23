@@ -18,7 +18,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 import { cutTexts, onScreen, sceneTexts } from "./textOnScreen.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -41,7 +41,7 @@ const wanted = (scene) => !scenes || scenes.some((s) => scene === s || (s.endsWi
  * and the fixture's device's name.
  */
 const KEPT = ["EchoLedger", "WhatsApp Business", "WhatsApp Web", "WhatsApp", "Google Meet", "Google", "Meet", "Zoom", "Microsoft Teams", "Teams", "Groq",
-  "macOS", "Windows", "Free", "Pro", "Ultra", "MB", "GB", "KB", "EN", "UR",
+  "macOS", "Windows", "Free", "Pro", "Business", "MB", "GB", "KB", "EN", "UR",
   "PDF", "Word", "Markdown", "OPUS", "OGG", "MP3", "M4A", "AAC", "WAV", "MP4", "WEBM", "TXT", "DOCX", "Work laptop"];
 /**
  * The fixture's own words (scripts/screens/data.ts): its people, projects, recordings' titles and what was said, emails,
@@ -104,7 +104,7 @@ try {
         const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: theme, reducedMotion: "reduce" });
         page.setDefaultTimeout(120_000);
         await page.addInitScript((mac) => Object.defineProperty(navigator, "platform", { value: mac ? "MacIntel" : "Win32", configurable: true }), platform === "macos");
-        await page.goto(`${base}scripts/screens/index.html?screen=${screen}&uiflags=${FLAGS}${urdu ? ",v21_urdu" : ""}${where}${urdu ? "&applang=ur" : ""}`);
+        await page.goto(`${base}scripts/screens/index.html?screen=${screen}&uiflags=${FLAGS},${LAUNCH_FLAGS}${urdu ? ",v21_urdu" : ""}${where}${urdu ? "&applang=ur" : ""}`);
         await page.locator('nav[data-nav="main"]').waitFor();
         if (urdu) await page.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 30_000 }).catch(() => undefined);
         await page.evaluate(() => document.fonts.ready);

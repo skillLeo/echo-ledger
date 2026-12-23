@@ -14,7 +14,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS as V2_FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS as V2_FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "library-filters");
@@ -78,7 +78,7 @@ try {
   if (prefix === "sidebar") {
     for (const [width, height, shot] of [[1440, 900, true], [1280, 720, true], [1024, 640, false]]) for (const theme of ["light", "dark"]) {
       const page = await browser.newPage({ viewport: { width, height }, colorScheme: theme, reducedMotion: "reduce" });
-      await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${V2_FLAGS}`);
+      await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}`);
       await list(page);
       await rest(page);
       await footOnScreen(page);
@@ -94,7 +94,7 @@ try {
     }
   }
   for (const width of prefix === "sidebar" ? [] : widths) for (const lang of ["en", "ur"]) for (const theme of ["light", "dark"]) {
-    const url = `${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${V2_FLAGS}${lang === "ur" ? "&lang=ur" : ""}`;
+    const url = `${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}${lang === "ur" ? "&lang=ur" : ""}`;
     const page = await browser.newPage({ viewport: { width, height: HEIGHT }, colorScheme: theme, reducedMotion: "reduce" });
     await page.goto(url);
     await list(page);

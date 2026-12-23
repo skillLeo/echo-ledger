@@ -33,7 +33,9 @@
     <string name="v2_cap_position_name">Caption position</string>
     <string name="v2_cap_hide_name">Hide captions when nobody speaks</string>
     <!-- The caption bubble and the Live view during a recording, in place of captions (never the server's words). -->
+    <string name="v2_cap_notice_starting">Starting…</string>
     <string name="v2_cap_notice_connecting">Connecting…</string>
+    <string name="v2_cap_notice_reconnecting">Captions paused · reconnecting</string>
     <string name="v2_cap_notice_unavailable">Captions aren\'t available right now. Your recording is safe.</string>
     <string name="v2_cap_notice_budget">Monthly limit reached — raise it in Settings</string>
     <string name="v2_cap_notice_ended">Live captions stopped. Recording continues.</string>

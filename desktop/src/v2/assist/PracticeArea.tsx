@@ -1,27 +1,51 @@
 // Practice on the card (V23-08): the question to answer now ("Your turn · Question 2 of 8", the question, Next question),
-// and once every question was asked, Practice done with Practice again and Close. The person answers out loud: the
+// and once every question was asked, Practice done (the practice card's summary) with Practice again and Close. The person answers out loud: the
 // microphone alone hears them (no recording), and their words go to the relay as their turns.
-import { practiceStoppedWords, type CardState } from "./card";
+import type { CardState } from "./card";
 import { Button } from "../components";
+import { endMinutes, PracticeEnd } from "./PracticeEnd";
 import { t } from "../../i18n";
 
 export type PracticeActions = { onNext: () => void; onAgain: () => void; onClose: () => void };
+
+/**
+ * Card v2's Practice done, budget used or parked: the practice card's end as it shows there (questions · minutes, what
+ * went well, the pace; a stopped practice says why), taking the card's whole width, never a small box on an empty card.
+ * Its buttons are at the card's foot (PracticeDoneActions), as the practice card's are.
+ */
+export function PracticeDone({ state }: { state: CardState }) {
+  return (
+    <div className="el-assist__practice-end">
+      <PracticeEnd state={state} minutes={endMinutes(state)} again={false} />
+    </div>
+  );
+}
+
+/** Practice done's buttons at the card's foot: Practice again first (none once this month's Practice time is used), Close. */
+export function PracticeDoneActions({ state, actions }: { state: CardState; actions: PracticeActions }) {
+  return (
+    <div className="el-assist__actions el-practice__foot" data-testid="practice-done-actions">
+      {state.practiceDone?.stopped !== "budget" && <Button size="sm" variant="primary" onClick={actions.onAgain}>{t("Practice again")}</Button>}
+      <Button size="sm" variant="quiet" onClick={actions.onClose}>{t("Close")}</Button>
+    </div>
+  );
+}
 
 /** The card's practice area; nothing outside a practice. */
 export function PracticeArea({ state, actions }: { state: CardState; actions: PracticeActions }) {
   if (!state.practice) return null;
   if (state.practiceDone) {
-    // Stopped by the server (API 2.0.0-ax): why; with its Practice time used up, nothing to start again this month.
+    // The practice card's end (questions · minutes, what went well, the pace): one summary for both. Stopped by the
+    // server (API 2.0.0-ax), it says why; with its Practice time used up, nothing to start again this month.
     const stopped = state.practiceDone.stopped;
     return (
-      <div className="el-assist__practice el-assist__practice--done" data-testid="practice-done" role="status">
-        <p className="el-assist__practice-title">{stopped ? t("Practice stopped") : t("Practice done")}</p>
-        {stopped && <p dir="auto" data-testid="practice-stopped">{practiceStoppedWords(stopped)}</p>}
-        <p className="el-caption">{t("Questions asked: :count", { count: state.practiceDone.asked })}</p>
-        <div className="el-assist__practice-actions">
-          {stopped !== "budget" && <Button size="sm" variant="primary" onClick={actions.onAgain}>{t("Practice again")}</Button>}
-          <Button size="sm" variant="quiet" onClick={actions.onClose}>{t("Close")}</Button>
-        </div>
+      <div className="el-assist__practice el-assist__practice--done">
+        <PracticeEnd state={state} minutes={endMinutes(state)} again={false}>
+          <div className="el-assist__practice-actions">
+            {stopped !== "budget" && <Button size="sm" variant="primary" onClick={actions.onAgain}>{t("Practice again")}</Button>}
+            <Button size="sm" variant="quiet" onClick={actions.onClose}>{t("Close")}</Button>
+          </div>
+        </PracticeEnd>
       </div>
     );
   }

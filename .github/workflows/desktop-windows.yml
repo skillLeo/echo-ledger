@@ -1,7 +1,8 @@
 # Builds and checks the Windows desktop app on GitHub's Windows runners, so the Windows-only code (WASAPI capture,
 # Windows Graphics Capture, Windows Hello, the installer) is compiled and tested even when the work happens on a Mac.
-# The installer is signed when the code-signing certificate's secrets exist and unsigned otherwise; the updater's
-# package and .sig are made when the updater key's secret exists (docs/SIGNING.md). The built app then runs its smoke
+# On main, v1.1 and v* tags the installer is signed when the code-signing certificate's secrets exist, and the updater's
+# package and .sig are made when the updater key's secret exists (docs/SIGNING.md); any other branch, or a build
+# without those secrets, is unsigned. The built app then runs its smoke
 # test (--smoke-test, src-tauri/src/smoke.rs) on every Windows runner GitHub offers: Server 2022 (build 20348, the
 # Windows 10 family; GitHub has no Windows 10 client runner), Server 2025, and Windows 11 on Arm (the x64 app under
 # Windows' own emulation).
@@ -39,23 +40,26 @@ jobs:
       # Secrets cannot be read in a step's `if`: only whether they are set is passed on.
       HAS_WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE != '' && secrets.WINDOWS_CERTIFICATE_PASSWORD != '' }}
       HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+      # It signs only what can be released: main, v1.1 and v* tags, with the certificate or the updater key alike. Any
+      # other branch builds unsigned, so no branch's code is handed a signing secret (as on the Mac).
+      SIGNING_REF: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1' || startsWith(github.ref, 'refs/tags/v') }}
     defaults:
       run:
         working-directory: desktop
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: lts/*
           cache: npm
           cache-dependency-path: desktop/package-lock.json
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: desktop/src-tauri -> target
 
@@ -73,6 +77,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { $failed = $true }
           if ($failed) { exit 1 }
 
+      # The same tests with every Call Assistant flag (ca_*) on in every window, as the owner turns them on together
+      # (npm run test:ca-flags-on, vitest.ca-flags-on.config.ts): a screen that breaks only with the others on fails here.
+      - name: Front end tests with every Call Assistant flag on
+        run: npx vitest run --config vitest.ca-flags-on.config.ts --maxWorkers=2 --testTimeout=30000
+
+      # And with exactly the launch's Call Assistant flags, the mix that ships (npm run test:launch-flags,
+      # src/v2/caFlagsSwitch.ts LAUNCH_CA_FLAGS).
+      - name: Front end tests with the launch's Call Assistant flags
+        run: npx vitest run --config vitest.launch-flags.config.ts --maxWorkers=2 --testTimeout=30000
+
       # The Windows-only code is compiled and checked only here (and on a Windows laptop). As above: a failing test is
       # never hidden by a clean clippy.
       - name: Rust tests and clippy (Windows code)
@@ -82,14 +96,20 @@ jobs:
           $failed = $false
           cargo test --no-fail-fast
           if ($LASTEXITCODE -ne 0) { $failed = $true }
+          # The core's tests again with every Call Assistant flag on (src/ui_flags.rs ca_flags_on_in_tests): the same build.
+          $env:ECHOLEDGER_TEST_CA_FLAGS_ON = "1"
+          cargo test --lib --no-fail-fast
+          if ($LASTEXITCODE -ne 0) { $failed = $true }
+          Remove-Item Env:ECHOLEDGER_TEST_CA_FLAGS_ON
           cargo clippy --all-targets -- -D warnings
           if ($LASTEXITCODE -ne 0) { $failed = $true }
           if ($failed) { exit 1 }
 
       # Authenticode: the certificate (a base64 .pfx) goes into this runner's user store for the build only, and the
-      # Tauri bundler signs the app, the installer and the uninstaller with signtool by its thumbprint.
+      # Tauri bundler signs the app, the installer and the uninstaller with signtool by its thumbprint. Main, v1.1 and
+      # v* tags only.
       - name: Import the code-signing certificate
-        if: env.HAS_WINDOWS_CERTIFICATE == 'true'
+        if: env.HAS_WINDOWS_CERTIFICATE == 'true' && env.SIGNING_REF == 'true'
         shell: pwsh
         env:
           WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
@@ -109,14 +129,15 @@ jobs:
 
       # The updater's package and .sig (docs/SIGNING.md): only with the updater key, never stored in the repo.
       - name: Turn on the signed updater package
-        if: env.HAS_UPDATER_KEY == 'true'
+        if: env.HAS_UPDATER_KEY == 'true' && env.SIGNING_REF == 'true'
         shell: pwsh
         run: '"UPDATER_CONFIG=--config src-tauri/tauri.release.conf.json" >> $env:GITHUB_ENV'
 
-      - uses: tauri-apps/tauri-action@v0
+      - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # The updater key only where it signs (above); elsewhere the bundler makes no updater package to sign.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ env.SIGNING_REF == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ env.SIGNING_REF == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
           # The server the sign-in uses (v1.6), built into the page by vite.config.ts; a repository variable, never in
           # the sources. Unset: the app asks for the server address.
           ECHOLEDGER_DEFAULT_SERVER: ${{ vars.ECHOLEDGER_DEFAULT_SERVER }}
@@ -136,9 +157,11 @@ jobs:
         run: |
           $installer = Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe | Select-Object -First 1
           $signature = Get-AuthenticodeSignature $installer.FullName
-          if ($env:HAS_WINDOWS_CERTIFICATE -eq 'true') {
+          if ($env:HAS_WINDOWS_CERTIFICATE -eq 'true' -and $env:SIGNING_REF -eq 'true') {
             if ($signature.Status -ne 'Valid') { throw "The installer is not validly signed: $($signature.Status) $($signature.StatusMessage)" }
             "Signed by $($signature.SignerCertificate.Subject)" >> $env:GITHUB_STEP_SUMMARY
+          } elseif ($env:HAS_WINDOWS_CERTIFICATE -eq 'true') {
+            "Unsigned build: the code-signing certificate signs only main, v1.1 and v* tags (docs/SIGNING.md)." >> $env:GITHUB_STEP_SUMMARY
           } else {
             "Unsigned build: no code-signing certificate in this repository's secrets (docs/SIGNING.md)." >> $env:GITHUB_STEP_SUMMARY
           }
@@ -152,7 +175,7 @@ jobs:
           $pdbs = $listing | Select-String -Pattern '\.pdb$'
           if ($pdbs) { throw "The installer carries a PDB: $pdbs" }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: EchoLedger-windows-x64
           path: |
@@ -162,7 +185,7 @@ jobs:
           retention-days: 30
 
       # The app itself, for the smoke test on the other runners.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: EchoLedger-windows-x64-app
           path: desktop/src-tauri/target/release/echoledger-desktop.exe
@@ -171,7 +194,7 @@ jobs:
 
       # The app's PDB, to read a stall report's minidump with symbols: 90 days for a release tag's build, 7 otherwise.
       # Never in the installer, and never attached to a release (this workflow cannot write to the repository).
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: EchoLedger-windows-x64-pdb
           path: desktop/src-tauri/target/release/echoledger_desktop.pdb
@@ -196,11 +219,11 @@ jobs:
             label: Windows 11 Arm (x64 app under emulation)
             allow_failure: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           sparse-checkout: desktop/scripts
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: EchoLedger-windows-x64-app
           path: app
@@ -230,7 +253,7 @@ jobs:
 
       - name: Keep the stall report's thread stacks
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: stall-${{ matrix.label }}
           path: ${{ runner.temp }}/stall

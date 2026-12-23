@@ -57,15 +57,18 @@ function librarySideAs(object $test, string $language, bool $v2 = true, bool $st
     app()->setLocale($language);
 }
 
-/** Compares [$html] with the saved copy [$name] (UPDATE_GOLDEN=1 saves it). */
+/**
+ * Compares [$html] with the saved copy [$name] (UPDATE_GOLDEN=1 saves it, outside the flags-on run). The copies are
+ * saved with the assistant's old name; with ca_names on for everyone they read in the new one (oldNameNow).
+ */
 function librarySideGolden(string $name, string $html): void
 {
     $file = __DIR__."/golden/{$name}.html";
-    if (getenv('UPDATE_GOLDEN') === '1') {
+    if (getenv('UPDATE_GOLDEN') === '1' && ! flagsOnRun()) {
         file_put_contents($file, $html);
     }
     expect(file_exists($file))->toBeTrue("no saved copy of {$name}: run with UPDATE_GOLDEN=1 once")
-        ->and($html)->toBe(file_get_contents($file), "the English {$name} changed");
+        ->and($html)->toBe(oldNameNow((string) file_get_contents($file)), "the English {$name} changed");
 }
 
 /** HTML as read: its entities decoded and without the invisible direction marks around names and numbers (B8). */
@@ -359,7 +362,7 @@ it('words classic\'s sidebar in Urdu with the locale set, and keeps its English'
         'aria-label="مینو بند کریں"', '>ہوم<', '>لائبریری<', '>پروجیکٹس<', '>سرگرمی<', '>اپ لوڈ کریں<', 'aria-label="سمارٹ فولڈرز"',
         "'وائس نوٹس، آڈیو یا ویڈیو فائلیں۔ آپ انہیں لائبریری پر بھی چھوڑ سکتے ہیں۔'", '<span class="el-sr">، آپ کی توجہ:</span>',
         '>مدد اور شارٹ کٹس<', '>ترتیبات<', "rail() ? 'ترتیبات' : null", '>سائیڈ بار چھوٹا کریں<',
-        "rail() ? 'سائیڈ بار بڑا کریں' : 'سائیڈ بار چھوٹا کریں'", "'سائیڈ بار بڑا کریں ([)'",
+        "rail() ? 'سائیڈ بار بڑا کریں' : null", "'سائیڈ بار بڑا کریں ([)'",
         'aria-label="سائیڈ بار کا سائز بدلیں"', 'title="سائز بدلنے کے لیے کھینچیں۔ معمول کی چوڑائی کے لیے دو بار کلک کریں۔"',
     ] as $words) {
         expect($ur)->toContain($words);

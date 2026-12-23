@@ -7,6 +7,7 @@ namespace App\Services\Views;
 use Anthropic\Client;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
+use App\Services\Usage\PaidCall;
 use App\Stt\LanguageChoice;
 use RuntimeException;
 
@@ -19,6 +20,13 @@ class ClaudeTranscriptConverter implements TranscriptConverter, WordByWordConver
 {
     /** Models that take the server-side refusal fallback (`fallbacks: "default"`). */
     private const FALLBACK_MODELS = ['claude-opus-5-5', 'claude-opus-5', 'claude-fable-5-1', 'claude-sonnet-5-5'];
+
+    /** US$ per million tokens [input, output], as TranscriptViews bills a view (a model not listed: the dearest). */
+    public const PRICES = [
+        'claude-opus-5-5' => [4.0, 20.0],
+        'claude-sonnet-5-5' => [2.0, 10.0],
+        'claude-haiku-5-5' => [0.10, 0.50],
+    ];
 
     private const SYSTEM = <<<'TXT'
         You make reading views of the lines of a business phone call transcript from Pakistan. The input is JSON: the
@@ -114,14 +122,15 @@ class ClaudeTranscriptConverter implements TranscriptConverter, WordByWordConver
             'system' => [['type' => 'text', 'text' => self::SYSTEM, 'cacheControl' => ['type' => 'ephemeral']]],
             'messages' => [['role' => 'user', 'content' => json_encode($input, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)]],
             'outputConfig' => ['effort' => 'medium', 'format' => ['type' => 'json_schema', 'schema' => self::schema()]],
-            'requestOptions' => ['timeout' => 300.0, 'maxRetries' => 2],
+            // Sent once (PaidCall): a timed-out request may already be billed.
+            'requestOptions' => ['timeout' => 300.0, 'maxRetries' => 0],
         ];
         // A refusal is retried server-side on another model (the models that support it).
         if (in_array($model, self::FALLBACK_MODELS, true)) {
             $arguments['fallbacks'] = 'default';
             $arguments['betas'] = ['server-side-fallback-2026-07-01'];
         }
-        $message = $this->client($key)->beta->messages->create(...$arguments);
+        $message = $this->sendOnce($key, $arguments);
 
         if ($message->stopReason === 'refusal') {
             throw new RuntimeException('The AI declined to write the views of this transcript.');
@@ -184,13 +193,14 @@ class ClaudeTranscriptConverter implements TranscriptConverter, WordByWordConver
             'system' => [['type' => 'text', 'text' => self::WORDS_SYSTEM, 'cacheControl' => ['type' => 'ephemeral']]],
             'messages' => [['role' => 'user', 'content' => json_encode($input, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)]],
             'outputConfig' => ['effort' => 'medium', 'format' => ['type' => 'json_schema', 'schema' => self::wordsSchema()]],
-            'requestOptions' => ['timeout' => 300.0, 'maxRetries' => 2],
+            // Sent once (PaidCall): a timed-out request may already be billed.
+            'requestOptions' => ['timeout' => 300.0, 'maxRetries' => 0],
         ];
         if (in_array($model, self::FALLBACK_MODELS, true)) {
             $arguments['fallbacks'] = 'default';
             $arguments['betas'] = ['server-side-fallback-2026-07-01'];
         }
-        $message = $this->client($key)->beta->messages->create(...$arguments);
+        $message = $this->sendOnce($key, $arguments);
         if ($message->stopReason === 'refusal') {
             throw new RuntimeException('The AI declined to write the views of this transcript.');
         }
@@ -222,6 +232,22 @@ class ClaudeTranscriptConverter implements TranscriptConverter, WordByWordConver
     protected function client(string $key): Client
     {
         return new Client(apiKey: $key);
+    }
+
+    /**
+     * One request, billed as a view (`show_as`) when it may have cost without an answer (PaidCall).
+     *
+     * @param  array<string, mixed>  $arguments
+     */
+    private function sendOnce(string $key, array $arguments): object
+    {
+        $model = (string) $arguments['model'];
+
+        return PaidCall::send(
+            fn () => $this->client($key)->beta->messages->create(...$arguments),
+            'show_as', 'claude', $model, self::PRICES[$model] ?? self::PRICES['claude-opus-5-5'],
+            PaidCall::tokensOf($arguments['system'][0]['text'], (string) $arguments['messages'][0]['content']), (int) $arguments['maxTokens'],
+        );
     }
 
     /** @return array<string, mixed> */

@@ -17,7 +17,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 /// The flags this app knows, as the contract names them.
-pub const KNOWN: [&str; 27] = [
+pub const KNOWN: [&str; 28] = [
     "ui_v2.shell",
     "ui_v2.home",
     "ui_v2.library",
@@ -61,10 +61,22 @@ pub const KNOWN: [&str; 27] = [
     "ca_prep_v2",
     // CA-A10 (V23-15/V23-22): Light, Standard and Best, and Call Assistant's rows on the plan sheet.
     "ca_tiers",
+    // V23-33 (API_ASSIST 1.10.4): Show on my phone in the card's ⋯ menu, and Let my phone press Help me now.
+    "ca_phone_view",
 ];
 
 /// The event the window hears when the cached flags change.
 pub const EVENT: &str = "ui:flags";
+
+/// Tests only: `ECHOLEDGER_TEST_CA_FLAGS_ON=1 cargo test --lib` runs the core's tests with every Call Assistant flag
+/// (`ca_*`) on, whatever the server says, as the owner will turn them on together ([`ca_flags_on_in_tests`]).
+pub const CA_FLAGS_ON_ENV: &str = "ECHOLEDGER_TEST_CA_FLAGS_ON";
+
+/// Whether every `ca_*` flag reads on ([`CA_FLAGS_ON_ENV`]). Only the core's own tests read the variable: in an app, an
+/// integration test or a build it is always false.
+pub fn ca_flags_on_in_tests() -> bool {
+    cfg!(test) && std::env::var(CA_FLAGS_ON_ENV).is_ok_and(|v| v == "1")
+}
 
 /// The flags as the window reads them: every known flag, on or off, the person's "classic" choice, and the design
 /// switch (contract 2.0.0-g; `null` from an older server, which shows only the 2.0.0-a switch).
@@ -115,13 +127,21 @@ impl Default for UiFlags {
 }
 
 impl UiFlags {
-    /// From the server's `ui_flags` object (pure): a known flag is on only when it is exactly `true`; unknown names,
-    /// other values and a missing or malformed object count as off.
+    /// From the server's `ui_flags` object: a known flag is on only when it is exactly `true`; unknown names, other
+    /// values and a missing or malformed object count as off ([`Self::read_with`], with the tests' switch).
     pub fn read(raw: Option<&serde_json::Value>, classic: bool) -> Self {
+        Self::read_with(raw, classic, ca_flags_on_in_tests())
+    }
+
+    /// [`Self::read`] (pure), with every `ca_*` flag on when `all_ca` ([`ca_flags_on_in_tests`]).
+    pub fn read_with(raw: Option<&serde_json::Value>, classic: bool, all_ca: bool) -> Self {
         let object = raw.and_then(serde_json::Value::as_object);
         let flags = KNOWN
             .iter()
-            .map(|name| ((*name).to_string(), object.and_then(|o| o.get(*name)).is_some_and(|v| *v == serde_json::Value::Bool(true))))
+            .map(|name| {
+                let sent = object.and_then(|o| o.get(*name)).is_some_and(|v| *v == serde_json::Value::Bool(true));
+                ((*name).to_string(), sent || (all_ca && name.starts_with("ca_")))
+            })
             .collect();
         UiFlags { flags, classic, design: None }
     }
@@ -152,14 +172,33 @@ pub fn cached(state: &crate::AppState) -> UiFlags {
 #[derive(Default)]
 pub struct Announced(Mutex<Option<UiFlags>>);
 
+/// A change of the announced flags: the flags now, and the ones announced before them (all off before the first).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Change {
+    pub now: UiFlags,
+    pub before: UiFlags,
+}
+
+impl Change {
+    /// `name` was on and is off with this change (a change of any other flag never says it).
+    pub fn turned_off(&self, name: &str) -> bool {
+        self.before.is_on(name) && !self.now.is_on(name)
+    }
+
+    /// `name` was off and is on with this change.
+    pub fn turned_on(&self, name: &str) -> bool {
+        !self.before.is_on(name) && self.now.is_on(name)
+    }
+}
+
 impl Announced {
-    /// The flags when they differ from the ones announced last (pure apart from remembering them); none the first
-    /// time when they are all off (nothing changed for the window, which starts with everything off).
-    pub fn changed(&self, now: UiFlags) -> Option<UiFlags> {
+    /// The flags when they differ from the ones announced last, with those (pure apart from remembering them); none the
+    /// first time when they are all off (nothing changed for the window, which starts with everything off).
+    pub fn changed(&self, now: UiFlags) -> Option<Change> {
         let mut last = self.0.lock().unwrap_or_else(|p| p.into_inner());
         let before = last.clone().unwrap_or_default();
         *last = Some(now.clone());
-        (before != now).then_some(now)
+        (before != now).then_some(Change { now, before })
     }
 }
 
@@ -170,11 +209,19 @@ pub fn announce(app: &AppHandle) {
     let flags = cached(&state);
     // `live_assist` turned off for this person: a session that runs ends.
     crate::assist::live::stop_unless_enabled(app, &flags);
-    if let Some(flags) = state.ui_announced.changed(flags) {
+    if let Some(change) = state.ui_announced.changed(flags) {
+        let flags = change.now.clone();
         // The main window's own title row on Windows follows its flag at once (wintitle.rs).
         crate::wintitle::follow(app, &flags);
         // CA-A4: every window's screen-share policy follows `ca_privacy_v2` at once.
         crate::privacy::flag_changed(app, flags.is_on("ca_privacy_v2"));
+        // V23-33: Show on my phone turned off during a call closes the phone's view at once and tells the card; only
+        // that flag going from on to off does. Turned on again, a card opened after it follows its own flags.
+        if change.turned_off(crate::assist::live::PHONE_FLAG) {
+            crate::assist::live::phone_flag_turned_off(app);
+        } else if change.turned_on(crate::assist::live::PHONE_FLAG) {
+            crate::assist::live::phone_flag_turned_on(app);
+        }
         // CA-A1: the Jump List's Call Assistant follows `ca_names` (the tray and the Dock follow the status).
         crate::taskbar::jump_list_again(app);
         // Turned on: the scheduled preps get their arming timers.
@@ -201,9 +248,30 @@ mod tests {
         assert_eq!(flags.flags.len(), KNOWN.len(), "every known flag is listed");
         assert!(!flags.is_on("ui_v2.settings"), "missing from the answer: off");
         for raw in [None, Some(json!(null)), Some(json!([true])), Some(json!("on"))] {
-            assert!(UiFlags::read(raw.as_ref(), false).flags.values().all(|on| !on), "{raw:?}");
+            // With every Call Assistant flag on (the tests' switch), only those.
+            let on: Vec<String> = UiFlags::read(raw.as_ref(), false).flags.into_iter().filter(|(_, on)| *on).map(|(name, _)| name).collect();
+            assert!(on.iter().all(|name| ca_flags_on_in_tests() && name.starts_with("ca_")), "{raw:?}: {on:?}");
         }
         assert_eq!(UiFlags::default(), UiFlags::read(None, false));
+    }
+
+    #[test]
+    fn the_tests_switch_turns_on_every_call_assistant_flag_and_nothing_else() {
+        // `ECHOLEDGER_TEST_CA_FLAGS_ON=1 cargo test --lib`: as the owner turns them on together.
+        let sent = json!({"ui_v2.shell": true, "ca_names": false, "ca_tiers": true});
+        let as_sent = UiFlags::read_with(Some(&sent), false, false);
+        let on = |flags: &UiFlags| flags.flags.iter().filter(|(_, on)| **on).map(|(name, _)| name.clone()).collect::<Vec<_>>();
+        assert_eq!(on(&as_sent), ["ca_tiers", "ui_v2.shell"]);
+        let all = UiFlags::read_with(Some(&sent), false, true);
+        let ca: Vec<&str> = KNOWN.iter().copied().filter(|n| n.starts_with("ca_")).collect();
+        assert_eq!(ca, ["ca_screen_help", "ca_project_folder", "ca_mic_prompt_v2", "ca_privacy_v2", "ca_card_v2", "ca_names", "ca_prep_v2", "ca_tiers", "ca_phone_view"]);
+        assert!(ca.iter().all(|n| all.is_on(n)));
+        assert_eq!(on(&all).into_iter().filter(|n| !n.starts_with("ca_")).collect::<Vec<_>>(), ["ui_v2.shell"], "the rest as sent");
+        // Only the core's own tests read the variable: an app, an integration test or a build never does.
+        let code = include_str!("ui_flags.rs");
+        let switch = &code[code.find("pub fn ca_flags_on_in_tests()").unwrap()..];
+        assert!(switch[..switch.find("\n}\n").unwrap()].contains("cfg!(test) && std::env::var(CA_FLAGS_ON_ENV)"));
+        assert_eq!(CA_FLAGS_ON_ENV, "ECHOLEDGER_TEST_CA_FLAGS_ON");
     }
 
     #[test]
@@ -249,9 +317,41 @@ mod tests {
         let announced = Announced::default();
         assert_eq!(announced.changed(UiFlags::default()), None, "all off at first: the window already has that");
         let on = UiFlags::read(Some(&json!({"ui_v2.home": true})), false);
-        assert_eq!(announced.changed(on.clone()), Some(on.clone()));
+        assert_eq!(announced.changed(on.clone()), Some(Change { now: on.clone(), before: UiFlags::default() }));
         assert_eq!(announced.changed(on.clone()), None, "said once");
         let classic = UiFlags::read(None, true);
-        assert_eq!(announced.changed(classic.clone()), Some(classic));
+        assert_eq!(announced.changed(classic.clone()), Some(Change { now: classic, before: on }));
+    }
+
+    #[test]
+    fn a_flag_turned_off_or_on_is_told_only_by_its_own_change() {
+        let phone = crate::assist::live::PHONE_FLAG;
+        // As sent, also in the every-flag-on run (`ECHOLEDGER_TEST_CA_FLAGS_ON=1`): the change of one flag is the point.
+        let flags = |on: &[&str]| UiFlags::read_with(Some(&serde_json::Value::Object(on.iter().map(|n| ((*n).to_string(), json!(true))).collect())), false, false);
+        let announced = Announced::default();
+        // All off as sent first: in the every-flag-on run the announcer's own start (the default) has every ca_ flag on.
+        let _ = announced.changed(flags(&[]));
+        // Off from the start: another flag changing says nothing about it (no companion_off kept for a later card).
+        let change = announced.changed(flags(&["ui_v2.home"])).unwrap();
+        assert!(!change.turned_off(phone) && !change.turned_on(phone));
+        let change = announced.changed(flags(&["ui_v2.home", "ca_privacy_v2"])).unwrap();
+        assert!(!change.turned_off(phone) && !change.turned_on(phone));
+        // Turned on, then another flag while it stays on, then turned off: each said once.
+        assert!(announced.changed(flags(&[phone])).unwrap().turned_on(phone));
+        let change = announced.changed(flags(&[phone, "ui_v2.home"])).unwrap();
+        assert!(!change.turned_off(phone) && !change.turned_on(phone));
+        let change = announced.changed(flags(&["ui_v2.home"])).unwrap();
+        assert!(change.turned_off(phone) && !change.turned_on(phone));
+        // Off again: changes of the others say nothing more.
+        let change = announced.changed(flags(&[])).unwrap();
+        assert!(!change.turned_off(phone) && !change.turned_on(phone));
+        assert_eq!(announced.changed(flags(&[])), None);
+        // The announce acts on the change alone, never on the flag being off.
+        let source = include_str!("ui_flags.rs");
+        let body = &source[source.find("pub fn announce(app: &AppHandle) {").unwrap()..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        assert!(body.contains("if change.turned_off(crate::assist::live::PHONE_FLAG) {\n            crate::assist::live::phone_flag_turned_off(app);"));
+        assert!(body.contains("} else if change.turned_on(crate::assist::live::PHONE_FLAG) {\n            crate::assist::live::phone_flag_turned_on(app);"));
+        assert!(!body.contains("flags.is_on(crate::assist::live::PHONE_FLAG)"));
     }
 }

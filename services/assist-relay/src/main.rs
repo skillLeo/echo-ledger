@@ -13,6 +13,8 @@ fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("--check-health") {
         return assist_relay::health_check(std::env::var("RELAY_BIND").ok().as_deref());
     }
+    // Before anything can fail, so a start failure or a panic is reported too (only with SENTRY_DSN set).
+    let _error_reports = assist_relay::error_reports::init(std::env::var("SENTRY_DSN").ok().as_deref());
     let settings = match Settings::from_env() {
         Ok(settings) => settings,
         Err(error) => {
@@ -24,7 +26,7 @@ fn main() -> ExitCode {
         }
     };
     assist_relay::logging::init(&settings.log);
-    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+    let runtime = match assist_relay::runtime() {
         Ok(runtime) => runtime,
         Err(error) => {
             eprintln!("assist-relay: the runtime could not start: {error}");

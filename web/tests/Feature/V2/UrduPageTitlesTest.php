@@ -8,6 +8,7 @@ use App\Filament\Resources\Devices\Pages\ListDevices;
 use App\Filament\Support\SettingsContext;
 use App\Models\Device;
 use App\Models\RequestLink;
+use App\Services\Accounts\WebProof;
 use App\Services\Sharing\RequestLinks;
 use App\Support\Brand;
 use Filament\Actions\Action;
@@ -66,6 +67,8 @@ it('words the header button\'s window in Urdu in the new frame, and in classic\'
         SettingsContext::forget();
         app('auth')->forgetGuards();
         $this->actingAs($this->owner->fresh(), 'web');
+        // Since the launch check the window makes its code only after "Confirm it's you" (PairingProofTest).
+        WebProof::remember();
         app()->setLocale($v2 ? $language : 'en');
     };
 
@@ -98,6 +101,8 @@ it('draws the Sign in a device window from the new frame\'s own copy, in Urdu wi
         SettingsContext::forget();
         app('auth')->forgetGuards();
         $this->actingAs($this->owner->fresh(), 'web');
+        // Since the launch check the window makes its code only after "Confirm it's you" (PairingProofTest).
+        WebProof::remember();
         app()->setLocale($v2 ? $language : 'en');
     };
 
@@ -134,6 +139,8 @@ it('opens a device row\'s Sign in again window from the new frame\'s own copy in
         SettingsContext::forget();
         app('auth')->forgetGuards();
         $this->actingAs($this->owner->fresh(), 'web');
+        // Since the launch check the window makes its code only after "Confirm it's you" (PairingProofTest).
+        WebProof::remember();
         app()->setLocale($v2 ? $language : 'en');
     };
     // The table shows signed-in devices by default (its Show filter): Show › Signed out lists this row.
@@ -164,6 +171,8 @@ it('opens Settings › Devices\' Sign in a device and Sign in again windows from
         SettingsContext::forget();
         app('auth')->forgetGuards();
         $this->actingAs($this->owner->fresh(), 'web');
+        // Since the launch check the window makes its code only after "Confirm it's you" (PairingProofTest).
+        WebProof::remember();
         app()->setLocale($v2 ? $language : 'en');
     };
     $settings = fn () => Livewire::test(EditProfile::class, ['subpage' => 'devices']);

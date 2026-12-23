@@ -21,8 +21,8 @@ const BUDGET_WARN = "You have used 80% of this month's transcription limit.";
 async function app(status: AppStatus, flags: Record<string, boolean> | null = { "ui_v2.shell": true }) {
   respond("app_status", status);
   respond("get_settings", makeSettings());
-  respond("library_list", [makeItem("a", { title: "Bilal Qureshi" })]);
-  respond("library_refresh", [makeItem("a", { title: "Bilal Qureshi" })]);
+  respond("library_list", [makeItem("a", { title: "Bilal Usmani" })]);
+  respond("library_refresh", [makeItem("a", { title: "Bilal Usmani" })]);
   respond("list_clients", { data: [] });
   respond("mic_users", []);
   respond("session_detail", {});

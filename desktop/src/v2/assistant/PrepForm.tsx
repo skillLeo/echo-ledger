@@ -10,7 +10,7 @@ import { api, listenForFileDrops, listenTo, type AssistPrepV2, type Entitlements
 import { claimFileDrops } from "../../lib/dropTarget";
 import { planName } from "../../lib/entitlements";
 import { unlessStarting } from "../../lib/assistButton";
-import { Badge, Button, Card, Icons, RadioGroup, Segmented, Select, TextArea, TextField } from "../components";
+import { Badge, Button, Card, Icon, Icons, RadioGroup, Segmented, Select, TextArea, TextField } from "../components";
 import { assist, CONSENT_LINE, type LanguageHelp, type PrepDraft, type SessionActive } from "../assist/adapter";
 import { isSessionActive, sessionActiveOf, sessionActiveWords } from "../assist/card";
 import { ScreenHelpPrepSwitch } from "../assist/screenHelp/PrepSwitch";
@@ -21,7 +21,7 @@ import { SaveCvOffer } from "./PrepInterview";
 import { replacePractice, startPractice } from "./practiceEntry";
 import {
   ANSWER_LANGUAGES, ANSWER_UNHEARD, boxesOf, draftOf, fileName, filesFull, firstTier, getReady, itemsOf, KIND_WORDS, limitsLine, limitsOf, localInput, needsPolling,
-  planTiers, POLL_MS, readyState, refusalWords, remember, remembered, rememberWho, sizesOf, TIER_KEY, TIER_WORDS, tierName, tooLong, voiceFull,
+  planTiers, POLL_MS, PREP_INTRO, QUALITY_LABEL, readyState, refusalWords, remember, remembered, rememberWho, sizesOf, TIER_KEY, TIER_WORDS, tierName, tooLong, voiceFull,
   quickRefusalWords, quickVoiceOn, SPEAKING_OFF, spokenRefusal, voiceNotesUsed, whoOf, type CallKind, type Tier, type Who,
 } from "./prep";
 
@@ -543,6 +543,8 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
         </>
       ) : (
         <>
+          {/* Said once for every box: what they take, and that any language is fine. */}
+          <p className="el-secondary el-page__line" dir="auto">{t(PREP_INTRO)}</p>
           {(kind === "client") && <WhoChips who={who} onWho={chooseWho} />}
           {!interview && (
             <ProjectRow projects={projects} projectId={prep?.project_id ?? null} useProject={prep?.use_project !== false}
@@ -581,7 +583,7 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
               </div>
               <Select label={t("Answers in")} value={answerLanguage} onChange={chooseLanguage} options={ANSWER_LANGUAGES.map((l) => ({ value: l.value, label: t(l.label) }))} />
               {tiers && tier && (
-                <RadioGroup legend={t("Go deeper and Get ready use")} name="assistant-tier" value={tier} onChange={chooseTier}
+                <RadioGroup legend={t(QUALITY_LABEL)} name="assistant-tier" value={tier} onChange={chooseTier}
                   options={tiers.map((value) => ({
                     value, label: tierName(value),
                     hint: t(TIER_WORDS[value].line),
@@ -601,8 +603,8 @@ export function PrepForm({ kind, prep: given = null, projects, callRef, entitlem
           )}
 
           {kind !== "practice" && (
-            <details className="el-prep__more">
-              <summary className="el-body-strong">{t("More options")}</summary>
+            <details className="el-more el-prep__more">
+              <summary className="el-body-strong"><Icon icon={Icons.ChevronEndIcon} directional />{t("More options")}</summary>
               <div className="el-form">
                 <TextArea label={t("Instructions for the assistant")} defaultValue={prep?.instructions ?? ""} maxLength={4000}
                   hint={t("It never invents experience, numbers or promises that aren't in this brief.")}

@@ -6,6 +6,7 @@ namespace App\Jobs;
 
 use App\Models\Client;
 use App\Services\ClientAi\ClientWorkspace;
+use App\Services\Usage\PaidCall;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -33,7 +34,7 @@ final class RefreshClientBriefJob implements ShouldBeUnique, ShouldQueue
     {
         $client = Client::query()->withoutGlobalScopes()->find($this->clientId);
         if ($client !== null) {
-            $workspace->refreshBrief($client, $this->force);
+            PaidCall::forProject($client, null, fn () => $workspace->refreshBrief($client, $this->force));
         }
     }
 }

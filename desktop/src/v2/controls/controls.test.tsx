@@ -310,7 +310,7 @@ describe("the recording pill", () => {
     expect(screen.getByRole("button", { name: /^Paused 02:14/ })).toHaveTextContent("Couldn't resume");
     expect(screen.getByRole("button", { name: "Resume recording" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitemcheckbox", { name: "Capture slides automatically" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(a.onRetry).toHaveBeenCalledTimes(1);
   });
 });
@@ -334,6 +334,8 @@ describe("the after-call card (the call choice)", () => {
     expect(card.querySelector(".el-aftercall__logo .source-logo"), "WhatsApp's own logo, as in the Library").not.toBeNull();
     const buttons = within(card).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent);
     expect(buttons).toEqual(["Omar Farooq, 0:44 · just now, 3 screens. Rename or choose a project", "Save audio only", "Delete", "Transcribe"]);
+    // The name button's words on screen are a run of its name (WCAG 2.5.3): the name and the line under it apart.
+    expect(card.querySelector(".el-aftercall__name")!.textContent).toBe("Omar Farooq 0:44 · just now · 3 screens");
     expect(within(card).getByRole("button", { name: "Transcribe" })).toHaveClass("el-button--primary");
     expect(within(card).getByRole("button", { name: "Delete" })).toHaveClass("el-button--quiet");
     expect(card.querySelectorAll(".el-button--primary")).toHaveLength(1);
@@ -600,11 +602,11 @@ describe("the windows with the flags", () => {
     // The command module is loaded on first use (a dynamic import, slow on a busy machine), then the core is asked.
     await waitFor(() => expect(callsOf("screens_capture_now")).toHaveLength(1), { timeout: 10_000 });
     await waitFor(() => expect(screen.getByRole("button", { name: /controls$/ })).toHaveTextContent("Screens are paused. Turn them on to capture this screen."));
-    expect(screen.queryByRole("button", { name: /Retry$/ }), "the line says what to do: a press again won't help").toBeNull();
+    expect(screen.queryByRole("button", { name: /Try again$/ }), "the line says what to do: a press again won't help").toBeNull();
     await act(() => emitEvent("screens:missed", { text: "Couldn't capture the screen. Try again." }));
     expect(screen.getByRole("button", { name: /controls$/ })).toHaveTextContent("Couldn't capture the screen. Try again.");
     respond("screens_capture_now", { ...REC, screens: { on: true, reason: null, count: 2 } });
-    fireEvent.click(screen.getByRole("button", { name: /Retry$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Try again$/ }));
     await waitFor(() => expect(callsOf("screens_capture_now")).toHaveLength(2));
   });
 
@@ -624,7 +626,7 @@ describe("the windows with the flags", () => {
     fireEvent.click(screen.getByRole("button", { name: "Capture screen now" }));
     await waitFor(() => expect(screen.getByRole("button", { name: /controls$/ })).toHaveTextContent("Couldn't capture the screen"), { timeout: 10_000 });
     expect(screen.getByRole("button", { name: /controls$/ })).not.toHaveTextContent("IO error");
-    expect(screen.getByRole("button", { name: /Retry$/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Try again$/ })).toBeInTheDocument();
   });
 
   it("ui_v2.recording_controls: Capture slides automatically switches it for this app in the core", async () => {

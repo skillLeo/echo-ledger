@@ -81,6 +81,15 @@ it('shows a new account the recording-consent notice once, then keeps it in the 
     $this->get('/app/settings/privacy')->assertOk()->assertSee('Recording consent')->assertSee('Acknowledged on');
 });
 
+it('lets the day consent was given wrap under its words on a narrow screen, rather than end in an ellipsis', function () {
+    $this->actingAs(Fx::user(), 'web');
+
+    $html = (string) $this->get('/app/settings/privacy')->assertOk()->getContent();
+    expect($html)->toMatch('/<button[^>]*id="setting-privacy\.consent"[^>]*class="el-set-row wraps-value"/');
+    $css = (string) file_get_contents(resource_path('css/filament/admin/settings.css'));
+    expect($css)->toMatch('/\.el-set-row\.wraps-value \.el-set-value \{[^}]*white-space: normal;/');
+});
+
 it('never shows the notice to accounts that existed before it', function () {
     $this->actingAs(Fx::user(), 'web');
 

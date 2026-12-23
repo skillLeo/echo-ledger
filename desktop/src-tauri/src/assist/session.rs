@@ -190,9 +190,9 @@ mod tests {
     fn a_session_that_ends_by_itself_says_why_in_plain_words() {
         assert_eq!(end_sentence(&EndReason::Closed), None, "an ordinary stop says nothing");
         // Without ca_names, the old name (V23-34).
-        assert_eq!(end_sentence(&EndReason::Insecure).as_deref(), Some("Live Assist could not make a secure connection."));
-        assert_eq!(end_sentence(&EndReason::GaveUp("socket error 104".into())).as_deref(), Some("Live Assist lost its connection. Captions and the recording go on."), "never the technical reason");
-        assert_eq!(end_sentence(&EndReason::AppUpdateRequired).as_deref(), Some("Live Assist needs the latest version of the app."));
+        assert_eq!(end_sentence(&EndReason::Insecure), Some(crate::words::old_name_now("Live Assist could not make a secure connection.")));
+        assert_eq!(end_sentence(&EndReason::GaveUp("socket error 104".into())), Some(crate::words::old_name_now("Live Assist lost its connection. Captions and the recording go on.")), "never the technical reason");
+        assert_eq!(end_sentence(&EndReason::AppUpdateRequired), Some(crate::words::old_name_now("Live Assist needs the latest version of the app.")));
         assert_eq!(crate::assist::stop::named(crate::net::pinning::RELAY_INSECURE, true), "Call Assistant could not make a secure connection.", "with it");
         assert_eq!(end_word(&EndReason::TokenRejected), "token_rejected");
         assert_eq!(end_word(&EndReason::Replaced), "replaced");

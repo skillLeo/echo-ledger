@@ -14,12 +14,12 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS as V2_FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS as V2_FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.env.MIN_SIZE_OUT ?? join(desktop, "..", "docs", "design", "screens", "desktop", "fix-08");
 process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
-const FLAGS = `${V2_FLAGS},v21_zoom`;
+const ZOOM_FLAGS = `${V2_FLAGS},${LAUNCH_FLAGS},v21_zoom`;
 const PAGES = [
   ["library", "library", "Library"],
   ["recording", "library", "Library"],
@@ -40,7 +40,7 @@ async function open({ width, height, zoom, platform, screen, place, recording })
   page.setDefaultTimeout(120_000);
   await page.addInitScript((kept) => { try { localStorage.setItem("echoledger-zoom", String(kept)); } catch { /* none */ } }, zoom);
   const where = platform === "windows" ? "&platform=windows" : "&platform=macos&lights=1";
-  await page.goto(`${base}scripts/screens/index.html?screen=${screen}&uiflags=${FLAGS}${where}&zoom=${zoom}`);
+  await page.goto(`${base}scripts/screens/index.html?screen=${screen}&uiflags=${ZOOM_FLAGS}${where}&zoom=${zoom}`);
   const rail = page.locator('nav[data-nav="main"]');
   await rail.waitFor();
   await page.waitForTimeout(800);

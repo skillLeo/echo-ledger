@@ -48,14 +48,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.echoledger.mobile.BuildConfig
 import com.echoledger.mobile.core.PlanFormat
 import com.echoledger.mobile.core.PlanState
 import com.echoledger.mobile.data.PlanOfferDto
 import com.echoledger.mobile.data.UpgradeRequestDto
+import com.echoledger.mobile.ui.design.AlertDialog
 import com.echoledger.mobile.ui.design.ButtonKind
+import com.echoledger.mobile.ui.design.Dialog
 import com.echoledger.mobile.ui.design.EchoButton
 import com.echoledger.mobile.ui.design.MeterRow
 import com.echoledger.mobile.ui.design.OutlinedTextField
@@ -586,7 +587,7 @@ fun LockedFeature(vm: MainViewModel, plan: PlanState, feature: String, title: St
 fun UpgradeSheet(vm: MainViewModel, plan: PlanState, lock: PlanState.Lock?, onDismiss: () -> Unit) {
     if (!manualPayments || plan.role == "member" || plan.role == "viewer") {
         // Google Play build and team members: say which plan has it, nothing to buy here.
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = onDismiss,
             text = { Text(lock?.let { "${it.featureName} is on the ${it.badge} plan." } ?: "Your plan is managed outside this app.") },
             confirmButton = { com.echoledger.mobile.ui.design.TextButton(onClick = onDismiss) { Text("OK") } }
@@ -599,7 +600,7 @@ fun UpgradeSheet(vm: MainViewModel, plan: PlanState, lock: PlanState.Lock?, onDi
 /** "Cancel this request?" with the reminder that cancelling refunds nothing. */
 @Composable
 internal fun CancelRequestDialog(onKeep: () -> Unit, onCancel: () -> Unit) {
-    androidx.compose.material3.AlertDialog(
+    AlertDialog(
         onDismissRequest = onKeep,
         title = { Text("Cancel this request?") },
         text = { Text("If you've already paid, add your receipt instead. Cancelling doesn't refund a payment.") },

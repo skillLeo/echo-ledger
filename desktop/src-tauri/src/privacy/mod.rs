@@ -1428,7 +1428,7 @@ fn resize_open_captions<R: Runtime>(app: &AppHandle<R>, settings: &Settings) {
     let Some(window) = app.get_webview_window(crate::overlay::OVERLAY) else { return };
     match settings.caption_place {
         Some(place) => {
-            let _ = window.set_size(tauri::LogicalSize::new(place.w, place.h));
+            crate::overlay::resize(&window, (place.w, place.h));
         }
         None => crate::overlay::resize_captions(app, settings.caption_lines, &settings.caption_style, settings.overlay_corner, false),
     }
@@ -2164,7 +2164,7 @@ mod tests {
         assert_eq!(privacy.held_back(), [ASSIST.to_string()]);
         privacy.revealed(ASSIST, Reveal::Show);
         assert!(privacy.held_back().is_empty(), "the next try that holds brings it on");
-        assert_eq!(held_back_line(ASSIST), "The Live Assist card couldn't be hidden from screen shares, so it stays off.");
+        assert_eq!(held_back_line(ASSIST), crate::words::old_name_now("The Live Assist card couldn't be hidden from screen shares, so it stays off."));
         assert_eq!(held_back_line(crate::overlay::OVERLAY), "The captions couldn't be hidden from screen shares, so they stay off.");
     }
 

@@ -632,8 +632,10 @@ export interface Settings {
   assistAnswerLanguages: Record<string, string>; // since V23-22: the language the card answers in for each prep, by prep id (english, roman_urdu, urdu, arabic); none: English
   assistThinking: AssistThinking | null; // the card's thinking level last chosen during a call; the next call starts with it
   assistScreenHelp: boolean; // the prep's Screen help switch: on as each call's Call Assistant starts (off by default)
+  assistPhoneActions: boolean; // V23-33: Let my phone press Help me now, while Show on my phone is on (on by default)
   screenHelpTarget: "auto" | "meeting" | "mine" | "ask"; // what screen help looks at first; this computer only (V23-17)
   assistStyleReset: boolean; // the card's saved choices went back to Natural once, with card v2 (CA-A2)
+  assistHeadphonesTip: boolean; // the card suggested headphones once, when the microphone heard the other side (V23-27)
   captionOffset: PillPosition | null; // the same for the captions
   captionPlaceShareLine: boolean; // the saved captions place already holds their screen-share line (ca_privacy_v2), grown once
   privateCallsMigrated: boolean; // "Private during calls" was turned on once for someone who had the live words shown (V23-11)
@@ -865,6 +867,7 @@ export interface SettingsPatch {
   screenExcludedApps?: string[];
   screensDuring?: ScreensDuring;
   screenHelpTarget?: Settings["screenHelpTarget"];
+  assistPhoneActions?: boolean;
 }
 
 /** A bookmark just made on the current recording (`recording:marked`); `count` is how many it has now. */
@@ -897,7 +900,22 @@ export interface TestResult {
 /** A permission the guided steps and the Mac check name (since v1.5). */
 export type PermissionKind = "microphone" | "system_audio" | "screen";
 /** A pane of the system's settings the app can open. */
-export type SettingsPane = PermissionKind | "automation" | "sound" | "software_update";
+export type SettingsPane = PermissionKind | "automation" | "sound" | "software_update" | "call_audio";
+
+/** How one side came through Check my setup (V23-27): heard; sound too little to count; the microphone's exact silence;
+ * a Mac's other side held back by System Audio Recording. */
+export type SetupSide = "heard" | "quiet" | "nothing" | "not_allowed";
+/** What Check my setup found (V23-27): local levels only, nothing recorded or sent, no minutes used. */
+export interface SetupResult {
+  me: SetupSide;
+  them: SetupSide;
+  /** The microphone heard the other side through the speakers (never with headphones). */
+  echo: boolean;
+  headphones: boolean;
+  platform: "macos" | "windows" | "other";
+  /** Stopped before it was done. */
+  stopped: boolean;
+}
 
 /** Something the system does not let EchoLedger use, and what a recording holds without it. */
 export interface MissingPermission {
@@ -1167,6 +1185,7 @@ export type AssistMessage =
   | { type: "budget"; seconds_left: number | null; seconds_total: number | null }
   | { type: "session_active"; session_id: string; practice: boolean; text: string; action: string; again?: { prep_id: string | null; client_ref: string | null; mode: string; practice: boolean } }
   | { type: "offer"; prep_id: string; title: string; caller: string | null; question: string; client_ref: string }
+  | { type: "companion"; offered: boolean; connected: boolean }
   | { type: "ended"; reason: "closed" | "replaced" | "wrong_session" | "insecure" | "gave_up" | "token_rejected" | "app_update_required"; message: string | null };
 /** `assist_state`: the session so far, for a window opened mid-session. */
 export interface AssistSnapshot {
@@ -2406,6 +2425,8 @@ export interface EventPayloads {
   "voice_note:level": { level: number; seconds: number };
   /** The voice note reached the plan's longest: the window sends it. */
   "voice_note:full": null;
+  /** Check my setup's meters (V23-27): you and them, RMS 0–1, every 100 ms. */
+  "assist:setup_level": [number, number];
   "pill:visibility": boolean;
   /** Said on the pill for a moment ("Voice note saved": a call that started during a voice note took its pill). */
   "pill:notice": string;
@@ -2842,6 +2863,10 @@ export const api = {
   overlayDrag: () => invoke<void>("overlay_drag"),
   /** A press on an edge or a corner of the captions or the card: the core resizes the window while the press is held. */
   overlayResize: (edge: ResizeEdge) => invoke<void>("overlay_resize", { edge }),
+  /** Card v2's window follows its card: how tall the card needs to be (CSS px, of a view `view` tall), in `session`'s
+   *  call or none (overlay/follow.rs). */
+  assistCardFit: (needed: number, menu: number | null, view: number, session: string | null, screenAnswer: boolean) =>
+    invoke<void>("assist_card_fit", { needed, menu, view, session, screenAnswer }),
   /** "Reset position": the captions or the card go back to their own place and size, the dictation capsule beside the pill. */
   resetOverlayPlace: () => invoke<void>("overlay_reset_place"),
   pauseRecording: () => invoke<AppStatus>("pause_recording"),
@@ -3023,6 +3048,15 @@ export const api = {
    * nothing was heard. Refused as a voice note is (`voice_not_set_up` …). */
   voiceNoteWords: (prepId: string) => invoke<string>("voice_note_words", { prepId }),
   voiceNoteCancel: () => invoke<void>("voice_note_cancel"),
+  /** Check my setup (V23-27): about 20 s of both sides' levels (`assist:setup_level`), then what was heard; refused
+   * with code `setup_check_busy` during a call, a recording, a dictation or a voice note. `run` names the check (a
+   * number never used before), so its Stop stops only it. */
+  /** A new "Check my setup" run's number, from the core's own counter (V23-27). */
+  assistSetupCheckStart: () => invoke<number>("assist_setup_check_start"),
+  assistSetupCheck: (run: number) => invoke<SetupResult>("assist_setup_check", { run }),
+  assistSetupCheckStop: (run: number) => invoke<void>("assist_setup_check_stop", { run }),
+  /** The card drew "Headphones stop that" (V23-27): never suggested again on this computer. */
+  assistHeadphonesShown: () => invoke<void>("assist_headphones_shown"),
   /** Schedules a prep for `at` (RFC 3339): armed 2 minutes before, it waits up to 10 minutes for the meeting. */
   assistSchedule: (prepId: string, at: string) => invoke<AssistPrep>("assist_schedule", { prepId, at }),
   /** Starts the recording, the session and the relay while `live_assist` is on; the card hears `assist:message`. */
@@ -3043,6 +3077,9 @@ export const api = {
   assistPracticeVoice: (on: boolean) => invoke<void>("assist_practice_voice", { on }),
   /** Say it in Urdu first is on or over (V23-23): practice's run listens in Urdu with English meanwhile. */
   assistPracticeLanguage: (urdu: boolean) => invoke<void>("assist_practice_language", { urdu }),
+  /** Show on my phone (V23-33, behind ca_phone_view): the running session offered to the person's phone (`on`), or no
+   *  longer; the relay's `companion` answers. */
+  assistPhoneView: (on: boolean) => invoke<void>("assist_phone_view", { on }),
   assistSet: (settings: AssistCardSettings) => invoke<AssistSnapshot>("assist_set", { settings }),
   assistFeedback: (suggestionId: string, action: "used" | "dismissed") => invoke<void>("assist_feedback", { suggestionId, action }),
   /** The card drew a suggestion's first text `renderMs` after its `suggestion_start` (contract 1.9.0-n "shown"). */
@@ -3050,6 +3087,8 @@ export const api = {
   assistShown: (suggestionId: string, renderMs: number, paintedAtMs?: number) => invoke<void>("assist_shown", { suggestionId, renderMs, paintedAtMs: paintedAtMs ?? null }),
   /** Hides the card; the session goes on. */
   assistCardHide: () => invoke<void>("assist_card_hide"),
+  /** The card's Ask field is in use (`on`: a press on it) or done with: the card takes the keyboard only meanwhile. */
+  assistKeyboard: (on: boolean) => invoke<void>("assist_keyboard", { on }),
   /** The pill's More › Show Live Assist card: the running session's card comes back (PILL-06). */
   assistCardShow: () => invoke<void>("assist_card_show"),
   /** The Live Assist button on a call's pill and on the captions: the running session's card comes on the screen (opened

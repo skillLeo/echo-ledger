@@ -8,7 +8,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "tip-nastaliq");
@@ -74,7 +74,7 @@ try {
       page.setDefaultTimeout(120_000);
       await page.addInitScript(() => Object.defineProperty(navigator, "platform", { value: "Win32", configurable: true }));
       const urdu = lang === "ur" ? ",v21_urdu&applang=ur" : "";
-      await page.goto(`${server.resolvedUrls.local[0]}scripts/screens/index.html?screen=library&platform=windows&theme=${theme}&uiflags=${FLAGS}${urdu}`);
+      await page.goto(`${server.resolvedUrls.local[0]}scripts/screens/index.html?screen=library&platform=windows&theme=${theme}&uiflags=${FLAGS},${LAUNCH_FLAGS}${urdu}`);
       const rail = page.locator("nav.el-rail");
       await rail.waitFor();
       if (lang === "ur") await page.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 30_000 });

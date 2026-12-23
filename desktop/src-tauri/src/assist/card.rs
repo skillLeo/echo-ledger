@@ -104,6 +104,7 @@ pub fn relay_message(message: &ServerMessage, meeting_type: Option<&str>) -> Opt
         ServerMessage::SuggestionStart(start) => tagged("suggestion_start", start),
         ServerMessage::Token(token) => tagged("token", token),
         ServerMessage::SuggestionEnd(end) => tagged("suggestion_end", end),
+        ServerMessage::NewQuestion(question) => tagged("new_question", question),
         ServerMessage::Skip(skip) => tagged("skip", skip),
         ServerMessage::Error(error) if handled_by_app(&error.code) => return None,
         ServerMessage::Error(error) => tagged("error", &super::protocol::RelayError { message: error_sentence(&error.code, error.retry), ..error.clone() }),
@@ -115,6 +116,10 @@ pub fn relay_message(message: &ServerMessage, meeting_type: Option<&str>) -> Opt
         ServerMessage::PracticeDone(done) => tagged("practice_done", done),
         ServerMessage::PracticeFeedback(feedback) => tagged("practice_feedback", feedback),
         ServerMessage::PracticeEnglish(english) => tagged("practice_english", english),
+        // The plan's line under the chips (1.10.1): its code, tier and feature; the card holds the words.
+        ServerMessage::UpgradeHint(hint) if hint.code.is_empty() => return None,
+        ServerMessage::UpgradeHint(hint) => tagged("upgrade_hint", hint),
+        ServerMessage::Companion(companion) => tagged("companion", companion),
         ServerMessage::TokenRefreshed { .. } | ServerMessage::Unknown => return None,
     })
 }
@@ -138,9 +143,76 @@ pub fn starting_message() -> Value {
     json!({"type": "stream_starting"})
 }
 
+/// The person stopped speaking (`me_speaking` off went to the relay): a new question's answer waiting off the card takes
+/// it (PROTOCOL.md `new_question`: "shows the new one when I stop").
+pub fn me_stopped_message() -> Value {
+    json!({"type": "me_stopped"})
+}
+
 /// The words of the call reach Live Assist again: the card drops its [`stream_trouble_message`].
 pub fn hearing_message() -> Value {
     json!({"type": "hearing"})
+}
+
+/// Whether the call's system side can be opened again in place after the person allowed it (`audio`'s
+/// `retry_system`: a Mac's System Audio Recording; Windows has nothing to allow, its output is chosen instead).
+pub const CAN_RETRY_SYSTEM: bool = cfg!(target_os = "macos");
+
+/// V23-27: the call has listened a while and nothing came from the other side (`on`), or now something did: the card
+/// says "I can't hear the other person yet." with Fix it, and Try again after it where the system side can be opened
+/// again ([`CAN_RETRY_SYSTEM`], `can_retry`).
+pub fn other_silent_message(on: bool) -> Value {
+    json!({"type": "other_silent", "on": on, "can_retry": CAN_RETRY_SYSTEM})
+}
+
+/// V23-27: the relay's connection has been down a while (`on`), or is back: the card offers Your notes meanwhile.
+pub fn offline_message(on: bool) -> Value {
+    json!({"type": "offline", "on": on})
+}
+
+/// V23-27: the microphone hears the other side through the speakers: the card suggests headphones (once on this
+/// computer).
+pub fn headphones_message() -> Value {
+    json!({"type": "headphones"})
+}
+
+/// How many of each part Your notes keep, and how long each line may be (characters).
+pub const NOTES_STORIES: usize = 3;
+pub const NOTES_ASKS: usize = 5;
+pub const NOTES_LINE_CHARS: usize = 600;
+
+/// Your notes (V23-27, pure): what the card shows while the connection is down, from Get ready's result held on this
+/// computer: the opening (a client meeting's) or the introduction (an interview's), up to [`NOTES_STORIES`] stories,
+/// and up to [`NOTES_ASKS`] questions to ask them. None when the result has none of these.
+pub fn notes_message(result: &Value) -> Option<Value> {
+    let cut = |text: &str| -> String { text.char_indices().nth(NOTES_LINE_CHARS).map_or(text, |(at, _)| &text[..at]).to_string() };
+    let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty()).map(cut);
+    let opening = text(result, "opening");
+    let intro = text(result, "intro");
+    let stories: Vec<Value> = result
+        .get("stories")
+        .and_then(Value::as_array)
+        .map(|all| {
+            all.iter()
+                .filter_map(|story| {
+                    let title = text(story, "title")?;
+                    // Its outcome says most in one line; else what was done, else the situation.
+                    let line = ["result", "action", "situation"].into_iter().find_map(|key| text(story, key));
+                    Some(json!({"title": title, "line": line}))
+                })
+                .take(NOTES_STORIES)
+                .collect()
+        })
+        .unwrap_or_default();
+    let ask: Vec<String> = result
+        .get("ask_them")
+        .and_then(Value::as_array)
+        .map(|all| all.iter().filter_map(|q| q.as_str().map(str::trim).filter(|q| !q.is_empty()).map(cut)).take(NOTES_ASKS).collect())
+        .unwrap_or_default();
+    if opening.is_none() && intro.is_none() && stories.is_empty() && ask.is_empty() {
+        return None;
+    }
+    Some(json!({"type": "notes", "opening": opening, "intro": intro, "stories": stories, "ask": ask}))
 }
 
 /// The session is registered on this computer: the card comes on at once with it, before the relay's `ready` (which
@@ -199,6 +271,12 @@ pub fn ended_message(reason: &str, message: Option<&str>) -> Value {
     json!({"type": "ended", "reason": reason, "message": message})
 }
 
+/// The core's `companion_off` (V23-33): `ca_phone_view` went off during this call, so the card's Show on my phone and
+/// its line go, whatever the flags the card read as it opened.
+pub fn companion_off_message() -> Value {
+    json!({"type": "companion_off"})
+}
+
 /// What `assist_state` gives a window opened mid-session.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Snapshot {
@@ -228,6 +306,29 @@ impl Card {
         Card { messages: VecDeque::new(), hint_level: hint_level.unwrap_or_else(|| "outline".into()), thinking: "less".into(), paused: false, muted_until: None, meeting_type }
     }
 
+    /// The person stopped speaking: the card's [`me_stopped_message`], kept for later windows and returned for this one,
+    /// only when a `new_question` came since the last (so its answer may wait off the card); None otherwise, so the
+    /// pauses of a call never fill what is kept.
+    pub fn me_stopped(&mut self) -> Option<Value> {
+        let asked = self.messages.iter().rev().take_while(|m| m["type"] != "me_stopped").any(|m| m["type"] == "new_question");
+        if !asked {
+            return None;
+        }
+        let message = me_stopped_message();
+        self.record(&message);
+        Some(message)
+    }
+
+    /// A `new_question` the card was just sent: when the core hears the person quiet (`speaking` false: their
+    /// `me_speaking` off may have gone before the relay asked), its answer need not wait, so the card's `me_stopped`
+    /// follows it at once; None while they speak.
+    pub fn after_new_question(&mut self, speaking: bool) -> Option<Value> {
+        if speaking {
+            return None;
+        }
+        self.me_stopped()
+    }
+
     /// The kind of suggestion `id` as its `suggestion_start` said (`answer`, `help_now`, `shorter`…); none for one the
     /// card never had (a screen look's) or no longer keeps.
     pub fn kind_of(&self, id: &str) -> Option<String> {
@@ -235,8 +336,12 @@ impl Card {
     }
 
     /// Keeps a message for later windows. A finished suggestion's tokens become one; past [`MAX_KEPT`] the oldest go
-    /// (the first `ready` stays).
+    /// (the first `ready`, Your notes and Show on my phone's latest state stay).
     pub fn record(&mut self, message: &Value) {
+        // The plan's line is of its moment (it goes after a few seconds): a window opened later never shows it again.
+        if message["type"] == "upgrade_hint" {
+            return;
+        }
         if message["type"] == "suggestion_end"
             && let Some(id) = message["suggestion_id"].as_str()
         {
@@ -266,12 +371,27 @@ impl Card {
         {
             self.thinking = level.to_string();
         }
+        // Show on my phone (V23-33): only the latest state counts, so only it is kept; turned off for the call, so is that.
+        if matches!(message["type"].as_str(), Some("companion" | "companion_off")) {
+            let kind = message["type"].clone();
+            self.messages.retain(|m| m["type"] != kind);
+        }
         self.messages.push_back(message.clone());
         while self.messages.len() > MAX_KEPT {
-            let first_is_ready = self.messages.front().is_some_and(|m| m["type"] == "ready");
-            let at = usize::from(first_is_ready);
+            // The first `ready` stays wherever it sits (a reopened window finds the session by it; with a prep, Your notes
+            // come before it), Your notes (V23-27: a window opened while offline still offers them) and Show on my
+            // phone's latest state (V23-33).
+            let first_ready = self.messages.iter().position(|m| m["type"] == "ready");
+            let kept = |at: usize, m: &Value| Some(at) == first_ready || matches!(m["type"].as_str(), Some("notes" | "companion" | "companion_off"));
+            let Some(at) = self.messages.iter().enumerate().position(|(at, m)| !kept(at, m)) else { break };
             self.messages.remove(at);
         }
+    }
+
+    /// What was kept of one kind goes (`companion_off` once `ca_phone_view` is on again), so a later window never
+    /// hears it.
+    pub fn forget(&mut self, kind: &str) {
+        self.messages.retain(|m| m["type"] != kind);
     }
 
     /// The suggestions that started and never ended (`suggestion_end`, `skip` or an `error` naming them) leave.
@@ -501,7 +621,7 @@ mod tests {
         assert_eq!(card.snapshot(chrono::Utc::now()).thinking, "more", "a window opened later shows the level the relay uses");
         let error = |code: &str| RelayError { code: code.into(), message: "RELAY TEXT from the provider".into(), retry: true, suggestion_id: Some("s2".into()), in_reply_to: None, fatal: false };
         let sent = relay_message(&ServerMessage::Error(error("provider_timeout")), None).unwrap();
-        assert_eq!(sent, json!({"type": "error", "code": "provider_timeout", "message": "Live Assist couldn't make this suggestion. Try again, or press Help now.", "retry": true, "suggestion_id": "s2", "in_reply_to": null, "fatal": false}));
+        assert_eq!(sent, json!({"type": "error", "code": "provider_timeout", "message": crate::words::old_name_now("Live Assist couldn't make this suggestion. Try again, or press Help now."), "retry": true, "suggestion_id": "s2", "in_reply_to": null, "fatal": false}));
         // Every code of contract 1.9.0-n has the app's sentence.
         for code in ["rate_limited", "documents_too_large", "nothing_to_rewrite", "budget_exhausted", "provider_not_configured", "provider_unavailable", "provider_timeout", "model_declined", "bad_message", "something_new"] {
             let shown = relay_message(&ServerMessage::Error(error(code)), None).unwrap();
@@ -515,14 +635,102 @@ mod tests {
         }
         // The two kinds of budget_exhausted.
         let held = RelayError { retry: true, ..error("budget_exhausted") };
-        assert_eq!(relay_message(&ServerMessage::Error(held), None).unwrap()["message"], "Live Assist is busy. Try again in a moment.");
+        assert_eq!(relay_message(&ServerMessage::Error(held), None).unwrap()["message"], crate::words::old_name_now("Live Assist is busy. Try again in a moment."));
         let off = RelayError { retry: false, ..error("budget_exhausted") };
-        assert_eq!(relay_message(&ServerMessage::Error(off), None).unwrap()["message"], "Suggestions are off: this month's Live Assist time is used up. Captions go on.");
+        assert_eq!(relay_message(&ServerMessage::Error(off), None).unwrap()["message"], crate::words::old_name_now("Suggestions are off: this month's Live Assist time is used up. Captions go on."));
         // With ca_names, the new name (written so: words::named gives the old one without it).
-        assert_eq!(crate::assist::stop::named(&error_sentence("captions_off", false), true), "Live captions are off on this server, so Live Assist can't hear the call.", "the flag is off in tests");
+        assert_eq!(crate::assist::stop::named(&error_sentence("captions_off", false), true), crate::words::old_name_now("Live captions are off on this server, so Live Assist can't hear the call."), "the name as the flag is in tests");
         assert!(include_str!("card.rs").contains("\"captions_off\" => \"Live captions are off on this server, so Call Assistant can't hear the call.\","));
         assert_eq!(relay_message(&ServerMessage::TokenRefreshed { expires_at: "x".into() }, None), None);
         assert_eq!(relay_message(&ServerMessage::Unknown, None), None);
+        // Show on my phone: the card reads the offer's state for its line.
+        let phone = ServerMessage::Companion(crate::assist::protocol::Companion { offered: true, connected: false });
+        assert_eq!(relay_message(&phone, None), Some(json!({"type": "companion", "offered": true, "connected": false})));
+    }
+
+    #[test]
+    fn the_plan_s_upgrade_line_reaches_the_card_as_its_code_and_is_never_read_back_later() {
+        use crate::assist::protocol::{UpgradeHint, parse};
+        let (_, hint) = parse(r#"{"type":"upgrade_hint","seq":33,"code":"tier_locked","tier":"standard"}"#).unwrap();
+        assert_eq!(hint, ServerMessage::UpgradeHint(UpgradeHint { code: "tier_locked".into(), tier: Some("standard".into()), feature: None }));
+        let sent = relay_message(&hint, None).unwrap();
+        assert_eq!(sent, json!({"type": "upgrade_hint", "code": "tier_locked", "tier": "standard"}), "a code: the card holds the words");
+        let (_, used) = parse(r#"{"type":"upgrade_hint","seq":34,"code":"deeper_used_up","tier":"best"}"#).unwrap();
+        assert_eq!(relay_message(&used, None).unwrap(), json!({"type": "upgrade_hint", "code": "deeper_used_up", "tier": "best"}));
+        let (_, feature) = parse(r#"{"type":"upgrade_hint","seq":35,"code":"tier_locked","tier":"standard","feature":"screen_help"}"#).unwrap();
+        assert_eq!(relay_message(&feature, None).unwrap()["feature"], "screen_help");
+        let (_, empty) = parse(r#"{"type":"upgrade_hint","seq":36}"#).unwrap();
+        assert_eq!(relay_message(&empty, None), None, "no code: nothing to say");
+        // A line of its moment: a window opened later never shows it again.
+        let mut card = Card::new(None, None);
+        card.record(&sent);
+        assert!(card.snapshot(chrono::Utc::now()).messages.is_empty());
+    }
+
+    #[test]
+    fn a_stop_in_speaking_reaches_the_card_only_while_a_new_question_may_wait() {
+        let mut card = Card::new(None, None);
+        card.record(&json!({"type": "suggestion_start", "suggestion_id": "s1"}));
+        assert_eq!(card.me_stopped(), None, "no new question: a pause is nothing to the card");
+        card.record(&json!({"type": "new_question", "suggestion_id": "s2", "turn_id": "t2"}));
+        card.record(&json!({"type": "suggestion_start", "suggestion_id": "s2"}));
+        assert_eq!(card.me_stopped(), Some(json!({"type": "me_stopped"})));
+        assert_eq!(card.me_stopped(), None, "once");
+        let kept = card.snapshot(chrono::Utc::now()).messages;
+        assert_eq!(kept.iter().filter(|m| m["type"] == "me_stopped").count(), 1, "a window opened later shows it too");
+        // The core says it as `me_speaking` off goes to the relay.
+        let registry = include_str!("mod.rs");
+        let tick = &registry[registry.find("pub fn tick_speech(").unwrap()..];
+        let tick = &tick[..tick.find("\n    }\n").unwrap()];
+        assert!(tick.contains("protocol::ClientMessage::MeSpeaking { on: false }") && tick.contains("running.card.me_stopped()"), "{tick}");
+    }
+
+    #[test]
+    fn a_new_question_while_the_person_is_quiet_is_followed_by_their_stop_at_once() {
+        let mut card = Card::new(None, None);
+        card.record(&json!({"type": "suggestion_start", "suggestion_id": "s1"}));
+        card.record(&json!({"type": "new_question", "suggestion_id": "s2", "turn_id": "t2"}));
+        assert_eq!(card.after_new_question(true), None, "while they speak the answer waits");
+        assert_eq!(card.after_new_question(false), Some(json!({"type": "me_stopped"})), "quiet: it need not wait");
+        assert_eq!(card.me_stopped(), None, "said once: the next pause is nothing to the card");
+        card.record(&json!({"type": "new_question", "suggestion_id": "s3", "turn_id": "t3"}));
+        assert_eq!(card.after_new_question(false), Some(json!({"type": "me_stopped"})), "each new question");
+        // The core sends it straight after the relay's `new_question`, with its speech state.
+        let live = include_str!("live.rs");
+        let emitted = &live[live.find("let Some(mut value) = card::relay_message(&message, meeting_type) else { return };").unwrap()..];
+        let emitted = &emitted[..emitted.find("\n        }\n").unwrap()];
+        assert!(emitted.contains("ServerMessage::NewQuestion(_)") && emitted.contains("r.card.after_new_question(r.turns.speech.me_on())"), "{emitted}");
+    }
+
+    #[test]
+    fn the_shared_card_sequences_reach_the_card_as_the_relay_sends_them() {
+        // docs/v2/assist-card-sequences.json, which the card plays (cardSequences.test.ts): each message comes to the card
+        // with every field the file gives it (but `seq`, and an error's words, which are the app's), Go deeper's kind and a
+        // new question while I speak included; better_ready doesn't (the card keeps what it has, as the file says).
+        let file: Value = serde_json::from_str(include_str!("../../../../docs/v2/assist-card-sequences.json")).unwrap();
+        let mut types = HashSet::new();
+        for list in ["sequences", "deeper_sequences"] {
+            for sequence in file[list].as_array().unwrap() {
+                for step in sequence["steps"].as_array().unwrap() {
+                    let sent = &step["message"];
+                    let (_, message) = crate::assist::protocol::parse(&sent.to_string()).unwrap_or_else(|| panic!("{}: {sent}", sequence["name"]));
+                    let Some(card) = relay_message(&message, None) else {
+                        assert_eq!(sent["type"], "better_ready", "{}", sequence["name"]);
+                        continue;
+                    };
+                    for (field, value) in sent.as_object().unwrap() {
+                        if field == "seq" || (sent["type"] == "error" && field == "message") {
+                            continue;
+                        }
+                        assert_eq!(&card[field], value, "{}: {field} of {}", sequence["name"], sent["type"]);
+                    }
+                    types.insert(format!("{}{}", sent["type"].as_str().unwrap(), sent["kind"].as_str().map(|k| format!(" {k}")).unwrap_or_default()));
+                }
+            }
+        }
+        for played in ["suggestion_start deeper", "suggestion_end", "new_question", "token"] {
+            assert!(types.contains(played), "{played}");
+        }
     }
 
     #[test]
@@ -599,10 +807,10 @@ mod tests {
         // Free asked for Balanced and got Fast: the card says the mode the server chose.
         let free = super::super::session::AssistStarted { session_id: "as-1".into(), auto_saved: false, mode: "fast".into(), allowed_modes: vec!["fast".into()], seconds_left: Some(900), practice: false };
         let at = DateTime::parse_from_rfc3339("2026-12-19T10:00:00Z").unwrap().with_timezone(&Utc);
-        let named = Named { title: Some("Mehran Foods call".into()), source_app: Some("whatsapp".into()), started_at: at, prep_id: Some("01JPREP".into()), opening: None, language_help: None };
+        let named = Named { title: Some("Kestrel Foods call".into()), source_app: Some("whatsapp".into()), started_at: at, prep_id: Some("01JPREP".into()), opening: None, language_help: None };
         let [started, budget] = at_start(&free, Some("interview"), &named, budget_message(Some(900), Some(900)));
         assert_eq!(started, json!({"type": "started", "session_id": "as-1", "practice": false, "mode": "fast", "allowed_modes": ["fast"], "meeting_type": "interview",
-            "title": "Mehran Foods call", "source_app": "whatsapp", "started_at": "2026-12-19T10:00:00+00:00", "prep_id": "01JPREP"}));
+            "title": "Kestrel Foods call", "source_app": "whatsapp", "started_at": "2026-12-19T10:00:00+00:00", "prep_id": "01JPREP"}));
         assert_eq!(budget["type"], "budget", "the card is on first, then the time left");
         let used_up = super::super::session::AssistStarted { mode: "captions_only".into(), allowed_modes: vec![], ..free };
         let unnamed = Named { title: None, source_app: None, started_at: at, prep_id: None, opening: None, language_help: None };
@@ -687,6 +895,108 @@ mod tests {
         let snap = card.snapshot(now);
         assert_eq!(snap.messages.len(), MAX_KEPT);
         assert_eq!(snap.messages[0]["type"], "ready", "the first ready stays");
+        // Show on my phone: its latest state alone, kept however long the call goes on.
+        card.record(&json!({"type": "companion", "offered": true, "connected": false}));
+        card.record(&json!({"type": "companion", "offered": true, "connected": true}));
+        for i in 0..(MAX_KEPT + 5) {
+            card.record(&json!({"type": "turn", "turn_id": format!("p-{i}"), "channel": "other", "text": "x", "final": true}));
+        }
+        let snap = card.snapshot(now);
+        let phone: Vec<&Value> = snap.messages.iter().filter(|m| m["type"] == "companion").collect();
+        assert_eq!(phone, [&json!({"type": "companion", "offered": true, "connected": true})]);
+        // Turned off for the call: kept as long, once.
+        card.record(&companion_off_message());
+        card.record(&companion_off_message());
+        for i in 0..(MAX_KEPT + 5) {
+            card.record(&json!({"type": "turn", "turn_id": format!("q-{i}"), "channel": "other", "text": "x", "final": true}));
+        }
+        let snap = card.snapshot(now);
+        assert_eq!(snap.messages.iter().filter(|m| m["type"] == "companion_off").count(), 1);
+        assert_eq!(snap.messages.iter().filter(|m| m["type"] == "companion").count(), 1);
+        assert_eq!((snap.messages.len(), snap.messages[0]["type"].as_str()), (MAX_KEPT, Some("ready")));
+        // Turned on again: forgotten, so a card opened after it follows its own flags; the rest stays.
+        card.forget("companion_off");
+        let again = card.snapshot(now);
+        assert_eq!(again.messages.iter().filter(|m| m["type"] == "companion_off").count(), 0);
+        assert_eq!(again.messages.len(), MAX_KEPT - 1);
+        assert_eq!(again.messages[0]["type"], "ready");
+        assert_eq!(again.messages.iter().filter(|m| m["type"] == "companion").count(), 1);
+    }
+
+    #[test]
+    fn your_notes_stay_on_a_long_card_for_a_window_opened_offline() {
+        let mut card = Card::new(None, None);
+        card.record(&json!({"type": "started", "session_id": "s1"}));
+        card.record(&json!({"type": "notes", "opening": "Hi Bilal.", "intro": null, "stories": [], "ask": []}));
+        for i in 0..(MAX_KEPT + 5) {
+            card.record(&json!({"type": "turn", "turn_id": format!("o-{i}"), "channel": "other", "text": "x", "final": true}));
+        }
+        card.record(&offline_message(true));
+        let snap = card.snapshot(Utc::now());
+        assert_eq!(snap.messages.len(), MAX_KEPT);
+        assert_eq!(snap.messages[0]["type"], "notes", "the notes stay; the oldest others go");
+        assert_eq!(snap.messages.last(), Some(&json!({"type": "offline", "on": true})));
+    }
+
+    #[test]
+    fn the_first_ready_stays_after_your_notes_on_a_long_card() {
+        let mut card = Card::new(Some("interview".into()), None);
+        card.record(&json!({"type": "started", "session_id": "s1"}));
+        card.record(&json!({"type": "notes", "opening": "Hi Bilal.", "intro": null, "stories": [], "ask": []}));
+        card.record(&json!({"type": "ready", "session_id": "s1", "resumed": false}));
+        for i in 0..(MAX_KEPT + 5) {
+            card.record(&json!({"type": "turn", "turn_id": format!("o-{i}"), "channel": "other", "text": "x", "final": true}));
+        }
+        let snap = card.snapshot(Utc::now());
+        assert_eq!(snap.messages.len(), MAX_KEPT);
+        let kinds: Vec<&str> = snap.messages.iter().take(3).filter_map(|m| m["type"].as_str()).collect();
+        assert_eq!(kinds, ["notes", "ready", "turn"], "a reopened card still finds its session; the oldest turns went");
+        assert_eq!(snap.messages[1]["session_id"], "s1");
+        assert_eq!(snap.messages.last().unwrap()["turn_id"], format!("o-{}", MAX_KEPT + 4));
+    }
+
+    #[test]
+    fn your_notes_are_the_opening_or_introduction_three_stories_and_the_questions_to_ask() {
+        let result = json!({
+            "opening": "  Hi Bilal. Quick update.  ",
+            "intro": "",
+            "stories": [
+                {"title": "Checkout rebuild", "situation": "Slow pages", "action": "Rewrote it", "result": "Sales up 12%"},
+                {"title": "Hiring", "action": "Ran the interviews"},
+                {"title": "  ", "result": "a story without a title is left out"},
+                {"title": "Migration", "situation": "Old servers"},
+                {"title": "Fourth", "result": "never shown"},
+            ],
+            "ask_them": ["What does success look like?", " ", "Who else decides?", "3", "4", "5", "6"],
+            "questions": [{"q": "Not part of the notes", "answer": "x"}],
+        });
+        let notes = notes_message(&result).unwrap();
+        assert_eq!(notes["type"], "notes");
+        assert_eq!(notes["opening"], "Hi Bilal. Quick update.");
+        assert_eq!(notes["intro"], Value::Null);
+        assert_eq!(
+            notes["stories"],
+            json!([
+                {"title": "Checkout rebuild", "line": "Sales up 12%"},
+                {"title": "Hiring", "line": "Ran the interviews"},
+                {"title": "Migration", "line": "Old servers"},
+            ])
+        );
+        assert_eq!(notes["ask"], json!(["What does success look like?", "Who else decides?", "3", "4", "5"]));
+        // An interview's introduction; a very long line is cut.
+        let long = "a".repeat(NOTES_LINE_CHARS + 50);
+        let interview = notes_message(&json!({"intro": long})).unwrap();
+        assert_eq!(interview["intro"].as_str().unwrap().chars().count(), NOTES_LINE_CHARS);
+        assert_eq!((interview["stories"].clone(), interview["ask"].clone()), (json!([]), json!([])));
+        // Nothing to note: no notes.
+        assert_eq!(notes_message(&json!({"summary": "x", "stories": [{"title": " "}], "ask_them": [""]})), None);
+    }
+
+    #[test]
+    fn the_card_hears_the_other_side_unheard_the_connection_down_and_headphones_in_words_of_its_own() {
+        assert_eq!(other_silent_message(true), json!({"type": "other_silent", "on": true, "can_retry": cfg!(target_os = "macos")}));
+        assert_eq!(offline_message(false), json!({"type": "offline", "on": false}));
+        assert_eq!(headphones_message(), json!({"type": "headphones"}));
     }
 
     #[test]

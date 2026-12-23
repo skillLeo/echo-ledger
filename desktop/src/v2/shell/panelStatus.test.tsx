@@ -17,6 +17,28 @@ vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).
 /** The live region gets its words a frame after it is emptied (so the same words twice are said twice). */
 const frame = () => act(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
 
+/**
+ * The window's frames held until the test lets the next one come (`next`): what is seen before a frame is then seen
+ * before it on any machine. A real frame can come while a busy runner still settles the sync, and the region was
+ * already said by the time the test looked for it emptied.
+ */
+function holdFrames() {
+  let held = new Map<number, FrameRequestCallback>();
+  let last = 0;
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    held.set(++last, callback);
+    return last;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => void held.delete(id));
+  return {
+    next: () => act(() => {
+      const due = held;
+      held = new Map();
+      due.forEach((callback) => callback(performance.now()));
+    }),
+  };
+}
+
 const base: PanelLineInput = {
   status: { kind: "ready", text: "Ready to record" }, auto: true, syncing: false, syncError: null, syncedAt: 1, pending: 0, waiting: null, failed: 0,
 };
@@ -60,7 +82,7 @@ describe("the panel's status line (UX-05)", () => {
     const p = props({ pending: 3, waiting: "maintenance" });
     const { rerender } = render(<PanelStatus {...p} />);
     expect(line()).toHaveTextContent(/^Server maintenance: 3 waiting$/);
-    expect(within(line()).queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(within(line()).queryByRole("button", { name: "Try again" })).toBeNull();
     fireEvent.click(within(line()).getByRole("button", { name: /^Server maintenance/ }));
     let menu = screen.getByRole("menu", { name: "Status and sync" });
     expect(items(menu)).toEqual(["Sync now", "Auto-record calls & meetings"]);
@@ -96,7 +118,7 @@ describe("the panel's status line (UX-05)", () => {
     const p = props();
     render(<PanelStatus {...p} />);
     expect(line()).toHaveTextContent("Synced · Auto-record on");
-    expect(screen.queryByRole("button", { name: /Fix|Retry/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Fix|Try again/ })).toBeNull();
     fireEvent.click(within(line()).getByRole("button", { name: /^Synced · Auto-record on/ }));
     const menu = screen.getByRole("menu", { name: "Status and sync" });
     expect(items(menu)).toEqual(["Sync now", "Auto-record calls & meetings"]);
@@ -176,18 +198,18 @@ describe("the panel's status line (UX-05)", () => {
     expect(items(screen.getByRole("menu"))).toEqual(["Fix", "Sync now", "Auto-record calls & meetings"]);
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     rerender(<PanelStatus {...p} status={base.status} failed={2} />);
-    fireEvent.click(within(line()).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(line()).getByRole("button", { name: "Try again" }));
     expect(p.onRetry).toHaveBeenCalledTimes(1);
     // The details say it too, with Sync now.
     fireEvent.click(within(line()).getByRole("button", { name: /^2 recordings didn't upload/ }));
-    expect(items(screen.getByRole("menu"))).toEqual(["Retry", "Sync now", "Auto-record calls & meetings"]);
+    expect(items(screen.getByRole("menu"))).toEqual(["Try again", "Sync now", "Auto-record calls & meetings"]);
   });
 
   it("Retry runs once at a time: pressed again while it runs, nothing; it is off on the line and in the details until done", async () => {
     let done: () => void = () => undefined;
     const onRetry = vi.fn(() => new Promise<void>((r) => { done = r; }));
     render(<PanelStatus {...props({ failed: 2, onRetry })} />);
-    const retry = within(line()).getByRole("button", { name: "Retry" });
+    const retry = within(line()).getByRole("button", { name: "Try again" });
     act(() => retry.focus());
     fireEvent.click(retry);
     fireEvent.click(retry);
@@ -197,7 +219,7 @@ describe("the panel's status line (UX-05)", () => {
     expect(retry).toBeEnabled();
     expect(retry).toHaveFocus();
     fireEvent.click(within(line()).getByRole("button", { name: /^2 recordings didn't upload/ }));
-    expect(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Retry" })).toHaveAttribute("aria-disabled", "true");
+    expect(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Try again" })).toHaveAttribute("aria-disabled", "true");
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     await act(async () => {
       done();
@@ -275,20 +297,25 @@ describe("the panel's status line (UX-05)", () => {
   it("Sync now shows Syncing… while it runs, and says how it went, each time, the same words too", async () => {
     let finish: (items: never[]) => void = () => undefined;
     respondWith("library_refresh", () => new Promise((r) => { finish = r; }));
-    render(<PanelStatus {...props({ onSync: () => void syncLibrary({ asked: true }).catch(() => undefined) })} />);
-    for (let i = 0; i < 2; i++) {
-      fireEvent.click(within(line()).getByRole("button", { name: /^Synced/ }));
-      fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Sync now" }));
-      expect(line()).toHaveTextContent("Syncing…");
-      await act(async () => {
-        finish([]);
-        await flushAsync();
-      });
-      expect(line()).toHaveTextContent("Synced · Auto-record on");
-      // Emptied, then said on the next frame: the second time is heard too.
-      expect(said()).toHaveTextContent("");
-      await frame();
-      expect(said()).toHaveTextContent("Synced · Auto-record on");
+    const frames = holdFrames();
+    try {
+      render(<PanelStatus {...props({ onSync: () => void syncLibrary({ asked: true }).catch(() => undefined) })} />);
+      for (let i = 0; i < 2; i++) {
+        fireEvent.click(within(line()).getByRole("button", { name: /^Synced/ }));
+        fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Sync now" }));
+        expect(line()).toHaveTextContent("Syncing…");
+        await act(async () => {
+          finish([]);
+          await flushAsync();
+        });
+        expect(line()).toHaveTextContent("Synced · Auto-record on");
+        // Emptied, then said on the next frame: the second time is heard too.
+        expect(said()).toHaveTextContent("");
+        frames.next();
+        expect(said()).toHaveTextContent("Synced · Auto-record on");
+      }
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 
@@ -400,10 +427,10 @@ describe("the panel's status line (UX-05)", () => {
     await act(async () => {
       await syncLibrary().catch(() => undefined);
     });
-    expect(line()).toHaveTextContent("Couldn't sync · Retry");
+    expect(line()).toHaveTextContent("Couldn't sync · Try again");
     let finish: (items: never[]) => void = () => undefined;
     respondWith("library_refresh", () => new Promise((r) => { finish = r; }));
-    fireEvent.click(within(line()).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(line()).getByRole("button", { name: "Try again" }));
     expect(line()).toHaveTextContent(/^Syncing…$/);
     await act(async () => {
       finish([]);

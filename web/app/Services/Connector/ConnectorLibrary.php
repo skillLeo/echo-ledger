@@ -36,7 +36,7 @@ use Illuminate\Support\Collection;
  * What the connector's tools read (since v1.5, docs/API.md "Claude and ChatGPT connector"), as plain text for an AI to
  * read. It sees what the person can open in the apps, through the same queries: their own recordings and projects in
  * their current workspace (as the library and search ask them) and what was sent to them (App\Services\Sharing\Teammates).
- * It only reads, and it never makes a view or anything else that costs money.
+ * It only reads, and it never makes a view or anything else that costs money. Stored text goes inside a ContentFence.
  */
 final class ConnectorLibrary
 {
@@ -93,7 +93,7 @@ final class ConnectorLibrary
             $lines[] = 'Only the first '.self::MAX_PROJECTS.' of '.count($shown).' are listed.';
         }
 
-        return implode("\n", $lines);
+        return ContentFence::wrap(implode("\n", $lines));
     }
 
     /** search: the person's own recordings (within a project and its subfolders when one is named), then, without a project, what was sent to them. */
@@ -123,7 +123,7 @@ final class ConnectorLibrary
             return 'No recording matches that.';
         }
 
-        return implode("\n\n", $blocks).($more ? "\n\nMore recordings match. Ask for a higher limit or narrow the search." : '');
+        return ContentFence::wrap(implode("\n\n", $blocks)).($more ? "\n\nMore recordings match. Ask for a higher limit or narrow the search." : '');
     }
 
     /** get_recording: the facts, the transcript with the screens at their moments, then each screen's text and picture link. */
@@ -150,7 +150,7 @@ final class ConnectorLibrary
             'App' => $session->source_app->getLabel(),
         ];
         if (! $transcript instanceof Transcript) {
-            return self::factLines($facts)."\n\nThe transcript of this recording is not ready yet.";
+            return ContentFence::wrap(self::factLines($facts))."\n\nThe transcript of this recording is not ready yet.";
         }
 
         $transcript->setRelation('captureSession', $session);
@@ -160,9 +160,6 @@ final class ConnectorLibrary
         $facts['View'] = self::VIEW_NAMES[$shown ?? 'original'];
 
         $out = [self::factLines($facts)];
-        if ($note !== null) {
-            $out[] = $note;
-        }
         $body = [];
         foreach (MeetingPack::timeline($lines, $screens) as $item) {
             if ($item[0] === 'line') {
@@ -177,7 +174,7 @@ final class ConnectorLibrary
             $out[] = self::screensSection($screens, $lines);
         }
 
-        return implode("\n\n", $out);
+        return ($note !== null ? $note."\n\n" : '').ContentFence::wrap(implode("\n\n", $out));
     }
 
     /** get_project_brief: the person's own project only; a project sent to them shows through its recordings. */
@@ -216,9 +213,7 @@ final class ConnectorLibrary
         }
 
         if (! $this->plans->allows($workspaceId, 'ai_notes', $project->user_id)) {
-            $out[] = 'Memory and call notes are not in your plan.';
-
-            return implode("\n\n", $out);
+            return ContentFence::wrap(implode("\n\n", $out))."\n\nMemory and call notes are not in your plan.";
         }
 
         $memory = ClientMemoryItem::query()->ofProjectMaker($project)->orderByDesc('pinned')->orderByDesc('happened_on')->orderByDesc('created_at')->limit(self::BRIEF_MEMORY)->get();
@@ -230,7 +225,7 @@ final class ConnectorLibrary
             $out[] = "Latest call notes\n".$notes->map(fn (CallNote $note): string => $this->workspace->noteText($note))->implode("\n\n");
         }
 
-        return implode("\n\n", $out);
+        return ContentFence::wrap(implode("\n\n", $out));
     }
 
     /** list_recent: the latest recordings, and without a project what was sent to the person among them. */
@@ -251,14 +246,15 @@ final class ConnectorLibrary
         }
         $paths = $this->paths($person, $workspaceId);
 
-        return $latest->map(function (array $row) use ($paths): string {
+        // Titles can be made from a call's words (auto titles), so they are fenced too.
+        return ContentFence::wrap($latest->map(function (array $row) use ($paths): string {
             [$session, $shared] = $row;
 
             return '- '.$session->displayTitle()." (id {$session->id}): ".$this->date($session->started_at)
                 .($session->duration_ms ? ', '.TranscriptExporter::clock($session->duration_ms) : '')
                 .', '.($shared ? 'shared with you' : $this->projectLabel($session, $paths))
                 .', '.$session->source_app->getLabel();
-        })->implode("\n");
+        })->implode("\n"));
     }
 
     /** The person's own project in this workspace, the same lookup as the apps' project routes. */

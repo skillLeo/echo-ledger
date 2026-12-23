@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
@@ -47,6 +46,8 @@ import com.echoledger.mobile.R
 import com.echoledger.mobile.core.Languages
 import com.echoledger.mobile.data.SearchItemDto
 import com.echoledger.mobile.share.WhatsAppShare
+import com.echoledger.mobile.ui.design.DropdownMenu
+import com.echoledger.mobile.ui.design.ModalBottomSheet
 import com.echoledger.mobile.ui.design.OutlinedTextField
 import java.io.File
 import kotlinx.coroutines.launch
@@ -301,7 +302,7 @@ fun WhatsAppSheet(vm: MainViewModel, sessionId: String, transcriptId: String, ha
 
     /** The choices not being prepared: their usual look, disabled for TalkBack while another one works. */
     fun waiting(kind: String) = Modifier.fillMaxWidth().semantics { if (working != null && working != kind) disabled() }
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Brand.Surface) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Brand.Surface) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = Space.screen).padding(bottom = Space.s5),
             verticalArrangement = Arrangement.spacedBy(Space.s2)

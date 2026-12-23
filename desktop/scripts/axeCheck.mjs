@@ -1,7 +1,7 @@
 // FIX-06: axe-core on the new design's main screens, as the person reaches them (the screens fixture, a Mac window
 // 1280 × 800, every v2 flag on), light and dark, and the Library and a recording in Urdu too; and at 1024 (the panel a
 // flyout over the page, open) and at 200% zoom (places in ⋯ More) for the Library and Settings: the rail and its menus,
-// the title row, the Library and a recording, Projects and a project, Activity, Live, Ask, Settings, Setup & health.
+// the title row, the Library and a recording, Projects and a project, Activity, Tools, Ask, Settings, Setup & health.
 // WCAG 2.0/2.1/2.2 A and AA and axe's best practices. It prints every finding by screen and fails on a serious or a
 // critical one. Also: every rail item is in the Tab order once (one stop), and ↓ moves along it.
 //   npm run check:a11y            (node scripts/axeCheck.mjs [--only=name,name] [--json=FILE])
@@ -10,7 +10,7 @@ import { chromium } from "playwright";
 import { writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS as V2_FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS as V2_FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1];
@@ -20,8 +20,9 @@ const axePath = join(desktop, "node_modules", "axe-core", "axe.min.js");
 process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
 
 const rail = (page) => page.locator('nav[data-nav="main"]');
-const place = (name) => async (page) => {
-  await rail(page).getByRole("button", { name: new RegExp(`^${name}`) }).first().click();
+/** A rail place by its id (NavRail's Place), whatever the launch calls it: "live" is Tools. */
+const place = (id) => async (page) => {
+  await rail(page).locator(`[data-place="${id}"]`).first().click();
   await page.waitForTimeout(1200);
 };
 const steps = (...all) => async (page) => {
@@ -29,20 +30,20 @@ const steps = (...all) => async (page) => {
 };
 /** [name, fixture screen, steps]; a "-win" screen in Windows' frame (a Mac draws its menus itself, outside the page). */
 const SCREENS = [
-  ["library", "library", place("Library")],
-  ["recording", "library", async (page) => { await place("Library")(page); await page.locator("button[data-row-id]").first().click(); await page.waitForTimeout(1500); }],
+  ["library", "library", place("library")],
+  ["recording", "library", async (page) => { await place("library")(page); await page.locator("button[data-row-id]").first().click(); await page.waitForTimeout(1500); }],
   ["record-menu-win", "library", async (page) => { await rail(page).getByRole("button", { name: "Record", exact: true }).click(); await page.getByRole("menu").waitFor(); }],
   ["avatar-menu", "library", async (page) => { await rail(page).getByRole("button", { name: /^Account/ }).click(); await page.getByRole("menu").waitFor(); }],
-  ["title-search", "library", async (page) => { await place("Library")(page); await page.getByTestId("title-row").getByRole("searchbox").first().click(); await page.keyboard.type("invoice"); await page.waitForTimeout(800); }],
-  ["projects", "projects", place("Projects")],
-  ["project", "projects", steps(place("Projects"), async (page) => { await page.getByRole("button", { name: "Acme Holdings", exact: true }).first().click(); await page.waitForTimeout(1500); })],
-  ["activity", "library", place("Activity")],
-  ["live", "library", place("Live")],
-  ["ask", "library", place("Ask")],
-  ["settings", "settings", place("Settings")],
-  ["settings-page", "settings", steps(place("Settings"), async (page) => { await page.getByTestId("nav-panel").getByRole("button", { name: "Recording", exact: true }).click(); await page.waitForTimeout(1200); })],
+  ["title-search", "library", async (page) => { await place("library")(page); await page.getByTestId("title-row").getByRole("searchbox").first().click(); await page.keyboard.type("invoice"); await page.waitForTimeout(800); }],
+  ["projects", "projects", place("projects")],
+  ["project", "projects", steps(place("projects"), async (page) => { await page.getByRole("button", { name: "Acme Holdings", exact: true }).first().click(); await page.waitForTimeout(1500); })],
+  ["activity", "library", place("activity")],
+  ["live", "library", place("live")],
+  ["ask", "library", place("ask")],
+  ["settings", "settings", place("settings")],
+  ["settings-page", "settings", steps(place("settings"), async (page) => { await page.getByTestId("nav-panel").getByRole("button", { name: "Recording", exact: true }).click(); await page.waitForTimeout(1200); })],
   // Setup & health lives in Settings (DES-07): the panel's row.
-  ["setup", "settings-mac", steps(place("Settings"), async (page) => { await page.getByTestId("nav-panel").getByRole("button", { name: /^Setup & health/ }).click(); await page.waitForTimeout(1200); })],
+  ["setup", "settings-mac", steps(place("settings"), async (page) => { await page.getByTestId("nav-panel").getByRole("button", { name: /^Setup & health/ }).click(); await page.waitForTimeout(1200); })],
 ];
 const LANGS = { library: ["en", "ur"], recording: ["en", "ur"] };
 /** The window each screen is checked in: 1280 for all; 1024 with the panel's flyout open, and 1280 at 200%, for these. */
@@ -66,7 +67,7 @@ try {
       page.setDefaultTimeout(120_000);
       if (win.zoom !== 100) await page.addInitScript((kept) => { try { localStorage.setItem("echoledger-zoom", String(kept)); } catch { /* none */ } }, win.zoom);
       const where = name.endsWith("-win") ? "&platform=windows" : "&platform=macos&lights=1";
-      await page.goto(`${base}scripts/screens/index.html?screen=${screen}&theme=${theme}&uiflags=${V2_FLAGS}${win.zoom !== 100 ? ",v21_zoom" : ""}${where}${win.zoom !== 100 ? `&zoom=${win.zoom}` : ""}${lang === "ur" ? "&lang=ur" : ""}`);
+      await page.goto(`${base}scripts/screens/index.html?screen=${screen}&theme=${theme}&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}${win.zoom !== 100 ? ",v21_zoom" : ""}${where}${win.zoom !== 100 ? `&zoom=${win.zoom}` : ""}${lang === "ur" ? "&lang=ur" : ""}`);
       await rail(page).waitFor();
       await page.waitForTimeout(1200);
       const label = `${name} ${win.width}${win.zoom !== 100 ? `@${win.zoom}%` : ""}${win.flyout ? " flyout" : ""} ${lang} ${theme}`;
@@ -101,7 +102,7 @@ try {
     // The rail by keyboard: one Tab stop, ↓ moves.
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
     page.setDefaultTimeout(120_000);
-    await page.goto(`${base}scripts/screens/index.html?screen=library&uiflags=${V2_FLAGS}&platform=macos&lights=1`);
+    await page.goto(`${base}scripts/screens/index.html?screen=library&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}&platform=macos&lights=1`);
     await rail(page).waitFor();
     await page.waitForTimeout(1200);
     const stops = await page.evaluate(() => [...document.querySelectorAll(".el-rail button")].filter((b) => b.tabIndex >= 0).map((b) => b.getAttribute("aria-label") ?? b.textContent.trim()));

@@ -111,22 +111,26 @@
 
         <section class="pr-section" aria-labelledby="pr-compare-title">
             <h2 id="pr-compare-title" class="pr-h2">{{ __('Compare the plans') }}</h2>
-            <div class="pr-table" role="region" aria-labelledby="pr-compare-title" tabindex="0">
-                <table class="pr-compare">
-                    <thead>
-                        <tr>
-                            <td></td>
+            {{-- --pr-plans: the phone's grid has a column a plan on offer (site.css). --}}
+            <div class="pr-table" role="region" aria-labelledby="pr-compare-title" tabindex="0" style="--pr-plans: {{ count($cards) }}">
+                {{-- On a phone the new frame shows each row as a grid (site.css), and some browsers then drop a table's roles:
+                     they are written out. Each value carries its plan's name, which a phone shows above it, small, as the
+                     plans' names are off the screen 28 rows down. --}}
+                <table class="pr-compare pr-compare-plans" role="table">
+                    <thead role="rowgroup">
+                        <tr role="row">
+                            <td role="cell"></td>
                             @foreach ($cards as $card)
-                                <th scope="col">{{ $card['name'] }}</th>
+                                <th scope="col" role="columnheader">{{ $card['name'] }}</th>
                             @endforeach
                         </tr>
                     </thead>
-                    <tbody>
+                    <tbody role="rowgroup">
                         @foreach ($comparison as $row)
-                            <tr>
-                                <th scope="row">{{ $row['label'] }}</th>
-                                @foreach ($row['values'] as $value)
-                                    <td>
+                            <tr role="row">
+                                <th scope="row" role="rowheader">{{ $row['label'] }}</th>
+                                @foreach (array_values($row['values']) as $i => $value)
+                                    <td role="cell" data-plan-name="{{ array_values($cards)[$i]['name'] ?? '' }}">
                                         @if ($value === true)
                                             <x-el.v2.icon name="check" class="pr-yes" /><span class="sr-only">{{ __('Included') }}</span>
                                         @elseif ($value === false)

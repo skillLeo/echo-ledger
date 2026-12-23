@@ -317,21 +317,48 @@ describe('the console\'s plan comparison (the ca_tiers flag, contract 2.0.0-aw)'
     it('shows the counts only to the people the flag is on for, each plan\'s own', function () {
         $user = assistPerson('pro')->user;
         $other = Fx::user();
-        expect(consoleAssistRows($this, $user))->toBe([]);
-        app(InterfaceFlags::class)->set(InterfaceFlags::CA_TIERS, false, 0, [], [$other->id]);
-        expect(consoleAssistRows($this, $user))->toBe([]);
-
-        app(InterfaceFlags::class)->set(InterfaceFlags::CA_TIERS, false, 0, [], [$user->id]);
+        // Screen help and the project folder on for everyone, so all five rows show (their own test is below).
+        app(InterfaceFlags::class)->set(InterfaceFlags::CA_SCREEN_HELP, true, 0, [], []);
+        app(InterfaceFlags::class)->set('ca_project_folder', true, 0, [], []);
         // Free, Pro and Business (each person their own on a team's plan).
         $business = Plan::query()->where('key', 'business')->firstOrFail();
         $per = fn (string $n): string => ($business->seats ?? 1) > 1 ? $n.' per person' : $n;
-        expect(consoleAssistRows($this, $user))->toBe([
+        $rows = [
             ['Get ready (prepare from your files and voice notes)', '3', '30', $per('100')],
             ['Go deeper (fuller answers from a stronger model)', false, '30', $per('100')],
             ['Screen help (looks a month)', '5', '60', $per('200')],
             ['Best model', false, false, true],
             ['Project folder', false, false, true],
-        ]);
+        ];
+        // None while the flag is off, as it starts; all of them once it is on for everyone (the flags-on run).
+        expect(consoleAssistRows($this, $user))->toBe(rowsNow(InterfaceFlags::CA_TIERS, $rows));
+        app(InterfaceFlags::class)->set(InterfaceFlags::CA_TIERS, false, 0, [], [$other->id]);
+        expect(consoleAssistRows($this, $user))->toBe([]);
+
+        app(InterfaceFlags::class)->set(InterfaceFlags::CA_TIERS, false, 0, [], [$user->id]);
+        expect(consoleAssistRows($this, $user))->toBe($rows);
+    });
+
+    it('shows Screen help and the project folder only while their own flags are on for everyone', function () {
+        $user = assistPerson('pro')->user;
+        $flags = app(InterfaceFlags::class);
+        $flags->set(InterfaceFlags::CA_TIERS, false, 0, [], [$user->id]);
+        $labels = fn (): array => array_column(consoleAssistRows($this, $user), 0);
+        $always = ['Get ready (prepare from your files and voice notes)', 'Go deeper (fuller answers from a stronger model)', 'Best model'];
+
+        // Off, as at launch: no plan offers what nobody can use.
+        $flags->set(InterfaceFlags::CA_SCREEN_HELP, false, 0, [], [], 'off');
+        $flags->set('ca_project_folder', false, 0, [], [], 'off');
+        expect($labels())->toBe($always);
+        // On for this person only is not enough: the matrix compares every plan, for everyone.
+        $flags->set(InterfaceFlags::CA_SCREEN_HELP, false, 0, [(int) $user->current_workspace_id], [$user->id]);
+        $flags->set('ca_project_folder', false, 0, [(int) $user->current_workspace_id], [$user->id]);
+        expect($labels())->toBe($always);
+
+        $flags->set(InterfaceFlags::CA_SCREEN_HELP, true, 0, [], []);
+        expect($labels())->toBe([$always[0], $always[1], 'Screen help (looks a month)', 'Best model']);
+        $flags->set('ca_project_folder', true, 0, [], []);
+        expect($labels())->toBe([$always[0], $always[1], 'Screen help (looks a month)', 'Best model', 'Project folder']);
     });
 });
 

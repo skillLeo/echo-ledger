@@ -1,6 +1,9 @@
 // Practice for nervous beginners (V23-23): the practice card, its pure rules (pace, filler words, the hint ladder, the
 // end screen), the read-aloud voice that holds the microphone, and the one entry every Practice button calls.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { callsOf, emitEvent, flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import type { AssistMessage } from "./adapter";
@@ -16,12 +19,17 @@ import { setNewNames } from "../../i18n/names";
 import ur from "../../i18n/ur.json";
 import AssistApp, { reduce } from "./AssistApp";
 
+const v2css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
+
+/** The practice window's foot: its buttons under the end. */
+const foot = () => document.querySelector(".el-practice__foot") as HTMLElement;
+
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
 const catalogue = ur as Record<string, string>;
 const play = (messages: readonly AssistMessage[], from: CardState = EMPTY_CARD) => messages.reduce(cardReducer, from);
-const STARTED = { type: "started", session_id: "as-p", practice: true, mode: "fast", allowed_modes: ["fast"], meeting_type: "interview", prep_id: "pr1", title: "Mehran Foods" } as unknown as AssistMessage;
+const STARTED = { type: "started", session_id: "as-p", practice: true, mode: "fast", allowed_modes: ["fast"], meeting_type: "interview", prep_id: "pr1", title: "Kestrel Foods" } as unknown as AssistMessage;
 /** A relay that takes the beginner practice: its ready lists `prep` and `practice_feedback`. */
 const READY = { type: "ready", session_id: "as-p", mode: "fast", requested_mode: "fast", allowed_modes: ["fast"], resumed: false, practice: true, meeting_type: "interview",
   features: ["prep", "prepared", "practice_feedback"] } as AssistMessage;
@@ -128,8 +136,8 @@ describe("the pure rules", () => {
     // Filler words against last time in every 100 words (a longer practice isn't "worse" for its length).
     expect(fillerRate(9, 90)).toBe(10);
     expect(fillerRate(3, 0)).toBeNull();
-    expect(endFillerWords(10, 15)).toBe("Filler words: about 10 in every 100 words (last time 15)");
-    expect(endFillerWords(10, null)).toBe("Filler words: about 10 in every 100 words");
+    expect(endFillerWords(10, 15)).toBe("Filler words: about 10 in every 100 words (last time 15).");
+    expect(endFillerWords(10, null)).toBe("Filler words: about 10 in every 100 words.");
     expect(endFillerWords(3, 15), "below the line: nothing").toBeNull();
     expect(againQuestions(summary.again)).toEqual([
       { q: "Why this company?", answer: "Because…", type: "prepared" },
@@ -185,7 +193,7 @@ describe("the practice card", () => {
     unmount();
     render(<PracticeCard state={play([STARTED, READY])} muted={false} actions={actions()} />);
     expect(screen.getByRole("radio", { name: "Tough" })).toBeChecked();
-    expect(screen.getByTestId("practice-session")).toHaveTextContent("Practice · Mehran Foods");
+    expect(screen.getByTestId("practice-session")).toHaveTextContent("Practice · Kestrel Foods");
   });
 
   it("the question as text with Repeat, Explain in Urdu and the voice; listening with its time; no score", () => {
@@ -214,7 +222,7 @@ describe("the practice card", () => {
     const { rerender } = render(<PracticeCard state={state} muted={false} actions={actions()} />);
     expect(screen.queryByText(/It's fine to pause/)).toBeNull();
     act(() => void vi.advanceTimersByTime(3_000));
-    expect(screen.getByText("It's fine to pause. You can say \"Let me think for a second.\"")).toBeInTheDocument();
+    expect(screen.getByText("It's fine to pause. You can say “Let me think for a second.”")).toBeInTheDocument();
     rerender(<PracticeCard state={play([mine("m-1", "So I", false)], state)} muted={false} actions={actions()} />);
     expect(screen.queryByText(/It's fine to pause/)).toBeNull();
   });
@@ -260,7 +268,11 @@ describe("the practice card", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show a hint" }));
     const hint = screen.getByTestId("practice-hint");
     expect(hint).toHaveAttribute("aria-live", "polite");
-    expect(within(hint).getAllByText(/more responsibility|bigger team/).map((m) => m.textContent)).toEqual(["more responsibility", "bigger team"]);
+    const chips = within(hint).getAllByText(/more responsibility|bigger team/);
+    expect(chips.map((m) => m.textContent)).toEqual(["more responsibility", "bigger team"]);
+    // The row in the page's direction (its first chip on the page's side), each chip's words in their own.
+    expect(chips[0].parentElement).not.toHaveAttribute("dir");
+    for (const chip of chips) expect(chip).toHaveAttribute("dir", "auto");
     fireEvent.click(screen.getByRole("button", { name: "Show more" }));
     expect(hint).toHaveTextContent("I want more responsibility and a bigger team.");
     expect(hint).not.toHaveTextContent("room to grow");
@@ -319,7 +331,11 @@ describe("the practice card", () => {
     expect(f).toHaveTextContent("Try: End with why this job fits you.");
     expect(f).toHaveTextContent("Pace: calm · 40 seconds");
     expect(f).not.toHaveTextContent("Filler words", "2 in 84 words is below the line");
-    expect(f).toHaveTextContent("English: \"I am working there since 2024\" → \"I've worked there since 2024\"");
+    // The English fix in its own left-to-right block under its label, its quotes and arrow in order in any window.
+    const fix = within(f).getByText("\"I am working there since 2024\" → \"I've worked there since 2024\"");
+    expect(fix).toHaveAttribute("dir", "ltr");
+    expect(fix).toHaveAttribute("lang", "en");
+    expect(fix.previousElementSibling).toHaveTextContent("English:");
     noScore();
     // Next question, the main one, at the end; Show a better answer in the feedback itself.
     const foot = screen.getByRole("button", { name: "Try again" }).parentElement!;
@@ -415,7 +431,7 @@ describe("the practice card", () => {
     expect(done).toHaveTextContent("2 questions");
     expect(done).toHaveTextContent("A warm start.");
     expect(screen.queryByRole("button", { name: /^Practice/ })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(within(foot()).getByRole("button", { name: "Close" }));
     expect(a.onHide).toHaveBeenCalledTimes(1);
     rerender(<PracticeCard state={play([{ type: "ended", reason: "practice_parked", message: null }], asked)} muted={false} actions={a} />);
     expect(screen.getByTestId("practice-stopped")).toHaveTextContent("This practice has ended. You can start a new one.");
@@ -440,7 +456,15 @@ describe("the practice card", () => {
     expect(done).toHaveTextContent("Why this company?");
     expect(done).toHaveTextContent("Your weakness?");
     expect(done).toHaveTextContent("Practice these again");
-    expect(done).toHaveTextContent("Filler words: about 10 in every 100 words (last time 15)");
+    expect(done).toHaveTextContent("Filler words: about 10 in every 100 words (last time 15).");
+    // Each line its own block in its own direction (a wrapped English question starts on the left in Urdu), beside its
+    // marker; the Urdu headings in Urdu's body size, with English's room before each part.
+    const lines = [...done.querySelectorAll(".el-practice__list > li")];
+    expect(lines).toHaveLength(4);
+    for (const li of lines) expect(li.firstElementChild).toHaveClass("el-practice__line");
+    expect(v2css).toContain(".el-practice__list > li > .el-practice__line { display: block; inline-size: fit-content; max-inline-size: 100%; text-align: start; }");
+    expect(v2css).toContain(":lang(ur) .el-practice__heading { font-size: var(--el-text-urdu-body-size); line-height: var(--el-text-urdu-body-line); }");
+    expect(v2css).not.toMatch(/:lang\(ur\) \.el-practice__done > \.el-practice__part/);
     noScore();
     fireEvent.click(screen.getByRole("button", { name: "Practice these 2 again" }));
     expect(a.onPracticeAgain).toHaveBeenCalledWith([{ q: "Why this company?", answer: "", type: "prepared" }, { q: "Your weakness?", answer: "", type: "likely" }]);
@@ -448,11 +472,37 @@ describe("the practice card", () => {
     expect(a.onStartCall).toHaveBeenCalledTimes(1);
     expect(await screen.findByText("Call Assistant will start when your call starts.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start the call" })).toBeDisabled();
-    expect(a.onHide, "the card stays until Done").not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(a.onHide, "the card stays until Close").not.toHaveBeenCalled();
+    // One word for leaving the end, under it and on the ×: Close (End practice is for a practice still running).
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "End practice" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(2);
+    fireEvent.click(within(foot()).getByRole("button", { name: "Close" }));
     expect(a.onHide).toHaveBeenCalledTimes(1);
     // This practice's rate is kept for the next one's "last time".
     expect(JSON.parse(localStorage.getItem("echoledger-practice-fillers")!)).toEqual({ pr1: 10 });
+  });
+
+  it("an end longer than the card shows where it is cut: a hairline over the buttons while more is below, under the bar once scrolled", () => {
+    const sizes = { scrollHeight: 600, clientHeight: 300 };
+    for (const name of ["scrollHeight", "clientHeight"] as const) {
+      Object.defineProperty(HTMLElement.prototype, name, { configurable: true, get(this: HTMLElement) { return this.classList.contains("el-assist__scroll") ? sizes[name] : 0; } });
+    }
+    try {
+      const state = play([STARTED, READY, question(1, "Tell me about yourself."), { type: "practice_done", asked: 1 }, { type: "ended", reason: "practice_done" } as AssistMessage]);
+      render(<PracticeCard state={state} muted={false} actions={actions()} />);
+      const scroll = screen.getByTestId("practice-done").closest(".el-assist__scroll") as HTMLElement;
+      expect(scroll).toHaveAttribute("data-more-below");
+      expect(scroll).not.toHaveAttribute("data-more-above");
+      act(() => {
+        scroll.scrollTop = 300;
+        fireEvent.scroll(scroll);
+      });
+      expect(scroll).toHaveAttribute("data-more-above");
+      expect(scroll).not.toHaveAttribute("data-more-below");
+    } finally {
+      for (const name of ["scrollHeight", "clientHeight"] as const) delete (HTMLElement.prototype as Partial<Record<typeof name, number>>)[name];
+    }
   });
 
   it("a client meeting rehearses its opening first, then asks the client's questions at the level chosen", () => {

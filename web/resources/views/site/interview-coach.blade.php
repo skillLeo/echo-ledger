@@ -14,8 +14,9 @@
 @php
     $signUp = route('sign-up');
     $keep = \App\Support\WebsiteV2::keep(request());
-    // The card as it looks on a client call (docs/design/screens/desktop/ca-card-v2, its answer), the visitor's language,
-    // as tall as its answer (the window follows the card); its height at the width it shows, so nothing moves as it loads.
+    // The card as it looks on a client call (docs/design/screens/desktop/assist, card-<language>-<theme>-answer), the
+    // visitor's language, as tall as its answer (the window follows the card); its height at the width it shows, so
+    // nothing moves as it loads.
     $cardLanguage = app()->isLocale('ur') ? 'ur' : 'en';
     $card = fn (string $theme): string => asset('images/site/call-card-'.$cardLanguage.'-'.$theme.'.webp');
     $cardHeight = $cardLanguage === 'ur' ? 284 : 255;
@@ -78,7 +79,7 @@
                         <tr>
                             <th scope="col">{{ __('Plan') }}</th>
                             <th scope="col">{{ __('Practice') }}</th>
-                            <th scope="col">{{ __('Live during calls') }}</th>
+                            <th scope="col">{{ \App\Support\AssistName::site('Call Assistant during calls') }}</th>
                             <th scope="col">{{ __('Price') }}</th>
                         </tr>
                     </thead>

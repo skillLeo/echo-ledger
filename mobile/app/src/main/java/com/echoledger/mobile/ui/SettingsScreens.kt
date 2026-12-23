@@ -110,6 +110,7 @@ import com.echoledger.mobile.core.SharedNotes
 import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.dictation.DictationHistory
 import com.echoledger.mobile.recording.RecordingService
+import com.echoledger.mobile.ui.design.AlertDialog
 import com.echoledger.mobile.ui.design.OutlinedTextField
 import com.echoledger.mobile.ui.design.TextButton
 import java.time.LocalDate
@@ -309,7 +310,7 @@ fun SettingsScreen(vm: MainViewModel, onSetup: () -> Unit, home: Int = 0, openPa
     }
     if (confirmSignOut) {
         val waiting = pending.size
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = { confirmSignOut = false },
             title = { Text("Sign out of this phone?") },
             text = if (waiting > 0) {
@@ -837,7 +838,7 @@ private fun ValueLine(title: String, summary: String, value: String, onClick: ()
 /** A setting's few choices, each a row with its radio button; picking one closes it. */
 @Composable
 internal fun <T> ChoiceDialog(title: String, choices: List<Pair<T, String>>, current: T, onDismiss: () -> Unit, onPick: (T) -> Unit) {
-    androidx.compose.material3.AlertDialog(
+    AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {

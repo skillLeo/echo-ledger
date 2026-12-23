@@ -8,7 +8,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1];
@@ -17,7 +17,7 @@ const only = arg("screen");
 process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
 
 const classic = (screen) => `scripts/screens/index.html?screen=${screen}`;
-const v2 = (screen) => `scripts/screens/index.html?screen=${screen}&uiflags=${FLAGS}`;
+const v2 = (screen) => `scripts/screens/index.html?screen=${screen}&uiflags=${FLAGS},${LAUNCH_FLAGS}`;
 const click = (name) => async (page) => {
   await page.getByRole("button", { name, exact: true }).first().click();
   await page.waitForTimeout(900);
@@ -37,14 +37,15 @@ export const PAIRS = [
   ["appearance", "Settings › Appearance: the design switch both ways",
     [classic("settings"), steps(click("Appearance"))],
     [v2("settings"), steps(click("Appearance"))]],
-  ["live-assist", "Live Assist: classic's Home (where classic starts things) and the new design's Live tab",
+  ["live-assist", "Live Assist: classic's Home (where classic starts things) and the new design's Assistant page (Call Assistant)",
     [`${classic("library")}&uiflags=live_assist`, steps(async (page) => {
       await page.locator(".sidebar").getByRole("button", { name: /^Home/ }).click();
       await page.waitForTimeout(1500);
       await page.getByRole("region", { name: "Live Assist" }).scrollIntoViewIfNeeded();
     })],
     [v2("library"), steps(async (page) => {
-      await page.locator('nav[data-nav="main"]').getByRole("button", { name: "Live", exact: true }).click();
+      // At launch Call Assistant has its own place, the Assistant (NavRail's coach); Tools is the other live tools.
+      await page.locator('nav[data-nav="main"] [data-place="coach"]').click();
       await page.waitForTimeout(1500);
     })]],
   ["selection", "Library selection: classic's bulk bar with More open | the new design's bar (× · count · Select all · Move, Label, Share, Delete · ⋮) with ⋮ › Export ▸ open",

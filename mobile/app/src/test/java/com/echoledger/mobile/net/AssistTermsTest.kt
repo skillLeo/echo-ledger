@@ -31,6 +31,30 @@ class AssistTermsTest {
         )
     }
 
+    /**
+     * A 1.10.8 block: the messages carry the turn silence of the recording's language's model ([update], [restore]) and
+     * `turn_silence` each streaming model's own, as the server sends them with its default settings.
+     */
+    private fun perModel(update: Int, restore: Int, listed: String = LISTED): JsonElement = Json.parseToJsonElement(
+        """{"keyterms":["Mehran Foods"],"assemblyai":{
+                "update":{"type":"UpdateConfiguration","keyterms_prompt":["Mehran Foods"],"min_turn_silence":$update},
+                "restore":{"type":"UpdateConfiguration","keyterms_prompt":["Acme Holdings"],"min_turn_silence":$restore},
+                "turn_silence":{$listed}}}"""
+    )
+
+    /** One stream of [model] on rec-1 beside a session started with [captions], then ended: what it heard. */
+    private fun heardBy(model: String?, captions: JsonElement): List<String> {
+        val terms = AssistTerms()
+        val heard = mutableListOf<String>()
+        terms.listen("rec-1").begin(model) { heard += it }
+        assertTrue(terms.sessionStarted("s1", captions, recording = "rec-1"))
+        assertTrue(terms.sessionEnded("s1"))
+        assertEquals(2, heard.size)
+        assertEquals("""["Mehran Foods"]""", names(heard[0]))
+        assertEquals("""["Acme Holdings"]""", names(heard[1]))
+        return heard
+    }
+
     private fun sent(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
 
     private fun silence(text: String) = sent(text)["min_turn_silence"]!!.jsonPrimitive.long
@@ -62,6 +86,71 @@ class AssistTermsTest {
         assertNull("only an UpdateConfiguration is ever sent", AssistTerms.assemblyAiFrames(odd))
         val half = Json.parseToJsonElement("""{"assemblyai":{"update":{"type":"UpdateConfiguration","keyterms_prompt":["A"]}}}""")
         assertNull("never names it can't put back", AssistTerms.assemblyAiFrames(half))
+    }
+
+    /** A Universal-3.6 Pro stream on a recording whose language picks Fast English gets back its own 80 ms, not 320. */
+    @Test
+    fun `a Universal-3-6 Pro stream hears its own model's turn silence, 128 ms while the assistant listens and 80 ms after`() {
+        val heard = heardBy(PRO, perModel(update = 320, restore = 320))
+        assertEquals(128, silence(heard[0]))
+        assertEquals(80, silence(heard[1]))
+        assertEquals(
+            "the rest of each message as the server sent it",
+            "UpdateConfiguration",
+            sent(heard[0])["type"]!!.jsonPrimitive.content
+        )
+    }
+
+    /** A Fast English stream on a recording whose language picks Universal-3.6 Pro gets back its own 320 ms, not 80. */
+    @Test
+    fun `a Fast English stream hears its own model's turn silence, 320 ms while the assistant listens and after`() {
+        val heard = heardBy(FAST, perModel(update = 128, restore = 80))
+        assertEquals(320, silence(heard[0]))
+        assertEquals(320, silence(heard[1]))
+    }
+
+    @Test
+    fun `a model the server didn't list, or a stream with none, keeps the messages' own turn silence`() {
+        for (model in listOf("universal-streaming-multilingual", null)) {
+            val heard = heardBy(model, perModel(update = 128, restore = 80))
+            assertEquals("$model", listOf(128L, 80L), heard.map(::silence))
+        }
+        val older = heardBy(FAST, captions("Mehran Foods"))
+        assertEquals("a reply before 1.10.8 sends the messages as before", listOf(128L, 80L), older.map(::silence))
+        val odd = heardBy(FAST, perModel(update = 128, restore = 80, listed = """"$FAST":{"update":"soon"},"$PRO":7"""))
+        assertEquals("a value that isn't a number keeps the message's own", listOf(128L, 80L), odd.map(::silence))
+        val quick = heardBy(PRO, perModel(update = 320, restore = 320, listed = """"$PRO":{"update":60,"restore":60}"""))
+        assertEquals("the update's at least 128 ms, as the message's own", listOf(128L, 60L), quick.map(::silence))
+    }
+
+    /** Two streams of one recording, one per model: each frame goes to each with its own turn silence, also a refresh. */
+    @Test
+    fun `each stream of a recording hears every frame with its own model's turn silence`() {
+        val terms = AssistTerms()
+        val pro = mutableListOf<String>()
+        val fast = mutableListOf<String>()
+        terms.listen("rec-1").begin(PRO) { pro += it }
+        terms.sessionStarted("s1", perModel(update = 128, restore = 80), recording = "rec-1")
+        val late = terms.listen("rec-1")
+        late.begin(FAST) { fast += it }
+        assertTrue(terms.sessionRefreshed("s1", perModel(update = 320, restore = 320)))
+        terms.sessionEnded("s1")
+        assertEquals(listOf(128L, 128L, 80L), pro.map(::silence))
+        assertEquals("at its Begin, the refresh, the end", listOf(320L, 320L, 320L), fast.map(::silence))
+    }
+
+    @Test
+    fun `a captions stream's model is the speech_model in its address`() {
+        assertEquals(
+            PRO,
+            AssistTerms.modelOf("wss://streaming.assemblyai.com/v3/ws?sample_rate=16000&speech_model=$PRO&encoding=pcm_s16le")
+        )
+        assertEquals(FAST, AssistTerms.modelOf("wss://streaming.assemblyai.com/v3/ws?speech_model=$FAST"))
+        assertEquals("u3 pro", AssistTerms.modelOf("wss://x/ws?speech_model=u3%20pro"))
+        assertNull(AssistTerms.modelOf("wss://streaming.assemblyai.com/v3/ws?sample_rate=16000"))
+        assertNull(AssistTerms.modelOf("wss://streaming.assemblyai.com/v3/ws?speech_model="))
+        assertNull(AssistTerms.modelOf("wss://x/ws?not_speech_model=$PRO"))
+        assertNull(AssistTerms.modelOf(null))
     }
 
     @Test
@@ -265,5 +354,11 @@ class AssistTermsTest {
         assertEquals(2, one.size)
         assertEquals(true, terms.listen("rec-2").atBegin()?.onBegin)
         assertNull(terms.listen("rec-1").atBegin())
+    }
+
+    private companion object {
+        const val PRO = "universal-3-6-pro"
+        const val FAST = "assemblyai-stt-3-7-realtime"
+        const val LISTED = """"$PRO":{"update":128,"restore":80},"$FAST":{"update":320,"restore":320}"""
     }
 }

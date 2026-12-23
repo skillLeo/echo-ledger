@@ -9,6 +9,7 @@ use App\Enums\SourceApp;
 use App\Enums\TranscriptStatus;
 use App\Enums\UploadStatus;
 use App\Exceptions\ApiError;
+use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\ConsoleV2;
 use App\Models\CaptureSession;
 use App\Models\Client;
@@ -225,14 +226,15 @@ final class LibraryOrganiser
         if ($stats === null || $count === 0) {
             return null;
         }
-        $oldest = Carbon::parse((string) $stats->oldest, (string) config('app.timezone'))->setTimezone($zone)->format('M j');
+        // In the console's language: "Oct 30" in English as before, "30 اکتوبر" in Urdu.
+        $oldest = ConsoleDates::day(Carbon::parse((string) $stats->oldest, (string) config('app.timezone'))->setTimezone($zone));
         // An open session has no length until its device finishes it: the total is left out while none is known.
         $totalMs = (int) ($stats->total_ms ?? 0);
-        $total = $totalMs > 0 ? ' · '.TranscriptExporter::clock($totalMs).' total' : '';
+        $total = $totalMs > 0 ? ' · '.__(':time total', ['time' => TranscriptExporter::clock($totalMs)]) : '';
 
-        return $count === 1
-            ? "1 call waiting · {$oldest}{$total}"
-            : "{$count} calls waiting · oldest {$oldest}{$total}";
+        return ($count === 1
+            ? __('1 call waiting · :date', ['date' => $oldest])
+            : __(':count calls waiting · oldest :date', ['count' => $count, 'date' => $oldest])).$total;
     }
 
     /**

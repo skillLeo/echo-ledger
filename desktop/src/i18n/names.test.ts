@@ -13,6 +13,8 @@ import { OLD_NAME_ALIAS, RENAMED, RENAME_NOTICE, newNames, setNewNames } from ".
 import { keyedPlaces, placeKey, placeName, placeSpokenName, railPlaces } from "../v2/shell/NavRail";
 import { renameNoticeShows } from "../v2/live/CoachV2";
 import { setting, titleOf } from "../lib/settingsRegistry";
+import { GOAL_GROUPS } from "../v2/settings/groups";
+import { modeNote } from "../v2/assist/card";
 
 const src = join(dirname(fileURLToPath(import.meta.url)), "..");
 const catalogue = ur as Record<string, string>;
@@ -62,12 +64,16 @@ describe("the Call Assistant's names (ca_names)", () => {
     expect(t("Coach")).toBe("Assistant");
     expect(t("Show Live Assist card")).toBe("Show the assistant card");
     expect(tc("Live Assist: :left of :limit minutes left", 12, { left: 12, limit: 30 })).toBe("Call Assistant: 12 of 30 minutes left");
+    // The card's ⋯ (AssistCardV2): its minutes line says the name, never "assist".
+    const minutes = ":count minute of assist left this month|:count minutes of assist left this month";
+    expect([tc(minutes, 240), tc(minutes, 1)]).toEqual(["240 minutes of Call Assistant left this month", "1 minute of Call Assistant left this month"]);
     resetLanguageForTests(catalogue);
     await act(() => setLanguage("ur", { root: false }));
     setNewNames(true);
     expect(t("Live Assist")).toBe("کال اسسٹنٹ");
     expect(t("Coach")).toBe("اسسٹنٹ");
     expect(stripIsolates(placeName("live"))).toBe("ٹولز");
+    expect(stripIsolates(tc(minutes, 240))).toBe("اس مہینے کال اسسٹنٹ کے 240 منٹ باقی ہیں");
     setNewNames(false);
     expect(t("Live Assist")).toBe("لائیو اسسٹ");
   });
@@ -92,6 +98,41 @@ describe("the Call Assistant's names (ca_names)", () => {
     expect(placeSpokenName("coach")).toBe("Call Assistant: help in interviews and client meetings");
   });
 
+  it("Settings' Live & overlays is Tools & overlays, in the side bar's word for Tools, in English and Urdu", async () => {
+    const group = "Live & overlays";
+    expect(GOAL_GROUPS.map((g) => g.title)).toContain(group);
+    expect(t(group)).toBe("Live & overlays");
+    setNewNames(true);
+    expect(t(group)).toBe("Tools & overlays");
+    expect(t(group).startsWith(placeName("live"))).toBe(true);
+    resetLanguageForTests(catalogue);
+    await act(() => setLanguage("ur", { root: false }));
+    setNewNames(true);
+    expect(stripIsolates(t(group))).toBe("ٹولز اور اوورلے");
+    expect(stripIsolates(t(group)).startsWith(stripIsolates(placeName("live")))).toBe(true);
+    setNewNames(false);
+    expect(stripIsolates(t(group))).toBe("لائیو اور اوورلے");
+  });
+
+  it("the card's notes on its time say Call Assistant, never assist hours or Assist is paused, in English and Urdu", async () => {
+    const used = "This month's assist hours are used. Assist is paused; captions go on.";
+    const within = "Switched to :mode to stay within your assist hours.";
+    expect(modeNote("captions_only", "budget")).toBe(used);
+    expect(modeNote("fast", "budget")).toBe("Switched to Fast to stay within your assist hours.");
+    setNewNames(true);
+    expect(modeNote("captions_only", "budget")).toBe("This month's Call Assistant time is used up. Captions go on.");
+    expect(modeNote("fast", "budget")).toBe("Switched to Fast to stay within your Call Assistant time.");
+    for (const line of [modeNote("captions_only", "budget"), modeNote("fast", "budget")]) expect(line).not.toMatch(/assist hours|Assist is/);
+    resetLanguageForTests(catalogue);
+    await act(() => setLanguage("ur", { root: false }));
+    setNewNames(true);
+    expect(stripIsolates(modeNote("captions_only", "budget")!)).toBe("اس مہینے کا کال اسسٹنٹ کا وقت ختم ہو گیا ہے۔ کیپشنز چلتے رہیں گے۔");
+    expect(stripIsolates(modeNote("fast", "budget")!)).toBe("اپنے کال اسسٹنٹ کے وقت میں رہنے کے لیے تیز پر منتقل کر دیا۔");
+    setNewNames(false);
+    expect(stripIsolates(modeNote("captions_only", "budget")!)).toBe(stripIsolates(catalogue[used]));
+    expect(catalogue[within]).toBeDefined();
+  });
+
   it("Tools is Live Translate, Dictation and Captions: the assistant's card is in its own place", () => {
     const live = readFileSync(join(src, "v2/live/LiveV2.tsx"), "utf8");
     expect(live).toContain("{assistOn && !newNames() && (call ? (");
@@ -107,10 +148,20 @@ describe("the Call Assistant's names (ca_names)", () => {
     expect(renameNoticeShows(false, true, null, now), "the old names").toBe(false);
   });
 
-  it("the assistant's icon is the headset with the new names, never a sparkle", () => {
-    for (const file of ["v2/shell/NavShell.tsx", "v2/live/LiveV2.tsx", "v2/live/CoachV2.tsx", "v2/controls/RecordingPill.tsx", "views/overlay/OverlayApp.tsx"]) {
+  it("the assistant's icon is the headset with either name (the old one too): the sparkle is gone, Interviews a briefcase", () => {
+    for (const file of ["v2/shell/NavShell.tsx", "v2/live/LiveV2.tsx", "v2/live/CoachV2.tsx", "v2/controls/RecordingPill.tsx", "views/overlay/OverlayApp.tsx", "v2/library/LibraryTop.tsx"]) {
       const code = readFileSync(join(src, file), "utf8");
-      expect(code, file).toMatch(/newNames\(\)\s*\?\s*(<?Icons\.HeadsetIcon|<HeadsetIcon|Icons\.HeadsetIcon)|named \? Icons\.HeadsetIcon/);
+      expect(code, file).toMatch(/Icons\.HeadsetIcon|<HeadsetIcon|Icons\.BriefcaseIcon/);
+      expect(code, file).not.toMatch(/\?\s*<?(Icons\.)?(HeadsetIcon|BriefcaseIcon)[^:]*:\s*<?(Icons\.)?SparkleIcon/);
     }
+    for (const file of ["v2/shell/NavShell.tsx", "v2/live/LiveV2.tsx", "v2/live/CoachV2.tsx", "v2/controls/RecordingPill.tsx", "views/overlay/OverlayApp.tsx"]) {
+      expect(readFileSync(join(src, file), "utf8"), `${file}: the assistant's places`).not.toMatch(/SparkleIcon/);
+    }
+    // The menus' commands too (actions.json): every Call Assistant command is drawn with the headset.
+    const { actions } = JSON.parse(readFileSync(join(src, "v2", "actions", "actions.json"), "utf8")) as { actions: { id: string; icon?: string }[] };
+    const assistant = actions.filter((a) => /assist|coach/i.test(a.id) && !/stop/i.test(a.id) && a.icon);
+    expect(assistant.map((a) => a.id)).toEqual(expect.arrayContaining(["file.newWithAssist", "go.coach", "live.startAssist", "live.openAssistant"]));
+    expect(assistant.filter((a) => a.icon !== "HeadsetIcon").map((a) => `${a.id}: ${a.icon}`)).toEqual([]);
+    expect(actions.filter((a) => a.icon === "SparkleIcon").map((a) => a.id), "no command keeps the sparkle").toEqual([]);
   });
 });

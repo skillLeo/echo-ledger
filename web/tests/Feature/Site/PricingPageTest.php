@@ -143,12 +143,13 @@ it('lists the student offer and the 7-day trial only while each is on, never Com
 it('compares the plans in a table and answers the common questions', function () {
     $html = (string) $this->get('/pricing')->getContent();
 
-    expect($html)->toContain('<table class="pr-compare"')->toContain('<th scope="col"')
-        ->toContain('Transcription minutes a month')->toContain('Live Assist during calls')->toContain('Interview practice')
+    // A table to a screen reader on any screen: its roles stay when a phone shows it a feature at a time.
+    expect($html)->toContain('<table class="pr-compare pr-compare-plans" role="table">')->toContain('<th scope="col" role="columnheader"')
+        ->toContain('Transcription minutes a month')->toContain(oldNameNow('Live Assist during calls'))->toContain('Interview practice')
         ->toContain('Storage')->toContain('Recordings kept')
         ->and(substr_count($html, '<details class="pr-faq-item"'))->toBeGreaterThanOrEqual(6)
         ->and($html)->toContain('href="'.route('site.refund').'"')
-        ->and($html)->toContain('What is Live Assist?')->not->toContain('Call Assistant');
+        ->and($html)->toContain(oldNameNow('What is Live Assist?'))->not->toContain(otherNameNow());
 
     // The assistant's new name once ca_names is on for everyone (V23-04): the row, the plans' lines and the FAQ.
     app(InterfaceFlags::class)->set(InterfaceFlags::CA_NAMES, true, 0, [], []);
@@ -165,10 +166,10 @@ it('compares the plans in a table and answers the common questions', function ()
  */
 function comparisonRow(string $html, string $label): ?array
 {
-    if (preg_match('/<th scope="row">'.preg_quote(e($label), '/').'<\/th>(.*?)<\/tr>/s', $html, $row) !== 1) {
+    if (preg_match('/<th scope="row" role="rowheader">'.preg_quote(e($label), '/').'<\/th>(.*?)<\/tr>/s', $html, $row) !== 1) {
         return null;
     }
-    preg_match_all('/<td>(.*?)<\/td>/s', $row[1], $cells);
+    preg_match_all('/<td role="cell" data-plan-name="[^"]+">(.*?)<\/td>/s', $row[1], $cells);
 
     return array_map(fn (string $cell): string|bool => match (true) {
         str_contains($cell, 'pr-yes') => true,
@@ -182,22 +183,26 @@ describe('Call Assistant\'s counts in the comparison (V23-15, the ca_tiers flag,
         'Screen help (looks a month)', 'Best model', 'Project folder'];
 
     it('keeps the table as it was while ca_tiers is off, or on only for the admin\'s lists', function () use ($labels) {
+        app(InterfaceFlags::class)->set(InterfaceFlags::CA_TIERS, false, 0, [], [], 'off');
         $before = (string) $this->get('/pricing')->assertOk()->getContent();
         foreach ($labels as $label) {
             expect(comparisonRow($before, $label))->toBeNull();
         }
-        expect(substr_count($before, '<th scope="row">'))->toBe(23);
+        expect(substr_count($before, '<th scope="row" role="rowheader">'))->toBe(23);
 
         // On for one person (and their workspace) only: the public page is everyone's, so it stays as it was.
         $user = Fx::user();
         app(InterfaceFlags::class)->set(InterfaceFlags::CA_TIERS, false, 0, [(int) $user->current_workspace_id], [$user->id]);
         $this->actingAs($user);
-        $table = fn (string $html): string => preg_match('/<table class="pr-compare".*?<\/table>/s', $html, $m) === 1 ? $m[0] : '';
+        $table = fn (string $html): string => preg_match('/<table class="pr-compare pr-compare-plans".*?<\/table>/s', $html, $m) === 1 ? $m[0] : '';
         expect($table((string) $this->get('/pricing')->assertOk()->getContent()))->toBe($table($before))->not->toBe('');
     });
 
     it('shows each plan\'s Get ready, Go deeper, looks, Best model and project folder once it is on for everyone', function () use ($labels) {
         app(InterfaceFlags::class)->set(InterfaceFlags::CA_TIERS, true, 0, [], []);
+        // With Screen help and the project folder on for everyone too (without them, the next test).
+        app(InterfaceFlags::class)->set(InterfaceFlags::CA_SCREEN_HELP, true, 0, [], []);
+        app(InterfaceFlags::class)->set('ca_project_folder', true, 0, [], []);
         $html = (string) $this->get('/pricing')->assertOk()->getContent();
 
         // Free, Pro and Business (shared by a team: each person their own), right after Interview practice.
@@ -207,11 +212,11 @@ describe('Call Assistant\'s counts in the comparison (V23-15, the ca_tiers flag,
             ['5', '60', '200 per person'],
             [false, false, true],
             [false, false, true],
-        ])->and(substr_count($html, '<th scope="row">'))->toBe(28)
+        ])->and(substr_count($html, '<th scope="row" role="rowheader">'))->toBe(28)
             ->and(strpos($html, '>Interview practice<'))->toBeLessThan(strpos($html, '>Get ready (prepare from your files and voice notes)<'))
             ->and(strpos($html, '>Project folder<'))->toBeLessThan(strpos($html, '>People<'));
         // None reads "Not included" to a screen reader, as the other rows' gaps.
-        preg_match('/<th scope="row">Go deeper \(fuller answers from a stronger model\)<\/th>\s*<td>(.*?)<\/td>/s', $html, $free);
+        preg_match('/<th scope="row" role="rowheader">Go deeper \(fuller answers from a stronger model\)<\/th>\s*<td role="cell" data-plan-name="Free">(.*?)<\/td>/s', $html, $free);
         expect($free[1])->toContain('Not included')->toContain('aria-hidden="true">—<');
 
         // Admin › Plans' own counts and features win.
@@ -221,6 +226,33 @@ describe('Call Assistant\'s counts in the comparison (V23-15, the ca_tiers flag,
         expect(comparisonRow($html, 'Go deeper (fuller answers from a stronger model)'))->toBe([false, false, '100 per person'])
             ->and(comparisonRow($html, 'Get ready (prepare from your files and voice notes)'))->toBe(['3', '12', '100 per person'])
             ->and(comparisonRow($html, 'Project folder'))->toBe([false, true, true]);
+    });
+
+    it('leaves out Screen help and the project folder until their own flags are on for everyone', function () {
+        $flags = app(InterfaceFlags::class);
+        $flags->set(InterfaceFlags::CA_TIERS, true, 0, [], []);
+        $flags->set(InterfaceFlags::CA_SCREEN_HELP, false, 0, [], [], 'off');
+        $flags->set('ca_project_folder', false, 0, [], [], 'off');
+        $html = (string) $this->get('/pricing')->assertOk()->getContent();
+        expect(comparisonRow($html, 'Screen help (looks a month)'))->toBeNull()->and(comparisonRow($html, 'Project folder'))->toBeNull()
+            ->and(comparisonRow($html, 'Best model'))->toBe([false, false, true])
+            ->and(substr_count($html, '<th scope="row" role="rowheader">'))->toBe(26);
+
+        // On for one person (and their workspace) only: the public page is everyone's, so they stay out.
+        $user = Fx::user();
+        $flags->set(InterfaceFlags::CA_SCREEN_HELP, false, 0, [(int) $user->current_workspace_id], [$user->id]);
+        $flags->set('ca_project_folder', false, 0, [(int) $user->current_workspace_id], [$user->id]);
+        $this->actingAs($user);
+        $html = (string) $this->get('/pricing')->assertOk()->getContent();
+        expect(comparisonRow($html, 'Screen help (looks a month)'))->toBeNull()->and(comparisonRow($html, 'Project folder'))->toBeNull();
+
+        // Each on for everyone: its own row.
+        $flags->set(InterfaceFlags::CA_SCREEN_HELP, true, 0, [], []);
+        $html = (string) $this->get('/pricing')->assertOk()->getContent();
+        expect(comparisonRow($html, 'Screen help (looks a month)'))->toBe(['5', '60', '200 per person'])->and(comparisonRow($html, 'Project folder'))->toBeNull();
+        $flags->set('ca_project_folder', true, 0, [], []);
+        $html = (string) $this->get('/pricing')->assertOk()->getContent();
+        expect(comparisonRow($html, 'Project folder'))->toBe([false, false, true])->and(substr_count($html, '<th scope="row" role="rowheader">'))->toBe(28);
     });
 });
 

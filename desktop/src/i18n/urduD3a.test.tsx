@@ -121,6 +121,13 @@ describe("Settings in Urdu", () => {
     expect(screen.getByText(/یا آپ کا PIN اسے کھولتا ہے/)).toHaveAttribute("dir", "rtl");
   });
 
+  it("the PIN line on a Mac names Touch ID alone, in its own isolate", async () => {
+    await urdu();
+    await page("lock", false);
+    expect(screen.getByText(`پہلے PIN سیٹ کریں۔ جب بھی ${iso("Touch ID")} دستیاب نہ ہو، یہ ایپ کھولتا ہے۔`)).toHaveAttribute("dir", "rtl");
+    expect(document.body).not.toHaveTextContent("Windows Hello");
+  });
+
   it("search still finds settings by their English words, in the panel and on the home", async () => {
     await urdu();
     render(<div className="el-root"><SettingsPanel current={null} onOpen={vi.fn()} available={() => true} /></div>);
@@ -175,7 +182,7 @@ describe("Settings in Urdu", () => {
     await page("plan", false);
     // The title starts with the plan's name in its isolate: its direction is its Urdu words' (lineDir), not dir="auto".
     expect(screen.getByText(`${iso("Pro")} پلان`)).toHaveAttribute("dir", "rtl");
-    expect(screen.getByRole("button", { name: `${iso("Ultra")} پر اپ گریڈ کریں` })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: `${iso("Business")} پر اپ گریڈ کریں` })).toBeInTheDocument();
     const minutes = screen.getByTestId("meter-monthly_minutes");
     expect(minutes).toHaveTextContent(`آپ اپنے ${iso(85)}% منٹ استعمال کر چکے ہیں۔`);
     // The word in the sentence is the noun (اپ گریڈ); the sentence says کریں after it (the wording review).

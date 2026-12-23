@@ -12,7 +12,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const before = process.argv.includes("--before");
@@ -31,7 +31,7 @@ const problems = [];
 async function open(width, theme, lang) {
   const page = await browser.newPage({ viewport: { width, height: 800 }, colorScheme: theme, reducedMotion: "reduce" });
   page.setDefaultTimeout(120_000);
-  await page.goto(`${base}scripts/screens/index.html?screen=activity&theme=${theme}&uiflags=${FLAGS}&platform=macos&lights=1&grouped=1${lang === "ur" ? "&lang=ur" : ""}`);
+  await page.goto(`${base}scripts/screens/index.html?screen=activity&theme=${theme}&uiflags=${FLAGS},${LAUNCH_FLAGS}&platform=macos&lights=1&grouped=1${lang === "ur" ? "&lang=ur" : ""}`);
   await page.locator('nav[data-nav="main"]').waitFor();
   await page.getByRole("heading", { name: "Needs action" }).waitFor();
   await page.evaluate(() => document.fonts.ready);

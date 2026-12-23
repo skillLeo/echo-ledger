@@ -1,6 +1,6 @@
 // The Assistant page (V23-22, CA-B1), in place of Coach while `ca_prep_v2` is on: "Call Assistant" and its line;
-// during a call with no assistant on it, "On a call · WhatsApp · 2:15 [Get help on this call]"; on the first visit,
-// how it works; three equal choices (Client or boss meeting, Job interview, Practice), none marked the first time and
+// during a call with no assistant on it, "On a call · WhatsApp · 2:15 [Get help on this call]"; on the first visit
+// (never during a call), how it works; three equal choices (Client or boss meeting, Job interview, Practice), none marked the first time and
 // the last one marked after, "Free" on Practice only on the Free plan; More types; Coming up (the scheduled, the armed
 // and the drafts with something in them), Past sessions, and the "On every call" switch. A choice opens its Get ready
 // (PrepForm) with one click.
@@ -17,14 +17,20 @@ import { Badge, Button, Card, Dialog, EmptyState, Icon, Icons, List, ListRow, Lo
 import { assist, type Prep } from "../assist/adapter";
 import { PanelToggle } from "../shell/NavRail";
 import { useAssistHelp } from "../live/offered";
+import { useRecordedMs } from "../../lib/recordedClock";
 import { RENAME_NOTICE } from "../../i18n/names";
 import { useRenameNotice } from "../live/CoachV2";
 import { HowItWorks } from "./HowItWorks";
+import { SetupCheck } from "./SetupCheck";
 import { PrepForm } from "./PrepForm";
 import { clock, comingUp, comingUpMeta, getReady, HOW_IT_WORKS_KEY, KIND_KEY, KIND_WORDS, kindOf, lastKind, MAIN_KINDS, MORE_KINDS, remember, remembered, type CallKind } from "./prep";
 import "./assistant.css";
 
 export const HUB_TITLE = "Call Assistant";
+/** The page's Check my setup row (V23-27). */
+export const CHECK_LINE = "About 20 seconds. Makes sure you and the other side are heard. Uses no minutes.";
+/** Check my setup waits for the call: it needs the microphone and the call's sound to itself. */
+export const CHECK_AFTER_CALL = "You can check your setup once this call ends.";
 export const HUB_LINE = "Get ready for an interview or a client call. Get help while you talk, on a private card hidden from screen share.";
 
 const KIND_ICONS: Record<CallKind, typeof Icons.MicIcon> = {
@@ -48,24 +54,35 @@ export type HubProps = {
 };
 
 /**
- * The call's recorded time (m:ss), from the core's elapsed time and the moment it was read: it ticks each second while
- * the call records and stands still while it is paused, as the pill's timer does. A core that sent no elapsed time:
- * from when the call started.
+ * The call's recorded time (m:ss), on the window's one recording clock (lib/recordedClock), the side bar's too: the two
+ * never differ by a second. Without that clock (the gallery, a page's own tests): the core's elapsed time as given; a
+ * core that sent none, from when the call started, ticking each second here and standing still while paused.
  */
-export function useCallTime(elapsedMs: number | null | undefined, paused: boolean, startedAt: string | null): string | null {
+export function useCallTime(core: number | null | undefined, paused: boolean, startedAt: string | null): string | null {
+  const elapsedMs = useRecordedMs(core);
+  const given = typeof elapsedMs === "number";
   const [anchor, setAnchor] = useState<TimerAnchor | null>(null);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
+    if (given) return;
     const at = Date.now();
     const started = startedAt ? Date.parse(startedAt) : NaN;
-    const elapsed = typeof elapsedMs === "number" ? elapsedMs : Number.isFinite(started) ? Math.max(0, at - started) : null;
+    const elapsed = Number.isFinite(started) ? Math.max(0, at - started) : null;
     setAnchor(elapsed === null ? null : { elapsedMs: elapsed, at, running: !paused });
     setNow(at);
     if (elapsed === null || paused) return;
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [elapsedMs, paused, startedAt]);
+  }, [given, paused, startedAt]);
+  if (given) return clock(elapsedMs / 1000);
   return anchor ? clock(elapsedAt(anchor, now) / 1000) : null;
+}
+
+/** The call's row: "On a call · Zoom · 2:15", its time on the window's one clock (only this line draws again as it ticks). */
+function OnCallLine({ call }: { call: NonNullable<HubProps["call"]> }) {
+  const time = useCallTime(call.elapsedMs, !!call.paused, call.startedAt);
+  const line = [t("On a call"), sourceLabel(call.sourceApp) === "Recording" ? null : t(sourceLabel(call.sourceApp)), time].filter(Boolean).join(" · ");
+  return <span className="el-hub-now__line" dir={lineDir(line)}><Icon icon={Icons.PhoneIcon} /><span className="el-tabular">{line}</span></span>;
 }
 
 /** The three equal choices: plain buttons, each opening its Get ready; the last one chosen is marked (aria-current). */
@@ -169,10 +186,11 @@ export function Hub({ projects, call, run, practiceRequest = 0, tiersOn }: HubPr
   const [helping, setHelping] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [problem, setProblem] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const checkLineId = useId();
   const [deleting, setDeleting] = useState<Prep | null>(null);
   const seq = useRef(0);
   const helpOffered = useAssistHelp(call?.clientRef ?? null);
-  const callTime = useCallTime(call?.elapsedMs, !!call?.paused, call?.startedAt ?? null);
   const named = newNames();
   const renamed = useRenameNotice(named, !!settings && (settings.assistHintLevel != null || settings.assistThinking != null || settings.assistEveryCall));
   useEffect(() => {
@@ -244,7 +262,6 @@ export function Hub({ projects, call, run, practiceRequest = 0, tiersOn }: HubPr
     });
   };
   const free = entitlements?.plan?.key === "free";
-  const onCall = call && helpOffered ? [t("On a call"), sourceLabel(call.sourceApp) === "Recording" ? null : t(sourceLabel(call.sourceApp)), callTime].filter(Boolean).join(" · ") : null;
 
   return (
     <div className="el-page el-page--narrow el-hub" data-v2="assistant">
@@ -252,14 +269,15 @@ export function Hub({ projects, call, run, practiceRequest = 0, tiersOn }: HubPr
       <p className="el-secondary el-page__line" dir="auto">{t(HUB_LINE)}</p>
       {renamed && <p className="el-secondary el-coach-renamed" role="note" dir="auto" data-testid="assist-renamed">{t(RENAME_NOTICE)}</p>}
 
-      {onCall && (
+      {call && helpOffered && (
         <Card className="el-hub-now">
-          <span className="el-hub-now__line" dir={lineDir(onCall)}><Icon icon={Icons.PhoneIcon} /><span className="el-tabular">{onCall}</span></span>
+          <OnCallLine call={call} />
           <Button size="sm" variant="primary" icon={Icons.HeadsetIcon} loading={helping} loadingLabel={t("Starting…")} onClick={() => void helpNow()}>{t("Get help on this call")}</Button>
         </Card>
       )}
 
-      {!howSeen && <HowItWorks onOk={seeHow} onPractice={() => { seeHow(); choose("practice"); }} />}
+      {/* The first time only, and never during a call: then the call's row is what matters. */}
+      {!howSeen && !call && <HowItWorks onOk={seeHow} onPractice={() => { seeHow(); choose("practice"); }} onCheck={() => setChecking(true)} />}
 
       <Choices chosen={chosen} free={free} onChoose={(kind) => choose(kind)} />
       <p className="el-hub-more" dir="auto">
@@ -276,6 +294,18 @@ export function Hub({ projects, call, run, practiceRequest = 0, tiersOn }: HubPr
         onClose={() => setDeleting(null)}
         actions={<><Button onClick={() => setDeleting(null)}>{t("Cancel")}</Button><Button variant="danger" onClick={() => deleting && deletePrep(deleting)}>{t("Delete")}</Button></>} />
       <Sessions title={t("Past sessions")} status="done" onOpen={(p) => void openPrep(p)} attempt={attempt} onRetry={() => setAttempt((n) => n + 1)} />
+
+      <section className="el-group" aria-label={t("Your setup")}>
+        <h2 className="el-caption el-body-strong el-group__title">{t("Your setup")}</h2>
+        <Card className="el-hub-now el-hub-check">
+          <span className="el-hub-check__text">
+            <span className="el-body-strong" dir="auto">{t("Check my setup")}</span>
+            <span className="el-secondary" id={checkLineId} dir="auto">{call ? t(CHECK_AFTER_CALL) : t(CHECK_LINE)}</span>
+          </span>
+          <Button size="sm" variant="secondary" disabled={!!call} aria-describedby={checkLineId} onClick={() => setChecking(true)}>{t("Check")}</Button>
+        </Card>
+      </section>
+      <SetupCheck open={checking} onClose={() => setChecking(false)} />
 
       <section className="el-group" aria-label={t("On every call")}>
         <h2 className="el-caption el-body-strong el-group__title">{t("On every call")}</h2>

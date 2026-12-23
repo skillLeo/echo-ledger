@@ -23,7 +23,7 @@ vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).
 
 const NOW = new Date(2026, 11, 11, 15, 0);
 const call = (transcript: Partial<NonNullable<LibraryItem["transcript"]>> = {}): LibraryItem => makeItem("bilal", {
-  title: "Bilal Qureshi", started_at: new Date(2026, 11, 11, 11, 42).toISOString(), duration_ms: 23 * 60_000 + 30_000, language: "ur", screen_count: 0,
+  title: "Bilal Usmani", started_at: new Date(2026, 11, 11, 11, 42).toISOString(), duration_ms: 23 * 60_000 + 30_000, language: "ur", screen_count: 0,
   transcript: { final_status: "completed", final_transcript_id: "tr-bilal", live_available: false, preview: "Hello", ...transcript },
 });
 const job = (status: ImproveJob["status"], progress: number, extra: Partial<ImproveJob> = {}): ImproveJob => ({
@@ -43,7 +43,7 @@ async function open(item: LibraryItem = call(), transcript: TranscriptDetail = m
   respond("transcript_detail", transcript);
   render(<LibraryV2 />);
   await act(flushAsync);
-  fireEvent.click(screen.getByRole("button", { name: "Bilal Qureshi" }));
+  fireEvent.click(screen.getByRole("button", { name: "Bilal Usmani" }));
   await act(flushAsync);
 }
 const banner = () => screen.getByTestId("improve");

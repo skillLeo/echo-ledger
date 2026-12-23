@@ -103,12 +103,12 @@ export function CoachV2({ projects, recordingRef, run, practiceRequest = 0 }: Co
       {recordingRef && helpOffered && (
         <Card className="el-coach-now">
           <p className="el-body" dir="auto">{t("A call is being recorded.")}</p>
-          <Button size="sm" variant="primary" icon={named ? Icons.HeadsetIcon : Icons.SparkleIcon} loading={helping} loadingLabel={t("Starting…")} onClick={() => void helpNow()}>{t("Get help on this call")}</Button>
+          <Button size="sm" variant="primary" icon={Icons.HeadsetIcon} loading={helping} loadingLabel={t("Starting…")} onClick={() => void helpNow()}>{t("Get help on this call")}</Button>
         </Card>
       )}
 
       <section className="el-coach-card" aria-labelledby={cardId}>
-        <span className="el-coach-card__icon" aria-hidden="true"><Icon icon={named ? Icons.HeadsetIcon : Icons.SparkleIcon} size="lg" /></span>
+        <span className="el-coach-card__icon" aria-hidden="true"><Icon icon={Icons.HeadsetIcon} size="lg" /></span>
         <div className="el-coach-card__text">
           <h2 className="el-title-s" id={cardId} dir="auto">{t("Interview or important meeting coming up?")}</h2>
           <p className="el-secondary" dir="auto">

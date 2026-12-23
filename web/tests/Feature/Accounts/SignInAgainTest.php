@@ -8,6 +8,7 @@ use App\Models\DevicePairingCode;
 use App\Models\Plan;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Accounts\WebProof;
 use App\Services\PairingService;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
@@ -118,6 +119,7 @@ it('offers Sign in again on the profile for a row that is signed out, with the c
 
     $this->get('/app/settings/devices')->assertOk()->assertSee('Signed out by you');
     Filament::setCurrentPanel('app');
+    WebProof::remember();
     $profile = Livewire::test(EditProfile::class)->mountAction(TestAction::make('signInAgain')->arguments(['device' => $device->id]));
     $pairing = $profile->get('mountedActions.0.data.pairing');
     expect($pairing['code'] ?? null)->toMatch('/^[0-9A-Z]{4}-[0-9A-Z]{4}$/')->and($pairing['qr'] ?? '')->not->toBe('')

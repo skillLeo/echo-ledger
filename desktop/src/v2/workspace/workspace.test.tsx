@@ -45,7 +45,7 @@ const WS: ClientWorkspace = {
 const ITEMS = [
   makeItem("bilal", { title: "Payment terms for the March shipment", client: { id: "c1", name: "Qureshi Textiles" } }),
   makeItem("order", { title: "Cutting schedule", client: { id: "c1a", name: "March order" } }),
-  makeItem("other", { title: "Weekly sales review", client: { id: "c2", name: "Mehran Foods" } }),
+  makeItem("other", { title: "Weekly sales review", client: { id: "c2", name: "Kestrel Foods" } }),
 ];
 
 beforeEach(() => {
@@ -166,7 +166,7 @@ describe("parity with today's project page", () => {
     ["button: Open", { tab: M, role: "button", name: "Open Payment terms for the March shipment" }],
     ["button: 0:3140% advance", { tab: M, role: "button", name: "0:3140% advance" }],
     ["button: Screen 1 · 1:00", { tab: "Files", role: "button", name: "Screen 1 · 1:00" }],
-    ["button: Retry", { tab: M, role: "button", name: "Try again", state: "failed" }],
+    ["button: Try again", { tab: M, role: "button", name: "Try again", state: "failed" }],
   ];
 
   const fixtures = () => {
@@ -538,7 +538,7 @@ describe("the project's header (parity DT-PRJ-006)", () => {
     respond("library_list", [
       makeItem("bilal", { title: "Payment terms", client: { id: "c1", name: "Qureshi Textiles" }, started_at: "2026-11-10T06:42:00Z" }),
       makeItem("later", { title: "Follow-up", client: { id: "c1", name: "Qureshi Textiles" }, started_at: "2026-11-17T06:42:00Z" }),
-      makeItem("other", { title: "Weekly sales review", client: { id: "c2", name: "Mehran Foods" }, started_at: "2026-11-18T06:42:00Z" }),
+      makeItem("other", { title: "Weekly sales review", client: { id: "c2", name: "Kestrel Foods" }, started_at: "2026-11-18T06:42:00Z" }),
     ]);
     await show();
     expect(screen.getByTestId("project-summary")).toHaveTextContent(/^2 recordings · Last call /);

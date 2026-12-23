@@ -109,14 +109,14 @@ export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnp
       case "voice.history": return <HistoryPageV2 />;
       case "captions": return <CaptionsPageV2 settings={settings} patch={patch} onStyle={() => open("captions.style")} />;
       case "captions.style": return <CaptionStylePageV2 settings={settings} patch={patch} />;
-      case "assistant": return <AssistantPageV2 settings={settings} patch={patch} run={run} onExcluded={() => open("screen.excluded")} />;
+      case "assistant": return <AssistantPageV2 settings={settings} patch={patch} run={run} onExcluded={() => open("screen.excluded")} available={available} />;
       case "calls": return <CallsPageV2 settings={settings} patch={patch} platform={platform} onSites={() => open("calls.sites")} onConsent={() => open("privacy.consent")} onRules={() => open("calls.rules")} />;
       case "transcription.language": return <LanguagePageV2 settings={settings} patch={patch} />;
       case "words": return <WordsPageV2 settings={settings} patch={patch} />;
       case "key": return entitlements === undefined ? <PageLoading /> : entitlements ? <KeyPageV2 e={entitlements} /> : <NoPlans />;
       case "privacy": return account === undefined ? <PageLoading /> : <PrivacyPageV2 account={account} settings={settings} onAccount={setAccount} onConsent={() => open("privacy.consent")} />;
       case "privacy.consent": return <ConsentPageV2 status={status} settings={settings} patch={patch} />;
-      case "lock": return <LockPageV2 settings={settings} patch={patch} run={run} />;
+      case "lock": return <LockPageV2 settings={settings} patch={patch} run={run} platform={platform} />;
       case "security": return account ? <SecurityPageV2 account={account} run={run} onSignedOut={onUnpaired} onActivity={() => open("security.activity")} /> : <PageLoading />;
       case "security.activity": return <SignInActivityPageV2 />;
       case "share_privacy": return <SharePrivacyPageV2 settings={settings} patch={patch} onCheck={() => open("share_privacy.check")} />;

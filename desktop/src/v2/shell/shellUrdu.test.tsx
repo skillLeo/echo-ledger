@@ -16,13 +16,15 @@ import { flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { makeEntitlements, makeSettings, makeStatus, makeRecording, sampleEntitlements } from "../../test/fixtures";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
 import { FSI, PDI, resetLanguageForTests, setLanguage, stripIsolates, t } from "../../i18n";
+import { newNames } from "../../i18n/names";
+import { oldNameNow } from "../../test/caFlags";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
 const iso = (value: string | number) => `${FSI}${value}${PDI}`;
 /** Latin letters but the names kept as they are (brands, plans, EchoLedger): what an Urdu line must not have. */
-const KEPT = ["WhatsApp Business", "WhatsApp", "Meet", "Zoom", "Teams", "EchoLedger", "Ultra", "Pro", "Free"];
+const KEPT = ["WhatsApp Business", "WhatsApp", "Meet", "Zoom", "Teams", "EchoLedger", "Business", "Pro", "Free"];
 const latinIn = (words: string) => /[A-Za-z]/.test(KEPT.reduce((rest, name) => rest.split(name).join(""), stripIsolates(words)));
 const urdu = () => act(() => setLanguage("ur", { root: false }));
 const setWidth = (width: number) => {
@@ -102,18 +104,18 @@ describe("the palette's own commands in Urdu", () => {
   });
 
   it("a locked command's hidden line: the feature in its plan, its name in Urdu where the catalogue has it, the plan's name Latin", async () => {
-    expect([lockedWords("Team workspace", "Ultra"), lockedWords("Team workspace", null)]).toEqual([", Team workspace is in Ultra", ", Team workspace is in a paid plan"]);
+    expect([lockedWords("Team workspace", "Business"), lockedWords("Team workspace", null)]).toEqual([", Team workspace is in Business", ", Team workspace is in a paid plan"]);
     await urdu();
-    expect(lockedWords("Team workspace", "Ultra")).toBe(`، ${iso("ٹیم ورک اسپیس")}، ${iso("Ultra")} میں ہے`);
+    expect(lockedWords("Team workspace", "Business")).toBe(`، ${iso("ٹیم ورک اسپیس")}، ${iso("Business")} میں ہے`);
     expect(stripIsolates(lockedWords("Team workspace", null))).toBe("، ٹیم ورک اسپیس، کسی پیڈ پلان میں ہے");
     expect(stripIsolates(lockedWords("Live Translate", "Pro"))).toBe("، لائیو ترجمہ، Pro میں ہے");
     // A name the catalogue doesn't have stays as the server wrote it.
-    expect(stripIsolates(lockedWords("Team rooms", "Ultra"))).toBe("، Team rooms، Ultra میں ہے");
+    expect(stripIsolates(lockedWords("Team rooms", "Business"))).toBe("، Team rooms، Business میں ہے");
     resetEntitlementsForTests(sampleEntitlements("free"));
     render(<CommandPalette status={makeStatus()} onClose={vi.fn()} onGo={vi.fn()} run={vi.fn()} onOpenRecording={vi.fn()} extra={{ invite: vi.fn() }} />);
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "invite" } });
     const row = screen.getByRole("option", { name: /لوگوں کو ورک اسپیس میں دعوت دیں/ });
-    expect(stripIsolates(row.querySelector(".sr-only")?.textContent ?? "")).toBe("، ٹیم ورک اسپیس، Ultra میں ہے");
+    expect(stripIsolates(row.querySelector(".sr-only")?.textContent ?? "")).toBe("، ٹیم ورک اسپیس، Business میں ہے");
   });
 });
 
@@ -176,13 +178,15 @@ describe("the shell in Urdu", () => {
     setWidth(1440);
     render(<App />);
     const names = rail().getAllByRole("button").map((b) => stripIsolates(b.getAttribute("aria-label") ?? b.textContent ?? ""));
+    // Live and Ask; with the new names (ca_names) Tools stands after Ask (NavRail NAMED_RAIL_PLACES).
+    const inOrder = (live: string, ask: string) => (newNames() ? [ask, live] : [live, ask]);
     expect(names).toEqual([
       "ریکارڈ",
-      "لائبریری", "پروجیکٹس", "لائیو، ریکارڈنگ ہو رہی ہے", "پوچھیں", "سرگرمی، 2",
+      "لائبریری", "پروجیکٹس", ...inOrder(`${oldNameNow("لائیو")}، ریکارڈنگ ہو رہی ہے`, "پوچھیں"), "سرگرمی، 2",
       "مدد", "ترتیبات، سیٹ اپ باقی ہے", "اکاؤنٹ، Ayesha Khan",
     ]);
     const labels = [...document.querySelectorAll(".el-rail__label")].map((l) => l.textContent);
-    expect(labels).toEqual(["ریکارڈ", "لائبریری", "پروجیکٹس", "لائیو", "پوچھیں", "سرگرمی", "مدد", "ترتیبات", "اکاؤنٹ"]);
+    expect(labels).toEqual(["ریکارڈ", "لائبریری", "پروجیکٹس", ...inOrder(oldNameNow("لائیو"), "پوچھیں"), "سرگرمی", "مدد", "ترتیبات", "اکاؤنٹ"]);
     // The shortcuts are still the keys' own.
     expect(rail().getByRole("button", { name: "لائبریری" })).toHaveAttribute("aria-keyshortcuts", "Meta+1 Control+1");
     // The panel's head: its name and its buttons.
@@ -234,14 +238,14 @@ describe("the shell in Urdu", () => {
 
   it("the places as a phrase and the avatar's tooltip, in Urdu; English as before", async () => {
     expect([placeList(["library", "projects", "activity"]), accountTip(["live", "ask"], true), accountTip([])])
-      .toEqual(["Library, Projects and Activity", "Live and Ask; account, theme and settings, something failed", "Account, theme and settings"]);
-    expect(RAIL_PLACES.map(placeName)).toEqual(["Library", "Projects", "Live", "Coach", "Ask", "Activity", "Settings"]);
+      .toEqual(["Library, Projects and Activity", `${oldNameNow("Live")} and Ask; account, theme and settings, something failed`, "Account, theme and settings"]);
+    expect(RAIL_PLACES.map(placeName)).toEqual(["Library", "Projects", "Live", "Coach", "Ask", "Activity", "Settings"].map(oldNameNow));
     await urdu();
     expect(stripIsolates(placeList(["library", "projects", "activity"]))).toBe("لائبریری، پروجیکٹس اور سرگرمی");
-    expect(stripIsolates(accountTip(["live", "ask"], true))).toBe("لائیو اور پوچھیں؛ اکاؤنٹ، تھیم اور ترتیبات، کچھ ناکام ہوا");
+    expect(stripIsolates(accountTip(["live", "ask"], true))).toBe(`${oldNameNow("لائیو")} اور پوچھیں؛ اکاؤنٹ، تھیم اور ترتیبات، کچھ ناکام ہوا`);
     expect(accountTip([])).toBe("اکاؤنٹ، تھیم اور ترتیبات");
-    expect((["library", "live", "coach", "ask", "settings"] as Place[]).map(placeName)).toEqual(["لائبریری", "لائیو", "کوچ", "پوچھیں", "ترتیبات"]);
+    expect((["library", "live", "coach", "ask", "settings"] as Place[]).map(placeName)).toEqual(["لائبریری", "لائیو", "کوچ", "پوچھیں", "ترتیبات"].map(oldNameNow));
     // The same words as Settings' and the Library's own.
-    expect([placeName("library"), placeName("live"), placeName("ask")]).toEqual([t("Library"), t("Live"), t("Ask")]);
+    expect([placeName("library"), placeName("live"), placeName("ask")]).toEqual([t("Library"), t(oldNameNow("Live")), t("Ask")]);
   });
 });

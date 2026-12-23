@@ -227,6 +227,8 @@ export function answersReducer(state: Answers, m: { type: string }): Answers {
     const e = m as Extract<ScreenMessage, { type: "screen_error" }>;
     return { list: state.list.filter((a) => !(a.partial && a.suggestion_id === e.suggestion_id)), error: { code: e.code, message: e.message } };
   }
+  // The plan was raised since the month's looks ran out: the limit is no longer the last word.
+  if (m.type === "limit_lifted") return state.error?.code === "screen_help_limit" ? { ...state, error: null } : state;
   // A new session starts with none, and closing the card after the call forgets them.
   if (m.type === "forget" || (m.type === "ready" && (m as { resumed?: boolean }).resumed === false)) return NO_ANSWERS;
   return state;
@@ -264,10 +266,10 @@ export function stripMarks(text: string): string {
 /** A plan's change as the card says it: "new", "+2 lines" or "edit", in the window's language. */
 export function changeWords(change: string, t: (key: string, args?: Record<string, string | number>) => string): string {
   const c = change.trim().toLowerCase();
-  if (c === "new") return t("(new)");
-  if (c === "edit") return t("(edit)");
-  const lines = /^\+(\d+) lines?$/.exec(c);
-  return lines ? `+${lines[1]}` : change;
+  // Words, never a bare "+1": a new file, or one that is changed (however many lines).
+  if (c === "new") return t("screen_help_context.file_new");
+  if (c === "edit" || /^\+\d+ lines?$/.test(c)) return t("screen_help_context.file_changed");
+  return change;
 }
 
 /** The code's place as the card says it: its file, else its language. */
@@ -275,29 +277,38 @@ export function blockTitle(code: CodeBlock): string {
   return code.file_hint || code.language || "text";
 }
 
+/**
+ * The core's state as the card reads it (pure): what it sent over OFF_STATE, so a part it left out (none at all, or a
+ * field this card knows and that core doesn't) reads as off, never undefined. Read defensively like the flags (flags.ts):
+ * a state the card couldn't read once blanked the whole card.
+ */
+export function readState(raw: unknown): ScreenHelpState {
+  return raw && typeof raw === "object" && !Array.isArray(raw) ? { ...OFF_STATE, ...(raw as Partial<ScreenHelpState>) } : OFF_STATE;
+}
+
 /** The core's screen help commands (lib/ipc.ts) and its two events, typed for the panel. */
 export const screenHelp = {
-  state: () => api.screenHelpState() as Promise<ScreenHelpState>,
-  set: (on: boolean) => api.screenHelpSet(on) as Promise<ScreenHelpState>,
+  state: () => api.screenHelpState().then(readState),
+  set: (on: boolean) => api.screenHelpSet(on).then(readState),
   windows: () => api.screenHelpWindows() as Promise<Pickable[]>,
-  pick: (id: number) => api.screenHelpPick(id) as Promise<ScreenHelpState>,
-  pickWithSystem: () => api.screenHelpPickSystem() as Promise<ScreenHelpState>,
+  pick: (id: number) => api.screenHelpPick(id).then(readState),
+  pickWithSystem: () => api.screenHelpPickSystem().then(readState),
   look: (question: string, trigger: "button" | "hotkey" = "button", options: { closer?: boolean; sendAnyway?: boolean } = {}) =>
-    api.screenHelpLook(question, trigger, options.closer ?? false, options.sendAnyway ?? false) as Promise<ScreenHelpState>,
+    api.screenHelpLook(question, trigger, options.closer ?? false, options.sendAnyway ?? false).then(readState),
   /** Don't send: the look the card asked about is forgotten. */
-  dropLook: () => api.screenHelpDropLook() as Promise<ScreenHelpState>,
+  dropLook: () => api.screenHelpDropLook().then(readState),
   /** Go deeper on the last look, or a chip on answer `of`: the same picture again. */
-  again: (kind: Again, of: string) => api.screenHelpAgain(kind, of) as Promise<ScreenHelpState>,
+  again: (kind: Again, of: string) => api.screenHelpAgain(kind, of).then(readState),
   /** Keep: the last look's picture as a screen moment of the running recording. */
-  keep: () => api.screenHelpKeep() as Promise<ScreenHelpState>,
-  connectFolder: () => api.screenHelpFolderConnect() as Promise<ScreenHelpState>,
-  forgetFolder: () => api.screenHelpFolderForget() as Promise<ScreenHelpState>,
+  keep: () => api.screenHelpKeep().then(readState),
+  connectFolder: () => api.screenHelpFolderConnect().then(readState),
+  forgetFolder: () => api.screenHelpFolderForget().then(readState),
   search: (query: string) => api.screenHelpSearch(query) as Promise<FileHit[]>,
-  pin: (path: string, pinned: boolean) => api.screenHelpPin(path, pinned) as Promise<ScreenHelpState>,
+  pin: (path: string, pinned: boolean) => api.screenHelpPin(path, pinned).then(readState),
   apply: (requestId: string, shown: string, confirmed = false) => api.screenHelpApply(requestId, shown, confirmed),
   undo: (requestId: string) => api.screenHelpUndo(requestId),
   plans: () => api.screenHelpPlans(),
   defaultOn: () => api.screenHelpDefault(),
   setDefaultOn: (on: boolean) => api.screenHelpDefaultSet(on),
-  onState: (cb: (s: ScreenHelpState) => void) => listen<ScreenHelpState>("screen_help:state", (e) => cb(e.payload)),
+  onState: (cb: (s: ScreenHelpState) => void) => listen<unknown>("screen_help:state", (e) => cb(readState(e.payload))),
 };

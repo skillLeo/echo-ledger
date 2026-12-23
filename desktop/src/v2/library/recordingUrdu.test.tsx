@@ -34,12 +34,12 @@ const URDU_OR_ISOLATE = /[؀-ۿ⁦-⁩]/;
 const ACME = { id: "p1", name: "Acme" } as LibraryItem["client"];
 const STARTED = new Date(2026, 10, 17, 11, 42).toISOString();
 const call = (extra: Partial<LibraryItem> = {}, transcript: Partial<NonNullable<LibraryItem["transcript"]>> = {}): LibraryItem => makeItem("bilal", {
-  title: "Bilal Qureshi", source_app: "whatsapp", source_app_label: "WhatsApp", started_at: STARTED, duration_ms: 3_730_000, language: "ur", screen_count: 0,
+  title: "Bilal Usmani", source_app: "whatsapp", source_app_label: "WhatsApp", started_at: STARTED, duration_ms: 3_730_000, language: "ur", screen_count: 0,
   transcript: { final_status: "completed", final_transcript_id: "tr-bilal", live_available: false, preview: "Hello", final_language: "ur", ...transcript },
   ...extra,
 });
 
-async function open(item: LibraryItem, transcript: TranscriptDetail | null = makeTranscript({ id: "tr-bilal" }), detail: Record<string, unknown> = {}, row: RegExp = /^Bilal Qureshi/) {
+async function open(item: LibraryItem, transcript: TranscriptDetail | null = makeTranscript({ id: "tr-bilal" }), detail: Record<string, unknown> = {}, row: RegExp = /^Bilal Usmani/) {
   respond("library_list", [item]);
   respond("library_refresh", [item]);
   respond("bin_list", { data: [] });
@@ -73,7 +73,7 @@ describe("the recording page in Urdu", () => {
   it("its head: back, the meta line in the window's direction, the badges, Transcribed in, the project, Share and the ⋮ with Export ▸", async () => {
     await open(call({ client: ACME, title_auto: true, labels: ["Invoices"] }));
     expect(screen.getByRole("button", { name: "لائبریری" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Bilal Qureshi" })).toHaveAttribute("title", "نام بدلیں");
+    expect(screen.getByRole("button", { name: "Bilal Usmani" })).toHaveAttribute("title", "نام بدلیں");
     expect(screen.getByText("ریکارڈنگ کا نام بدلنے کے لیے عنوان دبائیں")).toHaveClass("el-visually-hidden");
     // The pieces joined by dots read right to left, the date lib/format's own run.
     const meta = [...document.querySelectorAll(".el-page__meta span")].find((s) => s.textContent?.startsWith("WhatsApp"))!;
@@ -145,7 +145,7 @@ describe("the recording page in Urdu", () => {
     expect(toast()).toHaveTextContent("اے آئی کے لیے کاپی ہو گیا، غیر یقینی الفاظ کے نوٹ کے ساتھ");
     // What goes to the assistant keeps the web's English header, and never an isolate.
     const copied = (writeText.mock.calls.at(-1) as unknown as [string])[0];
-    expect(copied).toMatch(/^# Bilal Qureshi\n/);
+    expect(copied).toMatch(/^# Bilal Usmani\n/);
     expect(copied).toContain("\n\nNote: [?word]");
     expect(copied).toContain("People: Me, Bilal");
     expect(copied).toContain("Language: ur");
@@ -438,12 +438,12 @@ describe("the words the page shows, from lib", () => {
       makePendingItem("b", { startedAt: new Date(2026, 10, 16, 10).toISOString(), durationMs: 60_000 })];
     expect(waitingLine(items)).toBe(`${iso(2)} کالز انتظار میں`);
     const oldest = whenParts(new Date(2026, 10, 15, 10).toISOString())!.day;
-    expect(waitingSummary(items)).toBe(`${iso(2)} کالز انتظار میں · سب سے پرانی ${iso(oldest)} · مجموعی ${iso("2:00")}`);
+    expect(waitingSummary(items)).toBe(`${iso(2)} کالز انتظار میں · سب سے پرانی ${iso(oldest)} · مجموعی\u00a0${iso("2:00")}`);
     // One waiting call: its day in whenParts' shape, in its own isolate, in the time zone asked for.
     const one = [makePendingItem("a", { startedAt: "2026-10-31T02:00:00Z", durationMs: 36_000 })];
     const day = (timeZone: string) => new Intl.DateTimeFormat("ur-PK", { month: "short", day: "numeric", timeZone }).format(Date.parse("2026-10-31T02:00:00Z"));
-    expect(waitingSummary(one, "UTC")).toBe(`${iso(1)} کال انتظار میں · ${iso(day("UTC"))} · مجموعی ${iso("0:36")}`);
-    expect(waitingSummary(one, "America/New_York")).toBe(`${iso(1)} کال انتظار میں · ${iso(day("America/New_York"))} · مجموعی ${iso("0:36")}`);
+    expect(waitingSummary(one, "UTC")).toBe(`${iso(1)} کال انتظار میں · ${iso(day("UTC"))} · مجموعی\u00a0${iso("0:36")}`);
+    expect(waitingSummary(one, "America/New_York")).toBe(`${iso(1)} کال انتظار میں · ${iso(day("America/New_York"))} · مجموعی\u00a0${iso("0:36")}`);
     expect(day("UTC")).not.toBe(day("America/New_York"));
     // A phone call's title is its label once.
     expect(uploadTitle(makeUploadItem("u", { sourceApp: "phone_call" }))).toBe("فون کال");

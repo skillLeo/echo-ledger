@@ -5,10 +5,14 @@ declare(strict_types=1);
 use App\Enums\TranscriptErrorCode;
 use App\Filament\Support\Notice;
 use App\Livewire\ActivityBell;
+use App\Models\CaptureSession;
 use App\Models\MissedRecording;
 use App\Services\ActivityFeed;
+use App\Services\LibraryOrganiser;
+use App\Services\SettingsRepository;
 use Filament\Facades\Filament;
 use Illuminate\Notifications\DatabaseNotification;
+use Illuminate\Support\Carbon;
 
 /*
  * W-218: Activity's notifications are stored in English, so in an Urdu console they read in English with their full
@@ -61,7 +65,7 @@ it('shows the notifications in Urdu, with the names isolated and the full stop a
     expect($words)->toContain('ٹرانسکرپشن نہیں ہو سکی')
         ->toContain(W218_FSI.'Call with <b>Omar</b>'.W218_PDI.': '.W218_FSI.'اس ریکارڈنگ میں کچھ سنائی نہیں دیا۔'.W218_PDI)
         ->toContain(W218_FSI.'Weekly sync'.W218_PDI.' کی اپ لوڈ مکمل نہیں ہوئی۔ جس ڈیوائس نے اسے ریکارڈ کیا وہ اسے دوبارہ بھیج سکتی ہے۔')
-        ->toContain('ٹرانسکرپشن ماہانہ حد کے '.W218_FSI.'80'.W218_PDI.'% پر')
+        ->toContain('ٹرانسکرپشن ماہانہ حد کے '.W218_FSI.'80%'.W218_PDI.' پر')
         ->toContain('اس مہینے '.W218_FSI.'412'.W218_PDI.' منٹ استعمال ہوئے۔')
         ->not->toContain('did not finish uploading')->not->toContain('minutes used this month')->not->toContain('Nothing could be heard');
 });
@@ -100,6 +104,48 @@ it('keeps notifications made before readable: their stored words, in any languag
     $old = $this->owner->notifications()->get()->first(fn (DatabaseNotification $n): bool => str_contains((string) $n->data['title'], 'Old'));
     app()->setLocale('ur');
     expect(ActivityFeed::localized($old))->toBe(['title' => 'Old <title>', 'body' => 'Made before W-218.']);
+});
+
+it('lets words not said in Urdu take their own direction, so an English full stop stays at the end of its sentence', function () {
+    // Made before W-218: stored in English only. In an Urdu console "480 of 600 minutes used this month." read
+    // ".480 of 600 minutes used this month" until it took its own direction. A recording's title, as typed, does too:
+    // left to right in English, right to left in Urdu.
+    $this->owner->notifyNow((Notice::make()->title(e('Minutes almost used'))->body(e('480 of 600 minutes used this month.'))
+        ->viewData(['kind' => 'budget_warn', 'session_id' => null, 'escaped' => true]))->toDatabase());
+    // A line with no Urdu (words the catalogue doesn't have) reads in English too; so does a body made without a line.
+    $feed = app(ActivityFeed::class);
+    $feed->post($this->owner, 'budget_warn', ActivityFeed::line('Transcription at :percent% of the monthly limit', ['percent' => 90]),
+        ActivityFeed::line('540 of 600 minutes used, said nowhere else.'), null, 'heroicon-o-chart-bar');
+    $this->owner->notifyNow((Notice::make()->title(e('Transcription failed'))->body(e('Supplier call: the engine could not read the audio.'))
+        ->viewData(['kind' => 'transcript_failed', 'session_id' => null, 'escaped' => true,
+            'lines' => ['title' => ActivityFeed::line('Transcription failed')]]))->toDatabase());
+    w218Post($this);
+    $feed->post($this->owner, 'transcript_ready', ActivityFeed::line('Transcript ready'), 'قیمتوں پر بات', null, 'heroicon-o-document-text');
+    $page = function (string $language): string {
+        $prefs = is_array($this->owner->console_preferences) ? $this->owner->console_preferences : [];
+        $prefs['shell'] = ['app_language' => $language];
+        $this->owner->forceFill(['console_preferences' => $prefs])->save();
+        app('auth')->forgetGuards();
+
+        return (string) $this->actingAs($this->owner->fresh(), 'web')->get('/app/activity')->assertOk()->getContent();
+    };
+
+    $ur = $page('ur');
+    // The line under a title is its own box (where a long one is cut), so a cut English title loses its end, not its start.
+    $line = fn (string $words): string => '/<span class="el-row-meta[^"]*" dir="auto">'.preg_quote($words, '/').'<\/span>/u';
+    expect($ur)->toMatch($line('480 of 600 minutes used this month.'))
+        ->toContain('<span dir="auto">Minutes almost used</span>')
+        ->toMatch($line('540 of 600 minutes used, said nowhere else.'))
+        ->toMatch($line('Supplier call: the engine could not read the audio.'))
+        ->toMatch($line('قیمتوں پر بات'))
+        ->not->toContain('lang="en" dir="ltr"')
+        // Only words stored in English: the ones said in the reader's language keep the page's direction.
+        ->toContain('اس مہینے '.W218_FSI.'412'.W218_PDI.' منٹ استعمال ہوئے۔')
+        ->not->toMatch('/dir="auto">[^<]*(?:منٹ|ٹرانسکرپشن|Weekly sync)/u');
+
+    // In English nothing changes.
+    expect($page('en'))->not->toMatch('/el-row-meta[^"]*" dir="auto"/')->not->toContain('<span dir="auto">')
+        ->toContain('480 of 600 minutes used this month.');
 });
 
 it('shows the bell\'s cards in the reader\'s language, escaped', function () {
@@ -165,4 +211,24 @@ it('has Urdu for every line the feed writes, read from the code itself', functio
             expect(str_ends_with($form, '.'))->toBeFalse("{$line} ends with a Latin full stop in Urdu");
         }
     }
+});
+
+it('says the calls waiting for Keep or Discard in Urdu, and in English as before', function () {
+    app(SettingsRepository::class)->set('display.timezone', 'Asia/Karachi');
+    CaptureSession::factory()->open()->create(['user_id' => $this->owner->id, 'workspace_id' => $this->owner->current_workspace_id,
+        'started_at' => Carbon::parse('2026-10-29 21:30:00', 'UTC'), 'duration_ms' => 42_000]);
+
+    $ur = str_replace([W218_FSI, W218_PDI], '', w218Activity($this, 'ur'));
+    // The length reads "مجموعی" (in all), as on the computer: next to a date, "کل" would also read as tomorrow or yesterday.
+    expect($ur)->toContain('رکھیں یا ہٹا دیں؟')->toContain('دیکھیں')->toContain('1 کال فیصلے کی منتظر · 30 اکتوبر · مجموعی 0:42')
+        ->toContain('جس فون یا کمپیوٹر نے انہیں ریکارڈ کیا، وہی رکھنے یا ہٹانے کا فیصلہ کرتا ہے۔')
+        ->not->toContain('Keep or discard?')->not->toContain('call waiting')->not->toContain('Oct 30')->not->toContain('کل 0:42');
+    // A no-break space keeps the word with its length, in its own isolate, when the line wraps on a phone.
+    app()->setLocale('ur');
+    expect(app(LibraryOrganiser::class)->waitingSummary((int) $this->owner->current_workspace_id))->toEndWith(" · مجموعی\u{00A0}\u{2068}0:42\u{2069}");
+    app()->setLocale('en');
+
+    $en = w218Activity($this, 'en');
+    expect($en)->toContain('Keep or discard?')->toContain('Review')->toContain('1 call waiting · Oct 30 · 0:42 total')
+        ->toContain('The phone or computer that recorded them decides Keep or Discard.');
 });

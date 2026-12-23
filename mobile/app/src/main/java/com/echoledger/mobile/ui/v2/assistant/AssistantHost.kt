@@ -38,6 +38,7 @@ import com.echoledger.mobile.assist.PracticeQuestion
 import com.echoledger.mobile.assist.PrepContext
 import com.echoledger.mobile.core.Problems
 import com.echoledger.mobile.recording.RecordingService
+import com.echoledger.mobile.ui.showRefusingObscuredTouches
 import com.echoledger.mobile.ui.v2.live.LiveEntry
 import com.echoledger.mobile.ui.v2.shell.UiFlags
 import java.io.File
@@ -649,17 +650,7 @@ class AssistantHost internal constructor(
     override fun pickTime() {
         val s = session ?: return
         val at = Calendar.getInstance().apply { s.page.value.atMs?.let { timeInMillis = it } }
-        DatePickerDialog(context, { _, y, m, d ->
-            TimePickerDialog(context, { _, h, min ->
-                val chosen = Calendar.getInstance().apply {
-                    set(y, m, d, h, min, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }
-                s.setAt(chosen.timeInMillis)
-            }, at.get(Calendar.HOUR_OF_DAY), at.get(Calendar.MINUTE), android.text.format.DateFormat.is24HourFormat(context)).show()
-        }, at.get(Calendar.YEAR), at.get(Calendar.MONTH), at.get(Calendar.DAY_OF_MONTH)).apply {
-            datePicker.minDate = System.currentTimeMillis() - 60_000
-        }.show()
+        pickDateAndTime(context, at) { s.setAt(it) }
     }
 
     override fun copyConsent() {
@@ -695,6 +686,25 @@ class AssistantHost internal constructor(
         internal fun graphOf(context: Context) =
             (context.applicationContext as? EchoLedgerApp)?.let { app -> runCatching { app.graph }.getOrNull() }
     }
+}
+
+/**
+ * The system's date picker, then its time picker, from [at] and not before now; [onPick] gets the moment chosen. Both
+ * drop taps that come through another app's window.
+ */
+internal fun pickDateAndTime(context: Context, at: Calendar, onPick: (Long) -> Unit) {
+    DatePickerDialog(context, { _, y, m, d ->
+        TimePickerDialog(context, { _, h, min ->
+            val chosen = Calendar.getInstance().apply {
+                set(y, m, d, h, min, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            onPick(chosen.timeInMillis)
+        }, at.get(Calendar.HOUR_OF_DAY), at.get(Calendar.MINUTE), android.text.format.DateFormat.is24HourFormat(context))
+            .showRefusingObscuredTouches()
+    }, at.get(Calendar.YEAR), at.get(Calendar.MONTH), at.get(Calendar.DAY_OF_MONTH)).apply {
+        datePicker.minDate = System.currentTimeMillis() - 60_000
+    }.showRefusingObscuredTouches()
 }
 
 /**

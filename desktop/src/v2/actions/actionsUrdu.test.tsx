@@ -36,7 +36,7 @@ const win: ActionContext = { platform: "windows" };
  * The names kept as they are inside Urdu (decision 30, terms-7): the app's, the brands' and the plans', and "AI" in
  * "For AI, with screens" (written as the phone writes it). The longer names first, so "WhatsApp Business" goes whole.
  */
-const KEPT = ["WhatsApp Business", "WhatsApp Web", "WhatsApp", "EchoLedger", "Google", "Meet", "Zoom", "Teams", "Groq", "Ultra", "Pro", "Free", "AI"];
+const KEPT = ["WhatsApp Business", "WhatsApp Web", "WhatsApp", "EchoLedger", "Google", "Meet", "Zoom", "Teams", "Groq", "Business", "Pro", "Free", "AI"];
 /** Latin letters, but in the kept names: what an Urdu label must not have. */
 const latinIn = (words: string) => /[A-Za-z]/.test(KEPT.reduce((rest, name) => rest.split(name).join(""), words));
 /** Any Arabic-script letter, or an isolate mark: what an English line must not have. */
@@ -46,7 +46,7 @@ const setPlatform = (platform: string) => Object.defineProperty(navigator, "plat
 const done = (preview: string, id: string) => ({ final_status: "completed", final_transcript_id: id, live_available: false, preview });
 const none = { final_status: null, final_transcript_id: null, live_available: false, preview: null };
 const ITEMS: LibraryItem[] = [
-  makeItem("bilal", { title: "Bilal Qureshi", source_app: "whatsapp", started_at: new Date(2026, 10, 24, 11).toISOString(), transcript: done("Payment terms", "t1") }),
+  makeItem("bilal", { title: "Bilal Usmani", source_app: "whatsapp", started_at: new Date(2026, 10, 24, 11).toISOString(), transcript: done("Payment terms", "t1") }),
   makeItem("voice", { title: "Voice note", source_app: "voice_note", started_at: new Date(2026, 10, 24, 10).toISOString(), status: "uploaded", transcript: none }),
   makeItem("usman", { title: "Usman Chaudhry", source_app: "phone_call", started_at: new Date(2026, 10, 24, 9).toISOString(), pinned: true, transcript: done("Steel", "t2") }),
 ];
@@ -190,8 +190,8 @@ describe("the Library's menus in Urdu", () => {
     expect(labelsOf(screen.getByRole("menu", { name: t("Recording actions") }))).toContain("پن ہٹائیں");
     fireEvent.keyDown(screen.getByRole("menu", { name: t("Recording actions") }), { key: "Escape" });
     // The row's ⋯ is the same menu.
-    fireEvent.click(screen.getByRole("button", { name: t("More for :name", { name: "Bilal Qureshi" }) }));
-    expect(labelsOf(screen.getByRole("menu", { name: t("More for :name", { name: "Bilal Qureshi" }) }))).toEqual([
+    fireEvent.click(screen.getByRole("button", { name: t("More for :name", { name: "Bilal Usmani" }) }));
+    expect(labelsOf(screen.getByRole("menu", { name: t("More for :name", { name: "Bilal Usmani" }) }))).toEqual([
       "کھولیں", "پن کریں", "اہم نشان لگائیں", "نہ پڑھی گئی کریں", "لیبلز", "پروجیکٹ میں منتقل کریں", "نام بدلیں…", "ایکسپورٹ", "\u200FAI کے لیے، اسکرینز کے ساتھ", "ردی میں ڈالیں",
     ]);
   });
@@ -407,28 +407,28 @@ describe("a screen's own menus in an Urdu window: English where the screen still
 
   function Projects() {
     const { openAt, view } = useProjectMenu();
-    return <><button type="button" onClick={() => openAt({ id: "m", name: "Mehran Foods" }, { x: 40, y: 100 })}>Mehran Foods</button>{view}</>;
+    return <><button type="button" onClick={() => openAt({ id: "m", name: "Kestrel Foods" }, { x: 40, y: 100 })}>Kestrel Foods</button>{view}</>;
   }
 
   it("a project's menu in the panel: in Urdu as the panel is, on Windows and on a Mac; English as before (its & written && for the core)", async () => {
     offs.push(...PROJECT_MENU.filter((id) => id !== "-").map((id) => registerAction(id, () => undefined)));
     await urdu();
     render(<Projects />);
-    fireEvent.click(screen.getByRole("button", { name: "Mehran Foods" }));
+    fireEvent.click(screen.getByRole("button", { name: "Kestrel Foods" }));
     const urduWords = ["کھولیں", "پن کریں", "نام بدلیں…", "ہدایات اور یادداشت…", "فائلیں منگوائیں…", "ممبرز…", "آرکائیو کریں", "پروجیکٹ حذف کریں…"];
-    expect(words(screen.getByRole("menu", { name: "Mehran Foods" }))).toEqual(urduWords);
+    expect(words(screen.getByRole("menu", { name: "Kestrel Foods" }))).toEqual(urduWords);
     cleanup();
     setPlatform("MacIntel");
     respond("native_menu_popup", null);
     render(<Projects />);
-    fireEvent.click(screen.getByRole("button", { name: "Mehran Foods" }));
+    fireEvent.click(screen.getByRole("button", { name: "Kestrel Foods" }));
     await act(flushAsync);
     expect(popupWords()).toEqual(["کھولیں", "پن کریں", "—", "نام بدلیں…", "ہدایات اور یادداشت…", "فائلیں منگوائیں…", "ممبرز…", "—", "آرکائیو کریں", "—", "پروجیکٹ حذف کریں…"]);
     cleanup();
     // English: as before, the Mac's Title Case and its & written && for the core.
     await act(() => setLanguage("en", { root: false }));
     render(<Projects />);
-    fireEvent.click(screen.getByRole("button", { name: "Mehran Foods" }));
+    fireEvent.click(screen.getByRole("button", { name: "Kestrel Foods" }));
     await act(flushAsync);
     expect(popupWords(1)).toEqual(["Open", "Pin", "—", "Rename…", "Instructions && Memory…", "Request Files…", "Members…", "—", "Archive", "—", "Delete Project…"]);
   });

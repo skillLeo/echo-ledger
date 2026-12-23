@@ -180,6 +180,25 @@ it('renders each level\'s email with the bar, what happens next and both buttons
     }
 })->with([['notice', 85], ['warning', 92], ['urgent', 96], ['full', 100]]);
 
+it('keeps the sizes of an Urdu email in their own direction, and names its footer\'s pages in Urdu', function () {
+    $user = stoPerson(96);
+    $user->forceFill(['console_preferences' => ['shell' => ['app_language' => 'ur']]])->save();
+    $mail = app(StorageAlerts::class)->mail($user, 'urgent', 96 * St::MB, 100 * St::MB);
+    $html = $mail->render();
+
+    // First Strong Isolate … Pop Directional Isolate: "96 MB" reads as written inside the Urdu sentence, not "MB 96".
+    expect($mail->intro)->toContain("\u{2068}96 MB\u{2069}")->toContain("\u{2068}100 MB\u{2069}")
+        ->and($mail->usedLine)->toContain("\u{2068}96 MB\u{2069}")->not->toContain("\u{2068}\u{2068}")
+        ->and($html)->toContain('>رازداری</a>')->toContain('>شرائط</a>')->not->toContain('>Privacy</a>')
+        // The footer line runs right to left too: the name first, on the right, then the two pages.
+        ->and($html)->toMatch('/<span dir="rtl"[^>]*>EchoLedger · <a [^>]*>رازداری<\/a> · <a [^>]*>شرائط<\/a><\/span>/u');
+
+    $english = stoPerson(96);
+    $mail = app(StorageAlerts::class)->mail($english, 'urgent', 96 * St::MB, 100 * St::MB);
+    expect($mail->intro)->toContain(' 96 MB of 100 MB')->not->toContain("\u{2068}")
+        ->and($mail->render())->toContain('>Privacy</a>')->toContain('>Terms</a>')->not->toContain('dir="rtl"');
+});
+
 it('shows the storage item in Activity with its level and the storage page to open', function () {
     $user = stoPerson(100);
     stoRunHourly('2026-12-15 09:00', 1);

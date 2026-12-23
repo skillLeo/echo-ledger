@@ -386,11 +386,17 @@ pub struct Settings {
     /// The prep's "Screen help" switch: screen help comes on as each call's Call Assistant starts (off by default; the
     /// card turns it on or off during a call).
     pub assist_screen_help: bool,
+    /// Let my phone press Help me now (V23-33): while Show on my phone is on, the phone may press Help me now and the
+    /// card's chips (`companion_offer.allow_companion_actions`). On by default.
+    pub assist_phone_actions: bool,
     /// What screen help looks at first: `auto` (the window being shared, else the meeting window), `meeting`, `mine`
     /// (the window in front) or `ask` (the person picks each call). On this computer only (`call_prefs::DEVICE_ONLY`).
     pub screen_help_target: String,
     /// The card's saved choices were set back to Natural once, with the new card (CA-A2): never again after that.
     pub assist_style_reset: bool,
+    /// The card suggested headphones once, when the microphone heard the other side through the speakers (V23-27):
+    /// never again on this computer.
+    pub assist_headphones_tip: bool,
     /// The same for the captions; none: in the pill's stack (with no pill, `overlay_corner`).
     pub caption_offset: Option<PillPosition>,
     /// Where the person dragged or resized the captions to, and their size (`overlay::place`); none: in the pill's stack,
@@ -516,8 +522,10 @@ impl Default for Settings {
             assist_thinking: None,
             assist_answer_languages: std::collections::BTreeMap::new(),
             assist_screen_help: false,
+            assist_phone_actions: true,
             screen_help_target: "auto".into(),
             assist_style_reset: false,
+            assist_headphones_tip: false,
             caption_offset: None,
             caption_place: None,
             caption_place_share_line: false,

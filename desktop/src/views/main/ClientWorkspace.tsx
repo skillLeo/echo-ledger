@@ -22,11 +22,11 @@ import { NotesSections } from "./CallNotes";
 import { ClientAvatar, clientSummary } from "./ClientAvatar";
 import { MenuButton, type MenuItem } from "./MenuButton";
 import { BadgeMark, LockedChip, PlanBadge, useLocked } from "./Upgrade";
-import { featureWords, lowestPlan, openUpgradeSheet, useEntitlements } from "../../lib/entitlements";
+import { featureWords, lowestPlan, openUpgradeSheet, planName, useEntitlements } from "../../lib/entitlements";
 import { ProjectScreens } from "./ScreenMoments";
 import { NO_TARGET, type Notify } from "../../lib/notice";
 import { confirmAction } from "../../lib/confirm";
-import { wordsIn, type Lang } from "../../i18n";
+import { fieldDir, wordsIn, type Lang } from "../../i18n";
 import { AnswerFeedback } from "../../v2/ask/AnswerFeedback";
 
 type Tab = "recordings" | "files" | "notes" | "screens" | "ai_notes";
@@ -216,7 +216,7 @@ export function ClientWorkspace({ client, projects = [client], items, notify, on
           const feature = lockedTab[id];
           return feature ? (
             <button key={id} type="button" role="tab" id={`ws-tab-${id}`} className="tab locked" aria-selected={false} aria-disabled="true"
-              aria-label={`${label}, ${featureWords(entitlements, feature, "en").name} is in the ${lowestPlan(entitlements, feature)?.name ?? "paid"} plan`}
+              aria-label={`${label}, ${featureWords(entitlements, feature, "en").name} is in the ${planName(lowestPlan(entitlements, feature)) || "paid"} plan`}
               data-testid={`locked-tab-${id}`} onClick={() => openUpgradeSheet(feature)}>
               {label}<BadgeMark feature={feature} lang="en" />
             </button>
@@ -231,7 +231,7 @@ export function ClientWorkspace({ client, projects = [client], items, notify, on
         {error && !ws && tab !== "recordings" && tab !== "screens" && (
           <div className="notice error sync-error" role="alert">
             <span>Couldn't load {client.name}'s workspace. {error}</span>
-            <button type="button" className="btn compact" onClick={() => void load()}>Retry</button>
+            <button type="button" className="btn compact" onClick={() => void load()}>Try again</button>
           </div>
         )}
         {!ws && !error && tab !== "recordings" && tab !== "screens" && (
@@ -252,7 +252,7 @@ export function ClientWorkspace({ client, projects = [client], items, notify, on
         ) : screensRead?.error ? (
           <div className="notice error sync-error" role="alert">
             <span>Couldn't load {client.name}'s screens. {screensRead.error}</span>
-            <button type="button" className="btn compact" onClick={() => setScreensAttempt((n) => n + 1)}>Retry</button>
+            <button type="button" className="btn compact" onClick={() => setScreensAttempt((n) => n + 1)}>Try again</button>
           </div>
         ) : (
           <div aria-busy="true">
@@ -793,6 +793,7 @@ export function citationLabel(c: AnswerCitation): string {
 
 function Ask({ ws, clientId, onOpenRecording }: { ws: Workspace; clientId: string; onOpenRecording: (id: string, ms?: number) => void }) {
   const [question, setQuestion] = useState("");
+  const askHint = `Ask about ${ws.client.name}: “When do we launch?”`;
   const [language, setLanguage] = useState<AnswerLanguage>("en");
   const [asking, setAsking] = useState(false);
   const [answer, setAnswer] = useState<{ question: string; data: ClientAnswer } | null>(null);
@@ -817,7 +818,7 @@ function Ask({ ws, clientId, onOpenRecording }: { ws: Workspace; clientId: strin
     <>
       {!ws.ai.configured && <div className="notice" role="status" style={{ marginBottom: 12 }}>Ask needs AI set up on the server. Ask the person who runs the console to set it up.</div>}
       <form className="ask-box" onSubmit={(e) => { e.preventDefault(); void ask(); }}>
-        <textarea className="input" aria-label="Question" dir="auto" placeholder={`Ask about ${ws.client.name}: “When do we launch?”`} maxLength={500} value={question}
+        <textarea className="input" aria-label="Question" placeholder={askHint} dir={fieldDir(question, askHint)} maxLength={500} value={question}
           onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void ask(); } }} />
         <div className="row">
           <span className="segmented" role="group" aria-label="Answer in">
