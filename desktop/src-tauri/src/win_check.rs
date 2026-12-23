@@ -54,6 +54,14 @@ pub fn windows_named(build: u32) -> String {
     format!("Windows {major}, build {build}")
 }
 
+/// A registry text value as `RegGetValueW` left it in `buffer`, `size` being the bytes it reported. The size is capped
+/// at the buffer, since a value that did not fit reports the bytes it needs, and the closing NUL goes.
+pub fn registry_string(buffer: &[u16], size: u32) -> String {
+    let filled = &buffer[..(size as usize / 2).min(buffer.len())];
+    let end = filled.iter().position(|&unit| unit == 0).unwrap_or(filled.len());
+    String::from_utf16_lossy(&filled[..end]).trim().to_string()
+}
+
 pub fn check_version(build: Option<u32>) -> CheckItem {
     const KEY: &str = "windows_version";
     const TITLE: &str = "Windows version";
@@ -295,6 +303,18 @@ mod tests {
     use crate::audio::types::TARGET_RATE;
     use crate::mac_check::{TONE_HZ, TONE_LEVEL, interrupted};
     use std::cell::{Cell, RefCell};
+
+    #[test]
+    fn a_registry_value_longer_than_the_buffer_is_cut_to_it_instead_of_read_past_it() {
+        let wide = |text: &str| text.encode_utf16().collect::<Vec<u16>>();
+        let mut dell = wide("Dell Inc.");
+        dell.push(0);
+        assert_eq!(registry_string(&dell, 20), "Dell Inc.");
+        // A value that did not fit reports the bytes it needs, more than the buffer holds.
+        assert_eq!(registry_string(&wide("ABCD"), 300), "ABCD");
+        assert_eq!(registry_string(&wide(" XPS 13 9340 \0\0"), 34), "XPS 13 9340");
+        assert_eq!(registry_string(&wide("ABCD"), 0), "");
+    }
 
     fn sine(hz: f32, amplitude: f32, seconds: f32) -> Vec<f32> {
         (0..(seconds * TARGET_RATE as f32) as usize).map(|i| (2.0 * std::f32::consts::PI * hz * i as f32 / TARGET_RATE as f32).sin() * amplitude).collect()

@@ -16,7 +16,7 @@ use windows::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHI
 use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW, GetWindowRect, IsWindowVisible, WS_EX_NOACTIVATE, WS_EX_TOPMOST};
 use windows::core::{HSTRING, PCWSTR};
 
-use super::{WinApp, WinProbe, WinWindow};
+use super::{WinApp, WinProbe, WinWindow, registry_string};
 use crate::audio::health::peak_level;
 use crate::audio::platform::windows::{WindowsBackend, os_build};
 use crate::audio::platform::{self, CaptureBackend, Streams};
@@ -43,13 +43,17 @@ fn listen(mut backend: Box<dyn CaptureBackend>, rx: std::sync::mpsc::Receiver<Au
 
 /// A text value from the registry; none when it is not there.
 fn registry_text(root: HKEY, key: &str, value: &str) -> Option<String> {
-    let mut buffer = [0u16; 128];
+    let mut buffer = [0u16; 256];
     let mut size = (buffer.len() * 2) as u32;
     let (key, value) = (HSTRING::from(key), HSTRING::from(value));
     // SAFETY: the buffer and its size in bytes are valid for the call, which writes at most that many bytes.
     let status = unsafe { RegGetValueW(root, &key, &value, RRF_RT_REG_SZ, None, Some(buffer.as_mut_ptr().cast()), Some(&mut size)) };
-    let text = String::from_utf16_lossy(&buffer[..(size as usize / 2).saturating_sub(1)]).trim().to_string();
-    (status.is_ok() && !text.is_empty()).then_some(text)
+    // A value that did not fit (ERROR_MORE_DATA) leaves `size` at the bytes it needs: nothing is read then.
+    if !status.is_ok() {
+        return None;
+    }
+    let text = registry_string(&buffer, size);
+    (!text.is_empty()).then_some(text)
 }
 
 /// The maker and the model as the computer's firmware gives them ("Dell Inc.", "XPS 13 9340"); empty when not given.
