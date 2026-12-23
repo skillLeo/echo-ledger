@@ -810,6 +810,17 @@ fn app_name(bundle: &str) -> String {
     app_display_name(bundle).unwrap_or_else(|| crate::translate::players::fallback_name(bundle))
 }
 
+/// The path of a process's program file (`proc_pidpath`, public in libproc); none when the system doesn't say. Read for
+/// the name of a process with no bundle id (`detect::names::program_name`); the path itself is never shown or kept.
+pub fn process_path(pid: u32) -> Option<String> {
+    let mut buffer = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // SAFETY: the buffer holds PROC_PIDPATHINFO_MAXSIZE bytes, as the call asks; it writes at most that many and answers
+    // how many it wrote (0 or less when it could not).
+    let length = unsafe { libc::proc_pidpath(pid as libc::c_int, buffer.as_mut_ptr().cast(), buffer.len() as u32) };
+    let length = usize::try_from(length).ok().filter(|n| *n > 0 && *n <= buffer.len())?;
+    Some(String::from_utf8_lossy(&buffer[..length]).into_owned())
+}
+
 /// The name macOS shows for a running app (its bundle's display name, in the person's language); none when no app with
 /// that bundle id runs.
 pub fn app_display_name(bundle: &str) -> Option<String> {

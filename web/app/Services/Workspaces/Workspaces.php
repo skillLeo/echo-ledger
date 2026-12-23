@@ -52,6 +52,12 @@ final class Workspaces
         });
     }
 
+    /** Whether [$user] may use AI apps (the connector) in [$workspace]: unless its owner turned them off for the others. */
+    public function allowsAiApps(User $user, Workspace $workspace): bool
+    {
+        return $workspace->ai_apps || $this->isOwner($user, $workspace->id);
+    }
+
     /** The user's current workspace, repaired to their first membership when it is missing or no longer theirs. */
     public function current(User $user): ?Workspace
     {

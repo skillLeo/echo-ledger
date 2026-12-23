@@ -124,8 +124,8 @@ mod tests {
         assert_eq!(written_lines(source), ["Shown to you.", "Two \"quoted\" words", ":version: works", "A line continued."]);
     }
 
-    /// The Ready check's and the Mac check's code, scanned (D-295): every line written there has its Urdu, besides the
-    /// inputs readiness.rs and mac_check.rs try one by one, so a line no input reaches is held too.
+    /// The Ready check's, the Mac check's and the Windows check's code, scanned (D-295): every line written there has its
+    /// Urdu, besides the inputs their own tests try one by one, so a line no input reaches is held too.
     #[test]
     fn every_line_written_in_the_check_code_has_its_urdu() {
         // The parts a line is built from with format!: each whole line is held by mac_check.rs's own test.
@@ -139,10 +139,11 @@ mod tests {
         ];
         let mac_check = written_lines(include_str!("mac_check.rs"));
         let readiness = written_lines(include_str!("readiness.rs"));
+        let win_check = written_lines(include_str!("win_check.rs"));
         for piece in pieces {
             assert!(mac_check.iter().any(|line| line == piece), "{piece:?} is no longer in mac_check.rs: take it off the list");
         }
-        let lines: Vec<&str> = mac_check.iter().chain(&readiness).map(String::as_str).filter(|line| !pieces.contains(line)).collect();
+        let lines: Vec<&str> = mac_check.iter().chain(&readiness).chain(&win_check).map(String::as_str).filter(|line| !pieces.contains(line)).collect();
         assert!(lines.len() > 80, "{}", lines.len());
         assert_eq!(missing_urdu(lines), Vec::<String>::new());
     }

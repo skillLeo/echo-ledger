@@ -38,7 +38,8 @@ async fn the_relay_is_pinned_with_its_own_keys_never_the_server_s() {
     let config = client(&server).config().await.unwrap();
     let relay = desktop_lib::assist::relay_pins(Some(&config));
     assert_eq!(relay, ["sha256/RELAYPRIMARYPIN0000000000000000000000000000=", "sha256/RELAYBACKUPPIN00000000000000000000000000000="], "contract 1.9.0-g");
-    assert!(!config.pins.is_empty() && relay.iter().all(|pin| !config.pins.contains(pin)), "the server's pins are not the relay's");
+    let server_pins = config.pins.clone().unwrap_or_default();
+    assert!(!server_pins.is_empty() && relay.iter().all(|pin| !server_pins.contains(pin)), "the server's pins are not the relay's");
     let older: ServerConfig = serde_json::from_value(fixture("config.json")).unwrap();
     assert!(desktop_lib::assist::relay_pins(Some(&older)).is_empty(), "no relay_pins: Live Assist can't connect yet");
     assert!(desktop_lib::assist::relay_pins(None).is_empty());

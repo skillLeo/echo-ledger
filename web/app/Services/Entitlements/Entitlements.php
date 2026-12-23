@@ -6,6 +6,7 @@ namespace App\Services\Entitlements;
 
 use App\Enums\SttProviderKey;
 use App\Exceptions\ApiError;
+use App\Filament\Pages\StartTrial;
 use App\Models\Plan;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\UpgradeRequest;
@@ -308,6 +309,9 @@ final class Entitlements
                     ? ['ends_at' => $trialEnd->toAtomString(), 'days_left' => Trials::daysLeft($trialEnd), 'after' => $this->paidPlan($workspaceId)->key] : null,
                 // Since 2.0.0-ap: the plan approved to start when this one ends, or null.
                 'next' => self::nextPayload($workspaceId),
+                // Since 2.0.0-bt: where an account whose sign-up went without the trial starts it (StartTrial), else null.
+                'trial_offer' => app(Trials::class)->offerFor($user) !== null
+                    ? ['url' => StartTrial::getUrl(panel: 'app'), 'days' => Trials::days(), 'plan' => Trials::plan()?->key] : null,
             ],
             'features' => $features,
             'limits' => [

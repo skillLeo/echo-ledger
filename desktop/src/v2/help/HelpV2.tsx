@@ -31,7 +31,7 @@ export const FEEDBACK_MAX = 2000;
 export type HelpV2Props = {
   platform: string;
   onBack: () => void;
-  /** The Mac check (today's page), on a Mac. */
+  /** This computer's device check (today's page): the Mac check on a Mac, the Windows check on Windows. */
   onMacCheck?: () => void;
   /** Open on a tab ("?" opens Shortcuts); `seq` opens it again. */
   start?: { tab: HelpTab; seq: number } | null;
@@ -166,10 +166,12 @@ function Guides({ platform, onMacCheck }: { platform: string; onMacCheck?: () =>
           </List>
         </Card>
       )}
-      {platform === "macos" && onMacCheck && (
+      {(platform === "macos" || platform === "windows") && onMacCheck && (
         <Card>
           <List label={t("Checks")} className="el-group__rows">
-            <ListRow compact iconStyle="plain" icon={Icons.ReadyIcon} title={t("Mac check")} meta={t("What macOS allows EchoLedger, and how to fix the rest")} chevron onClick={onMacCheck} />
+            {platform === "windows"
+              ? <ListRow compact iconStyle="plain" icon={Icons.ReadyIcon} title={t("Windows check")} meta={t("What Windows allows EchoLedger, and how to fix the rest")} chevron onClick={onMacCheck} />
+              : <ListRow compact iconStyle="plain" icon={Icons.ReadyIcon} title={t("Mac check")} meta={t("What macOS allows EchoLedger, and how to fix the rest")} chevron onClick={onMacCheck} />}
           </List>
         </Card>
       )}
@@ -257,12 +259,13 @@ function WhatsNew() {
 }
 
 /** Exactly what "Include a report from this computer" attaches (undefined: still asking the core), in the window's
- * language: "Mac check" on a Mac, where the report comes from; "device check" elsewhere. */
+ * language: "Mac check" on a Mac and "Windows check" on Windows, where the report comes from; "device check" elsewhere. */
 export function reportLine(platform: string, sentAt: string | null | undefined): string {
   if (sentAt === undefined) return tNow("Looking for this computer's last report…");
   if (!sentAt) return tNow("No report from this computer yet");
   const date = sentenceDate(sentAt) || sentAt;
-  return platform === "macos" ? tNow("Your last Mac check report, from :date", { date }) : tNow("Your last device check report, from :date", { date });
+  if (platform === "macos") return tNow("Your last Mac check report, from :date", { date });
+  return platform === "windows" ? tNow("Your last Windows check report, from :date", { date }) : tNow("Your last device check report, from :date", { date });
 }
 
 /** WhatsApp support and Send feedback above the message to support. */
@@ -431,6 +434,7 @@ function EmailSupport({ platform, onMacCheck }: { platform: string; onMacCheck?:
             hint={sentAt ? t(":line: the app version, the system and what it allows EchoLedger. Never your recordings or transcripts.", { line: reportLine(platform, sentAt) })
               : t(":line.", { line: reportLine(platform, sentAt) })} />
           {platform === "macos" && onMacCheck && <Button variant="quiet" size="sm" onClick={onMacCheck}>{t("Run the Mac check first")}</Button>}
+          {platform === "windows" && onMacCheck && <Button variant="quiet" size="sm" onClick={onMacCheck}>{t("Run the Windows check first")}</Button>}
         </div>
         {error && <p className="el-field__error" role="alert">{error}</p>}
         <div className="el-page__actions">

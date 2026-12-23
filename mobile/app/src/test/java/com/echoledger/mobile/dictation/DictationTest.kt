@@ -163,6 +163,18 @@ class DictationTest : ScreenTest() {
                 DictationTokens(app.graph.api()!!).fetch(null) {}
             }
         )
+        // The console's Turn off now (2.0.0-bv): off for a while, said as such, not as broken.
+        server.on(
+            "POST",
+            "/api/stt/token",
+            FakeServer.json(403, """{"message":"Dictation is turned off for now. Try again later.","code":"turned_off"}""")
+        )
+        assertEquals(
+            DictationTokens.Outcome.Refused(DictationTokens.TURNED_OFF),
+            runBlocking {
+                DictationTokens(app.graph.api()!!).fetch(null) {}
+            }
+        )
 
         var calls = 0
         var cleared = false

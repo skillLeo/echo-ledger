@@ -458,6 +458,7 @@ export const SETTINGS: readonly SettingEntry[] = [
   { id: "help", title: "Help", page: null, root: "Support", kind: "page", description: "Guides, keyboard shortcuts, what's new and contact support",
     keywords: ["support", "help", "problem", "not working"], ru: ["madad", "masla"], ur: ["مدد"] },
   { id: "help.mac_check", title: "Mac check", page: "help", kind: "page", requires: { os: "macos" }, keywords: ["macos permissions", "diagnostics", "report"] },
+  { id: "help.windows_check", title: "Windows check", page: "help", kind: "page", requires: { os: "windows" }, keywords: ["windows permissions", "diagnostics", "report"] },
   { id: "about", title: "About", page: null, root: "Support", kind: "page", keywords: ["version", "app info"] },
   { id: "about.version", title: "Version", page: "about", kind: "info", keywords: ["version", "build"] },
   { id: "about.updates", title: "Check for updates", page: "about", kind: "action", keywords: ["update", "new version", "download"], ru: ["update", "naya"], ur: ["اپ ڈیٹ"] },

@@ -76,6 +76,9 @@ class DictationTokens(
                 when {
                     e.code == "budget_exceeded" -> return Outcome.Refused(BUDGET)
 
+                    // The console's Turn off now (2.0.0-bv): off for a while, not broken.
+                    e.code == "turned_off" -> return Outcome.Refused(TURNED_OFF)
+
                     // The server's queue (CA-A9): waited out as it says while the dictation is wanted, never refused.
                     e.code == "streaming_busy" -> {
                         if (!stillWanted()) return Outcome.Abandoned
@@ -102,6 +105,7 @@ class DictationTokens(
         val PROTOCOLS = SttCapacity.STREAMS
         const val BUDGET = "Monthly limit reached — raise it in Settings"
         const val UNAVAILABLE = "Dictation is unavailable right now"
+        const val TURNED_OFF = "Dictation is turned off for now. Try again later."
         const val OFFLINE = "No connection. Try again when you are online."
         const val NOT_PAIRED = "Sign in to EchoLedger first"
     }
@@ -209,14 +213,20 @@ class DictationSession(
                 DictationTokens.Outcome.Abandoned -> return@launch idle()
                 is DictationTokens.Outcome.Token -> outcome.token
             }
-            // Let go before the connection was ready: nothing to insert.
-            if (stopRequested || !open(token, set, settings)) return@launch idle()
+            // Let go before the connection was ready: nothing to insert, and the token's grant closes at nothing.
+            if (stopRequested || !open(token, set, settings)) {
+                reportUnopened(token, settings)
+                return@launch idle()
+            }
             if (!openMic()) {
-                synchronized(streams) {
+                val made = synchronized(streams) {
                     streamSet++
-                    streamer?.stop()
-                    streamer = null
+                    streamer.also {
+                        it?.stop()
+                        streamer = null
+                    }
                 }
+                report(made, settings, provider)
                 return@launch fail(MIC_UNAVAILABLE)
             }
             beep(settings, start = true)
@@ -279,7 +289,7 @@ class DictationSession(
                 stillWanted = { wanted(set) }
             ) { forgetClient() }
             when (outcome) {
-                is DictationTokens.Outcome.Token -> open(outcome.token, set, settings)
+                is DictationTokens.Outcome.Token -> if (!open(outcome.token, set, settings)) reportUnopened(outcome.token, settings)
 
                 // Refused for good now: what was heard is typed, and the keyboard says why it stopped.
                 is DictationTokens.Outcome.Refused -> if (wanted(set)) complete(insert = true, said = outcome.message)
@@ -393,15 +403,26 @@ class DictationSession(
         if (said != null) fail(said) else idle()
     }
 
+    /**
+     * [stream]'s time as [provider]'s. One whose socket never opened reports 0 ms, so the server closes its token's grant
+     * at nothing (API 2.0.0-bf); a v1 server has no usage endpoint.
+     */
     private fun report(stream: SttStreamer?, settings: AppSettings, provider: String?) {
-        if (stream == null || !stream.opened() || !settings.serverIsV1_1) return
+        if (stream != null) usage(settings, provider, stream.streamedMs())
+    }
+
+    /** A token no stream was made for (the dictation was let go meanwhile, or another start took its place): 0 ms. */
+    private fun reportUnopened(token: SttTokenResponse, settings: AppSettings) = usage(settings, token.provider, 0L)
+
+    private fun usage(settings: AppSettings, provider: String?, streamedMs: Long) {
+        if (!settings.serverIsV1_1) return
         UsageWorker.report(
             context,
             UsageReport(
                 reportId = UUID.randomUUID().toString(),
                 useCase = "dictation",
                 provider = provider ?: "assemblyai",
-                streamedMs = stream.streamedMs().coerceAtMost(86_400_000),
+                streamedMs = streamedMs.coerceIn(0, 86_400_000),
                 channels = 1,
                 endedAt = Instant.now().toString()
             )

@@ -113,7 +113,7 @@
             .el-first-day-head .el-card-title { margin: 0; }
             .el-first-day-ask { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
             .el-first-day-question { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; }
-            .el-first-day-question-text { margin: 0; font-size: 15px; }
+            .el-first-day-question-text { margin: 0; font-size: 16px; line-height: 24px; }
             .el-first-day-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--space-2); }
             .el-first-day-choice { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: var(--space-3); row-gap: 2px; align-items: center; align-content: center;
                 padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background-color: transparent; text-align: start; cursor: pointer;
@@ -140,9 +140,9 @@
             .el-sample-meta > svg { width: 16px; height: 16px; }
             .el-sample-part { display: flex; flex-direction: column; gap: var(--space-2); }
             .el-sample-heading { margin: 0; font-size: 14px; font-weight: 600; }
-            .el-sample-text { margin: 0; font-size: 14px; line-height: 21px; }
+            .el-sample-text { margin: 0; font-size: 14px; line-height: 20px; }
             .el-sample-actions { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
-            .el-sample-actions > li { display: flex; align-items: flex-start; gap: var(--space-2); font-size: 14px; line-height: 21px; }
+            .el-sample-actions > li { display: flex; align-items: flex-start; gap: var(--space-2); font-size: 14px; line-height: 20px; }
             .el-sample-actions > li > svg { flex: none; width: 16px; height: 16px; margin-top: 3px; color: var(--accent-text); }
             .el-sample-lines { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
             .el-sample-line { display: flex; flex-direction: column; gap: 2px; }

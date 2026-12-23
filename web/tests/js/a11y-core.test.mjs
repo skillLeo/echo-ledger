@@ -56,24 +56,26 @@ test('a table box that scrolls sideways with nothing to focus takes the focus, a
     assert.equal(empty.getAttribute('data-el-scroll-focus'), null);
 });
 
-test('a table box that takes the focus is a region named by its table\'s heading, else its section\'s; it gives both back', () => {
+test('a table box that takes the focus is a region named by its table\'s heading, else its section\'s, else its page\'s; it gives both back', () => {
     const around = (headings) => (selector) => {
         const found = headings[selector];
         return found === undefined ? null : { querySelector: (inner) => (inner === found[0] ? { textContent: found[1] } : null) };
     };
     const links = el({}, { scrollWidth: 461, clientWidth: 356, closest: around({ '.fi-ta': ['.fi-ta-header-heading', '\n   Share\n   links  '] }) });
     const inSection = el({}, { scrollWidth: 461, clientWidth: 356, closest: around({ '.fi-ta': ['.fi-ta-header-heading', ''], '.fi-section': ['.fi-section-header-heading', 'Devices'] }) });
+    const onPage = el({}, { scrollWidth: 461, clientWidth: 356, closest: around({ '.fi-ta': ['.fi-ta-header-heading', ''], '.fi-page': ['.fi-header-heading', ' Promo codes '] }) });
     const unnamed = el({}, { scrollWidth: 461, clientWidth: 356, closest: () => null });
-    const d = doc({ [core.SCROLLERS]: [links, inSection, unnamed] });
-    assert.equal(core.markScrollers(d), 3);
+    const d = doc({ [core.SCROLLERS]: [links, inSection, onPage, unnamed] });
+    assert.equal(core.markScrollers(d), 4);
     assert.deepEqual([links.getAttribute('role'), links.getAttribute('aria-label')], ['region', 'Share links']);
     assert.deepEqual([inSection.getAttribute('role'), inSection.getAttribute('aria-label')], ['region', 'Devices']);
+    assert.deepEqual([onPage.getAttribute('role'), onPage.getAttribute('aria-label')], ['region', 'Promo codes'], 'a list page: the page\'s heading');
     assert.deepEqual([unnamed.getAttribute('tabindex'), unnamed.getAttribute('role'), unnamed.getAttribute('aria-label')], ['0', null, null],
         'no heading: it still takes the focus, never as a region without a name');
     // They fit again: every attribute that was ours goes.
-    [links, inSection, unnamed].forEach((box) => { box.scrollWidth = 356; });
-    assert.equal(core.markScrollers(d), 3);
-    [links, inSection, unnamed].forEach((box) => assert.deepEqual(box.attributes, {}));
+    [links, inSection, onPage, unnamed].forEach((box) => { box.scrollWidth = 356; });
+    assert.equal(core.markScrollers(d), 4);
+    [links, inSection, onPage, unnamed].forEach((box) => assert.deepEqual(box.attributes, {}));
 });
 
 test('the arrows move through the rail, round the ends; Home and End go to the ends; other keys do nothing', () => {

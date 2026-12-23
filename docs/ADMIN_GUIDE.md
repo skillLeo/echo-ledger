@@ -141,6 +141,8 @@ network) and counts towards them (since 2.2).
   trials; trials already running go on. The days and the plan are `site.trial` in `config/echoledger.php`.
   While the anti-bot check below is on, the trial starts only for sign-ups that passed it (the web sign-up page) or
   came through Google; a sign-up in the apps by email code starts on the plan above, without the trial (since 2.2).
+  Such an account can start it within the trial's length on the console's trial page (`/app/trial`), which runs the
+  check; the apps show it a button for that page. The daily count per network applies there too.
 - **Free trials a day from one network** (since 2.2): default 3, counted as above. Once that many trials started from one network,
   its further sign-ups start on the plan above, without the trial, until a day has passed since the first of them.
 - **More university email domains** (since 2.2): the student offer (30% off Pro) takes addresses in the known
@@ -499,7 +501,9 @@ date"). A free plan needs no end date.
 **Receipts (since v1.7).** Each request has a reference code (EL-7K2Q9M) the customer writes in the bank transfer's
 note, and the amount due in rupees (the plan's **Price by bank transfer**, after a promo code). After paying, the
 customer adds up to 3 screenshots or PDFs of the receipt and/or the bank's transaction ID and presses Send; the request
-is then **In review** and staff with the upgrade-requests permission get a notice in the bell. Requests in review are at
+is then **In review**. Staff with the upgrade-requests permission hear of each step at once, by a notice in the bell
+and an email to their address: a new upgrade or storage request, its receipt (and a new one after you asked), and a
+plan a 100% promo code switched on by itself. Requests in review are at
 the top of the list, the oldest receipt first, with the reference, the amount, the transaction ID, the name the money
 came from and the receipts as small pictures: a picture opens full size in a new tab, a PDF always downloads (opening
 a receipt in full is written in the activity log). Pictures are stored again without their metadata, a PDF with a
@@ -981,7 +985,7 @@ It prints one line per check, `OK` or `MISSING` with what to do, and ends with `
 
 | Check | What it needs |
 |---|---|
-| Android phone, Windows, Mac (Apple silicon), Mac (Intel) | The newest build of each is on the Downloads page with its file there; with `--app-version`, it is that release. |
+| Android phone, Windows, Mac (Apple silicon), Mac (Intel) | The newest build of each is on the Downloads page with its file there; with `--app-version`, it is that release. The page names the Macs "Mac with Apple chip, M1 or newer" and "Mac with Intel chip". |
 | Desktop updater (desktop.json) | One version offered to Windows and both Macs, with their files there. A desktop build published without `--signature` is on the page but never offered as an update. |
 | The downloads page, the update manifests, the files | Fetched over `APP_URL` as visitors and the apps get them: the page links each newest build, `desktop.json` and `android.json` answer with the newest versions, and every file downloads (no 404). `APP_URL` must reach the server from itself, as for the PHP health check. |
 
@@ -1000,6 +1004,10 @@ reads, and sees only what that person can open in the apps.
   emailed when an app connects.
 - **What a person controls:** Account → Devices → Connected apps lists each app with its last use and Disconnect. **Sign out
   everywhere** disconnects them too.
+- **What a workspace owner controls:** Workspace → **AI apps** turns them off for everyone else in that workspace: Allow
+  is refused and the tools answer "Your workspace owner turned off AI apps.", also for apps connected before, and leave
+  out what was sent from that workspace when the person works in another. On unless the owner turns it off; each change
+  is in **Security**.
 - **What you can see:** every tool call is in **Security** (the tool, the arguments without content, the size of the
   answer). "App disconnected: used token came back" means a sign-in token was used twice, so the connection was ended; the
   person connects again. If it keeps happening with one app, check that app first.

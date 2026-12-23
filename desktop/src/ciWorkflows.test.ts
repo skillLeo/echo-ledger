@@ -71,6 +71,19 @@ describe("every action a workflow runs is pinned to a full commit (CI-PIN)", () 
   });
 });
 
+describe("no checkout leaves the job token on disk (SN-05)", () => {
+  it("every actions/checkout step in every workflow sets persist-credentials: false", () => {
+    let checkouts = 0;
+    for (const name of workflows) {
+      for (const step of steps(read(`workflows/${name}`)).filter((s) => s.name.startsWith("actions/checkout@"))) {
+        checkouts += 1;
+        expect(step.text, `${name}: a checkout keeps the token in .git/config`).toMatch(/\n {10}persist-credentials: false(\n|$)/);
+      }
+    }
+    expect(checkouts, "the checkouts are still found").toBeGreaterThanOrEqual(9);
+  });
+});
+
 describe("the repository's own checks run on every push and before one (CI-SCAN)", () => {
   const checks = read("workflows/repo-checks.yml");
   const hook = read("hooks/pre-push");
@@ -193,6 +206,33 @@ describe("only main, v1.1 and v* tags are handed a signing secret (SIGN-REF)", (
     expect(check.text).toContain("if ($env:HAS_WINDOWS_CERTIFICATE -eq 'true' -and $env:SIGNING_REF -eq 'true') {");
     expect(check.text).toContain('"Unsigned build: the code-signing certificate signs only main, v1.1 and v* tags (docs/SIGNING.md)."');
   });
+
+  it("docs/SIGNING.md, which the runs' summaries point to, says so", () => {
+    const doc = readFileSync(join(root, "docs/SIGNING.md"), "utf8").replace(/\s+/g, " ");
+    expect(doc).toContain("Only runs on `main`, `v1.1` and `v*` tags are given a signing secret (`SIGNING_REF` in both workflows)");
+    expect(doc).toContain("Every other branch builds unsigned even when the secrets are there");
+  });
+});
+
+describe("a v* tag's build starts from no cache; main and v1.1 keep theirs (SN-06)", () => {
+  for (const name of ["desktop-mac.yml", "desktop-windows.yml"]) {
+    it(`${name}: npm's and Rust's caches are neither restored nor saved on a v* tag`, () => {
+      const workflow = read(`workflows/${name}`);
+      expect(workflow).toContain("      RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}\n");
+      const all = steps(workflow);
+      // Every step that restores a cache, whatever action does it, is one of these two.
+      const caching = all.filter((s) => /actions\/cache@|rust-cache@|\n {10}cache: /.test(`\n${s.text}`));
+      expect(caching.map((s) => s.name.split("@")[0])).toEqual(["actions/setup-node", "Swatinem/rust-cache"]);
+      const node = caching[0];
+      expect(node.text).toContain("cache: ${{ env.RELEASE_TAG != 'true' && 'npm' || '' }}\n");
+      // GitHub's && and || keep the operand, as JavaScript's do.
+      const npmCache = (tag: string) => (tag !== "true" && "npm") || "";
+      expect([npmCache("true"), npmCache("false")]).toEqual(["", "npm"]);
+      const rust = caching[1];
+      expect(runs(rust.guard, { RELEASE_TAG: "true" })).toBe(false);
+      expect(runs(rust.guard, { RELEASE_TAG: "false" })).toBe(true);
+    });
+  }
 });
 
 describe("a branch runs the heavy jobs only when it changed what they check since it left v1.1 (CI-QUEUE)", () => {

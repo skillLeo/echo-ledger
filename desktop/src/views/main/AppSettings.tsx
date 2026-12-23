@@ -12,6 +12,7 @@ import { DURING_CALLS, HELP_ARTICLES, SHORTCUT_ACTIONS, WINDOW_SIZE_KEYS, settin
 import { firstSentence } from "../../lib/settingsIndex";
 import { getVersion } from "@tauri-apps/api/app";
 import { UpdatesPanel } from "./UpdateSettings";
+import { deviceCheckSection } from "./MacCheck";
 import { ActionRow, InfoRow, LinkRow, ResetRow, Section, SegmentedRow, SelectRow, rowAttrs } from "./SettingsControls";
 import { useDesignSwitch } from "../../v2/flags";
 import { t } from "../../i18n";
@@ -183,7 +184,8 @@ export function ShortcutsPage({ settings, status, run, onSettings }: { settings:
   );
 }
 
-/** Support › Help: the Mac check on a Mac, and the answers to the questions people ask most. */
+/** Support › Help: the Mac check on a Mac and the Windows check on Windows, and the answers to the questions people ask
+ * most. */
 export function HelpPage({ platform, available, article, onArticle, onTarget, onMacCheck }: {
   platform: string;
   available: (e: SettingEntry) => boolean;
@@ -195,9 +197,9 @@ export function HelpPage({ platform, available, article, onArticle, onTarget, on
   const articles = HELP_ARTICLES.filter(available);
   return (
     <>
-      {platform === "macos" && (
+      {(platform === "macos" || platform === "windows") && (
         <Section>
-          <LinkRow id="help.mac_check" onOpen={onMacCheck} chevron />
+          <LinkRow id={deviceCheckSection(platform)} onOpen={onMacCheck} chevron />
         </Section>
       )}
       <Section title="Questions">
