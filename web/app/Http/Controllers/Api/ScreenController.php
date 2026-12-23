@@ -36,7 +36,7 @@ use Illuminate\Validation\ValidationException;
  */
 final class ScreenController extends Controller
 {
-    /** Minutes the signed picture links stay valid (since 2.0.0-bq, 10 instead of 30); a desktop app's: MediaLinks. */
+    /** Minutes the signed picture links stay valid (since 2.0.0-br, 10 instead of 30); a desktop app's: MediaLinks. */
     public const LINK_MINUTES = 10;
 
     /** Screens per page of a project's Screens tab. */

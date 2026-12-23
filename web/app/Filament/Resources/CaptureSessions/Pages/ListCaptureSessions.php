@@ -12,6 +12,7 @@ use App\Filament\Pages\Upload;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable;
 use App\Filament\Resources\CaptureSessions\Widgets\FailedUploadsWidget;
+use App\Filament\Resources\CaptureSessions\Widgets\FirstDayWidget;
 use App\Filament\Resources\CaptureSessions\Widgets\PlanLimitWidget;
 use App\Filament\Resources\CaptureSessions\Widgets\TrialLineWidget;
 use App\Filament\Resources\CaptureSessions\Widgets\WaitingDecisionsWidget;
@@ -961,8 +962,8 @@ class ListCaptureSessions extends ListRecords
     {
         // Since v2.0 (ui_v2.library) Waiting and Failed uploads are saved views with their counts; Home lists what needs you.
         if (ConsoleV2::library()) {
-            // The free trial's days left come first, as the apps' Library has them.
-            return [TrialLineWidget::class, PlanLimitWidget::class];
+            // The free trial's days left come first, then Get started on a first day, as the apps' Library has them.
+            return [TrialLineWidget::class, FirstDayWidget::class, PlanLimitWidget::class];
         }
 
         return [WaitingDecisionsWidget::class, FailedUploadsWidget::class, PlanLimitWidget::class];

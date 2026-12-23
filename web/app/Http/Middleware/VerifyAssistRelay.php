@@ -17,7 +17,8 @@ use Symfony\Component\HttpFoundation\Response;
  * `timestamp\nMETHOD\npath\nbody` with the `assist_relay` secret (or the previous one during a rotation). A repeat
  * within the minute is let through: the reads change nothing, and every write is idempotent (usage once per
  * suggestion, the rest replaced), so two relays asking the same second are never refused. A device token opens
- * nothing here.
+ * nothing here. A query string is refused: the signature does not cover it, the answers would read it, and the relay
+ * never sends one.
  */
 final class VerifyAssistRelay
 {
@@ -29,7 +30,7 @@ final class VerifyAssistRelay
         $signature = (string) $request->header('X-Assist-Signature', '');
         $path = (string) parse_url($request->getRequestUri(), PHP_URL_PATH);
         $fresh = preg_match('/^\d{1,12}$/', $timestamp) === 1 && abs(now()->getTimestamp() - (int) $timestamp) <= self::WINDOW_SECONDS;
-        if (! $fresh || preg_match('/^[0-9a-f]{64}$/', $signature) !== 1
+        if (! $fresh || $request->getQueryString() !== null || preg_match('/^[0-9a-f]{64}$/', $signature) !== 1
             || ! app(RelaySecret::class)->verifies($timestamp, $request->getMethod(), $path, $request->getContent(), $signature)) {
             throw new ApiError(401, 'unauthenticated', 'Unauthenticated.');
         }
