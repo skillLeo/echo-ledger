@@ -4576,23 +4576,23 @@ pub async fn mac_check_run(app: AppHandle) -> AppResult<crate::mac_check::CheckR
                 let _ = emitter.emit("mac_check:progress", progress);
             };
             let stop = move || crate::mac_check::interrupted(watcher.state::<AppState>().capture.is_recording(), crate::dictation::is_active(&watcher)).map(str::to_string);
+            // The maker and model are read here too, off the async runtime: the firmware and registry calls block.
             #[cfg(target_os = "macos")]
             {
-                crate::mac_check::run_all(&crate::mac_check::native::NativeProbe { app: runner.clone() }, on_step, stop)
+                (crate::mac_check::run_all(&crate::mac_check::native::NativeProbe { app: runner.clone() }, on_step, stop), ("Apple".to_string(), crate::mac_check::native::model()))
             }
             #[cfg(windows)]
             {
-                crate::win_check::run_all(&crate::win_check::native::NativeProbe { app: runner.clone() }, on_step, stop)
+                (crate::win_check::run_all(&crate::win_check::native::NativeProbe { app: runner.clone() }, on_step, stop), crate::win_check::native::brand_and_model())
             }
         })
         .await;
         state.capture_test.store(false, std::sync::atomic::Ordering::SeqCst);
-        let (items, stopped) = result.map_err(|e| AppError::msg(e.to_string()))?;
+        let ((items, stopped), (brand, model)) = result.map_err(|e| AppError::msg(e.to_string()))?;
         #[cfg(target_os = "macos")]
-        let (platform, brand, model, os_version) = ("macos", "Apple".to_string(), crate::mac_check::native::model(), os_version());
+        let (platform, os_version) = ("macos", os_version());
         #[cfg(windows)]
-        let (platform, (brand, model), os_version) =
-            ("windows", crate::win_check::native::brand_and_model(), crate::audio::platform::windows::os_build().map(crate::win_check::windows_named).unwrap_or_default());
+        let (platform, os_version) = ("windows", crate::audio::platform::windows::os_build().map(crate::win_check::windows_named).unwrap_or_default());
         let report = crate::mac_check::CheckReport {
             platform,
             items,
